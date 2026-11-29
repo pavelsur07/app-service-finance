@@ -36,20 +36,4 @@ final class ProductBarcodeRepository
 
         return $set;
     }
-
-    /**
-     * @return ProductBarcode[]
-     */
-    public function findByProduct(string $productId): array
-    {
-        return $this->entityManager->createQueryBuilder()
-            ->select('pb')
-            ->from(ProductBarcode::class, 'pb')
-            ->andWhere('IDENTITY(pb.product) = :productId')
-            ->setParameter('productId', $productId)
-            ->orderBy('pb.isPrimary', \SortDirection::Descending)
-            ->addOrderBy('pb.createdAt', \SortDirection::Ascending)
-            ->getQuery()
-            ->getResult();
-    }
 }

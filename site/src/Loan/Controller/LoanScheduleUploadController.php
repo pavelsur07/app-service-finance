@@ -35,9 +35,9 @@ final class LoanScheduleUploadController extends AbstractController
             $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_WRITE);
         }
 
-        $loan = $loanRepository->find($id);
+        $loan = $loanRepository->findOneForCompany($id, (string) $company->getId());
 
-        if (!$loan instanceof Loan || $loan->getCompany() !== $company) {
+        if (!$loan instanceof Loan) {
             throw $this->createNotFoundException();
         }
 

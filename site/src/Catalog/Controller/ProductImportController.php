@@ -91,9 +91,9 @@ final class ProductImportController extends AbstractController
         // ✅ ActiveCompanyService — только в Controller
         $companyId = $activeCompanyService->getActiveCompany()->getId();
 
-        $import = $importRepository->findById($importId);
+        $import = $importRepository->findById($importId, (string) $companyId);
 
-        if (null === $import || $import->getCompanyId() !== $companyId) {
+        if (null === $import) {
             throw $this->createNotFoundException('Импорт не найден.');
         }
 

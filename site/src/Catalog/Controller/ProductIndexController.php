@@ -34,8 +34,8 @@ final class ProductIndexController extends AbstractController
         $page = max(1, (int) $request->query->get('page', 1));
         $perPage = max(1, min(100, (int) $request->query->get('perPage', 20)));
 
-        $filter = ProductListFilter::fromRequest($request)->withCompanyId($company->getId());
-        $pager = $listProductsAction($filter, $page, $perPage);
+        $filter = ProductListFilter::fromRequest($request);
+        $pager = $listProductsAction((string) $company->getId(), $filter, $page, $perPage);
         $products = iterator_to_array($pager->getCurrentPageResults());
 
         $marketplacesByProductId = $this->marketplaceListingRepository

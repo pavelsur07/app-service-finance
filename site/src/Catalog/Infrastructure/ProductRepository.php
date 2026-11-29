@@ -20,17 +20,13 @@ final class ProductRepository
     /**
      * @return Pagerfanta<Product>
      */
-    public function paginateForCompany(ProductListFilter $filter, int $page, int $perPage): Pagerfanta
+    public function paginateForCompany(string $companyId, ProductListFilter $filter, int $page, int $perPage): Pagerfanta
     {
         $qb = $this->entityManager->createQueryBuilder()
             ->select('p')
-            ->from(Product::class, 'p');
-
-        if (null !== $filter->companyId) {
-            $qb
-                ->andWhere('IDENTITY(p.company) = :companyId')
-                ->setParameter('companyId', $filter->companyId);
-        }
+            ->from(Product::class, 'p')
+            ->andWhere('IDENTITY(p.company) = :companyId')
+            ->setParameter('companyId', $companyId);
 
         if (null !== $filter->search) {
             $qb

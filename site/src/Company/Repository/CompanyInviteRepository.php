@@ -33,6 +33,9 @@ class CompanyInviteRepository extends ServiceEntityRepository
             ->getOneOrNullResult();
     }
 
+    /**
+     * @companyScopeExempt поиск по секретному токену приглашения: компания ещё неизвестна, токен и есть доказательство доступа
+     */
     public function findOneByTokenHash(string $tokenHash): ?CompanyInvite
     {
         return $this->createQueryBuilder('invite')
@@ -72,20 +75,12 @@ class CompanyInviteRepository extends ServiceEntityRepository
             ->execute();
     }
 
-    public function countByAccessRole(CompanyRole $role): int
-    {
-        return (int) $this->createQueryBuilder('invite')
-            ->andWhere('invite.accessRole = :role')
-            ->setParameter('role', $role)
-            ->select('COUNT(invite.id)')
-            ->getQuery()
-            ->getSingleScalarResult();
-    }
-
-    public function countPendingByAccessRole(CompanyRole $role, \DateTimeImmutable $now): int
+    public function countPendingByAccessRole(string $companyId, CompanyRole $role, \DateTimeImmutable $now): int
     {
         return (int) $this->createPendingInviteQueryBuilder($now)
+            ->andWhere('IDENTITY(invite.company) = :companyId')
             ->andWhere('invite.accessRole = :role')
+            ->setParameter('companyId', $companyId)
             ->setParameter('role', $role)
             ->select('COUNT(invite.id)')
             ->getQuery()
@@ -112,5 +107,16 @@ class CompanyInviteRepository extends ServiceEntityRepository
             ->andWhere('invite.revokedAt IS NULL')
             ->andWhere('invite.expiresAt > :now')
             ->setParameter('now', $now);
+    }
+
+    public function findOneForCompany(string $id, string $companyId): ?CompanyInvite
+    {
+        return $this->createQueryBuilder('invite')
+            ->andWhere('invite.id = :id')
+            ->andWhere('IDENTITY(invite.company) = :companyId')
+            ->setParameter('id', $id)
+            ->setParameter('companyId', $companyId)
+            ->getQuery()
+            ->getOneOrNullResult();
     }
 }

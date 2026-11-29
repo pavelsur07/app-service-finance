@@ -66,7 +66,7 @@ class DocumentController extends AbstractController
         $companyId = (string) $company->getId();
         $filters = DocumentListDTO::fromQuery($company, $request->query);
         try {
-            $pager = $repo->findByCompany($filters);
+            $pager = $repo->findByCompany($companyId, $filters);
         } catch (OutOfRangeCurrentPageException) {
             // Запомненная страница могла опустеть после удаления — фильтры сохраняются, страница первая.
             return $this->redirectToRoute('document_index', array_diff_key($request->query->all(), ['page' => true]));
@@ -175,7 +175,8 @@ class DocumentController extends AbstractController
     #[Route('/{id}/copy', name: 'document_copy', methods: ['GET', 'POST'])]
     public function copy(
         Request $request,
-        Document $document,
+        string $id,
+        DocumentRepository $documentRepository,
         PLCategoryRepository $catRepo,
         ProjectDirectionRepository $projectDirectionRepo,
         CreateManualDocumentAction $createDocument,
@@ -187,7 +188,8 @@ class DocumentController extends AbstractController
             $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_WRITE);
         }
 
-        if ($document->getCompany() !== $company) {
+        $document = $documentRepository->findByIdAndCompany($id, (string) $company->getId());
+        if (!$document instanceof Document) {
             throw $this->createNotFoundException();
         }
         $this->denyDeletedDocument($document);
@@ -225,10 +227,11 @@ class DocumentController extends AbstractController
     }
 
     #[Route('/{id}', name: 'document_show', methods: ['GET'])]
-    public function show(Document $document, ActiveCompanyService $companyService, PlNatureResolver $natureResolver): Response
+    public function show(string $id, DocumentRepository $documentRepository, ActiveCompanyService $companyService, PlNatureResolver $natureResolver): Response
     {
         $company = $companyService->getActiveCompany();
-        if ($document->getCompany() !== $company) {
+        $document = $documentRepository->findByIdAndCompany($id, (string) $company->getId());
+        if (!$document instanceof Document) {
             throw $this->createNotFoundException();
         }
         $this->denyDeletedDocument($document);
@@ -258,7 +261,7 @@ class DocumentController extends AbstractController
     }
 
     #[Route('/{id}/edit', name: 'document_edit', methods: ['GET', 'POST'])]
-    public function edit(Request $request, Document $document, PLCategoryRepository $catRepo, ProjectDirectionRepository $projectDirectionRepo, UpdateManualDocumentAction $updateDocument, ActiveCompanyService $companyService): Response
+    public function edit(Request $request, string $id, DocumentRepository $documentRepository, PLCategoryRepository $catRepo, ProjectDirectionRepository $projectDirectionRepo, UpdateManualDocumentAction $updateDocument, ActiveCompanyService $companyService): Response
     {
         $company = $companyService->getActiveCompany();
 
@@ -266,7 +269,8 @@ class DocumentController extends AbstractController
             $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_WRITE);
         }
 
-        if ($document->getCompany() !== $company) {
+        $document = $documentRepository->findByIdAndCompany($id, (string) $company->getId());
+        if (!$document instanceof Document) {
             throw $this->createNotFoundException();
         }
         $this->denyDeletedDocument($document);
@@ -338,10 +342,11 @@ class DocumentController extends AbstractController
     }
 
     #[Route('/{id}/json', name: 'document_export_json', methods: ['GET'])]
-    public function exportJson(Document $document, ActiveCompanyService $companyService): JsonResponse
+    public function exportJson(string $id, DocumentRepository $documentRepository, ActiveCompanyService $companyService): JsonResponse
     {
         $company = $companyService->getActiveCompany();
-        if ($document->getCompany() !== $company) {
+        $document = $documentRepository->findByIdAndCompany($id, (string) $company->getId());
+        if (!$document instanceof Document) {
             throw $this->createNotFoundException();
         }
         $this->denyDeletedDocument($document);
@@ -398,13 +403,15 @@ class DocumentController extends AbstractController
     #[IsGranted(ModuleAccess::FINANCE_WRITE)]
     public function delete(
         Request $request,
-        Document $document,
+        string $id,
+        DocumentRepository $documentRepository,
         ActiveCompanyService $companyService,
         SoftDeleteDocumentAction $softDeleteDocument,
         AuditContextProvider $auditContextProvider,
     ): Response {
         $company = $companyService->getActiveCompany();
-        if ($document->getCompany() !== $company) {
+        $document = $documentRepository->findByIdAndCompany($id, (string) $company->getId());
+        if (!$document instanceof Document) {
             throw $this->createNotFoundException();
         }
 

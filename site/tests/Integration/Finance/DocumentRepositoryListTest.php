@@ -144,7 +144,7 @@ final class DocumentRepositoryListTest extends IntegrationTestCase
         }
 
         $dto = $this->dto(limit: 20);
-        self::assertCount(20, iterator_to_array($this->repository->findByCompany($dto)->getCurrentPageResults()));
+        self::assertCount(20, iterator_to_array($this->repository->findByCompany((string) $dto->company->getId(), $dto)->getCurrentPageResults()));
 
         $totals = $this->repository->summarizeByCompany((string) $this->company->getId(), $dto);
         self::assertSame(25, $totals->documents);
@@ -303,7 +303,7 @@ final class DocumentRepositoryListTest extends IntegrationTestCase
         $this->em->clear();
         $dto = $this->dto(50, $q, $projectDirectionId, $responsibilityCenterId, $direction, $categoryId, $amountFrom, $amountTo);
 
-        return array_values(iterator_to_array($this->repository->findByCompany($dto)->getCurrentPageResults()));
+        return array_values(iterator_to_array($this->repository->findByCompany((string) $dto->company->getId(), $dto)->getCurrentPageResults()));
     }
 
     /**

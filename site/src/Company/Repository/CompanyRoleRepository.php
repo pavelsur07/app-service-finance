@@ -66,4 +66,43 @@ class CompanyRoleRepository extends ServiceEntityRepository
 
         return $qb->getQuery()->getOneOrNullResult();
     }
+
+    /** Шаблон, который компания может редактировать: только её собственный, не системный. */
+    public function findEditableForCompany(string $id, string $companyId): ?CompanyRole
+    {
+        return $this->createQueryBuilder('r')
+            ->andWhere('r.id = :id')
+            ->andWhere('IDENTITY(r.company) = :companyId')
+            ->setParameter('id', $id)
+            ->setParameter('companyId', $companyId)
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
+
+    /**
+     * @companyScopeExempt системные шаблоны (`company IS NULL`) общие для всех компаний
+     */
+    public function findSystemRole(string $id): ?CompanyRole
+    {
+        return $this->createQueryBuilder('r')
+            ->andWhere('r.id = :id')
+            ->andWhere('r.company IS NULL')
+            ->setParameter('id', $id)
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
+
+    /** Шаблон, который можно назначить в компании: её собственный или системный, кроме владельца. */
+    public function findAssignableForCompanyById(string $id, string $companyId): ?CompanyRole
+    {
+        return $this->createQueryBuilder('r')
+            ->andWhere('r.id = :id')
+            ->andWhere('r.company IS NULL OR IDENTITY(r.company) = :companyId')
+            ->andWhere('r.id != :ownerId')
+            ->setParameter('id', $id)
+            ->setParameter('companyId', $companyId)
+            ->setParameter('ownerId', SystemCompanyRoles::OWNER_ID)
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
 }

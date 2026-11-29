@@ -29,7 +29,7 @@ class DocumentRepository extends ServiceEntityRepository
     /**
      * @return Pagerfanta<Document>
      */
-    public function findByCompany(DocumentListDTO $dto): Pagerfanta
+    public function findByCompany(string $companyId, DocumentListDTO $dto): Pagerfanta
     {
         $allowedLimits = [20, 30, 50];
         $limit = in_array($dto->limit, $allowedLimits, true) ? $dto->limit : $allowedLimits[0];
@@ -37,7 +37,7 @@ class DocumentRepository extends ServiceEntityRepository
 
         // Операции и их категории читает сам шаблон списка, когда считает доход и расход
         // по строкам документа. Без fetch-join каждая строка списка добавляет свои запросы.
-        $queryBuilder = $this->createFilteredQueryBuilder((string) $dto->company->getId(), $dto)
+        $queryBuilder = $this->createFilteredQueryBuilder($companyId, $dto)
             ->addSelect('pd')
             ->addSelect('cp')
             ->addSelect('op')

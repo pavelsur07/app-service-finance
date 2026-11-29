@@ -51,7 +51,7 @@ final class ImportProductsFromXlsAction
 
     public function __invoke(ImportProductsCommand $command): ImportResult
     {
-        $import = $this->importRepository->getByIdOrFail($command->importId);
+        $import = $this->importRepository->getByIdOrFail($command->importId, $command->companyId);
         $import->markProcessing();
         $this->importRepository->save($import);
 

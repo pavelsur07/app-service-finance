@@ -10,7 +10,6 @@ use Symfony\Component\HttpFoundation\Request;
 final class ProductListFilter
 {
     public function __construct(
-        public readonly ?string $companyId = null,
         public readonly ?string $search = null,
         public readonly ?ProductStatus $status = null,
     ) {
@@ -24,15 +23,6 @@ final class ProductListFilter
         return new self(
             search: '' !== $search ? $search : null,
             status: $status,
-        );
-    }
-
-    public function withCompanyId(string $companyId): self
-    {
-        return new self(
-            companyId: $companyId,
-            search: $this->search,
-            status: $this->status,
         );
     }
 }

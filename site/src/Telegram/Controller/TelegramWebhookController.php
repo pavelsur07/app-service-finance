@@ -316,7 +316,12 @@ final class TelegramWebhookController extends AbstractController
 
         // Если пришел аргумент, пробуем сразу привязать указанную кассу
         if ($requestedMoneyAccountId) {
-            $moneyAccount = $this->entityManager->getRepository(MoneyAccount::class)->find($requestedMoneyAccountId);
+            // Касса ищется только среди компаний активных привязок этого пользователя.
+            $bindingCompanies = array_map(static fn (ClientBinding $binding) => $binding->getCompany(), $clientBindings);
+            $moneyAccount = $this->entityManager->getRepository(MoneyAccount::class)->findOneBy([
+                'id' => $requestedMoneyAccountId,
+                'company' => $bindingCompanies,
+            ]);
             if (!$moneyAccount instanceof MoneyAccount) {
                 return $this->respondWithMessageAndMenu($bot, $message, 'Касса не найдена или не принадлежит вашей компании.');
             }
@@ -507,8 +512,13 @@ final class TelegramWebhookController extends AbstractController
             return new JsonResponse(['status' => 'ok']);
         }
 
-        $clientBinding = $this->entityManager->getRepository(ClientBinding::class)->find($bindingId);
-        if (!$clientBinding instanceof ClientBinding || $clientBinding->getTelegramUser()->getId() !== $telegramUser->getId() || $clientBinding->getBot()->getId() !== $bot->getId()) {
+        // Привязка — только этого пользователя Telegram в этом боте.
+        $clientBinding = $this->entityManager->getRepository(ClientBinding::class)->findOneBy([
+            'id' => $bindingId,
+            'telegramUser' => $telegramUser,
+            'bot' => $bot,
+        ]);
+        if (!$clientBinding instanceof ClientBinding) {
             return $this->respondWithMessage($bot, $callbackQuery, 'Привязка не найдена.');
         }
 
@@ -544,8 +554,13 @@ final class TelegramWebhookController extends AbstractController
             return $this->respondWithMessage($bot, $callbackQuery, 'Ошибка выбора кассы. Повторите /set_cash');
         }
 
-        $clientBinding = $this->entityManager->getRepository(ClientBinding::class)->find($bindingId);
-        if (!$clientBinding instanceof ClientBinding || $clientBinding->getTelegramUser()->getId() !== $telegramUser->getId() || $clientBinding->getBot()->getId() !== $bot->getId()) {
+        // Привязка — только этого пользователя Telegram в этом боте.
+        $clientBinding = $this->entityManager->getRepository(ClientBinding::class)->findOneBy([
+            'id' => $bindingId,
+            'telegramUser' => $telegramUser,
+            'bot' => $bot,
+        ]);
+        if (!$clientBinding instanceof ClientBinding) {
             return $this->respondWithMessage($bot, $callbackQuery, 'Привязка не найдена.');
         }
 
@@ -553,14 +568,13 @@ final class TelegramWebhookController extends AbstractController
             return $this->respondWithMessage($bot, $callbackQuery, 'Доступ заблокирован администратором');
         }
 
-        $moneyAccount = $this->entityManager->getRepository(MoneyAccount::class)->find($moneyAccountId);
+        // Касса — только компании привязки, чтобы не записать чужие данные.
+        $moneyAccount = $this->entityManager->getRepository(MoneyAccount::class)->findOneBy([
+            'id' => $moneyAccountId,
+            'company' => $clientBinding->getCompany(),
+        ]);
         if (!$moneyAccount instanceof MoneyAccount) {
             return $this->respondWithMessage($bot, $callbackQuery, 'Касса не найдена.');
-        }
-
-        // Проверяем, что выбранная касса принадлежит той же компании, что и привязка, чтобы не записать чужие данные
-        if ($moneyAccount->getCompany()->getId() !== $clientBinding->getCompany()->getId()) {
-            return $this->respondWithMessage($bot, $callbackQuery, 'Нельзя выбрать кассу другой компании.');
         }
 
         $this->bindingAccess->selectMoneyAccount($clientBinding, $moneyAccount);

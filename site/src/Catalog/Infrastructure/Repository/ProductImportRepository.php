@@ -13,14 +13,14 @@ final class ProductImportRepository
     {
     }
 
-    public function findById(string $id): ?ProductImport
+    public function findById(string $id, string $companyId): ?ProductImport
     {
-        return $this->entityManager->find(ProductImport::class, $id);
+        return $this->entityManager->getRepository(ProductImport::class)->findOneBy(['id' => $id, 'companyId' => $companyId]);
     }
 
-    public function getByIdOrFail(string $id): ProductImport
+    public function getByIdOrFail(string $id, string $companyId): ProductImport
     {
-        $import = $this->findById($id);
+        $import = $this->findById($id, $companyId);
 
         if (null === $import) {
             throw new \RuntimeException(sprintf('ProductImport "%s" not found.', $id));

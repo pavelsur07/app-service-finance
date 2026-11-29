@@ -139,10 +139,12 @@ class CompanyMemberRepository extends ServiceEntityRepository
             ->getOneOrNullResult();
     }
 
-    public function countByAccessRole(CompanyRole $role): int
+    public function countByAccessRole(string $companyId, CompanyRole $role): int
     {
         return (int) $this->createQueryBuilder('companyMember')
+            ->andWhere('IDENTITY(companyMember.company) = :companyId')
             ->andWhere('companyMember.accessRole = :role')
+            ->setParameter('companyId', $companyId)
             ->setParameter('role', $role)
             ->select('COUNT(companyMember.id)')
             ->getQuery()
@@ -154,6 +156,8 @@ class CompanyMemberRepository extends ServiceEntityRepository
      * там членства нет, компания видна через Company.user).
      *
      * @return list<CompanyMember>
+     *
+     * @companyScopeExempt выборка по пользователю: все компании, где он участник, — до выбора активной компании
      */
     public function findActiveByUserId(string $userId): array
     {
@@ -174,6 +178,9 @@ class CompanyMemberRepository extends ServiceEntityRepository
         return $result;
     }
 
+    /**
+     * @companyScopeExempt выбор активной компании пользователя при входе: компания ещё не выбрана
+     */
     public function findFirstActiveCompanyForUser(User $user): ?Company
     {
         $companyMember = $this->createQueryBuilder('companyMember')
