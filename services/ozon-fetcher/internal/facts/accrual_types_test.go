@@ -23,6 +23,24 @@ func TestSplitAccrualTypesKeepsOfficialRowsAndStableKeys(t *testing.T) {
 	assert.Equal(t, `{"id":"0140","name":"AnotherService","description":"Официальное описание"}`, string(records[1].Payload))
 }
 
+func TestSplitAccrualTypesDeduplicatesDifferentJSONFormatting(t *testing.T) {
+	first := `{"id":139, "details": {"label": "Fee", "number": 9007199254740992}}`
+	same := `{"details":{"number":9007199254740992,"label":"Fee"},"id":139}`
+	page := `{"accrual_types":[` + first + `,` + same + `]}`
+
+	records, err := Split(ResourceAccrualTypes, []byte(page))
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	assert.Equal(t, first, string(records[0].Payload))
+}
+
+func TestSplitAccrualTypesDistinguishesLargeNumbers(t *testing.T) {
+	page := `{"accrual_types":[{"id":139,"number":9007199254740992},{"id":139,"number":9007199254740993}]}`
+
+	_, err := Split(ResourceAccrualTypes, []byte(page))
+	require.ErrorContains(t, err, "conflicting id 139")
+}
+
 func TestSplitAccrualTypesRejectsInvalidSnapshots(t *testing.T) {
 	for name, page := range map[string]string{
 		"нет массива":           `{"types":[{"id":139}]}`,

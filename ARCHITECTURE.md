@@ -644,7 +644,8 @@
 
 - Коды: `ozon:field:{sale_amount|bonus|coinvestment|sale_commission}` (вид задаёт переводчик:
   `sale`/`return` по знаку, `spp`, `coinvestment`, `commission`), `ozon:service:{type_id}` (вид —
-  `moz_source_type`, иначе `OzonAccrualTypeSeed`), `ozon:unexplained` — остаток, который разбор не
+  `moz_source_type`, для кода без записи применяется `OzonAccrualTypeSeed`). Существующий `pending`
+  ждёт подтверждения даже при добавлении вида в коде. `ozon:unexplained` — остаток, который разбор не
   объяснил (всегда карантин). `bonus` и `coinvestment` — справочно, в итог дня не входят.
 - `app:marketplace-ozon:translate` (cron `*/15`, со сдвигом 5 мин после приёма фактов; `--relink` раз
   в сутки) — точка входа и владелец транзакций: день — одна транзакция, `TranslateOzonDayAction` →

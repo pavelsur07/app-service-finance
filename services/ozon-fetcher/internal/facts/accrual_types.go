@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strconv"
 
 	fkhttp "github.com/pavelsur07/app-service-finance/services/shared/fetchkit/httpapi"
@@ -42,7 +43,7 @@ func splitAccrualTypes(page []byte) ([]fkhttp.FactRecord, error) {
 			return nil, fmt.Errorf("facts: accrual-types row %d has no positive integer id", i)
 		}
 		if previous, ok := seen[id]; ok {
-			if !bytes.Equal(previous, raw) {
+			if !sameAccrualTypeRow(previous, raw) {
 				return nil, fmt.Errorf("facts: accrual-types row %d has conflicting id %d", i, id)
 			}
 			continue
@@ -51,4 +52,20 @@ func splitAccrualTypes(page []byte) ([]fkhttp.FactRecord, error) {
 		records = append(records, fkhttp.FactRecord{SourceKey: "ozon:accrual-types:" + strconv.FormatUint(id, 10), Payload: raw})
 	}
 	return records, nil
+}
+
+func sameAccrualTypeRow(first, second json.RawMessage) bool {
+	if bytes.Equal(first, second) {
+		return true
+	}
+	var rows [2]map[string]any
+	for i, raw := range [2]json.RawMessage{first, second} {
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		// Числа остаются точными, включая целые за пределами float64.
+		decoder.UseNumber()
+		if err := decoder.Decode(&rows[i]); err != nil {
+			return false
+		}
+	}
+	return reflect.DeepEqual(rows[0], rows[1])
 }
