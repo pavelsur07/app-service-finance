@@ -28,13 +28,26 @@ beforeAll(() => {
     removeEventListener() {},
   }));
   const transport = globalThis.fetch;
-  vi.stubGlobal('fetch', ((resource, options) =>
-    transport(
+  // Node 24 (undici) rejects jsdom's AbortSignal, so the signal is not passed
+  // through: cancellation is bridged here and keeps the app's abort semantics.
+  vi.stubGlobal('fetch', ((resource, options) => {
+    const { signal, ...init } = options ?? {};
+    const target =
       typeof resource === 'string'
         ? new URL(resource, window.location.href)
-        : resource,
-      options,
-    )) satisfies typeof globalThis.fetch);
+        : resource;
+    const aborted = () => new DOMException('Aborted', 'AbortError');
+    if (signal?.aborted) {
+      return Promise.reject(aborted());
+    }
+    return new Promise<Response>((resolve, reject) => {
+      const onAbort = () => reject(aborted());
+      signal?.addEventListener('abort', onAbort, { once: true });
+      transport(target, init)
+        .then(resolve, reject)
+        .finally(() => signal?.removeEventListener('abort', onAbort));
+    });
+  }) satisfies typeof globalThis.fetch);
   HTMLDialogElement.prototype.showModal ??= function () {
     this.open = true;
   };
