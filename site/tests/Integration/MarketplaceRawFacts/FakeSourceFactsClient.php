@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Integration\SourceFacts;
+namespace App\Tests\Integration\MarketplaceRawFacts;
 
 use App\ServiceGateway\Application\DTO\SourceFactBatch;
 use App\ServiceGateway\Application\DTO\SourceFactBatchesPage;

@@ -9,7 +9,7 @@ use App\MarketplaceOperations\Enum\OperationKind;
 use App\Shared\Domain\ValueObject\Money;
 
 /**
- * Строка детального отчёта WB (`/api/v5/supplier/reportDetailByPeriod`, запись `SourceFacts` как есть) →
+ * Строка детального отчёта WB (`/api/v5/supplier/reportDetailByPeriod`, запись `MarketplaceRawFacts` как есть) →
  * компоненты. Правила и знаки — `stages/stage-8.md`, 8.3: знак поля как в источнике, без `abs()`.
  *
  * Итог строки без справочных = `s × forPay` + поля затрат и доплат (`s` = +1 продажа, −1 возврат).

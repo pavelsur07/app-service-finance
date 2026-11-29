@@ -6,7 +6,7 @@ namespace App\MarketplaceFunnel\Command;
 
 use App\MarketplaceFunnel\Domain\FunnelRow;
 use App\MarketplaceFunnel\Infrastructure\Query\FunnelStore;
-use App\SourceFacts\Facade\SourceFactsFacadeInterface;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -26,7 +26,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 final class FunnelHealthCheckCommand extends Command
 {
     public function __construct(
-        private readonly SourceFactsFacadeInterface $sourceFacts,
+        private readonly MarketplaceRawFactsFacadeInterface $sourceFacts,
         private readonly FunnelStore $store,
         private readonly LoggerInterface $logger,
     ) {

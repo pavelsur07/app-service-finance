@@ -10,7 +10,7 @@ use App\MarketplaceFunnel\Domain\OzonFunnelTranslator;
 use App\MarketplaceFunnel\Domain\WbFunnelTranslator;
 use App\MarketplaceFunnel\Domain\WbSearchTranslator;
 use App\MarketplaceFunnel\Infrastructure\Query\FunnelStore;
-use App\SourceFacts\Facade\SourceFactsFacadeInterface;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 use App\Tests\Support\Kernel\IntegrationTestCase;
 use Doctrine\DBAL\Connection;
 use Psr\Log\NullLogger;
@@ -167,7 +167,7 @@ final class TranslateFunnelCommandTest extends IntegrationTestCase
     private function translate(): string
     {
         $c = self::getContainer();
-        $tester = new CommandTester(new TranslateFunnelCommand($c->get(SourceFactsFacadeInterface::class), $c->get(FunnelStore::class), $c->get(Connection::class), new NullLogger()));
+        $tester = new CommandTester(new TranslateFunnelCommand($c->get(MarketplaceRawFactsFacadeInterface::class), $c->get(FunnelStore::class), $c->get(Connection::class), new NullLogger()));
         $tester->execute([]);
 
         return $tester->getDisplay();
@@ -177,6 +177,6 @@ final class TranslateFunnelCommandTest extends IntegrationTestCase
     {
         $c = self::getContainer();
 
-        return (new CommandTester(new FunnelHealthCheckCommand($c->get(SourceFactsFacadeInterface::class), $c->get(FunnelStore::class), new NullLogger())))->execute([]);
+        return (new CommandTester(new FunnelHealthCheckCommand($c->get(MarketplaceRawFactsFacadeInterface::class), $c->get(FunnelStore::class), new NullLogger())))->execute([]);
     }
 }

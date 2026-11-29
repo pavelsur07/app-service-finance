@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\SourceFacts\Infrastructure\Query;
+namespace App\MarketplaceRawFacts\Infrastructure\Query;
 
 use App\ServiceGateway\Application\DTO\SourceFactBatch;
 use Doctrine\DBAL\Connection;

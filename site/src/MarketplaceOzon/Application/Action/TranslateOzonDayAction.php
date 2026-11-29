@@ -14,10 +14,10 @@ use App\MarketplaceOzon\Domain\AccrualByDayTranslator;
 use App\MarketplaceOzon\Domain\AccrualComponent;
 use App\MarketplaceOzon\Domain\AdsStatisticsShares;
 use App\MarketplaceOzon\Infrastructure\Query\OzonTranslationStore;
+use App\MarketplaceRawFacts\Application\DTO\SourceFactRecord;
+use App\MarketplaceRawFacts\Application\DTO\SourcePeriod;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 use App\Shared\Domain\ValueObject\Money;
-use App\SourceFacts\Application\DTO\SourceFactRecord;
-use App\SourceFacts\Application\DTO\SourcePeriod;
-use App\SourceFacts\Facade\SourceFactsFacadeInterface;
 
 /**
  * Один день кабинета: факты by-day → канон + карантин + итоги дня. Транзакцией владеет
@@ -29,7 +29,7 @@ final readonly class TranslateOzonDayAction
     public const CHANNEL = 'ozon';
 
     public function __construct(
-        private SourceFactsFacadeInterface $sourceFacts,
+        private MarketplaceRawFactsFacadeInterface $sourceFacts,
         private MarketplaceOperationsFacadeInterface $operations,
         private MarketplaceFacade $marketplace,
         private OzonTranslationStore $store,

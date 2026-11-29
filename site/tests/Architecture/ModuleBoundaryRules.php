@@ -39,9 +39,9 @@ final class ModuleBoundaryRules
         'MarketplaceEconomics',
         'MarketplaceOperations',
         'MarketplaceOzon',
+        'MarketplaceRawFacts',
         'MarketplaceWb',
         'Settlement',
-        'SourceFacts',
     ];
 
     /**
@@ -326,7 +326,7 @@ final class ModuleBoundaryRules
     }
 
     /**
-     * `SourceFacts` — приём фактов из сервисов, первый модуль нового контура
+     * `MarketplaceRawFacts` — приём фактов из сервисов, первый модуль нового контура
      * (`docs/tasks/marketplace-profit-pipeline/DATA.md` §4, §6). Он не знает каналов и учёта:
      * ресурс для него — непрозрачная строка, запись источника не разбирается. Единственная
      * внешняя зависимость — шлюз `ServiceGateway` (фасад, типы контракта, исключения).
@@ -334,10 +334,10 @@ final class ModuleBoundaryRules
      * Запрет перечисляет модули, знание которых превратило бы приём в ещё один `Ingestion`:
      * легаси маркетплейсов и учёт. На момент добавления ссылок нет — гейт зелёный с первого дня.
      */
-    public function test_source_facts_knows_neither_channels_nor_accounting(): Rule
+    public function test_marketplace_raw_facts_knows_neither_channels_nor_accounting(): Rule
     {
         return PHPat::rule()
-            ->classes(Selector::inNamespace('App\SourceFacts'))
+            ->classes(Selector::inNamespace('App\MarketplaceRawFacts'))
             ->shouldNot()
             ->dependOn()
             ->classes(
@@ -350,7 +350,7 @@ final class ModuleBoundaryRules
                 Selector::inNamespace('App\Cash'),
             )
             ->because(
-                'SourceFacts хранит записи источника как есть: разбор — в переводчике канала, '
+                'MarketplaceRawFacts хранит записи источника как есть: разбор — в переводчике канала, '
                 .'компанию по подключению определяет фасад ServiceGateway.',
             );
     }
@@ -376,19 +376,19 @@ final class ModuleBoundaryRules
                 Selector::inNamespace('App\MarketplaceAds'),
                 Selector::inNamespace('App\MarketplaceAnalytics'),
                 Selector::inNamespace('App\Ingestion'),
-                Selector::inNamespace('App\SourceFacts'),
+                Selector::inNamespace('App\MarketplaceRawFacts'),
                 Selector::inNamespace('App\Finance'),
                 Selector::inNamespace('App\Cash'),
             )
             ->because(
                 'канон одинаков для всех каналов: правила Ozon и WB — в переводчиках, '
-                .'статьи ОПиУ — в проекции, исходные записи — в SourceFacts.',
+                .'статьи ОПиУ — в проекции, исходные записи — в MarketplaceRawFacts.',
             );
     }
 
     /**
      * `MarketplaceOzon` — переводчик Ozon нового контура (`DATA.md` §4, §6): факты читает через фасад
-     * `SourceFacts`, пишет только через фасад канона, листинги — через фасад `Marketplace`, ИИ — через
+     * `MarketplaceRawFacts`, пишет только через фасад канона, листинги — через фасад `Marketplace`, ИИ — через
      * фасад `ServiceGateway`. Легаси
      * маркетплейсов (`Ingestion`, `MarketplaceAds`, внутренности `Marketplace`), WB и учёт ему
      * недоступны: иначе переводчик снова срастается со старым разбором.
@@ -411,13 +411,13 @@ final class ModuleBoundaryRules
             )
             ->excluding(Selector::inNamespace('App\Marketplace\Facade'))
             ->because(
-                'переводчик Ozon знает только фасады: факты — SourceFacts, канон — MarketplaceOperations, '
+                'переводчик Ozon знает только фасады: факты — MarketplaceRawFacts, канон — MarketplaceOperations, '
                 .'листинги — Marketplace\\Facade; разбор легаси и учёт ему не нужны.',
             );
     }
 
     /**
-     * `MarketplaceFunnel` — таблица воронки продаж: факты берёт только из фасада `SourceFacts`;
+     * `MarketplaceFunnel` — таблица воронки продаж: факты берёт только из фасада `MarketplaceRawFacts`;
      * переводчики денег, канон, легаси и учёт ему недоступны.
      */
     public function test_marketplace_funnel_stays_out_of_money_and_legacy(): Rule
@@ -438,12 +438,12 @@ final class ModuleBoundaryRules
                 Selector::inNamespace('App\Cash'),
             )
             ->excluding(Selector::inNamespace('App\Marketplace\Facade'))
-            ->because('воронка — не деньги: в экономику и ОПиУ она не подмешивается, факты приходят из SourceFacts, названия товаров — из Marketplace\\Facade.');
+            ->because('воронка — не деньги: в экономику и ОПиУ она не подмешивается, факты приходят из MarketplaceRawFacts, названия товаров — из Marketplace\\Facade.');
     }
 
     /**
      * `MarketplaceWb` — переводчик WB нового контура (этап 8.3): как `MarketplaceOzon` — только фасады
-     * `SourceFacts`, канона и `Marketplace`; переводчик Ozon, легаси WB и учёт ему недоступны.
+     * `MarketplaceRawFacts`, канона и `Marketplace`; переводчик Ozon, легаси WB и учёт ему недоступны.
      */
     public function test_marketplace_wb_uses_only_facades(): Rule
     {
@@ -463,7 +463,7 @@ final class ModuleBoundaryRules
             )
             ->excluding(Selector::inNamespace('App\Marketplace\Facade'))
             ->because(
-                'переводчик WB знает только фасады: факты — SourceFacts, канон — MarketplaceOperations, '
+                'переводчик WB знает только фасады: факты — MarketplaceRawFacts, канон — MarketplaceOperations, '
                 .'листинги — Marketplace\\Facade; переводчик Ozon и разбор легаси WB ему не нужны.',
             );
     }
@@ -483,7 +483,7 @@ final class ModuleBoundaryRules
             ->classes(
                 Selector::inNamespace('App\MarketplaceOzon'),
                 Selector::inNamespace('App\MarketplaceWb'),
-                Selector::inNamespace('App\SourceFacts'),
+                Selector::inNamespace('App\MarketplaceRawFacts'),
                 Selector::inNamespace('App\Marketplace'),
                 Selector::inNamespace('App\MarketplaceAds'),
                 Selector::inNamespace('App\MarketplaceAnalytics'),
@@ -516,7 +516,7 @@ final class ModuleBoundaryRules
             ->shouldNot()
             ->dependOn()
             ->classes(
-                Selector::inNamespace('App\SourceFacts'),
+                Selector::inNamespace('App\MarketplaceRawFacts'),
                 Selector::inNamespace('App\MarketplaceOzon'),
                 Selector::inNamespace('App\MarketplaceWb'),
                 Selector::inNamespace('App\MarketplaceOperations'),
@@ -529,8 +529,8 @@ final class ModuleBoundaryRules
                 Selector::inNamespace('App\Cash'),
             )
             ->excluding(
-                Selector::inNamespace('App\SourceFacts\Facade'),
-                Selector::inNamespace('App\SourceFacts\Application\DTO'),
+                Selector::inNamespace('App\MarketplaceRawFacts\Facade'),
+                Selector::inNamespace('App\MarketplaceRawFacts\Application\DTO'),
                 Selector::inNamespace('App\MarketplaceOzon\Facade'),
                 Selector::inNamespace('App\MarketplaceOzon\Application\DTO'),
                 Selector::inNamespace('App\MarketplaceWb\Facade'),
@@ -554,7 +554,7 @@ final class ModuleBoundaryRules
             ->shouldNot()
             ->dependOn()
             ->classes(
-                Selector::inNamespace('App\SourceFacts'),
+                Selector::inNamespace('App\MarketplaceRawFacts'),
                 Selector::inNamespace('App\MarketplaceOzon'),
                 Selector::inNamespace('App\MarketplaceWb'),
                 Selector::inNamespace('App\MarketplaceEconomics'),
@@ -583,7 +583,7 @@ final class ModuleBoundaryRules
     {
         return PHPat::rule()
             ->classes(
-                Selector::inNamespace('App\SourceFacts'),
+                Selector::inNamespace('App\MarketplaceRawFacts'),
                 Selector::inNamespace('App\MarketplaceOperations'),
                 Selector::inNamespace('App\MarketplaceOzon'),
                 Selector::inNamespace('App\MarketplaceWb'),

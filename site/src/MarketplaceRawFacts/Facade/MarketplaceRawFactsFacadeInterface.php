@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace App\SourceFacts\Facade;
+namespace App\MarketplaceRawFacts\Facade;
 
-use App\SourceFacts\Application\DTO\SourceFactRecord;
-use App\SourceFacts\Application\DTO\SourcePeriod;
+use App\MarketplaceRawFacts\Application\DTO\SourceFactRecord;
+use App\MarketplaceRawFacts\Application\DTO\SourcePeriod;
 
 /**
  * Чтение принятых фактов — для переводчиков каналов. Только чтение, транзакции не нужны.
  */
-interface SourceFactsFacadeInterface
+interface MarketplaceRawFactsFacadeInterface
 {
     /**
      * Периоды ресурса с текущей ревизией: все компании (переводчик, гейт) или одна (экран качества).

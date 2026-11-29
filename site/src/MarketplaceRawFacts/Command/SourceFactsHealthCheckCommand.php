@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace App\SourceFacts\Command;
+namespace App\MarketplaceRawFacts\Command;
 
-use App\SourceFacts\Infrastructure\Query\SourceFactStore;
+use App\MarketplaceRawFacts\Infrastructure\Query\SourceFactStore;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Attribute\AsCommand;

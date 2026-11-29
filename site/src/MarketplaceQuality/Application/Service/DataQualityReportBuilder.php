@@ -10,12 +10,12 @@ use App\MarketplaceOzon\Facade\MarketplaceOzonFacadeInterface;
 use App\MarketplaceQuality\Application\DTO\CabinetQuality;
 use App\MarketplaceQuality\Application\DTO\DataQualityReport;
 use App\MarketplaceQuality\Application\DTO\QualityProblem;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 use App\MarketplaceWb\Facade\MarketplaceWbFacadeInterface;
-use App\SourceFacts\Facade\SourceFactsFacadeInterface;
 
 /**
  * R10 (`stages/stage-7.md` §7.3, `stage-8.md` §8.5): звенья «факты → перевод → канон → витрина» компании по
- * дням и каналам. Факты считаются по переводчику (`total`), потому что `SourceFacts` payload не читает. Факты WB —
+ * дням и каналам. Факты считаются по переводчику (`total`), потому что `MarketplaceRawFacts` payload не читает. Факты WB —
  * отчёт о продажах: реклама без отчёта дня в перевод не идёт. Кабинет (`connection_ref`) принадлежит одному каналу.
  */
 final readonly class DataQualityReportBuilder
@@ -24,7 +24,7 @@ final readonly class DataQualityReportBuilder
     private const RESOURCES = ['ozon' => 'ozon.finance.accrual-by-day', 'wildberries' => 'wb.finance.sales-report.daily'];
 
     public function __construct(
-        private SourceFactsFacadeInterface $sourceFacts,
+        private MarketplaceRawFactsFacadeInterface $sourceFacts,
         private MarketplaceOzonFacadeInterface $ozon,
         private MarketplaceWbFacadeInterface $wb,
         private MarketplaceOperationsFacadeInterface $operations,

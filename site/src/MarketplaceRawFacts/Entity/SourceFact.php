@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\SourceFacts\Entity;
+namespace App\MarketplaceRawFacts\Entity;
 
 use Doctrine\ORM\Mapping as ORM;
 
