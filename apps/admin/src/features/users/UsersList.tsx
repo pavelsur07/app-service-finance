@@ -192,20 +192,37 @@ function UsersTable({
 }: UsersListProps) {
   const [menu, setMenu] = useState<string | null>(null);
   return (
-    <Table caption="Зарегистрированные пользователи" aria-busy={loading}>
-      <thead>
+    <Table
+      caption="Зарегистрированные пользователи"
+      aria-busy={loading}
+      className="users-table"
+    >
+      <thead className="whitespace-nowrap">
         <tr>
-          <th scope="col" className="pl-5">
+          <th scope="col" className="w-1/4 pl-5">
             Пользователь
           </th>
-          <th scope="col">Кабинет</th>
-          <th scope="col">Тариф</th>
-          <th scope="col">ИИ</th>
-          <th scope="col">Роль</th>
-          <th scope="col" aria-sort="descending" data-align="right">
+          <th scope="col" className="w-1/6">
+            Кабинет
+          </th>
+          <th scope="col" className="w-px">
+            Тариф
+          </th>
+          <th scope="col" className="w-px">
+            ИИ
+          </th>
+          <th scope="col" className="w-px">
+            Роль
+          </th>
+          <th
+            scope="col"
+            className="w-px"
+            aria-sort="descending"
+            data-align="right"
+          >
             Регистрация <span aria-hidden="true">↓</span>
           </th>
-          <th scope="col">
+          <th scope="col" className="w-px">
             <span className="sr-only">Действия</span>
           </th>
         </tr>
@@ -269,19 +286,20 @@ function UsersTable({
               }}
             >
               <td className="pl-5">
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2.5 [contain:inline-size]">
                   <UserAvatar email={row.email} />
-                  <div className="min-w-0">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
                     <button
                       type="button"
                       data-user-email
-                      className="ds-link ds-link-inline font-bold wrap-anywhere"
+                      className="ds-link ds-link-inline min-w-0 max-w-full text-left font-bold"
+                      title={row.email}
                       onClick={(event) => onOpen(row.id, event.currentTarget)}
                     >
-                      {row.email}
+                      <span className="block truncate">{row.email}</span>
                     </button>
                     {(row.is_me || row.is_new) && (
-                      <span className="ml-1 inline-flex gap-1">
+                      <span className="inline-flex shrink-0 gap-1 whitespace-nowrap">
                         {row.is_me && <Chip>вы</Chip>}
                         {row.is_new && (
                           <Chip className="bg-success-bg text-success-text">
@@ -296,28 +314,33 @@ function UsersTable({
               <td>
                 {row.first_cabinet ? (
                   <>
-                    <span className="font-semibold">
+                    <div
+                      className="truncate font-semibold [contain:inline-size]"
+                      title={row.first_cabinet.name}
+                    >
                       {row.first_cabinet.name}
-                    </span>
+                    </div>
                     {row.first_cabinet.inn && (
-                      <div className="font-mono text-xs text-fg-muted">
+                      <div className="font-mono text-xs whitespace-nowrap text-fg-muted">
                         ИНН {row.first_cabinet.inn}
                       </div>
                     )}
                     {row.cabinets_total > 1 && (
-                      <div className="text-xs text-fg-secondary">
+                      <div className="text-xs whitespace-nowrap text-fg-secondary">
                         и ещё {cabinetCount(row.cabinets_total - 1)}
                       </div>
                     )}
                   </>
                 ) : (
-                  <span className="text-fg-muted">Без кабинета</span>
+                  <span className="whitespace-nowrap text-fg-muted">
+                    Без кабинета
+                  </span>
                 )}
               </td>
               <td>
-                <TariffStatus {...row.tariff_summary} />
+                <TariffStatus {...row.tariff_summary} compact />
               </td>
-              <td>
+              <td className="whitespace-nowrap max-[90rem]:text-sm">
                 <AiStatus state={row.ai_summary.state} count={row.ai_summary} />
               </td>
               <td
@@ -325,7 +348,9 @@ function UsersTable({
                   row.role_label === 'Без роли' ? 'text-fg-muted' : undefined
                 }
               >
-                {row.role_label}
+                <div className="w-max max-w-40 wrap-break-word max-[90rem]:max-w-34 max-[90rem]:text-sm">
+                  {row.role_label}
+                </div>
               </td>
               <td data-align="right" className="whitespace-nowrap">
                 {formatDate(row.created_at.slice(0, 10))}

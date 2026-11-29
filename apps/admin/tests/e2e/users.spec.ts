@@ -297,6 +297,147 @@ test.describe('Users, desktop 1440', () => {
     await expect(page).toHaveURL(/user=new/);
   });
 
+  test('keeps compact columns legible alongside long user and cabinet names', async ({
+    page,
+  }, testInfo) => {
+    const longEmail = `lead@${'regional-finance-team-subdomain.'.repeat(5)}example.test`;
+    const longCabinet = `ООО «${'Региональное управление продаж '.repeat(6).trim()}»`;
+    const adminRow: UserRow = {
+      ...row,
+      id: 'long-identity',
+      email: longEmail,
+      first_cabinet: { ...company, name: longCabinet },
+      ai_summary: { state: 'exhausted', on: 1, total: 1 },
+      roles: ['ROLE_SUPER_ADMIN'],
+      role_label: 'Супер-администратор',
+    };
+    const serviceOffRow: UserRow = {
+      ...row,
+      id: 'service-off',
+      email: 'regional-support@example.test',
+      tariff_summary: {
+        status: 'active',
+        label: 'Расширенный тариф для группы компаний · до 10.12.2026',
+      },
+      ai_summary: { state: 'service_off', on: 1, total: 1 },
+      role_label: 'ROLE_FINANCE_REGIONAL_SUPERVISOR_EXTERNAL',
+    };
+    await page.route(
+      (url) => url.pathname === '/api/admin/v1/users',
+      (route) =>
+        route.fulfill({
+          json: { ...list, data: [row, adminRow, serviceOffRow] },
+        }),
+    );
+    await page.route(
+      (url) => url.pathname === `/api/admin/v1/users/${adminRow.id}`,
+      (route) =>
+        route.fulfill({
+          json: {
+            ...details,
+            id: adminRow.id,
+            email: longEmail,
+            roles: adminRow.roles,
+            role_label: adminRow.role_label,
+            cabinets: [{ ...details.cabinets[0], name: longCabinet }],
+          },
+        }),
+    );
+    await page.goto('/users');
+    const table = page.getByRole('table', {
+      name: 'Зарегистрированные пользователи',
+    });
+    const email = page.getByRole('button', { name: longEmail, exact: true });
+    await expect(email).toBeVisible();
+    await expect(email).toHaveAttribute('title', longEmail);
+    const cabinetName = table.getByText(longCabinet, { exact: true });
+    await expect(cabinetName).toHaveAttribute('title', longCabinet);
+    const actions = table.getByRole('button', {
+      name: `Действия: ${longEmail}`,
+    });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+    for (const width of [1280, 1360, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.screenshot({
+        path: testInfo.outputPath(`columns-${width}.png`),
+      });
+      const overflow = await table.evaluate(
+        (node) =>
+          (node.parentElement?.scrollWidth ?? 0) -
+          (node.parentElement?.clientWidth ?? 0),
+      );
+      expect
+        .soft(overflow, `table overflow at ${width}px`)
+        .toBeLessThanOrEqual(1);
+      await expect(actions).toBeInViewport({ ratio: 1 });
+      await expect(cabinetName).toBeInViewport({ ratio: 1 });
+
+      const firstEmail = page.getByRole('button', {
+        name: accounts.target.email,
+        exact: true,
+      });
+      const firstRow = table.getByRole('row').filter({ has: firstEmail });
+      const secondRow = table.getByRole('row').filter({ has: email });
+      expect
+        .soft((await firstEmail.boundingBox())?.width ?? 0)
+        .toBeGreaterThan(50);
+      expect.soft((await email.boundingBox())?.width ?? 0).toBeGreaterThan(50);
+      for (const text of [
+        serviceOffRow.tariff_summary.label,
+        serviceOffRow.role_label,
+      ]) {
+        const visible = await table
+          .getByText(text, { exact: true })
+          .evaluate(
+            (label) =>
+              label.scrollWidth <= label.clientWidth + 1 &&
+              label.scrollHeight <= label.clientHeight + 1,
+          );
+        expect.soft(visible, `${text} at ${width}px`).toBe(true);
+      }
+      const labels = [
+        firstRow.getByText(row.tariff_summary.label, { exact: true }),
+        secondRow.getByText('Лимит исчерпан', { exact: true }),
+        table.getByText('Вкл · сервис выключен', { exact: true }),
+        secondRow.getByText(adminRow.role_label, { exact: true }),
+        secondRow.getByText('22.11.2026', { exact: true }),
+        table.getByRole('columnheader', { name: 'Регистрация' }),
+      ];
+      for (const label of labels) {
+        const fits = await label.evaluate((element) => {
+          const text = Array.from(element.childNodes).find(
+            (node) =>
+              node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
+          );
+          if (!text) return false;
+          const range = document.createRange();
+          range.selectNode(text);
+          return (
+            range.getClientRects().length === 1 &&
+            element.scrollWidth <= element.clientWidth + 1
+          );
+        });
+        expect
+          .soft(fits, `${await label.innerText()} at ${width}px`)
+          .toBe(true);
+      }
+    }
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await actions.press('ArrowDown');
+    const openCard = page.getByRole('menuitem', { name: 'Открыть карточку' });
+    await expect(openCard).toBeFocused();
+    await expect(openCard).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(actions).toBeFocused();
+    await actions.press('ArrowDown');
+    await openCard.press('Enter');
+    await expect(
+      page.getByRole('dialog').getByRole('heading', { name: longCabinet }),
+    ).toBeVisible();
+  });
+
   test('text contrast on the users screen', async ({ page }) => {
     await page.goto('/users');
     await expect(
