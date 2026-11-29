@@ -9,6 +9,7 @@ use App\Marketplace\Enum\MarketplaceType;
 use App\Marketplace\Facade\MarketplaceFacade;
 use App\MarketplaceRawFacts\Application\Action\PullSourceFactsAction;
 use App\MarketplaceRawFacts\Command\SourceFactsHealthCheckCommand;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacade;
 use App\MarketplaceRawFacts\Infrastructure\Query\SourceFactStore;
 use App\ServiceGateway\Exception\ContractViolationException;
 use App\ServiceGateway\Exception\ServiceUnavailableException;
@@ -228,6 +229,42 @@ final class PullSourceFactsActionTest extends IntegrationTestCase
         self::assertSame(Command::FAILURE, $gate->execute([]));
         self::assertStringContainsString('0 quarantined, 1 stale streams', $gate->getDisplay());
         self::assertSame([$this->companyId], $this->errors()[0]->context['companyIds']);
+    }
+
+    public function testPullsOzonReferenceSnapshotWithoutMarkingUnchangedDictionaryStale(): void
+    {
+        $service = new FakeSourceFactsClient('ozon-fetcher', 'ozon.finance.accrual-types');
+        $batch = $service->enqueue($this->connectionRef, 'ref', 1, [[['ozon:accrual-types:139', ['id' => 139, 'name' => 'PenaltyFeeShipmentTimeExceeded', 'description' => 'Сбор за увеличенное время на отгрузку']]]]);
+
+        self::assertSame(1, ($this->action([$service]))()->applied);
+        self::assertSame([$batch], $service->acked);
+        $this->clock->modify('+37 hours');
+        self::assertSame([], $this->store()->health($this->clock->now()->modify('-36 hours'))['staleStreams']);
+    }
+
+    public function testDelayedReferenceFromAnotherCabinetDoesNotReplaceNewerSnapshot(): void
+    {
+        $owner = UserBuilder::aUser()->withEmail('second-reference@example.test')->build();
+        $company = CompanyBuilder::aCompany()->withOwner($owner)->build();
+        $connection = new MarketplaceConnection(Uuid::uuid7()->toString(), $company, MarketplaceType::OZON);
+        $connection->setClientId('second-client');
+        $connection->setApiKey('test-key');
+        $this->em->persist($owner);
+        $this->em->persist($company);
+        $this->em->persist($connection);
+        $this->em->flush();
+
+        $resource = 'ozon.finance.accrual-types';
+        $service = new FakeSourceFactsClient('ozon-fetcher', $resource);
+        $action = $this->action([$service]);
+        $service->enqueue($connection->getId(), 'ref', 1, [[['fee', ['description' => 'Текущее описание']]]], new \DateTimeImmutable('2026-11-12T03:00:00.999999+03:00'));
+        self::assertSame(1, $action()->applied);
+        $this->clock->modify('+1 minute');
+        $service->enqueue($this->connectionRef, 'ref', 42, [[['fee', ['description' => 'Старое описание']]]], new \DateTimeImmutable('2026-11-12T00:00:00.100000Z'));
+        self::assertSame(1, $action()->applied);
+
+        $facts = (new MarketplaceRawFactsFacade($this->connection))->latestReferenceFacts($resource);
+        self::assertSame('Текущее описание', $facts[0]->payload['description']);
     }
 
     /** @param list<FakeSourceFactsClient> $extra */

@@ -38,11 +38,11 @@ final class FakeSourceFactsClient implements SourceFactsClientInterface
     /**
      * @param list<list<array{string, array<string, mixed>}>> $pages страницы записей [source_key, payload]
      */
-    public function enqueue(string $connectionRef, string $period, int $revision, array $pages): string
+    public function enqueue(string $connectionRef, string $period, int $revision, array $pages, ?\DateTimeImmutable $publishedAt = null): string
     {
         $batchId = sprintf('%s:%s:%s:r%d', $connectionRef, $this->resource, $period, $revision);
         $this->queue[$batchId] = [
-            'batch' => new SourceFactBatch($this->service, $batchId, $connectionRef, null, $this->resource, $period, $revision, str_repeat('a', 64), \count($pages)),
+            'batch' => new SourceFactBatch($this->service, $batchId, $connectionRef, null, $this->resource, $period, $revision, str_repeat('a', 64), \count($pages), $publishedAt),
             'pages' => $pages,
         ];
 

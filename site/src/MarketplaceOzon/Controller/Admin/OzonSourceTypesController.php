@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\MarketplaceOzon\Controller\Admin;
 
 use App\MarketplaceOperations\Enum\OperationKind;
+use App\MarketplaceOzon\Application\Service\OzonAccrualTypeDictionary;
 use App\MarketplaceOzon\Infrastructure\Query\OzonTranslationStore;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
@@ -19,6 +20,7 @@ final class OzonSourceTypesController extends AbstractController
 {
     public function __construct(
         private readonly OzonTranslationStore $store,
+        private readonly OzonAccrualTypeDictionary $dictionary,
     ) {
     }
 
@@ -26,7 +28,7 @@ final class OzonSourceTypesController extends AbstractController
     public function __invoke(): Response
     {
         return $this->render('admin/marketplace_ozon/source_types.html.twig', [
-            'pending' => $this->store->pendingForReview(),
+            'pending' => $this->store->pendingForReview($this->dictionary->names()),
             'kinds' => OperationKind::cases(),
         ]);
     }

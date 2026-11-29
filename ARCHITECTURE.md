@@ -548,7 +548,7 @@
 (`WB_FETCHER_BASE_URL`/`_API_TOKEN`). Клиент без базового URL в `sources()` не попадает.
 
 - `SourceFactsGatewayFacadeInterface`: `sources()` (сервис → публикуемые ресурсы:
-  `ozon.finance.accrual-by-day`, `ozon.ads.statistics`, `ozon.analytics.funnel`, `wb.finance.sales-report.daily`,
+  `ozon.finance.accrual-by-day`, `ozon.finance.accrual-types`, `ozon.ads.statistics`, `ozon.analytics.funnel`, `wb.finance.sales-report.daily`,
   `wb.ads.daily`, `wb.analytics.funnel`), `batches()`, `page()`, `ack()`. Данных не меняет и не коммитит.
 - Компанию пачки определяет фасад по `connection_ref` из активных подключений
   (`getActiveOzonSellerConnections()` ∪ `getActiveWbSellerConnections()`); подключения нет — `companyId = null`.
@@ -568,7 +568,7 @@
 
 | Таблица | Что | Ключ |
 |---|---|---|
-| `sf_batch` | журнал пачек сервиса: `applied` / `superseded` / `quarantined` (+ `reason`, `attempts`) | unique `(service, batch_id)` |
+| `sf_batch` | журнал пачек сервиса: `applied` / `superseded` / `quarantined` (+ `reason`, `attempts`). У применённой пачки `ref` в `details` хранится время публикации источником в UTC с дробной частью | unique `(service, batch_id)` |
 | `sf_period` | текущая ревизия периода кабинета, `fact_count` | unique `(company_id, connection_ref, resource_type, period_key)` |
 | `sf_fact` | версии записей: `source_key`, `payload_hash`, `payload` jsonb, `first_revision`, `last_seen_revision` | unique по периоду + `(source_key, payload_hash)` |
 
@@ -587,10 +587,11 @@
 - Приём охватывает все действительные подключения, без rollout-списка компаний.
 
 - Гейт `app:source-facts:health-check` (cron 09:10 МСК): пачки в карантине или поток
-  (кабинет × ресурс) без применённых пачек дольше 36 ч — `error`, exit 1.
+  (кабинет × ресурс) без применённых пачек дольше 36 ч — `error`, exit 1. Период `ref` обновляется при изменении содержимого и исключён из проверки свежести.
 - `MarketplaceRawFactsFacadeInterface` (только чтение, для переводчиков каналов): `periods(resourceType,
   ?companyId)` — периоды с текущей ревизией, всех компаний (переводчик, гейт) или одной (экран R10); `activeFacts(companyId, connectionRef, resourceType,
-  periodKey)` — действующие записи периода (`SourceFactRecord`: `source_key`, `payload`). Модуль в
+  periodKey)` — действующие записи периода (`SourceFactRecord`: `source_key`, `payload`), а
+  `latestReferenceFacts(resourceType)` — записи непустого общего справочника (`ref`) с самым поздним `created_at` источника. Выбор снимка и чтение его записей выполняются одним запросом. Модуль в
   `MODULES_WITH_FACADE`: внутренние слои закрыты.
 
 ### MarketplaceOperations: канон операций маркетплейсов
@@ -643,7 +644,8 @@
 
 - Коды: `ozon:field:{sale_amount|bonus|coinvestment|sale_commission}` (вид задаёт переводчик:
   `sale`/`return` по знаку, `spp`, `coinvestment`, `commission`), `ozon:service:{type_id}` (вид —
-  `moz_source_type`, иначе `OzonAccrualTypeSeed`), `ozon:unexplained` — остаток, который разбор не
+  `moz_source_type`, для кода без записи применяется `OzonAccrualTypeSeed`). Существующий `pending`
+  ждёт подтверждения даже при добавлении вида в коде. `ozon:unexplained` — остаток, который разбор не
   объяснил (всегда карантин). `bonus` и `coinvestment` — справочно, в итог дня не входят.
 - `app:marketplace-ozon:translate` (cron `*/15`, со сдвигом 5 мин после приёма фактов; `--relink` раз
   в сутки) — точка входа и владелец транзакций: день — одна транзакция, `TranslateOzonDayAction` →
@@ -661,14 +663,18 @@
   рублях); последний день фактов кабинета старше D−2 — `error`, exit 1.
 - `MarketplaceOzonFacadeInterface::dayStates(companyId, from, to): list<OzonDayState>` — переведённые дни
   (ревизия, актуальность правил, `total` / `canon` / `quarantine`) для экрана R10. Только чтение.
-- Новый код без вида: в конце прогона перевода `RequestOzonSourceTypeDraftsAction` ставит задачу ИИ
-  `marketplace_source_type_draft` (ai-task v1.3) от `PLATFORM_COMPANY_ID`: данные общие, подключение
-  компаний к ИИ не учитывается; номер задачи — в `ai_draft` до постановки, ключ повтора — сам код;
-  сервис выключен или недоступен — запрос не ставится и повторяется следующим прогоном. Ответ принимает
-  `OzonSourceTypeDraftConsumer` (внутри транзакции импорта ServiceGateway).
+- `OzonAccrualTypeDictionary` читает справочник `ozon.finance.accrual-types` через `SourceFacts`, используя
+  описание Ozon и его техническое имя как запасное название. Для известных кодов до поступления снимка
+  доступно встроенное название. В конце прогона `RequestOzonSourceTypeDraftsAction` создаёт задачу
+  `marketplace_source_type_draft` (ai-task v1.3) от `PLATFORM_COMPANY_ID` для кода с названием и без вида.
+  Код с готовым видом в `OzonAccrualTypeSeed` ожидает подтверждения без запроса ИИ.
+  При новом названии создаётся новая задача, повтор отправки использует ключ сохранённой задачи.
+  `OzonSourceTypeDraftConsumer` применяет ответ только для текущего ожидающего `task_id`, пока код не подтверждён.
 - Решение — администратор платформы на `/admin/marketplace/ozon-source-types` (`ROLE_ADMIN`, вне карты
   модулей компании): вид из `OperationKind`, название; `ConfirmOzonSourceTypeAction` — один `UPDATE` только
-  для кода без решения. Дни карантина с этим кодом переводит следующий прогон.
+  для кода без решения. Форма показывает официальное название и отдаёт приоритет встроенному виду;
+  черновик относится только к текущему названию. Если названия ещё нет, экран показывает ожидание
+  описания Ozon. Дни карантина с подтверждённым кодом переводит следующий прогон.
 
 ### MarketplaceWb: переводчик WB
 
@@ -6122,6 +6128,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.264 | 2026-11-29 | MarketplaceOzon читает актуальный справочник Ozon из `MarketplaceRawFactsFacadeInterface::latestReferenceFacts`, `ozon-fetcher` публикует `ozon.finance.accrual-types`. Черновик обновляется по изменению названия, ответ применяется только к текущей задаче. |
 | 2.263 | 2026-11-29 | Модуль `SourceFacts` переименован в `MarketplaceRawFacts` (namespace, фасад `MarketplaceRawFactsFacadeInterface`, гейт `test_marketplace_raw_facts_knows_neither_channels_nor_accounting`); таблицы `sf_*`, команды `app:source-facts:*` и контракт `/internal/source-facts` не менялись |
 | 2.262 | 2026-11-29 | Таблица модулей: добавлены восемь модулей нового контура маркетплейсов; `MarketplaceEconomics`, `MarketplaceOzon`, `MarketplaceWb` — под общим правилом закрытых слоёв (`ModuleBoundaryRules::MODULES_WITH_FACADE`) |
 | 2.261 | 2026-11-28 | MoySklad: вкладка «Склады» — одна форма на таблицу (`moysklad_store_balance_links`, `SaveStoreBalanceLinksAction`, `SaveStoreBalanceLinkAction(expected)`), вкладки и подстановка уверенных предложений; удалены `moysklad_store_balance_link`, `moysklad_store_accept_suggestions`, `AcceptStoreAccountSuggestionsAction` |

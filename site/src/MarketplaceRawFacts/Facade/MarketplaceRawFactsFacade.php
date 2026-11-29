@@ -47,6 +47,40 @@ final readonly class MarketplaceRawFactsFacade implements MarketplaceRawFactsFac
             ['company' => $companyId, 'connection' => $connectionRef, 'resource' => $resourceType, 'period' => $periodKey],
         );
 
+        return self::records($rows);
+    }
+
+    /** @companyScopeExempt только общие справочники источников */
+    public function latestReferenceFacts(string $resourceType): array
+    {
+        $rows = $this->connection->fetchAllAssociative(
+            "WITH snapshot AS (
+                 SELECT p.company_id, p.connection_ref, p.resource_type, p.period_key, p.current_revision
+                 FROM sf_period p
+                 LEFT JOIN sf_batch b ON b.company_id = p.company_id AND b.connection_ref = p.connection_ref
+                      AND b.resource_type = p.resource_type AND b.period_key = p.period_key
+                      AND b.revision = p.current_revision AND b.status = 'applied'
+                 WHERE p.resource_type = :resource AND p.period_key = 'ref' AND p.fact_count > 0
+                 ORDER BY b.details COLLATE \"C\" DESC NULLS LAST, p.updated_at DESC, p.company_id, p.connection_ref LIMIT 1
+             )
+             SELECT f.source_key, f.payload::text AS payload FROM sf_fact f
+             JOIN snapshot s ON s.company_id = f.company_id AND s.connection_ref = f.connection_ref
+                  AND s.resource_type = f.resource_type AND s.period_key = f.period_key
+             WHERE f.first_revision <= s.current_revision AND f.last_seen_revision >= s.current_revision
+             ORDER BY f.source_key",
+            ['resource' => $resourceType],
+        );
+
+        return self::records($rows);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $rows
+     *
+     * @return list<SourceFactRecord>
+     */
+    private static function records(array $rows): array
+    {
         return array_map(
             static function (array $row): SourceFactRecord {
                 $payload = json_decode((string) $row['payload'], true, 512, \JSON_THROW_ON_ERROR | \JSON_BIGINT_AS_STRING);

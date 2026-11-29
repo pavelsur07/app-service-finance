@@ -7,6 +7,7 @@ namespace App\Tests\Integration\MarketplaceOzon;
 use App\Company\Entity\Company;
 use App\Marketplace\Enum\MarketplaceType;
 use App\MarketplaceOperations\Facade\MarketplaceOperationsFacadeInterface;
+use App\MarketplaceOzon\Application\Action\ConfirmOzonSourceTypeAction;
 use App\MarketplaceOzon\Command\OzonTranslationHealthCheckCommand;
 use App\MarketplaceOzon\Command\TranslateOzonAccrualsCommand;
 use App\MarketplaceOzon\Infrastructure\Query\OzonTranslationStore;
@@ -89,6 +90,27 @@ final class TranslateOzonAccrualsCommandTest extends IntegrationTestCase
             ['mp_other_deductions', 'ozon:service:139', -2550],
             ['mp_other_deductions', 'ozon:service:139', 500],
         ], $operations);
+        self::assertSame(0, $this->rows('moz_quarantine'));
+    }
+
+    public function testExistingPendingShipmentTimeFeeWaitsForAdminDespiteKnownDefault(): void
+    {
+        $this->connection->executeStatement(
+            "INSERT INTO moz_source_type (source_type, name, status, first_seen_at)
+             VALUES ('ozon:service:139', 'Тип Ozon 139', 'pending', now())",
+        );
+        $this->facts(1, [$this->fee(1, 139, '-25.50')]);
+
+        $this->translate();
+        self::assertSame(0, $this->rows('mo_operation'));
+        self::assertSame(1, $this->rows('moz_quarantine'));
+
+        /** @var ConfirmOzonSourceTypeAction $confirm */
+        $confirm = self::getContainer()->get(ConfirmOzonSourceTypeAction::class);
+        ($confirm)('ozon:service:139', 'mp_other_deductions', 'Сбор за увеличенное время на отгрузку', Uuid::uuid7()->toString());
+
+        $this->translate();
+        self::assertSame(1, $this->rows('mo_operation'));
         self::assertSame(0, $this->rows('moz_quarantine'));
     }
 

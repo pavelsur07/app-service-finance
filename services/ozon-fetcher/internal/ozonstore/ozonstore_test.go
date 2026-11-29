@@ -116,6 +116,43 @@ func TestAdsReportInFlight(t *testing.T) {
 	assert.False(t, busy, "другой кабинет не мешает")
 }
 
+func TestAccrualTypesRefreshPublishesExistingRevisionOnlyOnce(t *testing.T) {
+	tasks := testTasks(t)
+	ctx := context.Background()
+	snapshot := spec("ref-a", "ozon.finance.accrual-types", "ref", 5)
+	page := store.RawObject{PageNo: 1, StorageURI: "s3://b/types", SHA256: strings.Repeat("a", 64), SizeBytes: 1, StoredBytes: 1, ContentType: "application/json"}
+	refresh := func(writer *store.Tasks, at time.Time) {
+		t.Helper()
+		snapshot.Refresh, snapshot.RunAt = true, at
+		require.NoError(t, writer.Upsert(ctx, []store.TaskSpec{snapshot}))
+		task, err := writer.ClaimNext(ctx, []string{snapshot.ConnectionRef}, "worker-1", newAttemptID(), "trace-1", at, time.Minute)
+		require.NoError(t, err)
+		require.NoError(t, writer.RecordPage(ctx, task.TaskKey, task.AttemptID, page, ""))
+		revision, err := writer.FinishTask(ctx, task.TaskKey, task.AttemptID, store.Outcome{Status: store.StatusDone, Label: "done", ContentHash: strings.Repeat("b", 64)}, at)
+		require.NoError(t, err)
+		assert.Equal(t, 1, revision, "те же байты сохраняют ревизию")
+	}
+	readBatches := func() []store.FactBatch {
+		t.Helper()
+		batches, err := tasks.NewFactBatches(ctx, snapshot.ResourceType, time.Time{}, "", 10)
+		require.NoError(t, err)
+		return batches
+	}
+
+	refresh(store.NewTasks(tasks.Pool(), store.Options{}), t0)
+	assert.Empty(t, readBatches(), "ревизия загружена до включения публикации")
+	refresh(tasks.Tasks, t0.Add(time.Hour))
+	batches := readBatches()
+	require.Len(t, batches, 1)
+	assert.Equal(t, "ref-a:ozon.finance.accrual-types:ref:r1", batches[0].BatchID)
+	acked, err := tasks.AckFactBatches(ctx, []string{batches[0].BatchID}, t0.Add(time.Hour))
+	require.NoError(t, err)
+	require.EqualValues(t, 1, acked)
+
+	refresh(tasks.Tasks, t0.Add(2*time.Hour))
+	assert.Empty(t, readBatches(), "неизменный справочник сохраняет подтверждение")
+}
+
 // Схема после миграций ozon-fetcher и схема ядра fetchkit совпадают по
 // таблицам и колонкам: код ядра работает на обеих. Индексы различаются только
 // слотом running-задач (у ozon-fetcher — отдельный слот рекламы).

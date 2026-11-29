@@ -170,7 +170,7 @@ func TestSnapshotPublishesOnlySupplies(t *testing.T) {
 }
 
 func TestFactsPublishOnlyListedResources(t *testing.T) {
-	assert.Equal(t, []string{executor.ResourceAccrualByDay, executor.ResourceAdsStatistics, executor.ResourceFunnel}, facts.Resources, "имена ресурсов в пакете facts — те же, что у загрузчика")
+	assert.Equal(t, []string{executor.ResourceAccrualByDay, executor.ResourceAccrualTypes, executor.ResourceAdsStatistics, executor.ResourceFunnel}, facts.Resources, "имена ресурсов в пакете facts — те же, что у загрузчика")
 
 	d := deps(t)
 	var asked []string
@@ -178,6 +178,9 @@ func TestFactsPublishOnlyListedResources(t *testing.T) {
 		Resources: []string{"ozon.orders.fbo"}, // переопределяется белым списком сервиса
 		NewBatches: func(_ context.Context, rt string, _ time.Time, _ string, _ int) ([]store.FactBatch, error) {
 			asked = append(asked, rt)
+			if rt == executor.ResourceAccrualTypes {
+				return []store.FactBatch{{BatchID: "reference-batch", TaskKey: store.TaskKey{ConnectionRef: "ref-a", ResourceType: rt, PeriodKey: executor.PeriodRef}, Revision: 2}}, nil
+			}
 			return nil, nil
 		},
 		Batch: func(context.Context, string) (store.FactBatch, error) {
@@ -196,6 +199,13 @@ func TestFactsPublishOnlyListedResources(t *testing.T) {
 	assert.Equal(t, http.StatusOK, code)
 	assert.Equal(t, "ozon-fetcher", body["service"])
 	assert.Equal(t, []string{"ozon.finance.accrual-by-day"}, asked)
+
+	code, body = do(t, h, "/internal/source-facts?resource_type=ozon.finance.accrual-types", "Bearer "+token)
+	require.Equal(t, http.StatusOK, code)
+	batches := body["batches"].([]any)
+	require.Len(t, batches, 1)
+	assert.Equal(t, "ref", batches[0].(map[string]any)["period_key"])
+	assert.Equal(t, []string{"ozon.finance.accrual-by-day", "ozon.finance.accrual-types"}, asked)
 
 	code, body = do(t, h, "/internal/source-facts?resource_type=ozon.orders.fbo", "Bearer "+token)
 	assert.Equal(t, http.StatusUnprocessableEntity, code)

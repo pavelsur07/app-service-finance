@@ -85,6 +85,10 @@ final readonly class SourceFactStore
      */
     public function journal(SourceFactBatch $batch, string $status, ?string $reason = null, ?string $details = null): bool
     {
+        // Время публикации общего справочника сохраняется в UTC с дробной частью.
+        if (self::STATUS_APPLIED === $status && 'ref' === $batch->periodKey) {
+            $details = $batch->publishedAt?->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z');
+        }
         $attempts = (int) $this->connection->fetchOne(
             'INSERT INTO sf_batch (id, service, batch_id, company_id, connection_ref, resource_type, period_key, revision, content_hash, status, reason, details, attempts, created_at, updated_at)
              VALUES (:id, :service, :batch, :company, :connection, :resource, :period, :revision, :hash, :status, :reason, :details, 1, :now, :now)
@@ -113,6 +117,7 @@ final readonly class SourceFactStore
 
     /**
      * Для гейта: пачки в карантине и потоки (кабинет × ресурс), в которые давно ничего не приходило.
+     * Справочники публикуют новую ревизию только при изменении данных.
      *
      * @companyScopeExempt системный гейт по всем компаниям
      *
@@ -128,10 +133,11 @@ final readonly class SourceFactStore
         /** @var list<array{company_id: string, connection_ref: string, resource_type: string}> $stale */
         $stale = $this->connection->fetchAllAssociative(
             'SELECT company_id, connection_ref, resource_type FROM sf_period
+             WHERE period_key <> :reference
              GROUP BY company_id, connection_ref, resource_type
              HAVING max(updated_at) < :before
              ORDER BY company_id, connection_ref, resource_type',
-            ['before' => $staleBefore->format('Y-m-d H:i:s')],
+            ['before' => $staleBefore->format('Y-m-d H:i:s'), 'reference' => 'ref'],
         );
 
         return ['quarantined' => \count($reasons), 'quarantineReasons' => array_values(array_unique($reasons)), 'staleStreams' => $stale];
