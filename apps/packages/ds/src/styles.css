@@ -18,6 +18,7 @@
   --color-surface-subtle-hover: var(--ds-bg-subtle-hover);
   --color-surface-row-hover: var(--ds-bg-row-hover);
   --color-surface-row-selected: var(--ds-bg-row-selected);
+  --color-surface-dark: var(--ds-bg-dark);
 
   --color-fg-strong: var(--ds-text-strong);
   --color-fg-secondary: var(--ds-text-secondary);

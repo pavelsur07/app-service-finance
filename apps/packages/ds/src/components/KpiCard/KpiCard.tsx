@@ -28,7 +28,7 @@ export function KpiCard({
   return (
     <section
       {...props}
-      className={`flex min-w-0 flex-col gap-1.5 rounded-lg border border-line px-5 py-4 ${hero ? 'bg-primary' : 'bg-surface-card'} ${className}`}
+      className={`flex min-w-0 flex-col gap-1.5 rounded-lg border px-5 py-4 ${hero ? 'border-surface-dark bg-surface-dark' : 'border-line bg-surface-card'} ${className}`}
     >
       <div className="flex items-center justify-between gap-2">
         <h2
