@@ -98,7 +98,7 @@ final class StockReportPageParser
         $offset = is_array($meta) ? ($meta['offset'] ?? null) : null;
         if (!is_array($rows) || !array_is_list($rows) || !is_int($size) || $size < 0 || !is_int($limit) || $limit < 1 || $limit > 1000
             || !is_int($offset) || $offset < 0 || $offset > $size || count($rows) !== max(0, min($limit, $size - $offset))) {
-            throw new StockSyncException('invalid_response', detail: 'page_meta');
+            throw new StockSyncException('invalid_response', detail: sprintf('page_meta s=%s l=%s o=%s r=%s', self::metaValue($size), self::metaValue($limit), self::metaValue($offset), is_array($rows) ? count($rows) : get_debug_type($rows)));
         }
         $costs = [];
         foreach ($rows as $row) {
@@ -118,7 +118,7 @@ final class StockReportPageParser
                 continue; // себестоимость не определена — позиция без цены, склад оценивается неполно
             }
             try {
-                $price = $this->decimal($row['price'], $decimalMarker);
+                $price = $this->decimal($row['price'], $decimalMarker, true); // себестоимость = сумма / количество: float с длинной дробью
             } catch (StockSyncException) {
                 throw new StockSyncException('invalid_response', detail: 'price_format');
             }
@@ -147,17 +147,23 @@ final class StockReportPageParser
         return [$type, strtolower($match[2])];
     }
 
-    private function decimal(mixed $value, string $marker): string
+    private function decimal(mixed $value, string $marker, bool $round = false): string
     {
         if (!is_array($value) || [$marker] !== array_keys($value)
             || !is_string($value[$marker])) {
             throw new StockSyncException('invalid_response');
         }
 
-        return $this->normalizeDecimalLexeme($value[$marker]);
+        return $this->normalizeDecimalLexeme($value[$marker], $round);
     }
 
-    private function normalizeDecimalLexeme(string $lexeme): string
+    private static function metaValue(mixed $value): string
+    {
+        return is_int($value) ? (string) $value : get_debug_type($value);
+    }
+
+    /** @param bool $round больше 10 знаков дроби — округлить половину от нуля, иначе отказ */
+    private function normalizeDecimalLexeme(string $lexeme, bool $round = false): string
     {
         if (1 !== preg_match('/^(?<sign>-?)(?<integer>0|[1-9]\d*)(?:\.(?<fraction>\d+))?(?:[eE](?<exponent>[+-]?\d+))?$/D', $lexeme, $match)) {
             throw new StockSyncException('invalid_response');
@@ -188,7 +194,7 @@ final class StockReportPageParser
             $normalized = $digits.str_repeat('0', -$scale);
         } else {
             $integerLength = max(0, strlen($digits) - $scale);
-            if ($integerLength > 20 || $scale > 10) {
+            if ($integerLength > 20 || ($scale > 10 && !$round)) {
                 throw new StockSyncException('invalid_response');
             }
             if (0 === $integerLength) {
@@ -198,7 +204,14 @@ final class StockReportPageParser
             }
         }
 
-        return '-' === $match['sign'] ? '-'.$normalized : $normalized;
+        $normalized = '-' === $match['sign'] ? '-'.$normalized : $normalized;
+        if ($scale > 10) {
+            $normalized = str_starts_with($normalized, '-') ? bcsub($normalized, '0.00000000005', 10) : bcadd($normalized, '0.00000000005', 10);
+            $normalized = rtrim(rtrim($normalized, '0'), '.');
+            $normalized = '-0' === $normalized ? '0' : $normalized;
+        }
+
+        return $normalized;
     }
 
     /** @param list<string> $tokens */

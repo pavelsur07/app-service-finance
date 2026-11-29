@@ -282,6 +282,18 @@ final class ValueStoreStocksActionTest extends IntegrationTestCase
         self::assertSame(1, $this->counts()['operations']);
     }
 
+    public function testRejectedCostReportKeepsDetailInRun(): void
+    {
+        try {
+            ($this->action([new MockResponse('{"meta":{"size":2,"limit":1000,"offset":0},"rows":[]}')]))(self::COMPANY, self::CONNECTION, self::SNAPSHOT);
+            self::fail('Wrong page must fail the run.');
+        } catch (StockSyncException $error) {
+            self::assertSame('invalid_response', $error->category);
+        }
+        self::assertSame(['failed', 'invalid_response:page_meta s=2 l=1000 o=0 r=0'], array_values($this->connection->fetchAssociative('SELECT status, error_reason FROM moysklad_store_balance_runs WHERE company_id = ?', [self::COMPANY]) ?: []));
+        self::assertSame([], $this->valuations());
+    }
+
     public function testActorWithoutRightsIsSkipped(): void
     {
         $this->enable();
