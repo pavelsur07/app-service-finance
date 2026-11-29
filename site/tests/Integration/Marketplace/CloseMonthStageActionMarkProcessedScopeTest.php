@@ -8,7 +8,9 @@ use App\Company\Entity\Company;
 use App\Finance\Entity\Document;
 use App\Finance\Entity\PLCategory;
 use App\Finance\Enum\PLFlow;
+use App\Marketplace\Application\Action\ApplyDefaultCostMappingAction;
 use App\Marketplace\Application\CloseMonthStageAction;
+use App\Marketplace\Application\Command\ApplyDefaultCostMappingCommand;
 use App\Marketplace\Application\Command\CloseMonthStageCommand;
 use App\Marketplace\Application\Command\PreflightMonthCloseCommand;
 use App\Marketplace\Application\MonthClosePreflightAction;
@@ -22,11 +24,16 @@ use App\Marketplace\Entity\MarketplaceSaleMapping;
 use App\Marketplace\Enum\AmountSource;
 use App\Marketplace\Enum\CloseStage;
 use App\Marketplace\Enum\MarketplaceCostOperationType;
+use App\Marketplace\Enum\MarketplaceRawFormat;
 use App\Marketplace\Enum\MarketplaceType;
 use App\Marketplace\Infrastructure\Query\MarkProcessedQuery;
+use App\Marketplace\Message\ReprocessCostsMessage;
+use App\Marketplace\MessageHandler\ReprocessCostsMessageHandler;
+use App\Marketplace\Ozon\MessageHandler\SyncOzonAccrualByDayHandler;
 use App\Marketplace\Repository\MarketplaceMonthCloseRepository;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
+use App\Tests\Builders\Marketplace\MarketplaceRawDocumentBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
 use Ramsey\Uuid\Uuid;
 
@@ -109,6 +116,73 @@ final class CloseMonthStageActionMarkProcessedScopeTest extends IntegrationTestC
 
         self::assertNotNull($monthClose);
         self::assertTrue($monthClose->isStageLastCloseWasPreliminary(CloseStage::COSTS));
+    }
+
+    public function testOzonShipmentTimeFeeReplayClosesAsNetExpenseWithDefaultMapping(): void
+    {
+        $day = new \DateTimeImmutable('2026-02-10');
+        $rawDoc = MarketplaceRawDocumentBuilder::aDocument()
+            ->forCompany($this->company)
+            ->withDocumentType(SyncOzonAccrualByDayHandler::DOCUMENT_TYPE)
+            ->withApiEndpoint(MarketplaceRawFormat::OZON_ACCRUAL_BY_DAY->value)
+            ->withPeriod($day, $day)
+            ->build();
+        $fee = static fn (int $id, string $amount): array => [
+            'accrual_id' => $id,
+            'date' => $day->format('Y-m-d'),
+            'non_item_fee' => ['type_id' => 139, 'accrued' => ['amount' => $amount, 'currency' => 'RUB']],
+        ];
+        $rawDoc->setRawData([
+            'accruals' => [$fee(1391, '-25.50'), $fee(1392, '5.00')],
+            'service_types' => [139 => 'PenaltyFeeShipmentTimeExceeded'],
+        ]);
+        $this->em->persist($rawDoc);
+
+        $plCategory = $this->createPlCategory('Прочие удержания МП');
+        $plCategory->setCode('OPEX_WH_MP_DEDUCTIONS');
+        $oldCategory = $this->createCostCategory('ozon_unknown_139', 'Неразобранная услуга Ozon');
+        $charge = $this->createCost($oldCategory, '25.50', '2026-02-10');
+        $charge->setRawDocumentId($rawDoc->getId());
+        $charge->setExternalId('ozon-accrual-1391-non-item-type-139');
+        $storno = $this->createCost($oldCategory, '5.00', '2026-02-10');
+        $storno->setRawDocumentId($rawDoc->getId());
+        $storno->setExternalId('ozon-accrual-1392-non-item-type-139');
+        $storno->setOperationType(MarketplaceCostOperationType::STORNO);
+        $this->em->flush();
+
+        /** @var ReprocessCostsMessageHandler $handler */
+        $handler = self::getContainer()->get(ReprocessCostsMessageHandler::class);
+        $message = new ReprocessCostsMessage(self::COMPANY_ID, $rawDoc->getId());
+        $readCosts = fn (): array => $this->connection->fetchAllNumeric(
+            'SELECT c.external_id, t.code, c.operation_type, c.amount
+             FROM marketplace_costs c JOIN marketplace_cost_categories t ON t.id = c.category_id
+             WHERE c.company_id = ? AND c.raw_document_id = ? ORDER BY c.external_id',
+            [self::COMPANY_ID, $rawDoc->getId()],
+        );
+
+        ($handler)($message);
+        $expected = [
+            ['ozon-accrual-1391-non-item-type-139', 'ozon_shipment_time_fee', 'charge', '25.50'],
+            ['ozon-accrual-1392-non-item-type-139', 'ozon_shipment_time_fee', 'storno', '5.00'],
+        ];
+        self::assertSame($expected, $readCosts());
+        ($handler)($message);
+        self::assertSame($expected, $readCosts());
+
+        /** @var ApplyDefaultCostMappingAction $applyMapping */
+        $applyMapping = self::getContainer()->get(ApplyDefaultCostMappingAction::class);
+        ($applyMapping)(new ApplyDefaultCostMappingCommand(self::COMPANY_ID, self::MARKETPLACE_VALUE, self::OWNER_ID, partial: true));
+        $this->closeStage(CloseStage::COSTS, preliminary: true);
+
+        self::assertSame(2, (int) $this->connection->fetchOne(
+            'SELECT COUNT(document_id) FROM marketplace_costs WHERE company_id = ? AND raw_document_id = ?',
+            [self::COMPANY_ID, $rawDoc->getId()],
+        ));
+        self::assertSame('-20.50', $this->connection->fetchOne(
+            'SELECT SUM(o.amount) FROM document_operations o JOIN documents d ON d.id = o.document_id
+             WHERE d.company_id = ? AND o.category_id = ?',
+            [self::COMPANY_ID, $plCategory->getId()],
+        ));
     }
 
     public function testMarkCostsDoesNotMarkRowsWithoutMapping(): void

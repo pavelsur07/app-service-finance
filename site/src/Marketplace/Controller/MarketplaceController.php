@@ -12,6 +12,7 @@ use App\Marketplace\Application\ReprocessMarketplacePeriodAction;
 use App\Marketplace\Application\SyncConnectionAction;
 use App\Marketplace\Entity\MarketplaceConnection;
 use App\Marketplace\Entity\MarketplaceListing;
+use App\Marketplace\Entity\MarketplaceRawDocument;
 use App\Marketplace\Enum\MarketplaceConnectionType;
 use App\Marketplace\Enum\MarketplaceType;
 use App\Marketplace\Infrastructure\Query\RawDocumentsListQuery;
@@ -26,6 +27,7 @@ use App\Marketplace\Ozon\Exception\OzonPerformanceValidationException;
 use App\Marketplace\Ozon\Infrastructure\Api\OzonCredentialValidationStatus;
 use App\Marketplace\Ozon\Infrastructure\Api\OzonSellerCredentialValidatorInterface;
 use App\Marketplace\Ozon\Infrastructure\Query\OzonRealizationStatusQuery;
+use App\Marketplace\Ozon\MessageHandler\SyncOzonAccrualByDayHandler;
 use App\Marketplace\Repository\MarketplaceConnectionRepository;
 use App\Marketplace\Repository\MarketplaceRawDocumentRepository;
 use App\Marketplace\Wildberries\Application\FinancialReport\WbFinancialReportSyncPlannerInterface;
@@ -547,9 +549,8 @@ class MarketplaceController extends AbstractController
     {
         $company = $this->companyService->getActiveCompany();
 
-        $rawDoc = $this->rawDocumentRepository->find($id);
-
-        if (!$rawDoc || (string) $rawDoc->getCompany()->getId() !== (string) $company->getId()) {
+        $rawDoc = $this->rawDocumentRepository->findOneBy(['company' => $company, 'id' => $id]);
+        if (!$rawDoc instanceof MarketplaceRawDocument) {
             throw $this->createNotFoundException();
         }
 
@@ -557,8 +558,10 @@ class MarketplaceController extends AbstractController
             throw $this->createAccessDeniedException('Недействительный CSRF токен.');
         }
 
-        if ('sales_report' !== $rawDoc->getDocumentType()) {
-            $this->addFlash('error', 'Документ не является отчетом продаж с затратами.');
+        $isOzonByDay = MarketplaceType::OZON === $rawDoc->getMarketplace()
+            && SyncOzonAccrualByDayHandler::DOCUMENT_TYPE === $rawDoc->getDocumentType();
+        if ('sales_report' !== $rawDoc->getDocumentType() && !$isOzonByDay) {
+            $this->addFlash('error', 'Обработка затрат недоступна для этого типа отчёта.');
 
             return $this->redirectToMarketplaceIndexFromRequest($request);
         }

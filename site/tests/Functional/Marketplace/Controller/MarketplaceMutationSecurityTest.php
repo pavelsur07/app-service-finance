@@ -11,6 +11,8 @@ use App\Marketplace\Entity\MarketplaceRawDocument;
 use App\Marketplace\Entity\MarketplaceSaleMapping;
 use App\Marketplace\Enum\AmountSource;
 use App\Marketplace\Enum\MarketplaceType;
+use App\Marketplace\Message\ReprocessCostsMessage;
+use App\Marketplace\Ozon\MessageHandler\SyncOzonAccrualByDayHandler;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Builders\Finance\PLCategoryBuilder;
@@ -18,9 +20,60 @@ use App\Tests\Builders\Marketplace\MarketplaceRawDocumentBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
 final class MarketplaceMutationSecurityTest extends WebTestCaseBase
 {
+    public function testOzonByDayDocumentCanQueueCostsOnlyReprocessing(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->seedBaseData();
+        $rawDoc = $this->seedRawDocument($company, SyncOzonAccrualByDayHandler::DOCUMENT_TYPE);
+        $this->loginWithActiveCompany($client, $user, $company);
+
+        $client->request('POST', sprintf('/marketplace/raw/%s/process-costs', $rawDoc->getId()), [
+            '_token' => $this->csrfToken($client, 'marketplace_raw_process_costs'.$rawDoc->getId()),
+        ]);
+
+        self::assertResponseRedirects('/marketplace');
+        /** @var InMemoryTransport $transport */
+        $transport = $client->getContainer()->get('messenger.transport.async_pipeline');
+        $messages = $transport->getSent();
+        self::assertCount(1, $messages);
+        $message = $messages[0]->getMessage();
+        self::assertInstanceOf(ReprocessCostsMessage::class, $message);
+        self::assertSame((string) $company->getId(), $message->companyId);
+        self::assertSame($rawDoc->getId(), $message->rawDocumentId);
+    }
+
+    public function testOzonByDayCostsReprocessingRequiresCsrfToken(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->seedBaseData();
+        $rawDoc = $this->seedRawDocument($company, SyncOzonAccrualByDayHandler::DOCUMENT_TYPE);
+        $this->loginWithActiveCompany($client, $user, $company);
+
+        $client->request('POST', sprintf('/marketplace/raw/%s/process-costs', $rawDoc->getId()));
+
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testOzonByDayCostsReprocessingUsesActiveCompanyScope(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->seedBaseData();
+        $otherCompany = CompanyBuilder::aCompany()->withIndex(2)->withOwner($user)->build();
+        $this->em()->persist($otherCompany);
+        $rawDoc = $this->seedRawDocument($otherCompany, SyncOzonAccrualByDayHandler::DOCUMENT_TYPE);
+        $this->loginWithActiveCompany($client, $user, $company);
+
+        $client->request('POST', sprintf('/marketplace/raw/%s/process-costs', $rawDoc->getId()), [
+            '_token' => $this->csrfToken($client, 'marketplace_raw_process_costs'.$rawDoc->getId()),
+        ]);
+
+        self::assertResponseStatusCodeSame(404);
+    }
+
     public function testConnectionTestIsNotAllowedViaGet(): void
     {
         $client = static::createClient();
@@ -442,12 +495,12 @@ final class MarketplaceMutationSecurityTest extends WebTestCaseBase
         return $mapping;
     }
 
-    private function seedRawDocument(Company $company): MarketplaceRawDocument
+    private function seedRawDocument(Company $company, string $documentType = 'sales_report'): MarketplaceRawDocument
     {
         $rawDoc = MarketplaceRawDocumentBuilder::aDocument()
             ->forCompany($company)
             ->withMarketplace(MarketplaceType::OZON)
-            ->withDocumentType('sales_report')
+            ->withDocumentType($documentType)
             ->build();
 
         $em = $this->em();

@@ -76,6 +76,22 @@ final class TranslateOzonAccrualsCommandTest extends IntegrationTestCase
         self::assertSame(Command::FAILURE, $this->healthCheck(), 'строка канона потеряна');
     }
 
+    public function testShipmentTimeFeeAndItsReversalAreTranslatedAsOtherDeductions(): void
+    {
+        $this->facts(1, [$this->fee(1, 139, '-25.50'), $this->fee(2, 139, '5.00')]);
+
+        self::assertStringContainsString('1 due, 1 translated (2 operations)', $this->translate());
+        $operations = $this->connection->fetchAllNumeric(
+            'SELECT kind, source_type, amount_minor FROM mo_operation WHERE company_id = ? ORDER BY amount_minor',
+            [$this->companyId],
+        );
+        self::assertSame([
+            ['mp_other_deductions', 'ozon:service:139', -2550],
+            ['mp_other_deductions', 'ozon:service:139', 500],
+        ], $operations);
+        self::assertSame(0, $this->rows('moz_quarantine'));
+    }
+
     public function testNewRevisionReplacesDay(): void
     {
         $this->facts(1, [$this->sale(1, '700'), $this->fee(3, 46, '-50.00')]);

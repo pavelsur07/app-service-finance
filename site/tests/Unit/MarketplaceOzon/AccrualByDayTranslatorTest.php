@@ -148,6 +148,12 @@ final class AccrualByDayTranslatorTest extends TestCase
         self::assertSame('Тип Ozon 9999', OzonTranslationStore::seedName('ozon:service:9999'));
     }
 
+    public function testShipmentTimeFeeIsAnOtherMarketplaceDeduction(): void
+    {
+        self::assertSame(OperationKind::MP_OTHER_DEDUCTIONS, OzonTranslationStore::seedKind('ozon:service:139'));
+        self::assertSame('Сбор за увеличенное время на отгрузку', OzonTranslationStore::seedName('ozon:service:139'));
+    }
+
     /**
      * @param list<array<string, mixed>> $services
      *

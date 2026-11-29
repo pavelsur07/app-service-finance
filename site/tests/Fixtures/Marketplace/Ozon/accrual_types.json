@@ -639,6 +639,11 @@
       "id": 137,
       "name": "SellerReturnDelivery",
       "description": "Доставка вывоза"
+    },
+    {
+      "id": 139,
+      "name": "PenaltyFeeShipmentTimeExceeded",
+      "description": "Сбор за увеличенное время на отгрузку"
     }
   ]
 }

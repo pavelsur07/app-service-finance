@@ -60,6 +60,7 @@ final class OzonAccrualServiceCategoryResolverTest extends TestCase
         // Появились в справочнике 30.10.2026; без них ушли бы в ozon_unknown_136/137.
         yield 'SellerReturnPreparationByPartner' => ['136', 'SellerReturnPreparationByPartner', 'ozon_return_preparation_partner'];
         yield 'SellerReturnDelivery' => ['137', 'SellerReturnDelivery', 'ozon_return_export_delivery'];
+        yield 'PenaltyFeeShipmentTimeExceeded' => ['139', 'PenaltyFeeShipmentTimeExceeded', 'ozon_shipment_time_fee'];
         // До 26.09.2026 уходила в ozon_unknown_52: 24 990 и 9 990 руб. в том же
         // ритме, в каком с января приходили в ozon_premium_promotion легаси-путём.
         yield 'PremiumSubscription' => ['52', 'PremiumSubscription', 'ozon_premium_promotion'];

@@ -818,6 +818,13 @@ final readonly class OzonCostCategory
                 accrualTypeNames: ['RfbsServiceFee'],
             ),
             new self(
+                code: 'ozon_shipment_time_fee',
+                name: 'Сбор за увеличенное время на отгрузку',
+                widgetGroup: 'Другие услуги и штрафы',
+                xlsxGroup: 'Другие услуги и штрафы',
+                accrualTypeNames: ['PenaltyFeeShipmentTimeExceeded'],
+            ),
+            new self(
                 code: 'ozon_other_service',
                 name: 'Прочие услуги Ozon',
                 widgetGroup: 'Другие услуги и штрафы',

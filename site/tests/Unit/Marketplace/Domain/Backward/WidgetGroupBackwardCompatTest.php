@@ -123,6 +123,7 @@ final class WidgetGroupBackwardCompatTest extends TestCase
         'ozon_defect_rate_cancellation' => 'Другие услуги и штрафы',
         'ozon_defect_rate_fine' => 'Другие услуги и штрафы',
         'ozon_service_fee_rfbs' => 'Другие услуги и штрафы',
+        'ozon_shipment_time_fee' => 'Другие услуги и штрафы',
         'ozon_partial_compensation_to_client' => 'Другие услуги и штрафы',
         'ozon_other_service' => 'Другие услуги и штрафы',
         'ozon_compensation' => 'Другие услуги и штрафы',
