@@ -161,3 +161,65 @@ test('login with multiple companies requires Continue and preserves safe returnT
   await expect(page).toHaveURL(/\/about$/);
   expect(selections).toBe(1);
 });
+
+test('refocusing the tab keeps the workspace steady while companies are revalidated', async ({
+  page,
+}) => {
+  let refreshStarted = false;
+  let holdCompanies = false;
+  let releaseCompanies: (() => void) | undefined;
+  const pendingCompanies = new Promise<void>((resolve) => {
+    releaseCompanies = resolve;
+  });
+  const company = { id: 'one', name: 'Первая компания' };
+  await page.route('**/api/account/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/companies')) {
+      if (holdCompanies) {
+        refreshStarted = true;
+        await pendingCompanies;
+      }
+      return route.fulfill({
+        json: {
+          data: [company],
+          meta: { page: 1, pages: 1, per_page: 50, total: 1 },
+        },
+      });
+    }
+    return route.fulfill({
+      json: {
+        user: { id: 'user', email: 'test@example.test' },
+        active_company: company,
+        permissions: {},
+      },
+    });
+  });
+
+  await page.goto('/');
+  const content = page.getByRole('heading', {
+    name: 'Раздел находится в разработке',
+  });
+  const picker = page.getByRole('region', { name: 'Выбор компании' });
+  await expect(content).toBeVisible({ timeout: 15_000 });
+  await expect(picker).toHaveCount(0);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  const before = await content.boundingBox();
+
+  try {
+    holdCompanies = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect.poll(() => refreshStarted).toBe(true);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }),
+    );
+    expect(await content.boundingBox()).toEqual(before);
+    await expect(picker).toHaveCount(0);
+  } finally {
+    releaseCompanies?.();
+  }
+});
