@@ -11,37 +11,61 @@ import {
 } from '@vashfindir/ds';
 import { ApiError } from '@vashfindir/api';
 import { useSession } from '../../app/SessionProvider';
-import type { Companies } from './session';
+import type { Companies, Session } from './session';
 
 interface CompanyPickerProps {
   onContinue?: () => void;
 }
+interface LoadedCompanies {
+  session: Session;
+  page: number;
+  companies: Companies;
+}
 export function CompanyPicker({ onContinue }: CompanyPickerProps) {
   const { store, state } = useSession();
+  const session = state.data;
+  const userId = session?.user.id;
+  const current = session?.active_company?.id;
   const [page, setPage] = useState(1);
-  const [result, setResult] = useState<Companies | null>(null);
+  const [loaded, setLoaded] = useState<LoadedCompanies | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [choice, setChoice] = useState('');
   const [query, setQuery] = useState('');
+  const result =
+    loaded &&
+    loaded.page === page &&
+    loaded.session.user.id === userId &&
+    loaded.session.active_company?.id === current
+      ? loaded.companies
+      : null;
+  const selectionPending = state.busy || loaded?.session !== session;
+
   useEffect(() => {
+    setChoice('');
+    setQuery('');
+  }, [page, userId, current]);
+  useEffect(() => {
+    if (!session) return;
     const controller = new AbortController();
     let active = true;
-    setResult(null);
     setError(null);
-    setQuery('');
     void store.getCompanies(page, controller.signal).then(
       (data) => {
-        if (active) setResult(data);
+        if (!active) return;
+        setLoaded({ session, page, companies: data });
+        if (data.meta.total < 8) setQuery('');
       },
       (error: unknown) => {
         if (!active) return;
-        if (error instanceof ApiError && error.status === 401) {
-          void store.refresh();
+        const status = error instanceof ApiError ? error.status : null;
+        if (status === 422 && page > 1) {
+          setPage(1);
           return;
         }
-        if (error instanceof ApiError && error.status === 422 && page > 1) {
-          setPage(1);
+        setLoaded(null);
+        if (status === 401) {
+          void store.refresh();
           return;
         }
         setError(
@@ -55,16 +79,15 @@ export function CompanyPicker({ onContinue }: CompanyPickerProps) {
       active = false;
       controller.abort();
     };
-  }, [store, page, retry, state.data]);
+  }, [store, page, retry, session]);
   useEffect(() => {
     if (result && result.meta.total <= 1) onContinue?.();
   }, [result, onContinue]);
-  const current = state.data?.active_company?.id;
+  const showSearch = (result?.meta.total ?? 0) >= 8;
+  const filter = showSearch ? query.trim().toLocaleLowerCase('ru-RU') : '';
   const items =
     result?.data.filter((item) =>
-      item.name
-        .toLocaleLowerCase('ru-RU')
-        .includes(query.trim().toLocaleLowerCase('ru-RU')),
+      item.name.toLocaleLowerCase('ru-RU').includes(filter),
     ) ?? [];
   const selected = choice
     ? items.some((item) => item.id === choice)
@@ -84,7 +107,7 @@ export function CompanyPicker({ onContinue }: CompanyPickerProps) {
       </Card>
     );
   const continueWithCompany = async () => {
-    if (!selected || state.busy) return;
+    if (!selected || selectionPending) return;
     await store.selectCompany(selected);
     const next = store.getSnapshot();
     if (!next.error && next.data?.active_company?.id === selected)
@@ -117,14 +140,13 @@ export function CompanyPicker({ onContinue }: CompanyPickerProps) {
       ) : (
         <>
           {/* TODO(ds): discovery API has no global search; filter this page and label that scope. */}
-          {result.meta.total >= 8 && (
+          {showSearch && (
             <div className="ds-auth-company-search">
               <FormField id="company-search" label="Поиск компании">
                 <Input
                   type="search"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  disabled={state.busy}
                 />
               </FormField>
               {result.meta.pages > 1 && (
@@ -132,7 +154,7 @@ export function CompanyPicker({ onContinue }: CompanyPickerProps) {
               )}
             </div>
           )}
-          <fieldset className="ds-auth-companies" disabled={state.busy}>
+          <fieldset className="ds-auth-companies" disabled={selectionPending}>
             <legend className="sr-only">Компания</legend>
             {/* TODO(ds): companies API provides id/name only; INN and role are absent. */}
             {/* TODO(ds): active_company is the API default, not a durable last-used preference across logins. */}
@@ -163,16 +185,12 @@ export function CompanyPicker({ onContinue }: CompanyPickerProps) {
             page={result.meta.page}
             pageSize={result.meta.per_page}
             total={result.meta.total}
-            onPageChange={(value) => {
-              setChoice('');
-              setPage(value);
-            }}
+            onPageChange={setPage}
           />
           <Button
             className="ds-auth-continue"
             size="lg"
-            disabled={!selected}
-            loading={state.busy}
+            disabled={!selected || selectionPending}
             onClick={() => void continueWithCompany()}
           >
             Продолжить
