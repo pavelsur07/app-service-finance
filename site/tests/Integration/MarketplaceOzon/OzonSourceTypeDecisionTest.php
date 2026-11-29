@@ -55,7 +55,7 @@ final class OzonSourceTypeDecisionTest extends IntegrationTestCase
 
         (new OzonSourceTypeDraftConsumer($this->store))->consume($this->aiResult($sent['taskId'], ['kind' => 'logistics_to', 'new_kind' => null, 'title' => 'Кросс-докинг', 'reason' => 'логистика до склада', 'confidence' => 0.7]));
 
-        $draft = $this->store->pendingForReview()[0]['ai_draft'];
+        $draft = $this->pending()[0]['ai_draft'];
         self::assertSame(['needs_review', 'logistics_to', 'логистика до склада'], [$draft['status'] ?? null, $draft['kind'] ?? null, $draft['reason'] ?? null]);
     }
 
@@ -63,13 +63,13 @@ final class OzonSourceTypeDecisionTest extends IntegrationTestCase
     {
         $this->ai->fail = true;
         self::assertSame(0, $this->request());
-        $draft = $this->store->pendingForReview()[0]['ai_draft'];
+        $draft = $this->pending()[0]['ai_draft'];
         self::assertSame('retry', $draft['status'] ?? null);
 
         $this->ai->fail = false;
         $this->ai->enabled = false;
         self::assertSame(0, $this->request());
-        self::assertSame($draft, $this->store->pendingForReview()[0]['ai_draft']);
+        self::assertSame($draft, $this->pending()[0]['ai_draft']);
 
         $this->ai->enabled = true;
         self::assertSame(1, $this->request(), 'после включения сервиса черновик запрашивается');
@@ -95,9 +95,11 @@ final class OzonSourceTypeDecisionTest extends IntegrationTestCase
 
         $consumer = new OzonSourceTypeDraftConsumer($this->store);
         $consumer->consume($this->aiResult($this->ai->requests[0]['taskId'], ['kind' => 'storage', 'title' => 'Устаревшее название']));
-        self::assertSame('requested', $this->store->pendingForReview()[0]['ai_draft']['status'] ?? null);
+        self::assertSame('requested', $this->pending()[0]['ai_draft']['status'] ?? null);
         $consumer->consume($this->aiResult($this->ai->requests[1]['taskId'], ['kind' => 'mp_other_deductions', 'title' => 'Обработка']));
-        self::assertSame('mp_other_deductions', $this->store->pendingForReview()[0]['ai_draft']['kind'] ?? null);
+        self::assertSame('mp_other_deductions', $this->pending()[0]['ai_draft']['kind'] ?? null);
+        self::assertSame('mp_other_deductions', $this->pending()[0]['suggested_kind']);
+        self::assertSame('Сбор за обработку отправления', $this->pending()[0]['suggested_name']);
         self::assertSame(0, $this->request());
 
         $this->importReference(3, 'Сбор за приёмку отправления');
@@ -150,7 +152,7 @@ final class OzonSourceTypeDecisionTest extends IntegrationTestCase
         self::assertSame(['logistics_to', 'confirmed', 'Кросс-докинг Ozon', $userId], array_values((array) $this->connection->fetchAssociative(
             "SELECT kind, status, name, decided_by FROM moz_source_type WHERE source_type = 'ozon:service:12'",
         )));
-        self::assertSame([], $this->store->pendingForReview());
+        self::assertSame([], $this->pending());
         self::assertArrayHasKey(OzonTranslationStore::dayKey($this->companyId, 'cabinet-1', '2026-11-10'), $this->store->daysWithDecidedQuarantine());
 
         $this->expectException(OzonSourceTypeNotConfirmableException::class);
@@ -159,7 +161,18 @@ final class OzonSourceTypeDecisionTest extends IntegrationTestCase
 
     private function request(): int
     {
-        return (new RequestOzonSourceTypeDraftsAction($this->store, new OzonAccrualTypeDictionary(new SourceFactsFacade($this->connection)), $this->ai, new MockClock('2026-11-14 10:00:00'), new NullLogger()))();
+        return (new RequestOzonSourceTypeDraftsAction($this->store, $this->dictionary(), $this->ai, new MockClock('2026-11-14 10:00:00'), new NullLogger()))();
+    }
+
+    /** @return list<array{ai_draft: array<string, mixed>|null, suggested_kind: string|null, suggested_name: string}> */
+    private function pending(): array
+    {
+        return $this->store->pendingForReview($this->dictionary()->names());
+    }
+
+    private function dictionary(): OzonAccrualTypeDictionary
+    {
+        return new OzonAccrualTypeDictionary(new SourceFactsFacade($this->connection));
     }
 
     /**

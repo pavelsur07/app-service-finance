@@ -285,9 +285,11 @@ final readonly class OzonTranslationStore
      *
      * @companyScopeExempt справочник кодов общий для платформы
      *
-     * @return list<array{source_type: string, name: string, ai_draft: array<string, mixed>|null, first_seen_at: string, days: int, companies: int, amount_minor: int}>
+     * @param array<string, string> $names актуальные названия из справочника
+     *
+     * @return list<array{source_type: string, name: string|null, suggested_name: string, suggested_kind: string|null, ai_draft: array<string, mixed>|null, first_seen_at: string, days: int, companies: int, amount_minor: int}>
      */
-    public function pendingForReview(): array
+    public function pendingForReview(array $names): array
     {
         $rows = $this->connection->fetchAllAssociative(
             'SELECT t.source_type, t.name, t.ai_draft::text AS ai_draft, t.first_seen_at,
@@ -300,15 +302,31 @@ final readonly class OzonTranslationStore
              ORDER BY t.first_seen_at',
         );
 
-        return array_map(static fn (array $r): array => [
-            'source_type' => (string) $r['source_type'],
-            'name' => (string) $r['name'],
-            'ai_draft' => self::decodeDraft($r['ai_draft']),
-            'first_seen_at' => (string) $r['first_seen_at'],
-            'days' => (int) $r['days'],
-            'companies' => (int) $r['companies'],
-            'amount_minor' => (int) $r['amount_minor'],
-        ], $rows);
+        return array_map(static function (array $r) use ($names): array {
+            $sourceType = (string) $r['source_type'];
+            $name = $names[$sourceType] ?? null;
+            $kind = self::seedKind($sourceType);
+            $draft = self::decodeDraft($r['ai_draft']);
+            if (null !== $kind || null === $name || $name !== ($draft['source_name'] ?? $r['name'])) {
+                $draft = null;
+            }
+            $draftKind = $draft['kind'] ?? null;
+            if (null === $kind && is_string($draftKind)) {
+                $kind = OperationKind::tryFrom($draftKind);
+            }
+
+            return [
+                'source_type' => $sourceType,
+                'name' => $name,
+                'suggested_name' => mb_substr($name ?? '', 0, 255),
+                'suggested_kind' => $kind?->value,
+                'ai_draft' => $draft,
+                'first_seen_at' => (string) $r['first_seen_at'],
+                'days' => (int) $r['days'],
+                'companies' => (int) $r['companies'],
+                'amount_minor' => (int) $r['amount_minor'],
+            ];
+        }, $rows);
     }
 
     /** @return array<string, mixed>|null */
