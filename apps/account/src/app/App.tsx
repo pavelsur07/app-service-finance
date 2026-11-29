@@ -6,7 +6,7 @@ import { NotFoundPage } from '../pages/NotFoundPage';
 import { SessionProvider } from './SessionProvider';
 import { RequireSession } from './RequireSession';
 import { LoginPage } from '../pages/LoginPage';
-import { PublicLayout, SessionLayout } from './Layout';
+import { AccountLayout } from './Layout';
 
 export function App() {
   return (
@@ -15,15 +15,13 @@ export function App() {
         <Routes>
           <Route element={<SessionProvider />}>
             <Route path="/login" element={<LoginPage />} />
-            <Route element={<RequireSession />}>
-              <Route element={<SessionLayout />}>
-                <Route path="/" element={<HomePage />} />
+            <Route element={<AccountLayout />}>
+              <Route element={<RequireSession />}>
+                <Route index element={<HomePage />} />
               </Route>
+              <Route path="/about" element={<AboutPage />} />
+              <Route path="*" element={<NotFoundPage />} />
             </Route>
-          </Route>
-          <Route element={<PublicLayout />}>
-            <Route path="/about" element={<AboutPage />} />
-            <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>
       </BrowserRouter>

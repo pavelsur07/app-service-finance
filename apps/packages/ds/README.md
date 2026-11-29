@@ -172,8 +172,10 @@ return (
 
 Native props/ref передаются корневым элементам. mainId связывает первый skip
 link и focusable main. Sidebar groups — native disclosure buttons и вложенные
-списки, без искусственного role=tree; activeId открывает ancestors. В rail
-labels sr-only, submenus hidden, клик группы раскрывает и sidebar и subtree.
+списки, без искусственного role=tree. При монтировании activeId раскрывает
+родительские группы. `autoExpandActiveGroups={false}` сохраняет их ручное
+состояние при дальнейшей смене activeId. В rail labels sr-only, submenus
+hidden, клик группы раскрывает и sidebar и subtree.
 Collapse↔expand и автоматический responsive переход сохраняют видимый фокус.
 
 useSidebarState хранит только expanded/collapsed UI preference; keys apps
@@ -189,8 +191,8 @@ Sidebar user.name берётся из реальной identity (email fallback)
 опционален; профиль/роли не выдумываются. logoutBusy — только реальный pending
 logout, не общий busy сессии: существующий logout должен прерывать refresh.
 
-Public about/404 используют layout без SessionProvider; authenticated layout
-потребляет текущий provider. API, CSRF и session store не меняются.
+Прямое открытие публичных /about и 404 обходится без запроса сессии.
+Account использует один каркас и общий SessionProvider для экранов меню.
 DropdownMenu/Avatar доступны; Sidebar переиспользует Avatar, user row/logout сохраняет layout.
 Source group captions text-disabled заменены semantic text-tertiary для4.5:1.
 

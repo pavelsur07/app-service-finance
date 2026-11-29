@@ -1,4 +1,5 @@
-import { Outlet, useLocation, useOutletContext } from 'react-router';
+import { useState } from 'react';
+import { Outlet, useLocation, useNavigate } from 'react-router';
 import {
   Alert,
   AppShell,
@@ -7,7 +8,6 @@ import {
   AppFooter,
   useSidebarState,
   type SidebarItem,
-  type SidebarUser,
   IconHome,
   IconInfoCircle,
   IconUserCircle,
@@ -15,9 +15,6 @@ import {
 import { NavigationLink } from '../shared/NavigationLink';
 import { useSession } from './SessionProvider';
 import styles from './App.module.css';
-
-export const ACCOUNT_SIDEBAR_STORAGE_KEY = 'vf.account.sidebar';
-type SidebarState = ReturnType<typeof useSidebarState>;
 
 const items: readonly SidebarItem[] = [
   {
@@ -35,29 +32,36 @@ const items: readonly SidebarItem[] = [
     ],
   },
 ];
-interface LayoutProps {
-  sidebar: SidebarState;
-  user?: SidebarUser | undefined;
-  onLogout?: (() => void) | undefined;
-  workspace?: string | undefined;
-  sessionError?: string | null;
-}
-function Layout({
-  sidebar,
-  user,
-  onLogout,
-  workspace,
-  sessionError,
-}: LayoutProps) {
+export function AccountLayout() {
   const { pathname } = useLocation();
-  const title =
-    pathname === '/'
-      ? 'Клиентский кабинет'
-      : pathname === '/about'
-        ? 'О приложении'
-        : pathname === '/login'
-          ? 'Вход'
-          : 'Не найдено';
+  const navigate = useNavigate();
+  const { state, store } = useSession();
+  const sidebar = useSidebarState('vf.account.sidebar');
+  const [hasShownShell, setHasShownShell] = useState(false);
+  const home = pathname === '/';
+  const about = pathname === '/about';
+
+  // Keep the standalone session check for a direct visit to the protected page.
+  if (!hasShownShell) {
+    if (home && !state.data)
+      return (
+        <main className="mx-auto max-w-lg p-4">
+          <Outlet />
+        </main>
+      );
+    setHasShownShell(true);
+  }
+
+  const logout = async () => {
+    await store.logout();
+    if (store.getSnapshot().status === 'anonymous')
+      void navigate('/login?returnTo=%2F', { replace: true });
+  };
+  const title = home
+    ? 'Клиентский кабинет'
+    : about
+      ? 'О приложении'
+      : 'Не найдено';
   return (
     <AppShell
       {...sidebar}
@@ -71,25 +75,17 @@ function Layout({
       sidebar={
         <Sidebar
           items={items}
-          activeId={
-            pathname === '/'
-              ? 'home'
-              : pathname === '/about'
-                ? 'about'
-                : undefined
-          }
+          activeId={home ? 'home' : about ? 'about' : undefined}
+          autoExpandActiveGroups={false}
           label="Клиентский кабинет"
-          user={user}
-          onLogout={onLogout}
-          workspace={workspace}
-          anonymousAction={
-            <NavigationLink
-              href="/login"
-              aria-current={pathname === '/login' ? 'page' : undefined}
-            >
-              Вход
-            </NavigationLink>
+          user={
+            state.data
+              ? { name: state.data.user.email, detail: 'Клиентский кабинет' }
+              : undefined
           }
+          onLogout={state.data ? () => void logout() : undefined}
+          workspace={state.data?.active_company?.name}
+          anonymousAction={<NavigationLink href="/login">Вход</NavigationLink>}
           renderLink={(props) => <NavigationLink {...props} />}
         />
       }
@@ -101,35 +97,15 @@ function Layout({
       }
     >
       <div className={styles.content}>
-        {sessionError && (
-          <Alert tone="danger" className="mb-4">
-            {sessionError}
-          </Alert>
-        )}
+        {state.error &&
+          state.status !== 'anonymous' &&
+          (state.data || !home) && (
+            <Alert tone="danger" className="mb-4">
+              {state.error}
+            </Alert>
+          )}
         <Outlet />
       </div>
     </AppShell>
-  );
-}
-// Public routes intentionally stay outside SessionProvider: no bootstrap/data calls.
-export function PublicLayout() {
-  const sidebar = useSidebarState(ACCOUNT_SIDEBAR_STORAGE_KEY);
-  return <Layout sidebar={sidebar} />;
-}
-export function SessionLayout() {
-  const { store, state } = useSession();
-  const sidebar = useOutletContext<SidebarState>();
-  return (
-    <Layout
-      sidebar={sidebar}
-      user={
-        state.data
-          ? { name: state.data.user.email, detail: 'Клиентский кабинет' }
-          : undefined
-      }
-      onLogout={state.data ? () => void store.logout() : undefined}
-      workspace={state.data?.active_company?.name}
-      sessionError={state.error}
-    />
   );
 }
