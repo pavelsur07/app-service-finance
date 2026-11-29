@@ -36,6 +36,14 @@
 | `Admin` | Административная панель (отдельный firewall) | — |
 | `Report` | Построители отчётов (ДДС cashflow) | — |
 | `ServiceGateway` | Шлюз к сервисам `services/`: клиенты, витрины их данных (`docs/architecture/service-gateway.md`) | — (данные сервисов без компаний) |
+| `SourceFacts` | Новый контур маркетплейсов: приём фактов из сервисов как есть, без разбора | `string $companyId` ✅ |
+| `MarketplaceOzon` | Новый контур: переводчик фактов Ozon в канон, справочник типов источника, карантин | `string $companyId` ✅ (справочник типов — общий) |
+| `MarketplaceWb` | Новый контур: переводчик фактов WB в канон, справочник типов источника, карантин | `string $companyId` ✅ (справочник типов — общий) |
+| `MarketplaceOperations` | Новый контур: канон операций маркетплейсов (вид операции → уровень каскада), не знает каналов | `string $companyId` ✅ |
+| `MarketplaceEconomics` | Новый контур: витрина экономики SKU из канона, недельный отчёт | `string $companyId` ✅ |
+| `MarketplacePlProjection` | Новый контур: проекция канона в статьи ОПиУ по правилам и шаблону | `string $companyId` ✅ |
+| `MarketplaceFunnel` | Воронка продаж Ozon/WB из фактов `SourceFacts`; в экономику и ОПиУ не подмешивается | `string $companyId` ✅ |
+| `MarketplaceQuality` | Экран качества данных нового контура: сводит звенья только через их фасады, своих таблиц нет | — |
 
 **Legacy-зона** (пуста после миграции, новый код туда НЕ идёт):
 `src/Entity/` · `src/Service/` · `src/Repository/` · `src/Controller/`
@@ -6114,6 +6122,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.262 | 2026-11-29 | Таблица модулей: добавлены восемь модулей нового контура маркетплейсов; `MarketplaceEconomics`, `MarketplaceOzon`, `MarketplaceWb` — под общим правилом закрытых слоёв (`ModuleBoundaryRules::MODULES_WITH_FACADE`) |
 | 2.261 | 2026-11-28 | MoySklad: вкладка «Склады» — одна форма на таблицу (`moysklad_store_balance_links`, `SaveStoreBalanceLinksAction`, `SaveStoreBalanceLinkAction(expected)`), вкладки и подстановка уверенных предложений; удалены `moysklad_store_balance_link`, `moysklad_store_accept_suggestions`, `AcceptStoreAccountSuggestionsAction` |
 | 2.260 | 2026-11-27 | MoySklad: предложение счёта Баланса складу — правила `StoreAccountRulePolicy` и ИИ-задача `moysklad_store_account_suggest` (`moysklad_store_account_suggestions`, `Version20261127150000`), «Принять все уверенные», `SaveStoreBalanceLinkAction(onlyIfUnassigned)` |
 | 2.259 | 2026-11-27 | OneC: галочка «Загружать» — `onec_organization.export_allowed` (`SetOrganizationExportAction`, `Version20261127120000`), `export_allowed` в рукопожатии, обязательный `organization_guids` части (`onec_package.organization_guids`), путь сырья `onec/{connection}/{kind}/{yyyy}/{mm}/…` |
