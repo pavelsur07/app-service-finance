@@ -97,7 +97,7 @@ test('DS login controls have token dimensions, contrast and focus', async ({
   await expect(input).toHaveCSS('outline-width', '2px');
   const button = page.getByRole('button', { name: 'Войти', exact: true });
   await expect(button).toHaveCSS('height', '44px');
-  await expect(button).toHaveCSS('background-color', 'rgb(30, 42, 68)');
+  await expect(button).toHaveCSS('background-color', 'rgb(29, 78, 216)');
   const buttonColors = await button.evaluate((element) => {
     const style = getComputedStyle(element);
     return { text: style.color, background: style.backgroundColor };
