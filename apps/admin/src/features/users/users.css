@@ -8,6 +8,16 @@
   }
 }
 
+@media (width < 90rem) {
+  .users-table :is(th, td) {
+    padding-inline: calc(var(--spacing) * 1.5);
+  }
+
+  .users-table :is(th, td):first-child {
+    padding-inline-start: calc(var(--spacing) * 5);
+  }
+}
+
 .users-row[data-selected='true'] > :first-child {
   box-shadow: inset calc(var(--spacing) * 0.75) 0 var(--ds-color-primary);
 }

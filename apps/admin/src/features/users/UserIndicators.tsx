@@ -11,10 +11,21 @@ const tariffTones = {
 interface TariffStatusProps {
   status: TariffState;
   label: string;
+  compact?: boolean;
 }
 
-export function TariffStatus({ status, label }: TariffStatusProps) {
-  return <StatusPill tone={tariffTones[status]}>{label}</StatusPill>;
+export function TariffStatus({ status, label, compact }: TariffStatusProps) {
+  return (
+    <StatusPill tone={tariffTones[status]}>
+      {compact ? (
+        <bdi className="w-max max-w-50 leading-tight wrap-break-word">
+          {label}
+        </bdi>
+      ) : (
+        label
+      )}
+    </StatusPill>
+  );
 }
 
 const aiStates = {
