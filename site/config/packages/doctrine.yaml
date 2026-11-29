@@ -149,12 +149,12 @@ doctrine:
                 dir: '%kernel.project_dir%/src/ServiceGateway/Entity'
                 prefix: 'App\ServiceGateway\Entity'
                 alias: ServiceGateway
-            SourceFacts:
+            MarketplaceRawFacts:
                 type: attribute
                 is_bundle: false
-                dir: '%kernel.project_dir%/src/SourceFacts/Entity'
-                prefix: 'App\SourceFacts\Entity'
-                alias: SourceFacts
+                dir: '%kernel.project_dir%/src/MarketplaceRawFacts/Entity'
+                prefix: 'App\MarketplaceRawFacts\Entity'
+                alias: MarketplaceRawFacts
             MarketplaceOperations:
                 type: attribute
                 is_bundle: false

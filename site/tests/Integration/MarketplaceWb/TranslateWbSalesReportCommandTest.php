@@ -8,13 +8,13 @@ use App\Company\Entity\Company;
 use App\Marketplace\Entity\MarketplaceListing;
 use App\Marketplace\Enum\MarketplaceType;
 use App\MarketplaceOperations\Facade\MarketplaceOperationsFacadeInterface;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 use App\MarketplaceWb\Application\Action\RequestWbSourceTypeDraftsAction;
 use App\MarketplaceWb\Application\Action\TranslateWbDayAction;
 use App\MarketplaceWb\Command\TranslateWbSalesReportCommand;
 use App\MarketplaceWb\Command\WbTranslationHealthCheckCommand;
 use App\MarketplaceWb\Domain\AdsDayTranslator;
 use App\MarketplaceWb\Infrastructure\Query\WbTranslationStore;
-use App\SourceFacts\Facade\SourceFactsFacadeInterface;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Builders\Marketplace\MarketplaceListingBuilder;
@@ -184,7 +184,7 @@ final class TranslateWbSalesReportCommandTest extends IntegrationTestCase
     {
         $c = self::getContainer();
         $tester = new CommandTester(new TranslateWbSalesReportCommand(
-            $c->get(SourceFactsFacadeInterface::class),
+            $c->get(MarketplaceRawFactsFacadeInterface::class),
             $c->get(WbTranslationStore::class),
             $c->get(TranslateWbDayAction::class),
             $c->get(RequestWbSourceTypeDraftsAction::class),
@@ -201,7 +201,7 @@ final class TranslateWbSalesReportCommandTest extends IntegrationTestCase
         $c = self::getContainer();
 
         return (new CommandTester(new WbTranslationHealthCheckCommand(
-            $c->get(SourceFactsFacadeInterface::class),
+            $c->get(MarketplaceRawFactsFacadeInterface::class),
             $c->get(WbTranslationStore::class),
             $c->get(MarketplaceOperationsFacadeInterface::class),
             new MockClock('2026-11-11 09:25:00'),

@@ -9,8 +9,8 @@ use App\MarketplaceFunnel\Domain\OzonFunnelTranslator;
 use App\MarketplaceFunnel\Domain\WbFunnelTranslator;
 use App\MarketplaceFunnel\Domain\WbSearchTranslator;
 use App\MarketplaceFunnel\Infrastructure\Query\FunnelStore;
-use App\SourceFacts\Application\DTO\SourcePeriod;
-use App\SourceFacts\Facade\SourceFactsFacadeInterface;
+use App\MarketplaceRawFacts\Application\DTO\SourcePeriod;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 use Doctrine\DBAL\Connection;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -39,7 +39,7 @@ final class TranslateFunnelCommand extends Command
     ];
 
     public function __construct(
-        private readonly SourceFactsFacadeInterface $sourceFacts,
+        private readonly MarketplaceRawFactsFacadeInterface $sourceFacts,
         private readonly FunnelStore $store,
         private readonly Connection $connection,
         private readonly LoggerInterface $logger,

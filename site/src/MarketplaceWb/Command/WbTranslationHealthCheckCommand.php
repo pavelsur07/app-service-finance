@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\MarketplaceWb\Command;
 
 use App\MarketplaceOperations\Facade\MarketplaceOperationsFacadeInterface;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 use App\MarketplaceWb\Application\Action\TranslateWbDayAction;
 use App\MarketplaceWb\Domain\SalesReportTranslator;
 use App\MarketplaceWb\Infrastructure\Query\WbTranslationStore;
-use App\SourceFacts\Facade\SourceFactsFacadeInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -37,7 +37,7 @@ final class WbTranslationHealthCheckCommand extends Command
     public const LAG_DAYS = 2;
 
     public function __construct(
-        private readonly SourceFactsFacadeInterface $sourceFacts,
+        private readonly MarketplaceRawFactsFacadeInterface $sourceFacts,
         private readonly WbTranslationStore $store,
         private readonly MarketplaceOperationsFacadeInterface $operations,
         private readonly ClockInterface $clock,

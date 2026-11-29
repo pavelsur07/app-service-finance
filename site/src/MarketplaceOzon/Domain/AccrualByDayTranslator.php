@@ -8,7 +8,7 @@ use App\MarketplaceOperations\Enum\OperationKind;
 use App\Shared\Domain\ValueObject\Money;
 
 /**
- * Начисление Ozon by-day (`/v1/finance/accrual/by-day`, запись `SourceFacts` как есть) → компоненты.
+ * Начисление Ozon by-day (`/v1/finance/accrual/by-day`, запись `MarketplaceRawFacts` как есть) → компоненты.
  * Ничего не сворачивает и не переворачивает: знак и код — как у Ozon (`DATA.md` §9.1).
  *
  * Сумма компонентов всегда равна `total_amount` начисления: то, что разбор не объяснил,

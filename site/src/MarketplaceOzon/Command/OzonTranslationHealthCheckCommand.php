@@ -8,7 +8,7 @@ use App\MarketplaceOperations\Facade\MarketplaceOperationsFacadeInterface;
 use App\MarketplaceOzon\Application\Action\TranslateOzonDayAction;
 use App\MarketplaceOzon\Domain\AccrualByDayTranslator;
 use App\MarketplaceOzon\Infrastructure\Query\OzonTranslationStore;
-use App\SourceFacts\Facade\SourceFactsFacadeInterface;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -37,7 +37,7 @@ final class OzonTranslationHealthCheckCommand extends Command
     public const LAG_DAYS = 2;
 
     public function __construct(
-        private readonly SourceFactsFacadeInterface $sourceFacts,
+        private readonly MarketplaceRawFactsFacadeInterface $sourceFacts,
         private readonly OzonTranslationStore $store,
         private readonly MarketplaceOperationsFacadeInterface $operations,
         private readonly ClockInterface $clock,

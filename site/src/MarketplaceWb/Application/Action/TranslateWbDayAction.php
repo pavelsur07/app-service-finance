@@ -10,13 +10,13 @@ use App\MarketplaceOperations\Application\DTO\OperationInput;
 use App\MarketplaceOperations\Enum\CascadeLevel;
 use App\MarketplaceOperations\Enum\OperationKind;
 use App\MarketplaceOperations\Facade\MarketplaceOperationsFacadeInterface;
+use App\MarketplaceRawFacts\Application\DTO\SourcePeriod;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 use App\MarketplaceWb\Domain\AdsDayTranslator;
 use App\MarketplaceWb\Domain\SalesReportTranslator;
 use App\MarketplaceWb\Domain\WbComponent;
 use App\MarketplaceWb\Infrastructure\Query\WbTranslationStore;
 use App\Shared\Domain\ValueObject\Money;
-use App\SourceFacts\Application\DTO\SourcePeriod;
-use App\SourceFacts\Facade\SourceFactsFacadeInterface;
 
 /**
  * Один день кабинета WB: строки отчёта → канон + карантин + итоги дня. Транзакцией владеет
@@ -31,7 +31,7 @@ final readonly class TranslateWbDayAction
     public const SIZE_ALLOCATION_KEY = 'wb_size_sales_share';
 
     public function __construct(
-        private SourceFactsFacadeInterface $sourceFacts,
+        private MarketplaceRawFactsFacadeInterface $sourceFacts,
         private MarketplaceOperationsFacadeInterface $operations,
         private MarketplaceFacade $marketplace,
         private WbTranslationStore $store,

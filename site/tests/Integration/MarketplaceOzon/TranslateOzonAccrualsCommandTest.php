@@ -10,7 +10,7 @@ use App\MarketplaceOperations\Facade\MarketplaceOperationsFacadeInterface;
 use App\MarketplaceOzon\Command\OzonTranslationHealthCheckCommand;
 use App\MarketplaceOzon\Command\TranslateOzonAccrualsCommand;
 use App\MarketplaceOzon\Infrastructure\Query\OzonTranslationStore;
-use App\SourceFacts\Facade\SourceFactsFacadeInterface;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Builders\Marketplace\MarketplaceListingBuilder;
@@ -267,7 +267,7 @@ final class TranslateOzonAccrualsCommandTest extends IntegrationTestCase
         $c = self::getContainer();
 
         return (new CommandTester(new OzonTranslationHealthCheckCommand(
-            $c->get(SourceFactsFacadeInterface::class),
+            $c->get(MarketplaceRawFactsFacadeInterface::class),
             $c->get(OzonTranslationStore::class),
             $c->get(MarketplaceOperationsFacadeInterface::class),
             new MockClock($now),
