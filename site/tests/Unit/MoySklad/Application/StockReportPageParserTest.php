@@ -64,7 +64,39 @@ final class StockReportPageParserTest extends TestCase
             (new StockReportPageParser())->parseCosts('{"meta":{"size":2,"limit":1000,"offset":0},"rows":[]}');
             self::fail('Wrong row count must be rejected.');
         } catch (StockSyncException $error) {
-            self::assertSame(['invalid_response', 'page_meta'], [$error->category, $error->detail]);
+            self::assertSame('invalid_response', $error->category);
+        }
+    }
+
+    /** Регрессия 28.11.2026 (b57d7682): себестоимость единицы = сумма / количество, float с 13+ знаками дроби ронял отчёт. */
+    public function testLongFractionalCostIsRoundedToTenDigits(): void
+    {
+        $json = '{"meta":{"size":2,"limit":1000,"offset":0},"rows":['
+            .'{"meta":{"type":"product","href":"https://api.moysklad.ru/api/remap/1.2/entity/product/00000000-0000-4000-8000-000000000001"},"price":15433.333333333334,"stock":3},'
+            .'{"meta":{"type":"product","href":"https://api.moysklad.ru/api/remap/1.2/entity/product/00000000-0000-4000-8000-000000000002"},"price":0.66666666666666667,"stock":3}]}';
+
+        $page = (new StockReportPageParser())->parseCosts($json);
+
+        self::assertSame(['15433.3333333333', '0.6666666667'], [$page->rows[0]->priceMinor, $page->rows[1]->priceMinor]);
+    }
+
+    public function testUnparsableCostKeepsDetail(): void
+    {
+        try {
+            (new StockReportPageParser())->parseCosts('{"meta":{"size":1,"limit":1000,"offset":0},"rows":[{"meta":{"type":"product","href":"https://api.moysklad.ru/api/remap/1.2/entity/product/00000000-0000-4000-8000-000000000001"},"price":"12"}]}');
+            self::fail('String price must be rejected.');
+        } catch (StockSyncException $error) {
+            self::assertSame(['invalid_response', 'price_format'], [$error->category, $error->detail]);
+        }
+    }
+
+    public function testWrongPageMetaDetailCarriesNumbers(): void
+    {
+        try {
+            (new StockReportPageParser())->parseCosts('{"meta":{"size":2,"limit":1000,"offset":0},"rows":[]}');
+            self::fail('Wrong row count must be rejected.');
+        } catch (StockSyncException $error) {
+            self::assertSame('page_meta s=2 l=1000 o=0 r=0', $error->detail);
         }
     }
 

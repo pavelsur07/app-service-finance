@@ -74,7 +74,8 @@ final readonly class ValueStoreStocksAction
                     $prices = $this->prices($companyId, $connectionId);
                 } catch (StockSyncException $error) {
                     $this->logger->warning('MoySklad stock cost report rejected.', ['companyId' => $companyId, 'connectionId' => $connectionId, 'snapshotId' => $snapshotId, 'reason' => $error->category, 'detail' => $error->detail]);
-                    $this->finish($companyId, $snapshotId, 'failed', $error->category);
+                    // Подробность — в прогон: лог воркера недоступен для диагностики, а причина нужна, чтобы чинить.
+                    $this->finish($companyId, $snapshotId, 'failed', mb_substr($error->category.(null === $error->detail ? '' : ':'.$error->detail), 0, 64));
                     throw $error;
                 }
                 $this->db->transactional(fn () => $this->writeValuations($companyId, $connectionId, $snapshotId, $date, $prices));
