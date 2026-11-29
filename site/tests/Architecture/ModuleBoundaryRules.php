@@ -36,7 +36,10 @@ final class ModuleBoundaryRules
         'Marketplace',
         'MarketplaceAds',
         'MarketplaceAnalytics',
+        'MarketplaceEconomics',
         'MarketplaceOperations',
+        'MarketplaceOzon',
+        'MarketplaceWb',
         'Settlement',
         'SourceFacts',
     ];
