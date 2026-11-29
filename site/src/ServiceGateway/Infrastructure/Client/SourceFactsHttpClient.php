@@ -74,16 +74,18 @@ final readonly class SourceFactsHttpClient implements SourceFactsClientInterface
             if (!\is_string($contentHash) || 1 !== preg_match(self::SHA256, $contentHash)) {
                 throw $this->violation($path.'.content_hash', 'must be sha256 hex');
             }
+            $periodKey = $this->text($item, 'period_key', 32, $path);
             $batches[] = new SourceFactBatch(
                 service: $this->service,
                 batchId: $this->text($item, 'batch_id', 255, $path),
                 connectionRef: $this->text($item, 'connection_ref', 64, $path),
                 companyId: null,
                 resourceType: $resourceType,
-                periodKey: $this->text($item, 'period_key', 32, $path),
+                periodKey: $periodKey,
                 revision: $this->positive($item, 'revision', $path),
                 contentHash: $contentHash,
                 pageCount: $this->positive($item, 'page_count', $path),
+                publishedAt: 'ref' === $periodKey ? $this->publicationTime($item, $path) : null,
             );
         }
         $next = $data->next_cursor ?? null;
@@ -92,6 +94,24 @@ final readonly class SourceFactsHttpClient implements SourceFactsClientInterface
         }
 
         return new SourceFactBatchesPage($batches, $next);
+    }
+
+    private function publicationTime(\stdClass $item, string $path): \DateTimeImmutable
+    {
+        $value = $this->text($item, 'created_at', 64, $path);
+        if (1 !== preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/D', $value)) {
+            throw $this->violation($path.'.created_at', 'must be RFC 3339');
+        }
+        try {
+            $date = new \DateTimeImmutable($value);
+        } catch (\DateMalformedStringException) {
+            throw $this->violation($path.'.created_at', 'must be a valid date and time');
+        }
+        if (false !== \DateTimeImmutable::getLastErrors()) {
+            throw $this->violation($path.'.created_at', 'must be a valid date and time');
+        }
+
+        return $date;
     }
 
     public function fetchPage(string $batchId, int $page): SourceFactPage

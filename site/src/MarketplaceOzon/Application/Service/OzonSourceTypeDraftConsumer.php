@@ -28,12 +28,7 @@ final readonly class OzonSourceTypeDraftConsumer implements AiTaskResultConsumer
 
     public function consume(AiTaskResult $result): void
     {
-        $sourceType = $this->store->sourceTypeByDraftTask($result->taskId);
-        if (null === $sourceType) {
-            return;
-        }
-
-        $draft = ['task_id' => $result->taskId, 'status' => $result->status->value, 'completed_at' => $result->completedAt->format(\DATE_ATOM)];
+        $draft = ['status' => $result->status->value, 'completed_at' => $result->completedAt->format(\DATE_ATOM)];
         $output = $result->output;
         if (null !== $output && !\in_array($result->status, [AiResultStatus::FAILED, AiResultStatus::REJECTED], true)) {
             $draft += [
@@ -48,6 +43,6 @@ final readonly class OzonSourceTypeDraftConsumer implements AiTaskResultConsumer
             $draft['error'] = $result->errorCode ?? $result->status->value;
         }
 
-        $this->store->saveDraft($sourceType, $draft);
+        $this->store->finishDraft($result->taskId, $draft);
     }
 }

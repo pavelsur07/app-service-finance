@@ -202,19 +202,20 @@ final readonly class OzonTranslationStore
     }
 
     /**
-     * Коды без решения, для которых черновик ИИ ещё не запрашивали: где встретились и знак суммы.
+     * Коды без решения, для которых может понадобиться черновик ИИ.
      *
      * @companyScopeExempt справочник кодов общий для платформы
      *
-     * @return list<array{source_type: string, name: string, company_id: string, debit: bool}>
+     * @return list<array{source_type: string, name: string, draft: array<string, mixed>|null, stale: bool, debit: bool}>
      */
-    public function pendingWithoutDraft(): array
+    public function pendingDrafts(): array
     {
         $rows = $this->connection->fetchAllAssociative(
-            'SELECT t.source_type, t.name, t.first_seen_company_id AS company_id,
+            'SELECT t.source_type, t.name, t.ai_draft::text AS draft,
+                    COALESCE(t.ai_draft->>\'status\' = \'requested\' AND (t.ai_draft->>\'requested_at\')::timestamptz < :stale, false) AS stale,
                     COALESCE((SELECT sum(q.amount_minor) FROM moz_quarantine q WHERE q.source_type = t.source_type), 0) < 0 AS debit
              FROM moz_source_type t
-             WHERE t.kind IS NULL AND (t.ai_draft IS NULL OR (t.ai_draft->>\'status\' = \'requested\' AND (t.ai_draft->>\'requested_at\')::timestamptz < :stale)) AND t.first_seen_company_id IS NOT NULL AND t.source_type <> :unexplained
+             WHERE t.kind IS NULL AND t.first_seen_company_id IS NOT NULL AND t.source_type <> :unexplained
              ORDER BY t.first_seen_at',
             ['unexplained' => AccrualByDayTranslator::UNEXPLAINED, 'stale' => $this->staleDraftBefore()],
         );
@@ -222,35 +223,39 @@ final readonly class OzonTranslationStore
         return array_map(static fn (array $r): array => [
             'source_type' => (string) $r['source_type'],
             'name' => (string) $r['name'],
-            'company_id' => (string) $r['company_id'],
+            'draft' => self::decodeDraft($r['draft']),
+            'stale' => (bool) $r['stale'],
             'debit' => (bool) $r['debit'],
         ], $rows);
     }
 
     /**
-     * Черновик ИИ: состояние запроса или ответ. `null` — запросить снова в следующий прогон.
+     * Записать запрос, только если другой прогон или ответ ИИ не успели изменить черновик.
      *
-     * @param array<string, mixed>|null $draft
+     * @param array<string, mixed>|null $previous
+     * @param array<string, mixed>      $draft
      */
-    public function saveDraft(string $sourceType, ?array $draft): void
+    public function startDraft(string $sourceType, ?array $previous, array $draft): bool
     {
-        $this->connection->executeStatement(
-            'UPDATE moz_source_type SET ai_draft = :draft WHERE source_type = :type AND kind IS NULL',
-            ['type' => $sourceType, 'draft' => null === $draft ? null : json_encode($draft, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE)],
+        return 1 === $this->connection->executeStatement(
+            'UPDATE moz_source_type SET ai_draft = CAST(:draft AS jsonb)
+             WHERE source_type = :type AND kind IS NULL AND ai_draft IS NOT DISTINCT FROM CAST(:previous AS jsonb)',
+            ['type' => $sourceType, 'previous' => null === $previous ? null : json_encode($previous, \JSON_THROW_ON_ERROR), 'draft' => json_encode($draft, \JSON_THROW_ON_ERROR)],
         );
     }
 
     /**
-     * @companyScopeExempt справочник кодов общий для платформы
+     * Применить результат или отметить повтор отправки только для текущей задачи.
+     *
+     * @param array<string, mixed> $patch
      */
-    public function sourceTypeByDraftTask(string $taskId): ?string
+    public function finishDraft(string $taskId, array $patch): void
     {
-        $type = $this->connection->fetchOne(
-            "SELECT source_type FROM moz_source_type WHERE kind IS NULL AND ai_draft->>'task_id' = :task",
-            ['task' => $taskId],
+        $this->connection->executeStatement(
+            "UPDATE moz_source_type SET ai_draft = ai_draft || CAST(:patch AS jsonb)
+             WHERE kind IS NULL AND ai_draft->>'task_id' = :task AND ai_draft->>'status' IN ('requested', 'retry')",
+            ['task' => $taskId, 'patch' => json_encode($patch, \JSON_THROW_ON_ERROR)],
         );
-
-        return false === $type ? null : (string) $type;
     }
 
     /**
@@ -295,19 +300,23 @@ final readonly class OzonTranslationStore
              ORDER BY t.first_seen_at',
         );
 
-        return array_map(static function (array $r): array {
-            $draft = null === $r['ai_draft'] ? null : json_decode((string) $r['ai_draft'], true, 512, \JSON_THROW_ON_ERROR);
+        return array_map(static fn (array $r): array => [
+            'source_type' => (string) $r['source_type'],
+            'name' => (string) $r['name'],
+            'ai_draft' => self::decodeDraft($r['ai_draft']),
+            'first_seen_at' => (string) $r['first_seen_at'],
+            'days' => (int) $r['days'],
+            'companies' => (int) $r['companies'],
+            'amount_minor' => (int) $r['amount_minor'],
+        ], $rows);
+    }
 
-            return [
-                'source_type' => (string) $r['source_type'],
-                'name' => (string) $r['name'],
-                'ai_draft' => \is_array($draft) ? $draft : null,
-                'first_seen_at' => (string) $r['first_seen_at'],
-                'days' => (int) $r['days'],
-                'companies' => (int) $r['companies'],
-                'amount_minor' => (int) $r['amount_minor'],
-            ];
-        }, $rows);
+    /** @return array<string, mixed>|null */
+    private static function decodeDraft(mixed $raw): ?array
+    {
+        $decoded = is_string($raw) ? json_decode($raw, true, 512, \JSON_THROW_ON_ERROR) : null;
+
+        return \is_array($decoded) ? $decoded : null;
     }
 
     /**

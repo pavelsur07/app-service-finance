@@ -63,6 +63,9 @@ final readonly class SourceFactStore
      */
     public function activate(SourceFactBatch $batch): ?int
     {
+        // Ревизии справочников разных кабинетов сравниваются по времени публикации источником.
+        $publishedAt = 'ref' === $batch->periodKey ? $batch->publishedAt : null;
+        $updatedAt = $publishedAt?->setTimezone($this->clock->now()->getTimezone())->format('Y-m-d H:i:s') ?? $this->now();
         $count = $this->connection->fetchOne(
             'INSERT INTO sf_period (id, company_id, connection_ref, resource_type, period_key, current_revision, fact_count, updated_at)
              SELECT :id, :company, :connection, :resource, :period, :revision, count(*), :now
@@ -71,7 +74,7 @@ final readonly class SourceFactStore
                     current_revision = EXCLUDED.current_revision, fact_count = EXCLUDED.fact_count, updated_at = EXCLUDED.updated_at
              WHERE sf_period.current_revision < EXCLUDED.current_revision
              RETURNING fact_count',
-            $this->periodParams($batch) + ['revision' => $batch->revision, 'id' => Uuid::uuid7()->toString(), 'now' => $this->now()],
+            $this->periodParams($batch) + ['revision' => $batch->revision, 'id' => Uuid::uuid7()->toString(), 'now' => $updatedAt],
         );
 
         return false === $count ? null : (int) $count;
@@ -113,6 +116,7 @@ final readonly class SourceFactStore
 
     /**
      * Для гейта: пачки в карантине и потоки (кабинет × ресурс), в которые давно ничего не приходило.
+     * Справочники публикуют новую ревизию только при изменении данных.
      *
      * @companyScopeExempt системный гейт по всем компаниям
      *
@@ -128,10 +132,11 @@ final readonly class SourceFactStore
         /** @var list<array{company_id: string, connection_ref: string, resource_type: string}> $stale */
         $stale = $this->connection->fetchAllAssociative(
             'SELECT company_id, connection_ref, resource_type FROM sf_period
+             WHERE period_key <> :reference
              GROUP BY company_id, connection_ref, resource_type
              HAVING max(updated_at) < :before
              ORDER BY company_id, connection_ref, resource_type',
-            ['before' => $staleBefore->format('Y-m-d H:i:s')],
+            ['before' => $staleBefore->format('Y-m-d H:i:s'), 'reference' => 'ref'],
         );
 
         return ['quarantined' => \count($reasons), 'quarantineReasons' => array_values(array_unique($reasons)), 'staleStreams' => $stale];

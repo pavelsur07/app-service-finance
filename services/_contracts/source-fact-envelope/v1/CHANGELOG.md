@@ -1,5 +1,11 @@
 # source-fact-envelope — CHANGELOG
 
+## v1.6.0 (2026-11-29) — справочник начислений Ozon
+
+- `ozon-fetcher` публикует `ozon.finance.accrual-types` с периодом `ref`.
+  Запись — исходный объект из `accrual_types`, ключ `ozon:accrual-types:{id}`.
+- Схема envelope прежняя.
+
 ## v1.5.0 (2026-11-19) — новый ресурс поиска WB, форма не менялась
 
 - `wb-fetcher` публикует `wb.analytics.search`: запись = карточка в поиске за день

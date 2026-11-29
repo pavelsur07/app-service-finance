@@ -52,6 +52,17 @@ final class SourceFactsHttpClientTest extends TestCase
         self::assertSame($body, $page->body);
     }
 
+    public function testParsesReferencePublicationTime(): void
+    {
+        $resource = 'ozon.finance.accrual-types';
+        $body = str_replace([self::RESOURCE, '2026-11-11'], [$resource, 'ref'], self::example('batches_response'));
+        $batch = $this->client($body)->fetchBatches($resource, null, 100)->batches[0];
+        self::assertSame('2026-11-13T02:14:07.123456+00:00', $batch->publishedAt?->format('Y-m-d\TH:i:s.uP'));
+
+        $this->expectException(ContractViolationException::class);
+        $this->client(str_replace('2026-11-13T02:14:07.123456Z', 'yesterday', $body))->fetchBatches($resource, null, 100);
+    }
+
     public function testAckExample(): void
     {
         self::assertSame(1, $this->client(self::example('ack_response'))->ack([self::BATCH]));

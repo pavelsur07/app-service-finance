@@ -540,7 +540,7 @@
 (`WB_FETCHER_BASE_URL`/`_API_TOKEN`). Клиент без базового URL в `sources()` не попадает.
 
 - `SourceFactsGatewayFacadeInterface`: `sources()` (сервис → публикуемые ресурсы:
-  `ozon.finance.accrual-by-day`, `ozon.ads.statistics`, `ozon.analytics.funnel`, `wb.finance.sales-report.daily`,
+  `ozon.finance.accrual-by-day`, `ozon.finance.accrual-types`, `ozon.ads.statistics`, `ozon.analytics.funnel`, `wb.finance.sales-report.daily`,
   `wb.ads.daily`, `wb.analytics.funnel`), `batches()`, `page()`, `ack()`. Данных не меняет и не коммитит.
 - Компанию пачки определяет фасад по `connection_ref` из активных подключений
   (`getActiveOzonSellerConnections()` ∪ `getActiveWbSellerConnections()`); подключения нет — `companyId = null`.
@@ -579,10 +579,11 @@
 - Приём охватывает все действительные подключения, без rollout-списка компаний.
 
 - Гейт `app:source-facts:health-check` (cron 09:10 МСК): пачки в карантине или поток
-  (кабинет × ресурс) без применённых пачек дольше 36 ч — `error`, exit 1.
+  (кабинет × ресурс) без применённых пачек дольше 36 ч — `error`, exit 1. Период `ref` обновляется при изменении содержимого и исключён из проверки свежести.
 - `SourceFactsFacadeInterface` (только чтение, для переводчиков каналов): `periods(resourceType,
   ?companyId)` — периоды с текущей ревизией, всех компаний (переводчик, гейт) или одной (экран R10); `activeFacts(companyId, connectionRef, resourceType,
-  periodKey)` — действующие записи периода (`SourceFactRecord`: `source_key`, `payload`). Модуль в
+  periodKey)` — действующие записи периода (`SourceFactRecord`: `source_key`, `payload`), а
+  `latestReferenceFacts(resourceType)` — записи непустого общего справочника (`ref`) с самым поздним `created_at` источника. Модуль в
   `MODULES_WITH_FACADE`: внутренние слои закрыты.
 
 ### MarketplaceOperations: канон операций маркетплейсов
@@ -653,11 +654,13 @@
   рублях); последний день фактов кабинета старше D−2 — `error`, exit 1.
 - `MarketplaceOzonFacadeInterface::dayStates(companyId, from, to): list<OzonDayState>` — переведённые дни
   (ревизия, актуальность правил, `total` / `canon` / `quarantine`) для экрана R10. Только чтение.
-- Новый код без вида: в конце прогона перевода `RequestOzonSourceTypeDraftsAction` ставит задачу ИИ
-  `marketplace_source_type_draft` (ai-task v1.3) от `PLATFORM_COMPANY_ID`: данные общие, подключение
-  компаний к ИИ не учитывается; номер задачи — в `ai_draft` до постановки, ключ повтора — сам код;
-  сервис выключен или недоступен — запрос не ставится и повторяется следующим прогоном. Ответ принимает
-  `OzonSourceTypeDraftConsumer` (внутри транзакции импорта ServiceGateway).
+- `OzonAccrualTypeDictionary` читает справочник `ozon.finance.accrual-types` через `SourceFacts`, используя
+  описание Ozon и его техническое имя как запасное название. Для известных кодов до поступления снимка
+  доступно встроенное название. В конце прогона `RequestOzonSourceTypeDraftsAction` создаёт задачу
+  `marketplace_source_type_draft` (ai-task v1.3) от `PLATFORM_COMPANY_ID` для кода с названием и без вида.
+  Код с готовым видом в `OzonAccrualTypeSeed` ожидает подтверждения без запроса ИИ.
+  При новом названии создаётся новая задача, повтор отправки использует ключ сохранённой задачи.
+  `OzonSourceTypeDraftConsumer` применяет ответ только для текущего ожидающего `task_id`, пока код не подтверждён.
 - Решение — администратор платформы на `/admin/marketplace/ozon-source-types` (`ROLE_ADMIN`, вне карты
   модулей компании): вид из `OperationKind`, название; `ConfirmOzonSourceTypeAction` — один `UPDATE` только
   для кода без решения. Дни карантина с этим кодом переводит следующий прогон.
@@ -6114,6 +6117,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.262 | 2026-11-29 | MarketplaceOzon читает актуальный справочник Ozon из `SourceFactsFacadeInterface::latestReferenceFacts`, `ozon-fetcher` публикует `ozon.finance.accrual-types`. Черновик обновляется по изменению названия, ответ применяется только к текущей задаче. |
 | 2.261 | 2026-11-28 | MoySklad: вкладка «Склады» — одна форма на таблицу (`moysklad_store_balance_links`, `SaveStoreBalanceLinksAction`, `SaveStoreBalanceLinkAction(expected)`), вкладки и подстановка уверенных предложений; удалены `moysklad_store_balance_link`, `moysklad_store_accept_suggestions`, `AcceptStoreAccountSuggestionsAction` |
 | 2.260 | 2026-11-27 | MoySklad: предложение счёта Баланса складу — правила `StoreAccountRulePolicy` и ИИ-задача `moysklad_store_account_suggest` (`moysklad_store_account_suggestions`, `Version20261127150000`), «Принять все уверенные», `SaveStoreBalanceLinkAction(onlyIfUnassigned)` |
 | 2.259 | 2026-11-27 | OneC: галочка «Загружать» — `onec_organization.export_allowed` (`SetOrganizationExportAction`, `Version20261127120000`), `export_allowed` в рукопожатии, обязательный `organization_guids` части (`onec_package.organization_guids`), путь сырья `onec/{connection}/{kind}/{yyyy}/{mm}/…` |

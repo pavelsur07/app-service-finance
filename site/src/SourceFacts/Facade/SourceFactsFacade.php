@@ -58,4 +58,19 @@ final readonly class SourceFactsFacade implements SourceFactsFacadeInterface
             $rows,
         );
     }
+
+    /** @companyScopeExempt только общие справочники источников */
+    public function latestReferenceFacts(string $resourceType): array
+    {
+        $period = $this->connection->fetchAssociative(
+            "SELECT company_id, connection_ref FROM sf_period
+             WHERE resource_type = :resource AND period_key = 'ref' AND fact_count > 0
+             ORDER BY updated_at DESC, company_id, connection_ref LIMIT 1",
+            ['resource' => $resourceType],
+        );
+
+        return false === $period
+            ? []
+            : $this->activeFacts((string) $period['company_id'], (string) $period['connection_ref'], $resourceType, 'ref');
+    }
 }

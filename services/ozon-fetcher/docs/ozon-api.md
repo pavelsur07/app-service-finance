@@ -29,10 +29,10 @@
 ### `ozon.finance.accrual-types` — `POST /v1/finance/accrual/types`
 
 - **Запрос:** `{}`.
-- **Ответ:** `{"accrual_types": [{"id": <int|string>, "name": "<код>"}]}`;
-  имена — английские коды (`Acquiring`, `Logistic`, `LastMileCourier`), по ним
-  Symfony разбирает категории затрат.
-- **Пагинация:** нет. Справочник, раз в сутки.
+- **Ответ:** `{"accrual_types": [{"id": <int|string>, "name": "<код>", "description": "<описание>"}]}`.
+  `name` — код услуги Ozon, `description` — название для продавца, если оно передано.
+- **Пагинация:** одна страница. Ежедневная загрузка обновляет снимок `ref`.
+  SourceFacts получает элементы массива целиком с ключами `ozon:accrual-types:{id}`.
 - **Источник:** тот же клиент, `fetchServiceTypes`.
 
 ### `ozon.finance.realization` — `POST /v2/finance/realization`

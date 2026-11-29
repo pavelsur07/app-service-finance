@@ -27,4 +27,13 @@ interface SourceFactsFacadeInterface
      * @return list<SourceFactRecord>
      */
     public function activeFacts(string $companyId, string $connectionRef, string $resourceType, string $periodKey): array;
+
+    /**
+     * Непустой снимок общего справочника с самым поздним временем публикации источником.
+     *
+     * @companyScopeExempt только общие справочники источников
+     *
+     * @return list<SourceFactRecord>
+     */
+    public function latestReferenceFacts(string $resourceType): array;
 }

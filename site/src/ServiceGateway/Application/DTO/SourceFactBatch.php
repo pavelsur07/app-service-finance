@@ -20,11 +20,12 @@ final readonly class SourceFactBatch
         public int $revision,
         public string $contentHash,
         public int $pageCount,
+        public ?\DateTimeImmutable $publishedAt = null,
     ) {
     }
 
     public function withCompanyId(?string $companyId): self
     {
-        return new self($this->service, $this->batchId, $this->connectionRef, $companyId, $this->resourceType, $this->periodKey, $this->revision, $this->contentHash, $this->pageCount);
+        return new self($this->service, $this->batchId, $this->connectionRef, $companyId, $this->resourceType, $this->periodKey, $this->revision, $this->contentHash, $this->pageCount, $this->publishedAt);
     }
 }
