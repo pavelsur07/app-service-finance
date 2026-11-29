@@ -233,7 +233,7 @@ final readonly class OzonTranslationStore
      * Записать запрос, только если другой прогон или ответ ИИ не успели изменить черновик.
      *
      * @param array<string, mixed>|null $previous
-     * @param array<string, mixed>      $draft
+     * @param array<string, mixed> $draft
      */
     public function startDraft(string $sourceType, ?array $previous, array $draft): bool
     {
