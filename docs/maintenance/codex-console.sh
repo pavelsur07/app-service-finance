@@ -377,6 +377,13 @@ case "$cmd" in
     # Ненулевой exit code — штатный результат гейта (ERROR), а не ошибка wrapper'а.
     if [ "$#" -ne 0 ]; then echo "Arguments not allowed for $cmd" >&2; exit 2; fi
     ;;
+  app:source-facts:health-check)
+    # Read-only гейт канала фактов (MarketplaceRawFacts): пачки в карантине и потоки без
+    # применённых пачек дольше STALE_HOURS (SELECT по sf_*). Ничего не пишет, к сервисам не ходит.
+    # Аргументы запрещены. Ненулевой exit code — штатный результат гейта; проблемы уходят
+    # logger->error → GlitchTip, поэтому ручной прогон при карантине обновляет issue (cron 09:10).
+    if [ "$#" -ne 0 ]; then echo "Arguments not allowed for $cmd" >&2; exit 2; fi
+    ;;
   app:directories:integrity-check)
     # Read-only гейт справочников: соседние статьи ОПиУ, ДДС и Баланса с одинаковым названием
     # (SELECT ... GROUP BY). Ничего не пишет, внешних вызовов нет. Аргументы запрещены.
