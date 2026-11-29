@@ -53,7 +53,7 @@ it('records prior-auth 401 before notifying React subscribers', async () => {
     status: 'authenticated',
     data: {
       user: { id: 'u', email: 'name@company.ru' },
-      access: { admin: true },
+      access: { admin: true, super_admin: false },
     },
   });
   const observed: boolean[] = [];
@@ -68,7 +68,7 @@ it('an explicit logout 401 is not expiry, nor is a later login error', async () 
     status: 'authenticated',
     data: {
       user: { id: 'u', email: 'name@company.ru' },
-      access: { admin: true },
+      access: { admin: true, super_admin: false },
     },
   });
   await store.logout();
@@ -82,7 +82,7 @@ it('preserves expiry across intermediate loading without leaking it after cancel
     status: 'authenticated',
     data: {
       user: { id: 'u', email: 'name@company.ru' },
-      access: { admin: true },
+      access: { admin: true, super_admin: false },
     },
   });
   publish({ status: 'loading', data: null, error: null, busy: true });

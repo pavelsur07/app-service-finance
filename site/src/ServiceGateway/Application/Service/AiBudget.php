@@ -35,7 +35,7 @@ final readonly class AiBudget
     }
 
     /**
-     * Подключённые компании из списка, у которых исчерпан свой лимит или общий — одним-двумя запросами.
+     * Подключённые компании из списка, у которых исчерпан свой лимит или общий — пакетно.
      *
      * @param list<string> $companyIds
      *
@@ -43,28 +43,34 @@ final readonly class AiBudget
      */
     public function exhaustedAmong(array $companyIds): array
     {
-        if ([] === $companyIds) {
-            return [];
-        }
-        if ($this->usage->spentThisMonthTotal() >= $this->totalLimitRub) {
-            return $this->connectedAmong($companyIds);
-        }
-
-        return $this->usage->overLimitAmong($companyIds);
+        return array_keys($this->exhaustedLimitsAmong($companyIds));
     }
 
     /**
      * @param list<string> $companyIds
      *
-     * @return list<string>
+     * @return array<string, float|null>
      */
-    private function connectedAmong(array $companyIds): array
+    public function exhaustedLimitsAmong(array $companyIds): array
     {
-        return array_map('strval', $this->db->fetchFirstColumn(
-            'SELECT company_id::text FROM ai_company_access WHERE company_id IN (:ids)',
-            ['ids' => array_values(array_unique(array_map('strtolower', $companyIds)))],
-            ['ids' => \Doctrine\DBAL\ArrayParameterType::STRING],
-        ));
+        $limits = [];
+        foreach ($this->forCompanies($companyIds) as $companyId => $budget) {
+            if ($budget['exhausted']) {
+                $limits[$companyId] = $budget['ownLimit'];
+            }
+        }
+
+        return $limits;
+    }
+
+    /**
+     * @param list<string> $companyIds
+     *
+     * @return array<string, array{exhausted: bool, ownLimit: float|null}>
+     */
+    public function forCompanies(array $companyIds): array
+    {
+        return $this->usage->accessBudgetAmong($companyIds, $this->totalLimitRub);
     }
 
     public function forCompany(string $companyId): AiCompanyBudget

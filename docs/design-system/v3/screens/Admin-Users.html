@@ -1,0 +1,2846 @@
+<!doctype html>
+<html lang="ru" class="h-full">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Админка · Пользователи</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* Ваш Финдир · design tokens v3.5 — источник: UI Kit. */
+:root {
+  /* ================================================================
+     ТОКЕНЫ v3.0 — три слоя
+     1. PRIMITIVES  — палитра и сырые шкалы. Компоненты их НЕ используют.
+     2. SEMANTIC    — роли (text / bg / border / feedback / brand).
+                      Только этот слой переопределяется темой.
+     3. COMPONENT   — привязка роли к компоненту (button / input / card …).
+     Имена v2.6 сохранены: semantic-слой = прежние --text-*, --bg-*, …
+     Устаревшие имена — в блоке DEPRECATED ALIASES в конце, удаление в v4.
+     ================================================================ */
+
+  /* ============ 1. PRIMITIVES ============ */
+
+  /* Gray (холодный slate, шаги неравномерны — повторяют реальные значения v2.6) */
+  --gray-0:   #FFFFFF;
+  --gray-25:  #FAFAFB;
+  --gray-50:  #F8F8FA;
+  --gray-75:  #F5F5F7;
+  --gray-90:  #EFEFF2;
+  --gray-100: #F1F1F4;
+  --gray-150: #E3E4E8;
+  --gray-200: #D4D6DC;
+  --gray-300: #C4C7CE;
+  --gray-400: #9EA2AB;
+  --gray-450: #8A8E98;   /* ≥3:1 на белом и на --gray-75 — граница полей ввода */
+  --gray-500: #6A6E79;   /* 4.7:1 на --gray-75 — третичный текст */
+  --gray-600: #585D68;   /* «Вторичный текст» варианта A, 6.6:1 */
+  --gray-800: #23262F;
+  --gray-900: #0B1020;   /* «Текст» — синий из логотипа, 18.9:1 */
+
+  /* Blue (brand) */
+  --blue-25:  #F4F8FF;
+  --blue-50:  #E8EFFD;   /* = --vf-primary-lt легаси */
+  --blue-100: #DBE6FF;
+  --blue-200: #C7D7FB;
+  --blue-400: #6E89C6;
+  --blue-600: #1D4ED8;   /* основной синий прод-легаси (--vf-primary); белый текст 6.7:1 */
+  --blue-700: #1A40B0;   /* = --vf-primary-hover легаси */
+  --blue-800: #15339A;
+
+  /* Green */
+  --green-50:  #ECFDF5;
+  --green-100: #D1FAE5;
+  --green-500: #10B981;
+  --green-700: #047857;
+
+  /* Red */
+  --red-50:  #FEF2F2;
+  --red-200: #FECACA;
+  --red-500: #EF4444;
+  --red-700: #B91C1C;
+  --red-800: #991B1B;
+
+  /* Amber */
+  --amber-50:  #FFFBEB;
+  --amber-200: #FDE68A;
+  --amber-400: #FBBF24;
+  --amber-500: #F59E0B;
+  --amber-800: #92400E;
+  --amber-900: #78350F;
+
+  /* Orange / Violet / Cyan / Sky */
+  --orange-50:  #FFF7ED;
+  --orange-100: #FFE4CC;
+  --orange-500: #F97316;
+  --orange-700: #C2410C;
+  --violet-50:  #F5F3FF;
+  --violet-100: #E9E5FF;
+  --violet-500: #8B5CF6;
+  --violet-700: #6D28D9;
+  --cyan-500:   #06B6D4;
+  --sky-500:    #0EA5E9;
+
+  /* Navy — синий из логотипа: интерактив, выбор, фокус */
+  --navy-25:  #F3F4F8;
+  --navy-50:  #EEF0F5;
+  --navy-100: #DEE2EB;
+  --navy-200: #C5CBD8;
+  --navy-400: #8E9BBB;
+  --navy-700: #1E2A44;   /* primary-кнопка: белый текст 14.3:1 */
+  --navy-800: #141B2E;
+  --navy-900: #0B1020;
+
+  /* Crimson — красный из логотипа: только CTA */
+  --crimson-50:  #FDECEE;
+  --crimson-100: #F9D2D7;
+  --crimson-600: #B00020;   /* белый текст 7.3:1 */
+  --crimson-700: #8C0019;   /* hover, 9.9:1 */
+  --crimson-800: #6E0014;
+
+  /* Green (рост) / Yellow (warning) / Orange-200 */
+  --green-brand-50:  #EAF6F0;
+  --green-brand-100: #CBEADB;
+  --green-brand-500: #16A06A;
+  --green-brand-700: #0E7A4F;   /* «Рост», 5.4:1 */
+  --yellow-50:  #FFF8E1;
+  --yellow-500: #F5B400;
+  --yellow-800: #8A5A00;
+  --yellow-900: #6B4500;
+  --orange-200: #FED7AA;
+  --orange-800: #9A3412;
+
+  /* Alpha (оверлеи, блики, тени) */
+  --alpha-white-10: rgba(255,255,255,0.10);
+  --alpha-white-15: rgba(255,255,255,0.15);
+  --alpha-white-40: rgba(255,255,255,0.40);
+  --alpha-white-55: rgba(255,255,255,0.55);
+  --alpha-white-70: rgba(255,255,255,0.70);
+  --alpha-white-80: rgba(255,255,255,0.80);
+  --alpha-ink-04:   rgba(15,23,42,0.04);
+  --alpha-ink-06:   rgba(15,23,42,0.06);
+  --alpha-ink-10:   rgba(15,23,42,0.10);
+  --alpha-ink-14:   rgba(15,23,42,0.14);
+  --alpha-ink-20:   rgba(15,23,42,0.20);
+  --alpha-blue-0:   rgba(29,78,216,0);
+  --alpha-blue-12:  rgba(29,78,216,0.12);
+  --alpha-blue-16:  rgba(29,78,216,0.16);
+  --alpha-blue-25:  rgba(29,78,216,0.25);
+  --alpha-navy-0:   rgba(30,42,68,0);
+  --alpha-navy-14:  rgba(30,42,68,0.14);
+  --alpha-navy-25:  rgba(30,42,68,0.25);
+  --alpha-crimson-25: rgba(176,0,32,0.25);
+  --alpha-orange-14:  rgba(194,65,12,0.14);
+  --alpha-orange-22:  rgba(194,65,12,0.22);
+
+  /* Type scale — 10 целых ступеней вместо 25 значений (в т.ч. дробных) v2.6 */
+  --fs-2xs: 10px;   /* только: инициалы в аватаре, mono-подписи токенов */
+  --fs-xs:  11px;   /* uppercase-заголовки таблиц, card-head, мета */
+  --fs-sm:  12px;   /* лейблы полей, chip, вторичный текст */
+  --fs-md:  13px;   /* BODY: строки таблиц, значения полей, кнопки */
+  --fs-lg:  14px;   /* sidebar main, subtotal, money 14 */
+  --fs-xl:  16px;   /* заголовок модалки и карточки, money 16 */
+  --fs-2xl: 18px;   /* заголовок drawer */
+  --fs-3xl: 22px;   /* KPI compact, заголовок раздела документации */
+  --fs-4xl: 28px;   /* KPI hero, заголовок страницы */
+  --fs-5xl: 32px;   /* display — только обложка документации */
+
+  --fw-regular:   400;
+  --fw-medium:    500;
+  --fw-semibold:  600;
+  --fw-bold:      700;
+  --fw-extrabold: 800;   /* только логотип и бренд-метки */
+
+  --lh-tight: 1.2;
+  --lh-snug:  1.35;
+  --lh-base:  1.5;
+
+  --ls-tight:  -0.02em;
+  --ls-normal: 0;
+  --ls-caps:   0.05em;
+
+  /* Spacing — база 4px + полушаги для плотного UI */
+  --s-0:   0;
+  --s-0_5: 2px;
+  --s-1:   4px;
+  --s-1_5: 6px;
+  --s-2:   8px;
+  --s-2_5: 10px;
+  --s-3:   12px;
+  --s-3_5: 14px;
+  --s-4:   16px;
+  --s-5:   20px;
+  --s-6:   24px;
+  --s-7:   32px;
+  --s-8:   40px;
+  --s-9:   48px;
+  --s-10:  64px;
+
+  /* Radius — шкала по ролям */
+  --r-xs: 2px;     /* прогресс-бары, мини-метки */
+  --r-sm: 4px;     /* chips, badges */
+  --r-md: 6px;     /* inputs, buttons, nav items */
+  --r-lg: 8px;     /* cards, sections, menus */
+  --r-xl: 12px;    /* modals */
+  --r-pill: 999px;
+  --r-circle: 50%;
+
+  /* Motion */
+  --dur-fast: 120ms;    /* hover, focus, цвет */
+  --dur-base: 160ms;    /* раскрытие, сдвиг */
+  --dur-slow: 240ms;    /* drawer, side modal */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit:     cubic-bezier(0.4, 0, 1, 1);
+
+  /* Z-index — именованные слои вместо магических чисел */
+  --z-raised:   1;
+  --z-sticky:   10;
+  --z-header:   30;
+  --z-dropdown: 50;
+  --z-overlay:  100;
+  --z-toast:    200;
+
+  /* ============ 2. SEMANTIC ============ */
+  /* (переопределяется в [data-theme="dark"]) */
+
+  /* Brand · вариант A «Фирменный красный»
+     primary = синий прод-легаси #1D4ED8: кнопки, ссылки, активные табы, чекбоксы, фокус, выбор (Decision 48).
+     accent  = crimson: только бренд-моменты (логотип, промо, лендинг) — НЕ кнопки продукта.
+     Красный в финансах = «минус» / «опасность»,
+     поэтому снижение и ошибки — оранжевые (--danger-*), а не красные. */
+  --color-accent:        var(--crimson-600);
+  --color-accent-hover:  var(--crimson-700);
+  --color-accent-active: var(--crimson-800);
+  --color-accent-tint:   var(--crimson-50);
+  --color-primary:           var(--blue-600);   /* Decision 48: синий прод-легаси */
+  --color-primary-hover:     var(--blue-700);
+  --color-primary-active:    var(--blue-800);
+  --color-primary-tint:      var(--blue-50);
+  --color-primary-border:    var(--blue-200);
+  --color-primary-selection: var(--blue-100);
+
+  /* Text */
+  --text-strong:    var(--gray-900);
+  --text-secondary: var(--gray-600);
+  --text-tertiary:  var(--gray-500);   /* было #64748B — 4.4:1 на фоне страницы */
+  --text-muted:     var(--gray-500);   /* было #8B95A7 — 2.8:1, не проходило AA */
+  --text-disabled:  var(--gray-400);   /* disabled освобождён от требований контраста */
+  --text-faint:     var(--gray-300);   /* только декор: разделители «·», плейсхолдер-иконки */
+  --text-inverse:   var(--gray-0);
+  --neutral-tint-text: var(--gray-600);
+
+  /* Borders */
+  --border:        var(--gray-150);
+  --border-soft:   var(--gray-100);
+  --border-hover:  var(--gray-200);
+  --border-strong: var(--gray-450);    /* интерактивные границы, ≥3:1 */
+  --highlight-bg:   var(--amber-200);  /* совпадение в поиске */
+  --highlight-text: var(--text-strong);
+  --border-dark:   var(--gray-800);
+
+  /* Backgrounds */
+  --bg-page:         var(--gray-75);
+  --bg-card:         var(--gray-0);
+  --bg-subtle:       var(--gray-50);
+  --bg-subtle-hover: var(--gray-90);
+  --bg-row-hover:    var(--gray-25);
+  --bg-row-selected: var(--blue-25);
+  --bg-dark:         var(--gray-900);
+  --bg-hero-tint:    rgba(11, 18, 32, 0.05);
+  --report-head-meta: var(--navy-400);
+
+  /* Feedback */
+  --success-bg:     var(--green-brand-50);
+  --success-border: var(--green-brand-100);
+  --success-text:   var(--green-brand-700);
+  --success-dot:    var(--green-brand-500);
+
+  --danger-bg:         var(--orange-50);
+  --danger-border:     var(--orange-200);
+  --danger-text:       var(--orange-700);
+  --danger-text-hover: var(--orange-800);
+  --danger-dot:        var(--orange-500);
+
+  --warning-bg:         var(--yellow-50);
+  --warning-border:     var(--amber-200);
+  --warning-text:       var(--yellow-800);
+  --warning-text-hover: var(--yellow-900);
+  --warning-dot:        var(--yellow-500);
+
+  /* Info — отдельная роль (в v3.1 info-алерты брали --color-primary) */
+  --info-bg:     var(--blue-50);
+  --info-border: var(--blue-100);
+  --info-text:   var(--blue-700);
+  --info-dot:    var(--blue-600);
+
+  /* Sparkline */
+  --spark-fill-start: var(--alpha-blue-16);
+  --spark-fill-end:   var(--alpha-blue-0);
+
+  /* Focus / glow */
+  --focus-ring-color:    var(--color-primary);
+  --focus-ring-primary:  var(--alpha-blue-25);
+  --focus-ring-input:    var(--alpha-blue-12);
+  --focus-ring-danger:   var(--alpha-orange-14);
+  --shadow-primary-glow: rgba(29,78,216,0.22);
+  --shadow-danger-glow:  var(--alpha-orange-22);
+  --shadow-warning-glow: rgba(146, 64, 14, 0.22);
+
+  /* Categories */
+  --cat-revenue:   var(--green-500);
+  --cat-marketing: var(--amber-500);
+  --cat-services:  var(--cyan-500);
+  --cat-payroll:   var(--violet-500);
+  --cat-tax:       var(--red-500);
+  --cat-software:  var(--sky-500);
+
+  /* Banks — фирменные цвета, константы (не тематизируются) */
+  --bank-tinkoff: #FFDD2D;        --bank-tinkoff-fg: #0B1220;
+  --bank-sber:    #1A9F29;        --bank-sber-fg:    #FFFFFF;
+  --bank-alfa:    #EF3124;        --bank-alfa-fg:    #FFFFFF;
+  --bank-tochka:  #6132D6;        --bank-tochka-fg:  #FFFFFF;
+  --bank-mts:     #EF4444;        --bank-mts-fg:     #FFFFFF;
+  --bank-yookassa:#7B61FF;        --bank-yookassa-fg:#FFFFFF;
+
+  /* Marketplaces — фирменные цвета, константы */
+  --mp-ozon:       #005BFF;       --mp-ozon-fg:       #FFFFFF;
+  --mp-wb:         #CB11AB;       --mp-wb-fg:         #FFFFFF;
+  --mp-yamarket:   #FFCC00;       --mp-yamarket-fg:   #0B1220;
+  --mp-megamarket: #21A038;       --mp-megamarket-fg: #FFFFFF;
+
+  /* Source badges */
+  --src-api-bg:    var(--blue-50);    --src-api-text:    var(--blue-700);    --src-api-border:    var(--blue-100);
+  --src-manual-bg: var(--gray-75);    --src-manual-text: var(--gray-600);    --src-manual-border: var(--gray-150);
+  --src-bot-bg:    var(--violet-50);  --src-bot-text:    var(--violet-700);  --src-bot-border:    var(--violet-100);
+  --src-xls-bg:    var(--green-50);   --src-xls-text:    var(--green-700);   --src-xls-border:    var(--green-100);
+  --src-1c-bg:     var(--orange-50);  --src-1c-text:     var(--orange-700);  --src-1c-border:     var(--orange-100);
+
+  /* Typography roles (font shorthand: weight size/line-height family) */
+  --font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+  --type-caps:      var(--fw-bold) var(--fs-xs)/var(--lh-snug) var(--font-family);
+  --type-label:     var(--fw-semibold) var(--fs-sm)/var(--lh-snug) var(--font-family);
+  --type-body:      var(--fw-regular) var(--fs-md)/var(--lh-base) var(--font-family);
+  --type-body-strong: var(--fw-semibold) var(--fs-md)/var(--lh-base) var(--font-family);
+  --type-title-sm:  var(--fw-bold) var(--fs-xl)/var(--lh-tight) var(--font-family);
+  --type-title:     var(--fw-bold) var(--fs-2xl)/var(--lh-tight) var(--font-family);
+  --type-kpi:       var(--fw-bold) var(--fs-3xl)/var(--lh-tight) var(--font-family);
+  --type-hero:      var(--fw-bold) var(--fs-4xl)/var(--lh-tight) var(--font-family);
+
+  /* Shadows */
+  --shadow-sm:         0 1px 2px var(--alpha-ink-06);
+  --shadow-card-hover: 0 4px 12px var(--alpha-ink-04);
+  --shadow-primary:    0 1px 0 var(--alpha-white-15) inset, 0 4px 10px var(--shadow-primary-glow);
+  --shadow-menu:       0 16px 36px var(--alpha-ink-14), 0 2px 8px var(--alpha-ink-06);
+  --shadow-modal:      0 24px 60px rgba(11,18,32,0.28), 0 4px 12px rgba(11,18,32,0.08);
+  --shadow-drawer:     -20px 0 60px rgba(11,18,32,0.22);
+  --shadow-inset-hl:   0 1px 0 var(--alpha-white-40) inset;
+  --ring-focus:        0 0 0 3px var(--input-focus-ring);
+  --ring-error:        0 0 0 3px var(--input-error-ring);
+
+  /* Grid & breakpoints (документация; в @media нужны литералы или @custom-media на сборке) */
+  --grid-columns: 12;
+  --grid-gutter: var(--s-5);
+  --bp-sm: 768px;
+  --bp-md: 960px;
+  --bp-lg: 1280px;
+  --bp-xl: 1440px;
+
+  /* ============ 3. COMPONENT ============ */
+
+  /* Layout */
+  --card-padding: var(--s-4) var(--s-5);
+  --modal-width-compact: 440px;
+  --modal-width-standard: 520px;
+  --modal-width-l: 640px;
+  --drawer-width: 680px;
+  --backdrop-opacity: 0.45;
+  --backdrop-blur: 6px;
+
+  --avatar-sm: 24px;
+  --avatar-md: 32px;
+  --avatar-lg: 40px;
+
+  --app-header-height: 60px;
+  --app-header-bg:     var(--bg-card);
+  --app-header-border: var(--border);
+  --app-sidebar-width: 264px;
+
+  --toggle-w: 42px;
+  --toggle-h: 24px;
+  --toggle-knob: 20px;
+  --control-h: 38px;
+  --control-h-sm: 32px;
+  --input-icon-slot: 36px;     /* место под иконку внутри поля: поиск, суффикс, глаз пароля, стрелка select */
+  --sb-indent: 28px;           /* отступ вложенного пункта sidebar = иконка 16 + gap 12 */
+  --app-header-gutter: 28px;   /* боковой отступ контента AppHeader */
+
+  /* ABC × ABC */
+  --abc-star-bg:        var(--success-bg);
+  --abc-star-text:      var(--success-text);
+  --abc-attention-bg:   var(--warning-bg);
+  --abc-attention-text: var(--warning-text);
+  --abc-mid-bg:         var(--bg-subtle);
+  --abc-mid-text:       var(--text-strong);
+  --abc-weak-bg:        var(--bg-page);
+  --abc-weak-text:      var(--text-tertiary);
+  --abc-tail-bg:        var(--danger-bg);
+  --abc-tail-text:      var(--danger-text);
+
+  /* Buttons */
+  --button-primary-bg:           var(--color-primary);   /* Decision 48: синий легаси; красный — не для кнопок (Decision 44) */
+  --button-primary-bg-hover:     var(--color-primary-hover);
+  --button-primary-bg-active:    var(--color-primary-active);
+  --button-primary-text:         var(--text-inverse);
+  --button-secondary-bg:         var(--bg-card);
+  --button-secondary-bg-hover:   var(--bg-page);
+  --button-secondary-border:     var(--border);
+  --button-secondary-border-hover: var(--border-hover);
+  --button-secondary-text:       var(--text-strong);
+  --button-ghost-bg:             transparent;   /* v2.6: использовался, но не был объявлен */
+  --button-ghost-text:           var(--text-secondary);
+  --button-ghost-bg-hover:       var(--bg-page);
+
+  /* Inputs */
+  --input-bg:           var(--bg-card);
+  --input-border:       var(--border-strong);  /* Decision 33: ≥3:1 */
+  --input-border-disabled: var(--border);
+  --input-bg-disabled:  var(--bg-subtle);
+  --input-border-hover: var(--text-tertiary);
+  --toggle-off-bg:      var(--border-strong);   /* выключенный toggle тоже ≥3:1 */
+  --input-border-focus: var(--color-primary);
+  --input-border-error: var(--danger-dot);
+  --input-text:         var(--text-strong);
+  --input-placeholder:  var(--text-muted);
+  --input-focus-ring:   var(--focus-ring-input);
+  --input-error-ring:   var(--focus-ring-danger);
+
+  /* Cards */
+  --card-bg:     var(--bg-card);
+  --card-border: var(--border);
+  --card-shadow: var(--shadow-sm);
+
+  /* Form messages */
+  --form-error-text:    var(--danger-text);
+  --form-helper-text:   var(--text-muted);
+  --form-label-text:    var(--text-tertiary);
+  --form-required-mark: var(--danger-dot);
+
+  /* Status pills */
+  --status-success-bg:   var(--success-bg);
+  --status-success-text: var(--success-text);
+  --status-success-dot:  var(--success-dot);
+  --status-danger-bg:    var(--danger-bg);
+  --status-danger-text:  var(--danger-text);
+  --status-danger-dot:   var(--danger-dot);
+  --status-warning-bg:   var(--warning-bg);
+  --status-warning-text: var(--warning-text);
+  --status-warning-dot:  var(--warning-dot);
+  --status-neutral-bg:   var(--bg-page);
+  --status-neutral-text: var(--neutral-tint-text);
+  --status-neutral-dot:  var(--text-disabled);
+
+  /* ============ DEPRECATED ALIASES (v2.6 → v3.0, удаление в v4) ============ */
+  --font-9_5:  var(--fs-xs);
+  --font-10_5: var(--fs-xs);
+  --font-11:   var(--fs-xs);
+  --font-11_5: var(--fs-sm);
+  --font-12:   var(--fs-sm);
+  --font-12_5: var(--fs-md);
+  --font-13:   var(--fs-md);
+  --font-13_5: var(--fs-lg);
+  --font-14:   var(--fs-lg);
+  --r-1: var(--r-sm);
+  --r-2: var(--r-md);   /* было 5px */
+  --r-3: var(--r-md);
+  --r-4: var(--r-lg);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --color-accent: #FF6B7D;  --color-accent-hover: #FF8A99;  --color-accent-active: #E5485C;  --color-accent-tint: #3A1219;
+  --info-bg: #15264A;  --info-border: #24407A;  --info-text: #93B4FB;  --info-dot: #5B8DF8;
+  --focus-ring-input: rgba(91,141,248,0.25);  --focus-ring-primary: rgba(91,141,248,0.35);
+  --spark-fill-start: rgba(91,141,248,0.18);  --spark-fill-end: rgba(91,141,248,0);
+  --color-primary:           #5B8DF8;
+  --color-primary-hover:     #7BA3FA;
+  --color-primary-active:    #3B76F6;
+  --color-primary-tint:      #15264A;
+  --color-primary-border:    #24407A;
+  --color-primary-selection: #1C3366;
+
+  --text-strong:    #E6EAF2;
+  --text-secondary: #B4BDCC;
+  --text-tertiary:  #8E9AAE;
+  --text-muted:     #8E9AAE;
+  --text-disabled:  #5B6678;
+  --text-faint:     #3A4558;
+  --text-inverse:   #FFFFFF;
+  --neutral-tint-text: #B4BDCC;
+
+  --border:        #243049;
+  --border-soft:   #1B2539;
+  --border-hover:  #33405A;
+  --border-strong: #5E6B86;
+  --highlight-bg:   rgba(251,191,36,0.28);
+  --highlight-text: #FDE68A;
+  --border-dark:   #33405A;
+
+  --bg-page:         #0B1220;
+  --bg-card:         #111A2B;
+  --bg-subtle:       #152036;
+  --bg-subtle-hover: #1B2840;
+  --bg-row-hover:    #17233A;
+  --bg-row-selected: #1A2A4A;
+  --bg-dark:         #050A14;
+  --bg-hero-tint:    rgba(255,255,255,0.04);
+  --report-head-meta: #93B4FB;
+
+  --success-bg: #0E2A20;  --success-border: #14503A;  --success-text: #34D399;  --success-dot: #16A06A;
+  --danger-bg:  #2E1A0E;  --danger-border:  #5A3416;  --danger-text:  #FB923C;  --danger-dot:  #F97316;  --danger-text-hover: #FDBA74;
+  --warning-bg: #2A2410;  --warning-border: #574A16;  --warning-text: #FACC15;  --warning-dot: #F5B400;  --warning-text-hover: #FDE047;
+
+  --src-api-bg:    #15264A;  --src-api-text:    #93B4FB;  --src-api-border:    #24407A;
+  --src-manual-bg: #152036;  --src-manual-text: #B4BDCC;  --src-manual-border: #243049;
+  --src-bot-bg:    #221A3D;  --src-bot-text:    #A78BFA;  --src-bot-border:    #3A2C66;
+  --src-xls-bg:    #0E2A22;  --src-xls-text:    #34D399;  --src-xls-border:    #14503C;
+  --src-1c-bg:     #2E1C0E;  --src-1c-text:     #FB923C;  --src-1c-border:     #5A3416;
+
+  --button-primary-bg:        #1D4ED8;   /* синий легаси, белый текст 6.7:1 */
+  --button-primary-bg-hover:  #2563EB;
+  --button-primary-bg-active: #1A40B0;
+  --button-primary-text:      #FFFFFF;
+  --shadow-primary-glow:      rgba(0,0,0,0.35);
+
+  --shadow-sm:         0 1px 2px rgba(0,0,0,0.4);
+  --shadow-card-hover: 0 4px 12px rgba(0,0,0,0.35);
+  --shadow-menu:       0 16px 36px rgba(0,0,0,0.55), 0 2px 8px rgba(0,0,0,0.4);
+  --shadow-modal:      0 24px 60px rgba(0,0,0,0.6), 0 4px 12px rgba(0,0,0,0.4);
+  --shadow-drawer:     -20px 0 60px rgba(0,0,0,0.55);
+}
+
+/* По умолчанию тема следует системе; явный выбор пользователя ([data-theme]) важнее. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --color-accent: #FF6B7D;  --color-accent-hover: #FF8A99;  --color-accent-active: #E5485C;  --color-accent-tint: #3A1219;
+  --info-bg: #15264A;  --info-border: #24407A;  --info-text: #93B4FB;  --info-dot: #5B8DF8;
+  --focus-ring-input: rgba(91,141,248,0.25);  --focus-ring-primary: rgba(91,141,248,0.35);
+  --spark-fill-start: rgba(91,141,248,0.18);  --spark-fill-end: rgba(91,141,248,0);
+  --color-primary:           #5B8DF8;
+  --color-primary-hover:     #7BA3FA;
+  --color-primary-active:    #3B76F6;
+  --color-primary-tint:      #15264A;
+  --color-primary-border:    #24407A;
+  --color-primary-selection: #1C3366;
+
+  --text-strong:    #E6EAF2;
+  --text-secondary: #B4BDCC;
+  --text-tertiary:  #8E9AAE;
+  --text-muted:     #8E9AAE;
+  --text-disabled:  #5B6678;
+  --text-faint:     #3A4558;
+  --text-inverse:   #FFFFFF;
+  --neutral-tint-text: #B4BDCC;
+
+  --border:        #243049;
+  --border-soft:   #1B2539;
+  --border-hover:  #33405A;
+  --border-strong: #5E6B86;
+  --highlight-bg:   rgba(251,191,36,0.28);
+  --highlight-text: #FDE68A;
+  --border-dark:   #33405A;
+
+  --bg-page:         #0B1220;
+  --bg-card:         #111A2B;
+  --bg-subtle:       #152036;
+  --bg-subtle-hover: #1B2840;
+  --bg-row-hover:    #17233A;
+  --bg-row-selected: #1A2A4A;
+  --bg-dark:         #050A14;
+  --bg-hero-tint:    rgba(255,255,255,0.04);
+  --report-head-meta: #93B4FB;
+
+  --success-bg: #0E2A20;  --success-border: #14503A;  --success-text: #34D399;  --success-dot: #16A06A;
+  --danger-bg:  #2E1A0E;  --danger-border:  #5A3416;  --danger-text:  #FB923C;  --danger-dot:  #F97316;  --danger-text-hover: #FDBA74;
+  --warning-bg: #2A2410;  --warning-border: #574A16;  --warning-text: #FACC15;  --warning-dot: #F5B400;  --warning-text-hover: #FDE047;
+
+  --src-api-bg:    #15264A;  --src-api-text:    #93B4FB;  --src-api-border:    #24407A;
+  --src-manual-bg: #152036;  --src-manual-text: #B4BDCC;  --src-manual-border: #243049;
+  --src-bot-bg:    #221A3D;  --src-bot-text:    #A78BFA;  --src-bot-border:    #3A2C66;
+  --src-xls-bg:    #0E2A22;  --src-xls-text:    #34D399;  --src-xls-border:    #14503C;
+  --src-1c-bg:     #2E1C0E;  --src-1c-text:     #FB923C;  --src-1c-border:     #5A3416;
+
+  --button-primary-bg:        #1D4ED8;   /* синий легаси, белый текст 6.7:1 */
+  --button-primary-bg-hover:  #2563EB;
+  --button-primary-bg-active: #1A40B0;
+  --button-primary-text:      #FFFFFF;
+  --shadow-primary-glow:      rgba(0,0,0,0.35);
+
+  --shadow-sm:         0 1px 2px rgba(0,0,0,0.4);
+  --shadow-card-hover: 0 4px 12px rgba(0,0,0,0.35);
+  --shadow-menu:       0 16px 36px rgba(0,0,0,0.55), 0 2px 8px rgba(0,0,0,0.4);
+  --shadow-modal:      0 24px 60px rgba(0,0,0,0.6), 0 4px 12px rgba(0,0,0,0.4);
+  --shadow-drawer:     -20px 0 60px rgba(0,0,0,0.55);
+  }
+}
+
+</style>
+<!-- Превью: Tailwind Play CDN с конфигом проекта. В продукте — сборка через tailwind.config.js -->
+<!-- Tailwind 3.4.17, собран из tailwind.config.js каркаса -->
+<style>
+*, ::before, ::after {
+  --tw-border-spacing-x: 0;
+  --tw-border-spacing-y: 0;
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-rotate: 0;
+  --tw-skew-x: 0;
+  --tw-skew-y: 0;
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+  --tw-pan-x:  ;
+  --tw-pan-y:  ;
+  --tw-pinch-zoom:  ;
+  --tw-scroll-snap-strictness: proximity;
+  --tw-gradient-from-position:  ;
+  --tw-gradient-via-position:  ;
+  --tw-gradient-to-position:  ;
+  --tw-ordinal:  ;
+  --tw-slashed-zero:  ;
+  --tw-numeric-figure:  ;
+  --tw-numeric-spacing:  ;
+  --tw-numeric-fraction:  ;
+  --tw-ring-inset:  ;
+  --tw-ring-offset-width: 0px;
+  --tw-ring-offset-color: #fff;
+  --tw-ring-color: rgb(59 130 246 / 0.5);
+  --tw-ring-offset-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-shadow: 0 0 #0000;
+  --tw-shadow-colored: 0 0 #0000;
+  --tw-blur:  ;
+  --tw-brightness:  ;
+  --tw-contrast:  ;
+  --tw-grayscale:  ;
+  --tw-hue-rotate:  ;
+  --tw-invert:  ;
+  --tw-saturate:  ;
+  --tw-sepia:  ;
+  --tw-drop-shadow:  ;
+  --tw-backdrop-blur:  ;
+  --tw-backdrop-brightness:  ;
+  --tw-backdrop-contrast:  ;
+  --tw-backdrop-grayscale:  ;
+  --tw-backdrop-hue-rotate:  ;
+  --tw-backdrop-invert:  ;
+  --tw-backdrop-opacity:  ;
+  --tw-backdrop-saturate:  ;
+  --tw-backdrop-sepia:  ;
+  --tw-contain-size:  ;
+  --tw-contain-layout:  ;
+  --tw-contain-paint:  ;
+  --tw-contain-style:  ;
+}
+
+::backdrop {
+  --tw-border-spacing-x: 0;
+  --tw-border-spacing-y: 0;
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-rotate: 0;
+  --tw-skew-x: 0;
+  --tw-skew-y: 0;
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+  --tw-pan-x:  ;
+  --tw-pan-y:  ;
+  --tw-pinch-zoom:  ;
+  --tw-scroll-snap-strictness: proximity;
+  --tw-gradient-from-position:  ;
+  --tw-gradient-via-position:  ;
+  --tw-gradient-to-position:  ;
+  --tw-ordinal:  ;
+  --tw-slashed-zero:  ;
+  --tw-numeric-figure:  ;
+  --tw-numeric-spacing:  ;
+  --tw-numeric-fraction:  ;
+  --tw-ring-inset:  ;
+  --tw-ring-offset-width: 0px;
+  --tw-ring-offset-color: #fff;
+  --tw-ring-color: rgb(59 130 246 / 0.5);
+  --tw-ring-offset-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-shadow: 0 0 #0000;
+  --tw-shadow-colored: 0 0 #0000;
+  --tw-blur:  ;
+  --tw-brightness:  ;
+  --tw-contrast:  ;
+  --tw-grayscale:  ;
+  --tw-hue-rotate:  ;
+  --tw-invert:  ;
+  --tw-saturate:  ;
+  --tw-sepia:  ;
+  --tw-drop-shadow:  ;
+  --tw-backdrop-blur:  ;
+  --tw-backdrop-brightness:  ;
+  --tw-backdrop-contrast:  ;
+  --tw-backdrop-grayscale:  ;
+  --tw-backdrop-hue-rotate:  ;
+  --tw-backdrop-invert:  ;
+  --tw-backdrop-opacity:  ;
+  --tw-backdrop-saturate:  ;
+  --tw-backdrop-sepia:  ;
+  --tw-contain-size:  ;
+  --tw-contain-layout:  ;
+  --tw-contain-paint:  ;
+  --tw-contain-style:  ;
+}
+
+/*
+! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com
+*/
+
+/*
+1. Prevent padding and border from affecting element width. (https://github.com/mozdevs/cssremedy/issues/4)
+2. Allow adding a border to an element by just adding a border-width. (https://github.com/tailwindcss/tailwindcss/pull/116)
+*/
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+  /* 1 */
+  border-width: 0;
+  /* 2 */
+  border-style: solid;
+  /* 2 */
+  border-color: currentColor;
+  /* 2 */
+}
+
+::before,
+::after {
+  --tw-content: '';
+}
+
+/*
+1. Use a consistent sensible line-height in all browsers.
+2. Prevent adjustments of font size after orientation changes in iOS.
+3. Use a more readable tab size.
+4. Use the user's configured `sans` font-family by default.
+5. Use the user's configured `sans` font-feature-settings by default.
+6. Use the user's configured `sans` font-variation-settings by default.
+7. Disable tap highlights on iOS
+*/
+
+html,
+:host {
+  line-height: 1.5;
+  /* 1 */
+  -webkit-text-size-adjust: 100%;
+  /* 2 */
+  -moz-tab-size: 4;
+  /* 3 */
+  -o-tab-size: 4;
+     tab-size: 4;
+  /* 3 */
+  font-family: Manrope, system-ui, -apple-system, Segoe UI, sans-serif;
+  /* 4 */
+  font-feature-settings: normal;
+  /* 5 */
+  font-variation-settings: normal;
+  /* 6 */
+  -webkit-tap-highlight-color: transparent;
+  /* 7 */
+}
+
+/*
+1. Remove the margin in all browsers.
+2. Inherit line-height from `html` so users can set them as a class directly on the `html` element.
+*/
+
+body {
+  margin: 0;
+  /* 1 */
+  line-height: inherit;
+  /* 2 */
+}
+
+/*
+1. Add the correct height in Firefox.
+2. Correct the inheritance of border color in Firefox. (https://bugzilla.mozilla.org/show_bug.cgi?id=190655)
+3. Ensure horizontal rules are visible by default.
+*/
+
+hr {
+  height: 0;
+  /* 1 */
+  color: inherit;
+  /* 2 */
+  border-top-width: 1px;
+  /* 3 */
+}
+
+/*
+Add the correct text decoration in Chrome, Edge, and Safari.
+*/
+
+abbr:where([title]) {
+  -webkit-text-decoration: underline dotted;
+          text-decoration: underline dotted;
+}
+
+/*
+Remove the default font size and weight for headings.
+*/
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+/*
+Reset links to optimize for opt-in styling instead of opt-out.
+*/
+
+a {
+  color: inherit;
+  text-decoration: inherit;
+}
+
+/*
+Add the correct font weight in Edge and Safari.
+*/
+
+b,
+strong {
+  font-weight: bolder;
+}
+
+/*
+1. Use the user's configured `mono` font-family by default.
+2. Use the user's configured `mono` font-feature-settings by default.
+3. Use the user's configured `mono` font-variation-settings by default.
+4. Correct the odd `em` font sizing in all browsers.
+*/
+
+code,
+kbd,
+samp,
+pre {
+  font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, monospace;
+  /* 1 */
+  font-feature-settings: normal;
+  /* 2 */
+  font-variation-settings: normal;
+  /* 3 */
+  font-size: 1em;
+  /* 4 */
+}
+
+/*
+Add the correct font size in all browsers.
+*/
+
+small {
+  font-size: 80%;
+}
+
+/*
+Prevent `sub` and `sup` elements from affecting the line height in all browsers.
+*/
+
+sub,
+sup {
+  font-size: 75%;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+
+sub {
+  bottom: -0.25em;
+}
+
+sup {
+  top: -0.5em;
+}
+
+/*
+1. Remove text indentation from table contents in Chrome and Safari. (https://bugs.chromium.org/p/chromium/issues/detail?id=999088, https://bugs.webkit.org/show_bug.cgi?id=201297)
+2. Correct table border color inheritance in all Chrome and Safari. (https://bugs.chromium.org/p/chromium/issues/detail?id=935729, https://bugs.webkit.org/show_bug.cgi?id=195016)
+3. Remove gaps between table borders by default.
+*/
+
+table {
+  text-indent: 0;
+  /* 1 */
+  border-color: inherit;
+  /* 2 */
+  border-collapse: collapse;
+  /* 3 */
+}
+
+/*
+1. Change the font styles in all browsers.
+2. Remove the margin in Firefox and Safari.
+3. Remove default padding in all browsers.
+*/
+
+button,
+input,
+optgroup,
+select,
+textarea {
+  font-family: inherit;
+  /* 1 */
+  font-feature-settings: inherit;
+  /* 1 */
+  font-variation-settings: inherit;
+  /* 1 */
+  font-size: 100%;
+  /* 1 */
+  font-weight: inherit;
+  /* 1 */
+  line-height: inherit;
+  /* 1 */
+  letter-spacing: inherit;
+  /* 1 */
+  color: inherit;
+  /* 1 */
+  margin: 0;
+  /* 2 */
+  padding: 0;
+  /* 3 */
+}
+
+/*
+Remove the inheritance of text transform in Edge and Firefox.
+*/
+
+button,
+select {
+  text-transform: none;
+}
+
+/*
+1. Correct the inability to style clickable types in iOS and Safari.
+2. Remove default button styles.
+*/
+
+button,
+input:where([type='button']),
+input:where([type='reset']),
+input:where([type='submit']) {
+  -webkit-appearance: button;
+  /* 1 */
+  background-color: transparent;
+  /* 2 */
+  background-image: none;
+  /* 2 */
+}
+
+/*
+Use the modern Firefox focus style for all focusable elements.
+*/
+
+:-moz-focusring {
+  outline: auto;
+}
+
+/*
+Remove the additional `:invalid` styles in Firefox. (https://github.com/mozilla/gecko-dev/blob/2f9eacd9d3d995c937b4251a5557d95d494c9be1/layout/style/res/forms.css#L728-L737)
+*/
+
+:-moz-ui-invalid {
+  box-shadow: none;
+}
+
+/*
+Add the correct vertical alignment in Chrome and Firefox.
+*/
+
+progress {
+  vertical-align: baseline;
+}
+
+/*
+Correct the cursor style of increment and decrement buttons in Safari.
+*/
+
+::-webkit-inner-spin-button,
+::-webkit-outer-spin-button {
+  height: auto;
+}
+
+/*
+1. Correct the odd appearance in Chrome and Safari.
+2. Correct the outline style in Safari.
+*/
+
+[type='search'] {
+  -webkit-appearance: textfield;
+  /* 1 */
+  outline-offset: -2px;
+  /* 2 */
+}
+
+/*
+Remove the inner padding in Chrome and Safari on macOS.
+*/
+
+::-webkit-search-decoration {
+  -webkit-appearance: none;
+}
+
+/*
+1. Correct the inability to style clickable types in iOS and Safari.
+2. Change font properties to `inherit` in Safari.
+*/
+
+::-webkit-file-upload-button {
+  -webkit-appearance: button;
+  /* 1 */
+  font: inherit;
+  /* 2 */
+}
+
+/*
+Add the correct display in Chrome and Safari.
+*/
+
+summary {
+  display: list-item;
+}
+
+/*
+Removes the default spacing and border for appropriate elements.
+*/
+
+blockquote,
+dl,
+dd,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+hr,
+figure,
+p,
+pre {
+  margin: 0;
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+
+legend {
+  padding: 0;
+}
+
+ol,
+ul,
+menu {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/*
+Reset default styling for dialogs.
+*/
+
+dialog {
+  padding: 0;
+}
+
+/*
+Prevent resizing textareas horizontally by default.
+*/
+
+textarea {
+  resize: vertical;
+}
+
+/*
+1. Reset the default placeholder opacity in Firefox. (https://github.com/tailwindlabs/tailwindcss/issues/3300)
+2. Set the default placeholder color to the user's configured gray 400 color.
+*/
+
+input::-moz-placeholder, textarea::-moz-placeholder {
+  opacity: 1;
+  /* 1 */
+  color: #9ca3af;
+  /* 2 */
+}
+
+input::placeholder,
+textarea::placeholder {
+  opacity: 1;
+  /* 1 */
+  color: #9ca3af;
+  /* 2 */
+}
+
+/*
+Set the default cursor for buttons.
+*/
+
+button,
+[role="button"] {
+  cursor: pointer;
+}
+
+/*
+Make sure disabled buttons don't get the pointer cursor.
+*/
+
+:disabled {
+  cursor: default;
+}
+
+/*
+1. Make replaced elements `display: block` by default. (https://github.com/mozdevs/cssremedy/issues/14)
+2. Add `vertical-align: middle` to align replaced elements more sensibly by default. (https://github.com/jensimmons/cssremedy/issues/14#issuecomment-634934210)
+   This can trigger a poorly considered lint error in some tools but is included by design.
+*/
+
+img,
+svg,
+video,
+canvas,
+audio,
+iframe,
+embed,
+object {
+  display: block;
+  /* 1 */
+  vertical-align: middle;
+  /* 2 */
+}
+
+/*
+Constrain images and videos to the parent width and preserve their intrinsic aspect ratio. (https://github.com/mozdevs/cssremedy/issues/14)
+*/
+
+img,
+video {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Make elements with the HTML hidden attribute stay hidden by default */
+
+[hidden]:where(:not([hidden="until-found"])) {
+  display: none;
+}
+
+:where(a, button, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 2px;
+}
+
+body {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Пункт меню. Состояния — через aria-атрибуты, а не через классы is-* */
+
+.nav-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.625rem;
+  border-radius: var(--r-md);
+  padding-left: 0.625rem;
+  padding-right: 0.625rem;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 120ms;
+}
+
+.nav-item:hover {
+  background-color: var(--bg-page);
+  color: var(--text-strong);
+}
+
+.nav-item[aria-current="page"] {
+  background-color: var(--color-primary-tint);
+  font-weight: 700;
+  color: var(--color-primary-hover);
+}
+
+.nav-item[aria-current="page"] .nav-ico {
+  color: var(--color-primary);
+}
+
+.nav-ico {
+  height: 18px;
+  width: 18px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.nav-badge {
+  border-radius: var(--r-sm);
+  background-color: var(--bg-page);
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+  padding-top: 1px;
+  padding-bottom: 1px;
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.nav-sub-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.625rem;
+  border-radius: var(--r-md);
+  padding-left: 0.625rem;
+  padding-right: 0.625rem;
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 120ms;
+}
+
+.nav-sub-item:hover {
+  background-color: var(--bg-page);
+  color: var(--text-strong);
+}
+
+.nav-sub-item[aria-current="page"] {
+  background-color: var(--color-primary-tint);
+  font-weight: 700;
+  color: var(--color-primary-hover);
+}
+
+.nav-sub-item[aria-current="page"] .nav-dot {
+  background-color: var(--color-primary);
+}
+
+.nav-dot {
+  height: 5px;
+  width: 5px;
+  flex-shrink: 0;
+  border-radius: var(--r-pill);
+  background-color: var(--text-faint);
+}
+
+.btn {
+  display: inline-flex;
+  height: 2.25rem;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: var(--r-md);
+  border-width: 1px;
+  padding-left: 0.875rem;
+  padding-right: 0.875rem;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 600;
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 120ms;
+}
+
+.btn-primary {
+  border-color: var(--button-primary-bg);
+  background-color: var(--button-primary-bg);
+  color: var(--button-primary-text);
+  --tw-shadow: var(--shadow-primary);
+  --tw-shadow-colored: var(--shadow-primary);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+  --tw-shadow-color: var(--color-primary);
+  --tw-shadow: var(--tw-shadow-colored);
+}
+
+.btn-primary:hover {
+  border-color: var(--button-primary-bg-hover);
+  background-color: var(--button-primary-bg-hover);
+}
+
+.btn-secondary {
+  border-color: var(--border);
+  background-color: var(--bg-card);
+  color: var(--text-strong);
+}
+
+.btn-secondary:hover {
+  border-color: var(--border-hover);
+  background-color: var(--bg-page);
+}
+
+/* Иконочная кнопка — квадрат высоты .btn (бывший .h-btn--icon, Decision 45). Идёт после .btn, чтобы перебить padding */
+
+.card {
+  border-radius: var(--r-lg);
+  border-width: 1px;
+  border-color: var(--border);
+  background-color: var(--bg-card);
+  --tw-shadow: var(--shadow-sm);
+  --tw-shadow-colored: var(--shadow-sm);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+.caps {
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: var(--ls-caps);
+  color: var(--text-tertiary);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+.fixed {
+  position: fixed;
+}
+
+.absolute {
+  position: absolute;
+}
+
+.relative {
+  position: relative;
+}
+
+.sticky {
+  position: sticky;
+}
+
+.z-header {
+  z-index: var(--z-header);
+}
+
+.z-toast {
+  z-index: var(--z-toast);
+}
+
+.-m-1 {
+  margin: -0.25rem;
+}
+
+.mx-auto {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.mb-1 {
+  margin-bottom: 0.25rem;
+}
+
+.mb-5 {
+  margin-bottom: 1.25rem;
+}
+
+.mb-6 {
+  margin-bottom: 1.5rem;
+}
+
+.ml-7 {
+  margin-left: 1.75rem;
+}
+
+.ml-auto {
+  margin-left: auto;
+}
+
+.mr-2 {
+  margin-right: 0.5rem;
+}
+
+.mt-0\.5 {
+  margin-top: 0.125rem;
+}
+
+.mt-1 {
+  margin-top: 0.25rem;
+}
+
+.mt-3 {
+  margin-top: 0.75rem;
+}
+
+.block {
+  display: block;
+}
+
+.flex {
+  display: flex;
+}
+
+.inline-flex {
+  display: inline-flex;
+}
+
+.table {
+  display: table;
+}
+
+.grid {
+  display: grid;
+}
+
+.hidden {
+  display: none;
+}
+
+.h-1\.5 {
+  height: 0.375rem;
+}
+
+.h-8 {
+  height: 2rem;
+}
+
+.h-full {
+  height: 100%;
+}
+
+.h-header {
+  height: var(--app-header-height);
+}
+
+.min-h-0 {
+  min-height: 0px;
+}
+
+.w-1\.5 {
+  width: 0.375rem;
+}
+
+.w-8 {
+  width: 2rem;
+}
+
+.w-\[300px\] {
+  width: 300px;
+}
+
+.w-sidebar {
+  width: var(--app-sidebar-width);
+}
+
+.min-w-0 {
+  min-width: 0px;
+}
+
+.max-w-\[260px\] {
+  max-width: 260px;
+}
+
+.max-w-\[44ch\] {
+  max-width: 44ch;
+}
+
+.flex-1 {
+  flex: 1 1 0%;
+}
+
+.flex-shrink {
+  flex-shrink: 1;
+}
+
+.shrink-0 {
+  flex-shrink: 0;
+}
+
+.border-collapse {
+  border-collapse: collapse;
+}
+
+.-rotate-90 {
+  --tw-rotate: -90deg;
+  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
+}
+
+.transform {
+  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
+}
+
+.flex-col {
+  flex-direction: column;
+}
+
+.flex-wrap {
+  flex-wrap: wrap;
+}
+
+.items-end {
+  align-items: flex-end;
+}
+
+.items-center {
+  align-items: center;
+}
+
+.justify-center {
+  justify-content: center;
+}
+
+.gap-1 {
+  gap: 0.25rem;
+}
+
+.gap-1\.5 {
+  gap: 0.375rem;
+}
+
+.gap-2 {
+  gap: 0.5rem;
+}
+
+.gap-2\.5 {
+  gap: 0.625rem;
+}
+
+.gap-3 {
+  gap: 0.75rem;
+}
+
+.gap-3\.5 {
+  gap: 0.875rem;
+}
+
+.gap-4 {
+  gap: 1rem;
+}
+
+.space-y-4 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(1rem * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(1rem * var(--tw-space-y-reverse));
+}
+
+.space-y-px > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(1px * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(1px * var(--tw-space-y-reverse));
+}
+
+.overflow-hidden {
+  overflow: hidden;
+}
+
+.overflow-x-auto {
+  overflow-x: auto;
+}
+
+.overflow-y-auto {
+  overflow-y: auto;
+}
+
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rounded-full {
+  border-radius: var(--r-pill);
+}
+
+.rounded-lg {
+  border-radius: var(--r-lg);
+}
+
+.rounded-md {
+  border-radius: var(--r-md);
+}
+
+.rounded-sm {
+  border-radius: var(--r-sm);
+}
+
+.border {
+  border-width: 1px;
+}
+
+.border-b {
+  border-bottom-width: 1px;
+}
+
+.border-l {
+  border-left-width: 1px;
+}
+
+.border-r {
+  border-right-width: 1px;
+}
+
+.border-t {
+  border-top-width: 1px;
+}
+
+.border-dashed {
+  border-style: dashed;
+}
+
+.border-line {
+  border-color: var(--border);
+}
+
+.border-line-soft {
+  border-color: var(--border-soft);
+}
+
+.bg-danger-bg {
+  background-color: var(--danger-bg);
+}
+
+.bg-fg-strong {
+  background-color: var(--text-strong);
+}
+
+.bg-primary-tint {
+  background-color: var(--color-primary-tint);
+}
+
+.bg-success-dot {
+  background-color: var(--success-dot);
+}
+
+.bg-surface-card {
+  background-color: var(--bg-card);
+}
+
+.bg-surface-page {
+  background-color: var(--bg-page);
+}
+
+.p-1 {
+  padding: 0.25rem;
+}
+
+.px-1\.5 {
+  padding-left: 0.375rem;
+  padding-right: 0.375rem;
+}
+
+.px-2\.5 {
+  padding-left: 0.625rem;
+  padding-right: 0.625rem;
+}
+
+.px-3 {
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+}
+
+.px-4 {
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+.px-5 {
+  padding-left: 1.25rem;
+  padding-right: 1.25rem;
+}
+
+.px-6 {
+  padding-left: 1.5rem;
+  padding-right: 1.5rem;
+}
+
+.px-7 {
+  padding-left: 1.75rem;
+  padding-right: 1.75rem;
+}
+
+.px-8 {
+  padding-left: 2rem;
+  padding-right: 2rem;
+}
+
+.py-0\.5 {
+  padding-top: 0.125rem;
+  padding-bottom: 0.125rem;
+}
+
+.py-2 {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+.py-2\.5 {
+  padding-top: 0.625rem;
+  padding-bottom: 0.625rem;
+}
+
+.py-3 {
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+
+.py-3\.5 {
+  padding-top: 0.875rem;
+  padding-bottom: 0.875rem;
+}
+
+.py-6 {
+  padding-top: 1.5rem;
+  padding-bottom: 1.5rem;
+}
+
+.py-8 {
+  padding-top: 2rem;
+  padding-bottom: 2rem;
+}
+
+.pb-1 {
+  padding-bottom: 0.25rem;
+}
+
+.pb-2 {
+  padding-bottom: 0.5rem;
+}
+
+.pb-3\.5 {
+  padding-bottom: 0.875rem;
+}
+
+.pl-1 {
+  padding-left: 0.25rem;
+}
+
+.pl-2 {
+  padding-left: 0.5rem;
+}
+
+.pl-3 {
+  padding-left: 0.75rem;
+}
+
+.pl-5 {
+  padding-left: 1.25rem;
+}
+
+.pr-0\.5 {
+  padding-right: 0.125rem;
+}
+
+.pr-3 {
+  padding-right: 0.75rem;
+}
+
+.pt-1 {
+  padding-top: 0.25rem;
+}
+
+.pt-2 {
+  padding-top: 0.5rem;
+}
+
+.pt-4 {
+  padding-top: 1rem;
+}
+
+.text-center {
+  text-align: center;
+}
+
+.text-right {
+  text-align: right;
+}
+
+.font-sans {
+  font-family: Manrope, system-ui, -apple-system, Segoe UI, sans-serif;
+}
+
+.text-2xl {
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.text-2xs {
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.text-4xl {
+  font-size: 28px;
+  line-height: 1.2;
+}
+
+.text-lg {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.text-md {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.text-sm {
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.text-xs {
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.font-bold {
+  font-weight: 700;
+}
+
+.font-extrabold {
+  font-weight: 800;
+}
+
+.font-medium {
+  font-weight: 500;
+}
+
+.font-semibold {
+  font-weight: 600;
+}
+
+.uppercase {
+  text-transform: uppercase;
+}
+
+.tabular-nums {
+  --tw-numeric-spacing: tabular-nums;
+  font-variant-numeric: var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction);
+}
+
+.leading-relaxed {
+  line-height: 1.625;
+}
+
+.leading-tight {
+  line-height: 1.25;
+}
+
+.tracking-caps {
+  letter-spacing: var(--ls-caps);
+}
+
+.tracking-tight {
+  letter-spacing: var(--ls-tight);
+}
+
+.tracking-wide {
+  letter-spacing: 0.025em;
+}
+
+.text-danger-text {
+  color: var(--danger-text);
+}
+
+.text-fg-disabled {
+  color: var(--text-disabled);
+}
+
+.text-fg-faint {
+  color: var(--text-faint);
+}
+
+.text-fg-muted {
+  color: var(--text-muted);
+}
+
+.text-fg-secondary {
+  color: var(--text-secondary);
+}
+
+.text-fg-strong {
+  color: var(--text-strong);
+}
+
+.text-fg-tertiary {
+  color: var(--text-tertiary);
+}
+
+.text-primary {
+  color: var(--color-primary);
+}
+
+.text-surface-card {
+  color: var(--bg-card);
+}
+
+.underline {
+  text-decoration-line: underline;
+}
+
+.antialiased {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.shadow-menu {
+  --tw-shadow: var(--shadow-menu);
+  --tw-shadow-colored: var(--shadow-menu);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+.outline {
+  outline-style: solid;
+}
+
+.filter {
+  filter: var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
+}
+
+.transition {
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, -webkit-backdrop-filter;
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, -webkit-backdrop-filter;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
+}
+
+.transition-colors {
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
+}
+
+.transition-transform {
+  transition-property: transform;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
+}
+
+.duration-base {
+  transition-duration: 160ms;
+}
+
+.duration-fast {
+  transition-duration: 120ms;
+}
+
+/* Место под полосу прокрутки резервируется всегда — контент не прыгает,
+       когда она появляется (раскрыли группу меню, сменили страницу). Полоса тонкая и спокойная. */
+
+.scroll-stable {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-hover) transparent;
+}
+
+.scroll-stable::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.scroll-stable::-webkit-scrollbar-thumb {
+  background: var(--border-hover);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.scroll-stable::-webkit-scrollbar-thumb:hover {
+  background-color: var(--border-strong);
+}
+
+.scroll-stable::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Свёрнутый сайдбар: подписи остаются для скринридеров (sr-only), визуально — рейка иконок */
+
+[data-sidebar="collapsed"] .when-expanded {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+[data-sidebar="collapsed"] .hide-collapsed {
+  display: none !important;
+}
+
+[data-sidebar="collapsed"] .nav-item {
+  justify-content: center;
+  padding-left: 0px;
+  padding-right: 0px;
+}
+
+[data-sidebar="collapsed"] .sidebar-scroll {
+  scrollbar-gutter: auto;
+  scrollbar-width: none;
+}
+
+[data-sidebar="collapsed"] .sidebar-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+[data-sidebar="collapsed"] .nav-group-title {
+  margin-left: 0.75rem;
+  margin-right: 0.75rem;
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
+  height: 1px;
+  background-color: var(--border-soft);
+  padding: 0px;
+  font-size: 0;
+}
+
+.hover\:bg-surface-page:hover {
+  background-color: var(--bg-page);
+}
+
+.hover\:text-fg-strong:hover {
+  color: var(--text-strong);
+}
+
+.hover\:text-primary:hover {
+  color: var(--color-primary);
+}
+
+.focus\:not-sr-only:focus {
+  position: static;
+  width: auto;
+  height: auto;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
+}
+
+.focus\:fixed:focus {
+  position: fixed;
+}
+
+.focus\:left-4:focus {
+  left: 1rem;
+}
+
+.focus\:top-4:focus {
+  top: 1rem;
+}
+
+.focus\:outline-none:focus {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+
+.group\/item[aria-expanded="true"] .group-aria-expanded\/item\:rotate-0 {
+  --tw-rotate: 0deg;
+  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
+}
+
+</style>
+<style>
+/* Компоненты кита v3.5 для страницы «Пользователи» — только токены, без хардкода цветов */
+[hidden] { display: none !important; }
+
+/* Tabs (segmented) — DS-Tabs */
+.tabs { display: inline-flex; background: var(--bg-page); padding: var(--s-1); border-radius: var(--r-md); gap: var(--s-0_5); border: 1px solid var(--border-soft); }
+.tab { height: 30px; padding: 0 var(--s-3); border: 0; background: transparent; border-radius: var(--r-sm);
+  font: inherit; font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text-tertiary); cursor: pointer;
+  display: inline-flex; align-items: center; gap: var(--s-1_5); white-space: nowrap; transition: color var(--dur-fast), background var(--dur-fast); }
+.tab:hover { color: var(--text-strong); }
+.tab .count { font-size: var(--fs-xs); color: var(--text-muted); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.tab[aria-selected="true"] { background: var(--bg-card); color: var(--text-strong); font-weight: var(--fw-bold); box-shadow: var(--shadow-sm); }
+.tab[aria-selected="true"] .count { color: var(--text-tertiary); }
+
+/* Поля */
+.input, .select { height: var(--control-h); border: 1px solid var(--input-border); background: var(--input-bg); color: var(--input-text);
+  border-radius: var(--r-md); font: inherit; font-size: var(--fs-md); padding: 0 var(--s-3);
+  transition: border-color var(--dur-fast), box-shadow var(--dur-fast); }
+.input::placeholder { color: var(--input-placeholder); }
+.input:hover, .select:hover { border-color: var(--input-border-hover); }
+.input:focus, .select:focus { outline: none; border-color: var(--input-border-focus); box-shadow: var(--input-focus-ring); }
+.input.is-error { border-color: var(--input-border-error); }
+.input.is-error:focus { box-shadow: var(--input-error-ring); }
+.select { appearance: none; padding-right: 34px; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%237A7F8A' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center; }
+.input-wrap { position: relative; display: flex; align-items: center; }
+.input-wrap .input { padding-left: var(--input-icon-slot); width: 100%; }
+.mdl .input { width: 100%; }
+.input-wrap .input-icon { position: absolute; left: var(--s-3); color: var(--text-muted); pointer-events: none; display: flex; }
+.input-wrap .kbd { position: absolute; right: var(--s-2); pointer-events: none; }
+.input-wrap .input-action { position: absolute; right: var(--s-1_5); width: 26px; height: 26px; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--text-muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.input-wrap .input-action:hover { color: var(--text-strong); background: var(--bg-page); }
+.kbd { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--fs-xs); color: var(--text-muted);
+  border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--r-xs); padding: 0 5px; line-height: 18px; background: var(--bg-card); }
+.f-label { display: block; font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text-strong); margin-bottom: var(--s-1_5); }
+.f-help { font-size: var(--fs-sm); color: var(--text-muted); margin-top: var(--s-1_5); }
+.f-error { font-size: var(--fs-sm); color: var(--danger-text); margin-top: var(--s-1_5); display: flex; gap: 6px; align-items: center; }
+
+/* Кнопки — дополнения к .btn каркаса */
+.btn-ghost { border-color: transparent; background: transparent; color: var(--text-secondary); }
+.btn-ghost:hover { background: var(--bg-page); color: var(--text-strong); }
+.btn-sm { height: var(--control-h-sm); padding: 0 var(--s-2_5); font-size: var(--fs-sm); gap: var(--s-1_5); }
+.btn-danger { border-color: var(--danger-text); background: var(--danger-text); color: var(--text-inverse); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Таблица — DS-Table */
+.u-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.u-table thead th { text-align: left; font-size: var(--fs-xs); font-weight: var(--fw-bold); color: var(--text-tertiary);
+  text-transform: uppercase; letter-spacing: .05em; padding: var(--s-2_5) var(--s-3); background: var(--bg-row-hover);
+  border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 1; white-space: nowrap; }
+.u-table thead th:first-child { padding-left: var(--s-5); }
+.u-table tbody td { padding-top: var(--s-3); padding-bottom: var(--s-3); border-bottom: 1px solid var(--border-soft); vertical-align: middle; font-size: var(--fs-md); }
+.u-row { cursor: pointer; transition: background var(--dur-fast); }
+.u-row:hover { background: var(--bg-row-hover); }
+.u-row.is-selected { background: var(--bg-row-selected); }
+.u-row.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--color-primary); }
+.u-av { width: 32px; height: 32px; border-radius: var(--r-circle); background: var(--bg-page); color: var(--text-secondary);
+  font-size: var(--fs-xs); font-weight: var(--fw-bold); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; letter-spacing: .02em; }
+.u-open { border: 0; background: none; padding: 0; font: inherit; font-weight: var(--fw-semibold); color: var(--text-strong); cursor: pointer;
+  text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.u-open:hover { color: var(--color-primary-hover); text-decoration: underline; text-decoration-color: var(--color-primary-border); text-underline-offset: 3px; }
+.tag-me, .tag-new { display: inline-flex; vertical-align: middle; margin-left: 6px; padding: 1px 6px; border-radius: var(--r-xs);
+  font-size: var(--fs-2xs); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: .04em; }
+.tag-me { background: var(--bg-page); color: var(--text-tertiary); }
+.tag-new { background: var(--color-primary-tint); color: var(--color-primary-hover); }
+.row-menu-btn { width: 30px; height: 30px; border-radius: var(--r-md); border: 1px solid transparent; background: transparent;
+  color: var(--text-muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.row-menu-btn:hover, .row-menu-btn[aria-expanded="true"] { background: var(--bg-card); border-color: var(--border); color: var(--text-strong); }
+
+/* StatusPill — DS-Data */
+.status { display: inline-flex; align-items: center; gap: var(--s-1_5); padding: var(--s-1) var(--s-2_5) var(--s-1) var(--s-2);
+  border-radius: var(--r-pill); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 1; white-space: nowrap; max-width: 100%; }
+.status .dot { width: 6px; height: 6px; border-radius: var(--r-circle); background: currentColor; flex-shrink: 0; }
+.status--success { background: var(--status-success-bg); color: var(--status-success-text); }
+.status--success .dot { background: var(--status-success-dot); }
+.status--danger { background: var(--status-danger-bg); color: var(--status-danger-text); }
+.status--danger .dot { background: var(--status-danger-dot); }
+.status--warning { background: var(--status-warning-bg); color: var(--status-warning-text); }
+.status--warning .dot { background: var(--status-warning-dot); }
+.status--neutral { background: var(--status-neutral-bg); color: var(--status-neutral-text); }
+.status--neutral .dot { background: var(--status-neutral-dot); }
+
+/* ИИ — тихий текст с точкой, не кнопка */
+.ai { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-md); white-space: nowrap; }
+.ai-dot { width: 6px; height: 6px; border-radius: var(--r-circle); }
+.ai--on { color: var(--text-strong); } .ai--on .ai-dot { background: var(--success-dot); }
+.ai--off { color: var(--text-muted); } .ai--off .ai-dot { background: var(--text-faint); }
+.ai--danger { color: var(--danger-text); font-weight: var(--fw-semibold); } .ai--danger .ai-dot { background: var(--danger-dot); }
+
+/* Dropdown menu — DS-Layout */
+.menu { position: fixed; z-index: var(--z-dropdown); background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--r-lg);
+  box-shadow: var(--shadow-menu); padding: var(--s-1); min-width: 220px; display: flex; flex-direction: column; }
+.menu-item { display: flex; align-items: center; gap: var(--s-2_5); padding: var(--s-2) var(--s-2_5); border-radius: var(--r-md);
+  border: 0; background: transparent; font: inherit; font-size: var(--fs-md); color: var(--text-strong); cursor: pointer; text-align: left; text-decoration: none; }
+.menu-item:hover, .menu-item:focus-visible { background: var(--bg-page); }
+.menu-item svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--text-muted); }
+.menu-item:disabled { color: var(--text-disabled); cursor: not-allowed; background: transparent; }
+.menu-item .hint { margin-left: auto; font-size: var(--fs-xs); color: var(--text-muted); }
+.menu-divider { height: 1px; background: var(--border); margin: var(--s-1); }
+
+/* Pagination — Decision 46 */
+.pg { display: flex; align-items: center; gap: var(--s-1); }
+.pg-btn { min-width: 30px; height: 30px; padding: 0 var(--s-2); border-radius: var(--r-md); border: 1px solid transparent; background: transparent;
+  font: inherit; font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text-secondary); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+.pg-btn:hover { background: var(--bg-page); color: var(--text-strong); }
+.pg-btn[aria-current="page"] { background: var(--color-primary-tint); color: var(--color-primary-hover); font-weight: var(--fw-bold); }
+.pg-btn:disabled { color: var(--text-disabled); cursor: not-allowed; background: transparent; }
+
+/* Empty state */
+.empty { padding: var(--s-9) var(--s-6); text-align: center; }
+.empty-icon { width: 48px; height: 48px; background: var(--bg-page); border-radius: var(--r-circle); margin: 0 auto var(--s-3);
+  display: flex; align-items: center; justify-content: center; color: var(--text-disabled); }
+.empty-title { font-size: var(--fs-lg); font-weight: var(--fw-bold); color: var(--text-strong); margin-bottom: var(--s-1); }
+.empty-text { font-size: var(--fs-md); color: var(--text-muted); max-width: 44ch; margin: 0 auto var(--s-4); }
+
+/* Overlay, Drawer 680, Modal — DS-Overlays */
+.overlay { position: fixed; inset: 0; background: rgba(11, 16, 32, .32); z-index: var(--z-overlay); opacity: 0; transition: opacity var(--dur-base) var(--ease-standard); }
+.overlay.is-open { opacity: 1; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(var(--drawer-width), 100vw); background: var(--bg-card);
+  box-shadow: var(--shadow-drawer); z-index: var(--z-overlay); display: flex; flex-direction: column;
+  transform: translateX(100%); transition: transform var(--dur-slow) var(--ease-standard); }
+.drawer.is-open { transform: none; }
+.drawer-head { display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-5) var(--s-6); border-bottom: 1px solid var(--border); }
+.drawer-body { flex: 1; overflow-y: auto; padding: var(--s-5) var(--s-6) var(--s-6); scrollbar-gutter: stable; }
+.icon-btn { width: 32px; height: 32px; border-radius: var(--r-md); border: 0; background: transparent; color: var(--text-tertiary);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
+.icon-btn:hover { background: var(--bg-page); color: var(--text-strong); }
+.sec-h { font-size: var(--fs-xs); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: .05em; color: var(--text-tertiary); margin: 0 0 var(--s-2_5); }
+.cab-card { border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; }
+.cab-card + .cab-card { margin-top: var(--s-3); }
+.cab-head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3_5) var(--s-4); background: var(--bg-subtle); border-bottom: 1px solid var(--border-soft); }
+.cab-row { display: grid; grid-template-columns: 120px 1fr auto; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); }
+.cab-row + .cab-row { border-top: 1px solid var(--border-soft); }
+.cab-row dt { font-size: var(--fs-md); color: var(--text-tertiary); }
+.chip { display: inline-flex; padding: 2px var(--s-2); border-radius: var(--r-sm); font-size: var(--fs-sm); font-weight: var(--fw-semibold);
+  background: var(--bg-card); border: 1px solid var(--border); color: var(--text-secondary); white-space: nowrap; }
+.toggle { display: inline-block; width: var(--toggle-w); height: var(--toggle-h); border-radius: var(--r-pill); background: var(--toggle-off-bg);
+  position: relative; cursor: pointer; border: 0; padding: 0; flex-shrink: 0; transition: background var(--dur-fast); }
+.toggle::after { content: ''; position: absolute; top: 2px; left: 2px; width: var(--toggle-knob); height: var(--toggle-knob);
+  border-radius: var(--r-circle); background: var(--gray-0); box-shadow: 0 1px 3px var(--alpha-ink-20); transition: left var(--dur-fast) var(--ease-standard); }
+.toggle[aria-checked="true"] { background: var(--color-primary); }
+.toggle[aria-checked="true"]::after { left: calc(var(--toggle-w) - var(--toggle-knob) - 2px); }
+.link { color: var(--color-primary); font-weight: var(--fw-semibold); text-decoration: underline; text-decoration-color: var(--color-primary-border);
+  text-underline-offset: 3px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.link:hover { color: var(--color-primary-hover); text-decoration-color: currentColor; }
+.alert { display: flex; gap: var(--s-2_5); padding: var(--s-3) var(--s-3_5); border-radius: var(--r-md); border: 1px solid; font-size: var(--fs-md); line-height: 1.45; }
+.alert svg { flex-shrink: 0; margin-top: 1px; }
+.alert--warning { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning-text); }
+.alert--danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-text); }
+.alert--info { background: var(--info-bg); border-color: var(--info-border); color: var(--info-text); }
+.alert b { font-weight: var(--fw-bold); }
+
+.dlg-wrap { position: fixed; inset: 0; z-index: var(--z-overlay); display: flex; align-items: center; justify-content: center; padding: var(--s-6); }
+.mdl { width: 100%; max-width: min(var(--modal-width-standard), calc(100vw - var(--s-8))); background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: var(--r-lg); box-shadow: var(--shadow-modal); position: relative; }
+.mdl--compact { max-width: min(var(--modal-width-compact), calc(100vw - var(--s-8))); }
+.mdl-head { padding: var(--s-5) var(--s-5) var(--s-3); display: flex; align-items: flex-start; gap: var(--s-3); }
+.mdl-head h3 { margin: 0; font-size: var(--fs-xl); font-weight: var(--fw-bold); letter-spacing: -0.015em; }
+.mdl-head .sub { font-size: var(--fs-sm); color: var(--text-muted); margin-top: var(--s-1); }
+.mdl-body { padding: var(--s-1) var(--s-5) var(--s-4); max-height: min(70vh, 640px); overflow-y: auto; }
+.mdl-foot { border-top: 1px solid var(--border); padding: var(--s-3) var(--s-5); display: flex; gap: var(--s-2); justify-content: flex-end; align-items: center; }
+.opt { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3) var(--s-3_5); border: 1px solid var(--border); border-radius: var(--r-md); cursor: pointer; transition: border-color var(--dur-fast), background var(--dur-fast); }
+.opt + .opt { margin-top: var(--s-2); }
+.opt:hover { border-color: var(--border-hover); }
+.opt:has(input:checked) { border-color: var(--color-primary); background: var(--color-primary-tint); box-shadow: inset 0 0 0 1px var(--color-primary); }
+.opt input { margin-top: 2px; accent-color: var(--color-primary); width: 16px; height: 16px; flex-shrink: 0; }
+.opt-t { font-weight: var(--fw-semibold); color: var(--text-strong); }
+.opt-d { font-size: var(--fs-sm); color: var(--text-tertiary); margin-top: 2px; }
+
+/* Toast */
+.toast-stack { position: fixed; top: 76px; right: 24px; display: flex; flex-direction: column; gap: var(--s-2_5); z-index: var(--z-toast); }
+.toast { display: flex; align-items: flex-start; gap: var(--s-2_5); width: 360px; padding: var(--s-3) var(--s-3_5); border-radius: var(--r-lg);
+  border: 1px solid var(--success-border); background: var(--bg-card); box-shadow: var(--shadow-menu); }
+.toast .t-ico { width: 20px; height: 20px; border-radius: var(--r-circle); display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  background: var(--success-bg); color: var(--success-text); }
+.toast .t-title { font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text-strong); }
+.toast .t-desc { font-size: var(--fs-md); color: var(--text-tertiary); margin-top: 2px; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-sm); }
+
+</style>
+</head>
+<body class="h-full overflow-hidden bg-surface-page font-sans text-md text-fg-strong antialiased">
+<a href="#main" class="sr-only z-toast rounded-md bg-surface-card px-3 py-2 font-semibold shadow-menu focus:not-sr-only focus:fixed focus:left-4 focus:top-4">Перейти к содержимому</a>
+
+<div id="app" data-sidebar="expanded" class="flex h-full flex-col">
+
+  <!-- ============ HEADER ============ -->
+  <header class="z-header flex h-header shrink-0 border-b border-line bg-surface-card">
+    <div class="flex w-sidebar shrink-0 items-center gap-2.5 border-r border-line px-4">
+      <a href="#" class="flex min-w-0 items-center gap-2.5 rounded-md" aria-label="Ваш Финдир — админка, на главную">
+        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-fg-strong text-md font-extrabold tracking-wide text-surface-card">ВФ</span>
+        <span class="truncate text-lg font-bold tracking-tight">Ваш Финдир</span>
+        <span class="rounded-sm bg-surface-page px-1.5 py-0.5 text-2xs font-bold uppercase tracking-caps text-fg-tertiary">Админка</span>
+      </a>
+    </div>
+    <div class="flex min-w-0 flex-1 items-center gap-3.5 px-7">
+      <nav aria-label="Хлебные крошки" class="min-w-0">
+        <ol class="flex items-center gap-1.5 text-lg">
+          <li><a href="#" class="font-medium text-fg-tertiary hover:text-primary">Админка</a></li>
+          <li aria-hidden="true" class="text-fg-faint"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg></li>
+          <li><span aria-current="page" class="truncate font-bold text-fg-strong">Пользователи</span></li>
+        </ol>
+      </nav>
+      <div class="ml-auto flex shrink-0 items-center gap-2">
+        <a href="#" class="btn btn-secondary">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+          Кабинет клиента
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <div class="flex min-h-0 flex-1">
+
+    <!-- ============ SIDEBAR (меню админки) ============ -->
+    <aside id="sidebar" aria-label="Боковая панель" class="flex w-sidebar shrink-0 flex-col border-r border-line bg-surface-card">
+      <nav aria-label="Меню админки" class="sidebar-scroll scroll-stable min-h-0 flex-1 overflow-y-auto pb-2 pl-2 pr-0.5 pt-1">
+        <ul class="space-y-px pt-2">
+          <li><a href="#" class="nav-item">
+            <svg aria-hidden="true" class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+            <span class="flex-1 truncate">Обзор</span></a></li>
+        </ul>
+        <div class="nav-group-title caps px-2.5 pb-1 pt-4 text-fg-disabled">Клиенты</div>
+        <ul class="space-y-px">
+          <li><a href="#" class="nav-item" aria-current="page">
+            <svg aria-hidden="true" class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg>
+            <span class="flex-1 truncate">Пользователи</span><span class="nav-badge">26</span></a></li>
+          <li><a href="#" class="nav-item">
+            <svg aria-hidden="true" class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/></svg>
+            <span class="flex-1 truncate">Кабинеты и тарифы</span></a></li>
+          <li><a href="#" class="nav-item">
+            <svg aria-hidden="true" class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
+            <span class="flex-1 truncate">ИИ-подсказки</span><span class="nav-badge bg-danger-bg text-danger-text">1</span></a></li>
+        </ul>
+        <div class="nav-group-title caps px-2.5 pb-1 pt-4 text-fg-disabled">Данные</div>
+        <ul class="space-y-px">
+          <li>
+            <button type="button" class="nav-item group/item" aria-expanded="false" aria-controls="sub-mp" data-nav-parent>
+              <svg aria-hidden="true" class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/></svg>
+              <span class="flex-1 truncate">Маркетплейсы</span>
+              <svg aria-hidden="true" class="shrink-0 -rotate-90 text-fg-muted transition-transform duration-base group-aria-expanded/item:rotate-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <ul id="sub-mp" hidden class="mb-1 ml-7 mr-2 space-y-px border-l border-line-soft pl-3">
+              <li><a href="#" class="nav-sub-item"><span aria-hidden="true" class="nav-dot"></span><span class="truncate">Ошибки сопоставления</span></a></li>
+              <li><a href="#" class="nav-sub-item"><span aria-hidden="true" class="nav-dot"></span><span class="truncate">Типы операций Ozon</span></a></li>
+              <li><a href="#" class="nav-sub-item"><span aria-hidden="true" class="nav-dot"></span><span class="truncate">Типы операций WB</span></a></li>
+              <li><a href="#" class="nav-sub-item"><span aria-hidden="true" class="nav-dot"></span><span class="truncate">Внешние категории</span></a></li>
+            </ul>
+          </li>
+          <li><a href="#" class="nav-item">
+            <svg aria-hidden="true" class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3v18h18"/><path d="M7 16V9M12 16V5M17 16v-4"/></svg>
+            <span class="flex-1 truncate">Покрытие загрузок</span></a></li>
+        </ul>
+        <div class="nav-group-title caps px-2.5 pb-1 pt-4 text-fg-disabled">Система</div>
+        <ul class="space-y-px">
+          <li><a href="#" class="nav-item">
+            <svg aria-hidden="true" class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>
+            <span class="flex-1 truncate">Telegram-боты</span></a></li>
+          <li><a href="#" class="nav-item">
+            <svg aria-hidden="true" class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+            <span class="flex-1 truncate">Диагностика</span></a></li>
+        </ul>
+      </nav>
+      <div class="flex items-center gap-2.5 border-t border-line-soft px-3 py-2.5">
+        <a href="#" class="-m-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-md p-1 hover:bg-surface-page" title="Профиль">
+          <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-tint text-xs font-bold text-primary">ПН</span>
+          <span class="min-w-0">
+            <span class="block truncate text-md font-semibold leading-tight">Павел Новиков</span>
+            <span class="mt-0.5 block truncate text-xs text-fg-muted">Супер-администратор</span>
+          </span>
+        </a>
+        <form action="#" method="post" class="shrink-0" onsubmit="event.preventDefault()">
+          <button type="submit" title="Выйти" class="flex h-8 w-8 items-center justify-center rounded-md text-fg-secondary transition-colors duration-fast hover:bg-surface-page hover:text-fg-strong">
+            <span class="sr-only">Выйти из аккаунта</span>
+            <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+          </button>
+        </form>
+      </div>
+    </aside>
+
+    <!-- ============ MAIN ============ -->
+    <main id="main" tabindex="-1" class="scroll-stable flex min-w-0 flex-1 flex-col overflow-y-auto focus:outline-none">
+      <div class="flex-1 px-8 py-6">
+
+        <!-- Page header: заголовок + сводка вместо KPI-карточек -->
+        <div class="mb-5 flex items-end gap-4">
+          <div class="min-w-0">
+            <h1 class="text-4xl font-bold tracking-tight">Пользователи</h1>
+            <p class="mt-1 text-md text-fg-tertiary"><b class="font-semibold text-fg-secondary">26</b> пользователей · <button type="button" class="link" data-new7>1 новый за 7 дней</button></p>
+          </div>
+          <div class="ml-auto flex shrink-0 gap-2">
+            <button type="button" class="btn btn-primary" data-dialog-open="dlg-create">
+              <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              Добавить аккаунт
+            </button>
+          </div>
+        </div>
+
+        <section class="card overflow-hidden" aria-label="Список пользователей">
+          <!-- Тулбар: вкладки по роли + поиск + кабинет. Фильтры применяются сразу, без кнопки «Применить» -->
+          <div class="flex flex-wrap items-center gap-3 border-b border-line-soft px-5 py-3.5">
+            <div class="tabs" role="tablist" aria-label="Роль">
+              <button type="button" class="tab" role="tab" aria-selected="true" data-tab="all">Все <span class="count">26</span></button>
+              <button type="button" class="tab" role="tab" aria-selected="false" data-tab="owner">Владельцы <span class="count">18</span></button>
+              <button type="button" class="tab" role="tab" aria-selected="false" data-tab="user">Сотрудники <span class="count">5</span></button>
+              <button type="button" class="tab" role="tab" aria-selected="false" data-tab="none">Без кабинета <span class="count">2</span></button>
+              <button type="button" class="tab" role="tab" aria-selected="false" data-tab="admin">Администраторы <span class="count">1</span></button>
+            </div>
+            <div class="ml-auto flex items-center gap-2">
+              <div class="input-wrap w-[300px]">
+                <span class="input-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+                <label for="q" class="sr-only">Поиск по email, кабинету или ИНН</label>
+                <input id="q" class="input" type="search" placeholder="Email, кабинет или ИНН" autocomplete="off">
+                <span class="kbd" id="q-kbd" aria-hidden="true">/</span>
+                <button type="button" class="input-action" id="q-clear" aria-label="Очистить поиск" hidden><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+              </div>
+              <button type="button" class="btn btn-ghost" id="reset" hidden>Сбросить</button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="u-table">
+              <colgroup>
+                <col style="width:26.5%"><col style="width:21%"><col style="width:18.5%"><col style="width:13.5%"><col style="width:11%"><col style="width:9.5%"><col style="width:52px">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">Пользователь</th>
+                  <th scope="col">Кабинет</th>
+                  <th scope="col">Тариф</th>
+                  <th scope="col">ИИ</th>
+                  <th scope="col">Роль</th>
+                  <th scope="col" class="text-right" aria-sort="descending">
+                    <button type="button" class="inline-flex items-center gap-1 uppercase text-fg-strong">Регистрация
+                      <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
+                  </th>
+                  <th scope="col"><span class="sr-only">Действия</span></th>
+                </tr>
+              </thead>
+              <tbody id="rows">
+              <tr class="u-row" data-id="u1" data-group="owner" data-search="mak91@mail.ru ооо «ромашка» 7701234567" data-cabs="7701234567">
+                <td class="pl-5 pr-3"><div class="flex min-w-0 items-center gap-3">
+                  <span class="u-av" aria-hidden="true">MA</span>
+                  <div class="min-w-0"><button type="button" class="u-open" data-open="u1">mak91@mail.ru</button> <span class="tag-new">новый</span></div>
+                </div></td>
+                <td class="max-w-[260px] px-3"><div class="truncate font-medium">ООО «Ромашка»</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 7701234567</div></td>
+                <td class="px-3"><span class="status status--success"><span class="dot" aria-hidden="true"></span>Базовый · до 10.12.2026</span></td>
+                <td class="px-3"><span class="ai ai--off"><span class="ai-dot" aria-hidden="true"></span>Выкл</span></td>
+                <td class="px-3 ">Владелец</td>
+                <td class="px-3 text-right tabular-nums text-fg-secondary">27.11.2026</td>
+                <td class="pl-1 pr-3 text-right"><button type="button" class="row-menu-btn" aria-haspopup="menu" aria-expanded="false" data-menu="u1" aria-label="Действия: mak91@mail.ru"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button></td>
+              </tr>
+              <tr class="u-row" data-id="u2" data-group="user" data-search="irina.t@gmail.com ип третьякова т. в. 772845190312" data-cabs="772845190312">
+                <td class="pl-5 pr-3"><div class="flex min-w-0 items-center gap-3">
+                  <span class="u-av" aria-hidden="true">IR</span>
+                  <div class="min-w-0"><button type="button" class="u-open" data-open="u2">irina.t@gmail.com</button></div>
+                </div></td>
+                <td class="max-w-[260px] px-3"><div class="truncate font-medium">ИП Третьякова Т. В.</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 772845190312</div></td>
+                <td class="px-3"><span class="status status--success"><span class="dot" aria-hidden="true"></span>Друг</span></td>
+                <td class="px-3"><span class="ai ai--on"><span class="ai-dot" aria-hidden="true"></span>Вкл</span></td>
+                <td class="px-3 ">Сотрудник</td>
+                <td class="px-3 text-right tabular-nums text-fg-secondary">26.10.2026</td>
+                <td class="pl-1 pr-3 text-right"><button type="button" class="row-menu-btn" aria-haspopup="menu" aria-expanded="false" data-menu="u2" aria-label="Действия: irina.t@gmail.com"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button></td>
+              </tr>
+              <tr class="u-row" data-id="u3" data-group="owner" data-search="tt.marketing@mail.ru ип третьякова т. в. 772845190312" data-cabs="772845190312">
+                <td class="pl-5 pr-3"><div class="flex min-w-0 items-center gap-3">
+                  <span class="u-av" aria-hidden="true">TT</span>
+                  <div class="min-w-0"><button type="button" class="u-open" data-open="u3">tt.marketing@mail.ru</button></div>
+                </div></td>
+                <td class="max-w-[260px] px-3"><div class="truncate font-medium">ИП Третьякова Т. В.</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 772845190312</div></td>
+                <td class="px-3"><span class="status status--success"><span class="dot" aria-hidden="true"></span>Друг</span></td>
+                <td class="px-3"><span class="ai ai--on"><span class="ai-dot" aria-hidden="true"></span>Вкл</span></td>
+                <td class="px-3 ">Владелец</td>
+                <td class="px-3 text-right tabular-nums text-fg-secondary">26.10.2026</td>
+                <td class="pl-1 pr-3 text-right"><button type="button" class="row-menu-btn" aria-haspopup="menu" aria-expanded="false" data-menu="u3" aria-label="Действия: tt.marketing@mail.ru"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button></td>
+              </tr>
+              <tr class="u-row" data-id="u4" data-group="owner" data-search="kiva@loranza.ru 1с:бухобслуживание 5003128844" data-cabs="5003128844">
+                <td class="pl-5 pr-3"><div class="flex min-w-0 items-center gap-3">
+                  <span class="u-av" aria-hidden="true">KI</span>
+                  <div class="min-w-0"><button type="button" class="u-open" data-open="u4">kiva@loranza.ru</button></div>
+                </div></td>
+                <td class="max-w-[260px] px-3"><div class="truncate font-medium">1С:Бухобслуживание</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 5003128844</div></td>
+                <td class="px-3"><span class="status status--success"><span class="dot" aria-hidden="true"></span>Друг</span></td>
+                <td class="px-3"><span class="ai ai--danger"><span class="ai-dot" aria-hidden="true"></span>Лимит исчерпан</span></td>
+                <td class="px-3 ">Владелец</td>
+                <td class="px-3 text-right tabular-nums text-fg-secondary">21.10.2026</td>
+                <td class="pl-1 pr-3 text-right"><button type="button" class="row-menu-btn" aria-haspopup="menu" aria-expanded="false" data-menu="u4" aria-label="Действия: kiva@loranza.ru"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button></td>
+              </tr>
+              <tr class="u-row" data-id="u5" data-group="owner" data-search="a.smirnov@shar-co.ru ооо «шаркомпани» 5012094556 ооо «шар-опт» 5012117730 ип смирнов а. г. 501209845521" data-cabs="5012094556|5012117730|501209845521">
+                <td class="pl-5 pr-3"><div class="flex min-w-0 items-center gap-3">
+                  <span class="u-av" aria-hidden="true">AS</span>
+                  <div class="min-w-0"><button type="button" class="u-open" data-open="u5">a.smirnov@shar-co.ru</button></div>
+                </div></td>
+                <td class="max-w-[260px] px-3"><div class="truncate font-medium">ООО «ШарКомпани»</div><div class="mt-0.5 truncate text-sm text-fg-muted">и ещё 2 кабинета</div></td>
+                <td class="px-3"><span class="status status--warning"><span class="dot" aria-hidden="true"></span>Льготный · 2 из 3</span></td>
+                <td class="px-3"><span class="ai ai--on"><span class="ai-dot" aria-hidden="true"></span>2 из 3</span></td>
+                <td class="px-3 ">Владелец</td>
+                <td class="px-3 text-right tabular-nums text-fg-secondary">14.10.2026</td>
+                <td class="pl-1 pr-3 text-right"><button type="button" class="row-menu-btn" aria-haspopup="menu" aria-expanded="false" data-menu="u5" aria-label="Действия: a.smirnov@shar-co.ru"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button></td>
+              </tr>
+              <tr class="u-row" data-id="u6" data-group="owner" data-search="buh@fintorg.ru ооо «финторг» 7728561203" data-cabs="7728561203">
+                <td class="pl-5 pr-3"><div class="flex min-w-0 items-center gap-3">
+                  <span class="u-av" aria-hidden="true">BU</span>
+                  <div class="min-w-0"><button type="button" class="u-open" data-open="u6">buh@fintorg.ru</button></div>
+                </div></td>
+                <td class="max-w-[260px] px-3"><div class="truncate font-medium">ООО «Финторг»</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 7728561203</div></td>
+                <td class="px-3"><span class="status status--danger"><span class="dot" aria-hidden="true"></span>Только чтение</span></td>
+                <td class="px-3"><span class="ai ai--off"><span class="ai-dot" aria-hidden="true"></span>Выкл</span></td>
+                <td class="px-3 ">Владелец</td>
+                <td class="px-3 text-right tabular-nums text-fg-secondary">09.10.2026</td>
+                <td class="pl-1 pr-3 text-right"><button type="button" class="row-menu-btn" aria-haspopup="menu" aria-expanded="false" data-menu="u6" aria-label="Действия: buh@fintorg.ru"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button></td>
+              </tr>
+              <tr class="u-row" data-id="u7" data-group="user" data-search="olga.k@yandex.ru ооо «ромашка» 7701234567" data-cabs="7701234567">
+                <td class="pl-5 pr-3"><div class="flex min-w-0 items-center gap-3">
+                  <span class="u-av" aria-hidden="true">OL</span>
+                  <div class="min-w-0"><button type="button" class="u-open" data-open="u7">olga.k@yandex.ru</button></div>
+                </div></td>
+                <td class="max-w-[260px] px-3"><div class="truncate font-medium">ООО «Ромашка»</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 7701234567</div></td>
+                <td class="px-3"><span class="status status--success"><span class="dot" aria-hidden="true"></span>Базовый · до 10.12.2026</span></td>
+                <td class="px-3"><span class="ai ai--off"><span class="ai-dot" aria-hidden="true"></span>Выкл</span></td>
+                <td class="px-3 ">Сотрудник</td>
+                <td class="px-3 text-right tabular-nums text-fg-secondary">02.10.2026</td>
+                <td class="pl-1 pr-3 text-right"><button type="button" class="row-menu-btn" aria-haspopup="menu" aria-expanded="false" data-menu="u7" aria-label="Действия: olga.k@yandex.ru"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button></td>
+              </tr>
+              <tr class="u-row" data-id="u8" data-group="none" data-search="demo-wb@mail.ru" data-cabs="">
+                <td class="pl-5 pr-3"><div class="flex min-w-0 items-center gap-3">
+                  <span class="u-av" aria-hidden="true">DE</span>
+                  <div class="min-w-0"><button type="button" class="u-open" data-open="u8">demo-wb@mail.ru</button></div>
+                </div></td>
+                <td class="max-w-[260px] px-3"><span class="text-fg-faint">Без кабинета</span></td>
+                <td class="px-3"><span class="text-fg-faint">—</span></td>
+                <td class="px-3"><span class="text-fg-faint">—</span></td>
+                <td class="px-3 text-fg-faint">Без роли</td>
+                <td class="px-3 text-right tabular-nums text-fg-secondary">28.09.2026</td>
+                <td class="pl-1 pr-3 text-right"><button type="button" class="row-menu-btn" aria-haspopup="menu" aria-expanded="false" data-menu="u8" aria-label="Действия: demo-wb@mail.ru"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button></td>
+              </tr>
+              <tr class="u-row" data-id="u9" data-group="owner" data-search="info@kidsballoons.ru ооо «шарики детям» 7736402218" data-cabs="7736402218">
+                <td class="pl-5 pr-3"><div class="flex min-w-0 items-center gap-3">
+                  <span class="u-av" aria-hidden="true">IN</span>
+                  <div class="min-w-0"><button type="button" class="u-open" data-open="u9">info@kidsballoons.ru</button></div>
+                </div></td>
+                <td class="max-w-[260px] px-3"><div class="truncate font-medium">ООО «Шарики детям»</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 7736402218</div></td>
+                <td class="px-3"><span class="status status--success"><span class="dot" aria-hidden="true"></span>Пробный · до 05.12.2026</span></td>
+                <td class="px-3"><span class="ai ai--off"><span class="ai-dot" aria-hidden="true"></span>Выкл</span></td>
+                <td class="px-3 ">Владелец</td>
+                <td class="px-3 text-right tabular-nums text-fg-secondary">19.09.2026</td>
+                <td class="pl-1 pr-3 text-right"><button type="button" class="row-menu-btn" aria-haspopup="menu" aria-expanded="false" data-menu="u9" aria-label="Действия: info@kidsballoons.ru"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button></td>
+              </tr>
+              <tr class="u-row" data-id="u10" data-group="admin" data-search="p.novikov@vashfindir.ru ооо «ваш финдир» 9704112876" data-cabs="9704112876">
+                <td class="pl-5 pr-3"><div class="flex min-w-0 items-center gap-3">
+                  <span class="u-av" aria-hidden="true">PN</span>
+                  <div class="min-w-0"><button type="button" class="u-open" data-open="u10">p.novikov@vashfindir.ru</button> <span class="tag-me">вы</span></div>
+                </div></td>
+                <td class="max-w-[260px] px-3"><div class="truncate font-medium">ООО «Ваш Финдир»</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 9704112876</div></td>
+                <td class="px-3"><span class="status status--success"><span class="dot" aria-hidden="true"></span>Друг</span></td>
+                <td class="px-3"><span class="ai ai--on"><span class="ai-dot" aria-hidden="true"></span>Вкл</span></td>
+                <td class="px-3 ">Администратор</td>
+                <td class="px-3 text-right tabular-nums text-fg-secondary">01.09.2026</td>
+                <td class="pl-1 pr-3 text-right"><button type="button" class="row-menu-btn" aria-haspopup="menu" aria-expanded="false" data-menu="u10" aria-label="Действия: p.novikov@vashfindir.ru"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button></td>
+              </tr>
+              <tr class="u-row" data-id="u11" data-group="owner" data-search="sales@mebelmarket.ru ооо «мебель маркет» 7814550129" data-cabs="7814550129">
+                <td class="pl-5 pr-3"><div class="flex min-w-0 items-center gap-3">
+                  <span class="u-av" aria-hidden="true">SA</span>
+                  <div class="min-w-0"><button type="button" class="u-open" data-open="u11">sales@mebelmarket.ru</button></div>
+                </div></td>
+                <td class="max-w-[260px] px-3"><div class="truncate font-medium">ООО «Мебель Маркет»</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 7814550129</div></td>
+                <td class="px-3"><span class="status status--success"><span class="dot" aria-hidden="true"></span>Базовый · до 20.01.2027</span></td>
+                <td class="px-3"><span class="ai ai--on"><span class="ai-dot" aria-hidden="true"></span>Вкл</span></td>
+                <td class="px-3 ">Владелец</td>
+                <td class="px-3 text-right tabular-nums text-fg-secondary">22.08.2026</td>
+                <td class="pl-1 pr-3 text-right"><button type="button" class="row-menu-btn" aria-haspopup="menu" aria-expanded="false" data-menu="u11" aria-label="Действия: sales@mebelmarket.ru"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button></td>
+              </tr>
+              <tr class="u-row" data-id="u12" data-group="none" data-search="test-ozon@mail.ru" data-cabs="">
+                <td class="pl-5 pr-3"><div class="flex min-w-0 items-center gap-3">
+                  <span class="u-av" aria-hidden="true">TE</span>
+                  <div class="min-w-0"><button type="button" class="u-open" data-open="u12">test-ozon@mail.ru</button></div>
+                </div></td>
+                <td class="max-w-[260px] px-3"><span class="text-fg-faint">Без кабинета</span></td>
+                <td class="px-3"><span class="text-fg-faint">—</span></td>
+                <td class="px-3"><span class="text-fg-faint">—</span></td>
+                <td class="px-3 text-fg-faint">Без роли</td>
+                <td class="px-3 text-right tabular-nums text-fg-secondary">15.08.2026</td>
+                <td class="pl-1 pr-3 text-right"><button type="button" class="row-menu-btn" aria-haspopup="menu" aria-expanded="false" data-menu="u12" aria-label="Действия: test-ozon@mail.ru"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button></td>
+              </tr>
+              </tbody>
+            </table>
+            <div id="empty" class="empty" hidden>
+              <div class="empty-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+              <div class="empty-title">Никого не нашли</div>
+              <div class="empty-text">По этим условиям пользователей нет. Проверьте написание email или ИНН — или сбросьте фильтры.</div>
+              <button type="button" class="btn btn-secondary" data-reset>Сбросить фильтры</button>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-4 border-t border-line-soft px-5 py-3 text-md text-fg-tertiary">
+            <span id="shown" class="tabular-nums">1–12 из 26</span>
+            <nav class="pg ml-auto" aria-label="Страницы">
+              <button type="button" class="pg-btn" disabled aria-label="Предыдущая страница"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6"/></svg></button>
+              <button type="button" class="pg-btn" aria-current="page">1</button>
+              <button type="button" class="pg-btn">2</button>
+              <button type="button" class="pg-btn">3</button>
+              <button type="button" class="pg-btn" aria-label="Следующая страница"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></button>
+            </nav>
+          </div>
+        </section>
+      </div>
+
+      <footer class="flex shrink-0 items-center gap-4 border-t border-line bg-surface-card px-8 py-3 text-sm text-fg-tertiary">
+        <span>© 2026 Ваш Финдир · админка</span>
+        <span class="flex items-center gap-1.5"><span aria-hidden="true" class="h-1.5 w-1.5 rounded-full bg-success-dot"></span>ИИ-сервис доступен</span>
+      </footer>
+    </main>
+  </div>
+</div>
+
+<!-- Меню строки -->
+<div class="menu" id="row-menu" role="menu" aria-label="Действия с пользователем" hidden>
+  <button type="button" class="menu-item" role="menuitem" data-act="open">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 3h6v18h-6M10 17l5-5-5-5M15 12H3"/></svg>Открыть карточку</button>
+  <button type="button" class="menu-item" role="menuitem" data-act="role">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Изменить роль<span class="hint" data-role-hint></span></button>
+  <div class="menu-divider" role="separator"></div>
+  <button type="button" class="menu-item" role="menuitem" data-act="copy">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>Скопировать email</button>
+</div>
+
+<!-- Drawer 680: карточка пользователя -->
+<div class="overlay" id="overlay" hidden></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dr-title" hidden>
+  <div class="drawer-head">
+    <span class="u-av" style="width:44px;height:44px;font-size:var(--fs-sm)" id="dr-av" aria-hidden="true"></span>
+    <div class="min-w-0 flex-1">
+      <h2 class="truncate text-2xl font-bold tracking-tight" id="dr-title"></h2>
+      <p class="mt-1 text-md text-fg-tertiary" id="dr-meta"></p>
+    </div>
+    <button type="button" class="icon-btn" data-drawer-close aria-label="Закрыть карточку"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="drawer-body" id="dr-body"></div>
+</aside>
+
+<!-- Modal: изменить роль -->
+<div class="dlg-wrap" id="dlg-role" hidden>
+  <div class="overlay is-open" data-dialog-close></div>
+  <form class="mdl" role="dialog" aria-modal="true" aria-labelledby="role-title" onsubmit="event.preventDefault()">
+    <div class="mdl-head"><div class="flex-1"><h3 id="role-title">Роль в системе</h3><div class="sub" id="role-sub"></div></div>
+      <button type="button" class="icon-btn" data-dialog-close aria-label="Закрыть"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="mdl-body">
+      <fieldset><legend class="sr-only">Роль</legend>
+        <label class="opt"><input type="radio" name="role" value="OWNER"><span><span class="opt-t block">Владелец компании</span><span class="opt-d block">Управляет своими кабинетами, сотрудниками и оплатой</span></span></label>
+        <label class="opt"><input type="radio" name="role" value="USER"><span><span class="opt-t block">Сотрудник компании</span><span class="opt-d block">Работает в кабинетах, куда его пригласили</span></span></label>
+        <label class="opt"><input type="radio" name="role" value="ADMIN"><span><span class="opt-t block">Администратор</span><span class="opt-d block">Доступ к этой админке: пользователи, тарифы, ИИ, справочники</span></span></label>
+        <label class="opt"><input type="radio" name="role" value=""><span><span class="opt-t block">Без роли</span><span class="opt-d block">Может войти, но не видит данных кабинетов</span></span></label>
+      </fieldset>
+      <p class="f-help mt-3">Права супер-администратора выдаются и снимаются только консольной командой.</p>
+    </div>
+    <div class="mdl-foot"><button type="button" class="btn btn-secondary" data-dialog-close>Отмена</button><button type="submit" class="btn btn-primary" data-role-save>Сохранить</button></div>
+  </form>
+</div>
+
+<!-- Confirmation: ИИ -->
+<div class="dlg-wrap" id="dlg-ai" hidden>
+  <div class="overlay is-open" data-dialog-close></div>
+  <div class="mdl mdl--compact" role="alertdialog" aria-modal="true" aria-labelledby="ai-title" aria-describedby="ai-text">
+    <div class="mdl-head"><div class="flex-1"><h3 id="ai-title"></h3></div></div>
+    <div class="mdl-body"><p id="ai-text" class="text-md leading-relaxed text-fg-secondary"></p></div>
+    <div class="mdl-foot"><button type="button" class="btn btn-secondary" data-dialog-close>Отмена</button><button type="button" class="btn btn-primary" id="ai-confirm"></button></div>
+  </div>
+</div>
+
+<!-- Modal: добавить аккаунт -->
+<div class="dlg-wrap" id="dlg-create" hidden>
+  <div class="overlay is-open" data-dialog-close></div>
+  <form class="mdl" role="dialog" aria-modal="true" aria-labelledby="create-title" novalidate onsubmit="event.preventDefault()">
+    <div class="mdl-head"><div class="flex-1"><h3 id="create-title">Добавить аккаунт</h3><div class="sub">Создаёт пользователя-владельца и его компанию</div></div>
+      <button type="button" class="icon-btn" data-dialog-close aria-label="Закрыть"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="mdl-body space-y-4">
+      <div><label class="f-label" for="c-email">Email</label><input class="input" id="c-email" type="email" placeholder="name@company.ru" autocomplete="off"></div>
+      <div><label class="f-label" for="c-company">Название компании</label><input class="input" id="c-company" placeholder="ООО «Ромашка»"></div>
+      <div><label class="f-label" for="c-pw">Временный пароль</label><input class="input" id="c-pw" type="text" autocomplete="new-password" placeholder="Не короче 8 символов"><div class="f-help">Передайте пользователю отдельно — он сменит пароль при первом входе.</div></div>
+      <fieldset><legend class="f-label">Как продаёт</legend>
+        <label class="opt"><input type="radio" name="bp" value="MARKETPLACE" checked><span><span class="opt-t block">Маркетплейсы и e-com</span><span class="opt-d block">Wildberries, Ozon или свой интернет-магазин</span></span></label>
+        <label class="opt"><input type="radio" name="bp" value="UNIVERSAL"><span><span class="opt-t block">Базовый</span><span class="opt-d block">Другой бизнес: услуги, опт, розница, производство</span></span></label>
+      </fieldset>
+    </div>
+    <div class="mdl-foot"><button type="button" class="btn btn-secondary" data-dialog-close>Отмена</button><button type="submit" class="btn btn-primary" data-create>Создать аккаунт</button></div>
+  </form>
+</div>
+
+<div class="toast-stack" id="toasts" aria-live="polite"></div>
+
+<script>
+(function () {
+  var DATA = {"u1": {"email": "mak91@mail.ru", "role": "OWNER", "roleLabel": "Владелец компании", "reg": "27.11.2026", "me": false, "init": "MA", "cab": [{"n": "ООО «Ромашка»", "inn": "7701234567", "m": "Владелец", "t": ["active", "Базовый · до 10.12.2026"], "ai": "off", "tone": "success"}]}, "u2": {"email": "irina.t@gmail.com", "role": "USER", "roleLabel": "Сотрудник компании", "reg": "26.10.2026", "me": false, "init": "IR", "cab": [{"n": "ИП Третьякова Т. В.", "inn": "772845190312", "m": "Сотрудник", "t": ["active", "Друг"], "ai": "on", "tone": "success"}]}, "u3": {"email": "tt.marketing@mail.ru", "role": "OWNER", "roleLabel": "Владелец компании", "reg": "26.10.2026", "me": false, "init": "TT", "cab": [{"n": "ИП Третьякова Т. В.", "inn": "772845190312", "m": "Владелец", "t": ["active", "Друг"], "ai": "on", "tone": "success"}]}, "u4": {"email": "kiva@loranza.ru", "role": "OWNER", "roleLabel": "Владелец компании", "reg": "21.10.2026", "me": false, "init": "KI", "cab": [{"n": "1С:Бухобслуживание", "inn": "5003128844", "m": "Владелец", "t": ["active", "Друг"], "ai": "exhausted", "tone": "success"}]}, "u5": {"email": "a.smirnov@shar-co.ru", "role": "OWNER", "roleLabel": "Владелец компании", "reg": "14.10.2026", "me": false, "init": "AS", "cab": [{"n": "ООО «ШарКомпани»", "inn": "5012094556", "m": "Владелец", "t": ["active", "Про · до 03.01.2027"], "ai": "on", "tone": "success"}, {"n": "ООО «Шар-Опт»", "inn": "5012117730", "m": "Владелец", "t": ["grace", "Льготный период · до 02.12.2026"], "ai": "on", "tone": "warning"}, {"n": "ИП Смирнов А. Г.", "inn": "501209845521", "m": "Сотрудник", "t": ["none", "Нет тарифа"], "ai": "off", "tone": "neutral"}]}, "u6": {"email": "buh@fintorg.ru", "role": "OWNER", "roleLabel": "Владелец компании", "reg": "09.10.2026", "me": false, "init": "BU", "cab": [{"n": "ООО «Финторг»", "inn": "7728561203", "m": "Владелец", "t": ["read_only", "Только чтение"], "ai": "off", "tone": "danger"}]}, "u7": {"email": "olga.k@yandex.ru", "role": "USER", "roleLabel": "Сотрудник компании", "reg": "02.10.2026", "me": false, "init": "OL", "cab": [{"n": "ООО «Ромашка»", "inn": "7701234567", "m": "Сотрудник", "t": ["active", "Базовый · до 10.12.2026"], "ai": "off", "tone": "success"}]}, "u8": {"email": "demo-wb@mail.ru", "role": null, "roleLabel": "Без роли", "reg": "28.09.2026", "me": false, "init": "DE", "cab": []}, "u9": {"email": "info@kidsballoons.ru", "role": "OWNER", "roleLabel": "Владелец компании", "reg": "19.09.2026", "me": false, "init": "IN", "cab": [{"n": "ООО «Шарики детям»", "inn": "7736402218", "m": "Владелец", "t": ["active", "Пробный · до 05.12.2026"], "ai": "off", "tone": "success"}]}, "u10": {"email": "p.novikov@vashfindir.ru", "role": "ADMIN", "roleLabel": "Администратор", "reg": "01.09.2026", "me": true, "init": "PN", "cab": [{"n": "ООО «Ваш Финдир»", "inn": "9704112876", "m": "Владелец", "t": ["active", "Друг"], "ai": "on", "tone": "success"}]}, "u11": {"email": "sales@mebelmarket.ru", "role": "OWNER", "roleLabel": "Владелец компании", "reg": "22.08.2026", "me": false, "init": "SA", "cab": [{"n": "ООО «Мебель Маркет»", "inn": "7814550129", "m": "Владелец", "t": ["active", "Базовый · до 20.01.2027"], "ai": "on", "tone": "success"}]}, "u12": {"email": "test-ozon@mail.ru", "role": null, "roleLabel": "Без роли", "reg": "15.08.2026", "me": false, "init": "TE", "cab": []}};
+  var ROLES = { ADMIN: 'Администратор', OWNER: 'Владелец компании', USER: 'Сотрудник компании', '': 'Без роли', 'null': 'Без роли' };
+  var SHORT = { ADMIN: 'Администратор', OWNER: 'Владелец', USER: 'Сотрудник', 'null': 'Без роли' };
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  // ---- Меню сайдбара
+  $$('[data-nav-parent]').forEach(function (b) { b.addEventListener('click', function () {
+    var sub = document.getElementById(b.getAttribute('aria-controls')); var o = b.getAttribute('aria-expanded') === 'true';
+    b.setAttribute('aria-expanded', o ? 'false' : 'true'); sub.hidden = o; }); });
+
+  // ---- Фильтры: вкладка + поиск + кабинет, применяются сразу
+  var state = { tab: 'all', q: '', newOnly: false };
+  var q = $('#q');
+  function apply() {
+    var n = 0;
+    $$('#rows .u-row').forEach(function (tr) {
+      var ok = (state.tab === 'all' || tr.dataset.group === state.tab)
+        && (!state.q || tr.dataset.search.indexOf(state.q) > -1)
+                && (!state.newOnly || tr.querySelector('.tag-new'));
+      tr.hidden = !ok; if (ok) n++;
+    });
+    var filtered = state.tab !== 'all' || state.q || state.newOnly;
+    $('#empty').hidden = n > 0;
+    $('#reset').hidden = !(state.q || state.newOnly);
+    $('#q-clear').hidden = !state.q; $('#q-kbd').hidden = !!state.q;
+    $('#shown').textContent = filtered ? ('Найдено: ' + n) : '1–12 из 26';
+    $('.pg').style.visibility = filtered ? 'hidden' : '';
+  }
+  $$('.tab').forEach(function (t) { t.addEventListener('click', function () {
+    $$('.tab').forEach(function (x) { x.setAttribute('aria-selected', x === t ? 'true' : 'false'); });
+    state.tab = t.dataset.tab; apply(); }); });
+  q.addEventListener('input', function () { state.q = q.value.trim().toLowerCase(); apply(); });
+  function reset() { state.q = ''; state.newOnly = false; q.value = ''; apply(); }
+  $('#reset').addEventListener('click', reset); $('[data-reset]').addEventListener('click', function () {
+    reset(); $$('.tab')[0].click(); });
+  $('#q-clear').addEventListener('click', function () { q.value = ''; state.q = ''; apply(); q.focus(); });
+  $('[data-new7]').addEventListener('click', function () { state.newOnly = true; apply(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') { e.preventDefault(); q.focus(); }
+  });
+
+  // ---- Меню строки
+  var menu = $('#row-menu'), menuFor = null, menuBtn = null;
+  function closeMenu() { if (menuBtn) menuBtn.setAttribute('aria-expanded', 'false'); menu.hidden = true; menuFor = null; }
+  $$('.row-menu-btn').forEach(function (b) { b.addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (menuFor === b.dataset.menu) { closeMenu(); return; }
+    closeMenu(); menuFor = b.dataset.menu; menuBtn = b; b.setAttribute('aria-expanded', 'true');
+    var u = DATA[menuFor], roleBtn = $('[data-act="role"]', menu);
+    roleBtn.disabled = u.me; $('[data-role-hint]', menu).textContent = u.me ? 'это вы' : '';
+    menu.hidden = false; var r = b.getBoundingClientRect();
+    menu.style.top = (r.bottom + 4) + 'px'; menu.style.left = (r.right - menu.offsetWidth) + 'px';
+    $('.menu-item', menu).focus(); }); });
+  document.addEventListener('click', function (e) { if (!menu.hidden && !menu.contains(e.target)) closeMenu(); });
+  menu.addEventListener('click', function (e) {
+    var it = e.target.closest('[data-act]'); if (!it || it.disabled) return; var id = menuFor, b = menuBtn; closeMenu();
+    if (it.dataset.act === 'open') openDrawer(id, b);
+    if (it.dataset.act === 'role') openRole(id, b);
+    if (it.dataset.act === 'copy') { try { navigator.clipboard.writeText(DATA[id].email); } catch (x) {} toast('Email скопирован', DATA[id].email); b.focus(); }
+  });
+
+  // ---- Фокус-ловушка для оверлеев
+  var stack = [];
+  function trap(el, opener) { stack.push({ el: el, opener: opener }); }
+  function untrap() { var t = stack.pop(); if (t && t.opener && document.contains(t.opener)) t.opener.focus(); }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { if (!menu.hidden) { var b = menuBtn; closeMenu(); b && b.focus(); return; }
+      var top = stack[stack.length - 1]; if (top) { top.el.id === 'drawer' ? closeDrawer() : closeDialog(top.el); } return; }
+    if (e.key !== 'Tab' || !stack.length) return;
+    var el = stack[stack.length - 1].el;
+    var f = $$('button:not([disabled]), a[href], input:not([disabled]), select, [tabindex]:not([tabindex="-1"])', el).filter(function (x) { return x.offsetParent !== null; });
+    if (!f.length) return; var a = f[0], z = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
+    else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+  });
+
+  // ---- Drawer
+  var dr = $('#drawer'), ov = $('#overlay'), current = null;
+  var EXT = '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 17 17 7M8 7h9v9"/></svg>';
+  function cabHtml(c, i) {
+    var ai = c.ai === 'on' || c.ai === 'exhausted';
+    var aiText = c.ai === 'exhausted' ? '<span class="ai ai--danger"><span class="ai-dot"></span>Подключён · лимит исчерпан</span>'
+      : ai ? '<span class="ai ai--on"><span class="ai-dot"></span>Подключён</span>' : '<span class="ai ai--off"><span class="ai-dot"></span>Не подключён</span>';
+    var warn = c.ai === 'exhausted' ? '<div class="px-4 pb-3.5"><div class="alert alert--danger"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg><div><b>Лимит 500 ₽ на ноябрь исчерпан.</b> Новые подсказки не создаются до 1 декабря или до повышения лимита.</div></div></div>' : '';
+    var tWarn = c.t[0] === 'grace' ? '<div class="px-4 pb-3.5"><div class="alert alert--warning"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3 2 20h20zM12 10v4M12 17v.01"/></svg><div>Оплата просрочена. После льготного периода кабинет перейдёт в режим «только чтение».</div></div></div>'
+      : c.t[0] === 'read_only' ? '<div class="px-4 pb-3.5"><div class="alert alert--danger"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg><div>Тариф не оплачен — кабинет доступен только для чтения.</div></div></div>' : '';
+    return '<article class="cab-card" aria-labelledby="cab-' + i + '">'
+      + '<div class="cab-head"><div class="min-w-0 flex-1"><h4 class="truncate text-lg font-bold" id="cab-' + i + '">' + esc(c.n) + '</h4><div class="mono mt-0.5 text-fg-muted">ИНН ' + c.inn + '</div></div><span class="chip">' + c.m + '</span></div>'
+      + '<dl>'
+      + '<div class="cab-row"><dt>Тариф</dt><dd><span class="status status--' + c.tone + '"><span class="dot"></span>' + esc(c.t[1]) + '</span></dd><dd><a class="link" href="#">Биллинг' + EXT + '</a></dd></div>'
+      + '<div class="cab-row"><dt>ИИ-подсказки</dt><dd class="flex items-center gap-3"><button type="button" class="toggle" role="switch" aria-checked="' + ai + '" aria-label="ИИ-подсказки для ' + esc(c.n) + '" data-ai="' + i + '"></button>' + aiText + '</dd><dd><a class="link" href="#">Запуски и лимиты' + EXT + '</a></dd></div>'
+      + '</dl>' + tWarn + warn + '</article>';
+  }
+  function renderDrawer(id) {
+    var u = DATA[id]; current = id;
+    $('#dr-av').textContent = u.init; $('#dr-title').textContent = u.email;
+    $('#dr-meta').innerHTML = 'Зарегистрирован ' + u.reg + (u.me ? ' · <b class="font-semibold text-fg-secondary">это вы</b>' : '');
+    var roleBtn = u.me ? '<button type="button" class="btn btn-secondary btn-sm" disabled title="Свою роль изменить нельзя">Изменить</button>'
+      : '<button type="button" class="btn btn-secondary btn-sm" data-dr-role>Изменить</button>';
+    var h = '<section class="mb-6"><h3 class="sec-h">Роль в системе</h3><div class="flex items-center gap-3 rounded-lg border border-line px-4 py-3">'
+      + '<div class="flex-1"><div class="font-semibold">' + ROLES[String(u.role)] + '</div>' + (u.me ? '<div class="mt-0.5 text-sm text-fg-muted">Свою роль изменить нельзя — попросите другого супер-администратора</div>' : '') + '</div>' + roleBtn + '</div></section>';
+    h += '<section><h3 class="sec-h">Кабинеты · ' + u.cab.length + '</h3>';
+    if (!u.cab.length) h += '<div class="rounded-lg border border-dashed border-line px-6 py-8 text-center"><div class="font-bold">Не состоит ни в одном кабинете</div><div class="mx-auto mt-1 max-w-[44ch] text-md text-fg-muted">Аккаунт создан, но компания не заведена или пользователя удалили из кабинета. Он может войти и создать компанию сам.</div></div>';
+    else h += u.cab.map(cabHtml).join('');
+    h += '</section>';
+    $('#dr-body').innerHTML = h;
+    var rb = $('[data-dr-role]', dr); if (rb) rb.addEventListener('click', function () { openRole(id, rb); });
+    $$('[data-ai]', dr).forEach(function (t) { t.addEventListener('click', function () { openAi(id, +t.dataset.ai, t); }); });
+    $$('.u-row').forEach(function (r) { r.classList.toggle('is-selected', r.dataset.id === id); });
+  }
+  function openDrawer(id, opener) {
+    renderDrawer(id);
+    if (dr.hidden) { ov.hidden = false; dr.hidden = false; requestAnimationFrame(function () { ov.classList.add('is-open'); dr.classList.add('is-open'); }); trap(dr, opener); }
+    setTimeout(function () { $('[data-drawer-close]').focus(); }, 30);
+  }
+  function closeDrawer() {
+    ov.classList.remove('is-open'); dr.classList.remove('is-open'); $$('.u-row').forEach(function (r) { r.classList.remove('is-selected'); });
+    setTimeout(function () { ov.hidden = true; dr.hidden = true; }, 220); current = null; untrap();
+  }
+  $('[data-drawer-close]').addEventListener('click', closeDrawer); ov.addEventListener('click', closeDrawer);
+  $$('.u-row').forEach(function (tr) { tr.addEventListener('click', function (e) {
+    if (e.target.closest('.row-menu-btn')) return; openDrawer(tr.dataset.id, $('.u-open', tr)); }); });
+
+  // ---- Диалоги
+  function openDialog(id, opener) { var d = document.getElementById(id); d.hidden = false; trap(d, opener);
+    setTimeout(function () { var f = $('input:checked', d) || $('input', d) || $('.btn-primary', d); f && f.focus(); }, 20); }
+  function closeDialog(d) { d.hidden = true; untrap(); }
+  $$('[data-dialog-open]').forEach(function (b) { b.addEventListener('click', function () { openDialog(b.dataset.dialogOpen, b); }); });
+  $$('[data-dialog-close]').forEach(function (b) { b.addEventListener('click', function () { closeDialog(b.closest('.dlg-wrap')); }); });
+
+  var roleFor = null;
+  function openRole(id, opener) { roleFor = id; var u = DATA[id]; $('#role-sub').textContent = u.email;
+    $$('#dlg-role input[name=role]').forEach(function (r) { r.checked = r.value === (u.role || ''); }); openDialog('dlg-role', opener); }
+  $('[data-role-save]').addEventListener('click', function () {
+    var v = ($('#dlg-role input[name=role]:checked') || {}).value; var u = DATA[roleFor];
+    u.role = v === '' ? null : v; closeDialog($('#dlg-role'));
+    var row = $('.u-row[data-id="' + roleFor + '"]'); row.children[4].textContent = SHORT[String(u.role)];
+    row.children[4].className = 'px-3' + (u.role ? '' : ' text-fg-faint');
+    if (current === roleFor) renderDrawer(roleFor);
+    toast('Роль изменена', u.email + ' — ' + ROLES[String(u.role)]);
+  });
+
+  var aiFor = null;
+  function openAi(id, i, opener) { aiFor = [id, i]; var c = DATA[id].cab[i]; var on = c.ai === 'on' || c.ai === 'exhausted';
+    $('#ai-title').textContent = on ? 'Отключить ИИ?' : 'Подключить ИИ?';
+    $('#ai-text').textContent = on ? 'Кабинет «' + c.n + '» перестанет получать ИИ-подсказки. Уже показанные подсказки останутся.'
+      : 'Кабинет «' + c.n + '» попадёт в ближайший запуск ИИ (в :25 каждого часа): операции без статьи за 90 дней уйдут в платные запросы к LLM. Лимит — 500 ₽ в месяц, изменить можно на странице «Запуски и лимиты».';
+    var b = $('#ai-confirm'); b.textContent = on ? 'Отключить' : 'Подключить'; b.className = 'btn ' + (on ? 'btn-danger' : 'btn-primary');
+    openDialog('dlg-ai', opener); setTimeout(function () { $('#dlg-ai [data-dialog-close].btn').focus(); }, 30); }
+  $('#ai-confirm').addEventListener('click', function () {
+    var u = DATA[aiFor[0]], c = u.cab[aiFor[1]], on = c.ai === 'on' || c.ai === 'exhausted';
+    c.ai = on ? 'off' : 'on'; closeDialog($('#dlg-ai')); renderDrawer(aiFor[0]);
+    var row = $('.u-row[data-id="' + aiFor[0] + '"]'), cnt = u.cab.filter(function (x) { return x.ai !== 'off'; }).length;
+    row.children[3].innerHTML = u.cab.length > 1 ? '<span class="ai ai--' + (cnt ? 'on' : 'off') + '"><span class="ai-dot"></span>' + cnt + ' из ' + u.cab.length + '</span>'
+      : (c.ai === 'on' ? '<span class="ai ai--on"><span class="ai-dot"></span>Вкл</span>' : '<span class="ai ai--off"><span class="ai-dot"></span>Выкл</span>');
+    toast(on ? 'ИИ отключён' : 'ИИ подключён', '«' + c.n + '»' + (on ? '' : ' — первый запуск в ближайшие :25'));
+    var t = $('[data-ai="' + aiFor[1] + '"]', dr); t && t.focus();
+  });
+  $('[data-create]').addEventListener('click', function () {
+    var e = $('#c-email'); if (!/.+@.+\..+/.test(e.value)) { e.classList.add('is-error'); e.setAttribute('aria-invalid', 'true');
+      if (!$('#c-email-err')) e.insertAdjacentHTML('afterend', '<div class="f-error" id="c-email-err">Проверьте адрес: нужен формат name@company.ru</div>');
+      e.setAttribute('aria-describedby', 'c-email-err'); e.focus(); return; }
+    closeDialog($('#dlg-create')); toast('Аккаунт создан', e.value + ' · ' + ($('#c-company').value || 'компания'));
+  });
+  $('#c-email').addEventListener('input', function () { this.classList.remove('is-error'); this.removeAttribute('aria-invalid'); var x = $('#c-email-err'); x && x.remove(); });
+
+  function toast(t, d) { var el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status');
+    el.innerHTML = '<span class="t-ico" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="m5 12 5 5 9-10"/></svg></span><div class="min-w-0 flex-1"><div class="t-title">' + esc(t) + '</div><div class="t-desc truncate">' + esc(d) + '</div></div>';
+    $('#toasts').appendChild(el); setTimeout(function () { el.remove(); }, 3800); }
+
+  apply();
+})();
+</script>
+</body>
+</html>

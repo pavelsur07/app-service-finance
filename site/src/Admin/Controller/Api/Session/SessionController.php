@@ -22,6 +22,6 @@ final class SessionController extends AbstractController
             throw $this->createAccessDeniedException();
         }
 
-        return $this->json((new SessionResponse((string) $user->getId(), (string) $user->getEmail()))->toArray());
+        return $this->json((new SessionResponse((string) $user->getId(), (string) $user->getEmail(), $this->isGranted('ROLE_SUPER_ADMIN')))->toArray());
     }
 }

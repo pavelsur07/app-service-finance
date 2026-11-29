@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import {
   AppShell,
@@ -10,6 +11,7 @@ import {
   IconHome,
   IconInfoCircle,
   IconShield,
+  IconUserCircle,
 } from '@vashfindir/ds';
 import { NavigationLink } from '../shared/NavigationLink';
 import { useSession } from './SessionProvider';
@@ -31,12 +33,30 @@ const items: readonly SidebarItem[] = [
     ],
   },
 ];
+const sessionItems: readonly SidebarItem[] = [
+  ...items,
+  {
+    id: 'clients',
+    label: 'Клиенты',
+    icon: <IconUserCircle />,
+    children: [{ id: 'users', label: 'Пользователи', href: '/users' }],
+  },
+];
+
 interface LayoutProps {
   user?: SidebarUser | undefined;
   onLogout?: (() => void) | undefined;
   workspace?: string | undefined;
+  usersCount?: number | null;
+  onUsersCount?: (total: number | null) => void;
 }
-function Layout({ user, onLogout, workspace }: LayoutProps) {
+function Layout({
+  user,
+  onLogout,
+  workspace,
+  usersCount,
+  onUsersCount,
+}: LayoutProps) {
   const sidebar = useSidebarState('vf.admin.sidebar');
   const { pathname } = useLocation();
   const title =
@@ -53,19 +73,25 @@ function Layout({ user, onLogout, workspace }: LayoutProps) {
       header={
         <AppHeader
           brandLabel="Ваш Финдир"
-          breadcrumbs={[{ label: title }]}
+          breadcrumbs={
+            pathname === '/users'
+              ? [{ label: 'Админка', href: '/' }, { label: 'Пользователи' }]
+              : [{ label: title }]
+          }
           renderLink={(props) => <NavigationLink {...props} />}
         />
       }
       sidebar={
         <Sidebar
-          items={items}
+          items={user ? sessionItems : items}
           activeId={
             pathname === '/'
               ? 'home'
               : pathname === '/about'
                 ? 'about'
-                : undefined
+                : pathname === '/users'
+                  ? 'users'
+                  : undefined
           }
           label="Административный интерфейс"
           user={user}
@@ -79,7 +105,18 @@ function Layout({ user, onLogout, workspace }: LayoutProps) {
               Вход
             </NavigationLink>
           }
-          renderLink={(props) => <NavigationLink {...props} />}
+          renderLink={({ children, ...props }) => (
+            <NavigationLink {...props}>
+              {children}
+              {props.href === '/users' &&
+                usersCount != null &&
+                !sidebar.collapsed && (
+                  <span className="ml-auto rounded-sm bg-primary-tint px-1.5 text-xs font-bold text-primary tabular-nums">
+                    {usersCount}
+                  </span>
+                )}
+            </NavigationLink>
+          )}
         />
       }
       footer={
@@ -90,7 +127,7 @@ function Layout({ user, onLogout, workspace }: LayoutProps) {
       }
     >
       <div className={styles.content}>
-        <Outlet />
+        <Outlet context={onUsersCount} />
       </div>
     </AppShell>
   );
@@ -101,8 +138,11 @@ export function PublicLayout() {
 }
 export function SessionLayout() {
   const { store, state } = useSession();
+  const [usersCount, setUsersCount] = useState<number | null>(null);
   return (
     <Layout
+      usersCount={usersCount}
+      onUsersCount={setUsersCount}
       user={
         state.data
           ? {

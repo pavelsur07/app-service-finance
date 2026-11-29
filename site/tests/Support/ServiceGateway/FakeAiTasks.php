@@ -72,6 +72,11 @@ final class FakeAiTasks implements AiTaskFacadeInterface
         return [];
     }
 
+    public function adminAccessForCompanies(array $companyIds): array
+    {
+        return [];
+    }
+
     public function budgetFor(string $companyId): AiCompanyBudget
     {
         return new AiCompanyBudget(500.0, $this->budgetExceeded ? 500.0 : 0.0, 5000.0, 0.0, 30);

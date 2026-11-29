@@ -173,6 +173,13 @@ Docker может скачать `account-nginx` и `admin-nginx` (public visibi
 доступ к обоим образам до обновления любых сервисов; отказ прерывает выкатку.
 Публичность packages или сохранённые credentials из исходников не проверяются.
 
+## SPA-админка «Пользователи»
+
+Контракт методов списка, карточки и мутаций — в §6 [ТЗ страницы](../docs/tasks/admin-users-page/TASK.md).
+Закрытые admin endpoints используют явные [типы SPA](admin/src/features/users/types.ts).
+Форму JSON и полномочия проверяют [functional-тесты Symfony](../site/tests/Functional/Admin/SpaAdminUsersTest.php)
+и [браузерный сценарий с Symfony](admin/tests/auth/users.spec.ts).
+
 ## Реальный локальный вход и HTTP acceptance
 
 `docker-compose.frontend-auth.yml` — отдельный одноразовый PostgreSQL/Redis и

@@ -11,6 +11,7 @@ x-php: &php
     REDIS_DSN: redis://site-redis:6379
     MAILER_DSN: "null://null"
     MESSENGER_TRANSPORT_DSN: "in-memory://"
+    MESSENGER_TRANSPORT_DSN_SYNC: "in-memory://"
     SENTRY_DSN: ""
     XDEBUG_MODE: "off"
     SPA_ACCOUNT_HOST: account.auth.test

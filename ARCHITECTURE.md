@@ -471,7 +471,9 @@
   компания подключена, одним запросом), `connectedCompanyIds()` (охват cron
   `ai-categorize --all-enabled` — все подключённые, в т. ч. без новых операций),
   `isServiceEnabled`, `grantedCompanyIds(list)` (подключение без учёта выключателя — админка),
-  `budgetFor`, `companyOverview`, `exhaustedCompanyIds(list)`, `recordRun` (журнал; одна инструкция
+  `budgetFor`, `companyOverview`, `exhaustedCompanyIds(list)`, `adminAccessForCompanies(list)` (состояния подключённых кабинетов и их
+  исчерпанные лимиты одним SQL-запросом),
+  `recordRun` (журнал; одна инструкция
   SQL, коммитится сама).
 - Учёт расходов — `ai_usage`: строка на принятый результат (токены, модель, `cost_rub` по
   `ai.prices` в `config/packages/ai_prices.yaml` — копия `services/ai-service/config/prices.yaml`,
@@ -2507,7 +2509,8 @@ manage — только владелец. Новые права автомати
   `none` — подписки нет.
 - `BillingFacadeInterface::accessFor(string $companyId, DateTimeImmutable
   $now): BillingAccessDTO` — статус, код и название действующего на дату
-  тарифа, `paidUntil`, дней до окончания, `trial`, запланированный переход
+  тарифа, `paidUntil`, дней до окончания, `trial`, последний день льготного периода
+  `graceUntil` при статусе `grace`, запланированный переход
   (`nextTariffName`, `nextTariffFrom`); `accessForCompanies(list<string> $companyIds, $now):
   array<string, BillingAccessDTO>` — то же для списка кабинетов одним запросом
   (страница «Пользователи» в админке).
@@ -5333,7 +5336,12 @@ realm+login/logout/company_select; новый transport не делает redire
 и `CompanyFacade::listAccessibleCompaniesForUser` используют единый repository
 query: owner или ACTIVE membership, без deletionRequestedAt, DISTINCT, name/id.
 Выбор компании проверяет userHasAccess и меняет только active_company_id текущей
-сессии. Admin session не содержит компанию. Контракты — TASK/API area account;
+сессии. Admin session не содержит компанию и отдаёт `access.super_admin`. Экран
+пользователей вызывает `/api/admin/v1/users` и методы карточки, смены роли и
+создания аккаунта. Смена роли использует общий Action с legacy. Контроллер
+`PUT /api/admin/v1/companies/{companyId}/ai-access` находится в ServiceGateway
+и использует тот же Action, что legacy. Назначения CSRF — `user_role`,
+`ai_access`, `account_create`. Контракты — TASK/API area account;
 генерируемые TS-типы — site/packages/api/src/generated/account-schema.d.ts.
 
 ### Внутренний API `/internal/*` (сервисы `services/`)

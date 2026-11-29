@@ -12,6 +12,7 @@ use App\Billing\Enum\TariffCode;
  * `paidUntil` = null — подписки нет или тариф бессрочный; `trial` — пробный период (до `paidUntil`).
  * Тариф — действующий на дату; `nextTariffName`/`nextTariffFrom` — запланированный переход
  * (понижение тарифа со следующего периода), null — перехода нет.
+ * `graceUntil` — последний день действующего льготного периода.
  */
 final readonly class BillingAccessDTO
 {
@@ -24,6 +25,7 @@ final readonly class BillingAccessDTO
         public bool $trial = false,
         public ?string $nextTariffName = null,
         public ?\DateTimeImmutable $nextTariffFrom = null,
+        public ?\DateTimeImmutable $graceUntil = null,
     ) {
     }
 }

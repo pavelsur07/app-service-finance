@@ -2,7 +2,7 @@ import { ApiError } from '@vashfindir/api';
 import { createSessionApi, type Credentials } from '@vashfindir/api/session';
 export interface Session {
   user: { id: string; email: string };
-  access: { admin: true };
+  access: { admin: true; super_admin: boolean };
 }
 
 export interface SessionState {
@@ -133,6 +133,15 @@ export function createSessionStore(base = '/api/admin/v1') {
       cancel();
       publish({ status: 'loading', data: null, error: null, busy: false });
     },
+    expire: () => {
+      cancel();
+      publish({
+        status: 'anonymous',
+        data: null,
+        error: 'Сессия истекла — войдите снова.',
+        busy: false,
+      });
+    },
     refresh: () => run(api.getSession, 'refresh'),
     login: (credentials: Credentials) =>
       run((signal) => api.login(credentials, signal), 'login'),
@@ -141,5 +150,9 @@ export function createSessionStore(base = '/api/admin/v1') {
 }
 // Only currently implemented internal destinations are accepted.
 export function safeReturnPath(value: string | null): string {
-  return value === '/' || value === '/about' ? value : '/';
+  return value === '/' ||
+    value === '/about' ||
+    (value && /^\/users(?:\?[^#]*)?$/.test(value))
+    ? value
+    : '/';
 }

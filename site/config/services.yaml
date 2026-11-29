@@ -10,6 +10,7 @@ parameters:
     onec.minimum_processor_version: ''
     env(SPA_ACCOUNT_HOST): 'account.vashfindir.ru'
     env(SPA_ADMIN_HOST): 'admin.vashfindir.ru'
+    env(SPA_LEGACY_APP_ORIGIN): 'https://app.vashfindir.ru'
     # Стартовые шаблоны онбординга по профилю бизнеса (App\Company\Enum\BusinessProfile).
     # Новый профиль — свой файл; без него запись указывает на маркетплейсный явно. Единый
     # словарь кодов во всех шаблонах держит TemplateRegistryTest.

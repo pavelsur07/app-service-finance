@@ -9,6 +9,7 @@ use App\ServiceGateway\Application\DTO\AiCompanyOverview;
 use App\ServiceGateway\Application\Service\AiBudget;
 use App\ServiceGateway\Application\Service\AiRunJournal;
 use App\ServiceGateway\Application\Service\AiServiceAccess;
+use App\ServiceGateway\Enum\AiAccessState;
 use App\ServiceGateway\Infrastructure\Query\AiUsageQuery;
 use App\ServiceGateway\Message\SubmitAiTaskMessage;
 use Psr\Log\LoggerInterface;
@@ -138,6 +139,23 @@ final readonly class AiTaskFacade implements AiTaskFacadeInterface
     public function exhaustedCompanyIds(array $companyIds): array
     {
         return $this->budget->exhaustedAmong($companyIds);
+    }
+
+    public function adminAccessForCompanies(array $companyIds): array
+    {
+        if (!$this->access->isEnabled()) {
+            return array_fill_keys($this->access->grantedCompanyIds($companyIds), ['state' => AiAccessState::SERVICE_OFF]);
+        }
+
+        $statuses = [];
+        foreach ($this->budget->forCompanies($companyIds) as $companyId => $budget) {
+            $statuses[$companyId] = ['state' => $budget['exhausted'] ? AiAccessState::EXHAUSTED : AiAccessState::ON];
+            if (null !== $budget['ownLimit']) {
+                $statuses[$companyId]['monthly_limit_rub'] = $budget['ownLimit'];
+            }
+        }
+
+        return $statuses;
     }
 
     public function recordRun(

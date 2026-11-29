@@ -6,8 +6,11 @@ namespace App\Admin\Infrastructure\Query;
 
 use App\Admin\Application\DTO\CabinetChoiceView;
 use App\Admin\Application\DTO\UserCabinetView;
+use App\Company\Entity\User;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use Doctrine\ORM\EntityManagerInterface;
+use Ramsey\Uuid\Uuid;
 
 /**
  * Read-only выборки страницы /admin/users.
@@ -19,8 +22,18 @@ use Doctrine\DBAL\Connection;
  */
 final readonly class UserAdminQuery
 {
-    public function __construct(private Connection $connection)
+    public function __construct(private Connection $connection, private EntityManagerInterface $entityManager)
     {
+    }
+
+    /** @companyScopeExempt admin: карточка пользователя в глобальной админке */
+    public function findForAdministration(string $userId): ?User
+    {
+        if (!Uuid::isValid($userId)) {
+            return null;
+        }
+
+        return $this->entityManager->find(User::class, strtolower($userId));
     }
 
     /**

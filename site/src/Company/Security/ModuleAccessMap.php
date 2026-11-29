@@ -19,6 +19,7 @@ use App\Company\Controller\Deletion\RestoreCompanyController;
 use App\Company\Controller\FinancialResponsibilityCenterController;
 use App\Company\Controller\ProfileController;
 use App\Company\Controller\ProjectDirectionController;
+use App\ServiceGateway\Controller\Api\Admin\SetCompanyAiAccessController;
 use App\Shared\Controller\HomeRedirectController;
 use App\Shared\Controller\UiModeController;
 
@@ -88,6 +89,7 @@ final class ModuleAccessMap
      * @var list<string>
      */
     private const EXEMPT_EXACT = [
+        SetCompanyAiAccessController::class, // spa_admin и ROLE_ADMIN; целевой кабинет задан явно
         \App\Company\Controller\Api\Session\SessionController::class, // Identity/bootstrap, including users without any company.
         \App\Company\Controller\Api\Session\AccessibleCompaniesController::class, // User-scoped discovery, no active company required.
         \App\Company\Controller\Api\Session\SelectActiveCompanyController::class, // Explicit owner/active membership check before session write.
