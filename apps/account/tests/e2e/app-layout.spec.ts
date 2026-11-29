@@ -54,11 +54,12 @@ test('public shell preserves no-bootstrap, sidebar state, active navigation and 
   expect(api).toEqual([]);
 });
 
-test('authenticated shell shows the real identity and uses the current logout', async ({
+test('authenticated shell keeps identity and handles logout on the public page', async ({
   page,
 }) => {
   let authenticated = true,
-    logout = 0;
+    logout = 0,
+    sessionRequests = 0;
   await page.route('**/api/account/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/csrf'))
@@ -72,8 +73,17 @@ test('authenticated shell shows the real identity and uses the current logout', 
         },
       });
     if (path.endsWith('/logout')) {
+      if (++logout === 1)
+        return route.fulfill({
+          status: 500,
+          json: {
+            error: {
+              code: 'unavailable',
+              message: 'Не удалось завершить сессию.',
+            },
+          },
+        });
       authenticated = false;
-      logout++;
       return route.fulfill({ status: 204 });
     }
     if (!authenticated)
@@ -85,6 +95,7 @@ test('authenticated shell shows the real identity and uses the current logout', 
       return route.fulfill({
         json: { data: [], meta: { total: 0, page: 1, per_page: 50, pages: 1 } },
       });
+    sessionRequests++;
     return route.fulfill({
       json: {
         user: { id: 'user-1', email: 'person@example.test' },
@@ -99,14 +110,26 @@ test('authenticated shell shows the real identity and uses the current logout', 
   await expect(
     aside.getByText('person@example.test', { exact: true }),
   ).toHaveCount(1);
-  await expect(
-    page.getByRole('button', { name: 'Выйти', exact: true }),
-  ).toHaveCount(1);
-  await page.getByRole('button', { name: 'Выйти', exact: true }).click();
+  const group = page.getByRole('button', { name: 'Кабинет', exact: true });
+  if ((await group.getAttribute('aria-expanded')) === 'false')
+    await group.click();
+  await aside.getByRole('link', { name: 'О приложении', exact: true }).click();
+  await expect(page).toHaveURL(/\/about$/);
+
+  const previousRequests = sessionRequests;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => sessionRequests).toBeGreaterThan(previousRequests);
+
+  const signOut = aside.getByRole('button', { name: 'Выйти', exact: true });
+  await signOut.click();
+  await expect(page.getByRole('alert')).toContainText(
+    'Не удалось завершить сессию.',
+  );
+  await signOut.click();
   await expect(
     page.getByRole('button', { name: 'Войти', exact: true }),
   ).toBeVisible();
-  expect(logout).toBe(1);
+  expect(logout).toBe(2);
 });
 
 test('realm preference does not read the sibling key', async ({
@@ -180,5 +203,121 @@ test('logout remains available while a background session refresh is pending', a
     ).toBeVisible();
   } finally {
     await Promise.allSettled(pending.map((route) => route.abort()));
+  }
+});
+
+test('account keeps its shell when switching pages and rechecking the session', async ({
+  page,
+}, testInfo) => {
+  if (testInfo.project.name === 'desktop')
+    await page.setViewportSize({ width: 1440, height: 900 });
+  let sessionRequests = 0;
+  let holdRefresh = false;
+  let releaseRefresh: (() => void) | undefined;
+  const pendingRefresh = new Promise<void>((resolve) => {
+    releaseRefresh = resolve;
+  });
+  await page.route('**/api/account/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/companies'))
+      return route.fulfill({
+        json: {
+          data: [{ id: 'company-1', name: 'Первая компания' }],
+          meta: { total: 1, page: 1, per_page: 50, pages: 1 },
+        },
+      });
+    if (!path.endsWith('/session')) return route.abort();
+    sessionRequests++;
+    if (holdRefresh) await pendingRefresh;
+    return route.fulfill({
+      json: {
+        user: { id: 'user-1', email: 'person@example.test' },
+        active_company: { id: 'company-1', name: 'Первая компания' },
+        permissions: {},
+        access: { admin: false },
+      },
+    });
+  });
+
+  try {
+    await page.goto('/');
+    await expect(
+      page.getByRole('heading', { name: 'Клиентский кабинет', exact: true }),
+    ).toBeVisible();
+    const group = page.getByRole('button', { name: 'Кабинет', exact: true });
+    if ((await group.getAttribute('aria-expanded')) === 'false')
+      await group.click();
+    const sidebar = page.getByRole('complementary', { name: 'Боковая панель' });
+    await expect(sidebar).toHaveCSS('width', '264px');
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+
+    const sidebarNode = await sidebar.evaluateHandle((node) => node);
+    const main = page.getByRole('main');
+    const mainNode = await main.evaluateHandle((node) => node);
+    const sidebarBox = await sidebar.boundingBox();
+    const mainBox = await main.boundingBox();
+    const groupBox = await group.boundingBox();
+    const expectStableShell = async (expanded = true) => {
+      expect(
+        await sidebarNode.evaluate(
+          (node) => node === document.querySelector('aside'),
+        ),
+      ).toBe(true);
+      expect(
+        await mainNode.evaluate(
+          (node) => node === document.querySelector('main'),
+        ),
+      ).toBe(true);
+      await expect(group).toHaveAttribute('aria-expanded', String(expanded));
+      await expect(
+        sidebar.getByText('Первая компания', { exact: true }),
+      ).toBeVisible();
+      await expect(
+        sidebar.getByRole('button', { name: 'Выйти', exact: true }),
+      ).toBeVisible();
+      expect(await sidebar.boundingBox()).toEqual(sidebarBox);
+      expect(await main.boundingBox()).toEqual(mainBox);
+      expect(await group.boundingBox()).toEqual(groupBox);
+    };
+
+    const about = sidebar.getByRole('link', {
+      name: 'О приложении',
+      exact: true,
+    });
+    const home = sidebar.getByRole('link', { name: 'Главная', exact: true });
+    const initialRequests = sessionRequests;
+    await about.click();
+    await expect(about).toHaveAttribute('aria-current', 'page');
+    await expectStableShell();
+    expect(sessionRequests).toBe(initialRequests);
+
+    holdRefresh = true;
+    await home.click();
+    await expect(home).toHaveAttribute('aria-current', 'page');
+    await expect.poll(() => sessionRequests).toBe(initialRequests + 1);
+    await expectStableShell();
+    releaseRefresh?.();
+
+    await page.goBack();
+    await expect(about).toHaveAttribute('aria-current', 'page');
+    await expectStableShell();
+    await page.goForward();
+    await expect(home).toHaveAttribute('aria-current', 'page');
+    await expectStableShell();
+
+    await group.click();
+    await expectStableShell(false);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/about$/);
+    await expectStableShell(false);
+    await page.goForward();
+    await expect(
+      page.getByRole('heading', { name: 'Клиентский кабинет', exact: true }),
+    ).toBeVisible();
+    await expectStableShell(false);
+  } finally {
+    releaseRefresh?.();
   }
 });

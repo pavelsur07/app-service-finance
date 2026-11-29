@@ -34,6 +34,7 @@ export interface SidebarProps extends Omit<
 > {
   items: readonly SidebarItem[];
   activeId?: string | undefined;
+  autoExpandActiveGroups?: boolean;
   label?: string;
   workspace?: ReactNode;
   user?: SidebarUser | undefined;
@@ -58,6 +59,7 @@ function activeAncestors(
 export function Sidebar({
   items,
   activeId,
+  autoExpandActiveGroups = true,
   label = 'Разделы',
   workspace,
   user,
@@ -73,12 +75,13 @@ export function Sidebar({
     () => new Set(activeAncestors(items, activeId)),
   );
   useEffect(() => {
+    if (!autoExpandActiveGroups) return;
     setOpen((previous) => {
       const next = new Set(previous);
       for (const id of activeAncestors(items, activeId)) next.add(id);
       return next.size === previous.size ? previous : next;
     });
-  }, [items, activeId]);
+  }, [items, activeId, autoExpandActiveGroups]);
   const renderItems = (
     entries: readonly SidebarItem[],
     nested = false,
