@@ -207,10 +207,10 @@ final class CompanyRoleController extends AbstractController
             return $this->redirectToRoute('company_role_index');
         }
 
-        $membersCount = $memberRepository->countByAccessRole($role);
+        $membersCount = $memberRepository->countByAccessRole((string) $company->getId(), $role);
         // Считаем активные приглашения: неприменимые (принятые, отозванные, просроченные)
         // освобождают ссылку в DeleteCompanyRoleAction, поэтому FK им не помешает.
-        $invitesCount = $inviteRepository->countPendingByAccessRole($role, new \DateTimeImmutable());
+        $invitesCount = $inviteRepository->countPendingByAccessRole((string) $company->getId(), $role, new \DateTimeImmutable());
 
         if ($membersCount > 0 || $invitesCount > 0) {
             $logger->info('Company role deletion rejected: in use', [
@@ -271,17 +271,7 @@ final class CompanyRoleController extends AbstractController
         Company $company,
         CompanyRoleRepository $roleRepository,
     ): ?CompanyRole {
-        $role = $roleRepository->find($roleId);
-        if (!$role instanceof CompanyRole) {
-            return null;
-        }
-
-        $roleCompany = $role->getCompany();
-        if (null === $roleCompany || (string) $roleCompany->getId() !== (string) $company->getId()) {
-            return null;
-        }
-
-        return $role;
+        return $roleRepository->findEditableForCompany($roleId, (string) $company->getId());
     }
 
     /**

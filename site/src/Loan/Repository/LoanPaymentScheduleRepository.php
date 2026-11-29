@@ -22,6 +22,8 @@ class LoanPaymentScheduleRepository extends ServiceEntityRepository
 
     /**
      * @return list<LoanPaymentSchedule>
+     *
+     * @companyScopeExempt выборка по займу: Loan загружается вызывающим кодом с companyId (LoanRepository::findOneForCompany)
      */
     public function findByLoanOrderedByDueDate(Loan $loan): array
     {
@@ -39,6 +41,8 @@ class LoanPaymentScheduleRepository extends ServiceEntityRepository
 
     /**
      * @return list<LoanPaymentSchedule>
+     *
+     * @companyScopeExempt выборка по займу: Loan загружается вызывающим кодом с companyId (LoanRepository::findOneForCompany)
      */
     public function findUnpaidByLoan(Loan $loan): array
     {
@@ -56,6 +60,9 @@ class LoanPaymentScheduleRepository extends ServiceEntityRepository
         return $result;
     }
 
+    /**
+     * @companyScopeExempt выборка по займу: Loan загружается вызывающим кодом с companyId (LoanRepository::findOneForCompany)
+     */
     public function findNextPaymentForLoan(Loan $loan, \DateTimeImmutable $fromDate): ?LoanPaymentSchedule
     {
         /** @var LoanPaymentSchedule|null $result */
@@ -73,6 +80,9 @@ class LoanPaymentScheduleRepository extends ServiceEntityRepository
         return $result;
     }
 
+    /**
+     * @companyScopeExempt выборка по займу: Loan загружается вызывающим кодом с companyId (LoanRepository::findOneForCompany)
+     */
     public function sumInterestForLoanAndPeriod(Loan $loan, \DateTimeImmutable $from, \DateTimeImmutable $to): float
     {
         $result = $this->createQueryBuilder('schedule')

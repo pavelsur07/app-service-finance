@@ -30,6 +30,8 @@ class BotLinkRepository extends ServiceEntityRepository
     /**
      * Находит BotLink по токену с блокировкой записи (PESSIMISTIC_WRITE),
      * чтобы корректно пометить одноразовое использование и защититься от гонок.
+     *
+     * @companyScopeExempt поиск по секретному одноразовому токену привязки: компания определяется самой ссылкой
      */
     public function findOneByTokenForUpdate(string $token): ?BotLink
     {

@@ -43,6 +43,8 @@ class CounterpartyRepository extends ServiceEntityRepository
      * Из HTTP-контекста вызывать нельзя: это обход изоляции по компании.
      *
      * @return iterable<Counterparty>
+     *
+     * @companyScopeExempt обход всех компаний консольной командой дозаполнения названий; из HTTP не вызывается
      */
     public function findAllForBackfill(): iterable
     {

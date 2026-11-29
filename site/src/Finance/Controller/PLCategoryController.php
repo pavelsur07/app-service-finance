@@ -348,7 +348,7 @@ class PLCategoryController extends AbstractController
     }
 
     #[Route('/{id}/edit', name: 'pl_category_edit', methods: ['GET', 'POST'])]
-    public function edit(Request $request, PLCategory $category, SavePLCategoryAction $saveCategory, ActiveCompanyService $companyService, PLCategoryUsageQuery $usageQuery): Response
+    public function edit(Request $request, string $id, SavePLCategoryAction $saveCategory, ActiveCompanyService $companyService, PLCategoryUsageQuery $usageQuery): Response
     {
         $company = $companyService->getActiveCompany();
 
@@ -356,7 +356,8 @@ class PLCategoryController extends AbstractController
             $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_WRITE);
         }
 
-        if ($category->getCompany() !== $company) {
+        $category = $this->categoryRepository->findOneForCompany($id, (string) $company->getId());
+        if (!$category instanceof PLCategory) {
             throw $this->createNotFoundException();
         }
 
@@ -397,10 +398,11 @@ class PLCategoryController extends AbstractController
 
     #[Route('/{id}/delete', name: 'pl_category_delete', methods: ['POST'])]
     #[IsGranted(ModuleAccess::FINANCE_WRITE)]
-    public function delete(Request $request, PLCategory $category, ActiveCompanyService $companyService, DeletePLCategoryAction $deleteAction): Response
+    public function delete(Request $request, string $id, ActiveCompanyService $companyService, DeletePLCategoryAction $deleteAction): Response
     {
         $company = $companyService->getActiveCompany();
-        if ($category->getCompany() !== $company) {
+        $category = $this->categoryRepository->findOneForCompany($id, (string) $company->getId());
+        if (!$category instanceof PLCategory) {
             throw $this->createNotFoundException();
         }
 

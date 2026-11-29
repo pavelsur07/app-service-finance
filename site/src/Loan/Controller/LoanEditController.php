@@ -9,6 +9,7 @@ use App\Finance\Facade\PLCategoryFacade;
 use App\Loan\Application\UpdateLoanAction;
 use App\Loan\Entity\Loan;
 use App\Loan\Form\LoanType;
+use App\Loan\Repository\LoanRepository;
 use App\Shared\Service\ActiveCompanyService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -21,7 +22,8 @@ final class LoanEditController extends AbstractController
 {
     #[Route('/loans/{id}/edit', name: 'loan_edit', methods: ['GET', 'POST'])]
     public function __invoke(
-        Loan $loan,
+        string $id,
+        LoanRepository $loanRepository,
         Request $request,
         ActiveCompanyService $activeCompanyService,
         PLCategoryFacade $plCategoryFacade,
@@ -34,7 +36,8 @@ final class LoanEditController extends AbstractController
             $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_WRITE);
         }
 
-        if ($loan->getCompany() !== $company) {
+        $loan = $loanRepository->findOneForCompany($id, (string) $company->getId());
+        if (!$loan instanceof Loan) {
             throw $this->createNotFoundException();
         }
 

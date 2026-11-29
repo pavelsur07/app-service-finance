@@ -162,4 +162,18 @@ class PLCategoryRepository extends ServiceEntityRepository
 
         return ($maxSortOrder ?? 0) + self::SORT_ORDER_STEP;
     }
+
+    public function findOneForCompany(string $id, string $companyId): ?PLCategory
+    {
+        /** @var PLCategory|null $category */
+        $category = $this->createQueryBuilder('c')
+            ->andWhere('c.id = :id')
+            ->andWhere('IDENTITY(c.company) = :companyId')
+            ->setParameter('id', $id)
+            ->setParameter('companyId', $companyId)
+            ->getQuery()
+            ->getOneOrNullResult();
+
+        return $category;
+    }
 }

@@ -6,6 +6,7 @@ namespace App\Loan\Controller;
 
 use App\Loan\Entity\Loan;
 use App\Loan\Repository\LoanPaymentScheduleRepository;
+use App\Loan\Repository\LoanRepository;
 use App\Shared\Service\ActiveCompanyService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
@@ -17,12 +18,14 @@ final class LoanScheduleController extends AbstractController
 {
     #[Route('/loans/{id}/schedule', name: 'loan_schedule', methods: ['GET'])]
     public function __invoke(
-        Loan $loan,
+        string $id,
+        LoanRepository $loanRepository,
         ActiveCompanyService $activeCompanyService,
         LoanPaymentScheduleRepository $paymentScheduleRepository,
     ): Response {
         $company = $activeCompanyService->getActiveCompany();
-        if ($loan->getCompany() !== $company) {
+        $loan = $loanRepository->findOneForCompany($id, (string) $company->getId());
+        if (!$loan instanceof Loan) {
             throw $this->createNotFoundException();
         }
 

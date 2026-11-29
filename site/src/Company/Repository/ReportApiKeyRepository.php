@@ -39,6 +39,8 @@ class ReportApiKeyRepository extends ServiceEntityRepository
      * Возвращает активные ключи по префиксу (напр., 'rk_live_').
      *
      * @return ReportApiKey[]
+     *
+     * @companyScopeExempt аутентификация по API-ключу: компания определяется самим ключом
      */
     public function findActiveByPrefix(string $prefix): array
     {

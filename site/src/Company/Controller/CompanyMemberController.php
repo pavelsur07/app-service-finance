@@ -98,7 +98,7 @@ class CompanyMemberController extends AbstractController
             $email = (string) $form->get('email')->getData();
             $accessRole = $form->get('accessRole')->getData();
             if (!$accessRole instanceof CompanyRole) {
-                $accessRole = $roleRepository->find(SystemCompanyRoles::FULL_ACCESS_ID);
+                $accessRole = $roleRepository->findSystemRole(SystemCompanyRoles::FULL_ACCESS_ID);
             }
             try {
                 $result = $inviteManager->inviteOperator(
@@ -196,8 +196,8 @@ class CompanyMemberController extends AbstractController
             throw $this->createAccessDeniedException();
         }
 
-        $invite = $inviteRepository->find($inviteId);
-        if (!$invite || $invite->getCompany() !== $company) {
+        $invite = $inviteRepository->findOneForCompany($inviteId, (string) $company->getId());
+        if (null === $invite) {
             throw $this->createNotFoundException();
         }
 
@@ -293,11 +293,8 @@ class CompanyMemberController extends AbstractController
         }
 
         $roleId = (string) $request->request->get('roleId');
-        $newRole = $roleRepository->find($roleId);
-        if (!$newRole instanceof CompanyRole
-            || SystemCompanyRoles::OWNER_ID === (string) $newRole->getId()
-            || !$this->roleBelongsToCompanyOrSystem($newRole, $company)
-        ) {
+        $newRole = $roleRepository->findAssignableForCompanyById($roleId, (string) $company->getId());
+        if (!$newRole instanceof CompanyRole) {
             $this->addFlash('danger', 'Выбранный шаблон не найден или недоступен.');
 
             return $this->redirectToRoute('company_users_index');
@@ -507,7 +504,7 @@ class CompanyMemberController extends AbstractController
     {
         return $this->createForm(CompanyInviteOperatorType::class, null, [
             'company' => $company,
-            'full_access_role' => $roleRepository->find(SystemCompanyRoles::FULL_ACCESS_ID),
+            'full_access_role' => $roleRepository->findSystemRole(SystemCompanyRoles::FULL_ACCESS_ID),
         ]);
     }
 
@@ -517,12 +514,5 @@ class CompanyMemberController extends AbstractController
     private function resolveAvailableRoles(Company $company, CompanyRoleRepository $roleRepository): array
     {
         return $roleRepository->findAssignableForCompany($company);
-    }
-
-    private function roleBelongsToCompanyOrSystem(CompanyRole $role, Company $company): bool
-    {
-        $roleCompany = $role->getCompany();
-
-        return null === $roleCompany || (string) $roleCompany->getId() === (string) $company->getId();
     }
 }

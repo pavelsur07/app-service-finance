@@ -14,8 +14,8 @@ final class ListProductsAction
     {
     }
 
-    public function __invoke(ProductListFilter $filter, int $page, int $perPage): Pagerfanta
+    public function __invoke(string $companyId, ProductListFilter $filter, int $page, int $perPage): Pagerfanta
     {
-        return $this->productRepository->paginateForCompany($filter, $page, $perPage);
+        return $this->productRepository->paginateForCompany($companyId, $filter, $page, $perPage);
     }
 }

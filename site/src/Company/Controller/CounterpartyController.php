@@ -203,8 +203,8 @@ class CounterpartyController extends AbstractController
 
     private function findForCompany(CounterpartyRepository $repo, string $id, string $companyId): Counterparty
     {
-        $counterparty = $repo->find($id);
-        if (!$counterparty instanceof Counterparty || !$counterparty->belongsToCompany($companyId)) {
+        $counterparty = $repo->findOneByIdAndCompany($id, $companyId);
+        if (!$counterparty instanceof Counterparty) {
             throw $this->createNotFoundException();
         }
 

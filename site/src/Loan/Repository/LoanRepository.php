@@ -37,4 +37,18 @@ class LoanRepository extends ServiceEntityRepository
 
         return $result;
     }
+
+    public function findOneForCompany(string $id, string $companyId): ?Loan
+    {
+        /** @var Loan|null $loan */
+        $loan = $this->createQueryBuilder('loan')
+            ->where('loan.id = :id')
+            ->andWhere('IDENTITY(loan.company) = :companyId')
+            ->setParameter('id', $id)
+            ->setParameter('companyId', $companyId)
+            ->getQuery()
+            ->getOneOrNullResult();
+
+        return $loan;
+    }
 }

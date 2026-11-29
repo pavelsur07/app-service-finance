@@ -10,6 +10,7 @@ use App\Loan\Entity\Loan;
 use App\Loan\Entity\LoanPaymentSchedule;
 use App\Loan\Form\LoanPaymentScheduleType;
 use App\Loan\Repository\LoanPaymentScheduleRepository;
+use App\Loan\Repository\LoanRepository;
 use App\Shared\Service\ActiveCompanyService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -22,7 +23,8 @@ final class LoanScheduleAddController extends AbstractController
 {
     #[Route('/loans/{id}/schedule/add', name: 'loan_schedule_add', methods: ['GET', 'POST'])]
     public function __invoke(
-        Loan $loan,
+        string $id,
+        LoanRepository $loanRepository,
         Request $request,
         ActiveCompanyService $activeCompanyService,
         LoanPaymentScheduleRepository $paymentScheduleRepository,
@@ -35,7 +37,8 @@ final class LoanScheduleAddController extends AbstractController
             $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_WRITE);
         }
 
-        if ($loan->getCompany() !== $company) {
+        $loan = $loanRepository->findOneForCompany($id, (string) $company->getId());
+        if (!$loan instanceof Loan) {
             throw $this->createNotFoundException();
         }
 

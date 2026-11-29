@@ -31,9 +31,9 @@ final class LoanScheduleDeleteController extends AbstractController
         DeleteLoanScheduleItemAction $deleteAction,
     ): Response {
         $company = $activeCompanyService->getActiveCompany();
-        $loan = $loanRepository->find($loanId);
+        $loan = $loanRepository->findOneForCompany($loanId, (string) $company->getId());
 
-        if (null === $loan || $loan->getCompany() !== $company) {
+        if (null === $loan) {
             throw $this->createNotFoundException();
         }
 
