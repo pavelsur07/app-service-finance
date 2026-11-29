@@ -257,10 +257,10 @@ final class PullSourceFactsActionTest extends IntegrationTestCase
         $resource = 'ozon.finance.accrual-types';
         $service = new FakeSourceFactsClient('ozon-fetcher', $resource);
         $action = $this->action([$service]);
-        $service->enqueue($this->connectionRef, 'ref', 1, [[['fee', ['description' => 'Текущее описание']]]], new \DateTimeImmutable('2026-11-12T03:00:00+03:00'));
+        $service->enqueue($connection->getId(), 'ref', 1, [[['fee', ['description' => 'Текущее описание']]]], new \DateTimeImmutable('2026-11-12T03:00:00.999999+03:00'));
         self::assertSame(1, $action()->applied);
         $this->clock->modify('+1 minute');
-        $service->enqueue($connection->getId(), 'ref', 42, [[['fee', ['description' => 'Старое описание']]]], new \DateTimeImmutable('2026-11-11T03:00:00+03:00'));
+        $service->enqueue($this->connectionRef, 'ref', 42, [[['fee', ['description' => 'Старое описание']]]], new \DateTimeImmutable('2026-11-12T00:00:00.100000Z'));
         self::assertSame(1, $action()->applied);
 
         $facts = (new SourceFactsFacade($this->connection))->latestReferenceFacts($resource);

@@ -63,9 +63,6 @@ final readonly class SourceFactStore
      */
     public function activate(SourceFactBatch $batch): ?int
     {
-        // Ревизии справочников разных кабинетов сравниваются по времени публикации источником.
-        $publishedAt = 'ref' === $batch->periodKey ? $batch->publishedAt : null;
-        $updatedAt = $publishedAt?->setTimezone($this->clock->now()->getTimezone())->format('Y-m-d H:i:s') ?? $this->now();
         $count = $this->connection->fetchOne(
             'INSERT INTO sf_period (id, company_id, connection_ref, resource_type, period_key, current_revision, fact_count, updated_at)
              SELECT :id, :company, :connection, :resource, :period, :revision, count(*), :now
@@ -74,7 +71,7 @@ final readonly class SourceFactStore
                     current_revision = EXCLUDED.current_revision, fact_count = EXCLUDED.fact_count, updated_at = EXCLUDED.updated_at
              WHERE sf_period.current_revision < EXCLUDED.current_revision
              RETURNING fact_count',
-            $this->periodParams($batch) + ['revision' => $batch->revision, 'id' => Uuid::uuid7()->toString(), 'now' => $updatedAt],
+            $this->periodParams($batch) + ['revision' => $batch->revision, 'id' => Uuid::uuid7()->toString(), 'now' => $this->now()],
         );
 
         return false === $count ? null : (int) $count;
@@ -88,6 +85,10 @@ final readonly class SourceFactStore
      */
     public function journal(SourceFactBatch $batch, string $status, ?string $reason = null, ?string $details = null): bool
     {
+        // Время публикации общего справочника сохраняется в UTC с дробной частью.
+        if (self::STATUS_APPLIED === $status && 'ref' === $batch->periodKey) {
+            $details = $batch->publishedAt?->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z');
+        }
         $attempts = (int) $this->connection->fetchOne(
             'INSERT INTO sf_batch (id, service, batch_id, company_id, connection_ref, resource_type, period_key, revision, content_hash, status, reason, details, attempts, created_at, updated_at)
              VALUES (:id, :service, :batch, :company, :connection, :resource, :period, :revision, :hash, :status, :reason, :details, 1, :now, :now)

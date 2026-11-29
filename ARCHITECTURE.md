@@ -560,7 +560,7 @@
 
 | Таблица | Что | Ключ |
 |---|---|---|
-| `sf_batch` | журнал пачек сервиса: `applied` / `superseded` / `quarantined` (+ `reason`, `attempts`) | unique `(service, batch_id)` |
+| `sf_batch` | журнал пачек сервиса: `applied` / `superseded` / `quarantined` (+ `reason`, `attempts`). У применённой пачки `ref` в `details` хранится время публикации источником в UTC с дробной частью | unique `(service, batch_id)` |
 | `sf_period` | текущая ревизия периода кабинета, `fact_count` | unique `(company_id, connection_ref, resource_type, period_key)` |
 | `sf_fact` | версии записей: `source_key`, `payload_hash`, `payload` jsonb, `first_revision`, `last_seen_revision` | unique по периоду + `(source_key, payload_hash)` |
 
@@ -583,7 +583,7 @@
 - `SourceFactsFacadeInterface` (только чтение, для переводчиков каналов): `periods(resourceType,
   ?companyId)` — периоды с текущей ревизией, всех компаний (переводчик, гейт) или одной (экран R10); `activeFacts(companyId, connectionRef, resourceType,
   periodKey)` — действующие записи периода (`SourceFactRecord`: `source_key`, `payload`), а
-  `latestReferenceFacts(resourceType)` — записи непустого общего справочника (`ref`) с самым поздним `created_at` источника. Модуль в
+  `latestReferenceFacts(resourceType)` — записи непустого общего справочника (`ref`) с самым поздним `created_at` источника. Выбор снимка и чтение его записей выполняются одним запросом. Модуль в
   `MODULES_WITH_FACADE`: внутренние слои закрыты.
 
 ### MarketplaceOperations: канон операций маркетплейсов
