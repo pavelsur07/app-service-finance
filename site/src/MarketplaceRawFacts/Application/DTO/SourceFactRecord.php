@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\SourceFacts\Application\DTO;
+namespace App\MarketplaceRawFacts\Application\DTO;
 
 /**
  * Действующая запись источника как есть: разбирает её переводчик канала.

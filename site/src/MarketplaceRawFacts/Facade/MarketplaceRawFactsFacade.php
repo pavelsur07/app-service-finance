@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace App\SourceFacts\Facade;
+namespace App\MarketplaceRawFacts\Facade;
 
-use App\SourceFacts\Application\DTO\SourceFactRecord;
-use App\SourceFacts\Application\DTO\SourcePeriod;
+use App\MarketplaceRawFacts\Application\DTO\SourceFactRecord;
+use App\MarketplaceRawFacts\Application\DTO\SourcePeriod;
 use Doctrine\DBAL\Connection;
 use Webmozart\Assert\Assert;
 
-final readonly class SourceFactsFacade implements SourceFactsFacadeInterface
+final readonly class MarketplaceRawFactsFacade implements MarketplaceRawFactsFacadeInterface
 {
     public function __construct(
         private Connection $connection,

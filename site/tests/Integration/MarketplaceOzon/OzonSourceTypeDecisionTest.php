@@ -14,7 +14,7 @@ use App\MarketplaceOzon\Infrastructure\Query\OzonTranslationStore;
 use App\ServiceGateway\Application\DTO\AiTaskResult;
 use App\ServiceGateway\Enum\AiResultStatus;
 use App\ServiceGateway\Facade\AiTaskFacadeInterface;
-use App\SourceFacts\Facade\SourceFactsFacade;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacade;
 use App\Tests\Support\Kernel\IntegrationTestCase;
 use App\Tests\Support\ServiceGateway\FakeAiTasks;
 use Psr\Log\NullLogger;
@@ -172,7 +172,7 @@ final class OzonSourceTypeDecisionTest extends IntegrationTestCase
 
     private function dictionary(): OzonAccrualTypeDictionary
     {
-        return new OzonAccrualTypeDictionary(new SourceFactsFacade($this->connection));
+        return new OzonAccrualTypeDictionary(new MarketplaceRawFactsFacade($this->connection));
     }
 
     /**

@@ -651,7 +651,7 @@ services:
             $baseUrl: '%env(default::OZON_FETCHER_BASE_URL)%'
             $token: '%env(default::OZON_FETCHER_API_TOKEN)%'
 
-    # Каналы фактов сервисов (source-fact-envelope v1) для модуля SourceFacts — по клиенту на
+    # Каналы фактов сервисов (source-fact-envelope v1) для модуля MarketplaceRawFacts — по клиенту на
     # сервис (тег app.source_facts_client); пустые адрес или токен — источник выключен.
     app.service_gateway.source_facts_client.ozon_fetcher:
         class: App\ServiceGateway\Infrastructure\Client\SourceFactsHttpClient

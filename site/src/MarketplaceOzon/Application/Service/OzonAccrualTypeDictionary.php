@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace App\MarketplaceOzon\Application\Service;
 
 use App\MarketplaceOzon\Domain\OzonAccrualTypeSeed;
-use App\SourceFacts\Facade\SourceFactsFacadeInterface;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 
 final readonly class OzonAccrualTypeDictionary
 {
     public const RESOURCE = 'ozon.finance.accrual-types';
 
-    public function __construct(private SourceFactsFacadeInterface $sourceFacts)
+    public function __construct(private MarketplaceRawFactsFacadeInterface $sourceFacts)
     {
     }
 

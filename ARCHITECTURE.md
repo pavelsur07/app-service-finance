@@ -36,13 +36,13 @@
 | `Admin` | Административная панель (отдельный firewall) | — |
 | `Report` | Построители отчётов (ДДС cashflow) | — |
 | `ServiceGateway` | Шлюз к сервисам `services/`: клиенты, витрины их данных (`docs/architecture/service-gateway.md`) | — (данные сервисов без компаний) |
-| `SourceFacts` | Новый контур маркетплейсов: приём фактов из сервисов как есть, без разбора | `string $companyId` ✅ |
+| `MarketplaceRawFacts` | Новый контур маркетплейсов: сырые факты маркетплейсов от сервисов (`ozon-fetcher`, `wb-fetcher`) — хранит как есть, без разбора; таблицы `sf_*` | `string $companyId` ✅ |
 | `MarketplaceOzon` | Новый контур: переводчик фактов Ozon в канон, справочник типов источника, карантин | `string $companyId` ✅ (справочник типов — общий) |
 | `MarketplaceWb` | Новый контур: переводчик фактов WB в канон, справочник типов источника, карантин | `string $companyId` ✅ (справочник типов — общий) |
 | `MarketplaceOperations` | Новый контур: канон операций маркетплейсов (вид операции → уровень каскада), не знает каналов | `string $companyId` ✅ |
 | `MarketplaceEconomics` | Новый контур: витрина экономики SKU из канона, недельный отчёт | `string $companyId` ✅ |
 | `MarketplacePlProjection` | Новый контур: проекция канона в статьи ОПиУ по правилам и шаблону | `string $companyId` ✅ |
-| `MarketplaceFunnel` | Воронка продаж Ozon/WB из фактов `SourceFacts`; в экономику и ОПиУ не подмешивается | `string $companyId` ✅ |
+| `MarketplaceFunnel` | Воронка продаж Ozon/WB из фактов `MarketplaceRawFacts`; в экономику и ОПиУ не подмешивается | `string $companyId` ✅ |
 | `MarketplaceQuality` | Экран качества данных нового контура: сводит звенья только через их фасады, своих таблиц нет | — |
 
 **Legacy-зона** (пуста после миграции, новый код туда НЕ идёт):
@@ -556,7 +556,7 @@
   числа источника не проходят через `float` PHP. 404 и 502 страницы — `ContractViolationException`
   (повтор бесполезен), остальные не-200 и транспорт — `ServiceUnavailableException`.
 
-### SourceFacts: приём фактов из сервисов
+### MarketplaceRawFacts: приём фактов из сервисов
 
 Первый модуль нового контура данных маркетплейсов (`docs/tasks/marketplace-profit-pipeline`).
 
@@ -564,7 +564,7 @@
 есть и ведёт ревизии периодов. В модуле не должно быть: имён каналов и маркетплейсов, разбора
 `payload`, категорий, сумм, листингов, операций ОПиУ, обращений к провайдерам. Ресурс — непрозрачная
 строка. Внешняя зависимость одна — фасад `ServiceGateway` (гейт
-`ModuleBoundaryRules::test_source_facts_knows_neither_channels_nor_accounting`).
+`ModuleBoundaryRules::test_marketplace_raw_facts_knows_neither_channels_nor_accounting`).
 
 | Таблица | Что | Ключ |
 |---|---|---|
@@ -588,7 +588,7 @@
 
 - Гейт `app:source-facts:health-check` (cron 09:10 МСК): пачки в карантине или поток
   (кабинет × ресурс) без применённых пачек дольше 36 ч — `error`, exit 1. Период `ref` обновляется при изменении содержимого и исключён из проверки свежести.
-- `SourceFactsFacadeInterface` (только чтение, для переводчиков каналов): `periods(resourceType,
+- `MarketplaceRawFactsFacadeInterface` (только чтение, для переводчиков каналов): `periods(resourceType,
   ?companyId)` — периоды с текущей ревизией, всех компаний (переводчик, гейт) или одной (экран R10); `activeFacts(companyId, connectionRef, resourceType,
   periodKey)` — действующие записи периода (`SourceFactRecord`: `source_key`, `payload`), а
   `latestReferenceFacts(resourceType)` — записи непустого общего справочника (`ref`) с самым поздним `created_at` источника. Выбор снимка и чтение его записей выполняются одним запросом. Модуль в
@@ -631,9 +631,9 @@
 Третий модуль нового контура (`docs/tasks/marketplace-profit-pipeline/DATA.md` §4, §9; этап 4).
 
 **Устав.** Причина изменений — Ozon (форма начислений, справочник типов). Модуль переводит
-начисления by-day из `SourceFacts` в канон. В модуле не должно быть: правил WB, статей ОПиУ,
+начисления by-day из `MarketplaceRawFacts` в канон. В модуле не должно быть: правил WB, статей ОПиУ,
 экономики и отчётов, обращений к API Ozon, зависимости от легаси (`Ingestion`, `MarketplaceAds`,
-внутренности `Marketplace`). Зависимости — только фасады `SourceFacts`, `MarketplaceOperations`,
+внутренности `Marketplace`). Зависимости — только фасады `MarketplaceRawFacts`, `MarketplaceOperations`,
 `Marketplace` (листинги) (гейт `ModuleBoundaryRules::test_marketplace_ozon_uses_only_facades`).
 
 | Таблица | Что | Ключ |
@@ -681,9 +681,9 @@
 Модуль нового контура (этап 8.3, `stages/stage-8.md`), устроен как `MarketplaceOzon`.
 
 **Устав.** Причина изменений — WB (поля детального отчёта, причины удержаний). Модуль переводит строки
-`wb.finance.sales-report.daily` и кампании `wb.ads.daily` из `SourceFacts` в канон (канал `wildberries`). В модуле не должно быть:
+`wb.finance.sales-report.daily` и кампании `wb.ads.daily` из `MarketplaceRawFacts` в канон (канал `wildberries`). В модуле не должно быть:
 правил Ozon, статей ОПиУ, экономики, обращений к API WB, зависимости от легаси WB (`Marketplace/Wildberries`,
-`Ingestion`, `MarketplaceAds`). Зависимости — только фасады `SourceFacts`, `MarketplaceOperations`,
+`Ingestion`, `MarketplaceAds`). Зависимости — только фасады `MarketplaceRawFacts`, `MarketplaceOperations`,
 `Marketplace` (листинги) (гейт `ModuleBoundaryRules::test_marketplace_wb_uses_only_facades`).
 
 | Таблица | Что | Ключ |
@@ -723,9 +723,9 @@
 Модуль задачи `docs/tasks/marketplace-funnel` (этап 5).
 
 **Устав.** Причина изменений — ступени воронки маркетплейсов (показы, переходы в карточку, корзины,
-заказы, выкупы). Модуль переводит факты `ozon.analytics.funnel`, `wb.analytics.funnel` и `wb.analytics.search` из `SourceFacts`
+заказы, выкупы). Модуль переводит факты `ozon.analytics.funnel`, `wb.analytics.funnel` и `wb.analytics.search` из `MarketplaceRawFacts`
 в дневную таблицу. В модуле не должно быть: денег канона, статей ОПиУ, экономики SKU, листингов,
-обращений к API маркетплейсов. Зависимости — фасады `SourceFacts` и `Marketplace` (названия листингов) (гейт
+обращений к API маркетплейсов. Зависимости — фасады `MarketplaceRawFacts` и `Marketplace` (названия листингов) (гейт
 `ModuleBoundaryRules::test_marketplace_funnel_stays_out_of_money_and_legacy`).
 
 | Таблица | Что | Ключ |
@@ -839,12 +839,12 @@
 Пятый модуль нового контура (`docs/tasks/marketplace-profit-pipeline/stages/stage-7.md` §7.3).
 
 **Устав.** Причина изменений — сводка качества данных по звеньям «факты → перевод → канон → витрина».
-Таблиц и записи нет. Зависимости — только фасады и DTO контрактов `SourceFacts`, `MarketplaceOzon`, `MarketplaceWb`,
+Таблиц и записи нет. Зависимости — только фасады и DTO контрактов `MarketplaceRawFacts`, `MarketplaceOzon`, `MarketplaceWb`,
 `MarketplaceOperations`, `MarketplaceEconomics` (PHPat `test_marketplace_quality_reads_facades_only`).
 
 - `GET /marketplace/economics/quality` (`DataQualityController`, вкладка рядом с R1/R2, активная компания,
   `ROLE_COMPANY_USER`, модуль `MARKETPLACE`): окно 45 дней до вчера. `DataQualityReportBuilder` — по кабинету
-  последние дни фактов / перевода / витрины, дней не переведено, Σ фактов (по переводчику: `SourceFacts`
+  последние дни фактов / перевода / витрины, дней не переведено, Σ фактов (по переводчику: `MarketplaceRawFacts`
   payload не читает), карантина, канона, витрины и доля нераспределённого; список дней с расхождением по
   звеньям (не переведён, карантин, перевод ≠ канон, канон ≠ витрина). Каналы Ozon и WB — каждый со своим
   переводчиком, ресурсом фактов (WB — отчёт о продажах) и каноном канала. Гейты — в модулях звеньев.
@@ -6128,7 +6128,8 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
-| 2.263 | 2026-11-29 | MarketplaceOzon читает актуальный справочник Ozon из `SourceFactsFacadeInterface::latestReferenceFacts`, `ozon-fetcher` публикует `ozon.finance.accrual-types`. Черновик обновляется по изменению названия, ответ применяется только к текущей задаче. |
+| 2.264 | 2026-11-29 | MarketplaceOzon читает актуальный справочник Ozon из `MarketplaceRawFactsFacadeInterface::latestReferenceFacts`, `ozon-fetcher` публикует `ozon.finance.accrual-types`. Черновик обновляется по изменению названия, ответ применяется только к текущей задаче. |
+| 2.263 | 2026-11-29 | Модуль `SourceFacts` переименован в `MarketplaceRawFacts` (namespace, фасад `MarketplaceRawFactsFacadeInterface`, гейт `test_marketplace_raw_facts_knows_neither_channels_nor_accounting`); таблицы `sf_*`, команды `app:source-facts:*` и контракт `/internal/source-facts` не менялись |
 | 2.262 | 2026-11-29 | Таблица модулей: добавлены восемь модулей нового контура маркетплейсов; `MarketplaceEconomics`, `MarketplaceOzon`, `MarketplaceWb` — под общим правилом закрытых слоёв (`ModuleBoundaryRules::MODULES_WITH_FACADE`) |
 | 2.261 | 2026-11-28 | MoySklad: вкладка «Склады» — одна форма на таблицу (`moysklad_store_balance_links`, `SaveStoreBalanceLinksAction`, `SaveStoreBalanceLinkAction(expected)`), вкладки и подстановка уверенных предложений; удалены `moysklad_store_balance_link`, `moysklad_store_accept_suggestions`, `AcceptStoreAccountSuggestionsAction` |
 | 2.260 | 2026-11-27 | MoySklad: предложение счёта Баланса складу — правила `StoreAccountRulePolicy` и ИИ-задача `moysklad_store_account_suggest` (`moysklad_store_account_suggestions`, `Version20261127150000`), «Принять все уверенные», `SaveStoreBalanceLinkAction(onlyIfUnassigned)` |

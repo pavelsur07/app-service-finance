@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\MarketplaceWb\Command;
 
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 use App\MarketplaceWb\Application\Action\RequestWbSourceTypeDraftsAction;
 use App\MarketplaceWb\Application\Action\TranslateWbDayAction;
 use App\MarketplaceWb\Domain\AdsDayTranslator;
 use App\MarketplaceWb\Domain\SalesReportTranslator;
 use App\MarketplaceWb\Infrastructure\Query\WbTranslationStore;
-use App\SourceFacts\Facade\SourceFactsFacadeInterface;
 use Doctrine\DBAL\Connection;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -32,7 +32,7 @@ final class TranslateWbSalesReportCommand extends Command
     use LockableTrait;
 
     public function __construct(
-        private readonly SourceFactsFacadeInterface $sourceFacts,
+        private readonly MarketplaceRawFactsFacadeInterface $sourceFacts,
         private readonly WbTranslationStore $store,
         private readonly TranslateWbDayAction $translate,
         private readonly RequestWbSourceTypeDraftsAction $requestDrafts,

@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace App\SourceFacts\Application\Action;
+namespace App\MarketplaceRawFacts\Application\Action;
 
+use App\MarketplaceRawFacts\Application\DTO\PullSourceFactsResult;
+use App\MarketplaceRawFacts\Infrastructure\Query\SourceFactStore;
 use App\ServiceGateway\Application\DTO\SourceFactBatch;
 use App\ServiceGateway\Exception\ContractViolationException;
 use App\ServiceGateway\Exception\ServiceUnavailableException;
 use App\ServiceGateway\Facade\SourceFactsGatewayFacadeInterface;
-use App\SourceFacts\Application\DTO\PullSourceFactsResult;
-use App\SourceFacts\Infrastructure\Query\SourceFactStore;
 use Doctrine\DBAL\Connection;
 use Psr\Log\LoggerInterface;
 

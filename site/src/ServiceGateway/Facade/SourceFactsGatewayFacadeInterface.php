@@ -10,7 +10,7 @@ use App\ServiceGateway\Exception\ContractViolationException;
 use App\ServiceGateway\Exception\ServiceUnavailableException;
 
 /**
- * Канал фактов «сервис → Symfony» (`source-fact-envelope` v1) для модуля `SourceFacts`.
+ * Канал фактов «сервис → Symfony» (`source-fact-envelope` v1) для модуля `MarketplaceRawFacts`.
  * Данных не меняет и ничего не коммитит: только HTTP к сервису и чтение подключений.
  */
 interface SourceFactsGatewayFacadeInterface

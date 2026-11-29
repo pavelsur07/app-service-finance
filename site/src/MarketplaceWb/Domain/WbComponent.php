@@ -16,7 +16,7 @@ final readonly class WbComponent
         /** Код как есть: `wb:field:sale`, `wb:deduction:{причина}`. */
         public string $sourceType,
         public Money $amount,
-        /** Ключ факта `SourceFacts`. */
+        /** Ключ факта `MarketplaceRawFacts`. */
         public string $sourceKey,
         public ?string $nmId = null,
         /** Размер (`techSize`, пусто → `UNKNOWN`, как у листинга). */

@@ -2,7 +2,7 @@
 
 Сервис запускается каждым штатным deployment после проверки обязательных секретов,
 bootstrap БД/роли и миграций. `/internal/*` Symfony закрыт без `INTERNAL_AUTH_TOKEN`.
-SourceFacts принимает все действительные подключения, ack — после commit.
+MarketplaceRawFacts принимает все действительные подключения, ack — после commit.
 
 ## Что сделать один раз
 
@@ -38,7 +38,7 @@ SourceFacts принимает все действительные подклю�
   — кабинет «Вумджой», задачи идут в `done`, пауз нет.
 - Прод-синк Symfony: `app:marketplace:perf-report` — повторы `SyncOzonAccrualByDayMessage` не выросли.
 - Очередь фактов (с миграции `00008`): `docker exec ozon-fetcher sh -c 'wget -qO- --header "Authorization: Bearer $SERVICE_API_TOKEN" "http://127.0.0.1:8080/internal/source-facts?resource_type=ozon.finance.accrual-by-day&limit=1"'`
-  — 200 и неподтверждённые пачки в `batches`; штатный SourceFacts pull применяет их и подтверждает после commit.
+  — 200 и неподтверждённые пачки в `batches`; штатный MarketplaceRawFacts pull применяет их и подтверждает после commit.
 
 ## Витрина покрытия и страница «Покрытие Сервис GO»
 

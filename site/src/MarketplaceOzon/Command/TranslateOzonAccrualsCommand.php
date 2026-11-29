@@ -9,7 +9,7 @@ use App\MarketplaceOzon\Application\Action\TranslateOzonDayAction;
 use App\MarketplaceOzon\Domain\AccrualByDayTranslator;
 use App\MarketplaceOzon\Domain\AdsStatisticsShares;
 use App\MarketplaceOzon\Infrastructure\Query\OzonTranslationStore;
-use App\SourceFacts\Facade\SourceFactsFacadeInterface;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 use Doctrine\DBAL\Connection;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -33,7 +33,7 @@ final class TranslateOzonAccrualsCommand extends Command
     use LockableTrait;
 
     public function __construct(
-        private readonly SourceFactsFacadeInterface $sourceFacts,
+        private readonly MarketplaceRawFactsFacadeInterface $sourceFacts,
         private readonly OzonTranslationStore $store,
         private readonly TranslateOzonDayAction $translate,
         private readonly RequestOzonSourceTypeDraftsAction $requestDrafts,

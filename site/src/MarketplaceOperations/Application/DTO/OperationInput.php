@@ -14,7 +14,7 @@ use Webmozart\Assert\Assert;
 final readonly class OperationInput
 {
     /**
-     * @param list<string> $sourceRefs ключи исходных фактов (`SourceFacts`), хотя бы один
+     * @param list<string> $sourceRefs ключи исходных фактов (`MarketplaceRawFacts`), хотя бы один
      */
     public function __construct(
         public OperationKind $kind,

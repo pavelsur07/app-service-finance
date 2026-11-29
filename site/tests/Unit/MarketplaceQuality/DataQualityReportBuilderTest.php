@@ -12,10 +12,10 @@ use App\MarketplaceOzon\Application\DTO\OzonDayState;
 use App\MarketplaceOzon\Facade\MarketplaceOzonFacadeInterface;
 use App\MarketplaceQuality\Application\DTO\QualityProblem;
 use App\MarketplaceQuality\Application\Service\DataQualityReportBuilder;
+use App\MarketplaceRawFacts\Application\DTO\SourcePeriod;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 use App\MarketplaceWb\Application\DTO\WbDayState;
 use App\MarketplaceWb\Facade\MarketplaceWbFacadeInterface;
-use App\SourceFacts\Application\DTO\SourcePeriod;
-use App\SourceFacts\Facade\SourceFactsFacadeInterface;
 use PHPUnit\Framework\TestCase;
 
 final class DataQualityReportBuilderTest extends TestCase
@@ -91,7 +91,7 @@ final class DataQualityReportBuilderTest extends TestCase
      */
     private function build(array $periods, array $translated, array $canon, array $mart, array $wbPeriods = [], array $wbTranslated = [], array $wbCanon = []): \App\MarketplaceQuality\Application\DTO\DataQualityReport
     {
-        $sf = $this->createStub(SourceFactsFacadeInterface::class);
+        $sf = $this->createStub(MarketplaceRawFactsFacadeInterface::class);
         $sf->method('periods')->willReturnCallback(static fn (string $resource): array => array_map(
             static fn (array $p): SourcePeriod => new SourcePeriod(self::CO, ...$p),
             str_starts_with($resource, 'wb.') ? $wbPeriods : $periods,

@@ -2,18 +2,18 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Integration\SourceFacts;
+namespace App\Tests\Integration\MarketplaceRawFacts;
 
 use App\Marketplace\Entity\MarketplaceConnection;
 use App\Marketplace\Enum\MarketplaceType;
 use App\Marketplace\Facade\MarketplaceFacade;
+use App\MarketplaceRawFacts\Application\Action\PullSourceFactsAction;
+use App\MarketplaceRawFacts\Command\SourceFactsHealthCheckCommand;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacade;
+use App\MarketplaceRawFacts\Infrastructure\Query\SourceFactStore;
 use App\ServiceGateway\Exception\ContractViolationException;
 use App\ServiceGateway\Exception\ServiceUnavailableException;
 use App\ServiceGateway\Facade\SourceFactsGatewayFacade;
-use App\SourceFacts\Application\Action\PullSourceFactsAction;
-use App\SourceFacts\Command\SourceFactsHealthCheckCommand;
-use App\SourceFacts\Facade\SourceFactsFacade;
-use App\SourceFacts\Infrastructure\Query\SourceFactStore;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
@@ -263,7 +263,7 @@ final class PullSourceFactsActionTest extends IntegrationTestCase
         $service->enqueue($this->connectionRef, 'ref', 42, [[['fee', ['description' => 'Старое описание']]]], new \DateTimeImmutable('2026-11-12T00:00:00.100000Z'));
         self::assertSame(1, $action()->applied);
 
-        $facts = (new SourceFactsFacade($this->connection))->latestReferenceFacts($resource);
+        $facts = (new MarketplaceRawFactsFacade($this->connection))->latestReferenceFacts($resource);
         self::assertSame('Текущее описание', $facts[0]->payload['description']);
     }
 

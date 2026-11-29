@@ -16,7 +16,7 @@ final readonly class AccrualComponent
         /** Код Ozon как есть: `ozon:service:32`, `ozon:field:sale_amount`. */
         public string $sourceType,
         public Money $amount,
-        /** Ключ факта `SourceFacts`. */
+        /** Ключ факта `MarketplaceRawFacts`. */
         public string $sourceKey,
         public ?string $sku = null,
         public ?int $quantity = null,

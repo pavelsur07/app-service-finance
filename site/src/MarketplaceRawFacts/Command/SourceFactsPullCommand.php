@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace App\SourceFacts\Command;
+namespace App\MarketplaceRawFacts\Command;
 
+use App\MarketplaceRawFacts\Application\Action\PullSourceFactsAction;
 use App\ServiceGateway\Exception\ContractViolationException;
 use App\ServiceGateway\Exception\ServiceUnavailableException;
-use App\SourceFacts\Application\Action\PullSourceFactsAction;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
