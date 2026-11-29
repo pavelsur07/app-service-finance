@@ -100,6 +100,18 @@ final class DefaultMappingConfigTest extends TestCase
         );
     }
 
+    public function testOzonShipmentTimeFeeIsIncludedInOtherMarketplaceDeductions(): void
+    {
+        $rules = array_values(array_filter(
+            $this->rulesFor(MarketplaceType::OZON),
+            static fn (DefaultCostMappingRule $rule): bool => 'ozon_shipment_time_fee' === $rule->getCostCode(),
+        ));
+
+        self::assertCount(1, $rules);
+        self::assertSame('OPEX_WH_MP_DEDUCTIONS', $rules[0]->getPlCode());
+        self::assertTrue($rules[0]->isIncludeInPl());
+    }
+
     /**
      * Коды каталога WB, у которых намеренно нет правила: добровольная выплата —
      * компенсация продавцу, а не затрата, статью выбирает компания.

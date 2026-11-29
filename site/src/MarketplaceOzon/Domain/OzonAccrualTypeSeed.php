@@ -165,5 +165,6 @@ final class OzonAccrualTypeSeed
         136 => ['Подготовка товара к вывозу партнёрами', null],
         137 => ['Доставка вывоза', null],
         138 => ['OGR Логистика', null],
+        139 => ['Сбор за увеличенное время на отгрузку', OperationKind::MP_OTHER_DEDUCTIONS],
     ];
 }
