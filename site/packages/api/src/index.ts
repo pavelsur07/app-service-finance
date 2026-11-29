@@ -7,6 +7,7 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly code: string,
     message: string,
+    public readonly fields?: Readonly<Record<string, string>>,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -14,7 +15,7 @@ export class ApiError extends Error {
 }
 
 export interface ApiFetchOptions {
-  method?: 'GET' | 'POST' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   body?: unknown;
   csrfToken?: string;
   /** Запрос при закрытии страницы: браузер доотправит его после ухода. */
@@ -99,7 +100,12 @@ export function createApiFetch(adapter: ApiAdapter = {}) {
         error?.message ??
         legacyErrorMessage(data) ??
         `Ошибка сервера (${response.status}).`;
-      throw new ApiError(response.status, error?.code ?? 'http_error', message);
+      throw new ApiError(
+        response.status,
+        error?.code ?? 'http_error',
+        message,
+        fieldErrors(error?.fields),
+      );
     }
     if (response.status === 204) {
       return undefined as T;
@@ -120,7 +126,7 @@ export const apiFetch = createApiFetch();
 
 function isErrorBody(
   data: unknown,
-): data is { error: { code: string; message: string } } {
+): data is { error: { code: string; message: string; fields?: unknown } } {
   if (typeof data !== 'object' || data === null || !('error' in data)) {
     return false;
   }
@@ -132,6 +138,16 @@ function isErrorBody(
     typeof (error as { code?: unknown }).code === 'string' &&
     typeof (error as { message?: unknown }).message === 'string'
   );
+}
+
+function fieldErrors(value: unknown): Record<string, string> | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const entries = Object.entries(value).filter(
+    (entry): entry is [string, string] => typeof entry[1] === 'string',
+  );
+  return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
 /** Ошибки легаси-эндпоинтов до RFC 7807: `{error: "текст"}` или `{type, message}`. */

@@ -6,6 +6,7 @@ namespace App\ServiceGateway\Facade;
 
 use App\ServiceGateway\Application\DTO\AiCompanyBudget;
 use App\ServiceGateway\Application\DTO\AiCompanyOverview;
+use App\ServiceGateway\Enum\AiAccessState;
 
 /**
  * Постановка ИИ-задач для модулей-потребителей (ТЗ §4). Результат приходит
@@ -82,13 +83,22 @@ interface AiTaskFacadeInterface
     public function companyOverview(string $companyId, int $runs = 50): AiCompanyOverview;
 
     /**
-     * Подключённые компании из списка с исчерпанным лимитом (своим или общим) — одним запросом.
+     * Подключённые компании из списка с исчерпанным лимитом (своим или общим), пакетно.
      *
      * @param list<string> $companyIds
      *
      * @return list<string> id в нижнем регистре
      */
     public function exhaustedCompanyIds(array $companyIds): array;
+
+    /**
+     * Состояния подключённых компаний для админки. Сумма передаётся при исчерпании своего лимита.
+     *
+     * @param list<string> $companyIds
+     *
+     * @return array<string, array{state: AiAccessState, monthly_limit_rub?: float}>
+     */
+    public function adminAccessForCompanies(array $companyIds): array;
 
     /**
      * Записать запуск ИИ по компании в журнал (`ai_run`): итог, причина пропуска или класс

@@ -134,7 +134,7 @@ describe('LoginPage', () => {
         status: 'authenticated',
         data: {
           user: { id: 'u', email: 'name@company.ru' },
-          access: { admin: true },
+          access: { admin: true, super_admin: false },
         },
       };
       await mount(`/login?returnTo=${encodeURIComponent(returnTo)}`);

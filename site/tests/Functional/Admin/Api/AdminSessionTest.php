@@ -16,7 +16,7 @@ final class AdminSessionTest extends SpaWebTestCase
         $this->login($client, $user, 'admin');
         $this->get($client, 'session', 'admin');
         self::assertResponseIsSuccessful();
-        self::assertSame(['user' => ['id' => $user->getId(), 'email' => $user->getEmail()], 'access' => ['admin' => true]], $this->body($client));
+        self::assertSame(['user' => ['id' => $user->getId(), 'email' => $user->getEmail()], 'access' => ['admin' => true, 'super_admin' => true]], $this->body($client));
         $this->get($client, 'session', 'account');
         self::assertResponseStatusCodeSame(401);
         $storedUser = $this->em()->find(User::class, $user->getId());

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Admin\Controller;
 
+use App\Admin\Application\ChangeUserRoleAction;
 use App\Admin\Application\DTO\UserListFilter;
 use App\Admin\Form\AdminAccountCreateType;
 use App\Admin\Infrastructure\Query\UserAdminQuery;
@@ -12,8 +13,6 @@ use App\Billing\Facade\BillingFacadeInterface;
 use App\Company\Entity\User;
 use App\Company\Repository\UserRepository;
 use App\ServiceGateway\Facade\AiTaskFacadeInterface;
-use Doctrine\ORM\EntityManagerInterface;
-use Psr\Log\LoggerInterface;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
@@ -30,17 +29,12 @@ final class UserController extends AbstractController
     /**
      * @var array<string, string>
      */
-    public const ROLE_LABELS = [
-        'ROLE_ADMIN' => 'Администратор',
-        'ROLE_COMPANY_OWNER' => 'Владелец компании',
-        'ROLE_COMPANY_USER' => 'Сотрудник компании',
-    ];
+    public const ROLE_LABELS = ChangeUserRoleAction::LABELS;
 
     public function __construct(
         private readonly BillingFacadeInterface $billing,
         private readonly AiTaskFacadeInterface $ai,
         private readonly ClockInterface $clock,
-        private readonly LoggerInterface $logger,
     ) {
     }
 
@@ -121,18 +115,11 @@ final class UserController extends AbstractController
     public function updateRoles(
         User $user,
         Request $request,
-        EntityManagerInterface $entityManager,
+        ChangeUserRoleAction $changeRole,
     ): Response {
         $currentUser = $this->getUser();
-        if ($currentUser instanceof User && $currentUser->getId() === $user->getId()) {
-            throw $this->createAccessDeniedException('Вы не можете изменить собственные права.');
-        }
-
-        // ROLE_SUPER_ADMIN нет в ROLE_LABELS: setRoles() молча снял бы её. Выдаётся и снимается
-        // только консольной командой app:user:promote-super-admin.
-        if (\in_array('ROLE_SUPER_ADMIN', $user->getRoles(), true)) {
-            throw $this->createAccessDeniedException('Права супер-администратора меняются только консольной командой.');
-        }
+        \assert($currentUser instanceof User);
+        $changeRole->assertAllowed($currentUser, $user);
 
         if ($request->isMethod('POST')) {
             $csrfToken = (string) $request->request->get('_token', '');
@@ -147,18 +134,7 @@ final class UserController extends AbstractController
                 return $this->redirectToRoute('admin_user_update_roles', ['id' => $user->getId()]);
             }
 
-            $normalizedRoles = '' === $selectedRole ? [] : [$selectedRole];
-            $previousRoles = $user->getRoles();
-
-            $user->setRoles($normalizedRoles);
-            $entityManager->flush();
-
-            $this->logger->info('Admin: роли пользователя изменены', [
-                'actor_user_id' => $currentUser instanceof User ? $currentUser->getId() : null,
-                'target_user_id' => $user->getId(),
-                'roles_before' => $previousRoles,
-                'roles_after' => $user->getRoles(),
-            ]);
+            $changeRole($currentUser, $user, '' === $selectedRole ? null : $selectedRole);
 
             $this->addFlash('success', sprintf('Права пользователя %s успешно обновлены.', $user->getEmail()));
 

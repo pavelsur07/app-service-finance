@@ -12127,12 +12127,6 @@ parameters:
 			count: 1
 			path: tests/bootstrap.php
 		-
-			message: '#^flush\(\) в App\\Admin\\Controller\\UserController\: граница транзакции — только Action, MessageHandler и консольная Command \(CLAUDE\.md, «Транзакции»\)\.$#'
-			identifier: vashfindir.flushOutsideBoundary
-			count: 1
-			path: src/Admin/Controller/UserController.php
-
-		-
 			message: '#^flush\(\) в App\\Admin\\Service\\UserDeletionService\: граница транзакции — только Action, MessageHandler и консольная Command \(CLAUDE\.md, «Транзакции»\)\.$#'
 			identifier: vashfindir.flushOutsideBoundary
 			count: 1

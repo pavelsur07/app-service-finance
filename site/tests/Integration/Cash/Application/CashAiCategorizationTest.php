@@ -752,6 +752,11 @@ final class RecordingAiTaskFacade implements AiTaskFacadeInterface
         return [];
     }
 
+    public function adminAccessForCompanies(array $companyIds): array
+    {
+        return [];
+    }
+
     public function budgetFor(string $companyId): AiCompanyBudget
     {
         return new AiCompanyBudget(limitRub: 500.0, spentRub: $this->spentRub, totalLimitRub: 5000.0, totalSpentRub: $this->spentRub, lookbackDays: $this->lookbackDays);

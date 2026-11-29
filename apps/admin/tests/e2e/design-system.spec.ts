@@ -78,7 +78,7 @@ test('DS login controls have token dimensions, contrast and focus', async ({
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', '1440 design reference');
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route('**/api/**', (route) =>
+  await page.route('**/api/admin/v1/**', (route) =>
     route.fulfill({
       status: 401,
       json: { error: { code: 'unauthenticated', message: 'Login' } },

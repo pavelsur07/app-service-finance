@@ -31,11 +31,16 @@ final readonly class SubscriptionAccessPolicy
         if ($today <= $paidUntil) {
             return AccessStatus::ACTIVE;
         }
-        if ($today <= $paidUntil->modify('+'.self::GRACE_DAYS.' days')) {
+        if ($today <= $this->graceUntil($paidUntil)) {
             return AccessStatus::GRACE;
         }
 
         return AccessStatus::READ_ONLY;
+    }
+
+    public function graceUntil(\DateTimeImmutable $paidUntil): \DateTimeImmutable
+    {
+        return PaidPeriodCalculator::date($paidUntil)->modify('+'.self::GRACE_DAYS.' days');
     }
 
     /**

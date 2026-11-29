@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\ServiceGateway\Infrastructure\Query;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\Clock\ClockInterface;
 use Webmozart\Assert\Assert;
@@ -74,26 +75,49 @@ final readonly class AiUsageQuery
     }
 
     /**
-     * Какие из компаний потратили за месяц не меньше своего лимита — одним запросом.
+     * Подключения, расход и общий бюджет считаются в одном снимке.
      *
      * @param list<string> $companyIds
      *
-     * @return list<string>
+     * @return array<string, array{exhausted: bool, ownLimit: float|null}>
      */
-    public function overLimitAmong(array $companyIds): array
+    public function accessBudgetAmong(array $companyIds, float $totalLimitRub): array
     {
         if ([] === $companyIds) {
             return [];
         }
 
-        return array_map('strval', $this->db->fetchFirstColumn(
-            'SELECT a.company_id::text FROM ai_company_access a
-             LEFT JOIN (SELECT company_id, SUM(cost_rub) AS spent FROM ai_usage
-                        WHERE completed_at >= :from AND company_id IN (:ids) GROUP BY company_id) u ON u.company_id = a.company_id
-             WHERE a.company_id IN (:ids) AND COALESCE(u.spent, 0) >= a.monthly_limit_rub',
-            ['from' => $this->monthStart(), 'ids' => array_values(array_unique(array_map('strtolower', $companyIds)))],
-            ['ids' => \Doctrine\DBAL\ArrayParameterType::STRING],
-        ));
+        $rows = $this->db->fetchAllAssociative(
+            <<<'SQL'
+                WITH monthly AS (
+                    SELECT CASE WHEN company_id IN (:ids) THEN company_id END AS company_id, SUM(cost_rub) AS spent
+                    FROM ai_usage
+                    WHERE completed_at >= :from
+                    GROUP BY 1
+                ), total AS (
+                    SELECT COALESCE(SUM(spent), 0) >= :totalLimit AS exhausted FROM monthly
+                )
+                SELECT a.company_id::text AS company_id,
+                       CASE WHEN COALESCE(m.spent, 0) >= a.monthly_limit_rub OR total.exhausted THEN 1 ELSE 0 END AS exhausted,
+                       CASE WHEN COALESCE(m.spent, 0) >= a.monthly_limit_rub THEN a.monthly_limit_rub END AS own_limit
+                FROM ai_company_access a
+                LEFT JOIN monthly m ON m.company_id = a.company_id
+                CROSS JOIN total
+                WHERE a.company_id IN (:ids)
+                SQL,
+            ['from' => $this->monthStart(), 'ids' => array_values(array_unique(array_map('strtolower', $companyIds))), 'totalLimit' => (string) $totalLimitRub],
+            ['ids' => ArrayParameterType::STRING],
+        );
+
+        $access = [];
+        foreach ($rows as $row) {
+            $access[(string) $row['company_id']] = [
+                'exhausted' => 1 === (int) $row['exhausted'],
+                'ownLimit' => null === $row['own_limit'] ? null : (float) $row['own_limit'],
+            ];
+        }
+
+        return $access;
     }
 
     private function monthStart(): string

@@ -1,5 +1,6 @@
 import { BrowserRouter, Route, Routes } from 'react-router';
 import { ErrorBoundary } from '@vashfindir/ds';
+import { UsersPage } from '../features/users/UsersPage';
 import { HomePage } from '../pages/HomePage';
 import { AboutPage } from '../pages/AboutPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
@@ -18,6 +19,7 @@ export function App() {
             <Route element={<SessionLayout />}>
               <Route element={<RequireSession />}>
                 <Route path="/" element={<HomePage />} />
+                <Route path="/users" element={<UsersPage />} />
               </Route>
             </Route>
           </Route>

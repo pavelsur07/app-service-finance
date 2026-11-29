@@ -13,6 +13,7 @@ export function createSessionApi<T>(base: string) {
     purpose: string,
     signal: AbortSignal,
     body?: unknown,
+    method: 'POST' | 'PUT' = 'POST',
   ) => {
     const { tokens } = await apiFetch<{ tokens: Record<string, string> }>(
       `${base}/auth/csrf`,
@@ -26,7 +27,7 @@ export function createSessionApi<T>(base: string) {
         'Не удалось подготовить безопасный запрос. Повторите попытку.',
       );
     return apiFetch<R>(`${base}${path}`, {
-      method: 'POST',
+      method,
       csrfToken,
       signal,
       ...(body === undefined ? {} : { body }),

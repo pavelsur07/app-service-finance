@@ -7,6 +7,7 @@ namespace App\Billing\Facade;
 use App\Billing\Domain\PaidPeriodCalculator;
 use App\Billing\Domain\SubscriptionAccessPolicy;
 use App\Billing\Entity\CompanySubscription;
+use App\Billing\Enum\AccessStatus;
 use App\Billing\Facade\DTO\BillingAccessDTO;
 use App\Billing\Repository\CompanySubscriptionRepository;
 
@@ -42,15 +43,19 @@ final class BillingFacade implements BillingFacadeInterface
         $next = $subscription?->scheduledTariffAfter($day);
         $nextFrom = null !== $subscription && null !== $next ? $subscription->getNextTariffFrom() : null;
 
+        $status = $this->policy->statusOn($subscription, $now);
+        $paidUntil = $subscription?->getPaidUntil();
+
         return new BillingAccessDTO(
-            $this->policy->statusOn($subscription, $now),
+            $status,
             $tariff?->getCode(),
             $tariff?->getName(),
-            $subscription?->getPaidUntil(),
+            $paidUntil,
             $this->policy->daysLeft($subscription, $now),
             $subscription?->isTrial() ?? false,
             $next?->getName(),
             $nextFrom,
+            AccessStatus::GRACE === $status && null !== $paidUntil ? $this->policy->graceUntil($paidUntil) : null,
         );
     }
 }

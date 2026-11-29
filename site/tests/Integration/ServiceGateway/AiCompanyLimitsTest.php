@@ -62,6 +62,7 @@ final class AiCompanyLimitsTest extends IntegrationTestCase
         self::assertFalse($company->companyExceeded());
         // Общий: 9,99 + 30 (октябрьские 50 не входят) — меньше 40.
         self::assertFalse($company->totalExceeded());
+        self::assertSame([], $budget->exhaustedLimitsAmong([self::COMPANY, self::OTHER]));
 
         $this->spend(self::COMPANY, '0.0100', '2026-11-05 10:00:00');
         $after = $budget->forCompany(self::COMPANY);
@@ -69,6 +70,12 @@ final class AiCompanyLimitsTest extends IntegrationTestCase
         self::assertTrue($after->totalExceeded());
         self::assertFalse($budget->forCompany(self::OTHER)->companyExceeded(), 'у другой компании свой лимит, но общий исчерпан');
         self::assertTrue($budget->forCompany(self::OTHER)->exceeded());
+        $limits = $budget->exhaustedLimitsAmong([self::COMPANY, self::OTHER]);
+        self::assertCount(2, $limits);
+        self::assertSame(10.0, $limits[self::COMPANY]);
+        self::assertArrayHasKey(self::OTHER, $limits);
+        self::assertNull($limits[self::OTHER]);
+        self::assertSame([self::COMPANY => 10.0], $this->budget('2026-11-20 12:00:00', 100.0)->exhaustedLimitsAmong([self::COMPANY, self::OTHER]));
         // Новый месяц — расход обнуляется.
         self::assertFalse($this->budget('2026-12-01 00:10:00', 40.0)->forCompany(self::COMPANY)->exceeded());
     }

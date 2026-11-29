@@ -133,6 +133,10 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
         // Личные настройки пользователя.
         'app_profile_password' => ['authenticated-self', 'App\Company\Controller\ProfileController::changePassword'],
         'app_ui_mode_switch' => ['authenticated-self', 'App\Shared\Controller\UiModeController::__invoke'],
+        // Мутации SPA-админки: spa_admin и ROLE_ADMIN, назначение роли — ROLE_SUPER_ADMIN.
+        'spa_admin_users_role' => ['firewall', 'App\\Admin\\Controller\\Api\\Users\\UpdateUserRoleController::__invoke'],
+        'spa_admin_users_create' => ['firewall', 'App\\Admin\\Controller\\Api\\Users\\CreateUserAccountController::__invoke'],
+        'spa_admin_company_ai_access' => ['firewall', 'App\\ServiceGateway\\Controller\\Api\\Admin\\SetCompanyAiAccessController::__invoke'],
         // Админка: отдельный firewall и access_control.
         'admin_auth_login' => ['firewall', 'App\Admin\Controller\Security\AdminAuthController::login'],
         'admin_user_create_account' => ['firewall', 'App\Admin\Controller\CreateAccountController::__invoke'],

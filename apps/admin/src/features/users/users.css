@@ -1,0 +1,55 @@
+.users-tabs > [role='tablist'] {
+  margin: 0 calc(var(--spacing) * 5) calc(var(--spacing) * 3);
+}
+
+@media (min-width: 85rem) {
+  .users-tabs > [role='tablist'] {
+    margin-bottom: calc(var(--spacing) * 4);
+  }
+}
+
+.users-row[data-selected='true'] > :first-child {
+  box-shadow: inset calc(var(--spacing) * 0.75) 0 var(--ds-color-primary);
+}
+
+/* TODO(ds): взять иконку поиска и индикатор загрузки из публичного API ДС. */
+.users-search-icon {
+  position: relative;
+  display: inline-block;
+  width: calc(var(--spacing) * 3);
+  height: calc(var(--spacing) * 3);
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+
+.users-search-icon::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 100%;
+  width: calc(var(--spacing) * 1.5);
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transform-origin: left;
+}
+
+.users-loading-icon {
+  display: inline-block;
+  width: calc(var(--spacing) * 3.5);
+  height: calc(var(--spacing) * 3.5);
+  border: 1.5px solid var(--ds-border);
+  border-top-color: var(--ds-color-primary);
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .users-loading-icon {
+    animation: users-loading var(--ds-dur-slow) linear infinite;
+  }
+}
+
+@keyframes users-loading {
+  to {
+    transform: rotate(360deg);
+  }
+}

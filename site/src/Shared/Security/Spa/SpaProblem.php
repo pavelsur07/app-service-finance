@@ -8,8 +8,14 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 
 final class SpaProblem
 {
-    public static function response(int $status, string $code, string $message): JsonResponse
+    /** @param array<string, string> $fields */
+    public static function response(int $status, string $code, string $message, array $fields = []): JsonResponse
     {
-        return new JsonResponse(['error' => ['code' => $code, 'message' => $message]], $status, ['Cache-Control' => 'no-store']);
+        $error = ['code' => $code, 'message' => $message];
+        if ([] !== $fields) {
+            $error['fields'] = $fields;
+        }
+
+        return new JsonResponse(['error' => $error], $status, ['Cache-Control' => 'no-store']);
     }
 }
