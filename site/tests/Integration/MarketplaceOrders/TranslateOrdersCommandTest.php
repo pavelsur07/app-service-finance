@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\MarketplaceOrders;
 
+use App\MarketplaceOrders\Application\DTO\OrdersGap;
 use App\MarketplaceOrders\Command\OrdersHealthCheckCommand;
 use App\MarketplaceOrders\Command\TranslateOrdersCommand;
 use App\MarketplaceOrders\Domain\OrderLine;
@@ -110,6 +111,17 @@ final class TranslateOrdersCommandTest extends IntegrationTestCase
         self::assertStringContainsString('1 failed', $output, 'товар без цены — день не переведён');
         self::assertStringContainsString('2 due, 1 translated', $output, 'сбой дня не мешает другому');
         self::assertSame(Command::FAILURE, $this->healthCheck(), 'непереведённый день');
+        self::assertEquals([new OrdersGap('ozon', self::DAY, self::DAY)], $this->facade()->gaps($this->companyId), 'непереведённый день виден отчёту');
+    }
+
+    public function testGapOfWbReportDayCoversOrderDaysBeforeIt(): void
+    {
+        $this->facts($this->companyId, 'wb-1', WbSaleTranslator::RESOURCE, '2026-11-12', 1, ['wb:sales-report.daily:1' => self::wbRow('s-1', 'Продажа', 1, 500)]);
+        $this->facts($this->otherCompanyId, 'oz-9', OzonOrderTranslator::RESOURCE_FBO, self::DAY, 1, ['ozon:orders:X' => self::posting('X', 'delivered', [[11, 1, '1.0000']])]);
+
+        self::assertEquals([new OrdersGap('wildberries', '2026-10-13', '2026-11-12')], $this->facade()->gaps($this->companyId), 'продажи дня отчёта — из заказов до 30 дней раньше; чужая компания не видна');
+        $this->translate();
+        self::assertSame([], $this->facade()->gaps($this->companyId));
     }
 
     public function testGateSeesLinesWithoutTranslatedDay(): void
@@ -194,7 +206,9 @@ final class TranslateOrdersCommandTest extends IntegrationTestCase
 
     private function facade(): MarketplaceOrdersFacadeInterface
     {
-        return new MarketplaceOrdersFacade($this->connection);
+        $c = self::getContainer();
+
+        return new MarketplaceOrdersFacade($this->connection, $c->get(MarketplaceRawFactsFacadeInterface::class), $c->get(OrdersStore::class));
     }
 
     /**

@@ -92,6 +92,11 @@
                 </div>
             </div>
         {% endif %}
+        {% if report.gapDays > 0 %}
+            <div class="alert alert-warning mb-3" role="status" data-fact-gaps>
+                Факт за {{ report.gapDays|vf_number }} дн. периода ещё не обработан: строки с ними помечены «факт неполный» и не подсвечиваются.
+            </div>
+        {% endif %}
 
         <div class="row row-cards mb-3">
             <div class="col-sm-6 col-lg-3">

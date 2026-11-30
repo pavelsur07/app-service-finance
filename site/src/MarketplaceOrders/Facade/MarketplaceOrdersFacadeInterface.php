@@ -6,6 +6,7 @@ namespace App\MarketplaceOrders\Facade;
 
 use App\MarketplaceOrders\Application\DTO\OrderCohortRow;
 use App\MarketplaceOrders\Application\DTO\OrdersCoverage;
+use App\MarketplaceOrders\Application\DTO\OrdersGap;
 
 /**
  * Продажи по дню заказа (когорты) для других модулей. Только чтение, транзакций не открывает.
@@ -23,4 +24,11 @@ interface MarketplaceOrdersFacadeInterface
      * @return list<OrdersCoverage>
      */
     public function coverage(string $companyId): array;
+
+    /**
+     * Дни заказа с неполным фактом: день источника ещё не переведён или не переводится.
+     *
+     * @return list<OrdersGap>
+     */
+    public function gaps(string $companyId): array;
 }

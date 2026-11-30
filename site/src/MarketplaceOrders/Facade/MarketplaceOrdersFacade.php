@@ -6,8 +6,12 @@ namespace App\MarketplaceOrders\Facade;
 
 use App\MarketplaceOrders\Application\DTO\OrderCohortRow;
 use App\MarketplaceOrders\Application\DTO\OrdersCoverage;
+use App\MarketplaceOrders\Application\DTO\OrdersGap;
+use App\MarketplaceOrders\Command\TranslateOrdersCommand;
 use App\MarketplaceOrders\Domain\OrderStatus;
 use App\MarketplaceOrders\Domain\WbSaleTranslator;
+use App\MarketplaceOrders\Infrastructure\Query\OrdersStore;
+use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 use Doctrine\DBAL\Connection;
 use Webmozart\Assert\Assert;
 
@@ -15,6 +19,8 @@ final readonly class MarketplaceOrdersFacade implements MarketplaceOrdersFacadeI
 {
     public function __construct(
         private Connection $connection,
+        private MarketplaceRawFactsFacadeInterface $sourceFacts,
+        private OrdersStore $store,
     ) {
     }
 
@@ -75,5 +81,21 @@ final readonly class MarketplaceOrdersFacade implements MarketplaceOrdersFacadeI
                 ['company' => $companyId],
             ),
         );
+    }
+
+    public function gaps(string $companyId): array
+    {
+        Assert::uuid($companyId);
+        $states = $this->store->dayStates($companyId);
+        $gaps = [];
+        foreach (TranslateOrdersCommand::RESOURCES as $resource => [$channel]) {
+            $lag = WbSaleTranslator::RESOURCE === $resource ? WbSaleTranslator::SALE_LAG_DAYS : 0;
+            foreach (TranslateOrdersCommand::dueDays($this->sourceFacts, $states, $resource, $companyId) as $period) {
+                $day = new \DateTimeImmutable($period->periodKey);
+                $gaps[] = new OrdersGap($channel, $day->modify(sprintf('-%d days', $lag))->format('Y-m-d'), $day->format('Y-m-d'));
+            }
+        }
+
+        return $gaps;
     }
 }

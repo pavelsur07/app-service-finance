@@ -54,12 +54,12 @@ final class TranslateOrdersCommand extends Command
      *
      * @return list<SourcePeriod>
      */
-    public static function dueDays(MarketplaceRawFactsFacadeInterface $sourceFacts, array $states, string $resource): array
+    public static function dueDays(MarketplaceRawFactsFacadeInterface $sourceFacts, array $states, string $resource, ?string $companyId = null): array
     {
         [$channel, $source] = self::RESOURCES[$resource];
 
         return array_values(array_filter(
-            $sourceFacts->periods($resource),
+            $sourceFacts->periods($resource, $companyId),
             static function (SourcePeriod $period) use ($states, $channel, $source): bool {
                 $state = $states[OrdersStore::dayKey($period->companyId, $channel, $period->connectionRef, $source, $period->periodKey)] ?? null;
 

@@ -103,11 +103,14 @@ final readonly class SalesPlanFactBuilder
             $factStart = max($factStart, $since ?? (isset($planChannels[$channel]) ? '9999-12-31' : $from));
         }
 
-        $rows = 'listings' === $filter->view
-            ? $this->listingRows($filter, $byListing, $meta, $planTotals, $withoutCost, CohortMaturity::isOpen($filter->to, $today), $factSince)
-            : self::periodRows($filter, $byDay, $today, $factStart, $withoutCostDays);
+        $gapDays = $this->gapDays($companyId, $filter, $factSince);
+        $anyGapDays = array_merge([], ...array_values($gapDays));
 
-        return new SalesPlanFactReport($rows, $total, $toDate, $maturingDays, $factSince, [] !== $withoutCostDays);
+        $rows = 'listings' === $filter->view
+            ? $this->listingRows($filter, $byListing, $meta, $planTotals, $withoutCost, CohortMaturity::isOpen($filter->to, $today), $factSince, $gapDays)
+            : self::periodRows($filter, $byDay, $today, $factStart, $withoutCostDays, $anyGapDays);
+
+        return new SalesPlanFactReport($rows, $total, $toDate, $maturingDays, $factSince, [] !== $withoutCostDays, \count($anyGapDays));
     }
 
     /**
@@ -226,16 +229,40 @@ final readonly class SalesPlanFactBuilder
     }
 
     /**
+     * Дни периода, чей факт ещё не переведён: маркетплейс фильтра → день → true.
+     *
+     * @param array<string, ?string> $factSince маркетплейсы фильтра
+     *
+     * @return array<string, array<string, true>>
+     */
+    private function gapDays(string $companyId, SalesPlanFactFilter $filter, array $factSince): array
+    {
+        $result = [];
+        foreach ($this->orders->gaps($companyId) as $gap) {
+            if (!\array_key_exists($gap->channel, $factSince)) {
+                continue;
+            }
+            $last = min($gap->toDate, $filter->to->format('Y-m-d'));
+            for ($day = max(new \DateTimeImmutable($gap->fromDate), $filter->from); $day->format('Y-m-d') <= $last; $day = $day->modify('+1 day')) {
+                $result[$gap->channel][$day->format('Y-m-d')] = true;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
      * @param array<string, PlanFactCell> $byDay
      * @param array<string, true> $withoutCostDays дни с продажей без себестоимости
+     * @param array<string, true> $gapDays дни, чей факт ещё не переведён
      *
      * @return list<SalesPlanFactRow>
      */
-    private static function periodRows(SalesPlanFactFilter $filter, array $byDay, \DateTimeImmutable $today, string $factStart, array $withoutCostDays): array
+    private static function periodRows(SalesPlanFactFilter $filter, array $byDay, \DateTimeImmutable $today, string $factStart, array $withoutCostDays, array $gapDays): array
     {
         /** @var array<string, array{\DateTimeImmutable, \DateTimeImmutable, PlanFactCell}> $buckets */
         $buckets = [];
-        $noCost = [];
+        $noCost = $noFact = [];
         for ($day = $filter->from; $day <= $filter->to; $day = $day->modify('+1 day')) {
             $key = match ($filter->step) {
                 'week' => $day->modify(sprintf('-%d days', (int) $day->format('N') - 1))->format('Y-m-d'),
@@ -245,6 +272,9 @@ final readonly class SalesPlanFactBuilder
             $cell = $byDay[$day->format('Y-m-d')] ?? new PlanFactCell();
             if (isset($withoutCostDays[$day->format('Y-m-d')])) {
                 $noCost[$key] = true;
+            }
+            if (isset($gapDays[$day->format('Y-m-d')])) {
+                $noFact[$key] = true;
             }
             $buckets[$key] = isset($buckets[$key]) ? [$buckets[$key][0], $day, $buckets[$key][2]->merge($cell)] : [$day, $day, $cell];
         }
@@ -257,7 +287,7 @@ final readonly class SalesPlanFactBuilder
                 default => $start->format('d.m.Y'),
             };
             $rows[] = new SalesPlanFactRow($label, $cell, CohortMaturity::isOpen($end, $today), $start->format('Y-m-d'), $end->format('Y-m-d'),
-                withoutCost: isset($noCost[$key]), beforeFact: $start->format('Y-m-d') < $factStart);
+                withoutCost: isset($noCost[$key]), beforeFact: $start->format('Y-m-d') < $factStart || isset($noFact[$key]));
         }
 
         return $rows;
@@ -269,13 +299,14 @@ final readonly class SalesPlanFactBuilder
      * @param array<string, array{qty: int, amountMinor: int, costMinor: int, days: int}> $planTotals
      * @param array<string, true> $withoutCost
      * @param array<string, ?string> $factSince
+     * @param array<string, array<string, true>> $gapDays маркетплейс → дни периода без перевода факта
      *
      * @return list<SalesPlanFactRow>
      */
-    private function listingRows(SalesPlanFactFilter $filter, array $byListing, array $meta, array $planTotals, array $withoutCost, bool $maturing, array $factSince): array
+    private function listingRows(SalesPlanFactFilter $filter, array $byListing, array $meta, array $planTotals, array $withoutCost, bool $maturing, array $factSince, array $gapDays): array
     {
         // Товар сверяется с началом факта своего маркетплейса; факта нет — весь период до факта.
-        $beforeFact = static fn (string $channel): bool => $filter->from->format('Y-m-d') < ($factSince[$channel] ?? '9999-12-31');
+        $beforeFact = static fn (string $channel): bool => $filter->from->format('Y-m-d') < ($factSince[$channel] ?? '9999-12-31') || isset($gapDays[$channel]);
         $rows = $tail = [];
         foreach ($byListing as $key => $cell) {
             $key = (string) $key;

@@ -24,14 +24,18 @@ final readonly class OrdersStore
     }
 
     /**
-     * @companyScopeExempt переводчик и гейт обходят все компании (cron)
+     * @companyScopeExempt без компании — для переводчика и гейта (cron), обходят все компании
      *
      * @return array<string, array{revision: int, rules: string}> dayKey → состояние
      */
-    public function dayStates(): array
+    public function dayStates(?string $companyId = null): array
     {
         $states = [];
-        foreach ($this->connection->fetchAllAssociative('SELECT company_id, channel, connection_ref, source, period_date, facts_revision, rules_version FROM mord_day') as $row) {
+        $sql = 'SELECT company_id, channel, connection_ref, source, period_date, facts_revision, rules_version FROM mord_day';
+        $rows = null === $companyId
+            ? $this->connection->fetchAllAssociative($sql)
+            : $this->connection->fetchAllAssociative($sql.' WHERE company_id = ?', [$companyId]);
+        foreach ($rows as $row) {
             $states[self::dayKey((string) $row['company_id'], (string) $row['channel'], (string) $row['connection_ref'], (string) $row['source'], (string) $row['period_date'])] = [
                 'revision' => (int) $row['facts_revision'],
                 'rules' => (string) $row['rules_version'],

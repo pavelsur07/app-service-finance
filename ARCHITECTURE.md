@@ -809,7 +809,8 @@
   «—»; средний чек = сумма / шт; валовая прибыль = сумма − себестоимость. «К дате» — по вчера включительно.
 - Когорта дня дозревает 30 дней (`CohortMaturity`), период — пока дозревает его последний день; провал
   (< 90 %) подсвечивается только у закрытых строк с полным фактом. Период раньше первого дня факта
-  (`coverage()`) — пометка «факт неполный» и предупреждение над таблицей.
+  (`coverage()`; маркетплейс без факта — только если в выборке есть его план) или с днём без перевода
+  (`gaps()`) — пометка «факт неполный» и предупреждение над таблицей.
 - Заказано, в пути, отменено — справочно, только Ozon.
 
 ### MarketplaceOrders: заказы и продажи по дню заказа
@@ -839,6 +840,8 @@
   - `cohortRows(companyId, from, to, ?channel): list<OrderCohortRow>` — «канал × день заказа × SKU × размер»:
     продано (шт, ₽ до СПП); у Ozon ещё заказано, отменено, в пути (= заказано − продано − отменено), у WB — `null`;
   - `coverage(companyId): list<OrdersCoverage>` — первый и последний день фактов канала, время перевода.
+  - `gaps(companyId): list<OrdersGap>` — дни заказа с неполным фактом: день источника не переведён или не
+    переводится; Ozon — сам день, WB — день отчёта и `WbSaleTranslator::SALE_LAG_DAYS` (30) дней до него.
 
 ### MarketplaceEconomics: витрина экономики SKU
 
@@ -6227,7 +6230,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 | Версия | Дата | Что изменилось |
 |---|---|---|
 | 2.271 | 2026-11-30 | MarketplaceSalesPlan: вкладка «РнП» — план и факт продаж по дню заказа (`SalesPlanFactBuilder`, `PlanFactCell`, `CohortMaturity`, `ListingMatcher`), виды «Динамика» и «Товары», выгрузка xlsx; Stage 5 |
-| 2.270 | 2026-11-30 | MarketplaceOrders: новый модуль — заказы Ozon и продажи WB по дню заказа из фактов (`mord_line`, `mord_day`, `Version20261130150000`), перевод `app:marketplace-orders:translate`, гейт `app:marketplace-orders:health-check`, `MarketplaceOrdersFacadeInterface::cohortRows()/coverage()`; задача `marketplace-sales-plan`, Stage 4 |
+| 2.270 | 2026-11-30 | MarketplaceOrders: новый модуль — заказы Ozon и продажи WB по дню заказа из фактов (`mord_line`, `mord_day`, `Version20261130150000`), перевод `app:marketplace-orders:translate`, гейт `app:marketplace-orders:health-check`, `MarketplaceOrdersFacadeInterface::cohortRows()/coverage()/gaps()`; задача `marketplace-sales-plan`, Stage 4 |
 | 2.269 | 2026-11-30 | MarketplaceSalesPlan: экран «План-Факт» — вкладки «РнП» (заглушка) и «План», заполнение месяца, выгрузка и загрузка плана по дням; пункт меню; Stage 2 |
 | 2.268 | 2026-11-30 | MarketplaceSalesPlan: новый модуль — план продаж «листинг × день» (`msp_plan_day`, `Version20261130120000`), заполнение месяца с раскладкой по дням, импорт xlsx по дням с предпросмотром и отпечатком; задача `marketplace-sales-plan`, Stage 1 |
 | 2.267 | 2026-11-30 | «Экономика SKU» (R1): группировка «По тегам» `group=tag`; `SkuEconomicsCategoryGroup` → `SkuEconomicsGroup` (`id`), `SkuEconomicsReport::$groupBy`, `SkuEconomicsFilter::$byTag` |

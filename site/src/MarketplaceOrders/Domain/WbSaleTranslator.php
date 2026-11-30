@@ -13,6 +13,8 @@ namespace App\MarketplaceOrders\Domain;
 final class WbSaleTranslator
 {
     public const string RESOURCE = 'wb.finance.sales-report.daily';
+    /** Продажа приходит в отчёт не позже стольких дней после заказа — как закрытие когорты. */
+    public const int SALE_LAG_DAYS = 30;
     public const string CHANNEL = 'wildberries';
     public const string UNKNOWN_SIZE = 'UNKNOWN';
 

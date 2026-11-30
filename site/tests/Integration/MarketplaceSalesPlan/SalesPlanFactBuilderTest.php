@@ -9,6 +9,7 @@ use App\Marketplace\Facade\ListingTagFacade;
 use App\Marketplace\Facade\MarketplaceFacade;
 use App\MarketplaceOrders\Application\DTO\OrderCohortRow;
 use App\MarketplaceOrders\Application\DTO\OrdersCoverage;
+use App\MarketplaceOrders\Application\DTO\OrdersGap;
 use App\MarketplaceOrders\Facade\MarketplaceOrdersFacadeInterface;
 use App\MarketplaceSalesPlan\Application\DTO\SalesPlanFactFilter;
 use App\MarketplaceSalesPlan\Application\DTO\SalesPlanFactReport;
@@ -144,6 +145,21 @@ final class SalesPlanFactBuilderTest extends IntegrationTestCase
         self::assertTrue($withWbPlan->rows[0]->beforeFact, 'план WB есть, а факта WB нет — строка неполная');
     }
 
+    public function testUntranslatedDaysMarkTheirRowsIncomplete(): void
+    {
+        $gaps = [new OrdersGap('ozon', '2026-12-02', '2026-12-02'), new OrdersGap('wildberries', '2026-12-10', '2026-12-31')];
+
+        $days = $this->report('2026-11-30', '2026-12-06', 'day', gaps: $gaps);
+        self::assertSame([false, false, true, false], array_map(static fn (SalesPlanFactRow $r): bool => $r->beforeFact, \array_slice($days->rows, 0, 4)), 'только день без перевода');
+        self::assertSame(1, $days->gapDays);
+
+        $byId = [];
+        foreach ($this->report('2026-11-30', '2026-12-06', 'day', 'listings', gaps: $gaps)->rows as $row) {
+            $byId[$row->listingId ?? 'none:'.$row->channel] = $row->beforeFact;
+        }
+        self::assertSame([self::L1 => true, self::L2 => false, self::L4 => true, 'none:ozon' => true, 'none:wildberries' => false], $byId, 'пропуск WB вне периода не касается его строк');
+    }
+
     public function testMaturingDaysAndPlanToDate(): void
     {
         $closed = $this->report('2026-12-01', '2026-12-31', 'day', 'dynamics', [], '2027-01-10');
@@ -167,12 +183,13 @@ final class SalesPlanFactBuilderTest extends IntegrationTestCase
     /**
      * @param array<string, mixed> $query
      * @param list<OrdersCoverage>|null $coverage
+     * @param list<OrdersGap> $gaps
      */
-    private function report(string $from, string $to, string $step, string $view = 'dynamics', array $query = [], string $today = '2026-12-20', ?array $coverage = null): SalesPlanFactReport
+    private function report(string $from, string $to, string $step, string $view = 'dynamics', array $query = [], string $today = '2026-12-20', ?array $coverage = null, array $gaps = []): SalesPlanFactReport
     {
         $c = self::getContainer();
         $clock = new MockClock($today.' 10:00:00');
-        $builder = new SalesPlanFactBuilder($c->get(MarketplaceFacade::class), $c->get(ListingTagFacade::class), new SalesPlanQuery($this->connection), self::orders($coverage), $clock);
+        $builder = new SalesPlanFactBuilder($c->get(MarketplaceFacade::class), $c->get(ListingTagFacade::class), new SalesPlanQuery($this->connection), self::orders($coverage, $gaps), $clock);
 
         return $builder->build(self::COMPANY, SalesPlanFactFilter::fromQuery(['from' => $from, 'to' => $to, 'step' => $step, 'view' => $view] + $query, $clock->now()));
     }
@@ -224,15 +241,22 @@ final class SalesPlanFactBuilderTest extends IntegrationTestCase
      * Когорты Stage 4 без перевода фактов: фильтр периода и канала — как у настоящего Facade.
      *
      * @param list<OrdersCoverage>|null $coverage
+     * @param list<OrdersGap> $gaps
      */
-    private static function orders(?array $coverage = null): MarketplaceOrdersFacadeInterface
+    private static function orders(?array $coverage = null, array $gaps = []): MarketplaceOrdersFacadeInterface
     {
-        return new class($coverage) implements MarketplaceOrdersFacadeInterface {
+        return new class($coverage, $gaps) implements MarketplaceOrdersFacadeInterface {
             /**
              * @param list<OrdersCoverage>|null $coverage
+             * @param list<OrdersGap> $gaps
              */
-            public function __construct(private readonly ?array $coverage)
+            public function __construct(private readonly ?array $coverage, private readonly array $gaps)
             {
+            }
+
+            public function gaps(string $companyId): array
+            {
+                return $this->gaps;
             }
 
             public function cohortRows(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?string $channel = null): array
