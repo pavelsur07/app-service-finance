@@ -15,7 +15,7 @@
 - [x] финальное ревью в новой сессии: BLOCKER нет; 2 IMPORTANT и MINOR 3–8, 10 исправлены (`ee207ae8b`), 9 — см. «Отличия от ТЗ»
 - [x] внешнее ревью (Codex) всего диффа: 4 IMPORTANT — 3 исправлены (`5a5d22378`, `6cafdaf6c`), 1 отклонён с
       обоснованием; fixed without re-run
-- [x] `ARCHITECTURE.md` (MarketplaceSalesPlan, MarketplaceOrders, Changelog 2.268–2.271), `docs/workflow/health-gates.md`
+- [x] `ARCHITECTURE.md` (MarketplaceSalesPlan, MarketplaceOrders, Changelog 2.269–2.272), `docs/workflow/health-gates.md`
 - [ ] PR B (ozon-fetcher, Stage 3) и PR main — релиз с миграциями по ответу Владельца
 - [ ] после деплоя — проверки ниже
 

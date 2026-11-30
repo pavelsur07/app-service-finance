@@ -40,7 +40,7 @@
   `Application/Service/SalesPlanWriter`, `Application/FillSalesPlanMonthAction`, `Application/ImportSalesPlanAction`,
   DTO, исключения, `Infrastructure/Query/SalesPlanQuery::cells()`, `Infrastructure/Xlsx/SalesPlanXlsxReader|Writer`.
 - Миграция `Version20261130120000` (`msp_plan_day` + CHECK на значения и маркетплейс), `doctrine.yaml`,
-  phpat-правило `test_marketplace_sales_plan_reads_only_facades`, раздел и `Changelog` 2.268 в `ARCHITECTURE.md`.
+  phpat-правило `test_marketplace_sales_plan_reads_only_facades`, раздел и `Changelog` 2.269 в `ARCHITECTURE.md`.
 
 ### Отличия от plan.md
 - `SaveSalesPlanAction` и `SalesPlanSaveResult` не созданы: в MVP нет ни одного вызывающего (на экране план

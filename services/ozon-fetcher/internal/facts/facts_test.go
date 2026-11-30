@@ -41,7 +41,7 @@ func TestSplitEmptyDayAndRejects(t *testing.T) {
 	assert.Empty(t, records, "день без начислений — пустая страница, не ошибка")
 
 	for name, tc := range map[string]struct{ resource, page string }{
-		"чужой ресурс":          {"ozon.orders.fbo", `{"accruals":[]}`},
+		"чужой ресурс":          {"ozon.returns", `{"accruals":[]}`},
 		"нет массива":           {ResourceAccrualByDay, `{"last_id":""}`},
 		"не json":               {ResourceAccrualByDay, `nope`},
 		"начисление не объект":  {ResourceAccrualByDay, `{"accruals":[1]}`},

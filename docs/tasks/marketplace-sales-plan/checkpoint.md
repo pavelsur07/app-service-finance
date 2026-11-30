@@ -21,9 +21,9 @@
 - PR B (`feat/ozon-orders-facts` от `master`): Stage 3, без миграции Symfony.
 
 ### Exact next action
-- Полные гейты PR main (stan, unit, integration, functional) → push обеих веток, PR, Ready → вопрос Владельцу
-  «run the migration and deploy» по PR B и PR main (обе с миграциями: goose `00011` и две Doctrine).
-- После PR B в master: влить master в PR main, Changelog PR main → 2.269–2.272.
+- #3180 влит (`63e6693c2`), релиз с миграцией 00011 одобрен 30.11; master влит в #3181, Changelog 2.269–2.272.
+- Выпуск #3181 одобрен 30.11 («run the migration and deploy #3181»): после релиза #3180 — merge, push-прогон,
+  `release` с `release_sha`; затем приёмка этапов 3–5.
 
 ### Files to inspect first on resume
 - `docs/tasks/marketplace-sales-plan/plan.md`, `stages/stage-1.md`.
