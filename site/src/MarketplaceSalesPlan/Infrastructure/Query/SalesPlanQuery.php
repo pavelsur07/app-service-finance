@@ -78,6 +78,39 @@ final readonly class SalesPlanQuery
     }
 
     /**
+     * План листингов по дням периода (сумма по листингам).
+     *
+     * @param list<string> $listingIds
+     *
+     * @return array<string, array{qty: int, amountMinor: int, costMinor: int}> ключ — Y-m-d
+     */
+    public function dailyTotals(string $companyId, array $listingIds, string $from, string $to): array
+    {
+        Assert::uuid($companyId);
+        $result = [];
+        foreach (array_chunk($listingIds, 1000) as $chunk) {
+            $rows = $this->connection->fetchAllAssociative(
+                'SELECT plan_date, SUM(sales_qty) AS qty, SUM(sales_amount_minor) AS amount, SUM(cost_amount_minor) AS cost
+                 FROM msp_plan_day
+                 WHERE company_id = :companyId AND listing_id IN (:ids) AND plan_date BETWEEN :from AND :to
+                 GROUP BY plan_date',
+                ['companyId' => $companyId, 'ids' => $chunk, 'from' => $from, 'to' => $to],
+                ['ids' => ArrayParameterType::STRING],
+            );
+            foreach ($rows as $row) {
+                $day = $result[(string) $row['plan_date']] ?? ['qty' => 0, 'amountMinor' => 0, 'costMinor' => 0];
+                $result[(string) $row['plan_date']] = [
+                    'qty' => $day['qty'] + (int) $row['qty'],
+                    'amountMinor' => $day['amountMinor'] + (int) $row['amount'],
+                    'costMinor' => $day['costMinor'] + (int) $row['cost'],
+                ];
+            }
+        }
+
+        return $result;
+    }
+
+    /**
      * Ячейки плана по точным парам «листинг × день».
      *
      * @param list<array{string, string}> $keys [listingId, Y-m-d]

@@ -764,8 +764,9 @@
 
 **Устав.** Причина изменений — план продаж маркетплейсов по дням заказа и его сравнение с фактом.
 В модуле не должно быть: денег канона, статей ОПиУ, чтения фактов `MarketplaceRawFacts`, легаси-заказов
-`Ingestion`. Зависимости — `Marketplace\Facade` (листинги, теги, себестоимость; гейт
-`ModuleBoundaryRules::test_marketplace_sales_plan_reads_only_facades`).
+`Ingestion`. Зависимости — `Marketplace\Facade` (листинги, теги, себестоимость) и
+`MarketplaceOrdersFacadeInterface` (когорты факта); гейт
+`ModuleBoundaryRules::test_marketplace_sales_plan_reads_only_facades`.
 
 | Таблица | Что | Ключ |
 |---|---|---|
@@ -789,11 +790,26 @@
 
 | Маршрут | Что |
 |---|---|
-| `GET /marketplace/sales-plan` (`marketplace_sales_plan_report`) | вкладка «РнП» |
+| `GET /marketplace/sales-plan` (`marketplace_sales_plan_report`) | вкладка «РнП» (`SalesPlanFactBuilder`): период (по умолчанию текущий месяц, до 366 дней), вид «Динамика» (дни, ISO-недели, месяцы) или «Товары» (по 50, сортировка по числовым колонкам), маркетплейс, поиск, теги; `?format=xlsx` — тот же вид файлом |
 | `GET /marketplace/sales-plan/plan` (`marketplace_sales_plan_plan`) | вкладка «План»: итоги месяца по листингам (активные Ozon/WB и листинги с планом), фильтр месяц / маркетплейс / поиск / теги |
 | `POST …/plan/fill` | «Заполнить месяц»: отмеченные листинги или все по фильтру → `FillSalesPlanMonthAction` |
 | `GET …/plan/file` | xlsx «листинг × день месяца» с текущим планом, до 60 000 строк |
 | `POST …/plan/file/upload` → `POST …/plan/file/apply` | предпросмотр файла без записи → применение с отпечатком |
+
+«РнП» — только чтение:
+- План — `msp_plan_day` (по дням — `SalesPlanQuery::dailyTotals`, по товарам — `totalsByListing`). Факт —
+  `MarketplaceOrdersFacadeInterface::cohortRows()`: строка когорты находит листинг по SKU и размеру
+  (`ListingMatcher`: пустой размер Ozon — первый листинг SKU; иначе тот же размер, кириллические двойники —
+  латиница; не нашёлся, но листинг у карточки один — он). Не нашла — строка «Без листинга» канала; при
+  поиске и тегах её нет. Итог = сумма строк = сумма когорт периода под фильтром.
+- Себестоимость факта — продано × цена листинга на день заказа (`getCostPricesForListingsOnDate`, запрос на
+  каждый день с продажами); без цены — 0 и пометка «нет себестоимости».
+- Формулы (`PlanFactCell`): отклонение = факт − план; выполнение = факт / план с одним знаком, при плане 0 —
+  «—»; средний чек = сумма / шт; валовая прибыль = сумма − себестоимость. «К дате» — по вчера включительно.
+- Когорта дня дозревает 30 дней (`CohortMaturity`), период — пока дозревает его последний день; провал
+  (< 90 %) подсвечивается только у закрытых строк с полным фактом. Период раньше первого дня факта
+  (`coverage()`) — пометка «факт неполный» и предупреждение над таблицей.
+- Заказано, в пути, отменено — справочно, только Ozon.
 
 ### MarketplaceOrders: заказы и продажи по дню заказа
 
@@ -6209,6 +6225,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.271 | 2026-11-30 | MarketplaceSalesPlan: вкладка «РнП» — план и факт продаж по дню заказа (`SalesPlanFactBuilder`, `PlanFactCell`, `CohortMaturity`, `ListingMatcher`), виды «Динамика» и «Товары», выгрузка xlsx; Stage 5 |
 | 2.270 | 2026-11-30 | MarketplaceOrders: новый модуль — заказы Ozon и продажи WB по дню заказа из фактов (`mord_line`, `mord_day`, `Version20261130150000`), перевод `app:marketplace-orders:translate`, гейт `app:marketplace-orders:health-check`, `MarketplaceOrdersFacadeInterface::cohortRows()/coverage()`; задача `marketplace-sales-plan`, Stage 4 |
 | 2.269 | 2026-11-30 | MarketplaceSalesPlan: экран «План-Факт» — вкладки «РнП» (заглушка) и «План», заполнение месяца, выгрузка и загрузка плана по дням; пункт меню; Stage 2 |
 | 2.268 | 2026-11-30 | MarketplaceSalesPlan: новый модуль — план продаж «листинг × день» (`msp_plan_day`, `Version20261130120000`), заполнение месяца с раскладкой по дням, импорт xlsx по дням с предпросмотром и отпечатком; задача `marketplace-sales-plan`, Stage 1 |

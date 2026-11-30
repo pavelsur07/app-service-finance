@@ -437,13 +437,19 @@ final class ModuleBoundaryRules
                 Selector::inNamespace('App\MarketplaceEconomics'),
                 Selector::inNamespace('App\MarketplaceRawFacts'),
                 Selector::inNamespace('App\MarketplaceFunnel'),
+                Selector::inNamespace('App\MarketplaceOrders'),
                 Selector::inNamespace('App\MarketplaceAds'),
                 Selector::inNamespace('App\MarketplaceAnalytics'),
                 Selector::inNamespace('App\Ingestion'),
                 Selector::inNamespace('App\Finance'),
                 Selector::inNamespace('App\Cash'),
             )
-            ->excluding(Selector::inNamespace('App\Marketplace\Facade'), Selector::inNamespace('App\Marketplace\DTO'))
+            ->excluding(
+                Selector::inNamespace('App\Marketplace\Facade'),
+                Selector::inNamespace('App\Marketplace\DTO'),
+                Selector::inNamespace('App\MarketplaceOrders\Facade'),
+                Selector::inNamespace('App\MarketplaceOrders\Application\DTO'),
+            )
             ->because('план продаж читает листинги, теги и себестоимость только через Marketplace\\Facade, а факт продаж — только через фасад модуля заказов; легаси и деньги не трогает.');
     }
 

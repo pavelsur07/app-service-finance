@@ -130,7 +130,10 @@ final readonly class SalesPlanPageBuilder
         return $result;
     }
 
-    private static function matches(ListingMetaDTO $meta, string $search): bool
+    /**
+     * Поиск по SKU, артикулу и названию; `$search` — в нижнем регистре.
+     */
+    public static function matches(ListingMetaDTO $meta, string $search): bool
     {
         foreach ([$meta->sku, $meta->supplierSku, $meta->title] as $value) {
             if (null !== $value && str_contains(mb_strtolower($value), $search)) {
