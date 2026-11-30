@@ -22,7 +22,7 @@
 - PR B (`feat/ozon-orders-facts` от `master`): Stage 3, без миграции Symfony.
 
 ### Exact next action
-- Stage 6 на ветке `feat/sales-plan-day-panel`: ревью, PR, merge и деплой (миграций нет).
+- Stage 6 готов (`stages/stage-6.md`): PR, merge и деплой без миграций — по «Делай» от 30.11.
 - 01.12 после 09:44 — первый прогон `app:marketplace-orders:health-check` (GlitchTip / лог cron).
 
 ### Files to inspect first on resume

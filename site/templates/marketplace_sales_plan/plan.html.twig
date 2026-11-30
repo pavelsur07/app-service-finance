@@ -80,7 +80,7 @@
                                 <span class="d-block text-truncate" title="{{ title }}">
                                     {% if can_write %}<input class="form-check-input me-1" type="checkbox" name="listingIds[]" value="{{ row.listingId }}" form="msp-fill-form" aria-label="Отметить {{ title }}">{% endif %}
                                     <span class="badge bg-secondary-lt">{{ channels[row.channel] }}</span>
-                                    <a href="{{ path('marketplace_sales_plan_plan', query|merge({edit: row.listingId, page: pager.currentPage > 1 ? pager.currentPage : null})) }}" data-plan-edit title="План по дням">{{ title }}</a>
+                                    <a href="{{ path('marketplace_sales_plan_plan', query|merge({edit: row.listingId, page: pager.currentPage > 1 ? pager.currentPage : null})) }}" data-plan-edit>{{ title }}</a>
                                     {% if not row.isActive %}<span class="badge bg-warning-lt">архив</span>{% endif %}
                                 </span>
                                 <span class="d-block text-truncate text-secondary small" title="{{ subtitle }}">{{ subtitle }}</span>

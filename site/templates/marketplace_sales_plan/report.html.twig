@@ -167,7 +167,8 @@
                         <tr data-fact-row="{{ row.from ?? row.listingId ?? ('none-' ~ row.channel) }}">
                             <td class="me-sku-code">
                                 {% if row.withoutListing %}
-                                    <span class="d-block text-truncate" title="SKU или размер продажи не найден среди листингов"><span class="badge bg-secondary-lt">{{ channels[row.channel] ?? row.channel }}</span> Без листинга</span>
+                                    <span class="d-block"><span class="badge bg-secondary-lt">{{ channels[row.channel] ?? row.channel }}</span> Без листинга</span>
+                                    <span class="d-block text-secondary small">SKU или размер продажи не найден среди листингов</span>
                                 {% elseif row.listingId %}
                                     {% set title = (row.supplierSku ?? row.sku) ~ (row.size ? ' · ' ~ row.size : '') %}
                                     <span class="d-block text-truncate" title="{{ title }}">

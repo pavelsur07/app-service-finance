@@ -2,6 +2,7 @@
    показывает .offcanvas.show сам. Одна форма на две кнопки: «Разложить по дням» — formaction заполнения месяца
    (тот же CSRF), «Сохранить дни» — дни по одному; чек и себестоимость — общие поля месяца. Подвал стоит в
    разметке первым (order-last), чтобы Enter в поле дня сохранял дни, а не раскладывал месяц заново.
+   was[день], wasCheck, wasCost — показанный план: сохраняются только изменённые дни, чужая правка не затирается.
    Без права записи — те же дни текстом, без формы.
    Параметры: row (SalesPlanPageRow), days (list<SalesPlanFactRow> по дням месяца), filter, can_write. #}
 {% import 'marketplace_sales_plan/_macros.html.twig' as ui %}
@@ -18,6 +19,8 @@
                 <input type="hidden" name="_token" value="{{ csrf_token(constant('App\\MarketplaceSalesPlan\\Controller\\SalesPlanFillController::CSRF_ID')) }}">
                 <input type="hidden" name="listingId" value="{{ row.listingId }}">
                 <input type="hidden" name="listingIds[]" value="{{ row.listingId }}">
+                <input type="hidden" name="wasCheck" value="{{ row.plan.averageCheckMinor|vf_minor }}">
+                <input type="hidden" name="wasCost" value="{{ row.plan.unitCostMinor|vf_minor }}">
                 {% for key, value in filter.toQuery %}
                     {% for item in value is iterable ? value : [value] %}
                         <input type="hidden" name="{{ key }}{{ value is iterable ? '[]' }}" value="{{ item }}">
@@ -46,23 +49,24 @@
                         </div>
                         <div class="col-4">
                             <label class="form-label" for="msp-panel-check">Ср. чек, ₽</label>
-                            <input class="form-control vf-num" id="msp-panel-check" name="check" inputmode="decimal" value="{{ row.plan.averageCheckMinor is null ? '' : (row.plan.averageCheckMinor / 100)|number_format(2, '.', '') }}">
+                            <input class="form-control vf-num" id="msp-panel-check" name="check" inputmode="decimal" value="{{ row.plan.averageCheckMinor|vf_minor }}">
                         </div>
                         <div class="col-4">
                             <label class="form-label" for="msp-panel-cost">Себест. ед., ₽</label>
-                            <input class="form-control vf-num" id="msp-panel-cost" name="cost" inputmode="decimal" value="{{ row.plan.unitCostMinor is null ? '' : (row.plan.unitCostMinor / 100)|number_format(2, '.', '') }}">
+                            <input class="form-control vf-num" id="msp-panel-cost" name="cost" inputmode="decimal" value="{{ row.plan.unitCostMinor|vf_minor }}">
                         </div>
                     </div>
                     <div class="vf-ops-filters__hint">
                         «Разложить по дням» делит штуки поровну на все дни месяца, 0 — убирает товар из плана месяца; пустая
-                        себестоимость — цена листинга. Чек и себестоимость отсюда же берёт «Сохранить дни».
+                        себестоимость при раскладке — цена листинга на 1-е число. Новый чек или себестоимость «Сохранить дни»
+                        применит ко всем дням месяца, без них — только к изменённым дням.
                     </div>
                     <div>
                         <button type="submit" class="btn" formaction="{{ path('marketplace_sales_plan_fill') }}">Разложить по дням</button>
                     </div>
                 {% else %}
                     <p class="mb-0">
-                        {{ row.plan.qty|vf_number }} шт · чек {{ ui.money(row.plan.averageCheckMinor, 2) }} ₽ · себестоимость ед. {{ ui.money(row.plan.unitCostMinor, 2) }} ₽
+                        {{ row.plan.qty|vf_number }} шт · ср. чек, ₽: {{ ui.money(row.plan.averageCheckMinor, 2) }} · себестоимость ед., ₽: {{ ui.money(row.plan.unitCostMinor, 2) }}
                     </p>
                 {% endif %}
             </section>
@@ -85,6 +89,7 @@
                                 <td class="text-nowrap">{{ day.label|slice(0, 5) }}{% if day.maturing %} <span class="badge bg-azure-lt" title="Заказы ещё выкупают">дозр.</span>{% endif %}</td>
                                 <td class="text-end">
                                     {% if can_write %}
+                                        <input type="hidden" name="was[{{ day.from }}]" value="{{ day.cell.plan.qty ?: '' }}">
                                         <input class="form-control form-control-sm vf-num" type="number" name="days[{{ day.from }}]" min="0" step="1" value="{{ day.cell.plan.qty ?: '' }}" aria-label="План на {{ day.label }}, шт">
                                     {% else %}
                                         {{ day.cell.plan.qty ?: '—' }}
