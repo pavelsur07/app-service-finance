@@ -42,8 +42,8 @@ final readonly class SkuEconomicsXlsxExporter
             $byCategory = null !== $report->groups;
             $lead = $byCategory ? ['Категория'] : [];
             $abcHeaders = $allocated ? ['ABC оборот', 'ABC СМ3'] : ['ABC оборот'];
-            $emptyLabels = array_fill(0, \count($lead) + \count($abcHeaders) + 2, '');
-            $writer->addRow(Row::fromValues([...$lead, 'SKU', 'Название', ...$abcHeaders, 'Канал', ...self::metricHeaders($allocated), 'Себест./ед., ₽', 'Логист./ед., ₽', 'CAC/ед., ₽', 'Ср. чек, ₽']));
+            $emptyLabels = array_fill(0, \count($lead) + \count($abcHeaders) + 4, '');
+            $writer->addRow(Row::fromValues([...$lead, 'SKU', 'Название', ...$abcHeaders, 'Канал', 'Категория', 'Теги', ...self::metricHeaders($allocated), 'Себест./ед., ₽', 'Логист./ед., ₽', 'CAC/ед., ₽', 'Ср. чек, ₽']));
             $sections = $byCategory
                 ? array_map(static fn (SkuEconomicsCategoryGroup $g): array => [[$g->name], $g->rows], $report->groups)
                 : [[[], $report->rows]];
@@ -53,7 +53,7 @@ final readonly class SkuEconomicsXlsxExporter
                     if ($allocated) {
                         $classes[] = $row->abcProfit->value ?? '';
                     }
-                    $writer->addRow($this->skuRow([...$prefix, $row->sku, (string) $row->title, ...$classes, SkuEconomicsFilter::CHANNELS[(string) $row->channel] ?? ''], $row->current, $allocated));
+                    $writer->addRow($this->skuRow([...$prefix, $row->sku, (string) $row->title, ...$classes, SkuEconomicsFilter::CHANNELS[(string) $row->channel] ?? '', (string) $row->category, implode(', ', $row->tags)], $row->current, $allocated));
                 }
             }
             if (null !== $report->unallocated) {

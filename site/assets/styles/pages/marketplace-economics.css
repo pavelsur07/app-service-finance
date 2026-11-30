@@ -90,6 +90,10 @@
 .me-sku-table summary {
     cursor: pointer;
 }
+/* Категория и теги — полное значение в title. */
+.me-sku-table td:is([data-column="category"], [data-column="tags"]) .me-sku-value {
+    max-width: 12rem;
+}
 .me-sku-table details[open] .me-sku-value {
     white-space: normal;
     overflow-wrap: anywhere;

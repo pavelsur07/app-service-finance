@@ -30,13 +30,17 @@ final readonly class SkuEconomicsFilter
         public ?string $channel = null,
         /** false — «Без разнесения»: без строк разнесения витрины, затраты без SKU остаются в «Нераспределено». */
         public bool $allocated = true,
-        /** uuid категории листинга, `none` — без категории, null — все. */
-        public ?string $category = null,
+        /** @var list<string> uuid категорий листинга и/или `none` — без категории; пусто — все. */
+        public array $categories = [],
         /** true — строки отчёта сгруппированы по категориям листингов. */
         public bool $byCategory = false,
+        /** true — листинг несёт все выбранные теги; false — любой из них. */
+        public bool $tagsMatchAll = false,
     ) {
-        if (null !== $category && self::CATEGORY_NONE !== $category && !Uuid::isValid($category)) {
-            throw new InvalidEconomicsPeriodException('Неизвестная категория.');
+        foreach ($categories as $category) {
+            if (self::CATEGORY_NONE !== $category && !Uuid::isValid($category)) {
+                throw new InvalidEconomicsPeriodException('Неизвестная категория.');
+            }
         }
         if (null !== $channel && !isset(self::CHANNELS[$channel])) {
             throw new InvalidEconomicsPeriodException('Неизвестный канал.');
@@ -51,6 +55,6 @@ final readonly class SkuEconomicsFilter
 
     public function filtersListings(): bool
     {
-        return [] !== $this->tagIds || '' !== $this->search || null !== $this->category;
+        return [] !== $this->tagIds || '' !== $this->search || [] !== $this->categories;
     }
 }

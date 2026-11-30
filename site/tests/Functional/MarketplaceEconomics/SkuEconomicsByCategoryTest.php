@@ -15,6 +15,7 @@ use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Builders\Marketplace\MarketplaceListingBuilder;
 use App\Tests\Builders\Marketplace\MarketplaceListingCategoryBuilder;
+use App\Tests\Builders\Marketplace\MarketplaceListingTagBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Doctrine\DBAL\Connection;
 use OpenSpout\Reader\XLSX\Reader;
@@ -36,6 +37,80 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
     private const COMPANY_ID = '11111111-1111-1111-1111-000000000c01';
     private const OTHER_COMPANY_ID = '11111111-1111-1111-1111-000000000c02';
     private const PERIOD = ['from' => '2026-11-10', 'to' => '2026-11-11'];
+    private const TAG_SUMMER = '11111111-1111-1111-1111-0000000007a1';
+    private const TAG_SALE = '11111111-1111-1111-1111-0000000007a2';
+    private const TAG_FOREIGN = '11111111-1111-1111-1111-0000000007a3';
+
+    public function testRowsShowCategoryAndTagsColumns(): void
+    {
+        $client = static::createClient();
+        [$owner] = $this->seed();
+        $this->login($client, $owner);
+
+        $crawler = $client->request('GET', self::URL, self::PERIOD);
+        self::assertResponseIsSuccessful();
+        self::assertSame('Листинг', trim($crawler->filter('th.me-col-group[data-columns="category tags"]')->text()));
+        self::assertSame(['Платья', 'Акция, Лето'], [$this->cell($this->skuRow($crawler, 'OZ-1'), 'category'), $this->cell($this->skuRow($crawler, 'OZ-1'), 'tags')]);
+        self::assertSame(['Платья', ''], [$this->cell($this->skuRow($crawler, 'WB-1'), 'category'), $this->cell($this->skuRow($crawler, 'WB-1'), 'tags')]);
+        self::assertSame(['', 'Лето'], [$this->cell($this->skuRow($crawler, 'OZ-2'), 'category'), $this->cell($this->skuRow($crawler, 'OZ-2'), 'tags')]);
+        self::assertSame(['', ''], [$this->totalsRow($crawler, 'Итого')['category'], $this->totalsRow($crawler, 'Итого')['tags']]);
+        self::assertCount(1, $crawler->filter('[data-economics-columns] input[value="tags"]:not([disabled])'));
+    }
+
+    public function testSeveralCategoriesLegacyScalarAndUnknownCategory(): void
+    {
+        $client = static::createClient();
+        [$owner, $dressesId] = $this->seed();
+        $this->login($client, $owner);
+
+        $crawler = $client->request('GET', self::URL, self::PERIOD + ['category' => [$dressesId, 'none']]);
+        self::assertResponseIsSuccessful();
+        self::assertCount(3, $crawler->filter('[data-economics-table] tbody tr:not(.me-totals)'));
+        self::assertSame('3 500,00', $this->totalsRow($crawler, 'Итого по выбранным')['revenue']);
+        self::assertCount(2, $crawler->filter('#me-category option[selected]'));
+
+        $crawler = $client->request('GET', self::URL, self::PERIOD + ['category' => 'none']);
+        self::assertSame('500,00', $this->totalsRow($crawler, 'Итого по выбранным')['revenue']);
+
+        $client->request('GET', self::URL, self::PERIOD + ['category' => ['not-a-uuid']]);
+        self::assertResponseStatusCodeSame(422);
+    }
+
+    public function testTagsModeAnyOrAll(): void
+    {
+        $client = static::createClient();
+        [$owner] = $this->seed();
+        $this->login($client, $owner);
+        $tags = ['tags' => [self::TAG_SUMMER, self::TAG_SALE]];
+
+        $any = $client->request('GET', self::URL, self::PERIOD + $tags);
+        self::assertSame('1 500,00', $this->totalsRow($any, 'Итого по выбранным')['revenue']);
+        self::assertCount(1, $any->filter('#me-tags-mode option[value="any"][selected]'));
+
+        $all = $client->request('GET', self::URL, self::PERIOD + $tags + ['tags_mode' => 'all']);
+        self::assertSame('1 000,00', $this->totalsRow($all, 'Итого по выбранным')['revenue']);
+        self::assertCount(1, $all->filter('[data-economics-table] tbody tr:not(.me-totals)'));
+        self::assertCount(1, $all->filter('#me-tags-mode option[value="all"][selected]'));
+
+        // Чужой тег в фильтре ничего не открывает.
+        $foreign = $client->request('GET', self::URL, self::PERIOD + ['tags' => [self::TAG_FOREIGN]]);
+        self::assertSame('0,00', $this->totalsRow($foreign, 'Итого по выбранным')['revenue']);
+    }
+
+    public function testXlsxHasCategoryAndTagsAfterChannel(): void
+    {
+        static::createClient();
+        $this->seed();
+        $container = static::getContainer();
+        $report = $container->get(SkuEconomicsReportBuilder::class)->build(self::COMPANY_ID, new SkuEconomicsFilter(
+            new \DateTimeImmutable(self::PERIOD['from']), new \DateTimeImmutable(self::PERIOD['to']), search: 'OZ-1', allocated: false,
+        ));
+        $rows = $this->readXlsx($container->get(SkuEconomicsXlsxExporter::class)->writeFile($report, false));
+
+        self::assertSame(['SKU', 'Название', 'ABC оборот', 'Канал', 'Категория', 'Теги'], \array_slice($rows[1], 0, 6));
+        self::assertSame(['OZ-1', 'Платье Ozon', 'A', 'Ozon', 'Платья', 'Акция, Лето'], \array_slice($rows[2], 0, 6));
+        self::assertSame(['Итого', '', '', '', '', ''], \array_slice($rows[3], 0, 6));
+    }
 
     public function testGroupsByCategoryAndTotalsMatchSkuMode(): void
     {
@@ -107,7 +182,7 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         self::assertSame('B', $search->rows[0]->abcRevenue->value);
         self::assertNull($search->rows[0]->abcProfit);
 
-        $category = $builder->build(self::COMPANY_ID, new SkuEconomicsFilter($from, $to, category: 'none'));
+        $category = $builder->build(self::COMPANY_ID, new SkuEconomicsFilter($from, $to, categories: ['none']));
         self::assertSame('A', $category->rows[0]->abcRevenue->value);
     }
 
@@ -235,6 +310,14 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
             "UPDATE marketplace_listings SET category_id = ?, category_source = 'manual' WHERE id IN (?, ?)",
             [$dresses->getId(), $ozon->getId(), $wb->getId()],
         );
+        // Теги: «Лето» — OZ-1 и OZ-2, «Акция» — OZ-1; чужой тег на OZ-1 не должен попасть в отчёт.
+        foreach ([[self::TAG_SUMMER, self::COMPANY_ID, 'Лето'], [self::TAG_SALE, self::COMPANY_ID, 'Акция'], [self::TAG_FOREIGN, self::OTHER_COMPANY_ID, 'Чужой']] as [$tagId, $tagCompany, $tagName]) {
+            $em->persist(MarketplaceListingTagBuilder::aTag()->withId($tagId)->forCompanyId($tagCompany)->withName($tagName)->build());
+        }
+        $em->flush();
+        foreach ([[$ozon, self::TAG_SUMMER, self::COMPANY_ID], [$plain, self::TAG_SUMMER, self::COMPANY_ID], [$ozon, self::TAG_SALE, self::COMPANY_ID], [$ozon, self::TAG_FOREIGN, self::OTHER_COMPANY_ID]] as [$listing, $tagId, $tagCompany]) {
+            $db->insert('marketplace_listing_tag_assignments', ['listing_id' => $listing->getId(), 'tag_id' => $tagId, 'company_id' => $tagCompany, 'created_at' => '2026-11-10 00:00:00']);
+        }
 
         $this->line('ozon', $ozon->getId(), 'sale', 'revenue', 100000, 1);
         $this->line('ozon', $ozon->getId(), 'commission', 'md1', -10000);
@@ -289,6 +372,14 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         });
 
         return $values;
+    }
+
+    private function skuRow(Crawler $crawler, string $sku): Crawler
+    {
+        $row = $crawler->filter('[data-economics-table] tbody tr:not(.me-totals)')->reduce(static fn (Crawler $r): bool => str_contains($r->filter('td')->first()->text(), $sku));
+        self::assertCount(1, $row, $sku);
+
+        return $row;
     }
 
     private function cell(Crawler $row, string $column): string

@@ -56,7 +56,9 @@ final class SkuEconomicsController extends AbstractController
             'desc' => 'asc' !== $query->get('dir'),
             'allocated' => '0' !== $query->get('alloc'),
             'allTags' => $this->tags->list($companyId),
-            'category' => (string) $query->get('category', ''),
+            // `category[]` — несколько; старая ссылка `?category=<uuid>` — скаляр.
+            'categories' => array_values(array_filter((array) ($query->all()['category'] ?? []), static fn (mixed $v): bool => \is_string($v) && '' !== $v)),
+            'tagsMatchAll' => 'all' === $query->get('tags_mode'),
             'byCategory' => 'category' === $query->get('group'),
             'allCategories' => $this->categories->list($companyId),
             'report' => null,
@@ -72,7 +74,7 @@ final class SkuEconomicsController extends AbstractController
             $filter = new SkuEconomicsFilter(
                 $this->date($from), $this->date($to), '' === $view['connection'] ? null : $view['connection'],
                 $view['tagIds'], $view['search'], $view['sort'], $view['desc'], '' === $view['channel'] ? null : $view['channel'], $view['allocated'],
-                '' === $view['category'] ? null : $view['category'], $view['byCategory'],
+                $view['categories'], $view['byCategory'], $view['tagsMatchAll'],
             );
             $report = $this->reports->build($companyId, $filter);
             if ('xlsx' === $query->get('format')) {
