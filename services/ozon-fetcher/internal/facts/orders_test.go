@@ -23,11 +23,11 @@ func TestSplitOrdersOneRecordPerPosting(t *testing.T) {
 		require.Len(t, records, 2)
 		assert.Equal(t, "ozon:orders:0110-1", records[0].SourceKey)
 		assert.JSONEq(t, `{"posting_number":"0110-1","status":"delivered","created_at":"2026-11-01T09:00:00Z",
-			"products":[{"sku":11,"offer_id":"A-1","quantity":2,"price":"1990.0000"}]}`, string(records[0].Payload),
+			"products":[{"sku":11,"offer_id":"A-1","quantity":2,"price":"1990.0000","currency_code":"RUB"}]}`, string(records[0].Payload),
 			"только статус, дата и товары; типы — как в источнике")
 		assert.Equal(t, "ozon:orders:0110-2", records[1].SourceKey)
 		assert.JSONEq(t, `{"posting_number":"0110-2","status":"cancelled","created_at":"2026-11-01T10:00:00Z",
-			"products":[{"sku":12,"offer_id":"B","quantity":1,"price":null}]}`, string(records[1].Payload), "товар без цены — null")
+			"products":[{"sku":12,"offer_id":"B","quantity":1,"price":null,"currency_code":null}]}`, string(records[1].Payload), "товар без цены — null")
 	}
 }
 
@@ -64,6 +64,7 @@ func TestSplitOrdersPageShapes(t *testing.T) {
 		"номер с пробелом":      `{"postings":[{"posting_number":"a b"}]}`,
 		"номер числом":          `{"postings":[{"posting_number":1}]}`,
 		"товары не массив":      `{"postings":[{"posting_number":"P1","products":{}}]}`,
+		"номер повторяется":     `{"postings":[{"posting_number":"P1","status":"a"},{"posting_number":"P1","status":"b"}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Split(ResourceOrdersFBO, []byte(page))

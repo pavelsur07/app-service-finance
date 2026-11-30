@@ -97,7 +97,7 @@ Raw этого ресурса — байты файла отчёта, не JSON.
 - **Персональные данные:** `addressee`, `customer`, `legal_info` не запрашиваются.
 - **Факты** (`source-fact-envelope` v1.7.0): запись = отправление, ключ `ozon:orders:{posting_number}`,
   `payload` — `posting_number`, `status`, `created_at` и `products[]` с `sku`, `offer_id`, `quantity`,
-  `price` (цена позиции строкой, `"1990.0000"`; нет — `null`). Остальное не публикуется: `substatus`
+  `price` (цена позиции строкой, `"1990.0000"`; нет — `null`) и `currency_code`. Повтор номера на странице — ошибка. Остальное не публикуется: `substatus`
   и `analytics_data` меняются без смены статуса и меняли бы хеш записи при каждом перечитывании дня.
 - **Включение:** ресурсы выдаются кабинетам по списку компаний в Symfony
   (`ozon_fetcher.orders_companies`, `site/config/services.yaml`): `[]` — никому, `['*']` — всем.
