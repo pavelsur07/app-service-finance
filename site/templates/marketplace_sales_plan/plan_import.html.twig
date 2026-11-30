@@ -2,7 +2,6 @@
 
 {% block tab_content %}
     {% set limit = 200 %}
-    {% set kinds = {new: 'Новых дней', changed: 'Изменённых', deleted: 'Удаляемых'} %}
     <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
         <h3 class="mb-0 me-auto">Загрузка плана из файла</h3>
         <span class="text-secondary small">{{ fileName }} · строк с продажами: {{ rowsCount|vf_number }}</span>
@@ -33,7 +32,7 @@
         <input type="hidden" name="fingerprint" value="{{ result.fingerprint }}">
         <input type="hidden" name="month" value="{{ month }}">
         <div class="card-body border-bottom">
-            {% for kind, label in kinds %}
+            {% for kind, label in constant('App\\MarketplaceSalesPlan\\Application\\DTO\\SalesPlanImportResult::KINDS') %}
                 <span class="me-3">{{ label }}: <strong data-import-count="{{ kind }}">{{ result.count(kind) }}</strong></span>
             {% endfor %}
             <span class="text-secondary">Без изменений: {{ result.unchanged|vf_number }}</span>

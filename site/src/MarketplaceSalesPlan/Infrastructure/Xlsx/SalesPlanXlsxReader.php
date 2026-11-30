@@ -6,6 +6,7 @@ namespace App\MarketplaceSalesPlan\Infrastructure\Xlsx;
 
 use App\MarketplaceSalesPlan\Application\DTO\SalesPlanFileRow;
 use App\MarketplaceSalesPlan\Exception\InvalidSalesPlanException;
+use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Exception\OpenSpoutException;
 use OpenSpout\Reader\XLSX\Options;
 use OpenSpout\Reader\XLSX\Reader;
@@ -59,7 +60,8 @@ final readonly class SalesPlanXlsxReader
         $result = [];
 
         foreach ($rows as $number => $row) {
-            $values = array_map(self::text(...), $row->toArray());
+            // У формулы берём вычисленное Excel значение: getValue() отдал бы её текст «=…».
+            $values = array_map(static fn (Cell $cell): string => self::text($cell instanceof Cell\FormulaCell ? $cell->getComputedValue() : $cell->getValue()), $row->getCells());
 
             if (null === $columns) {
                 $columns = self::columns($values);

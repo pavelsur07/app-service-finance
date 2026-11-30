@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\MarketplaceSalesPlan\Domain;
 
 /**
- * Листинг для строки факта: SKU маркетплейса уже найден, остаётся размер. Пустой размер (Ozon) — первый
- * листинг SKU; иначе листинг того же размера (кириллические двойники — латиница, как
+ * Листинг для строки факта: SKU маркетплейса уже найден, остаётся размер. Пустой размер (Ozon) — листинг
+ * SKU с наименьшим id, как канон (`MarketplaceOzon\Application\Action\TranslateOzonDayAction`); иначе листинг того же размера (кириллические двойники — латиница, как
  * `MarketplaceWb\Application\Action\TranslateWbDayAction`); не нашёлся, но листинг у карточки один — он.
  */
 final class ListingMatcher
@@ -20,7 +20,7 @@ final class ListingMatcher
             return null;
         }
         if ('' === trim($size)) {
-            return $found[0]['id'];
+            return min(array_column($found, 'id'));
         }
         foreach ($found as $listing) {
             if (self::normalize($listing['size']) === self::normalize($size)) {

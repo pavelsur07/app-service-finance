@@ -105,6 +105,27 @@ final class SalesPlanFileRoundTripTest extends TestCase
         self::assertSame('12345678.91', $rows[1]->unitCost);
     }
 
+    public function testFormulaCellsAreReadByComputedValue(): void
+    {
+        $writer = new Writer();
+        $writer->openToFile($this->path);
+        $writer->addRow(Row::fromValues(['ID листинга', 'Дата', 'Продажи, шт', 'Средний чек до СПП, ₽', 'Себестоимость ед., ₽']));
+        $writer->addRow(new Row([Cell::fromValue(self::LISTING), Cell::fromValue('2026-12-01'), new Cell\FormulaCell('=1+2', null), new Cell\FormulaCell('=ROUND(99.995,2)', null), Cell::fromValue(0)]));
+        $writer->close();
+        // Excel хранит рядом с формулой вычисленное значение <v>; OpenSpout пишет только <f> — дописываем как Excel.
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($this->path));
+        $xml = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $xml = str_replace(['<f>1+2</f></c>', '<f>ROUND(99.995,2)</f></c>'], ['<f>1+2</f><v>3</v></c>', '<f>ROUND(99.995,2)</f><v>100</v></c>'], $xml, $count);
+        self::assertSame(2, $count);
+        $zip->addFromString('xl/worksheets/sheet1.xml', $xml);
+        $zip->close();
+
+        $rows = (new SalesPlanXlsxReader())->read($this->path);
+
+        self::assertSame(['3', '100'], [$rows[0]->qty, $rows[0]->check], 'значение формулы, не её текст');
+    }
+
     public function testMissingColumnIsRejected(): void
     {
         $writer = new Writer();

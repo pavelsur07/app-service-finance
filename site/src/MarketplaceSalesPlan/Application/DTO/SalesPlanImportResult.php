@@ -11,7 +11,8 @@ namespace App\MarketplaceSalesPlan\Application\DTO;
  */
 final readonly class SalesPlanImportResult
 {
-    public const array KINDS = ['new', 'changed', 'deleted'];
+    /** Вид изменения → подпись счётчика в предпросмотре. */
+    public const array KINDS = ['new' => 'Новых дней', 'changed' => 'Изменённых', 'deleted' => 'Удаляемых'];
 
     /**
      * @param list<array{row: int, listingId: string, name: string, date: string, qty: int, amountMinor: int, costMinor: int, kind: string, oldQty: ?int, oldAmountMinor: ?int, oldCostMinor: ?int}> $changes

@@ -92,8 +92,16 @@ final readonly class SalesPlanFactBuilder
             }
         }
         $factSince = $this->factSince($companyId, $filter);
-        // Строка «Динамики» складывает все маркетплейсы фильтра: факт полон с самого позднего начала.
-        $factStart = max([$from, ...array_map(static fn (?string $date): string => $date ?? '9999-12-31', array_values($factSince))]);
+        // Строка «Динамики» складывает все маркетплейсы фильтра: факт полон с самого позднего начала. Маркетплейс
+        // без факта вовсе мешает, только если в выборке есть его план (у компании без WB провалы Ozon видны).
+        $planChannels = [];
+        foreach ($planIds as $id) {
+            $planChannels[$meta[$id]->marketplace] = true;
+        }
+        $factStart = $from;
+        foreach ($factSince as $channel => $since) {
+            $factStart = max($factStart, $since ?? (isset($planChannels[$channel]) ? '9999-12-31' : $from));
+        }
 
         $rows = 'listings' === $filter->view
             ? $this->listingRows($filter, $byListing, $meta, $planTotals, $withoutCost, CohortMaturity::isOpen($filter->to, $today), $factSince)

@@ -73,7 +73,7 @@ final class SalesPlanFillController extends AbstractController
                 ?? throw new InvalidSalesPlanException('Себестоимость — число от 0 до 10 млн ₽ или пусто (цена листинга).'));
 
             $cells = ($this->fill)(new FillSalesPlanMonthCommand($companyId, $listingIds, $filter->month, (int) $qty, $check, $cost));
-            $this->addFlash('success', sprintf('План на %s записан: листингов %d, дней с изменением %d.', $filter->monthLabel(), \count(array_unique($listingIds)), $cells));
+            $this->addFlash('success', sprintf('План на %s записан: листингов %d, записей «листинг × день» %d.', $filter->monthLabel(), \count(array_unique($listingIds)), $cells));
         } catch (InvalidSalesPlanException $e) {
             $this->addFlash('danger', $e->getMessage());
         }

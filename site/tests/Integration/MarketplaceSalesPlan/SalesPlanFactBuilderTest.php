@@ -132,6 +132,18 @@ final class SalesPlanFactBuilderTest extends IntegrationTestCase
         self::assertSame([self::L4], array_map(static fn (SalesPlanFactRow $r): ?string => $r->listingId, $search->rows));
     }
 
+    public function testChannelWithoutFactSourceCountsOnlyWhenItHasPlan(): void
+    {
+        $onlyOzon = [new OrdersCoverage('ozon', '2026-11-01', '2026-12-20', new \DateTimeImmutable('2026-12-20 09:00'))];
+
+        $ozonPlan = $this->report('2026-11-30', '2026-12-06', 'day', 'dynamics', ['q' => '1001'], coverage: $onlyOzon);
+        self::assertSame(['ozon' => '2026-11-01', 'wildberries' => null], $ozonPlan->factSince);
+        self::assertFalse($ozonPlan->rows[0]->beforeFact, 'плана WB в выборке нет — отсутствие факта WB не делает строки неполными');
+
+        $withWbPlan = $this->report('2026-11-30', '2026-12-06', 'day', coverage: $onlyOzon);
+        self::assertTrue($withWbPlan->rows[0]->beforeFact, 'план WB есть, а факта WB нет — строка неполная');
+    }
+
     public function testMaturingDaysAndPlanToDate(): void
     {
         $closed = $this->report('2026-12-01', '2026-12-31', 'day', 'dynamics', [], '2027-01-10');
@@ -154,12 +166,13 @@ final class SalesPlanFactBuilderTest extends IntegrationTestCase
 
     /**
      * @param array<string, mixed> $query
+     * @param list<OrdersCoverage>|null $coverage
      */
-    private function report(string $from, string $to, string $step, string $view = 'dynamics', array $query = [], string $today = '2026-12-20'): SalesPlanFactReport
+    private function report(string $from, string $to, string $step, string $view = 'dynamics', array $query = [], string $today = '2026-12-20', ?array $coverage = null): SalesPlanFactReport
     {
         $c = self::getContainer();
         $clock = new MockClock($today.' 10:00:00');
-        $builder = new SalesPlanFactBuilder($c->get(MarketplaceFacade::class), $c->get(ListingTagFacade::class), new SalesPlanQuery($this->connection), self::orders(), $clock);
+        $builder = new SalesPlanFactBuilder($c->get(MarketplaceFacade::class), $c->get(ListingTagFacade::class), new SalesPlanQuery($this->connection), self::orders($coverage), $clock);
 
         return $builder->build(self::COMPANY, SalesPlanFactFilter::fromQuery(['from' => $from, 'to' => $to, 'step' => $step, 'view' => $view] + $query, $clock->now()));
     }
@@ -209,10 +222,19 @@ final class SalesPlanFactBuilderTest extends IntegrationTestCase
 
     /**
      * Когорты Stage 4 без перевода фактов: фильтр периода и канала — как у настоящего Facade.
+     *
+     * @param list<OrdersCoverage>|null $coverage
      */
-    private static function orders(): MarketplaceOrdersFacadeInterface
+    private static function orders(?array $coverage = null): MarketplaceOrdersFacadeInterface
     {
-        return new class implements MarketplaceOrdersFacadeInterface {
+        return new class($coverage) implements MarketplaceOrdersFacadeInterface {
+            /**
+             * @param list<OrdersCoverage>|null $coverage
+             */
+            public function __construct(private readonly ?array $coverage)
+            {
+            }
+
             public function cohortRows(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?string $channel = null): array
             {
                 $rows = [
@@ -230,7 +252,7 @@ final class SalesPlanFactBuilderTest extends IntegrationTestCase
 
             public function coverage(string $companyId): array
             {
-                return [
+                return $this->coverage ?? [
                     new OrdersCoverage('ozon', '2026-11-01', '2026-12-20', new \DateTimeImmutable('2026-12-20 09:00')),
                     new OrdersCoverage('wildberries', '2026-11-15', '2026-12-20', new \DateTimeImmutable('2026-12-20 09:00')),
                 ];

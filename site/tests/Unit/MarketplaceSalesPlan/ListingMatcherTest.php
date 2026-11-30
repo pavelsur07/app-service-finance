@@ -25,8 +25,8 @@ final class ListingMatcherTest extends TestCase
         self::assertNull(ListingMatcher::match([], 'M'));
     }
 
-    public function testEmptySizeTakesFirstListing(): void
+    public function testEmptySizeTakesSmallestIdLikeCanon(): void
     {
-        self::assertSame('a', ListingMatcher::match([['id' => 'a', 'size' => ''], ['id' => 'b', 'size' => 'M']], ''));
+        self::assertSame('a', ListingMatcher::match([['id' => 'b', 'size' => 'M'], ['id' => 'a', 'size' => '']], ''), 'порядок ответа не важен — как TranslateOzonDayAction, по id');
     }
 }

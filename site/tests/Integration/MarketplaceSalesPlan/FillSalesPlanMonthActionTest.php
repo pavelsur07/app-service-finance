@@ -10,6 +10,8 @@ use App\MarketplaceSalesPlan\Application\FillSalesPlanMonthAction;
 use App\MarketplaceSalesPlan\Application\Service\SalesPlanWriter;
 use App\MarketplaceSalesPlan\Exception\InvalidSalesPlanException;
 use App\Tests\Support\Kernel\IntegrationTestCase;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception as DbalException;
 use Symfony\Component\Clock\MockClock;
 
 final class FillSalesPlanMonthActionTest extends IntegrationTestCase
@@ -85,6 +87,38 @@ final class FillSalesPlanMonthActionTest extends IntegrationTestCase
         $this->expectExceptionMessage('Средний чек');
 
         $this->action()(new FillSalesPlanMonthCommand(self::COMPANY_ID, [self::L_OZON], '2026-12', 31, -1, 0));
+    }
+
+    public function testConcurrentWriteOfSameCompanyWaitsForLock(): void
+    {
+        $other = DriverManager::getConnection($this->connection->getParams());
+        $other->beginTransaction();
+        $other->executeStatement('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', ['msp_plan:'.self::COMPANY_ID]);
+        $command = new FillSalesPlanMonthCommand(self::COMPANY_ID, [self::L_WB], '2026-12', 31, 100_000, 0);
+
+        try {
+            $this->connection->beginTransaction();
+            $this->connection->executeStatement("SET LOCAL lock_timeout = '200ms'");
+            try {
+                $this->action()($command);
+                self::fail('запись плана должна ждать запись той же компании в другой транзакции');
+            } catch (DbalException) {
+            } finally {
+                $this->connection->rollBack();
+            }
+        } finally {
+            $other->rollBack();
+            $other->close();
+        }
+
+        self::assertSame(31, $this->action()($command), 'после снятия блокировки пачка записывается целиком');
+    }
+
+    public function testForgedListingIdIsUserErrorNot500(): void
+    {
+        $this->expectException(InvalidSalesPlanException::class);
+
+        $this->action()(new FillSalesPlanMonthCommand(self::COMPANY_ID, [self::L_OZON, 'abc'], '2026-12', 31, 100, 0));
     }
 
     public function testUnitCostDefaultsToListingCostPriceOnFirstDayOfMonth(): void

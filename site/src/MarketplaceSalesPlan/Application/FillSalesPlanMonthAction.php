@@ -42,7 +42,11 @@ final class FillSalesPlanMonthAction
         if ([] === $command->listingIds || \count($command->listingIds) > self::MAX_LISTINGS) {
             throw new InvalidSalesPlanException(sprintf('Выберите от 1 до %d листингов.', self::MAX_LISTINGS));
         }
-        Assert::allUuid($command->listingIds);
+        foreach ($command->listingIds as $listingId) {
+            if (1 !== preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $listingId)) {
+                throw new InvalidSalesPlanException('Листинг не найден в компании или не на Ozon/WB. План не записан.');
+            }
+        }
         if ($command->salesQty < 0 || $command->salesQty > SalesPlanCell::MAX_QTY) {
             throw new InvalidSalesPlanException('Продажи за месяц — целое число от 0.');
         }

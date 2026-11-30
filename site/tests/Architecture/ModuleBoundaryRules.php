@@ -419,10 +419,6 @@ final class ModuleBoundaryRules
             );
     }
 
-    /**
-     * `MarketplaceFunnel` — таблица воронки продаж: факты берёт только из фасада `MarketplaceRawFacts`;
-     * переводчики денег, канон, легаси и учёт ему недоступны.
-     */
     public function test_marketplace_sales_plan_reads_only_facades(): Rule
     {
         return PHPat::rule()
@@ -476,6 +472,10 @@ final class ModuleBoundaryRules
             ->because('заказы и продажи по дню заказа берутся только из фактов MarketplaceRawFacts; канон денег, легаси-заказы Ingestion и потребители (план продаж) — не источник.');
     }
 
+    /**
+     * `MarketplaceFunnel` — таблица воронки продаж: факты берёт только из фасада `MarketplaceRawFacts`;
+     * переводчики денег, канон, легаси и учёт ему недоступны.
+     */
     public function test_marketplace_funnel_stays_out_of_money_and_legacy(): Rule
     {
         return PHPat::rule()

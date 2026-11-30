@@ -1,53 +1,7 @@
 {% extends 'marketplace_sales_plan/_layout.html.twig' %}
 
-{% macro money(value) -%}
-    {%- if value is null -%}—{%- else -%}{{ value|vf_minor(2)|vf_amount(0) }}{%- endif -%}
-{%- endmacro %}
-
-{% macro count(value) -%}
-    {%- if value is null -%}—{%- else -%}{{ value|vf_number }}{%- endif -%}
-{%- endmacro %}
-
-{# Процент выполнения: провал (< 90 %) подсвечивается только у закрытой строки с фактом. #}
-{% macro pct(value, col, highlight) -%}
-    {%- set failed = highlight and value is not null and value < 90 -%}
-    <td class="text-end{{ failed ? ' text-danger fw-semibold' : '' }}" data-col="{{ col }}">{% if value is null %}—{% else %}{{ value|vf_number(1) }}{% endif %}</td>
-{%- endmacro %}
-
-{# Ячейки план-факта строки или итога; highlight — можно ли красить провал. #}
-{% macro figures(cell, highlight) -%}
-    {%- import _self as ui -%}
-    <td class="text-end" data-col="plan-qty">{{ cell.plan.qty|vf_number }}</td>
-    <td class="text-end" data-col="fact-qty">{{ cell.fact.qty|vf_number }}</td>
-    <td class="text-end" data-col="qty-dev">{{ cell.qtyDeviation|vf_number }}</td>
-    {{ ui.pct(cell.qtyCompletion, 'qty-pct', highlight) }}
-    <td class="text-end" data-col="plan-amount">{{ ui.money(cell.plan.amountMinor) }}</td>
-    <td class="text-end" data-col="fact-amount">{{ ui.money(cell.fact.amountMinor) }}</td>
-    <td class="text-end" data-col="amount-dev">{{ ui.money(cell.amountDeviation) }}</td>
-    {{ ui.pct(cell.amountCompletion, 'amount-pct', highlight) }}
-    <td class="text-end" data-col="plan-check">{{ ui.money(cell.plan.averageCheckMinor) }}</td>
-    <td class="text-end" data-col="fact-check">{{ ui.money(cell.fact.averageCheckMinor) }}</td>
-    <td class="text-end" data-col="plan-gross">{{ ui.money(cell.plan.grossProfitMinor) }}</td>
-    <td class="text-end" data-col="fact-gross">{{ ui.money(cell.fact.grossProfitMinor) }}</td>
-    <td class="text-end" data-col="gross-dev">{{ ui.money(cell.grossProfitDeviation) }}</td>
-    <td class="text-end text-secondary" data-col="ordered">{{ ui.count(cell.orderedQty) }}</td>
-    <td class="text-end text-secondary" data-col="in-transit">{{ ui.count(cell.inTransitQty) }}</td>
-    <td class="text-end text-secondary" data-col="cancelled">{{ ui.count(cell.cancelledQty) }}</td>
-{%- endmacro %}
-
-{% macro sortable(label, title, key, filter) -%}
-    {%- set dir = filter.sort == key and filter.dir == 'desc' ? 'asc' : 'desc' -%}
-    <th scope="col" class="text-end" title="{{ title }}"{% if filter.sort == key %} aria-sort="{{ filter.dir == 'asc' ? 'ascending' : 'descending' }}"{% endif %}>
-        {%- if filter.view == 'listings' -%}
-            <a href="{{ path('marketplace_sales_plan_report', filter.toQuery({sort: key, dir: dir})) }}">{{ label }}</a>
-        {%- else -%}
-            {{ label }}
-        {%- endif -%}
-    </th>
-{%- endmacro %}
-
 {% block tab_content %}
-    {% import _self as ui %}
+    {% import 'marketplace_sales_plan/_macros.html.twig' as ui %}
     {% set channels = constant('App\\MarketplaceSalesPlan\\Application\\DTO\\SalesPlanPageFilter::CHANNELS') %}
     {% set query = filter.toQuery %}
     {% set from = filter.from|date('Y-m-d') %}
