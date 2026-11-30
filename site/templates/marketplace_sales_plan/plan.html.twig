@@ -1,0 +1,124 @@
+{% extends 'marketplace_sales_plan/_layout.html.twig' %}
+
+{% block tab_content %}
+    {% import 'marketplace_sales_plan/_macros.html.twig' as ui %}
+    {% set can_write = is_granted(constant('App\\Company\\Security\\ModuleAccess::MARKETPLACE_WRITE')) %}
+    {% set channels = constant('App\\MarketplaceSalesPlan\\Application\\DTO\\SalesPlanPageFilter::CHANNELS') %}
+    {% set query = filter.toQuery %}
+
+    <div class="card mb-3">
+        <form method="get" class="card-body row g-3 align-items-end">
+            <div class="col-12 col-sm-6 col-lg-auto">
+                <label class="form-label" for="msp-month">Месяц</label>
+                <input class="form-control" id="msp-month" type="month" name="month" required value="{{ filter.month }}">
+            </div>
+            <div class="col-12 col-sm-6 col-lg-auto">
+                <label class="form-label" for="msp-channel">Маркетплейс</label>
+                <select class="form-select" id="msp-channel" name="channel">
+                    <option value="">Все</option>
+                    {% for value, label in channels %}
+                        <option value="{{ value }}" {{ value == filter.channel ? 'selected' }}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-sm-6 col-lg-auto">
+                <label class="form-label" for="msp-q">Поиск</label>
+                <input class="form-control" id="msp-q" type="search" name="q" value="{{ filter.search }}" placeholder="SKU, артикул, название">
+            </div>
+            {% if tags is not empty %}
+                <div class="col-12 col-sm-6 col-lg-auto">
+                    <label class="form-label" for="msp-tags">Теги</label>
+                    <select class="form-select" id="msp-tags" name="tags[]" multiple size="1">
+                        {% for tag in tags %}
+                            <option value="{{ tag.id }}" {{ tag.id in filter.tagIds ? 'selected' }}>{{ tag.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            {% endif %}
+            <div class="col-12 col-lg-auto d-flex flex-wrap gap-2">
+                <button class="btn btn-primary">Показать</button>
+                {% if not error %}
+                    <a class="btn" href="{{ path('marketplace_sales_plan_file_export', query) }}">Скачать план</a>
+                    {% if can_write %}
+                        <button type="button" class="btn" data-bs-toggle="modal" data-bs-target="#salesPlanFillModal">Заполнить месяц</button>
+                        <button type="button" class="btn" data-bs-toggle="modal" data-bs-target="#salesPlanFileModal">Загрузить план</button>
+                    {% endif %}
+                {% endif %}
+            </div>
+        </form>
+    </div>
+
+    {% if error %}
+        <div class="mb-3">
+            <div class="alert alert-danger" role="alert"><div class="d-block"><p class="mb-0">{{ error }}</p></div></div>
+        </div>
+    {% else %}
+        <p class="text-secondary small mb-3">
+            План — продажи (выкупы) по дню заказа. Средний чек — до СПП. Валовая прибыль — продажи минус себестоимость единицы × шт.
+            По дням план правится через «Скачать план» → «Загрузить план».
+        </p>
+        <section class="card mb-3 me-table-card" data-economics-table>
+            <div class="me-table-scroll" data-economics-scroll tabindex="0" role="region" aria-label="План продаж за месяц">
+            <table class="table table-vcenter card-table me-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Товар</th>
+                        <th scope="col" class="text-end">Продажи, шт</th>
+                        <th scope="col" class="text-end">Средний чек, ₽</th>
+                        <th scope="col" class="text-end">Продажи, ₽</th>
+                        <th scope="col" class="text-end">Себестоимость ед., ₽</th>
+                        <th scope="col" class="text-end">Валовая прибыль, ₽</th>
+                        <th scope="col" class="text-end">Дней в плане</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in pager.currentPageResults %}
+                        <tr data-plan-row="{{ row.listingId }}">
+                            <td>
+                                {% if can_write %}<input class="form-check-input me-1" type="checkbox" name="listingIds[]" value="{{ row.listingId }}" form="msp-fill-form" aria-label="Отметить {{ row.supplierSku ?? row.sku }}">{% endif %}
+                                <span class="badge bg-secondary-lt">{{ channels[row.channel] }}</span>
+                                {{ row.supplierSku ?? row.sku }}{% if row.size %} · {{ row.size }}{% endif %}
+                                {% if not row.isActive %}<span class="badge bg-warning-lt">архив</span>{% endif %}
+                                <p class="text-secondary small mb-0">SKU {{ row.sku }}{% if row.name %} · {{ row.name }}{% endif %}</p>
+                            </td>
+                            {% if row.plan.qty == 0 %}
+                                {% for col in ['qty', 'check', 'amount', 'unit-cost', 'gross', 'days'] %}
+                                    <td class="text-end text-secondary" data-col="{{ col }}">—</td>
+                                {% endfor %}
+                            {% else %}
+                                <td class="text-end" data-col="qty">{{ row.plan.qty|vf_number }}</td>
+                                <td class="text-end" data-col="check">{{ ui.money(row.plan.averageCheckMinor, 2) }}</td>
+                                <td class="text-end" data-col="amount">{{ ui.money(row.plan.amountMinor, 2) }}</td>
+                                <td class="text-end" data-col="unit-cost">{{ ui.money(row.plan.unitCostMinor, 2) }}</td>
+                                <td class="text-end" data-col="gross">{{ ui.money(row.plan.grossProfitMinor, 2) }}</td>
+                                <td class="text-end" data-col="days">{{ row.days }}</td>
+                            {% endif %}
+                        </tr>
+                    {% else %}
+                        <tr>
+                            <td class="text-center text-secondary py-5" colspan="7">Нет листингов Ozon и Wildberries под фильтр.</td>
+                        </tr>
+                    {% endfor %}
+                    <tr class="me-totals" data-plan-total>
+                        <td class="fw-semibold">Итого{% if rowsCount > 0 %} · листингов {{ rowsCount|vf_number }}{% endif %}</td>
+                        <td class="text-end" data-col="qty">{{ total.qty|vf_number }}</td>
+                        <td class="text-end" data-col="check">{{ ui.money(total.averageCheckMinor, 2) }}</td>
+                        <td class="text-end" data-col="amount">{{ ui.money(total.amountMinor, 2) }}</td>
+                        <td class="text-end" data-col="unit-cost">{{ ui.money(total.unitCostMinor, 2) }}</td>
+                        <td class="text-end" data-col="gross">{{ ui.money(total.grossProfitMinor, 2) }}</td>
+                        <td></td>
+                    </tr>
+                </tbody>
+            </table>
+            </div>
+        </section>
+        <div class="card card-body mt-3">
+            {% include 'partials/_pagination.html.twig' with {pager: pager} only %}
+        </div>
+
+        {% if can_write %}
+            {% include 'marketplace_sales_plan/_modal_fill.html.twig' with {filter: filter} only %}
+            {% include 'marketplace_sales_plan/_modal_file.html.twig' with {filter: filter} only %}
+        {% endif %}
+    {% endif %}
+{% endblock %}

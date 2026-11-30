@@ -185,6 +185,12 @@ marketplace_funnel_controllers:
         namespace: App\MarketplaceFunnel\Controller
     type: attribute
 
+marketplace_sales_plan_controllers:
+    resource:
+        path: ../src/MarketplaceSalesPlan/Controller/
+        namespace: App\MarketplaceSalesPlan\Controller
+    type: attribute
+
 marketplace_quality_controllers:
     resource:
         path: ../src/MarketplaceQuality/Controller/

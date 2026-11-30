@@ -1,0 +1,76 @@
+{% extends 'marketplace_sales_plan/_layout.html.twig' %}
+
+{% block tab_content %}
+    {% set limit = 200 %}
+    <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
+        <h3 class="mb-0 me-auto">Загрузка плана из файла</h3>
+        <span class="text-secondary small">{{ fileName }} · строк с продажами: {{ rowsCount|vf_number }}</span>
+    </div>
+
+    {% if result.errors is not empty %}
+        <div class="card mb-3 border-danger" data-import-errors>
+            <div class="card-header">
+                <h4 class="card-title text-danger mb-0">Строки с ошибками не применятся: {{ result.errors|length|vf_number }}</h4>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm card-table mb-0">
+                    <thead><tr><th class="w-1">Строка</th><th>Ошибка</th></tr></thead>
+                    <tbody>
+                    {% for error in result.errors|slice(0, limit) %}
+                        <tr><td class="text-secondary">{{ error.row }}</td><td>{{ error.message }}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if result.errors|length > limit %}<div class="card-footer text-secondary small">Показаны первые {{ limit }}.</div>{% endif %}
+        </div>
+    {% endif %}
+
+    <form method="post" action="{{ path('marketplace_sales_plan_file_apply') }}" class="card">
+        <input type="hidden" name="_token" value="{{ csrf_token(constant('App\\MarketplaceSalesPlan\\Controller\\SalesPlanFileUploadController::CSRF_ID')) }}">
+        <input type="hidden" name="rows" value="{{ rowsJson }}">
+        <input type="hidden" name="fingerprint" value="{{ result.fingerprint }}">
+        <input type="hidden" name="month" value="{{ month }}">
+        <div class="card-body border-bottom">
+            {% for kind, label in constant('App\\MarketplaceSalesPlan\\Application\\DTO\\SalesPlanImportResult::KINDS') %}
+                <span class="me-3">{{ label }}: <strong data-import-count="{{ kind }}">{{ result.count(kind) }}</strong></span>
+            {% endfor %}
+            <span class="text-secondary">Без изменений: {{ result.unchanged|vf_number }}</span>
+        </div>
+        {% if result.changes is not empty %}
+            <div class="table-responsive">
+                <table class="table table-sm card-table mb-0">
+                    <thead>
+                    <tr>
+                        <th class="w-1">Строка</th>
+                        <th>Товар</th>
+                        <th>Дата</th>
+                        <th class="text-end">Было, шт</th>
+                        <th class="text-end">Станет, шт</th>
+                        <th class="text-end">Продажи, ₽</th>
+                        <th class="text-end">Себестоимость, ₽</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for change in result.changes|slice(0, limit) %}
+                        <tr>
+                            <td class="text-secondary">{{ change.row }}</td>
+                            <td>{{ change.name }}</td>
+                            <td>{{ change.date|date('d.m.Y') }}</td>
+                            <td class="text-end text-secondary">{{ change.oldQty ?? '—' }}</td>
+                            <td class="text-end">{{ change.kind == 'deleted' ? 'удалить' : change.qty }}</td>
+                            <td class="text-end">{{ change.kind == 'deleted' ? '—' : change.amountMinor|vf_minor(2)|vf_amount(2) }}</td>
+                            <td class="text-end">{{ change.kind == 'deleted' ? '—' : change.costMinor|vf_minor(2)|vf_amount(2) }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if result.changes|length > limit %}<div class="card-body text-secondary small">Показаны первые {{ limit }} изменений.</div>{% endif %}
+        {% endif %}
+        <div class="card-footer d-flex gap-2">
+            <button type="submit" class="btn btn-primary" {{ result.isEmpty ? 'disabled' }}>Применить</button>
+            <a href="{{ path('marketplace_sales_plan_plan', month ? {month: month} : {}) }}" class="btn btn-link link-secondary">Отмена</a>
+        </div>
+    </form>
+{% endblock %}

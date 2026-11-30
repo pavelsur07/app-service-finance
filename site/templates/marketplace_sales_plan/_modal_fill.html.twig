@@ -1,0 +1,49 @@
+{# «Заполнить месяц» для отмеченных строк или всех листингов фильтра. Параметр: filter — SalesPlanPageFilter. #}
+<div class="modal modal-blur fade" id="salesPlanFillModal" tabindex="-1" role="dialog" aria-labelledby="salesPlanFillModalTitle">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+        <form class="modal-content" id="msp-fill-form" method="post" action="{{ path('marketplace_sales_plan_fill') }}">
+            <input type="hidden" name="_token" value="{{ csrf_token(constant('App\\MarketplaceSalesPlan\\Controller\\SalesPlanFillController::CSRF_ID')) }}">
+            {% for name, value in filter.toQuery %}
+                {% if value is iterable %}
+                    {% for item in value %}<input type="hidden" name="{{ name }}[]" value="{{ item }}">{% endfor %}
+                {% else %}
+                    <input type="hidden" name="{{ name }}" value="{{ value }}">
+                {% endif %}
+            {% endfor %}
+            <div class="modal-header">
+                <h5 class="modal-title" id="salesPlanFillModalTitle">Заполнить план на {{ filter.monthLabel }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-check">
+                        <input class="form-check-input" type="radio" name="all" value="0" checked>
+                        <span class="form-check-label">Отмеченные в таблице листинги</span>
+                    </label>
+                    <label class="form-check">
+                        <input class="form-check-input" type="radio" name="all" value="1">
+                        <span class="form-check-label">Все листинги по фильтру</span>
+                    </label>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="msp-fill-qty">Продажи за месяц, шт на листинг</label>
+                    <input class="form-control" id="msp-fill-qty" name="qty" inputmode="numeric" pattern="\d+" required>
+                    <p class="form-hint">Раскладываются по дням поровну; 0 очищает месяц.</p>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="msp-fill-check">Средний чек до СПП, ₽</label>
+                    <input class="form-control" id="msp-fill-check" name="check" inputmode="decimal" required>
+                </div>
+                <div>
+                    <label class="form-label" for="msp-fill-cost">Себестоимость единицы, ₽</label>
+                    <input class="form-control" id="msp-fill-cost" name="cost" inputmode="decimal">
+                    <p class="form-hint mb-0">Пусто — себестоимость листинга на 1-е число месяца.</p>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-link link-secondary" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-primary">Записать план</button>
+            </div>
+        </form>
+    </div>
+</div>

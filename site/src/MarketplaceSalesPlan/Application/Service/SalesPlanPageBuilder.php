@@ -1,0 +1,146 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\MarketplaceSalesPlan\Application\Service;
+
+use App\Marketplace\DTO\ListingMetaDTO;
+use App\Marketplace\DTO\ListingTagDTO;
+use App\Marketplace\Facade\ListingTagFacade;
+use App\Marketplace\Facade\MarketplaceFacade;
+use App\MarketplaceSalesPlan\Application\DTO\SalesPlanExportRow;
+use App\MarketplaceSalesPlan\Application\DTO\SalesPlanPageFilter;
+use App\MarketplaceSalesPlan\Application\DTO\SalesPlanPageRow;
+use App\MarketplaceSalesPlan\Domain\SalesFigures;
+use App\MarketplaceSalesPlan\Exception\InvalidSalesPlanException;
+use App\MarketplaceSalesPlan\Infrastructure\Query\SalesPlanQuery;
+use App\MarketplaceSalesPlan\Infrastructure\Xlsx\SalesPlanXlsxReader;
+use App\Shared\Domain\ValueObject\Money;
+
+/**
+ * Данные вкладки «План»: активные листинги Ozon и WB компании и листинги с планом на месяц (в том числе
+ * ушедшие в архив), их итоги месяца и выгрузка «листинг × день».
+ */
+final readonly class SalesPlanPageBuilder
+{
+    public function __construct(
+        private MarketplaceFacade $marketplace,
+        private ListingTagFacade $tags,
+        private SalesPlanQuery $query,
+    ) {
+    }
+
+    /**
+     * Строки фильтра: сначала листинги с планом (больше штук — выше), затем остальные по артикулу.
+     *
+     * @return list<SalesPlanPageRow>
+     */
+    public function rows(string $companyId, SalesPlanPageFilter $filter): array
+    {
+        $totals = $this->query->totalsByListing($companyId, $filter->firstDay()->format('Y-m-d'), $filter->lastDay()->format('Y-m-d'));
+        $ids = array_keys($totals);
+        foreach ($this->marketplace->getActiveListings($companyId, $filter->channel) as $listing) {
+            $ids[] = strtolower($listing->id);
+        }
+        $allowed = null;
+        if ([] !== $filter->tagIds) {
+            $allowed = array_fill_keys(array_map(strtolower(...), $this->tags->listingIdsByTags($companyId, $filter->tagIds)), true);
+        }
+        $search = mb_strtolower($filter->search);
+
+        $rows = [];
+        foreach (array_chunk(array_values(array_unique($ids)), 1000) as $chunk) {
+            foreach ($this->marketplace->getListingsMetaByIds($companyId, $chunk) as $meta) {
+                $id = strtolower($meta->id);
+                if (!isset(SalesPlanPageFilter::CHANNELS[$meta->marketplace])
+                    || (null !== $filter->channel && $meta->marketplace !== $filter->channel)
+                    || (null !== $allowed && !isset($allowed[$id]))
+                    || ('' !== $search && !self::matches($meta, $search))) {
+                    continue;
+                }
+                $total = $totals[$id] ?? null;
+                $rows[] = new SalesPlanPageRow(
+                    $id,
+                    $meta->marketplace,
+                    $meta->sku,
+                    $meta->supplierSku,
+                    $meta->size,
+                    $meta->title,
+                    $meta->isActive,
+                    new SalesFigures($total['qty'] ?? 0, $total['amountMinor'] ?? 0, $total['costMinor'] ?? 0),
+                    $total['days'] ?? 0,
+                );
+            }
+        }
+        usort($rows, static fn (SalesPlanPageRow $a, SalesPlanPageRow $b): int => [$b->plan->qty, $a->supplierSku ?? $a->sku, $a->listingId] <=> [$a->plan->qty, $b->supplierSku ?? $b->sku, $b->listingId]);
+
+        return $rows;
+    }
+
+    /**
+     * @return list<ListingTagDTO>
+     */
+    public function tags(string $companyId): array
+    {
+        return $this->tags->list($companyId);
+    }
+
+    /**
+     * Файл плана: каждый листинг фильтра × каждый день месяца. День с планом — его значения, без плана —
+     * пустые штуки и чек, себестоимость листинга на первый день месяца.
+     *
+     * @return list<SalesPlanExportRow>
+     */
+    public function exportRows(string $companyId, SalesPlanPageFilter $filter): array
+    {
+        $rows = $this->rows($companyId, $filter);
+        if (\count($rows) * $filter->days() > SalesPlanXlsxReader::MAX_ROWS) {
+            throw new InvalidSalesPlanException(sprintf('Под фильтр попадает больше %d строк «листинг × день». Сузьте фильтр и скачайте план частями.', SalesPlanXlsxReader::MAX_ROWS));
+        }
+        $ids = array_map(static fn (SalesPlanPageRow $row): string => $row->listingId, $rows);
+        $from = $filter->firstDay();
+        $cells = $this->query->cells($companyId, $ids, $from->format('Y-m-d'), $filter->lastDay()->format('Y-m-d'));
+        $costs = [];
+        foreach (array_chunk($ids, 1000) as $chunk) {
+            $costs += $this->marketplace->getCostPricesForListingsOnDate($companyId, $chunk, $from);
+        }
+
+        $result = [];
+        foreach ($rows as $row) {
+            $defaultCost = isset($costs[$row->listingId]) ? Money::fromString($costs[$row->listingId], 'RUB')->amountMinor() : null;
+            for ($day = 0; $day < $filter->days(); ++$day) {
+                $date = $from->modify(sprintf('+%d days', $day))->format('Y-m-d');
+                $cell = $cells[$date.'|'.$row->listingId] ?? null;
+                $figures = null === $cell ? null : new SalesFigures($cell['qty'], $cell['amountMinor'], $cell['costMinor']);
+                $result[] = new SalesPlanExportRow(
+                    $row->listingId,
+                    $row->channel,
+                    $row->supplierSku,
+                    $row->sku,
+                    $row->size ?? '',
+                    $row->name,
+                    $date,
+                    $figures?->qty,
+                    $figures?->averageCheckMinor(),
+                    null === $figures ? $defaultCost : $figures->unitCostMinor(),
+                );
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Поиск по SKU, артикулу и названию; `$search` — в нижнем регистре.
+     */
+    public static function matches(ListingMetaDTO $meta, string $search): bool
+    {
+        foreach ([$meta->sku, $meta->supplierSku, $meta->title] as $value) {
+            if (null !== $value && str_contains(mb_strtolower($value), $search)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

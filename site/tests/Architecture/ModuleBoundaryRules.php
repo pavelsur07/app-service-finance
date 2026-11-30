@@ -38,6 +38,7 @@ final class ModuleBoundaryRules
         'MarketplaceAnalytics',
         'MarketplaceEconomics',
         'MarketplaceOperations',
+        'MarketplaceOrders',
         'MarketplaceOzon',
         'MarketplaceRawFacts',
         'MarketplaceWb',
@@ -416,6 +417,59 @@ final class ModuleBoundaryRules
                 'переводчик Ozon знает только фасады: факты — MarketplaceRawFacts, канон — MarketplaceOperations, '
                 .'листинги — Marketplace\\Facade; разбор легаси и учёт ему не нужны.',
             );
+    }
+
+    public function test_marketplace_sales_plan_reads_only_facades(): Rule
+    {
+        return PHPat::rule()
+            ->classes(Selector::inNamespace('App\MarketplaceSalesPlan'))
+            ->shouldNot()
+            ->dependOn()
+            ->classes(
+                Selector::inNamespace('App\Marketplace'),
+                Selector::inNamespace('App\MarketplaceOzon'),
+                Selector::inNamespace('App\MarketplaceWb'),
+                Selector::inNamespace('App\MarketplaceOperations'),
+                Selector::inNamespace('App\MarketplaceEconomics'),
+                Selector::inNamespace('App\MarketplaceRawFacts'),
+                Selector::inNamespace('App\MarketplaceFunnel'),
+                Selector::inNamespace('App\MarketplaceOrders'),
+                Selector::inNamespace('App\MarketplaceAds'),
+                Selector::inNamespace('App\MarketplaceAnalytics'),
+                Selector::inNamespace('App\Ingestion'),
+                Selector::inNamespace('App\Finance'),
+                Selector::inNamespace('App\Cash'),
+            )
+            ->excluding(
+                Selector::inNamespace('App\Marketplace\Facade'),
+                Selector::inNamespace('App\Marketplace\DTO'),
+                Selector::inNamespace('App\MarketplaceOrders\Facade'),
+                Selector::inNamespace('App\MarketplaceOrders\Application\DTO'),
+            )
+            ->because('план продаж читает листинги, теги и себестоимость только через Marketplace\\Facade, а факт продаж — только через фасад модуля заказов; легаси и деньги не трогает.');
+    }
+
+    public function test_marketplace_orders_reads_raw_facts_only(): Rule
+    {
+        return PHPat::rule()
+            ->classes(Selector::inNamespace('App\MarketplaceOrders'))
+            ->shouldNot()
+            ->dependOn()
+            ->classes(
+                Selector::inNamespace('App\Marketplace'),
+                Selector::inNamespace('App\MarketplaceOzon'),
+                Selector::inNamespace('App\MarketplaceWb'),
+                Selector::inNamespace('App\MarketplaceOperations'),
+                Selector::inNamespace('App\MarketplaceEconomics'),
+                Selector::inNamespace('App\MarketplaceFunnel'),
+                Selector::inNamespace('App\MarketplaceSalesPlan'),
+                Selector::inNamespace('App\MarketplaceAds'),
+                Selector::inNamespace('App\MarketplaceAnalytics'),
+                Selector::inNamespace('App\Ingestion'),
+                Selector::inNamespace('App\Finance'),
+                Selector::inNamespace('App\Cash'),
+            )
+            ->because('заказы и продажи по дню заказа берутся только из фактов MarketplaceRawFacts; канон денег, легаси-заказы Ingestion и потребители (план продаж) — не источник.');
     }
 
     /**

@@ -1,0 +1,314 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Functional\MarketplaceSalesPlan;
+
+use App\Company\Entity\Company;
+use App\Company\Entity\CompanyMember;
+use App\Company\Entity\CompanyRole;
+use App\Company\Entity\User;
+use App\Company\Security\AccessLevel;
+use App\Company\Security\Module;
+use App\Marketplace\Enum\MarketplaceType;
+use App\MarketplaceSalesPlan\Application\DTO\SalesPlanExportRow;
+use App\MarketplaceSalesPlan\Application\DTO\SalesPlanFileRow;
+use App\MarketplaceSalesPlan\Infrastructure\Xlsx\SalesPlanXlsxReader;
+use App\MarketplaceSalesPlan\Infrastructure\Xlsx\SalesPlanXlsxWriter;
+use App\Tests\Builders\Company\CompanyBuilder;
+use App\Tests\Builders\Company\CompanyMemberBuilder;
+use App\Tests\Builders\Company\UserBuilder;
+use App\Tests\Builders\Marketplace\MarketplaceListingBuilder;
+use App\Tests\Support\Kernel\WebTestCaseBase;
+use Ramsey\Uuid\Uuid;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Component\DomCrawler\Crawler;
+use Symfony\Component\DomCrawler\Field\FileFormField;
+
+final class SalesPlanPlanPageTest extends WebTestCaseBase
+{
+    private const COMPANY_ID = '11111111-1111-1111-1111-000000004101';
+    private const OTHER_COMPANY_ID = '11111111-1111-1111-1111-000000004102';
+    private const L_OZON = '33333333-3333-3333-3333-000000004101';
+    private const L_WB = '33333333-3333-3333-3333-000000004102';
+    private const FOREIGN = '33333333-3333-3333-3333-000000004109';
+    private const PLAN_URL = '/marketplace/sales-plan/plan';
+
+    /** @var list<string> */
+    private array $files = [];
+
+    protected function tearDown(): void
+    {
+        foreach ($this->files as $file) {
+            @unlink($file);
+        }
+        parent::tearDown();
+    }
+
+    public function testMenuItemAndBothTabsOpen(): void
+    {
+        $client = static::createClient();
+        $this->login($client, $this->seed());
+
+        $crawler = $client->request('GET', '/marketplace/sales-plan');
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $crawler->filter('a.dropdown-item.active[href="/marketplace/sales-plan"]'), 'пункт «План-Факт» подсвечен');
+        self::assertCount(0, $crawler->filter('a.dropdown-item.active[href="/marketplace"]'), '«Начисления» не подсвечены');
+        self::assertCount(1, $crawler->filter('.nav-tabs a.active[href="/marketplace/sales-plan"]'));
+        self::assertCount(1, $crawler->filter('.nav-tabs a[href="/marketplace/sales-plan/plan"]'));
+
+        $crawler = $client->request('GET', self::PLAN_URL);
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $crawler->filter('.nav-tabs a.active[href="/marketplace/sales-plan/plan"]'));
+    }
+
+    public function testPlanTabShowsMonthTotalsOfOwnCompanyAndListingsWithoutPlan(): void
+    {
+        $client = static::createClient();
+        $this->login($client, $this->seed());
+        $this->planDay(self::COMPANY_ID, self::L_OZON, '2026-12-01', 3, 300_000, 120_000);
+        $this->planDay(self::COMPANY_ID, self::L_OZON, '2026-12-02', 2, 200_000, 80_000);
+        $this->planDay(self::COMPANY_ID, self::L_OZON, '2027-01-01', 50, 5_000_000, 0);
+        $this->planDay(self::OTHER_COMPANY_ID, self::FOREIGN, '2026-12-01', 7, 700_000, 0);
+
+        $crawler = $client->request('GET', self::PLAN_URL, ['month' => '2026-12']);
+
+        self::assertResponseIsSuccessful();
+        self::assertStringNotContainsString('FOREIGN-SKU', (string) $client->getResponse()->getContent());
+        $rows = $crawler->filter('tbody tr[data-plan-row]');
+        self::assertCount(2, $rows, 'листинг без плана тоже в таблице');
+        $ozon = $rows->first();
+        self::assertSame(self::L_OZON, $ozon->attr('data-plan-row'), 'листинг с планом — первым');
+        self::assertSame('5', $ozon->filter('[data-col="qty"]')->text());
+        self::assertMatchesRegularExpression('/^1\s000,00$/u', $ozon->filter('[data-col="check"]')->text());
+        self::assertMatchesRegularExpression('/^5\s000,00$/u', $ozon->filter('[data-col="amount"]')->text());
+        self::assertMatchesRegularExpression('/^3\s000,00$/u', $ozon->filter('[data-col="gross"]')->text());
+        self::assertSame('2', $ozon->filter('[data-col="days"]')->text());
+        self::assertSame('—', $rows->last()->filter('[data-col="qty"]')->text());
+        self::assertSame('5', $crawler->filter('tr[data-plan-total] [data-col="qty"]')->text());
+
+        $crawler = $client->request('GET', self::PLAN_URL, ['month' => '2026-12', 'channel' => 'wildberries']);
+        self::assertCount(1, $crawler->filter('tbody tr[data-plan-row]'));
+        self::assertSame(self::L_WB, $crawler->filter('tbody tr[data-plan-row]')->attr('data-plan-row'));
+
+        $client->request('GET', self::PLAN_URL, ['month' => '2026-13']);
+        self::assertResponseStatusCodeSame(422);
+    }
+
+    public function testFillSelectedListingsAndAllByFilter(): void
+    {
+        $client = static::createClient();
+        $this->login($client, $this->seed());
+        $token = $this->fillToken($client);
+
+        $client->request('POST', '/marketplace/sales-plan/plan/fill', [
+            '_token' => $token, 'month' => '2026-12', 'listingIds' => [self::L_OZON], 'qty' => '31', 'check' => '1 000,50', 'cost' => '',
+        ]);
+        self::assertResponseRedirects(self::PLAN_URL.'?month=2026-12');
+        self::assertSame([31, 3_101_550], $this->planSums(self::L_OZON));
+
+        $client->request('POST', '/marketplace/sales-plan/plan/fill', [
+            '_token' => $token, 'month' => '2026-12', 'channel' => 'wildberries', 'all' => '1', 'qty' => '10', 'check' => '500', 'cost' => '100',
+        ]);
+        self::assertResponseRedirects(self::PLAN_URL.'?month=2026-12&channel=wildberries');
+        self::assertSame([10, 500_000], $this->planSums(self::L_WB));
+        self::assertSame([31, 3_101_550], $this->planSums(self::L_OZON), '«все по фильтру» не трогает другой маркетплейс');
+    }
+
+    public function testFillWithForeignListingOrBadInputWritesNothing(): void
+    {
+        $client = static::createClient();
+        $this->login($client, $this->seed());
+        $token = $this->fillToken($client);
+
+        $client->request('POST', '/marketplace/sales-plan/plan/fill', [
+            '_token' => $token, 'month' => '2026-12', 'listingIds' => [self::L_OZON, self::FOREIGN], 'qty' => '31', 'check' => '100', 'cost' => '0',
+        ]);
+        self::assertResponseRedirects();
+        $crawler = $client->followRedirect();
+        self::assertStringContainsString('План не записан', $crawler->filter('.toast.text-bg-danger')->text());
+
+        $client->request('POST', '/marketplace/sales-plan/plan/fill', [
+            '_token' => $token, 'month' => '2026-12', 'listingIds' => [self::L_OZON], 'qty' => '2,5', 'check' => '100', 'cost' => '0',
+        ]);
+        $crawler = $client->followRedirect();
+        self::assertStringContainsString('целое число', $crawler->filter('.toast.text-bg-danger')->text());
+        self::assertSame([0, 0], $this->planSums(self::L_OZON));
+        self::assertSame([0, 0], $this->planSums(self::FOREIGN, self::OTHER_COMPANY_ID));
+
+        $client->request('POST', '/marketplace/sales-plan/plan/fill', [
+            '_token' => 'bad', 'month' => '2026-12', 'listingIds' => [self::L_OZON], 'qty' => '1', 'check' => '1', 'cost' => '0',
+        ]);
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testExportUploadPreviewAndApply(): void
+    {
+        $client = static::createClient();
+        $this->login($client, $this->seed());
+        $this->planDay(self::COMPANY_ID, self::L_OZON, '2026-12-02', 2, 200_000, 80_000);
+
+        $client->request('GET', '/marketplace/sales-plan/plan/file', ['month' => '2026-12']);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('spreadsheetml', (string) $client->getResponse()->headers->get('Content-Type'));
+        $exported = $this->readXlsx((string) $client->getInternalResponse()->getContent());
+        self::assertCount(62, $exported, 'два листинга × 31 день');
+        $planned = current(array_filter($exported, static fn (SalesPlanFileRow $row): bool => self::L_OZON === $row->listingId && '2026-12-02' === $row->date));
+        self::assertInstanceOf(SalesPlanFileRow::class, $planned);
+        self::assertSame(['2', '1000', '400'], [$planned->qty, $planned->check, $planned->unitCost]);
+
+        $file = $this->planFile([
+            new SalesPlanExportRow(self::L_OZON, 'ozon', null, 'SKU-4101', '', null, '2026-12-01', 4, 150_000, 50_000),
+            new SalesPlanExportRow(self::L_OZON, 'ozon', null, 'SKU-4101', '', null, '2026-12-02', 0, null, null),
+            new SalesPlanExportRow(self::FOREIGN, 'ozon', null, 'FOREIGN-SKU', '', null, '2026-12-01', 1, 100, 0),
+        ]);
+        $preview = $this->upload($client, $file);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame('1', $preview->filter('[data-import-count="new"]')->text());
+        self::assertSame('1', $preview->filter('[data-import-count="deleted"]')->text());
+        self::assertCount(1, $preview->filter('[data-import-errors] tbody tr'), 'чужой листинг — строка с ошибкой');
+        self::assertSame([2, 200_000], $this->planSums(self::L_OZON), 'предпросмотр ничего не пишет');
+
+        $client->submit($preview->selectButton('Применить')->form());
+        self::assertResponseRedirects(self::PLAN_URL.'?month=2026-12');
+        self::assertSame([4, 600_000], $this->planSums(self::L_OZON));
+        self::assertSame([0, 0], $this->planSums(self::FOREIGN, self::OTHER_COMPANY_ID));
+    }
+
+    public function testApplyAfterPlanChangedIsRejected(): void
+    {
+        $client = static::createClient();
+        $this->login($client, $this->seed());
+        $file = $this->planFile([new SalesPlanExportRow(self::L_OZON, 'ozon', null, 'SKU-4101', '', null, '2026-12-01', 4, 150_000, 0)]);
+        $preview = $this->upload($client, $file);
+        $this->planDay(self::COMPANY_ID, self::L_OZON, '2026-12-01', 9, 900_000, 0);
+
+        $client->submit($preview->selectButton('Применить')->form());
+        $crawler = $client->followRedirect();
+
+        self::assertStringContainsString('План изменился', $crawler->filter('.toast.text-bg-danger')->text());
+        self::assertSame([9, 900_000], $this->planSums(self::L_OZON));
+    }
+
+    public function testReadOnlyMemberCanViewAndExportButNotWrite(): void
+    {
+        $client = static::createClient();
+        $this->seed();
+        $company = $this->em()->find(Company::class, self::COMPANY_ID);
+        self::assertInstanceOf(Company::class, $company);
+        $role = new CompanyRole(Uuid::uuid4()->toString(), 'Только чтение маркетплейсов', [Module::MARKETPLACE->value => AccessLevel::READ->value]);
+        $reader = UserBuilder::aUser()->withId(Uuid::uuid4()->toString())->withEmail('sales-plan-reader@example.test')->withRoles(['ROLE_COMPANY_USER'])->build();
+        $member = CompanyMemberBuilder::aMember()->withCompany($company)->withUser($reader)->withRole(CompanyMember::ROLE_OPERATOR)->withAccessRole($role)->build();
+        foreach ([$role, $reader, $member] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $this->login($client, $reader);
+
+        $crawler = $client->request('GET', self::PLAN_URL);
+        self::assertResponseIsSuccessful();
+        self::assertCount(0, $crawler->filter('form[action="/marketplace/sales-plan/plan/fill"]'), 'без права записи формы нет');
+        $client->request('GET', '/marketplace/sales-plan/plan/file');
+        self::assertResponseIsSuccessful();
+
+        foreach (['/fill', '/file/upload', '/file/apply'] as $path) {
+            $client->request('POST', self::PLAN_URL.$path);
+            self::assertResponseStatusCodeSame(403, $path);
+        }
+    }
+
+    private function seed(): User
+    {
+        $owner = UserBuilder::aUser()->withId('22222222-2222-2222-2222-000000004101')->withEmail('sales-plan-page@example.test')->build();
+        $company = CompanyBuilder::aCompany()->withId(self::COMPANY_ID)->withOwner($owner)->build();
+        $otherOwner = UserBuilder::aUser()->withId('22222222-2222-2222-2222-000000004102')->withEmail('sales-plan-page-2@example.test')->build();
+        $other = CompanyBuilder::aCompany()->withId(self::OTHER_COMPANY_ID)->withOwner($otherOwner)->build();
+        $em = $this->em();
+        foreach ([$owner, $company, $otherOwner, $other] as $entity) {
+            $em->persist($entity);
+        }
+        $listings = [
+            self::L_OZON => [$company, MarketplaceType::OZON, 'SKU-4101'],
+            self::L_WB => [$company, MarketplaceType::WILDBERRIES, '4102'],
+            self::FOREIGN => [$other, MarketplaceType::OZON, 'FOREIGN-SKU'],
+        ];
+        foreach ($listings as $id => [$owning, $marketplace, $sku]) {
+            $em->persist(MarketplaceListingBuilder::aListing()->withId($id)->forCompany($owning)->withMarketplace($marketplace)->withMarketplaceSku($sku)->withName('Товар '.$sku)->build());
+        }
+        $em->flush();
+        $em->getConnection()->insert('marketplace_inventory_cost_prices', [
+            'id' => Uuid::uuid7()->toString(), 'company_id' => self::COMPANY_ID, 'listing_id' => self::L_WB,
+            'effective_from' => '2026-01-01', 'price_amount' => '250.00', 'price_currency' => 'RUB', 'created_at' => '2026-11-30 10:00:00',
+        ]);
+        $em->clear();
+
+        return $owner;
+    }
+
+    private function upload(KernelBrowser $client, string $file): Crawler
+    {
+        $form = $client->request('GET', self::PLAN_URL, ['month' => '2026-12'])->filter('form[action="/marketplace/sales-plan/plan/file/upload"]')->form();
+        $field = $form['plan_file'];
+        self::assertInstanceOf(FileFormField::class, $field);
+        $field->upload($file);
+
+        return $client->submit($form);
+    }
+
+    private function login(KernelBrowser $client, User $user): void
+    {
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+    }
+
+    private function fillToken(KernelBrowser $client): string
+    {
+        return (string) $client->request('GET', self::PLAN_URL)->filter('form[action="/marketplace/sales-plan/plan/fill"] input[name="_token"]')->attr('value');
+    }
+
+    private function planDay(string $companyId, string $listingId, string $date, int $qty, int $amount, int $cost): void
+    {
+        $this->em()->getConnection()->executeStatement(
+            'INSERT INTO msp_plan_day (id, company_id, listing_id, channel, plan_date, sales_qty, sales_amount_minor, cost_amount_minor, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (company_id, listing_id, plan_date) DO UPDATE SET sales_qty = EXCLUDED.sales_qty, sales_amount_minor = EXCLUDED.sales_amount_minor, cost_amount_minor = EXCLUDED.cost_amount_minor',
+            [Uuid::uuid7()->toString(), $companyId, $listingId, self::L_WB === $listingId ? 'wildberries' : 'ozon', $date, $qty, $amount, $cost, '2026-11-30 10:00:00'],
+        );
+    }
+
+    /**
+     * @return array{int, int} шт и сумма плана листинга
+     */
+    private function planSums(string $listingId, string $companyId = self::COMPANY_ID): array
+    {
+        $row = $this->em()->getConnection()->fetchNumeric(
+            'SELECT COALESCE(SUM(sales_qty), 0), COALESCE(SUM(sales_amount_minor), 0) FROM msp_plan_day WHERE company_id = ? AND listing_id = ?',
+            [$companyId, $listingId],
+        );
+
+        return [(int) ($row[0] ?? 0), (int) ($row[1] ?? 0)];
+    }
+
+    /**
+     * @param list<SalesPlanExportRow> $rows
+     */
+    private function planFile(array $rows): string
+    {
+        $file = $this->files[] = sys_get_temp_dir().'/msp-'.bin2hex(random_bytes(4)).'.xlsx';
+        (new SalesPlanXlsxWriter())->write($rows, $file);
+
+        return $file;
+    }
+
+    /**
+     * @return list<SalesPlanFileRow>
+     */
+    private function readXlsx(string $content): array
+    {
+        $file = $this->files[] = sys_get_temp_dir().'/msp-'.bin2hex(random_bytes(4)).'.xlsx';
+        file_put_contents($file, $content);
+
+        return (new SalesPlanXlsxReader())->read($file);
+    }
+}
