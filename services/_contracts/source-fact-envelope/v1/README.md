@@ -3,7 +3,7 @@
 Канал «сервис загрузки → Symfony» для данных, которые сервис загружает
 периодами (начисления дня, отчёт недели). Schema: [schema.json](schema.json),
 примеры — [examples/](examples/), история решений — [CHANGELOG.md](CHANGELOG.md).
-Статус: **действует** с 2026-11-13, ресурсы `ozon.finance.accrual-by-day`, `ozon.ads.statistics` (с 2026-11-14), `wb.finance.sales-report.daily` (с 2026-11-14), `ozon.analytics.funnel` и `wb.analytics.funnel` (с 2026-11-18), `wb.analytics.search` (с 2026-11-19), `ozon.finance.accrual-types` (с 2026-11-29).
+Статус: **действует** с 2026-11-13, ресурсы `ozon.finance.accrual-by-day`, `ozon.ads.statistics` (с 2026-11-14), `wb.finance.sales-report.daily` (с 2026-11-14), `ozon.analytics.funnel` и `wb.analytics.funnel` (с 2026-11-18), `wb.analytics.search` (с 2026-11-19), `ozon.finance.accrual-types` (с 2026-11-29), `ozon.orders.fbo` и `ozon.orders.fbs` (с 2026-11-30).
 
 Снимки «на сейчас» (остатки, поставки) идут другим контрактом —
 `service-snapshot` v1 (pull без подтверждения).
@@ -82,6 +82,7 @@ Symfony подтверждает пачку **после** commit примене
 | `ozon.analytics.funnel` | `ozon:analytics.funnel:{sku}`. `payload` — строка SKU ответа `/v1/analytics/data` как есть: `{"dimensions": [{"id", "name"}], "metrics": [14 чисел]}`, метрики по порядку запроса сервиса (`ozon.FunnelMetrics`, порядок — часть контракта). День, который Ozon не отдал по тарифу кабинета, — одна запись `ozon:analytics.funnel:unavailable` с `payload` `{"subscription_required": true}` | `YYYY-MM-DD`, день МСК |
 | `wb.analytics.funnel` | `wb:analytics.funnel:{nmId}`. `payload` — `{"product": {"nmId"}, "statistic": {"selected": …как в ответе `sales-funnel/products`}}`; остальные поля карточки (остатки, рейтинг, прошлый период) не передаются | `YYYY-MM-DD`, день МСК |
 | `wb.analytics.search` | `wb:analytics.search:{nmId}`. `payload` — `{"nmId", "openCard", "addToCart", "orders", "visibility", "avgPosition"}`: значения дня (`current` ответа `search-report/table/details`), показателя нет — `null`. День без подписки «Джем» — одна запись `wb:analytics.search:unavailable`, `payload` — `{"unavailable": true, "status": 402 \| 403}` | `YYYY-MM-DD`, день МСК |
+| `ozon.orders.fbo`, `ozon.orders.fbs` | `ozon:orders:{posting_number}`; номер — `^[A-Za-z0-9_.-]{1,64}$`, иначе ошибка страницы. `payload` — `{"posting_number", "status", "created_at", "products": [{"sku", "offer_id", "quantity", "price", "currency_code"}]}`: поля отправления из `/v3/posting/fbo/list` и `/v4/posting/fbs/list` как есть, типы не меняются, отсутствующее поле — `null`; повтор номера на странице — ошибка страницы. Остальные поля отправления (`substatus`, `analytics_data`, `financial_data`, данные покупателя) не передаются. Отправление на границе суток может прийти в двух соседних днях — потребитель относит его к дню своего `created_at`; статус отправления старше 30 дней сервис не перечитывает | `YYYY-MM-DD`, день создания отправления (МСК) |
 
 Ключи остальных ресурсов фиксируются здесь до реализации их публикации.
 

@@ -550,7 +550,7 @@
 (`WB_FETCHER_BASE_URL`/`_API_TOKEN`). Клиент без базового URL в `sources()` не попадает.
 
 - `SourceFactsGatewayFacadeInterface`: `sources()` (сервис → публикуемые ресурсы:
-  `ozon.finance.accrual-by-day`, `ozon.finance.accrual-types`, `ozon.ads.statistics`, `ozon.analytics.funnel`, `wb.finance.sales-report.daily`,
+  `ozon.finance.accrual-by-day`, `ozon.finance.accrual-types`, `ozon.ads.statistics`, `ozon.analytics.funnel`, `ozon.orders.fbo`, `ozon.orders.fbs`, `wb.finance.sales-report.daily`,
   `wb.ads.daily`, `wb.analytics.funnel`), `batches()`, `page()`, `ack()`. Данных не меняет и не коммитит.
 - Компанию пачки определяет фасад по `connection_ref` из активных подключений
   (`getActiveOzonSellerConnections()` ∪ `getActiveWbSellerConnections()`); подключения нет — `companyId = null`.
@@ -6142,6 +6142,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.268 | 2026-11-30 | `ozon-fetcher` публикует заказы `ozon.orders.fbo` и `ozon.orders.fbs` (контракт `source-fact-envelope` v1.7.0, запись — отправление: статус, дата создания, товары с ценой), `SourceFactsGatewayFacade` принимает оба ресурса; читателей в Symfony пока нет (задача `marketplace-sales-plan`, Stage 3) |
 | 2.267 | 2026-11-30 | «Экономика SKU» (R1): группировка «По тегам» `group=tag`; `SkuEconomicsCategoryGroup` → `SkuEconomicsGroup` (`id`), `SkuEconomicsReport::$groupBy`, `SkuEconomicsFilter::$byTag` |
 | 2.266 | 2026-11-30 | «Экономика SKU» (R1): колонки «Категория» и «Теги» на экране и в xlsx, фильтр нескольких категорий `category[]`, режим тегов `tags_mode=all`; `SkuEconomicsFilter::$categories` вместо `$category`, `$tagsMatchAll` |
 | 2.265 | 2026-11-29 | IDOR-гейты в живых модулях: `Loan`, `Finance` (документ, статья ОПиУ), `Company` (контрагент, шаблон доступа, приглашение), `Catalog` (импорт, список товаров), `Telegram` (касса и привязка в вебхуке) грузят сущность с компанией (`LoanRepository::findOneForCompany`, `PLCategoryRepository::findOneForCompany`, `CompanyRoleRepository::findEditableForCompany`/`findAssignableForCompanyById`/`findSystemRole`, `CompanyInviteRepository::findOneForCompany`); выборки по токену, пользователю и общим шаблонам — `@companyScopeExempt` с причиной; удалены неиспользуемые `PLDailyTotalRepository::maxUpdatedAtGlobal`, `ProductBarcodeRepository::findByProduct`, `CompanyInviteRepository::countByAccessRole`; `ServiceGateway` и `Telegram` под общим правилом закрытых слоёв; baseline −39 записей |

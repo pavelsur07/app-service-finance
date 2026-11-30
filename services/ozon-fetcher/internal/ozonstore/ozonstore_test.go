@@ -218,9 +218,9 @@ func TestMigrationEnqueuesLoadedAccrualDaysAsFinishTaskDoes(t *testing.T) {
 	require.NoError(t, err)
 	day := spec("a", "ozon.finance.accrual-by-day", "2026-10-20", 5)
 	pending := spec("a", "ozon.finance.accrual-by-day", "2026-10-21", 5)
-	orders := spec("b", "ozon.orders.fbo", "2026-10-20", 5)
-	require.NoError(t, tasks.Upsert(ctx, []store.TaskSpec{day, pending, orders}))
-	for _, s := range []store.TaskSpec{day, orders} {
+	returns := spec("b", "ozon.returns", "2026-10-20", 5)
+	require.NoError(t, tasks.Upsert(ctx, []store.TaskSpec{day, pending, returns}))
+	for _, s := range []store.TaskSpec{day, returns} {
 		task, err := claim(t, tasks, []string{s.ConnectionRef}, t0)
 		require.NoError(t, err)
 		require.Equal(t, s.TaskKey, task.TaskKey)
@@ -247,4 +247,50 @@ func TestMigrationEnqueuesLoadedAccrualDaysAsFinishTaskDoes(t *testing.T) {
 	require.Len(t, fromMigration, 1)
 	fromFinish[0].CreatedAt, fromMigration[0].CreatedAt = time.Time{}, time.Time{}
 	assert.Equal(t, fromFinish[0], fromMigration[0])
+}
+
+func TestMigrationEnqueuesLoadedOrderDaysAsFinishTaskDoes(t *testing.T) {
+	tasks := testTasks(t)
+	ctx := context.Background()
+	_, err := tasks.Pool().Exec(ctx, `TRUNCATE outbox_batch, raw_object, fetch_attempt, fetch_task`)
+	require.NoError(t, err)
+	fbo := spec("a", "ozon.orders.fbo", "2026-10-20", 5)
+	fbs := spec("b", "ozon.orders.fbs", "2026-10-20", 5)
+	pending := spec("p", "ozon.orders.fbo", "2026-10-21", 5)
+	returns := spec("c", "ozon.returns", "2026-10-20", 5)
+	require.NoError(t, tasks.Upsert(ctx, []store.TaskSpec{fbo, fbs, pending, returns}))
+	for _, s := range []store.TaskSpec{fbo, fbs, returns} {
+		task, err := claim(t, tasks, []string{s.ConnectionRef}, t0)
+		require.NoError(t, err)
+		require.Equal(t, s.TaskKey, task.TaskKey)
+		obj := store.RawObject{PageNo: 1, StorageURI: "s3://b/p", SHA256: strings.Repeat("a", 64), SizeBytes: 1, StoredBytes: 1, ContentType: "application/json"}
+		require.NoError(t, tasks.RecordPage(ctx, task.TaskKey, task.AttemptID, obj, ""))
+		_, err = tasks.FinishTask(ctx, task.TaskKey, task.AttemptID, store.Outcome{Status: store.StatusDone, Label: "done", ContentHash: strings.Repeat("c", 64)}, t0)
+		require.NoError(t, err)
+	}
+	batches := func() []store.FactBatch {
+		var all []store.FactBatch
+		for _, resource := range []string{"ozon.orders.fbo", "ozon.orders.fbs", "ozon.returns"} {
+			got, err := tasks.NewFactBatches(ctx, resource, time.Time{}, "", 10)
+			require.NoError(t, err)
+			for i := range got {
+				got[i].CreatedAt = time.Time{}
+			}
+			all = append(all, got...)
+		}
+		return all
+	}
+	fromFinish := batches()
+	require.Len(t, fromFinish, 2, "публикуются заказы FBO и FBS, только загруженные дни")
+
+	up, err := migrationsFS.ReadFile("migrations/00011_publish_orders_facts.sql")
+	require.NoError(t, err)
+	body, _, _ := strings.Cut(string(up), "-- +goose Down")
+	_, err = tasks.Pool().Exec(ctx, `TRUNCATE outbox_batch`)
+	require.NoError(t, err)
+	for range 2 {
+		_, err = tasks.Pool().Exec(ctx, body)
+		require.NoError(t, err)
+	}
+	assert.Equal(t, fromFinish, batches(), "миграция ставит те же пачки, что FinishTask; повтор не дублирует")
 }
