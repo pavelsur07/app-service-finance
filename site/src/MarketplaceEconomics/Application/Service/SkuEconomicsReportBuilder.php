@@ -7,8 +7,8 @@ namespace App\MarketplaceEconomics\Application\Service;
 use App\Marketplace\Facade\ListingCategoryFacadeInterface;
 use App\Marketplace\Facade\ListingTagFacade;
 use App\Marketplace\Facade\MarketplaceFacade;
-use App\MarketplaceEconomics\Application\DTO\SkuEconomicsCategoryGroup;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsFilter;
+use App\MarketplaceEconomics\Application\DTO\SkuEconomicsGroup;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsReport;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsRow;
 use App\MarketplaceEconomics\Domain\SkuMetrics;
@@ -47,18 +47,23 @@ final readonly class SkuEconomicsReportBuilder
 
         $listingIds = array_keys($current);
         $meta = $this->marketplace->getListingsMetaByIds($companyId, array_map('strval', $listingIds));
-        $tagged = [] === $filter->tagIds ? null : array_flip($this->tags->listingIdsByTags($companyId, $filter->tagIds));
+        $tagged = [] === $filter->tagIds ? null : array_flip($this->tags->listingIdsByTags($companyId, $filter->tagIds, $filter->tagsMatchAll));
         $needle = mb_strtolower(trim($filter->search));
-        $needCategories = null !== $filter->category || $filter->byCategory;
-        $categoryOf = $needCategories ? $this->categories->categoriesForListings($companyId, array_map('strval', $listingIds)) : [];
+        // Категория и теги — колонки каждой строки: по одному запросу на отчёт, не на листинг.
+        $categoryOf = $this->categories->categoriesForListings($companyId, array_map('strval', $listingIds));
+        $categoryNames = [];
+        foreach ($this->categories->list($companyId) as $category) {
+            $categoryNames[$category->id] = $category->name;
+        }
 
         $selected = $current;
         if (null !== $tagged) {
             $selected = array_intersect_key($selected, $tagged);
         }
-        if (null !== $filter->category) {
-            $selected = array_filter($selected, static fn (string $id): bool => ($categoryOf[$id] ?? SkuEconomicsFilter::CATEGORY_NONE) === $filter->category, \ARRAY_FILTER_USE_KEY);
+        if ([] !== $filter->categories) {
+            $selected = array_filter($selected, static fn (string $id): bool => \in_array($categoryOf[$id] ?? SkuEconomicsFilter::CATEGORY_NONE, $filter->categories, true), \ARRAY_FILTER_USE_KEY);
         }
+        $tagsOf = $this->tags->tagsForListings($companyId, array_map('strval', array_keys($selected)));
 
         // Поиск и пагинация меняют видимые строки, но сохраняют класс в выбранном наборе.
         $abcRevenue = $this->abc->classifyMinor(array_map(static fn (SkuMetrics $m): int => $m->revenue, $selected), AbcClass::C);
@@ -71,7 +76,11 @@ final readonly class SkuEconomicsReportBuilder
             if ('' !== $needle && !str_contains(mb_strtolower(implode(' ', [$item?->sku, $item?->title, $item?->supplierSku])), $needle)) {
                 continue;
             }
-            $rows[] = new SkuEconomicsRow($listingId, $item->sku ?? '—', $item?->title, $item?->supplierSku, $metrics, $previous[$listingId] ?? new SkuMetrics(), $abcRevenue[$listingId], $abcProfit[$listingId] ?? null, $item?->marketplace);
+            $rows[] = new SkuEconomicsRow(
+                $listingId, $item->sku ?? '—', $item?->title, $item?->supplierSku, $metrics, $previous[$listingId] ?? new SkuMetrics(), $abcRevenue[$listingId], $abcProfit[$listingId] ?? null, $item?->marketplace,
+                $categoryNames[$categoryOf[$listingId] ?? ''] ?? null,
+                array_map(static fn ($tag): string => $tag->name, $tagsOf[$listingId] ?? []),
+            );
         }
 
         $value = static fn (SkuMetrics $m): int => match ($filter->sort) {
@@ -101,61 +110,69 @@ final readonly class SkuEconomicsReportBuilder
         }
 
         $coverage = $this->query->coverage($companyId, $filter->from, $filter->to);
-        $groups = $filter->byCategory ? $this->groups($companyId, $rows, $categoryOf, $value, $filter->desc) : null;
+        $groupBy = $filter->byCategory ? 'category' : ($filter->byTag ? 'tag' : null);
+        $groups = null;
         $share = null;
-        if (null !== $groups) {
+        if ('category' === $groupBy) {
+            $groups = $this->groups($rows, static fn (SkuEconomicsRow $r): array => [$categoryOf[$r->listingId] ?? ''], $categoryNames, 'Без категории', $value, $filter->desc);
             $all = array_sum(array_map(static fn (SkuEconomicsRow $r): int => $r->current->revenue, $rows));
-            $categorized = array_sum(array_map(static fn (SkuEconomicsCategoryGroup $g): int => null === $g->categoryId ? 0 : $g->current->revenue, $groups));
+            $categorized = array_sum(array_map(static fn (SkuEconomicsGroup $g): int => null === $g->id ? 0 : $g->current->revenue, $groups));
             $share = 0 === $all ? null : round($categorized * 100 / $all, 1);
+        } elseif ('tag' === $groupBy) {
+            $tagNames = [];
+            foreach ($tagsOf as $listingTags) {
+                foreach ($listingTags as $tag) {
+                    $tagNames[$tag->id] = $tag->name;
+                }
+            }
+            $groups = $this->groups($rows, static fn (SkuEconomicsRow $r): array => array_map(static fn ($tag): string => $tag->id, $tagsOf[$r->listingId] ?? []) ?: [''], $tagNames, 'Без тегов', $value, $filter->desc);
         }
 
         return new SkuEconomicsReport(
             $filter->from, $filter->to, $previousFrom, $previousTo, $rows,
             $filter->filtersListings() ? null : $unallocated,
             $total, $previousTotal, $coverage['connections'], $coverage['days'], $coverage['daysWithoutCostPrice'], $coverage['channels'],
-            $groups, $share,
+            $groups, $share, $groupBy,
         );
     }
 
     /**
-     * Строки (уже отсортированные) раскладываются по категориям; группы сортируются по той же
-     * колонке, «Без категории» — последней. Показатели группы — сумма строк, проценты считает SkuMetrics.
+     * Строки (уже отсортированные) раскладываются по группам: категория — одна на листинг, тегов — несколько,
+     * и листинг входит целиком в каждую свою группу. Группы сортируются по той же колонке, группа без ключа
+     * последней. Показатели группы — сумма строк, проценты считает SkuMetrics.
      *
      * @param list<SkuEconomicsRow> $rows
-     * @param array<string, string> $categoryOf listingId → categoryId
+     * @param callable(SkuEconomicsRow): list<string> $keysOf ключи групп строки, '' — без категории/тегов
+     * @param array<string, string> $names ключ → название
      * @param callable(SkuMetrics): int $value
      *
-     * @return list<SkuEconomicsCategoryGroup>
+     * @return list<SkuEconomicsGroup>
      */
-    private function groups(string $companyId, array $rows, array $categoryOf, callable $value, bool $desc): array
+    private function groups(array $rows, callable $keysOf, array $names, string $noneName, callable $value, bool $desc): array
     {
-        $names = [];
-        foreach ($this->categories->list($companyId) as $category) {
-            $names[$category->id] = $category->name;
-        }
-
         /** @var array<string, array{current: SkuMetrics, previous: SkuMetrics, rows: list<SkuEconomicsRow>}> $buckets */
         $buckets = [];
         foreach ($rows as $row) {
-            $key = $categoryOf[$row->listingId] ?? '';
-            $buckets[$key] ??= ['current' => new SkuMetrics(), 'previous' => new SkuMetrics(), 'rows' => []];
-            $buckets[$key]['current']->merge($row->current);
-            $buckets[$key]['previous']->merge($row->previous);
-            $buckets[$key]['rows'][] = $row;
+            foreach ($keysOf($row) as $key) {
+                $buckets[$key] ??= ['current' => new SkuMetrics(), 'previous' => new SkuMetrics(), 'rows' => []];
+                $buckets[$key]['current']->merge($row->current);
+                $buckets[$key]['previous']->merge($row->previous);
+                $buckets[$key]['rows'][] = $row;
+            }
         }
 
         $groups = [];
         foreach ($buckets as $key => $bucket) {
             $key = (string) $key;
-            $groups[] = new SkuEconomicsCategoryGroup(
+            $groups[] = new SkuEconomicsGroup(
                 '' === $key ? null : $key,
-                '' === $key ? 'Без категории' : ($names[$key] ?? 'Без категории'),
+                $names[$key] ?? $noneName,
                 $bucket['current'],
                 $bucket['previous'],
                 $bucket['rows'],
             );
         }
-        usort($groups, static fn (SkuEconomicsCategoryGroup $a, SkuEconomicsCategoryGroup $b): int => (null === $a->categoryId) <=> (null === $b->categoryId)
+        usort($groups, static fn (SkuEconomicsGroup $a, SkuEconomicsGroup $b): int => (null === $a->id) <=> (null === $b->id)
             ?: ($desc ? -1 : 1) * ($value($a->current) <=> $value($b->current))
             ?: strcmp($a->name, $b->name));
 

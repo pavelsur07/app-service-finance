@@ -28,10 +28,12 @@ final readonly class SkuEconomicsReport
         public int $days,
         public int $daysWithoutCostPrice,
         public array $channels = [],
-        /** @var list<SkuEconomicsCategoryGroup>|null null — режим «По SKU» */
+        /** @var list<SkuEconomicsGroup>|null null — режим «По SKU» */
         public ?array $groups = null,
         /** Доля выручки строк с категорией, % — только в режиме «По категориям». */
         public ?float $categorizedRevenueShare = null,
+        /** `category`, `tag` или null — режим «По SKU». */
+        public ?string $groupBy = null,
     ) {
     }
 

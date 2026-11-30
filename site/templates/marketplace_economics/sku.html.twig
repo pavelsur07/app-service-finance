@@ -30,7 +30,12 @@
 {% macro cell(m, column, row=null, showReturns=true) %}
     {%- import _self as ui -%}
     {%- set kind = column.kind ?? 'money' -%}
-    {%- if kind == 'abc' -%}
+    {%- if kind == 'listing' -%}
+        {%- if row is not null -%}
+            {%- set text = column.id == 'tags' ? row.tags|join(', ') : row.category -%}
+            {%- if text is not empty %}<span class="me-sku-value text-truncate" title="{{ text }}">{{ text }}</span>{% endif -%}
+        {%- endif -%}
+    {%- elseif kind == 'abc' -%}
         {%- if row is null -%}
             —
         {%- else -%}
@@ -57,7 +62,7 @@
 {% macro cells(m, columns, row=null, showReturns=true) %}
     {% import _self as ui %}
     {% for column in columns %}
-        <td class="{{ (column.kind ?? '') == 'abc' ? 'text-center' : 'text-end' }}" data-column="{{ column.id }}">
+        <td class="{{ {abc: 'text-center', listing: 'text-start'}[column.kind ?? ''] ?? 'text-end' }}" data-column="{{ column.id }}">
             {{ ui.cell(m, column, row, showReturns) }}
         </td>
     {% endfor %}
@@ -68,11 +73,16 @@
     {% set params = app.request.query.all %}
     {# value — метод/поле SkuMetrics; kind: money — ₽, share — % от выручки до СПП, percent — уже %;
        group — верхняя строка шапки, short — подпись под группой, label — полное название (title, «Колонки») #}
+    {# Категория и теги — из модуля Marketplace, в строках итогов и групп пусты. #}
+    {% set listingColumns = [
+        {id: 'category', kind: 'listing', group: 'Листинг', short: 'Категория', label: 'Категория листинга'},
+        {id: 'tags', kind: 'listing', group: 'Листинг', short: 'Теги', label: 'Теги листинга'},
+    ] %}
     {% set abcColumns = [{id: 'abcRevenue', kind: 'abc', group: 'ABC', short: 'Оборот', label: 'ABC по обороту за вычетом возвратов', hint: 'ABC по обороту: A — первые 80 %, B — следующие 15 %, C — остальные и SKU с оборотом ≤ 0'}] %}
     {% if allocated %}
         {% set abcColumns = abcColumns|merge([{id: 'abcProfit', kind: 'abc', group: 'ABC', short: 'СМ3', label: 'ABC по прибыли СМ3', hint: 'ABC по СМ3: A — первые 80 %, B — следующие 15 %, C — остальные прибыльные SKU, D — СМ3 ≤ 0'}]) %}
     {% endif %}
-    {% set columns = abcColumns|merge([
+    {% set columns = listingColumns|merge(abcColumns)|merge([
         {id: 'sales', group: 'Продажи', kind: 'quantity', short: 'Прод., шт', label: 'Продано, шт.', sort: 'sales', required: true},
         {id: 'revenue', value: 'revenue', group: 'Выручка', short: 'до СПП', label: 'Выручка, ₽', sort: 'revenue', required: true},
         {id: 'revenueWithSpp', value: 'revenueWithSpp', group: 'Выручка', short: 'с СПП', label: 'Выручка с СПП, ₽'},
@@ -212,23 +222,32 @@
                         {% endfor %}
                     </select>
                 </div>
+                <div class="col-12 col-sm-6 col-lg-auto">
+                    <label class="form-label" for="me-tags-mode">Совпадение тегов</label>
+                    <select class="form-select" id="me-tags-mode" name="tags_mode">
+                        <option value="any" {{ not tagsMatchAll ? 'selected' }}>Любой из выбранных</option>
+                        <option value="all" {{ tagsMatchAll ? 'selected' }}>Все выбранные</option>
+                    </select>
+                </div>
             {% endif %}
             {% if allCategories is not empty %}
                 <div class="col-12 col-sm-6 col-lg-auto">
                     <label class="form-label" for="me-category">Категория</label>
-                    <select class="form-select" id="me-category" name="category">
-                        <option value="">Все категории</option>
-                        <option value="none" {{ category == 'none' ? 'selected' }}>Без категории</option>
+                    <select class="form-select" id="me-category" name="category[]" multiple size="1">
+                        <option value="none" {{ 'none' in categories ? 'selected' }}>Без категории</option>
                         {% for item in allCategories %}
-                            <option value="{{ item.id }}" {{ item.id == category ? 'selected' }}>{{ item.name }}</option>
+                            <option value="{{ item.id }}" {{ item.id in categories ? 'selected' }}>{{ item.name }}</option>
                         {% endfor %}
                     </select>
                 </div>
+            {% endif %}
+            {% if allCategories is not empty or allTags is not empty %}
                 <div class="col-12 col-sm-6 col-lg-auto">
                     <label class="form-label" for="me-group">Группировка</label>
                     <select class="form-select" id="me-group" name="group">
                         <option value="">По SKU</option>
-                        <option value="category" {{ byCategory ? 'selected' }}>По категориям</option>
+                        {% if allCategories is not empty %}<option value="category" {{ byCategory ? 'selected' }}>По категориям</option>{% endif %}
+                        {% if allTags is not empty %}<option value="tag" {{ byTag ? 'selected' }}>По тегам</option>{% endif %}
                     </select>
                 </div>
             {% endif %}
@@ -285,7 +304,13 @@
                 НДС к уплате — с выручки с СПП по налоговому профилю компании на каждый месяц; уровни СМ — без НДС, проценты — от выручки до СПП.
                 Реклама по SKU — по долям прежнего отчёта рекламы; за последние 2 дня — предварительно.
             </p>
-            {% if report.groups is not null %}
+            {% if report.groupBy == 'tag' %}
+                <p class="text-secondary small mb-0">
+                    По тегам листингов: листинг с несколькими тегами входит в каждую свою группу целиком,
+                    поэтому сумма групп может быть больше итога. «Итого» — каждый листинг один раз.
+                    Назначить теги — в <a href="{{ path('marketplace_listings_index') }}">реестре листингов</a>.
+                </p>
+            {% elseif report.groups is not null %}
                 <p class="text-secondary small mb-0">
                     По категориям листингов: у листинга одна категория, поэтому суммы категорий складываются в итог.
                     Доля выручки с категорией: {{ report.categorizedRevenueShare is null ? '—' : report.categorizedRevenueShare|vf_number(1) ~ ' %' }}.
@@ -316,7 +341,7 @@
                 <thead>
                     <tr>
                         {% if report.groups is not null %}
-                            <th class="me-sku-name" scope="col" rowspan="2" colspan="2">Категория</th>
+                            <th class="me-sku-name" scope="col" rowspan="2" colspan="2">{{ report.groupBy == 'tag' ? 'Теги' : 'Категория' }}</th>
                         {% else %}
                             <th class="me-sku-code" scope="col" rowspan="2">SKU</th>
                             <th class="me-sku-name" scope="col" rowspan="2">Наименование</th>
@@ -327,7 +352,7 @@
                     </tr>
                     <tr>
                         {% for column in columns %}
-                            <th class="{{ (column.kind ?? '') == 'abc' ? 'text-center' : 'text-end' }}{{ (column.kind ?? 'money') == 'money' ? '' : ' me-col-pct' }}" scope="col" data-column="{{ column.id }}" title="{{ column.hint ?? column.label }}">
+                            <th class="{{ {abc: 'text-center', listing: 'text-start'}[column.kind ?? ''] ?? 'text-end' }}{{ (column.kind ?? 'money') == 'money' ? '' : ' me-col-pct' }}" scope="col" data-column="{{ column.id }}" title="{{ column.hint ?? column.label }}">
                                 {% if column.sort is defined %}
                                     <a href="{{ path('marketplace_economics_sku', params|merge({sort: column.sort, dir: sort == column.sort and desc ? 'asc' : 'desc', page: null})) }}">{{ column.short }}</a>
                                 {% else %}
@@ -340,10 +365,19 @@
                 <tbody>
                     {% for group in report.groups ?? [] %}
                         {% set m = group.current %}
-                        <tr data-category-group="{{ group.categoryId ?? 'none' }}">
+                        <tr data-{{ report.groupBy }}-group="{{ group.id ?? 'none' }}">
                             <td class="me-sku-name fw-semibold" colspan="2">
-                                <a href="{{ path('marketplace_economics_sku', params|merge({group: null, category: group.categoryId ?? 'none', page: null})) }}"
-                                   title="Показать листинги категории">{{ group.name }}</a>
+                                {% if report.groupBy == 'tag' %}
+                                    {% if group.id is null %}
+                                        <strong>{{ group.name }}</strong>
+                                    {% else %}
+                                        <a href="{{ path('marketplace_economics_sku', params|merge({group: null, tags: [group.id], tags_mode: null, page: null})) }}"
+                                           title="Показать листинги с тегом">{{ group.name }}</a>
+                                    {% endif %}
+                                {% else %}
+                                    <a href="{{ path('marketplace_economics_sku', params|merge({group: null, category: group.id ?? 'none', page: null})) }}"
+                                       title="Показать листинги категории">{{ group.name }}</a>
+                                {% endif %}
                                 <span class="text-secondary small">· {{ group.rows|length|vf_number }}</span>
                             </td>
                             {{ ui.cells(m, columns) }}

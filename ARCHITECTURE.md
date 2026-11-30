@@ -799,12 +799,18 @@
   без», Pagerfanta ≤ 200. `SkuEconomicsReportBuilder` — свод `me_day_line` за период и прошлый период той же
   длины (`SkuEconomicsQuery`), уровни — `SkuMetrics`. Без фильтра итог = кабинет (SKU + нераспределённое);
   с тегами, категорией или поиском — Σ строк. Нет витрины — пустое состояние со ссылкой на легаси-экран.
-- Категории листингов в R1: фильтр `?category=<uuid>|none` и `?group=category` («По категориям»). Категория
-  берётся при чтении через `ListingCategoryFacadeInterface::categoriesForListings()` — витрина и запрос не
-  меняются. Группа (`SkuEconomicsCategoryGroup`) — `SkuMetrics::merge()` строк, проценты из сумм; группы по
-  выбранной сортировке, «Без категории» последней; без пагинации, название — ссылка на R1 с фильтром категории.
-  Без фильтров Σ групп + «Нераспределено» = итог кабинета. В пояснении — доля выручки строк с категорией.
-  xlsx в этом режиме — первая колонка «Категория», строки листингов по группам, без групповых подытогов.
+- Категории и теги листингов в R1 (модуль Marketplace, при чтении через
+  `ListingCategoryFacadeInterface::categoriesForListings()` и `ListingTagFacade::tagsForListings()` — по одному
+  запросу на отчёт; витрина и запрос не меняются): колонки «Категория» и «Теги» (группа «Листинг», на экране и в
+  xlsx после «Канал»), фильтр `?category[]=<uuid>|none` (несколько; скаляр `?category=` принимается), теги
+  `?tags[]=` с `?tags_mode=all` — все выбранные, иначе любой. Группировка `?group=category|tag`
+  (`SkuEconomicsReport::$groupBy`): группа (`SkuEconomicsGroup`, `id` категории или тега) — `SkuMetrics::merge()`
+  строк, проценты из сумм; группы по выбранной сортировке, «Без категории» / «Без тегов» последней; без пагинации.
+  По категориям: название — ссылка на R1 с фильтром категории; Σ групп + «Нераспределено» = итог кабинета (без
+  фильтров); в пояснении — доля выручки строк с категорией; xlsx — первая колонка «Категория», строки по группам,
+  без групповых подытогов. По тегам: листинг входит целиком в каждую свою группу, поэтому Σ групп может быть больше
+  итога, «Итого» — каждый листинг один раз (пояснение на экране); тег — ссылка на R1 с `tags[]=<id>`, «Без тегов» без
+  ссылки; xlsx — плоский список листингов с колонкой «Теги».
 - Каскад `SkuMetrics` (как ОПиУ шаблона маркетплейса): выручка (до СПП) → выручка с СПП = выручка − СПП −
   соинвестирование (`ads_settlement` в СПП не входит) → НДС к уплате = выручка с СПП × ставка / (100 + ставка)
   → выручка без НДС → СМ1 / СМ2 / СМ3 от выручки без НДС; проценты и ДРР — от выручки до СПП. Ставка —
@@ -6136,6 +6142,8 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.267 | 2026-11-30 | «Экономика SKU» (R1): группировка «По тегам» `group=tag`; `SkuEconomicsCategoryGroup` → `SkuEconomicsGroup` (`id`), `SkuEconomicsReport::$groupBy`, `SkuEconomicsFilter::$byTag` |
+| 2.266 | 2026-11-30 | «Экономика SKU» (R1): колонки «Категория» и «Теги» на экране и в xlsx, фильтр нескольких категорий `category[]`, режим тегов `tags_mode=all`; `SkuEconomicsFilter::$categories` вместо `$category`, `$tagsMatchAll` |
 | 2.265 | 2026-11-29 | IDOR-гейты в живых модулях: `Loan`, `Finance` (документ, статья ОПиУ), `Company` (контрагент, шаблон доступа, приглашение), `Catalog` (импорт, список товаров), `Telegram` (касса и привязка в вебхуке) грузят сущность с компанией (`LoanRepository::findOneForCompany`, `PLCategoryRepository::findOneForCompany`, `CompanyRoleRepository::findEditableForCompany`/`findAssignableForCompanyById`/`findSystemRole`, `CompanyInviteRepository::findOneForCompany`); выборки по токену, пользователю и общим шаблонам — `@companyScopeExempt` с причиной; удалены неиспользуемые `PLDailyTotalRepository::maxUpdatedAtGlobal`, `ProductBarcodeRepository::findByProduct`, `CompanyInviteRepository::countByAccessRole`; `ServiceGateway` и `Telegram` под общим правилом закрытых слоёв; baseline −39 записей |
 | 2.264 | 2026-11-29 | MarketplaceOzon читает актуальный справочник Ozon из `MarketplaceRawFactsFacadeInterface::latestReferenceFacts`, `ozon-fetcher` публикует `ozon.finance.accrual-types`. Черновик обновляется по изменению названия, ответ применяется только к текущей задаче. |
 | 2.263 | 2026-11-29 | Модуль `SourceFacts` переименован в `MarketplaceRawFacts` (namespace, фасад `MarketplaceRawFactsFacadeInterface`, гейт `test_marketplace_raw_facts_knows_neither_channels_nor_accounting`); таблицы `sf_*`, команды `app:source-facts:*` и контракт `/internal/source-facts` не менялись |

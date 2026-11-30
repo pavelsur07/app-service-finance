@@ -20,6 +20,10 @@ final readonly class SkuEconomicsRow
         public ?AbcClass $abcProfit,
         /** Канал листинга (`ozon`, `wildberries`); null — листинг не найден. */
         public ?string $channel = null,
+        /** Название категории листинга (модуль Marketplace); null — без категории. */
+        public ?string $category = null,
+        /** @var list<string> названия тегов листинга по алфавиту */
+        public array $tags = [],
     ) {
     }
 }
