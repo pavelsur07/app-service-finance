@@ -22,7 +22,7 @@ const ResourceAccrualByDay = "ozon.finance.accrual-by-day"
 
 // Resources — ресурсы, чьи ревизии публикуются фактами. Новый ресурс — правкой
 // списка, разбором в Split и CHANGELOG контракта.
-var Resources = []string{ResourceAccrualByDay, ResourceAccrualTypes, ResourceAdsStatistics, ResourceFunnel}
+var Resources = []string{ResourceAccrualByDay, ResourceAccrualTypes, ResourceAdsStatistics, ResourceFunnel, ResourceOrdersFBO, ResourceOrdersFBS}
 
 const accrualKeyPrefix = "ozon:accrual-by-day:"
 
@@ -39,6 +39,9 @@ func Split(resourceType string, page []byte) ([]fkhttp.FactRecord, error) {
 	}
 	if resourceType == ResourceFunnel {
 		return splitFunnel(page)
+	}
+	if resourceType == ResourceOrdersFBO || resourceType == ResourceOrdersFBS {
+		return splitOrders(page)
 	}
 	if resourceType != ResourceAccrualByDay {
 		return nil, fmt.Errorf("facts: resource %q is not published", resourceType)

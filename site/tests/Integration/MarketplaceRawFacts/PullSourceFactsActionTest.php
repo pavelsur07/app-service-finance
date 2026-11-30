@@ -231,6 +231,24 @@ final class PullSourceFactsActionTest extends IntegrationTestCase
         self::assertSame([$this->companyId], $this->errors()[0]->context['companyIds']);
     }
 
+    public function testAcceptsOzonOrderFactsOfBothSchemes(): void
+    {
+        $order = ['posting_number' => '0110-1', 'status' => 'delivered', 'created_at' => '2026-11-11T09:00:00Z', 'products' => [['sku' => 11, 'offer_id' => 'A', 'quantity' => 2, 'price' => '1990.0000']]];
+        foreach (['ozon.orders.fbo', 'ozon.orders.fbs'] as $resource) {
+            $service = new FakeSourceFactsClient('ozon-fetcher', $resource);
+            $batch = $service->enqueue($this->connectionRef, self::DAY, 1, [[['ozon:orders:0110-1', $order]]]);
+
+            self::assertSame(1, ($this->action([$service]))()->applied, $resource);
+            self::assertSame([$batch], $service->acked);
+            $marketplaceRawFacts = new MarketplaceRawFactsFacade($this->connection);
+            self::assertSame([self::DAY], array_map(static fn ($period): string => $period->periodKey, $marketplaceRawFacts->periods($resource, $this->companyId)));
+            self::assertSame('1990.0000', $this->connection->fetchOne(
+                "SELECT payload->'products'->0->>'price' FROM sf_fact WHERE company_id = ? AND resource_type = ?",
+                [$this->companyId, $resource],
+            ));
+        }
+    }
+
     public function testPullsOzonReferenceSnapshotWithoutMarkingUnchangedDictionaryStale(): void
     {
         $service = new FakeSourceFactsClient('ozon-fetcher', 'ozon.finance.accrual-types');

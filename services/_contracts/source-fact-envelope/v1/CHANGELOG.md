@@ -1,5 +1,13 @@
 # source-fact-envelope — CHANGELOG
 
+## v1.7.0 (2026-11-30) — заказы Ozon, форма не менялась
+
+- `ozon-fetcher` публикует `ozon.orders.fbo` и `ozon.orders.fbs`: запись = отправление дня создания
+  (`{"posting_number","status","created_at","products":[{"sku","offer_id","quantity","price"}]}` —
+  поля как в ответе Ozon), ключ `ozon:orders:{posting_number}`. Поля, меняющиеся без смены статуса,
+  и данные покупателя не передаются.
+- Схема envelope не менялась.
+
 ## v1.6.0 (2026-11-29) — справочник начислений Ozon
 
 - `ozon-fetcher` публикует `ozon.finance.accrual-types` с периодом `ref`.
