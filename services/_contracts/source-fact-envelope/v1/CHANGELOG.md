@@ -1,5 +1,11 @@
 # source-fact-envelope — CHANGELOG
 
+## v1.7.1 (2026-11-30) — уточнение формы заказов Ozon
+
+- Описание `ozon.orders.fbo` / `.fbs` приведено к живым данным: `price` — объект
+  `{"amount","currency"}` (не строка), `currency_code` — `null`; у FBS `created_at` — `null`
+  (FBS v4 его не отдаёт). Публикация не менялась — поля по-прежнему как в ответе Ozon.
+
 ## v1.7.0 (2026-11-30) — заказы Ozon, форма не менялась
 
 - `ozon-fetcher` публикует `ozon.orders.fbo` и `ozon.orders.fbs`: запись = отправление дня создания
