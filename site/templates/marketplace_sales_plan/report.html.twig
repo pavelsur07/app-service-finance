@@ -133,40 +133,50 @@
 
         <section class="card mb-3 me-table-card" data-economics-table>
             <div class="me-table-scroll" data-economics-scroll tabindex="0" role="region" aria-label="План-факт продаж">
-            <table class="table table-vcenter card-table me-table">
+            <table class="table table-vcenter card-table me-table me-sku-table msp-table">
                 <thead>
                     <tr>
-                        <th scope="col">{{ filter.view == 'listings' ? 'Товар' : 'Период' }}</th>
-                        {{ ui.sortable('План, шт', 'Продажи по плану, шт', 'plan_qty', filter) }}
-                        {{ ui.sortable('Факт, шт', 'Продано, шт', 'fact_qty', filter) }}
-                        {{ ui.sortable('Откл., шт', 'Факт − план, шт', 'qty_dev', filter) }}
-                        {{ ui.sortable('%, шт', 'Выполнение плана по шт, %', 'qty_pct', filter) }}
-                        {{ ui.sortable('План, ₽', 'Продажи по плану до СПП, ₽', 'plan_amount', filter) }}
-                        {{ ui.sortable('Факт, ₽', 'Продажи до СПП, ₽', 'fact_amount', filter) }}
-                        {{ ui.sortable('Откл., ₽', 'Факт − план, ₽', 'amount_dev', filter) }}
-                        {{ ui.sortable('%, ₽', 'Выполнение плана по ₽, %', 'amount_pct', filter) }}
-                        <th scope="col" class="text-end" title="Средний чек по плану до СПП, ₽">Чек план</th>
-                        <th scope="col" class="text-end" title="Средний чек до СПП, ₽">Чек факт</th>
-                        {{ ui.sortable('ВП план', 'Валовая прибыль по плану, ₽', 'plan_gross', filter) }}
-                        {{ ui.sortable('ВП факт', 'Валовая прибыль, ₽', 'fact_gross', filter) }}
-                        {{ ui.sortable('Откл. ВП', 'Валовая прибыль: факт − план, ₽', 'gross_dev', filter) }}
-                        <th scope="col" class="text-end" title="Ozon: заказано, шт">Заказано</th>
-                        <th scope="col" class="text-end" title="Ozon: в пути — заказано − продано − отменено, шт">В пути</th>
-                        <th scope="col" class="text-end" title="Ozon: отменено и возвращено до выкупа, шт">Отменено</th>
+                        <th scope="col" class="me-sku-code" rowspan="2">{{ filter.view == 'listings' ? 'Товар' : 'Период' }}</th>
+                        <th scope="colgroup" class="me-col-group text-center" colspan="4">Продажи, шт</th>
+                        <th scope="colgroup" class="me-col-group text-center" colspan="4">Продажи, ₽</th>
+                        <th scope="colgroup" class="me-col-group text-center" colspan="2">Ср. чек, ₽</th>
+                        <th scope="colgroup" class="me-col-group text-center" colspan="3" title="Валовая прибыль: продажи минус себестоимость">ВП, ₽</th>
+                        <th scope="colgroup" class="me-col-group text-center" colspan="3" title="Справочно, только Ozon">Ozon, шт</th>
+                    </tr>
+                    <tr>
+                        {{ ui.sortable('План', 'Продажи по плану, шт', 'plan_qty', filter, true) }}
+                        {{ ui.sortable('Факт', 'Продано, шт', 'fact_qty', filter, true) }}
+                        {{ ui.sortable('Откл.', 'Факт − план, шт', 'qty_dev', filter, true) }}
+                        {{ ui.sortable('%', 'Выполнение плана по шт, %', 'qty_pct', filter, true) }}
+                        {{ ui.sortable('План', 'Продажи по плану до СПП, ₽', 'plan_amount', filter) }}
+                        {{ ui.sortable('Факт', 'Продажи до СПП, ₽', 'fact_amount', filter) }}
+                        {{ ui.sortable('Откл.', 'Факт − план, ₽', 'amount_dev', filter) }}
+                        {{ ui.sortable('%', 'Выполнение плана по ₽, %', 'amount_pct', filter, true) }}
+                        <th scope="col" class="text-end" data-column="plan-check" title="Средний чек по плану до СПП, ₽">План</th>
+                        <th scope="col" class="text-end" data-column="fact-check" title="Средний чек до СПП, ₽">Факт</th>
+                        {{ ui.sortable('План', 'Валовая прибыль по плану, ₽', 'plan_gross', filter) }}
+                        {{ ui.sortable('Факт', 'Валовая прибыль, ₽', 'fact_gross', filter) }}
+                        {{ ui.sortable('Откл.', 'Валовая прибыль: факт − план, ₽', 'gross_dev', filter) }}
+                        <th scope="col" class="text-end me-col-pct" data-column="ordered" title="Ozon: заказано, шт">Заказ.</th>
+                        <th scope="col" class="text-end me-col-pct" data-column="in-transit" title="Ozon: в пути — заказано − продано − отменено, шт">В пути</th>
+                        <th scope="col" class="text-end me-col-pct" data-column="cancelled" title="Ozon: отменено и возвращено до выкупа, шт">Отмен.</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for row in rows %}
                         <tr data-fact-row="{{ row.from ?? row.listingId ?? ('none-' ~ row.channel) }}">
-                            <td>
+                            <td class="me-sku-code">
                                 {% if row.withoutListing %}
-                                    <span class="badge bg-secondary-lt">{{ channels[row.channel] ?? row.channel }}</span> Без листинга
-                                    <p class="text-secondary small mb-0">SKU или размер продажи не найден среди листингов</p>
+                                    <span class="d-block"><span class="badge bg-secondary-lt">{{ channels[row.channel] ?? row.channel }}</span> Без листинга</span>
+                                    <span class="d-block text-secondary small">SKU или размер продажи не найден среди листингов</span>
                                 {% elseif row.listingId %}
-                                    <span class="badge bg-secondary-lt">{{ channels[row.channel] ?? row.channel }}</span>
-                                    {{ row.supplierSku ?? row.sku }}{% if row.size %} · {{ row.size }}{% endif %}
-                                    {% if row.outOfPlan %}<span class="badge bg-yellow-lt">вне плана</span>{% endif %}
-                                    <p class="text-secondary small mb-0">SKU {{ row.sku }} · {{ row.label }}</p>
+                                    {% set title = (row.supplierSku ?? row.sku) ~ (row.size ? ' · ' ~ row.size : '') %}
+                                    <span class="d-block text-truncate" title="{{ title }}">
+                                        <span class="badge bg-secondary-lt">{{ channels[row.channel] ?? row.channel }}</span>
+                                        {{ title }}
+                                        {% if row.outOfPlan %}<span class="badge bg-yellow-lt">вне плана</span>{% endif %}
+                                    </span>
+                                    <span class="d-block text-truncate text-secondary small" title="SKU {{ row.sku }} · {{ row.label }}">SKU {{ row.sku }} · {{ row.label }}</span>
                                 {% else %}
                                     {{ row.label }}
                                 {% endif %}
@@ -182,7 +192,7 @@
                         </tr>
                     {% endfor %}
                     <tr class="me-totals" data-fact-total>
-                        <td class="fw-semibold">Итого{% if report.withoutCost %} <span class="badge bg-orange-lt" title="Часть продаж без цены листинга: себестоимость 0, валовая прибыль завышена" data-without-cost>нет себестоимости</span>{% endif %}</td>
+                        <td class="me-sku-code fw-semibold">Итого{% if report.withoutCost %} <span class="badge bg-orange-lt" title="Часть продаж без цены листинга: себестоимость 0, валовая прибыль завышена" data-without-cost>нет себестоимости</span>{% endif %}</td>
                         {{ ui.figures(report.total, false) }}
                     </tr>
                 </tbody>

@@ -44,7 +44,7 @@ final readonly class SalesPlanFactBuilder
         $today = new \DateTimeImmutable($this->clock->now()->format('Y-m-d'));
         $from = $filter->from->format('Y-m-d');
         $to = $filter->to->format('Y-m-d');
-        $narrowed = '' !== $filter->search || [] !== $filter->tagIds;
+        $narrowed = '' !== $filter->search || [] !== $filter->tagIds || null !== $filter->listingId;
 
         $cohorts = $this->orders->cohortRows($companyId, $filter->from, $filter->to, $filter->channel);
         $listingOf = $this->listingsOf($companyId, $cohorts);
@@ -167,6 +167,7 @@ final readonly class SalesPlanFactBuilder
                 if (isset(SalesPlanPageFilter::CHANNELS[$meta->marketplace])
                     && (null === $filter->channel || $meta->marketplace === $filter->channel)
                     && (null === $allowedTags || isset($allowedTags[$id]))
+                    && (null === $filter->listingId || strtolower($filter->listingId) === $id)
                     && ('' === $search || SalesPlanPageBuilder::matches($meta, $search))) {
                     $result[$id] = $meta;
                 }

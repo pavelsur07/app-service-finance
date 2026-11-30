@@ -55,31 +55,35 @@
     {% else %}
         <p class="text-secondary small mb-3">
             План — продажи (выкупы) по дню заказа. Средний чек — до СПП. Валовая прибыль — продажи минус себестоимость единицы × шт.
-            По дням план правится через «Скачать план» → «Загрузить план».
+            План по дням — по ссылке на товаре (боковая панель) или файлом: «Скачать план» → «Загрузить план».
         </p>
         <section class="card mb-3 me-table-card" data-economics-table>
             <div class="me-table-scroll" data-economics-scroll tabindex="0" role="region" aria-label="План продаж за месяц">
-            <table class="table table-vcenter card-table me-table">
+            <table class="table table-vcenter card-table me-table me-sku-table msp-table">
                 <thead>
                     <tr>
-                        <th scope="col">Товар</th>
-                        <th scope="col" class="text-end">Продажи, шт</th>
-                        <th scope="col" class="text-end">Средний чек, ₽</th>
-                        <th scope="col" class="text-end">Продажи, ₽</th>
-                        <th scope="col" class="text-end">Себестоимость ед., ₽</th>
-                        <th scope="col" class="text-end">Валовая прибыль, ₽</th>
-                        <th scope="col" class="text-end">Дней в плане</th>
+                        <th scope="col" class="me-sku-code">Товар</th>
+                        <th scope="col" class="text-end me-col-pct" data-column="qty" title="Продажи по плану, шт">Прод., шт</th>
+                        <th scope="col" class="text-end" data-column="check" title="Средний чек по плану до СПП, ₽">Ср. чек, ₽</th>
+                        <th scope="col" class="text-end" data-column="amount" title="Продажи по плану до СПП, ₽">Сумма, ₽</th>
+                        <th scope="col" class="text-end" data-column="unit-cost" title="Себестоимость единицы, ₽">Себест. ед., ₽</th>
+                        <th scope="col" class="text-end" data-column="gross" title="Валовая прибыль по плану: сумма − себестоимость, ₽">ВП, ₽</th>
+                        <th scope="col" class="text-end me-col-pct" data-column="days" title="Дней в плане">Дней</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for row in pager.currentPageResults %}
                         <tr data-plan-row="{{ row.listingId }}">
-                            <td>
-                                {% if can_write %}<input class="form-check-input me-1" type="checkbox" name="listingIds[]" value="{{ row.listingId }}" form="msp-fill-form" aria-label="Отметить {{ row.supplierSku ?? row.sku }}">{% endif %}
-                                <span class="badge bg-secondary-lt">{{ channels[row.channel] }}</span>
-                                {{ row.supplierSku ?? row.sku }}{% if row.size %} · {{ row.size }}{% endif %}
-                                {% if not row.isActive %}<span class="badge bg-warning-lt">архив</span>{% endif %}
-                                <p class="text-secondary small mb-0">SKU {{ row.sku }}{% if row.name %} · {{ row.name }}{% endif %}</p>
+                            {% set title = (row.supplierSku ?? row.sku) ~ (row.size ? ' · ' ~ row.size : '') %}
+                            {% set subtitle = 'SKU ' ~ row.sku ~ (row.name ? ' · ' ~ row.name : '') %}
+                            <td class="me-sku-code">
+                                <span class="d-block text-truncate" title="{{ title }}">
+                                    {% if can_write %}<input class="form-check-input me-1" type="checkbox" name="listingIds[]" value="{{ row.listingId }}" form="msp-fill-form" aria-label="Отметить {{ title }}">{% endif %}
+                                    <span class="badge bg-secondary-lt">{{ channels[row.channel] }}</span>
+                                    <a href="{{ path('marketplace_sales_plan_plan', query|merge({edit: row.listingId, page: pager.currentPage > 1 ? pager.currentPage : null})) }}" data-plan-edit>{{ title }}</a>
+                                    {% if not row.isActive %}<span class="badge bg-warning-lt">архив</span>{% endif %}
+                                </span>
+                                <span class="d-block text-truncate text-secondary small" title="{{ subtitle }}">{{ subtitle }}</span>
                             </td>
                             {% if row.plan.qty == 0 %}
                                 {% for col in ['qty', 'check', 'amount', 'unit-cost', 'gross', 'days'] %}
@@ -100,7 +104,7 @@
                         </tr>
                     {% endfor %}
                     <tr class="me-totals" data-plan-total>
-                        <td class="fw-semibold">Итого{% if rowsCount > 0 %} · листингов {{ rowsCount|vf_number }}{% endif %}</td>
+                        <td class="me-sku-code fw-semibold">Итого{% if rowsCount > 0 %} · листингов {{ rowsCount|vf_number }}{% endif %}</td>
                         <td class="text-end" data-col="qty">{{ total.qty|vf_number }}</td>
                         <td class="text-end" data-col="check">{{ ui.money(total.averageCheckMinor, 2) }}</td>
                         <td class="text-end" data-col="amount">{{ ui.money(total.amountMinor, 2) }}</td>
@@ -119,6 +123,9 @@
         {% if can_write %}
             {% include 'marketplace_sales_plan/_modal_fill.html.twig' with {filter: filter} only %}
             {% include 'marketplace_sales_plan/_modal_file.html.twig' with {filter: filter} only %}
+        {% endif %}
+        {% if panel %}
+            {% include 'marketplace_sales_plan/_panel_edit.html.twig' with {row: panel.row, days: panel.days, filter: filter, can_write: can_write} only %}
         {% endif %}
     {% endif %}
 {% endblock %}

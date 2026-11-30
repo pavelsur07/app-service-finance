@@ -47,6 +47,10 @@ final class SalesPlanReportPageTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertSame(['4', '3', '−1', '75,0'], [$this->total($crawler, 'plan-qty'), $this->total($crawler, 'fact-qty'), $this->total($crawler, 'qty-dev'), $this->total($crawler, 'qty-pct')], 'продажи другой компании не видны');
         self::assertSame(['4', '1', '0'], [$this->total($crawler, 'ordered'), $this->total($crawler, 'in-transit'), $this->total($crawler, 'cancelled')]);
+        self::assertSame(['Продажи, шт', 'Продажи, ₽', 'Ср. чек, ₽', 'ВП, ₽', 'Ozon, шт'], $crawler->filter('thead th.me-col-group')->each(static fn ($th): string => trim($th->text())), 'шапка в два уровня, как «Экономика SKU»');
+        self::assertSame('План', trim($crawler->filter('thead th[data-column="plan-qty"]')->text()));
+        self::assertSame('Продажи по плану, шт', $crawler->filter('thead th[data-column="plan-qty"]')->attr('title'));
+        self::assertCount(16, $crawler->filter('thead th[data-column]'), 'у каждой колонки — короткая подпись и полное название');
     }
 
     public function testBothViewsAndThreeStepsOpen(): void

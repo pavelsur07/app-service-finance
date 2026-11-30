@@ -35,9 +35,10 @@
     <td class="text-end text-secondary" data-col="cancelled">{{ ui.count(cell.cancelledQty) }}</td>
 {%- endmacro %}
 
-{% macro sortable(label, title, key, filter) -%}
+{# Нижняя строка шапки РнП: короткая подпись, полное название в title; narrow — колонка шт и % (72 px). #}
+{% macro sortable(label, title, key, filter, narrow=false) -%}
     {%- set dir = filter.sort == key and filter.dir == 'desc' ? 'asc' : 'desc' -%}
-    <th scope="col" class="text-end" title="{{ title }}"{% if filter.sort == key %} aria-sort="{{ filter.dir == 'asc' ? 'ascending' : 'descending' }}"{% endif %}>
+    <th scope="col" class="text-end{{ narrow ? ' me-col-pct' }}" data-column="{{ key|replace({'_': '-'}) }}" title="{{ title }}"{% if filter.sort == key %} aria-sort="{{ filter.dir == 'asc' ? 'ascending' : 'descending' }}"{% endif %}>
         {%- if filter.view == 'listings' -%}
             <a href="{{ path('marketplace_sales_plan_report', filter.toQuery({sort: key, dir: dir})) }}">{{ label }}</a>
         {%- else -%}

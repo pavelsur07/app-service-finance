@@ -160,6 +160,21 @@ final class SalesPlanFactBuilderTest extends IntegrationTestCase
         self::assertSame([self::L1 => true, self::L2 => false, self::L4 => true, 'none:ozon' => true, 'none:wildberries' => false], $byId, 'пропуск WB вне периода не касается его строк');
     }
 
+    public function testListingFilterKeepsOnlyThatListingByDay(): void
+    {
+        $c = self::getContainer();
+        $clock = new MockClock('2026-12-20 10:00:00');
+        $builder = new SalesPlanFactBuilder($c->get(MarketplaceFacade::class), $c->get(ListingTagFacade::class), new SalesPlanQuery($this->connection), self::orders(), $clock);
+        $all = $this->report('2026-11-30', '2026-12-06', 'day');
+
+        $one = $builder->build(self::COMPANY, new SalesPlanFactFilter(new \DateTimeImmutable('2026-11-30'), new \DateTimeImmutable('2026-12-06'), channel: 'ozon', listingId: strtoupper(self::L1)));
+
+        self::assertCount(7, $one->rows, 'все дни периода');
+        self::assertSame([1, 0, 2], [$one->rows[0]->cell->fact->qty, $one->rows[1]->cell->fact->qty, $one->rows[2]->cell->fact->qty], 'факт только L1: без L4 и «Без листинга»');
+        self::assertLessThan($all->total->fact->qty, $one->total->fact->qty);
+        self::assertSame(self::sum($one->rows)->plan->qty, $one->total->plan->qty);
+    }
+
     public function testMaturingDaysAndPlanToDate(): void
     {
         $closed = $this->report('2026-12-01', '2026-12-31', 'day', 'dynamics', [], '2027-01-10');

@@ -791,8 +791,9 @@
 | Маршрут | Что |
 |---|---|
 | `GET /marketplace/sales-plan` (`marketplace_sales_plan_report`) | вкладка «РнП» (`SalesPlanFactBuilder`): период (по умолчанию текущий месяц, до 366 дней), вид «Динамика» (дни, ISO-недели, месяцы) или «Товары» (по 50, сортировка по числовым колонкам), маркетплейс, поиск, теги; `?format=xlsx` — тот же вид файлом |
-| `GET /marketplace/sales-plan/plan` (`marketplace_sales_plan_plan`) | вкладка «План»: итоги месяца по листингам (активные Ozon/WB и листинги с планом), фильтр месяц / маркетплейс / поиск / теги |
-| `POST …/plan/fill` | «Заполнить месяц»: отмеченные листинги или все по фильтру → `FillSalesPlanMonthAction` |
+| `GET /marketplace/sales-plan/plan` (`marketplace_sales_plan_plan`) | вкладка «План»: итоги месяца по листингам (активные Ozon/WB и листинги с планом), фильтр месяц / маркетплейс / поиск / теги; `?edit=<листинг>` — боковая панель строки: месяц целиком и дни с планом и фактом (`SalesPlanFactBuilder` с `SalesPlanFactFilter::$listingId`); листинг ищется только среди строк компании под фильтром |
+| `POST …/plan/fill` | «Заполнить месяц»: отмеченные листинги или все по фильтру → `FillSalesPlanMonthAction`; из панели — «Разложить по дням» одного листинга |
+| `POST …/plan/days` (`marketplace_sales_plan_days`) | «Сохранить дни» панели: дни месяца одного листинга → `ImportSalesPlanAction` (предпросмотр, при ошибке ничего не пишется, затем применение с отпечатком); пусто или 0 — убрать день, чек и себестоимость единицы — одни на месяц, дни вне месяца не трогаются |
 | `GET …/plan/file` | xlsx «листинг × день месяца» с текущим планом, до 60 000 строк |
 | `POST …/plan/file/upload` → `POST …/plan/file/apply` | предпросмотр файла без записи → применение с отпечатком |
 
@@ -812,6 +813,9 @@
   (`coverage()`; маркетплейс без факта — только если в выборке есть его план) или с днём без перевода
   (`gaps()`) — пометка «факт неполный» и предупреждение над таблицей.
 - Заказано, в пути, отменено — справочно, только Ozon.
+
+Таблицы обеих вкладок — классы «Экономики SKU» (`me-sku-table`, ширины 72 / 112 px), шапка «РнП» в два
+уровня: группа → короткая подпись, полное название в `title`; колонка товара закреплена (`.msp-table`, 240 px).
 
 ### MarketplaceOrders: заказы и продажи по дню заказа
 
@@ -6229,6 +6233,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.274 | 2026-11-30 | MarketplaceSalesPlan: шапки «РнП» и «План» как в «Экономике SKU»; боковая панель дней строки «План» (`?edit=`), `POST /marketplace/sales-plan/plan/days`, `SalesPlanFactFilter::$listingId` |
 | 2.273 | 2026-11-30 | MarketplaceOrders: перевод заказов Ozon принимает живую форму фактов — цену `{amount, currency}`, у FBS без `created_at` день заказа — день периода (`source-fact-envelope` v1.7.1) |
 | 2.272 | 2026-11-30 | MarketplaceSalesPlan: вкладка «РнП» — план и факт продаж по дню заказа (`SalesPlanFactBuilder`, `PlanFactCell`, `CohortMaturity`, `ListingMatcher`), виды «Динамика» и «Товары», выгрузка xlsx; Stage 5 |
 | 2.271 | 2026-11-30 | MarketplaceOrders: новый модуль — заказы Ozon и продажи WB по дню заказа из фактов (`mord_line`, `mord_day`, `Version20261130150000`), перевод `app:marketplace-orders:translate`, гейт `app:marketplace-orders:health-check`, `MarketplaceOrdersFacadeInterface::cohortRows()/coverage()/gaps()`; задача `marketplace-sales-plan`, Stage 4 |
