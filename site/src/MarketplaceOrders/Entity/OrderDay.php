@@ -43,7 +43,8 @@ class OrderDay
     #[ORM\Column(type: 'integer')]
     private int $rowCount;
 
-    #[ORM\Column(type: 'bigint')]
+    // money_amount_minor — проектный BIGINT ↔ int (штатный bigint в DBAL 3 гидрирует строку), не деньги.
+    #[ORM\Column(type: 'money_amount_minor')]
     private int $controlQty;
 
     #[ORM\Column(type: 'money_amount_minor')]
