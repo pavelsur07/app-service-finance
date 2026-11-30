@@ -6229,6 +6229,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.273 | 2026-11-30 | MarketplaceOrders: перевод заказов Ozon принимает живую форму фактов — цену `{amount, currency}`, у FBS без `created_at` день заказа — день периода (`source-fact-envelope` v1.7.1) |
 | 2.272 | 2026-11-30 | MarketplaceSalesPlan: вкладка «РнП» — план и факт продаж по дню заказа (`SalesPlanFactBuilder`, `PlanFactCell`, `CohortMaturity`, `ListingMatcher`), виды «Динамика» и «Товары», выгрузка xlsx; Stage 5 |
 | 2.271 | 2026-11-30 | MarketplaceOrders: новый модуль — заказы Ozon и продажи WB по дню заказа из фактов (`mord_line`, `mord_day`, `Version20261130150000`), перевод `app:marketplace-orders:translate`, гейт `app:marketplace-orders:health-check`, `MarketplaceOrdersFacadeInterface::cohortRows()/coverage()/gaps()`; задача `marketplace-sales-plan`, Stage 4 |
 | 2.270 | 2026-11-30 | MarketplaceSalesPlan: экран «План-Факт» — вкладки «РнП» (заглушка) и «План», заполнение месяца, выгрузка и загрузка плана по дням; пункт меню; Stage 2 |

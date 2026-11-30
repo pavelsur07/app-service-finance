@@ -50,6 +50,26 @@ final class OzonOrderTranslatorTest extends TestCase
         self::assertSame([1, 9_999], [$second->quantity, $second->amountMinor]);
     }
 
+    public function testPriceObjectOfLiveApi(): void
+    {
+        // Живой ответ /v3/posting/fbo/list и /v4/posting/fbs/list: цена — {amount, currency}, currency_code — null.
+        $lines = OzonOrderTranslator::translate(self::posting([
+            ['sku' => 11, 'offer_id' => 'A', 'quantity' => 2, 'price' => ['amount' => '1500.5000', 'currency' => 'RUB'], 'currency_code' => null],
+        ]), '2026-11-11');
+
+        self::assertSame([2, 300_100], [$lines[0]->quantity, $lines[0]->amountMinor]);
+    }
+
+    public function testFbsPostingWithoutCreatedAtTakesWindowDay(): void
+    {
+        $payload = self::posting([['sku' => 11, 'quantity' => 1, 'price' => ['amount' => '10', 'currency' => 'RUB']]]);
+        $payload['created_at'] = null;
+
+        $lines = OzonOrderTranslator::translate($payload, '2026-11-11');
+
+        self::assertSame(['2026-11-11', 1_000], [$lines[0]->orderDate, $lines[0]->amountMinor], 'FBS v4 не отдаёт created_at — день окна выгрузки');
+    }
+
     public function testPostingOfAnotherDayIsSkipped(): void
     {
         self::assertSame([], OzonOrderTranslator::translate(self::posting([['sku' => 11, 'quantity' => 1, 'price' => '1']], '2026-11-10T20:59:59Z'), '2026-11-11'));
@@ -64,6 +84,9 @@ final class OzonOrderTranslatorTest extends TestCase
         yield 'нет sku' => [self::posting([['quantity' => 1, 'price' => '1']])];
         yield 'количество 0' => [self::posting([['sku' => 11, 'quantity' => 0, 'price' => '1']])];
         yield 'валюта не рубль' => [self::posting([['sku' => 11, 'quantity' => 1, 'price' => '1', 'currency_code' => 'CNY']])];
+        yield 'цена-объект не в рублях' => [self::posting([['sku' => 11, 'quantity' => 1, 'price' => ['amount' => '1', 'currency' => 'CNY']]])];
+        yield 'цена-объект без суммы' => [self::posting([['sku' => 11, 'quantity' => 1, 'price' => ['currency' => 'RUB']]])];
+        yield 'дата заказа не ISO' => [self::posting([['sku' => 11, 'quantity' => 1, 'price' => '1']], 'вчера')];
         yield 'нет номера' => [['status' => 'delivered', 'created_at' => '2026-11-11T09:00:00Z', 'products' => []]];
         yield 'дата не разбирается' => [self::posting([], 'вчера')];
         yield 'товары не список' => [['posting_number' => 'P', 'status' => 'delivered', 'created_at' => '2026-11-11T09:00:00Z', 'products' => null]];
