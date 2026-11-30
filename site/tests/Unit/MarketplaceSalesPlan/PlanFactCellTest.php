@@ -40,6 +40,14 @@ final class PlanFactCellTest extends TestCase
         self::assertSame('0.0', (new PlanFactCell(new SalesFigures(3), new SalesFigures()))->qtyCompletion());
     }
 
+    public function testCompletionOfHugeAmountsDoesNotOverflow(): void
+    {
+        $plan = intdiv(\PHP_INT_MAX, 2);
+        $cell = new PlanFactCell(new SalesFigures(1, $plan), new SalesFigures(1, $plan + 1));
+
+        self::assertSame('100.0', $cell->amountCompletion());
+    }
+
     public function testMergeAddsEverythingAndNullPlusNumberIsNumber(): void
     {
         $a = new PlanFactCell(new SalesFigures(1, 10, 5), new SalesFigures(2, 20, 6));

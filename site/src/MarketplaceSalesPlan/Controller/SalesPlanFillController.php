@@ -63,14 +63,14 @@ final class SalesPlanFillController extends AbstractController
                 throw new InvalidSalesPlanException('Отметьте листинги или выберите «Все листинги по фильтру».');
             }
             $qty = $request->request->getString('qty');
-            if (!ctype_digit($qty) || \strlen($qty) > 7 || (int) $qty > SalesPlanCell::MAX_QTY) {
+            if (!ctype_digit($qty) || \strlen($qty) > 6 || (int) $qty > SalesPlanCell::MAX_QTY) {
                 throw new InvalidSalesPlanException('Продажи за месяц — целое число от 0.');
             }
             $check = RubleAmount::parse($request->request->getString('check'))
-                ?? throw new InvalidSalesPlanException('Средний чек — число от 0 до 100 млн ₽, не больше двух знаков после запятой.');
+                ?? throw new InvalidSalesPlanException('Средний чек — число от 0 до 10 млн ₽, не больше двух знаков после запятой.');
             $costInput = trim($request->request->getString('cost'));
             $cost = '' === $costInput ? null : (RubleAmount::parse($costInput)
-                ?? throw new InvalidSalesPlanException('Себестоимость — число от 0 до 100 млн ₽ или пусто (цена листинга).'));
+                ?? throw new InvalidSalesPlanException('Себестоимость — число от 0 до 10 млн ₽ или пусто (цена листинга).'));
 
             $cells = ($this->fill)(new FillSalesPlanMonthCommand($companyId, $listingIds, $filter->month, (int) $qty, $check, $cost));
             $this->addFlash('success', sprintf('План на %s записан: листингов %d, дней с изменением %d.', $filter->monthLabel(), \count(array_unique($listingIds)), $cells));

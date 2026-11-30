@@ -207,11 +207,11 @@
                                     <span class="badge bg-secondary-lt">{{ channels[row.channel] ?? row.channel }}</span>
                                     {{ row.supplierSku ?? row.sku }}{% if row.size %} · {{ row.size }}{% endif %}
                                     {% if row.outOfPlan %}<span class="badge bg-yellow-lt">вне плана</span>{% endif %}
-                                    {% if row.withoutCost %}<span class="badge bg-orange-lt" title="Себестоимость продаж без цены листинга — 0">нет себестоимости</span>{% endif %}
                                     <p class="text-secondary small mb-0">SKU {{ row.sku }} · {{ row.label }}</p>
                                 {% else %}
                                     {{ row.label }}
                                 {% endif %}
+                                {% if row.withoutCost %}<span class="badge bg-orange-lt" title="Часть продаж без цены листинга: себестоимость 0, валовая прибыль завышена" data-without-cost>нет себестоимости</span>{% endif %}
                                 {% if row.maturing %}<span class="badge bg-azure-lt" data-maturing>дозревает</span>{% endif %}
                                 {% if row.beforeFact %}<span class="badge bg-secondary-lt" title="Период начинается раньше первого дня факта маркетплейса">факт неполный</span>{% endif %}
                             </td>
@@ -223,7 +223,7 @@
                         </tr>
                     {% endfor %}
                     <tr class="me-totals" data-fact-total>
-                        <td class="fw-semibold">Итого</td>
+                        <td class="fw-semibold">Итого{% if report.withoutCost %} <span class="badge bg-orange-lt" title="Часть продаж без цены листинга: себестоимость 0, валовая прибыль завышена" data-without-cost>нет себестоимости</span>{% endif %}</td>
                         {{ ui.figures(report.total, false) }}
                     </tr>
                 </tbody>

@@ -50,6 +50,9 @@ final readonly class SalesPlanFactXlsxExporter
             }
             $total = array_fill(0, \count($head), '');
             $total[$listings ? 4 : 0] = 'Итого';
+            if ($report->withoutCost) {
+                $total[$listings ? 5 : 1] = 'нет себестоимости';
+            }
             $writer->addRow(new Row([...array_map(self::text(...), $total), ...self::figures($report->total)], (new Style())->setFontBold()));
         } finally {
             $writer->close();

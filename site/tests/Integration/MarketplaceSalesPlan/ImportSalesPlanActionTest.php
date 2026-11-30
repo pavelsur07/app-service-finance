@@ -93,9 +93,9 @@ final class ImportSalesPlanActionTest extends IntegrationTestCase
     public function testPriceOverLimitIsRowErrorNotImportFailure(): void
     {
         $rows = [
-            new SalesPlanFileRow(2, self::L_OZON, '2026-12-01', '1', '100000000.01', '0'),
-            new SalesPlanFileRow(3, self::L_OZON, '2026-12-02', '1', '100', '100000000.01'),
-            new SalesPlanFileRow(4, self::L_OZON, '2026-12-03', '1', '100000000', '0'),
+            new SalesPlanFileRow(2, self::L_OZON, '2026-12-01', '1', '10000000.01', '0'),
+            new SalesPlanFileRow(3, self::L_OZON, '2026-12-02', '1', '100', '10000000.01'),
+            new SalesPlanFileRow(4, self::L_OZON, '2026-12-03', '1', '10000000', '0'),
         ];
 
         $preview = $this->import()(self::COMPANY_ID, $rows);

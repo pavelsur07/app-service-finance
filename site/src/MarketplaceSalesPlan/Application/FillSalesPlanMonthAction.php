@@ -48,7 +48,7 @@ final class FillSalesPlanMonthAction
         }
         foreach (['Средний чек' => $command->checkMinor, 'Себестоимость единицы' => $command->unitCostMinor ?? 0] as $label => $minor) {
             if ($minor < 0 || $minor > SalesPlanCell::MAX_UNIT_PRICE_MINOR) {
-                throw new InvalidSalesPlanException(sprintf('%s — от 0 до 100 млн ₽.', $label));
+                throw new InvalidSalesPlanException(sprintf('%s — от 0 до 10 млн ₽.', $label));
             }
         }
         $first = new \DateTimeImmutable($command->month.'-01');

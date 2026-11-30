@@ -61,11 +61,10 @@ final readonly class PlanFactCell
         if ($plan <= 0) {
             return null;
         }
-        $sign = $fact < 0 ? '-' : '';
-        // Десятые доли процента, половина — вверх по модулю.
-        $tenths = intdiv(2 * 1000 * abs($fact) + $plan, 2 * $plan);
+        // Десятые доли процента, половина — вверх по модулю; bcmath — без переполнения на больших суммах.
+        $tenths = bcdiv(bcadd(bcmul('2000', (string) abs($fact)), (string) $plan), bcmul('2', (string) $plan), 0);
 
-        return sprintf('%s%d.%d', $sign, intdiv($tenths, 10), $tenths % 10);
+        return sprintf('%s%s.%s', $fact < 0 ? '-' : '', '' === substr($tenths, 0, -1) ? '0' : substr($tenths, 0, -1), substr($tenths, -1));
     }
 
     private static function sum(?int $a, ?int $b): ?int

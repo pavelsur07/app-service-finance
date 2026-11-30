@@ -157,7 +157,7 @@ final class ImportSalesPlanAction
 
             return null;
         }
-        if (1 !== preg_match('/^\d{1,7}$/', $row->qty) || (int) $row->qty > SalesPlanCell::MAX_QTY) {
+        if (1 !== preg_match('/^\d{1,6}$/', $row->qty) || (int) $row->qty > SalesPlanCell::MAX_QTY) {
             $error = 'Продажи, шт — целое число от 0.';
 
             return null;
@@ -168,13 +168,13 @@ final class ImportSalesPlanAction
         }
         $check = RubleAmount::parse($row->check);
         if (null === $check) {
-            $error = '' === trim($row->check) ? 'Укажите средний чек до СПП.' : 'Средний чек — число от 0 до 100 млн ₽, не больше двух знаков после запятой.';
+            $error = '' === trim($row->check) ? 'Укажите средний чек до СПП.' : 'Средний чек — число от 0 до 10 млн ₽, не больше двух знаков после запятой.';
 
             return null;
         }
         $unitCost = RubleAmount::parse($row->unitCost);
         if (null === $unitCost) {
-            $error = '' === trim($row->unitCost) ? 'Укажите себестоимость единицы (0, если её нет).' : 'Себестоимость — число от 0 до 100 млн ₽, не больше двух знаков после запятой.';
+            $error = '' === trim($row->unitCost) ? 'Укажите себестоимость единицы (0, если её нет).' : 'Себестоимость — число от 0 до 10 млн ₽, не больше двух знаков после запятой.';
 
             return null;
         }

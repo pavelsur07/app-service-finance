@@ -56,15 +56,16 @@ final readonly class SalesPlanFactBuilder
         $byDay = [];
         /** @var array<string, PlanFactCell> $byListing */
         $byListing = [];
-        $withoutCost = [];
+        $withoutCost = $withoutCostDays = [];
         foreach ($cohorts as $i => $row) {
             $listingId = $listingOf[$i];
             if (null === $listingId ? $narrowed : !isset($meta[$listingId])) {
                 continue;
             }
             $cost = $costs[$i] ?? null;
-            if (null !== $listingId && null === $cost && $row->soldQty > 0) {
-                $withoutCost[$listingId] = true;
+            if (null === $cost && $row->soldQty > 0) {
+                $withoutCost[$listingId ?? self::NO_LISTING.$row->channel] = true;
+                $withoutCostDays[$row->orderDate] = true;
             }
             $cell = new PlanFactCell(new SalesFigures(), new SalesFigures($row->soldQty, $row->soldAmountMinor, $cost ?? 0), $row->orderedQty, $row->inTransitQty, $row->cancelledQty);
             self::add($byDay, $row->orderDate, $cell);
@@ -92,13 +93,13 @@ final readonly class SalesPlanFactBuilder
         }
         $factSince = $this->factSince($companyId, $filter);
         // Строка «Динамики» складывает все маркетплейсы фильтра: факт полон с самого позднего начала.
-        $factStart = max(array_map(static fn (?string $date): string => $date ?? '9999-12-31', $factSince));
+        $factStart = max([$from, ...array_map(static fn (?string $date): string => $date ?? '9999-12-31', array_values($factSince))]);
 
         $rows = 'listings' === $filter->view
             ? $this->listingRows($filter, $byListing, $meta, $planTotals, $withoutCost, CohortMaturity::isOpen($filter->to, $today), $factSince)
-            : self::periodRows($filter, $byDay, $today, $factStart);
+            : self::periodRows($filter, $byDay, $today, $factStart, $withoutCostDays);
 
-        return new SalesPlanFactReport($rows, $total, $toDate, $maturingDays, $factSince);
+        return new SalesPlanFactReport($rows, $total, $toDate, $maturingDays, $factSince, [] !== $withoutCostDays);
     }
 
     /**
@@ -218,13 +219,15 @@ final readonly class SalesPlanFactBuilder
 
     /**
      * @param array<string, PlanFactCell> $byDay
+     * @param array<string, true> $withoutCostDays дни с продажей без себестоимости
      *
      * @return list<SalesPlanFactRow>
      */
-    private static function periodRows(SalesPlanFactFilter $filter, array $byDay, \DateTimeImmutable $today, string $factStart): array
+    private static function periodRows(SalesPlanFactFilter $filter, array $byDay, \DateTimeImmutable $today, string $factStart, array $withoutCostDays): array
     {
         /** @var array<string, array{\DateTimeImmutable, \DateTimeImmutable, PlanFactCell}> $buckets */
         $buckets = [];
+        $noCost = [];
         for ($day = $filter->from; $day <= $filter->to; $day = $day->modify('+1 day')) {
             $key = match ($filter->step) {
                 'week' => $day->modify(sprintf('-%d days', (int) $day->format('N') - 1))->format('Y-m-d'),
@@ -232,6 +235,9 @@ final readonly class SalesPlanFactBuilder
                 default => $day->format('Y-m-d'),
             };
             $cell = $byDay[$day->format('Y-m-d')] ?? new PlanFactCell();
+            if (isset($withoutCostDays[$day->format('Y-m-d')])) {
+                $noCost[$key] = true;
+            }
             $buckets[$key] = isset($buckets[$key]) ? [$buckets[$key][0], $day, $buckets[$key][2]->merge($cell)] : [$day, $day, $cell];
         }
 
@@ -242,7 +248,8 @@ final readonly class SalesPlanFactBuilder
                 'month' => (new SalesPlanPageFilter((string) $key))->monthLabel(),
                 default => $start->format('d.m.Y'),
             };
-            $rows[] = new SalesPlanFactRow($label, $cell, CohortMaturity::isOpen($end, $today), $start->format('Y-m-d'), $end->format('Y-m-d'), beforeFact: $start->format('Y-m-d') < $factStart);
+            $rows[] = new SalesPlanFactRow($label, $cell, CohortMaturity::isOpen($end, $today), $start->format('Y-m-d'), $end->format('Y-m-d'),
+                withoutCost: isset($noCost[$key]), beforeFact: $start->format('Y-m-d') < $factStart);
         }
 
         return $rows;
@@ -266,7 +273,7 @@ final readonly class SalesPlanFactBuilder
             $key = (string) $key;
             if (str_starts_with($key, self::NO_LISTING)) {
                 $channel = substr($key, \strlen(self::NO_LISTING));
-                $tail[] = new SalesPlanFactRow('Без листинга', $cell, $maturing, channel: $channel, withoutListing: true, beforeFact: $beforeFact($channel));
+                $tail[] = new SalesPlanFactRow('Без листинга', $cell, $maturing, channel: $channel, withoutListing: true, withoutCost: isset($withoutCost[$key]), beforeFact: $beforeFact($channel));
                 continue;
             }
             $listing = $meta[$key];

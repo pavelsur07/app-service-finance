@@ -106,6 +106,15 @@ final class SalesPlanFactBuilderTest extends IntegrationTestCase
         self::assertFalse($byId[self::L2]->withoutCost);
         self::assertSame(0, $byId[self::L1]->cell->fact->costMinor);
         self::assertTrue($byId[self::L1]->withoutCost, 'нет цены — себестоимость 0 и пометка');
+        self::assertTrue($byId['none:ozon']->withoutCost, 'продажа без листинга — без себестоимости');
+        self::assertTrue($report->withoutCost, 'итог помечен');
+
+        $days = [];
+        foreach ($this->report('2026-11-30', '2026-12-06', 'day')->rows as $row) {
+            $days[(string) $row->from] = $row->withoutCost;
+        }
+        self::assertSame(['2026-11-30' => true, '2026-12-01' => true, '2026-12-02' => true, '2026-12-03' => false], \array_slice($days, 0, 4), 'день с продажей без цены или без листинга помечен и в «Динамике»');
+        self::assertFalse($this->report('2026-12-01', '2026-12-01', 'day', 'dynamics', ['tags' => [self::TAG]])->withoutCost, 'у L2 цена на 01.12 есть');
     }
 
     public function testChannelTagAndSearchNarrowPlanAndFact(): void

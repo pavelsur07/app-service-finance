@@ -12,8 +12,9 @@ use Webmozart\Assert\Assert;
  */
 final readonly class SalesPlanCell
 {
-    public const int MAX_QTY = 1_000_000;
-    public const int MAX_UNIT_PRICE_MINOR = 10_000_000_000; // 100 млн ₽ за единицу
+    // Ячейка — до 10^14 копеек: сумма отчёта упрётся в int64 только на ~90 тыс. ячеек у верхних пределов.
+    public const int MAX_QTY = 100_000;
+    public const int MAX_UNIT_PRICE_MINOR = 1_000_000_000; // 10 млн ₽ за единицу
 
     public string $listingId;
 
