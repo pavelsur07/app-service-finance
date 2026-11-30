@@ -34,43 +34,43 @@
       "$type": "color"
     },
     "focus-ring-input": {
-      "$value": "rgba(169,184,218,0.25)",
+      "$value": "rgba(91,141,248,0.25)",
       "$type": "color"
     },
     "focus-ring-primary": {
-      "$value": "rgba(169,184,218,0.35)",
+      "$value": "rgba(91,141,248,0.35)",
       "$type": "color"
     },
     "spark-fill-start": {
-      "$value": "rgba(169,184,218,0.18)",
+      "$value": "rgba(91,141,248,0.18)",
       "$type": "color"
     },
     "spark-fill-end": {
-      "$value": "rgba(169,184,218,0)",
+      "$value": "rgba(91,141,248,0)",
       "$type": "color"
     },
     "color-primary": {
-      "$value": "#A9B8DA",
+      "$value": "#5B8DF8",
       "$type": "color"
     },
     "color-primary-hover": {
-      "$value": "#C5CFE6",
+      "$value": "#7BA3FA",
       "$type": "color"
     },
     "color-primary-active": {
-      "$value": "#8E9BBB",
+      "$value": "#3B76F6",
       "$type": "color"
     },
     "color-primary-tint": {
-      "$value": "#1B2438",
+      "$value": "#15264A",
       "$type": "color"
     },
     "color-primary-border": {
-      "$value": "#2E3A57",
+      "$value": "#24407A",
       "$type": "color"
     },
     "color-primary-selection": {
-      "$value": "#26314D",
+      "$value": "#1C3366",
       "$type": "color"
     },
     "text-strong": {
@@ -166,7 +166,7 @@
       "$type": "color"
     },
     "report-head-meta": {
-      "$value": "#A9B8DA",
+      "$value": "#93B4FB",
       "$type": "color"
     },
     "success-bg": {
@@ -286,19 +286,19 @@
       "$type": "color"
     },
     "button-primary-bg": {
-      "$value": "#DDE3F0",
+      "$value": "#1D4ED8",
       "$type": "color"
     },
     "button-primary-bg-hover": {
-      "$value": "#FFFFFF",
+      "$value": "#2563EB",
       "$type": "color"
     },
     "button-primary-bg-active": {
-      "$value": "#C5CFE6",
+      "$value": "#1A40B0",
       "$type": "color"
     },
     "button-primary-text": {
-      "$value": "#0B1020",
+      "$value": "#FFFFFF",
       "$type": "color"
     },
     "shadow-primary-glow": {

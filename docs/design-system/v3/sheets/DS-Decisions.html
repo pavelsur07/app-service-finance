@@ -329,7 +329,7 @@
         <div class="decision-item">
           <div class="decision-num">44</div>
           <div class="decision-body">
-            <div class="decision-title">Primary-кнопка — navy, красный — только бренд</div>
+            <div class="decision-title">Красный — только бренд (кнопка — см. Decision 48)</div>
             <div class="decision-value">.btn-primary #1E2A44 → hover #141B2E → active #0B1020 · тёмная тема: светлая кнопка #DDE3F0 с тёмным текстом</div>
             <div class="decision-why">v3.2 сделал все главные кнопки красными, и интерфейс стал выглядеть тревожно: красный — общепринятый сигнал ошибки и опасного действия, а в финансах ещё и «минуса». Практика продуктовых систем (Stripe, Linear, Carbon, Atlassian): яркий бренд-цвет в рабочем UI дозируется, главное действие — спокойный тёмный или фирменный нейтральный цвет. Красный остаётся токеном <code class="code-inline">--color-accent</code> для логотипа, промо и лендинга. На сайте маркетинговая CTA может быть красной — там одна кнопка на экран, а не десятки.</div>
           </div>
@@ -356,6 +356,14 @@
             <div class="decision-title">Ссылки: три вида и граница со кнопкой</div>
             <div class="decision-value">.link (в тексте, подчёркнута) · .link--standalone (вне текста, подчёркивание по hover) · .link--muted (служебная)</div>
             <div class="decision-why">В v3.3 ссылка была одним жирным подчёркнутым стилем и в ките стояла в ряду кнопок — выглядела чужеродно. Ссылка — навигация, кнопка — действие; ссылка не ставится в ряд кнопок как равная. Вес ссылки в тексте наследуется, подчёркивание обязательно (цвет не единственный признак).</div>
+          </div>
+        </div>
+        <div class="decision-item">
+          <div class="decision-num">48</div>
+          <div class="decision-body">
+            <div class="decision-title">Основной синий — как в прод-легаси</div>
+            <div class="decision-value">--color-primary #1D4ED8 · hover #1A40B0 · tint #E8EFFD (= --vf-primary / -hover / -lt в site/assets/styles/design-tokens.css)</div>
+            <div class="decision-why">Один синий во всём продукте: легаси (прод app.vashfindir.ru), кит и apps. Заменяет navy #1E2A44 как цвет кнопок и интерактива из Decisions 43–44; текст остаётся navy #0B1020, красный — только бренд, ошибки — оранжевые. Белый на синем 6.7:1, синий на белом 6.7:1. Тёмная тема: кнопка #1D4ED8, интерактив #5B8DF8.</div>
           </div>
         </div>
         <details class="dec-archive">
@@ -413,6 +421,16 @@
 </section><section id="changelog">
 <h2 class="section-h">Changelog</h2>
 <div class="cb">
+        <div class="cl-version">v3.5 — 29 ноября 2026</div>
+        <div class="cl-summary">🔵 Основной синий взят из прод-легаси: #1D4ED8 (Decision 48).</div>
+        <ul class="cl-list">
+          <li>🔵 <code class="code-inline">--blue-600</code> #1A56DB → #1D4ED8, <code class="code-inline">--blue-700</code> #1E40AF → #1A40B0, <code class="code-inline">--blue-50</code> #EEF3FE → #E8EFFD, <code class="code-inline">--blue-800</code> → #15339A, <code class="code-inline">--alpha-blue-*</code> пересчитаны.</li>
+          <li>🔵 <code class="code-inline">--color-primary*</code>, <code class="code-inline">--bg-row-selected</code>, кольца фокуса, заливка sparkline — с navy на синий; <code class="code-inline">--button-primary-*</code> = primary / hover / active.</li>
+          <li>🌗 Тёмная тема: интерактив #5B8DF8, кнопка #1D4ED8 с белым текстом.</li>
+        </ul>
+      </div>
+
+      <div class="cb">
         <div class="cl-version">v3.4 — 15 ноября 2026</div>
         <div class="cl-summary">✂️ Ревизия: в ките остаётся только то, что нужно продукту (Decision 45). Пагинация — компонент кита (Decision 46).</div>
         <ul class="cl-list">

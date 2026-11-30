@@ -40,13 +40,13 @@
 
   /* Blue (brand) */
   --blue-25:  #F4F8FF;
-  --blue-50:  #EEF3FE;
+  --blue-50:  #E8EFFD;   /* = --vf-primary-lt легаси */
   --blue-100: #DBE6FF;
   --blue-200: #C7D7FB;
   --blue-400: #6E89C6;
-  --blue-600: #1A56DB;
-  --blue-700: #1E40AF;
-  --blue-800: #1A3E9C;
+  --blue-600: #1D4ED8;   /* основной синий прод-легаси (--vf-primary); белый текст 6.7:1 */
+  --blue-700: #1A40B0;   /* = --vf-primary-hover легаси */
+  --blue-800: #15339A;
 
   /* Green */
   --green-50:  #ECFDF5;
@@ -122,10 +122,10 @@
   --alpha-ink-10:   rgba(15,23,42,0.10);
   --alpha-ink-14:   rgba(15,23,42,0.14);
   --alpha-ink-20:   rgba(15,23,42,0.20);
-  --alpha-blue-0:   rgba(26,86,219,0);
-  --alpha-blue-12:  rgba(26,86,219,0.12);
-  --alpha-blue-16:  rgba(26,86,219,0.16);
-  --alpha-blue-25:  rgba(26,86,219,0.25);
+  --alpha-blue-0:   rgba(29,78,216,0);
+  --alpha-blue-12:  rgba(29,78,216,0.12);
+  --alpha-blue-16:  rgba(29,78,216,0.16);
+  --alpha-blue-25:  rgba(29,78,216,0.25);
   --alpha-navy-0:   rgba(30,42,68,0);
   --alpha-navy-14:  rgba(30,42,68,0.14);
   --alpha-navy-25:  rgba(30,42,68,0.25);
@@ -204,7 +204,7 @@
   /* (переопределяется в [data-theme="dark"]) */
 
   /* Brand · вариант A «Фирменный красный»
-     primary = navy: ссылки, активные табы, чекбоксы, фокус, выбранные строки.
+     primary = синий прод-легаси #1D4ED8: кнопки, ссылки, активные табы, чекбоксы, фокус, выбор (Decision 48).
      accent  = crimson: только бренд-моменты (логотип, промо, лендинг) — НЕ кнопки продукта.
      Красный в финансах = «минус» / «опасность»,
      поэтому снижение и ошибки — оранжевые (--danger-*), а не красные. */
@@ -212,12 +212,12 @@
   --color-accent-hover:  var(--crimson-700);
   --color-accent-active: var(--crimson-800);
   --color-accent-tint:   var(--crimson-50);
-  --color-primary:           var(--navy-700);
-  --color-primary-hover:     var(--navy-900);
-  --color-primary-active:    var(--navy-900);
-  --color-primary-tint:      var(--navy-50);
-  --color-primary-border:    var(--navy-200);
-  --color-primary-selection: var(--navy-100);
+  --color-primary:           var(--blue-600);   /* Decision 48: синий прод-легаси */
+  --color-primary-hover:     var(--blue-700);
+  --color-primary-active:    var(--blue-800);
+  --color-primary-tint:      var(--blue-50);
+  --color-primary-border:    var(--blue-200);
+  --color-primary-selection: var(--blue-100);
 
   /* Text */
   --text-strong:    var(--gray-900);
@@ -244,7 +244,7 @@
   --bg-subtle:       var(--gray-50);
   --bg-subtle-hover: var(--gray-90);
   --bg-row-hover:    var(--gray-25);
-  --bg-row-selected: var(--navy-25);
+  --bg-row-selected: var(--blue-25);
   --bg-dark:         var(--gray-900);
   --bg-hero-tint:    rgba(11, 18, 32, 0.05);
   --report-head-meta: var(--navy-400);
@@ -274,15 +274,15 @@
   --info-dot:    var(--blue-600);
 
   /* Sparkline */
-  --spark-fill-start: var(--alpha-navy-14);
-  --spark-fill-end:   var(--alpha-navy-0);
+  --spark-fill-start: var(--alpha-blue-16);
+  --spark-fill-end:   var(--alpha-blue-0);
 
   /* Focus / glow */
   --focus-ring-color:    var(--color-primary);
-  --focus-ring-primary:  var(--alpha-navy-25);
-  --focus-ring-input:    var(--alpha-navy-14);
+  --focus-ring-primary:  var(--alpha-blue-25);
+  --focus-ring-input:    var(--alpha-blue-12);
   --focus-ring-danger:   var(--alpha-orange-14);
-  --shadow-primary-glow: rgba(11,16,32,0.18);
+  --shadow-primary-glow: rgba(29,78,216,0.22);
   --shadow-danger-glow:  var(--alpha-orange-22);
   --shadow-warning-glow: rgba(146, 64, 14, 0.22);
 
@@ -388,9 +388,9 @@
   --abc-tail-text:      var(--danger-text);
 
   /* Buttons */
-  --button-primary-bg:           var(--color-primary);   /* Decision 44: navy, не красный */
-  --button-primary-bg-hover:     var(--navy-800);
-  --button-primary-bg-active:    var(--navy-900);
+  --button-primary-bg:           var(--color-primary);   /* Decision 48: синий легаси; красный — не для кнопок (Decision 44) */
+  --button-primary-bg-hover:     var(--color-primary-hover);
+  --button-primary-bg-active:    var(--color-primary-active);
   --button-primary-text:         var(--text-inverse);
   --button-secondary-bg:         var(--bg-card);
   --button-secondary-bg-hover:   var(--bg-page);
@@ -463,14 +463,14 @@
   color-scheme: dark;
   --color-accent: #FF6B7D;  --color-accent-hover: #FF8A99;  --color-accent-active: #E5485C;  --color-accent-tint: #3A1219;
   --info-bg: #15264A;  --info-border: #24407A;  --info-text: #93B4FB;  --info-dot: #5B8DF8;
-  --focus-ring-input: rgba(169,184,218,0.25);  --focus-ring-primary: rgba(169,184,218,0.35);
-  --spark-fill-start: rgba(169,184,218,0.18);  --spark-fill-end: rgba(169,184,218,0);
-  --color-primary:           #A9B8DA;
-  --color-primary-hover:     #C5CFE6;
-  --color-primary-active:    #8E9BBB;
-  --color-primary-tint:      #1B2438;
-  --color-primary-border:    #2E3A57;
-  --color-primary-selection: #26314D;
+  --focus-ring-input: rgba(91,141,248,0.25);  --focus-ring-primary: rgba(91,141,248,0.35);
+  --spark-fill-start: rgba(91,141,248,0.18);  --spark-fill-end: rgba(91,141,248,0);
+  --color-primary:           #5B8DF8;
+  --color-primary-hover:     #7BA3FA;
+  --color-primary-active:    #3B76F6;
+  --color-primary-tint:      #15264A;
+  --color-primary-border:    #24407A;
+  --color-primary-selection: #1C3366;
 
   --text-strong:    #E6EAF2;
   --text-secondary: #B4BDCC;
@@ -497,7 +497,7 @@
   --bg-row-selected: #1A2A4A;
   --bg-dark:         #050A14;
   --bg-hero-tint:    rgba(255,255,255,0.04);
-  --report-head-meta: #A9B8DA;
+  --report-head-meta: #93B4FB;
 
   --success-bg: #0E2A20;  --success-border: #14503A;  --success-text: #34D399;  --success-dot: #16A06A;
   --danger-bg:  #2E1A0E;  --danger-border:  #5A3416;  --danger-text:  #FB923C;  --danger-dot:  #F97316;  --danger-text-hover: #FDBA74;
@@ -509,10 +509,10 @@
   --src-xls-bg:    #0E2A22;  --src-xls-text:    #34D399;  --src-xls-border:    #14503C;
   --src-1c-bg:     #2E1C0E;  --src-1c-text:     #FB923C;  --src-1c-border:     #5A3416;
 
-  --button-primary-bg:        #DDE3F0;   /* светлая кнопка на тёмном: текст #0B1020 14:1 */
-  --button-primary-bg-hover:  #FFFFFF;
-  --button-primary-bg-active: #C5CFE6;
-  --button-primary-text:      #0B1020;
+  --button-primary-bg:        #1D4ED8;   /* синий легаси, белый текст 6.7:1 */
+  --button-primary-bg-hover:  #2563EB;
+  --button-primary-bg-active: #1A40B0;
+  --button-primary-text:      #FFFFFF;
   --shadow-primary-glow:      rgba(0,0,0,0.35);
 
   --shadow-sm:         0 1px 2px rgba(0,0,0,0.4);
@@ -528,14 +528,14 @@
   color-scheme: dark;
   --color-accent: #FF6B7D;  --color-accent-hover: #FF8A99;  --color-accent-active: #E5485C;  --color-accent-tint: #3A1219;
   --info-bg: #15264A;  --info-border: #24407A;  --info-text: #93B4FB;  --info-dot: #5B8DF8;
-  --focus-ring-input: rgba(169,184,218,0.25);  --focus-ring-primary: rgba(169,184,218,0.35);
-  --spark-fill-start: rgba(169,184,218,0.18);  --spark-fill-end: rgba(169,184,218,0);
-  --color-primary:           #A9B8DA;
-  --color-primary-hover:     #C5CFE6;
-  --color-primary-active:    #8E9BBB;
-  --color-primary-tint:      #1B2438;
-  --color-primary-border:    #2E3A57;
-  --color-primary-selection: #26314D;
+  --focus-ring-input: rgba(91,141,248,0.25);  --focus-ring-primary: rgba(91,141,248,0.35);
+  --spark-fill-start: rgba(91,141,248,0.18);  --spark-fill-end: rgba(91,141,248,0);
+  --color-primary:           #5B8DF8;
+  --color-primary-hover:     #7BA3FA;
+  --color-primary-active:    #3B76F6;
+  --color-primary-tint:      #15264A;
+  --color-primary-border:    #24407A;
+  --color-primary-selection: #1C3366;
 
   --text-strong:    #E6EAF2;
   --text-secondary: #B4BDCC;
@@ -562,7 +562,7 @@
   --bg-row-selected: #1A2A4A;
   --bg-dark:         #050A14;
   --bg-hero-tint:    rgba(255,255,255,0.04);
-  --report-head-meta: #A9B8DA;
+  --report-head-meta: #93B4FB;
 
   --success-bg: #0E2A20;  --success-border: #14503A;  --success-text: #34D399;  --success-dot: #16A06A;
   --danger-bg:  #2E1A0E;  --danger-border:  #5A3416;  --danger-text:  #FB923C;  --danger-dot:  #F97316;  --danger-text-hover: #FDBA74;
@@ -574,10 +574,10 @@
   --src-xls-bg:    #0E2A22;  --src-xls-text:    #34D399;  --src-xls-border:    #14503C;
   --src-1c-bg:     #2E1C0E;  --src-1c-text:     #FB923C;  --src-1c-border:     #5A3416;
 
-  --button-primary-bg:        #DDE3F0;   /* светлая кнопка на тёмном: текст #0B1020 14:1 */
-  --button-primary-bg-hover:  #FFFFFF;
-  --button-primary-bg-active: #C5CFE6;
-  --button-primary-text:      #0B1020;
+  --button-primary-bg:        #1D4ED8;   /* синий легаси, белый текст 6.7:1 */
+  --button-primary-bg-hover:  #2563EB;
+  --button-primary-bg-active: #1A40B0;
+  --button-primary-text:      #FFFFFF;
   --shadow-primary-glow:      rgba(0,0,0,0.35);
 
   --shadow-sm:         0 1px 2px rgba(0,0,0,0.4);

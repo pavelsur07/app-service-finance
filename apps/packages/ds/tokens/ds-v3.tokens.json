@@ -65,7 +65,7 @@
       "$type": "color"
     },
     "blue-50": {
-      "$value": "#EEF3FE",
+      "$value": "#E8EFFD",
       "$type": "color"
     },
     "blue-100": {
@@ -81,15 +81,15 @@
       "$type": "color"
     },
     "blue-600": {
-      "$value": "#1A56DB",
+      "$value": "#1D4ED8",
       "$type": "color"
     },
     "blue-700": {
-      "$value": "#1E40AF",
+      "$value": "#1A40B0",
       "$type": "color"
     },
     "blue-800": {
-      "$value": "#1A3E9C",
+      "$value": "#15339A",
       "$type": "color"
     },
     "green-50": {
@@ -329,19 +329,19 @@
       "$type": "color"
     },
     "alpha-blue-0": {
-      "$value": "rgba(26,86,219,0)",
+      "$value": "rgba(29,78,216,0)",
       "$type": "color"
     },
     "alpha-blue-12": {
-      "$value": "rgba(26,86,219,0.12)",
+      "$value": "rgba(29,78,216,0.12)",
       "$type": "color"
     },
     "alpha-blue-16": {
-      "$value": "rgba(26,86,219,0.16)",
+      "$value": "rgba(29,78,216,0.16)",
       "$type": "color"
     },
     "alpha-blue-25": {
-      "$value": "rgba(26,86,219,0.25)",
+      "$value": "rgba(29,78,216,0.25)",
       "$type": "color"
     },
     "alpha-navy-0": {
@@ -587,22 +587,22 @@
       "$value": "{crimson-50}"
     },
     "color-primary": {
-      "$value": "{navy-700}"
+      "$value": "{blue-600}"
     },
     "color-primary-hover": {
-      "$value": "{navy-900}"
+      "$value": "{blue-700}"
     },
     "color-primary-active": {
-      "$value": "{navy-900}"
+      "$value": "{blue-800}"
     },
     "color-primary-tint": {
-      "$value": "{navy-50}"
+      "$value": "{blue-50}"
     },
     "color-primary-border": {
-      "$value": "{navy-200}"
+      "$value": "{blue-200}"
     },
     "color-primary-selection": {
-      "$value": "{navy-100}"
+      "$value": "{blue-100}"
     },
     "text-strong": {
       "$value": "{gray-900}"
@@ -659,7 +659,7 @@
       "$value": "{gray-25}"
     },
     "bg-row-selected": {
-      "$value": "{navy-25}"
+      "$value": "{blue-25}"
     },
     "bg-dark": {
       "$value": "{gray-900}"
@@ -729,16 +729,16 @@
       "$value": "{color-primary}"
     },
     "focus-ring-primary": {
-      "$value": "{alpha-navy-25}"
+      "$value": "{alpha-blue-25}"
     },
     "focus-ring-input": {
-      "$value": "{alpha-navy-14}"
+      "$value": "{alpha-blue-12}"
     },
     "focus-ring-danger": {
       "$value": "{alpha-orange-14}"
     },
     "shadow-primary-glow": {
-      "$value": "rgba(11,16,32,0.18)",
+      "$value": "rgba(29,78,216,0.22)",
       "$type": "color"
     },
     "shadow-danger-glow": {
@@ -992,10 +992,10 @@
       "$value": "{text-strong}"
     },
     "spark-fill-start": {
-      "$value": "{alpha-navy-14}"
+      "$value": "{alpha-blue-16}"
     },
     "spark-fill-end": {
-      "$value": "{alpha-navy-0}"
+      "$value": "{alpha-blue-0}"
     },
     "card-padding": {
       "$value": "{s-4} {s-5}"
@@ -1114,10 +1114,10 @@
       "$value": "{color-primary}"
     },
     "button-primary-bg-hover": {
-      "$value": "{navy-800}"
+      "$value": "{color-primary-hover}"
     },
     "button-primary-bg-active": {
-      "$value": "{navy-900}"
+      "$value": "{color-primary-active}"
     },
     "button-primary-text": {
       "$value": "{text-inverse}"
