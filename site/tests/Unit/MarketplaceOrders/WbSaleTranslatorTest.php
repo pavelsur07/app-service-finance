@@ -55,6 +55,7 @@ final class WbSaleTranslatorTest extends TestCase
         yield 'нет srid' => [['srid' => '']];
         yield 'нет nmId' => [['nmId' => null]];
         yield 'orderDt не разбирается' => [['orderDt' => 'потом']];
+        yield 'не рубли' => [['currency' => 'KZT']];
     }
 
     /**

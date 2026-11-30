@@ -6,6 +6,8 @@ namespace App\Tests\Integration\MarketplaceOrders;
 
 use App\MarketplaceOrders\Command\OrdersHealthCheckCommand;
 use App\MarketplaceOrders\Command\TranslateOrdersCommand;
+use App\MarketplaceOrders\Domain\OrderLine;
+use App\MarketplaceOrders\Domain\OrderStatus;
 use App\MarketplaceOrders\Domain\OzonOrderTranslator;
 use App\MarketplaceOrders\Domain\WbSaleTranslator;
 use App\MarketplaceOrders\Facade\MarketplaceOrdersFacade;
@@ -98,11 +100,49 @@ final class TranslateOrdersCommandTest extends IntegrationTestCase
         $this->connection->executeStatement('UPDATE mord_line SET quantity = 1 WHERE company_id = ?', [$this->companyId]);
 
         $this->facts($this->companyId, 'oz-1', OzonOrderTranslator::RESOURCE_FBO, self::DAY, 2, ['ozon:orders:A' => self::posting('A', 'teleported', [[11, 1, '10']])]);
+        self::assertStringContainsString('1 due, 1 translated', $this->translate());
+        self::assertSame(Command::FAILURE, $this->healthCheck(), 'статус вне словаря при переведённых днях');
+        self::assertSame('ordered', $this->connection->fetchOne('SELECT status FROM mord_line WHERE company_id = ?', [$this->companyId]), 'неизвестный статус — «заказан»');
+
+        $this->facts($this->companyId, 'oz-1', OzonOrderTranslator::RESOURCE_FBO, self::DAY, 3, ['ozon:orders:A' => self::posting('A', 'delivered', [[11, 2, '10']])]);
         $this->facts($this->companyId, 'oz-1', OzonOrderTranslator::RESOURCE_FBS, self::DAY, 1, ['ozon:orders:Z' => self::posting('Z', 'delivered', [[11, 1, null]])]);
         $output = $this->translate();
         self::assertStringContainsString('1 failed', $output, 'товар без цены — день не переведён');
         self::assertStringContainsString('2 due, 1 translated', $output, 'сбой дня не мешает другому');
-        self::assertSame(Command::FAILURE, $this->healthCheck(), 'статус вне словаря и непереведённый день');
+        self::assertSame(Command::FAILURE, $this->healthCheck(), 'непереведённый день');
+    }
+
+    public function testGateSeesLinesWithoutTranslatedDay(): void
+    {
+        $this->facts($this->companyId, 'oz-1', OzonOrderTranslator::RESOURCE_FBO, self::DAY, 1, ['ozon:orders:A' => self::posting('A', 'delivered', [[11, 1, '10']])]);
+        $this->translate();
+        $this->connection->executeStatement(
+            "INSERT INTO mord_line (company_id, channel, order_ref, line_key, connection_ref, source, period_date, order_date, marketplace_sku, size, quantity, amount_minor, status, raw_status)
+             VALUES (?, 'ozon', 'B', '11', 'oz-1', 'fbo', '2026-11-12', '2026-11-12', '11', '', 1, 10, 'delivered', 'delivered')",
+            [$this->companyId],
+        );
+
+        self::assertSame(Command::FAILURE, $this->healthCheck(), 'строка дня, которого нет в mord_day');
+    }
+
+    public function testOlderRevisionDoesNotOverwriteNewerDay(): void
+    {
+        /** @var OrdersStore $store */
+        $store = self::getContainer()->get(OrdersStore::class);
+        $line = static fn (string $ref): OrderLine => new OrderLine($ref, '11', self::DAY, '11', '', 1, 100, OrderStatus::DELIVERED, 'delivered');
+
+        self::assertTrue($store->replaceDay($this->companyId, 'ozon', 'oz-1', 'fbo', self::DAY, 2, [$line('NEW')]));
+        self::assertFalse($store->replaceDay($this->companyId, 'ozon', 'oz-1', 'fbo', self::DAY, 1, [$line('OLD')]), 'параллельный прогон со старой ревизией');
+        self::assertSame(['NEW'], $this->connection->fetchFirstColumn('SELECT order_ref FROM mord_line WHERE company_id = ?', [$this->companyId]));
+    }
+
+    public function testSamePostingInTwoCabinetsIsKeptInBoth(): void
+    {
+        $this->facts($this->companyId, 'oz-1', OzonOrderTranslator::RESOURCE_FBO, self::DAY, 1, ['ozon:orders:A' => self::posting('A', 'delivered', [[11, 1, '10']])]);
+        $this->facts($this->companyId, 'oz-2', OzonOrderTranslator::RESOURCE_FBO, self::DAY, 1, ['ozon:orders:A' => self::posting('A', 'delivered', [[11, 1, '10']])]);
+
+        self::assertStringContainsString('2 due, 2 translated (2 lines), 0 failed', $this->translate());
+        self::assertSame(Command::SUCCESS, $this->healthCheck());
     }
 
     /**

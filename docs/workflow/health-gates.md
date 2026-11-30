@@ -118,7 +118,7 @@ ozon-fetcher и `app:source-facts:pull`; отключённый кабинет �
 
 Гейт таблицы заказов — `app:marketplace-orders:health-check` (09:44 МСК, модуль `MarketplaceOrders`, таблицы `mord_*`):
 день с фактами `ozon.orders.fbo` / `ozon.orders.fbs` / `wb.finance.sales-report.daily` не переведён, строки `mord_line`
-расходятся с `mord_day` (число, Σ штук, Σ копеек) либо статус отправления Ozon вне словаря `OzonOrderTranslator::STATUSES`.
+расходятся с `mord_day` (число, Σ штук, Σ копеек), строки без дня в `mord_day` либо статус отправления Ozon вне словаря `OzonOrderTranslator::STATUSES`.
 Непереведённый день — ERROR `Orders translation: days failed` (товар без SKU, количества или цены, цена не в рублях, запись
 другой формы) и прогон `app:marketplace-orders:translate`; расхождение — перевести день заново (сбросить `facts_revision`
 дня); новый статус — добавить в словарь с исходом и поднять `OrderLine::RULES_VERSION`.

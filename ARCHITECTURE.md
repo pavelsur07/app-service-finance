@@ -806,15 +806,17 @@
 
 | Таблица | Что | Ключ |
 |---|---|---|
-| `mord_line` | Ozon — строка SKU отправления (`status` `ordered` / `delivered` / `cancelled`, исходный `raw_status`), WB — продажа (`delivered`, `order_ref` = `srid`, `line_key` = ключ факта); `order_date` — день заказа по МСК, `period_date` — день фактов, `amount_minor` — до СПП за все штуки | PK `(company_id, channel, order_ref, line_key)`; замена — `(company_id, channel, connection_ref, source, period_date)` |
+| `mord_line` | Ozon — строка SKU отправления (`status` `ordered` / `delivered` / `cancelled`, исходный `raw_status`), WB — продажа (`delivered`, `order_ref` = `srid`, `line_key` = ключ факта); `order_date` — день заказа по МСК, `period_date` — день фактов, `amount_minor` — до СПП за все штуки | PK `(company_id, channel, order_ref, line_key, connection_ref, source)`; замена — `(company_id, channel, connection_ref, source, period_date)` |
 | `mord_day` | день фактов, переведённый в строки: ревизия, версия правил, число строк, Σ штук, Σ копеек | PK `(company_id, channel, connection_ref, source, period_date)`; `source` — `fbo` / `fbs` / `sales` |
 
 - `app:marketplace-orders:translate` (cron `11-59/15`) — точка входа, коммитит сама: день — одна транзакция,
-  `pg_advisory_xact_lock('mord:' || dayKey)` → удаление строк дня → вставка → upsert `mord_day`. День
+  `pg_advisory_xact_lock('mord:' || dayKey)` → день с более новой ревизией не перезаписывается → удаление
+  строк дня → вставка → upsert `mord_day`. День
   переводится при новой ревизии фактов или смене `OrderLine::RULES_VERSION`; товар без SKU, количества,
-  цены или с ценой не в рублях — день не переводится. Отправление другого дня по МСК пропускается — оно
+  цены или с ценой не в рублях (Ozon `currency_code`, WB `currency`) — день не переводится. Отправление другого дня по МСК пропускается — оно
   переводится в своём дне.
-- `app:marketplace-orders:health-check` (09:44) — непереведённые дни, расхождение контрольных сумм, статусы
+- `app:marketplace-orders:health-check` (09:44) — непереведённые дни, расхождение контрольных сумм, строки
+  без переведённого дня, статусы
   Ozon вне словаря (`docs/workflow/health-gates.md`).
 - `MarketplaceOrdersFacadeInterface` — только чтение, не коммитит:
   - `cohortRows(companyId, from, to, ?channel): list<OrderCohortRow>` — «канал × день заказа × SKU × размер»:

@@ -35,10 +35,12 @@ class OrderLineRow
     #[ORM\Column(type: 'string', length: 255)]
     private string $lineKey;
 
+    #[ORM\Id]
     #[ORM\Column(type: 'string', length: 64)]
     private string $connectionRef;
 
     /** `fbo`, `fbs` (Ozon) или `sales` (WB). */
+    #[ORM\Id]
     #[ORM\Column(type: 'string', length: 16)]
     private string $source;
 

@@ -8,6 +8,7 @@ namespace App\MarketplaceOrders\Domain;
  * Строка отчёта о реализации WB (факт `wb.finance.sales-report.daily`) → продажа с днём заказа или ничего.
  * Продажа — `docTypeName` «Продажа» с ненулевой выручкой до СПП (`retailPriceWithDisc` × `quantity`), то же
  * правило, что у `MarketplaceWb\Domain\SalesReportTranslator`. День заказа — `orderDt` (UTC) по МСК.
+ * Валюта — поле `currency` (нет — рубли, как у канона); продажа не в рублях — исключение: витрина рублёвая.
  */
 final class WbSaleTranslator
 {
@@ -30,6 +31,11 @@ final class WbSaleTranslator
         $nmId = $row['nmId'] ?? null;
         if (!\is_string($srid) || '' === trim($srid) || !\is_int($nmId) || $nmId <= 0) {
             throw new \UnexpectedValueException(sprintf('sale %s has no srid or nmId', $sourceKey));
+        }
+        // Как у канона: валюта — трёхбуквенный `currency`, иначе рубли.
+        $currency = \is_string($row['currency'] ?? null) && 3 === \strlen($row['currency']) ? $row['currency'] : 'RUB';
+        if ('RUB' !== $currency) {
+            throw new \UnexpectedValueException(sprintf('sale %s is not in RUB', $sourceKey));
         }
         $size = \is_string($row['techSize'] ?? null) && '' !== trim($row['techSize']) ? trim($row['techSize']) : self::UNKNOWN_SIZE;
 

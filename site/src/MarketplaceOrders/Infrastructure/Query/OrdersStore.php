@@ -43,14 +43,19 @@ final readonly class OrdersStore
 
     /**
      * Замена дня источника кабинета целиком под блокировкой дня. Вызывается внутри транзакции —
-     * блокировка живёт до её конца.
+     * блокировка живёт до её конца. День, уже переведённый с более новой ревизии (параллельный прогон),
+     * не перезаписывается — `false`.
      *
      * @param list<OrderLine> $lines
      */
-    public function replaceDay(string $companyId, string $channel, string $connectionRef, string $source, string $date, int $revision, array $lines): void
+    public function replaceDay(string $companyId, string $channel, string $connectionRef, string $source, string $date, int $revision, array $lines): bool
     {
         $key = ['company' => $companyId, 'channel' => $channel, 'connection' => $connectionRef, 'source' => $source, 'date' => $date];
         $this->connection->executeStatement('SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))', ['key' => 'mord:'.self::dayKey($companyId, $channel, $connectionRef, $source, $date)]);
+        $stored = $this->connection->fetchOne('SELECT facts_revision FROM mord_day WHERE company_id = :company AND channel = :channel AND connection_ref = :connection AND source = :source AND period_date = :date', $key);
+        if (false !== $stored && (int) $stored > $revision) {
+            return false;
+        }
         $this->connection->executeStatement('DELETE FROM mord_line WHERE company_id = :company AND channel = :channel AND connection_ref = :connection AND source = :source AND period_date = :date', $key);
 
         $qty = $amount = 0;
@@ -84,6 +89,8 @@ final readonly class OrdersStore
                 'now' => $this->clock->now()->format('Y-m-d H:i:s'),
             ],
         );
+
+        return true;
     }
 
     /**
@@ -105,6 +112,18 @@ final readonly class OrdersStore
                  HAVING COUNT(l.order_ref) <> d.row_count OR COALESCE(SUM(l.quantity), 0) <> d.control_qty OR COALESCE(SUM(l.amount_minor), 0) <> d.control_amount_minor
                  ORDER BY d.period_date',
             ),
+        );
+    }
+
+    /**
+     * Строки без переведённого дня: их не заменит ни один перевод.
+     *
+     * @companyScopeExempt системный гейт по всем компаниям
+     */
+    public function orphanLines(): int
+    {
+        return (int) $this->connection->fetchOne(
+            'SELECT COUNT(*) FROM mord_line l WHERE NOT EXISTS (SELECT 1 FROM mord_day d WHERE d.company_id = l.company_id AND d.channel = l.channel AND d.connection_ref = l.connection_ref AND d.source = l.source AND d.period_date = l.period_date)',
         );
     }
 
