@@ -48,4 +48,38 @@ final readonly class SalesPlanQuery
 
         return $result;
     }
+
+    /**
+     * Ячейки плана по точным парам «листинг × день».
+     *
+     * @param list<array{string, string}> $keys [listingId, Y-m-d]
+     *
+     * @return array<string, array{qty: int, amountMinor: int, costMinor: int}> ключ — «дата|listingId»
+     */
+    public function cellsByKeys(string $companyId, array $keys): array
+    {
+        Assert::uuid($companyId);
+        $result = [];
+        foreach (array_chunk($keys, 500) as $chunk) {
+            $params = [$companyId];
+            foreach ($chunk as [$listingId, $date]) {
+                array_push($params, $listingId, $date);
+            }
+            $rows = $this->connection->fetchAllAssociative(
+                'SELECT listing_id, plan_date, sales_qty, sales_amount_minor, cost_amount_minor
+                 FROM msp_plan_day
+                 WHERE company_id = ? AND (listing_id, plan_date) IN ('.implode(', ', array_fill(0, \count($chunk), '(?::uuid, ?::date)')).')',
+                $params,
+            );
+            foreach ($rows as $row) {
+                $result[$row['plan_date'].'|'.$row['listing_id']] = [
+                    'qty' => (int) $row['sales_qty'],
+                    'amountMinor' => (int) $row['sales_amount_minor'],
+                    'costMinor' => (int) $row['cost_amount_minor'],
+                ];
+            }
+        }
+
+        return $result;
+    }
 }

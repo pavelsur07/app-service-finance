@@ -19,16 +19,19 @@ final class SalesPlanFileRoundTripTest extends TestCase
 {
     private const LISTING = '01936f3a-0000-7000-8000-000000000001';
 
+    private string $base;
     private string $path;
 
     protected function setUp(): void
     {
-        $this->path = tempnam(sys_get_temp_dir(), 'msp').'.xlsx';
+        $this->base = (string) tempnam(sys_get_temp_dir(), 'msp');
+        $this->path = $this->base.'.xlsx';
     }
 
     protected function tearDown(): void
     {
         @unlink($this->path);
+        @unlink($this->base);
     }
 
     public function testWrittenFileReadsBackWithSameValues(): void
@@ -80,6 +83,26 @@ final class SalesPlanFileRoundTripTest extends TestCase
         self::assertSame('7', $rows[0]->qty);
         self::assertSame('1500', $rows[0]->check);
         self::assertSame('400,00', $rows[0]->unitCost);
+    }
+
+    public function testFractionsAreNotRoundedAwayAndRowNumbersMatchExcel(): void
+    {
+        $writer = new Writer();
+        $writer->openToFile($this->path);
+        $writer->addRow(Row::fromValues(['ID листинга', 'Дата', 'Продажи, шт', 'Средний чек до СПП, ₽', 'Себестоимость ед., ₽']));
+        $writer->addRow(Row::fromValues([self::LISTING, '2026-12-01', 0.0000004, 100.0000004, 0]));
+        $writer->addRow(new Row([]));
+        $writer->addRow(Row::fromValues([self::LISTING, '2026-12-02', 2, 0.1 + 0.2, 12345678.91]));
+        $writer->close();
+
+        $rows = (new SalesPlanXlsxReader())->read($this->path);
+
+        self::assertCount(2, $rows);
+        self::assertNotSame('0', $rows[0]->qty, 'дробное количество не превращается в 0 (удаление дня)');
+        self::assertSame('100.0000004', $rows[0]->check, 'лишние знаки цены видны проверке');
+        self::assertSame(4, $rows[1]->rowNumber, 'после пустой строки номер — как в Excel');
+        self::assertSame('0.3', $rows[1]->check);
+        self::assertSame('12345678.91', $rows[1]->unitCost);
     }
 
     public function testMissingColumnIsRejected(): void

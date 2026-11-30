@@ -75,6 +75,35 @@ final class ImportSalesPlanActionTest extends IntegrationTestCase
         $this->import()(self::COMPANY_ID, $rows, $preview->fingerprint);
     }
 
+    public function testEditOfChangedCellAfterPreviewIsOutdated(): void
+    {
+        $this->fill(new FillSalesPlanMonthCommand(self::COMPANY_ID, [self::L_OZON], '2026-12', 31, 100_000, 0));
+        $rows = [new SalesPlanFileRow(2, self::L_OZON, '2026-12-01', '5', '1000', '0')];
+        $preview = $this->import()(self::COMPANY_ID, $rows);
+        self::assertSame(1, $preview->changes[0]['oldQty']);
+
+        // Другой пользователь поменял ту же ячейку 1 → 2 после предпросмотра «1 → 5».
+        $this->fill(new FillSalesPlanMonthCommand(self::COMPANY_ID, [self::L_OZON], '2026-12', 62, 100_000, 0));
+
+        $this->expectException(SalesPlanImportOutdatedException::class);
+
+        $this->import()(self::COMPANY_ID, $rows, $preview->fingerprint);
+    }
+
+    public function testPriceOverLimitIsRowErrorNotImportFailure(): void
+    {
+        $rows = [
+            new SalesPlanFileRow(2, self::L_OZON, '2026-12-01', '1', '100000000.01', '0'),
+            new SalesPlanFileRow(3, self::L_OZON, '2026-12-02', '1', '100', '100000000.01'),
+            new SalesPlanFileRow(4, self::L_OZON, '2026-12-03', '1', '100000000', '0'),
+        ];
+
+        $preview = $this->import()(self::COMPANY_ID, $rows);
+
+        self::assertSame([2, 3], array_column($preview->errors, 'row'));
+        self::assertSame(1, $preview->count('new'));
+    }
+
     public function testZeroDeletesExistingDayAndEmptyQuantityLeavesItAlone(): void
     {
         $this->fill(new FillSalesPlanMonthCommand(self::COMPANY_ID, [self::L_OZON], '2026-12', 31, 100_000, 0));

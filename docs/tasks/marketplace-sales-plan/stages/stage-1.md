@@ -56,7 +56,7 @@
   невозможна. Порядок «блокировка → чтение → запись» проверен ревью.
 
 ### Проверки
-- `phpunit tests/Unit/MarketplaceSalesPlan tests/Integration/MarketplaceSalesPlan` — 33 теста, OK.
+- `phpunit tests/Unit/MarketplaceSalesPlan tests/Integration/MarketplaceSalesPlan` — 33 теста, OK (после внешнего ревью — 47).
 - `SchemaInSyncWithMigrationsTest` — OK.
 - PHPStan (`src/MarketplaceSalesPlan`, тесты модуля, `tests/Architecture`) — No errors.
 - php-cs-fixer (`.php-cs-fixer.php`, без кеша) по файлам этапа — чисто.
@@ -67,4 +67,16 @@
 - Лимит параметров PostgreSQL: upsert 500 × 9, удаление 500 × 2, чтение порциями по 1000.
 
 ### Внешнее ревью
-- Требуется (HIGH-LOCAL, дифф > 500 строк): результат — ниже.
+- Требуется (HIGH-LOCAL, дифф > 500 строк). Codex, 1 раунд (`site/bin/external-review.sh 76ae6c11d --effort medium`).
+- BLOCKER нет. IMPORTANT 4 — все подтверждены и исправлены, MINOR 2 — исправлены; итог: fixed without re-run.
+  - Отпечаток импорта не видел правку ячейки после предпросмотра (3 → 5, затем другой пользователь 4) —
+    в изменение и отпечаток добавлены прежние значения (`old*`); тест `testEditOfChangedCellAfterPreviewIsOutdated`.
+  - Цена сверх 100 млн ₽ срывала весь импорт `InvalidArgumentException` — разбор вынесен в
+    `Domain/RubleAmount` с пределом, это ошибка строки; тесты `RubleAmountTest`, `testPriceOverLimitIsRowErrorNotImportFailure`.
+  - Текущие ячейки читались за весь интервал дат файла — теперь по точным парам (`SalesPlanQuery::cellsByKeys`).
+  - Дробь из Excel (0,0000004) округлялась до «0» — удаление дня; теперь 14 значащих цифр, дробь не проходит
+    проверку; тест `testFractionsAreNotRoundedAwayAndRowNumbersMatchExcel`.
+  - MINOR: номер строки после пустой строки не совпадал с Excel (`SHOULD_PRESERVE_EMPTY_ROWS`); тест оставлял
+    пустые временные файлы.
+- Регрессионные тесты красные на коде до исправлений (3 из 3) и зелёные после. Модуль: 47 тестов, OK;
+  PHPStan и CS по модулю — чисто.

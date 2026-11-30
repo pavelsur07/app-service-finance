@@ -6,14 +6,15 @@ namespace App\MarketplaceSalesPlan\Application\DTO;
 
 /**
  * Итог предпросмотра (`applied = false`) или применения файла плана.
- * `changes` — ячейки, которые запишутся: новые, изменённые, удаляемые (количество 0).
+ * `changes` — ячейки, которые запишутся: новые, изменённые, удаляемые (количество 0); `old*` — значения
+ * ячейки до записи (`null` у новой).
  */
 final readonly class SalesPlanImportResult
 {
     public const array KINDS = ['new', 'changed', 'deleted'];
 
     /**
-     * @param list<array{row: int, listingId: string, name: string, date: string, qty: int, amountMinor: int, costMinor: int, kind: string}> $changes
+     * @param list<array{row: int, listingId: string, name: string, date: string, qty: int, amountMinor: int, costMinor: int, kind: string, oldQty: ?int, oldAmountMinor: ?int, oldCostMinor: ?int}> $changes
      * @param list<array{row: int, message: string}> $errors
      */
     public function __construct(

@@ -7,12 +7,14 @@ namespace App\MarketplaceSalesPlan\Infrastructure\Xlsx;
 use App\MarketplaceSalesPlan\Application\DTO\SalesPlanFileRow;
 use App\MarketplaceSalesPlan\Exception\InvalidSalesPlanException;
 use OpenSpout\Common\Exception\OpenSpoutException;
+use OpenSpout\Reader\XLSX\Options;
 use OpenSpout\Reader\XLSX\Reader;
 
 /**
  * Читает первый лист файла плана. Колонки ищутся по заголовку первой строки, поэтому пользователь может
- * переставлять колонки и добавлять свои. Значения отдаются текстом: число — без экспоненты, ячейка-дата —
- * `Y-m-d`. Полностью пустые строки пропускаются.
+ * переставлять колонки и добавлять свои. Значения отдаются текстом: число — 14 значащими цифрами (дробь
+ * вида 0,0000004 остаётся дробью и не проходит проверку, а не округляется до 0), ячейка-дата — `Y-m-d`.
+ * Полностью пустые строки пропускаются, номер строки — как в Excel.
  */
 final readonly class SalesPlanXlsxReader
 {
@@ -28,7 +30,10 @@ final readonly class SalesPlanXlsxReader
      */
     public function read(string $path): array
     {
-        $reader = new Reader();
+        // Пустые строки сохраняются, чтобы номер строки в ошибках совпадал с номером в Excel.
+        $options = new Options();
+        $options->SHOULD_PRESERVE_EMPTY_ROWS = true;
+        $reader = new Reader($options);
         try {
             $reader->open($path);
             foreach ($reader->getSheetIterator() as $sheet) {
@@ -110,7 +115,7 @@ final readonly class SalesPlanXlsxReader
         return match (true) {
             \is_string($value) => trim($value),
             \is_int($value) => (string) $value,
-            \is_float($value) => rtrim(rtrim(sprintf('%.6F', $value), '0'), '.'),
+            \is_float($value) => sprintf('%.14G', $value),
             $value instanceof \DateTimeInterface => $value->format('Y-m-d'),
             default => '',
         };

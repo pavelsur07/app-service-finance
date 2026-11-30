@@ -7,12 +7,12 @@ namespace App\MarketplaceSalesPlan\Application;
 use App\MarketplaceSalesPlan\Application\DTO\SalesPlanFileRow;
 use App\MarketplaceSalesPlan\Application\DTO\SalesPlanImportResult;
 use App\MarketplaceSalesPlan\Application\Service\SalesPlanWriter;
+use App\MarketplaceSalesPlan\Domain\RubleAmount;
 use App\MarketplaceSalesPlan\Domain\SalesPlanCell;
 use App\MarketplaceSalesPlan\Exception\InvalidSalesPlanException;
 use App\MarketplaceSalesPlan\Exception\SalesPlanImportOutdatedException;
 use App\MarketplaceSalesPlan\Infrastructure\Query\SalesPlanQuery;
 use App\MarketplaceSalesPlan\Infrastructure\Xlsx\SalesPlanXlsxReader;
-use App\Shared\Domain\ValueObject\Money;
 use Doctrine\DBAL\Connection;
 use Webmozart\Assert\Assert;
 
@@ -30,7 +30,6 @@ use Webmozart\Assert\Assert;
 final class ImportSalesPlanAction
 {
     private const string UUID_PATTERN = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
-    private const string MONEY_PATTERN = '/^\d{1,9}(\.\d{1,2})?$/';
 
     public function __construct(
         private readonly Connection $connection,
@@ -98,8 +97,13 @@ final class ImportSalesPlanAction
 
         $listingIds = array_values(array_unique(array_map(static fn (array $item): string => $item['cell']->listingId, $parsed)));
         $listings = $this->writer->listings($companyId, $listingIds);
-        $dates = array_map(static fn (array $item): string => $item['cell']->date, $parsed);
-        $current = [] === $dates ? [] : $this->query->cells($companyId, array_keys($listings), min($dates), max($dates));
+        $keys = [];
+        foreach ($parsed as ['cell' => $cell]) {
+            if (isset($listings[$cell->listingId])) {
+                $keys[] = [$cell->listingId, $cell->date];
+            }
+        }
+        $current = $this->query->cellsByKeys($companyId, $keys);
 
         $changes = [];
         $cells = [];
@@ -110,7 +114,8 @@ final class ImportSalesPlanAction
                 $errors[] = ['row' => $rowNumber, 'message' => 'Листинг не найден в компании или не на Ozon/WB.'];
                 continue;
             }
-            $kind = self::kind($cell, $current[$key] ?? null);
+            $old = $current[$key] ?? null;
+            $kind = self::kind($cell, $old);
             if (null === $kind) {
                 ++$unchanged;
                 continue;
@@ -125,6 +130,9 @@ final class ImportSalesPlanAction
                 'amountMinor' => $cell->salesAmountMinor,
                 'costMinor' => $cell->costAmountMinor,
                 'kind' => $kind,
+                'oldQty' => $old['qty'] ?? null,
+                'oldAmountMinor' => $old['amountMinor'] ?? null,
+                'oldCostMinor' => $old['costMinor'] ?? null,
             ];
         }
         usort($errors, static fn (array $a, array $b): int => $a['row'] <=> $b['row']);
@@ -158,30 +166,20 @@ final class ImportSalesPlanAction
         if (0 === $qty) {
             return new SalesPlanCell($listingId, $row->date, 0, 0, 0);
         }
-        $check = self::money($row->check);
+        $check = RubleAmount::parse($row->check);
         if (null === $check) {
-            $error = '' === trim($row->check) ? 'Укажите средний чек до СПП.' : 'Средний чек — число, не больше двух знаков после запятой.';
+            $error = '' === trim($row->check) ? 'Укажите средний чек до СПП.' : 'Средний чек — число от 0 до 100 млн ₽, не больше двух знаков после запятой.';
 
             return null;
         }
-        $unitCost = self::money($row->unitCost);
+        $unitCost = RubleAmount::parse($row->unitCost);
         if (null === $unitCost) {
-            $error = '' === trim($row->unitCost) ? 'Укажите себестоимость единицы (0, если её нет).' : 'Себестоимость — число, не больше двух знаков после запятой.';
+            $error = '' === trim($row->unitCost) ? 'Укажите себестоимость единицы (0, если её нет).' : 'Себестоимость — число от 0 до 100 млн ₽, не больше двух знаков после запятой.';
 
             return null;
         }
 
         return SalesPlanCell::fromUnitPrices($listingId, $row->date, $qty, $check, $unitCost);
-    }
-
-    private static function money(string $value): ?int
-    {
-        $normalized = str_replace(["\u{00A0}", ' ', ','], ['', '', '.'], trim($value));
-        if (1 !== preg_match(self::MONEY_PATTERN, $normalized)) {
-            return null;
-        }
-
-        return Money::fromString($normalized, 'RUB')->amountMinor();
     }
 
     /**
@@ -202,12 +200,18 @@ final class ImportSalesPlanAction
     }
 
     /**
-     * @param list<array{row: int, listingId: string, name: string, date: string, qty: int, amountMinor: int, costMinor: int, kind: string}> $changes
+     * Отпечаток показанного плана: целевые и прежние значения каждой изменяемой ячейки. Правка ячейки
+     * после предпросмотра меняет прежнее значение — применение такого плана отклоняется.
+     *
+     * @param list<array{row: int, listingId: string, name: string, date: string, qty: int, amountMinor: int, costMinor: int, kind: string, oldQty: ?int, oldAmountMinor: ?int, oldCostMinor: ?int}> $changes
      */
     private static function fingerprint(array $changes): string
     {
         $lines = array_map(
-            static fn (array $change): string => implode(':', [$change['date'], $change['listingId'], $change['kind'], $change['qty'], $change['amountMinor'], $change['costMinor']]),
+            static fn (array $change): string => implode(':', [
+                $change['date'], $change['listingId'], $change['kind'], $change['qty'], $change['amountMinor'], $change['costMinor'],
+                $change['oldQty'] ?? '-', $change['oldAmountMinor'] ?? '-', $change['oldCostMinor'] ?? '-',
+            ]),
             $changes,
         );
         sort($lines);
