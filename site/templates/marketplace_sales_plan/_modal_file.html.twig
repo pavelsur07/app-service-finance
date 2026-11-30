@@ -1,0 +1,24 @@
+{# Загрузка файла плана по дням → предпросмотр. Параметр: filter — SalesPlanPageFilter. #}
+<div class="modal modal-blur fade" id="salesPlanFileModal" tabindex="-1" role="dialog" aria-labelledby="salesPlanFileModalTitle">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+        <form class="modal-content" method="post" enctype="multipart/form-data" action="{{ path('marketplace_sales_plan_file_upload') }}">
+            <input type="hidden" name="_token" value="{{ csrf_token(constant('App\\MarketplaceSalesPlan\\Controller\\SalesPlanFileUploadController::CSRF_ID')) }}">
+            <input type="hidden" name="month" value="{{ filter.month }}">
+            <div class="modal-header">
+                <h5 class="modal-title" id="salesPlanFileModalTitle">Загрузить план по дням</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+            </div>
+            <div class="modal-body">
+                <input type="file" class="form-control" name="plan_file" accept=".xlsx" required aria-label="Файл xlsx">
+                <p class="text-secondary small mt-2 mb-0">
+                    Файл из «Скачать план», до {{ constant('App\\MarketplaceSalesPlan\\Infrastructure\\Xlsx\\SalesPlanXlsxReader::MAX_ROWS')|vf_number }} строк и 10 МБ.
+                    Пустые «Продажи, шт» день не меняют, 0 удаляет день из плана. Перед записью покажем, что изменится.
+                </p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-link link-secondary" data-bs-dismiss="modal">Отмена</button>
+                <button type="submit" class="btn btn-primary">Проверить файл</button>
+            </div>
+        </form>
+    </div>
+</div>

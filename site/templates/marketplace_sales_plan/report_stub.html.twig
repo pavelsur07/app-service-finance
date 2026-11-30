@@ -1,0 +1,11 @@
+{% extends 'marketplace_sales_plan/_layout.html.twig' %}
+
+{% block tab_content %}
+    <div class="card">
+        <div class="card-body">
+            <p class="mb-2">Здесь будет сравнение плана с фактом продаж по дням, неделям и месяцам.</p>
+            <p class="text-secondary mb-3">Факт появится после подключения заказов маркетплейсов. План можно заносить уже сейчас.</p>
+            <a class="btn btn-primary" href="{{ path('marketplace_sales_plan_plan') }}">Перейти к плану</a>
+        </div>
+    </div>
+{% endblock %}

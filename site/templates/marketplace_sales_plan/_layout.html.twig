@@ -1,0 +1,23 @@
+{# Раздел «План-Факт»: заголовок и вкладки «РнП | План». Параметр: activeTab — report | plan. #}
+{% extends 'base.html.twig' %}
+{% block title %}План-Факт продаж{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('marketplace_economics') }}
+{% endblock %}
+{% block javascripts %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('marketplace_economics') }}
+{% endblock %}
+
+{% block content %}
+    <div class="vf-page-head">
+        <div class="vf-page-head__title"><h1>План-Факт продаж</h1></div>
+    </div>
+    {% include 'partials/_tabs.html.twig' with {class: 'mb-3', tabs: [
+        {label: 'РнП', href: path('marketplace_sales_plan_report'), active: activeTab == 'report'},
+        {label: 'План', href: path('marketplace_sales_plan_plan'), active: activeTab == 'plan'},
+    ]} only %}
+    {% block tab_content %}{% endblock %}
+{% endblock %}

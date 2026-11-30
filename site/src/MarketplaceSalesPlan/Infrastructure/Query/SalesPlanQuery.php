@@ -50,6 +50,34 @@ final readonly class SalesPlanQuery
     }
 
     /**
+     * Итоги плана за период по листингам.
+     *
+     * @return array<string, array{qty: int, amountMinor: int, costMinor: int, days: int}> ключ — listingId
+     */
+    public function totalsByListing(string $companyId, string $from, string $to): array
+    {
+        Assert::uuid($companyId);
+        $rows = $this->connection->fetchAllAssociative(
+            'SELECT listing_id, SUM(sales_qty) AS qty, SUM(sales_amount_minor) AS amount, SUM(cost_amount_minor) AS cost, COUNT(*) AS days
+             FROM msp_plan_day
+             WHERE company_id = :companyId AND plan_date BETWEEN :from AND :to
+             GROUP BY listing_id',
+            ['companyId' => $companyId, 'from' => $from, 'to' => $to],
+        );
+        $result = [];
+        foreach ($rows as $row) {
+            $result[(string) $row['listing_id']] = [
+                'qty' => (int) $row['qty'],
+                'amountMinor' => (int) $row['amount'],
+                'costMinor' => (int) $row['cost'],
+                'days' => (int) $row['days'],
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
      * Ячейки плана по точным парам «листинг × день».
      *
      * @param list<array{string, string}> $keys [listingId, Y-m-d]

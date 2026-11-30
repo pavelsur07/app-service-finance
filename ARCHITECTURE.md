@@ -759,11 +759,11 @@
 
 ### MarketplaceSalesPlan: план продаж маркетплейсов
 
-Модуль задачи `docs/tasks/marketplace-sales-plan` (Stage 1).
+Модуль задачи `docs/tasks/marketplace-sales-plan`.
 
 **Устав.** Причина изменений — план продаж маркетплейсов по дням заказа и его сравнение с фактом.
 В модуле не должно быть: денег канона, статей ОПиУ, чтения фактов `MarketplaceRawFacts`, легаси-заказов
-`Ingestion`. Зависимости — `Marketplace\Facade` (листинги, себестоимость; гейт
+`Ingestion`. Зависимости — `Marketplace\Facade` (листинги, теги, себестоимость; гейт
 `ModuleBoundaryRules::test_marketplace_sales_plan_reads_only_facades`).
 
 | Таблица | Что | Ключ |
@@ -782,6 +782,17 @@
   пересчитывается и сверяется (`SalesPlanImportOutdatedException`; пустой план при несовпадении — уже
   применён). Пустые «Продажи, шт» — строка ничего не меняет, 0 — удалить день; дни вне файла не меняются;
   строки с ошибкой пропускаются и показываются.
+
+Экран — меню «Маркетплейсы» → «План-Факт» (доступ — модуль `MARKETPLACE`; чтение — `MARKETPLACE_READ`,
+запись — `MARKETPLACE_WRITE` на контроллере):
+
+| Маршрут | Что |
+|---|---|
+| `GET /marketplace/sales-plan` (`marketplace_sales_plan_report`) | вкладка «РнП» |
+| `GET /marketplace/sales-plan/plan` (`marketplace_sales_plan_plan`) | вкладка «План»: итоги месяца по листингам (активные Ozon/WB и листинги с планом), фильтр месяц / маркетплейс / поиск / теги |
+| `POST …/plan/fill` | «Заполнить месяц»: отмеченные листинги или все по фильтру → `FillSalesPlanMonthAction` |
+| `GET …/plan/file` | xlsx «листинг × день месяца» с текущим планом, до 60 000 строк |
+| `POST …/plan/file/upload` → `POST …/plan/file/apply` | предпросмотр файла без записи → применение с отпечатком |
 
 ### MarketplaceEconomics: витрина экономики SKU
 
@@ -6170,6 +6181,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 | Версия | Дата | Что изменилось |
 |---|---|---|
 | 2.268 | 2026-11-30 | MarketplaceSalesPlan: новый модуль — план продаж «листинг × день» (`msp_plan_day`, `Version20261130120000`), заполнение месяца с раскладкой по дням, импорт xlsx по дням с предпросмотром и отпечатком; задача `marketplace-sales-plan`, Stage 1 |
+| 2.269 | 2026-11-30 | MarketplaceSalesPlan: экран «План-Факт» — вкладки «РнП» (заглушка) и «План», заполнение месяца, выгрузка и загрузка плана по дням; пункт меню; Stage 2 |
 | 2.267 | 2026-11-30 | «Экономика SKU» (R1): группировка «По тегам» `group=tag`; `SkuEconomicsCategoryGroup` → `SkuEconomicsGroup` (`id`), `SkuEconomicsReport::$groupBy`, `SkuEconomicsFilter::$byTag` |
 | 2.266 | 2026-11-30 | «Экономика SKU» (R1): колонки «Категория» и «Теги» на экране и в xlsx, фильтр нескольких категорий `category[]`, режим тегов `tags_mode=all`; `SkuEconomicsFilter::$categories` вместо `$category`, `$tagsMatchAll` |
 | 2.265 | 2026-11-29 | IDOR-гейты в живых модулях: `Loan`, `Finance` (документ, статья ОПиУ), `Company` (контрагент, шаблон доступа, приглашение), `Catalog` (импорт, список товаров), `Telegram` (касса и привязка в вебхуке) грузят сущность с компанией (`LoanRepository::findOneForCompany`, `PLCategoryRepository::findOneForCompany`, `CompanyRoleRepository::findEditableForCompany`/`findAssignableForCompanyById`/`findSystemRole`, `CompanyInviteRepository::findOneForCompany`); выборки по токену, пользователю и общим шаблонам — `@companyScopeExempt` с причиной; удалены неиспользуемые `PLDailyTotalRepository::maxUpdatedAtGlobal`, `ProductBarcodeRepository::findByProduct`, `CompanyInviteRepository::countByAccessRole`; `ServiceGateway` и `Telegram` под общим правилом закрытых слоёв; baseline −39 записей |

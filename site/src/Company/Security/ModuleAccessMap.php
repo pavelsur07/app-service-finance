@@ -71,6 +71,7 @@ final class ModuleAccessMap
         'App\\MarketplaceQuality\\' => Module::MARKETPLACE,
         'App\\MarketplaceFunnel\\' => Module::MARKETPLACE,
         'App\\MarketplacePlProjection\\' => Module::MARKETPLACE,
+        'App\\MarketplaceSalesPlan\\' => Module::MARKETPLACE,
         'App\\Inventory\\' => Module::MARKETPLACE,
         'App\\Ingestion\\' => Module::MARKETPLACE,
         'App\\MoySklad\\' => Module::MARKETPLACE,
