@@ -1,4 +1,4 @@
-/* Только R1/R2/R10. Внешний вид таблиц — как unit-extended, токены легаси. */
+/* R1/R2/R10 и вкладки «План-Факт продаж» (своего entry нет). Внешний вид таблиц — как unit-extended, токены легаси. */
 .me-table-card {
     min-width: 0;
 }
@@ -200,4 +200,14 @@
 .me-columns__menu .dropdown-item {
     gap: .5rem;
     padding-left: 2.25rem;
+}
+/* «РнП» и «План»: одна закреплённая колонка товара — .me-sku-code шириной названия; подписи и бейджи переносятся. */
+.msp-table {
+    --me-sku-width: var(--me-name-width);
+}
+.msp-table .me-sku-code {
+    border-right: 1px solid var(--vf-border);
+}
+.msp-table td.me-sku-code {
+    white-space: normal;
 }

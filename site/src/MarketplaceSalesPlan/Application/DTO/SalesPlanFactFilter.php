@@ -8,7 +8,8 @@ use App\MarketplaceSalesPlan\Exception\InvalidSalesPlanException;
 
 /**
  * Фильтр вкладки «РнП»: период (по умолчанию текущий месяц, не больше 366 дней), шаг «Динамики» (день,
- * ISO-неделя, месяц), вид, маркетплейс, поиск, теги, сортировка вида «Товары».
+ * ISO-неделя, месяц), вид, маркетплейс, поиск, теги, сортировка вида «Товары»; `listingId` — один листинг
+ * (дни боковой панели «План»).
  */
 final readonly class SalesPlanFactFilter
 {
@@ -30,6 +31,7 @@ final readonly class SalesPlanFactFilter
         public array $tagIds = [],
         public string $sort = 'plan_qty',
         public string $dir = 'desc',
+        public ?string $listingId = null,
     ) {
     }
 

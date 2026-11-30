@@ -1,8 +1,8 @@
 ## Current checkpoint
 
-**Phase:** Handoff PR main
+**Phase:** Stage 6 (шапки таблиц, панель дней)
 **Status:** implementing
-**Stage base commit:** `b3b6d21bd`
+**Stage base commit:** `2738abadd`
 
 ### Completed
 - Phase 0: `TASK.md`, `plan.md`, `stages/stage-0.md` (коммиты `15b32f6c1`, `76ae6c11d`).
@@ -12,6 +12,7 @@
 - Stage 4: модуль `MarketplaceOrders` (`b3b6d21bd`, `e58ea32d4` — находки внешнего ревью).
 - Stage 5: вкладка «РнП» (`2baea0642`).
 - Handoff: внешнее ревью (`5a5d22378`, `6cafdaf6c`) и финальное ревью (`ee207ae8b`) — fixed without re-run; `handoff.md`.
+- Релиз 30.11: #3180, #3181 (обе миграции), #3182 (живая форма фактов Ozon); приёмка — `handoff.md`.
 
 ### Checks and baseline
 - `php bin/phpunit --testsuite unit` — 5113 тестов, OK (30.11.2026, `76ae6c11d`).
@@ -21,9 +22,8 @@
 - PR B (`feat/ozon-orders-facts` от `master`): Stage 3, без миграции Symfony.
 
 ### Exact next action
-- #3180 влит (`63e6693c2`), релиз с миграцией 00011 одобрен 30.11; master влит в #3181, Changelog 2.269–2.272.
-- Выпуск #3181 одобрен 30.11 («run the migration and deploy #3181»): после релиза #3180 — merge, push-прогон,
-  `release` с `release_sha`; затем приёмка этапов 3–5.
+- Stage 6 на ветке `feat/sales-plan-day-panel`: ревью, PR, merge и деплой (миграций нет).
+- 01.12 после 09:44 — первый прогон `app:marketplace-orders:health-check` (GlitchTip / лог cron).
 
 ### Files to inspect first on resume
 - `docs/tasks/marketplace-sales-plan/plan.md`, `stages/stage-1.md`.

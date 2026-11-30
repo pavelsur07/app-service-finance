@@ -142,6 +142,86 @@ final class SalesPlanPlanPageTest extends WebTestCaseBase
         self::assertResponseStatusCodeSame(403);
     }
 
+    public function testShortHeadersAndRowLinkOpensDayPanelOfOwnListingOnly(): void
+    {
+        $client = static::createClient();
+        $this->login($client, $this->seed());
+        $this->planDay(self::COMPANY_ID, self::L_OZON, '2026-12-01', 3, 300_000, 120_000);
+        $this->planDay(self::COMPANY_ID, self::L_OZON, '2026-12-02', 2, 200_000, 80_000);
+
+        $crawler = $client->request('GET', self::PLAN_URL, ['month' => '2026-12']);
+        self::assertSame('Прод., шт', trim($crawler->filter('thead th[data-column="qty"]')->text()));
+        self::assertSame('Продажи по плану, шт', $crawler->filter('thead th[data-column="qty"]')->attr('title'));
+        self::assertCount(0, $crawler->filter('[data-plan-panel]'), 'без edit панели нет');
+        $link = $crawler->filter(sprintf('tr[data-plan-row="%s"] a[data-plan-edit]', self::L_OZON))->attr('href');
+        self::assertStringContainsString('edit='.self::L_OZON, (string) $link);
+
+        $crawler = $client->request('GET', (string) $link);
+        self::assertResponseIsSuccessful();
+        $panel = $crawler->filter('[data-plan-panel].offcanvas.show');
+        self::assertCount(1, $panel);
+        self::assertCount(31, $panel->filter('tr[data-panel-day]'));
+        self::assertSame('3', $panel->filter('input[name="days[2026-12-01]"]')->attr('value'));
+        self::assertSame('', (string) $panel->filter('input[name="days[2026-12-03]"]')->attr('value'));
+        self::assertSame('5', $panel->filter('input[name="qty"]')->attr('value'));
+        self::assertSame('1000.00', $panel->filter('input[name="check"]')->attr('value'));
+        self::assertSame('400.00', $panel->filter('input[name="cost"]')->attr('value'));
+
+        foreach ([self::FOREIGN, 'not-a-uuid'] as $edit) {
+            $crawler = $client->request('GET', self::PLAN_URL, ['month' => '2026-12', 'edit' => $edit]);
+            self::assertResponseIsSuccessful();
+            self::assertCount(0, $crawler->filter('[data-plan-panel]'), $edit);
+            self::assertStringNotContainsString('FOREIGN-SKU', (string) $client->getResponse()->getContent());
+        }
+    }
+
+    public function testSaveDaysChangesOnlyThatListingMonthAndRepeatChangesNothing(): void
+    {
+        $client = static::createClient();
+        $this->login($client, $this->seed());
+        $this->planDay(self::COMPANY_ID, self::L_OZON, '2026-12-01', 3, 300_000, 120_000);
+        $this->planDay(self::COMPANY_ID, self::L_OZON, '2026-12-02', 2, 200_000, 80_000);
+        $this->planDay(self::COMPANY_ID, self::L_OZON, '2027-01-01', 9, 900_000, 0);
+        $this->planDay(self::COMPANY_ID, self::L_WB, '2026-12-01', 5, 500_000, 0);
+        $token = $this->panelToken($client);
+        $post = [
+            '_token' => $token, 'month' => '2026-12', 'listingId' => self::L_OZON, 'check' => '1 000,50', 'cost' => '400',
+            'days' => ['2026-12-01' => '4', '2026-12-02' => '', '2026-12-05' => '1', '2027-01-01' => '0'],
+        ];
+
+        $client->request('POST', '/marketplace/sales-plan/plan/days', $post);
+        self::assertResponseRedirects(self::PLAN_URL.'?month=2026-12');
+        self::assertStringContainsString('сохранён', $client->followRedirect()->filter('.toast.text-bg-success')->text());
+        self::assertSame([['2026-12-01', 4, 400_200, 160_000], ['2026-12-05', 1, 100_050, 40_000], ['2027-01-01', 9, 900_000, 0]], $this->planDays(self::L_OZON), 'пусто — день убран; чек и себестоимость — на все дни; другой месяц не тронут');
+        self::assertSame([5, 500_000], $this->planSums(self::L_WB));
+
+        $client->request('POST', '/marketplace/sales-plan/plan/days', $post);
+        self::assertStringContainsString('Изменений нет', $client->followRedirect()->filter('.toast')->text());
+    }
+
+    public function testSaveDaysWithBadInputOrForeignListingWritesNothing(): void
+    {
+        $client = static::createClient();
+        $this->login($client, $this->seed());
+        $this->planDay(self::COMPANY_ID, self::L_OZON, '2026-12-01', 3, 300_000, 120_000);
+        $token = $this->panelToken($client);
+
+        foreach ([
+            [self::L_OZON, ['2026-12-01' => '4', '2026-12-02' => 'x'], '1000', 'Продажи'],
+            [self::L_OZON, ['2026-12-01' => '4'], '', 'средний чек'],
+            [self::FOREIGN, ['2026-12-01' => '4'], '1000', 'не найден'],
+        ] as [$listingId, $days, $check, $message]) {
+            $client->request('POST', '/marketplace/sales-plan/plan/days', ['_token' => $token, 'month' => '2026-12', 'listingId' => $listingId, 'check' => $check, 'cost' => '0', 'days' => $days]);
+            self::assertResponseRedirects();
+            self::assertStringContainsStringIgnoringCase($message, $client->followRedirect()->filter('.toast.text-bg-danger')->text());
+        }
+        self::assertSame([['2026-12-01', 3, 300_000, 120_000]], $this->planDays(self::L_OZON));
+        self::assertSame([0, 0], $this->planSums(self::FOREIGN, self::OTHER_COMPANY_ID));
+
+        $client->request('POST', '/marketplace/sales-plan/plan/days', ['_token' => 'bad', 'month' => '2026-12', 'listingId' => self::L_OZON, 'check' => '1', 'cost' => '0', 'days' => ['2026-12-01' => '1']]);
+        self::assertResponseStatusCodeSame(403);
+    }
+
     public function testExportUploadPreviewAndApply(): void
     {
         $client = static::createClient();
@@ -209,10 +289,13 @@ final class SalesPlanPlanPageTest extends WebTestCaseBase
         $crawler = $client->request('GET', self::PLAN_URL);
         self::assertResponseIsSuccessful();
         self::assertCount(0, $crawler->filter('form[action="/marketplace/sales-plan/plan/fill"]'), 'без права записи формы нет');
+        $crawler = $client->request('GET', self::PLAN_URL, ['month' => '2026-12', 'edit' => self::L_OZON]);
+        self::assertCount(1, $crawler->filter('[data-plan-panel]'), 'дни видны и без права записи');
+        self::assertCount(0, $crawler->filter('[data-plan-panel] form, [data-plan-panel] input'), '…но только для чтения');
         $client->request('GET', '/marketplace/sales-plan/plan/file');
         self::assertResponseIsSuccessful();
 
-        foreach (['/fill', '/file/upload', '/file/apply'] as $path) {
+        foreach (['/fill', '/days', '/file/upload', '/file/apply'] as $path) {
             $client->request('POST', self::PLAN_URL.$path);
             self::assertResponseStatusCodeSame(403, $path);
         }
@@ -265,6 +348,25 @@ final class SalesPlanPlanPageTest extends WebTestCaseBase
     private function fillToken(KernelBrowser $client): string
     {
         return (string) $client->request('GET', self::PLAN_URL)->filter('form[action="/marketplace/sales-plan/plan/fill"] input[name="_token"]')->attr('value');
+    }
+
+    private function panelToken(KernelBrowser $client): string
+    {
+        return (string) $client->request('GET', self::PLAN_URL, ['month' => '2026-12', 'edit' => self::L_OZON])->filter('[data-plan-panel] form input[name="_token"]')->attr('value');
+    }
+
+    /**
+     * @return list<array{string, int, int, int}> дни плана листинга: дата, шт, сумма, себестоимость
+     */
+    private function planDays(string $listingId): array
+    {
+        return array_map(
+            static fn (array $row): array => [(string) $row['plan_date'], (int) $row['sales_qty'], (int) $row['sales_amount_minor'], (int) $row['cost_amount_minor']],
+            $this->em()->getConnection()->fetchAllAssociative(
+                'SELECT plan_date, sales_qty, sales_amount_minor, cost_amount_minor FROM msp_plan_day WHERE company_id = ? AND listing_id = ? ORDER BY plan_date',
+                [self::COMPANY_ID, $listingId],
+            ),
+        );
     }
 
     private function planDay(string $companyId, string $listingId, string $date, int $qty, int $amount, int $cost): void
