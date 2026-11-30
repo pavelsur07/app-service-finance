@@ -44,6 +44,7 @@
 | `MarketplacePlProjection` | Новый контур: проекция канона в статьи ОПиУ по правилам и шаблону | `string $companyId` ✅ |
 | `MarketplaceFunnel` | Воронка продаж Ozon/WB из фактов `MarketplaceRawFacts`; в экономику и ОПиУ не подмешивается | `string $companyId` ✅ |
 | `MarketplaceQuality` | Экран качества данных нового контура: сводит звенья только через их фасады, своих таблиц нет | — |
+| `MarketplaceSalesPlan` | План продаж «листинг × день» и экран План-Факт (РнП); листинги, теги и себестоимость — через `Marketplace\Facade` | `string $companyId` ✅ |
 
 **Legacy-зона** (пуста после миграции, новый код туда НЕ идёт):
 `src/Entity/` · `src/Service/` · `src/Repository/` · `src/Controller/`
@@ -755,6 +756,32 @@
   «нет данных», не ноль; дни `available = false` показаны числом в пояснении.
   Фильтр `source` (`FunnelReport::SOURCES`) выбирает источник строк и дней; виден компании, у которой
   есть дни поиска. Источники не складываются: без фильтра — только `total`.
+
+### MarketplaceSalesPlan: план продаж маркетплейсов
+
+Модуль задачи `docs/tasks/marketplace-sales-plan` (Stage 1).
+
+**Устав.** Причина изменений — план продаж маркетплейсов по дням заказа и его сравнение с фактом.
+В модуле не должно быть: денег канона, статей ОПиУ, чтения фактов `MarketplaceRawFacts`, легаси-заказов
+`Ingestion`. Зависимости — `Marketplace\Facade` (листинги, себестоимость; гейт
+`ModuleBoundaryRules::test_marketplace_sales_plan_reads_only_facades`).
+
+| Таблица | Что | Ключ |
+|---|---|---|
+| `msp_plan_day` | план листинга на день заказа: `sales_qty` (> 0, строка с нулём не хранится), `sales_amount_minor` (продажи до СПП, копейки), `cost_amount_minor` (себестоимость продаж, копейки), `channel` (`ozon` / `wildberries` — маркетплейс листинга при записи) | `uniq_msp_plan_day_cell (company_id, listing_id, plan_date)` |
+
+- Запись — только DBAL через `SalesPlanWriter` (upsert ячейки, количество 0 удаляет строку) внутри
+  транзакции точки входа, первым — `pg_advisory_xact_lock('msp_plan:' || company_id)`.
+- `FillSalesPlanMonthAction` — точка входа, коммитит сама: месяц выбранных листингов, продажи месяца
+  раскладываются по дням (`MonthSpread`: день `i` из `N` — `floor((i+1)·Q/N) − floor(i·Q/N)`), каждый день
+  месяца перезаписывается. Себестоимость не задана — цена листинга на первый день месяца
+  (`MarketplaceFacade::getCostPricesForListingsOnDate`), без цены — 0. Листинг не своей компании или не
+  Ozon/WB отклоняет всю пачку (`InvalidSalesPlanException`).
+- `ImportSalesPlanAction` — точка входа, коммитит сама: файл по дням (`SalesPlanXlsxReader`, до 60 000 строк,
+  колонки по заголовку). Без отпечатка — предпросмотр, с отпечатком — применение под блокировкой, план
+  пересчитывается и сверяется (`SalesPlanImportOutdatedException`; пустой план при несовпадении — уже
+  применён). Пустые «Продажи, шт» — строка ничего не меняет, 0 — удалить день; дни вне файла не меняются;
+  строки с ошибкой пропускаются и показываются.
 
 ### MarketplaceEconomics: витрина экономики SKU
 
@@ -6142,6 +6169,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.268 | 2026-11-30 | MarketplaceSalesPlan: новый модуль — план продаж «листинг × день» (`msp_plan_day`, `Version20261130120000`), заполнение месяца с раскладкой по дням, импорт xlsx по дням с предпросмотром и отпечатком; задача `marketplace-sales-plan`, Stage 1 |
 | 2.267 | 2026-11-30 | «Экономика SKU» (R1): группировка «По тегам» `group=tag`; `SkuEconomicsCategoryGroup` → `SkuEconomicsGroup` (`id`), `SkuEconomicsReport::$groupBy`, `SkuEconomicsFilter::$byTag` |
 | 2.266 | 2026-11-30 | «Экономика SKU» (R1): колонки «Категория» и «Теги» на экране и в xlsx, фильтр нескольких категорий `category[]`, режим тегов `tags_mode=all`; `SkuEconomicsFilter::$categories` вместо `$category`, `$tagsMatchAll` |
 | 2.265 | 2026-11-29 | IDOR-гейты в живых модулях: `Loan`, `Finance` (документ, статья ОПиУ), `Company` (контрагент, шаблон доступа, приглашение), `Catalog` (импорт, список товаров), `Telegram` (касса и привязка в вебхуке) грузят сущность с компанией (`LoanRepository::findOneForCompany`, `PLCategoryRepository::findOneForCompany`, `CompanyRoleRepository::findEditableForCompany`/`findAssignableForCompanyById`/`findSystemRole`, `CompanyInviteRepository::findOneForCompany`); выборки по токену, пользователю и общим шаблонам — `@companyScopeExempt` с причиной; удалены неиспользуемые `PLDailyTotalRepository::maxUpdatedAtGlobal`, `ProductBarcodeRepository::findByProduct`, `CompanyInviteRepository::countByAccessRole`; `ServiceGateway` и `Telegram` под общим правилом закрытых слоёв; baseline −39 записей |
