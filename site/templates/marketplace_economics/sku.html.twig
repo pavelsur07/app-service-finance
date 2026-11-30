@@ -240,11 +240,14 @@
                         {% endfor %}
                     </select>
                 </div>
+            {% endif %}
+            {% if allCategories is not empty or allTags is not empty %}
                 <div class="col-12 col-sm-6 col-lg-auto">
                     <label class="form-label" for="me-group">Группировка</label>
                     <select class="form-select" id="me-group" name="group">
                         <option value="">По SKU</option>
-                        <option value="category" {{ byCategory ? 'selected' }}>По категориям</option>
+                        {% if allCategories is not empty %}<option value="category" {{ byCategory ? 'selected' }}>По категориям</option>{% endif %}
+                        {% if allTags is not empty %}<option value="tag" {{ byTag ? 'selected' }}>По тегам</option>{% endif %}
                     </select>
                 </div>
             {% endif %}
@@ -301,7 +304,13 @@
                 НДС к уплате — с выручки с СПП по налоговому профилю компании на каждый месяц; уровни СМ — без НДС, проценты — от выручки до СПП.
                 Реклама по SKU — по долям прежнего отчёта рекламы; за последние 2 дня — предварительно.
             </p>
-            {% if report.groups is not null %}
+            {% if report.groupBy == 'tag' %}
+                <p class="text-secondary small mb-0">
+                    По тегам листингов: листинг с несколькими тегами входит в каждую свою группу целиком,
+                    поэтому сумма групп может быть больше итога. «Итого» — каждый листинг один раз.
+                    Назначить теги — в <a href="{{ path('marketplace_listings_index') }}">реестре листингов</a>.
+                </p>
+            {% elseif report.groups is not null %}
                 <p class="text-secondary small mb-0">
                     По категориям листингов: у листинга одна категория, поэтому суммы категорий складываются в итог.
                     Доля выручки с категорией: {{ report.categorizedRevenueShare is null ? '—' : report.categorizedRevenueShare|vf_number(1) ~ ' %' }}.
@@ -332,7 +341,7 @@
                 <thead>
                     <tr>
                         {% if report.groups is not null %}
-                            <th class="me-sku-name" scope="col" rowspan="2" colspan="2">Категория</th>
+                            <th class="me-sku-name" scope="col" rowspan="2" colspan="2">{{ report.groupBy == 'tag' ? 'Теги' : 'Категория' }}</th>
                         {% else %}
                             <th class="me-sku-code" scope="col" rowspan="2">SKU</th>
                             <th class="me-sku-name" scope="col" rowspan="2">Наименование</th>
@@ -356,10 +365,19 @@
                 <tbody>
                     {% for group in report.groups ?? [] %}
                         {% set m = group.current %}
-                        <tr data-category-group="{{ group.categoryId ?? 'none' }}">
+                        <tr data-{{ report.groupBy }}-group="{{ group.id ?? 'none' }}">
                             <td class="me-sku-name fw-semibold" colspan="2">
-                                <a href="{{ path('marketplace_economics_sku', params|merge({group: null, category: group.categoryId ?? 'none', page: null})) }}"
-                                   title="Показать листинги категории">{{ group.name }}</a>
+                                {% if report.groupBy == 'tag' %}
+                                    {% if group.id is null %}
+                                        <strong>{{ group.name }}</strong>
+                                    {% else %}
+                                        <a href="{{ path('marketplace_economics_sku', params|merge({group: null, tags: [group.id], tags_mode: null, page: null})) }}"
+                                           title="Показать листинги с тегом">{{ group.name }}</a>
+                                    {% endif %}
+                                {% else %}
+                                    <a href="{{ path('marketplace_economics_sku', params|merge({group: null, category: group.id ?? 'none', page: null})) }}"
+                                       title="Показать листинги категории">{{ group.name }}</a>
+                                {% endif %}
                                 <span class="text-secondary small">· {{ group.rows|length|vf_number }}</span>
                             </td>
                             {{ ui.cells(m, columns) }}

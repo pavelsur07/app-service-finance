@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\MarketplaceEconomics\Infrastructure\Export;
 
 use App\MarketplaceEconomics\Application\DTO\EconomicsDynamicsReport;
-use App\MarketplaceEconomics\Application\DTO\SkuEconomicsCategoryGroup;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsFilter;
+use App\MarketplaceEconomics\Application\DTO\SkuEconomicsGroup;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsReport;
 use App\MarketplaceEconomics\Domain\SkuMetrics;
 use OpenSpout\Common\Entity\Cell;
@@ -38,14 +38,15 @@ final readonly class SkuEconomicsXlsxExporter
         try {
             $writer->addRow(new Row([Cell::fromValue(sprintf('Экономика SKU · %s – %s', $report->from->format('d.m.Y'), $report->to->format('d.m.Y')))]));
             // По категориям — первая колонка «Категория», листинги по группам; групповых подытогов нет,
-            // чтобы сумма столбца в Excel не задваивалась.
-            $byCategory = null !== $report->groups;
+            // чтобы сумма столбца в Excel не задваивалась. По тегам — плоский список: листинг с несколькими
+            // тегами иначе повторился бы, теги — в колонке «Теги».
+            $byCategory = 'category' === $report->groupBy && null !== $report->groups;
             $lead = $byCategory ? ['Категория'] : [];
             $abcHeaders = $allocated ? ['ABC оборот', 'ABC СМ3'] : ['ABC оборот'];
             $emptyLabels = array_fill(0, \count($lead) + \count($abcHeaders) + 4, '');
             $writer->addRow(Row::fromValues([...$lead, 'SKU', 'Название', ...$abcHeaders, 'Канал', 'Категория', 'Теги', ...self::metricHeaders($allocated), 'Себест./ед., ₽', 'Логист./ед., ₽', 'CAC/ед., ₽', 'Ср. чек, ₽']));
             $sections = $byCategory
-                ? array_map(static fn (SkuEconomicsCategoryGroup $g): array => [[$g->name], $g->rows], $report->groups)
+                ? array_map(static fn (SkuEconomicsGroup $g): array => [[$g->name], $g->rows], $report->groups)
                 : [[[], $report->rows]];
             foreach ($sections as [$prefix, $rows]) {
                 foreach ($rows as $row) {

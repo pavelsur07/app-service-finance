@@ -60,6 +60,7 @@ final class SkuEconomicsController extends AbstractController
             'categories' => array_values(array_filter((array) ($query->all()['category'] ?? []), static fn (mixed $v): bool => \is_string($v) && '' !== $v)),
             'tagsMatchAll' => 'all' === $query->get('tags_mode'),
             'byCategory' => 'category' === $query->get('group'),
+            'byTag' => 'tag' === $query->get('group'),
             'allCategories' => $this->categories->list($companyId),
             'report' => null,
             'pager' => null,
@@ -74,17 +75,18 @@ final class SkuEconomicsController extends AbstractController
             $filter = new SkuEconomicsFilter(
                 $this->date($from), $this->date($to), '' === $view['connection'] ? null : $view['connection'],
                 $view['tagIds'], $view['search'], $view['sort'], $view['desc'], '' === $view['channel'] ? null : $view['channel'], $view['allocated'],
-                $view['categories'], $view['byCategory'], $view['tagsMatchAll'],
+                $view['categories'], $view['byCategory'], $view['tagsMatchAll'], $view['byTag'],
             );
             $report = $this->reports->build($companyId, $filter);
             if ('xlsx' === $query->get('format')) {
                 return $this->exporter->response($report, $view['allocated']);
             }
-            // По категориям — все группы на одной странице: их немного, листинги — по ссылке группы.
-            $pager = new Pagerfanta(new ArrayAdapter($view['byCategory'] ? [] : $report->rows));
+            // По категориям и тегам — все группы на одной странице: их немного, листинги — по ссылке группы.
+            $grouped = null !== $report->groupBy;
+            $pager = new Pagerfanta(new ArrayAdapter($grouped ? [] : $report->rows));
             $pager->setMaxPerPage($limit);
             $page = $query->getInt('page', 1);
-            if (!$view['byCategory'] && ($page < 1 || $page > $pager->getNbPages())) {
+            if (!$grouped && ($page < 1 || $page > $pager->getNbPages())) {
                 throw new InvalidEconomicsPeriodException('Запрошенная страница не существует.');
             }
             $pager->setCurrentPage($page);

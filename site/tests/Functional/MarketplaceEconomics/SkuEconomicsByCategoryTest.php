@@ -41,6 +41,57 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
     private const TAG_SALE = '11111111-1111-1111-1111-0000000007a2';
     private const TAG_FOREIGN = '11111111-1111-1111-1111-0000000007a3';
 
+    public function testGroupsByTagCountListingInEachOwnTagAndTotalWithoutRepeats(): void
+    {
+        $client = static::createClient();
+        [$owner] = $this->seed();
+        $this->login($client, $owner);
+        $skuTotal = $this->totalsRow($client->request('GET', self::URL, self::PERIOD), 'Итого');
+
+        $crawler = $client->request('GET', self::URL, self::PERIOD + ['group' => 'tag']);
+        self::assertResponseIsSuccessful();
+        $groups = $crawler->filter('[data-economics-table] tbody tr[data-tag-group]');
+        self::assertSame(['Лето', 'Акция', 'Без тегов'], $groups->each(static fn (Crawler $r): string => trim($r->filter('td')->eq(0)->filter('a, strong')->text())));
+        // OZ-1 (1 000) — и в «Лете», и в «Акции»; итог считает его один раз.
+        self::assertSame(['1 500,00', '1 000,00', '2 000,00'], $groups->each(fn (Crawler $r): string => $this->cell($r, 'revenue')));
+        self::assertSame($skuTotal, $this->totalsRow($crawler, 'Итого'));
+        self::assertCount(0, $crawler->filter('[data-economics-table] tbody tr:not(.me-totals):not([data-tag-group])'));
+
+        $summerLink = urldecode((string) $groups->eq(0)->filter('a')->attr('href'));
+        self::assertStringContainsString('tags[0]='.self::TAG_SUMMER, $summerLink);
+        self::assertStringNotContainsString('group=', $summerLink);
+        self::assertCount(0, $groups->eq(2)->filter('a'));
+        self::assertSame('Теги', trim($crawler->filter('[data-economics-table] thead th')->first()->text()));
+        self::assertStringContainsString('входит в каждую свою группу', $this->text($crawler->filter('[data-economics-note]')));
+        self::assertCount(1, $crawler->filter('#me-group option[value="tag"][selected]'));
+
+        $byCategory = $client->request('GET', self::URL, self::PERIOD + ['group' => 'category']);
+        self::assertStringNotContainsString('входит в каждую свою группу', $this->text($byCategory->filter('[data-economics-note]')));
+    }
+
+    public function testXlsxByTagListsEachListingOnce(): void
+    {
+        static::createClient();
+        $this->seed();
+        $container = static::getContainer();
+        $report = $container->get(SkuEconomicsReportBuilder::class)->build(self::COMPANY_ID, new SkuEconomicsFilter(
+            new \DateTimeImmutable(self::PERIOD['from']), new \DateTimeImmutable(self::PERIOD['to']), byTag: true,
+        ));
+        self::assertSame('tag', $report->groupBy);
+        $rows = $this->readXlsx($container->get(SkuEconomicsXlsxExporter::class)->writeFile($report, true));
+
+        self::assertSame('SKU', $rows[1][0]);
+        $body = \array_slice($rows, 2);
+        $skus = array_column($body, 0);
+        sort($skus);
+        self::assertSame(['OZ-1', 'OZ-2', 'WB-1', 'Итого', 'Нераспределено'], $skus);
+        $revenue = array_search('Выручка', $rows[1], true);
+        self::assertIsInt($revenue);
+        $last = array_pop($body);
+        self::assertNotNull($last);
+        self::assertEqualsWithDelta(3500.0, $last[$revenue] ?? null, 0.001);
+    }
+
     public function testRowsShowCategoryAndTagsColumns(): void
     {
         $client = static::createClient();

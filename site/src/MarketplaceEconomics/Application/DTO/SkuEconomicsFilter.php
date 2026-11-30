@@ -36,7 +36,12 @@ final readonly class SkuEconomicsFilter
         public bool $byCategory = false,
         /** true — листинг несёт все выбранные теги; false — любой из них. */
         public bool $tagsMatchAll = false,
+        /** true — строки отчёта сгруппированы по тегам листингов (листинг в каждой своей группе). */
+        public bool $byTag = false,
     ) {
+        if ($byCategory && $byTag) {
+            throw new InvalidEconomicsPeriodException('Группировка — по категориям или по тегам.');
+        }
         foreach ($categories as $category) {
             if (self::CATEGORY_NONE !== $category && !Uuid::isValid($category)) {
                 throw new InvalidEconomicsPeriodException('Неизвестная категория.');
