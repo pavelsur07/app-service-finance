@@ -38,6 +38,7 @@ final class ModuleBoundaryRules
         'MarketplaceAnalytics',
         'MarketplaceEconomics',
         'MarketplaceOperations',
+        'MarketplaceOrders',
         'MarketplaceOzon',
         'MarketplaceRawFacts',
         'MarketplaceWb',
@@ -444,6 +445,29 @@ final class ModuleBoundaryRules
             )
             ->excluding(Selector::inNamespace('App\Marketplace\Facade'), Selector::inNamespace('App\Marketplace\DTO'))
             ->because('план продаж читает листинги, теги и себестоимость только через Marketplace\\Facade, а факт продаж — только через фасад модуля заказов; легаси и деньги не трогает.');
+    }
+
+    public function test_marketplace_orders_reads_raw_facts_only(): Rule
+    {
+        return PHPat::rule()
+            ->classes(Selector::inNamespace('App\MarketplaceOrders'))
+            ->shouldNot()
+            ->dependOn()
+            ->classes(
+                Selector::inNamespace('App\Marketplace'),
+                Selector::inNamespace('App\MarketplaceOzon'),
+                Selector::inNamespace('App\MarketplaceWb'),
+                Selector::inNamespace('App\MarketplaceOperations'),
+                Selector::inNamespace('App\MarketplaceEconomics'),
+                Selector::inNamespace('App\MarketplaceFunnel'),
+                Selector::inNamespace('App\MarketplaceSalesPlan'),
+                Selector::inNamespace('App\MarketplaceAds'),
+                Selector::inNamespace('App\MarketplaceAnalytics'),
+                Selector::inNamespace('App\Ingestion'),
+                Selector::inNamespace('App\Finance'),
+                Selector::inNamespace('App\Cash'),
+            )
+            ->because('заказы и продажи по дню заказа берутся только из фактов MarketplaceRawFacts; канон денег, легаси-заказы Ingestion и потребители (план продаж) — не источник.');
     }
 
     public function test_marketplace_funnel_stays_out_of_money_and_legacy(): Rule

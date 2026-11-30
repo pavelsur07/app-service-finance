@@ -197,6 +197,12 @@ doctrine:
                 dir: '%kernel.project_dir%/src/MarketplaceSalesPlan/Entity'
                 prefix: 'App\MarketplaceSalesPlan\Entity'
                 alias: MarketplaceSalesPlan
+            MarketplaceOrders:
+                type: attribute
+                is_bundle: false
+                dir: '%kernel.project_dir%/src/MarketplaceOrders/Entity'
+                prefix: 'App\MarketplaceOrders\Entity'
+                alias: MarketplaceOrders
             MarketplaceAds:
                 type: attribute
                 is_bundle: false

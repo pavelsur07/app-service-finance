@@ -45,6 +45,7 @@
 | `MarketplaceFunnel` | Воронка продаж Ozon/WB из фактов `MarketplaceRawFacts`; в экономику и ОПиУ не подмешивается | `string $companyId` ✅ |
 | `MarketplaceQuality` | Экран качества данных нового контура: сводит звенья только через их фасады, своих таблиц нет | — |
 | `MarketplaceSalesPlan` | План продаж «листинг × день» и экран План-Факт (РнП); листинги, теги и себестоимость — через `Marketplace\Facade` | `string $companyId` ✅ |
+| `MarketplaceOrders` | Заказы Ozon и продажи WB по дню заказа из фактов `MarketplaceRawFacts`; когорты для План-Факта — `MarketplaceOrdersFacadeInterface` | `string $companyId` ✅ |
 
 **Legacy-зона** (пуста после миграции, новый код туда НЕ идёт):
 `src/Entity/` · `src/Service/` · `src/Repository/` · `src/Controller/`
@@ -793,6 +794,32 @@
 | `POST …/plan/fill` | «Заполнить месяц»: отмеченные листинги или все по фильтру → `FillSalesPlanMonthAction` |
 | `GET …/plan/file` | xlsx «листинг × день месяца» с текущим планом, до 60 000 строк |
 | `POST …/plan/file/upload` → `POST …/plan/file/apply` | предпросмотр файла без записи → применение с отпечатком |
+
+### MarketplaceOrders: заказы и продажи по дню заказа
+
+Модуль задачи `docs/tasks/marketplace-sales-plan` (Stage 4).
+
+**Устав.** Причина изменений — факт продаж по дню заказа (когорты). Источник — только факты
+`MarketplaceRawFacts`: `ozon.orders.fbo`, `ozon.orders.fbs` (отправления) и `wb.finance.sales-report.daily`
+(строка «Продажа» с днём заказа `orderDt`). В модуле не должно быть: денег канона, легаси-заказов `Ingestion`,
+привязки к листингам (делает потребитель), экрана (гейт `ModuleBoundaryRules::test_marketplace_orders_reads_raw_facts_only`).
+
+| Таблица | Что | Ключ |
+|---|---|---|
+| `mord_line` | Ozon — строка SKU отправления (`status` `ordered` / `delivered` / `cancelled`, исходный `raw_status`), WB — продажа (`delivered`, `order_ref` = `srid`, `line_key` = ключ факта); `order_date` — день заказа по МСК, `period_date` — день фактов, `amount_minor` — до СПП за все штуки | PK `(company_id, channel, order_ref, line_key)`; замена — `(company_id, channel, connection_ref, source, period_date)` |
+| `mord_day` | день фактов, переведённый в строки: ревизия, версия правил, число строк, Σ штук, Σ копеек | PK `(company_id, channel, connection_ref, source, period_date)`; `source` — `fbo` / `fbs` / `sales` |
+
+- `app:marketplace-orders:translate` (cron `11-59/15`) — точка входа, коммитит сама: день — одна транзакция,
+  `pg_advisory_xact_lock('mord:' || dayKey)` → удаление строк дня → вставка → upsert `mord_day`. День
+  переводится при новой ревизии фактов или смене `OrderLine::RULES_VERSION`; товар без SKU, количества,
+  цены или с ценой не в рублях — день не переводится. Отправление другого дня по МСК пропускается — оно
+  переводится в своём дне.
+- `app:marketplace-orders:health-check` (09:44) — непереведённые дни, расхождение контрольных сумм, статусы
+  Ozon вне словаря (`docs/workflow/health-gates.md`).
+- `MarketplaceOrdersFacadeInterface` — только чтение, не коммитит:
+  - `cohortRows(companyId, from, to, ?channel): list<OrderCohortRow>` — «канал × день заказа × SKU × размер»:
+    продано (шт, ₽ до СПП); у Ozon ещё заказано, отменено, в пути (= заказано − продано − отменено), у WB — `null`;
+  - `coverage(companyId): list<OrdersCoverage>` — первый и последний день фактов канала, время перевода.
 
 ### MarketplaceEconomics: витрина экономики SKU
 
@@ -6180,8 +6207,9 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
-| 2.268 | 2026-11-30 | MarketplaceSalesPlan: новый модуль — план продаж «листинг × день» (`msp_plan_day`, `Version20261130120000`), заполнение месяца с раскладкой по дням, импорт xlsx по дням с предпросмотром и отпечатком; задача `marketplace-sales-plan`, Stage 1 |
+| 2.270 | 2026-11-30 | MarketplaceOrders: новый модуль — заказы Ozon и продажи WB по дню заказа из фактов (`mord_line`, `mord_day`, `Version20261130150000`), перевод `app:marketplace-orders:translate`, гейт `app:marketplace-orders:health-check`, `MarketplaceOrdersFacadeInterface::cohortRows()/coverage()`; задача `marketplace-sales-plan`, Stage 4 |
 | 2.269 | 2026-11-30 | MarketplaceSalesPlan: экран «План-Факт» — вкладки «РнП» (заглушка) и «План», заполнение месяца, выгрузка и загрузка плана по дням; пункт меню; Stage 2 |
+| 2.268 | 2026-11-30 | MarketplaceSalesPlan: новый модуль — план продаж «листинг × день» (`msp_plan_day`, `Version20261130120000`), заполнение месяца с раскладкой по дням, импорт xlsx по дням с предпросмотром и отпечатком; задача `marketplace-sales-plan`, Stage 1 |
 | 2.267 | 2026-11-30 | «Экономика SKU» (R1): группировка «По тегам» `group=tag`; `SkuEconomicsCategoryGroup` → `SkuEconomicsGroup` (`id`), `SkuEconomicsReport::$groupBy`, `SkuEconomicsFilter::$byTag` |
 | 2.266 | 2026-11-30 | «Экономика SKU» (R1): колонки «Категория» и «Теги» на экране и в xlsx, фильтр нескольких категорий `category[]`, режим тегов `tags_mode=all`; `SkuEconomicsFilter::$categories` вместо `$category`, `$tagsMatchAll` |
 | 2.265 | 2026-11-29 | IDOR-гейты в живых модулях: `Loan`, `Finance` (документ, статья ОПиУ), `Company` (контрагент, шаблон доступа, приглашение), `Catalog` (импорт, список товаров), `Telegram` (касса и привязка в вебхуке) грузят сущность с компанией (`LoanRepository::findOneForCompany`, `PLCategoryRepository::findOneForCompany`, `CompanyRoleRepository::findEditableForCompany`/`findAssignableForCompanyById`/`findSystemRole`, `CompanyInviteRepository::findOneForCompany`); выборки по токену, пользователю и общим шаблонам — `@companyScopeExempt` с причиной; удалены неиспользуемые `PLDailyTotalRepository::maxUpdatedAtGlobal`, `ProductBarcodeRepository::findByProduct`, `CompanyInviteRepository::countByAccessRole`; `ServiceGateway` и `Telegram` под общим правилом закрытых слоёв; baseline −39 записей |
