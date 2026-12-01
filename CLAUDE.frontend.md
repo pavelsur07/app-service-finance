@@ -293,8 +293,8 @@ import * as Icons from '@tabler/icons-react';
 относятся к `site/`. Новые приложения имеют независимые npm lock-файлы,
 строгий typecheck, ESLint/Prettier, Vitest/MSW и Playwright. Команды и границы:
 `apps/README.md`. Общий API и временные UI JS wrappers — `site/packages/`.
-Apps используют `apps/packages/ds` (`@vashfindir/ds`): v3.4 токены `--ds-*`,
-Tailwind v4/preflight, локальный Manrope. CSS из `site/assets/styles/kit/` и
+Apps используют `apps/packages/ds` (`@vashfindir/ds`): v3.5 токены `--ds-*`,
+Tailwind v4/preflight, локальный Inter. CSS из `site/assets/styles/kit/` и
 `@vashfindir/ui/styles.css` в apps не импортировать. App CSS entry импортирует
 DS styles и сканирует только свой src; shared DS добавляет компоненты.
 Команды typecheck/lint/test/build включают пакет; prebuild проверяет generated

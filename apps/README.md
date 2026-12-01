@@ -49,7 +49,7 @@ docker compose -p vf-finance-frontend -f docker-compose.frontend.yml down
 и `CONTAINER_UID`/`CONTAINER_GID` (по умолчанию текущий пользователь).
 Node: `24.18.1-bookworm-slim`, Playwright npm и браузерный образ: `1.56.1`.
 
-## Подготовка пакета ДС v3.4
+## Подготовка пакета ДС v3.5
 
 `make front-install` сначала устанавливает зависимости пакета ДС, затем
 выбранных apps. Все npm-команды по-прежнему выполняются в Node-контейнере.
@@ -65,7 +65,7 @@ OFL шрифта лежит в `apps/packages/ds/public/fonts/Inter-OFL.txt` и 
 - `apps/*/src/pages/` — главная, описание и неизвестный маршрут.
 - `apps/*/src/shared/session/` — типы, адаптеры и жизненный цикл сессии; account picker.
 - `apps/*/src/app/SessionProvider.tsx` — React subscription и проверка на focus.
-- `apps/packages/ds/` — токены v3.4, Tailwind theme/preflight, локальный Inter,
+- `apps/packages/ds/` — токены v3.5, Tailwind theme/preflight, локальный Inter,
   общий CSS, базовые React-компоненты и общий каркас.
 - `site/packages/ui/` — только старый frontend; apps от пакета больше не зависят.
 - `site/packages/api/` — JSON-транспорт и общий MSW-контракт тестирования.
@@ -73,7 +73,7 @@ OFL шрифта лежит в `apps/packages/ds/public/fonts/Inter-OFL.txt` и 
 API подключён через `file:../../site/packages/api`, ДС — через `file:../packages/ds`. Они находятся внутри
 `site/`, поскольку production build context старого приложения ограничен этим
 каталогом. Это сохраняет его сборку без изменений production Docker/CI.
-Для apps каноническая реализация — `apps/packages/ds`: JSON v3.4, generated
+Для apps каноническая реализация — `apps/packages/ds`: JSON v3.5, generated
 `--ds-*` токены, Tailwind v4 и Inter. CSS-кит `site/assets/styles/kit/`
 остаётся только у site. App CSS entry добавляет собственный `@source`;
 вход ДС отключает автоматический поиск и добавляет свои компоненты. React19 — peer dependency ДС. Vite каждого приложения разрешает React из его собственных зависимостей.

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 const read = (path: string): string =>
   readFileSync(new URL(path, import.meta.url), 'utf8');
 
-describe('DS v3.4 Tailwind preset', () => {
+describe('DS v3.5 Tailwind preset', () => {
   it('includes preflight, light tokens and only explicit component sources', () => {
     const css = read('./styles.css');
     expect(css).toMatch(/@import ['"]tailwindcss['"] source\(none\)/);

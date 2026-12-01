@@ -1,4 +1,4 @@
-/* DS v3.4 light preset; reference: docs/design-system/v3/tailwind/app.css. */
+/* DS v3.5 light preset; reference: docs/design-system/v3/tailwind/app.css. */
 @import './tokens.css';
 @import 'tailwindcss' source(none);
 
@@ -212,7 +212,7 @@
   }
 }
 
-/* DS v3.4 component surface shared by the React wrappers. */
+/* DS v3.5 component surface shared by the React wrappers. */
 @layer components {
   .card {
     @apply rounded-lg border border-line bg-surface-card shadow-sm;

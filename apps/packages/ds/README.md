@@ -1,4 +1,4 @@
-# @vashfindir/ds — v3.4, Stage 4
+# @vashfindir/ds — v3.5 (цвета v3.5, структура v3.4)
 
 Общая ДС для account/admin. Runtime exports: `.` (tokens, TokenName и React-компоненты),
 `./tokens.css` (`:root` с `--ds-`), `./styles.css` (Tailwind v4 + preflight,

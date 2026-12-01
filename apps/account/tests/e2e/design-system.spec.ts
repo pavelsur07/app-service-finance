@@ -45,8 +45,20 @@ test('DS light foundation, local font, preflight and focus', async ({
   );
   await expect(page.locator('html')).toHaveCSS('font-size', '16px');
   await expect(page.locator('body')).toHaveCSS('margin', '0px');
+  // Кириллица, латиница, ₽ (latin-ext) и € (latin) — из локальных woff2 Inter.
   expect(
-    await page.evaluate(() => document.fonts.check('400 13px Inter')),
+    await page.evaluate(async () => {
+      const sample = 'Жq₽€';
+      await document.fonts.load('400 13px Inter', sample);
+      const loaded = [...document.fonts].filter(
+        (face) => face.family.replace(/["']/g, '') === 'Inter',
+      );
+      return (
+        document.fonts.check('400 13px Inter', sample) &&
+        loaded.length === 3 &&
+        loaded.every((face) => face.status === 'loaded')
+      );
+    }),
   ).toBe(true);
   await page.keyboard.press('Tab');
   await expect(
