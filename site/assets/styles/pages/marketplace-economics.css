@@ -211,3 +211,7 @@
 .msp-table td.me-sku-code {
     white-space: normal;
 }
+/* Фильтр «SKU» вкладки «РнП»: SKU бывают сотни — меню прокручивается; отступ dropdown-item иначе
+   уводит чекбокс за край меню. */
+.msp-sku-menu { min-width: 18rem; max-width: 26rem; max-height: 20rem; overflow-y: auto; }
+.msp-sku-menu .form-check.dropdown-item { padding-left: 2.75rem; white-space: normal; overflow-wrap: anywhere; }

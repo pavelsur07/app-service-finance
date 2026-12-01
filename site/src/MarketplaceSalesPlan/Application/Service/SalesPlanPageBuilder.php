@@ -9,8 +9,10 @@ use App\Marketplace\DTO\ListingTagDTO;
 use App\Marketplace\Facade\ListingTagFacade;
 use App\Marketplace\Facade\MarketplaceFacade;
 use App\MarketplaceSalesPlan\Application\DTO\SalesPlanExportRow;
+use App\MarketplaceSalesPlan\Application\DTO\SalesPlanFactFilter;
 use App\MarketplaceSalesPlan\Application\DTO\SalesPlanPageFilter;
 use App\MarketplaceSalesPlan\Application\DTO\SalesPlanPageRow;
+use App\MarketplaceSalesPlan\Application\DTO\SalesPlanSkuOption;
 use App\MarketplaceSalesPlan\Domain\SalesFigures;
 use App\MarketplaceSalesPlan\Exception\InvalidSalesPlanException;
 use App\MarketplaceSalesPlan\Infrastructure\Query\SalesPlanQuery;
@@ -75,6 +77,38 @@ final readonly class SalesPlanPageBuilder
         usort($rows, static fn (SalesPlanPageRow $a, SalesPlanPageRow $b): int => [$b->plan->qty, $a->supplierSku ?? $a->sku, $a->listingId] <=> [$a->plan->qty, $b->supplierSku ?? $b->sku, $b->listingId]);
 
         return $rows;
+    }
+
+    /**
+     * Варианты фильтра «SKU» вкладки «РнП»: SKU активных листингов Ozon и WB компании и листингов с планом за
+     * период фильтра, только маркетплейса фильтра; выбранные SKU — всегда, даже без листинга. По маркетплейсу,
+     * затем по артикулу.
+     *
+     * @return list<SalesPlanSkuOption>
+     */
+    public function skuOptions(string $companyId, SalesPlanFactFilter $filter): array
+    {
+        $ids = array_keys($this->query->totalsByListing($companyId, $filter->from->format('Y-m-d'), $filter->to->format('Y-m-d')));
+        foreach ($this->marketplace->getActiveListings($companyId, $filter->channel) as $listing) {
+            $ids[] = strtolower($listing->id);
+        }
+        $options = [];
+        foreach (array_chunk(array_values(array_unique(array_map('strval', $ids))), 1000) as $chunk) {
+            foreach ($this->marketplace->getListingsMetaByIds($companyId, $chunk) as $meta) {
+                if (isset(SalesPlanPageFilter::CHANNELS[$meta->marketplace]) && (null === $filter->channel || $meta->marketplace === $filter->channel)) {
+                    $value = $meta->marketplace.':'.$meta->sku;
+                    $options[$value] ??= new SalesPlanSkuOption($value, $meta->marketplace, $meta->sku, $meta->supplierSku, $meta->title);
+                }
+            }
+        }
+        foreach ($filter->skus as $value) {
+            [$channel, $sku] = explode(':', $value, 2);
+            $options[$value] ??= new SalesPlanSkuOption($value, $channel, $sku);
+        }
+        $options = array_values($options);
+        usort($options, static fn (SalesPlanSkuOption $a, SalesPlanSkuOption $b): int => [$a->channel, $a->supplierSku ?? $a->sku, $a->sku] <=> [$b->channel, $b->supplierSku ?? $b->sku, $b->sku]);
+
+        return $options;
     }
 
     /**

@@ -790,7 +790,7 @@
 
 | Маршрут | Что |
 |---|---|
-| `GET /marketplace/sales-plan` (`marketplace_sales_plan_report`) | вкладка «РнП» (`SalesPlanFactBuilder`): период (по умолчанию текущий месяц, до 366 дней), вид «Динамика» (дни, ISO-недели, месяцы) или «Товары» (по 50, сортировка по числовым колонкам), маркетплейс, поиск, теги; `?format=xlsx` — тот же вид файлом |
+| `GET /marketplace/sales-plan` (`marketplace_sales_plan_report`) | вкладка «РнП» (`SalesPlanFactBuilder`): период (по умолчанию текущий месяц, до 366 дней), вид «Динамика» (дни, ISO-недели, месяцы) или «Товары» (по 50, сортировка по числовым колонкам), маркетплейс, поиск, теги, SKU (`skus[]` = `канал:SKU`, до 500, все размеры SKU; варианты — `SalesPlanPageBuilder::skuOptions`: активные листинги Ozon/WB и листинги с планом за период); `?format=xlsx` — тот же вид файлом |
 | `GET /marketplace/sales-plan/plan` (`marketplace_sales_plan_plan`) | вкладка «План»: итоги месяца по листингам (активные Ozon/WB и листинги с планом), фильтр месяц / маркетплейс / поиск / теги; `?edit=<листинг>` — боковая панель строки: месяц целиком и дни с планом и фактом (`SalesPlanFactBuilder` с `SalesPlanFactFilter::$listingId`); листинг ищется только среди строк компании под фильтром; `&base=ГГГГ-ММ` (12 месяцев до месяца плана, не позже прошлого) подставляет в поля месяца панели факт месяца-основы — шт и средний чек — и цену листинга на 1-е число месяца плана (`SalesPlanBaseMonth`), ничего не записывая: пишет «Разложить по дням» |
 | `POST …/plan/fill` | «Заполнить месяц»: отмеченные листинги или все по фильтру → `FillSalesPlanMonthAction`; из панели — «Разложить по дням» одного листинга |
 | `POST …/plan/days` (`marketplace_sales_plan_days`) | «Сохранить дни» панели: дни месяца одного листинга → `ImportSalesPlanAction` (предпросмотр, при ошибке ничего не пишется, затем применение с отпечатком); пусто или 0 — убрать день, чек и себестоимость единицы — одни на месяц, дни вне месяца не трогаются; изменённые продажи месяца (`qty` ≠ `wasQty`) — отказ: их пишет «Разложить по дням» |
@@ -6235,6 +6235,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.279 | 2026-12-01 | MarketplaceSalesPlan: фильтр «SKU» вкладки «РнП» (`SalesPlanFactFilter::$skus`, `SalesPlanSkuOption`) — несколько SKU маркетплейса со всеми размерами; «Без листинга» при нём скрыт |
 | 2.278 | 2026-12-01 | Cron / GlitchTip: scheduler без `SENTRY_DSN` (PHP — `CRON_SENTRY_DSN`), supercronic больше не шлёт общую карточку упавших кронов; ненулевой exit без `error` отправляет `ConsoleExitCodeReporter` (карточка на команду) |
 | 2.277 | 2026-12-01 | Marketplace: `SyncWbFinancialReportDayHandler` при 401 завершает сообщение без `UnrecoverableMessageHandlingException` — один `error` вместо трёх событий GlitchTip и записи в очередь `failed` |
 | 2.276 | 2026-12-01 | Marketplace: финотчёт WB не ставит дни в очередь для подключений с `authStatus = FAILED` (`ActiveWbConnectionsQuery::executeSyncable()`), `SyncWbFinancialReportDayHandler` пропускает уже поставленные сообщения таких подключений без запроса к API |

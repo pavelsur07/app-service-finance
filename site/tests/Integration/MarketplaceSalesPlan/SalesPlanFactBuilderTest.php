@@ -133,6 +133,39 @@ final class SalesPlanFactBuilderTest extends IntegrationTestCase
         self::assertSame([self::L4], array_map(static fn (SalesPlanFactRow $r): ?string => $r->listingId, $search->rows));
     }
 
+    public function testSkuFilterKeepsAllSizesAndUnmatchedFactOfChosenSkusOnly(): void
+    {
+        $this->connection->executeStatement(
+            'INSERT INTO msp_plan_day (id, company_id, listing_id, channel, plan_date, sales_qty, sales_amount_minor, cost_amount_minor, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())',
+            [Uuid::uuid7()->toString(), self::COMPANY, self::L3, 'wildberries', '2026-12-03', 2, 1_000_00, 0],
+        );
+
+        $wb = $this->report('2026-11-30', '2026-12-06', 'day', 'listings', ['skus' => ['wildberries:2002']]);
+        $byKey = [];
+        foreach ($wb->rows as $row) {
+            $byKey[$row->listingId ?? 'none:'.$row->channel] = $row->cell->fact->qty;
+        }
+        ksort($byKey);
+        self::assertSame([self::L2 => 3, self::L3 => 0, 'none:wildberries' => 1], $byKey, 'SKU маркетплейса — все его размеры и продажа размера без листинга (XS)');
+        self::assertSame([3, 4], [$wb->total->plan->qty, $wb->total->fact->qty]);
+        self::assertEquals($wb->total, $this->report('2026-11-30', '2026-12-06', 'day', 'dynamics', ['skus' => ['wildberries:2002']])->total, '«Динамика» — та же выборка');
+
+        $two = $this->report('2026-11-30', '2026-12-06', 'day', 'listings', ['skus' => ['ozon:1004', 'wildberries:2002']]);
+        self::assertSame([3, 5], [$two->total->plan->qty, $two->total->fact->qty], 'продажа SKU 9999 без листинга не выбрана — не попадает');
+
+        $otherChannel = $this->report('2026-11-30', '2026-12-06', 'day', 'listings', ['skus' => ['ozon:2002']]);
+        self::assertSame([], $otherChannel->rows, 'SKU сверяется вместе с маркетплейсом');
+
+        $withChannel = $this->report('2026-11-30', '2026-12-06', 'day', 'listings', ['skus' => ['ozon:1001', 'wildberries:2002'], 'channel' => 'ozon']);
+        self::assertSame([self::L1], array_map(static fn (SalesPlanFactRow $r): ?string => $r->listingId, $withChannel->rows), 'с маркетплейсом — через «И»');
+
+        $withTag = $this->report('2026-11-30', '2026-12-06', 'day', 'listings', ['skus' => ['wildberries:2002'], 'tags' => [self::TAG]]);
+        self::assertSame([self::L2], array_map(static fn (SalesPlanFactRow $r): ?string => $r->listingId, $withTag->rows), 'с тегом «Без листинга» не показывается: тег у строки без листинга неизвестен');
+
+        $foreign = $this->report('2026-11-30', '2026-12-06', 'day', 'listings', ['skus' => ['ozon:1001']]);
+        self::assertSame([5, 3], [$foreign->total->plan->qty, $foreign->total->fact->qty], 'план другой компании с тем же SKU не попадает');
+    }
+
     public function testChannelWithoutFactSourceCountsOnlyWhenItHasPlan(): void
     {
         $onlyOzon = [new OrdersCoverage('ozon', '2026-11-01', '2026-12-20', new \DateTimeImmutable('2026-12-20 09:00'))];
