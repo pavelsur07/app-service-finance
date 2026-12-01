@@ -2451,7 +2451,11 @@ manage — только владелец. Новые права автомати
   агрегата исключает из отчёта обе ноги.
 - UI агрегата расположен под `/finance/cash-transfers`: форма разрешает только
   company-scoped активные fiat-счета, hidden UUIDv7 служит idempotency key, а
-  create/delete/restore делегируют финансовую семантику в `CashFacade`.
+  create/edit/delete/restore делегируют финансовую семантику в `CashFacade`.
+  Правка — `cash_transfer_edit` (`GET/POST /finance/cash-transfers/{id}/edit`,
+  `CashTransferEditController`): та же форма в режиме `edit` с hidden
+  `expectedVersion` вместо ключа повтора; удалённый перевод → redirect на show,
+  конфликт версии и доменный отказ → 422 с ошибкой формы.
   Связанная нога ведёт на show агрегата и не предоставляет отдельные edit,
   split, delete, restore или bulk actions.
 - Read-only команда `app:cash:verify-transfers` обрабатывает детальную область

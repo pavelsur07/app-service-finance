@@ -1,0 +1,20 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Правка перевода между счетами{% endblock %}
+
+{% block breadcrumbs %}
+    {% include 'partials/_breadcrumbs.html.twig' with {
+        breadcrumbs: [
+            {'label': 'Главная', 'path': 'app_home_index'},
+            {'label': 'Операции ДДС', 'path': 'cash_transaction_index'},
+            {'label': 'Перевод', 'path': 'cash_transfer_show', 'params': {id: transferId}},
+            {'label': 'Правка'}
+        ]
+    } %}
+{% endblock %}
+
+{% block content %}
+    <h2 class="page-title mb-3">Правка перевода</h2>
+    <p class="text-muted">Обе операции перевода изменятся вместе. Для валютного перевода эффективный курс будет пересчитан из сумм.</p>
+    {{ include('cash/transfer/_form.html.twig', {form: form, submitLabel: 'Сохранить перевод', cancelPath: path('cash_transfer_show', {id: transferId})}, with_context=false) }}
+{% endblock %}

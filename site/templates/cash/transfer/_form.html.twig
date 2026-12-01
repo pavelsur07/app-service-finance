@@ -1,6 +1,7 @@
 {{ form_start(form) }}
 {{ form_widget(form._token) }}
-{{ form_widget(form.idempotencyKey) }}
+{# Параметры: form, submitLabel, cancelPath #}
+{{ form_widget(form.idempotencyKey is defined ? form.idempotencyKey : form.expectedVersion) }}
 <div class="card">
     <div class="card-body">
         {{ form_errors(form) }}
@@ -54,8 +55,8 @@
         </div>
     </div>
     <div class="card-footer d-flex justify-content-end gap-2">
-        <a href="{{ path('cash_transaction_index') }}" class="btn btn-secondary">Отмена</a>
-        <button type="submit" class="btn btn-primary">Создать перевод</button>
+        <a href="{{ cancelPath }}" class="btn btn-secondary">Отмена</a>
+        <button type="submit" class="btn btn-primary">{{ submitLabel }}</button>
     </div>
 </div>
 {{ form_end(form, {render_rest: false}) }}

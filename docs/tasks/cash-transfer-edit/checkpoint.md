@@ -4,5 +4,5 @@
 - Baseline: `phpunit --filter 'CashTransfer|CreateCashTransferAction'` — 29 OK.
 - Stage 1 (backend) — готов: Action, Facade, `amend()`, `getVersionToken()`,
   `CashTransferGuard`, тесты (52 OK), PHPStan/CS по изменённым файлам чисто.
-- Следующее: Stage 2 — форма edit, `CashTransferEditController`, шаблон,
-  кнопка на show, функциональные тесты.
+- Stage 2 (UI) — готов: edit-контроллер, шаблон, кнопка на show, функц. тесты (5 OK), twig-lint OK.
+- Следующее: handoff — полные гейты, ревью, PR.

@@ -68,13 +68,16 @@ final class CashTransferType extends AbstractType
             ->add('description', TextareaType::class, [
                 'required' => false,
                 'label' => 'Примечание',
-            ])
-            ->add('idempotencyKey', HiddenType::class);
+            ]);
+
+        // Правка: вместо ключа повтора — токен версии для защиты от потерянной правки.
+        $builder->add($options['edit'] ? 'expectedVersion' : 'idempotencyKey', HiddenType::class);
     }
 
     public function configureOptions(OptionsResolver $resolver): void
     {
-        $resolver->setDefaults(['data_class' => CashTransferFormData::class]);
+        $resolver->setDefaults(['data_class' => CashTransferFormData::class, 'edit' => false]);
+        $resolver->setAllowedTypes('edit', 'bool');
         $resolver->setRequired('company');
         $resolver->setAllowedTypes('company', Company::class);
     }
