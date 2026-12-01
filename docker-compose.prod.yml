@@ -550,7 +550,12 @@ services:
             MESSENGER_TRANSPORT_DSN_ADS: redis://site-redis:6379/messages_ads
             MESSENGER_TRANSPORT_DSN_WB_FINANCE: redis://site-redis:6379/messages_wb_finance
             MAILER_DSN: ${SITE_MAILER_DSN}
-            SENTRY_DSN: ${SENTRY_DSN}
+            # Не SENTRY_DSN: supercronic читает его сам и шлёт в GlitchTip каждый упавший
+            # крон одной карточкой «error running command: exit status 1» поверх ошибки
+            # самой команды. PHP берёт DSN отсюда (config/packages/sentry.yaml); ненулевой
+            # exit без error и обрыв фаталом шлёт ConsoleExitCodeReporter (карточка на команду).
+            # Инвариант — tests/shell/deploy-workflow-test.sh.
+            CRON_SENTRY_DSN: ${SENTRY_DSN}
             # Релиз для GlitchTip — git sha из деплоя. Пусто = релиз-трекинг выключен (безопасно).
             SENTRY_RELEASE: ${SENTRY_RELEASE:-}
             # Ключ шифрования api_key подключений маркетплейсов (чтение encrypted-строк cron-командами).

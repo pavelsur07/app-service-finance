@@ -442,7 +442,7 @@
   контракта оставляет витрину прежней.
 - `app:service-gateway:coverage:refresh` обходит все клиенты, lock на сервис;
   сбой одного сервиса не мешает остальным. На сервис: выключено → INFO;
-  недоступен → WARNING (supercronic шлёт ненулевой exit в GlitchTip);
+  недоступен → WARNING и exit 0 (ненулевой exit без `error` — ошибка в GlitchTip, `ConsoleExitCodeReporter`);
   нарушение контракта → ERROR, итог команды — exit 1, остальные сервисы обновлены.
 - Страница «Покрытие Сервис GO» — `ServiceCoverageController`,
   `admin_service_gateway_coverage` → `GET /admin/services/coverage?service=ozon-fetcher|wb-fetcher&month=YYYY-MM`,
@@ -6069,6 +6069,8 @@ config/
 ## Cron-задачи
 
 > Все cron-команды: `docker/cron/app.cron` (supercronic), флаги `--no-interaction --quiet`.
+>
+> GlitchTip: scheduler не получает `SENTRY_DSN` — supercronic слал бы каждый упавший крон общей карточкой «error running command: exit status 1» поверх ошибки команды. PHP берёт DSN из `CRON_SENTRY_DSN` (`config/packages/sentry.yaml`). Ненулевой exit команды, которая не записала `error`/`critical` (например, `warning` + exit 1), отправляет `ConsoleExitCodeReporter` — одна ошибка с именем команды в тексте, карточка на команду; обрыв команды фаталом PHP (OOM) — «terminated abnormally» из shutdown-функции. Не ловится: SIGKILL (OOM-killer) и фатал до старта команды (загрузка ядра). Репортер работает в любом контейнере с DSN, не только в scheduler: ручной `bin/console` с ненулевым exit без `error` тоже даёт карточку. Молчание самого scheduler — heartbeat `GLITCHTIP_SCHEDULER_HEARTBEAT_URL`.
 
 | Команда | Расписание | Назначение |
 |---|---|---|
@@ -6233,6 +6235,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.278 | 2026-12-01 | Cron / GlitchTip: scheduler без `SENTRY_DSN` (PHP — `CRON_SENTRY_DSN`), supercronic больше не шлёт общую карточку упавших кронов; ненулевой exit без `error` отправляет `ConsoleExitCodeReporter` (карточка на команду) |
 | 2.277 | 2026-12-01 | Marketplace: `SyncWbFinancialReportDayHandler` при 401 завершает сообщение без `UnrecoverableMessageHandlingException` — один `error` вместо трёх событий GlitchTip и записи в очередь `failed` |
 | 2.276 | 2026-12-01 | Marketplace: финотчёт WB не ставит дни в очередь для подключений с `authStatus = FAILED` (`ActiveWbConnectionsQuery::executeSyncable()`), `SyncWbFinancialReportDayHandler` пропускает уже поставленные сообщения таких подключений без запроса к API |
 | 2.275 | 2026-12-01 | MarketplaceSalesPlan: «По месяцу-основе» в боковой панели «План» (`?edit=…&base=`, `SalesPlanBaseMonth`, `SalesPlanBaseSuggestion`) — только для одного листинга, без записи; «Сохранить дни» отказывает при изменённых продажах месяца (`wasQty`); Stage 7 |

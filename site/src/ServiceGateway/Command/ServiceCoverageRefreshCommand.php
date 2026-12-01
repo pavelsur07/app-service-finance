@@ -85,7 +85,7 @@ final class ServiceCoverageRefreshCommand extends Command
             return self::SUCCESS;
         } catch (ServiceUnavailableException $e) {
             // Ожидаемо: сервис перезапускается или недоступен — повтор через 10 минут.
-            // Exit 0: supercronic отправляет любой ненулевой exit в GlitchTip как ошибку.
+            // Exit 0: ненулевой exit без error уходит в GlitchTip как ошибка (ConsoleExitCodeReporter).
             $this->logger->warning('Service coverage refresh skipped: service unavailable.', ['service' => $service, 'error' => $e->getMessage()]);
             $output->writeln(sprintf('%s: unavailable, read model kept', $service));
 
