@@ -55,11 +55,11 @@ final readonly class UpdateCashTransferAction
 
         // Preflight вне транзакции: ожидаемый отказ (период, счёт, версия) не
         // закрывает EntityManager, и контроллер может показать форму с ошибкой.
+        // Решение «изменений нет» здесь не принимается: identity map может быть
+        // устаревшей, no-op решает только apply() после блокировки и refresh().
         $preflight = $this->transferRepository->findOneByIdAndCompanyId($command->transferId, $command->companyId)
             ?? throw new \DomainException('Перевод не найден.');
-        if (null === $this->plan($command, $preflight, false)) {
-            return new UpdateCashTransferResult($preflight->getId(), false);
-        }
+        $this->plan($command, $preflight, false);
 
         $result = $this->autoRuleDispatchGuard->suppress(
             fn (): UpdateCashTransferResult => $this->entityManager->wrapInTransaction(

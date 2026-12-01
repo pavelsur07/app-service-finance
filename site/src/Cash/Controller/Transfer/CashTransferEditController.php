@@ -52,8 +52,13 @@ final class CashTransferEditController extends AbstractController
             $account = $leg->getMoneyAccount();
             // Архивного или крипто-счёта нет в выборе формы: без явной причины
             // пользователь увидел бы пустое поле и непонятную ошибку.
-            if (!$account->isActive() || MoneyAccountType::CRYPTO_WALLET === $account->getType()) {
-                $this->addFlash('danger', sprintf('Счёт «%s» неактивен: перевод можно изменить после его восстановления.', $account->getName()));
+            $reason = match (true) {
+                MoneyAccountType::CRYPTO_WALLET === $account->getType() => sprintf('Счёт «%s» — криптокошелёк: переводы ДДС его не поддерживают.', $account->getName()),
+                !$account->isActive() => sprintf('Счёт «%s» неактивен: перевод можно изменить после его восстановления.', $account->getName()),
+                default => null,
+            };
+            if (null !== $reason) {
+                $this->addFlash('danger', $reason);
 
                 return $this->redirectToRoute('cash_transfer_show', ['id' => $id]);
             }

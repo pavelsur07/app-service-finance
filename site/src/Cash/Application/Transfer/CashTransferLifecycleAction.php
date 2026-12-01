@@ -68,6 +68,12 @@ final readonly class CashTransferLifecycleAction
                 function () use ($companyId, $transferId, $delete, $actorUserId, $reason): Company {
                     $transfer = $this->transferRepository->findOneByIdAndCompanyIdForUpdate($transferId, $companyId)
                         ?? throw new \DomainException('Перевод не найден.');
+                    // Preflight уже загрузил агрегат, а FOR UPDATE не перезаписывает
+                    // управляемые сущности: перечитываем пару под блокировкой, иначе
+                    // параллельная правка (смена счёта или даты) ушла бы мимо пересчёта.
+                    $this->entityManager->refresh($transfer);
+                    $this->entityManager->refresh($transfer->getSourceTransaction());
+                    $this->entityManager->refresh($transfer->getTargetTransaction());
                     $this->assertConsistentState($transfer, $delete);
 
                     $company = $transfer->getCompany();

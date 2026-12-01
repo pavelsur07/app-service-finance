@@ -102,6 +102,76 @@ final class UpdateCashTransferLockingTest extends PostgresResetTestCase
         ));
     }
 
+    /**
+     * Удаление после параллельной правки пересчитывает счёт, на котором нога
+     * находится под блокировкой, а не счёт из устаревшей identity map.
+     */
+    public function testDeleteRecalculatesAccountChangedAfterAggregateWasLoaded(): void
+    {
+        [$company, $sourceAccount, $targetAccount] = $this->fixture('RUB', 'RUB');
+        $newTargetAccount = $this->extraAccount($company, 'RUB');
+        $created = $this->create($company, $sourceAccount, $targetAccount);
+        $this->em->clear();
+        $loaded = self::getContainer()->get(CashTransferRepository::class)->findOneByIdAndCompanyId($created->transferId, (string) $company->getId());
+        self::assertNotNull($loaded);
+        // Ноги инициализированы до чужой правки — как после preflight или страницы перевода.
+        $loaded->getSourceTransaction()->getAmount();
+        $loaded->getTargetTransaction()->getAmount();
+
+        $competitor = DriverManager::getConnection($this->connection->getParams());
+        try {
+            $competitor->executeStatement(
+                'UPDATE cash_transaction SET money_account_id = :accountId WHERE id = :id',
+                ['accountId' => (string) $newTargetAccount->getId(), 'id' => $created->targetTransactionId],
+            );
+            $competitor->executeStatement(
+                'INSERT INTO money_account_daily_balance (id, company_id, money_account_id, date, opening_balance, inflow, outflow, closing_balance, currency)
+                 SELECT gen_random_uuid(), company_id, :accountId, date, opening_balance, inflow, outflow, closing_balance, currency
+                 FROM money_account_daily_balance WHERE money_account_id = :oldAccountId',
+                ['accountId' => (string) $newTargetAccount->getId(), 'oldAccountId' => (string) $targetAccount->getId()],
+            );
+        } finally {
+            $competitor->close();
+        }
+
+        $this->cashFacade->deleteTransfer((string) $company->getId(), $created->transferId);
+
+        self::assertSame('0.00', $this->connection->fetchOne(
+            "SELECT closing_balance FROM money_account_daily_balance WHERE money_account_id = :accountId AND date = '2026-08-09'",
+            ['accountId' => (string) $newTargetAccount->getId()],
+        ));
+    }
+
+    /**
+     * «Изменений нет» решается после блокировки: прежние значения формы против
+     * чужой закоммиченной правки — конфликт, а не молчаливый no-op.
+     */
+    public function testResubmittingOldValuesAfterForeignChangeIsConflictNotNoOp(): void
+    {
+        [$company, $sourceAccount, $targetAccount] = $this->fixture('RUB', 'RUB');
+        $created = $this->create($company, $sourceAccount, $targetAccount);
+        $this->em->clear();
+        $command = $this->command($company, $created, $sourceAccount, $targetAccount, '100.00');
+
+        $competitor = DriverManager::getConnection($this->connection->getParams());
+        try {
+            $competitor->executeStatement(
+                'UPDATE cash_transaction SET amount = 150.00 WHERE id IN (:sourceId, :targetId)',
+                ['sourceId' => $created->sourceTransactionId, 'targetId' => $created->targetTransactionId],
+            );
+            $competitor->executeStatement(
+                'UPDATE cash_transaction_split SET amount = 150.00 WHERE cash_transaction_id IN (:sourceId, :targetId)',
+                ['sourceId' => $created->sourceTransactionId, 'targetId' => $created->targetTransactionId],
+            );
+        } finally {
+            $competitor->close();
+        }
+
+        $this->expectException(CashTransferConcurrentModificationException::class);
+
+        $this->cashFacade->updateTransfer($command);
+    }
+
     private function create(Company $company, MoneyAccount $sourceAccount, MoneyAccount $targetAccount): CreateCashTransferResult
     {
         return $this->cashFacade->createTransfer(new CreateCashTransferCommand(
