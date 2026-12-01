@@ -4,10 +4,6 @@ declare(strict_types=1);
 
 namespace App\Shared\Infrastructure\Sentry;
 
-use Monolog\Attribute\AsMonologProcessor;
-use Monolog\Level;
-use Monolog\LogRecord;
-use Monolog\Processor\ProcessorInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\Console\Event\ConsoleCommandEvent;
@@ -25,23 +21,24 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
  * при недоступном внешнем сервисе), и с именем команды в тексте — GlitchTip
  * группирует события по тексту, получается карточка на команду.
  *
- * Процессор Monolog видит записи всех каналов и отмечает, что `error` уже был.
+ * Что `error` уже был, отмечает процессор Monolog {@see ConsoleErrorLogFlag} —
+ * он видит записи всех каналов.
  * Вложенный запуск команды учитывается только внешним.
  *
  * Фатал PHP (OOM и т.п.) до TERMINATE не доходит, а его critical отбрасывает
  * `ignore_exceptions` (FatalError): такой обрыв ловит shutdown-функция — `error`
  * без исключения в контексте. SIGKILL не ловится ничем внутри процесса.
  */
-#[AsMonologProcessor]
-final class ConsoleExitCodeReporter implements EventSubscriberInterface, ProcessorInterface
+final class ConsoleExitCodeReporter implements EventSubscriberInterface
 {
     private int $depth = 0;
-    private bool $errorLogged = false;
     private ?string $commandName = null;
     private bool $shutdownRegistered = false;
 
-    public function __construct(private readonly LoggerInterface $logger)
-    {
+    public function __construct(
+        private readonly LoggerInterface $logger,
+        private readonly ConsoleErrorLogFlag $errorLog,
+    ) {
     }
 
     public static function getSubscribedEvents(): array
@@ -52,19 +49,10 @@ final class ConsoleExitCodeReporter implements EventSubscriberInterface, Process
         ];
     }
 
-    public function __invoke(LogRecord $record): LogRecord
-    {
-        if ($record->level->isHigherThan(Level::Warning)) {
-            $this->errorLogged = true;
-        }
-
-        return $record;
-    }
-
     public function onCommand(ConsoleCommandEvent $event): void
     {
         if (0 === $this->depth++) {
-            $this->errorLogged = false;
+            $this->errorLog->reset();
             $this->commandName = $event->getCommand()?->getName() ?? 'unknown';
         }
 
@@ -97,7 +85,7 @@ final class ConsoleExitCodeReporter implements EventSubscriberInterface, Process
     public function onTerminate(ConsoleTerminateEvent $event): void
     {
         $this->depth = max(0, $this->depth - 1);
-        if (0 !== $this->depth || 0 === $event->getExitCode() || $this->errorLogged) {
+        if (0 !== $this->depth || 0 === $event->getExitCode() || $this->errorLog->errorLogged()) {
             return;
         }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Shared\Infrastructure\Sentry;
 
+use App\Shared\Infrastructure\Sentry\ConsoleErrorLogFlag;
 use App\Shared\Infrastructure\Sentry\ConsoleExitCodeReporter;
 use Monolog\Handler\TestHandler;
 use Monolog\Level;
@@ -20,11 +21,13 @@ final class ConsoleExitCodeReporterTest extends TestCase
 {
     private TestHandler $records;
     private ConsoleExitCodeReporter $reporter;
+    private ConsoleErrorLogFlag $errorLog;
 
     protected function setUp(): void
     {
         $this->records = new TestHandler();
-        $this->reporter = new ConsoleExitCodeReporter(new Logger('test', [$this->records]));
+        $this->errorLog = new ConsoleErrorLogFlag();
+        $this->reporter = new ConsoleExitCodeReporter(new Logger('test', [$this->records]), $this->errorLog);
     }
 
     /**
@@ -100,7 +103,7 @@ final class ConsoleExitCodeReporterTest extends TestCase
         $this->reporter->onCommand(new ConsoleCommandEvent($command, new ArrayInput([]), new NullOutput()));
         // Фатал PHP: critical от ErrorHandler отбрасывает ignore_exceptions (FatalError),
         // TERMINATE не наступает — сигнал даёт только shutdown.
-        ($this->reporter)(new LogRecord(new \DateTimeImmutable(), 'php', Level::Critical, 'Allowed memory size exhausted'));
+        ($this->errorLog)(new LogRecord(new \DateTimeImmutable(), 'php', Level::Critical, 'Allowed memory size exhausted'));
 
         $this->reporter->onShutdown();
 
@@ -141,7 +144,7 @@ final class ConsoleExitCodeReporterTest extends TestCase
 
         $this->reporter->onCommand(new ConsoleCommandEvent($command, $input, $output));
         foreach ($levels as $level) {
-            ($this->reporter)(new LogRecord(new \DateTimeImmutable(), 'app', $level, 'x'));
+            ($this->errorLog)(new LogRecord(new \DateTimeImmutable(), 'app', $level, 'x'));
         }
         $this->reporter->onTerminate(new ConsoleTerminateEvent($command, $input, $output, $exitCode));
     }
