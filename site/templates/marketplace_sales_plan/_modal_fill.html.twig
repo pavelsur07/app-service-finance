@@ -1,15 +1,10 @@
 {# «Заполнить месяц» для отмеченных строк или всех листингов фильтра. Параметр: filter — SalesPlanPageFilter. #}
+{% import 'marketplace_sales_plan/_macros.html.twig' as ui %}
 <div class="modal modal-blur fade" id="salesPlanFillModal" tabindex="-1" role="dialog" aria-labelledby="salesPlanFillModalTitle">
     <div class="modal-dialog modal-dialog-centered" role="document">
         <form class="modal-content" id="msp-fill-form" method="post" action="{{ path('marketplace_sales_plan_fill') }}">
             <input type="hidden" name="_token" value="{{ csrf_token(constant('App\\MarketplaceSalesPlan\\Controller\\SalesPlanFillController::CSRF_ID')) }}">
-            {% for name, value in filter.toQuery %}
-                {% if value is iterable %}
-                    {% for item in value %}<input type="hidden" name="{{ name }}[]" value="{{ item }}">{% endfor %}
-                {% else %}
-                    <input type="hidden" name="{{ name }}" value="{{ value }}">
-                {% endif %}
-            {% endfor %}
+            {{ ui.hidden_query(filter.toQuery) }}
             <div class="modal-header">
                 <h5 class="modal-title" id="salesPlanFillModalTitle">Заполнить план на {{ filter.monthLabel }}</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>

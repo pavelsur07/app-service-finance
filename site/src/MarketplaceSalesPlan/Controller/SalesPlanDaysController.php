@@ -24,9 +24,11 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
  * плана, — предпросмотр, затем применение с его отпечатком (блокировка плана компании, проверки). Пусто или
  * 0 — день убрать. Дни вне месяца фильтра не трогаются.
  *
- * Форма несёт показанное (`was[день]`, `wasCheck`, `wasCost`): пишутся только дни с другим количеством, а
+ * Форма несёт показанное (`was[день]`, `wasQty`, `wasCheck`, `wasCost`): пишутся только дни с другим количеством, а
  * при новом чеке или себестоимости — все дни (цена — одна на месяц). День, который успели изменить в другом
  * месте (файлом, другой вкладкой), не перезаписывается: ничего не пишется, панель надо открыть заново.
+ * Изменённые продажи месяца (вручную или «Подставить» по месяцу-основе) эта кнопка не пишет и отказывает: их
+ * раскладывает «Разложить по дням», иначе Enter записал бы новый чек при старых штуках.
  */
 #[IsGranted(ModuleAccess::MARKETPLACE_WRITE)]
 final class SalesPlanDaysController extends AbstractController
@@ -70,6 +72,9 @@ final class SalesPlanDaysController extends AbstractController
         }
 
         try {
+            if (self::qty($request->request->getString('qty')) !== self::qty($request->request->getString('wasQty'))) {
+                throw new InvalidSalesPlanException('План не записан: продажи за месяц изменены — их записывает «Разложить по дням».');
+            }
             $preview = ($this->import)($companyId, $rows);
             if ([] !== $preview->errors) {
                 $errors = array_map(static fn (array $error): string => sprintf('%02d.%s — %s', $error['row'], substr($filter->month, 5), $error['message']), \array_slice($preview->errors, 0, 3));

@@ -4,6 +4,15 @@
     {%- if value is null -%}—{%- else -%}{{ value|vf_minor(2)|vf_amount(precision) }}{%- endif -%}
 {%- endmacro %}
 
+{# Параметры фильтра скрытыми полями формы (списки — name[]). #}
+{% macro hidden_query(query) -%}
+    {%- for key, value in query -%}
+        {%- for item in value is iterable ? value : [value] %}
+            <input type="hidden" name="{{ key }}{{ value is iterable ? '[]' }}" value="{{ item }}">
+        {%- endfor -%}
+    {%- endfor -%}
+{%- endmacro %}
+
 {% macro count(value) -%}
     {%- if value is null -%}—{%- else -%}{{ value|vf_number }}{%- endif -%}
 {%- endmacro %}
