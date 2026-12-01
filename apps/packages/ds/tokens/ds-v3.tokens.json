@@ -5,55 +5,55 @@
       "$type": "color"
     },
     "gray-25": {
-      "$value": "#FAFAFB",
+      "$value": "#f8f9fd",
       "$type": "color"
     },
     "gray-50": {
-      "$value": "#F8F8FA",
+      "$value": "#f4f6fb",
       "$type": "color"
     },
     "gray-75": {
-      "$value": "#F5F5F7",
+      "$value": "#f7f8fc",
       "$type": "color"
     },
     "gray-90": {
-      "$value": "#EFEFF2",
+      "$value": "#eef1f8",
       "$type": "color"
     },
     "gray-100": {
-      "$value": "#F1F1F4",
+      "$value": "#e8ecf7",
       "$type": "color"
     },
     "gray-150": {
-      "$value": "#E3E4E8",
+      "$value": "#dde1ec",
       "$type": "color"
     },
     "gray-200": {
-      "$value": "#D4D6DC",
+      "$value": "#c3c8d6",
       "$type": "color"
     },
     "gray-300": {
-      "$value": "#C4C7CE",
+      "$value": "#c3c8d6",
       "$type": "color"
     },
     "gray-400": {
-      "$value": "#9EA2AB",
+      "$value": "#8791ab",
       "$type": "color"
     },
     "gray-450": {
-      "$value": "#8A8E98",
+      "$value": "#8791ab",
       "$type": "color"
     },
     "gray-500": {
-      "$value": "#6A6E79",
+      "$value": "#606984",
       "$type": "color"
     },
     "gray-600": {
-      "$value": "#585D68",
+      "$value": "#525b78",
       "$type": "color"
     },
     "gray-800": {
-      "$value": "#23262F",
+      "$value": "#2b3350",
       "$type": "color"
     },
     "gray-900": {
@@ -65,31 +65,31 @@
       "$type": "color"
     },
     "blue-50": {
-      "$value": "#EEF3FE",
+      "$value": "#e8effd",
       "$type": "color"
     },
     "blue-100": {
-      "$value": "#DBE6FF",
+      "$value": "#d2defa",
       "$type": "color"
     },
     "blue-200": {
-      "$value": "#C7D7FB",
+      "$value": "#adc2f5",
       "$type": "color"
     },
     "blue-400": {
-      "$value": "#6E89C6",
+      "$value": "#4f78e4",
       "$type": "color"
     },
     "blue-600": {
-      "$value": "#1A56DB",
+      "$value": "#1d4ed8",
       "$type": "color"
     },
     "blue-700": {
-      "$value": "#1E40AF",
+      "$value": "#1a40b0",
       "$type": "color"
     },
     "blue-800": {
-      "$value": "#1A3E9C",
+      "$value": "#173590",
       "$type": "color"
     },
     "green-50": {
@@ -161,7 +161,7 @@
       "$type": "color"
     },
     "orange-500": {
-      "$value": "#F97316",
+      "$value": "#f76707",
       "$type": "color"
     },
     "orange-700": {
@@ -245,23 +245,23 @@
       "$type": "color"
     },
     "green-brand-50": {
-      "$value": "#EAF6F0",
+      "$value": "#e4f5e7",
       "$type": "color"
     },
     "green-brand-100": {
-      "$value": "#CBEADB",
+      "$value": "#c6e7cd",
       "$type": "color"
     },
     "green-brand-500": {
-      "$value": "#16A06A",
+      "$value": "#2fb344",
       "$type": "color"
     },
     "green-brand-700": {
-      "$value": "#0E7A4F",
+      "$value": "#1d7a30",
       "$type": "color"
     },
     "yellow-50": {
-      "$value": "#FFF8E1",
+      "$value": "#fff4e5",
       "$type": "color"
     },
     "yellow-500": {
@@ -269,11 +269,11 @@
       "$type": "color"
     },
     "yellow-800": {
-      "$value": "#8A5A00",
+      "$value": "#9a4a00",
       "$type": "color"
     },
     "yellow-900": {
-      "$value": "#6B4500",
+      "$value": "#7a3c00",
       "$type": "color"
     },
     "orange-200": {
@@ -329,19 +329,19 @@
       "$type": "color"
     },
     "alpha-blue-0": {
-      "$value": "rgba(26,86,219,0)",
+      "$value": "rgba(29,78,216,0)",
       "$type": "color"
     },
     "alpha-blue-12": {
-      "$value": "rgba(26,86,219,0.12)",
+      "$value": "rgba(29,78,216,0.12)",
       "$type": "color"
     },
     "alpha-blue-16": {
-      "$value": "rgba(26,86,219,0.16)",
+      "$value": "rgba(29,78,216,0.16)",
       "$type": "color"
     },
     "alpha-blue-25": {
-      "$value": "rgba(26,86,219,0.25)",
+      "$value": "rgba(29,78,216,0.25)",
       "$type": "color"
     },
     "alpha-navy-0": {
@@ -571,6 +571,46 @@
     },
     "z-toast": {
       "$value": "200"
+    },
+    "blue-300": {
+      "$value": "#7fa0ee",
+      "$type": "color"
+    },
+    "blue-500": {
+      "$value": "#2f5fdc",
+      "$type": "color"
+    },
+    "blue-900": {
+      "$value": "#132a6e",
+      "$type": "color"
+    },
+    "info-50": {
+      "$value": "#e3eefb",
+      "$type": "color"
+    },
+    "info-700": {
+      "$value": "#164f94",
+      "$type": "color"
+    },
+    "yellow-200": {
+      "$value": "#f5d3a8",
+      "$type": "color"
+    },
+    "crimson-150": {
+      "$value": "#f0c2c9",
+      "$type": "color"
+    },
+    "crimson-650": {
+      "$value": "#9a001b",
+      "$type": "color"
+    },
+    "alpha-crimson-14": {
+      "$value": "rgba(154,0,27,0.14)",
+      "$type": "color"
+    },
+    "alpha-crimson-22": {
+      "$value": "rgba(154,0,27,0.22)",
+      "$type": "color"
     }
   },
   "semantic": {
@@ -587,22 +627,22 @@
       "$value": "{crimson-50}"
     },
     "color-primary": {
-      "$value": "{navy-700}"
+      "$value": "{blue-600}"
     },
     "color-primary-hover": {
-      "$value": "{navy-900}"
+      "$value": "{blue-700}"
     },
     "color-primary-active": {
-      "$value": "{navy-900}"
+      "$value": "{blue-800}"
     },
     "color-primary-tint": {
-      "$value": "{navy-50}"
+      "$value": "{blue-50}"
     },
     "color-primary-border": {
-      "$value": "{navy-200}"
+      "$value": "{blue-200}"
     },
     "color-primary-selection": {
-      "$value": "{navy-100}"
+      "$value": "{blue-100}"
     },
     "text-strong": {
       "$value": "{gray-900}"
@@ -659,7 +699,7 @@
       "$value": "{gray-25}"
     },
     "bg-row-selected": {
-      "$value": "{navy-25}"
+      "$value": "{blue-50}"
     },
     "bg-dark": {
       "$value": "{gray-900}"
@@ -669,7 +709,7 @@
       "$type": "color"
     },
     "report-head-meta": {
-      "$value": "{navy-400}"
+      "$value": "{gray-400}"
     },
     "success-bg": {
       "$value": "{green-brand-50}"
@@ -684,25 +724,25 @@
       "$value": "{green-brand-500}"
     },
     "danger-bg": {
-      "$value": "{orange-50}"
+      "$value": "{crimson-50}"
     },
     "danger-border": {
-      "$value": "{orange-200}"
+      "$value": "{crimson-150}"
     },
     "danger-text": {
-      "$value": "{orange-700}"
+      "$value": "{crimson-650}"
     },
     "danger-text-hover": {
-      "$value": "{orange-800}"
+      "$value": "{crimson-700}"
     },
     "danger-dot": {
-      "$value": "{orange-500}"
+      "$value": "{crimson-600}"
     },
     "warning-bg": {
       "$value": "{yellow-50}"
     },
     "warning-border": {
-      "$value": "{amber-200}"
+      "$value": "{yellow-200}"
     },
     "warning-text": {
       "$value": "{yellow-800}"
@@ -711,16 +751,16 @@
       "$value": "{yellow-900}"
     },
     "warning-dot": {
-      "$value": "{yellow-500}"
+      "$value": "{orange-500}"
     },
     "info-bg": {
-      "$value": "{blue-50}"
+      "$value": "{info-50}"
     },
     "info-border": {
       "$value": "{blue-100}"
     },
     "info-text": {
-      "$value": "{blue-700}"
+      "$value": "{info-700}"
     },
     "info-dot": {
       "$value": "{blue-600}"
@@ -729,24 +769,24 @@
       "$value": "{color-primary}"
     },
     "focus-ring-primary": {
-      "$value": "{alpha-navy-25}"
+      "$value": "{alpha-blue-25}"
     },
     "focus-ring-input": {
-      "$value": "{alpha-navy-14}"
+      "$value": "{alpha-blue-16}"
     },
     "focus-ring-danger": {
-      "$value": "{alpha-orange-14}"
+      "$value": "{alpha-crimson-14}"
     },
     "shadow-primary-glow": {
-      "$value": "rgba(11,16,32,0.18)",
+      "$value": "rgba(29,78,216,0.18)",
       "$type": "color"
     },
     "shadow-danger-glow": {
-      "$value": "{alpha-orange-22}",
+      "$value": "{alpha-crimson-22}",
       "$type": "shadow"
     },
     "shadow-warning-glow": {
-      "$value": "rgba(146, 64, 14, 0.22)",
+      "$value": "rgba(154,74,0,0.22)",
       "$type": "color"
     },
     "cat-revenue": {
@@ -893,7 +933,7 @@
       "$value": "{orange-100}"
     },
     "font-family": {
-      "$value": "'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif",
+      "$value": "'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif",
       "$type": "fontFamily"
     },
     "font-mono": {
@@ -1114,10 +1154,10 @@
       "$value": "{color-primary}"
     },
     "button-primary-bg-hover": {
-      "$value": "{navy-800}"
+      "$value": "{blue-700}"
     },
     "button-primary-bg-active": {
-      "$value": "{navy-900}"
+      "$value": "{blue-800}"
     },
     "button-primary-text": {
       "$value": "{text-inverse}"
@@ -1286,5 +1326,5 @@
       "$type": "dimension"
     }
   },
-  "$description": "ДС «Ваш Финдир» v3.4 — светлая тема. Ссылки {name} указывают на токен с тем же именем (плоские имена = имена CSS-переменных без --). Слои: primitive → semantic → component; deprecated — алиасы v2.6."
+  "$description": "ДС «Ваш Финдир» v3.5 — светлая тема. Ссылки {name} указывают на токен с тем же именем (плоские имена = имена CSS-переменных без --). Слои: primitive → semantic → component; deprecated — алиасы v2.6."
 }

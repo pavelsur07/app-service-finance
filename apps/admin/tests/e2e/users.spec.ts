@@ -379,6 +379,9 @@ test.describe('Users, desktop 1440', () => {
       });
       const firstRow = table.getByRole('row').filter({ has: firstEmail });
       const secondRow = table.getByRole('row').filter({ has: email });
+      await expect(
+        firstRow.getByText('Льготный до 02.12.2026', { exact: true }),
+      ).toHaveAttribute('title', row.tariff_summary.label);
       expect
         .soft((await firstEmail.boundingBox())?.width ?? 0)
         .toBeGreaterThan(50);
@@ -397,7 +400,7 @@ test.describe('Users, desktop 1440', () => {
         expect.soft(visible, `${text} at ${width}px`).toBe(true);
       }
       const labels = [
-        firstRow.getByText(row.tariff_summary.label, { exact: true }),
+        firstRow.getByText('Льготный до 02.12.2026', { exact: true }),
         secondRow.getByText('Лимит исчерпан', { exact: true }),
         table.getByText('Вкл · сервис выключен', { exact: true }),
         secondRow.getByText(adminRow.role_label, { exact: true }),

@@ -51,15 +51,19 @@ describe('DS v3.4 Tailwind preset', () => {
     expect(output).toContain('padding: calc(4px * 4)');
   });
 
-  it('uses the self-hosted variable Manrope with a retained license', () => {
+  it('uses the self-hosted variable Inter with a retained license', () => {
     const css = read('./styles.css');
-    expect(css).toContain("url('./fonts/Manrope-variable.ttf')");
-    expect(css).toMatch(/font-weight:\s*200 800/);
+    for (const subset of ['cyrillic', 'latin', 'latin-ext']) {
+      expect(css).toContain(`url('./fonts/Inter-${subset}-variable.woff2')`);
+      expect(
+        read(`./fonts/Inter-${subset}-variable.woff2`).length,
+      ).toBeGreaterThan(1000);
+    }
+    expect(css).toMatch(/font-weight:\s*100 900/);
     expect(css).toMatch(/font-display:\s*swap/);
-    expect(read('../public/fonts/Manrope-OFL.txt')).toContain(
+    expect(read('../public/fonts/Inter-OFL.txt')).toContain(
       'SIL OPEN FONT LICENSE',
     );
-    expect(read('./fonts/Manrope-variable.ttf').length).toBeGreaterThan(1000);
     expect(css).not.toMatch(/https?:\/\//);
   });
 

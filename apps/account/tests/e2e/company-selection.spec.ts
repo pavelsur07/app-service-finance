@@ -146,7 +146,7 @@ test('login with multiple companies requires Continue and preserves safe returnT
   );
   await expect(page.locator('.ds-auth-company [role=img]').first()).toHaveCSS(
     'background-color',
-    'rgb(238, 240, 245)',
+    'rgb(232, 239, 253)',
   );
   await page.screenshot({
     path: test
