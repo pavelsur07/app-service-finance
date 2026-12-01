@@ -172,6 +172,78 @@ final class UpdateCashTransferLockingTest extends PostgresResetTestCase
         $this->cashFacade->updateTransfer($command);
     }
 
+    /**
+     * Форма открыта в состоянии A, в identity map — B, в БД уже C, и команда
+     * отправляет C: это повтор применённой правки, а не конфликт.
+     */
+    public function testResubmittingAlreadyCommittedStateIsNoOpDespiteStaleIdentityMap(): void
+    {
+        [$company, $sourceAccount, $targetAccount] = $this->fixture('RUB', 'RUB');
+        $created = $this->create($company, $sourceAccount, $targetAccount);
+        $this->em->clear();
+        $commandC = $this->command($company, $created, $sourceAccount, $targetAccount, '150.00');
+        $this->setLegAmount($created, '120.00');
+        $this->em->clear();
+        $loaded = self::getContainer()->get(CashTransferRepository::class)->findOneByIdAndCompanyId($created->transferId, (string) $company->getId());
+        self::assertNotNull($loaded);
+        $loaded->getSourceTransaction()->getAmount();
+        $loaded->getTargetTransaction()->getAmount();
+        $this->setLegAmount($created, '150.00');
+
+        $result = $this->cashFacade->updateTransfer($commandC);
+
+        self::assertFalse($result->changed);
+    }
+
+    /**
+     * Закрытие периода (UPDATE companies) и правка сериализуются на строке
+     * компании: правка ждёт незакоммиченное закрытие, а не проходит мимо него.
+     */
+    public function testUpdateWaitsForUncommittedPeriodClose(): void
+    {
+        [$company, $sourceAccount, $targetAccount] = $this->fixture('RUB', 'RUB');
+        $created = $this->create($company, $sourceAccount, $targetAccount);
+        $command = $this->command($company, $created, $sourceAccount, $targetAccount, '200.00');
+
+        $competitor = DriverManager::getConnection($this->connection->getParams());
+        $competitor->beginTransaction();
+        $competitor->executeStatement(
+            "UPDATE companies SET finance_lock_before = '2026-08-10' WHERE id = :id",
+            ['id' => (string) $company->getId()],
+        );
+
+        try {
+            $this->connection->executeStatement("SET lock_timeout = '250ms'");
+            $failed = false;
+            try {
+                $this->cashFacade->updateTransfer($command);
+            } catch (\Throwable $exception) {
+                if (!PruneRawRecordsLockingTest::isLockTimeout($exception)) {
+                    throw $exception;
+                }
+                $failed = true;
+            }
+
+            self::assertTrue($failed, 'Правка обязана ждать незакоммиченное закрытие периода.');
+        } finally {
+            $this->connection->executeStatement('SET lock_timeout = 0');
+            $competitor->rollBack();
+            $competitor->close();
+        }
+    }
+
+    private function setLegAmount(CreateCashTransferResult $created, string $amount): void
+    {
+        $competitor = DriverManager::getConnection($this->connection->getParams());
+        try {
+            $ids = ['sourceId' => $created->sourceTransactionId, 'targetId' => $created->targetTransactionId];
+            $competitor->executeStatement('UPDATE cash_transaction SET amount = :amount WHERE id IN (:sourceId, :targetId)', ['amount' => $amount] + $ids);
+            $competitor->executeStatement('UPDATE cash_transaction_split SET amount = :amount WHERE cash_transaction_id IN (:sourceId, :targetId)', ['amount' => $amount] + $ids);
+        } finally {
+            $competitor->close();
+        }
+    }
+
     private function create(Company $company, MoneyAccount $sourceAccount, MoneyAccount $targetAccount): CreateCashTransferResult
     {
         return $this->cashFacade->createTransfer(new CreateCashTransferCommand(

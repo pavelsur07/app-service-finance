@@ -59,6 +59,9 @@ final readonly class UpdateCashTransferAction
         // устаревшей, no-op решает только apply() после блокировки и refresh().
         $preflight = $this->transferRepository->findOneByIdAndCompanyId($command->transferId, $command->companyId)
             ?? throw new \DomainException('Перевод не найден.');
+        // Контроллер мог загрузить агрегат раньше: сравнение с устаревшей
+        // identity map дало бы ложный конфликт версии.
+        $this->refreshPair($preflight);
         $this->plan($command, $preflight, false);
 
         $result = $this->autoRuleDispatchGuard->suppress(
@@ -77,6 +80,13 @@ final readonly class UpdateCashTransferAction
 
     private function apply(UpdateCashTransferCommand $command): UpdateCashTransferResult
     {
+        // Порядок блокировок: компания → агрегат → ноги. FOR SHARE строки компании
+        // держит закрытие периода (UPDATE companies.finance_lock_before) до commit
+        // правки, а refresh() ниже читает уже закоммиченную дату закрытия.
+        $this->entityManager->getConnection()->executeQuery(
+            'SELECT id FROM companies WHERE id = :companyId FOR SHARE',
+            ['companyId' => $command->companyId],
+        );
         $transfer = $this->transferRepository->findOneByIdAndCompanyIdForUpdate($command->transferId, $command->companyId)
             ?? throw new \DomainException('Перевод не найден.');
         // Preflight уже загрузил агрегат; запрос FOR UPDATE не перезаписывает
@@ -90,9 +100,7 @@ final readonly class UpdateCashTransferAction
             'SELECT id FROM cash_transaction WHERE company_id = :companyId AND id IN (:sourceId, :targetId) ORDER BY id FOR UPDATE',
             ['companyId' => $command->companyId, 'sourceId' => (string) $source->getId(), 'targetId' => (string) $target->getId()],
         );
-        $this->entityManager->refresh($transfer);
-        $this->entityManager->refresh($source);
-        $this->entityManager->refresh($target);
+        $this->refreshPair($transfer);
         $this->entityManager->refresh($transfer->getCompany());
 
         $plan = $this->plan($command, $transfer, true);
@@ -202,6 +210,13 @@ final readonly class UpdateCashTransferAction
         $this->guard->assertAccounts($sourceAccount, $targetAccount, $occurredAt);
 
         return new CashTransferAmendment($sourceAccount, $targetAccount, $sourceAmount, $targetAmount, $occurredAt, $rate);
+    }
+
+    private function refreshPair(CashTransfer $transfer): void
+    {
+        $this->entityManager->refresh($transfer);
+        $this->entityManager->refresh($transfer->getSourceTransaction());
+        $this->entityManager->refresh($transfer->getTargetTransaction());
     }
 
     private function changeLeg(
