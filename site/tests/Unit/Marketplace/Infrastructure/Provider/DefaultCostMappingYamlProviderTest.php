@@ -16,6 +16,8 @@ final class DefaultCostMappingYamlProviderTest extends TestCase
     private const FIXTURES_DIR = __DIR__.'/../../../../Fixtures/Marketplace/Provider';
     private const NEW_OZON_COST_MAPPINGS = [
         'ozon_temporary_storage' => 'OPEX_WH_STORAGE',
+        'ozon_rfbs_client_delivery_charge' => 'COGS_DELIVERY',
+        'ozon_customer_chat_points' => 'PROMO_INTERNAL',
         'ozon_additional_packaging_warehouse' => 'OPEX_WH_STORAGE',
         'ozon_site_advertising' => 'PROMO_INTERNAL',
         'ozon_sending_push_notifications' => 'PROMO_INTERNAL',

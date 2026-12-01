@@ -31,6 +31,7 @@ final class WidgetGroupBackwardCompatTest extends TestCase
 
         // === Услуги доставки и FBO ===
         'ozon_logistic_direct' => 'Услуги доставки и FBO',
+        'ozon_rfbs_client_delivery_charge' => 'Услуги доставки и FBO',
         'ozon_logistic_direct_vdc' => 'Услуги доставки и FBO',
         'ozon_logistic_direct_trans' => 'Услуги доставки и FBO',
         'ozon_logistic_delivery' => 'Услуги доставки и FBO',
@@ -82,6 +83,7 @@ final class WidgetGroupBackwardCompatTest extends TestCase
         'ozon_premium_cashback' => 'Продвижение и реклама',
         'ozon_reviews' => 'Продвижение и реклама',
         'ozon_seller_bonus' => 'Продвижение и реклама',
+        'ozon_customer_chat_points' => 'Продвижение и реклама',
         'ozon_marketing_action' => 'Продвижение и реклама',
         'ozon_stars_membership' => 'Продвижение и реклама',
         'ozon_site_advertising' => 'Продвижение и реклама',

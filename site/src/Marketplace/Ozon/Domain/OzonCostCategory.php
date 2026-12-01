@@ -81,6 +81,13 @@ final readonly class OzonCostCategory
                 accrualTypeNames: ['Logistic'],
             ),
             new self(
+                code: 'ozon_rfbs_client_delivery_charge',
+                name: 'Перечисление за доставку от покупателя',
+                widgetGroup: 'Услуги доставки и FBO',
+                xlsxGroup: 'Услуги доставки',
+                accrualTypeNames: ['RfbsClientDeliveryCharge'],
+            ),
+            new self(
                 code: 'ozon_logistic_direct_vdc',
                 name: 'Логистика к покупателю (вРЦ) Ozon',
                 widgetGroup: 'Услуги доставки и FBO',
@@ -515,6 +522,13 @@ final readonly class OzonCostCategory
                     'Бонусы продавца - рассылка',
                 ],
                 accrualTypeNames: ['PremiumMailingCommission'],
+            ),
+            new self(
+                code: 'ozon_customer_chat_points',
+                name: 'Баллы в чате с покупателем',
+                widgetGroup: 'Продвижение и реклама',
+                xlsxGroup: 'Продвижение и реклама',
+                accrualTypeNames: ['CustomerChatPoints'],
             ),
             new self(
                 code: 'ozon_marketing_action',
