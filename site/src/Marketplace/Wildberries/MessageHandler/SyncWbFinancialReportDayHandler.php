@@ -407,7 +407,11 @@ final class SyncWbFinancialReportDayHandler
                 'error_message' => $e->getMessage(),
             ]);
 
-            throw new UnrecoverableMessageHandlingException($e->getMessage(), 0, $e);
+            // Сообщение завершается без исключения: повтор с тем же ключом бесполезен,
+            // состояние дня уже записано (AUTH_FAILED), инцидент — error выше.
+            // Unrecoverable дал бы к нему ещё CRITICAL Messenger, захват сбоя воркера
+            // и запись в очередь failed — три карточки GlitchTip на один отказ.
+            return;
         } catch (MarketplaceTemporaryApiException $e) {
             $this->syncStatusUpdater->markFailedRetryablePreservingCursor(
                 $status,
