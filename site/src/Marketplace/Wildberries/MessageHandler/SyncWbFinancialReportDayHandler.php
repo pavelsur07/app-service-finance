@@ -126,6 +126,19 @@ final class SyncWbFinancialReportDayHandler
             return;
         }
 
+        // Сообщения, поставленные до перехода ключа в FAILED (очередь, продолжения
+        // после cooldown), не ходят в API: WB ответит 401 и на повторе.
+        if ($connection->getAuthStatus()->isFailed()) {
+            $this->logger->warning('WB day sync skipped: connection API key is rejected.', [
+                'company_id' => $message->companyId,
+                'connection_id' => $message->connectionId,
+                'business_date' => $businessDate->format('Y-m-d'),
+                'mode' => $mode->value,
+            ]);
+
+            return;
+        }
+
         $status = $this->syncStatusUpdater->findOrCreateForDay($connection->getId(), $message->companyId, self::REPORT_TYPE, self::API_ENDPOINT, $businessDate);
         if (
             null !== $message->rawDocumentId

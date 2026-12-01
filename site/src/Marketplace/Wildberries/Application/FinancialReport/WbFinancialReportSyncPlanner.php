@@ -433,7 +433,7 @@ final class WbFinancialReportSyncPlanner implements WbFinancialReportSyncPlanner
      */
     private function activeConnections(?string $companyId, ?string $connectionId): array
     {
-        $connections = $this->activeWbConnectionsQuery->execute($companyId, $connectionId);
+        $connections = $this->activeWbConnectionsQuery->executeSyncable($companyId, $connectionId);
 
         return array_values(array_filter(
             $connections,

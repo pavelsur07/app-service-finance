@@ -52,6 +52,37 @@ final class WbFinancialReportSyncPlannerTest extends IntegrationTestCase
         self::assertSame($companyId, $rows[0]['company_id']);
     }
 
+    public function testSyncableConnectionsExcludeConnectionWhoseApiKeyIsRejected(): void
+    {
+        [$brokenCompanyId, $brokenConnectionId] = $this->seedActiveConnection();
+        [$workingCompanyId, $workingConnectionId] = $this->seedActiveConnection(
+            '44444444-4444-4444-4444-444444444444',
+            '55555555-5555-4555-8555-555555555555',
+        );
+        $this->markAuthFailed($brokenConnectionId);
+
+        $syncable = array_column($this->connectionsQuery->executeSyncable(), 'connection_id');
+        $all = array_column($this->connectionsQuery->execute(), 'connection_id');
+
+        self::assertContains($workingConnectionId, $syncable);
+        self::assertNotContains($brokenConnectionId, $syncable);
+        self::assertSame([], $this->connectionsQuery->executeSyncable($brokenCompanyId, $brokenConnectionId));
+        self::assertCount(1, $this->connectionsQuery->executeSyncable($workingCompanyId, $workingConnectionId));
+        self::assertContains($brokenConnectionId, $all, 'Диагностика по-прежнему видит подключение со сломанным ключом.');
+    }
+
+    public function testPlannerDoesNotDispatchDaysForConnectionWhoseApiKeyIsRejected(): void
+    {
+        [$companyId, $connectionId] = $this->seedActiveConnection();
+        $this->markAuthFailed($connectionId);
+        $bus = new InMemoryMessageBus();
+        $planner = $this->planner($bus, new \DateTimeImmutable('2026-05-21 10:00:00 Europe/Moscow'));
+
+        self::assertSame(0, $planner->planDaily($companyId, $connectionId, false));
+        self::assertSame(0, $planner->planRefreshRecentDays($companyId, $connectionId, 14, 1));
+        self::assertSame([], $bus->messages);
+    }
+
     public function testPlanDailyWithoutForceSkipsSuccessAndDispatchesMissing(): void
     {
         [$companyId, $connectionId] = $this->seedActiveConnection();
@@ -447,6 +478,15 @@ final class WbFinancialReportSyncPlannerTest extends IntegrationTestCase
         $this->seedConnectionForExistingCompany($cid, $connection);
 
         return [$cid, $connection];
+    }
+
+    private function markAuthFailed(string $connectionId): void
+    {
+        $this->em->getConnection()->update(
+            'marketplace_connections',
+            ['auth_status' => 'failed', 'auth_failure_count' => 3],
+            ['id' => $connectionId],
+        );
     }
 
     private function seedConnectionForExistingCompany(string $companyId, string $connectionId): void

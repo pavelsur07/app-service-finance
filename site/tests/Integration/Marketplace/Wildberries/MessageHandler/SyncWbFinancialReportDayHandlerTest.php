@@ -381,6 +381,25 @@ final class SyncWbFinancialReportDayHandlerTest extends IntegrationTestCase
         self::assertNull($this->findStatus($connection->getId(), $company->getId(), '2026-05-19'));
     }
 
+    public function testConnectionWhoseApiKeyIsRejectedSkipsWithoutCallingWbApi(): void
+    {
+        $company = $this->createCompany(9213);
+        $connection = $this->createWbSellerConnection($company, 9213);
+        $this->em->getConnection()->update(
+            'marketplace_connections',
+            ['auth_status' => 'failed', 'auth_failure_count' => 3],
+            ['id' => $connection->getId()],
+        );
+        $this->em->refresh($connection);
+        $companyId = $company->getId();
+        self::assertNotNull($companyId);
+
+        $handler = self::getContainer()->get(SyncWbFinancialReportDayHandler::class);
+        $handler($this->message($companyId, $connection->getId(), false));
+
+        self::assertNull($this->findStatus($connection->getId(), $companyId, '2026-05-19'));
+    }
+
     public function testWrongMarketplaceOrConnectionTypeSkips(): void
     {
         $company = $this->createCompany(9212);

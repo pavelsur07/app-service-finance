@@ -79,7 +79,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanRefresh14DaysDispatchesAtMostOnePerConnection(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-05-20', FinancialReportSyncStatus::FAILED, null, '2026-05-20T09:00:00+03:00'),
             $this->statusEntity('2026-05-19', FinancialReportSyncStatus::FAILED, null, '2026-05-20T09:00:00+03:00'),
@@ -92,7 +92,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanRefresh14DaysDispatchesAtMostThreePerConnection(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-05-20', FinancialReportSyncStatus::FAILED, null, '2026-05-20T09:00:00+03:00'),
             $this->statusEntity('2026-05-19', FinancialReportSyncStatus::FAILED, null, '2026-05-20T09:00:00+03:00'),
@@ -107,7 +107,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testQueuedWithFutureRetryAtIsNotDispatched(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-05-20', FinancialReportSyncStatus::QUEUED, '2026-05-21T11:00:00+03:00', '2026-05-20T09:00:00+03:00'),
         ]);
@@ -119,7 +119,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testQueuedContinuationDueIsDispatchedWithCursor(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-05-20', FinancialReportSyncStatus::QUEUED, '2026-05-21T09:59:00+03:00', '2026-05-20T09:00:00+03:00'),
         ]);
@@ -150,7 +150,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testFailedWithFutureRetryAtIsNotDispatched(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-05-20', FinancialReportSyncStatus::FAILED, '2026-05-21T11:00:00+03:00', '2026-05-20T09:00:00+03:00'),
         ]);
@@ -162,7 +162,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testFailedWithRetryDueIsDispatched(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-05-20', FinancialReportSyncStatus::FAILED, '2026-05-21T09:59:00+03:00', '2026-05-20T09:00:00+03:00'),
         ]);
@@ -173,7 +173,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testFailedWithNullRetryAtIsDispatched(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-05-20', FinancialReportSyncStatus::FAILED, null, '2026-05-20T09:00:00+03:00'),
         ]);
@@ -184,7 +184,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testSuccessAndEmptyArePrioritizedByOldestUpdatedAt(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-05-20', FinancialReportSyncStatus::SUCCESS, null, '2026-05-21T09:00:00+03:00'),
             $this->statusEntity('2026-05-19', FinancialReportSyncStatus::EMPTY, null, '2026-05-18T09:00:00+03:00', null, null, FinancialReportSyncMode::DAILY),
@@ -197,7 +197,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testLoadingAndProcessingAreNotDispatched(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-05-20', FinancialReportSyncStatus::LOADING, null, '2026-05-21T09:00:00+03:00'),
             $this->statusEntity('2026-05-19', FinancialReportSyncStatus::PROCESSING, null, '2026-05-21T09:00:00+03:00'),
@@ -210,7 +210,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testRefreshDoesNotReplaceMissingWhenDailyIsAbsent(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([]);
 
         self::assertSame(0, $planner->planRefresh14Days(null, null, 1));
@@ -225,7 +225,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testRefreshedDayIsRefreshedAgainInRollingWindow(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-05-20', FinancialReportSyncStatus::SUCCESS, null, '2026-05-20T09:00:00+03:00', null, null, FinancialReportSyncMode::REFRESH_14D),
         ]);
@@ -241,7 +241,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testDaysLoadedByOtherModesAreRefreshed(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-05-20', FinancialReportSyncStatus::SUCCESS, null, '2026-05-20T09:00:00+03:00', null, null, FinancialReportSyncMode::INITIAL),
             $this->statusEntity('2026-05-19', FinancialReportSyncStatus::EMPTY, null, '2026-05-19T09:00:00+03:00', null, null, FinancialReportSyncMode::MISSING),
@@ -257,7 +257,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testRefreshCanPlanAfterDailySuccessWithoutExistingRefresh(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-05-20', FinancialReportSyncStatus::SUCCESS, null, '2026-05-20T09:00:00+03:00', null, null, FinancialReportSyncMode::DAILY),
         ]);
@@ -270,7 +270,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testRefreshDoesNotMixModesWhenRefreshFutureRetryExists(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-05-20', FinancialReportSyncStatus::SUCCESS, null, '2026-05-20T09:00:00+03:00', null, null, FinancialReportSyncMode::DAILY),
             $this->statusEntity('2026-05-20', FinancialReportSyncStatus::QUEUED, '2026-05-21T11:00:00+03:00', '2026-05-20T10:00:00+03:00', null, null, FinancialReportSyncMode::REFRESH_14D),
@@ -283,7 +283,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testUnknownDaysGoAfterFailedDueAndSuccessEmpty(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-05-20', FinancialReportSyncStatus::FAILED, null, '2026-05-21T09:00:00+03:00'),
             $this->statusEntity('2026-05-19', FinancialReportSyncStatus::SUCCESS, null, '2026-05-18T09:00:00+03:00'),
@@ -297,7 +297,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testLimitIsAppliedPerConnection(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1'), $this->conn('c2', 'co2')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1'), $this->conn('c2', 'co2')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-05-20', FinancialReportSyncStatus::FAILED, null, '2026-05-21T09:00:00+03:00'),
         ]);
@@ -308,7 +308,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanInitialRespectsMaxDaysPerConnection(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1'), $this->conn('c2', 'co2')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1'), $this->conn('c2', 'co2')]);
 
         self::assertSame(2, $planner->planInitial(null, null, new \DateTimeImmutable('2026-05-18 00:00:00 Europe/Moscow'), 1));
         self::assertSame(['2026-05-18', '2026-05-18'], array_map(static fn (SyncWbFinancialReportDayMessage $m): string => $m->businessDate, $this->dispatchedMessages));
@@ -317,7 +317,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanInitialUsesClaimForQueueToSkipBlockedDays(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->claimForQueueCallback = function (
             string $connectionId,
             string $companyId,
@@ -348,7 +348,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanRangeLimitedKeepsTryingWhenFirstCandidateIsNotClaimable(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->claimForQueueCallback = function (
             string $connectionId,
             string $companyId,
@@ -389,7 +389,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanRangeLimitedKeepsTryingWhenFirstTwoCandidatesAreNotClaimable(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->claimForQueueCallback = function (
             string $connectionId,
             string $companyId,
@@ -432,7 +432,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
         $planner = $this->planner();
         $this->connections
             ->expects(self::once())
-            ->method('execute')
+            ->method('executeSyncable')
             ->with('co1', 'c1')
             ->willReturn([$this->conn('c1', 'co1')]);
 
@@ -458,7 +458,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanRangeLimitedInitialFromToDispatchesThreeInAscendingDateOrder(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
 
         $result = $planner->planRangeLimited(
             new \DateTimeImmutable('2026-05-18 00:00:00 Europe/Moscow'),
@@ -481,7 +481,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanRangeLimitedInitialDateDispatchesOneGlobally(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1'), $this->conn('c2', 'co2')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1'), $this->conn('c2', 'co2')]);
 
         $result = $planner->planRangeLimited(
             new \DateTimeImmutable('2026-05-19 00:00:00 Europe/Moscow'),
@@ -501,7 +501,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanRangeLimitedInitialDateWithConnectionIdDispatchesOnlyThatConnection(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1'), $this->conn('c2', 'co2')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1'), $this->conn('c2', 'co2')]);
 
         $result = $planner->planRangeLimited(
             new \DateTimeImmutable('2026-05-19 00:00:00 Europe/Moscow'),
@@ -522,7 +522,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanRangeLimitedConnectionIdDoesNotPlanOtherConnections(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1'), $this->conn('c2', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1'), $this->conn('c2', 'co1')]);
 
         $result = $planner->planRangeLimited(
             new \DateTimeImmutable('2026-05-18 00:00:00 Europe/Moscow'),
@@ -542,7 +542,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanMissingRespectsMaxDays(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([]);
         $this->statuses->method('findRetryDueDays')->willReturn([]);
 
@@ -552,7 +552,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanMissingRecoversDueQueuedContinuationWithCursor(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-01-01', FinancialReportSyncStatus::QUEUED, '2026-05-21T09:59:00+03:00', '2026-05-20T09:00:00+03:00'),
         ]);
@@ -585,7 +585,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanMissingLimitIsAppliedPerConnection(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1'), $this->conn('c2', 'co2')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1'), $this->conn('c2', 'co2')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([]);
         $this->statuses->method('findRetryDueDays')->willReturnCallback(static fn (string $companyId): array => [['business_date' => new \DateTimeImmutable('2026-01-01 00:00:00 Europe/Moscow'), 'mode' => FinancialReportSyncMode::MISSING]]);
 
@@ -596,7 +596,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanMissingSkipsLoadingAndProcessingStatuses(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findRetryDueDays')->willReturn([]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-01-01', FinancialReportSyncStatus::LOADING, null, '2026-01-05T09:00:00+03:00'),
@@ -610,7 +610,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanDueRetryPreservesDailyMode(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findRetryDueDays')->willReturn([
             ['business_date' => new \DateTimeImmutable('2026-05-20 00:00:00 Europe/Moscow'), 'mode' => FinancialReportSyncMode::DAILY],
         ]);
@@ -622,7 +622,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanDueRetryPreservesRefreshMode(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findRetryDueDays')->willReturn([
             ['business_date' => new \DateTimeImmutable('2026-05-20 00:00:00 Europe/Moscow'), 'mode' => FinancialReportSyncMode::REFRESH_14D],
         ]);
@@ -634,7 +634,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanDueRetryReclaimsStaleProcessingDayByReprocessingExistingRawDocument(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findRetryDueDays')->willReturn([
             ['business_date' => new \DateTimeImmutable('2026-05-20 00:00:00 Europe/Moscow'), 'mode' => FinancialReportSyncMode::MISSING, 'status' => FinancialReportSyncStatus::PROCESSING],
         ]);
@@ -659,7 +659,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanDueRetrySkipsStaleProcessingDayWhenAnotherPlannerAlreadyReclaimedIt(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findRetryDueDays')->willReturn([
             ['business_date' => new \DateTimeImmutable('2026-05-20 00:00:00 Europe/Moscow'), 'mode' => FinancialReportSyncMode::MISSING, 'status' => FinancialReportSyncStatus::RAW_LOADED],
         ]);
@@ -673,7 +673,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanDueRetryResyncsDayWhenReclaimHasNoRawDocumentToReprocess(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findRetryDueDays')->willReturn([
             ['business_date' => new \DateTimeImmutable('2026-05-20 00:00:00 Europe/Moscow'), 'mode' => FinancialReportSyncMode::MISSING, 'status' => FinancialReportSyncStatus::PROCESSING],
         ]);
@@ -688,7 +688,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanDueRetryUsesRegularClaimForNonProcessingStatuses(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findRetryDueDays')->willReturn([
             ['business_date' => new \DateTimeImmutable('2026-05-20 00:00:00 Europe/Moscow'), 'mode' => FinancialReportSyncMode::DAILY, 'status' => FinancialReportSyncStatus::LOADING],
         ]);
@@ -702,7 +702,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanMissingReclaimsStaleProcessingDayFromRetryDueSelection(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([]);
         $this->statuses->method('findRetryDueDays')->willReturn([
             ['business_date' => new \DateTimeImmutable('2026-05-20 00:00:00 Europe/Moscow'), 'mode' => FinancialReportSyncMode::MISSING, 'status' => FinancialReportSyncStatus::PROCESSING],
@@ -717,7 +717,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
     public function testPlanEmptyRefreshForceRefreshesRetryableEmptyDaysOnly(): void
     {
         $planner = $this->planner();
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->method('findStatusesForDateRange')->willReturn([
             $this->statusEntity('2026-05-17', FinancialReportSyncStatus::EMPTY, null, '2026-05-17T07:00:00+03:00', attempts: 5),
             $this->statusEntity('2026-05-18', FinancialReportSyncStatus::EMPTY, null, '2026-05-20T09:00:00+03:00', attempts: 2),
@@ -761,7 +761,7 @@ final class WbFinancialReportSyncPlannerTest extends TestCase
             $this->bus,
             $this->clock,
         );
-        $this->connections->method('execute')->willReturn([$this->conn('c1', 'co1')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('c1', 'co1')]);
         $this->statuses->expects(self::once())
             ->method('findStatusesForDateRange')
             ->with(
