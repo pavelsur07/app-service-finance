@@ -5871,7 +5871,7 @@ Payload (только scalar):
 - `SUCCESS` — обработка raw завершена успешно.
 - `FAILED` — retryable-ошибка; день может попасть в missing/retry-due планирование.
 - `FAILED_FINAL` — unrecoverable processing/API ошибка.
-- `AUTH_FAILED` — ошибка авторизации WB API.
+- `AUTH_FAILED` — ошибка авторизации WB API. Хендлер пишет `error` и завершает сообщение без исключения: без повтора, без очереди `failed`, одна карточка GlitchTip.
 - `CONFLICT` — terminal-результат: in-flight raw блокирует запуск (`WbRawDocumentRefreshConflictException`) либо legacy reconcile. Частичная переобработка с сохранёнными linked rows этот статус не выставляет.
 
 ### Восстановление зависших дней
@@ -6233,6 +6233,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.277 | 2026-12-01 | Marketplace: `SyncWbFinancialReportDayHandler` при 401 завершает сообщение без `UnrecoverableMessageHandlingException` — один `error` вместо трёх событий GlitchTip и записи в очередь `failed` |
 | 2.276 | 2026-12-01 | Marketplace: финотчёт WB не ставит дни в очередь для подключений с `authStatus = FAILED` (`ActiveWbConnectionsQuery::executeSyncable()`), `SyncWbFinancialReportDayHandler` пропускает уже поставленные сообщения таких подключений без запроса к API |
 | 2.275 | 2026-12-01 | MarketplaceSalesPlan: «По месяцу-основе» в боковой панели «План» (`?edit=…&base=`, `SalesPlanBaseMonth`, `SalesPlanBaseSuggestion`) — только для одного листинга, без записи; «Сохранить дни» отказывает при изменённых продажах месяца (`wasQty`); Stage 7 |
 | 2.274 | 2026-11-30 | MarketplaceSalesPlan: шапки «РнП» и «План» как в «Экономике SKU»; боковая панель дней строки «План» (`?edit=`), `POST /marketplace/sales-plan/plan/days`, `SalesPlanFactFilter::$listingId` |

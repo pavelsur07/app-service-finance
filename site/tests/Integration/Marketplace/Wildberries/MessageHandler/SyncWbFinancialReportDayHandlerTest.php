@@ -336,23 +336,25 @@ final class SyncWbFinancialReportDayHandlerTest extends IntegrationTestCase
 
     public function testAuthExceptionMarksAuthFailedAndStoresError(): void
     {
+        /** @var object{messages: list<object>} $bus */
+        $bus = $this->swapBusSpy();
         $company = $this->createCompany(9209);
         $connection = $this->createWbSellerConnection($company, 9209);
         $this->swapWbClient([new MockResponse('{"error":"auth"}', ['http_code' => 401])]);
 
         $handler = self::getContainer()->get(SyncWbFinancialReportDayHandler::class);
-        $this->expectException(UnrecoverableMessageHandlingException::class);
 
-        try {
-            $handler($this->message($company->getId(), $connection->getId(), false));
-        } finally {
-            $status = $this->findStatus($connection->getId(), $company->getId(), '2026-05-19');
-            self::assertNotNull($status);
-            self::assertSame(FinancialReportSyncStatus::AUTH_FAILED, $status->getStatus());
-            $error = $this->findLastError($status->getId());
-            self::assertNotNull($error);
-            self::assertSame('App\Marketplace\Exception\MarketplaceAuthException', $error->getErrorClass());
-        }
+        // Без исключения: иначе Messenger добавляет к error хендлера ещё CRITICAL
+        // «Removing from transport», захват сбоя воркера и запись в очередь failed.
+        $handler($this->message($company->getId(), $connection->getId(), false));
+
+        $status = $this->findStatus($connection->getId(), $company->getId(), '2026-05-19');
+        self::assertNotNull($status);
+        self::assertSame(FinancialReportSyncStatus::AUTH_FAILED, $status->getStatus());
+        $error = $this->findLastError($status->getId());
+        self::assertNotNull($error);
+        self::assertSame('App\Marketplace\Exception\MarketplaceAuthException', $error->getErrorClass());
+        self::assertSame([], $bus->messages, 'Ни обработки дня, ни продолжения после отказа ключа.');
     }
 
     public function testInvalidBusinessDateThrowsAndSkipsStatusCreation(): void
