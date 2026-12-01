@@ -1,8 +1,8 @@
-# @vashfindir/ds — v3.4, Stage 4
+# @vashfindir/ds — v3.5 (цвета v3.5, структура v3.4)
 
 Общая ДС для account/admin. Runtime exports: `.` (tokens, TokenName и React-компоненты),
 `./tokens.css` (`:root` с `--ds-`), `./styles.css` (Tailwind v4 + preflight,
-тема ДС, Manrope, базовые стили текущих экранов). Тёмная тема не включена.
+тема ДС, Inter, базовые стили текущих экранов). Тёмная тема не включена.
 
 App CSS entry импортирует `@vashfindir/ds/styles.css` и объявляет `@source './'`
 для собственного src; main.tsx подключает этот entry. Пакет отключает
@@ -13,8 +13,8 @@ Button/Link/FormField/Input/InputGroup/Textarea/Select/Checkbox/Radio/Toggle,
 Badge/StatusPill/Card/EmptyState/Alert/Toast и ErrorBoundary живут здесь.
 Apps больше не зависят от старого UI. Псевдоклассы
 focus-visible/hover/disabled/error — поведение браузера, без class-моков.
-Manrope 200–800 подключён локально, кириллица/латиница; OFL доставляется через
-общий Vite publicDir по `/fonts/Manrope-OFL.txt`. Никаких runtime-запросов шрифта
+Inter 100–900 (variable, woff2) подключён локально, кириллица/латиница; OFL доставляется через
+общий Vite publicDir по `/fonts/Inter-OFL.txt`. Никаких runtime-запросов шрифта
 к внешним сервисам. `prebuild` apps проверяет актуальность generated токенов.
 
 ## Источник и обновление

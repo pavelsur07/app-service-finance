@@ -14,12 +14,24 @@ interface TariffStatusProps {
   compact?: boolean;
 }
 
+// В узкой колонке списка «Льготный период · до …» не помещается в одну строку;
+// полная подпись остаётся в title и в карточке пользователя.
+function compactLabel(status: TariffState, label: string) {
+  return status === 'grace'
+    ? label.replace(/^Льготный период · /, 'Льготный ')
+    : label;
+}
+
 export function TariffStatus({ status, label, compact }: TariffStatusProps) {
+  const short = compact ? compactLabel(status, label) : label;
   return (
     <StatusPill tone={tariffTones[status]}>
       {compact ? (
-        <bdi className="w-max max-w-50 leading-tight wrap-break-word">
-          {label}
+        <bdi
+          className="w-max max-w-50 leading-tight wrap-break-word"
+          title={short === label ? undefined : label}
+        >
+          {short}
         </bdi>
       ) : (
         label

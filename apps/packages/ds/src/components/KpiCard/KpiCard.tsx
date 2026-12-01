@@ -32,7 +32,7 @@ export function KpiCard({
     >
       <div className="flex items-center justify-between gap-2">
         <h2
-          className={`truncate text-sm font-semibold tracking-[.02em] ${hero ? 'text-fg-disabled' : 'text-fg-tertiary'}`}
+          className={`truncate text-sm font-semibold tracking-[.02em] ${hero ? 'text-primary-tint' : 'text-fg-tertiary'}`}
         >
           {label}
         </h2>
@@ -45,7 +45,7 @@ export function KpiCard({
       </div>
       {(delta || meta) && (
         <div
-          className={`flex flex-wrap items-center gap-1.5 text-xs ${hero ? 'text-fg-disabled' : 'text-fg-tertiary'}`}
+          className={`flex flex-wrap items-center gap-1.5 text-xs ${hero ? 'text-primary-tint' : 'text-fg-tertiary'}`}
         >
           {delta && (
             <span

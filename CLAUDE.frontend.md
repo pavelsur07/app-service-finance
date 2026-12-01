@@ -279,8 +279,9 @@ import * as Icons from '@tabler/icons-react';
 - Tailwind v4 в apps — полностью; тема только на токенах ДС (`v3/tailwind/app.css`),
   палитра Tailwind по умолчанию отключена, `bg-[#…]` запрещён. Компоненты — в пакете,
   в приложениях Tailwind — раскладка и утилиты.
-- Главная кнопка — navy; красный бренда — только логотип и промо; ошибки и
-  деструктивные действия — оранжевый. Тёмная тема отложена: `[data-theme="dark"]` и
+- ДС v3.5: главная кнопка — blue (`#1d4ed8`); красный бренда — только логотип и
+  промо; ошибки и деструктивные действия — красный `danger-*` с иконкой и текстом;
+  суммы красным не окрашиваются; шрифт Inter. Тёмная тема отложена: `[data-theme="dark"]` и
   `prefers-color-scheme: dark` в CSS apps не добавлять.
 - Нет листа для случая — ближайшее решение из компонентов пакета и `TODO(ds)`; новый
   компонент — только с экраном в продукте (Decision 45).
@@ -292,8 +293,8 @@ import * as Icons from '@tabler/icons-react';
 относятся к `site/`. Новые приложения имеют независимые npm lock-файлы,
 строгий typecheck, ESLint/Prettier, Vitest/MSW и Playwright. Команды и границы:
 `apps/README.md`. Общий API и временные UI JS wrappers — `site/packages/`.
-Apps используют `apps/packages/ds` (`@vashfindir/ds`): v3.4 токены `--ds-*`,
-Tailwind v4/preflight, локальный Manrope. CSS из `site/assets/styles/kit/` и
+Apps используют `apps/packages/ds` (`@vashfindir/ds`): v3.5 токены `--ds-*`,
+Tailwind v4/preflight, локальный Inter. CSS из `site/assets/styles/kit/` и
 `@vashfindir/ui/styles.css` в apps не импортировать. App CSS entry импортирует
 DS styles и сканирует только свой src; shared DS добавляет компоненты.
 Команды typecheck/lint/test/build включают пакет; prebuild проверяет generated

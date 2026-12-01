@@ -37,7 +37,7 @@ test('DS light foundation, local font, preflight and focus', async ({
   });
   await page.goto('/about');
   await page.evaluate(() => document.fonts.ready);
-  await expect(page.locator('body')).toHaveCSS('font-family', /Manrope/);
+  await expect(page.locator('body')).toHaveCSS('font-family', /Inter/);
   await expect(page.locator('body')).toHaveCSS('font-size', '13px');
   await expect(page.locator('body')).toHaveCSS(
     'font-variant-numeric',
@@ -45,8 +45,20 @@ test('DS light foundation, local font, preflight and focus', async ({
   );
   await expect(page.locator('html')).toHaveCSS('font-size', '16px');
   await expect(page.locator('body')).toHaveCSS('margin', '0px');
+  // Кириллица, латиница, ₽ (latin-ext) и € (latin) — из локальных woff2 Inter.
   expect(
-    await page.evaluate(() => document.fonts.check('400 13px Manrope')),
+    await page.evaluate(async () => {
+      const sample = 'Жq₽€';
+      await document.fonts.load('400 13px Inter', sample);
+      const loaded = [...document.fonts].filter(
+        (face) => face.family.replace(/["']/g, '') === 'Inter',
+      );
+      return (
+        document.fonts.check('400 13px Inter', sample) &&
+        loaded.length === 3 &&
+        loaded.every((face) => face.status === 'loaded')
+      );
+    }),
   ).toBe(true);
   await page.keyboard.press('Tab');
   await expect(
@@ -63,7 +75,7 @@ test('DS light foundation, local font, preflight and focus', async ({
   expect(contrast(background, text)).toBeGreaterThanOrEqual(4.5);
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('body')).toHaveCSS('background-color', background);
-  const license = await page.request.get('/fonts/Manrope-OFL.txt');
+  const license = await page.request.get('/fonts/Inter-OFL.txt');
   expect(license.status()).toBe(200);
   expect(await license.text()).toContain('SIL OPEN FONT LICENSE');
   expect(external).toEqual([]);
@@ -97,7 +109,7 @@ test('DS login controls have token dimensions, contrast and focus', async ({
   await expect(input).toHaveCSS('outline-width', '2px');
   const button = page.getByRole('button', { name: 'Войти', exact: true });
   await expect(button).toHaveCSS('height', '44px');
-  await expect(button).toHaveCSS('background-color', 'rgb(30, 42, 68)');
+  await expect(button).toHaveCSS('background-color', 'rgb(29, 78, 216)');
   const buttonColors = await button.evaluate((element) => {
     const style = getComputedStyle(element);
     return { text: style.color, background: style.backgroundColor };
