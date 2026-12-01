@@ -180,11 +180,13 @@ class CashTransfer
     /**
      * Токен версии для защиты от потерянной правки: хеш редактируемого
      * состояния пары. updatedAt для этого не годится — колонка хранит секунды,
-     * и две правки в одну секунду были бы неразличимы.
+     * и две правки в одну секунду были бы неразличимы. Осознанное допущение:
+     * ABA (чужая правка, вернувшая прежнее состояние) конфликтом не считается —
+     * пользователь перезаписывает ровно то состояние, которое видел.
      */
     public function getVersionToken(): string
     {
-        $state = [$this->effectiveRate, $this->rateBaseCurrency, $this->rateQuoteCurrency, $this->rateDate?->format('Y-m-d')];
+        $state = [$this->effectiveRate, $this->rateBaseCurrency, $this->rateQuoteCurrency, $this->rateDate?->format('Y-m-d'), $this->rateSource];
         foreach ([$this->sourceTransaction, $this->targetTransaction] as $leg) {
             $state[] = (string) $leg->getMoneyAccount()->getId();
             $state[] = $leg->getAmount();

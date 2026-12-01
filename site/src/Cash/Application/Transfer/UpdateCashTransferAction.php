@@ -57,7 +57,7 @@ final readonly class UpdateCashTransferAction
         // закрывает EntityManager, и контроллер может показать форму с ошибкой.
         $preflight = $this->transferRepository->findOneByIdAndCompanyId($command->transferId, $command->companyId)
             ?? throw new \DomainException('Перевод не найден.');
-        if (null === $this->plan($command, $preflight)) {
+        if (null === $this->plan($command, $preflight, false)) {
             return new UpdateCashTransferResult($preflight->getId(), false);
         }
 
@@ -84,11 +84,18 @@ final readonly class UpdateCashTransferAction
         // иначе проверки сравнили бы устаревшие данные.
         $source = $transfer->getSourceTransaction();
         $target = $transfer->getTargetTransaction();
+        // Ноги тоже блокируются: прочие писатели отвергают ногу перевода проверкой
+        // без блокировки, строки ног закрывают это окно. Порядок: агрегат → ноги по UUID.
+        $this->entityManager->getConnection()->executeQuery(
+            'SELECT id FROM cash_transaction WHERE company_id = :companyId AND id IN (:sourceId, :targetId) ORDER BY id FOR UPDATE',
+            ['companyId' => $command->companyId, 'sourceId' => (string) $source->getId(), 'targetId' => (string) $target->getId()],
+        );
         $this->entityManager->refresh($transfer);
         $this->entityManager->refresh($source);
         $this->entityManager->refresh($target);
+        $this->entityManager->refresh($transfer->getCompany());
 
-        $plan = $this->plan($command, $transfer);
+        $plan = $this->plan($command, $transfer, true);
         if (null === $plan) {
             return new UpdateCashTransferResult($transfer->getId(), false);
         }
@@ -141,8 +148,11 @@ final readonly class UpdateCashTransferAction
      *
      * null — перевод уже в запрошенном состоянии: повтор той же правки (двойной
      * submit, retry) — no-op даже с устаревшей версией.
+     *
+     * $locked — вызов под блокировкой: счета перечитываются из БД, чтобы
+     * архивирование счёта после preflight не прошло мимо проверки.
      */
-    private function plan(UpdateCashTransferCommand $command, CashTransfer $transfer): ?CashTransferAmendment
+    private function plan(UpdateCashTransferCommand $command, CashTransfer $transfer, bool $locked): ?CashTransferAmendment
     {
         $source = $transfer->getSourceTransaction();
         $target = $transfer->getTargetTransaction();
@@ -158,11 +168,24 @@ final readonly class UpdateCashTransferAction
             throw new \DomainException('По операции перевода есть распределённые документы ОПиУ; правка остановлена.');
         }
 
-        $sourceAccount =$this->requireAccount($command->sourceAccountId, $command->companyId, 'Счёт списания не найден.');
+        $sourceAccount = $this->requireAccount($command->sourceAccountId, $command->companyId, 'Счёт списания не найден.');
         $targetAccount = $this->requireAccount($command->targetAccountId, $command->companyId, 'Счёт назначения не найден.');
+        if ($locked) {
+            $this->entityManager->refresh($sourceAccount);
+            $this->entityManager->refresh($targetAccount);
+        }
+        $occurredAt = $command->occurredAt->setTime(0, 0);
+        // Калькулятор строго проверяет сырой ввод (положительность, знаки после
+        // запятой, пара валют), как при создании; округления до проверки нет.
+        $rate = $this->rateCalculator->calculate(
+            $command->sourceAmount,
+            $sourceAccount->getCurrency(),
+            $command->targetAmount,
+            $targetAccount->getCurrency(),
+            $occurredAt,
+        );
         $sourceAmount = $this->normalizeAmount($command->sourceAmount, $sourceAccount);
         $targetAmount = $this->normalizeAmount($command->targetAmount, $targetAccount);
-        $occurredAt = $command->occurredAt->setTime(0, 0);
 
         if ($this->isSameState($source, $sourceAccount, $sourceAmount, $occurredAt, $command->description)
             && $this->isSameState($target, $targetAccount, $targetAmount, $occurredAt, $command->description)) {
@@ -177,13 +200,6 @@ final readonly class UpdateCashTransferAction
         $this->guard->assertPeriodIsOpen($company, $source->getOccurredAt());
         $this->guard->assertPeriodIsOpen($company, $occurredAt);
         $this->guard->assertAccounts($sourceAccount, $targetAccount, $occurredAt);
-        $rate = $this->rateCalculator->calculate(
-            $sourceAmount,
-            $sourceAccount->getCurrency(),
-            $targetAmount,
-            $targetAccount->getCurrency(),
-            $occurredAt,
-        );
 
         return new CashTransferAmendment($sourceAccount, $targetAccount, $sourceAmount, $targetAmount, $occurredAt, $rate);
     }
@@ -239,11 +255,8 @@ final readonly class UpdateCashTransferAction
 
     private function normalizeAmount(string $amount, MoneyAccount $account): string
     {
-        try {
-            return Money::fromString($amount, $account->getCurrency())->toDecimalString();
-        } catch (\InvalidArgumentException) {
-            throw new \DomainException('Укажите положительную сумму с точностью не более двух знаков.');
-        }
+        // Ввод уже проверен калькулятором курса: здесь только каноническая форма.
+        return Money::fromString($amount, $account->getCurrency())->toDecimalString();
     }
 
     /**
@@ -256,6 +269,7 @@ final readonly class UpdateCashTransferAction
             'rateBaseCurrency' => $transfer->getRateBaseCurrency(),
             'rateQuoteCurrency' => $transfer->getRateQuoteCurrency(),
             'rateDate' => $transfer->getRateDate()?->format('Y-m-d'),
+            'rateSource' => $transfer->getRateSource(),
         ];
     }
 

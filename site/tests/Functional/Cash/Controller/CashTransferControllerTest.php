@@ -13,10 +13,10 @@ use App\Cash\Entity\Transfer\CashTransfer;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Facade\CashFacade;
 use App\Company\Entity\Company;
-use App\Company\Entity\User;
 use App\Company\Entity\FinancialResponsibilityCenter;
 use App\Company\Entity\FinancialResponsibilityCenterProject;
 use App\Company\Entity\ProjectDirection;
+use App\Company\Entity\User;
 use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
@@ -235,6 +235,17 @@ final class CashTransferControllerTest extends WebTestCaseBase
         self::assertResponseRedirects('/finance/cash-transfers/'.$deleted->transferId);
         $show = $client->followRedirect();
         self::assertCount(0, $show->filter('a[href$="/edit"]'));
+
+        $archived = $this->createTransfer($company, $rubAccount, $usdAccount, 'edit-transfer-archived');
+        $this->em()->clear();
+        $usd = $this->em()->find(MoneyAccount::class, $usdAccount->getId());
+        self::assertInstanceOf(MoneyAccount::class, $usd);
+        $usd->setIsActive(false);
+        $this->em()->flush();
+        $client->request('GET', '/finance/cash-transfers/'.$archived->transferId.'/edit');
+        self::assertResponseRedirects('/finance/cash-transfers/'.$archived->transferId);
+        $client->followRedirect();
+        self::assertStringContainsString('неактивен', (string) $client->getResponse()->getContent());
     }
 
     private function createTransfer(Company $company, MoneyAccount $source, MoneyAccount $target, string $key): CreateCashTransferResult

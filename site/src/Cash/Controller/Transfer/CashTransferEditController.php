@@ -6,6 +6,7 @@ namespace App\Cash\Controller\Transfer;
 
 use App\Cash\Application\DTO\CashTransferFormData;
 use App\Cash\Application\DTO\UpdateCashTransferCommand;
+use App\Cash\Enum\Accounts\MoneyAccountType;
 use App\Cash\Facade\CashFacade;
 use App\Cash\Form\Transfer\CashTransferType;
 use App\Cash\Repository\Transfer\CashTransferRepository;
@@ -46,6 +47,16 @@ final class CashTransferEditController extends AbstractController
             $this->addFlash('danger', 'Удалённый перевод редактировать нельзя.');
 
             return $this->redirectToRoute('cash_transfer_show', ['id' => $id]);
+        }
+        foreach ([$transfer->getSourceTransaction(), $transfer->getTargetTransaction()] as $leg) {
+            $account = $leg->getMoneyAccount();
+            // Архивного или крипто-счёта нет в выборе формы: без явной причины
+            // пользователь увидел бы пустое поле и непонятную ошибку.
+            if (!$account->isActive() || MoneyAccountType::CRYPTO_WALLET === $account->getType()) {
+                $this->addFlash('danger', sprintf('Счёт «%s» неактивен: перевод можно изменить после его восстановления.', $account->getName()));
+
+                return $this->redirectToRoute('cash_transfer_show', ['id' => $id]);
+            }
         }
 
         $data = CashTransferFormData::fromTransfer($transfer);

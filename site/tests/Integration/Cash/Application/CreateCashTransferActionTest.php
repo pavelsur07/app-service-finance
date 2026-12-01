@@ -578,6 +578,48 @@ final class CreateCashTransferActionTest extends IntegrationTestCase
         self::assertSame(['100.00', '150.00'], $targetAudit->getDiff()['amount'] ?? null);
     }
 
+    public function testUpdateMovesSourceAccountForwardAndDropsFxMetadata(): void
+    {
+        [$company, $sourceAccount, $targetAccount] = $this->fixture('USD', 'RUB');
+        $newSourceAccount = $this->extraAccount($company, 'RUB');
+        $oldDate = new \DateTimeImmutable('2026-08-09');
+        $newDate = new \DateTimeImmutable('2026-08-11');
+        $created = $this->createTransfer($company, $sourceAccount, $targetAccount, '100.00', '9500.00', $oldDate, 'update-forward');
+
+        $this->cashFacade->updateTransfer($this->updateCommand($company, $created->transferId, $newSourceAccount, $targetAccount, '9500.00', '9500.00', $newDate));
+
+        $this->em->clear();
+        $transfer = $this->transferRepository->find($created->transferId);
+        self::assertNotNull($transfer);
+        self::assertSame((string) $newSourceAccount->getId(), (string) $transfer->getSourceTransaction()->getMoneyAccount()->getId());
+        self::assertSame('RUB', $transfer->getSourceTransaction()->getCurrency());
+        self::assertNull($transfer->getEffectiveRate());
+        self::assertNull($transfer->getRateSource());
+        // Старый счёт пересчитан со старой даты: перевода в его истории больше нет.
+        $this->assertClosingBalance($company, $sourceAccount, $oldDate, '0.00');
+        $this->assertClosingBalance($company, $targetAccount, $oldDate, '0.00');
+        $this->assertClosingBalance($company, $targetAccount, $newDate, '9500.00');
+        $this->assertClosingBalance($company, $newSourceAccount, $newDate, '-9500.00');
+    }
+
+    public function testUpdateRejectsAmountWithExtraFractionDigitsLikeCreate(): void
+    {
+        [$company, $sourceAccount, $targetAccount] = $this->fixture('RUB', 'RUB');
+        $date = new \DateTimeImmutable('2026-08-09');
+        $created = $this->createTransfer($company, $sourceAccount, $targetAccount, '100.00', '100.00', $date, 'update-scale');
+
+        foreach (['100.005', '100.004', '0', '-1'] as $amount) {
+            try {
+                $this->cashFacade->updateTransfer($this->updateCommand($company, $created->transferId, $sourceAccount, $targetAccount, $amount, $amount, $date));
+                self::fail($amount.' must be rejected.');
+            } catch (\DomainException) {
+            }
+        }
+
+        $this->em->clear();
+        self::assertSame('100.00', $this->transferRepository->find($created->transferId)?->getSourceTransaction()->getAmount());
+    }
+
     public function testUpdateRecalculatesCrossCurrencyRate(): void
     {
         [$company, $sourceAccount, $targetAccount] = $this->fixture('RUB', 'USD');
