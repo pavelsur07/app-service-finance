@@ -1,5 +1,13 @@
+parameters:
+    # DSN для cron-команд scheduler. Сам scheduler SENTRY_DSN не получает:
+    # supercronic читает его и шлёт в GlitchTip каждый упавший крон одной общей
+    # карточкой («error running command: exit status 1») поверх ошибки команды.
+    # В остальных контейнерах переменной нет — пусто.
+    sentry.cron_dsn: '%env(default::CRON_SENTRY_DSN)%'
+
 sentry:
-    dsn: '%env(SENTRY_DSN)%'
+    # SENTRY_DSN, а если он пуст — CRON_SENTRY_DSN (только scheduler).
+    dsn: '%env(default:sentry.cron_dsn:SENTRY_DSN)%'
     options:
         # Окружение и релиз. Бандл sentry-symfony уже подставляет по умолчанию
         # environment=%kernel.environment% и release=%env(default::SENTRY_RELEASE)%,

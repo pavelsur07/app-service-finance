@@ -7,6 +7,9 @@
 #    скрипта: с 17.10.2026 `run -T ozon-fetcher -migrate` обрывал деплой перед [5/5].
 # 2. async_sync обновляется до PHP-FPM, остальные Messenger workers —
 #    явным шагом [4/5], до общего «добора» [5/5].
+# 3. У scheduler нет SENTRY_DSN: supercronic читает его сам и шлёт в GlitchTip
+#    каждый упавший крон одной общей карточкой поверх ошибки самой команды.
+#    PHP-командам DSN приходит как CRON_SENTRY_DSN (config/packages/sentry.yaml).
 
 set -euo pipefail
 
@@ -75,9 +78,25 @@ for worker in $workers; do
     fi
 done
 
+# Окружение scheduler: строки от «    scheduler:» до следующего сервиса того же отступа.
+scheduler_block=$(awk '/^    scheduler:[[:space:]]*$/ { inside = 1; next } inside && /^    [a-z0-9_-]+:[[:space:]]*$/ { exit } inside { print }' "$compose")
+if [[ -z $scheduler_block ]]; then
+    fail "в $compose не найден сервис scheduler"
+else
+    if grep -qE '^[[:space:]]+SENTRY_DSN:' <<<"$scheduler_block"; then
+        fail "scheduler получает SENTRY_DSN: supercronic начнёт слать в GlitchTip общую карточку упавших кронов"
+    fi
+    if grep -qE '^[[:space:]]+<<:[[:space:]]*\*php-env' <<<"$scheduler_block"; then
+        fail "scheduler наследует x-php-env, а с ним SENTRY_DSN"
+    fi
+    if ! grep -qE '^[[:space:]]+CRON_SENTRY_DSN:[[:space:]]*\$\{SENTRY_DSN\}' <<<"$scheduler_block"; then
+        fail "у scheduler нет CRON_SENTRY_DSN: \${SENTRY_DSN}: cron-команды перестанут писать в GlitchTip"
+    fi
+fi
+
 if [[ $failures -gt 0 ]]; then
     printf '%d failure(s)\n' "$failures" >&2
     exit 1
 fi
 
-printf 'OK: %d команд run/exec в ssh-heredoc, async_sync до FPM; все остальные воркеры в [4/5]: %s\n' "$checked" "$(echo $workers)"
+printf 'OK: %d команд run/exec в ssh-heredoc, async_sync до FPM; все остальные воркеры в [4/5]: %s; scheduler без SENTRY_DSN\n' "$checked" "$(echo $workers)"
