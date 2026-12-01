@@ -39,7 +39,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
 
     public function testGlobalCooldownDoesNotBlockConnectionPlanning(): void
     {
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $rateLimiter = $this->rateLimiter();
         $rateLimiter->setSalesReportsCooldownUntil('global', new \DateTimeImmutable('2026-05-21T18:00:00+03:00'));
         $this->db->method('fetchOne')->willReturnCallback($this->dbFetchOneCallback(['company-a:conn-a' => null]));
@@ -51,7 +51,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
 
     public function testConnectionCooldownBlocksOnlyThatConnection(): void
     {
-        $this->connections->method('execute')->willReturn([
+        $this->connections->method('executeSyncable')->willReturn([
             $this->conn('conn-a', 'company-a'),
             $this->conn('conn-b', 'company-b'),
         ]);
@@ -68,7 +68,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
 
     public function testFutureQueuedRecoveryRowDoesNotBlockDailyYesterday(): void
     {
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $this->db->method('fetchOne')->willReturnCallback($this->dbFetchOneCallback(
             ['company-a:conn-a' => null],
             [],
@@ -85,7 +85,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
     public function testFutureQueuedRecoveryRowStillBlocksRecoveryAfterDailyComplete(): void
     {
         $tester = null;
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $this->db->method('fetchOne')->willReturnCallback($this->dbFetchOneCallback(
             ['company-a:conn-a' => 'success'],
             [],
@@ -102,7 +102,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
 
     public function testDailyStatusIsReadOnlyForDailyMode(): void
     {
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $dailySqlAssertions = 0;
         $this->db->method('fetchOne')->willReturnCallback(function (string $sql, array $params = []) use (&$dailySqlAssertions): mixed {
             if (str_contains($sql, 'AND business_date = :businessDate')) {
@@ -126,7 +126,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
 
     public function testOneTaskPerConnectionKeepsDueRetryAheadOfRefresh(): void
     {
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $this->db->method('fetchOne')->willReturnCallback($this->dbFetchOneCallback(
             ['company-a:conn-a' => 'success'],
             ['company-a:conn-a' => 1],
@@ -146,7 +146,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
 
     public function testDueRetryCountRequiresRateLimitErrorClassAndFallsThroughToRefresh(): void
     {
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $dueRetrySqlAssertions = 0;
         $this->db->method('fetchOne')->willReturnCallback(function (string $sql, array $params = []) use (&$dueRetrySqlAssertions): mixed {
             if (str_contains($sql, 'AND business_date = :businessDate')) {
@@ -177,7 +177,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
 
     public function testCurrentMonthDueRetryOutsideLegacyWindowRunsBeforeRefresh(): void
     {
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $this->db->method('fetchOne')->willReturnCallback($this->dbFetchOneCallback(
             ['company-a:conn-a' => 'success'],
             ['company-a:conn-a:2026-05-01:2026-05-20' => 1],
@@ -197,7 +197,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
 
     public function testRecentDueRetryInsideWindowRunsBeforeRefresh(): void
     {
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $this->db->method('fetchOne')->willReturnCallback($this->dbFetchOneCallback(
             ['company-a:conn-a' => 'success'],
             ['company-a:conn-a:2026-05-01:2026-05-20' => 1],
@@ -217,7 +217,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
 
     public function testIncludeHistoricalRetryAllowsOnlyConfiguredHistoricalBatch(): void
     {
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $this->db->method('fetchOne')->willReturnCallback($this->dbFetchOneCallback(
             ['company-a:conn-a' => 'success'],
             ['company-a:conn-a:2026-05-01:2026-05-20' => 0, 'company-a:conn-a:2026-01-01:2026-04-30' => 1],
@@ -237,7 +237,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
 
     public function testRefreshDaysBackDoesNotEnableHistoricalRetry(): void
     {
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $this->db->method('fetchOne')->willReturnCallback($this->dbFetchOneCallback(
             ['company-a:conn-a' => 'success'],
             ['company-a:conn-a:2026-05-01:2026-05-20' => 0, 'company-a:conn-a:2026-01-01:2026-04-30' => 1],
@@ -252,7 +252,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
     public function testRecentMissingIsNotPlannedWhenRecentDueRetryCannotBeClaimed(): void
     {
         $tester = null;
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $this->db->method('fetchOne')->willReturnCallback($this->dbFetchOneCallback(
             ['company-a:conn-a' => 'success'],
             ['company-a:conn-a:2026-05-01:2026-05-20' => 1],
@@ -271,7 +271,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
     public function testHistoricalMissingIsNotPlannedWhenHistoricalDueRetryCannotBeClaimed(): void
     {
         $tester = null;
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $this->db->method('fetchOne')->willReturnCallback($this->dbFetchOneCallback(
             ['company-a:conn-a' => 'success'],
             ['company-a:conn-a:2026-05-01:2026-05-20' => 0, 'company-a:conn-a:2026-01-01:2026-04-30' => 1],
@@ -295,7 +295,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
 
     public function testRecentMissingIsPlannedWhenNoRecentDueRetryExists(): void
     {
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $this->db->method('fetchOne')->willReturnCallback($this->dbFetchOneCallback(
             ['company-a:conn-a' => 'success'],
             ['company-a:conn-a:2026-05-01:2026-05-20' => 0],
@@ -317,7 +317,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
 
     public function testRecoveryEmptyRefreshRunsBeforeRecentRefresh(): void
     {
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $this->db->method('fetchOne')->willReturnCallback($this->dbFetchOneCallback(
             ['company-a:conn-a' => 'success'],
             ['company-a:conn-a:2026-05-01:2026-05-20' => 0],
@@ -342,7 +342,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
 
     public function testRecentRefreshRunsWhenRetryableEmptyRowsDoNotExist(): void
     {
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $this->db->method('fetchOne')->willReturnCallback($this->dbFetchOneCallback(
             ['company-a:conn-a' => 'success'],
             ['company-a:conn-a:2026-05-01:2026-05-20' => 0],
@@ -364,7 +364,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
      */
     public function testFirstDayOfMonthRecoversEmptyDaysOfPreviousMonthTail(): void
     {
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $this->db->method('fetchOne')->willReturnCallback($this->dbFetchOneCallback(
             ['company-a:conn-a' => 'success'],
             [],
@@ -397,7 +397,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
      */
     public function testFirstDayOfMonthRecoversMissingDaysOfPreviousMonthTail(): void
     {
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $this->db->method('fetchOne')->willReturnCallback($this->dbFetchOneCallback(
             ['company-a:conn-a' => 'success'],
             [],
@@ -422,7 +422,7 @@ final class WbFinancialReportsOrchestrateCommandTest extends TestCase
 
     public function testFirstDayOfMonthQueriesPreviousMonthTailInsteadOfEmptyMonthRange(): void
     {
-        $this->connections->method('execute')->willReturn([$this->conn('conn-a', 'company-a')]);
+        $this->connections->method('executeSyncable')->willReturn([$this->conn('conn-a', 'company-a')]);
         $queriedRanges = [];
         $this->db->method('fetchOne')->willReturnCallback(static function (string $sql, array $params = []) use (&$queriedRanges): mixed {
             if (isset($params['fromDate'], $params['toDate'])) {

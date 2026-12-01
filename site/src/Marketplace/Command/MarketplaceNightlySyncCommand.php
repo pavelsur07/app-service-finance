@@ -48,7 +48,7 @@ final class MarketplaceNightlySyncCommand extends Command
     {
         $io = new SymfonyStyle($input, $output);
 
-        $connections = $this->connectionsQuery->execute();
+        $connections = $this->connectionsQuery->executeSyncable();
 
         if (empty($connections)) {
             $io->info('Нет активных WB-подключений для синхронизации.');

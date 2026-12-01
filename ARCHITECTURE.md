@@ -1436,7 +1436,7 @@ CSRF для repair привязан к active company: `ozon_pl_mapping_repair_<
 | `lastSyncAt` | `?DateTimeImmutable` | — |
 | `lastSuccessfulSyncAt` | `?DateTimeImmutable` | — |
 | `lastSyncError` | `?string` | Текст последней ошибки синхронизации; перезаписывается любой следующей ошибкой |
-| `authStatus` | `MarketplaceConnectionAuthStatus` | `OK` / `FAILED`. Ставит конвейер загрузки, а не Владелец: маркетплейс отзывает ключ молча. `FAILED` означает «ключ не принимается» и останавливает выборку крона |
+| `authStatus` | `MarketplaceConnectionAuthStatus` | `OK` / `FAILED`. Ставит конвейер загрузки, а не Владелец: маркетплейс отзывает ключ молча. `FAILED` означает «ключ не принимается» и останавливает выборку крона: `ActiveSellerConnectionsQuery::executeSyncable()`, для финотчёта WB — `ActiveWbConnectionsQuery::executeSyncable()` (планировщик, `wb-financial-reports:orchestrate`, ночной sync); `execute()` отдаёт и `FAILED` — для диагностики |
 | `authFailedAt` | `?DateTimeImmutable` | Момент ПЕРВОГО отказа в текущей серии — дата, с которой данные перестали грузиться |
 | `authFailureCount` | `int` | Отказов аутентификации подряд; успех обнуляет. Порог перехода в `FAILED` — `RecordConnectionAuthResultAction::AUTH_FAILURE_THRESHOLD` (3) |
 | `settings` | `?array` | JSON с дополнительными настройками (напр. `project_direction_id`) |
@@ -6233,6 +6233,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.276 | 2026-12-01 | Marketplace: финотчёт WB не ставит дни в очередь для подключений с `authStatus = FAILED` (`ActiveWbConnectionsQuery::executeSyncable()`), `SyncWbFinancialReportDayHandler` пропускает уже поставленные сообщения таких подключений без запроса к API |
 | 2.275 | 2026-12-01 | MarketplaceSalesPlan: «По месяцу-основе» в боковой панели «План» (`?edit=…&base=`, `SalesPlanBaseMonth`, `SalesPlanBaseSuggestion`) — только для одного листинга, без записи; «Сохранить дни» отказывает при изменённых продажах месяца (`wasQty`); Stage 7 |
 | 2.274 | 2026-11-30 | MarketplaceSalesPlan: шапки «РнП» и «План» как в «Экономике SKU»; боковая панель дней строки «План» (`?edit=`), `POST /marketplace/sales-plan/plan/days`, `SalesPlanFactFilter::$listingId` |
 | 2.273 | 2026-11-30 | MarketplaceOrders: перевод заказов Ozon принимает живую форму фактов — цену `{amount, currency}`, у FBS без `created_at` день заказа — день периода (`source-fact-envelope` v1.7.1) |

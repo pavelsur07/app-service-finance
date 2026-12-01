@@ -97,7 +97,7 @@ final class WbFinancialReportsOrchestrateCommand extends Command
             $hasRecoveryWindow = $recoveryFrom <= $yesterday;
             $historicalTo = $hasRecoveryWindow ? $recoveryFrom->modify('-1 day') : $yesterday;
 
-            foreach ($this->activeWbConnectionsQuery->execute($companyId, $connectionId) as $activeConnection) {
+            foreach ($this->activeWbConnectionsQuery->executeSyncable($companyId, $connectionId) as $activeConnection) {
                 $connectionIdValue = (string) $activeConnection['connection_id'];
                 $companyIdValue = (string) $activeConnection['company_id'];
                 $action = 'skipped';
