@@ -23,7 +23,8 @@ use Symfony\Component\Clock\ClockInterface;
 
 /**
  * Отчёт «РнП»: план (`msp_plan_day`) и факт по дню заказа (когорты `MarketplaceOrders`). Строка факта
- * находит листинг по SKU и размеру; не нашла — «Без листинга» канала, кроме фильтра по поиску и тегам.
+ * находит листинг по SKU и размеру; не нашла — «Без листинга» канала, кроме фильтра по поиску и тегам; при
+ * фильтре по SKU — только строки выбранных SKU (размер, которого нет среди листингов карточки).
  * Себестоимость факта — продано × цена листинга на день заказа. Итог = сумма строк любого вида.
  */
 final readonly class SalesPlanFactBuilder
@@ -45,6 +46,7 @@ final readonly class SalesPlanFactBuilder
         $from = $filter->from->format('Y-m-d');
         $to = $filter->to->format('Y-m-d');
         $narrowed = '' !== $filter->search || [] !== $filter->tagIds || null !== $filter->listingId;
+        $chosenSkus = [] === $filter->skus ? null : array_fill_keys($filter->skus, true);
 
         $cohorts = $this->orders->cohortRows($companyId, $filter->from, $filter->to, $filter->channel);
         $listingOf = $this->listingsOf($companyId, $cohorts);
@@ -59,7 +61,10 @@ final readonly class SalesPlanFactBuilder
         $withoutCost = $withoutCostDays = [];
         foreach ($cohorts as $i => $row) {
             $listingId = $listingOf[$i];
-            if (null === $listingId ? $narrowed : !isset($meta[$listingId])) {
+            $hidden = null === $listingId
+                ? $narrowed || (null !== $chosenSkus && !isset($chosenSkus[$row->channel.':'.$row->marketplaceSku]))
+                : !isset($meta[$listingId]);
+            if ($hidden) {
                 continue;
             }
             $cost = $costs[$i] ?? null;
@@ -154,11 +159,12 @@ final readonly class SalesPlanFactBuilder
     /**
      * @param list<string> $ids
      *
-     * @return array<string, ListingMetaDTO> листинги, прошедшие фильтр канала, поиска и тегов
+     * @return array<string, ListingMetaDTO> листинги, прошедшие фильтр канала, поиска, тегов и SKU
      */
     private function allowedListings(string $companyId, SalesPlanFactFilter $filter, array $ids): array
     {
         $allowedTags = [] === $filter->tagIds ? null : array_fill_keys(array_map(strtolower(...), $this->tags->listingIdsByTags($companyId, $filter->tagIds)), true);
+        $allowedSkus = [] === $filter->skus ? null : array_fill_keys($filter->skus, true);
         $search = mb_strtolower($filter->search);
         $result = [];
         foreach (array_chunk(array_values(array_unique($ids)), 1000) as $chunk) {
@@ -167,6 +173,7 @@ final readonly class SalesPlanFactBuilder
                 if (isset(SalesPlanPageFilter::CHANNELS[$meta->marketplace])
                     && (null === $filter->channel || $meta->marketplace === $filter->channel)
                     && (null === $allowedTags || isset($allowedTags[$id]))
+                    && (null === $allowedSkus || isset($allowedSkus[$meta->marketplace.':'.$meta->sku]))
                     && (null === $filter->listingId || strtolower($filter->listingId) === $id)
                     && ('' === $search || SalesPlanPageBuilder::matches($meta, $search))) {
                     $result[$id] = $meta;

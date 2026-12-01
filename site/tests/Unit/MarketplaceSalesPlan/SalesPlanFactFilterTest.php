@@ -29,6 +29,22 @@ final class SalesPlanFactFilterTest extends TestCase
         self::assertSame(['44444444-4444-4444-4444-00000000510a'], $filter->tagIds);
     }
 
+    public function testSkusAreChannelAndMarketplaceSkuWithoutJunkAndDuplicates(): void
+    {
+        $filter = SalesPlanFactFilter::fromQuery(['skus' => ['wildberries:2002', ' ozon:1001 ', 'ozon:1001', 'yandex:5', 'ozon:', '2002', ['ozon:7'], 'ozon:a b', 'ozon:'.str_repeat('9', 101), 'wildberries:'.str_repeat('7', 100)]], new \DateTimeImmutable('2026-11-30'));
+
+        self::assertSame(['wildberries:2002', 'ozon:1001', 'wildberries:'.str_repeat('7', 100)], $filter->skus, 'SKU — до 100 символов, как marketplace_sku');
+        self::assertSame($filter->skus, $filter->toQuery()['skus'], 'выбор переживает ссылки сортировки, страниц и периода');
+        self::assertArrayNotHasKey('skus', SalesPlanFactFilter::fromQuery(['skus' => 'ozon:1001'], new \DateTimeImmutable('2026-11-30'))->toQuery(), 'не список — фильтра нет');
+    }
+
+    public function testSkusAreCappedAtMaximum(): void
+    {
+        $skus = array_map(static fn (int $i): string => 'ozon:'.$i, range(1, SalesPlanFactFilter::MAX_SKUS + 10));
+
+        self::assertCount(SalesPlanFactFilter::MAX_SKUS, SalesPlanFactFilter::fromQuery(['skus' => $skus], new \DateTimeImmutable('2026-11-30'))->skus);
+    }
+
     public function testUnknownSortFallsBackToDefault(): void
     {
         $filter = SalesPlanFactFilter::fromQuery(['sort' => 'drop table', 'dir' => 'sideways'], new \DateTimeImmutable('2026-11-30'));

@@ -53,6 +53,7 @@ final class SalesPlanReportController extends AbstractController
             'rows' => [],
             'pager' => null,
             'tags' => $this->pages->tags($companyId),
+            'skuOptions' => [],
             'error' => null,
         ];
 
@@ -70,6 +71,7 @@ final class SalesPlanReportController extends AbstractController
         }
 
         $view['filter'] = $filter;
+        $view['skuOptions'] = $this->pages->skuOptions($companyId, $filter);
         $view['report'] = $report;
         $view['rows'] = $report->rows;
         if ('listings' === $filter->view) {

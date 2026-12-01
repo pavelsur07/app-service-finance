@@ -8,18 +8,21 @@ use App\MarketplaceSalesPlan\Exception\InvalidSalesPlanException;
 
 /**
  * Фильтр вкладки «РнП»: период (по умолчанию текущий месяц, не больше 366 дней), шаг «Динамики» (день,
- * ISO-неделя, месяц), вид, маркетплейс, поиск, теги, сортировка вида «Товары»; `listingId` — один листинг
- * (дни боковой панели «План»).
+ * ISO-неделя, месяц), вид, маркетплейс, поиск, теги, SKU маркетплейса (`канал:SKU`, все размеры SKU),
+ * сортировка вида «Товары»; `listingId` — один листинг (дни боковой панели «План»).
  */
 final readonly class SalesPlanFactFilter
 {
     public const int MAX_DAYS = 366;
+    public const int MAX_SKUS = 500;
+    private const string SKU_PATTERN = '/^(ozon|wildberries):[^\s\p{Cc}]{1,100}$/u';
     public const array STEPS = ['day' => 'Дни', 'week' => 'Недели', 'month' => 'Месяцы'];
     public const array VIEWS = ['dynamics' => 'Динамика', 'listings' => 'Товары'];
     public const array SORTS = ['plan_qty', 'fact_qty', 'qty_dev', 'qty_pct', 'plan_amount', 'fact_amount', 'amount_dev', 'amount_pct', 'plan_gross', 'fact_gross', 'gross_dev'];
 
     /**
      * @param list<string> $tagIds
+     * @param list<string> $skus `канал:SKU маркетплейса`
      */
     public function __construct(
         public \DateTimeImmutable $from,
@@ -32,6 +35,7 @@ final readonly class SalesPlanFactFilter
         public string $sort = 'plan_qty',
         public string $dir = 'desc',
         public ?string $listingId = null,
+        public array $skus = [],
     ) {
     }
 
@@ -69,6 +73,7 @@ final readonly class SalesPlanFactFilter
             $plan->tagIds,
             \in_array($sort, self::SORTS, true) ? $sort : 'plan_qty',
             'asc' === ($query['dir'] ?? null) ? 'asc' : 'desc',
+            skus: self::skus($query['skus'] ?? null),
         );
     }
 
@@ -92,6 +97,7 @@ final readonly class SalesPlanFactFilter
             'channel' => $this->channel ?? '',
             'q' => $this->search,
             'tags' => $this->tagIds,
+            'skus' => $this->skus,
             'sort' => 'plan_qty' === $this->sort ? '' : $this->sort,
             'dir' => 'desc' === $this->dir ? '' : $this->dir,
         ];
@@ -110,6 +116,19 @@ final readonly class SalesPlanFactFilter
         }
 
         return $date;
+    }
+
+    /**
+     * @return list<string> `канал:SKU` без мусора и повторов, не больше {@see self::MAX_SKUS}
+     */
+    private static function skus(mixed $value): array
+    {
+        if (!\is_array($value)) {
+            return [];
+        }
+        $skus = array_map(static fn (mixed $sku): string => \is_string($sku) ? trim($sku) : '', $value);
+
+        return \array_slice(array_values(array_unique(array_filter($skus, static fn (string $sku): bool => 1 === preg_match(self::SKU_PATTERN, $sku)))), 0, self::MAX_SKUS);
     }
 
     /**

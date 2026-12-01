@@ -94,6 +94,38 @@ final class SalesPlanReportPageTest extends WebTestCaseBase
         self::assertStringContainsString('Факт Ozon есть с 15.01.2025', $crawler->filter('[data-fact-since]')->text());
     }
 
+    public function testSkuFilterNarrowsReportAndOffersOwnSkusOnly(): void
+    {
+        $client = static::createClient();
+        $this->login($client, $this->seed());
+
+        $crawler = $client->request('GET', self::URL, self::JANUARY);
+        $options = $crawler->filter('[data-sku-filter] input[name="skus[]"]')->each(static fn (Crawler $input): string => (string) $input->attr('value'));
+        sort($options);
+        self::assertSame(['ozon:5201', 'wildberries:5202'], $options, 'в списке — SKU своей компании');
+        self::assertSame('Все SKU', trim($crawler->filter('[data-sku-filter] button')->text()));
+
+        $crawler = $client->request('GET', self::URL, self::JANUARY + ['skus' => ['wildberries:5202']]);
+        self::assertResponseIsSuccessful();
+        self::assertSame(['0', '0'], [$this->total($crawler, 'plan-qty'), $this->total($crawler, 'fact-qty')], 'план и факт Ozon не попадают');
+        self::assertSame('Выбрано: 1', trim($crawler->filter('[data-sku-filter] button')->text()));
+        self::assertCount(1, $crawler->filter('[data-sku-filter] input[value="wildberries:5202"][checked]'));
+        self::assertStringContainsString('skus%5B0%5D=wildberries:5202', (string) $crawler->filter('a[href*="format=xlsx"]')->attr('href'), 'xlsx — та же выборка');
+
+        $crawler = $client->request('GET', self::URL, self::JANUARY + ['skus' => ['ozon:5201']]);
+        self::assertSame(['4', '3'], [$this->total($crawler, 'plan-qty'), $this->total($crawler, 'fact-qty')]);
+
+        $crawler = $client->request('GET', self::URL, self::JANUARY + ['view' => 'listings', 'channel' => 'ozon', 'skus' => ['ozon:404']]);
+        $options = $crawler->filter('[data-sku-filter] input[name="skus[]"]')->each(static fn (Crawler $input): string => (string) $input->attr('value'));
+        self::assertSame(['ozon:404', 'ozon:5201'], $options, 'варианты — маркетплейса фильтра; выбранный SKU без листинга остаётся');
+        self::assertCount(1, $crawler->filter('[data-sku-filter] input[value="ozon:404"][checked]'));
+        self::assertStringContainsString('skus%5B0%5D=ozon:404', (string) $crawler->filter('thead th[data-column="fact-qty"] a')->attr('href'), 'сортировка сохраняет выбор');
+
+        $crawler = $client->request('GET', self::URL, self::JANUARY + ['skus' => ['yandex:1', 'ozon:', '5201']]);
+        self::assertResponseIsSuccessful('мусор в фильтре отбрасывается');
+        self::assertSame('4', $this->total($crawler, 'plan-qty'));
+    }
+
     public function testInvalidFilterShowsMessage(): void
     {
         $client = static::createClient();
