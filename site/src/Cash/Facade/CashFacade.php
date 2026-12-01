@@ -27,11 +27,14 @@ use App\Cash\Application\DTO\PaymentIntake\McpCashDraftResult;
 use App\Cash\Application\DTO\StatementImportAccount;
 use App\Cash\Application\DTO\StatementImportSummary;
 use App\Cash\Application\DTO\StatementLinkCandidate;
+use App\Cash\Application\DTO\UpdateCashTransferCommand;
+use App\Cash\Application\DTO\UpdateCashTransferResult;
 use App\Cash\Application\Import\BankStatement\ImportBankStatementDayAction;
 use App\Cash\Application\Service\Accounts\AccountBalanceProvider;
 use App\Cash\Application\Service\Accounts\DailyBalanceRecalculator;
 use App\Cash\Application\Transfer\CashTransferLifecycleAction;
 use App\Cash\Application\Transfer\CreateCashTransferAction;
+use App\Cash\Application\Transfer\UpdateCashTransferAction;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
@@ -68,6 +71,7 @@ final readonly class CashFacade
         private CompanyFacade $companyFacade,
         private CreateCashTransferAction $createCashTransfer,
         private CashTransferLifecycleAction $cashTransferLifecycle,
+        private UpdateCashTransferAction $updateCashTransfer,
         private CashDashboardQuery $dashboardQuery,
         private AccountBalanceProvider $accountBalanceProvider,
         private MoneyFundMovementRepository $moneyFundMovementRepository,
@@ -249,6 +253,14 @@ final readonly class CashFacade
     public function createTransfer(CreateCashTransferCommand $command): CreateCashTransferResult
     {
         return ($this->createCashTransfer)($command);
+    }
+
+    /**
+     * Правка перевода на месте. Коммитит сам (UpdateCashTransferAction — точка входа).
+     */
+    public function updateTransfer(UpdateCashTransferCommand $command): UpdateCashTransferResult
+    {
+        return ($this->updateCashTransfer)($command);
     }
 
     public function deleteTransfer(

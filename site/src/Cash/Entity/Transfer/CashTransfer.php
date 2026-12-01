@@ -177,6 +177,27 @@ class CashTransfer
         return $this->updatedAt;
     }
 
+    /**
+     * Токен версии для защиты от потерянной правки: хеш редактируемого
+     * состояния пары. updatedAt для этого не годится — колонка хранит секунды,
+     * и две правки в одну секунду были бы неразличимы. Осознанное допущение:
+     * ABA (чужая правка, вернувшая прежнее состояние) конфликтом не считается —
+     * пользователь перезаписывает ровно то состояние, которое видел.
+     */
+    public function getVersionToken(): string
+    {
+        $state = [$this->effectiveRate, $this->rateBaseCurrency, $this->rateQuoteCurrency, $this->rateDate?->format('Y-m-d'), $this->rateSource];
+        foreach ([$this->sourceTransaction, $this->targetTransaction] as $leg) {
+            $state[] = (string) $leg->getMoneyAccount()->getId();
+            $state[] = $leg->getAmount();
+            $state[] = $leg->getCurrency();
+            $state[] = $leg->getOccurredAt()->format('Y-m-d');
+            $state[] = $leg->getDescription();
+        }
+
+        return hash('sha256', json_encode($state, \JSON_THROW_ON_ERROR));
+    }
+
     public function isDeleted(): bool
     {
         return null !== $this->deletedAt;
@@ -213,6 +234,44 @@ class CashTransfer
         $this->deletedAt = null;
         $this->deletedBy = null;
         $this->deleteReason = null;
+    }
+
+    /**
+     * Перепроверяет пару после правки ног и заменяет FX-метаданные.
+     *
+     * Ноги меняет вызывающий Action (это отдельные агрегаты CashTransaction);
+     * агрегат перевода повторяет проверки конструктора над их новым состоянием.
+     * updatedAt выставляется явно: правка может затронуть только ноги, и тогда
+     * PreUpdate самого перевода не сработает.
+     */
+    public function amend(
+        ?string $effectiveRate,
+        ?string $rateBaseCurrency,
+        ?string $rateQuoteCurrency,
+        ?\DateTimeImmutable $rateDate,
+        ?string $rateSource,
+    ): void {
+        if ($this->isDeleted()) {
+            throw new \DomainException('Удалённый перевод редактировать нельзя.');
+        }
+
+        $this->assertLegs($this->company, $this->sourceTransaction, $this->targetTransaction);
+        [$effectiveRate, $rateBaseCurrency, $rateQuoteCurrency] = $this->normalizeRateMetadata(
+            $this->sourceTransaction,
+            $this->targetTransaction,
+            $effectiveRate,
+            $rateBaseCurrency,
+            $rateQuoteCurrency,
+            $rateDate,
+            $rateSource,
+        );
+
+        $this->effectiveRate = $effectiveRate;
+        $this->rateBaseCurrency = $rateBaseCurrency;
+        $this->rateQuoteCurrency = $rateQuoteCurrency;
+        $this->rateDate = $rateDate;
+        $this->rateSource = $rateSource;
+        $this->updatedAt = new \DateTimeImmutable();
     }
 
     #[ORM\PreUpdate]

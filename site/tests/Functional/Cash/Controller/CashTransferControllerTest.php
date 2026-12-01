@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Functional\Cash\Controller;
 
 use App\Cash\Application\DTO\CreateCashTransferCommand;
+use App\Cash\Application\DTO\CreateCashTransferResult;
 use App\Cash\Application\Service\Category\CashflowSystemCategoryService;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Transaction\CashTransaction;
@@ -15,6 +16,7 @@ use App\Company\Entity\Company;
 use App\Company\Entity\FinancialResponsibilityCenter;
 use App\Company\Entity\FinancialResponsibilityCenterProject;
 use App\Company\Entity\ProjectDirection;
+use App\Company\Entity\User;
 use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
@@ -153,6 +155,110 @@ final class CashTransferControllerTest extends WebTestCaseBase
         $client->request('GET', '/finance/cash-transfers/'.$foreignTransfer->transferId);
 
         self::assertResponseStatusCodeSame(404);
+    }
+
+    public function testEditsTransferInPlaceFromShowPage(): void
+    {
+        $client = static::createClient();
+        [$company, $user, $rubAccount, $usdAccount] = $this->fixtures();
+        $created = $this->createTransfer($company, $rubAccount, $usdAccount, 'edit-transfer-ui');
+        self::assertInstanceOf(User::class, $user);
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $location = '/finance/cash-transfers/'.$created->transferId;
+
+        $show = $client->request('GET', $location);
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $show->filter('a[href="'.$location.'/edit"]'));
+
+        $crawler = $client->request('GET', $location.'/edit');
+        self::assertResponseIsSuccessful();
+        self::assertSame('9500.00', $crawler->filter('#cash_transfer_sourceAmount')->attr('value'));
+        self::assertSame((string) $usdAccount->getId(), $crawler->filter('#cash_transfer_targetAccount option[selected]')->attr('value'));
+        self::assertCount(1, $crawler->filter('#cash_transfer_expectedVersion'));
+        self::assertCount(0, $crawler->filter('#cash_transfer_idempotencyKey'));
+
+        $form = $crawler->selectButton('Сохранить перевод')->form();
+        $form['cash_transfer[sourceAmount]'] = '10000,00';
+        $form['cash_transfer[description]'] = 'Курс уточнён';
+        $client->submit($form);
+
+        self::assertResponseRedirects($location);
+        $client->followRedirect();
+        self::assertResponseIsSuccessful();
+        $this->em()->clear();
+        $transfer = $this->em()->getRepository(CashTransfer::class)->find($created->transferId);
+        self::assertInstanceOf(CashTransfer::class, $transfer);
+        self::assertSame($created->sourceTransactionId, (string) $transfer->getSourceTransaction()->getId());
+        self::assertSame('10000.00', $transfer->getSourceTransaction()->getAmount());
+        self::assertSame('Курс уточнён', $transfer->getTargetTransaction()->getDescription());
+        self::assertSame(0, bccomp('0.01', (string) $transfer->getEffectiveRate(), 18));
+    }
+
+    public function testEditShowsConflictForStaleVersion(): void
+    {
+        $client = static::createClient();
+        [$company, $user, $rubAccount, $usdAccount] = $this->fixtures();
+        $created = $this->createTransfer($company, $rubAccount, $usdAccount, 'edit-transfer-stale');
+        self::assertInstanceOf(User::class, $user);
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+
+        $crawler = $client->request('GET', '/finance/cash-transfers/'.$created->transferId.'/edit');
+        $form = $crawler->selectButton('Сохранить перевод')->form();
+        $form['cash_transfer[sourceAmount]'] = '9000.00';
+        $form['cash_transfer[expectedVersion]'] = 'stale';
+        $client->submit($form);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertStringContainsString('Перевод изменён другим пользователем', (string) $client->getResponse()->getContent());
+        $this->em()->clear();
+        self::assertSame('9500.00', $this->em()->getRepository(CashTransfer::class)->find($created->transferId)?->getSourceTransaction()->getAmount());
+    }
+
+    public function testEditIsUnavailableForForeignOrDeletedTransfer(): void
+    {
+        $client = static::createClient();
+        [$company, $user, $rubAccount, $usdAccount] = $this->fixtures();
+        [$foreignCompany, , $foreignSource, $foreignTarget] = $this->fixtures();
+        $foreign = $this->createTransfer($foreignCompany, $foreignSource, $foreignTarget, 'edit-transfer-foreign');
+        $deleted = $this->createTransfer($company, $rubAccount, $usdAccount, 'edit-transfer-deleted');
+        self::getContainer()->get(CashFacade::class)->deleteTransfer((string) $company->getId(), $deleted->transferId);
+        self::assertInstanceOf(User::class, $user);
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+
+        $client->request('GET', '/finance/cash-transfers/'.$foreign->transferId.'/edit');
+        self::assertResponseStatusCodeSame(404);
+
+        $client->request('GET', '/finance/cash-transfers/'.$deleted->transferId.'/edit');
+        self::assertResponseRedirects('/finance/cash-transfers/'.$deleted->transferId);
+        $show = $client->followRedirect();
+        self::assertCount(0, $show->filter('a[href$="/edit"]'));
+
+        $archived = $this->createTransfer($company, $rubAccount, $usdAccount, 'edit-transfer-archived');
+        $this->em()->clear();
+        $usd = $this->em()->find(MoneyAccount::class, $usdAccount->getId());
+        self::assertInstanceOf(MoneyAccount::class, $usd);
+        $usd->setIsActive(false);
+        $this->em()->flush();
+        $client->request('GET', '/finance/cash-transfers/'.$archived->transferId.'/edit');
+        self::assertResponseRedirects('/finance/cash-transfers/'.$archived->transferId);
+        $client->followRedirect();
+        self::assertStringContainsString('неактивен', (string) $client->getResponse()->getContent());
+    }
+
+    private function createTransfer(Company $company, MoneyAccount $source, MoneyAccount $target, string $key): CreateCashTransferResult
+    {
+        return self::getContainer()->get(CashFacade::class)->createTransfer(new CreateCashTransferCommand(
+            (string) $company->getId(),
+            (string) $source->getId(),
+            (string) $target->getId(),
+            '9500.00',
+            '100.00',
+            new \DateTimeImmutable('2026-08-09'),
+            $key,
+        ));
     }
 
     /** @return array{Company, object, MoneyAccount, MoneyAccount} */

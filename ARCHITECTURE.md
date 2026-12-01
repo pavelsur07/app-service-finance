@@ -2427,6 +2427,26 @@ manage — только владелец. Новые права автомати
   Операция повторно проверяет состояние пары и открытость периода, пишет аудит
   агрегата и обеих ног, пересчитывает оба счёта в стабильном UUID-порядке и
   инвалидирует snapshot cache один раз после commit.
+- `UpdateCashTransferAction` (`CashFacade::updateTransfer()`, коммитит сам)
+  правит перевод на месте: дату, оба счёта, обе суммы и примечание; ID агрегата
+  и ног сохраняются, split-строки `CF_TECH_OUT`/`CF_TECH_IN` переиспользуются.
+  Проверки счетов и периода — общий `CashTransferGuard` (как у create/lifecycle);
+  закрытый период проверяется по старой и по новой дате. Курс пересчитывается из
+  сумм, инварианты пары повторяет `CashTransfer::amend()`. Защита от потерянной
+  правки — `CashTransfer::getVersionToken()` (sha256 редактируемого состояния,
+  не `updated_at`: колонка хранит секунды); расхождение →
+  `CashTransferConcurrentModificationException`; ABA (чужая правка, вернувшая
+  прежнее состояние) конфликтом осознанно не считается. Повтор правки, уже
+  приведшей к запрошенному состоянию, — no-op без аудита и пересчёта. Суммы
+  проверяются калькулятором курса по сырому вводу, как при создании. Проверки
+  идут вне транзакции по перечитанной паре (отказ не закрывает EM) и
+  повторяются под блокировкой. Порядок блокировок правки: `FOR SHARE` строки
+  `companies` (держит закрытие периода до commit) → `FOR UPDATE` агрегата →
+  обеих ног по UUID; затем `refresh()` агрегата, ног, компании и выбранных
+  счетов. «Изменений нет» решается только под блокировкой. Удаление и
+  восстановление перечитывают агрегат и ноги после `FOR UPDATE`. Аудит: UPDATE агрегата (всегда) и
+  ног с диффом. Пересчёт: объединение старых и новых счетов в UUID-порядке с
+  min(старая, новая дата); snapshot cache — после commit.
 - Обычные edit/delete/restore, ручная разбивка и bulk-delete отвергают
   транзакцию, если она является ногой `cash_transfer`. Legacy-транзакции с
   `isTransfer=true`, не связанные с агрегатом, сохраняют прежнее поведение и
@@ -2437,7 +2457,12 @@ manage — только владелец. Новые права автомати
   агрегата исключает из отчёта обе ноги.
 - UI агрегата расположен под `/finance/cash-transfers`: форма разрешает только
   company-scoped активные fiat-счета, hidden UUIDv7 служит idempotency key, а
-  create/delete/restore делегируют финансовую семантику в `CashFacade`.
+  create/edit/delete/restore делегируют финансовую семантику в `CashFacade`.
+  Правка — `cash_transfer_edit` (`GET/POST /finance/cash-transfers/{id}/edit`,
+  `CashTransferEditController`): та же форма в режиме `edit` с hidden
+  `expectedVersion` вместо ключа повтора; удалённый перевод или перевод с
+  неактивным/крипто-счётом → redirect на show с flash,
+  конфликт версии и доменный отказ → 422 с ошибкой формы.
   Связанная нога ведёт на show агрегата и не предоставляет отдельные edit,
   split, delete, restore или bulk actions.
 - Read-only команда `app:cash:verify-transfers` обрабатывает детальную область
@@ -6235,6 +6260,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.280 | 2026-12-01 | Cash: правка перевода между счетами на месте — `UpdateCashTransferAction`, `CashFacade::updateTransfer()`, `CashTransfer::amend()`/`getVersionToken()`, `CashTransferGuard` |
 | 2.279 | 2026-12-01 | MarketplaceSalesPlan: фильтр «SKU» вкладки «РнП» (`SalesPlanFactFilter::$skus`, `SalesPlanSkuOption`) — несколько SKU маркетплейса со всеми размерами; «Без листинга» при нём скрыт |
 | 2.278 | 2026-12-01 | Cron / GlitchTip: scheduler без `SENTRY_DSN` (PHP — `CRON_SENTRY_DSN`), supercronic больше не шлёт общую карточку упавших кронов; ненулевой exit без `error` отправляет `ConsoleExitCodeReporter` (карточка на команду) |
 | 2.277 | 2026-12-01 | Marketplace: `SyncWbFinancialReportDayHandler` при 401 завершает сообщение без `UnrecoverableMessageHandlingException` — один `error` вместо трёх событий GlitchTip и записи в очередь `failed` |

@@ -58,6 +58,7 @@
                 <button type="submit" class="btn btn-outline-primary">Восстановить перевод</button>
             </form>
         {% else %}
+            <a href="{{ path('cash_transfer_edit', {id: transfer.id}) }}" class="btn btn-outline-primary">Редактировать</a>
             <button type="button" class="btn btn-danger"
                     data-bs-toggle="modal" data-bs-target="#cash-transfer-confirm"
                     data-confirm-action="{{ path('cash_transfer_delete', {id: transfer.id}) }}"
