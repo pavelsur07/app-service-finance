@@ -2,12 +2,18 @@
    показывает .offcanvas.show сам. Одна форма на две кнопки: «Разложить по дням» — formaction заполнения месяца
    (тот же CSRF), «Сохранить дни» — дни по одному; чек и себестоимость — общие поля месяца. Подвал стоит в
    разметке первым (order-last), чтобы Enter в поле дня сохранял дни, а не раскладывал месяц заново.
-   was[день], wasCheck, wasCost — показанный план: сохраняются только изменённые дни, чужая правка не затирается.
+   was[день], wasQty, wasCheck, wasCost — показанный план: сохраняются только изменённые дни, чужая правка не
+   затирается; изменённые продажи месяца «Сохранить дни» не пишет (отказ — их раскладывает «Разложить по дням»).
+   «По месяцу-основе» — отдельная GET-форма (#msp-panel-base, поля привязаны атрибутом form): «Подставить» кладёт
+   в поля месяца факт месяца-основы (base), ничего не записывая; записывает «Разложить по дням». 0 шт не
+   подставляется — раскладка нулём убрала бы план. Текст .alert — внутри <div>: Tabler делает .alert flex-контейнером.
    Без права записи — те же дни текстом, без формы.
-   Параметры: row (SalesPlanPageRow), days (list<SalesPlanFactRow> по дням месяца), filter, can_write. #}
+   Параметры: row (SalesPlanPageRow), days (list<SalesPlanFactRow> по дням месяца), bases (ГГГГ-ММ → подпись),
+   base (?SalesPlanBaseSuggestion), filter, page, can_write. #}
 {% import 'marketplace_sales_plan/_macros.html.twig' as ui %}
 {% set channels = constant('App\\MarketplaceSalesPlan\\Application\\DTO\\SalesPlanPageFilter::CHANNELS') %}
 {% set title = (row.supplierSku ?? row.sku) ~ (row.size ? ' · ' ~ row.size : '') %}
+{% set prefill = base and base.qty > 0 ? base : null %}
 <div class="offcanvas offcanvas-end vf-ops-filters show" tabindex="-1" id="msp-plan-panel" aria-labelledby="msp-plan-panel-title" data-plan-panel>
     <div class="offcanvas-header">
         <h2 class="offcanvas-title text-truncate" id="msp-plan-panel-title" title="{{ title }}">{{ title }}</h2>
@@ -15,17 +21,19 @@
     </div>
     <div class="offcanvas-body">
         {% if can_write %}
+            <form id="msp-panel-base" method="get" action="{{ path('marketplace_sales_plan_plan') }}">
+                {{ ui.hidden_query(filter.toQuery) }}
+                <input type="hidden" name="edit" value="{{ row.listingId }}">
+                {% if page > 1 %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
+            </form>
             <form method="post" action="{{ path('marketplace_sales_plan_days') }}" class="d-flex flex-column h-100">
                 <input type="hidden" name="_token" value="{{ csrf_token(constant('App\\MarketplaceSalesPlan\\Controller\\SalesPlanFillController::CSRF_ID')) }}">
                 <input type="hidden" name="listingId" value="{{ row.listingId }}">
                 <input type="hidden" name="listingIds[]" value="{{ row.listingId }}">
+                <input type="hidden" name="wasQty" value="{{ row.plan.qty }}">
                 <input type="hidden" name="wasCheck" value="{{ row.plan.averageCheckMinor|vf_minor }}">
                 <input type="hidden" name="wasCost" value="{{ row.plan.unitCostMinor|vf_minor }}">
-                {% for key, value in filter.toQuery %}
-                    {% for item in value is iterable ? value : [value] %}
-                        <input type="hidden" name="{{ key }}{{ value is iterable ? '[]' }}" value="{{ item }}">
-                    {% endfor %}
-                {% endfor %}
+                {{ ui.hidden_query(filter.toQuery) }}
                 <div class="vf-ops-filters__footer order-last">
                     <button type="button" class="btn" data-bs-dismiss="offcanvas">Отмена</button>
                     <button type="submit" class="btn btn-primary">Сохранить дни</button>
@@ -42,21 +50,52 @@
             <section class="vf-ops-filters__section" aria-labelledby="msp-panel-month">
                 <div class="vf-ops-label" id="msp-panel-month">Месяц целиком</div>
                 {% if can_write %}
+                    <div class="d-flex gap-2 align-items-end">
+                        <div class="flex-fill">
+                            <label class="form-label" for="msp-panel-base-month">По месяцу-основе</label>
+                            <select class="form-select" id="msp-panel-base-month" name="base" form="msp-panel-base">
+                                {% for value, label in bases %}
+                                    <option value="{{ value }}"{{ base and base.month == value ? ' selected' }}>{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <button type="submit" class="btn" form="msp-panel-base">Подставить</button>
+                    </div>
+                    {% if base %}
+                        {% if prefill %}
+                            <div class="alert alert-info mb-0" data-base-suggestion>
+                                <div>
+                                    Подставлен факт за {{ base.label }}: {{ base.qty|vf_number }} шт, ср. чек, ₽: {{ ui.money(base.checkMinor, 2) }}.
+                                    Себестоимость ед. — цена листинга на {{ filter.firstDay|date('d.m.Y') }}{% if base.unitCostMinor is null %}: цены нет, при раскладке — 0{% endif %}.
+                                    Ничего не записано: проверьте и нажмите «Разложить по дням».
+                                </div>
+                            </div>
+                        {% else %}
+                            <div class="alert alert-secondary mb-0" data-base-empty><div>За {{ base.label }} продаж нет — подставлять нечего, поля не изменены.</div></div>
+                        {% endif %}
+                        {% if base.maturing %}
+                            <div class="alert alert-warning mb-0" data-base-maturing><div>Факт за {{ base.label }} ещё дозревает: заказы последних 30 дней ещё выкупают, продажи занижены.</div></div>
+                        {% endif %}
+                        {% if base.incomplete %}
+                            <div class="alert alert-warning mb-0" data-base-incomplete><div>Факт за {{ base.label }} неполный: часть дней раньше начала данных маркетплейса или ещё не загружена.</div></div>
+                        {% endif %}
+                    {% endif %}
                     <div class="row g-3">
                         <div class="col-4">
                             <label class="form-label" for="msp-panel-qty">Продажи, шт</label>
-                            <input class="form-control vf-num" id="msp-panel-qty" type="number" name="qty" min="0" step="1" value="{{ row.plan.qty }}">
+                            <input class="form-control vf-num" id="msp-panel-qty" type="number" name="qty" min="0" step="1" value="{{ prefill ? prefill.qty : row.plan.qty }}">
                         </div>
                         <div class="col-4">
                             <label class="form-label" for="msp-panel-check">Ср. чек, ₽</label>
-                            <input class="form-control vf-num" id="msp-panel-check" name="check" inputmode="decimal" value="{{ row.plan.averageCheckMinor|vf_minor }}">
+                            <input class="form-control vf-num" id="msp-panel-check" name="check" inputmode="decimal" value="{{ (prefill ? prefill.checkMinor : row.plan.averageCheckMinor)|vf_minor }}">
                         </div>
                         <div class="col-4">
                             <label class="form-label" for="msp-panel-cost">Себест. ед., ₽</label>
-                            <input class="form-control vf-num" id="msp-panel-cost" name="cost" inputmode="decimal" value="{{ row.plan.unitCostMinor|vf_minor }}">
+                            <input class="form-control vf-num" id="msp-panel-cost" name="cost" inputmode="decimal" value="{{ (prefill ? prefill.unitCostMinor : row.plan.unitCostMinor)|vf_minor }}">
                         </div>
                     </div>
                     <div class="vf-ops-filters__hint">
+                        «Подставить» берёт продажи и чек месяца-основы, ничего не записывая.
                         «Разложить по дням» делит штуки поровну на все дни месяца, 0 — убирает товар из плана месяца; пустая
                         себестоимость при раскладке — цена листинга на 1-е число. Новый чек или себестоимость «Сохранить дни»
                         применит ко всем дням месяца, без них — только к изменённым дням.

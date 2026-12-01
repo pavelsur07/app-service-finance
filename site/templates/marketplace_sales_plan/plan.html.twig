@@ -125,7 +125,7 @@
             {% include 'marketplace_sales_plan/_modal_file.html.twig' with {filter: filter} only %}
         {% endif %}
         {% if panel %}
-            {% include 'marketplace_sales_plan/_panel_edit.html.twig' with {row: panel.row, days: panel.days, filter: filter, can_write: can_write} only %}
+            {% include 'marketplace_sales_plan/_panel_edit.html.twig' with {row: panel.row, days: panel.days, bases: panel.bases, base: panel.base, filter: filter, page: pager.currentPage, can_write: can_write} only %}
         {% endif %}
     {% endif %}
 {% endblock %}

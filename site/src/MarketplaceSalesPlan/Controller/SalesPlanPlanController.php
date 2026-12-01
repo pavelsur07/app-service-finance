@@ -8,6 +8,7 @@ use App\Company\Security\ModuleAccess;
 use App\MarketplaceSalesPlan\Application\DTO\SalesPlanFactFilter;
 use App\MarketplaceSalesPlan\Application\DTO\SalesPlanPageFilter;
 use App\MarketplaceSalesPlan\Application\DTO\SalesPlanPageRow;
+use App\MarketplaceSalesPlan\Application\Service\SalesPlanBaseMonth;
 use App\MarketplaceSalesPlan\Application\Service\SalesPlanFactBuilder;
 use App\MarketplaceSalesPlan\Application\Service\SalesPlanPageBuilder;
 use App\MarketplaceSalesPlan\Domain\SalesFigures;
@@ -25,7 +26,8 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 /**
  * Вкладка «План»: план месяца по листингам, заполнение месяца, выгрузка и загрузка файла по дням.
  * `?edit=<листинг>` открывает боковую панель строки: месяц целиком и дни с планом и фактом. Листинг ищется
- * только среди строк компании под фильтром: чужой или неизвестный — панели нет.
+ * только среди строк компании под фильтром: чужой или неизвестный — панели нет. `&base=ГГГГ-ММ` подставляет в
+ * поля месяца панели факт месяца-основы ({@see SalesPlanBaseMonth}), ничего не записывая.
  */
 #[IsGranted(ModuleAccess::MARKETPLACE_READ)]
 final class SalesPlanPlanController extends AbstractController
@@ -36,6 +38,7 @@ final class SalesPlanPlanController extends AbstractController
         private readonly ActiveCompanyService $activeCompany,
         private readonly SalesPlanPageBuilder $pages,
         private readonly SalesPlanFactBuilder $facts,
+        private readonly SalesPlanBaseMonth $baseMonth,
         private readonly ClockInterface $clock,
     ) {
     }
@@ -71,7 +74,12 @@ final class SalesPlanPlanController extends AbstractController
             foreach ('' === $edit ? [] : $rows as $row) {
                 if (strtolower($row->listingId) === $edit) {
                     $days = $this->facts->build($companyId, new SalesPlanFactFilter($filter->firstDay(), $filter->lastDay(), listingId: $row->listingId));
-                    $view['panel'] = ['row' => $row, 'days' => $days->rows];
+                    $view['panel'] = [
+                        'row' => $row,
+                        'days' => $days->rows,
+                        'bases' => $this->baseMonth->choices($filter),
+                        'base' => $this->baseMonth->suggest($companyId, $row, $filter, $request->query->getString('base')),
+                    ];
                 }
             }
         } catch (InvalidSalesPlanException $e) {

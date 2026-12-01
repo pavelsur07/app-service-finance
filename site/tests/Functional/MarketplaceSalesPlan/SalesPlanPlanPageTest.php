@@ -22,11 +22,14 @@ use App\Tests\Builders\Marketplace\MarketplaceListingBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\DomCrawler\Field\FileFormField;
 
 final class SalesPlanPlanPageTest extends WebTestCaseBase
 {
+    use ClockSensitiveTrait;
+
     private const COMPANY_ID = '11111111-1111-1111-1111-000000004101';
     private const OTHER_COMPANY_ID = '11111111-1111-1111-1111-000000004102';
     private const L_OZON = '33333333-3333-3333-3333-000000004101';
@@ -304,6 +307,76 @@ final class SalesPlanPlanPageTest extends WebTestCaseBase
         self::assertSame([9, 900_000], $this->planSums(self::L_OZON));
     }
 
+    public function testBaseMonthPrefillsPanelFromFactAndFillWritesIt(): void
+    {
+        self::mockTime(new \DateTimeImmutable('2026-12-15 12:00', new \DateTimeZone('Europe/Moscow')));
+        $client = static::createClient();
+        $this->login($client, $this->seed());
+        $this->seedFacts();
+        $this->planDay(self::COMPANY_ID, self::L_OZON, '2026-12-01', 3, 300_000, 120_000);
+
+        $panel = $client->request('GET', self::PLAN_URL, ['month' => '2026-12', 'channel' => 'ozon', 'edit' => self::L_OZON])->filter('[data-plan-panel]');
+        $options = $panel->filter('select[name="base"] option')->each(static fn (Crawler $option): string => (string) $option->attr('value'));
+        self::assertCount(12, $options);
+        self::assertSame(['2026-11', '2025-12'], [$options[0], $options[11]], '12 месяцев до месяца плана, новые первыми');
+        self::assertCount(0, $panel->filter('[data-base-suggestion]'), 'без base ничего не подставлено');
+        self::assertSame('3', $panel->filter('input[name="qty"]')->attr('value'));
+
+        $crawler = $client->submit($panel->selectButton('Подставить')->form(['base' => '2026-11']));
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('channel=ozon', (string) $client->getRequest()->getUri(), 'фильтр страницы сохраняется');
+        $panel = $crawler->filter('[data-plan-panel]');
+        self::assertSame('6', $panel->filter('input[name="qty"]')->attr('value'), 'выкуплено за ноябрь: заказанные без выкупа и чужая компания не в счёт');
+        self::assertSame('1000.50', $panel->filter('input[name="check"]')->attr('value'));
+        self::assertSame('400.00', $panel->filter('input[name="cost"]')->attr('value'), 'цена листинга на 01.12, не на 01.11');
+        self::assertSame('2026-11', $panel->filter('select[name="base"] option[selected]')->attr('value'));
+        self::assertStringContainsString('за ноябрь 2026', $panel->filter('[data-base-suggestion]')->text());
+        self::assertStringContainsString('ещё дозревает', $panel->filter('[data-base-maturing]')->text());
+        self::assertSame([3, 300_000], $this->planSums(self::L_OZON), 'подстановка ничего не пишет');
+
+        $client->submit($panel->selectButton('Сохранить дни')->form());
+        self::assertResponseRedirects();
+        self::assertStringContainsString('записывает «Разложить по дням»', $client->followRedirect()->filter('.toast.text-bg-danger')->text());
+        self::assertSame([['2026-12-01', 3, 300_000, 120_000]], $this->planDays(self::L_OZON), 'Enter / «Сохранить дни» не пишет чек основы мимо её штук');
+
+        $client->submit($panel->selectButton('Разложить по дням')->form());
+        self::assertResponseRedirects(self::PLAN_URL.'?month=2026-12&channel=ozon');
+        self::assertSame([6, 600_300], $this->planSums(self::L_OZON));
+        self::assertSame(240_000, array_sum(array_column($this->planDays(self::L_OZON), 3)));
+        self::assertSame([0, 0], $this->planSums(self::L_WB));
+    }
+
+    public function testBaseMonthClosedEmptyOrOutOfListDoesNotPrefill(): void
+    {
+        self::mockTime(new \DateTimeImmutable('2026-12-15 12:00', new \DateTimeZone('Europe/Moscow')));
+        $client = static::createClient();
+        $this->login($client, $this->seed());
+        $this->seedFacts();
+        $this->planDay(self::COMPANY_ID, self::L_OZON, '2026-12-01', 3, 300_000, 120_000);
+        $panel = fn (array $query): Crawler => $client->request('GET', self::PLAN_URL, $query + ['month' => '2026-12', 'edit' => self::L_OZON])->filter('[data-plan-panel]');
+
+        $october = $panel(['base' => '2026-10']);
+        self::assertSame('2', $october->filter('input[name="qty"]')->attr('value'));
+        self::assertSame('900.00', $october->filter('input[name="check"]')->attr('value'));
+        self::assertCount(0, $october->filter('[data-base-maturing], [data-base-incomplete]'), 'октябрь закрыт и полон');
+
+        $september = $panel(['base' => '2026-09']);
+        self::assertStringContainsString('За сентябрь 2026 продаж нет', $september->filter('[data-base-empty]')->text());
+        self::assertCount(1, $september->filter('[data-base-incomplete]'), 'факт Ozon начинается с 01.10');
+        self::assertCount(0, $september->filter('[data-base-suggestion]'));
+        self::assertSame(['3', '1000.00', '400.00'], $september->filter('input[name="qty"], input[name="check"], input[name="cost"]')->each(static fn (Crawler $input): string => (string) $input->attr('value')), '0 шт не подставляется — в полях план месяца');
+
+        foreach (['2026-12', '2027-01', '2025-11', 'abc'] as $base) {
+            $other = $panel(['base' => $base]);
+            self::assertResponseIsSuccessful();
+            self::assertCount(1, $other, $base);
+            self::assertCount(0, $other->filter('[data-base-suggestion], [data-base-empty]'), $base);
+        }
+
+        $future = $panel(['month' => '2027-02']);
+        self::assertSame('2026-11', $future->filter('select[name="base"] option')->first()->attr('value'), 'не позже прошлого месяца');
+    }
+
     public function testReadOnlyMemberCanViewAndExportButNotWrite(): void
     {
         $client = static::createClient();
@@ -325,6 +398,8 @@ final class SalesPlanPlanPageTest extends WebTestCaseBase
         $crawler = $client->request('GET', self::PLAN_URL, ['month' => '2026-12', 'edit' => self::L_OZON]);
         self::assertCount(1, $crawler->filter('[data-plan-panel]'), 'дни видны и без права записи');
         self::assertCount(0, $crawler->filter('[data-plan-panel] form, [data-plan-panel] input'), '…но только для чтения');
+        $crawler = $client->request('GET', self::PLAN_URL, ['month' => '2026-12', 'edit' => self::L_OZON, 'base' => '2026-11']);
+        self::assertCount(0, $crawler->filter('[data-plan-panel] select, [data-base-suggestion], [data-base-empty]'), 'подстановка — только с правом записи');
         $client->request('GET', '/marketplace/sales-plan/plan/file');
         self::assertResponseIsSuccessful();
 
@@ -360,6 +435,37 @@ final class SalesPlanPlanPageTest extends WebTestCaseBase
         $em->clear();
 
         return $owner;
+    }
+
+    /**
+     * Факт Ozon с 01.10.2026: ноябрь — 6 шт выкуплено на 6003,00 ₽ (и 5 шт заказаны без выкупа), октябрь — 2 шт по
+     * 900 ₽; у чужой компании тот же SKU. Цена листинга: 350 ₽ с 01.01, 400 ₽ с 01.12.
+     */
+    private function seedFacts(): void
+    {
+        $db = $this->em()->getConnection();
+        $db->executeStatement(
+            'INSERT INTO mord_day (company_id, channel, connection_ref, source, period_date, facts_revision, rules_version, row_count, control_qty, control_amount_minor, translated_at) VALUES (?, ?, ?, ?, ?, 1, ?, 0, 0, 0, NOW())',
+            [self::COMPANY_ID, 'ozon', 'oz-1', 'fbo', '2026-10-01', '1'],
+        );
+        foreach ([
+            [self::COMPANY_ID, 'P-1', '2026-11-03', 4, 400_200, 'delivered'],
+            [self::COMPANY_ID, 'P-2', '2026-11-20', 2, 200_100, 'delivered'],
+            [self::COMPANY_ID, 'P-3', '2026-11-21', 5, 500_000, 'ordered'],
+            [self::OTHER_COMPANY_ID, 'P-9', '2026-11-05', 50, 5_000_000, 'delivered'],
+            [self::COMPANY_ID, 'P-4', '2026-10-10', 2, 180_000, 'delivered'],
+        ] as [$companyId, $ref, $date, $qty, $amount, $status]) {
+            $db->executeStatement(
+                'INSERT INTO mord_line (company_id, channel, order_ref, line_key, connection_ref, source, period_date, order_date, marketplace_sku, size, quantity, amount_minor, status, raw_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [$companyId, 'ozon', $ref, 'SKU-4101', 'oz-1', 'fbo', $date, $date, 'SKU-4101', '', $qty, $amount, $status, $status],
+            );
+        }
+        foreach (['2026-01-01' => '350.00', '2026-12-01' => '400.00'] as $from => $price) {
+            $db->insert('marketplace_inventory_cost_prices', [
+                'id' => Uuid::uuid7()->toString(), 'company_id' => self::COMPANY_ID, 'listing_id' => self::L_OZON,
+                'effective_from' => $from, 'price_amount' => $price, 'price_currency' => 'RUB', 'created_at' => '2026-11-30 10:00:00',
+            ]);
+        }
     }
 
     private function upload(KernelBrowser $client, string $file): Crawler
