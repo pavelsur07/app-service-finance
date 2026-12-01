@@ -8,7 +8,8 @@ use App\Analytics\Infrastructure\Cache\SnapshotCacheInvalidator;
 use App\Cash\Application\DTO\CashTransactionDTO;
 use App\Cash\Application\DTO\CashTransactionSplitsInput;
 use App\Cash\Application\DTO\CreateCashTransferCommand;
-use App\Cash\Application\Service\Category\CashflowSystemCategoryService;
+use App\Cash\Application\DTO\CreateCashTransferResult;
+use App\Cash\Application\DTO\UpdateCashTransferCommand;
 use App\Cash\Application\Service\Transaction\CashTransactionService;
 use App\Cash\Application\Transaction\BulkDeleteCashTransactionsAction;
 use App\Cash\Application\Transaction\DeleteCashTransactionAction;
@@ -21,6 +22,8 @@ use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transfer\CashTransfer;
 use App\Cash\Enum\Accounts\MoneyAccountType;
 use App\Cash\Enum\Transaction\CashDirection;
+use App\Cash\Exception\CashTransferConcurrentModificationException;
+use App\Cash\Exception\FinancePeriodLockedException;
 use App\Cash\Exception\OpeningBalanceDateInFutureException;
 use App\Cash\Facade\CashFacade;
 use App\Cash\Repository\Accounts\MoneyAccountDailyBalanceRepository;
@@ -29,21 +32,19 @@ use App\Cash\Repository\Transaction\CashflowCategoryRepository;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Cash\Repository\Transfer\CashTransferRepository;
 use App\Company\Entity\Company;
-use App\Company\Entity\FinancialResponsibilityCenter;
-use App\Company\Entity\FinancialResponsibilityCenterProject;
-use App\Company\Entity\ProjectDirection;
 use App\Report\Cashflow\CashflowReportBuilder;
 use App\Report\Cashflow\CashflowReportParams;
 use App\Shared\Entity\AuditLog;
 use App\Shared\Enum\AuditLogAction;
-use App\Tests\Builders\Company\CompanyBuilder;
-use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
+use Doctrine\DBAL\ArrayParameterType;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
 final class CreateCashTransferActionTest extends IntegrationTestCase
 {
+    use CashTransferFixtures;
+
     private CashFacade $cashFacade;
     private CashTransferRepository $transferRepository;
     private CashTransactionRepository $transactionRepository;
@@ -507,6 +508,243 @@ final class CreateCashTransferActionTest extends IntegrationTestCase
         ));
     }
 
+    public function testUpdatesTransferInPlaceAndRecalculatesOldAndNewAccounts(): void
+    {
+        [$company, $sourceAccount, $targetAccount] = $this->fixture('RUB', 'RUB');
+        $newTargetAccount = $this->extraAccount($company, 'RUB');
+        $oldDate = new \DateTimeImmutable('2026-08-09');
+        $newDate = new \DateTimeImmutable('2026-08-08');
+        $created = $this->createTransfer($company, $sourceAccount, $targetAccount, '100.00', '100.00', $oldDate, 'update-in-place');
+        $transfer = $this->transferRepository->find($created->transferId);
+        self::assertNotNull($transfer);
+        $actorUserId = '33333333-3333-3333-3333-333333333333';
+        $cacheInvalidator = self::getContainer()->get(SnapshotCacheInvalidator::class);
+        $versionBefore = $cacheInvalidator->resolveVersionForCompany($company);
+        $transactionRowsBefore = $this->countTransactionRows($company);
+
+        $result = $this->cashFacade->updateTransfer(new UpdateCashTransferCommand(
+            companyId: (string) $company->getId(),
+            transferId: $created->transferId,
+            sourceAccountId: (string) $sourceAccount->getId(),
+            targetAccountId: (string) $newTargetAccount->getId(),
+            sourceAmount: '150,00',
+            targetAmount: '150.00',
+            occurredAt: $newDate,
+            expectedVersion: $transfer->getVersionToken(),
+            description: 'Исправленный перевод',
+            actorUserId: $actorUserId,
+        ));
+
+        self::assertTrue($result->changed);
+        self::assertSame($created->transferId, $result->transferId);
+        $this->em->clear();
+        $transfer = $this->transferRepository->find($created->transferId);
+        self::assertNotNull($transfer);
+        $source = $transfer->getSourceTransaction();
+        $target = $transfer->getTargetTransaction();
+        self::assertSame($created->sourceTransactionId, (string) $source->getId());
+        self::assertSame($created->targetTransactionId, (string) $target->getId());
+        self::assertSame((string) $newTargetAccount->getId(), (string) $target->getMoneyAccount()->getId());
+        self::assertSame('150.00', $source->getAmount());
+        self::assertSame('150.00', $target->getAmount());
+        self::assertSame('2026-08-08', $source->getOccurredAt()->format('Y-m-d'));
+        self::assertSame('2026-08-08', $target->getOccurredAt()->format('Y-m-d'));
+        self::assertSame('Исправленный перевод', $source->getDescription());
+        self::assertSame('Исправленный перевод', $target->getDescription());
+        self::assertCount(1, $source->getSplits());
+        self::assertCount(1, $target->getSplits());
+        self::assertSame('150.00', $source->getSplitsTotal());
+        self::assertSame(CashflowCategory::CODE_TECHNICAL_OUT, $source->getSingleSplitCategory()?->getSystemCode());
+        self::assertSame(CashflowCategory::CODE_TECHNICAL_IN, $target->getSingleSplitCategory()?->getSystemCode());
+        self::assertNull($transfer->getEffectiveRate());
+        self::assertSame($transactionRowsBefore, $this->countTransactionRows($company));
+        $this->assertClosingBalance($company, $sourceAccount, $newDate, '-150.00');
+        $this->assertClosingBalance($company, $targetAccount, $oldDate, '0.00');
+        $this->assertClosingBalance($company, $newTargetAccount, $oldDate, '150.00');
+        self::assertSame($versionBefore + 1, $cacheInvalidator->resolveVersionForCompany($company));
+        $this->assertLifecycleAudit($created->transferId, CashTransfer::class, AuditLogAction::UPDATE, $actorUserId);
+        $this->assertLifecycleAudit($created->sourceTransactionId, CashTransaction::class, AuditLogAction::UPDATE, $actorUserId);
+        $this->assertLifecycleAudit($created->targetTransactionId, CashTransaction::class, AuditLogAction::UPDATE, $actorUserId);
+        $targetAudit = $this->em->getRepository(AuditLog::class)->findOneBy([
+            'entityClass' => CashTransaction::class,
+            'entityId' => $created->targetTransactionId,
+            'action' => AuditLogAction::UPDATE,
+        ]);
+        self::assertInstanceOf(AuditLog::class, $targetAudit);
+        self::assertSame(
+            [(string) $targetAccount->getId(), (string) $newTargetAccount->getId()],
+            $targetAudit->getDiff()['moneyAccountId'] ?? null,
+        );
+        self::assertSame(['100.00', '150.00'], $targetAudit->getDiff()['amount'] ?? null);
+    }
+
+    public function testUpdateRecalculatesCrossCurrencyRate(): void
+    {
+        [$company, $sourceAccount, $targetAccount] = $this->fixture('RUB', 'USD');
+        $date = new \DateTimeImmutable('2026-08-09');
+        $created = $this->createTransfer($company, $sourceAccount, $targetAccount, '9500.00', '100.00', $date, 'update-fx');
+
+        $this->cashFacade->updateTransfer($this->updateCommand($company, $created->transferId, $sourceAccount, $targetAccount, '10000.00', '100.00', $date));
+
+        $this->em->clear();
+        $transfer = $this->transferRepository->find($created->transferId);
+        self::assertNotNull($transfer);
+        self::assertSame(0, bccomp('0.01', (string) $transfer->getEffectiveRate(), 18));
+        self::assertSame('RUB', $transfer->getRateBaseCurrency());
+        self::assertSame('USD', $transfer->getRateQuoteCurrency());
+        self::assertSame('10000.00', $transfer->getSourceTransaction()->getSplitsTotal());
+        $this->assertClosingBalance($company, $sourceAccount, $date, '-10000.00');
+    }
+
+    public function testUpdateRejectsUnsupportedCurrencyPair(): void
+    {
+        [$company, $sourceAccount, $targetAccount] = $this->fixture('USD', 'RUB');
+        $eurAccount = $this->extraAccount($company, 'EUR');
+        $date = new \DateTimeImmutable('2026-08-09');
+        $created = $this->createTransfer($company, $sourceAccount, $targetAccount, '100.00', '9500.00', $date, 'update-pair');
+
+        try {
+            $this->cashFacade->updateTransfer($this->updateCommand($company, $created->transferId, $sourceAccount, $eurAccount, '100.00', '90.00', $date));
+            self::fail('USD→EUR must be rejected.');
+        } catch (\DomainException) {
+        }
+
+        $this->em->clear();
+        self::assertSame((string) $targetAccount->getId(), (string) $this->transferRepository->find($created->transferId)?->getTargetTransaction()->getMoneyAccount()->getId());
+    }
+
+    public function testUpdateRejectsStaleVersionWithoutChanges(): void
+    {
+        [$company, $sourceAccount, $targetAccount] = $this->fixture('RUB', 'RUB');
+        $date = new \DateTimeImmutable('2026-08-09');
+        $created = $this->createTransfer($company, $sourceAccount, $targetAccount, '100.00', '100.00', $date, 'update-stale');
+        $staleVersion = $this->transferRepository->find($created->transferId)?->getVersionToken();
+        self::assertNotNull($staleVersion);
+        $this->cashFacade->updateTransfer($this->updateCommand($company, $created->transferId, $sourceAccount, $targetAccount, '200.00', '200.00', $date));
+
+        try {
+            $this->cashFacade->updateTransfer($this->updateCommand($company, $created->transferId, $sourceAccount, $targetAccount, '300.00', '300.00', $date, $staleVersion));
+            self::fail('Stale version must be rejected.');
+        } catch (CashTransferConcurrentModificationException) {
+        }
+
+        $this->em->clear();
+        self::assertSame('200.00', $this->transferRepository->find($created->transferId)?->getSourceTransaction()->getAmount());
+    }
+
+    public function testRepeatedSameUpdateIsNoOp(): void
+    {
+        [$company, $sourceAccount, $targetAccount] = $this->fixture('RUB', 'RUB');
+        $date = new \DateTimeImmutable('2026-08-09');
+        $created = $this->createTransfer($company, $sourceAccount, $targetAccount, '100.00', '100.00', $date, 'update-repeat');
+        $command = $this->updateCommand($company, $created->transferId, $sourceAccount, $targetAccount, '120.00', '120.00', $date);
+
+        self::assertTrue($this->cashFacade->updateTransfer($command)->changed);
+        $auditRows = $this->countAuditRows($created->transferId, $created->sourceTransactionId, $created->targetTransactionId);
+        $cacheInvalidator = self::getContainer()->get(SnapshotCacheInvalidator::class);
+        $version = $cacheInvalidator->resolveVersionForCompany($company);
+
+        $repeat = $this->cashFacade->updateTransfer($command);
+
+        self::assertFalse($repeat->changed);
+        self::assertSame($created->transferId, $repeat->transferId);
+        self::assertSame($auditRows, $this->countAuditRows($created->transferId, $created->sourceTransactionId, $created->targetTransactionId));
+        self::assertSame($version, $cacheInvalidator->resolveVersionForCompany($company));
+        $this->assertClosingBalance($company, $sourceAccount, $date, '-120.00');
+    }
+
+    public function testUpdateRejectsClosedPeriodByOldOrNewDate(): void
+    {
+        [$company, $sourceAccount, $targetAccount] = $this->fixture('RUB', 'RUB');
+        $beforeLock = new \DateTimeImmutable('2026-08-09');
+        $afterLock = new \DateTimeImmutable('2026-08-12');
+        $openTransfer = $this->createTransfer($company, $sourceAccount, $targetAccount, '100.00', '100.00', $afterLock, 'update-period-new');
+        $closedTransfer = $this->createTransfer($company, $sourceAccount, $targetAccount, '100.00', '100.00', $beforeLock, 'update-period-old');
+        $company->setFinanceLockBefore(new \DateTimeImmutable('2026-08-10'));
+        $this->em->flush();
+
+        foreach ([
+            [$openTransfer->transferId, $beforeLock],
+            [$closedTransfer->transferId, $afterLock],
+        ] as [$transferId, $newDate]) {
+            try {
+                $this->cashFacade->updateTransfer($this->updateCommand($company, $transferId, $sourceAccount, $targetAccount, '100.00', '100.00', $newDate));
+                self::fail('Closed period must reject transfer update.');
+            } catch (FinancePeriodLockedException) {
+            }
+        }
+
+        $this->em->clear();
+        self::assertSame('2026-08-12', $this->transferRepository->find($openTransfer->transferId)?->getSourceTransaction()->getOccurredAt()->format('Y-m-d'));
+        self::assertSame('2026-08-09', $this->transferRepository->find($closedTransfer->transferId)?->getSourceTransaction()->getOccurredAt()->format('Y-m-d'));
+    }
+
+    public function testUpdateRejectsForeignCompanyDeletedTransferAndInactiveAccount(): void
+    {
+        [$company, $sourceAccount, $targetAccount] = $this->fixture('RUB', 'RUB');
+        [$foreignCompany] = $this->fixture('RUB', 'RUB');
+        $inactiveAccount = $this->extraAccount($company, 'RUB');
+        $inactiveAccount->setIsActive(false);
+        $this->em->flush();
+        $date = new \DateTimeImmutable('2026-08-09');
+        $created = $this->createTransfer($company, $sourceAccount, $targetAccount, '100.00', '100.00', $date, 'update-reject');
+
+        $cases = [
+            'foreign company' => fn () => $this->cashFacade->updateTransfer($this->updateCommand($foreignCompany, $created->transferId, $sourceAccount, $targetAccount, '100.00', '100.00', $date, 'any')),
+            'inactive account' => fn () => $this->cashFacade->updateTransfer($this->updateCommand($company, $created->transferId, $sourceAccount, $inactiveAccount, '100.00', '100.00', $date)),
+        ];
+        foreach ($cases as $case => $call) {
+            try {
+                $call();
+                self::fail($case.' must be rejected.');
+            } catch (\DomainException) {
+            }
+        }
+
+        $this->cashFacade->deleteTransfer((string) $company->getId(), $created->transferId);
+        try {
+            $this->cashFacade->updateTransfer($this->updateCommand($company, $created->transferId, $sourceAccount, $targetAccount, '200.00', '200.00', $date));
+            self::fail('Deleted transfer must be rejected.');
+        } catch (\DomainException $exception) {
+            self::assertSame('Удалённый перевод редактировать нельзя.', $exception->getMessage());
+        }
+
+        $this->em->clear();
+        self::assertSame('100.00', $this->transferRepository->find($created->transferId)?->getSourceTransaction()->getAmount());
+    }
+
+    public function testUpdateRollsBackWhenBalanceRecalculationFails(): void
+    {
+        [$company, $sourceAccount, $targetAccount] = $this->fixture('RUB', 'RUB');
+        $newTargetAccount = $this->extraAccount($company, 'RUB');
+        $date = new \DateTimeImmutable('2026-08-09');
+        $created = $this->createTransfer($company, $sourceAccount, $targetAccount, '100.00', '100.00', $date, 'update-rollback');
+        // Старый счёт уходит из перевода и не проходит проверку счетов, но пересчитывается.
+        $targetAccount->setOpeningBalanceDate(new \DateTimeImmutable('tomorrow'));
+        $this->em->flush();
+
+        try {
+            $this->cashFacade->updateTransfer($this->updateCommand($company, $created->transferId, $sourceAccount, $newTargetAccount, '100.00', '100.00', $date));
+            self::fail('Expected balance recalculation failure.');
+        } catch (OpeningBalanceDateInFutureException) {
+        }
+
+        $connection = $this->em->getConnection();
+        self::assertSame((string) $targetAccount->getId(), $connection->fetchOne(
+            'SELECT money_account_id FROM cash_transaction WHERE id = :id',
+            ['id' => $created->targetTransactionId],
+        ));
+        self::assertSame(0, (int) $connection->fetchOne(
+            'SELECT COUNT(*) FROM audit_log WHERE entity_id IN (:transferId, :sourceId, :targetId) AND action = :action',
+            [
+                'transferId' => $created->transferId,
+                'sourceId' => $created->sourceTransactionId,
+                'targetId' => $created->targetTransactionId,
+                'action' => AuditLogAction::UPDATE->value,
+            ],
+        ));
+    }
+
     public function testGenericTransactionMutationsRejectAggregateLeg(): void
     {
         [$company, $sourceAccount, $targetAccount] = $this->fixture('RUB', 'USD');
@@ -685,63 +923,67 @@ final class CreateCashTransferActionTest extends IntegrationTestCase
         self::assertSame($actorUserId, $audits[0]->getActorUserId());
     }
 
-    /**
-     * @return array{Company, MoneyAccount, MoneyAccount}
-     */
-    private function fixture(
-        string $sourceCurrency,
-        string $targetCurrency,
-        bool $withCategories = true,
-        MoneyAccountType $sourceType = MoneyAccountType::BANK,
-        MoneyAccountType $targetType = MoneyAccountType::BANK,
-    ): array {
-        $user = UserBuilder::aUser()
-            ->withId(Uuid::uuid4()->toString())
-            ->withEmail('transfer-'.Uuid::uuid4().'@example.test')
-            ->build();
-        $company = CompanyBuilder::aCompany()
-            ->withId(Uuid::uuid4()->toString())
-            ->withOwner($user)
-            ->withName('Transfer company '.Uuid::uuid4())
-            ->build();
-        $sourceAccount = new MoneyAccount(
-            Uuid::uuid4()->toString(),
-            $company,
-            $sourceType,
-            'Source '.$sourceCurrency.' '.Uuid::uuid4(),
-            $sourceCurrency,
-        );
-        $targetAccount = new MoneyAccount(
-            Uuid::uuid4()->toString(),
-            $company,
-            $targetType,
-            'Target '.$targetCurrency.' '.Uuid::uuid4(),
-            $targetCurrency,
-        );
-        $sourceAccount->setOpeningBalanceDate(new \DateTimeImmutable('2026-01-01'));
-        $targetAccount->setOpeningBalanceDate(new \DateTimeImmutable('2026-01-01'));
-        $project = new ProjectDirection(
-            Uuid::uuid4()->toString(),
-            $company,
-            'Общий',
-            ProjectDirection::CODE_GENERAL,
-        );
-        $center = new FinancialResponsibilityCenter(
-            (string) $company->getId(),
-            FinancialResponsibilityCenter::CODE_GENERAL,
-            FinancialResponsibilityCenter::NAME_GENERAL,
-        );
+    private function createTransfer(
+        Company $company,
+        MoneyAccount $sourceAccount,
+        MoneyAccount $targetAccount,
+        string $sourceAmount,
+        string $targetAmount,
+        \DateTimeImmutable $date,
+        string $idempotencyKey,
+    ): CreateCashTransferResult {
+        return $this->cashFacade->createTransfer(new CreateCashTransferCommand(
+            companyId: (string) $company->getId(),
+            sourceAccountId: (string) $sourceAccount->getId(),
+            targetAccountId: (string) $targetAccount->getId(),
+            sourceAmount: $sourceAmount,
+            targetAmount: $targetAmount,
+            occurredAt: $date,
+            idempotencyKey: $idempotencyKey,
+        ));
+    }
 
-        foreach ([$user, $company, $sourceAccount, $targetAccount, $project, $center] as $entity) {
-            $this->em->persist($entity);
-        }
-        $this->em->persist(new FinancialResponsibilityCenterProject((string) $company->getId(), $project, $center));
-        $this->em->flush();
-        if ($withCategories) {
-            self::getContainer()->get(CashflowSystemCategoryService::class)->ensureStructure($company);
-            $this->em->flush();
+    private function updateCommand(
+        Company $company,
+        string $transferId,
+        MoneyAccount $sourceAccount,
+        MoneyAccount $targetAccount,
+        string $sourceAmount,
+        string $targetAmount,
+        \DateTimeImmutable $date,
+        ?string $expectedVersion = null,
+    ): UpdateCashTransferCommand {
+        if (null === $expectedVersion) {
+            $this->em->clear();
+            $expectedVersion = $this->transferRepository->find($transferId)?->getVersionToken() ?? 'missing';
         }
 
-        return [$company, $sourceAccount, $targetAccount];
+        return new UpdateCashTransferCommand(
+            companyId: (string) $company->getId(),
+            transferId: $transferId,
+            sourceAccountId: (string) $sourceAccount->getId(),
+            targetAccountId: (string) $targetAccount->getId(),
+            sourceAmount: $sourceAmount,
+            targetAmount: $targetAmount,
+            occurredAt: $date,
+            expectedVersion: $expectedVersion,
+        );
+    }
+
+    private function countTransactionRows(Company $company): int
+    {
+        return (int) $this->em->getConnection()->fetchOne(
+            'SELECT COUNT(*) FROM cash_transaction WHERE company_id = :companyId',
+            ['companyId' => $company->getId()],
+        );
+    }
+
+    private function countAuditRows(string ...$entityIds): int
+    {
+        return (int) $this->em->getConnection()->fetchOne(
+            'SELECT COUNT(*) FROM audit_log WHERE entity_id IN (:ids)',
+            ['ids' => $entityIds],
+            ['ids' => ArrayParameterType::STRING],
+        );
     }
 }

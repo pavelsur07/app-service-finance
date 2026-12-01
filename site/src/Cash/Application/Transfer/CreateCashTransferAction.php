@@ -9,6 +9,7 @@ use App\Cash\Application\DTO\CreateCashTransferResult;
 use App\Cash\Application\Service\Accounts\DailyBalanceRecalculator;
 use App\Cash\Application\Service\AutoRule\AutoRuleDispatchGuard;
 use App\Cash\Application\Service\CashTransactionResponsibilityCenterResolver;
+use App\Cash\Application\Service\Transfer\CashTransferGuard;
 use App\Cash\Application\Service\Transfer\EffectiveExchangeRateCalculator;
 use App\Cash\Domain\Event\CashTransactionsChanged;
 use App\Cash\Entity\Accounts\MoneyAccount;
@@ -16,11 +17,9 @@ use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionSplit;
 use App\Cash\Entity\Transfer\CashTransfer;
-use App\Cash\Enum\Accounts\MoneyAccountType;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashflowCategoryStatus;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
-use App\Cash\Exception\FinancePeriodLockedException;
 use App\Cash\Repository\Accounts\MoneyAccountRepository;
 use App\Cash\Repository\Transaction\CashflowCategoryRepository;
 use App\Cash\Repository\Transfer\CashTransferRepository;
@@ -44,6 +43,7 @@ final readonly class CreateCashTransferAction
         private CashTransferRepository $cashTransferRepository,
         private CashTransactionResponsibilityCenterResolver $responsibilityCenterResolver,
         private EffectiveExchangeRateCalculator $rateCalculator,
+        private CashTransferGuard $guard,
         private AutoRuleDispatchGuard $autoRuleDispatchGuard,
         private DailyBalanceRecalculator $recalculator,
         private EventDispatcherInterface $eventDispatcher,
@@ -65,8 +65,8 @@ final readonly class CreateCashTransferAction
 
         $sourceAccount = $this->requireAccount($command->sourceAccountId, $command->companyId, 'Счёт списания не найден.');
         $targetAccount = $this->requireAccount($command->targetAccountId, $command->companyId, 'Счёт назначения не найден.');
-        $this->assertAccounts($sourceAccount, $targetAccount, $command->occurredAt);
-        $this->assertPeriodIsOpen($company, $command->occurredAt);
+        $this->guard->assertAccounts($sourceAccount, $targetAccount, $command->occurredAt);
+        $this->guard->assertPeriodIsOpen($company, $command->occurredAt);
 
         $sourceAmountInput = $this->normalizeAmount($command->sourceAmount);
         $targetAmountInput = $this->normalizeAmount($command->targetAmount);
@@ -205,36 +205,6 @@ final readonly class CreateCashTransferAction
 
         return $this->moneyAccountRepository->findOneByIdAndCompanyId($accountId, $companyId)
             ?? throw new \DomainException($message);
-    }
-
-    private function assertAccounts(
-        MoneyAccount $sourceAccount,
-        MoneyAccount $targetAccount,
-        \DateTimeImmutable $occurredAt,
-    ): void {
-        if ($sourceAccount->getId() === $targetAccount->getId()) {
-            throw new \DomainException('Счета перевода должны различаться.');
-        }
-
-        foreach ([$sourceAccount, $targetAccount] as $account) {
-            if (!$account->isActive()) {
-                throw new \DomainException('Переводы разрешены только между активными счетами.');
-            }
-            if (MoneyAccountType::CRYPTO_WALLET === $account->getType()) {
-                throw new \DomainException('Криптовалютные счета не поддерживаются переводами ДДС.');
-            }
-            if ($occurredAt->setTime(0, 0) < $account->getOpeningBalanceDate()->setTime(0, 0)) {
-                throw new \DomainException('Дата перевода не может быть раньше даты открытия счёта.');
-            }
-        }
-    }
-
-    private function assertPeriodIsOpen(Company $company, \DateTimeImmutable $occurredAt): void
-    {
-        $lock = $company->getFinanceLockBefore()?->setTime(0, 0);
-        if (null !== $lock && $occurredAt->setTime(0, 0) < $lock) {
-            throw new FinancePeriodLockedException(sprintf('Период закрыт. Операции с датами ранее %s запрещены.', $lock->format('d.m.Y')));
-        }
     }
 
     private function requireTechnicalCategory(Company $company, string $code): CashflowCategory

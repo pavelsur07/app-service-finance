@@ -6,10 +6,10 @@ namespace App\Cash\Application\Transfer;
 
 use App\Cash\Application\Service\Accounts\DailyBalanceRecalculator;
 use App\Cash\Application\Service\AutoRule\AutoRuleDispatchGuard;
+use App\Cash\Application\Service\Transfer\CashTransferGuard;
 use App\Cash\Domain\Event\CashTransactionsChanged;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transfer\CashTransfer;
-use App\Cash\Exception\FinancePeriodLockedException;
 use App\Cash\Repository\Transfer\CashTransferRepository;
 use App\Company\Entity\Company;
 use App\Shared\Entity\AuditLog;
@@ -23,6 +23,7 @@ final readonly class CashTransferLifecycleAction
     public function __construct(
         private CashTransferRepository $transferRepository,
         private AutoRuleDispatchGuard $autoRuleDispatchGuard,
+        private CashTransferGuard $guard,
         private DailyBalanceRecalculator $recalculator,
         private EventDispatcherInterface $eventDispatcher,
         private EntityManagerInterface $entityManager,
@@ -57,7 +58,7 @@ final readonly class CashTransferLifecycleAction
         $preflightTransfer = $this->transferRepository->findOneByIdAndCompanyId($transferId, $companyId)
             ?? throw new \DomainException('Перевод не найден.');
         $this->assertConsistentState($preflightTransfer, $delete);
-        $this->assertPeriodIsOpen(
+        $this->guard->assertPeriodIsOpen(
             $preflightTransfer->getCompany(),
             $preflightTransfer->getSourceTransaction()->getOccurredAt(),
         );
@@ -70,7 +71,7 @@ final readonly class CashTransferLifecycleAction
                     $this->assertConsistentState($transfer, $delete);
 
                     $company = $transfer->getCompany();
-                    $this->assertPeriodIsOpen($company, $transfer->getSourceTransaction()->getOccurredAt());
+                    $this->guard->assertPeriodIsOpen($company, $transfer->getSourceTransaction()->getOccurredAt());
 
                     if ($delete) {
                         $transfer->markDeleted($actorUserId, $reason);
@@ -140,14 +141,6 @@ final readonly class CashTransferLifecycleAction
         }
         if (!$delete && (!$sourceDeleted || !$targetDeleted)) {
             throw new \DomainException('Состояние ног перевода нарушено; восстановление остановлено.');
-        }
-    }
-
-    private function assertPeriodIsOpen(Company $company, \DateTimeImmutable $occurredAt): void
-    {
-        $lock = $company->getFinanceLockBefore()?->setTime(0, 0);
-        if (null !== $lock && $occurredAt->setTime(0, 0) < $lock) {
-            throw new FinancePeriodLockedException(sprintf('Период закрыт. Операции с датами ранее %s запрещены.', $lock->format('d.m.Y')));
         }
     }
 }

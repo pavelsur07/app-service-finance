@@ -2427,6 +2427,20 @@ manage — только владелец. Новые права автомати
   Операция повторно проверяет состояние пары и открытость периода, пишет аудит
   агрегата и обеих ног, пересчитывает оба счёта в стабильном UUID-порядке и
   инвалидирует snapshot cache один раз после commit.
+- `UpdateCashTransferAction` (`CashFacade::updateTransfer()`, коммитит сам)
+  правит перевод на месте: дату, оба счёта, обе суммы и примечание; ID агрегата
+  и ног сохраняются, split-строки `CF_TECH_OUT`/`CF_TECH_IN` переиспользуются.
+  Проверки счетов и периода — общий `CashTransferGuard` (как у create/lifecycle);
+  закрытый период проверяется по старой и по новой дате. Курс пересчитывается из
+  сумм, инварианты пары повторяет `CashTransfer::amend()`. Защита от потерянной
+  правки — `CashTransfer::getVersionToken()` (sha256 редактируемого состояния,
+  не `updated_at`: колонка хранит секунды); расхождение →
+  `CashTransferConcurrentModificationException`. Повтор правки, уже приведшей
+  к запрошенному состоянию, — no-op без аудита и пересчёта. Проверки идут вне
+  транзакции (отказ не закрывает EM) и повторяются под `FOR UPDATE` строки
+  агрегата с `refresh()` агрегата и ног. Аудит: UPDATE агрегата (всегда) и
+  ног с диффом. Пересчёт: объединение старых и новых счетов в UUID-порядке с
+  min(старая, новая дата); snapshot cache — после commit.
 - Обычные edit/delete/restore, ручная разбивка и bulk-delete отвергают
   транзакцию, если она является ногой `cash_transfer`. Legacy-транзакции с
   `isTransfer=true`, не связанные с агрегатом, сохраняют прежнее поведение и
@@ -6235,6 +6249,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.280 | 2026-12-01 | Cash: правка перевода между счетами на месте — `UpdateCashTransferAction`, `CashFacade::updateTransfer()`, `CashTransfer::amend()`/`getVersionToken()`, `CashTransferGuard` |
 | 2.279 | 2026-12-01 | MarketplaceSalesPlan: фильтр «SKU» вкладки «РнП» (`SalesPlanFactFilter::$skus`, `SalesPlanSkuOption`) — несколько SKU маркетплейса со всеми размерами; «Без листинга» при нём скрыт |
 | 2.278 | 2026-12-01 | Cron / GlitchTip: scheduler без `SENTRY_DSN` (PHP — `CRON_SENTRY_DSN`), supercronic больше не шлёт общую карточку упавших кронов; ненулевой exit без `error` отправляет `ConsoleExitCodeReporter` (карточка на команду) |
 | 2.277 | 2026-12-01 | Marketplace: `SyncWbFinancialReportDayHandler` при 401 завершает сообщение без `UnrecoverableMessageHandlingException` — один `error` вместо трёх событий GlitchTip и записи в очередь `failed` |
