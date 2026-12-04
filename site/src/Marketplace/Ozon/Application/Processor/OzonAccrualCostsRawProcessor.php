@@ -17,6 +17,7 @@ use App\Marketplace\Enum\StagingRecordType;
 use App\Marketplace\Infrastructure\Query\MarketplaceCostExistingExternalIdsQuery;
 use App\Marketplace\Ozon\Application\Service\OzonAccrualServiceCategoryResolver;
 use App\Marketplace\Ozon\Application\Service\OzonListingEnsureService;
+use App\Marketplace\Ozon\Domain\OzonByDaySaleBasis;
 use App\Marketplace\Ozon\MessageHandler\SyncOzonAccrualByDayHandler;
 use App\Shared\Infrastructure\Performance\PerformanceRecorder;
 use App\Shared\Infrastructure\Performance\PerformanceStage;
@@ -295,6 +296,23 @@ final class OzonAccrualCostsRawProcessor implements MarketplaceRawDocumentProces
                     'amount' => $this->money(abs((float) $commission)),
                     'operationType' => $this->operationType((float) $commission),
                     'description' => (float) $commission > 0 ? 'Возврат комиссии Ozon' : self::COMMISSION_NAME,
+                    'date' => $date,
+                    'sku' => $sku,
+                    'unknownService' => null,
+                ];
+            }
+
+            // С 01.12.2026 выручка — seller_price × qty, а Ozon платит sale_amount + bonus: разница — зачёт СПП,
+            // до 01.12 он сидел в самой комиссии (OzonByDaySaleBasis).
+            $offset = is_array($product['commission'] ?? null) ? OzonByDaySaleBasis::sppOffset($product['commission'], $product['quantity'] ?? null) : null;
+            if (null !== $offset && 0 !== bccomp($offset, '0', 2)) {
+                $entries[] = [
+                    'externalId' => sprintf('ozon-accrual-%s-spp-offset-product-%d', $accrualId, $index),
+                    'categoryCode' => self::COMMISSION_CODE,
+                    'categoryName' => self::COMMISSION_NAME,
+                    'amount' => ltrim($offset, '-'),
+                    'operationType' => $this->operationType((float) $offset),
+                    'description' => 'Зачёт СПП Ozon',
                     'date' => $date,
                     'sku' => $sku,
                     'unknownService' => null,

@@ -13,6 +13,7 @@ use App\Marketplace\Enum\MarketplaceType;
 use App\Marketplace\Enum\StagingRecordType;
 use App\Marketplace\Ozon\Application\Service\OzonAccrualRecordKey;
 use App\Marketplace\Ozon\Application\Service\OzonListingEnsureService;
+use App\Marketplace\Ozon\Domain\OzonByDaySaleBasis;
 use App\Marketplace\Repository\MarketplaceSaleRepository;
 use App\Shared\Infrastructure\Performance\PerformanceRecorder;
 use App\Shared\Infrastructure\Performance\PerformanceStage;
@@ -233,6 +234,8 @@ final class OzonAccrualSalesRawProcessor implements MarketplaceRawProcessorInter
                 continue;
             }
 
+            // С 01.12.2026 sale_amount — цена после СПП; выручка до СПП — seller_price × qty (OzonByDaySaleBasis).
+            $saleAmount = OzonByDaySaleBasis::revenue($commission, $product['quantity'] ?? null) ?? $saleAmount;
             $quantity = $this->quantity((float) $saleAmount, (float) $sellerPrice, $product['quantity'] ?? null, $accrualId);
             if (null === $quantity) {
                 continue;

@@ -139,6 +139,10 @@ by-day `commission.sale_amount` = `sale_price` + `bonus` + `coinvestment` до �
 Выручка с СПП (цена покупателя, `sale_price`) = `sale` − `spp` − `coinvestment`: `bonus` и `coinvestment`
 Ozon отдаёт положительными у продажи и отрицательными у возврата (пример: 2999 − 1818,74 − 11,69 = 1168,57),
 канон хранит их как есть. Исправлено 14.11.2026 (было «`sale` + `spp` + `coinvestment`» — неверный знак).
+С 01.12.2026 Ozon отдаёт продажу иначе: `sale_amount` = `sale_price` + `coinvestment`, `bonus` — доплата
+сверх `sale_amount`, `sale_commission` = null. Канон держит ту же раскладку: `sale` = `seller_price` × qty,
+`spp` = `sale` − `sale_amount`, зачёт СПП и `bonus` — в `commission`, формула выручки с СПП не меняется
+(`docs/tasks/ozon-byday-dec-format`).
 Отчёт о реализации Ozon (помесячно по SKU, без дат) — **месячная сверка** Σ by-day за месяц, а не
 источник СПП (октябрь: доли совпадают, разница ~3 % — база дат: доставки месяца против даты начисления,
 разобрать на этапе 4).

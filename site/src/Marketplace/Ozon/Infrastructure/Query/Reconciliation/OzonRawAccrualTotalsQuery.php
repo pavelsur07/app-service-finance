@@ -60,7 +60,17 @@ final readonly class OzonRawAccrualTotalsQuery
               AND (a.item ->> 'date') <= :to
         ),
         product_rows AS (
-            SELECT p.item AS item, ar.service_types AS service_types
+            SELECT p.item AS item, ar.service_types AS service_types,
+                   -- С 01.12.2026 (`sale_commission` = null) sale_amount — цена после СПП: выручка — seller_price × qty,
+                   -- как у процессоров (`OzonByDaySaleBasis`); NULL — строка старого формата.
+                   CASE WHEN jsonb_typeof(p.item -> 'commission' -> 'sale_commission') = 'null'
+                             AND jsonb_typeof(p.item -> 'quantity') = 'number'
+                             AND (p.item -> 'commission' -> 'seller_price' ->> 'amount') ~ :number
+                             AND (p.item -> 'commission' -> 'sale_amount' ->> 'amount') ~ :number
+                             AND (p.item -> 'commission' -> 'sale_amount' ->> 'amount')::numeric <> 0
+                        THEN SIGN((p.item -> 'commission' -> 'sale_amount' ->> 'amount')::numeric)
+                             * ROUND(ABS((p.item -> 'commission' -> 'seller_price' ->> 'amount')::numeric) * (p.item ->> 'quantity')::numeric, 2)
+                   END AS revenue_since_december
             FROM accrual_rows ar
             CROSS JOIN LATERAL jsonb_array_elements(
                 CASE WHEN jsonb_typeof(ar.item -> 'posting' -> 'products') = 'array' THEN ar.item -> 'posting' -> 'products' ELSE '[]'::jsonb END
@@ -115,8 +125,9 @@ final readonly class OzonRawAccrualTotalsQuery
                     COUNT(*)                    FILTER (WHERE t.sale_amount < 0)      AS returns_count
                 FROM (
                     SELECT
-                        CASE WHEN (pr.item -> 'commission' -> 'sale_amount' ->> 'amount') ~ :number
-                             THEN ROUND((pr.item -> 'commission' -> 'sale_amount' ->> 'amount')::numeric, 2) END AS sale_amount,
+                        COALESCE(pr.revenue_since_december,
+                            CASE WHEN (pr.item -> 'commission' -> 'sale_amount' ->> 'amount') ~ :number
+                                 THEN ROUND((pr.item -> 'commission' -> 'sale_amount' ->> 'amount')::numeric, 2) END) AS sale_amount,
                         CASE WHEN (pr.item -> 'commission' -> 'sale_price' ->> 'amount') ~ :number
                              THEN ROUND((pr.item -> 'commission' -> 'sale_price' ->> 'amount')::numeric, 2) END AS sale_price
                     FROM product_rows pr
@@ -152,6 +163,15 @@ final readonly class OzonRawAccrualTotalsQuery
                            CASE WHEN (pr.item -> 'commission' -> 'commission' ->> 'amount') ~ :number
                                 THEN ROUND((pr.item -> 'commission' -> 'commission' ->> 'amount')::numeric, 2) END AS amount
                     FROM product_rows pr
+                    UNION ALL
+                    -- зачёт СПП формата с 01.12.2026: sale_amount + bonus − выручка, у процессора — строка комиссии
+                    SELECT 'commission', NULL, NULL,
+                           ROUND((pr.item -> 'commission' -> 'sale_amount' ->> 'amount')::numeric, 2)
+                           + CASE WHEN (pr.item -> 'commission' -> 'bonus' ->> 'amount') ~ :number
+                                  THEN ROUND((pr.item -> 'commission' -> 'bonus' ->> 'amount')::numeric, 2) ELSE 0 END
+                           - pr.revenue_since_december
+                    FROM product_rows pr
+                    WHERE pr.revenue_since_december IS NOT NULL
                     UNION ALL
                     SELECT 'service', s.item ->> 'type_id', pr.service_types ->> (s.item ->> 'type_id'),
                            CASE WHEN (s.item -> 'accrued' ->> 'amount') ~ :number
