@@ -2159,7 +2159,9 @@ body {
 /* ИИ — тихий текст с точкой, не кнопка */
 .ai { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-md); white-space: nowrap; }
 .ai-dot { width: 6px; height: 6px; border-radius: var(--r-circle); }
-.ai--on { color: var(--text-strong); } .ai--on .ai-dot { background: var(--success-dot); }
+.ai--on { color: var(--text-strong); } .ai--on .ai-dot { background: var(--text-tertiary); }
+.ai--warning { color: var(--warning-text); font-weight: var(--fw-semibold); } .ai--warning .ai-dot { background: var(--warning-dot); }
+.tariff-ok { color: var(--text-strong); white-space: nowrap; }
 .ai--off { color: var(--text-muted); } .ai--off .ai-dot { background: var(--text-faint); }
 .ai--danger { color: var(--danger-text); font-weight: var(--fw-semibold); } .ai--danger .ai-dot { background: var(--danger-dot); }
 
@@ -2301,7 +2303,7 @@ body {
         <ul class="space-y-px">
           <li><a href="#" class="nav-item" aria-current="page">
             <svg aria-hidden="true" class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg>
-            <span class="flex-1 truncate">Пользователи</span><span class="nav-badge">26</span></a></li>
+            <span class="flex-1 truncate">Пользователи</span></a></li>
           <li><a href="#" class="nav-item">
             <svg aria-hidden="true" class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/></svg>
             <span class="flex-1 truncate">Кабинеты и тарифы</span></a></li>
@@ -2421,7 +2423,7 @@ body {
                   <div class="min-w-0"><button type="button" class="u-open" data-open="u1">mak91@mail.ru</button> <span class="tag-new">новый</span></div>
                 </div></td>
                 <td class="max-w-[260px] px-3"><div class="truncate font-medium">ООО «Ромашка»</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 7701234567</div></td>
-                <td class="px-3"><span class="status status--success"><span class="dot" aria-hidden="true"></span>Базовый · до 10.12.2026</span></td>
+                <td class="px-3"><span class="tariff-ok">Базовый · до 10.12.2026</span></td>
                 <td class="px-3"><span class="ai ai--off"><span class="ai-dot" aria-hidden="true"></span>Выкл</span></td>
                 <td class="px-3 ">Владелец</td>
                 <td class="px-3 text-right tabular-nums text-fg-secondary">27.11.2026</td>
@@ -2433,7 +2435,7 @@ body {
                   <div class="min-w-0"><button type="button" class="u-open" data-open="u2">irina.t@gmail.com</button></div>
                 </div></td>
                 <td class="max-w-[260px] px-3"><div class="truncate font-medium">ИП Третьякова Т. В.</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 772845190312</div></td>
-                <td class="px-3"><span class="status status--success"><span class="dot" aria-hidden="true"></span>Друг</span></td>
+                <td class="px-3"><span class="tariff-ok">Друг</span></td>
                 <td class="px-3"><span class="ai ai--on"><span class="ai-dot" aria-hidden="true"></span>Вкл</span></td>
                 <td class="px-3 ">Сотрудник</td>
                 <td class="px-3 text-right tabular-nums text-fg-secondary">26.10.2026</td>
@@ -2445,7 +2447,7 @@ body {
                   <div class="min-w-0"><button type="button" class="u-open" data-open="u3">tt.marketing@mail.ru</button></div>
                 </div></td>
                 <td class="max-w-[260px] px-3"><div class="truncate font-medium">ИП Третьякова Т. В.</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 772845190312</div></td>
-                <td class="px-3"><span class="status status--success"><span class="dot" aria-hidden="true"></span>Друг</span></td>
+                <td class="px-3"><span class="tariff-ok">Друг</span></td>
                 <td class="px-3"><span class="ai ai--on"><span class="ai-dot" aria-hidden="true"></span>Вкл</span></td>
                 <td class="px-3 ">Владелец</td>
                 <td class="px-3 text-right tabular-nums text-fg-secondary">26.10.2026</td>
@@ -2457,7 +2459,7 @@ body {
                   <div class="min-w-0"><button type="button" class="u-open" data-open="u4">kiva@loranza.ru</button></div>
                 </div></td>
                 <td class="max-w-[260px] px-3"><div class="truncate font-medium">1С:Бухобслуживание</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 5003128844</div></td>
-                <td class="px-3"><span class="status status--success"><span class="dot" aria-hidden="true"></span>Друг</span></td>
+                <td class="px-3"><span class="tariff-ok">Друг</span></td>
                 <td class="px-3"><span class="ai ai--danger"><span class="ai-dot" aria-hidden="true"></span>Лимит исчерпан</span></td>
                 <td class="px-3 ">Владелец</td>
                 <td class="px-3 text-right tabular-nums text-fg-secondary">21.10.2026</td>
@@ -2493,7 +2495,7 @@ body {
                   <div class="min-w-0"><button type="button" class="u-open" data-open="u7">olga.k@yandex.ru</button></div>
                 </div></td>
                 <td class="max-w-[260px] px-3"><div class="truncate font-medium">ООО «Ромашка»</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 7701234567</div></td>
-                <td class="px-3"><span class="status status--success"><span class="dot" aria-hidden="true"></span>Базовый · до 10.12.2026</span></td>
+                <td class="px-3"><span class="tariff-ok">Базовый · до 10.12.2026</span></td>
                 <td class="px-3"><span class="ai ai--off"><span class="ai-dot" aria-hidden="true"></span>Выкл</span></td>
                 <td class="px-3 ">Сотрудник</td>
                 <td class="px-3 text-right tabular-nums text-fg-secondary">02.10.2026</td>
@@ -2517,7 +2519,7 @@ body {
                   <div class="min-w-0"><button type="button" class="u-open" data-open="u9">info@kidsballoons.ru</button></div>
                 </div></td>
                 <td class="max-w-[260px] px-3"><div class="truncate font-medium">ООО «Шарики детям»</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 7736402218</div></td>
-                <td class="px-3"><span class="status status--success"><span class="dot" aria-hidden="true"></span>Пробный · до 05.12.2026</span></td>
+                <td class="px-3"><span class="tariff-ok">Пробный · до 05.12.2026</span></td>
                 <td class="px-3"><span class="ai ai--off"><span class="ai-dot" aria-hidden="true"></span>Выкл</span></td>
                 <td class="px-3 ">Владелец</td>
                 <td class="px-3 text-right tabular-nums text-fg-secondary">19.09.2026</td>
@@ -2529,7 +2531,7 @@ body {
                   <div class="min-w-0"><button type="button" class="u-open" data-open="u10">p.novikov@vashfindir.ru</button> <span class="tag-me">вы</span></div>
                 </div></td>
                 <td class="max-w-[260px] px-3"><div class="truncate font-medium">ООО «Ваш Финдир»</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 9704112876</div></td>
-                <td class="px-3"><span class="status status--success"><span class="dot" aria-hidden="true"></span>Друг</span></td>
+                <td class="px-3"><span class="tariff-ok">Друг</span></td>
                 <td class="px-3"><span class="ai ai--on"><span class="ai-dot" aria-hidden="true"></span>Вкл</span></td>
                 <td class="px-3 ">Администратор</td>
                 <td class="px-3 text-right tabular-nums text-fg-secondary">01.09.2026</td>
@@ -2541,7 +2543,7 @@ body {
                   <div class="min-w-0"><button type="button" class="u-open" data-open="u11">sales@mebelmarket.ru</button></div>
                 </div></td>
                 <td class="max-w-[260px] px-3"><div class="truncate font-medium">ООО «Мебель Маркет»</div><div class="mt-0.5 truncate text-sm text-fg-muted">ИНН 7814550129</div></td>
-                <td class="px-3"><span class="status status--success"><span class="dot" aria-hidden="true"></span>Базовый · до 20.01.2027</span></td>
+                <td class="px-3"><span class="tariff-ok">Базовый · до 20.01.2027</span></td>
                 <td class="px-3"><span class="ai ai--on"><span class="ai-dot" aria-hidden="true"></span>Вкл</span></td>
                 <td class="px-3 ">Владелец</td>
                 <td class="px-3 text-right tabular-nums text-fg-secondary">22.08.2026</td>
@@ -2758,7 +2760,7 @@ body {
     return '<article class="cab-card" aria-labelledby="cab-' + i + '">'
       + '<div class="cab-head"><div class="min-w-0 flex-1"><h4 class="truncate text-lg font-bold" id="cab-' + i + '">' + esc(c.n) + '</h4><div class="mono mt-0.5 text-fg-muted">ИНН ' + c.inn + '</div></div><span class="chip">' + c.m + '</span></div>'
       + '<dl>'
-      + '<div class="cab-row"><dt>Тариф</dt><dd><span class="status status--' + c.tone + '"><span class="dot"></span>' + esc(c.t[1]) + '</span></dd><dd><a class="link" href="#">Биллинг' + EXT + '</a></dd></div>'
+      + '<div class="cab-row"><dt>Тариф</dt><dd>' + (c.t[0] === 'active' ? '<span class="tariff-ok">' + esc(c.t[1]) + '</span>' : '<span class="status status--' + c.tone + '"><span class="dot"></span>' + esc(c.t[1]) + '</span>') + '</dd><dd><a class="link" href="#">Биллинг' + EXT + '</a></dd></div>'
       + '<div class="cab-row"><dt>ИИ-подсказки</dt><dd class="flex items-center gap-3"><button type="button" class="toggle" role="switch" aria-checked="' + ai + '" aria-label="ИИ-подсказки для ' + esc(c.n) + '" data-ai="' + i + '"></button>' + aiText + '</dd><dd><a class="link" href="#">Запуски и лимиты' + EXT + '</a></dd></div>'
       + '</dl>' + tWarn + warn + '</article>';
   }
