@@ -15,11 +15,17 @@ use App\Shared\Domain\ValueObject\Money;
  * уходит компонентом `ozon:unexplained` — у него нет вида, поэтому он попадает в карантин,
  * а не теряется. Проверено на проде 14.11.2026: у POSTING `total_amount` = `sale_amount` +
  * `commission` (нет — `sale_commission`) + Σ услуг; `bonus` и `coinvestment` — справочно, они уже внутри `sale_amount`.
+ *
+ * С 01.12.2026 Ozon отдаёт продажу иначе (признак — `sale_commission` = null; `docs/tasks/ozon-byday-dec-format`):
+ * `sale_amount` = `sale_price` + `coinvestment` (цена после СПП), `bonus` — доплата сверх `sale_amount`, комиссия
+ * без зачёта СПП, `total_amount` = `sale_amount` + `bonus` + `commission` + Σ услуг. Раскладка приведена к прежней,
+ * чтобы месяцы сравнивались: выручка — `seller_price` × qty, СПП справочно — её разница с `sale_amount`, зачёт СПП
+ * (`ozon:calc:spp_offset`) и `bonus` — в комиссию, где Ozon держал их до 01.12.
  */
 final class AccrualByDayTranslator
 {
     /** Меняется вместе с правилами разбора: дни с другой версией переводятся заново. */
-    public const RULES_VERSION = 'ozon-by-day-3';
+    public const RULES_VERSION = 'ozon-by-day-4';
 
     public const UNEXPLAINED = 'ozon:unexplained';
 
@@ -82,16 +88,22 @@ final class AccrualByDayTranslator
             $commission = \is_array($product['commission'] ?? null) ? $product['commission'] : [];
 
             $sale = $this->money($commission['sale_amount'] ?? null);
-            if (null !== $sale && !$sale->isZero()) {
-                $components[] = new AccrualComponent('ozon:field:sale_amount', $sale, $sourceKey, $sku, $quantity, $sale->isNegative() ? OperationKind::RETURN : OperationKind::SALE);
-            }
-            // Комиссия — поле `commission` (полная); `sale_commission` — только если его нет: у части
-            // начислений `commission` больше на разницу цены (прод 14.11, 10 из 215 тыс.), как в легаси.
-            $commissionField = null !== $this->money($commission['commission'] ?? null) ? 'commission' : 'sale_commission';
-            foreach (['bonus' => OperationKind::SPP, 'coinvestment' => OperationKind::COINVESTMENT, $commissionField => OperationKind::COMMISSION] as $field => $kind) {
-                $amount = $this->money($commission[$field] ?? null);
-                if (null !== $amount && !$amount->isZero()) {
-                    $components[] = new AccrualComponent('ozon:field:'.$field, $amount, $sourceKey, $sku, null, $kind);
+            $sellerPrice = $this->money($commission['seller_price'] ?? null);
+            if (null !== $sale && !$sale->isZero() && null !== $sellerPrice && null !== $quantity
+                && \array_key_exists('sale_commission', $commission) && null === $commission['sale_commission']) {
+                $this->postingSinceDecember($components, $sourceKey, $commission, $sale, $sellerPrice->multiply((string) $quantity), $sku, $quantity);
+            } else {
+                if (null !== $sale && !$sale->isZero()) {
+                    $components[] = new AccrualComponent('ozon:field:sale_amount', $sale, $sourceKey, $sku, $quantity, $sale->isNegative() ? OperationKind::RETURN : OperationKind::SALE);
+                }
+                // Комиссия — поле `commission` (полная); `sale_commission` — только если его нет: у части
+                // начислений `commission` больше на разницу цены (прод 14.11, 10 из 215 тыс.), как в легаси.
+                $commissionField = null !== $this->money($commission['commission'] ?? null) ? 'commission' : 'sale_commission';
+                foreach (['bonus' => OperationKind::SPP, 'coinvestment' => OperationKind::COINVESTMENT, $commissionField => OperationKind::COMMISSION] as $field => $kind) {
+                    $amount = $this->money($commission[$field] ?? null);
+                    if (null !== $amount && !$amount->isZero()) {
+                        $components[] = new AccrualComponent('ozon:field:'.$field, $amount, $sourceKey, $sku, null, $kind);
+                    }
                 }
             }
 
@@ -100,6 +112,31 @@ final class AccrualByDayTranslator
                 $this->fee($components, $sourceKey, $service, $sku);
             }
         }
+    }
+
+    /**
+     * Продажа или возврат в формате с 01.12.2026; `$gross` — `seller_price` × qty, знак как у `sale_amount`.
+     *
+     * @param list<AccrualComponent> $components
+     * @param array<mixed> $commission
+     */
+    private function postingSinceDecember(array &$components, string $sourceKey, array $commission, Money $sale, Money $gross, ?string $sku, int $quantity): void
+    {
+        // у возврата отрицательны и sale_amount, и seller_price (прод 01–03.12: 14 из 14) — знак берём от sale_amount
+        $gross = $gross->isNegative() === $sale->isNegative() ? $gross : $gross->negate();
+        $bonus = $this->money($commission['bonus'] ?? null) ?? Money::fromMinor(0, $sale->currency());
+        $add = static function (string $type, Money $amount, OperationKind $kind, ?int $qty = null) use (&$components, $sourceKey, $sku): void {
+            if (!$amount->isZero()) {
+                $components[] = new AccrualComponent($type, $amount, $sourceKey, $sku, $qty, $kind);
+            }
+        };
+
+        $add('ozon:field:seller_price', $gross, $sale->isNegative() ? OperationKind::RETURN : OperationKind::SALE, $quantity);
+        $add('ozon:calc:spp', $gross->subtract($sale), OperationKind::SPP);
+        $add('ozon:field:coinvestment', $this->money($commission['coinvestment'] ?? null) ?? Money::fromMinor(0, $sale->currency()), OperationKind::COINVESTMENT);
+        $add('ozon:field:commission', $this->money($commission['commission'] ?? null) ?? Money::fromMinor(0, $sale->currency()), OperationKind::COMMISSION);
+        $add('ozon:calc:spp_offset', $sale->subtract($gross), OperationKind::COMMISSION);
+        $add('ozon:field:bonus:payout', $bonus, OperationKind::COMMISSION);
     }
 
     /**
