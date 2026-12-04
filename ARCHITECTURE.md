@@ -651,6 +651,13 @@
   `moz_source_type`, для кода без записи применяется `OzonAccrualTypeSeed`). Существующий `pending`
   ждёт подтверждения даже при добавлении вида в коде. `ozon:unexplained` — остаток, который разбор не
   объяснил (всегда карантин). `bonus` и `coinvestment` — справочно, в итог дня не входят.
+- Формат продажи с 01.12.2026 (признак — `sale_commission` = null; `docs/tasks/ozon-byday-dec-format`):
+  `ozon:field:seller_price` (`seller_price` × qty, `sale`/`return`), `ozon:calc:spp` (= выручка −
+  `sale_amount`, `spp`), `ozon:field:coinvestment`, `ozon:field:commission`, `ozon:calc:spp_offset`
+  (`sale_amount` − выручка) и `ozon:field:bonus:payout` (доплата Ozon сверх `sale_amount`) — оба
+  `commission`, где Ozon держал зачёт СПП до 01.12. Легаси (`OzonAccrual*RawProcessor`, сверка
+  `OzonRawAccrualTotalsQuery`) берёт ту же базу через `Marketplace\Ozon\Domain\OzonByDaySaleBasis`;
+  зачёт СПП с `bonus` — строка `ozon_sale_commission` `…-spp-offset-product-N`.
 - `app:marketplace-ozon:translate` (cron `*/15`, со сдвигом 5 мин после приёма фактов; `--relink` раз
   в сутки) — точка входа и владелец транзакций: день — одна транзакция, `TranslateOzonDayAction` →
   `replaceDay` (блокировка дня — внутри) + карантин + `moz_day`. День переводится, если ревизия
@@ -6260,6 +6267,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.281 | 2026-12-04 | MarketplaceOzon / легаси Ozon by-day: формат продажи с 01.12.2026 (`sale_amount` после СПП, `bonus` сверх него) — выручка до СПП из `seller_price` × qty, зачёт СПП и `bonus` в комиссию, `RULES_VERSION` `ozon-by-day-4`, `OzonByDaySaleBasis` |
 | 2.280 | 2026-12-01 | Cash: правка перевода между счетами на месте — `UpdateCashTransferAction`, `CashFacade::updateTransfer()`, `CashTransfer::amend()`/`getVersionToken()`, `CashTransferGuard` |
 | 2.279 | 2026-12-01 | MarketplaceSalesPlan: фильтр «SKU» вкладки «РнП» (`SalesPlanFactFilter::$skus`, `SalesPlanSkuOption`) — несколько SKU маркетплейса со всеми размерами; «Без листинга» при нём скрыт |
 | 2.278 | 2026-12-01 | Cron / GlitchTip: scheduler без `SENTRY_DSN` (PHP — `CRON_SENTRY_DSN`), supercronic больше не шлёт общую карточку упавших кронов; ненулевой exit без `error` отправляет `ConsoleExitCodeReporter` (карточка на команду) |

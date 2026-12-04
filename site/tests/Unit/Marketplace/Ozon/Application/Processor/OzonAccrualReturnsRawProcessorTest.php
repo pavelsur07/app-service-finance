@@ -50,6 +50,16 @@ final class OzonAccrualReturnsRawProcessorTest extends TestCase
         self::assertSame(1, $this->persisted[0]['quantity']);
     }
 
+    /** С 01.12.2026 sale_amount — цена после СПП: возврат в той же базе, что продажа, — |seller_price × quantity|. */
+    public function testDecemberFormatRefundIsSellerPriceTimesQuantity(): void
+    {
+        $this->processor()->processBatch(self::COMPANY_ID, MarketplaceType::OZON, [json_decode((string) file_get_contents(__DIR__.'/../../../../../Fixtures/Marketplace/Ozon/accrual_by_day_december_cases.json'), true, 512, \JSON_THROW_ON_ERROR)['accruals'][1]], self::RAW_DOC_ID);
+
+        self::assertCount(1, $this->persisted);
+        self::assertSame('7000.00', $this->persisted[0]['refund']);
+        self::assertSame(1, $this->persisted[0]['quantity']);
+    }
+
     public function testQuantityIsPositiveDespiteBothValuesBeingNegative(): void
     {
         // Ловушка: у возврата отрицательны и sale_amount, и seller_price,

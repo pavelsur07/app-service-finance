@@ -87,6 +87,25 @@ final class OzonReconciliationQueriesTest extends IntegrationTestCase
         self::assertCount(6, $costs);
     }
 
+    /**
+     * С 01.12.2026 sale_amount — цена после СПП: база продавца — seller_price × qty, зачёт СПП (sale_amount + bonus −
+     * выручка) — в комиссию, как у процессоров (`OzonByDaySaleBasis`).
+     */
+    public function testDecemberFormatUsesSellerPriceBasisAndSppOffsetCommission(): void
+    {
+        $accruals = json_decode((string) file_get_contents(__DIR__.'/../../../../../../Fixtures/Marketplace/Ozon/accrual_by_day_december_cases.json'), true, 512, \JSON_THROW_ON_ERROR)['accruals'];
+        $this->seedByDayDocument($this->companyId, '2026-12-02', $accruals);
+        $day = new \DateTimeImmutable('2026-12-02');
+
+        $flows = $this->rawQuery()->flows($this->companyId, $day, $day);
+        self::assertSame([500000, 192762, 700000, 353429], [$flows->salesSellerBase->amountMinor(), $flows->salesBuyerBase->amountMinor(), $flows->returnsSellerBase->amountMinor(), $flows->returnsBuyerBase->amountMinor()]);
+
+        // комиссия 25 − 209.63, зачёт СПП 2475 − 3430.37
+        $costs = $this->rawQuery()->costsByCategory($this->companyId, $day, $day);
+        self::assertSame(-114000, $costs['ozon_sale_commission']->net->amountMinor());
+        self::assertSame(4, $costs['ozon_sale_commission']->count);
+    }
+
     public function testPresentDaysListDocumentsOfPeriodOnly(): void
     {
         $this->seedByDayDocument($this->companyId, '2026-06-11', []);

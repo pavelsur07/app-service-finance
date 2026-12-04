@@ -193,6 +193,31 @@ final class OzonAccrualCostsRawProcessorTest extends TestCase
         self::assertSame('1217.62', $storno['amount'], 'Сумма хранится положительной, знак несёт operation_type.');
     }
 
+    /**
+     * С 01.12.2026 выручка легаси — seller_price × qty, а Ozon платит sale_amount + bonus: разница (зачёт СПП) —
+     * строка комиссии, как до 01.12, когда она сидела в самой комиссии. Выручка − затраты = total_amount.
+     */
+    public function testDecemberFormatSppOffsetIsCommission(): void
+    {
+        $payload = $this->payload();
+        $payload['accruals'] = json_decode((string) file_get_contents(__DIR__.'/../../../../../Fixtures/Marketplace/Ozon/accrual_by_day_december_cases.json'), true, 512, \JSON_THROW_ON_ERROR)['accruals'];
+        $this->processorWithPayload($payload)->process(self::COMPANY_ID, self::RAW_DOC_ID);
+
+        $byId = [];
+        foreach ($this->persisted as $row) {
+            $byId[$row['externalId']] = $row;
+        }
+        $sale = $byId['ozon-accrual-71771616102-spp-offset-product-0'] ?? null;
+        $return = $byId['ozon-accrual-71771616103-spp-offset-product-0'] ?? null;
+
+        self::assertNotNull($sale);
+        self::assertNotNull($return);
+        self::assertSame(['ozon_sale_commission', '2475.00', 'charge'], [$sale['code'], $sale['amount'], $sale['operationType']]);
+        self::assertSame(['ozon_sale_commission', '3430.37', 'storno'], [$return['code'], $return['amount'], $return['operationType']]);
+        // 5000 (выручка) − 25 (комиссия) − 2475 (зачёт) − 266.9 (логистика) = 2233.1 = total_amount
+        self::assertSame('25.00', $byId['ozon-accrual-71771616102-commission-product-0']['amount']);
+    }
+
     public function testServiceCostsAreChargesByDefault(): void
     {
         $this->process();
