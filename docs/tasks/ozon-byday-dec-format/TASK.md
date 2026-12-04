@@ -43,10 +43,10 @@
 - [x] Легаси: выручка/возврат по `seller_price × qty` (продажи, возвраты),
   строка комиссии «Зачёт СПП Ozon» в затратах, та же база в сверке сырья
   `OzonRawAccrualTotalsQuery`; тесты.
-- [ ] После деплоя: переперевод дней ≥ 01.12 — сам (`RULES_VERSION` сменилась,
+- [x] После деплоя (04.12, #3192): переперевод дней ≥ 01.12 — сам (`RULES_VERSION` сменилась,
   cron `*/15`); легаси — `app:marketplace:ozon-financial-reports:sync
   --company-id=<id> --days-back=N` по кабинетам с декабрьскими днями (запускает
-  Владелец); сверка с `measurements/before.txt`.
+  Владелец); сверка с `measurements/before.txt` — сошлось.
 - Замер «до» — `measurements/before.txt` (04.12).
 
 ## 4. Чек-лист приёмки
@@ -59,6 +59,6 @@
   затраты содержат зачёт СПП; Σ выручки и комиссий = Σ (`sale_amount + bonus +
   commission`).
 - [x] Гейты: PHPStan по каталогам модулей, CS, unit.
-- [ ] Прод после деплоя: `moz_quarantine` без `ozon:unexplained` за 01.12+;
+- [x] Прод после деплоя (04.12, `measurements/after.txt`): `moz_quarantine` без `ozon:unexplained` за 01.12+;
   выручка до СПП в каноне за 01–03.12 = Σ `seller_price × qty` (b57d7682:
-  347 328 / 342 695 / 376 374 ₽ по продажам).
+  347 328 / 342 695 / 376 374 ₽ по продажам) — сошлось в каноне и легаси.
