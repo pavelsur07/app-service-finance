@@ -295,7 +295,7 @@ final class OzonAccrualSalesRawProcessorTest extends TestCase
     /** С 01.12.2026 sale_amount — цена после СПП: выручка до СПП берётся как seller_price × quantity. */
     public function testDecemberFormatRevenueIsSellerPriceTimesQuantity(): void
     {
-        $this->processor()->processBatch(self::COMPANY_ID, MarketplaceType::OZON, [json_decode((string) file_get_contents(__DIR__.'/../../../../../Fixtures/Marketplace/Ozon/accrual_by_day_december_cases.json'), true, 512, \JSON_THROW_ON_ERROR)['accruals'][0]], self::RAW_DOC_ID);
+        $this->processor()->processBatch(self::COMPANY_ID, MarketplaceType::OZON, [$this->saleRow('accrual_by_day_december_cases.json')], self::RAW_DOC_ID);
 
         self::assertCount(1, $this->persisted);
         self::assertSame('5000.00', $this->persisted[0]['totalRevenue']);
@@ -316,10 +316,10 @@ final class OzonAccrualSalesRawProcessorTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private function saleRow(): array
+    private function saleRow(string $file = 'accrual_by_day_cases.json'): array
     {
         $fixture = json_decode(
-            (string) file_get_contents(__DIR__.'/../../../../../Fixtures/Marketplace/Ozon/accrual_by_day_cases.json'),
+            (string) file_get_contents(__DIR__.'/../../../../../Fixtures/Marketplace/Ozon/'.$file),
             true,
             512,
             \JSON_THROW_ON_ERROR,

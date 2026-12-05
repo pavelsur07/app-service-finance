@@ -100,10 +100,7 @@ final class AccrualByDayTranslator
                 // начислений `commission` больше на разницу цены (прод 14.11, 10 из 215 тыс.), как в легаси.
                 $commissionField = null !== $this->money($commission['commission'] ?? null) ? 'commission' : 'sale_commission';
                 foreach (['bonus' => OperationKind::SPP, 'coinvestment' => OperationKind::COINVESTMENT, $commissionField => OperationKind::COMMISSION] as $field => $kind) {
-                    $amount = $this->money($commission[$field] ?? null);
-                    if (null !== $amount && !$amount->isZero()) {
-                        $components[] = new AccrualComponent('ozon:field:'.$field, $amount, $sourceKey, $sku, null, $kind);
-                    }
+                    $this->addNonZero($components, 'ozon:field:'.$field, $this->money($commission[$field] ?? null), $sourceKey, $sku, $kind);
                 }
             }
 
@@ -124,19 +121,23 @@ final class AccrualByDayTranslator
     {
         // у возврата отрицательны и sale_amount, и seller_price (прод 01–03.12: 14 из 14) — знак берём от sale_amount
         $gross = $gross->isNegative() === $sale->isNegative() ? $gross : $gross->negate();
-        $bonus = $this->money($commission['bonus'] ?? null) ?? Money::fromMinor(0, $sale->currency());
-        $add = static function (string $type, Money $amount, OperationKind $kind, ?int $qty = null) use (&$components, $sourceKey, $sku): void {
-            if (!$amount->isZero()) {
-                $components[] = new AccrualComponent($type, $amount, $sourceKey, $sku, $qty, $kind);
-            }
-        };
+        $kind = $sale->isNegative() ? OperationKind::RETURN : OperationKind::SALE;
+        $this->addNonZero($components, 'ozon:field:seller_price', $gross, $sourceKey, $sku, $kind, $quantity);
+        $this->addNonZero($components, 'ozon:calc:spp', $gross->subtract($sale), $sourceKey, $sku, OperationKind::SPP);
+        $this->addNonZero($components, 'ozon:field:coinvestment', $this->money($commission['coinvestment'] ?? null), $sourceKey, $sku, OperationKind::COINVESTMENT);
+        $this->addNonZero($components, 'ozon:field:commission', $this->money($commission['commission'] ?? null), $sourceKey, $sku, OperationKind::COMMISSION);
+        $this->addNonZero($components, 'ozon:calc:spp_offset', $sale->subtract($gross), $sourceKey, $sku, OperationKind::COMMISSION);
+        $this->addNonZero($components, 'ozon:field:bonus:payout', $this->money($commission['bonus'] ?? null), $sourceKey, $sku, OperationKind::COMMISSION);
+    }
 
-        $add('ozon:field:seller_price', $gross, $sale->isNegative() ? OperationKind::RETURN : OperationKind::SALE, $quantity);
-        $add('ozon:calc:spp', $gross->subtract($sale), OperationKind::SPP);
-        $add('ozon:field:coinvestment', $this->money($commission['coinvestment'] ?? null) ?? Money::fromMinor(0, $sale->currency()), OperationKind::COINVESTMENT);
-        $add('ozon:field:commission', $this->money($commission['commission'] ?? null) ?? Money::fromMinor(0, $sale->currency()), OperationKind::COMMISSION);
-        $add('ozon:calc:spp_offset', $sale->subtract($gross), OperationKind::COMMISSION);
-        $add('ozon:field:bonus:payout', $bonus, OperationKind::COMMISSION);
+    /**
+     * @param list<AccrualComponent> $components
+     */
+    private function addNonZero(array &$components, string $type, ?Money $amount, string $sourceKey, ?string $sku, OperationKind $kind, ?int $quantity = null): void
+    {
+        if (null !== $amount && !$amount->isZero()) {
+            $components[] = new AccrualComponent($type, $amount, $sourceKey, $sku, $quantity, $kind);
+        }
     }
 
     /**
