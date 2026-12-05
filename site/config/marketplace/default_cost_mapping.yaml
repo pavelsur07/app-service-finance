@@ -33,6 +33,9 @@ marketplaces:
       - cost_code: ozon_logistic_direct
         pl_code: COGS_DELIVERY
         include_in_pl: true
+      - cost_code: ozon_rfbs_client_delivery_charge
+        pl_code: COGS_DELIVERY
+        include_in_pl: true
       - cost_code: ozon_logistic_last_mile
         pl_code: COGS_DELIVERY
         include_in_pl: true
@@ -344,6 +347,9 @@ marketplaces:
         pl_code: PROMO_INTERNAL
         include_in_pl: true
       - cost_code: ozon_seller_bonus
+        pl_code: PROMO_INTERNAL
+        include_in_pl: true
+      - cost_code: ozon_customer_chat_points
         pl_code: PROMO_INTERNAL
         include_in_pl: true
       - cost_code: ozon_reviews

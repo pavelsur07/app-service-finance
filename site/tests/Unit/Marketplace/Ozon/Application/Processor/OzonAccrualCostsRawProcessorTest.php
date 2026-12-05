@@ -28,6 +28,7 @@ use App\Marketplace\Repository\MarketplaceMonthCloseRepository;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Result;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
@@ -119,6 +120,43 @@ final class OzonAccrualCostsRawProcessorTest extends TestCase
         self::assertSame('20.83', $this->find('item-fee')['amount']);
         self::assertSame('ozon_reviews', $this->find('non-item')['code']);
         self::assertSame('512.40', $this->find('non-item')['amount']);
+    }
+
+    #[DataProvider('deliveryPaymentAndChatPoints')]
+    public function testNonItemServiceGetsItsCategoryAndOperationType(
+        int $typeId,
+        string $rawAmount,
+        string $expectedCostCode,
+        string $expectedOperationType,
+        string $expectedAmount,
+    ): void {
+        $payload = $this->payload();
+        $payload['accruals'] = [[
+            'accrual_id' => 1,
+            'date' => '2026-09-09',
+            'accrued_category' => 'NON_ITEM',
+            'non_item_fee' => [
+                'type_id' => $typeId,
+                'accrued' => ['amount' => $rawAmount, 'currency' => 'RUB'],
+            ],
+        ]];
+
+        $this->processorWithPayload($payload)->process(self::COMPANY_ID, self::RAW_DOC_ID);
+
+        self::assertSame([[
+            'externalId' => sprintf('ozon-accrual-1-non-item-type-%d', $typeId),
+            'code' => $expectedCostCode,
+            'amount' => $expectedAmount,
+            'operationType' => $expectedOperationType,
+            'listingId' => null,
+        ]], $this->persisted);
+    }
+
+    /** @return iterable<string, array{int, string, string, string, string}> */
+    public static function deliveryPaymentAndChatPoints(): iterable
+    {
+        yield 'delivery paid by buyer' => [62, '199.00', 'ozon_rfbs_client_delivery_charge', 'storno', '199.00'];
+        yield 'chat points charged to seller' => [119, '-488.00', 'ozon_customer_chat_points', 'charge', '488.00'];
     }
 
     public function testCostsAlreadyOwnedByAnotherDocumentAreNotDuplicated(): void
