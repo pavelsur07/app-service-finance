@@ -199,14 +199,9 @@ final class OzonAccrualCostsRawProcessorTest extends TestCase
      */
     public function testDecemberFormatSppOffsetIsCommission(): void
     {
-        $payload = $this->payload();
-        $payload['accruals'] = json_decode((string) file_get_contents(__DIR__.'/../../../../../Fixtures/Marketplace/Ozon/accrual_by_day_december_cases.json'), true, 512, \JSON_THROW_ON_ERROR)['accruals'];
-        $this->processorWithPayload($payload)->process(self::COMPANY_ID, self::RAW_DOC_ID);
+        $this->processorWithPayload($this->payload('accrual_by_day_december_cases.json'))->process(self::COMPANY_ID, self::RAW_DOC_ID);
 
-        $byId = [];
-        foreach ($this->persisted as $row) {
-            $byId[$row['externalId']] = $row;
-        }
+        $byId = array_column($this->persisted, null, 'externalId');
         $sale = $byId['ozon-accrual-71771616102-spp-offset-product-0'] ?? null;
         $return = $byId['ozon-accrual-71771616103-spp-offset-product-0'] ?? null;
 
@@ -653,10 +648,10 @@ final class OzonAccrualCostsRawProcessorTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private function payload(): array
+    private function payload(string $file = 'accrual_by_day_cases.json'): array
     {
         $accruals = json_decode(
-            (string) file_get_contents(__DIR__.'/../../../../../Fixtures/Marketplace/Ozon/accrual_by_day_cases.json'),
+            (string) file_get_contents(__DIR__.'/../../../../../Fixtures/Marketplace/Ozon/'.$file),
             true,
             512,
             \JSON_THROW_ON_ERROR,
