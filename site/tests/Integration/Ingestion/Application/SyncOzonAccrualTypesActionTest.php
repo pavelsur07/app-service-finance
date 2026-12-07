@@ -35,8 +35,8 @@ final class SyncOzonAccrualTypesActionTest extends IntegrationTestCase
 
         $result = $this->sync($raw);
 
-        self::assertSame(129, $result->rows);
-        self::assertCount(129, $result->createdTypeIds);
+        self::assertSame(134, $result->rows);
+        self::assertCount(134, $result->createdTypeIds);
         self::assertSame([], $result->updatedTypeIds);
         self::assertFalse($result->stale);
 
@@ -45,7 +45,7 @@ final class SyncOzonAccrualTypesActionTest extends IntegrationTestCase
         self::assertSame('Доставка до места выдачи', $row['description']);
         self::assertNull($this->typeRow(127)['description']);
         self::assertSame('PenaltyFeeShipmentTimeExceeded', $this->typeRow(139)['name']);
-        self::assertSame(129, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ingest_ozon_accrual_types'));
+        self::assertSame(134, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ingest_ozon_accrual_types'));
     }
 
     public function testSameContentAgainChangesNothing(): void
@@ -56,7 +56,7 @@ final class SyncOzonAccrualTypesActionTest extends IntegrationTestCase
         $result = $this->sync($this->storeVersion($this->fixtureRows(), '2026-10-08 02:31:00', $otherCompany), $otherCompany);
 
         self::assertFalse($result->hasChanges());
-        self::assertSame(129, $result->unchanged);
+        self::assertSame(134, $result->unchanged);
     }
 
     public function testChangedDescriptionUpdatesRowButKeepsNameAndFirstSeen(): void
@@ -187,7 +187,7 @@ final class SyncOzonAccrualTypesActionTest extends IntegrationTestCase
         $result = $this->sync($this->storeVersion($this->fixtureRows(), '2026-10-08 02:30:00'), dryRun: true);
 
         self::assertTrue($result->dryRun);
-        self::assertCount(129, $result->createdTypeIds);
+        self::assertCount(134, $result->createdTypeIds);
         self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ingest_ozon_accrual_types'));
     }
 

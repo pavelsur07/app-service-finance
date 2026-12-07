@@ -55,6 +55,7 @@ final class WidgetGroupBackwardCompatTest extends TestCase
         'ozon_return_storage_pvz' => 'Услуги доставки и FBO',
         'ozon_return_storage_wh' => 'Услуги доставки и FBO',
         'ozon_crossdocking' => 'Услуги доставки и FBO',
+        'ozon_cargo_delivery_acceptance_point' => 'Услуги доставки и FBO',
         'ozon_supply_shortage' => 'Услуги доставки и FBO',
         'ozon_return_from_stock' => 'Услуги доставки и FBO',
         'ozon_return_preparation_partner' => 'Услуги доставки и FBO',
@@ -73,6 +74,10 @@ final class WidgetGroupBackwardCompatTest extends TestCase
         'ozon_fulfillment' => 'Услуги партнёров',
         'ozon_package_labor' => 'Услуги партнёров',
         'ozon_dropoff_apvz' => 'Услуги партнёров',
+        'ozon_cargo_handling_partner' => 'Услуги партнёров',
+        'ozon_courier_delivery_partner' => 'Услуги партнёров',
+        'ozon_courier_return_partner' => 'Услуги партнёров',
+        'ozon_cargo_courier_delivery_partner' => 'Услуги партнёров',
 
         // === Продвижение и реклама ===
         'ozon_cpc' => 'Продвижение и реклама',

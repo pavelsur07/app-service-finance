@@ -253,6 +253,13 @@ final readonly class OzonCostCategory
                 accrualTypeNames: ['CrossDock'],
             ),
             new self(
+                code: 'ozon_cargo_delivery_acceptance_point',
+                name: 'Доставка грузоместа до точки приёмки Ozon',
+                widgetGroup: 'Услуги доставки и FBO',
+                xlsxGroup: 'Услуги FBO',
+                accrualTypeNames: ['CrossDockDeliveryToAcceptancePoint'],
+            ),
+            new self(
                 code: 'ozon_supply_shortage',
                 name: 'Бронирование места (неполный состав) Ozon',
                 widgetGroup: 'Услуги доставки и FBO',
@@ -416,6 +423,34 @@ final readonly class OzonCostCategory
                 xlsxGroup: 'Услуги партнёров',
                 serviceNames: ['MarketplaceServiceItemRedistributionDropOffApvz'],
                 accrualTypeNames: ['Drop-Off Agent'],
+            ),
+            new self(
+                code: 'ozon_cargo_handling_partner',
+                name: 'Обработка грузоместа на точке отгрузки партнёрами Ozon',
+                widgetGroup: 'Услуги партнёров',
+                xlsxGroup: 'Услуги партнёров',
+                accrualTypeNames: ['CrossDockPartnerHandling'],
+            ),
+            new self(
+                code: 'ozon_courier_delivery_partner',
+                name: 'Доставка отправления до СЦ партнёрами Ozon',
+                widgetGroup: 'Услуги партнёров',
+                xlsxGroup: 'Услуги партнёров',
+                accrualTypeNames: ['CourierDeliveryReinvoice'],
+            ),
+            new self(
+                code: 'ozon_courier_return_partner',
+                name: 'Доставка возврата до СЦ партнёрами Ozon',
+                widgetGroup: 'Услуги партнёров',
+                xlsxGroup: 'Услуги партнёров',
+                accrualTypeNames: ['CourierDeliveryReinvoiceReturn'],
+            ),
+            new self(
+                code: 'ozon_cargo_courier_delivery_partner',
+                name: 'Доставка грузоместа до СЦ партнёрами Ozon',
+                widgetGroup: 'Услуги партнёров',
+                xlsxGroup: 'Услуги партнёров',
+                accrualTypeNames: ['CargoCourierDeliveryReinvoice'],
             ),
 
             // =================================================================

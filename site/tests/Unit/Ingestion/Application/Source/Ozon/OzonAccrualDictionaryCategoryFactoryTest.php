@@ -78,7 +78,7 @@ final class OzonAccrualDictionaryCategoryFactoryTest extends TestCase
             $codes[$category->code] = $row['name'];
         }
 
-        self::assertCount(129, $codes);
+        self::assertCount(134, $codes);
     }
 
     public function testCodeTakenByCatalogGetsTypeIdSuffix(): void

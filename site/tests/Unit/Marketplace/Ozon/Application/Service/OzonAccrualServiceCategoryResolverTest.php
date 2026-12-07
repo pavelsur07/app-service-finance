@@ -61,6 +61,12 @@ final class OzonAccrualServiceCategoryResolverTest extends TestCase
         yield 'SellerReturnPreparationByPartner' => ['136', 'SellerReturnPreparationByPartner', 'ozon_return_preparation_partner'];
         yield 'SellerReturnDelivery' => ['137', 'SellerReturnDelivery', 'ozon_return_export_delivery'];
         yield 'PenaltyFeeShipmentTimeExceeded' => ['139', 'PenaltyFeeShipmentTimeExceeded', 'ozon_shipment_time_fee'];
+        // Начисляются с 01.12.2026; статьи — решение Владельца от 07.12.2026.
+        yield 'CrossDockDeliveryToAcceptancePoint' => ['134', 'CrossDockDeliveryToAcceptancePoint', 'ozon_cargo_delivery_acceptance_point'];
+        yield 'CrossDockPartnerHandling' => ['135', 'CrossDockPartnerHandling', 'ozon_cargo_handling_partner'];
+        yield 'CourierDeliveryReinvoice' => ['142', 'CourierDeliveryReinvoice', 'ozon_courier_delivery_partner'];
+        yield 'CourierDeliveryReinvoiceReturn' => ['143', 'CourierDeliveryReinvoiceReturn', 'ozon_courier_return_partner'];
+        yield 'CargoCourierDeliveryReinvoice' => ['146', 'CargoCourierDeliveryReinvoice', 'ozon_cargo_courier_delivery_partner'];
         // До 26.09.2026 уходила в ozon_unknown_52: 24 990 и 9 990 руб. в том же
         // ритме, в каком с января приходили в ozon_premium_promotion легаси-путём.
         yield 'PremiumSubscription' => ['52', 'PremiumSubscription', 'ozon_premium_promotion'];

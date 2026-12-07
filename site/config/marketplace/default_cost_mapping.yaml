@@ -36,6 +36,22 @@ marketplaces:
       - cost_code: ozon_rfbs_client_delivery_charge
         pl_code: COGS_DELIVERY
         include_in_pl: true
+      - cost_code: ozon_cargo_delivery_acceptance_point
+        pl_code: COGS_DELIVERY
+        include_in_pl: true
+        note: "CrossDockDeliveryToAcceptancePoint (type 134), решение Владельца 07.12.2026"
+      - cost_code: ozon_cargo_handling_partner
+        pl_code: COGS_DELIVERY
+        include_in_pl: true
+        note: "CrossDockPartnerHandling (type 135), решение Владельца 07.12.2026"
+      - cost_code: ozon_courier_delivery_partner
+        pl_code: COGS_DELIVERY
+        include_in_pl: true
+        note: "CourierDeliveryReinvoice (type 142), решение Владельца 07.12.2026"
+      - cost_code: ozon_cargo_courier_delivery_partner
+        pl_code: COGS_DELIVERY
+        include_in_pl: true
+        note: "CargoCourierDeliveryReinvoice (type 146), решение Владельца 07.12.2026"
       - cost_code: ozon_logistic_last_mile
         pl_code: COGS_DELIVERY
         include_in_pl: true
@@ -99,6 +115,10 @@ marketplaces:
       - cost_code: ozon_logistic_return
         pl_code: COGS_RETURNS_DELIVERY
         include_in_pl: true
+      - cost_code: ozon_courier_return_partner
+        pl_code: COGS_RETURNS_DELIVERY
+        include_in_pl: true
+        note: "CourierDeliveryReinvoiceReturn (type 143), решение Владельца 07.12.2026"
       - cost_code: ozon_return_pvz
         pl_code: COGS_RETURNS_DELIVERY
         include_in_pl: true
