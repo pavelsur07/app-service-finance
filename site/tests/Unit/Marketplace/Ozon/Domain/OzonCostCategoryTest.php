@@ -226,6 +226,11 @@ final class OzonCostCategoryTest extends TestCase
         yield 'SellerReturnPreparationByPartner' => ['SellerReturnPreparationByPartner', 'ozon_return_preparation_partner'];
         yield 'SellerReturnDelivery' => ['SellerReturnDelivery', 'ozon_return_export_delivery'];
         yield 'DefectFineErrors' => ['DefectFineErrors', 'ozon_defect_rate_fine'];
+        yield 'CrossDockDeliveryToAcceptancePoint' => ['CrossDockDeliveryToAcceptancePoint', 'ozon_cargo_delivery_acceptance_point'];
+        yield 'CrossDockPartnerHandling' => ['CrossDockPartnerHandling', 'ozon_cargo_handling_partner'];
+        yield 'CourierDeliveryReinvoice' => ['CourierDeliveryReinvoice', 'ozon_courier_delivery_partner'];
+        yield 'CourierDeliveryReinvoiceReturn' => ['CourierDeliveryReinvoiceReturn', 'ozon_courier_return_partner'];
+        yield 'CargoCourierDeliveryReinvoice' => ['CargoCourierDeliveryReinvoice', 'ozon_cargo_courier_delivery_partner'];
     }
 
     #[DataProvider('exactDictionaryMatches')]

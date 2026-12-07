@@ -631,6 +631,16 @@
       "description": ""
     },
     {
+      "id": 134,
+      "name": "CrossDockDeliveryToAcceptancePoint",
+      "description": "Доставка грузоместа до точки приёмки"
+    },
+    {
+      "id": 135,
+      "name": "CrossDockPartnerHandling",
+      "description": "Обработка грузоместа на точке отгрузки партнёрами"
+    },
+    {
       "id": 136,
       "name": "SellerReturnPreparationByPartner",
       "description": "Подготовка товара к вывозу партнёрами"
@@ -644,6 +654,21 @@
       "id": 139,
       "name": "PenaltyFeeShipmentTimeExceeded",
       "description": "Сбор за увеличенное время на отгрузку"
+    },
+    {
+      "id": 142,
+      "name": "CourierDeliveryReinvoice",
+      "description": "Доставка отправления до СЦ партнёрами"
+    },
+    {
+      "id": 143,
+      "name": "CourierDeliveryReinvoiceReturn",
+      "description": "Доставка возврата до СЦ партнёрами"
+    },
+    {
+      "id": 146,
+      "name": "CargoCourierDeliveryReinvoice",
+      "description": "Доставка грузоместа до СЦ партнёрами"
     }
   ]
 }
