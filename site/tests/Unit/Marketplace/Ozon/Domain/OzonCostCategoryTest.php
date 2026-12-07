@@ -67,7 +67,7 @@ final class OzonCostCategoryTest extends TestCase
     private const AWAITING_CLASSIFICATION = [
         // Продвижение и маркетинг без своей категории
         'BrandPromotion', 'BrandShelf', 'ExternalPromotion', 'SocialMediaAdvertising',
-        'LeadGeneration', 'OrdersBooking', 'FirstCustomerReview', 'CustomerChatPoints',
+        'LeadGeneration', 'OrdersBooking', 'FirstCustomerReview',
         'PremiumMembership',
         // Контент и сервисы кабинета
         'ItemCloning', 'Moderation', 'OzonData', 'Stencil', 'VideoCover', 'IncreaseAssortmentLimit',
@@ -84,7 +84,7 @@ final class OzonCostCategoryTest extends TestCase
         'SaleCommission', 'ClaimCommission', 'CorrectionCommission', 'SetOff', 'VolumeObligationReward',
         'BrandDeposit', 'KazakhstanBuyerInstallment',
         // rFBS и международная логистика
-        'RfbsClientDeliveryCharge', 'RfbsDomesticAgentFee', 'RfbsDomesticDelivery', 'RfbsEasyReturn',
+        'RfbsDomesticAgentFee', 'RfbsDomesticDelivery', 'RfbsEasyReturn',
         'RfbsGlobalAgentFee', 'RfbsGlobalDelivery', 'RfbsGlobalIntermediaryService',
         'RfbsGlobalPlatformConnectionService', 'RfbsBuyerDelivery', 'InternationalLogisticDelta',
         'OzonGlobalLogisticsDelivery',
