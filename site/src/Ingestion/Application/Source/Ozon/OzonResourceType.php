@@ -30,5 +30,9 @@ final class OzonResourceType
     public const PERFORMANCE_SEARCH_PROMO_PRODUCTS = 'ozon_performance_search_promo_products';
     public const PERFORMANCE_SKU_PRODUCT_STATISTICS = 'ozon_performance_sku_product_statistics';
     public const PERFORMANCE_SEARCH_PROMO_STATISTICS = 'ozon_performance_search_promo_statistics';
+
+    /** Отчёты по заказам «Оплаты за заказ» внутри PERFORMANCE_SEARCH_PROMO_STATISTICS — часть external_id. */
+    public const ORDERS_REPORT_SEARCH_PROMO = 'orders';
+    public const ORDERS_REPORT_ALL_SKU_PROMO = 'all-sku-orders';
     public const PERFORMANCE_EXPENSE_STATISTICS = 'ozon_performance_expense_statistics';
 }

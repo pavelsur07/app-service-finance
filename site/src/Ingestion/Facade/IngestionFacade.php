@@ -9,14 +9,12 @@ use App\Ingestion\Application\DTO\FinancialSummaryCategoryView;
 use App\Ingestion\Application\DTO\FinancialSummaryMarketplaceCategoryView;
 use App\Ingestion\Application\DTO\FinancialSummaryMonthView;
 use App\Ingestion\Application\DTO\IssueListItemView;
-use App\Ingestion\Application\DTO\OzonAllSkuPromoCampaignSpend;
 use App\Ingestion\Application\DTO\OzonSearchPromoOrders;
 use App\Ingestion\Application\DTO\PaginationMeta;
 use App\Ingestion\Application\DTO\ReconciliationByTypeView;
 use App\Ingestion\Application\DTO\ReconciliationSummaryView;
 use App\Ingestion\Application\DTO\ShopOptionView;
 use App\Ingestion\Application\Service\IssueDescriptionFormatter;
-use App\Ingestion\Application\Service\OzonAllSkuPromoSpendReader;
 use App\Ingestion\Application\Service\OzonSearchPromoOrdersReader;
 use App\Ingestion\Enum\NormalizationIssueKind;
 use App\Ingestion\Infrastructure\Query\CoverageQuery;
@@ -38,28 +36,17 @@ final readonly class IngestionFacade
         private FinancialSummaryQuery $financialSummaryQuery,
         private IssueDescriptionFormatter $issueDescriptionFormatter,
         private OzonSearchPromoOrdersReader $ozonSearchPromoOrdersReader,
-        private OzonAllSkuPromoSpendReader $ozonAllSkuPromoSpendReader,
     ) {
     }
 
     /**
      * Строки загруженных отчётов Ozon Performance «Оплата за заказ» кабинета за дни [from, to]:
-     * по одной на (заказ, SKU, день), из последней загруженной версии. Только чтение.
+     * по одной на (заказ, SKU, день), из последней загруженной версии. `$allSku` — отчёт «все товары»
+     * (кампании ALL_SKU_PROMO) вместо «выбранных товаров» (SEARCH_PROMO). Только чтение.
      */
-    public function getOzonSearchPromoOrders(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): OzonSearchPromoOrders
+    public function getOzonSearchPromoOrders(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, bool $allSku = false): OzonSearchPromoOrders
     {
-        return $this->ozonSearchPromoOrdersReader->read($companyId, $from, $to);
-    }
-
-    /**
-     * Расход кампаний Ozon Performance ALL_SKU_PROMO («оплата за заказ, все товары») кабинета за дни
-     * [from, to] по кампании и дню, с SKU товаров кампании. Только чтение сохранённого сырья.
-     *
-     * @return list<OzonAllSkuPromoCampaignSpend>
-     */
-    public function getOzonAllSkuPromoSpend(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): array
-    {
-        return $this->ozonAllSkuPromoSpendReader->read($companyId, $from, $to);
+        return $this->ozonSearchPromoOrdersReader->read($companyId, $from, $to, $allSku);
     }
 
     /**

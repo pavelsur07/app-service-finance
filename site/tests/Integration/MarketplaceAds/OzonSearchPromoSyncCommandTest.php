@@ -19,7 +19,6 @@ use App\MarketplaceAds\Facade\MarketplaceAdsFacade;
 use App\MarketplaceAds\Repository\AdRawDocumentRepository;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
-use App\Tests\Builders\Marketplace\MarketplaceSaleBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
@@ -30,7 +29,6 @@ final class OzonSearchPromoSyncCommandTest extends IntegrationTestCase
 {
     private const string COMPANY_ID = '11111111-1111-1111-1111-000000000071';
     private const string LISTING_ID = '55555555-5555-5555-5555-000000000071';
-    private const string LISTING_2_ID = '55555555-5555-5555-5555-000000000072';
 
     public function testProjectsOrdersReportIntoPayPerOrderStatisticsByOrderedSku(): void
     {
@@ -93,60 +91,29 @@ final class OzonSearchPromoSyncCommandTest extends IntegrationTestCase
         self::assertSame(1, $repository->countByCompanyMarketplaceAndDateRange(self::COMPANY_ID, 'ozon', $day, $day));
     }
 
-    public function testAllSkuPromoSpendIsAllocatedByCampaignProductSales(): void
+    public function testAllSkuPromoOrdersAreProjectedSeparatelyByOrderedSku(): void
     {
-        $company = $this->seedCompanyWithListing('111');
-        $listing111 = $this->em->find(MarketplaceListing::class, self::LISTING_ID);
-        self::assertNotNull($listing111);
-        $listing222 = new MarketplaceListing(self::LISTING_2_ID, $company, null, MarketplaceType::OZON);
-        $listing222->setMarketplaceSku('222');
-        $listing222->setPrice('0.00');
-        $this->em->persist($listing222);
-        // 03.11: продажи 3 : 1; 04.11 продаж нет — доли за период (тоже 3 : 1).
-        foreach ([[$listing111, 3], [$listing222, 1]] as [$listing, $quantity]) {
-            $this->em->persist(MarketplaceSaleBuilder::aSale()->forCompany($company)->forListing($listing)
-                ->withSaleDate(new \DateTimeImmutable('2026-11-03'))->withQuantity($quantity)->build());
-        }
-        $this->em->flush();
-
-        $this->storeRaw(OzonResourceType::PERFORMANCE_CAMPAIGNS, 'performance-campaigns:2026-11-01:2026-11-07', [
-            ['id' => '20', 'advObjectType' => 'SEARCH_PROMO'],
-            ['id' => '30', 'advObjectType' => 'ALL_SKU_PROMO'],
-            ['id' => '31', 'advObjectType' => 'ALL_SKU_PROMO'],
-        ]);
-        $this->storeRaw(OzonResourceType::PERFORMANCE_SEARCH_PROMO_PRODUCTS, 'performance-search-promo-products:30:2026-11-01:2026-11-07:page:1', [
-            ['sku' => '111'], ['sku' => '222'], ['sku' => '999'],
-        ]);
-        // У кампании 31 товары без листингов — расход остаётся без товара.
-        $this->storeRaw(OzonResourceType::PERFORMANCE_SEARCH_PROMO_PRODUCTS, 'performance-search-promo-products:31:2026-11-01:2026-11-07:page:1', [['sku' => '888']]);
-        $this->storeRaw(OzonResourceType::PERFORMANCE_EXPENSE_STATISTICS, 'performance-expense-stats:2026-11-01:2026-11-07', [
-            ['id' => '30', 'date' => '2026-11-03', 'moneySpent' => '90,00', 'prepaymentSpent' => '10,00', 'bonusSpent' => '5,00'],
-            ['id' => '30', 'date' => '2026-11-04', 'moneySpent' => '50,00', 'prepaymentSpent' => '0,00'],
-            ['id' => '31', 'date' => '2026-11-03', 'moneySpent' => '20,00', 'prepaymentSpent' => '0,00'],
-            // SEARCH_PROMO — разносится отчётом по заказам, здесь не учитывается.
-            ['id' => '20', 'date' => '2026-11-03', 'moneySpent' => '77,00', 'prepaymentSpent' => '0,00'],
-        ]);
+        $this->seedCompanyWithListing('111');
+        // Один и тот же заказ в обоих отчётах — разные списания, друг друга не заменяют.
+        $this->store('2026-11-01:2026-11-07', [self::order('03.11.2026', 'A', '111', '111', '50,00')]);
+        $this->store('2026-11-01:2026-11-07', [
+            self::order('03.11.2026', 'A', '111', '999', '70,25'),
+            self::order('04.11.2026', 'B', '777', '777', '30,00'),
+        ], 'all-sku-orders');
 
         $display = $this->sync();
         $this->sync();
 
-        self::assertStringContainsString('все товары (ALL_SKU_PROMO) — кампаний 2, дней записано 2, расход 170.00, без товара 20.00', $display);
+        self::assertStringContainsString('выбранные товары (SEARCH_PROMO) — дней записано 1, строк 1, расход 50.00', $display);
+        self::assertStringContainsString('все товары (ALL_SKU_PROMO) — дней записано 2, строк 2, расход 100.25, заказанный SKU ≠ продвигаемому 1, дней с SKU без листинга 1', $display);
         $facade = $this->facade();
         $from = new \DateTimeImmutable('2026-11-01');
         $to = new \DateTimeImmutable('2026-11-07');
-        self::assertSame(
-            [self::LISTING_ID => '112.50', self::LISTING_2_ID => '37.50'],
-            $facade->getAdSpendByListingForPeriod(self::COMPANY_ID, $from, $to, 'ozon', AdSpendKind::PAY_PER_ORDER),
-        );
-        self::assertSame('170.00', $facade->getTotalAdCostForPeriod(self::COMPANY_ID, $from, $to, 'ozon', AdSpendKind::PAY_PER_ORDER));
+        self::assertSame([self::LISTING_ID => '120.25'], $facade->getAdSpendByListingForPeriod(self::COMPANY_ID, $from, $to, 'ozon', AdSpendKind::PAY_PER_ORDER));
+        self::assertSame('150.25', $facade->getTotalAdCostForPeriod(self::COMPANY_ID, $from, $to, 'ozon', AdSpendKind::PAY_PER_ORDER));
         self::assertSame('0', $facade->getTotalAdCostForPeriod(self::COMPANY_ID, $from, $to, 'ozon', AdSpendKind::CLICKS));
-        // Повтор не задваивает: 03.11 — 111, 222, без товара; 04.11 — 111, 222.
-        self::assertSame(5, $this->em->getRepository(AdDocument::class)->count(['companyId' => self::COMPANY_ID, 'campaignId' => 'all-sku-promo']));
-        // Без товара — осознанный итог распределения, не ошибка маппинга.
-        self::assertSame([AdRawDocumentStatus::PROCESSED->value], $this->em->getConnection()->fetchFirstColumn(
-            'SELECT DISTINCT status FROM marketplace_ad_raw_documents WHERE company_id = :companyId',
-            ['companyId' => self::COMPANY_ID],
-        ));
+        self::assertSame(1, $this->countPayPerOrderDocuments());
+        self::assertSame(2, $this->em->getRepository(AdDocument::class)->count(['companyId' => self::COMPANY_ID, 'campaignId' => 'all-sku-promo']));
         // CPC-конвейер не видит документ «все товары».
         /** @var AdRawDocumentRepository $repository */
         $repository = self::getContainer()->get(AdRawDocumentRepository::class);
@@ -238,28 +205,7 @@ final class OzonSearchPromoSyncCommandTest extends IntegrationTestCase
     /**
      * @param list<array<string, string>> $rows
      */
-    private function storeRaw(string $resourceType, string $externalId, array $rows): void
-    {
-        /** @var RawStorageFacade $facade */
-        $facade = self::getContainer()->get(RawStorageFacade::class);
-        $facade->store(new RawBatch(
-            companyId: self::COMPANY_ID,
-            connectionRef: 'perf-connection',
-            shopRef: 'perf-connection',
-            source: IngestSource::OZON,
-            resourceType: $resourceType,
-            externalId: $externalId,
-            syncJobId: Uuid::uuid7()->toString(),
-            fetchedAt: new \DateTimeImmutable(),
-            rows: $rows,
-        ));
-        usleep(2000);
-    }
-
-    /**
-     * @param list<array<string, string>> $rows
-     */
-    private function store(string $window, array $rows): void
+    private function store(string $window, array $rows, string $reportType = 'orders'): void
     {
         /** @var RawStorageFacade $facade */
         $facade = self::getContainer()->get(RawStorageFacade::class);
@@ -269,7 +215,7 @@ final class OzonSearchPromoSyncCommandTest extends IntegrationTestCase
             shopRef: 'perf-connection',
             source: IngestSource::OZON,
             resourceType: OzonResourceType::PERFORMANCE_SEARCH_PROMO_STATISTICS,
-            externalId: 'performance-search-promo-stats:'.$window.':orders:batch:abc',
+            externalId: 'performance-search-promo-stats:'.$window.':'.$reportType.':batch:abc',
             syncJobId: Uuid::uuid7()->toString(),
             fetchedAt: new \DateTimeImmutable(),
             rows: $rows,
