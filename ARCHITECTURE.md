@@ -4482,9 +4482,10 @@ IngestionFacade::getOzonSearchPromoOrders()
 - Сроки дня D: отчёт в Ingestion D+1 ~07:55, статистика D+1 08:30, начисление тип 54 — D+2 04:00.
 
 **Все товары (ALL_SKU_PROMO).** Та же команда после отчёта по заказам распределяет расход кампаний
-ALL_SKU_PROMO: Ozon отдаёт его только по кампании за день (`expense` = начисление тип 54), отчёт по
-заказам эти кампании не покрывает. Ingestion грузит кампании этого типа в список кампаний и их товары
-в `ozon_performance_search_promo_products`.
+ALL_SKU_PROMO (`expense` = начисление тип 54): организационный отчёт по заказам эти кампании не
+покрывает. Ingestion грузит кампании этого типа в список кампаний (без фильтра `advObjectType` — на
+него Ozon отвечает 500) и их товары в `ozon_performance_search_promo_products`. Отдельный отчёт Ozon
+`statistics/all_sku_promo/orders/generate` пока вызывает только `campaigns-probe`.
 
 ```text
 IngestionFacade::getOzonAllSkuPromoSpend()

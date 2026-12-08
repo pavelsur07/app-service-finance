@@ -124,6 +124,64 @@ final class OzonPerformanceReportClientTest extends IntegrationTestCase
         self::assertSame('SKU', $calls[3]['options']['query']['advObjectType']);
     }
 
+    /**
+     * Ozon отвечает 500 на фильтр advObjectType=ALL_SKU_PROMO (с 13.11.2026 ни одной загрузки кампаний).
+     */
+    public function testListCampaignsSelectsAllSkuPromoFromUnfilteredList(): void
+    {
+        $company = $this->seedCompany('11111111-1111-4111-8111-00000000b211', 9211);
+        $connection = $this->seedPerformanceConnection($company, '77777777-7777-4777-8777-00000000b211');
+        $this->em->flush();
+
+        $http = new MockHttpClient(static function (string $method, string $url, array $options = []): MockResponse {
+            if (str_ends_with($url, '/api/client/token')) {
+                return new MockResponse('{"access_token":"test-token","expires_in":1800}', ['http_code' => 200]);
+            }
+
+            return match ($options['query']['advObjectType'] ?? null) {
+                'SKU' => new MockResponse('{"list":[{"id":"1","advObjectType":"SKU"}]}'),
+                null => new MockResponse('{"list":[{"id":"1","advObjectType":"SKU"},{"id":"3","advObjectType":"ALL_SKU_PROMO"},{"id":"4","advObjectType":"BANNER"}]}'),
+                default => new MockResponse('{}', ['http_code' => 500]),
+            };
+        });
+
+        $page = $this->client($http)->listCampaigns($company->getId(), $connection->getId(), ['SKU', 'ALL_SKU_PROMO']);
+
+        self::assertSame([
+            ['id' => '1', 'advObjectType' => 'SKU'],
+            ['id' => '3', 'advObjectType' => 'ALL_SKU_PROMO'],
+        ], $page->rows);
+    }
+
+    public function testGenerateAllSkuPromoOrdersReportSendsTimeBounds(): void
+    {
+        $company = $this->seedCompany('11111111-1111-4111-8111-00000000b212', 9212);
+        $connection = $this->seedPerformanceConnection($company, '77777777-7777-4777-8777-00000000b212');
+        $this->em->flush();
+
+        $requests = [];
+        $http = new MockHttpClient(static function (string $method, string $url) use (&$requests): MockResponse {
+            if (str_ends_with($url, '/api/client/token')) {
+                return new MockResponse('{"access_token":"test-token","expires_in":1800}', ['http_code' => 200]);
+            }
+            $requests[] = $method.' '.urldecode($url);
+
+            return new MockResponse('{"UUID":"report-1"}');
+        });
+
+        $uuid = $this->client($http)->generateAllSkuPromoOrdersReport(
+            $company->getId(),
+            $connection->getId(),
+            new \DateTimeImmutable('2026-12-01', new \DateTimeZone('UTC')),
+            new \DateTimeImmutable('2026-12-07', new \DateTimeZone('UTC')),
+        );
+
+        self::assertSame('report-1', $uuid);
+        self::assertCount(1, $requests);
+        self::assertStringStartsWith('GET ', $requests[0]);
+        self::assertStringEndsWith('/api/client/statistics/all_sku_promo/orders/generate?timeBounds.from=2026-12-01T00:00:00Z&timeBounds.to=2026-12-07T23:59:59Z', $requests[0]);
+    }
+
     public function testFetchSearchPromoProductsUsesOneCanonicalPageSizeField(): void
     {
         $company = $this->seedCompany('11111111-1111-4111-8111-00000000b208', 9208);

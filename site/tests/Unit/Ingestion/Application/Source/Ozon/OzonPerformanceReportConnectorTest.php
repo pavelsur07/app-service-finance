@@ -313,6 +313,11 @@ final class FakeOzonPerformanceReportClient implements OzonPerformanceReportClie
         return 'report-uuid-1';
     }
 
+    public function generateAllSkuPromoOrdersReport(string $companyId, string $connectionRef, \DateTimeImmutable $dateFrom, \DateTimeImmutable $dateTo): string
+    {
+        throw new \LogicException('Коннектор отчёт «все товары» не заказывает.');
+    }
+
     public function pollReport(string $companyId, string $connectionRef, string $reportUuid): ?string
     {
         return $this->readyReports[$reportUuid] ?? null;
