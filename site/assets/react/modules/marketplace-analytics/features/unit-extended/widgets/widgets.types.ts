@@ -19,6 +19,10 @@ export interface WidgetsSummary {
     returnsTotal: number;
     /** НДС с выручки по цене с СПП (P&L-знак); 0 — компания без НДС. */
     vat: number;
+    /** В периоде есть месяц со ставкой НДС больше 0. */
+    vatPayer: boolean;
+    /** Операции без цены с СПП в месяцах с НДС: в vat не вошли. */
+    vatMissingRows: number;
     costPriceTotal: number;
     totalCosts: number;
     profit: number;

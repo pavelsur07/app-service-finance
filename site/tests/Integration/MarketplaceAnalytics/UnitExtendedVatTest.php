@@ -120,7 +120,10 @@ final class UnitExtendedVatTest extends IntegrationTestCase
         // строка формата v3: цены с СПП нет
         $this->sale($this->ozon, '2026-08-10', '1000.00', '1000.00', ['accruals_for_sale' => 1000]);
         $this->sale($this->wb, '2026-08-10', '1050.00', '1050.00', null);
-        $this->refund($this->wb, '2026-08-11', '100.00', null);
+        // возврат WB с нечисловой ценой и продажа, где 0 — отсутствие цены; явный 0 — известная цена
+        $this->refund($this->wb, '2026-08-11', '100.00', ['retailAmount' => '—']);
+        $this->sale($this->wb, '2026-08-12', '100.00', '0.00', ['retailAmount' => '']);
+        $this->sale($this->wb, '2026-08-13', '100.00', '0.00', ['retailAmount' => 0]);
 
         $result = $this->report('2026-08-01', '2026-08-31');
         $ozon = $this->row($result, $this->ozon);
@@ -131,10 +134,15 @@ final class UnitExtendedVatTest extends IntegrationTestCase
         self::assertSame(1000.0, $ozon['profit']);
         self::assertSame(1050.0, $wb['revenueWithSpp']);
         self::assertSame(50.0, $wb['vat']);
-        self::assertSame(1, $wb['sppMissingRows']);
-        self::assertSame(2, $result['totals']['sppMissingRows']);
-        self::assertSame(2, $result['totals']['vatMissingRows']);
+        self::assertSame(2, $wb['sppMissingRows']);
+        self::assertSame(3, $result['totals']['sppMissingRows']);
+        self::assertSame(3, $result['totals']['vatMissingRows']);
         self::assertSame(50.0, $result['totals']['vat']);
+
+        $widgets = $this->widgets('2026-08-01', '2026-08-31');
+        self::assertTrue($widgets['vatPayer']);
+        self::assertSame(3, $widgets['vatMissingRows']);
+        self::assertSame($result['totals']['profit'], $widgets['profit']);
     }
 
     public function testTotalIsUnknownWhenNoOperationHasSppPriceEvenWithIdleListing(): void

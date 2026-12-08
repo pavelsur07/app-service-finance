@@ -22,6 +22,9 @@ use Doctrine\DBAL\Connection;
  */
 final readonly class ListingRevenueWithSppQuery
 {
+    /** Число из строки отчёта WB; пусто или не число — NULL, как отсутствие цены. */
+    private const NUMBER = '^\s*(-?[0-9]+([.][0-9]+)?)\s*$';
+
     public function __construct(private Connection $connection)
     {
     }
@@ -41,6 +44,8 @@ final readonly class ListingRevenueWithSppQuery
         $salesFilter = null !== $marketplace ? 'AND s.marketplace = :marketplace' : '';
         $returnsFilter = null !== $marketplace ? 'AND r.marketplace = :marketplace' : '';
         $rate = $this->rateSql($vatRates);
+        $wbSaleAmount = $this->wbRetailAmountSql('s');
+        $wbReturnAmount = $this->wbRetailAmountSql('r');
 
         $rows = $this->connection->fetchAllAssociative(
             <<<SQL
@@ -62,6 +67,8 @@ final readonly class ListingRevenueWithSppQuery
                         s.sale_date AS day,
                         CASE
                             WHEN s.marketplace = :ozon THEN (s.raw_data #>> '{commission,sale_price,amount}')::numeric
+                            -- 0 пишется и при отсутствии цены в отчёте: отличаем по самой строке
+                            WHEN s.marketplace = :wildberries AND s.total_revenue = 0 THEN {$wbSaleAmount}
                             ELSE s.total_revenue
                         END AS amount
                     FROM marketplace_sales s
@@ -74,7 +81,7 @@ final readonly class ListingRevenueWithSppQuery
                         r.return_date AS day,
                         -ABS(CASE
                             WHEN r.marketplace = :ozon THEN (r.raw_data #>> '{commission,sale_price,amount}')::numeric
-                            WHEN r.marketplace = :wildberries THEN COALESCE(NULLIF(TRIM(r.raw_data ->> 'retailAmount'), ''), NULLIF(TRIM(r.raw_data ->> 'retail_amount'), ''))::numeric
+                            WHEN r.marketplace = :wildberries THEN {$wbReturnAmount}
                             ELSE r.refund_amount
                         END) AS amount
                     FROM marketplace_returns r
@@ -109,6 +116,15 @@ final readonly class ListingRevenueWithSppQuery
         }
 
         return $result;
+    }
+
+    private function wbRetailAmountSql(string $alias): string
+    {
+        return sprintf(
+            "COALESCE(SUBSTRING(%1\$s.raw_data ->> 'retailAmount' FROM '%2\$s'), SUBSTRING(%1\$s.raw_data ->> 'retail_amount' FROM '%2\$s'))::numeric",
+            $alias,
+            self::NUMBER,
+        );
     }
 
     /**

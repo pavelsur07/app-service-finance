@@ -64,6 +64,8 @@ final readonly class WidgetSummaryQuery
      *     revenue: float,
      *     returnsTotal: float,
      *     vat: float,
+     *     vatPayer: bool,
+     *     vatMissingRows: int,
      *     costPriceTotal: float,
      *     totalCosts: float,
      *     profit: float,
@@ -105,6 +107,7 @@ final readonly class WidgetSummaryQuery
         $revenue = 0.0;
         $returnsTotal = 0.0;
         $vat = 0.0;
+        $vatMissingRows = 0;
         $costPriceTotal = 0.0;
 
         $groups = [];
@@ -130,6 +133,7 @@ final readonly class WidgetSummaryQuery
 
         foreach ($revenueWithSpp as $row) {
             $vat -= (float) $row->vat;
+            $vatMissingRows += $row->missingVatRows;
         }
 
         // Costs — плоский список категорий (без листингов).
@@ -288,6 +292,8 @@ final readonly class WidgetSummaryQuery
             'revenue' => $revenue,
             'returnsTotal' => $returnsTotal,
             'vat' => $vat,
+            'vatPayer' => [] !== $vatRates,
+            'vatMissingRows' => $vatMissingRows,
             'costPriceTotal' => $costPriceTotal,
             'totalCosts' => $totalCosts,
             'profit' => $profit,

@@ -273,7 +273,7 @@ final class UnitExtendedXlsxExporterTest extends TestCase
         self::assertSame(['420', '20'], array_map('strval', array_slice($dataRows[1], $sppColumnIndex, 2)));
         self::assertSame(['', ''], array_map('strval', array_slice($dataRows[2], $sppColumnIndex, 2)), 'Нет цены с СПП — пусто, не ноль');
         self::assertSame(['1050', '50'], array_map('strval', array_slice($totalsRow, $sppColumnIndex, 2)));
-        self::assertStringContainsString('Операций без цены с СПП: 3 — выручка с СПП и НДС неполные, прибыль завышена', (string) $rows[0][0]);
+        self::assertStringContainsString('Операций без цены с СПП: 3 — выручка с СПП, НДС и прибыль рассчитаны по неполным данным', (string) $rows[0][0]);
     }
 
     public function testExportWritesTagNamesInDedicatedColumn(): void

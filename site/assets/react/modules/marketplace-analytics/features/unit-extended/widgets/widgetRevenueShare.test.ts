@@ -7,6 +7,8 @@ const summary: WidgetsSummary = {
     revenue: 100_000,
     returnsTotal: -20_000,
     vat: -4_000,
+    vatPayer: true,
+    vatMissingRows: 0,
     costPriceTotal: -30_000,
     totalCosts: -15_000,
     profit: 35_000,
@@ -77,10 +79,10 @@ describe('доли от выручки в карточках', () => {
 });
 
 describe('карточка НДС', () => {
-    const exempt = { ...summary, vat: 0 };
+    const exempt = { ...summary, vat: 0, vatPayer: false };
 
-    it('видна, когда НДС начислен в текущем или прошлом периоде', () => {
-        expect(visibleWidgets(summary, exempt)).toHaveLength(9);
+    it('видна у плательщика НДС, даже когда сумма нулевая', () => {
+        expect(visibleWidgets({ ...summary, vat: 0 }, exempt)).toHaveLength(9);
         expect(visibleWidgets(exempt, summary)).toHaveLength(9);
     });
 

@@ -41,7 +41,9 @@ export const WIDGETS: readonly WidgetCardConfig[] = [
         type: 'expense',
         icon: 'ti ti-receipt-tax',
         getValue: (s) => s.vat,
-        getNote: () => 'Начисленный, без вычетов',
+        getNote: (s) => (s.vatMissingRows > 0
+            ? `Неполный: операций без цены с СПП — ${s.vatMissingRows.toLocaleString('ru-RU')}`
+            : 'Начисленный, без вычетов'),
     },
     {
         key: 'cost_price',
@@ -90,9 +92,9 @@ export const WIDGETS: readonly WidgetCardConfig[] = [
     },
 ];
 
-/** Карточка НДС — только когда он начислен в текущем или прошлом периоде. */
+/** Карточка НДС — только у плательщика НДС в текущем или прошлом периоде. */
 export function visibleWidgets(current?: WidgetsSummary, previous?: WidgetsSummary): readonly WidgetCardConfig[] {
-    const hasVat = Boolean(current?.vat || previous?.vat);
+    const hasVat = Boolean(current?.vatPayer || previous?.vatPayer);
 
     return WIDGETS.filter((config) => config.key !== 'vat' || hasVat);
 }

@@ -125,7 +125,7 @@ final readonly class UnitExtendedXlsxExporter
             $text .= sprintf(
                 ' | Операций без цены с СПП: %d — %s',
                 $sppMissingRows,
-                $vatMissingRows > 0 ? 'выручка с СПП и НДС неполные, прибыль завышена' : 'выручка с СПП неполная',
+                $vatMissingRows > 0 ? 'выручка с СПП, НДС и прибыль рассчитаны по неполным данным' : 'выручка с СПП неполная',
             );
         }
 

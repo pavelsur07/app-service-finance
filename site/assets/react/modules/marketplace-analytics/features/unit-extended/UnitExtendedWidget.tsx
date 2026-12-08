@@ -155,7 +155,7 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
                 <div className="alert alert-warning mb-3" role="status">
                     Операций без цены с СПП: {totals.sppMissingRows.toLocaleString('ru-RU')} — маркетплейс её не передал.
                     {' '}{totals.vatMissingRows > 0
-                        ? 'Выручка с СПП и НДС неполные, прибыль завышена на недостающий НДС.'
+                        ? 'Выручка с СПП, НДС и прибыль рассчитаны по неполным данным.'
                         : 'Выручка с СПП неполная, на прибыль это не влияет.'}
                 </div>
             )}
