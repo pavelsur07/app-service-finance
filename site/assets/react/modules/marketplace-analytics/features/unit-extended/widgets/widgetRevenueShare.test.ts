@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { formatWidgetRevenueShare } from './widgetRevenueShare';
-import { WIDGETS } from './widgetsConfig';
+import { WIDGETS, visibleWidgets } from './widgetsConfig';
 import type { WidgetsSummary } from './widgets.types';
 
 const summary: WidgetsSummary = {
     revenue: 100_000,
     returnsTotal: -20_000,
+    vat: -4_000,
     costPriceTotal: -30_000,
     totalCosts: -15_000,
     profit: 35_000,
@@ -31,6 +32,7 @@ describe('доли от выручки в карточках', () => {
         expect(shares(summary)).toEqual({
             revenue: '125\u00a0%',
             returns: '20\u00a0%',
+            vat: '5\u00a0%',
             cost_price: '37,5\u00a0%',
             commission: '6,3\u00a0%',
             logistics: '3,8\u00a0%',
@@ -44,6 +46,7 @@ describe('доли от выручки в карточках', () => {
         expect(shares({ ...summary, revenue: 20_000 })).toEqual({
             revenue: '—',
             returns: '100\u00a0%',
+            vat: '—',
             cost_price: '—',
             commission: '—',
             logistics: '—',
@@ -70,5 +73,18 @@ describe('доли от выручки в карточках', () => {
 
     it('убирает минус у доли, которая округляется до нуля', () => {
         expect(shares({ ...summary, profit: -8 }).profit).toBe('0\u00a0%');
+    });
+});
+
+describe('карточка НДС', () => {
+    const exempt = { ...summary, vat: 0 };
+
+    it('видна, когда НДС начислен в текущем или прошлом периоде', () => {
+        expect(visibleWidgets(summary, exempt)).toHaveLength(9);
+        expect(visibleWidgets(exempt, summary)).toHaveLength(9);
+    });
+
+    it('скрыта у компании без НДС', () => {
+        expect(visibleWidgets(exempt, exempt).map((config) => config.key)).not.toContain('vat');
     });
 });

@@ -2,9 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\MarketplaceEconomics\Application\Service;
-
-use App\Company\Facade\CompanyTaxProfileFacadeInterface;
+namespace App\Company\Facade;
 
 /**
  * Ставка НДС компании по месяцам периода: профиль на первый день месяца в периоде. Профиль меняется

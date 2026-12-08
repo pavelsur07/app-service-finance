@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\MarketplaceEconomics;
+namespace App\Tests\Unit\Company;
 
 use App\Company\Enum\TaxRegime;
 use App\Company\Enum\VatMode;
 use App\Company\Facade\CompanyTaxProfileFacadeInterface;
 use App\Company\Facade\DTO\CompanyTaxProfileDTO;
-use App\MarketplaceEconomics\Application\Service\VatRatesByMonth;
+use App\Company\Facade\VatRatesByMonth;
 use PHPUnit\Framework\TestCase;
 
 final class VatRatesByMonthTest extends TestCase

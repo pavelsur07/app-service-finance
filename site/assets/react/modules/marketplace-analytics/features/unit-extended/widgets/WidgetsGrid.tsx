@@ -4,7 +4,7 @@ import type { CostGroupBreakdown } from '../unitExtended.types';
 import OrderAdsDetailPanel from './OrderAdsDetailPanel';
 import WidgetCard from './WidgetCard';
 import WidgetDetailPanel from './WidgetDetailPanel';
-import { WIDGETS, WIDGET_KEY_TO_GROUPS } from './widgetsConfig';
+import { WIDGET_KEY_TO_GROUPS, visibleWidgets } from './widgetsConfig';
 import type { WidgetsApiResponse } from './widgets.types';
 
 interface WidgetsGridProps {
@@ -34,7 +34,7 @@ const WidgetCardSkeleton: React.FC = () => (
 );
 
 /**
- * Сетка из 8 виджетов + детализация под выбранным виджетом.
+ * Сетка из 8 виджетов (9 — у плательщика НДС) + детализация под выбранным виджетом.
  *
  * Состояния:
  *  - error                       → alert
@@ -72,7 +72,7 @@ const WidgetsGrid: React.FC<WidgetsGridProps> = ({
             <>
                 <span className="visually-hidden" role="status">Загрузка показателей</span>
                 <div className="row row-cards mb-3" aria-busy="true">
-                    {WIDGETS.map((w) => (
+                    {visibleWidgets().map((w) => (
                         <div key={w.key} className="col-sm-6 col-xl-3">
                             <WidgetCardSkeleton />
                         </div>
@@ -87,9 +87,12 @@ const WidgetsGrid: React.FC<WidgetsGridProps> = ({
     }
 
     const { current, previous } = summary;
+    const widgets = visibleWidgets(current, previous);
+    // 9 карточек — сетка 3×3, 8 — 4×2.
+    const columnClass = widgets.length === 9 ? 'col-sm-6 col-xl-4' : 'col-sm-6 col-xl-3';
     const orderAds = current.orderAds;
     const hasDetails = (key: string): boolean => Boolean(key === 'ads' ? orderAds : WIDGET_KEY_TO_GROUPS[key]);
-    const expandedWidget = WIDGETS.find((config) => config.key === expandedKey && hasDetails(config.key));
+    const expandedWidget = widgets.find((config) => config.key === expandedKey && hasDetails(config.key));
     const expandedOrderAds = expandedWidget?.key === 'ads' ? orderAds : null;
     const ozonAdExplanation = (marketplace === 'ozon' || marketplace === '') && (
         <>
@@ -118,10 +121,10 @@ const WidgetsGrid: React.FC<WidgetsGridProps> = ({
     return (
         <>
             <div className="row row-cards mb-3">
-                {WIDGETS.map((config) => {
+                {widgets.map((config) => {
                     const isExpanded = expandedWidget?.key === config.key;
                     return (
-                        <div key={config.key} className="col-sm-6 col-xl-3">
+                        <div key={config.key} className={columnClass}>
                             <WidgetCard
                                 config={config}
                                 current={current}

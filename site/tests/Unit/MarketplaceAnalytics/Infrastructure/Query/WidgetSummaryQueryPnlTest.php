@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\MarketplaceAnalytics\Infrastructure\Query;
 
+use App\Company\Facade\CompanyTaxProfileFacadeInterface;
+use App\Company\Facade\VatRatesByMonth;
 use App\Marketplace\DTO\ListingReturnAggregateDTO;
 use App\Marketplace\DTO\ListingSalesAggregateDTO;
 use App\Marketplace\Facade\CostCategoryCatalogFacade;
@@ -42,6 +44,7 @@ final class WidgetSummaryQueryPnlTest extends TestCase
             $this->groupResolver,
             new OzonOrderAdAccrualQuery($this->connection),
             new OzonOrderAdCoverage($adsFacade),
+            new VatRatesByMonth($this->createStub(CompanyTaxProfileFacadeInterface::class)),
         );
     }
 

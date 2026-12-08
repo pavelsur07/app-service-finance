@@ -42,6 +42,8 @@ final readonly class UnitExtendedXlsxExporter
         ['label' => 'Сред. чек',       'field' => 'averageCheckRub', 'type' => 'money'],
         ['label' => 'Возвраты',        'field' => 'returnsTotal',   'type' => 'money'],
         ['label' => 'Кол-во',          'field' => 'returnsQuantity', 'type' => 'integer'],
+        ['label' => 'Выручка с СПП',   'field' => 'revenueWithSpp', 'type' => 'money'],
+        ['label' => 'НДС',             'field' => 'vat',            'type' => 'money'],
         ['label' => 'Себестоимость',   'field' => 'costPriceTotal', 'type' => 'money'],
         ['label' => 'Себест. ед.',     'field' => 'costPriceUnit',  'type' => 'money'],
         ['label' => 'Ост. шт.',        'field' => 'stockQty',      'type' => 'number'],
@@ -88,7 +90,7 @@ final readonly class UnitExtendedXlsxExporter
             $sheet = $writer->getCurrentSheet();
             $sheet->setName('Unit-экономика');
 
-            $writer->addRow($this->buildMetaRow($request));
+            $writer->addRow($this->buildMetaRow($request, (int) ($result['totals']['sppMissingRows'] ?? 0), (int) ($result['totals']['vatMissingRows'] ?? 0)));
             $writer->addRow(new Row([]));
             $writer->addRow($this->buildHeaderRow());
 
@@ -106,7 +108,7 @@ final readonly class UnitExtendedXlsxExporter
         }
     }
 
-    private function buildMetaRow(UnitExtendedExportRequest $request): Row
+    private function buildMetaRow(UnitExtendedExportRequest $request, int $sppMissingRows, int $vatMissingRows): Row
     {
         $marketplace = $request->marketplace ?? 'все';
         $generatedAt = (new \DateTimeImmutable())->format('Y-m-d H:i:s');
@@ -118,6 +120,14 @@ final readonly class UnitExtendedXlsxExporter
             $marketplace,
             $generatedAt,
         );
+
+        if ($sppMissingRows > 0) {
+            $text .= sprintf(
+                ' | Операций без цены с СПП: %d — %s',
+                $sppMissingRows,
+                $vatMissingRows > 0 ? 'выручка с СПП и НДС неполные, прибыль завышена' : 'выручка с СПП неполная',
+            );
+        }
 
         $style = (new Style())->setFontBold();
 

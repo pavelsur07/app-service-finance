@@ -34,6 +34,12 @@ export interface UnitExtendedItem {
     averageCheckRub: number | null;
     returnsTotal: number;
     returnsQuantity: number;
+    /** Продажи − возвраты по цене с СПП; null = цены с СПП нет ни у одной операции. */
+    revenueWithSpp: number | null;
+    /** null = НДС начисляется, но базы нет. */
+    vat: number | null;
+    /** Операции без цены с СПП: в выручку с СПП и НДС не вошли. */
+    sppMissingRows: number;
     costPriceTotal: number;
     /** null = нет проданных единиц с известной себестоимостью, а не «себестоимость ноль». */
     costPriceUnit: number | null;
@@ -69,6 +75,13 @@ export interface UnitExtendedTotals {
     averageCheckRub: number | null;
     returnsTotal: number;
     returnsQuantity: number;
+    /** Продажи − возвраты по цене с СПП; null = цены с СПП нет ни у одной операции. */
+    revenueWithSpp: number | null;
+    vat: number;
+    /** Операции без цены с СПП: в выручку с СПП и НДС не вошли. */
+    sppMissingRows: number;
+    /** Из них — в месяцах, когда компания платит НДС. */
+    vatMissingRows: number;
     costPriceTotal: number;
     commission: number;
     commissionAverageRub: number | null;
@@ -109,6 +122,11 @@ export interface TagSummaryRow {
     averageCheckRub: number | null;
     returnsTotal: number;
     returnsQuantity: number;
+    /** Продажи − возвраты по цене с СПП; null = цены с СПП нет ни у одной операции. */
+    revenueWithSpp: number | null;
+    vat: number;
+    /** Операции без цены с СПП: в выручку с СПП и НДС не вошли. */
+    sppMissingRows: number;
     costPriceTotal: number;
     /** null = ни у одного листинга группы остаток не известен. */
     stockCapitalRub: number | null;

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { TagSummaryRow } from './unitExtended.types';
+import SppAmount from './SppAmount';
 import { sortTagSummary } from './tagSummarySort';
 import type { TagSummarySortDirection, TagSummarySortField } from './tagSummarySort';
 import { formatMoney } from '@/react/shared/format/number';
@@ -15,11 +16,13 @@ const HEADERS: { field: TagSummarySortField; label: string; tooltip?: string }[]
     { field: 'revenue', label: 'Выручка' },
     { field: 'quantity', label: 'Кол-во' },
     { field: 'averageCheckRub', label: 'Сред. чек', tooltip: 'Средний чек: (выручка − возвраты) / (продано − возвращено, шт.)' },
+    { field: 'revenueWithSpp', label: 'Выручка с СПП', tooltip: 'Продажи − возвраты по цене с СПП — база НДС' },
+    { field: 'vat', label: 'НДС', tooltip: 'Начисленный НДС без вычетов' },
     { field: 'costPriceTotal', label: 'Себест.' },
     { field: 'stockCapitalRub', label: 'Капитал.', tooltip: 'Остаток на МП FBO/FBS/RFBS (капитализация остатка)' },
     { field: 'adSpend', label: 'Реклама' },
     { field: 'totalCosts', label: 'Итого затрат' },
-    { field: 'profit', label: 'Прибыль' },
+    { field: 'profit', label: 'Прибыль', tooltip: 'После НДС' },
     { field: 'marginPercent', label: 'Маржа %' },
 ];
 
@@ -107,6 +110,8 @@ const TagSummaryTable: React.FC<TagSummaryTableProps> = ({ rows, isLoading }) =>
                                 <td className="text-end">{formatMoney(row.revenue)}</td>
                                 <td className="text-end">{row.quantity.toLocaleString('ru-RU')}</td>
                                 <td className="text-end">{formatMoney(row.averageCheckRub)}</td>
+                                <td className="text-end"><SppAmount value={row.revenueWithSpp} missingRows={row.sppMissingRows} /></td>
+                                <td className="text-end"><SppAmount value={row.vat} missingRows={row.sppMissingRows} /></td>
                                 <td className="text-end">{formatMoney(row.costPriceTotal)}</td>
                                 <td className="text-end">
                                     {formatMoney(row.stockCapitalRub)}

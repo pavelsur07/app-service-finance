@@ -17,6 +17,8 @@ export interface OrderAdsSummary {
 export interface WidgetsSummary {
     revenue: number;
     returnsTotal: number;
+    /** НДС с выручки по цене с СПП (P&L-знак); 0 — компания без НДС. */
+    vat: number;
     costPriceTotal: number;
     totalCosts: number;
     profit: number;

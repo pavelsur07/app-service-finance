@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\MarketplaceAnalytics\Infrastructure\Query;
 
+use App\Company\Facade\CompanyTaxProfileFacadeInterface;
+use App\Company\Facade\VatRatesByMonth;
 use App\Inventory\Application\DTO\StockOnDateResult;
 use App\Inventory\Facade\InventoryFacade;
 use App\Marketplace\DTO\ListingCostCategoryAggregateDTO;
@@ -88,6 +90,7 @@ final class UnitExtendedQueryTest extends TestCase
             $this->listingTagFacade,
             new AbcClassificationPolicy(),
             new OzonOrderAdCoverage($this->adsFacade),
+            new VatRatesByMonth($this->createStub(CompanyTaxProfileFacadeInterface::class)),
         );
 
         $this->listingTagFacade->method('list')->willReturn([]);
