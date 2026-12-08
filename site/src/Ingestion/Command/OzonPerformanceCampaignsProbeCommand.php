@@ -32,6 +32,7 @@ final class OzonPerformanceCampaignsProbeCommand extends Command
 {
     private const array LOADED_TYPES = ['SKU', 'SEARCH_PROMO'];
     private const array HIDDEN_FIELDS = ['title', 'name'];
+    private const string ORDERS_REPORT = 'all_sku_promo orders report';
     private const int POLL_ATTEMPTS = 60;
     private const int POLL_SECONDS = 15;
 
@@ -50,7 +51,7 @@ final class OzonPerformanceCampaignsProbeCommand extends Command
             ->addOption('company-id', null, InputOption::VALUE_REQUIRED, 'Company UUID.')
             ->addOption('from', null, InputOption::VALUE_REQUIRED, 'Expense period start, YYYY-MM-DD.')
             ->addOption('to', null, InputOption::VALUE_REQUIRED, 'Expense period end, YYYY-MM-DD.')
-            ->addOption('campaign', null, InputOption::VALUE_REQUIRED, 'Campaign id: live objects, products and orders report for the period.');
+            ->addOption('campaign', null, InputOption::VALUE_REQUIRED, 'Campaign id: live objects, products and the all_sku_promo orders report for the period.');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -153,7 +154,8 @@ final class OzonPerformanceCampaignsProbeCommand extends Command
     }
 
     /**
-     * Живые read-only запросы по одной кампании: объекты, товары, отчёт по заказам за период.
+     * Живые read-only запросы по одной кампании: объекты, товары, отчёт по заказам
+     * «все товары» за период (по всему кабинету, фильтра кампании у метода нет).
      * Ошибка одного запроса печатается и не мешает остальным.
      */
     private function campaign(SymfonyStyle $io, string $companyId, string $connectionId, string $campaignId, \DateTimeImmutable $from, \DateTimeImmutable $to): void
@@ -162,7 +164,7 @@ final class OzonPerformanceCampaignsProbeCommand extends Command
         $probes = [
             'objects' => fn (): array => $this->client->fetchCampaignObjects($companyId, $connectionId, $campaignId)->rows,
             'search_promo/v2/products' => fn (): array => $this->client->fetchSearchPromoProducts($companyId, $connectionId, $campaignId, 1)->rows,
-            'orders report' => fn (): array => $this->ordersReport($io, $companyId, $connectionId, $campaignId, $from, $to),
+            self::ORDERS_REPORT => fn (): array => $this->ordersReport($companyId, $connectionId, $from, $to),
         ];
         foreach ($probes as $name => $probe) {
             try {
@@ -176,7 +178,7 @@ final class OzonPerformanceCampaignsProbeCommand extends Command
                 $keys += array_flip(array_keys($row));
             }
             $io->writeln(sprintf('%s: строк %d; поля: %s', $name, count($rows), implode(', ', array_keys($keys))));
-            if ('orders report' === $name) {
+            if (self::ORDERS_REPORT === $name) {
                 $this->ordersSummary($io, $rows);
             }
         }
@@ -185,9 +187,9 @@ final class OzonPerformanceCampaignsProbeCommand extends Command
     /**
      * @return list<array<string, mixed>>
      */
-    private function ordersReport(SymfonyStyle $io, string $companyId, string $connectionId, string $campaignId, \DateTimeImmutable $from, \DateTimeImmutable $to): array
+    private function ordersReport(string $companyId, string $connectionId, \DateTimeImmutable $from, \DateTimeImmutable $to): array
     {
-        $uuid = $this->client->generateSearchPromoReport($companyId, $connectionId, 'orders', $from, $to, [$campaignId]);
+        $uuid = $this->client->generateAllSkuPromoOrdersReport($companyId, $connectionId, $from, $to);
         // ponytail: синхронный опрос, ~15 мин максимум — разовое исследование, не конвейер.
         for ($attempt = 0; $attempt < self::POLL_ATTEMPTS; ++$attempt) {
             $link = $this->client->pollReport($companyId, $connectionId, $uuid);

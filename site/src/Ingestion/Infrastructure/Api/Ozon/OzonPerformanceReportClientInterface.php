@@ -38,6 +38,9 @@ interface OzonPerformanceReportClientInterface
         array $campaignIds,
     ): string;
 
+    /** Отчёт по заказам «Оплата за заказ — все товары» (кампании ALL_SKU_PROMO) по всему кабинету. */
+    public function generateAllSkuPromoOrdersReport(string $companyId, string $connectionRef, \DateTimeImmutable $dateFrom, \DateTimeImmutable $dateTo): string;
+
     public function pollReport(string $companyId, string $connectionRef, string $reportUuid): ?string;
 
     public function downloadReport(string $companyId, string $connectionRef, string $reportUuid, string $reportLink): OzonRawPage;

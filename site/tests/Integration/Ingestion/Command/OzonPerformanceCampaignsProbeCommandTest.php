@@ -96,8 +96,9 @@ final class OzonPerformanceCampaignsProbeCommandTest extends IntegrationTestCase
         $client->expects(self::never())->method('listCampaigns');
         $client->method('fetchCampaignObjects')->willThrowException(new \RuntimeException('Ozon Performance returned HTTP 400'));
         $client->method('fetchSearchPromoProducts')->willReturn(new OzonRawPage([['sku' => '111', 'bid' => '5']], false, null));
-        $client->expects(self::once())->method('generateSearchPromoReport')
-            ->with($companyId, $connectionId, 'orders', self::anything(), self::anything(), ['23660699'])
+        $client->expects(self::never())->method('generateSearchPromoReport');
+        $client->expects(self::once())->method('generateAllSkuPromoOrdersReport')
+            ->with($companyId, $connectionId, self::anything(), self::anything())
             ->willReturn('uuid-1');
         $client->method('pollReport')->willReturn('https://example.test/report');
         $client->method('downloadReport')->willReturn(new OzonRawPage([
@@ -115,7 +116,7 @@ final class OzonPerformanceCampaignsProbeCommandTest extends IntegrationTestCase
         $display = (string) preg_replace('/\s+/', ' ', $tester->getDisplay());
         self::assertStringContainsString('objects: ОШИБКА RuntimeException: Ozon Performance returned HTTP 400', $display);
         self::assertStringContainsString('search_promo/v2/products: строк 1; поля: sku, bid', $display);
-        self::assertStringContainsString('orders report: строк 3', $display);
+        self::assertStringContainsString('all_sku_promo orders report: строк 3', $display);
         self::assertStringContainsString('без SKU: 1; различных SKU: 2; всего: 5292.72', $display);
         self::assertStringContainsString('01.11.2026 3718.12', $display);
     }

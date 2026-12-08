@@ -26,9 +26,13 @@ final readonly class OzonPerformanceReportClient implements OzonPerformanceRepor
     private const PRODUCT_STATISTICS_PATH = '/api/client/statistics/campaign/product/json';
     private const PRODUCTS_REPORT_PATH = '/api/client/statistic/products/generate';
     private const ORDERS_REPORT_PATH = '/api/client/statistic/orders/generate';
+    private const ALL_SKU_PROMO_ORDERS_REPORT_PATH = '/api/client/statistics/all_sku_promo/orders/generate';
     private const REPORT_STATE_PATH = '/api/client/statistics/%s';
     private const REPORT_DOWNLOAD_PATH = '/api/client/statistics/report';
     private const EXPENSE_STATISTICS_PATH = '/api/client/statistics/expense/json';
+
+    /** Фильтр по этому типу Ozon отвергает ответом 500 — кампании отбираются из списка без фильтра. */
+    private const UNFILTERABLE_ADV_OBJECT_TYPE = 'ALL_SKU_PROMO';
 
     private const REQUEST_TIMEOUT = 60;
     private const TOKEN_TTL_SAFETY_MARGIN = 300;
@@ -55,8 +59,11 @@ final readonly class OzonPerformanceReportClient implements OzonPerformanceRepor
         $rows = [];
         $resultKeys = [];
         foreach ([] === $advObjectTypes ? [null] : $advObjectTypes as $advObjectType) {
-            $page = $this->cachedCampaignPage($companyId, $connectionRef, $advObjectType);
-            array_push($rows, ...$page->rows);
+            $unfiltered = self::UNFILTERABLE_ADV_OBJECT_TYPE === $advObjectType;
+            $page = $this->cachedCampaignPage($companyId, $connectionRef, $unfiltered ? null : $advObjectType);
+            array_push($rows, ...($unfiltered
+                ? array_filter($page->rows, static fn (array $row): bool => $advObjectType === ($row['advObjectType'] ?? null))
+                : $page->rows));
             foreach ($page->metadata['resultKeys'] ?? [] as $key) {
                 if (is_string($key) && '' !== $key) {
                     $resultKeys[$key] = true;
@@ -176,6 +183,26 @@ final readonly class OzonPerformanceReportClient implements OzonPerformanceRepor
             ],
         ]);
 
+        return $this->reportUuid($payload, $reportType);
+    }
+
+    public function generateAllSkuPromoOrdersReport(string $companyId, string $connectionRef, \DateTimeImmutable $dateFrom, \DateTimeImmutable $dateTo): string
+    {
+        $payload = $this->requestJson($companyId, $connectionRef, 'GET', self::ALL_SKU_PROMO_ORDERS_REPORT_PATH, [
+            'query' => [
+                'timeBounds.from' => $this->startOfDayUtc($dateFrom),
+                'timeBounds.to' => $this->endOfDayUtc($dateTo),
+            ],
+        ]);
+
+        return $this->reportUuid($payload, 'all_sku_promo orders');
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function reportUuid(array $payload, string $reportType): string
+    {
         $uuid = $this->stringField($payload['UUID'] ?? $payload['uuid'] ?? $payload['report_uuid'] ?? $payload['reportUuid'] ?? null);
         if ('' === $uuid) {
             throw new ConnectorTransientException(sprintf('Ozon Performance %s report response does not contain UUID.', $reportType));
