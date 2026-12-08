@@ -26,6 +26,7 @@ final class TranslateOzonAccrualsCommandTest extends IntegrationTestCase
 {
     private const RESOURCE = 'ozon.finance.accrual-by-day';
     private const ADS = 'ozon.ads.statistics';
+    private const ORDERS = 'ozon.ads.statistics.orders';
     private const DAY = '2026-11-10';
     private const CABINET = 'cabinet-1';
 
@@ -178,7 +179,7 @@ final class TranslateOzonAccrualsCommandTest extends IntegrationTestCase
             ['listing_id' => $this->listingId, 'amount_minor' => -7500, 'allocation_key' => 'ads_statistics_share'],
             ['listing_id' => null, 'amount_minor' => -2500, 'allocation_key' => null],
         ], $cpc());
-        self::assertSame(-10000, $this->day()['canon_minor']);
+        self::assertSame([-10000, 1], [$this->day()['canon_minor'], $this->day()['unresolved_listing_count']], 'SKU только из отчёта ждёт --relink');
         self::assertStringContainsString('0 due', $this->translate());
 
         // новая ревизия статистики — день переводится заново
@@ -187,19 +188,41 @@ final class TranslateOzonAccrualsCommandTest extends IntegrationTestCase
         self::assertEquals([['listing_id' => $this->listingId, 'amount_minor' => -10000, 'allocation_key' => 'ads_statistics_share']], $cpc());
     }
 
-    public function testPayPerOrderIsSplitBySoldQuantityOfTheDay(): void
+    public function testPayPerOrderIsEstimatedByRevenueUntilOrdersReportArrives(): void
     {
-        // 3 продажи SKU 700 (листинг) и 1 продажа SKU 999 (без листинга): 3/4 — на листинг, 1/4 — без SKU
-        $this->facts(1, [$this->sale(1, '700'), $this->sale(2, '700'), $this->sale(3, '700'), $this->sale(4, '999'), $this->fee(5, 54, '-100.00')]);
+        // выручка 3000 у SKU 700 (листинг) и 1000 у SKU 999 (без листинга)
+        $this->facts(1, [$this->sale(1, '700', '3000.00'), $this->sale(2, '999'), $this->fee(5, 54, '-100.00')]);
+        $this->facts(1, [['sku' => '700', 'Расход, ₽, с НДС' => '30,00']], self::ADS);
         $this->translate();
 
-        self::assertEquals([
-            ['listing_id' => $this->listingId, 'amount_minor' => -7500, 'allocation_key' => 'sales_qty_share'],
-            ['listing_id' => null, 'amount_minor' => -2500, 'allocation_key' => null],
-        ], $this->connection->fetchAllAssociative(
+        $payPerOrder = fn (): array => $this->connection->fetchAllAssociative(
             "SELECT listing_id, amount_minor, allocation_key FROM mo_operation WHERE company_id = ? AND kind = 'ads_pay_per_order' ORDER BY listing_id NULLS LAST",
             [$this->companyId],
-        ));
+        );
+        $estimated = fn (): array => self::getContainer()->get(MarketplaceOperationsFacadeInterface::class)
+            ->estimatedSums($this->companyId, new \DateTimeImmutable(self::DAY), new \DateTimeImmutable(self::DAY));
+        self::assertEquals([
+            ['listing_id' => $this->listingId, 'amount_minor' => -7500, 'allocation_key' => 'revenue_share'],
+            ['listing_id' => null, 'amount_minor' => -2500, 'allocation_key' => null],
+        ], $payPerOrder());
+        self::assertSame([self::CABINET => -7500], $estimated());
+        $canon = $this->day()['canon_minor'];
+
+        // отчёты по заказам: расход на заказанный SKU, сумма дня — из начисления
+        $this->facts(1, [['sku' => '700', 'Расход, ₽' => '15,00'], ['sku' => '700', 'Расход, ₽' => '5,00'], ['sku' => '999', 'Расход, ₽' => '80,00']], self::ORDERS);
+        self::assertStringContainsString('1 due, 1 translated', $this->translate());
+        self::assertEquals([
+            ['listing_id' => $this->listingId, 'amount_minor' => -2000, 'allocation_key' => 'ads_orders_report'],
+            ['listing_id' => null, 'amount_minor' => -8000, 'allocation_key' => null],
+        ], $payPerOrder());
+        self::assertSame([], $estimated());
+        self::assertSame($canon, $this->day()['canon_minor']);
+        self::assertStringContainsString('0 due', $this->translate());
+
+        // день пришёл без заказов, а начисление есть — снова оценка, а не «без SKU»
+        $this->facts(2, [], self::ORDERS);
+        self::assertStringContainsString('1 due', $this->translate());
+        self::assertSame([self::CABINET => -7500], $estimated());
     }
 
     public function testPayPerOrderWithoutSalesStaysOnCabinet(): void
@@ -248,18 +271,18 @@ final class TranslateOzonAccrualsCommandTest extends IntegrationTestCase
     /**
      * @return array<string, mixed>
      */
-    private function sale(int $id, string $sku): array
+    private function sale(int $id, string $sku, string $amount = '1000.00'): array
     {
         $m = static fn (string $a): array => ['amount' => $a, 'currency' => 'RUB'];
 
         return [
             'accrual_id' => $id,
             'accrued_category' => 'POSTING',
-            'total_amount' => $m('770.00'),
+            'total_amount' => $m(bcsub($amount, '230', 2)),
             'posting' => ['products' => [[
                 'sku' => (int) $sku,
                 'quantity' => 1,
-                'commission' => ['sale_amount' => $m('1000.00'), 'sale_price' => $m('600.00'), 'bonus' => $m('390.00'), 'coinvestment' => $m('10.00'), 'sale_commission' => $m('-150.00')],
+                'commission' => ['sale_amount' => $m($amount), 'sale_price' => $m('600.00'), 'bonus' => $m('390.00'), 'coinvestment' => $m('10.00'), 'sale_commission' => $m('-150.00')],
                 'delivery' => ['services' => [['type_id' => 32, 'accrued' => $m('-60.00')], ['type_id' => 29, 'accrued' => $m('-20.00')]]],
             ]]],
         ];

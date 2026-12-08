@@ -170,7 +170,7 @@ func TestSnapshotPublishesOnlySupplies(t *testing.T) {
 }
 
 func TestFactsPublishOnlyListedResources(t *testing.T) {
-	assert.Equal(t, []string{executor.ResourceAccrualByDay, executor.ResourceAccrualTypes, executor.ResourceAdsStatistics, executor.ResourceFunnel, executor.ResourceOrdersFBO, executor.ResourceOrdersFBS}, facts.Resources, "имена ресурсов в пакете facts — те же, что у загрузчика")
+	assert.Equal(t, []string{executor.ResourceAccrualByDay, executor.ResourceAccrualTypes, executor.ResourceAdsStatistics, executor.ResourceAdsOrders, executor.ResourceFunnel, executor.ResourceOrdersFBO, executor.ResourceOrdersFBS}, facts.Resources, "имена ресурсов в пакете facts — те же, что у загрузчика")
 
 	d := deps(t)
 	var asked []string

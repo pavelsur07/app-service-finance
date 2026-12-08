@@ -31,6 +31,8 @@ final class DataQualityPageTest extends WebTestCaseBase
         $this->db()->executeStatement('UPDATE me_day_line SET amount_minor = amount_minor - 100 WHERE company_id = ? AND operation_date = ?', [self::COMPANY_ID, $yesterday]);
         $this->db()->executeStatement('DELETE FROM mo_operation WHERE company_id = ? AND operation_date = ?', [self::OTHER_ID, $before]);
 
+        $this->db()->executeStatement("UPDATE mo_operation SET allocation_key = 'revenue_share' WHERE operation_date = ?", [$yesterday]);
+
         $client->loginUser($owner);
         $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
         $crawler = $client->request('GET', self::URL);
@@ -45,6 +47,7 @@ final class DataQualityPageTest extends WebTestCaseBase
         self::assertCount(1, $cabinet);
         self::assertStringContainsString('OZON · cab-'.substr(self::COMPANY_ID, -3), $cabinet[0]);
         self::assertMatchesRegularExpression('/1\s500,00/u', $cabinet[0], 'факты за 2 дня');
+        self::assertMatchesRegularExpression('/\D500,00$/u', $cabinet[0], 'разнесено по оценке — только своя компания');
         $problems = $crawler->filter('tbody')->last()->filter('tr')->each(static fn ($r): string => $r->text());
         self::assertCount(1, $problems, 'чужое расхождение не видно');
         self::assertStringContainsString('Канон ≠ витрина', $problems[0]);

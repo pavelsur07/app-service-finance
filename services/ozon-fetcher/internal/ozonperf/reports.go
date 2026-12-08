@@ -20,6 +20,15 @@ const (
 	EndpointStatisticsStatus = "/api/client/statistics/{UUID}"
 	EndpointStatisticsReport = "/api/client/statistics/report"
 
+	// Отчёты по заказам «Оплаты за заказ» — оба по всему кабинету, строка = заказ × SKU
+	// (docs/tasks/ozon-cpo-orders/stages/stage-8.md).
+	EndpointSearchPromoOrders = "/api/client/statistic/orders/generate"
+	EndpointAllSKUPromoOrders = "/api/client/statistics/all_sku_promo/orders/generate"
+
+	// CampaignSearchPromo и CampaignAllSKUPromo — виды кампаний (advObjectType) с оплатой за заказ.
+	CampaignSearchPromo = "SEARCH_PROMO"
+	CampaignAllSKUPromo = "ALL_SKU_PROMO"
+
 	// MaxReportCampaigns — предел Ozon («Превышен лимит по количеству кампаний (максимум 10)»).
 	MaxReportCampaigns = 10
 )
@@ -46,18 +55,53 @@ func (c *Client) OrderReport(ctx context.Context, creds Credentials, connectionR
 	if len(campaigns) == 0 || len(campaigns) > MaxReportCampaigns {
 		return "", fmt.Errorf("ozonperf: report needs 1..%d campaigns, got %d", MaxReportCampaigns, len(campaigns))
 	}
-	// День МСК — от полуночи до 23:59:59 в UTC, как Symfony.
-	start := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, from.Location()).UTC()
-	end := time.Date(to.Year(), to.Month(), to.Day(), 23, 59, 59, 0, to.Location()).UTC()
+	start, end := utcBounds(from, to)
 	resp, err := c.Post(ctx, creds, connectionRef, EndpointStatistics, map[string]any{
 		"campaigns": campaigns,
-		"from":      start.Format(time.RFC3339),
-		"to":        end.Format(time.RFC3339),
+		"from":      start,
+		"to":        end,
 		"groupBy":   "DATE",
 	})
 	if err != nil {
 		return "", err
 	}
+	return reportUUID(EndpointStatistics, resp)
+}
+
+// OrderOrdersReport заказывает отчёт по заказам кампаний вида kind за дни
+// [from; to] МСК. Тело запроса — как у Symfony; кампании Ozon не фильтрует.
+func (c *Client) OrderOrdersReport(ctx context.Context, creds Credentials, connectionRef, kind string, campaigns []string, from, to time.Time) (string, error) {
+	start, end := utcBounds(from, to)
+	var resp ozon.Response
+	var err error
+	endpoint := EndpointSearchPromoOrders
+	switch kind {
+	case CampaignSearchPromo:
+		resp, err = c.Post(ctx, creds, connectionRef, endpoint, map[string]any{
+			"campaigns": campaigns, "campaignIds": campaigns,
+			"dateFrom": from.Format(time.DateOnly), "dateTo": to.Format(time.DateOnly),
+			"from": start, "to": end,
+		})
+	case CampaignAllSKUPromo:
+		endpoint = EndpointAllSKUPromoOrders
+		resp, err = c.Get(ctx, creds, connectionRef, endpoint, url.Values{"timeBounds.from": {start}, "timeBounds.to": {end}})
+	default:
+		return "", fmt.Errorf("ozonperf: no orders report for %q", kind)
+	}
+	if err != nil {
+		return "", err
+	}
+	return reportUUID(endpoint, resp)
+}
+
+// utcBounds — дни МСК от полуночи до 23:59:59 в UTC, как Symfony.
+func utcBounds(from, to time.Time) (string, string) {
+	start := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, from.Location()).UTC()
+	end := time.Date(to.Year(), to.Month(), to.Day(), 23, 59, 59, 0, to.Location()).UTC()
+	return start.Format(time.RFC3339), end.Format(time.RFC3339)
+}
+
+func reportUUID(endpoint string, resp ozon.Response) (string, error) {
 	var body struct {
 		UUID  string `json:"UUID"`
 		Lower string `json:"uuid"`
@@ -68,7 +112,7 @@ func (c *Client) OrderReport(ctx context.Context, creds Credentials, connectionR
 		id = strings.TrimSpace(body.Lower)
 	}
 	if id == "" || strings.ContainsAny(id, "/?#") {
-		return "", invalid(EndpointStatistics, resp.Status, "response has no report UUID")
+		return "", invalid(endpoint, resp.Status, "response has no report UUID")
 	}
 	return id, nil
 }

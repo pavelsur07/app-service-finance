@@ -53,7 +53,7 @@
   `ozon_fetcher.returns_companies`; `ozon.actions`, `ozon.supplies`, `ozon.clusters` — компаниям
   `ozon_fetcher.reference_companies`;
   performance → `ozon.ads.campaigns`, `ozon.ads.expense`, `ozon.ads.daily` — компаниям
-  `ozon_fetcher.ads_companies`; `ozon.ads.statistics`, `ozon.ads.statistics.tail` — из них
+  `ozon_fetcher.ads_companies`; `ozon.ads.statistics`, `ozon.ads.statistics.tail`, `ozon.ads.statistics.orders` — из них
   компаниям `ozon_fetcher.ads_reports_companies`.
 - `updated_at` — максимум из подключений кабинета.
 

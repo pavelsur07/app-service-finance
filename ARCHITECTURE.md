@@ -552,7 +552,7 @@
 (`WB_FETCHER_BASE_URL`/`_API_TOKEN`). Клиент без базового URL в `sources()` не попадает.
 
 - `SourceFactsGatewayFacadeInterface`: `sources()` (сервис → публикуемые ресурсы:
-  `ozon.finance.accrual-by-day`, `ozon.finance.accrual-types`, `ozon.ads.statistics`, `ozon.analytics.funnel`, `ozon.orders.fbo`, `ozon.orders.fbs`, `wb.finance.sales-report.daily`,
+  `ozon.finance.accrual-by-day`, `ozon.finance.accrual-types`, `ozon.ads.statistics`, `ozon.ads.statistics.orders`, `ozon.analytics.funnel`, `ozon.orders.fbo`, `ozon.orders.fbs`, `wb.finance.sales-report.daily`,
   `wb.ads.daily`, `wb.analytics.funnel`), `batches()`, `page()`, `ack()`. Данных не меняет и не коммитит.
 - Компанию пачки определяет фасад по `connection_ref` из активных подключений
   (`getActiveOzonSellerConnections()` ∪ `getActiveWbSellerConnections()`); подключения нет — `companyId = null`.
@@ -661,14 +661,16 @@
 - `app:marketplace-ozon:translate` (cron `*/15`, со сдвигом 5 мин после приёма фактов; `--relink` раз
   в сутки) — точка входа и владелец транзакций: день — одна транзакция, `TranslateOzonDayAction` →
   `replaceDay` (блокировка дня — внутри) + карантин + `moz_day`. День переводится, если ревизия
-  фактов или статистики рекламы того же дня выросла, сменилась `RULES_VERSION`, по коду его карантина
+  фактов или рекламных отчётов того же дня выросла (`moz_day.ads_revision` — сумма ревизий обоих), сменилась `RULES_VERSION`, по коду его карантина
   принято решение или (`--relink`) есть операции без листинга.
 - CPC кабинета (`ads_cpc` без SKU, by-day тип 41) разносится по листингам пропорционально расходу SKU
   из фактов `ozon.ads.statistics` того же дня (`AdsStatisticsShares`, наибольший остаток, Σ дня не
   меняется, `allocation_key = ads_statistics_share`). SKU без листинга и день без статистики — доля
   остаётся без SKU. Дата статистики = дата начисления CPC (сверка Вумджой, 14.11).
-- Оплата за заказ (`ads_pay_per_order` без SKU, тип 54) — по проданным штукам SKU того же дня
-  (`sales_qty_share`); нет продаж — без SKU. Сбой дня не останавливает остальные; один `error` на прогон.
+- Оплата за заказ (`ads_pay_per_order` без SKU, тип 54) — по расходу заказанных SKU из фактов
+  `ozon.ads.statistics.orders` того же дня (`ads_orders_report`); отчёта нет или он без расхода — оценка по
+  выручке SKU за день (`MarketplaceOperationsFacadeInterface::ESTIMATE_ALLOCATION_KEY` = `revenue_share`, сумма
+  по кабинетам — `estimatedSums(companyId, from, to)`, колонка «По оценке» экрана R10); нет продаж — без SKU. Сбой дня не останавливает остальные; один `error` на прогон.
 - Гейт `app:marketplace-ozon:health-check` (cron 09:20 МСК): код без решения в карантине дольше 24 ч;
   день с фактами не переведён; за 45 дней Σ канона дня ≠ `moz_day.canon_minor` (сумма расхождения в
   рублях); последний день фактов кабинета старше D−2 — `error`, exit 1.
@@ -5507,7 +5509,7 @@ query: owner или ACTIVE membership, без deletionRequestedAt, DISTINCT, nam
   `ozon.clusters`) — компаниям `ozon_fetcher.reference_companies`; ресурсы
   рекламы performance (`ozon.ads.campaigns`, `ozon.ads.expense`, `ozon.ads.daily`) — компаниям
   `ozon_fetcher.ads_companies`, отчёты по товарам (`ozon.ads.statistics`,
-  `ozon.ads.statistics.tail`) — из них компаниям `ozon_fetcher.ads_reports_companies`.
+  `ozon.ads.statistics.tail`) и по заказам (`ozon.ads.statistics.orders`) — из них компаниям `ozon_fetcher.ads_reports_companies`.
 - `GET /internal/marketplace-connections?provider=wildberries` — снимок активных
   WB-кабинетов для wb-fetcher (тот же контроллер и Query → `WbConnectionsSnapshotBuilder`):
   кабинет = seller-подключение WB, `connection_ref` и `seller.client_id` — id подключения
@@ -6259,6 +6261,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.284 | 2026-12-08 | MarketplaceOzon: оплата за заказ (тип 54) — на заказанный SKU из отчётов Ozon по заказам (`ozon.ads.statistics.orders`, `source-fact-envelope` v1.8.0), без отчёта — оценка по выручке; `MarketplaceOperationsFacade::estimatedSums()`, колонка «По оценке» на экране качества; `RULES_VERSION` `ozon-by-day-5` |
 | 2.283 | 2026-12-08 | MarketplaceAds / Ingestion: оплата за заказ Ozon «все товары» — точно по SKU из отчёта Ozon по заказам вместо распределения по продажам; `IngestionFacade::getOzonAllSkuPromoSpend()` удалён, `getOzonSearchPromoOrders(…, $allSku)` (этап 7 `docs/tasks/ozon-cpo-orders`) |
 | 2.282 | 2026-12-08 | MarketplaceAnalytics: «Unit — Экономика» — «Выручка с СПП», «НДС», прибыль после НДС; `MarketplaceFacade::getRevenueWithSppByListing()`; `VatRatesByMonth` перенесён из `MarketplaceEconomics` в `Company/Facade` |
 | 2.281 | 2026-12-04 | MarketplaceOzon / легаси Ozon by-day: формат продажи с 01.12.2026 (`sale_amount` после СПП, `bonus` сверх него) — выручка до СПП из `seller_price` × qty, зачёт СПП и `bonus` в комиссию, `RULES_VERSION` `ozon-by-day-4`, `OzonByDaySaleBasis` |

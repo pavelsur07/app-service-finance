@@ -433,6 +433,18 @@ Raw этого ресурса — байты файла отчёта, не JSON.
   — UUID брошен, следующее окно (WARNING). Ошибка Ozon — новый заказ через 30 мин; 3 подряд —
   `report_failed` (`failed_permanent`, ERROR). 429 на заказ — следующее окно, без повтора подряд.
 
+### `ozon.ads.statistics.orders` — отчёты по заказам «Оплаты за заказ»
+
+Два асинхронных отчёта за день `period_key`, оба по всему кабинету (`docs/tasks/ozon-cpo-orders/stages/stage-8.md`):
+
+- `SEARCH_PROMO` — `POST /api/client/statistic/orders/generate` (`from`/`to`; фильтр кампаний Ozon игнорирует);
+- `ALL_SKU_PROMO` — `GET /api/client/statistics/all_sku_promo/orders/generate?timeBounds.from=…&timeBounds.to=…`.
+
+Вида кампаний нет в снимке `ozon.ads.campaigns` — отчёт не заказывается; нет обоих — `{"reports":[]}`. CSV `;`:
+`Дата`, `ID заказа`, `Номер заказа`, `SKU`, `SKU продвигаемого товара`, …, `Расход, ₽`; у `SEARCH_PROMO` ещё
+`Источник заказов`. Статус, файл, курсор и «один отчёт на кабинет» — как у `ozon.ads.statistics`, окно — с 01:31. Заказ — 1
+в 120 с на метод. Догон с 01.10.2026, перечитывание: 7 дней — каждые сутки, до 30 — раз в неделю.
+
 ### Вторая волна (не в первой)
 
 - Прочие финансовые отчёты (компенсации, cash-flow statement и т. п.) — сверка

@@ -132,6 +132,15 @@ final readonly class MarketplaceOperationsFacade implements MarketplaceOperation
         ));
     }
 
+    public function estimatedSums(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): array
+    {
+        return array_map('intval', $this->connection->fetchAllKeyValue(
+            'SELECT connection_ref, SUM(amount_minor) FROM mo_operation
+             WHERE company_id = :company AND operation_date BETWEEN :from AND :to AND allocation_key = :key GROUP BY connection_ref',
+            ['company' => $companyId, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d'), 'key' => self::ESTIMATE_ALLOCATION_KEY],
+        ));
+    }
+
     public function plSums(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?string $channel = null): array
     {
         $params = ['company' => $companyId, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d')];

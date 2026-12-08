@@ -64,6 +64,7 @@
                         <th class="text-end">Канон, ₽</th>
                         <th class="text-end">Витрина, ₽</th>
                         <th class="text-end">Нераспределено, %</th>
+                        <th class="text-end">По оценке, ₽</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -79,12 +80,14 @@
                             <td class="text-end">{{ ui.money(c.canonMinor) }}</td>
                             <td class="text-end">{{ ui.money(c.martMinor) }}</td>
                             <td class="text-end">{{ c.unallocatedPercent is null ? '—' : c.unallocatedPercent|vf_number(2) ~ ' %' }}</td>
+                            <td class="text-end">{{ ui.money(c.estimatedMinor) }}</td>
                         </tr>
                     {% endfor %}
                 </tbody>
             </table>
             </div>
-            <p class="card-body text-secondary small mb-0">Факты = канон + карантин. Канон и витрина — без справочных строк (СПП, соинвестирование) и себестоимости.</p>
+            <p class="card-body text-secondary small mb-0">Факты = канон + карантин. Канон и витрина — без справочных строк (СПП, соинвестирование) и себестоимости.
+                По оценке — «Оплата за заказ» Ozon, разнесённая на товары по выручке, пока нет отчёта Ozon по заказам.</p>
         </section>
 
         <section class="card mb-3 me-table-card" data-economics-table>

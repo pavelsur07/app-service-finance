@@ -84,6 +84,12 @@ final readonly class DataQualityReportBuilder
             $canon += $channelCanon;
         }
 
+        foreach ($this->operations->estimatedSums($companyId, $from, $to) as $ref => $amount) {
+            if (isset($cabinets[$ref])) {
+                $cabinets[$ref]->estimatedMinor = $amount;
+            }
+        }
+
         $mart = [];
         foreach ($this->economics->daySums($companyId, $from, $to) as $day) {
             $mart[$day->connectionRef.'|'.$day->date] = $day->linesMinor;

@@ -66,3 +66,31 @@ func TestSplitAdsStatisticsZipAndEmpty(t *testing.T) {
 		})
 	}
 }
+
+func TestSplitAdsOrders(t *testing.T) {
+	const columns = "Дата;ID заказа;Номер заказа;SKU;SKU продвигаемого товара;Расход, ₽"
+	search := "\xef\xbb\xbfЗаказы за период\n" + columns + ";Источник заказов\n" +
+		"01.12.2026;501;10-1;22;21;1 120,50;Поиск\n01.12.2026;501;10-1;22;21;5,00;Поиск\nВсего;;;;;1 125,50;\n"
+	all := "Заказы за период\n" + columns + "\n01.12.2026;501;10-1;22;22;7,00\n"
+
+	records, err := Split(ResourceAdsOrders, []byte(search))
+	require.NoError(t, err)
+	require.Len(t, records, 2)
+	assert.Equal(t, "ozon:ads-orders:search-promo:501:22", records[0].SourceKey)
+	assert.Equal(t, "ozon:ads-orders:search-promo:501:22:2", records[1].SourceKey)
+	var row map[string]string
+	require.NoError(t, json.Unmarshal(records[0].Payload, &row))
+	assert.Equal(t, "1 120,50", row["Расход, ₽"])
+	assert.Equal(t, "21", row["SKU продвигаемого товара"])
+	assert.Equal(t, "22", row["sku"], "заказанный SKU, не продвигаемый")
+	assert.NotContains(t, row, "campaign_id")
+
+	records, err = Split(ResourceAdsOrders, []byte(all))
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	assert.Equal(t, "ozon:ads-orders:all-sku-promo:501:22", records[0].SourceKey, "тот же заказ второй страницы — свой ключ")
+
+	empty, err := Split(ResourceAdsOrders, []byte(columns+"\nВсего;;;;;0,00\n"))
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+}

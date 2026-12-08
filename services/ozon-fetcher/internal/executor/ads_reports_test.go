@@ -19,14 +19,15 @@ import (
 
 // reportFake — заказ, статус и скачивание отчётов.
 type reportFake struct {
-	statusErr error
-	orderHang bool // заказ ждёт отмены контекста (лимитер, медленный ответ)
-	orders    [][]string
-	ranges    [][2]string
-	orderErr  error
-	states    []ozonperf.ReportState // последовательность статусов; пусто — сразу готов
-	polled    []string
-	downloads []string
+	statusErr   error
+	downloadErr error
+	orderHang   bool // заказ ждёт отмены контекста (лимитер, медленный ответ)
+	orders      [][]string
+	ranges      [][2]string
+	orderErr    error
+	states      []ozonperf.ReportState // последовательность статусов; пусто — сразу готов
+	polled      []string
+	downloads   []string
 }
 
 func (f *fakePerf) OrderReport(ctx context.Context, _ ozonperf.Credentials, _ string, campaigns []string, from, to time.Time) (string, error) {
@@ -41,6 +42,10 @@ func (f *fakePerf) OrderReport(ctx context.Context, _ ozonperf.Credentials, _ st
 	r.orders = append(r.orders, append([]string(nil), campaigns...))
 	r.ranges = append(r.ranges, [2]string{from.Format(time.DateOnly), to.Format(time.DateOnly)})
 	return fmt.Sprintf("uuid-%d", len(r.orders)), nil
+}
+
+func (f *fakePerf) OrderOrdersReport(ctx context.Context, creds ozonperf.Credentials, ref, kind string, campaigns []string, from, to time.Time) (string, error) {
+	return f.OrderReport(ctx, creds, ref, append([]string{kind}, campaigns...), from, to)
 }
 
 func (f *fakePerf) ReportStatus(_ context.Context, _ ozonperf.Credentials, _, id string) (ozonperf.ReportStatus, error) {
@@ -59,6 +64,9 @@ func (f *fakePerf) ReportStatus(_ context.Context, _ ozonperf.Credentials, _, id
 
 func (f *fakePerf) DownloadReport(_ context.Context, _ ozonperf.Credentials, _, id, _ string) (ozon.Page, error) {
 	f.reports.downloads = append(f.reports.downloads, id)
+	if f.reports.downloadErr != nil {
+		return ozon.Page{}, f.reports.downloadErr
+	}
 	return ozon.Page{No: 1, Body: []byte("PK\x03\x04" + id), ContentType: "application/zip"}, nil
 }
 
@@ -80,7 +88,7 @@ func (c *fakeClock) Sleep(ctx context.Context, d time.Duration) error {
 
 var reportsCabinet = connections.Cabinet{Ref: "ref-a",
 	Performance:   &ozonperf.Credentials{ClientID: "perf-1", ClientSecret: perfSecret},
-	ResourceTypes: []string{ResourceAdsCampaigns, ResourceAdsDaily, ResourceAdsStatistics, ResourceAdsStatisticsTail}}
+	ResourceTypes: []string{ResourceAdsCampaigns, ResourceAdsDaily, ResourceAdsStatistics, ResourceAdsStatisticsTail, ResourceAdsOrders}}
 
 func campaignsBody(ids ...int) string {
 	items := []string{`{"id":"999","advObjectType":"SEARCH_PROMO","state":"CAMPAIGN_STATE_RUNNING"}`}
@@ -471,4 +479,54 @@ func TestAdsReportBrokenCampaignsRawFinishesOutstandingReportFirst(t *testing.T)
 	h2, _, _ := reportsHarness(t, "2026-10-18 02:10", `{"broken":true}`, nil)
 	res = h2.exec.Run(context.Background(), tk, reportsCabinet, "trace")
 	assert.Equal(t, "ads_raw_invalid", res.Outcome, "отчёт готов — теперь постоянная ошибка")
+}
+
+func TestAdsOrdersReportPerCampaignKindOfCabinet(t *testing.T) {
+	both := `{"list":[{"id":"7","advObjectType":"ALL_SKU_PROMO"},{"id":"3","advObjectType":"SKU"},{"id":"5","advObjectType":"SEARCH_PROMO"}]}`
+	for name, c := range map[string]struct {
+		campaigns string
+		orders    [][]string
+		pages     int
+	}{
+		"оба вида":      {both, [][]string{{"SEARCH_PROMO", "5"}, {"ALL_SKU_PROMO", "7"}}, 2},
+		"только один":   {`{"list":[{"id":"7","advObjectType":"ALL_SKU_PROMO"}]}`, [][]string{{"ALL_SKU_PROMO", "7"}}, 1},
+		"нет ни одного": {`{"list":[{"id":"3","advObjectType":"SKU"}]}`, nil, 1},
+	} {
+		h, p, _ := reportsHarness(t, "2026-12-09 01:31", c.campaigns, nil)
+
+		res := h.exec.Run(context.Background(), reportTask(ResourceAdsOrders, "2026-12-01"), reportsCabinet, "trace")
+
+		assert.Equal(t, "done", res.Outcome, name)
+		assert.Equal(t, c.orders, p.reports.orders, name)
+		assert.Len(t, h.raw.puts, c.pages, name)
+		if c.orders == nil {
+			assert.JSONEq(t, emptyAdsReportPage, string(h.raw.puts[0].Body), name)
+		} else {
+			assert.Equal(t, [2]string{"2026-12-01", "2026-12-01"}, p.reports.ranges[0], name)
+		}
+	}
+}
+
+func TestAdsOrdersWaitForStatisticsOfYesterday(t *testing.T) {
+	h, p, _ := reportsHarness(t, "2026-12-09 01:05", `{"list":[{"id":"7","advObjectType":"ALL_SKU_PROMO"}]}`, nil)
+
+	res := h.exec.Run(context.Background(), reportTask(ResourceAdsOrders, "2026-12-01"), reportsCabinet, "trace")
+
+	assert.Equal(t, labelReportWait, res.Outcome)
+	assert.True(t, h.tasks.finished.NextRunAt.Equal(msk(t, "2026-12-09 01:31")))
+	assert.Empty(t, p.reports.orders)
+}
+
+func TestAdsReportReadyButNotDownloadableIsAbandoned(t *testing.T) {
+	for at, abandoned := range map[string]bool{"2026-10-18 02:00": false, "2026-10-18 05:00": true} {
+		h, p, _ := reportsHarness(t, at, campaignsBody(3), nil)
+		p.reports.downloadErr = &ozon.APIError{Class: ozon.ClassTransient, Endpoint: ozonperf.EndpointStatisticsReport, Status: 500}
+		tk := reportTask(ResourceAdsStatistics, "2026-10-17")
+		tk.Cursor = reportCursor{fp: numbersFingerprint([]string{"3"}), uuid: "uuid-1", orderedAt: msk(t, "2026-10-18 01:30").Unix()}.String()
+
+		res := h.exec.Run(context.Background(), tk, reportsCabinet, "trace")
+
+		assert.Equal(t, abandoned, res.Outcome == labelReportWait, at)
+		assert.Equal(t, []string{"uuid-1"}, p.reports.downloads, at)
+	}
 }

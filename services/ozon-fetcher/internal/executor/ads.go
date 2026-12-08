@@ -37,6 +37,7 @@ type Performance interface {
 	FetchExpense(ctx context.Context, creds ozonperf.Credentials, connectionRef, day string) (ozon.Page, error)
 	FetchDaily(ctx context.Context, creds ozonperf.Credentials, connectionRef, day string) (ozon.Page, error)
 	OrderReport(ctx context.Context, creds ozonperf.Credentials, connectionRef string, campaigns []string, from, to time.Time) (string, error)
+	OrderOrdersReport(ctx context.Context, creds ozonperf.Credentials, connectionRef, kind string, campaigns []string, from, to time.Time) (string, error)
 	ReportStatus(ctx context.Context, creds ozonperf.Credentials, connectionRef, id string) (ozonperf.ReportStatus, error)
 	DownloadReport(ctx context.Context, creds ozonperf.Credentials, connectionRef, id, link string) (ozon.Page, error)
 }
@@ -75,7 +76,7 @@ func (r *taskRun) fetchAds(ctx context.Context, cabinet connections.Cabinet) err
 			return r.Single(ctx, r.logShape(func() (ozon.Page, error) { return perf.FetchExpense(ctx, creds, ref, r.Task.PeriodKey) }))
 		}
 		return r.Single(ctx, r.logShape(func() (ozon.Page, error) { return perf.FetchDaily(ctx, creds, ref, r.Task.PeriodKey) }))
-	case ResourceAdsStatistics, ResourceAdsStatisticsTail:
+	case ResourceAdsStatistics, ResourceAdsStatisticsTail, ResourceAdsOrders:
 		return r.adsReports(ctx, creds, cabinet)
 	}
 	return fmt.Errorf("%w: %s", errUnknownResource, r.Task.ResourceType)
