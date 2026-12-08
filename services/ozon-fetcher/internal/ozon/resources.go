@@ -3,12 +3,14 @@ package ozon
 import (
 	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -166,11 +168,12 @@ func (c *Client) FetchRealization(ctx context.Context, creds Credentials, connec
 	if err != nil {
 		return Page{}, err
 	}
-	header, rows, _ := bytes.Cut(page.Body, []byte("\n"))
-	if !bytes.Contains(header, []byte("item_sku")) {
+	// ReadAll сверяет число ячеек каждой строки с заголовком: оборванный файл — ошибка.
+	records, err := csv.NewReader(bytes.NewReader(page.Body)).ReadAll()
+	if err != nil || len(records) == 0 || !slices.Contains(records[0], "item_sku") {
 		return Page{}, invalidResponse(EndpointRealization, "report file is not a realization CSV")
 	}
-	if len(bytes.TrimSpace(rows)) == 0 {
+	if len(records) == 1 {
 		return Page{}, notReady(EndpointRealization, http.StatusOK, "empty rows")
 	}
 	page.ContentType = "text/csv"
@@ -183,12 +186,15 @@ func sameReportDay(value string, day time.Time) bool {
 	return err == nil && parsed.Equal(day)
 }
 
+// codeNotFound — gRPC NotFound в конверте ошибки Ozon; у 404 самого шлюза (нет метода) кода нет.
+const codeNotFound = 5
+
 // notFoundIsNotReady — 404 на заказ отчёта значит «документа за месяц ещё нет»
 // (замер 08.12.2026: code 5, "finance document not found"). Без этого месяц,
 // запрошенный 1-го числа, навсегда уходил в failed_permanent.
 func notFoundIsNotReady(err error) error {
 	var apiErr *APIError
-	if errors.As(err, &apiErr) && apiErr.Class == ClassInvalidRequest && apiErr.Status == http.StatusNotFound {
+	if errors.As(err, &apiErr) && apiErr.Class == ClassInvalidRequest && apiErr.Status == http.StatusNotFound && apiErr.Code == codeNotFound {
 		return notReady(apiErr.Endpoint, apiErr.Status, "report is not formed yet")
 	}
 	return err
@@ -339,11 +345,6 @@ func SleepContext(ctx context.Context, d time.Duration) error {
 func isJSONArray(raw json.RawMessage) bool {
 	trimmed := strings.TrimSpace(string(raw))
 	return strings.HasPrefix(trimmed, "[") && json.Valid(raw)
-}
-
-func isEmptyJSONArray(raw json.RawMessage) bool {
-	var items []json.RawMessage
-	return json.Unmarshal(raw, &items) == nil && len(items) == 0
 }
 
 // firstString — первое непустое строковое (или числовое) значение по путям.

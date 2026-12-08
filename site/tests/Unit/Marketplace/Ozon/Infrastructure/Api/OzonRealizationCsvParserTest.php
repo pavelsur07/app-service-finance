@@ -60,6 +60,7 @@ final class OzonRealizationCsvParserTest extends TestCase
 
         yield 'пустой файл' => [''];
         yield 'колонка переименована' => [str_replace('delivery_commission_price_per_instance', 'delivery_price', $csv)];
+        yield 'колонка повторяется' => [str_replace('delivery_commission_total', 'delivery_commission_amount', $csv)];
         yield 'строка оборвана' => [substr($csv, 0, -40)];
         yield 'сумма не число' => [OzonRealizationApiFixture::csv([['item_sku' => '1', 'delivery_commission_amount' => '1 371,92']])];
         yield 'дробное количество' => [OzonRealizationApiFixture::csv([['item_sku' => '1', 'delivery_commission_quantity' => '1.5']])];

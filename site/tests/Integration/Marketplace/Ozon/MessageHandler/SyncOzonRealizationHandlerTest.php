@@ -362,7 +362,7 @@ final class SyncOzonRealizationHandlerTest extends IntegrationTestCase
 
         $handler = new SyncOzonRealizationHandler(
             $this->em,
-            new OzonRealizationFetcher($client, new NullLogger(), self::getContainer()->get(ConnectionApiKeyCodec::class), new MockClock(self::NOW)),
+            new OzonRealizationFetcher($client, $client, new NullLogger(), self::getContainer()->get(ConnectionApiKeyCodec::class), new MockClock(self::NOW)),
             $this->statuses(),
             $this->messageBus(),
             new LockFactory(new InMemoryStore()),

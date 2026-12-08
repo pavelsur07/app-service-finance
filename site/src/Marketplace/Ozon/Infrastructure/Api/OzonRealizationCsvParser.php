@@ -38,6 +38,9 @@ final class OzonRealizationCsvParser
                 throw self::invalid('file is empty');
             }
             $columns = array_map(strval(...), $columns);
+            if (\count(array_unique($columns)) !== \count($columns)) {
+                throw self::invalid('duplicate columns');
+            }
 
             $rows = [];
             while (false !== ($cells = fgetcsv($stream, null, ',', '"', ''))) {

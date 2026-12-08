@@ -185,6 +185,8 @@ func TestFetchRealization(t *testing.T) {
 		{"no report yet", 200, `{"reports":[]}`, "", ClassNotReady},
 		{"not found", 404, `{"code":5,"message":"not found"}`, "", ClassNotReady},
 		{"header only", 200, ready, "row_number,item_sku\n", ClassNotReady},
+		{"no such method", 404, "404 page not found", "", ClassInvalidRequest},
+		{"truncated row", 200, ready, "row_number,item_sku\n1,17\n2", ClassInvalidResponse},
 		{"not a csv", 200, ready, "<html></html>", ClassInvalidResponse},
 		{"part of the month", 200, `{"reports":[{"number":"1","from":"2026-9-1","to":"2026-09-15"}]}`, "", ClassInvalidResponse},
 		{"two reports", 200, `{"reports":[{"number":"1","from":"2026-9-1","to":"2026-09-30"},{"number":"2","from":"2026-9-1","to":"2026-09-30"}]}`, "", ClassInvalidResponse},

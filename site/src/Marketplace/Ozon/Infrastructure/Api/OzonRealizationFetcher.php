@@ -38,10 +38,14 @@ final class OzonRealizationFetcher
     private const ENDPOINT_INFO = '/v1/report/info';
     private const ERROR_EXCERPT_LIMIT = 300;
     private const POLL_INTERVAL_SECONDS = 5;
-    private const POLL_ATTEMPTS = 24;
+    /** Вся цепочка — до 270 с: укладывается в блокировку пары (SyncOzonRealizationHandler::LOCK_TTL_SECONDS). */
+    private const POLL_DEADLINE_SECONDS = 120;
+    private const REQUEST_MAX_SECONDS = 30;
+    private const DOWNLOAD_MAX_SECONDS = 60;
 
     public function __construct(
         private readonly HttpClientInterface $httpClient,
+        private readonly HttpClientInterface $reportFileClient,
         private readonly LoggerInterface $logger,
         private readonly ConnectionApiKeyCodec $connectionApiKeyCodec,
         private readonly ClockInterface $clock,
@@ -126,7 +130,8 @@ final class OzonRealizationFetcher
 
     private function awaitFile(MarketplaceConnection $connection, string $code, string $from, string $to): string
     {
-        for ($attempt = 0; $attempt < self::POLL_ATTEMPTS; ++$attempt) {
+        $deadline = $this->clock->now()->modify(sprintf('+%d seconds', self::POLL_DEADLINE_SECONDS));
+        while ($this->clock->now() < $deadline) {
             $this->clock->sleep(self::POLL_INTERVAL_SECONDS);
             $report = $this->post($connection, self::ENDPOINT_INFO, ['code' => $code], $from, $to)['result'] ?? null;
             $status = is_array($report) ? ($report['status'] ?? null) : null;
@@ -147,11 +152,11 @@ final class OzonRealizationFetcher
         throw new MarketplaceTemporaryApiException('Ozon realization report was not built in time.', 200, '', $from, $to);
     }
 
-    /** Ссылка подписана: ключи кабинета не отправляются, сама ссылка не попадает в текст ошибки. */
+    /** Ссылка подписана: ключи кабинета не отправляются, сама ссылка не попадает ни в ошибку, ни в журнал (клиент без логгера). */
     private function download(string $file, string $from, string $to): string
     {
         try {
-            $response = $this->httpClient->request('GET', $file);
+            $response = $this->reportFileClient->request('GET', $file, ['max_duration' => self::DOWNLOAD_MAX_SECONDS]);
             $status = $response->getStatusCode();
             $csv = 200 === $status ? $response->getContent() : null;
         } catch (TransportExceptionInterface) {
@@ -171,6 +176,7 @@ final class OzonRealizationFetcher
         $response = $this->httpClient->request('POST', self::BASE_URL.$endpoint, [
             'headers' => $this->buildHeaders($connection),
             'json' => $body,
+            'max_duration' => self::REQUEST_MAX_SECONDS,
         ]);
 
         if (200 !== $response->getStatusCode()) {
