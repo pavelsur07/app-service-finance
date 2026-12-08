@@ -16,6 +16,7 @@ function row(tagId: string | null, overrides: Partial<TagSummaryRow> = {}): TagS
         revenueWithSpp: 0,
         vat: 0,
         sppMissingRows: 0,
+        vatMissingRows: 0,
         costPriceTotal: 0,
         stockCapitalRub: 0,
         stockCapitalUnknownCount: 0,

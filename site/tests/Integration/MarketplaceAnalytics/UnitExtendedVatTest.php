@@ -7,8 +7,11 @@ namespace App\Tests\Integration\MarketplaceAnalytics;
 use App\Company\Entity\Company;
 use App\Company\Enum\TaxRegime;
 use App\Company\Enum\VatMode;
+use App\Marketplace\Entity\MarketplaceCost;
+use App\Marketplace\Entity\MarketplaceCostCategory;
 use App\Marketplace\Entity\MarketplaceListing;
 use App\Marketplace\Entity\MarketplaceReturn;
+use App\Marketplace\Enum\MarketplaceCostOperationType;
 use App\Marketplace\Enum\MarketplaceType;
 use App\MarketplaceAnalytics\Infrastructure\Query\UnitExtendedQuery;
 use App\MarketplaceAnalytics\Infrastructure\Query\WidgetSummaryQuery;
@@ -50,7 +53,7 @@ final class UnitExtendedVatTest extends IntegrationTestCase
         // WB: total_revenue продажи — уже с СПП; возврат — retailAmount строки отчёта (оба имени поля)
         $this->sale($this->wb, '2026-11-10', '2000.00', '1500.00', ['retailAmount' => 1500]);
         $this->refund($this->wb, '2026-11-11', '1000.00', ['retailAmount' => '700.00']);
-        $this->refund($this->wb, '2026-11-12', '1000.00', ['retail_amount' => 50]);
+        $this->refund($this->wb, '2026-11-12', '1000.00', ['retailAmount' => ' ', 'retail_amount' => 50]);
 
         $result = $this->report('2026-11-01', '2026-12-31');
         $ozon = $this->row($result, $this->ozon);
@@ -132,6 +135,28 @@ final class UnitExtendedVatTest extends IntegrationTestCase
         self::assertSame(2, $result['totals']['sppMissingRows']);
         self::assertSame(2, $result['totals']['vatMissingRows']);
         self::assertSame(50.0, $result['totals']['vat']);
+    }
+
+    public function testTotalIsUnknownWhenNoOperationHasSppPriceEvenWithIdleListing(): void
+    {
+        // компания без НДС: выручка с СПП неизвестна, но НДС — точный ноль
+        $this->sale($this->ozon, '2026-08-10', '1000.00', '1000.00', null);
+        $category = (new MarketplaceCostCategory(Uuid::uuid4()->toString(), $this->company, MarketplaceType::WILDBERRIES))
+            ->setCode('wb_storage')->setName('Хранение');
+        $this->em->persist($category);
+        $this->em->persist((new MarketplaceCost(Uuid::uuid4()->toString(), $this->company, MarketplaceType::WILDBERRIES, $category))
+            ->setListing($this->wb)->setAmount('10.00')->setCostDate(new \DateTimeImmutable('2026-08-10'))
+            ->setOperationType(MarketplaceCostOperationType::CHARGE));
+
+        $result = $this->report('2026-08-01', '2026-08-31');
+
+        self::assertSame(0.0, $this->row($result, $this->wb)['revenueWithSpp']);
+        self::assertSame(0.0, $this->row($result, $this->ozon)['vat']);
+        self::assertNull($result['totals']['revenueWithSpp']);
+        self::assertNull($result['tagSummary'][0]['revenueWithSpp']);
+        self::assertSame(1, $result['totals']['sppMissingRows']);
+        self::assertSame(0, $result['totals']['vatMissingRows']);
+        self::assertSame(0.0, $this->report('2026-07-01', '2026-07-31')['totals']['revenueWithSpp']);
     }
 
     /** @return array<string, mixed> */

@@ -40,6 +40,8 @@ export interface UnitExtendedItem {
     vat: number | null;
     /** Операции без цены с СПП: в выручку с СПП и НДС не вошли. */
     sppMissingRows: number;
+    /** Из них — в месяцах, когда компания платит НДС. */
+    vatMissingRows: number;
     costPriceTotal: number;
     /** null = нет проданных единиц с известной себестоимостью, а не «себестоимость ноль». */
     costPriceUnit: number | null;
@@ -127,6 +129,8 @@ export interface TagSummaryRow {
     vat: number;
     /** Операции без цены с СПП: в выручку с СПП и НДС не вошли. */
     sppMissingRows: number;
+    /** Из них — в месяцах, когда компания платит НДС. */
+    vatMissingRows: number;
     costPriceTotal: number;
     /** null = ни у одного листинга группы остаток не известен. */
     stockCapitalRub: number | null;

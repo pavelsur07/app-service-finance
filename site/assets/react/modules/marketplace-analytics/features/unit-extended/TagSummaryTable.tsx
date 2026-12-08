@@ -111,7 +111,7 @@ const TagSummaryTable: React.FC<TagSummaryTableProps> = ({ rows, isLoading }) =>
                                 <td className="text-end">{row.quantity.toLocaleString('ru-RU')}</td>
                                 <td className="text-end">{formatMoney(row.averageCheckRub)}</td>
                                 <td className="text-end"><SppAmount value={row.revenueWithSpp} missingRows={row.sppMissingRows} /></td>
-                                <td className="text-end"><SppAmount value={row.vat} missingRows={row.sppMissingRows} /></td>
+                                <td className="text-end"><SppAmount value={row.vat} missingRows={row.vatMissingRows} /></td>
                                 <td className="text-end">{formatMoney(row.costPriceTotal)}</td>
                                 <td className="text-end">
                                     {formatMoney(row.stockCapitalRub)}

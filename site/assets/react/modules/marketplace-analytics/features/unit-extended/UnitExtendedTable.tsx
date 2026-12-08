@@ -558,7 +558,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                         <td className="text-end text-red">{formatMoney(row.returnsTotal)}</td>
                                         <td className="text-end">{row.returnsQuantity.toLocaleString('ru-RU')}</td>
                                         <td className="text-end"><SppAmount value={row.revenueWithSpp} missingRows={row.sppMissingRows} /></td>
-                                        <td className="text-end"><SppAmount value={row.vat} missingRows={row.sppMissingRows} /></td>
+                                        <td className="text-end"><SppAmount value={row.vat} missingRows={row.vatMissingRows} /></td>
                                         <td className="text-end">{formatMoney(row.costPriceTotal)}</td>
                                         <td className="text-end">{formatMoney(row.costPriceUnit)}</td>
                                         <td className="text-end">{formatQty(row.stockQty)}</td>

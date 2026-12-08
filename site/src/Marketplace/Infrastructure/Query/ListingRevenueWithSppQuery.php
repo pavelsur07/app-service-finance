@@ -74,7 +74,7 @@ final readonly class ListingRevenueWithSppQuery
                         r.return_date AS day,
                         -ABS(CASE
                             WHEN r.marketplace = :ozon THEN (r.raw_data #>> '{commission,sale_price,amount}')::numeric
-                            WHEN r.marketplace = :wildberries THEN COALESCE(r.raw_data ->> 'retailAmount', r.raw_data ->> 'retail_amount')::numeric
+                            WHEN r.marketplace = :wildberries THEN COALESCE(NULLIF(TRIM(r.raw_data ->> 'retailAmount'), ''), NULLIF(TRIM(r.raw_data ->> 'retail_amount'), ''))::numeric
                             ELSE r.refund_amount
                         END) AS amount
                     FROM marketplace_returns r
