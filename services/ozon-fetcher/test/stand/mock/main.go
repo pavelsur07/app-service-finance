@@ -103,9 +103,13 @@ func main() {
 		count(ref + " types")
 		writeJSON(w, 200, map[string]any{"accrual_types": []any{map[string]any{"id": 1, "name": "Acquiring"}}})
 	}))
-	mux.HandleFunc("POST /v2/finance/realization", ozon(func(w http.ResponseWriter, _ *http.Request, ref string, body map[string]any) {
+	mux.HandleFunc("POST /v1/report/finance/realization/list", ozon(func(w http.ResponseWriter, _ *http.Request, ref string, body map[string]any) {
+		count(ref + " realization-list")
+		writeJSON(w, 200, map[string]any{"reports": []any{map[string]any{"number": "1", "from": body["from"], "to": body["to"]}}})
+	}))
+	mux.HandleFunc("POST /v1/report/finance/realization/number/create", ozon(func(w http.ResponseWriter, _ *http.Request, ref string, _ map[string]any) {
 		count(ref + " realization")
-		writeJSON(w, 200, map[string]any{"result": map[string]any{"header": map[string]any{"month": body["month"]}, "rows": []any{map[string]any{"rowNumber": 1}}}})
+		writeJSON(w, 200, map[string]any{"code": "rep-" + ref})
 	}))
 	mux.HandleFunc("POST /v1/finance/mutual-settlement", ozon(func(w http.ResponseWriter, _ *http.Request, ref string, _ map[string]any) {
 		count(ref + " mutual-settlement")

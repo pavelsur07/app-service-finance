@@ -172,35 +172,61 @@ func TestFetchAccrualTypes(t *testing.T) {
 }
 
 func TestFetchRealization(t *testing.T) {
-	report := fixture(t, "realization.json")
+	const ready = `{"reports":[{"number":"21213023","from":"2026-9-1","to":"2026-09-30"}]}`
+	const csv = "row_number,item_sku\n1,1780885235\n"
 	tests := []struct {
-		name      string
-		status    int
-		body      []byte
-		wantClass Class
+		name       string
+		listStatus int
+		list       string
+		file       string
+		wantClass  Class
 	}{
-		{"ready", 200, report, ""},
-		{"empty rows", 200, []byte(`{"result":{"rows":[]}}`), ClassNotReady},
-		{"no rows", 200, []byte(`{"result":{}}`), ClassNotReady},
-		{"not formed 4xx", 400, []byte(`{"code":3,"message":"report not found"}`), ClassNotReady},
-		{"rate limit", 429, nil, ClassRateLimit},
-		{"server", 500, nil, ClassTransient},
-		{"auth", 401, nil, ClassAuth},
-		{"obsolete", 400, []byte(`{"code":9,"message":"obsolete method cannot be used"}`), ClassObsoleteEndpoint},
+		{"ready", 200, ready, csv, ""},
+		{"no report yet", 200, `{"reports":[]}`, "", ClassNotReady},
+		{"not found", 404, `{"code":5,"message":"not found"}`, "", ClassNotReady},
+		{"header only", 200, ready, "row_number,item_sku\n", ClassNotReady},
+		{"no such method", 404, "404 page not found", "", ClassInvalidRequest},
+		{"truncated row", 200, ready, "row_number,item_sku\n1,17\n2", ClassInvalidResponse},
+		{"not a csv", 200, ready, "<html></html>", ClassInvalidResponse},
+		{"part of the month", 200, `{"reports":[{"number":"1","from":"2026-9-1","to":"2026-09-15"}]}`, "", ClassInvalidResponse},
+		{"two reports", 200, `{"reports":[{"number":"1","from":"2026-9-1","to":"2026-09-30"},{"number":"2","from":"2026-9-1","to":"2026-09-30"}]}`, "", ClassInvalidResponse},
+		{"bad request", 400, `{"code":3,"message":"bad"}`, "", ClassInvalidRequest},
+		{"rate limit", 429, "", "", ClassRateLimit},
+		{"server", 500, "", "", ClassTransient},
+		{"auth", 401, "", "", ClassAuth},
+		{"obsolete", 400, `{"code":9,"message":"obsolete method cannot be used"}`, "", ClassObsoleteEndpoint},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			page, err := clientFor(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				body := decodeBody(t, r)
-				assert.InDelta(t, 9, body["month"], 0)
-				assert.InDelta(t, 2026, body["year"], 0)
-				w.WriteHeader(tt.status)
-				_, _ = w.Write(tt.body)
-			})).FetchRealization(context.Background(), testCreds, "conn-1", 2026, 9)
+			var srv *httptest.Server
+			srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case EndpointRealizationList:
+					assert.Equal(t, map[string]any{"from": "2026-09-01", "to": "2026-09-30"}, decodeBody(t, r))
+					w.WriteHeader(tt.listStatus)
+					_, _ = w.Write([]byte(tt.list))
+				case EndpointRealization:
+					assert.Equal(t, "21213023", decodeBody(t, r)["number"])
+					_, _ = w.Write([]byte(`{"code":"rep-42"}`))
+				case EndpointReportInfo:
+					assert.Equal(t, "rep-42", decodeBody(t, r)["code"])
+					_, _ = w.Write([]byte(`{"result":{"status":"success","file":"` + srv.URL + `/file.csv"}}`))
+				case "/file.csv":
+					assert.Empty(t, r.Header.Get("Api-Key"), "pre-signed ссылка — без ключей кабинета")
+					_, _ = w.Write([]byte(tt.file))
+				default:
+					w.WriteHeader(http.StatusTeapot)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			client := NewClient(srv.URL, srv.Client(), slog.New(slog.NewTextHandler(io.Discard, nil)), time.Now)
+
+			page, err := client.FetchRealization(context.Background(), testCreds, "conn-1", 2026, 9, ReportPoll{Initial: time.Millisecond, Max: time.Millisecond, Deadline: 5 * time.Second}, noSleep)
 
 			if tt.wantClass == "" {
 				require.NoError(t, err)
-				assert.Equal(t, sha(report), sha(page.Body))
+				assert.Equal(t, csv, string(page.Body))
+				assert.Equal(t, "text/csv", page.ContentType)
 				return
 			}
 			var apiErr *APIError
@@ -208,6 +234,19 @@ func TestFetchRealization(t *testing.T) {
 			assert.Equal(t, tt.wantClass, apiErr.Class)
 		})
 	}
+}
+
+func TestFetchMutualSettlementMissingDocumentIsNotReady(t *testing.T) {
+	client := clientFor(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"code":5,"message":"getFinanceDocumentID: rpc error: code = NotFound desc = finance document not found"}`))
+	}))
+
+	_, err := client.FetchMutualSettlement(context.Background(), testCreds, "conn-1", 2026, 11, fastPoll, noSleep)
+
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, ClassNotReady, apiErr.Class)
 }
 
 type msScript struct {

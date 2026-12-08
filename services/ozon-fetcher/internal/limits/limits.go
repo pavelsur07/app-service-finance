@@ -21,6 +21,7 @@ func DefaultConfig() ratelimit.Config {
 			// Реальный кабинет 17.10.2026: 429 уже при 0,3 запроса/с (docs/ozon-api.md).
 			ozon.EndpointAccrualByDay:     {Start: 0.3, Floor: 0.05, Ceiling: 2, DefaultPause: 10 * time.Second},
 			ozon.EndpointAccrualTypes:     {Start: 0.2, Floor: 0.05, Ceiling: 1, DefaultPause: 60 * time.Second},
+			ozon.EndpointRealizationList:  {Start: 0.2, Floor: 0.05, Ceiling: 1, DefaultPause: 900 * time.Second},
 			ozon.EndpointRealization:      {Start: 0.2, Floor: 0.05, Ceiling: 1, DefaultPause: 900 * time.Second},
 			ozon.EndpointMutualSettlement: {Start: 0.1, Floor: 0.02, Ceiling: 0.5, DefaultPause: 900 * time.Second},
 			ozon.EndpointReportInfo:       {Start: 0.5, Floor: 0.1, Ceiling: 2, DefaultPause: 30 * time.Second},

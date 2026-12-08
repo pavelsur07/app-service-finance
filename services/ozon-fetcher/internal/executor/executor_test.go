@@ -279,7 +279,7 @@ func (f *fakeOzon) FetchAccrualTypes(ctx context.Context, creds ozon.Credentials
 	return f.singlePage, f.singleErr
 }
 
-func (f *fakeOzon) FetchRealization(_ context.Context, _ ozon.Credentials, _ string, year, month int) (ozon.Page, error) {
+func (f *fakeOzon) FetchRealization(_ context.Context, _ ozon.Credentials, _ string, year, month int, _ ozon.ReportPoll, _ func(context.Context, time.Duration) error) (ozon.Page, error) {
 	if year != 2026 || month != 9 {
 		return ozon.Page{}, errors.New("unexpected period")
 	}

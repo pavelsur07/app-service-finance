@@ -3,12 +3,14 @@ package ozon
 import (
 	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,7 +21,8 @@ import (
 const (
 	EndpointAccrualByDay     = "/v1/finance/accrual/by-day"
 	EndpointAccrualTypes     = "/v1/finance/accrual/types"
-	EndpointRealization      = "/v2/finance/realization"
+	EndpointRealizationList  = "/v1/report/finance/realization/list"
+	EndpointRealization      = "/v1/report/finance/realization/number/create"
 	EndpointMutualSettlement = "/v1/finance/mutual-settlement"
 	EndpointReportInfo       = "/v1/report/info"
 )
@@ -111,31 +114,6 @@ func (c *Client) FetchAccrualTypes(ctx context.Context, creds Credentials, conne
 	return Page{No: 1, Body: resp.Body, ContentType: "application/json"}, nil
 }
 
-// FetchRealization — отчёт о реализации за закрытый месяц. Пустые rows и 4xx —
-// not_ready: так Ozon отвечает на ещё не сформированный месяц.
-func (c *Client) FetchRealization(ctx context.Context, creds Credentials, connectionRef string, year, month int) (Page, error) {
-	resp, err := c.Post(ctx, creds, connectionRef, EndpointRealization, map[string]int{"month": month, "year": year})
-	if err != nil {
-		var apiErr *APIError
-		if errors.As(err, &apiErr) && apiErr.Class == ClassInvalidRequest {
-			return Page{}, notReady(EndpointRealization, apiErr.Status, "report is not formed yet")
-		}
-		return Page{}, err
-	}
-	var shape struct {
-		Result struct {
-			Rows json.RawMessage `json:"rows"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal(resp.Body, &shape); err != nil {
-		return Page{}, invalidResponse(EndpointRealization, "response is not a JSON object")
-	}
-	if !isJSONArray(shape.Result.Rows) || isEmptyJSONArray(shape.Result.Rows) {
-		return Page{}, notReady(EndpointRealization, resp.Status, "empty rows")
-	}
-	return Page{No: 1, Body: resp.Body, ContentType: "application/json"}, nil
-}
-
 // ReportPoll — опрос асинхронного отчёта: интервал растёт ×2 до Max, общий
 // предел — Deadline. Не готов к дедлайну — not_ready, отчёт заказывается снова.
 type ReportPoll struct {
@@ -147,22 +125,99 @@ type ReportPoll struct {
 // DefaultReportPoll — как в последней версии PHP-клиента (2 с → 60 с).
 var DefaultReportPoll = ReportPoll{Initial: 2 * time.Second, Max: 30 * time.Second, Deadline: 60 * time.Second}
 
-// FetchMutualSettlement — отчёт «Взаиморасчёты» за месяц: заказ → опрос
-// /v1/report/info → скачивание файла. Raw — байты файла.
+// FetchRealization — отчёт о реализации за закрытый месяц: номер отчёта → заказ →
+// опрос /v1/report/info → CSV. Raw — байты файла. Нет номера или строк — not_ready.
 //
-// Форма ответов не подтверждена на проде (клиент Symfony не работал); разбор
-// терпимый, как в последней версии PHP-клиента (docs/ozon-api.md).
+// Прежний /v2/finance/realization за ноябрь 2026 отдаёт пустые rows при готовом
+// отчёте и отключается 17.01.2027 (docs/ozon-api.md).
+func (c *Client) FetchRealization(ctx context.Context, creds Credentials, connectionRef string, year, month int, poll ReportPoll, sleep func(context.Context, time.Duration) error) (Page, error) {
+	from := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
+	to := from.AddDate(0, 1, -1)
+	list, err := c.Post(ctx, creds, connectionRef, EndpointRealizationList, map[string]string{
+		"from": from.Format(time.DateOnly),
+		"to":   to.Format(time.DateOnly),
+	})
+	if err != nil {
+		return Page{}, notFoundIsNotReady(err)
+	}
+	var shape struct {
+		Reports []struct {
+			Number string `json:"number"`
+			From   string `json:"from"`
+			To     string `json:"to"`
+		} `json:"reports"`
+	}
+	if err := json.Unmarshal(list.Body, &shape); err != nil {
+		return Page{}, invalidResponse(EndpointRealizationList, "unexpected reports list")
+	}
+	if len(shape.Reports) == 0 {
+		return Page{}, notReady(EndpointRealizationList, list.Status, "no reports for the month")
+	}
+	// Несколько отчётов или часть месяца: как их складывать, Ozon не описал —
+	// неполный месяц не сохраняется как полный.
+	report := shape.Reports[0]
+	if len(shape.Reports) != 1 || report.Number == "" || !sameReportDay(report.From, from) || !sameReportDay(report.To, to) {
+		return Page{}, invalidResponse(EndpointRealizationList, "expected one full-month report")
+	}
+
+	resp, err := c.Post(ctx, creds, connectionRef, EndpointRealization, map[string]string{"number": report.Number})
+	if err != nil {
+		return Page{}, notFoundIsNotReady(err)
+	}
+	page, err := c.awaitReport(ctx, creds, connectionRef, EndpointRealization, resp.Body, poll, sleep)
+	if err != nil {
+		return Page{}, err
+	}
+	// ReadAll сверяет число ячеек каждой строки с заголовком: оборванный файл — ошибка.
+	records, err := csv.NewReader(bytes.NewReader(page.Body)).ReadAll()
+	if err != nil || len(records) == 0 || !slices.Contains(records[0], "item_sku") {
+		return Page{}, invalidResponse(EndpointRealization, "report file is not a realization CSV")
+	}
+	if len(records) == 1 {
+		return Page{}, notReady(EndpointRealization, http.StatusOK, "empty rows")
+	}
+	page.ContentType = "text/csv"
+	return page, nil
+}
+
+// sameReportDay — Ozon отдаёт день без ведущего нуля: "2026-11-1".
+func sameReportDay(value string, day time.Time) bool {
+	parsed, err := time.Parse("2006-1-2", value)
+	return err == nil && parsed.Equal(day)
+}
+
+// codeNotFound — gRPC NotFound в конверте ошибки Ozon; у 404 самого шлюза (нет метода) кода нет.
+const codeNotFound = 5
+
+// notFoundIsNotReady — 404 на заказ отчёта значит «документа за месяц ещё нет»
+// (замер 08.12.2026: code 5, "finance document not found"). Без этого месяц,
+// запрошенный 1-го числа, навсегда уходил в failed_permanent.
+func notFoundIsNotReady(err error) error {
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.Class == ClassInvalidRequest && apiErr.Status == http.StatusNotFound && apiErr.Code == codeNotFound {
+		return notReady(apiErr.Endpoint, apiErr.Status, "report is not formed yet")
+	}
+	return err
+}
+
+// FetchMutualSettlement — отчёт «Взаиморасчёты» за месяц: заказ → опрос
+// /v1/report/info → скачивание файла (XLSX). Raw — байты файла.
 func (c *Client) FetchMutualSettlement(ctx context.Context, creds Credentials, connectionRef string, year, month int, poll ReportPoll, sleep func(context.Context, time.Duration) error) (Page, error) {
 	resp, err := c.Post(ctx, creds, connectionRef, EndpointMutualSettlement, map[string]string{
 		"date":     fmt.Sprintf("%04d-%02d", year, month),
 		"language": "DEFAULT",
 	})
 	if err != nil {
-		return Page{}, err
+		return Page{}, notFoundIsNotReady(err)
 	}
-	code := firstString(resp.Body, []string{"result", "code"}, []string{"code"}, []string{"report_code"})
+	return c.awaitReport(ctx, creds, connectionRef, EndpointMutualSettlement, resp.Body, poll, sleep)
+}
+
+// awaitReport — код отчёта из ответа на заказ → опрос статуса → файл.
+func (c *Client) awaitReport(ctx context.Context, creds Credentials, connectionRef, endpoint string, order []byte, poll ReportPoll, sleep func(context.Context, time.Duration) error) (Page, error) {
+	code := firstString(order, []string{"result", "code"}, []string{"code"}, []string{"report_code"})
 	if code == "" {
-		return Page{}, invalidResponse(EndpointMutualSettlement, "response has no report code")
+		return Page{}, invalidResponse(endpoint, "response has no report code")
 	}
 
 	// Дедлайн опроса — по реальному времени: включает запросы статуса и
@@ -290,11 +345,6 @@ func SleepContext(ctx context.Context, d time.Duration) error {
 func isJSONArray(raw json.RawMessage) bool {
 	trimmed := strings.TrimSpace(string(raw))
 	return strings.HasPrefix(trimmed, "[") && json.Valid(raw)
-}
-
-func isEmptyJSONArray(raw json.RawMessage) bool {
-	var items []json.RawMessage
-	return json.Unmarshal(raw, &items) == nil && len(items) == 0
 }
 
 // firstString — первое непустое строковое (или числовое) значение по путям.

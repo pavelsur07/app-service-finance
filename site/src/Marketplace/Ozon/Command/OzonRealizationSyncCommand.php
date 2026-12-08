@@ -32,7 +32,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
  */
 #[AsCommand(
     name: 'app:marketplace:ozon-realization-sync',
-    description: 'Load Ozon realization report (v2/finance/realization) into raw documents',
+    description: 'Load Ozon realization report into raw documents',
 )]
 final class OzonRealizationSyncCommand extends Command
 {

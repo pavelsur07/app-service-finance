@@ -35,17 +35,21 @@
   SourceFacts получает элементы массива целиком с ключами `ozon:accrual-types:{id}`.
 - **Источник:** тот же клиент, `fetchServiceTypes`.
 
-### `ozon.finance.realization` — `POST /v2/finance/realization`
+### `ozon.finance.realization` — `POST /v1/report/finance/realization/number/create`
 
-- **Запрос:** `{"month": <1..12>, "year": <YYYY>}`; только закрытый месяц.
-- **Ответ:** `{"result": {"header": {...}, "rows": [...], ...}}`; строка — SKU в
-  заказе.
-- **Готовность:** не раньше 5–8 числа следующего месяца. «Не готов» приходит
-  как 4xx **или** пустой `rows` — оба случая — исход `not_ready`, не ошибка
-  (так же работает `SyncOzonRealizationHandler`).
-- **Пагинация:** нет.
-- **Источник:** `site/src/Marketplace/Ozon/Infrastructure/Api/OzonRealizationFetcher.php`,
-  `.../MessageHandler/SyncOzonRealizationHandler.php`.
+1. `POST /v1/report/finance/realization/list` `{"from": "2026-11-01", "to": "2026-11-30"}`
+   → `{"reports": [{"number", "from": "2026-11-1", "to": "2026-11-30"}]}` (день без ведущего нуля).
+2. `POST /v1/report/finance/realization/number/create` `{"number"}` → `{"code"}`.
+3. `POST /v1/report/info` `{"code"}` → `result.status`, `result.file` → CSV без авторизации.
+
+- **Raw** — CSV: UTF-8, запятая, колонки `item_*`, `delivery_commission_*`, `return_commission_*`.
+  До 08.12.2026 raw этого ресурса — JSON прежнего метода.
+- **Не готов:** пустой `reports`, 404 или файл без строк. Не один отчёт за полный
+  месяц — `invalid_response`: как складывать части, Ozon не описал.
+- **Прежний `/v2/finance/realization`** отключается 17.01.2027; за ноябрь 2026 отдавал
+  200 и пустой `rows` при готовом отчёте (замер 08.12.2026). Октябрь в JSON и CSV
+  совпал: 372 строки, количества и суммы.
+- **Symfony:** та же цепочка — `site/src/Marketplace/Ozon/Infrastructure/Api/OzonRealizationFetcher.php`.
 
 ### `ozon.finance.mutual-settlement` — `POST /v1/finance/mutual-settlement`
 
@@ -59,11 +63,8 @@
 
 Raw этого ресурса — байты файла отчёта, не JSON.
 
-**Не подтверждено:** на проде клиент не работал: добавлен в #1544 (16.04.2026),
-удалён как мёртвый код 27.09.2026 (`117887d77`); разбор ответа в нём
-«на всякий случай» проверял несколько мест. Форму ответа, длительность
-формирования и TTL ссылки подтвердить на тестовом кабинете в этапе 4.
-Последняя версия клиента: `git show 117887d77^:site/src/Marketplace/Ozon/Infrastructure/Api/OzonMutualSettlementClient.php`.
+**Не готов:** документа за месяц ещё нет — 404 `code 5`, `finance document not found`
+(замер 08.12.2026 за ноябрь) → `not_ready`, повтор раз в сутки.
 
 ### `ozon.orders.fbo`, `ozon.orders.fbs` — `POST /v3/posting/fbo/list`, `POST /v4/posting/fbs/list`
 
@@ -478,7 +479,7 @@ Raw этого ресурса — байты файла отчёта, не JSON.
 |---|---|---|---|---|---|
 | `/v1/finance/accrual/by-day` | 0.3 | 0.05 | 2 | 10 с | **по замеру**: реальный кабинет 17.10.2026 — 429 уже при 0,3 запроса/с (3 из 85 запросов, лимитер дошёл до 0,1); на проде 49 % повторов при 1 потоке |
 | `/v1/finance/accrual/types` | 0.2 | 0.05 | 1 | 60 с | **консервативно**; 1 вызов в сутки, скорость не важна |
-| `/v2/finance/realization` | 0.2 | 0.05 | 1 | 900 с | **консервативно**; Symfony ждёт 60–3600 с, по умолчанию 900 с |
+| `/v1/report/finance/realization/list`, `…/number/create` | 0.2 | 0.05 | 1 | 900 с | **консервативно**; Symfony ждёт 60–3600 с, по умолчанию 900 с |
 | `/v1/finance/mutual-settlement` | 0.1 | 0.02 | 0.5 | 900 с | **консервативно**; генерация отчёта, не подтверждено |
 | `/v1/report/info` | 0.5 | 0.1 | 2 | 30 с | **консервативно**; опрос статуса, backoff 2→60 с |
 | `/v3/product/list`, `/v3/product/info/list` | 0.2 | 0.05 | 1 | 60 с | каталог — 2–3 запроса на кабинет в сутки |
@@ -528,7 +529,7 @@ Raw этого ресурса — байты файла отчёта, не JSON.
 | Ответ | Класс |
 |---|---|
 | 200 + ожидаемая форма | успех |
-| 200 + пустой `rows` (realization) / 4xx «не готов» (realization) / `report/info` не `success` | `not_ready` |
+| realization: пустой `reports` или CSV без строк / 404 на заказ месячного отчёта / `report/info` не `success` | `not_ready` |
 | 429 | `rate_limit` |
 | 5xx, таймаут, сеть | `transient` |
 | 401, 403 | `auth` |

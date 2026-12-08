@@ -609,6 +609,17 @@ services:
         arguments:
             $httpClient: '@moysklad.http_client'
 
+    # Файлы отчётов Ozon: подписанная ссылка даёт доступ к отчёту и не должна попасть в журнал —
+    # autoconfigure выключен, иначе клиенту подставится логгер, который пишет URL.
+    marketplace.ozon.report_file_client:
+        class: Symfony\Contracts\HttpClient\HttpClientInterface
+        factory: ['Symfony\Component\HttpClient\HttpClient', 'create']
+        autoconfigure: false
+
+    App\Marketplace\Ozon\Infrastructure\Api\OzonRealizationFetcher:
+        arguments:
+            $reportFileClient: '@marketplace.ozon.report_file_client'
+
     # ЮKassa: отдельный клиент без профайлера — Basic-ключ магазина не попадает в профиль запроса.
     billing.yookassa.http_client:
         class: Symfony\Contracts\HttpClient\HttpClientInterface
