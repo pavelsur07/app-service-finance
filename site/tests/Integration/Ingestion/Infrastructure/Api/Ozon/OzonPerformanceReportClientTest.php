@@ -145,7 +145,7 @@ final class OzonPerformanceReportClientTest extends IntegrationTestCase
             };
         });
 
-        $page = $this->client($http)->listCampaigns($company->getId(), $connection->getId(), ['SKU', 'ALL_SKU_PROMO']);
+        $page = $this->client($http)->listCampaigns((string) $company->getId(), $connection->getId(), ['SKU', 'ALL_SKU_PROMO']);
 
         self::assertSame([
             ['id' => '1', 'advObjectType' => 'SKU'],
@@ -170,7 +170,7 @@ final class OzonPerformanceReportClientTest extends IntegrationTestCase
         });
 
         $uuid = $this->client($http)->generateAllSkuPromoOrdersReport(
-            $company->getId(),
+            (string) $company->getId(),
             $connection->getId(),
             new \DateTimeImmutable('2026-12-01', new \DateTimeZone('UTC')),
             new \DateTimeImmutable('2026-12-07', new \DateTimeZone('UTC')),
