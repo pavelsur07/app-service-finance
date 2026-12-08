@@ -20,6 +20,7 @@ use App\Marketplace\Infrastructure\Query\CostCategoriesQuery;
 use App\Marketplace\Infrastructure\Query\ListingCostAggregateQuery;
 use App\Marketplace\Infrastructure\Query\ListingMetaQuery;
 use App\Marketplace\Infrastructure\Query\ListingReturnAggregateQuery;
+use App\Marketplace\Infrastructure\Query\ListingRevenueWithSppQuery;
 use App\Marketplace\Infrastructure\Query\ListingSalesAggregateQuery;
 use App\Marketplace\Infrastructure\Query\MarketplaceCredentialsQuery;
 use App\Marketplace\Infrastructure\Query\MarketplaceListingsQuery;
@@ -58,6 +59,7 @@ final readonly class MarketplaceFacade
         private BrokenConnectionsQuery $brokenConnectionsQuery,
         private CostPriceByListingsOnDateQuery $costPriceByListingsOnDateQuery,
         private MarketplaceListingsQuery $listingsQuery,
+        private ListingRevenueWithSppQuery $revenueWithSppQuery,
     ) {
     }
 
@@ -652,6 +654,23 @@ final readonly class MarketplaceFacade
         \DateTimeImmutable $to,
     ): array {
         return $this->returnAggregateQuery->executeByPeriod($companyId, $marketplace, $from, $to);
+    }
+
+    /**
+     * Выручка по цене с СПП (продажи − возвраты) и НДС с неё.
+     *
+     * @param array<string, int> $vatRates Y-m => ставка НДС, % (`VatRatesByMonth`)
+     *
+     * @return array<string, \App\Marketplace\DTO\ListingRevenueWithSppDTO> keyed by listingId
+     */
+    public function getRevenueWithSppByListing(
+        string $companyId,
+        ?string $marketplace,
+        \DateTimeImmutable $from,
+        \DateTimeImmutable $to,
+        array $vatRates,
+    ): array {
+        return $this->revenueWithSppQuery->executeByPeriod($companyId, $marketplace, $from, $to, $vatRates);
     }
 
     /**

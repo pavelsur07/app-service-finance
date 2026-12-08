@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Application\Service;
 
+use App\Company\Facade\VatRatesByMonth;
 use App\Marketplace\Facade\ListingCategoryFacadeInterface;
 use App\Marketplace\Facade\ListingTagFacade;
 use App\Marketplace\Facade\MarketplaceFacade;

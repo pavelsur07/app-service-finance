@@ -6,6 +6,8 @@ export type TagSummarySortField =
     | 'revenue'
     | 'quantity'
     | 'averageCheckRub'
+    | 'revenueWithSpp'
+    | 'vat'
     | 'costPriceTotal'
     | 'stockCapitalRub'
     | 'adSpend'

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Application\Service;
 
+use App\Company\Facade\VatRatesByMonth;
 use App\MarketplaceEconomics\Application\DTO\EconomicsDynamicsReport;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsFilter;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsRow;

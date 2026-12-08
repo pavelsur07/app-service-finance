@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceAnalytics\Infrastructure\Query;
 
+use App\Company\Facade\VatRatesByMonth;
 use App\Marketplace\Domain\PlPreview\AdStatisticsCostCategories;
 use App\Marketplace\Enum\AdSpendKind;
 use App\Marketplace\Enum\MarketplaceType;
@@ -19,7 +20,7 @@ use Doctrine\DBAL\Connection;
  * таблицы (UnitExtendedQuery): на экране одна прибыль (решение Владельца 09.11.2026).
  *
  * Все суммы возвращаются в P&L-конвенции (как в Ozon ЛК):
- *   доходы > 0, расходы < 0, profit = revenue + returnsTotal + costPriceTotal + totalCosts.
+ *   доходы > 0, расходы < 0, profit = revenue + returnsTotal + vat + costPriceTotal + totalCosts.
  *
  * Затраты берутся напрямую из marketplace_costs БЕЗ фильтра listing_id IS NOT NULL —
  * это товары плюс строка «Не распределено по товарам» таблицы — и раскладываются по
@@ -48,6 +49,7 @@ final readonly class WidgetSummaryQuery
         private MarketplaceCostAnalyticsGroupResolver $groupResolver,
         private OzonOrderAdAccrualQuery $orderAdAccruals,
         private OzonOrderAdCoverage $orderAdCoverage,
+        private VatRatesByMonth $vatRates,
     ) {
     }
 
@@ -61,6 +63,9 @@ final readonly class WidgetSummaryQuery
      * @return array{
      *     revenue: float,
      *     returnsTotal: float,
+     *     vat: float,
+     *     vatPayer: bool,
+     *     vatMissingRows: int,
      *     costPriceTotal: float,
      *     totalCosts: float,
      *     profit: float,
@@ -81,6 +86,12 @@ final readonly class WidgetSummaryQuery
         $sales = $this->marketplaceFacade->getSalesAggregatesByListing($companyId, $marketplace, $dateFrom, $dateTo);
         $returns = $this->marketplaceFacade->getReturnAggregatesByListing($companyId, $marketplace, $dateFrom, $dateTo);
 
+        // Плательщику без НДС разбор цен с СПП не нужен: карточек с ними нет.
+        $vatRates = array_filter($this->vatRates->rates($companyId, $dateFrom, $dateTo));
+        $revenueWithSpp = [] === $vatRates
+            ? []
+            : $this->marketplaceFacade->getRevenueWithSppByListing($companyId, $marketplace, $dateFrom, $dateTo, $vatRates);
+
         // Под фильтром по тегам виджеты обязаны считать то же, что строка «Итого»
         // таблицы на этой же странице. Иначе карточка сверху утверждает одно,
         // а итог под ней — другое, и обе цифры перестают что-либо значить.
@@ -88,12 +99,15 @@ final readonly class WidgetSummaryQuery
             $allowedKeys = array_flip($listingIds);
             $sales = array_intersect_key($sales, $allowedKeys);
             $returns = array_intersect_key($returns, $allowedKeys);
+            $revenueWithSpp = array_intersect_key($revenueWithSpp, $allowedKeys);
         }
 
         $costRows = $this->getCostAggregates($companyId, $marketplace, $dateFrom, $dateTo, $listingIds);
 
         $revenue = 0.0;
         $returnsTotal = 0.0;
+        $vat = 0.0;
+        $vatMissingRows = 0;
         $costPriceTotal = 0.0;
 
         $groups = [];
@@ -115,6 +129,11 @@ final readonly class WidgetSummaryQuery
         foreach ($returns as $ret) {
             $returnsTotal -= (float) $ret->returnsTotal;
             $costPriceTotal += (float) $ret->costPriceTotal;
+        }
+
+        foreach ($revenueWithSpp as $row) {
+            $vat -= (float) $row->vat;
+            $vatMissingRows += $row->missingVatRows;
         }
 
         // Costs — плоский список категорий (без листингов).
@@ -264,13 +283,17 @@ final readonly class WidgetSummaryQuery
         $revenue = round($revenue, 2);
         $returnsTotal = round($returnsTotal, 2);
         $costPriceTotal = round($costPriceTotal, 2);
-        $profit = round($revenue + $returnsTotal + $costPriceTotal + $totalCosts, 2);
+        $vat = round($vat, 2);
+        $profit = round($revenue + $returnsTotal + $vat + $costPriceTotal + $totalCosts, 2);
 
         $marginPercent = $revenue > 0 ? round($profit / $revenue * 100, 1) : null;
 
         return [
             'revenue' => $revenue,
             'returnsTotal' => $returnsTotal,
+            'vat' => $vat,
+            'vatPayer' => [] !== $vatRates,
+            'vatMissingRows' => $vatMissingRows,
             'costPriceTotal' => $costPriceTotal,
             'totalCosts' => $totalCosts,
             'profit' => $profit,

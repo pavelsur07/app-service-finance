@@ -72,6 +72,8 @@ final class UnitExtendedXlsxExporterTest extends TestCase
                 'averageCheckRub' => 250.0,
                 'returnsTotal' => 0.0,
                 'returnsQuantity' => 0,
+                'revenueWithSpp' => 420.0,
+                'vat' => 20.0,
                 'costPriceTotal' => 200.0,
                 'costPriceUnit' => 100.0,
                 'stockQty' => 2.0,
@@ -103,6 +105,8 @@ final class UnitExtendedXlsxExporterTest extends TestCase
                 'averageCheckRub' => null,
                 'returnsTotal' => 0.0,
                 'returnsQuantity' => 0,
+                'revenueWithSpp' => null,
+                'vat' => null,
                 'costPriceTotal' => 0.0,
                 'costPriceUnit' => null,
                 'stockQty' => null,
@@ -129,6 +133,10 @@ final class UnitExtendedXlsxExporterTest extends TestCase
             'averageCheckRub' => 241.67,
             'returnsTotal' => 50.0,
             'returnsQuantity' => 1,
+            'revenueWithSpp' => 1050.0,
+            'vat' => 50.0,
+            'sppMissingRows' => 3,
+            'vatMissingRows' => 2,
             'costPriceTotal' => 600.0,
             'commission' => 160.0,
             'commissionAverageRub' => 26.67,
@@ -259,6 +267,13 @@ final class UnitExtendedXlsxExporterTest extends TestCase
         self::assertSame('ИТОГО', (string) $totalsRow[0]);
         self::assertSame('26.67', (string) ($totalsRow[$commissionAverageColumnIndex] ?? ''));
         self::assertSame('20', (string) ($totalsRow[$cacColumnIndex] ?? ''));
+
+        $sppColumnIndex = $returnsQuantityColumnIndex + 1;
+        self::assertSame(['Выручка с СПП', 'НДС'], array_slice($header, $sppColumnIndex, 2));
+        self::assertSame(['420', '20'], array_map('strval', array_slice($dataRows[1], $sppColumnIndex, 2)));
+        self::assertSame(['', ''], array_map('strval', array_slice($dataRows[2], $sppColumnIndex, 2)), 'Нет цены с СПП — пусто, не ноль');
+        self::assertSame(['1050', '50'], array_map('strval', array_slice($totalsRow, $sppColumnIndex, 2)));
+        self::assertStringContainsString('Операций без цены с СПП: 3 — выручка с СПП, НДС и прибыль рассчитаны по неполным данным', (string) $rows[0][0]);
     }
 
     public function testExportWritesTagNamesInDedicatedColumn(): void

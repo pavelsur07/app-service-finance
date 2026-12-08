@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceAnalytics\Infrastructure\Query;
 
+use App\Company\Facade\VatRatesByMonth;
 use App\Inventory\Facade\InventoryFacade;
 use App\Marketplace\DTO\ListingTagDTO;
 use App\Marketplace\DTO\UnallocatedCostCategoryAggregateDTO;
@@ -27,6 +28,7 @@ final readonly class UnitExtendedQuery
         private ListingTagFacade $listingTagFacade,
         private AbcClassificationPolicy $abcPolicy,
         private OzonOrderAdCoverage $orderAdCoverage,
+        private VatRatesByMonth $vatRates,
     ) {
     }
 
@@ -53,6 +55,13 @@ final readonly class UnitExtendedQuery
         $sales = $this->marketplaceFacade->getSalesAggregatesByListing($companyId, $marketplace, $from, $to);
         $returns = $this->marketplaceFacade->getReturnAggregatesByListing($companyId, $marketplace, $from, $to);
         $costs = $this->marketplaceFacade->getCostAggregatesByListing($companyId, $marketplace, $from, $to);
+        $revenueWithSppByListing = $this->marketplaceFacade->getRevenueWithSppByListing(
+            $companyId,
+            $marketplace,
+            $from,
+            $to,
+            $this->vatRates->rates($companyId, $from, $to),
+        );
 
         // Контракт фасада Inventory отдаёт происхождение данных (дата снапшота, протухшие
         // источники). Здесь пока используется только карта количеств — замена нуля на
@@ -150,6 +159,10 @@ final readonly class UnitExtendedQuery
             'quantity' => 0,
             'returnsTotal' => 0.0,
             'returnsQuantity' => 0,
+            'revenueWithSpp' => null,
+            'vat' => 0.0,
+            'sppMissingRows' => 0,
+            'vatMissingRows' => 0,
             'costPriceTotal' => 0.0,
             'commission' => 0.0,
             'adSpend' => 0.0,
@@ -170,6 +183,13 @@ final readonly class UnitExtendedQuery
             $returnsTotal = null !== $ret ? (float) $ret->returnsTotal : 0.0;
             $returnsQuantity = null !== $ret ? $ret->returnsQuantity : 0;
             $netSoldQty = $quantity - $returnsQuantity;
+            $spp = $revenueWithSppByListing[$listingId] ?? null;
+            $knownRevenueWithSpp = isset($spp->revenueWithSpp) ? (float) $spp->revenueWithSpp : null;
+            // null = цены с СПП нет ни у одной операции листинга; без продаж и возвратов — 0.
+            $revenueWithSpp = null === $spp ? 0.0 : $knownRevenueWithSpp;
+            $vat = (float) ($spp->vat ?? '0');
+            $sppMissingRows = $spp->missingRows ?? 0;
+            $vatMissingRows = $spp->missingVatRows ?? 0;
             $salesCostPrice = null !== $sale ? (float) $sale->costPriceTotal : 0.0;
             $costPriceQuantity = null !== $sale ? $sale->costPriceQuantity : 0;
             // Возвращённые единицы возвращают себестоимость, как в ОПиУ (sale − return_cost_price).
@@ -253,7 +273,7 @@ final readonly class UnitExtendedQuery
             $adSpend = round((float) ($adSpendByListing[$listingId] ?? '0') + $orderAdAccrued, 2);
             $totalCostsVal = round($commission + $logistics + $otherCosts + $adSpend, 2);
             $profit = round(
-                $revenue - $returnsTotal - $costPriceTotal
+                $revenue - $returnsTotal - $vat - $costPriceTotal
                 - $commission - $logistics - $otherCosts - $adSpend,
                 2,
             );
@@ -277,6 +297,10 @@ final readonly class UnitExtendedQuery
                 'averageCheckRub' => $this->averagePerNetSoldQty($revenue - $returnsTotal, $netSoldQty),
                 'returnsTotal' => round($returnsTotal, 2),
                 'returnsQuantity' => $returnsQuantity,
+                'revenueWithSpp' => $revenueWithSpp,
+                'vat' => null === $revenueWithSpp && $vatMissingRows > 0 ? null : $vat,
+                'sppMissingRows' => $sppMissingRows,
+                'vatMissingRows' => $vatMissingRows,
                 'costPriceTotal' => round($costPriceTotal, 2),
                 'costPriceUnit' => $costPriceUnit,
                 'stockQty' => $stockQty,
@@ -312,6 +336,10 @@ final readonly class UnitExtendedQuery
             $totals['quantity'] += $quantity;
             $totals['returnsTotal'] += $returnsTotal;
             $totals['returnsQuantity'] += $returnsQuantity;
+            $totals['revenueWithSpp'] = $this->addKnown($totals['revenueWithSpp'], $knownRevenueWithSpp);
+            $totals['vat'] += $vat;
+            $totals['sppMissingRows'] += $sppMissingRows;
+            $totals['vatMissingRows'] += $vatMissingRows;
             $totals['costPriceTotal'] += $costPriceTotal;
             $totals['commission'] += $commission;
             $totals['logistics'] += $logistics;
@@ -328,6 +356,10 @@ final readonly class UnitExtendedQuery
                     'quantity' => $quantity,
                     'returnsQuantity' => $returnsQuantity,
                     'returnsTotal' => $returnsTotal,
+                    'revenueWithSpp' => $knownRevenueWithSpp,
+                    'vat' => $vat,
+                    'sppMissingRows' => $sppMissingRows,
+                    'vatMissingRows' => $vatMissingRows,
                     'costPriceTotal' => $costPriceTotal,
                     'stockCapitalRub' => $stockCapitalRub,
                     'commission' => $commission,
@@ -375,6 +407,8 @@ final readonly class UnitExtendedQuery
             $totals['adSpend'] += $unallocated['adSpend'];
         }
 
+        $totals['revenueWithSpp'] = $this->knownOrZero($totals['revenueWithSpp'], $totals['sppMissingRows']);
+
         // Round totals (computed from ALL listings before limit)
         foreach ($totals as $key => $val) {
             $totals[$key] = is_float($val) ? round($val, 2) : $val;
@@ -396,7 +430,7 @@ final readonly class UnitExtendedQuery
             2,
         );
         $totals['profit'] = round(
-            $totals['revenue'] - $totals['returnsTotal'] - $totals['costPriceTotal']
+            $totals['revenue'] - $totals['returnsTotal'] - $totals['vat'] - $totals['costPriceTotal']
             - $totals['commission'] - $totals['logistics'] - $totals['otherCosts'] - $effectiveAdSpend,
             2,
         );
@@ -459,6 +493,7 @@ final readonly class UnitExtendedQuery
         foreach ($buckets as $bucket) {
             $revenue = round($bucket['revenue'], 2);
             $returnsTotal = round($bucket['returnsTotal'], 2);
+            $vat = round($bucket['vat'], 2);
             $costPriceTotal = round($bucket['costPriceTotal'], 2);
             $stockCapitalRub = $bucket['stockCapitalKnownCount'] > 0
                 ? round($bucket['stockCapitalRub'], 2)
@@ -468,7 +503,7 @@ final readonly class UnitExtendedQuery
             $otherCosts = round($bucket['otherCosts'], 2);
             $adSpend = round($bucket['adSpend'], 2);
             $totalCosts = round($commission + $logistics + $otherCosts + $adSpend, 2);
-            $profit = round($revenue - $returnsTotal - $costPriceTotal - $commission - $logistics - $otherCosts - $adSpend, 2);
+            $profit = round($revenue - $returnsTotal - $vat - $costPriceTotal - $commission - $logistics - $otherCosts - $adSpend, 2);
             $netSoldQty = $bucket['quantity'] - $bucket['returnsQuantity'];
 
             $result[] = [
@@ -480,6 +515,10 @@ final readonly class UnitExtendedQuery
                 'averageCheckRub' => $this->averagePerNetSoldQty($revenue - $returnsTotal, $netSoldQty),
                 'returnsTotal' => $returnsTotal,
                 'returnsQuantity' => $bucket['returnsQuantity'],
+                'revenueWithSpp' => $this->knownOrZero($bucket['revenueWithSpp'], $bucket['sppMissingRows']),
+                'vat' => $vat,
+                'sppMissingRows' => $bucket['sppMissingRows'],
+                'vatMissingRows' => $bucket['vatMissingRows'],
                 'costPriceTotal' => $costPriceTotal,
                 'stockCapitalRub' => $stockCapitalRub,
                 'stockCapitalUnknownCount' => $bucket['stockCapitalUnknownCount'],
@@ -527,6 +566,10 @@ final readonly class UnitExtendedQuery
                 'quantity' => 0,
                 'returnsQuantity' => 0,
                 'returnsTotal' => 0.0,
+                'revenueWithSpp' => null,
+                'vat' => 0.0,
+                'sppMissingRows' => 0,
+                'vatMissingRows' => 0,
                 'costPriceTotal' => 0.0,
                 'stockCapitalRub' => 0.0,
                 'stockCapitalKnownCount' => 0,
@@ -543,6 +586,10 @@ final readonly class UnitExtendedQuery
         $buckets[$key]['quantity'] += $row['quantity'];
         $buckets[$key]['returnsQuantity'] += $row['returnsQuantity'];
         $buckets[$key]['returnsTotal'] += $row['returnsTotal'];
+        $buckets[$key]['revenueWithSpp'] = $this->addKnown($buckets[$key]['revenueWithSpp'], $row['revenueWithSpp']);
+        $buckets[$key]['vat'] += $row['vat'];
+        $buckets[$key]['sppMissingRows'] += $row['sppMissingRows'];
+        $buckets[$key]['vatMissingRows'] += $row['vatMissingRows'];
         $buckets[$key]['costPriceTotal'] += $row['costPriceTotal'];
 
         // Неизвестные значения в сумму не входят и считаются отдельно: иначе частичный
@@ -635,6 +682,22 @@ final readonly class UnitExtendedQuery
             'otherCostsBreakdown' => $this->buildBreakdown($categories, true),
             'allCostsBreakdown' => $this->buildBreakdown($categories, false),
         ];
+    }
+
+    /** Сумма известных значений; null — не известно ни одно. */
+    private function addKnown(?float $sum, ?float $value): ?float
+    {
+        return null === $value ? $sum : ($sum ?? 0.0) + $value;
+    }
+
+    /** Операций нет — 0; операции есть, но все без цены с СПП — null. */
+    private function knownOrZero(?float $sum, int $missingRows): ?float
+    {
+        if (null === $sum) {
+            return 0 === $missingRows ? 0.0 : null;
+        }
+
+        return round($sum, 2);
     }
 
     private function averagePerNetSoldQty(float $amount, int $netSoldQty): ?float

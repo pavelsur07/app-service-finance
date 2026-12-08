@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom';
 import type { AbcClass, ListingTag, UnallocatedCosts, UnitExtendedItem, UnitExtendedTotals } from './unitExtended.types';
 import CostsBreakdown from './CostsBreakdown';
+import SppAmount from './SppAmount';
 import { formatMoney, formatQty } from '@/react/shared/format/number';
 import { useFixedHeader } from './useFixedHeader';
 import { cn } from '@/react/shared/lib/cn';
@@ -19,6 +20,8 @@ type SortField =
     | 'averageCheckRub'
     | 'returnsTotal'
     | 'returnsQuantity'
+    | 'revenueWithSpp'
+    | 'vat'
     | 'costPriceTotal'
     | 'costPriceUnit'
     | 'stockQty'
@@ -95,6 +98,8 @@ const HEADERS: { field: SortField; label: React.ReactNode; align?: string; toolt
     { field: 'averageCheckRub', label: 'Сред. чек', align: 'text-end', tooltip: 'Средний чек: (выручка − возвраты) / (продано − возвращено, шт.)' },
     { field: 'returnsTotal', label: 'Возвраты', align: 'text-end' },
     { field: 'returnsQuantity', label: 'Кол-во', align: 'text-end', tooltip: 'Возвращено, шт.' },
+    { field: 'revenueWithSpp', label: 'Выручка с СПП', align: 'text-end', tooltip: 'Продажи − возвраты по цене с СПП (цена покупателя) — база НДС' },
+    { field: 'vat', label: 'НДС', align: 'text-end', tooltip: 'Начисленный НДС без вычетов: выручка с СПП × ставка / (100 + ставка). Ставка — из налогового профиля компании на месяц операции' },
     { field: 'costPriceTotal', label: 'Себестоимость', align: 'text-end' },
     { field: 'costPriceUnit', label: 'Себест. ед.', align: 'text-end' },
     { field: 'stockQty', label: 'Ост. шт.', align: 'text-end' },
@@ -107,8 +112,8 @@ const HEADERS: { field: SortField; label: React.ReactNode; align?: string; toolt
     { field: 'logistics', label: 'Логистика', align: 'text-end' },
     { field: 'otherCosts', label: 'Прочие затраты', align: 'text-end' },
     { field: 'totalCosts', label: 'Итого затрат', align: 'text-end' },
-    { field: 'profitUnit', label: 'Прибыль ед.', align: 'text-end', tooltip: 'Прибыль на 1 нетто-проданную единицу (продажи − возвраты)' },
-    { field: 'profit', label: 'Прибыль', align: 'text-end' },
+    { field: 'profitUnit', label: 'Прибыль ед.', align: 'text-end', tooltip: 'Прибыль после НДС на 1 нетто-проданную единицу (продажи − возвраты)' },
+    { field: 'profit', label: 'Прибыль', align: 'text-end', tooltip: 'Выручка − возвраты − НДС − себестоимость − итого затрат' },
     { field: 'marginPercent', label: 'Маржа %', align: 'text-end' },
     { field: 'roiPercent', label: 'ROI %', align: 'text-end' },
 ];
@@ -552,6 +557,8 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                         <td className="text-end">{formatMoney(row.averageCheckRub)}</td>
                                         <td className="text-end text-red">{formatMoney(row.returnsTotal)}</td>
                                         <td className="text-end">{row.returnsQuantity.toLocaleString('ru-RU')}</td>
+                                        <td className="text-end"><SppAmount value={row.revenueWithSpp} missingRows={row.sppMissingRows} /></td>
+                                        <td className="text-end"><SppAmount value={row.vat} missingRows={row.vatMissingRows} /></td>
                                         <td className="text-end">{formatMoney(row.costPriceTotal)}</td>
                                         <td className="text-end">{formatMoney(row.costPriceUnit)}</td>
                                         <td className="text-end">{formatQty(row.stockQty)}</td>
@@ -652,6 +659,8 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                         <td className="text-end">{'—'}</td>
                                         <td className="text-end">{'—'}</td>
                                         <td className="text-end">{'—'}</td>
+                                        <td className="text-end">{'—'}</td>
+                                        <td className="text-end">{'—'}</td>
                                         <td className="text-end">{formatMoney(unallocated.commission)}</td>
                                         <td className="text-end">{'—'}</td>
                                         <td className="text-end">{formatMoney(unallocated.adSpend, 2)}</td>
@@ -704,6 +713,8 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                 <td className="text-end">{formatMoney(totals.averageCheckRub)}</td>
                                 <td className="text-end text-red">{formatMoney(totals.returnsTotal)}</td>
                                 <td className="text-end">{totals.returnsQuantity.toLocaleString('ru-RU')}</td>
+                                <td className="text-end"><SppAmount value={totals.revenueWithSpp} missingRows={totals.sppMissingRows} /></td>
+                                <td className="text-end"><SppAmount value={totals.vat} missingRows={totals.vatMissingRows} /></td>
                                 <td className="text-end">{formatMoney(totals.costPriceTotal)}</td>
                                 <td className="text-end">{'—'}</td>
                                 <td className="text-end">{'—'}</td>

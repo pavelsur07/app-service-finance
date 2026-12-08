@@ -17,7 +17,7 @@ function getGroupNet(s: WidgetsSummary, ...names: string[]): number {
 }
 
 /**
- * 8 карточек — величины строки «Итого» таблицы под ними (в P&L-знаке: расход < 0).
+ * Карточки — величины строки «Итого» таблицы под ними (в P&L-знаке: расход < 0).
  * Реклама включает статистику и оплату за заказ Ozon без покрытия статистикой.
  */
 export const WIDGETS: readonly WidgetCardConfig[] = [
@@ -34,6 +34,16 @@ export const WIDGETS: readonly WidgetCardConfig[] = [
         type: 'expense',
         icon: 'ti ti-arrow-back',
         getValue: (s) => s.returnsTotal,
+    },
+    {
+        key: 'vat',
+        label: 'НДС',
+        type: 'expense',
+        icon: 'ti ti-receipt-tax',
+        getValue: (s) => s.vat,
+        getNote: (s) => (s.vatMissingRows > 0
+            ? `Неполный: операций без цены с СПП — ${s.vatMissingRows.toLocaleString('ru-RU')}`
+            : 'Начисленный, без вычетов'),
     },
     {
         key: 'cost_price',
@@ -81,6 +91,13 @@ export const WIDGETS: readonly WidgetCardConfig[] = [
         getValue: (s) => s.profit,
     },
 ];
+
+/** Карточка НДС — только у плательщика НДС в текущем или прошлом периоде. */
+export function visibleWidgets(current?: WidgetsSummary, previous?: WidgetsSummary): readonly WidgetCardConfig[] {
+    const hasVat = Boolean(current?.vatPayer || previous?.vatPayer);
+
+    return WIDGETS.filter((config) => config.key !== 'vat' || hasVat);
+}
 
 /**
  * Маппинг ключа виджета → список serviceGroup, которые раскрываются

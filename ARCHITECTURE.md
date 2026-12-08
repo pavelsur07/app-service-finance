@@ -2517,6 +2517,9 @@ manage — только владелец. Новые права автомати
   DateTimeImmutable $date): ?CompanyTaxProfileDTO` — чтение для других модулей
   (`VatPolicy`, строка режима в шапках отчётов ДДС и ОПиУ через Twig
   `active_company_tax_profile()`).
+- `Company\Facade\VatRatesByMonth::rates(companyId, from, to): array<Y-m, int>` — ставка НДС по месяцам
+  периода (профиль на первый день месяца в периоде, 0 — без НДС); читают `MarketplaceEconomics` и
+  `MarketplaceAnalytics`.
 - Запись: `SaveCompanyTaxProfileAction` (upsert по `(company, validFrom)`, повтор
   того же месяца меняет тот же период) и `DeleteCompanyTaxProfileAction` —
   транзакцией владеют сами, под `pg_advisory_xact_lock(hashtextextended(
@@ -5118,6 +5121,11 @@ enum AbcClass: string
 `Комиссия`/`Логистика`/`Реклама`/`Прочие` по `resolveUnitBucket`, реклама — та же
 статистика, `adAccrued` — учёт рекламы справкой (`null` под тегами). Сходимость —
 `UnitExtendedUnallocatedRowTest`.
+Прибыль (строки, «Итого», свод по тегам, карточки, ABC) — после НДС: `revenueWithSpp` (продажи − возвраты по цене
+с СПП) и `vat` даёт `MarketplaceFacade::getRevenueWithSppByListing()` (`ListingRevenueWithSppDTO`; Ozon —
+`raw_data.commission.sale_price`, WB — `total_revenue` продажи и `retailAmount` возврата; округление НДС по
+листингу × дню), ставки — `VatRatesByMonth`. Операция без цены с СПП (Ozon v3) в базу не входит и считается в
+`sppMissingRows` / `vatMissingRows` — на экране и в xlsx предупреждение.
 
 ### `src/MarketplaceAnalytics/Enum/TurnoverBucket.php`
 ```php
@@ -6267,6 +6275,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.282 | 2026-12-08 | MarketplaceAnalytics: «Unit — Экономика» — «Выручка с СПП», «НДС», прибыль после НДС; `MarketplaceFacade::getRevenueWithSppByListing()`; `VatRatesByMonth` перенесён из `MarketplaceEconomics` в `Company/Facade` |
 | 2.281 | 2026-12-04 | MarketplaceOzon / легаси Ozon by-day: формат продажи с 01.12.2026 (`sale_amount` после СПП, `bonus` сверх него) — выручка до СПП из `seller_price` × qty, зачёт СПП и `bonus` в комиссию, `RULES_VERSION` `ozon-by-day-4`, `OzonByDaySaleBasis` |
 | 2.280 | 2026-12-01 | Cash: правка перевода между счетами на месте — `UpdateCashTransferAction`, `CashFacade::updateTransfer()`, `CashTransfer::amend()`/`getVersionToken()`, `CashTransferGuard` |
 | 2.279 | 2026-12-01 | MarketplaceSalesPlan: фильтр «SKU» вкладки «РнП» (`SalesPlanFactFilter::$skus`, `SalesPlanSkuOption`) — несколько SKU маркетплейса со всеми размерами; «Без листинга» при нём скрыт |
