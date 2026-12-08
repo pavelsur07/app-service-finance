@@ -29,11 +29,14 @@ final readonly class OzonPerformanceReportConnector implements SourceConnectorIn
 
     private const ADV_OBJECT_TYPE_SKU = 'SKU';
     private const ADV_OBJECT_TYPE_SEARCH_PROMO = 'SEARCH_PROMO';
-    /** Оплата за заказ «все товары»: расход только по кампании, товары — из search_promo/v2/products. */
+    /** Оплата за заказ «все товары»: у этих кампаний свой отчёт по заказам. */
     private const ADV_OBJECT_TYPE_ALL_SKU_PROMO = 'ALL_SKU_PROMO';
 
-    private const SEARCH_PROMO_REPORT_PRODUCTS = 'products';
-    private const SEARCH_PROMO_REPORT_ORDERS = 'orders';
+    /** Отчёты по заказам и тип кампаний, без которых отчёт не заказывается; порядок — порядок загрузки. */
+    private const ORDERS_REPORT_CAMPAIGN_TYPES = [
+        OzonResourceType::ORDERS_REPORT_SEARCH_PROMO => self::ADV_OBJECT_TYPE_SEARCH_PROMO,
+        OzonResourceType::ORDERS_REPORT_ALL_SKU_PROMO => self::ADV_OBJECT_TYPE_ALL_SKU_PROMO,
+    ];
 
     public function __construct(
         private OzonPerformanceReportClientInterface $client,
@@ -246,32 +249,41 @@ final readonly class OzonPerformanceReportConnector implements SourceConnectorIn
     private function pullSearchPromoStatistics(PullRequest $request): PullResult
     {
         [$from, $to] = $this->window($request);
-        $campaigns = $this->campaignIds($request, self::ADV_OBJECT_TYPE_SEARCH_PROMO);
-        if ([] === $campaigns) {
+        $campaignsByReport = [];
+        foreach (self::ORDERS_REPORT_CAMPAIGN_TYPES as $type => $advObjectType) {
+            $campaigns = $this->campaignIds($request, $advObjectType);
+            if ([] !== $campaigns) {
+                // Оба отчёта — по всему кабинету, фильтр кампании Ozon не применяет: второй порции не нужно.
+                $campaignsByReport[$type] = array_slice($campaigns, 0, self::CAMPAIGN_BATCH_SIZE);
+            }
+        }
+        if ([] === $campaignsByReport) {
             return $this->doneEmptyResult($request, OzonResourceType::PERFORMANCE_SEARCH_PROMO_STATISTICS, 'performance-search-promo-stats:empty');
         }
 
         $cursor = $this->cursor($request->cursorValue, [
-            'batchOffset' => 0,
-            'reportType' => self::SEARCH_PROMO_REPORT_PRODUCTS,
+            'reportType' => array_key_first($campaignsByReport),
             'state' => 'request',
             'pollAttempts' => 0,
             'pollStartedAt' => $this->clock->now()->format(\DATE_ATOM),
         ]);
-        $batchOffset = $this->cursorInt($cursor, 'batchOffset');
-        $reportType = $this->searchPromoReportType($cursor['reportType'] ?? self::SEARCH_PROMO_REPORT_PRODUCTS);
-        $campaignBatch = array_slice($campaigns, $batchOffset, self::CAMPAIGN_BATCH_SIZE);
+        $reportType = $this->cursorString($cursor, 'reportType');
+        if (!isset(self::ORDERS_REPORT_CAMPAIGN_TYPES[$reportType])) {
+            throw new \InvalidArgumentException(sprintf('Unsupported Ozon Search Promo report type "%s".', $reportType));
+        }
+        $campaignBatch = $campaignsByReport[$reportType] ?? [];
         if ([] === $campaignBatch) {
             return $this->doneEmptyResult($request, OzonResourceType::PERFORMANCE_SEARCH_PROMO_STATISTICS, 'performance-search-promo-stats:done');
         }
 
         if ('poll' !== ($cursor['state'] ?? 'request')) {
-            $uuid = $this->client->generateSearchPromoReport($request->companyId, $request->connectionRef, $reportType, $from, $to, $campaignBatch);
+            $uuid = OzonResourceType::ORDERS_REPORT_ALL_SKU_PROMO === $reportType
+                ? $this->client->generateAllSkuPromoOrdersReport($request->companyId, $request->connectionRef, $from, $to)
+                : $this->client->generateSearchPromoReport($request->companyId, $request->connectionRef, $reportType, $from, $to, $campaignBatch);
 
             return new PullResult(
                 rawBatch: null,
                 nextCursorValue: $this->encodeCursor([
-                    'batchOffset' => $batchOffset,
                     'reportType' => $reportType,
                     'state' => 'poll',
                     'uuid' => $uuid,
@@ -301,7 +313,6 @@ final readonly class OzonPerformanceReportConnector implements SourceConnectorIn
             return new PullResult(
                 rawBatch: null,
                 nextCursorValue: $this->encodeCursor([
-                    'batchOffset' => $batchOffset,
                     'reportType' => $reportType,
                     'state' => 'poll',
                     'uuid' => $uuid,
@@ -315,7 +326,9 @@ final readonly class OzonPerformanceReportConnector implements SourceConnectorIn
         }
 
         $page = $this->client->downloadReport($request->companyId, $request->connectionRef, $uuid, $reportLink);
-        $nextCursor = $this->nextSearchPromoStatisticsCursor($reportType, $batchOffset, count($campaigns));
+        $reportTypes = array_keys($campaignsByReport);
+        $nextReportType = $reportTypes[(int) array_search($reportType, $reportTypes, true) + 1] ?? null;
+        $nextCursor = null === $nextReportType ? null : $this->encodeCursor(['reportType' => $nextReportType, 'state' => 'request']);
 
         return $this->rawResult(
             request: $request,
@@ -331,8 +344,6 @@ final readonly class OzonPerformanceReportConnector implements SourceConnectorIn
             metadata: [
                 'apiMetadata' => $page->metadata,
                 'campaignIds' => $campaignBatch,
-                'batchOffset' => $batchOffset,
-                'campaignCount' => count($campaigns),
                 'reportType' => $reportType,
                 'reportUuid' => $uuid,
                 'windowFrom' => $from->format('Y-m-d'),
@@ -549,38 +560,6 @@ final readonly class OzonPerformanceReportConnector implements SourceConnectorIn
     private function encodeCursor(array $cursor): string
     {
         return json_encode($cursor, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_SLASHES);
-    }
-
-    private function searchPromoReportType(mixed $value): string
-    {
-        $reportType = is_scalar($value) ? (string) $value : self::SEARCH_PROMO_REPORT_PRODUCTS;
-
-        return match ($reportType) {
-            self::SEARCH_PROMO_REPORT_PRODUCTS, self::SEARCH_PROMO_REPORT_ORDERS => $reportType,
-            default => throw new \InvalidArgumentException(sprintf('Unsupported Ozon Search Promo report type "%s".', $reportType)),
-        };
-    }
-
-    private function nextSearchPromoStatisticsCursor(string $reportType, int $batchOffset, int $campaignCount): ?string
-    {
-        if (self::SEARCH_PROMO_REPORT_PRODUCTS === $reportType) {
-            return $this->encodeCursor([
-                'batchOffset' => $batchOffset,
-                'reportType' => self::SEARCH_PROMO_REPORT_ORDERS,
-                'state' => 'request',
-            ]);
-        }
-
-        $nextBatchOffset = $batchOffset + self::CAMPAIGN_BATCH_SIZE;
-        if ($nextBatchOffset >= $campaignCount) {
-            return null;
-        }
-
-        return $this->encodeCursor([
-            'batchOffset' => $nextBatchOffset,
-            'reportType' => self::SEARCH_PROMO_REPORT_PRODUCTS,
-            'state' => 'request',
-        ]);
     }
 
     /**

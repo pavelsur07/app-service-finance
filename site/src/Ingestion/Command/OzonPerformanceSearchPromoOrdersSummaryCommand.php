@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Ingestion\Command;
 
+use App\Ingestion\Application\DTO\OzonSearchPromoOrders;
 use App\Ingestion\Application\Service\OzonSearchPromoOrdersReader;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -56,8 +57,16 @@ final class OzonPerformanceSearchPromoOrdersSummaryCommand extends Command
             return Command::INVALID;
         }
 
-        $orders = $this->ordersReader->read($companyId, $from, $to);
+        $io->section('Выбранные товары (SEARCH_PROMO)');
+        $this->summary($io, $this->ordersReader->read($companyId, $from, $to));
+        $io->section('Все товары (ALL_SKU_PROMO)');
+        $this->summary($io, $this->ordersReader->read($companyId, $from, $to, true));
 
+        return Command::SUCCESS;
+    }
+
+    private function summary(SymfonyStyle $io, OzonSearchPromoOrders $orders): void
+    {
         $byDay = [];
         $skus = [];
         $total = '0';
@@ -91,7 +100,5 @@ final class OzonPerformanceSearchPromoOrdersSummaryCommand extends Command
             $orders->unreadable,
             $mismatched,
         ));
-
-        return Command::SUCCESS;
     }
 }

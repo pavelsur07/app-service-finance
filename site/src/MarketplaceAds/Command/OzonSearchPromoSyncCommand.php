@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\MarketplaceAds\Command;
 
-use App\MarketplaceAds\Application\SyncOzonAllSkuPromoSpendAction;
 use App\MarketplaceAds\Application\SyncOzonSearchPromoSpendAction;
 use App\MarketplaceAds\Infrastructure\Query\ActiveOzonPerformanceConnectionsQuery;
 use Doctrine\ORM\EntityManagerInterface;
@@ -38,7 +37,6 @@ final class OzonSearchPromoSyncCommand extends Command
 
     public function __construct(
         private readonly SyncOzonSearchPromoSpendAction $syncAction,
-        private readonly SyncOzonAllSkuPromoSpendAction $allSkuSyncAction,
         private readonly ActiveOzonPerformanceConnectionsQuery $connectionsQuery,
         private readonly ManagerRegistry $managerRegistry,
         private readonly ClockInterface $clock,
@@ -78,8 +76,10 @@ final class OzonSearchPromoSyncCommand extends Command
                 $context = ['companyId' => $companyId, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d')];
                 $this->logger->info('Ozon pay-per-order sync started.', $context);
                 try {
-                    $result = ($this->syncAction)($companyId, $from, $to);
-                    $allSku = ($this->allSkuSyncAction)($companyId, $from, $to);
+                    $results = [
+                        'выбранные товары (SEARCH_PROMO)' => ($this->syncAction)($companyId, $from, $to),
+                        'все товары (ALL_SKU_PROMO)' => ($this->syncAction)($companyId, $from, $to, true),
+                    ];
                 } catch (\Throwable $exception) {
                     ++$failed;
                     $this->logger->error('Ozon pay-per-order sync failed.', $context + ['exception' => $exception]);
@@ -90,36 +90,28 @@ final class OzonSearchPromoSyncCommand extends Command
                     }
                     continue;
                 }
-                $this->logger->info('Ozon pay-per-order sync finished.', $context + [
-                    'days' => $result->days,
-                    'rows' => $result->rows,
-                    'total' => $result->total,
-                    'mismatchedSku' => $result->mismatchedSku,
-                    'unreadable' => $result->unreadable,
-                    'daysWithUnmappedSku' => $result->daysWithUnmappedSku,
-                    'allSkuCampaigns' => $allSku->campaigns,
-                    'allSkuDays' => $allSku->days,
-                    'allSkuTotal' => $allSku->total,
-                    'allSkuUnallocated' => $allSku->unallocated,
-                ]);
-                $output->writeln(sprintf(
-                    '%s: дней записано %d, строк %d, расход %s, заказанный SKU ≠ продвигаемому %d, дней с SKU без листинга %d, нечитаемых строк сырья %d',
-                    $companyId,
-                    $result->days,
-                    $result->rows,
-                    $result->total,
-                    $result->mismatchedSku,
-                    $result->daysWithUnmappedSku,
-                    $result->unreadable,
-                ));
-                $output->writeln(sprintf(
-                    '%s: все товары (ALL_SKU_PROMO) — кампаний %d, дней записано %d, расход %s, без товара %s',
-                    $companyId,
-                    $allSku->campaigns,
-                    $allSku->days,
-                    $allSku->total,
-                    $allSku->unallocated,
-                ));
+                foreach ($results as $report => $result) {
+                    $this->logger->info('Ozon pay-per-order sync finished.', $context + [
+                        'report' => $report,
+                        'days' => $result->days,
+                        'rows' => $result->rows,
+                        'total' => $result->total,
+                        'mismatchedSku' => $result->mismatchedSku,
+                        'unreadable' => $result->unreadable,
+                        'daysWithUnmappedSku' => $result->daysWithUnmappedSku,
+                    ]);
+                    $output->writeln(sprintf(
+                        '%s: %s — дней записано %d, строк %d, расход %s, заказанный SKU ≠ продвигаемому %d, дней с SKU без листинга %d, нечитаемых строк сырья %d',
+                        $companyId,
+                        $report,
+                        $result->days,
+                        $result->rows,
+                        $result->total,
+                        $result->mismatchedSku,
+                        $result->daysWithUnmappedSku,
+                        $result->unreadable,
+                    ));
+                }
             }
 
             return 0 === $failed ? self::SUCCESS : self::FAILURE;

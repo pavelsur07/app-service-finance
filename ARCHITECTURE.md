@@ -1709,14 +1709,8 @@ listIssues(string $companyId, ?string $shopRef, ?int $year, ?int $month, int $pa
 // ozon_performance_search_promo_statistics) за дни [from, to]: по одной на (заказ, SKU, день), из
 // последней версии; день, SKU заказанного и продвигаемого товара, расход. Только чтение. Читает
 // MarketplaceAds (SyncOzonSearchPromoSpendAction) и сводная команда search-promo-orders-summary.
-getOzonSearchPromoOrders(string $companyId, DateTimeImmutable $from, DateTimeImmutable $to): OzonSearchPromoOrders
-
-// Расход кампаний Ozon Performance ALL_SKU_PROMO («оплата за заказ, все товары») за дни [from, to]:
-// по кампании и дню из отчёта expense (moneySpent + prepaymentSpent, последняя версия дня), SKU
-// товаров кампании — объединение загруженных search_promo/v2/products; кампании — из последнего
-// списка кампаний. Только чтение. Читает MarketplaceAds (SyncOzonAllSkuPromoSpendAction).
-// @return list<OzonAllSkuPromoCampaignSpend>
-getOzonAllSkuPromoSpend(string $companyId, DateTimeImmutable $from, DateTimeImmutable $to): array
+// $allSku — отчёт «все товары» (ALL_SKU_PROMO, `…:all-sku-orders:…`) вместо «выбранных» (SEARCH_PROMO).
+getOzonSearchPromoOrders(string $companyId, DateTimeImmutable $from, DateTimeImmutable $to, bool $allSku = false): OzonSearchPromoOrders
 
 // @return array{byMonth: list<FinancialSummaryMonthView>, byCategory: list<FinancialSummaryCategoryView>, marketplaceCategories: list<FinancialSummaryMarketplaceCategoryView>}
 getFinancialSummary(string $companyId, ?string $shopRef, int $yearFrom, int $monthFrom, int $yearTo, int $monthTo): array
@@ -4481,23 +4475,12 @@ IngestionFacade::getOzonSearchPromoOrders()
   `ReconcileMarketplaceAdsCommand` считает только клики.
 - Сроки дня D: отчёт в Ingestion D+1 ~07:55, статистика D+1 08:30, начисление тип 54 — D+2 04:00.
 
-**Все товары (ALL_SKU_PROMO).** Та же команда после отчёта по заказам распределяет расход кампаний
-ALL_SKU_PROMO (`expense` = начисление тип 54): организационный отчёт по заказам эти кампании не
-покрывает. Ingestion грузит кампании этого типа в список кампаний (без фильтра `advObjectType` — на
-него Ozon отвечает 500) и их товары в `ozon_performance_search_promo_products`. Отдельный отчёт Ozon
-`statistics/all_sku_promo/orders/generate` пока вызывает только `campaigns-probe`.
-
-```text
-IngestionFacade::getOzonAllSkuPromoSpend()
-  -> расход дня по листингам товаров кампании пропорционально продажам (штуки) за день;
-     без продаж за день — за период синхронизации; без продаж и листингов — __unallocated__
-  -> AdRawDocument(OZON, sourceKey=ozon-search-promo:all-sku:<date>,
-     campaign_id=all-sku-promo «Оплата за заказ (все товары)», rows: sku, spend)
-  -> ProcessAdRawDocumentAction (__unallocated__ — AdDocument без строки, не ошибка)
-```
-
-- Оценка, не данные Ozon (решение Владельца 12.11.2026); отдельная кампания, чтобы отличать от
-  точного разнесения. `AdSpendKind::PAY_PER_ORDER` включает обе служебные кампании.
+**Все товары (ALL_SKU_PROMO).** Та же команда и тот же Action (`$allSku`) по отдельному отчёту Ozon
+`statistics/all_sku_promo/orders/generate` (заказ, SKU, расход; сумма = `expense` кампании = начисление
+тип 54): source_key `ozon-search-promo:all-sku:<date>`, кампания `all-sku-promo`.
+`AdSpendKind::PAY_PER_ORDER` включает обе служебные кампании. Ingestion грузит оба отчёта ресурсом
+`ozon_performance_search_promo_statistics`; кампании ALL_SKU_PROMO отбираются из списка без фильтра
+`advObjectType` — на фильтр Ozon отвечает 500.
 
 ### Wildberries daily ad spend orchestration
 
@@ -6276,6 +6259,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.283 | 2026-12-08 | MarketplaceAds / Ingestion: оплата за заказ Ozon «все товары» — точно по SKU из отчёта Ozon по заказам вместо распределения по продажам; `IngestionFacade::getOzonAllSkuPromoSpend()` удалён, `getOzonSearchPromoOrders(…, $allSku)` (этап 7 `docs/tasks/ozon-cpo-orders`) |
 | 2.282 | 2026-12-08 | MarketplaceAnalytics: «Unit — Экономика» — «Выручка с СПП», «НДС», прибыль после НДС; `MarketplaceFacade::getRevenueWithSppByListing()`; `VatRatesByMonth` перенесён из `MarketplaceEconomics` в `Company/Facade` |
 | 2.281 | 2026-12-04 | MarketplaceOzon / легаси Ozon by-day: формат продажи с 01.12.2026 (`sale_amount` после СПП, `bonus` сверх него) — выручка до СПП из `seller_price` × qty, зачёт СПП и `bonus` в комиссию, `RULES_VERSION` `ozon-by-day-4`, `OzonByDaySaleBasis` |
 | 2.280 | 2026-12-01 | Cash: правка перевода между счетами на месте — `UpdateCashTransferAction`, `CashFacade::updateTransfer()`, `CashTransfer::amend()`/`getVersionToken()`, `CashTransferGuard` |

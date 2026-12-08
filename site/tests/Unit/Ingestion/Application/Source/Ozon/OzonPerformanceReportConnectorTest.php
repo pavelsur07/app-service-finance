@@ -150,7 +150,7 @@ final class OzonPerformanceReportConnectorTest extends TestCase
     {
         $client = new FakeOzonPerformanceReportClient();
         $client->campaignsByType['SEARCH_PROMO'] = [['id' => 'search-1']];
-        // Отчёт по заказам фильтр кампании игнорирует — ALL_SKU_PROMO в него не передаётся.
+        // У ALL_SKU_PROMO свой отчёт по заказам — в организационный эти кампании не передаются.
         $client->campaignsByType['ALL_SKU_PROMO'] = [['id' => 'all-sku-1']];
 
         $result = $this->connector($client)->pull($this->request(OzonResourceType::PERFORMANCE_SEARCH_PROMO_STATISTICS));
@@ -159,10 +159,10 @@ final class OzonPerformanceReportConnectorTest extends TestCase
         self::assertTrue($result->hasMore);
         self::assertSame(60, $result->continuationDelaySeconds);
         self::assertSame(
-            '{"batchOffset":0,"reportType":"products","state":"poll","uuid":"report-uuid-1","pollAttempts":0,"pollStartedAt":"2026-06-27T12:00:00+00:00"}',
+            '{"reportType":"orders","state":"poll","uuid":"report-uuid-1","pollAttempts":0,"pollStartedAt":"2026-06-27T12:00:00+00:00"}',
             $result->nextCursorValue,
         );
-        self::assertSame([['products', ['search-1']]], $client->generatedReports);
+        self::assertSame([['orders', ['search-1']]], $client->generatedReports);
     }
 
     public function testSearchPromoStatisticsRequeuesPollWithIncrementedAttempt(): void
@@ -172,14 +172,14 @@ final class OzonPerformanceReportConnectorTest extends TestCase
 
         $result = $this->connector($client)->pull($this->request(
             OzonResourceType::PERFORMANCE_SEARCH_PROMO_STATISTICS,
-            cursorValue: '{"batchOffset":0,"reportType":"products","state":"poll","uuid":"report-uuid-1","pollAttempts":2,"pollStartedAt":"2026-06-27T11:55:00+00:00"}',
+            cursorValue: '{"reportType":"orders","state":"poll","uuid":"report-uuid-1","pollAttempts":2,"pollStartedAt":"2026-06-27T11:55:00+00:00"}',
         ));
 
         self::assertNull($result->rawBatch);
         self::assertTrue($result->hasMore);
         self::assertSame(60, $result->continuationDelaySeconds);
         self::assertSame(
-            '{"batchOffset":0,"reportType":"products","state":"poll","uuid":"report-uuid-1","pollAttempts":3,"pollStartedAt":"2026-06-27T11:55:00+00:00"}',
+            '{"reportType":"orders","state":"poll","uuid":"report-uuid-1","pollAttempts":3,"pollStartedAt":"2026-06-27T11:55:00+00:00"}',
             $result->nextCursorValue,
         );
     }
@@ -194,7 +194,7 @@ final class OzonPerformanceReportConnectorTest extends TestCase
 
         $this->connector($client)->pull($this->request(
             OzonResourceType::PERFORMANCE_SEARCH_PROMO_STATISTICS,
-            cursorValue: '{"batchOffset":0,"reportType":"products","state":"poll","uuid":"report-uuid-1","pollAttempts":12,"pollStartedAt":"2026-06-27T10:59:59+00:00"}',
+            cursorValue: '{"reportType":"orders","state":"poll","uuid":"report-uuid-1","pollAttempts":12,"pollStartedAt":"2026-06-27T10:59:59+00:00"}',
         ));
     }
 
@@ -202,19 +202,37 @@ final class OzonPerformanceReportConnectorTest extends TestCase
     {
         $client = new FakeOzonPerformanceReportClient();
         $client->campaignsByType['SEARCH_PROMO'] = [['id' => 'search-1']];
+        $client->campaignsByType['ALL_SKU_PROMO'] = [['id' => 'all-sku-1']];
         $client->readyReports['report-uuid-1'] = 'https://example.test/report.csv';
 
         $result = $this->connector($client)->pull($this->request(
             OzonResourceType::PERFORMANCE_SEARCH_PROMO_STATISTICS,
-            cursorValue: '{"batchOffset":0,"reportType":"products","state":"poll","uuid":"report-uuid-1"}',
+            cursorValue: '{"reportType":"orders","state":"poll","uuid":"report-uuid-1"}',
         ));
 
         self::assertNotNull($result->rawBatch);
         self::assertSame(OzonResourceType::PERFORMANCE_SEARCH_PROMO_STATISTICS, $result->rawBatch->resourceType);
-        self::assertSame('performance-search-promo-stats:2026-06-01:2026-06-07:products:batch:de72244d92630c60', $result->rawBatch->externalId);
+        self::assertSame('performance-search-promo-stats:2026-06-01:2026-06-07:orders:batch:de72244d92630c60', $result->rawBatch->externalId);
         self::assertTrue($result->hasMore);
-        self::assertSame('{"batchOffset":0,"reportType":"orders","state":"request"}', $result->nextCursorValue);
+        self::assertSame('{"reportType":"all-sku-orders","state":"request"}', $result->nextCursorValue);
         self::assertSame([['sku' => 'sku-1', '_ingestion_metadata' => ['reportUuid' => 'report-uuid-1']]], $result->rawBatch->rows);
+    }
+
+    public function testAllSkuPromoOrdersReportIsLastAndStoredSeparately(): void
+    {
+        $client = new FakeOzonPerformanceReportClient();
+        $client->campaignsByType['ALL_SKU_PROMO'] = [['id' => 'all-sku-1']];
+        $client->readyReports['report-uuid-1'] = 'https://example.test/report.csv';
+        $connector = $this->connector($client);
+
+        // Кампаний SEARCH_PROMO нет — сразу отчёт «все товары».
+        $requested = $connector->pull($this->request(OzonResourceType::PERFORMANCE_SEARCH_PROMO_STATISTICS));
+        self::assertSame([['all-sku-orders', []]], $client->generatedReports);
+
+        $result = $connector->pull($this->request(OzonResourceType::PERFORMANCE_SEARCH_PROMO_STATISTICS, $requested->nextCursorValue));
+        self::assertStringStartsWith('performance-search-promo-stats:2026-06-01:2026-06-07:all-sku-orders:batch:', (string) $result->rawBatch?->externalId);
+        self::assertFalse($result->hasMore);
+        self::assertNull($result->nextCursorValue);
     }
 
     private function connector(OzonPerformanceReportClientInterface $client): OzonPerformanceReportConnector
@@ -315,7 +333,9 @@ final class FakeOzonPerformanceReportClient implements OzonPerformanceReportClie
 
     public function generateAllSkuPromoOrdersReport(string $companyId, string $connectionRef, \DateTimeImmutable $dateFrom, \DateTimeImmutable $dateTo): string
     {
-        throw new \LogicException('Коннектор отчёт «все товары» не заказывает.');
+        $this->generatedReports[] = ['all-sku-orders', []];
+
+        return 'report-uuid-1';
     }
 
     public function pollReport(string $companyId, string $connectionRef, string $reportUuid): ?string

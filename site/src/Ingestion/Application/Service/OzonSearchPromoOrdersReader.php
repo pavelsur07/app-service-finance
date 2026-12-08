@@ -11,26 +11,25 @@ use App\Ingestion\Facade\RawStorageFacade;
 use App\Ingestion\Repository\IngestRawRecordRepository;
 
 /**
- * Сохранённые отчёты Ozon Performance по заказам «Оплаты за заказ» (`…:orders:…`) кабинета.
+ * Сохранённые отчёты Ozon Performance по заказам «Оплаты за заказ» кабинета: выбранные товары
+ * (`…:orders:…`) или все товары (`…:all-sku-orders:…`).
  *
  * Строка заказа — (ID заказа, SKU, Дата); при перекрытии окон берётся последняя загруженная версия.
  */
 final readonly class OzonSearchPromoOrdersReader
 {
-    private const string ORDERS_EXTERNAL_ID_LIKE = 'performance-search-promo-stats:%:orders:%';
-
     public function __construct(
         private IngestRawRecordRepository $rawRecordRepository,
         private RawStorageFacade $rawStorageFacade,
     ) {
     }
 
-    public function read(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): OzonSearchPromoOrders
+    public function read(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, bool $allSku = false): OzonSearchPromoOrders
     {
         $recordIds = $this->rawRecordRepository->findLatestIdsByCompanyAndResource(
             $companyId,
             OzonResourceType::PERFORMANCE_SEARCH_PROMO_STATISTICS,
-            self::ORDERS_EXTERNAL_ID_LIKE,
+            'performance-search-promo-stats:%:'.($allSku ? OzonResourceType::ORDERS_REPORT_ALL_SKU_PROMO : OzonResourceType::ORDERS_REPORT_SEARCH_PROMO).':%',
         );
 
         // ponytail: читаются все отчёты кабинета с июня (сотни объектов); при росте — отбор окон по
