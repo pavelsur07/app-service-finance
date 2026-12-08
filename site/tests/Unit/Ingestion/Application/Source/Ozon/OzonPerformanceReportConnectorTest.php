@@ -202,7 +202,8 @@ final class OzonPerformanceReportConnectorTest extends TestCase
     {
         $client = new FakeOzonPerformanceReportClient();
         $client->campaignsByType['SEARCH_PROMO'] = [['id' => 'search-1']];
-        $client->campaignsByType['ALL_SKU_PROMO'] = [['id' => 'all-sku-1']];
+        // Сбой списка «всех товаров» не мешает забрать готовый отчёт по выбранным.
+        $client->failingCampaignType = 'ALL_SKU_PROMO';
         $client->readyReports['report-uuid-1'] = 'https://example.test/report.csv';
 
         $result = $this->connector($client)->pull($this->request(
@@ -282,10 +283,15 @@ final class FakeOzonPerformanceReportClient implements OzonPerformanceReportClie
      */
     public array $missingCampaignObjects = [];
 
+    public ?string $failingCampaignType = null;
+
     public function listCampaigns(string $companyId, string $connectionRef, array $advObjectTypes = []): OzonRawPage
     {
         $rows = [];
         foreach ($advObjectTypes as $type) {
+            if ($type === $this->failingCampaignType) {
+                throw new ConnectorTransientException('Ozon Performance server error 500');
+            }
             array_push($rows, ...($this->campaignsByType[$type] ?? []));
         }
 

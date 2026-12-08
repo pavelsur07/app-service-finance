@@ -32,7 +32,7 @@ final readonly class OzonPerformanceReportConnector implements SourceConnectorIn
     /** Оплата за заказ «все товары»: у этих кампаний свой отчёт по заказам. */
     private const ADV_OBJECT_TYPE_ALL_SKU_PROMO = 'ALL_SKU_PROMO';
 
-    /** Отчёты по заказам и тип кампаний, без которых отчёт не заказывается; порядок — порядок загрузки. */
+    /** Отчёты по заказам и тип кампаний, без которых отчёт не заказывается. */
     private const ORDERS_REPORT_CAMPAIGN_TYPES = [
         OzonResourceType::ORDERS_REPORT_SEARCH_PROMO => self::ADV_OBJECT_TYPE_SEARCH_PROMO,
         OzonResourceType::ORDERS_REPORT_ALL_SKU_PROMO => self::ADV_OBJECT_TYPE_ALL_SKU_PROMO,
@@ -249,20 +249,8 @@ final readonly class OzonPerformanceReportConnector implements SourceConnectorIn
     private function pullSearchPromoStatistics(PullRequest $request): PullResult
     {
         [$from, $to] = $this->window($request);
-        $campaignsByReport = [];
-        foreach (self::ORDERS_REPORT_CAMPAIGN_TYPES as $type => $advObjectType) {
-            $campaigns = $this->campaignIds($request, $advObjectType);
-            if ([] !== $campaigns) {
-                // Оба отчёта — по всему кабинету, фильтр кампании Ozon не применяет: второй порции не нужно.
-                $campaignsByReport[$type] = array_slice($campaigns, 0, self::CAMPAIGN_BATCH_SIZE);
-            }
-        }
-        if ([] === $campaignsByReport) {
-            return $this->doneEmptyResult($request, OzonResourceType::PERFORMANCE_SEARCH_PROMO_STATISTICS, 'performance-search-promo-stats:empty');
-        }
-
         $cursor = $this->cursor($request->cursorValue, [
-            'reportType' => array_key_first($campaignsByReport),
+            'reportType' => OzonResourceType::ORDERS_REPORT_SEARCH_PROMO,
             'state' => 'request',
             'pollAttempts' => 0,
             'pollStartedAt' => $this->clock->now()->format(\DATE_ATOM),
@@ -271,10 +259,17 @@ final readonly class OzonPerformanceReportConnector implements SourceConnectorIn
         if (!isset(self::ORDERS_REPORT_CAMPAIGN_TYPES[$reportType])) {
             throw new \InvalidArgumentException(sprintf('Unsupported Ozon Search Promo report type "%s".', $reportType));
         }
-        $campaignBatch = $campaignsByReport[$reportType] ?? [];
-        if ([] === $campaignBatch) {
-            return $this->doneEmptyResult($request, OzonResourceType::PERFORMANCE_SEARCH_PROMO_STATISTICS, 'performance-search-promo-stats:done');
+        // Запрашиваются кампании только текущего отчёта: сбой списка «всех товаров» не мешает забрать «выбранные».
+        $campaigns = $this->campaignIds($request, self::ORDERS_REPORT_CAMPAIGN_TYPES[$reportType]);
+        if ([] === $campaigns && OzonResourceType::ORDERS_REPORT_SEARCH_PROMO === $reportType) {
+            $reportType = OzonResourceType::ORDERS_REPORT_ALL_SKU_PROMO;
+            $campaigns = $this->campaignIds($request, self::ORDERS_REPORT_CAMPAIGN_TYPES[$reportType]);
         }
+        if ([] === $campaigns) {
+            return $this->doneEmptyResult($request, OzonResourceType::PERFORMANCE_SEARCH_PROMO_STATISTICS, 'performance-search-promo-stats:empty');
+        }
+        // Оба отчёта — по всему кабинету, фильтр кампании Ozon не применяет: второй порции не нужно.
+        $campaignBatch = array_slice($campaigns, 0, self::CAMPAIGN_BATCH_SIZE);
 
         if ('poll' !== ($cursor['state'] ?? 'request')) {
             $uuid = OzonResourceType::ORDERS_REPORT_ALL_SKU_PROMO === $reportType
@@ -326,9 +321,9 @@ final readonly class OzonPerformanceReportConnector implements SourceConnectorIn
         }
 
         $page = $this->client->downloadReport($request->companyId, $request->connectionRef, $uuid, $reportLink);
-        $reportTypes = array_keys($campaignsByReport);
-        $nextReportType = $reportTypes[(int) array_search($reportType, $reportTypes, true) + 1] ?? null;
-        $nextCursor = null === $nextReportType ? null : $this->encodeCursor(['reportType' => $nextReportType, 'state' => 'request']);
+        $nextCursor = OzonResourceType::ORDERS_REPORT_SEARCH_PROMO === $reportType
+            ? $this->encodeCursor(['reportType' => OzonResourceType::ORDERS_REPORT_ALL_SKU_PROMO, 'state' => 'request'])
+            : null;
 
         return $this->rawResult(
             request: $request,
