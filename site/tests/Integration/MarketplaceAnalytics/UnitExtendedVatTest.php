@@ -33,7 +33,9 @@ final class UnitExtendedVatTest extends IntegrationTestCase
         $this->company = CompanyBuilder::aCompany()->withIndex(841)->build();
         $this->ozon = $this->listing(8411, MarketplaceType::OZON);
         $this->wb = $this->listing(8412, MarketplaceType::WILDBERRIES);
-        foreach ([$this->company->getUser(), $this->company, $this->ozon, $this->wb] as $entity) {
+        $owner = $this->company->getUser();
+        self::assertNotNull($owner);
+        foreach ([$owner, $this->company, $this->ozon, $this->wb] as $entity) {
             $this->em->persist($entity);
         }
     }
