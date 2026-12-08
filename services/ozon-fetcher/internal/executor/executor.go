@@ -119,7 +119,7 @@ type RawStore interface {
 type Ozon interface {
 	FetchAccrualByDay(ctx context.Context, creds ozon.Credentials, connectionRef, day, fromCursor string, firstPageNo int, onPage ozon.PageHandler) error
 	FetchAccrualTypes(ctx context.Context, creds ozon.Credentials, connectionRef string) (ozon.Page, error)
-	FetchRealization(ctx context.Context, creds ozon.Credentials, connectionRef string, year, month int) (ozon.Page, error)
+	FetchRealization(ctx context.Context, creds ozon.Credentials, connectionRef string, year, month int, poll ozon.ReportPoll, sleep func(context.Context, time.Duration) error) (ozon.Page, error)
 	FetchMutualSettlement(ctx context.Context, creds ozon.Credentials, connectionRef string, year, month int, poll ozon.ReportPoll, sleep func(context.Context, time.Duration) error) (ozon.Page, error)
 	FetchPostingList(ctx context.Context, creds ozon.Credentials, connectionRef string, scheme ozon.PostingScheme, w ozon.PostingWindow, fromCursor string, firstPageNo int, onPage ozon.PageHandler) error
 	FetchAccrualPostings(ctx context.Context, creds ozon.Credentials, connectionRef string, numbers []string) (ozon.Page, error)
@@ -304,7 +304,9 @@ func (r *taskRun) fetch(ctx context.Context, cabinet connections.Cabinet) error 
 			return err
 		}
 		if r.Task.ResourceType == ResourceRealization {
-			return r.Single(ctx, func() (ozon.Page, error) { return e.ozon.FetchRealization(ctx, creds, ref, year, month) })
+			return r.Single(ctx, func() (ozon.Page, error) {
+				return e.ozon.FetchRealization(ctx, creds, ref, year, month, e.cfg.ReportPoll, e.sleep)
+			})
 		}
 		return r.Single(ctx, func() (ozon.Page, error) {
 			return e.ozon.FetchMutualSettlement(ctx, creds, ref, year, month, e.cfg.ReportPoll, e.sleep)

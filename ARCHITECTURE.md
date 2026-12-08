@@ -1104,13 +1104,13 @@
 
 ### Marketplace: автозагрузка и автообработка «Реализации» Ozon
 
-Отчёт «Реализация» (`POST /v2/finance/realization`, Ozon отдаёт его не ранее 5–8 числа следующего месяца) приходит без ручных шагов.
+Отчёт «Реализация» (номер отчёта → заказ → CSV: `/v1/report/finance/realization/list`, `…/number/create`, `/v1/report/info`; Ozon обещает его до 5-го числа следующего месяца) приходит без ручных шагов. `OzonRealizationCsvParser` приводит CSV к форме прежнего `/v2/finance/realization`, её читают обработка и сверка.
 - **Расписание.** Cron каждый час (`:17`) запускает `app:marketplace:ozon-realization-poll`. Окно задаёт `OzonRealizationPollWindow` (МСК): с 18:00 1-го числа до конца 8-го, отчётный месяц — предыдущий; вне окна команда выходит сразу.
   Старая единственная попытка `0 6 5 * *` убрана; ручная загрузка — `app:marketplace:ozon-realization-sync`.
 - **Состояние** пары «компания × месяц» — `marketplace_financial_report_sync_statuses` (`report_type = ozon_realization`, `business_date` = первый день месяца, режим `poll`): миграции нет.
   Команда пропускает терминальные статусы (`success`, `auth_failed`, `failed_final`, `conflict`) и пары, чей `next_retry_at` не наступил; залипшие `raw_loaded/processing` (> 1 ч) получают повторную постановку именно обработки.
 - **Загрузка** (`SyncOzonRealizationHandler`, `async_sync`): исход фиксируется в статусе, а не пробрасывается в Messenger (повторы ведёт опрос). Пустой ответ или 4xx → `empty` + повтор через час; 429 → `failed` по Retry-After; 5xx/сеть → через 30 мин; 401/403 → `auth_failed`;
-  строки → документ `realization` сохраняется/перезаписывается, `raw_loaded` + хеш строк. `OzonRealizationFetcher` бросает типизированные исключения (`MarketplaceRateLimit/Auth/BadRequest/TemporaryApiException`).
+  строки → документ `realization` сохраняется/перезаписывается, `raw_loaded` + хеш строк. `OzonRealizationFetcher` бросает типизированные исключения (`MarketplaceRateLimit/Auth/BadRequest/TemporaryApiException`); не один отчёт за полный месяц или чужой CSV — `MarketplaceInvalidApiResponseException` → `failed` и `error`, месяц не меняется.
 - **Обработка** (`ProcessOzonRealizationMessage` → `async_pipeline`, `ProcessOzonRealizationHandler`): тот же `ProcessOzonRealizationAction`, что и «Применить выручку»; затем пересчёт сверки за месяц. Тот же отчёт повторно не обрабатывается (хеш),
   окончательно закрытый этап «Продажи и возвраты» → `conflict` + warning (предварительное закрытие не блокирует), сбой → `failed` + повтор через час и `error`.
 - **Общая транзакционная защита реализации.** `ProcessOzonRealizationAction` берёт `MonthCloseAdvisoryLockQuery` до проверки существующих строк, затем блокирует и перечитывает raw-документ. Первичная обработка и DELETE/пересоздание атомарны, в том числе после батчевых `flush/clear`. Тот же lock используют закрытие и переоткрытие месяца; разные компании/месяцы независимы. Прямые вызовы UI/CLI защищены наравне с Handler. Финально закрытый этап и `financeLockBefore` запрещают обработку; для ремонта требуется явное переоткрытие. Непустой отчёт без совпадающего заголовка полного месяца отклоняется.

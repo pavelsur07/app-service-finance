@@ -14,6 +14,7 @@ use App\Marketplace\Enum\MarketplaceType;
 use App\Marketplace\Exception\MarketplaceApiException;
 use App\Marketplace\Exception\MarketplaceAuthException;
 use App\Marketplace\Exception\MarketplaceBadRequestException;
+use App\Marketplace\Exception\MarketplaceInvalidApiResponseException;
 use App\Marketplace\Exception\MarketplaceRateLimitException;
 use App\Marketplace\Exception\MarketplaceTemporaryApiException;
 use App\Marketplace\Message\ProcessOzonRealizationMessage;
@@ -153,9 +154,9 @@ final class SyncOzonRealizationHandler
 
         try {
             $rawData = $this->fetcher->fetch($connection, $year, $month);
-            $rows = $rawData['result']['rows'] ?? [];
+            $rows = $rawData['result']['rows'];
 
-            if (!is_array($rows) || [] === $rows) {
+            if ([] === $rows) {
                 $this->deferNotReady($status, $keepSuccess, $context, 'empty response');
 
                 return;
@@ -200,6 +201,12 @@ final class SyncOzonRealizationHandler
             }
             $this->logger->warning('Ozon realization sync: temporary failure, will retry', $context + ['error_class' => $e::class]);
             $this->retryOutsideWindow($message, $e, null);
+        } catch (MarketplaceInvalidApiResponseException $e) {
+            // Неизвестный формат отчёта повтором Messenger не чинится: инцидент виден сразу, данные месяца не тронуты.
+            if (!$keepSuccess) {
+                $this->markRetryable($status, $e, $this->clock->now()->add(new \DateInterval(self::NOT_READY_RETRY)));
+            }
+            $this->logger->error('Ozon realization report has an unexpected format', $context + ['error' => $e->getMessage()]);
         } catch (RecoverableMessageHandlingException $e) {
             throw $e;
         } catch (\Throwable $e) {

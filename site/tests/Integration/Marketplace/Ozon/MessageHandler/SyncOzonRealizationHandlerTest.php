@@ -18,6 +18,7 @@ use App\Marketplace\Repository\MarketplaceFinancialReportSyncStatusRepository;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
+use App\Tests\Support\Marketplace\OzonRealizationApiFixture;
 use Doctrine\DBAL\ParameterType;
 use Psr\Log\AbstractLogger;
 use Psr\Log\NullLogger;
@@ -73,7 +74,7 @@ final class SyncOzonRealizationHandlerTest extends IntegrationTestCase
 
     public function testRowsAreStoredOverwrittenAndHashedByContent(): void
     {
-        $this->handle(new MockResponse($this->body([['sku' => '1', 'price' => 10]])));
+        $this->handleRows([['sku' => '1', 'price' => '10']]);
 
         $status = $this->pairStatus();
         self::assertSame(FinancialReportSyncStatus::RAW_LOADED, $status->getStatus());
@@ -85,7 +86,7 @@ final class SyncOzonRealizationHandlerTest extends IntegrationTestCase
 
         // Повторная загрузка с другими строками перезаписывает тот же документ, хеш меняется, время загрузки обновляется.
         $this->connection->executeStatement("UPDATE marketplace_raw_documents SET synced_at = '2026-09-01 00:00:00' WHERE id = :id", ['id' => $docId]);
-        $this->handle(new MockResponse($this->body([['sku' => '1', 'price' => 10], ['sku' => '2', 'price' => 20]])));
+        $this->handleRows([['sku' => '1', 'price' => '10'], ['sku' => '2', 'price' => '20']]);
 
         $status = $this->pairStatus();
         self::assertSame($docId, $status->getRawDocumentId());
@@ -98,7 +99,7 @@ final class SyncOzonRealizationHandlerTest extends IntegrationTestCase
 
     public function testLoadedReportQueuesProcessingOnce(): void
     {
-        $this->handle(new MockResponse($this->body([['sku' => '1', 'price' => 10]])));
+        $this->handleRows([['sku' => '1', 'price' => '10']]);
 
         self::assertCount(1, $this->bus);
         $message = $this->bus[0];
@@ -112,7 +113,7 @@ final class SyncOzonRealizationHandlerTest extends IntegrationTestCase
 
     public function testSameReportAfterSuccessIsNotProcessedAgain(): void
     {
-        $this->handle(new MockResponse($this->body([['sku' => '1', 'price' => 10]])));
+        $this->handleRows([['sku' => '1', 'price' => '10']]);
         $status = $this->pairStatus();
         $status->markProcessing();
         $status->markSuccess();
@@ -121,13 +122,13 @@ final class SyncOzonRealizationHandlerTest extends IntegrationTestCase
         $this->bus->exchangeArray([]);
 
         // Ozon отдал те же строки: успех сохраняется, обработка не ставится.
-        $this->handle(new MockResponse($this->body([['sku' => '1', 'price' => 10]])));
+        $this->handleRows([['sku' => '1', 'price' => '10']]);
 
         self::assertCount(0, $this->bus);
         self::assertSame(FinancialReportSyncStatus::SUCCESS, $this->pairStatus()->getStatus());
 
         // Ozon изменил отчёт: пара снова ждёт обработки.
-        $this->handle(new MockResponse($this->body([['sku' => '1', 'price' => 11]])));
+        $this->handleRows([['sku' => '1', 'price' => '11']]);
 
         self::assertCount(1, $this->bus);
         self::assertSame(FinancialReportSyncStatus::RAW_LOADED, $this->pairStatus()->getStatus());
@@ -137,7 +138,7 @@ final class SyncOzonRealizationHandlerTest extends IntegrationTestCase
     {
         $this->busControl['fails'] = true;
 
-        $this->handle(new MockResponse($this->body([['sku' => '1']])));
+        $this->handleRows([['sku' => '1']]);
 
         $status = $this->pairStatus();
         self::assertSame(FinancialReportSyncStatus::FAILED, $status->getStatus());
@@ -147,7 +148,7 @@ final class SyncOzonRealizationHandlerTest extends IntegrationTestCase
 
     public function testSuccessfulPairIsNeverDemotedByAFailedRecheck(): void
     {
-        $this->handle(new MockResponse($this->body([['sku' => '1', 'price' => 10]])));
+        $this->handleRows([['sku' => '1', 'price' => '10']]);
         $status = $this->pairStatus();
         $status->markProcessing();
         $status->markSuccess();
@@ -156,7 +157,7 @@ final class SyncOzonRealizationHandlerTest extends IntegrationTestCase
         $this->bus->exchangeArray([]);
 
         foreach ([
-            new MockResponse($this->body([])),
+            new MockResponse('{"reports":[]}'),
             new MockResponse('{"message":"not found"}', ['http_code' => 404]),
             new MockResponse('', ['http_code' => 429, 'response_headers' => ['Retry-After: 120']]),
             new MockResponse('boom', ['http_code' => 503]),
@@ -194,7 +195,7 @@ final class SyncOzonRealizationHandlerTest extends IntegrationTestCase
 
     public function testEmptyResponseIsWaitingNotFailureAndKeepsNoDocument(): void
     {
-        $this->handle(new MockResponse($this->body([])));
+        $this->handle(new MockResponse('{"reports":[]}'));
 
         $status = $this->pairStatus();
         self::assertSame(FinancialReportSyncStatus::EMPTY, $status->getStatus());
@@ -205,8 +206,8 @@ final class SyncOzonRealizationHandlerTest extends IntegrationTestCase
 
     public function testEmptyResponseDoesNotWipeAlreadyLoadedDocument(): void
     {
-        $this->handle(new MockResponse($this->body([['sku' => '1']])));
-        $this->handle(new MockResponse($this->body([])));
+        $this->handleRows([['sku' => '1']]);
+        $this->handle(new MockResponse('{"reports":[]}'));
 
         self::assertSame(1, (int) $this->connection->fetchOne("SELECT records_count FROM marketplace_raw_documents WHERE company_id = :c AND document_type = 'realization'", ['c' => $this->companyId]));
     }
@@ -256,39 +257,87 @@ final class SyncOzonRealizationHandlerTest extends IntegrationTestCase
         self::assertNotSame([], $this->logsOf('warning'));
     }
 
-    public function testRequestAsksForTheRightMonth(): void
+    public function testReportIsRequestedByNumberAndDownloadedWithoutCabinetKeys(): void
     {
         $captured = new \ArrayObject();
-        $client = new MockHttpClient(function (string $method, string $url, array $options) use ($captured): MockResponse {
-            $captured->exchangeArray([$method, $url, json_decode((string) ($options['body'] ?? ''), true)]);
+        $responses = OzonRealizationApiFixture::chain([['item_sku' => '1']]);
+        array_splice($responses, 2, 0, [new MockResponse('{"result":{"status":"processing"}}')]);
+        $client = new MockHttpClient(static function (string $method, string $url, array $options) use ($captured, &$responses): MockResponse {
+            $captured->append([$method, $url, json_decode((string) ($options['body'] ?? ''), true), implode("\n", $options['headers'])]);
 
-            return new MockResponse($this->body([['sku' => '1']]));
+            return array_shift($responses) ?? throw new \LogicException('Лишний запрос к Ozon.');
         });
 
         $this->runHandler($client);
 
-        /** @var array{0: string, 1: string, 2: mixed} $request */
-        $request = $captured->getArrayCopy();
-        self::assertSame('POST', $request[0]);
-        self::assertStringEndsWith('/v2/finance/realization', $request[1]);
-        self::assertSame(['month' => 9, 'year' => 2026], $request[2]);
+        /** @var list<array{string, string, mixed, string}> $requests */
+        $requests = $captured->getArrayCopy();
+        self::assertSame([
+            ['POST', 'https://api-seller.ozon.ru/v1/report/finance/realization/list', ['from' => '2026-09-01', 'to' => '2026-09-30']],
+            ['POST', 'https://api-seller.ozon.ru/v1/report/finance/realization/number/create', ['number' => '21213023']],
+            ['POST', 'https://api-seller.ozon.ru/v1/report/info', ['code' => 'REPORT_1']],
+            ['POST', 'https://api-seller.ozon.ru/v1/report/info', ['code' => 'REPORT_1']],
+            ['GET', 'https://files.example/report.csv?signature=secret', null],
+        ], array_map(static fn (array $r): array => \array_slice($r, 0, 3), $requests));
+        self::assertStringContainsString('plain-key', $requests[0][3]);
+        self::assertStringNotContainsString('plain-key', $requests[4][3]);
+        self::assertSame(FinancialReportSyncStatus::RAW_LOADED, $this->pairStatus()->getStatus());
+
+        // Заголовок обязан пройти проверку полного месяца в ProcessOzonRealizationAction.
+        $raw = json_decode((string) $this->connection->fetchOne('SELECT raw_data FROM marketplace_raw_documents WHERE id = :id', ['id' => $this->pairStatus()->getRawDocumentId()]), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertTrue(OzonRealizationReport::hasMatchingHeader($raw, new \DateTimeImmutable('2026-09-01'), new \DateTimeImmutable('2026-09-30')));
+    }
+
+    public function testPartOfTheMonthIsNeverStoredAsTheWholeMonth(): void
+    {
+        $this->month = 7; // вне окна опроса: неизвестный формат не должен бесконечно повторяться через Messenger
+
+        $this->runHandler(new MockHttpClient(OzonRealizationApiFixture::chain([['item_sku' => '1']], '2026-7-1', '2026-07-15')));
+
+        self::assertSame(FinancialReportSyncStatus::FAILED, $this->pairStatus()->getStatus());
+        self::assertCount(1, $this->logsOf('error'));
+        self::assertSame(0, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM marketplace_raw_documents WHERE company_id = :c AND document_type = 'realization'", ['c' => $this->companyId]));
+    }
+
+    public function testReportThatIsNotBuiltInTimeIsRetriedLater(): void
+    {
+        $responses = \array_slice(OzonRealizationApiFixture::chain([]), 0, 2);
+        $this->runHandler(new MockHttpClient(static function () use (&$responses): MockResponse {
+            return array_shift($responses) ?? new MockResponse('{"result":{"status":"waiting"}}');
+        }));
+
+        self::assertSame(FinancialReportSyncStatus::FAILED, $this->pairStatus()->getStatus());
+        self::assertNotNull($this->pairStatus()->getNextRetryAt());
+        self::assertSame([], $this->logsOf('error'));
+    }
+
+    public function testFileDownloadFailureIsNotAKeyRejectionAndDoesNotLeakTheSignedLink(): void
+    {
+        foreach ([new MockResponse('expired', ['http_code' => 403]), new MockResponse('', ['error' => 'reset https://files.example/report.csv?signature=secret'])] as $download) {
+            $this->runHandler(new MockHttpClient([...\array_slice(OzonRealizationApiFixture::chain([]), 0, 3), $download]));
+
+            $status = $this->pairStatus();
+            self::assertSame(FinancialReportSyncStatus::FAILED, $status->getStatus());
+            self::assertStringNotContainsString('signature', $status->getLastErrorMessage().$status->getLastErrorResponseExcerpt());
+        }
     }
 
     public function testInactiveConnectionIsSkippedWithoutStatus(): void
     {
         $this->connection->executeStatement('UPDATE marketplace_connections SET is_active = false WHERE id = :id', ['id' => $this->connectionId]);
 
-        $this->handle(new MockResponse($this->body([['sku' => '1']])));
+        $this->handleRows([['sku' => '1']]);
 
         self::assertNull($this->statuses()->findByBusinessDay($this->companyId, MarketplaceType::OZON, OzonRealizationReport::REPORT_TYPE, new \DateTimeImmutable('2026-09-01')));
     }
 
-    /**
-     * @param list<array<string, mixed>> $rows
-     */
-    private function body(array $rows): string
+    /** @param list<array<string, string>> $rows */
+    private function handleRows(array $rows): void
     {
-        return json_encode(['result' => ['header' => ['start_date' => '2026-09-01', 'stop_date' => '2026-09-30'], 'rows' => $rows]], \JSON_THROW_ON_ERROR);
+        $this->runHandler(new MockHttpClient(OzonRealizationApiFixture::chain(array_map(
+            static fn (array $row): array => ['item_sku' => $row['sku'], 'delivery_commission_quantity' => '1', 'delivery_commission_price_per_instance' => $row['price'] ?? '1'],
+            $rows,
+        ))));
     }
 
     private function handle(MockResponse $response): void
@@ -313,7 +362,7 @@ final class SyncOzonRealizationHandlerTest extends IntegrationTestCase
 
         $handler = new SyncOzonRealizationHandler(
             $this->em,
-            new OzonRealizationFetcher($client, new NullLogger(), self::getContainer()->get(ConnectionApiKeyCodec::class)),
+            new OzonRealizationFetcher($client, new NullLogger(), self::getContainer()->get(ConnectionApiKeyCodec::class), new MockClock(self::NOW)),
             $this->statuses(),
             $this->messageBus(),
             new LockFactory(new InMemoryStore()),

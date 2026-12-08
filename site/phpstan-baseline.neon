@@ -5599,18 +5599,6 @@ parameters:
 			path: src/Marketplace/Wildberries/CostCalculator/WbWarehouseLogisticsCalculator.php
 
 		-
-			message: '#^Method App\\Marketplace\\Ozon\\Infrastructure\\Api\\OzonRealizationFetcher\:\:buildHeaders\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/Marketplace/Ozon/Infrastructure/Api/OzonRealizationFetcher.php
-
-		-
-			message: '#^Method App\\Marketplace\\Ozon\\Infrastructure\\Api\\OzonRealizationFetcher\:\:fetch\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/Marketplace/Ozon/Infrastructure/Api/OzonRealizationFetcher.php
-
-		-
 			message: '#^Parameter \#2 \$entries of method App\\MarketplaceAds\\Application\\LoadWbAdSpendDayAction\:\:result\(\) expects list\<App\\MarketplaceAds\\Application\\DTO\\AdRawEntry\>, array\<App\\MarketplaceAds\\Application\\DTO\\AdRawEntry\> given\.$#'
 			identifier: argument.type
 			count: 3
