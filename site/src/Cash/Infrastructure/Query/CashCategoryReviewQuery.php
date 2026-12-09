@@ -140,7 +140,7 @@ final readonly class CashCategoryReviewQuery
                 WHERE i.company_id = :companyId AND i.review_id IS NULL
             )
             SELECT tx.id, tx.occurred_at, tx.created_at, tx.amount, tx.currency, tx.direction, tx.description,
-                   tx.counterparty_id, cp.name AS counterparty_name,
+                   tx.counterparty_id, COALESCE(cp.display_name, cp.name) AS counterparty_name,
                    tx.cashflow_category_id AS category_id, cat.name AS category_name, cat.system_code, cat.operation_type,
                    splits.cnt AS split_count, splits.source AS split_source,
                    actor.actor_user_id, actor.created_at AS category_changed_at,

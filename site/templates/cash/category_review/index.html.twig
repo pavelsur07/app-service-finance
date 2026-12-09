@@ -28,10 +28,10 @@
     </div>
 
     <details class="vf-review-howto">
-        <summary>Как проверять: у каждой строки нажмите «Верно» или выберите правильную статью и «Исправить», затем «Закрыть проверку». <span class="vf-review-howto__more">Подробнее</span></summary>
+        <summary>Как проверять: статья верна — «Верно», неверна — выберите правильную в колонке «Статья», затем «Закрыть проверку». <span class="vf-review-howto__more">Подробнее</span></summary>
         <ol>
             <li>Пройдите по каждой строке: посмотрите контрагента, назначение платежа и статью ДДС.</li>
-            <li>Статья подходит — «Верно». Не подходит — выберите правильную в списке и нажмите «Исправить».</li>
+            <li>Статья подходит — «Верно». Не подходит — нажмите на статью и выберите правильную (поиск по названию): исправление сохранится сразу.</li>
             <li>Когда у всех строк есть вердикт, нажмите «Закрыть проверку». Следующая — через неделю.</li>
         </ol>
         <p>«Требуют проверки» — операции с признаком возможной ошибки (колонка «Причина»). «Случайная выборка» — контроль операций, которые выглядят нормально: по ней считается точность правил, ИИ и ручного разнесения.</p>
@@ -41,11 +41,11 @@
         <span>Период: <strong>{{ periodFrom|date('d.m.Y H:i') }} — {{ periodTo|date('d.m.Y H:i') }}</strong></span>
         <span class="vf-review-threshold">Порог:
             {% if materiality.threshold is not null %}
-                <strong>{{ materiality.threshold|vf_money }}</strong>
-                {{ materiality.source.value == 'manual' ? 'задан вручную' : 'авто, 1% среднего месячного оборота' }}
+                <strong title="{{ materiality.source.value == 'manual' ? 'Задан вручную' : 'Авто: 1% среднего месячного оборота' }}">{{ materiality.threshold|vf_money }}</strong>
+                <span class="visually-hidden">{{ materiality.source.value == 'manual' ? 'задан вручную' : 'авто, 1% среднего месячного оборота' }}</span>
+                {{ materiality.source.value == 'manual' ? '(вручную)' : '(авто)' }}
             {% else %}
-                <strong>{{ constant('App\\Cash\\Application\\DTO\\CashCategoryMateriality::TOP_SIZE') }} крупнейших операций</strong>
-                истории оборота меньше 3 месяцев
+                <strong title="Истории оборота меньше 3 месяцев">{{ constant('App\\Cash\\Application\\DTO\\CashCategoryMateriality::TOP_SIZE') }} крупнейших операций</strong>
             {% endif %}
         </span>
         {% if canWrite %}
@@ -78,6 +78,7 @@
         {% endif %}
     </div>
 
+    <script type="application/json" id="review-category-tree">{{ categoryTree|json_encode(constant('JSON_UNESCAPED_UNICODE') b-or constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP'))|raw }}</script>
     <div class="table-responsive">
         <table class="table card-table table-vcenter vf-ops-table vf-review-table">
             <colgroup>
@@ -109,7 +110,7 @@
             {% endif %}
             {% for row in groupRows %}
                 {% set inflow = row.direction.value == 'INFLOW' %}
-                <tr id="tx-{{ row.transactionId }}" class="vf-review-row" data-kind="{{ row.kind.value }}">
+                <tr id="tx-{{ row.transactionId }}" class="vf-review-row{{ row.verdict ? ' vf-review-row--decided' : '' }}" data-kind="{{ row.kind.value }}">
                     <td><a class="vf-ops-date" href="{{ path('cash_transaction_show', {id: row.transactionId}) }}">{{ row.occurredAt|date('d.m.Y') }}</a></td>
                     <td class="text-end vf-ops-amount">{{ row.amount|vf_amount(2, inflow ? 'income' : null, signed: true, currency: amountsInRub or row.currency != 'RUB' ? row.currency : '₽', negate: not inflow) }}</td>
                     <td>
@@ -117,13 +118,43 @@
                         {% if row.description %}<div class="vf-ops-sub vf-review-clip" title="{{ row.description }}">{{ row.description }}</div>{% endif %}
                     </td>
                     <td>
-                        {% if row.categoryName %}
+                        {% if canWrite and not row.multiSplit %}
+                            {# Выбор другой статьи сразу записывает вердикт «Исправить» (autosubmit); без JS — кнопкой. #}
+                            <form method="post" action="{{ path('cash_category_review_verdict', {transactionId: row.transactionId}) }}" class="vf-review-correct" data-autosubmit>
+                                <input type="hidden" name="_token" value="{{ token }}">
+                                <input type="hidden" name="periodTo" value="{{ periodTo|date('Y-m-d H:i:s') }}">
+                                <input type="hidden" name="seenVersion" value="{{ row.categoryVersion }}">
+                                {% set select %}
+                                    <select name="categoryId" class="form-select form-select-sm dds-picker__native" aria-label="Статья ДДС" required>
+                                        {# Пустой вариант — только у операции без статьи: иначе виджет предложит «очистить», а вердикт без статьи невозможен.
+                                           Текущая статья вне списка (системная, архивная) показывается как есть. #}
+                                        {% if row.categoryId is null %}
+                                            <option value="">Без статьи</option>
+                                        {% elseif categoryOptions|filter(o => o.id == row.categoryId) is empty %}
+                                            <option value="{{ row.categoryId }}" selected>{{ row.categoryName }}</option>
+                                        {% endif %}
+                                        {% for option in categoryOptions %}
+                                            <option value="{{ option.id }}"{% if option.disabled %} disabled{% endif %}{% if option.id == row.categoryId %} selected{% endif %}>{{ option.label }}</option>
+                                        {% endfor %}
+                                    </select>
+                                {% endset %}
+                                {{ include('partials/_dds_tree_picker.html.twig', {
+                                    select: select,
+                                    tree_source: '#review-category-tree',
+                                    placeholder: 'Без статьи',
+                                    empty_note: '',
+                                    wide: true,
+                                }, with_context=false) }}
+                                <noscript><button type="submit" class="btn btn-sm mt-1">Исправить</button></noscript>
+                            </form>
+                        {% elseif row.categoryName %}
                             <div class="vf-ops-strong vf-review-clip" title="{{ row.categoryName }}">{{ row.categoryName }}{% if row.multiSplit %} <span class="badge bg-secondary-lt">разбивка</span>{% endif %}</div>
                         {% else %}
                             <span class="vf-ops-badge-warn">Без статьи</span>
                         {% endif %}
-                        <div class="vf-ops-sub">
+                        <div class="vf-ops-sub vf-review-clip">
                             {{ row.source.label }}
+                            {% if row.multiSplit and canWrite %} · <a href="{{ path('cash_transaction_splits', {id: row.transactionId}) }}">изменить разбивку</a>{% endif %}
                             {% if currentUserId is not null and row.isSelfCheckFor(currentUserId) %}<span class="badge bg-yellow-lt vf-review-self" title="Статью последним ставили вы">ставили вы</span>{% endif %}
                         </div>
                         {% if row.aiCategoryName %}
@@ -142,39 +173,32 @@
                     </td>
                     <td class="vf-review-verdict">
                         {% if row.verdict %}
-                            <span class="badge {{ row.verdict.value == 'corrected' ? 'bg-blue-lt' : 'bg-green-lt' }}">{{ row.verdict.value == 'corrected' ? 'Исправлено' : 'Верно' }}</span>
-                            {% if row.verdict.value == 'corrected' and canWrite %}
-                                <a class="small ms-1" href="{{ path('cash_transaction_auto_rule_new', {fromTransaction: row.transactionId}) }}">Создать правило</a>
-                            {% endif %}
-                        {% endif %}
-                        {% if canWrite %}
-                            <div class="vf-review-actions">
-                                {# «Верно» для операции без статьи нет: её нужно разнести. #}
-                                {% if row.source.value != 'none' and (not row.verdict or row.verdict.value != 'confirmed') %}
-                                    <form method="post" action="{{ path('cash_category_review_verdict', {transactionId: row.transactionId}) }}" class="vf-review-confirm">
-                                        <input type="hidden" name="_token" value="{{ token }}">
-                                        <input type="hidden" name="periodTo" value="{{ periodTo|date('Y-m-d H:i:s') }}">
-                                        <input type="hidden" name="seenVersion" value="{{ row.categoryVersion }}">
-                                        <button type="submit" class="btn btn-sm">Верно</button>
-                                    </form>
-                                {% endif %}
-                                {% if row.multiSplit %}
-                                    <a class="btn btn-sm" href="{{ path('cash_transaction_splits', {id: row.transactionId}) }}">Разбивка</a>
-                                {% else %}
-                                    <form method="post" action="{{ path('cash_category_review_verdict', {transactionId: row.transactionId}) }}" class="vf-review-correct">
-                                        <input type="hidden" name="_token" value="{{ token }}">
-                                        <input type="hidden" name="periodTo" value="{{ periodTo|date('Y-m-d H:i:s') }}">
-                                        <input type="hidden" name="seenVersion" value="{{ row.categoryVersion }}">
-                                        <select name="categoryId" class="form-select form-select-sm" aria-label="Правильная статья" required>
-                                            <option value="">Статья…</option>
-                                            {% for option in categoryOptions %}
-                                                <option value="{{ option.id }}"{% if option.disabled %} disabled{% endif %}{% if option.id == row.categoryId %} selected{% endif %}>{{ option.label }}</option>
-                                            {% endfor %}
-                                        </select>
-                                        <button type="submit" class="btn btn-sm">Исправить</button>
-                                    </form>
-                                {% endif %}
+                            <div class="vf-review-decided">
+                                <span class="badge {{ row.verdict.value == 'corrected' ? 'bg-blue-lt' : 'bg-green-lt' }}">{{ row.verdict.value == 'corrected' ? 'Исправлено' : 'Верно' }}</span>
+                                <div class="dropdown">
+                                    <button type="button" class="btn btn-sm btn-ghost-secondary btn-icon vf-review-menu" data-bs-toggle="dropdown" aria-haspopup="menu" aria-expanded="false" aria-label="Действия">
+                                        <i class="ti ti-dots" aria-hidden="true"></i>
+                                    </button>
+                                    <div class="dropdown-menu dropdown-menu-end">
+                                        {% if row.verdict.value == 'corrected' and canWrite %}
+                                            <a class="dropdown-item" href="{{ path('cash_transaction_auto_rule_new', {fromTransaction: row.transactionId}) }}">Создать правило</a>
+                                        {% endif %}
+                                        <a class="dropdown-item" href="{{ path('cash_transaction_show', {id: row.transactionId}) }}">Открыть операцию</a>
+                                    </div>
+                                </div>
                             </div>
+                        {% elseif not canWrite %}
+                            <span class="vf-ops-sub">Не проверено</span>
+                        {% elseif row.source.value == 'none' %}
+                            {# «Верно» для операции без статьи нет: её нужно разнести. #}
+                            <span class="vf-ops-sub">Выберите статью</span>
+                        {% else %}
+                            <form method="post" action="{{ path('cash_category_review_verdict', {transactionId: row.transactionId}) }}" class="vf-review-confirm">
+                                <input type="hidden" name="_token" value="{{ token }}">
+                                <input type="hidden" name="periodTo" value="{{ periodTo|date('Y-m-d H:i:s') }}">
+                                <input type="hidden" name="seenVersion" value="{{ row.categoryVersion }}">
+                                <button type="submit" class="btn btn-sm"><i class="ti ti-check me-1" aria-hidden="true"></i>Верно</button>
+                            </form>
                         {% endif %}
                     </td>
                 </tr>
