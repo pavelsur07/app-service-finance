@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Controller\Review;
 
+use App\Cash\Application\Service\Category\CashflowCategoryTreeBuilder;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Enum\Transaction\CashflowCategoryStatus;
 use App\Cash\Infrastructure\Query\CashCategoryReviewQuery;
@@ -35,6 +36,7 @@ final class CashCategoryReviewIndexController extends AbstractController
         private readonly CashflowCategoryRepository $categories,
         private readonly AuditContextProvider $auditContextProvider,
         private readonly ClockInterface $clock,
+        private readonly CashflowCategoryTreeBuilder $treeBuilder,
     ) {
     }
 
@@ -49,6 +51,7 @@ final class CashCategoryReviewIndexController extends AbstractController
         $to = $this->query->periodTo($now);
         $materiality = $this->query->materiality($companyId, $now);
         $rows = $to > $from ? $this->query->rows($companyId, $from, $to, $materiality) : [];
+        $categories = $this->selectableCategories($this->categories->findTreeByCompany($company));
 
         return $this->render('cash/category_review/index.html.twig', [
             'rows' => $rows,
@@ -58,16 +61,33 @@ final class CashCategoryReviewIndexController extends AbstractController
             'decidedCount' => count(array_filter($rows, static fn ($row): bool => $row->isDecided())),
             'accuracy' => $this->query->accuracy($companyId, $now),
             'recentReviews' => $this->reviews->findRecent($companyId, self::RECENT_REVIEWS),
-            'categoryOptions' => $this->categoryOptions($this->categories->findTreeByCompany($company)),
+            'categoryOptions' => $this->categoryOptions($categories),
+            // Дерево для виджета «Статья ДДС» (partials/_dds_tree_picker) — одно на все строки.
+            'categoryTree' => $this->treeBuilder->build($categories),
             'reviewId' => Uuid::uuid7()->toString(),
             'currentUserId' => $this->auditContextProvider->getActorUserId(),
         ]);
     }
 
     /**
-     * Активные несистемные статьи деревом; группу выбрать нельзя — как в форме операции.
+     * Активные несистемные статьи в порядке дерева.
      *
      * @param list<CashflowCategory>|array<CashflowCategory> $categories
+     *
+     * @return list<CashflowCategory>
+     */
+    private function selectableCategories(array $categories): array
+    {
+        return array_values(array_filter(
+            $categories,
+            static fn (CashflowCategory $category): bool => CashflowCategoryStatus::ACTIVE === $category->getStatus() && !$category->isSystem(),
+        ));
+    }
+
+    /**
+     * Option'ы select'а под виджетом; группу выбрать нельзя — как в форме операции.
+     *
+     * @param list<CashflowCategory> $categories
      *
      * @return list<array{id: string, label: string, disabled: bool}>
      */
@@ -75,9 +95,6 @@ final class CashCategoryReviewIndexController extends AbstractController
     {
         $options = [];
         foreach ($categories as $category) {
-            if (CashflowCategoryStatus::ACTIVE !== $category->getStatus() || $category->isSystem()) {
-                continue;
-            }
             $options[] = [
                 'id' => (string) $category->getId(),
                 'label' => str_repeat("\u{a0}\u{a0}", $category->getLevel() - 1).$category->getName(),

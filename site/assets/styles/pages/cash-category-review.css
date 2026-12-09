@@ -2,14 +2,14 @@
    (vf-ops-*). Колонки фиксированы — длинное назначение и названия статей не растягивают таблицу. */
 .vf-review-table {
   table-layout: fixed;
-  min-width: 1100px;
+  min-width: 980px;
 }
 
-.vf-review-col-date { width: 120px; }
+.vf-review-col-date { width: 110px; }
 .vf-review-col-amount { width: 140px; }
-.vf-review-col-category { width: 210px; }
+.vf-review-col-category { width: 250px; }
 .vf-review-col-reason { width: 150px; }
-.vf-review-col-verdict { width: 320px; }
+.vf-review-col-verdict { width: 150px; }
 
 .vf-review-table .vf-ops-amount { min-width: 0; }
 
@@ -51,27 +51,25 @@
   letter-spacing: .02em;
 }
 
-/* Вердикт: «Верно», список статей на остаток ширины, «Исправить» — одной строкой. */
-.vf-review-actions {
+/* Статья — виджет «Статья ДДС» на всю ширину колонки. */
+.vf-review-correct .dds-picker { width: 100%; }
+
+/* Вердикт: одна строка одной высоты в любом состоянии — кнопка «Верно» или метка с меню. */
+.vf-review-decided {
   display: flex;
-  gap: 6px;
-  margin-top: 4px;
+  align-items: center;
+  gap: 4px;
 }
 
-.vf-review-correct {
-  display: flex;
-  flex: 1 1 auto;
-  gap: 6px;
-  min-width: 0;
-}
-
-.vf-review-correct .form-select {
-  flex: 1 1 auto;
-  min-width: 0;
-}
+/* Решённые строки приглушены, нерешённые — в фокусе. */
+.vf-review-row--decided > td:not(.vf-review-verdict) { opacity: .6; }
+.vf-review-row--decided:hover > td { opacity: 1; }
 
 /* Полоса сводки: период и порог слева, прогресс и закрытие справа. */
 .vf-review-bar strong { color: var(--vf-text); }
+
+/* «Закрыть проверку» не переносится на вторую строку. */
+.vf-review-bar > form { flex: 0 0 auto; }
 
 .vf-review-bar .btn-link.vf-review-bar__link {
   margin-left: 0;

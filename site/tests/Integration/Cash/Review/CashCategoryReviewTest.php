@@ -85,7 +85,9 @@ final class CashCategoryReviewTest extends IntegrationTestCase
             $this->old($this->tx($this->rent, counterparty: $regular));
         }
         $atypical = $this->tx($this->phone, counterparty: $regular);
-        $newcomer = $this->tx($this->rent, counterparty: $this->counterparty('Новый'));
+        $renamed = $this->counterparty('ООО "НОВЫЙ" ИНН 7701000000');
+        $renamed->setManualDisplayName('Новый');
+        $newcomer = $this->tx($this->rent, counterparty: $renamed);
         $large = $this->tx($this->rent, amount: '100000.00');
         $aiDisagrees = $this->tx($this->rent);
         $this->suggestion($aiDisagrees, $this->revenue, 'suggested');
@@ -104,6 +106,9 @@ final class CashCategoryReviewTest extends IntegrationTestCase
         self::assertSame([Reason::COUNTERPARTY_ATYPICAL], $rows[$atypical]->reasons);
         self::assertSame('Аренда', $rows[$atypical]->usualCategoryName);
         self::assertSame([Reason::NEW_COUNTERPARTY], $rows[$newcomer]->reasons);
+        // Как в «Операциях ДДС»: исправленное название, если оно есть.
+        self::assertSame('Новый', $rows[$newcomer]->counterpartyName);
+        self::assertSame('Арендодатель', $rows[$atypical]->counterpartyName);
         self::assertSame([Reason::MATERIAL], $rows[$large]->reasons);
         self::assertSame([Reason::AI_DISAGREEMENT], $rows[$aiDisagrees]->reasons);
         self::assertSame('Выручка', $rows[$aiDisagrees]->aiCategoryName);

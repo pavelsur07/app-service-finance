@@ -49,8 +49,19 @@ final class CashCategoryReviewControllerTest extends WebTestCaseBase
         $crawler = $client->request('GET', '/finance/cash-transactions/review');
         self::assertStringContainsString('2 из 2', $crawler->filter('.vf-review-progress')->text());
         self::assertCount(1, $crawler->filter('#tx-'.$uncategorizedId.' a[href*="fromTransaction='.$uncategorizedId.'"]'));
+        // Решённая строка: метка и меню вместо кнопок, дерево статей одно на страницу.
+        self::assertCount(0, $crawler->filter('#tx-'.$uncategorizedId.' .vf-review-confirm'));
+        self::assertCount(1, $crawler->filter('#tx-'.$uncategorizedId.'.vf-review-row--decided'));
+        self::assertCount(1, $crawler->filter('script#review-category-tree'));
+        self::assertCount(2, $crawler->filter('.vf-review-correct [data-tree-source="#review-category-tree"]'));
         // Регрессия ревью: «Верно» по исправленной строке очереди давало 500.
-        $client->submit($crawler->filter('#tx-'.$uncategorizedId.' .vf-review-confirm')->form());
+        $correct = $crawler->filter('#tx-'.$uncategorizedId.' .vf-review-correct')->form();
+        $values = $correct->getValues();
+        $client->request('POST', $correct->getUri(), [
+            '_token' => $values['_token'],
+            'periodTo' => $values['periodTo'],
+            'seenVersion' => $values['seenVersion'],
+        ]);
         self::assertResponseRedirects();
         $crawler = $client->request('GET', '/finance/cash-transactions/review');
         self::assertSame('Исправлено', trim($crawler->filter('#tx-'.$uncategorizedId.' .vf-review-verdict .badge')->text()));
