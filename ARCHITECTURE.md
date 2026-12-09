@@ -3335,6 +3335,68 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
   подтверждённой операции (`CashTransactionAutoRulePrefiller`); правило сохраняет
   человек.
 
+### Cash: проверка статей ДДС (`cash_category_review`)
+
+Еженедельный контроль статей по исключениям, экран «Операции ДДС» → «Проверка»
+(`/finance/cash-transactions/review`, просмотр `FINANCE_READ`, запись `FINANCE_WRITE` + CSRF
+`cash_category_review`). План и решения — `docs/tasks/cash-category-review/plan.md`.
+
+- **Период** — `CashCategoryReviewQuery::periodFrom()`: конец последней закрытой проверки,
+  иначе начало дня 7 дней назад; в период входят операции, созданные или со сменой статьи в
+  (from, to] (`audit_log`: `CREATE`, `cashflowCategory`, `splits`, `changes.cashflowCategory`), и
+  операции с открытым вердиктом. Не входят удалённые, переводы, закрытый период
+  (`finance_lock_before`) и уже проверенные без смены статьи после вердикта. Границы — целые
+  секунды; конец периода `periodTo()` = текущая секунда минус час (даты операций и истории
+  назначаются до commit — отставание даёт долгому импорту закоммититься до закрытия) фиксируется
+  при открытии экрана и передаётся формами вердикта и закрытия; сервер не принимает конец позже
+  `periodTo(now)`. Вердикт действует, пока статья та же и после решения (`decided_at` с
+  микросекундами) нет записи истории статьи/разбивки. Уже проверенные без смены статьи отсекаются до
+  топ-10 и выборки. «Принято ИИ» — пока после принятия статью не назначали заново.
+- **Источник статьи** (`CashCategorySource`) выводится, а не хранится: нет статьи / «Не
+  распределено» без мультиразбивки → `none`; разбивка `auto` → `ai_auto`, если последняя
+  автоматическая запись истории с `aiSuggestion`, иначе `rule`; разбивка `import` → `import`;
+  подсказка ИИ `accepted` с той же статьёй → `ai_accepted`; иначе `manual`. Автор статьи
+  (пометка «ставили вы» и `self_check`) — автор последней записи истории статьи или принявший
+  подсказку.
+- **Очередь** (`CashCategoryReviewReason`): без статьи, «Прочие…», тип статьи INFLOW/OUTFLOW ≠
+  направлению, нетипично для контрагента (операции с датой за 90 дней до начала периода: ≥ 3 и
+  ≥ 80% в одной другой статье), новый контрагент (нет его операций с более ранней датой, переводы не
+  считаются), существенная сумма (RUB ≥ порога; без порога — 10 крупнейших RUB за период),
+  последняя подсказка ИИ (`suggested`/`accepted`/`auto_applied`, не отклонённая) со статьёй ≠ текущей,
+  статья менялась после вердикта в закрытой проверке. **Выборка** — остальные операции, по 5 на
+  источник в порядке `md5(id || начало периода)`; решённые строки держат места в корзине
+  источника первого решения, хеш добирает только свободные.
+- **Порог существенности** — `materiality()`: ручной `cash_category_review_setting.materiality_threshold`,
+  иначе 1% среднего месячного оборота RUB (поступления + списания, без переводов и удалённых)
+  за 3 полных месяца с округлением до 2 значащих цифр, иначе (первая операция позже начала
+  этих месяцев) — топ-10.
+- Entity `CashCategoryReviewItem` (`cash_category_review_item`) — снимок первого решения (вид
+  `queue`/`sample`, причины, источник, статья «было») и последнее решение (статья «стало», кто и
+  когда, `self_check`); вердикт `corrected`, если «стало» ≠ «было», иначе `confirmed`.
+  Открытый (`review_id IS NULL`) у операции один — частичный unique
+  `uniq_cash_category_review_item_open`; действует, пока статья операции равна `category_after_id`.
+  FK на компанию, операцию (индекс `transaction_id`) и проверку `ON DELETE CASCADE`.
+- Entity `CashCategoryReview` (`cash_category_review`) — закрытая проверка: период, кто и когда,
+  порог и его источник (`CashCategoryMaterialitySource`), проверено / исправлено / сами себя.
+  Unique (`company_id`, `period_from`). Entity `CashCategoryReviewSetting` — ручной порог компании.
+- `RecordCashCategoryReviewVerdictAction(companyId, transactionId, userId, ?categoryId, periodTo, seenVersion)` —
+  блокировки: проверка компании (advisory) → операция `FOR UPDATE` до чтения строки; версия
+  статьи (`CashCategoryReviewRow::categoryVersion()`: статья + время последней записи истории) ≠
+  виденной на экране — отказ; НДС операции при исправлении не пересчитывается;
+  «Верно» или «Исправить»; «Верно» без статьи и исправление на группу, архивную или системную
+  статью — отказ; своя операция вне проверки — отказ, чужая — 404. Исправление через вложенный
+  `UpdateCashTransactionAction` (закрытый период, перевод, мультиразбивка — его ошибки), статья и
+  вердикт коммитятся одной транзакцией.
+  `CloseCashCategoryReviewAction(companyId, reviewId, periodFrom, periodTo, userId)` — ключ повтора
+  `reviewId` из формы (повтор возвращает закрытую), `periodFrom` формы ≠ текущему → отказ;
+  без вердикта у строки очереди или выборки → `CashCategoryReviewStateException`; к проверке
+  привязываются вердикты её строк, открытые вердикты выпавших операций удаляются.
+  `SaveCashCategoryReviewMaterialityAction` — ручной порог или null. Блокировки: advisory
+  (`cash_category_review`, компания) первой, затем строки операции.
+- Точность по источникам — `accuracy()`: строки выборки закрытых проверок за 28 дней.
+  Баннер «Проверка статей ДДС не закрыта N дн.» на списке операций — `overdueDays()`: больше
+  7 дней с последнего закрытия или ни одного закрытия при операциях за 7 дней.
+
 ### Cash: идемпотентность файлового импорта и ручной транзакции
 
 - Состояния `cash_file_import` и `bank1c_import` несут `company_id` и `account_id`. `CashImportSession::read()` проверяет активную компанию и scoped счёт до storage/preview/перехода к committed job, возвращает `CashImportSessionState` (payload + проверенный account), без повторного scoped запроса; состояние без компании или с недоступным счётом удаляется, требуется повторная загрузка.
@@ -6267,6 +6329,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.286 | 2026-12-09 | Cash: проверка статей ДДС — `CashCategoryReview`, `CashCategoryReviewItem`, `CashCategoryReviewSetting`, `CashCategoryReviewQuery`, экран «Проверка» и баннер на списке операций (`docs/tasks/cash-category-review`) |
 | 2.285 | 2026-12-09 | MarketplaceOzon: реклама из предоплаты по дням (`ozon.ads.expense`, `ozon.ads.campaigns`, `source-fact-envelope` v1.9.0), пополнение — `ads_settlement`; отчёт по заказам ≠ начислению — разница без SKU; оценка по заказанному; гейт сверки отчёта и устаревшей оценки; `RULES_VERSION` `ozon-by-day-6` |
 | 2.284 | 2026-12-08 | MarketplaceOzon: оплата за заказ (тип 54) — на заказанный SKU из отчётов Ozon по заказам (`ozon.ads.statistics.orders`, `source-fact-envelope` v1.8.0), без отчёта — оценка по выручке; `MarketplaceOperationsFacade::estimatedSums()`, колонка «По оценке» на экране качества; `RULES_VERSION` `ozon-by-day-5` |
 | 2.283 | 2026-12-08 | MarketplaceAds / Ingestion: оплата за заказ Ozon «все товары» — точно по SKU из отчёта Ozon по заказам вместо распределения по продажам; `IngestionFacade::getOzonAllSkuPromoSpend()` удалён, `getOzonSearchPromoOrders(…, $allSku)` (этап 7 `docs/tasks/ozon-cpo-orders`) |
