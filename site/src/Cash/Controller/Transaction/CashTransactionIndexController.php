@@ -8,12 +8,14 @@ use App\Cash\Application\DTO\CashTransactionFilters;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\FiatCurrency;
 use App\Cash\Infrastructure\Query\CashCategorizationQuery;
+use App\Cash\Infrastructure\Query\CashCategoryReviewQuery;
 use App\Cash\Repository\Accounts\MoneyAccountRepository;
 use App\Cash\Repository\Transaction\CashflowCategoryRepository;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Cash\Repository\Transfer\CashTransferRepository;
 use App\Company\Facade\CounterpartyFacade;
 use App\Shared\Service\ActiveCompanyService;
+use Psr\Clock\ClockInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -33,6 +35,8 @@ final class CashTransactionIndexController extends AbstractController
         private readonly CashflowCategoryRepository $categoryRepo,
         private readonly CounterpartyFacade $counterpartyFacade,
         private readonly CashCategorizationQuery $categorizationQuery,
+        private readonly CashCategoryReviewQuery $reviewQuery,
+        private readonly ClockInterface $clock,
     ) {
     }
 
@@ -75,6 +79,8 @@ final class CashTransactionIndexController extends AbstractController
             // Статья, проставленная автоприменением и не изменённая: значок «ИИ» с уверенностью.
             'aiAutoAppliedByTransactionId' => $this->categorizationQuery->autoAppliedConfidence((string) $company->getId(), $transactionIds),
             'hasStandaloneTransactions' => (bool) array_diff($transactionIds, array_keys($transferByTransactionId)),
+            // Напоминание о еженедельной проверке статей (docs/tasks/cash-category-review).
+            'reviewOverdueDays' => $this->reviewQuery->overdueDays((string) $company->getId(), $this->clock->now()),
         ]);
     }
 }

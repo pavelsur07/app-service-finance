@@ -101,6 +101,13 @@
     </div>
 </div>
 
+{% if reviewOverdueDays is not null %}
+    <div class="alert alert-warning d-flex align-items-center justify-content-between gap-2 vf-review-banner" role="status">
+        <span>Проверка статей ДДС не закрыта {{ reviewOverdueDays }} дн.</span>
+        <a href="{{ path('cash_category_review_index') }}" class="btn btn-sm">Перейти к проверке</a>
+    </div>
+{% endif %}
+
 <div class="card cashflow-ops vf-ops mb-4" data-cash-transactions
      data-csrf-token="{{ csrf_token('cash_transaction_create_from') }}">
     <div class="card-header">

@@ -1,0 +1,65 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Cash\Application\DTO;
+
+use App\Cash\Enum\Review\CashCategoryReviewItemKind;
+use App\Cash\Enum\Review\CashCategoryReviewReason;
+use App\Cash\Enum\Review\CashCategoryReviewVerdict;
+use App\Cash\Enum\Review\CashCategorySource;
+use App\Cash\Enum\Transaction\CashDirection;
+
+/**
+ * Строка экрана проверки статей ДДС: операция, кто поставил статью, что думает ИИ, чем она подозрительна.
+ */
+final readonly class CashCategoryReviewRow
+{
+    /**
+     * @param list<CashCategoryReviewReason> $reasons
+     */
+    public function __construct(
+        public string $transactionId,
+        public \DateTimeImmutable $occurredAt,
+        public string $amount,
+        public string $currency,
+        public CashDirection $direction,
+        public ?string $description,
+        public ?string $counterpartyName,
+        public ?string $categoryId,
+        public ?string $categoryName,
+        public bool $multiSplit,
+        public CashCategorySource $source,
+        /** Кто последним ставил статью вручную или принял подсказку ИИ — для пометки «проверил сам себя». */
+        public ?string $categoryActorUserId,
+        public ?string $aiCategoryName,
+        public ?int $aiConfidencePercent,
+        public ?string $usualCategoryName,
+        public CashCategoryReviewItemKind $kind,
+        public array $reasons,
+        /** Действующий вердикт: есть и статья с тех пор не менялась. */
+        public ?CashCategoryReviewVerdict $verdict,
+        /** Время последней записи истории статьи или разбивки (с микросекундами). */
+        public ?string $categoryChangedAt = null,
+    ) {
+    }
+
+    /**
+     * Версия статьи, которую видит проверяющий: статья и последняя запись её истории. Смена состава
+     * мультиразбивки `categoryId` не меняет, но пишет историю.
+     */
+    public function categoryVersion(): string
+    {
+        return ($this->categoryId ?? '').'|'.($this->categoryChangedAt ?? '');
+    }
+
+    public function isDecided(): bool
+    {
+        return null !== $this->verdict;
+    }
+
+    public function isSelfCheckFor(string $userId): bool
+    {
+        return $userId === $this->categoryActorUserId;
+    }
+}

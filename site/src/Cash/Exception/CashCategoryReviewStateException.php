@@ -1,0 +1,41 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Cash\Exception;
+
+/**
+ * Действие проверки статей невозможно: не всё решено, период уже закрыт, операция вне проверки, статья недоступна.
+ */
+final class CashCategoryReviewStateException extends \DomainException
+{
+    public static function undecided(int $count): self
+    {
+        return new self(sprintf('Не решено операций: %d. Проверку можно закрыть, когда у каждой есть вердикт.', $count));
+    }
+
+    public static function notInReview(): self
+    {
+        return new self('Операция больше не в текущей проверке. Обновите страницу.');
+    }
+
+    public static function categoryChanged(): self
+    {
+        return new self('Статья операции изменилась, пока открыт экран. Обновите страницу и проверьте снова.');
+    }
+
+    public static function categoryRequired(): self
+    {
+        return new self('У операции нет статьи: выберите статью и нажмите «Исправить».');
+    }
+
+    public static function categoryUnavailable(): self
+    {
+        return new self('Эту статью выбрать нельзя: нужна действующая статья без вложенных, не системная.');
+    }
+
+    public static function periodMoved(): self
+    {
+        return new self('Проверка за этот период уже закрыта. Обновите страницу.');
+    }
+}

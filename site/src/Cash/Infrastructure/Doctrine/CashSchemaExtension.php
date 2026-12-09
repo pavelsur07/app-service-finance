@@ -40,6 +40,11 @@ final readonly class CashSchemaExtension implements SchemaExtension
         $schema->getTable('cash_transaction_auto_rule')->addForeignKeyConstraint('financial_responsibility_centers', ['responsibility_center_id'], ['id'], ['onDelete' => 'RESTRICT'], 'fk_ctar_responsibility_center');
         $schema->getTable('cash_transaction_auto_rule')->addIndex(['responsibility_center_id'], 'idx_ctar_responsibility_center');
         $schema->getTable('cash_categorization_task')->addForeignKeyConstraint('companies', ['company_id'], ['id'], ['onDelete' => 'CASCADE'], 'fk_cash_categorization_task_company');
+        $schema->getTable('cash_category_review')->addForeignKeyConstraint('companies', ['company_id'], ['id'], ['onDelete' => 'CASCADE'], 'fk_cash_category_review_company');
+        $schema->getTable('cash_category_review_item')->addForeignKeyConstraint('companies', ['company_id'], ['id'], ['onDelete' => 'CASCADE'], 'fk_cash_category_review_item_company');
+        $schema->getTable('cash_category_review_item')->addForeignKeyConstraint('cash_transaction', ['transaction_id'], ['id'], ['onDelete' => 'CASCADE'], 'fk_cash_category_review_item_transaction');
+        $schema->getTable('cash_category_review_item')->addForeignKeyConstraint('cash_category_review', ['review_id'], ['id'], ['onDelete' => 'CASCADE'], 'fk_cash_category_review_item_review');
+        $schema->getTable('cash_category_review_setting')->addForeignKeyConstraint('companies', ['company_id'], ['id'], ['onDelete' => 'CASCADE'], 'fk_cash_category_review_setting_company');
         $schema->getTable('cash_ai_categorization_setting')->addForeignKeyConstraint('companies', ['company_id'], ['id'], ['onDelete' => 'CASCADE'], 'fk_cash_ai_categorization_setting_company');
     }
 }
