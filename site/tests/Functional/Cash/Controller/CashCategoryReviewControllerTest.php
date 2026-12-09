@@ -32,6 +32,8 @@ final class CashCategoryReviewControllerTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertCount(1, $crawler->filter('.vf-category-review'));
         self::assertCount(2, $crawler->filter('.vf-review-row'));
+        self::assertCount(1, $crawler->filter('.vf-review-howto'));
+        self::assertStringContainsString('Требуют проверки — 2', $crawler->filter('.vf-review-group[data-kind="queue"]')->text());
         self::assertSame('direction_mismatch', $crawler->filter('#tx-'.$mismatchId.' .vf-review-reason')->attr('data-reason'));
         self::assertNotNull($crawler->filter('.vf-review-close')->attr('disabled'));
         self::assertSame('Проверка', trim($crawler->filter('.nav-link.active')->text()));

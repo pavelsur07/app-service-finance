@@ -16,6 +16,15 @@
         {% include 'transaction/_tabs.html.twig' with {active: 'review'} only %}
     </div>
     <div class="card-body">
+        <div class="alert alert-info vf-review-howto">
+            <div class="fw-bold mb-1">Как проверять</div>
+            <ol class="mb-0 ps-3">
+                <li>Пройдите по каждой строке: посмотрите контрагента, назначение платежа и статью ДДС.</li>
+                <li>Статья подходит — нажмите «Верно». Не подходит — выберите правильную в списке и нажмите «Исправить».</li>
+                <li>Когда у всех строк есть вердикт, нажмите «Закрыть проверку». Следующая — через неделю.</li>
+            </ol>
+            <div class="small mt-1">«Требуют проверки» — операции с признаком возможной ошибки (колонка «Почему в списке»). «Случайная выборка» — контроль тех, что выглядят нормально: по ней считается точность правил, ИИ и ручного разнесения.</div>
+        </div>
         <div class="row g-3">
             <div class="col-md-4">
                 <div class="text-secondary small">Период</div>
@@ -69,12 +78,19 @@
                     <th class="text-end">Сумма</th>
                     <th>Контрагент и назначение</th>
                     <th>Статья</th>
-                    <th>Почему</th>
+                    <th>Почему в списке</th>
                     <th>Вердикт</th>
                 </tr>
             </thead>
             <tbody>
-            {% for row in rows %}
+            {% for group in [{kind: 'queue', title: 'Требуют проверки'}, {kind: 'sample', title: 'Случайная выборка'}] %}
+            {% set groupRows = rows|filter(r => r.kind.value == group.kind) %}
+            {% if groupRows is not empty %}
+                <tr class="table-light vf-review-group" data-kind="{{ group.kind }}">
+                    <td colspan="6" class="fw-bold">{{ group.title }} — {{ groupRows|length }}</td>
+                </tr>
+            {% endif %}
+            {% for row in groupRows %}
                 {% set inflow = row.direction.value == 'INFLOW' %}
                 <tr id="tx-{{ row.transactionId }}" class="vf-review-row" data-kind="{{ row.kind.value }}">
                     <td class="text-nowrap"><a href="{{ path('cash_transaction_show', {id: row.transactionId}) }}">{{ row.occurredAt|date('d.m.Y') }}</a></td>
@@ -141,11 +157,13 @@
                         {% endif %}
                     </td>
                 </tr>
-            {% else %}
+            {% endfor %}
+            {% endfor %}
+            {% if rows is empty %}
                 <tr>
                     <td colspan="6" class="text-center text-secondary vf-review-empty">За период проверять нечего: новых операций и смен статей нет.</td>
                 </tr>
-            {% endfor %}
+            {% endif %}
             </tbody>
         </table>
     </div>
