@@ -25,7 +25,7 @@ use App\Shared\Domain\ValueObject\Money;
 final class AccrualByDayTranslator
 {
     /** Меняется вместе с правилами разбора: дни с другой версией переводятся заново. */
-    public const RULES_VERSION = 'ozon-by-day-4';
+    public const RULES_VERSION = 'ozon-by-day-5';
 
     public const UNEXPLAINED = 'ozon:unexplained';
 

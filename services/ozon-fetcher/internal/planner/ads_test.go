@@ -92,3 +92,22 @@ func TestAdsReportsPlannedYesterdayAndTailFrom0130WithCampaigns(t *testing.T) {
 	legacy := Build(at("2026-10-22 00:05"), []connections.Cabinet{perfOnly("b", executor.ResourceAdsStatistics)}, DefaultConfig(msk))
 	assert.Empty(t, periods(legacy.Ensure, executor.ResourceAdsStatistics))
 }
+
+func TestAdsOrdersPlannedFromAdsFromAfterStatisticsWithWeeklyTail(t *testing.T) {
+	all := append(append([]string{}, adsResources...), executor.ResourceAdsStatistics, executor.ResourceAdsOrders)
+	p := Build(at("2026-12-09 00:05"), []connections.Cabinet{perfOnly("a", all...)}, DefaultConfig(msk))
+
+	days := periods(p.Ensure, executor.ResourceAdsOrders)
+	require.Len(t, days, 69)
+	assert.Equal(t, "2026-10-01", days[0])
+	yesterday := specFor(p.Ensure, executor.ResourceAdsOrders, "2026-12-08")
+	assert.Equal(t, PriorityRoutine, yesterday.Priority)
+	assert.Equal(t, at("2026-12-09 01:31"), yesterday.RunAt, "после отчётов по товарам")
+	assert.Equal(t, PriorityBackfill, specFor(p.Ensure, executor.ResourceAdsOrders, "2026-12-07").Priority)
+
+	assert.Equal(t, []string{"2026-12-07", "2026-12-06", "2026-12-05", "2026-12-04", "2026-12-03", "2026-12-02", "2026-11-25", "2026-11-18", "2026-11-11"},
+		periods(refresh(p, KindAdsTail).Specs, executor.ResourceAdsOrders), "неделя — ежедневно, старше — раз в неделю")
+
+	noCampaigns := Build(at("2026-12-09 00:05"), []connections.Cabinet{perfOnly("b", executor.ResourceAdsOrders)}, DefaultConfig(msk))
+	assert.Empty(t, periods(noCampaigns.Ensure, executor.ResourceAdsOrders))
+}

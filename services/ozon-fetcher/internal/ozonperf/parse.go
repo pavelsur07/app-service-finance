@@ -8,10 +8,9 @@ import (
 	"strings"
 )
 
-// SKUCampaigns — id кампаний «Трафареты» (advObjectType = SKU) из страницы
-// списка кампаний, по возрастанию без дублей. Остальные типы отчёт по
-// товарам не строит (как Symfony MarketplaceAds).
-func SKUCampaigns(body []byte) ([]string, error) {
+// CampaignsOfType — id кампаний вида advObjectType из страницы списка
+// кампаний, по возрастанию без дублей.
+func CampaignsOfType(body []byte, objectType string) ([]string, error) {
 	var shape struct {
 		List *[]map[string]any `json:"list"`
 	}
@@ -20,12 +19,12 @@ func SKUCampaigns(body []byte) ([]string, error) {
 	}
 	set := map[string]bool{}
 	for _, c := range *shape.List {
-		if t, _ := c["advObjectType"].(string); t != "SKU" {
+		if t, _ := c["advObjectType"].(string); t != objectType {
 			continue
 		}
 		id := idString(c["id"])
 		if id == "" {
-			return nil, fmt.Errorf("SKU campaign without id")
+			return nil, fmt.Errorf("%s campaign without id", objectType)
 		}
 		set[id] = true
 	}

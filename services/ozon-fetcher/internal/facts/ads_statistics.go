@@ -22,7 +22,14 @@ import (
 // кампаниям, либо {"reports":[]} у кабинета без кампаний.
 const ResourceAdsStatistics = "ozon.ads.statistics"
 
-const adsKeyPrefix = "ozon:ads-statistics:"
+// ResourceAdsOrders — отчёты по заказам «Оплаты за заказ» за день
+// (executor.ResourceAdsOrders): тот же CSV, строка = заказ × SKU.
+const ResourceAdsOrders = "ozon.ads.statistics.orders"
+
+const (
+	adsKeyPrefix       = "ozon:ads-statistics:"
+	adsOrdersKeyPrefix = "ozon:ads-orders:"
+)
 
 var (
 	// campaignNo — «№ 14275771» в первой строке CSV или «14275771_…» в имени файла.
@@ -31,10 +38,11 @@ var (
 	keyPart      = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 )
 
-// splitAdsStatistics — запись = строка отчёта (кампания × день × SKU) как в
-// CSV: колонки по заголовку, значения строками, плюс campaign_id. Итог
-// «Всего» и шапка отбрасываются, смысл колонок разбирает Symfony.
-func splitAdsStatistics(page []byte) ([]fkhttp.FactRecord, error) {
+// splitAdsReport — запись = строка отчёта (кампания × день × SKU, у отчётов по
+// заказам — заказ × SKU) как в CSV: колонки по заголовку, значения строками,
+// плюс campaign_id (кроме заказов). Итог «Всего» и шапка отбрасываются, смысл
+// колонок разбирает Symfony.
+func splitAdsReport(page []byte, orders bool) ([]fkhttp.FactRecord, error) {
 	if bytes.HasPrefix(page, []byte("{")) {
 		var empty struct {
 			Reports []json.RawMessage `json:"reports"`
@@ -81,11 +89,17 @@ func splitAdsStatistics(page []byte) ([]fkhttp.FactRecord, error) {
 			return nil, fmt.Errorf("facts: ads statistics %q: %w", name, err)
 		}
 		for _, row := range rows {
+			if orders {
+				delete(row, "campaign_id") // отчёт по всему кабинету
+			}
 			payload, err := json.Marshal(row)
 			if err != nil {
 				return nil, err
 			}
 			key := adsKeyPrefix + safePart(row["campaign_id"], payload) + ":" + safePart(row["sku"], payload)
+			if orders {
+				key = adsOrdersKeyPrefix + ordersReport(row) + ":" + safePart(row["ID заказа"], payload) + ":" + safePart(row["sku"], payload)
+			}
 			// Повтор строки кампании и SKU в отчёте дня — отдельная запись по порядку.
 			seen[key]++
 			if n := seen[key]; n > 1 {
@@ -95,6 +109,15 @@ func splitAdsStatistics(page []byte) ([]fkhttp.FactRecord, error) {
 		}
 	}
 	return out, nil
+}
+
+// ordersReport — отчёт, из которого строка: «Источник заказов» есть только у
+// SEARCH_PROMO. Отчёты — разные страницы одной ревизии, а ключ записи в ней один.
+func ordersReport(row map[string]string) string {
+	if _, ok := row["Источник заказов"]; ok {
+		return "search-promo"
+	}
+	return "all-sku-promo"
 }
 
 // adsCSVRows — строки данных одного CSV отчёта.

@@ -29,7 +29,7 @@ class OzonTranslatedDay
     #[ORM\Column(type: 'integer')]
     private int $factsRevision;
 
-    /** Ревизия статистики рекламы дня (`ozon.ads.statistics`), по которой разнесён CPC; 0 — не было. */
+    /** Сумма ревизий рекламных отчётов дня (`ozon.ads.statistics`, `….orders`): обе только растут; 0 — не было. */
     #[ORM\Column(type: 'integer', options: ['default' => 0])]
     private int $adsRevision = 0;
 

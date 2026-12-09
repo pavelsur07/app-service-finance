@@ -1,5 +1,10 @@
 # marketplace-connections — CHANGELOG
 
+## Правка (2026-12-08) — отчёты по заказам рекламы Ozon
+
+- Новое значение `resource_types`: `ozon.ads.statistics.orders` — тем же компаниям, что
+  `ozon.ads.statistics` (`ozon_fetcher.ads_reports_companies`). Схема не менялась.
+
 ## Правка (2026-11-18) — поиск по карточкам WB
 
 - Новое значение `resource_types` у Wildberries: `wb.analytics.search` (API аналитики тем же

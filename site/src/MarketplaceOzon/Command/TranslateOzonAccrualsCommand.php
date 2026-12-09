@@ -65,8 +65,12 @@ final class TranslateOzonAccrualsCommand extends Command
             $limit = max(1, (int) $input->getOption('limit'));
 
             $ads = [];
-            foreach ($this->sourceFacts->periods(AdsStatisticsShares::RESOURCE) as $adsPeriod) {
-                $ads[OzonTranslationStore::dayKey($adsPeriod->companyId, $adsPeriod->connectionRef, $adsPeriod->periodKey)] = $adsPeriod->revision;
+            foreach ([AdsStatisticsShares::RESOURCE, AdsStatisticsShares::ORDERS_RESOURCE] as $resource) {
+                foreach ($this->sourceFacts->periods($resource) as $adsPeriod) {
+                    // ревизии только растут — сумма меняется с новой ревизией любого из отчётов
+                    $adsKey = OzonTranslationStore::dayKey($adsPeriod->companyId, $adsPeriod->connectionRef, $adsPeriod->periodKey);
+                    $ads[$adsKey] = ($ads[$adsKey] ?? 0) + $adsPeriod->revision;
+                }
             }
 
             $due = [];

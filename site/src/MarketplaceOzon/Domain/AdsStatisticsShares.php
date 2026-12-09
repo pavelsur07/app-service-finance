@@ -5,16 +5,18 @@ declare(strict_types=1);
 namespace App\MarketplaceOzon\Domain;
 
 /**
- * Доли рекламы дня по SKU из фактов `ozon.ads.statistics` (строка CSV Performance:
- * кампания × SKU, расход строкой «1 152,19»). Разносит CPC кабинета (by-day — без SKU)
- * по SKU методом наибольшего остатка; сумма не меняется.
+ * Доли рекламы дня по SKU из отчётов Performance (строка CSV, расход строкой «1 152,19»):
+ * CPC — `ozon.ads.statistics` (кампания × SKU), оплата за заказ — `ozon.ads.statistics.orders`
+ * (заказ × заказанный SKU). Разносит начисления кабинета (by-day — без SKU) по SKU методом
+ * наибольшего остатка; сумма не меняется.
  */
 final class AdsStatisticsShares
 {
     public const RESOURCE = 'ozon.ads.statistics';
     public const ALLOCATION_KEY = 'ads_statistics_share';
-    /** Оплата за заказ — по проданным штукам SKU за день. */
-    public const SALES_ALLOCATION_KEY = 'sales_qty_share';
+    public const ORDERS_RESOURCE = 'ozon.ads.statistics.orders';
+    /** Оплата за заказ — по отчёту Ozon о заказах. */
+    public const ORDERS_ALLOCATION_KEY = 'ads_orders_report';
 
     private const SPEND_COLUMNS = ['расход, ₽, с ндс', 'расход, ₽', 'расход', 'spend', 'cost'];
 

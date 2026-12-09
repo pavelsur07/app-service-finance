@@ -12,6 +12,9 @@ use App\MarketplaceOperations\Application\DTO\OperationRecord;
 
 interface MarketplaceOperationsFacadeInterface
 {
+    /** `allocation_key` операции, разнесённой на SKU по выручке дня, пока нет отчёта источника. */
+    public const ESTIMATE_ALLOCATION_KEY = 'revenue_share';
+
     /**
      * Заменяет операции дня кабинета целиком и отмечает день грязным для витрины.
      * Транзакцией владеет вызывающий (Action / Handler переводчика); без активной
@@ -49,6 +52,13 @@ interface MarketplaceOperationsFacadeInterface
      * @return list<CanonDaySum>
      */
     public function daySums(string $channel, \DateTimeImmutable $from, \DateTimeImmutable $to, ?string $companyId = null): array;
+
+    /**
+     * Σ операций канона, разнесённых на SKU оценкой (`ESTIMATE_ALLOCATION_KEY`), по кабинетам. Только чтение.
+     *
+     * @return array<string, int> connection_ref => копейки
+     */
+    public function estimatedSums(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): array;
 
     /**
      * Σ канона компании по (канал, кабинет, день, вид, код источника) за период, все виды включая

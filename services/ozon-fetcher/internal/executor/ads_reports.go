@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,14 +25,21 @@ const (
 	// ResourceAdsStatisticsTail — отчёт диапазоном AdsReportTailDays дней до
 	// period_key (день прохода).
 	ResourceAdsStatisticsTail = "ozon.ads.statistics.tail"
+	// ResourceAdsOrders — отчёты по заказам «Оплаты за заказ» за день period_key
+	// (docs/tasks/ozon-cpo-orders/stages/stage-8.md). Префикс ozon.ads.statistics —
+	// общая с отчётами по товарам очередь «один отчёт на кабинет» (AdsReportInFlight).
+	ResourceAdsOrders = "ozon.ads.statistics.orders"
 
 	// AdsReportTailDays — длина диапазона хвоста.
 	AdsReportTailDays = 14
 	// adsReportMaxFailures — отчёт подряд с ошибкой Ozon — failed_permanent.
 	adsReportMaxFailures = 3
+	// AdsOrdersDelay — сдвиг начала окна заказа у отчётов по заказам: их догон не
+	// занимает аккаунт раньше отчёта по товарам за вчера (01:30).
+	AdsOrdersDelay = 61 * time.Minute
 )
 
-// emptyAdsReportPage — служебная страница без активных SKU-кампаний.
+// emptyAdsReportPage — служебная страница: кампаний для отчёта нет.
 const emptyAdsReportPage = `{"reports":[]}`
 
 var (
@@ -61,7 +69,7 @@ func (e *adsReportWait) Error() string {
 
 // IsAdsReportResource — ресурс асинхронных отчётов рекламы.
 func IsAdsReportResource(resourceType string) bool {
-	return resourceType == ResourceAdsStatistics || resourceType == ResourceAdsStatisticsTail
+	return resourceType == ResourceAdsStatistics || resourceType == ResourceAdsStatisticsTail || resourceType == ResourceAdsOrders
 }
 
 // reportCursor — «отпечаток порций:индекс порции:UUID:время заказа:ошибок подряд».
@@ -93,22 +101,28 @@ func parseReportCursor(s string) (reportCursor, bool) {
 
 // adsWindow — окно заказа отчётов дня: [00:30; 04:00) МСК. Symfony
 // заказывает с 04:30 и днём — окно не отнимает его слоты.
-func (e *Executor) adsWindow(now time.Time) (start, end time.Time) {
+// Отчёты по заказам — с AdsOrdersDelay после начала окна.
+func (r *taskRun) adsWindow(now time.Time) (start, end time.Time) {
+	e := r.exec
 	local := now.In(e.cfg.Location)
 	day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, e.cfg.Location)
-	return day.Add(e.cfg.AdsReportWindowFrom), day.Add(e.cfg.AdsReportWindowTo)
+	start = day.Add(e.cfg.AdsReportWindowFrom)
+	if r.Task.ResourceType == ResourceAdsOrders {
+		start = start.Add(AdsOrdersDelay)
+	}
+	return start, day.Add(e.cfg.AdsReportWindowTo)
 }
 
 // nextAdsWindow — начало ближайшего окна после now (текущее, если не началось).
-func (e *Executor) nextAdsWindow(now time.Time) time.Time {
-	start, _ := e.adsWindow(now)
+func (r *taskRun) nextAdsWindow(now time.Time) time.Time {
+	start, _ := r.adsWindow(now)
 	if now.Before(start) {
 		return start
 	}
 	return start.AddDate(0, 0, 1)
 }
 
-// adsReports — отчёты по порциям ≤ 10 активных SKU-кампаний; страница = отчёт.
+// adsReports — отчёты по порциям (reportChunks); страница = отчёт.
 func (r *taskRun) adsReports(ctx context.Context, creds ozonperf.Credentials, cabinet connections.Cabinet) error {
 	e := r.exec
 	if r.Cursor == "" && len(r.Hashes) > 0 {
@@ -118,7 +132,7 @@ func (r *taskRun) adsReports(ctx context.Context, creds ozonperf.Credentials, ca
 	if err != nil {
 		return err
 	}
-	ids, err := r.reportCampaigns(ctx, cabinet, from, to)
+	chunks, err := r.reportChunks(ctx, cabinet, from, to)
 	if errors.Is(err, errAdsRawInvalid) {
 		// Постоянная ошибка сбросит курсор: заказанный отчёт сначала доводится
 		// до конца, чтобы аккаунт не получил второй отчёт.
@@ -132,26 +146,26 @@ func (r *taskRun) adsReports(ctx context.Context, creds ozonperf.Credentials, ca
 	if err != nil {
 		return err
 	}
-	fp := numbersFingerprint(ids)
+	fp := numbersFingerprint(slices.Concat(chunks...))
 	cur := reportCursor{fp: fp}
 	if r.Cursor != "" {
 		saved, ok := parseReportCursor(r.Cursor)
 		if !ok {
 			return errAdsCampaignsRevised
 		}
-		if saved.fp != fp || len(ids) == 0 {
+		if saved.fp != fp || len(chunks) == 0 {
 			// Набор порций изменился: заказанный отчёт прежнего набора сначала
 			// доводится до конца (не держать второй отчёт аккаунта), затем — заново.
 			return r.retireReport(ctx, creds, saved)
 		}
 		cur = saved
 	}
-	if len(ids) == 0 {
+	if len(chunks) == 0 {
 		return r.Store(ctx, ozon.Page{No: r.NextPage, Body: []byte(emptyAdsReportPage), ContentType: "application/json"})
 	}
 
-	for cur.idx*ozonperf.MaxReportCampaigns < len(ids) {
-		chunk := ids[cur.idx*ozonperf.MaxReportCampaigns : min((cur.idx+1)*ozonperf.MaxReportCampaigns, len(ids))]
+	for cur.idx < len(chunks) {
+		chunk := chunks[cur.idx]
 		if cur.uuid == reportReserved {
 			if err := r.expireReservation(ctx, &cur); err != nil {
 				return err
@@ -168,11 +182,16 @@ func (r *taskRun) adsReports(ctx context.Context, creds ozonperf.Credentials, ca
 		}
 		page, err := e.perf.DownloadReport(ctx, creds, r.Task.ConnectionRef, cur.uuid, st.Link)
 		if err != nil {
+			if ctx.Err() == nil && e.now().Sub(time.Unix(cur.orderedAt, 0)) >= e.cfg.AdsReportAbandon {
+				// Готовый файл так и не скачался: UUID не держит аккаунт бесконечно.
+				r.Log.Warn("ads report download failed", slog.String("stage", "fetch"), slog.String("error", err.Error()))
+				return r.abandonReport(ctx, &cur, "download failed")
+			}
 			return err
 		}
 		next := reportCursor{fp: fp, idx: cur.idx + 1}
 		page.No, page.Cursor = r.NextPage, ""
-		if next.idx*ozonperf.MaxReportCampaigns < len(ids) {
+		if next.idx < len(chunks) {
 			page.Cursor = next.String()
 		}
 		if err := r.Store(ctx, page); err != nil {
@@ -233,9 +252,9 @@ func (r *taskRun) expireReservation(ctx context.Context, cur *reportCursor) erro
 func (r *taskRun) orderReport(ctx context.Context, creds ozonperf.Credentials, cur *reportCursor, chunk []string, from, to time.Time) error {
 	e := r.exec
 	now := e.now()
-	start, end := e.adsWindow(now)
+	start, end := r.adsWindow(now)
 	if now.Before(start) || !now.Before(end) {
-		return &adsReportWait{at: e.nextAdsWindow(now), reason: "outside the order window"}
+		return &adsReportWait{at: r.nextAdsWindow(now), reason: "outside the order window"}
 	}
 	busy, err := e.tasks.AdsReportInFlight(ctx, r.Task.TaskKey)
 	if err != nil {
@@ -249,7 +268,12 @@ func (r *taskRun) orderReport(ctx context.Context, creds ozonperf.Credentials, c
 		return err
 	}
 	orderCtx, cancel := context.WithTimeout(ctx, end.Sub(now))
-	id, err := e.perf.OrderReport(orderCtx, creds, r.Task.ConnectionRef, chunk, from, to)
+	var id string
+	if r.Task.ResourceType == ResourceAdsOrders {
+		id, err = e.perf.OrderOrdersReport(orderCtx, creds, r.Task.ConnectionRef, chunk[0], chunk[1:], from, to)
+	} else {
+		id, err = e.perf.OrderReport(orderCtx, creds, r.Task.ConnectionRef, chunk, from, to)
+	}
 	cancel()
 	if err != nil {
 		var apiErr *ozon.APIError
@@ -259,7 +283,7 @@ func (r *taskRun) orderReport(ctx context.Context, creds ozonperf.Credentials, c
 		case errors.Is(err, context.DeadlineExceeded):
 			// Окно закончилось в ожидании лимитера или ответа — резерв
 			// остаётся: запрос мог уйти.
-			return &adsReportWait{at: e.nextAdsWindow(e.now()), reason: "order window ended"}
+			return &adsReportWait{at: r.nextAdsWindow(e.now()), reason: "order window ended"}
 		case errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500:
 			// Ozon ответил отказом (4xx) — заказа нет, резерв снимается.
 			cur.uuid, cur.orderedAt = "", 0
@@ -342,7 +366,7 @@ func (r *taskRun) abandonReport(ctx context.Context, cur *reportCursor, state st
 	if err := r.saveCursor(ctx, *cur); err != nil {
 		return err
 	}
-	return &adsReportWait{at: r.exec.nextAdsWindow(r.exec.now()), reason: "report abandoned"}
+	return &adsReportWait{at: r.nextAdsWindow(r.exec.now()), reason: "report abandoned"}
 }
 
 func (r *taskRun) saveCursor(ctx context.Context, cur reportCursor) error {
@@ -368,10 +392,30 @@ func (r *taskRun) reportRange() (time.Time, time.Time, error) {
 	return day, day, nil
 }
 
-// reportCampaigns — SKU-кампании из снимка кампаний дня исполнения, только
-// активные в днях отчёта по дневной статистике; форма статистики незнакома
-// или день не загружен — все SKU-кампании (как Symfony).
-func (r *taskRun) reportCampaigns(ctx context.Context, cabinet connections.Cabinet, from, to time.Time) ([]string, error) {
+// reportChunks — порции отчётов, по отчёту на порцию. Отчёты по товарам — до
+// MaxReportCampaigns активных SKU-кампаний; отчёты по заказам — вид кампаний
+// первым элементом и кампании этого вида (отчёт по всему кабинету, хватает
+// первых); вида в кабинете нет — порции нет.
+func (r *taskRun) reportChunks(ctx context.Context, cabinet connections.Cabinet, from, to time.Time) ([][]string, error) {
+	if r.Task.ResourceType != ResourceAdsOrders {
+		ids, err := r.reportCampaigns(ctx, cabinet, from, to)
+		return slices.Collect(slices.Chunk(ids, ozonperf.MaxReportCampaigns)), err
+	}
+	var chunks [][]string
+	for _, kind := range []string{ozonperf.CampaignSearchPromo, ozonperf.CampaignAllSKUPromo} {
+		ids, err := r.campaignsOfType(ctx, cabinet, kind)
+		if err != nil {
+			return nil, err
+		}
+		if len(ids) > 0 {
+			chunks = append(chunks, append([]string{kind}, ids[:min(len(ids), ozonperf.MaxReportCampaigns)]...))
+		}
+	}
+	return chunks, nil
+}
+
+// campaignsOfType — кампании вида из снимка кампаний дня исполнения.
+func (r *taskRun) campaignsOfType(ctx context.Context, cabinet connections.Cabinet, objectType string) ([]string, error) {
 	e := r.exec
 	if !cabinet.Supports(ResourceAdsCampaigns) {
 		return nil, errResourceNotEnabled
@@ -387,12 +431,21 @@ func (r *taskRun) reportCampaigns(ctx context.Context, cabinet connections.Cabin
 	if err != nil {
 		return nil, fetch.StoreError(err)
 	}
-	var sku []string
+	var out []string
 	err = r.readContent(ctx, content, ResourceAdsCampaigns, errAdsRawInvalid, func(body []byte) error {
-		ids, err := ozonperf.SKUCampaigns(body)
-		sku = append(sku, ids...)
+		ids, err := ozonperf.CampaignsOfType(body, objectType)
+		out = append(out, ids...)
 		return err
 	})
+	return out, err
+}
+
+// reportCampaigns — SKU-кампании, только активные в днях отчёта по дневной
+// статистике; форма статистики незнакома или день не загружен — все
+// SKU-кампании (как Symfony).
+func (r *taskRun) reportCampaigns(ctx context.Context, cabinet connections.Cabinet, from, to time.Time) ([]string, error) {
+	// «Трафареты»: остальные виды отчёт по товарам не строит.
+	sku, err := r.campaignsOfType(ctx, cabinet, "SKU")
 	if err != nil {
 		return nil, err
 	}

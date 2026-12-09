@@ -1,5 +1,12 @@
 # source-fact-envelope — CHANGELOG
 
+## v1.8.0 (2026-12-08) — заказы «Оплаты за заказ» Ozon, форма не менялась
+
+- `ozon-fetcher` публикует `ozon.ads.statistics.orders`: запись = строка отчёта Performance по заказам
+  (заказ × SKU), оба отчёта дня — `SEARCH_PROMO` и `ALL_SKU_PROMO` — в одной ревизии
+  (`docs/tasks/ozon-cpo-orders/stages/stage-8.md`).
+- Схема envelope не менялась.
+
 ## v1.7.1 (2026-11-30) — уточнение формы заказов Ozon
 
 - Описание `ozon.orders.fbo` / `.fbs` приведено к живым данным: `price` — объект

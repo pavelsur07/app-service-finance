@@ -17,6 +17,8 @@ final class CabinetQuality
     public int $martMinor = 0;
     public int $unallocatedMinor = 0;
     public int $costsMinor = 0;
+    /** Расходы, разнесённые на SKU по выручке, пока нет отчёта площадки. */
+    public int $estimatedMinor = 0;
 
     public function __construct(public readonly string $channel, public readonly string $connectionRef)
     {

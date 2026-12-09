@@ -79,6 +79,14 @@ const adsStart = time.Hour
 // (активные кампании — по ним), внутри окна заказа 00:30–04:00.
 const adsReportsStart = 90 * time.Minute
 
+// AdsOrdersTailDays — дней перед сегодня, в которых перечитываются отчёты по
+// заказам: первые AdsOrdersDailyDays — каждые сутки, старшие — раз в неделю
+// (заказ отчёта — 1 в 2 минуты, два отчёта на день).
+const (
+	AdsOrdersTailDays  = 30
+	AdsOrdersDailyDays = 7
+)
+
 // DefaultAccrualPostingsDays — сколько дней перед сегодня перечитываются
 // начисления по отправлениям: они копятся неделями (доставка, возвраты).
 const DefaultAccrualPostingsDays = 45
@@ -321,6 +329,27 @@ func planAds(plan *Plan, cab connections.Cabinet, today time.Time, runDate strin
 				break
 			}
 			tail.Specs = append(tail.Specs, spec(cab.Ref, resource, d.Format(time.DateOnly), PriorityRoutine, true, start))
+		}
+	}
+	// Отчёты по заказам — минутой позже отчётов по товарам: те заказываются первыми.
+	if cab.Supports(executor.ResourceAdsCampaigns) && cab.Supports(executor.ResourceAdsOrders) {
+		orders := today.Add(adsReportsStart + time.Minute)
+		for d := from; d.Before(today); d = d.AddDate(0, 0, 1) {
+			priority := PriorityBackfill
+			if d.Equal(today.AddDate(0, 0, -1)) {
+				priority = PriorityRoutine
+			}
+			plan.Ensure = append(plan.Ensure, spec(cab.Ref, executor.ResourceAdsOrders, d.Format(time.DateOnly), priority, false, orders))
+		}
+		for i := 2; i <= AdsOrdersTailDays; i++ {
+			d := today.AddDate(0, 0, -i)
+			if d.Before(from) {
+				break
+			}
+			if i > AdsOrdersDailyDays && (i-AdsOrdersDailyDays)%7 != 0 {
+				continue
+			}
+			tail.Specs = append(tail.Specs, spec(cab.Ref, executor.ResourceAdsOrders, d.Format(time.DateOnly), PriorityRoutine, true, orders))
 		}
 	}
 	if len(tail.Specs) > 0 {

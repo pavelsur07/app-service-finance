@@ -38,8 +38,8 @@ final readonly class TranslateOzonDayAction
     }
 
     /**
-     * `$adsRevision` — текущая ревизия статистики рекламы того же дня (0 — нет): CPC кабинета
-     * разносится по SKU пропорционально расходу из неё.
+     * `$adsRevision` — сумма ревизий рекламных отчётов того же дня (0 — нет ни одного): CPC и оплата за
+     * заказ кабинета разносятся по SKU пропорционально расходу из своего отчёта.
      *
      * @return array{operations: int, quarantined: int, unresolved: int}
      */
@@ -47,10 +47,12 @@ final readonly class TranslateOzonDayAction
     {
         $date = $period->periodKey;
         $facts = $this->sourceFacts->activeFacts($period->companyId, $period->connectionRef, self::RESOURCE, $date);
-        $adsSpend = 0 === $adsRevision ? [] : AdsStatisticsShares::spendBySku(array_map(
+        $spend = fn (string $resource): array => 0 === $adsRevision ? [] : AdsStatisticsShares::spendBySku(array_map(
             static fn (SourceFactRecord $fact): array => $fact->payload,
-            $this->sourceFacts->activeFacts($period->companyId, $period->connectionRef, AdsStatisticsShares::RESOURCE, $date),
+            $this->sourceFacts->activeFacts($period->companyId, $period->connectionRef, $resource, $date),
         ));
+        $adsSpend = $spend(AdsStatisticsShares::RESOURCE);
+        $ordersSpend = $spend(AdsStatisticsShares::ORDERS_RESOURCE);
 
         // ponytail: итоги дня в рублях — у кабинетов Ozon (РФ) другой валюты нет; Money::add
         // бросит на чужой валюте, день упадёт с ошибкой, а не посчитается неверно.
@@ -70,7 +72,7 @@ final readonly class TranslateOzonDayAction
 
         $skus = array_values(array_unique(array_merge(
             array_filter(array_map(static fn (AccrualComponent $c): ?string => $c->sku, $components)),
-            array_map('strval', array_keys($adsSpend)),
+            array_map('strval', array_keys($adsSpend + $ordersSpend)),
         )));
         $listings = [];
         foreach ($this->marketplace->findListingsByMarketplaceSkus($period->companyId, self::CHANNEL, $skus) as $sku => $found) {
@@ -79,25 +81,33 @@ final readonly class TranslateOzonDayAction
             $listings[(string) $sku] = $found[0]['id'];
         }
 
-        // Веса CPC по листингам; расход SKU без листинга остаётся без SKU (ключ '').
-        $adsWeights = [];
-        foreach ($adsSpend as $sku => $minor) {
-            $key = $listings[(string) $sku] ?? '';
-            $adsWeights[$key] = ($adsWeights[$key] ?? 0) + $minor;
-        }
-        // Оплата за заказ (тип 54: ALL_SKU_PROMO и SEARCH_PROMO) — по проданным штукам SKU за день.
-        // ponytail: ALL_SKU_PROMO — по продажам всех SKU, а не только товаров кампании, SEARCH_PROMO — не на
-        // заказанный SKU; точнее — отчёт заказов и список товаров кампании из ozon-fetcher (этап 6.1b).
-        $salesWeights = [];
-        foreach ($components as $component) {
-            if (OperationKind::SALE === $component->kind && null !== $component->sku && ($component->quantity ?? 0) > 0) {
-                $key = $listings[$component->sku] ?? '';
-                $salesWeights[$key] = ($salesWeights[$key] ?? 0) + (int) $component->quantity;
+        // Веса по листингам; доля SKU без листинга остаётся без SKU (ключ '').
+        $weights = static function (array $bySku) use ($listings): array {
+            $out = [];
+            foreach ($bySku as $sku => $minor) {
+                $key = $listings[(string) $sku] ?? '';
+                $out[$key] = ($out[$key] ?? 0) + $minor;
+            }
+
+            return $out;
+        };
+        // Оплата за заказ (тип 54: SEARCH_PROMO и ALL_SKU_PROMO) — по заказанным SKU из отчётов Ozon; отчёта ещё
+        // нет или он без расхода — оценка по выручке SKU за день.
+        // ponytail: веса общие на оба вида кампаний — по SKU точно, пока отчёты равны начислениям дня; при
+        // расхождении (и ради копеек округления каждого начисления) делить по `unit_number` начисления (id кампании).
+        $revenue = [];
+        if ([] === $ordersSpend) {
+            foreach ($components as $component) {
+                if (OperationKind::SALE === $component->kind && null !== $component->sku && $component->amount->amountMinor() > 0) {
+                    $revenue[$component->sku] = ($revenue[$component->sku] ?? 0) + $component->amount->amountMinor();
+                }
             }
         }
         $allocation = [
-            OperationKind::ADS_CPC->value => [$adsWeights, AdsStatisticsShares::ALLOCATION_KEY],
-            OperationKind::ADS_PAY_PER_ORDER->value => [$salesWeights, AdsStatisticsShares::SALES_ALLOCATION_KEY],
+            OperationKind::ADS_CPC->value => [$weights($adsSpend), AdsStatisticsShares::ALLOCATION_KEY],
+            OperationKind::ADS_PAY_PER_ORDER->value => [] === $ordersSpend
+                ? [$weights($revenue), MarketplaceOperationsFacadeInterface::ESTIMATE_ALLOCATION_KEY]
+                : [$weights($ordersSpend), AdsStatisticsShares::ORDERS_ALLOCATION_KEY],
         ];
 
         $operations = [];
@@ -119,9 +129,12 @@ final readonly class TranslateOzonDayAction
             if (null !== $component->sku && null === $listingId) {
                 ++$unresolved;
             }
-            [$weights, $allocationKey] = $allocation[$kind->value] ?? [[], null];
-            if (null === $component->sku && [] !== $weights) {
-                foreach (AdsStatisticsShares::split($component->amount->amountMinor(), $weights) as $key => $minor) {
+            [$shares, $allocationKey] = $allocation[$kind->value] ?? [[], null];
+            if (null === $component->sku && [] !== $shares) {
+                if (isset($shares[''])) {
+                    ++$unresolved; // SKU отчёта без листинга: `--relink` переведёт день, когда листинг появится
+                }
+                foreach (AdsStatisticsShares::split($component->amount->amountMinor(), $shares) as $key => $minor) {
                     $operations[] = new OperationInput($kind, $component->sourceType, Money::fromMinor($minor, $component->amount->currency()), [$component->sourceKey],
                         '' === $key ? null : $key, null, '' === $key ? null : $allocationKey);
                 }

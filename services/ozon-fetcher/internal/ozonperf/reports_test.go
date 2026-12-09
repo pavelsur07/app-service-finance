@@ -141,3 +141,35 @@ func TestTokenNotFoundIsNotReportFailure(t *testing.T) {
 	require.ErrorAs(t, err, &apiErr, "404 токена — не «отчёт пропал»")
 	assert.Equal(t, EndpointToken, apiErr.Endpoint)
 }
+
+func TestOrderOrdersReportByCampaignKind(t *testing.T) {
+	var got map[string]any
+	f := &fakePerf{ttl: 1800, handle: func(w http.ResponseWriter, r *http.Request, _ string) {
+		id := "u-GET"
+		if r.Method == http.MethodPost {
+			id = "u-POST"
+			assert.Equal(t, EndpointSearchPromoOrders, r.URL.Path)
+			_ = json.NewDecoder(r.Body).Decode(&got)
+		} else {
+			assert.Equal(t, EndpointAllSKUPromoOrders, r.URL.Path)
+			assert.Equal(t, "2026-11-30T21:00:00Z", r.URL.Query().Get("timeBounds.from"))
+			assert.Equal(t, "2026-12-01T20:59:59Z", r.URL.Query().Get("timeBounds.to"))
+		}
+		_, _ = w.Write([]byte(`{"UUID":"` + id + `"}`))
+	}}
+	c, _, _ := newTestClient(t, f)
+	day := time.Date(2026, 12, 1, 0, 0, 0, 0, mskZone)
+
+	id, err := c.OrderOrdersReport(context.Background(), testCreds, "conn-1", CampaignSearchPromo, []string{"3"}, day, day)
+	require.NoError(t, err)
+	assert.Equal(t, "u-POST", id)
+	assert.Equal(t, map[string]any{"campaigns": []any{"3"}, "campaignIds": []any{"3"}, "dateFrom": "2026-12-01", "dateTo": "2026-12-01",
+		"from": "2026-11-30T21:00:00Z", "to": "2026-12-01T20:59:59Z"}, got)
+
+	id, err = c.OrderOrdersReport(context.Background(), testCreds, "conn-1", CampaignAllSKUPromo, []string{"4"}, day, day)
+	require.NoError(t, err)
+	assert.Equal(t, "u-GET", id)
+
+	_, err = c.OrderOrdersReport(context.Background(), testCreds, "conn-1", "SKU", nil, day, day)
+	require.Error(t, err)
+}

@@ -88,10 +88,10 @@ final readonly class MarketplaceConnectionsSnapshotBuilder
 
     /**
      * Отчёты по товарам кампаний (`docs/tasks/marketplace-data-ingestion/stages/ozon-7-ads-reports.md`):
-     * за вчера и хвост 14 дней; только компаниям с рекламой (ADS_RESOURCE_TYPES), по списку компаний.
+     * за вчера и хвост 14 дней, отчёты по заказам «Оплаты за заказ» по дням; только компаниям с рекламой (ADS_RESOURCE_TYPES), по списку компаний.
      * До этапа 7 `ozon.ads.statistics` выдавался всем кабинетам с performance, сервис его не грузил.
      */
-    public const ADS_REPORTS_RESOURCE_TYPES = ['ozon.ads.statistics', 'ozon.ads.statistics.tail'];
+    public const ADS_REPORTS_RESOURCE_TYPES = ['ozon.ads.statistics', 'ozon.ads.statistics.tail', 'ozon.ads.statistics.orders'];
 
     /**
      * Реклама: кампании, расход и дневная статистика (`docs/tasks/marketplace-data-ingestion/stages/ozon-6-ads-sync.md`);
