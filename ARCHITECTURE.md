@@ -552,7 +552,7 @@
 (`WB_FETCHER_BASE_URL`/`_API_TOKEN`). Клиент без базового URL в `sources()` не попадает.
 
 - `SourceFactsGatewayFacadeInterface`: `sources()` (сервис → публикуемые ресурсы:
-  `ozon.finance.accrual-by-day`, `ozon.finance.accrual-types`, `ozon.ads.statistics`, `ozon.ads.statistics.orders`, `ozon.analytics.funnel`, `ozon.orders.fbo`, `ozon.orders.fbs`, `wb.finance.sales-report.daily`,
+  `ozon.finance.accrual-by-day`, `ozon.finance.accrual-types`, `ozon.ads.statistics`, `ozon.ads.statistics.orders`, `ozon.ads.expense`, `ozon.ads.campaigns`, `ozon.analytics.funnel`, `ozon.orders.fbo`, `ozon.orders.fbs`, `wb.finance.sales-report.daily`,
   `wb.ads.daily`, `wb.analytics.funnel`), `batches()`, `page()`, `ack()`. Данных не меняет и не коммитит.
 - Компанию пачки определяет фасад по `connection_ref` из активных подключений
   (`getActiveOzonSellerConnections()` ∪ `getActiveWbSellerConnections()`); подключения нет — `companyId = null`.
@@ -669,11 +669,17 @@
   остаётся без SKU. Дата статистики = дата начисления CPC (сверка Вумджой, 14.11).
 - Оплата за заказ (`ads_pay_per_order` без SKU, тип 54) — по расходу заказанных SKU из фактов
   `ozon.ads.statistics.orders` того же дня (`ads_orders_report`); отчёта нет или он без расхода — оценка по
-  выручке SKU за день (`MarketplaceOperationsFacadeInterface::ESTIMATE_ALLOCATION_KEY` = `revenue_share`, сумма
-  по кабинетам — `estimatedSums(companyId, from, to)`, колонка «По оценке» экрана R10); нет продаж — без SKU. Сбой дня не останавливает остальные; один `error` на прогон.
+  заказанному за день (`MarketplaceOrdersFacadeInterface::cohortRows`), нет заказов — по выручке SKU
+  (`MarketplaceOperationsFacadeInterface::ESTIMATE_ALLOCATION_KEY` = `revenue_share`, сумма
+  по кабинетам — `estimatedSums(companyId, from, to)`, колонка «По оценке» экрана R10); нет ни того, ни другого — без SKU.
+  Отчёт загружен (даже пустой) — веса только из него, недостача больше 1 ₽ остаётся без SKU.
+- Реклама из предоплаты: день с фактами `ozon.ads.expense` — пополнение (тип 33) справочно (`ads_settlement`),
+  расход — `prepaymentSpent` кампании (`ozon:ads:prepayment:{вид}` по снимку `ozon.ads.campaigns`): SKU → `ads_cpc`,
+  SEARCH_PROMO / ALL_SKU_PROMO → `ads_pay_per_order`, прочие — карантин; без отчёта расходов тип 33 — по решению. Сбой дня не останавливает остальные; один `error` на прогон.
 - Гейт `app:marketplace-ozon:health-check` (cron 09:20 МСК): код без решения в карантине дольше 24 ч;
   день с фактами не переведён; за 45 дней Σ канона дня ≠ `moz_day.canon_minor` (сумма расхождения в
-  рублях); последний день фактов кабинета старше D−2 — `error`, exit 1.
+  рублях); последний день фактов кабинета старше D−2; отчёт по заказам дня ≠ оплате за заказ канона больше 1 ₽;
+  оценка оплаты за заказ старше D−3 — `error`, exit 1.
 - `MarketplaceOzonFacadeInterface::dayStates(companyId, from, to): list<OzonDayState>` — переведённые дни
   (ревизия, актуальность правил, `total` / `canon` / `quarantine`) для экрана R10. Только чтение.
 - `OzonAccrualTypeDictionary` читает справочник `ozon.finance.accrual-types` через `SourceFacts`, используя
@@ -6261,6 +6267,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.285 | 2026-12-09 | MarketplaceOzon: реклама из предоплаты по дням (`ozon.ads.expense`, `ozon.ads.campaigns`, `source-fact-envelope` v1.9.0), пополнение — `ads_settlement`; отчёт по заказам ≠ начислению — разница без SKU; оценка по заказанному; гейт сверки отчёта и устаревшей оценки; `RULES_VERSION` `ozon-by-day-6` |
 | 2.284 | 2026-12-08 | MarketplaceOzon: оплата за заказ (тип 54) — на заказанный SKU из отчётов Ozon по заказам (`ozon.ads.statistics.orders`, `source-fact-envelope` v1.8.0), без отчёта — оценка по выручке; `MarketplaceOperationsFacade::estimatedSums()`, колонка «По оценке» на экране качества; `RULES_VERSION` `ozon-by-day-5` |
 | 2.283 | 2026-12-08 | MarketplaceAds / Ingestion: оплата за заказ Ozon «все товары» — точно по SKU из отчёта Ozon по заказам вместо распределения по продажам; `IngestionFacade::getOzonAllSkuPromoSpend()` удалён, `getOzonSearchPromoOrders(…, $allSku)` (этап 7 `docs/tasks/ozon-cpo-orders`) |
 | 2.282 | 2026-12-08 | MarketplaceAnalytics: «Unit — Экономика» — «Выручка с СПП», «НДС», прибыль после НДС; `MarketplaceFacade::getRevenueWithSppByListing()`; `VatRatesByMonth` перенесён из `MarketplaceEconomics` в `Company/Facade` |

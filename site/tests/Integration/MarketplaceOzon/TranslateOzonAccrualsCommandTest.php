@@ -27,6 +27,8 @@ final class TranslateOzonAccrualsCommandTest extends IntegrationTestCase
     private const RESOURCE = 'ozon.finance.accrual-by-day';
     private const ADS = 'ozon.ads.statistics';
     private const ORDERS = 'ozon.ads.statistics.orders';
+    private const EXPENSE = 'ozon.ads.expense';
+    private const CAMPAIGNS = 'ozon.ads.campaigns';
     private const DAY = '2026-11-10';
     private const CABINET = 'cabinet-1';
 
@@ -219,10 +221,86 @@ final class TranslateOzonAccrualsCommandTest extends IntegrationTestCase
         self::assertSame($canon, $this->day()['canon_minor']);
         self::assertStringContainsString('0 due', $this->translate());
 
-        // день пришёл без заказов, а начисление есть — снова оценка, а не «без SKU»
+        // отчёт загружен пустым, а начисление есть — не оценка: разница без SKU и гейт сверки
         $this->facts(2, [], self::ORDERS);
         self::assertStringContainsString('1 due', $this->translate());
-        self::assertSame([self::CABINET => -7500], $estimated());
+        self::assertSame([], $estimated());
+        self::assertEquals([['listing_id' => null, 'amount_minor' => -10000, 'allocation_key' => null]], $payPerOrder());
+        self::assertStringContainsString('1 orders report mismatches', $this->healthOutput());
+    }
+
+    public function testPayPerOrderReportBelowAccrualAllocatesOnlyReportedPart(): void
+    {
+        $this->facts(1, [$this->fee(5, 54, '-100.00')]);
+        $this->facts(1, [['sku' => '700', 'Расход, ₽' => '30,00']], self::ORDERS);
+        $this->translate();
+
+        self::assertEquals([
+            ['listing_id' => $this->listingId, 'amount_minor' => -3000, 'allocation_key' => 'ads_orders_report'],
+            ['listing_id' => null, 'amount_minor' => -7000, 'allocation_key' => null],
+        ], $this->ops('ads_pay_per_order'));
+        self::assertStringContainsString('1 orders report mismatches', $this->healthOutput());
+
+        // разница в пределах 1 ₽ — округление: весь расход по отчёту, гейт молчит
+        $this->facts(2, [['sku' => '700', 'Расход, ₽' => '99,50']], self::ORDERS);
+        $this->translate();
+        self::assertEquals([['listing_id' => $this->listingId, 'amount_minor' => -10000, 'allocation_key' => 'ads_orders_report']], $this->ops('ads_pay_per_order'));
+        self::assertStringContainsString('0 orders report mismatches', $this->healthOutput());
+    }
+
+    public function testPayPerOrderEstimateUsesOrderedSkusOfDayAndAlertsWhenStale(): void
+    {
+        // продажа дня — у SKU без листинга, а заказали SKU 700: оценка по заказанному
+        $this->facts(1, [$this->sale(1, '999'), $this->fee(5, 54, '-100.00')]);
+        $this->connection->executeStatement(
+            "INSERT INTO mord_line (company_id, channel, order_ref, line_key, connection_ref, source, period_date, order_date, marketplace_sku, size, quantity, amount_minor, status, raw_status)
+             VALUES (?, 'ozon', 'P-1', '700', ?, 'fbo', ?, ?, '700', '', 1, 50000, 'ordered', 'awaiting_packaging')",
+            [$this->companyId, self::CABINET, self::DAY, self::DAY],
+        );
+        $this->translate();
+
+        self::assertEquals([['listing_id' => $this->listingId, 'amount_minor' => -10000, 'allocation_key' => 'revenue_share']], $this->ops('ads_pay_per_order'));
+        self::assertStringContainsString('0 stale estimates', $this->healthOutput('2026-11-12 09:20:00'));
+        self::assertStringContainsString('1 stale estimates', $this->healthOutput('2026-11-13 09:20:00'));
+    }
+
+    public function testPrepaymentSpendIsExpenseOfItsDayAndTopUpIsAdvance(): void
+    {
+        $this->facts(1, [$this->fee(5, 33, '-500.00'), $this->fee(6, 54, '-100.00')]);
+        $this->facts(1, [
+            ['id' => '1', 'date' => self::DAY, 'moneySpent' => '0', 'bonusSpent' => '0', 'prepaymentSpent' => '200,00'],
+            ['id' => '2', 'date' => self::DAY, 'moneySpent' => '100,00', 'bonusSpent' => '50,00', 'prepaymentSpent' => '300,00'],
+            ['id' => '3', 'date' => self::DAY, 'moneySpent' => '0', 'bonusSpent' => '0', 'prepaymentSpent' => '10,00'],
+        ], self::EXPENSE);
+        $this->facts(1, [
+            ['id' => '1', 'advObjectType' => 'SKU', 'state' => 'CAMPAIGN_STATE_RUNNING'],
+            ['id' => '2', 'advObjectType' => 'SEARCH_PROMO', 'state' => 'CAMPAIGN_STATE_RUNNING'],
+            ['id' => '3', 'advObjectType' => 'BANNER', 'state' => 'CAMPAIGN_STATE_RUNNING'],
+        ], self::CAMPAIGNS);
+        $this->facts(1, [['sku' => '700', 'Расход, ₽, с НДС' => '1,00']], self::ADS);
+        // отчёт по заказам = деньги + предоплата SEARCH_PROMO (бонусы — не расход)
+        $this->facts(1, [['sku' => '700', 'Расход, ₽' => '400,00']], self::ORDERS);
+        $this->translate();
+
+        self::assertEquals([['listing_id' => $this->listingId, 'amount_minor' => -20000, 'allocation_key' => 'ads_statistics_share']], $this->ops('ads_cpc'));
+        self::assertEquals([
+            ['listing_id' => $this->listingId, 'amount_minor' => -10000, 'allocation_key' => 'ads_orders_report'],
+            ['listing_id' => $this->listingId, 'amount_minor' => -30000, 'allocation_key' => 'ads_orders_report'],
+        ], $this->ops('ads_pay_per_order'));
+        self::assertEquals([['listing_id' => null, 'amount_minor' => -50000, 'allocation_key' => null]], $this->ops('ads_settlement'), 'пополнение — справочно');
+        // BANNER без решения — в карантине
+        self::assertSame([-60000, -1000], [$this->day()['canon_minor'], $this->day()['quarantine_minor']]);
+        self::assertStringContainsString('0 orders report mismatches', $this->healthOutput());
+    }
+
+    public function testTopUpStaysExpenseOnDayWithoutExpenseReport(): void
+    {
+        $this->facts(1, [$this->fee(5, 33, '-500.00')]);
+        $this->translate();
+
+        // как раньше: по решению администратора (на проде — ads_cpc), в тесте решения нет — карантин
+        self::assertSame([], $this->ops('ads_settlement'));
+        self::assertSame(-50000, $this->day()['quarantine_minor']);
     }
 
     public function testPayPerOrderWithoutSalesStaysOnCabinet(): void
@@ -257,7 +335,7 @@ final class TranslateOzonAccrualsCommandTest extends IntegrationTestCase
             $this->connection->executeStatement(
                 'INSERT INTO sf_fact (id, company_id, connection_ref, resource_type, period_key, source_key, payload_hash, payload, first_revision, last_seen_revision, created_at)
                  VALUES (gen_random_uuid(), :company, :connection, :resource, :period, :key, md5(:payload), CAST(:payload AS jsonb), :revision, :revision, now())',
-                $period + ['key' => isset($accrual['accrual_id']) ? 'ozon:accrual-by-day:'.$accrual['accrual_id'] : 'ozon:ads-statistics:'.$i.':r'.$revision, 'payload' => json_encode($accrual, \JSON_THROW_ON_ERROR), 'revision' => $revision],
+                $period + ['key' => isset($accrual['accrual_id']) ? 'ozon:accrual-by-day:'.$accrual['accrual_id'] : $resource.':'.$i.':r'.$revision, 'payload' => json_encode($accrual, \JSON_THROW_ON_ERROR), 'revision' => $revision],
             );
         }
         $this->connection->executeStatement(
@@ -318,6 +396,32 @@ final class TranslateOzonAccrualsCommandTest extends IntegrationTestCase
             new MockClock($now),
             new NullLogger(),
         )))->execute([]);
+    }
+
+    private function healthOutput(string $now = '2026-11-11 09:20:00'): string
+    {
+        $c = self::getContainer();
+        $tester = new CommandTester(new OzonTranslationHealthCheckCommand(
+            $c->get(MarketplaceRawFactsFacadeInterface::class),
+            $c->get(OzonTranslationStore::class),
+            $c->get(MarketplaceOperationsFacadeInterface::class),
+            new MockClock($now),
+            new NullLogger(),
+        ));
+        $tester->execute([]);
+
+        return $tester->getDisplay();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function ops(string $kind): array
+    {
+        return array_map(static fn (array $r): array => ['listing_id' => $r['listing_id'], 'amount_minor' => (int) $r['amount_minor'], 'allocation_key' => $r['allocation_key']], $this->connection->fetchAllAssociative(
+            'SELECT listing_id, amount_minor, allocation_key FROM mo_operation WHERE company_id = ? AND kind = ? ORDER BY listing_id NULLS LAST, amount_minor DESC',
+            [$this->companyId, $kind],
+        ));
     }
 
     /**

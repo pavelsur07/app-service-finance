@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\MarketplaceOzon\Command;
 
+use App\MarketplaceOperations\Enum\OperationKind;
 use App\MarketplaceOperations\Facade\MarketplaceOperationsFacadeInterface;
 use App\MarketplaceOzon\Application\Action\TranslateOzonDayAction;
 use App\MarketplaceOzon\Domain\AccrualByDayTranslator;
+use App\MarketplaceOzon\Domain\AdsStatisticsShares;
 use App\MarketplaceOzon\Infrastructure\Query\OzonTranslationStore;
+use App\MarketplaceRawFacts\Application\DTO\SourceFactRecord;
 use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
@@ -23,7 +26,9 @@ use Symfony\Component\Console\Output\OutputInterface;
  * - error: день с фактами не переведён на текущей ревизии или версии правил — переводчик стоит;
  * - error: Σ канона дня (без справочных) ≠ Σ, отправленной переводчиком (`moz_day.canon_minor`), за
  *   последние WINDOW_DAYS — строки канона потеряны или чужие;
- * - error: последний день фактов кабинета старше LAG_DAYS — сервис застрял на хвосте.
+ * - error: последний день фактов кабинета старше LAG_DAYS — сервис застрял на хвосте;
+ * - error: отчёт Ozon по заказам дня ≠ оплате за заказ в каноне дня больше допуска (1 ₽) — разница осталась без SKU;
+ * - error: оплата за заказ разнесена оценкой дольше ESTIMATE_DAYS — отчёт по заказам не пришёл.
  *
  * exit 1 — штатный результат гейта.
  */
@@ -35,6 +40,8 @@ final class OzonTranslationHealthCheckCommand extends Command
     public const WINDOW_DAYS = 45;
     /** by-day приходит на D+1; утром последний день — вчера. */
     public const LAG_DAYS = 2;
+    /** Отчёты по заказам заказываются ночью D+1; оценка дольше двух дней — отчёт застрял. */
+    public const ESTIMATE_DAYS = 2;
 
     public function __construct(
         private readonly MarketplaceRawFactsFacadeInterface $sourceFacts,
@@ -88,9 +95,61 @@ final class OzonTranslationHealthCheckCommand extends Command
             $this->logger->error('Ozon translation health: cabinets lag behind.', ['count' => \count($lagging), 'lastDays' => $lagging]);
         }
 
-        $output->writeln(sprintf('marketplace-ozon health: %d pending source types, %d untranslated days, %d canon mismatches, %d lagging cabinets', \count($pending), array_sum($behind), \count($mismatch), \count($lagging)));
+        $ordersMismatch = $this->ordersMismatch($today->modify(sprintf('-%d days', self::WINDOW_DAYS)), $today);
+        if ([] !== $ordersMismatch) {
+            $this->logger->error('Ozon translation health: orders reports differ from pay-per-order accruals.', [
+                'count' => \count($ordersMismatch),
+                'diffRub' => array_sum(array_map('abs', $ordersMismatch)) / 100,
+                'days' => \array_slice($ordersMismatch, 0, 10, true),
+            ]);
+        }
 
-        return [] === $pending && [] === $behind && [] === $mismatch && [] === $lagging ? self::SUCCESS : self::FAILURE;
+        $stale = [];
+        $staleTo = $today->modify(sprintf('-%d days', self::ESTIMATE_DAYS + 1));
+        foreach (array_unique(array_map(static fn (string $cabinet): string => explode('|', $cabinet)[0], array_keys($lastDay))) as $companyId) {
+            foreach ($this->operations->estimatedSums($companyId, $today->modify(sprintf('-%d days', self::WINDOW_DAYS)), $staleTo) as $connectionRef => $minor) {
+                $stale[$companyId.'|'.$connectionRef] = $minor / 100;
+            }
+        }
+        if ([] !== $stale) {
+            $this->logger->error('Ozon translation health: pay-per-order is still estimated.', ['count' => \count($stale), 'rubByCabinet' => $stale]);
+        }
+
+        $output->writeln(sprintf('marketplace-ozon health: %d pending source types, %d untranslated days, %d canon mismatches, %d lagging cabinets, %d orders report mismatches, %d stale estimates', \count($pending), array_sum($behind), \count($mismatch), \count($lagging), \count($ordersMismatch), \count($stale)));
+
+        return [] === $pending && [] === $behind && [] === $mismatch && [] === $lagging && [] === $ordersMismatch && [] === $stale ? self::SUCCESS : self::FAILURE;
+    }
+
+    /** @return array<string, int> dayKey → отчёт − начислено, копейки; только дни с отчётом и разницей больше допуска */
+    private function ordersMismatch(\DateTimeImmutable $from, \DateTimeImmutable $to): array
+    {
+        $charged = [];
+        $out = [];
+        foreach ($this->sourceFacts->periods(AdsStatisticsShares::ORDERS_RESOURCE) as $period) {
+            if ($period->periodKey < $from->format('Y-m-d') || $period->periodKey > $to->format('Y-m-d')) {
+                continue;
+            }
+            if (!isset($charged[$period->companyId])) {
+                $charged[$period->companyId] = [];
+                foreach ($this->operations->plSums($period->companyId, $from, $to, TranslateOzonDayAction::CHANNEL) as $sum) {
+                    if (OperationKind::ADS_PAY_PER_ORDER === $sum->kind) {
+                        $key = OzonTranslationStore::dayKey($period->companyId, $sum->connectionRef, $sum->date);
+                        $charged[$period->companyId][$key] = ($charged[$period->companyId][$key] ?? 0) - $sum->amountMinor;
+                    }
+                }
+            }
+            $key = OzonTranslationStore::dayKey($period->companyId, $period->connectionRef, $period->periodKey);
+            $reported = array_sum(AdsStatisticsShares::spendBySku(array_map(
+                static fn (SourceFactRecord $fact): array => $fact->payload,
+                $this->sourceFacts->activeFacts($period->companyId, $period->connectionRef, AdsStatisticsShares::ORDERS_RESOURCE, $period->periodKey),
+            )));
+            $diff = $reported - ($charged[$period->companyId][$key] ?? 0);
+            if (abs($diff) > TranslateOzonDayAction::ORDERS_TOLERANCE_MINOR) {
+                $out[$key] = $diff;
+            }
+        }
+
+        return $out;
     }
 
     /** @return array<string, int> dayKey → канон − перевод, только ненулевые */
