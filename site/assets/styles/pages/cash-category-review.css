@@ -1,0 +1,112 @@
+/* «Проверка статей ДДС» (templates/cash/category_review/index.html.twig): поверх стилей «Операций ДДС»
+   (vf-ops-*). Колонки фиксированы — длинное назначение и названия статей не растягивают таблицу. */
+.vf-review-table {
+  table-layout: fixed;
+  min-width: 1100px;
+}
+
+.vf-review-col-date { width: 120px; }
+.vf-review-col-amount { width: 140px; }
+.vf-review-col-category { width: 210px; }
+.vf-review-col-reason { width: 150px; }
+.vf-review-col-verdict { width: 320px; }
+
+.vf-review-table .vf-ops-amount { min-width: 0; }
+
+/* Заголовки не наползают друг на друга при фиксированных колонках. */
+.vf-review-table > thead > tr > th {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Дата — ссылка на операцию, но выглядит как дата в «Операциях». */
+.vf-review-table a.vf-ops-date {
+  color: inherit;
+  white-space: nowrap;
+}
+
+.vf-review-table a.vf-ops-date:hover { color: var(--vf-primary); }
+
+.vf-review-clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vf-review-table .vf-review-reason {
+  white-space: normal;
+  text-align: left;
+  margin: 0 4px 4px 0;
+}
+
+/* Группа строк: полоса как vf-ops-bar. */
+.vf-review-table .vf-review-group > td {
+  padding: 6px var(--vf-space-4);
+  background: var(--vf-navy-50);
+  color: var(--vf-text-muted);
+  font-size: var(--vf-size-xs);
+  font-weight: var(--vf-weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: .02em;
+}
+
+/* Вердикт: «Верно», список статей на остаток ширины, «Исправить» — одной строкой. */
+.vf-review-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.vf-review-correct {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vf-review-correct .form-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Полоса сводки: период и порог слева, прогресс и закрытие справа. */
+.vf-review-bar strong { color: var(--vf-text); }
+
+.vf-review-bar .btn-link.vf-review-bar__link {
+  margin-left: 0;
+}
+
+.vf-review-bar__end { margin-left: auto; }
+
+/* Инструкция: одна строка, раскрывается «Подробнее». */
+.vf-review-howto {
+  padding: 10px var(--vf-space-4);
+  border-top: 1px solid var(--vf-border);
+  font-size: var(--vf-size-sm);
+  color: var(--vf-text-muted);
+}
+
+.vf-review-howto > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.vf-review-howto > summary::-webkit-details-marker { display: none; }
+
+.vf-review-howto__more {
+  margin-left: 4px;
+  color: var(--vf-primary);
+  font-weight: var(--vf-weight-medium);
+}
+
+.vf-review-howto[open] .vf-review-howto__more { display: none; }
+
+.vf-review-howto ol { margin: 8px 0 4px; padding-left: 1.25rem; }
+.vf-review-howto p { margin: 0; }
+
+/* Нижние карточки: у .vf-card шапка без вертикальных отступов (рассчитана на вкладки). */
+.vf-review-accuracy > .card-header,
+.vf-review-history > .card-header {
+  padding: 12px var(--vf-space-4);
+}

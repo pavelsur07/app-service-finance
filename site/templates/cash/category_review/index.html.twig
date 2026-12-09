@@ -4,81 +4,98 @@
 
 {# Еженедельная проверка статей ДДС: docs/tasks/cash-category-review/plan.md. #}
 {% block content %}
+{# Вёрстка по образцу «Операций ДДС» (transaction/index.html.twig): vf-ops-head, карточка cashflow-ops, vf-ops-bar, vf-ops-table. #}
 {% set token = csrf_token('cash_category_review') %}
 {% set total = rows|length %}
 {% set canWrite = is_granted('module.finance.write') %}
-<div class="d-flex align-items-center gap-2 flex-wrap mb-3">
-    <h2 class="page-title mb-0">Проверка статей ДДС</h2>
+<div class="vf-ops-head">
+    <div class="vf-ops-head__title">
+        <nav aria-label="Путь">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item">Деньги</li>
+                <li class="breadcrumb-item"><a href="{{ path('cash_transaction_index') }}">Операции ДДС</a></li>
+                <li class="breadcrumb-item active" aria-current="page">Проверка</li>
+            </ol>
+        </nav>
+        <h1>Проверка статей ДДС</h1>
+        <p class="vf-ops-head__lead">Раз в неделю подтвердите или исправьте статьи операций за прошедший период.</p>
+    </div>
 </div>
 
-<div class="card vf-category-review">
-    <div class="card-header card-head">
+<div class="card cashflow-ops vf-ops vf-category-review mb-4">
+    <div class="card-header">
         {% include 'transaction/_tabs.html.twig' with {active: 'review'} only %}
     </div>
-    <div class="card-body">
-        <div class="alert alert-info vf-review-howto">
-            <div class="fw-bold mb-1">Как проверять</div>
-            <ol class="mb-0 ps-3">
-                <li>Пройдите по каждой строке: посмотрите контрагента, назначение платежа и статью ДДС.</li>
-                <li>Статья подходит — нажмите «Верно». Не подходит — выберите правильную в списке и нажмите «Исправить».</li>
-                <li>Когда у всех строк есть вердикт, нажмите «Закрыть проверку». Следующая — через неделю.</li>
-            </ol>
-            <div class="small mt-1">«Требуют проверки» — операции с признаком возможной ошибки (колонка «Почему в списке»). «Случайная выборка» — контроль тех, что выглядят нормально: по ней считается точность правил, ИИ и ручного разнесения.</div>
-        </div>
-        <div class="row g-3">
-            <div class="col-md-4">
-                <div class="text-secondary small">Период</div>
-                <div>с {{ periodFrom|date('d.m.Y H:i') }} по {{ periodTo|date('d.m.Y H:i') }}</div>
-                <div class="text-secondary small mt-1">Операции, созданные или со сменой статьи за период.</div>
-            </div>
-            <div class="col-md-4">
-                <div class="text-secondary small">Порог существенности</div>
-                <div class="vf-review-threshold">
-                    {% if materiality.threshold is not null %}
-                        {{ materiality.threshold|vf_money }}
-                        <span class="text-secondary small">{{ materiality.source.value == 'manual' ? 'задан вручную' : 'авто: 1% среднего месячного оборота' }}</span>
-                    {% else %}
-                        <span>{{ constant('App\\Cash\\Application\\DTO\\CashCategoryMateriality::TOP_SIZE') }} крупнейших операций</span>
-                        <span class="text-secondary small">истории оборота меньше 3 месяцев</span>
-                    {% endif %}
+
+    <details class="vf-review-howto">
+        <summary>Как проверять: у каждой строки нажмите «Верно» или выберите правильную статью и «Исправить», затем «Закрыть проверку». <span class="vf-review-howto__more">Подробнее</span></summary>
+        <ol>
+            <li>Пройдите по каждой строке: посмотрите контрагента, назначение платежа и статью ДДС.</li>
+            <li>Статья подходит — «Верно». Не подходит — выберите правильную в списке и нажмите «Исправить».</li>
+            <li>Когда у всех строк есть вердикт, нажмите «Закрыть проверку». Следующая — через неделю.</li>
+        </ol>
+        <p>«Требуют проверки» — операции с признаком возможной ошибки (колонка «Причина»). «Случайная выборка» — контроль операций, которые выглядят нормально: по ней считается точность правил, ИИ и ручного разнесения.</p>
+    </details>
+
+    <div class="vf-ops-bar vf-review-bar" role="status">
+        <span>Период: <strong>{{ periodFrom|date('d.m.Y H:i') }} — {{ periodTo|date('d.m.Y H:i') }}</strong></span>
+        <span class="vf-review-threshold">Порог:
+            {% if materiality.threshold is not null %}
+                <strong>{{ materiality.threshold|vf_money }}</strong>
+                {{ materiality.source.value == 'manual' ? 'задан вручную' : 'авто, 1% среднего месячного оборота' }}
+            {% else %}
+                <strong>{{ constant('App\\Cash\\Application\\DTO\\CashCategoryMateriality::TOP_SIZE') }} крупнейших операций</strong>
+                истории оборота меньше 3 месяцев
+            {% endif %}
+        </span>
+        {% if canWrite %}
+            <div class="dropdown">
+                <button type="button" class="btn btn-link vf-review-bar__link" id="review-threshold-edit" data-bs-toggle="dropdown" data-bs-auto-close="outside" data-bs-offset="0,6" aria-haspopup="dialog" aria-expanded="false">Изменить</button>
+                <div class="dropdown-menu vf-ops-pop vf-ops-pop--sm" role="dialog" aria-labelledby="review-threshold-edit">
+                    <form method="post" action="{{ path('cash_category_review_materiality') }}">
+                        <input type="hidden" name="_token" value="{{ token }}">
+                        <div class="vf-ops-pop__body">
+                            <label class="form-label" for="review-threshold">Порог существенности, ₽</label>
+                            <input type="text" id="review-threshold" name="threshold" inputmode="decimal" class="form-control vf-num" placeholder="{{ materiality.autoThreshold is not null ? 'авто ' ~ materiality.autoThreshold|vf_money : 'сумма, ₽' }}" value="{{ materiality.source.value == 'manual' ? materiality.threshold : '' }}">
+                            <div class="vf-ops-filters__hint">Пустое поле — считать от оборота.</div>
+                        </div>
+                        <div class="vf-ops-pop__footer">
+                            <button type="submit" class="btn btn-primary btn-sm">Сохранить</button>
+                        </div>
+                    </form>
                 </div>
-                {% if canWrite %}
-                    <form method="post" action="{{ path('cash_category_review_materiality') }}" class="d-flex gap-1 mt-1">
-                        <input type="hidden" name="_token" value="{{ token }}">
-                        <input type="text" name="threshold" inputmode="decimal" class="form-control form-control-sm" aria-label="Порог существенности, ₽" placeholder="{{ materiality.autoThreshold is not null ? 'авто ' ~ materiality.autoThreshold|vf_money : 'сумма, ₽' }}" value="{{ materiality.source.value == 'manual' ? materiality.threshold : '' }}">
-                        <button type="submit" class="btn btn-sm">Сохранить</button>
-                    </form>
-                    <div class="text-secondary small">Пустое поле — считать от оборота.</div>
-                {% endif %}
             </div>
-            <div class="col-md-4">
-                <div class="text-secondary small">Решено</div>
-                <div class="vf-review-progress"><strong>{{ decidedCount }}</strong> из {{ total }}</div>
-                {% if canWrite %}
-                    <form method="post" action="{{ path('cash_category_review_close') }}" class="mt-1">
-                        <input type="hidden" name="_token" value="{{ token }}">
-                        <input type="hidden" name="reviewId" value="{{ reviewId }}">
-                        <input type="hidden" name="periodFrom" value="{{ periodFrom|date('Y-m-d H:i:s') }}">
-                        <input type="hidden" name="periodTo" value="{{ periodTo|date('Y-m-d H:i:s') }}">
-                        <button type="submit" class="btn btn-primary btn-sm vf-review-close"{% if decidedCount < total %} disabled{% endif %}>Закрыть проверку</button>
-                    </form>
-                    {% if decidedCount < total %}
-                        <div class="text-secondary small">Закрыть можно, когда у каждой операции есть вердикт.</div>
-                    {% endif %}
-                {% endif %}
-            </div>
-        </div>
+        {% endif %}
+        <span class="vf-review-bar__end vf-review-progress">Решено <strong>{{ decidedCount }}</strong> из {{ total }}</span>
+        {% if canWrite %}
+            <form method="post" action="{{ path('cash_category_review_close') }}" title="{{ decidedCount < total ? 'Закрыть можно, когда у каждой операции есть вердикт' : '' }}">
+                <input type="hidden" name="_token" value="{{ token }}">
+                <input type="hidden" name="reviewId" value="{{ reviewId }}">
+                <input type="hidden" name="periodFrom" value="{{ periodFrom|date('Y-m-d H:i:s') }}">
+                <input type="hidden" name="periodTo" value="{{ periodTo|date('Y-m-d H:i:s') }}">
+                <button type="submit" class="btn btn-primary btn-sm vf-review-close"{% if decidedCount < total %} disabled{% endif %}>Закрыть проверку</button>
+            </form>
+        {% endif %}
     </div>
 
     <div class="table-responsive">
-        <table class="table card-table table-vcenter vf-review-table">
-            <thead>
+        <table class="table card-table table-vcenter vf-ops-table vf-review-table">
+            <colgroup>
+                <col class="vf-review-col-date">
+                <col class="vf-review-col-amount">
+                <col>
+                <col class="vf-review-col-category">
+                <col class="vf-review-col-reason">
+                <col class="vf-review-col-verdict">
+            </colgroup>
+            <thead class="sticky-top">
                 <tr>
                     <th>Дата</th>
-                    <th class="text-end">Сумма</th>
-                    <th>Контрагент и назначение</th>
+                    {% set amountsInRub = rows|filter(r => r.currency != 'RUB')|length == 0 %}
+                    <th class="text-end">Сумма{% if amountsInRub %}, ₽{% endif %}</th>
+                    <th>Контрагент</th>
                     <th>Статья</th>
-                    <th>Почему в списке</th>
+                    <th>Причина</th>
                     <th>Вердикт</th>
                 </tr>
             </thead>
@@ -86,30 +103,34 @@
             {% for group in [{kind: 'queue', title: 'Требуют проверки'}, {kind: 'sample', title: 'Случайная выборка'}] %}
             {% set groupRows = rows|filter(r => r.kind.value == group.kind) %}
             {% if groupRows is not empty %}
-                <tr class="table-light vf-review-group" data-kind="{{ group.kind }}">
-                    <td colspan="6" class="fw-bold">{{ group.title }} — {{ groupRows|length }}</td>
+                <tr class="vf-review-group" data-kind="{{ group.kind }}">
+                    <td colspan="6">{{ group.title }} — {{ groupRows|length }}</td>
                 </tr>
             {% endif %}
             {% for row in groupRows %}
                 {% set inflow = row.direction.value == 'INFLOW' %}
                 <tr id="tx-{{ row.transactionId }}" class="vf-review-row" data-kind="{{ row.kind.value }}">
-                    <td class="text-nowrap"><a href="{{ path('cash_transaction_show', {id: row.transactionId}) }}">{{ row.occurredAt|date('d.m.Y') }}</a></td>
-                    <td class="text-end text-nowrap">{{ row.amount|vf_amount(2, inflow ? 'income' : null, signed: true, currency: row.currency != 'RUB' ? row.currency : '₽', negate: not inflow) }}</td>
+                    <td><a class="vf-ops-date" href="{{ path('cash_transaction_show', {id: row.transactionId}) }}">{{ row.occurredAt|date('d.m.Y') }}</a></td>
+                    <td class="text-end vf-ops-amount">{{ row.amount|vf_amount(2, inflow ? 'income' : null, signed: true, currency: amountsInRub or row.currency != 'RUB' ? row.currency : '₽', negate: not inflow) }}</td>
                     <td>
-                        <div>{{ row.counterpartyName ?? '—' }}</div>
-                        {% if row.description %}<div class="text-secondary small text-truncate vf-review-description" title="{{ row.description }}">{{ row.description }}</div>{% endif %}
+                        <div class="vf-ops-strong vf-review-clip" title="{{ row.counterpartyName }}">{{ row.counterpartyName ?? '—' }}</div>
+                        {% if row.description %}<div class="vf-ops-sub vf-review-clip" title="{{ row.description }}">{{ row.description }}</div>{% endif %}
                     </td>
                     <td>
-                        <div>{{ row.categoryName ?? 'Без статьи' }}{% if row.multiSplit %} <span class="badge bg-secondary-lt">разбивка</span>{% endif %}</div>
-                        <div class="text-secondary small">
+                        {% if row.categoryName %}
+                            <div class="vf-ops-strong vf-review-clip" title="{{ row.categoryName }}">{{ row.categoryName }}{% if row.multiSplit %} <span class="badge bg-secondary-lt">разбивка</span>{% endif %}</div>
+                        {% else %}
+                            <span class="vf-ops-badge-warn">Без статьи</span>
+                        {% endif %}
+                        <div class="vf-ops-sub">
                             {{ row.source.label }}
                             {% if currentUserId is not null and row.isSelfCheckFor(currentUserId) %}<span class="badge bg-yellow-lt vf-review-self" title="Статью последним ставили вы">ставили вы</span>{% endif %}
                         </div>
                         {% if row.aiCategoryName %}
-                            <div class="small"><span class="badge bg-azure-lt">ИИ: {{ row.aiCategoryName }}{% if row.aiConfidencePercent is not null %} · {{ row.aiConfidencePercent }}%{% endif %}</span></div>
+                            <div class="vf-review-clip"><span class="badge bg-azure-lt" title="Подсказка ИИ">ИИ: {{ row.aiCategoryName }}{% if row.aiConfidencePercent is not null %} · {{ row.aiConfidencePercent }}%{% endif %}</span></div>
                         {% endif %}
                         {% if row.usualCategoryName %}
-                            <div class="text-secondary small">Обычно у контрагента: {{ row.usualCategoryName }}</div>
+                            <div class="vf-ops-sub vf-review-clip" title="Обычно у контрагента: {{ row.usualCategoryName }}">Обычно у контрагента: {{ row.usualCategoryName }}</div>
                         {% endif %}
                     </td>
                     <td>
@@ -127,20 +148,20 @@
                             {% endif %}
                         {% endif %}
                         {% if canWrite %}
-                            <div class="d-flex flex-wrap gap-1 mt-1">
+                            <div class="vf-review-actions">
                                 {# «Верно» для операции без статьи нет: её нужно разнести. #}
                                 {% if row.source.value != 'none' and (not row.verdict or row.verdict.value != 'confirmed') %}
                                     <form method="post" action="{{ path('cash_category_review_verdict', {transactionId: row.transactionId}) }}" class="vf-review-confirm">
                                         <input type="hidden" name="_token" value="{{ token }}">
                                         <input type="hidden" name="periodTo" value="{{ periodTo|date('Y-m-d H:i:s') }}">
                                         <input type="hidden" name="seenVersion" value="{{ row.categoryVersion }}">
-                                        <button type="submit" class="btn btn-sm btn-ghost-success py-0 px-1">Верно</button>
+                                        <button type="submit" class="btn btn-sm">Верно</button>
                                     </form>
                                 {% endif %}
                                 {% if row.multiSplit %}
-                                    <a class="btn btn-sm btn-ghost-secondary py-0 px-1" href="{{ path('cash_transaction_splits', {id: row.transactionId}) }}">Разбивка</a>
+                                    <a class="btn btn-sm" href="{{ path('cash_transaction_splits', {id: row.transactionId}) }}">Разбивка</a>
                                 {% else %}
-                                    <form method="post" action="{{ path('cash_category_review_verdict', {transactionId: row.transactionId}) }}" class="d-flex gap-1 vf-review-correct">
+                                    <form method="post" action="{{ path('cash_category_review_verdict', {transactionId: row.transactionId}) }}" class="vf-review-correct">
                                         <input type="hidden" name="_token" value="{{ token }}">
                                         <input type="hidden" name="periodTo" value="{{ periodTo|date('Y-m-d H:i:s') }}">
                                         <input type="hidden" name="seenVersion" value="{{ row.categoryVersion }}">
@@ -150,7 +171,7 @@
                                                 <option value="{{ option.id }}"{% if option.disabled %} disabled{% endif %}{% if option.id == row.categoryId %} selected{% endif %}>{{ option.label }}</option>
                                             {% endfor %}
                                         </select>
-                                        <button type="submit" class="btn btn-sm py-0 px-1">Исправить</button>
+                                        <button type="submit" class="btn btn-sm">Исправить</button>
                                     </form>
                                 {% endif %}
                             </div>
@@ -161,7 +182,7 @@
             {% endfor %}
             {% if rows is empty %}
                 <tr>
-                    <td colspan="6" class="text-center text-secondary vf-review-empty">За период проверять нечего: новых операций и смен статей нет.</td>
+                    <td colspan="6" class="vf-ops-empty vf-review-empty"><div class="vf-ops-empty__title">Проверять нечего</div><div class="vf-ops-empty__hint">За период нет новых операций и смен статей.</div></td>
                 </tr>
             {% endif %}
             </tbody>
@@ -171,14 +192,14 @@
 
 <div class="row g-3 mt-1">
     <div class="col-md-6">
-        <div class="card vf-review-accuracy">
+        <div class="card vf-card vf-review-accuracy">
             <div class="card-header"><h3 class="card-title">Точность по источникам статьи</h3></div>
             <div class="card-body">
                 <div class="text-secondary small mb-2">По случайной выборке закрытых проверок за {{ constant('App\\Cash\\Infrastructure\\Query\\CashCategoryReviewQuery::ACCURACY_DAYS') }} дней.</div>
                 {% if accuracy is empty %}
                     <div class="text-secondary">Появится после первой закрытой проверки.</div>
                 {% else %}
-                    <table class="table table-sm mb-0">
+                    <table class="table table-sm card-table vf-table mb-0">
                         <tbody>
                         {% for line in accuracy %}
                             <tr>
@@ -194,13 +215,13 @@
         </div>
     </div>
     <div class="col-md-6">
-        <div class="card vf-review-history">
+        <div class="card vf-card vf-review-history">
             <div class="card-header"><h3 class="card-title">Закрытые проверки</h3></div>
             <div class="card-body">
                 {% if recentReviews is empty %}
                     <div class="text-secondary">Проверок ещё не было.</div>
                 {% else %}
-                    <table class="table table-sm mb-0">
+                    <table class="table table-sm card-table vf-table mb-0">
                         <tbody>
                         {% for review in recentReviews %}
                             <tr>
