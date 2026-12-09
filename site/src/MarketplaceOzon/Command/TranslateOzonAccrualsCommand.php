@@ -7,7 +7,6 @@ namespace App\MarketplaceOzon\Command;
 use App\MarketplaceOzon\Application\Action\RequestOzonSourceTypeDraftsAction;
 use App\MarketplaceOzon\Application\Action\TranslateOzonDayAction;
 use App\MarketplaceOzon\Domain\AccrualByDayTranslator;
-use App\MarketplaceOzon\Domain\AdsStatisticsShares;
 use App\MarketplaceOzon\Infrastructure\Query\OzonTranslationStore;
 use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 use Doctrine\DBAL\Connection;
@@ -65,11 +64,9 @@ final class TranslateOzonAccrualsCommand extends Command
             $limit = max(1, (int) $input->getOption('limit'));
 
             $ads = [];
-            foreach ([AdsStatisticsShares::RESOURCE, AdsStatisticsShares::ORDERS_RESOURCE] as $resource) {
+            foreach (TranslateOzonDayAction::ADS_RESOURCES as $resource) {
                 foreach ($this->sourceFacts->periods($resource) as $adsPeriod) {
-                    // ревизии только растут — сумма меняется с новой ревизией любого из отчётов
-                    $adsKey = OzonTranslationStore::dayKey($adsPeriod->companyId, $adsPeriod->connectionRef, $adsPeriod->periodKey);
-                    $ads[$adsKey] = ($ads[$adsKey] ?? 0) + $adsPeriod->revision;
+                    $ads[OzonTranslationStore::dayKey($adsPeriod->companyId, $adsPeriod->connectionRef, $adsPeriod->periodKey)][$resource] = $adsPeriod->revision;
                 }
             }
 
@@ -79,11 +76,12 @@ final class TranslateOzonAccrualsCommand extends Command
                 $state = $states[$key] ?? null;
                 if (null === $state
                     || $state['revision'] !== $period->revision
-                    || $state['ads'] !== ($ads[$key] ?? 0)
+                    // ревизии только растут — сумма меняется с новой ревизией любого из отчётов
+                    || $state['ads'] !== array_sum($ads[$key] ?? [])
                     || AccrualByDayTranslator::RULES_VERSION !== $state['rules']
                     || isset($decided[$key])
                     || ($relink && $state['unresolved'] > 0)) {
-                    $due[] = [$period, $ads[$key] ?? 0];
+                    $due[] = [$period, $ads[$key] ?? []];
                 }
             }
 

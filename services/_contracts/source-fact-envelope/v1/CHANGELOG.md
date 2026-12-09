@@ -1,5 +1,12 @@
 # source-fact-envelope — CHANGELOG
 
+## v1.9.0 (2026-12-09) — расход рекламы Ozon и кампании, форма не менялась
+
+- `ozon-fetcher` публикует `ozon.ads.expense` (строка кампании за день как в ответе
+  `/api/client/statistics/expense/json`) и `ozon.ads.campaigns` (кампании дня без архивных:
+  `id`, `advObjectType`, `state`) — расход из предоплаты по дням (`docs/tasks/ozon-cpo-orders/stages/stage-9.md`).
+- Схема envelope не менялась.
+
 ## v1.8.0 (2026-12-08) — заказы «Оплаты за заказ» Ozon, форма не менялась
 
 - `ozon-fetcher` публикует `ozon.ads.statistics.orders`: запись = строка отчёта Performance по заказам

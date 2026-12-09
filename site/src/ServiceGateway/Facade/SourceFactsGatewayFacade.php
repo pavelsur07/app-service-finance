@@ -16,7 +16,7 @@ final readonly class SourceFactsGatewayFacade implements SourceFactsGatewayFacad
 {
     /** Ресурсы, которые сервисы публикуют фактами (белые списки сервисов — `facts.Resources`). */
     private const RESOURCES = [
-        'ozon-fetcher' => ['ozon.finance.accrual-by-day', 'ozon.ads.statistics', 'ozon.analytics.funnel', 'ozon.finance.accrual-types', 'ozon.orders.fbo', 'ozon.orders.fbs', 'ozon.ads.statistics.orders'],
+        'ozon-fetcher' => ['ozon.finance.accrual-by-day', 'ozon.ads.statistics', 'ozon.analytics.funnel', 'ozon.finance.accrual-types', 'ozon.orders.fbo', 'ozon.orders.fbs', 'ozon.ads.statistics.orders', 'ozon.ads.expense', 'ozon.ads.campaigns'],
         'wb-fetcher' => ['wb.finance.sales-report.daily', 'wb.ads.daily', 'wb.analytics.funnel', 'wb.analytics.search'],
     ];
 
