@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Tests\Functional\Cash\Controller;
 
 use App\Cash\Entity\Transaction\CashTransaction;
+use App\Cash\Entity\Transaction\CashTransactionSplit;
 use App\Cash\Enum\Transaction\CashDirection;
+use App\Cash\Enum\Transaction\CashTransactionSplitSource;
 use App\Cash\Infrastructure\Export\CashTransactionXlsxExporter;
 use App\Company\Entity\Company;
 use App\Tests\Builders\Cash\CashflowCategoryBuilder;
@@ -106,7 +108,53 @@ final class CashTransactionExportControllerTest extends WebTestCaseBase
         self::assertSame('Расчётный счёт', $firstRow[1]);
         self::assertSame(-100.5, $firstRow[2], 'Расход выгружается со знаком минус');
         self::assertSame('Аренда', $firstRow[3]);
+        self::assertSame('', (string) $firstRow[6]);
+        self::assertSame('Аренда', $firstRow[7]);
         self::assertSame('ООО «Ромашка»', $firstRow[5]);
+    }
+
+    public function testExportsDistinctCategoryPathsForSplitRows(): void
+    {
+        $client = static::createClient();
+        $em = $this->em();
+        $owner = UserBuilder::aUser()->withEmail('cash-path@example.test')->build();
+        $company = CompanyBuilder::aCompany()->withOwner($owner)->build();
+        $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($company)->build();
+        $builder = CashflowCategoryBuilder::aCashflowCategory()->withCompany($company);
+        $root = $builder->withIndex(1)->withName('Расходы')->build();
+        $shop = $builder->withIndex(2)->withName('Шоурум')->build()->setParent($root);
+        $admin = $builder->withIndex(3)->withName('Административные расходы')->build()->setParent($root);
+        $shopOther = $builder->withIndex(4)->withName('Прочие расходы')->build()->setParent($shop);
+        $adminOther = $builder->withIndex(5)->withName('Прочие расходы')->build()->setParent($admin);
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($account)
+            ->withAmount('30.00')->withOccurredAt(new \DateTimeImmutable('2026-01-15'))->build();
+        $tx->replaceSplits([
+            new CashTransactionSplit($tx, $shopOther, '10.00', CashTransactionSplitSource::MANUAL),
+            new CashTransactionSplit($tx, $adminOther, '20.00', CashTransactionSplitSource::MANUAL),
+        ]);
+        foreach ([$owner, $company, $account, $root, $shop, $admin, $shopOther, $adminOther, $tx] as $entity) {
+            $em->persist($entity);
+        }
+        $em->flush();
+        $this->authenticate($client, $owner, $company);
+
+        $client->request('GET', self::PERIOD_URL);
+        self::assertResponseIsSuccessful();
+        $rows = $this->readXlsxRows((string) $client->getInternalResponse()->getContent());
+        self::assertSame(['Родительская категория', 'Полный путь категории'], \array_slice($rows[0], 6));
+        self::assertCount(3, $rows);
+        $byParent = array_column(\array_slice($rows, 1), null, 6);
+        self::assertSame('Прочие расходы', $byParent['Шоурум'][3]);
+        self::assertSame(-10.0, (float) $byParent['Шоурум'][2]);
+        self::assertSame('Расходы → Шоурум → Прочие расходы', $byParent['Шоурум'][7]);
+        self::assertSame(-20.0, (float) $byParent['Административные расходы'][2]);
+        self::assertSame('Расходы → Административные расходы → Прочие расходы', $byParent['Административные расходы'][7]);
+
+        $client->request('GET', self::PERIOD_URL.'&categoryId='.$shopOther->getId());
+        self::assertResponseIsSuccessful();
+        $filtered = $this->readXlsxRows((string) $client->getInternalResponse()->getContent());
+        self::assertCount(2, $filtered);
+        self::assertSame($byParent['Шоурум'][7], $filtered[1][7]);
     }
 
     public function testExportExcludesOtherCompanyTransactions(): void
@@ -130,7 +178,17 @@ final class CashTransactionExportControllerTest extends WebTestCaseBase
         $em->persist($otherOwner);
         $em->persist($otherCompany);
 
-        $this->persistTransaction($em, $company, 'Своя операция');
+        $foreignParent = CashflowCategoryBuilder::aCashflowCategory()
+            ->withCompany($otherCompany)->withName('Чужая группа')->build();
+        $category = CashflowCategoryBuilder::aCashflowCategory()->withIndex(1)
+            ->withCompany($company)->withName('Своя статья')->build()->setParent($foreignParent);
+        $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($company)->build();
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($account)
+            ->withOccurredAt(new \DateTimeImmutable('2026-01-15'))->withCashflowCategory($category)->build();
+        $tx->setDescription('Своя операция');
+        foreach ([$foreignParent, $category, $account, $tx] as $entity) {
+            $em->persist($entity);
+        }
         $this->persistTransaction($em, $otherCompany, 'Чужая операция');
 
         $em->flush();
@@ -144,6 +202,9 @@ final class CashTransactionExportControllerTest extends WebTestCaseBase
         $descriptions = array_column(\array_slice($rows, 1), 4);
 
         self::assertSame(['Своя операция'], $descriptions);
+        self::assertSame('Своя статья', $rows[1][3]);
+        self::assertSame('', (string) $rows[1][6]);
+        self::assertSame('Своя статья', $rows[1][7]);
     }
 
     public function testExportAppliesCurrencyFilter(): void
@@ -193,6 +254,8 @@ final class CashTransactionExportControllerTest extends WebTestCaseBase
         self::assertCount(2, $rows);
         self::assertSame('USD account', $rows[1][1]);
         self::assertSame('USD export row', $rows[1][4]);
+        self::assertSame('', (string) $rows[1][6]);
+        self::assertSame('Без категории', $rows[1][7]);
     }
 
     public function testMalformedPeriodRedirectsInsteadOfBreakingTheDownload(): void
