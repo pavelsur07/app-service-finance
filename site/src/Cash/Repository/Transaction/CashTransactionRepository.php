@@ -523,6 +523,7 @@ SQL,
      *     direction: CashDirection,
      *     amount: string,
      *     accountName: string,
+     *     categoryId: ?string,
      *     categoryName: ?string,
      *     description: ?string,
      *     counterpartyName: ?string
@@ -538,13 +539,14 @@ SQL,
                 // транзакция без категории ушла бы в файл с пустой суммой.
                 'COALESCE(split.amount, t.amount) AS amount',
                 'moneyAccount.name AS accountName',
+                'cashflowCategory.id AS categoryId',
                 'cashflowCategory.name AS categoryName',
                 't.description AS description',
                 'counterparty.name AS counterpartyName',
             )
             ->innerJoin('t.moneyAccount', 'moneyAccount')
             ->leftJoin('t.splits', 'split')
-            ->leftJoin('split.cashflowCategory', 'cashflowCategory')
+            ->leftJoin('split.cashflowCategory', 'cashflowCategory', 'WITH', 'cashflowCategory.company = :company')
             ->leftJoin('t.counterparty', 'counterparty');
 
         if ($filters['categoryId'] ?? null) {
@@ -561,7 +563,7 @@ SQL,
             // без такого join не получается.
             //
             // Потолок: весь результат держится в памяти. Для нынешних объёмов это
-            // единицы мегабайт на семь скалярных колонок. Если у компании появятся
+            // единицы мегабайт на скалярные колонки. Если у компании появятся
             // сотни тысяч транзакций за период, метод надо переписать на DBAL
             // с iterateAssociative() и явным LEFT JOIN.
             ->getArrayResult();
