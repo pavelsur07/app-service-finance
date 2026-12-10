@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Inventory\Controller;
 
+use App\Inventory\Application\StockReportValuator;
 use App\Inventory\Enum\FulfillmentScheme;
 use App\Inventory\Infrastructure\Query\InventoryStockReportQuery;
 use App\Marketplace\Enum\MarketplaceType;
@@ -23,6 +24,7 @@ final class StockReportController extends AbstractController
     public function __construct(
         private readonly ActiveCompanyService $activeCompanyService,
         private readonly InventoryStockReportQuery $stockReportQuery,
+        private readonly StockReportValuator $stockReportValuator,
     ) {
     }
 
@@ -53,6 +55,7 @@ final class StockReportController extends AbstractController
         return $this->render('inventory/stocks/index.html.twig', [
             'pager' => $pager,
             'totals' => $this->stockReportQuery->getTotals($companyId, $source, $scheme, $snapshotDate),
+            'valuation' => $this->stockReportValuator->value($companyId, $source, $scheme, $snapshotDate),
             'breakdownColumns' => $breakdownColumns,
             'source' => $source,
             'sources' => self::SOURCES,

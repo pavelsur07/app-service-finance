@@ -50,7 +50,9 @@
             остаток&nbsp;<span class="vf-num vf-strong">{{ totals.quantity|vf_number }}</span>,
             резерв&nbsp;<span class="vf-num">{{ totals.reservedQuantity|vf_number }}</span>,
             доступно&nbsp;<span class="vf-num vf-strong{{ totals.availableForSale < 0 ? ' text-danger' : '' }}">{{ totals.availableForSale|vf_number }}</span>{% if totals.inSupply > 0 %},
-            в&nbsp;поставке&nbsp;<span class="vf-num">{{ totals.inSupply|vf_number }}</span>{% endif %}
+            в&nbsp;поставке&nbsp;<span class="vf-num">{{ totals.inSupply|vf_number }}</span>{% endif %},
+            сумма&nbsp;<span class="vf-num vf-strong">{{ valuation.totalValue|vf_money(2, 'RUB') }}</span>
+            {%- if valuation.skusWithoutCost > 0 %} (без&nbsp;себестоимости: {{ valuation.skusWithoutCost }}&nbsp;SKU){% endif %}
         </div>
         <div class="table-responsive">
             {% set hasBreakdown = breakdownColumns|length > 0 %}
@@ -75,6 +77,8 @@
                     {% if hasBreakdown %}
                         <th scope="colgroup" colspan="{{ breakdownColumns|length }}" class="text-center text-secondary">В том числе</th>
                     {% endif %}
+                    <th scope="col" rowspan="{{ rowspan }}" class="text-end text-nowrap d-none d-md-table-cell" title="Себестоимость за единицу на дату снимка">Себест., ₽</th>
+                    <th scope="col" rowspan="{{ rowspan }}" class="text-end text-nowrap" title="Стоимость остатка: остаток × себестоимость, без товаров в поставке">Сумма, ₽</th>
                     <th scope="col" rowspan="{{ rowspan }}">Сопоставление</th>
                 </tr>
                 {% if hasBreakdown %}
@@ -105,13 +109,15 @@
                             {% set part = attribute(row, alias) %}
                             <td class="text-end vf-num text-secondary">{{ part == 0 ? '—' : part|vf_number }}</td>
                         {% endfor %}
+                        <td class="text-end vf-num text-secondary d-none d-md-table-cell vf-stock-cost">{{ valuation.costPrice(row.source_sku)|vf_money }}</td>
+                        <td class="text-end vf-num vf-stock-value">{{ valuation.value(row.source_sku)|vf_money }}</td>
                         <td>
                             <span class="badge {{ mapClass[row.mapping_status]|default('bg-secondary-lt') }}">{{ mappingStatus ? mappingStatus.label() : row.mapping_status }}</span>
                         </td>
                     </tr>
                 {% else %}
                     <tr>
-                        <td colspan="{{ 8 + extraColumns }}" class="text-center text-secondary py-4">
+                        <td colspan="{{ 10 + extraColumns }}" class="text-center text-secondary py-4">
                             Нет остатков на выбранную дату. Попробуйте другую дату, источник или схему FBO / FBS.
                         </td>
                     </tr>
@@ -131,7 +137,12 @@
                         {% if hasSupply %}
                             <td class="text-end vf-num">{{ rows|map(r => r.in_supply)|reduce((a, b) => a + b, 0)|vf_number }}</td>
                         {% endif %}
-                        <td colspan="{{ 1 + breakdownColumns|length }}"></td>
+                        {% if hasBreakdown %}
+                            <td colspan="{{ breakdownColumns|length }}"></td>
+                        {% endif %}
+                        <td class="d-none d-md-table-cell"></td>
+                        <td class="text-end vf-num vf-stock-value">{{ valuation.sumFor(rows|map(r => r.source_sku))|vf_money }}</td>
+                        <td></td>
                     </tr>
                     </tfoot>
                 {% endif %}
