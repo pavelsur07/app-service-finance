@@ -1,7 +1,7 @@
 ## Current checkpoint
 
-**Phase:** handoff
-**Status:** ready for owner decision
+**Phase:** closed
+**Status:** задача закрыта 10.12.2026, #3208 и #3209 на проде
 **Stage base commit:** 9c3ad4a7b (база задачи)
 
 ### Completed
@@ -9,15 +9,12 @@
 - Stage 1: примеры из решений компании.
 - Stage 2: контракт v1.5.0, промпт v5 файлом, `evals-compare --history --prompt`.
 - Stage 3: сайт шлёт историю контрагента, промпт v5 текущий (отдельный PR поверх первого).
+- Замер на живых моделях и приёмка на проде: `measurements/after.md`.
 
 ### Review status
 - internal: финальное в свежей сессии — BLOCKER 0, IMPORTANT 3 закрыты, open: none
 - external: Codex, 1 раунд — BLOCKER 0, IMPORTANT 4 (3 исправлены, 1 отклонена с причиной), open: none
 
 ### Exact next action
-- #3208 влит и на проде (10.12.2026). Владелец: замер `evals-compare` на проде (три прогона, команды
-  в `handoff.md`) → #3209, если v5 с историей не хуже v4, а v5 без истории не просел.
-
-### Локальное окружение
-- Тесты PHP: контейнер `asfccm-php` (БД `app_test_ccm` на `asfr-pg`, vendor из
-  `.worktrees/cash-category-review`). ai-service: образ `ai-service-dev:ccm`.
+- Нет. Этапы 2 и 3 решения — новые задачи, начинать с вопросов из `handoff.md`, «Открыто до
+  следующих этапов».
