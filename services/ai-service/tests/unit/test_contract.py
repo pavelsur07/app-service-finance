@@ -64,6 +64,39 @@ def test_categorize_category_description_is_optional_in_schema_and_model() -> No
         CategorizeInput.model_validate(payload)
 
 
+def test_categorize_operation_history_is_optional_in_schema_and_model() -> None:
+    payload = example("categorize_payload")
+    # Вход без истории не меняется: ключа нет ни в контракте, ни в том, что уходит модели.
+    assert "history" not in CategorizeInput.model_validate(payload).model_dump(mode="json")["operations"][0]
+
+    rent = payload["categories"][1]["id"]
+    payload["operations"][0]["history"] = [{"category_id": rent, "count": 12, "last_date": "2026-09-01"}]
+    validate("categorize_payload", payload)
+    history = CategorizeInput.model_validate(payload).operations[0].history
+    assert history is not None
+    assert (history[0].category_id, history[0].count) == (rent, 12)
+
+
+@pytest.mark.parametrize(
+    "history",
+    [
+        None,
+        [],
+        [{"category_id": "0192f0a0-0000-7000-8000-00000000ca02", "count": 0, "last_date": "2026-09-01"}],
+        [{"category_id": "0192f0a0-0000-7000-8000-00000000ca02", "count": 1, "last_date": "2026-09-01"}] * 4,
+        [{"category_id": "0192f0a0-0000-7000-8000-00000000ca02", "count": 1, "last_date": "2026-09-01", "share": 1}],
+        [{"category_id": "0192f0a0-0000-7000-8000-00000000ca02", "count": 1}],
+    ],
+)
+def test_categorize_operation_history_rejected_by_schema_and_model(history: list[dict[str, object]] | None) -> None:
+    payload = example("categorize_payload")
+    payload["operations"][0]["history"] = history
+    with pytest.raises(ValidationError):
+        validate("categorize_payload", payload)
+    with pytest.raises(PydanticValidationError, match="history"):
+        CategorizeInput.model_validate(payload)
+
+
 @pytest.mark.parametrize(
     ("change", "path"),
     [

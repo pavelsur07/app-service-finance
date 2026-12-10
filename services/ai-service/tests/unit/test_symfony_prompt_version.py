@@ -8,11 +8,13 @@ import pytest
 from ai_service.tasks.categorize_transactions import task as categorize
 
 SERVICE = Path(__file__).resolve().parents[2]
-ACTION = SERVICE.parents[1] / "site" / "src" / "Cash" / "Application" / "RequestCashAiCategorizationAction.php"
+SITE = SERVICE.parents[1] / "site"
+ACTION = SITE / "src/Cash/Application/AiCategorization/RequestCashAiCategorizationAction.php"
 
 
 def test_symfony_knows_the_current_categorize_prompt_version() -> None:
-    if not ACTION.is_file():
+    # Пропуск — только без site/: перенесённый файл должен ронять тест, а не выключать сверку.
+    if not SITE.is_dir():
         pytest.skip("site/ не смонтирован (локальный контейнер сервиса)")
     match = re.search(r"PROMPT_VERSION = '([^']+)'", ACTION.read_text(encoding="utf-8"))
 
@@ -27,7 +29,7 @@ def test_symfony_knows_the_current_store_account_prompt_version() -> None:
     """По версии Symfony переспрашивает склады после смены промпта."""
     from ai_service.tasks.moysklad_store_account_suggest import task as store_account
 
-    if not STORE_ACTION.is_file():
+    if not SITE.is_dir():
         pytest.skip("site/ не смонтирован (локальный контейнер сервиса)")
     match = re.search(r"PROMPT_VERSION = '([^']+)'", STORE_ACTION.read_text(encoding="utf-8"))
 

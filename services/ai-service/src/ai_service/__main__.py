@@ -70,6 +70,14 @@ def main(argv: list[str] | None = None) -> int:
     comparer.add_argument(
         "--examples", action="store_true", help="примеры разнесения во входе, как в проде (из других кейсов набора)"
     )
+    comparer.add_argument(
+        "--history", action="store_true", help="история контрагента у операций, как в проде (из других кейсов набора)"
+    )
+    comparer.add_argument(
+        "--prompt",
+        choices=sorted(p.stem for p in (Path(categorize.__file__).parent / "prompts").glob("v*.md")),
+        help="версия промпта задачи вместо текущей",
+    )
     checker = commands.add_parser("gateway-check", help="проверки 2 и 4: /models через шлюз с токеном и без")
     checker.add_argument("--routes", type=Path, default=routes)
     pinger = commands.add_parser("llm-ping", help="проверка 3: короткий чат-запрос к каждому провайдеру маршрутов")
@@ -200,14 +208,17 @@ def _evals_compare(evals: Path, args: argparse.Namespace) -> int:
 
     rows: list[tuple[str, compare.Score]] = []
     for model in models:
-        pipeline = compare.single_model_pipeline(raw_routes, model, env, args.timeout)
+        pipeline = compare.single_model_pipeline(raw_routes, model, env, args.timeout, args.prompt)
         total = compare.Score()
         for eval_set in sets:
-            total.add(compare.evaluate(pipeline, eval_set, with_examples=args.examples))
+            total.add(compare.evaluate(pipeline, eval_set, with_examples=args.examples, with_history=args.history))
         rows.append((model, total))
-    prompt = f"{categorize.TASK_TYPE}/{categorize.PROMPT_VERSION}"
+    prompt = f"{categorize.TASK_TYPE}/{args.prompt or categorize.PROMPT_VERSION}"
     examples = "да" if args.examples else "нет"
-    print(f"Наборы: {', '.join(s.name for s in sets)}; промпт {prompt}; примеры: {examples}")  # noqa: T201
+    history = "да" if args.history else "нет"
+    print(  # noqa: T201
+        f"Наборы: {', '.join(s.name for s in sets)}; промпт {prompt}; примеры: {examples}; история: {history}"
+    )
     print(compare.render(rows, prices))  # noqa: T201
     print()  # noqa: T201
     print(compare.render_errors(rows))  # noqa: T201

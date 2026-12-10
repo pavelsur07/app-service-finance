@@ -14,6 +14,7 @@ from ai_service.llm.adapters.stub import StubAdapter
 from ai_service.llm.gateway import LlmGateway
 from ai_service.llm.routes import parse_routing
 from ai_service.llm.types import LlmRequest, LlmResponse
+from ai_service.tasks.categorize_transactions import task as categorize
 from ai_service.tasks.registry import build_registry
 
 RENT = "0192f0a0-0000-7000-8000-00000000c001"
@@ -416,3 +417,109 @@ def test_evaluate_with_examples_sends_them_in_the_payload() -> None:
     first = json.loads(seen[0])
     assert 0 < len(first["examples"]) <= compare.EXAMPLES_PER_BATCH
     assert all(e["category_id"] == "rent" for e in first["examples"])
+
+
+def _dated_case(
+    case_id: str, counterparty: str | None, expected: str | None, day: str, direction: str = "outflow"
+) -> dict[str, Any]:
+    operation = _operation(case_id, "Оплата по счёту", counterparty, direction)
+    operation["date"] = day
+    return {"id": case_id, "operation": operation, "expected_category_id": expected}
+
+
+def test_counterparty_history_counts_other_labelled_cases_and_never_the_case_itself() -> None:
+    asked = _dated_case("q", "ООО Север", "rent", "2026-10-01")
+    pool = [
+        asked,
+        _dated_case("a", "ООО Север", "rent", "2026-09-01"),
+        _dated_case("b", "ООО Север", "rent", "2026-09-15"),
+        _dated_case("c", "ООО Север", "storage", "2026-08-01"),
+        _dated_case("d", "ООО Север", "phone", "2026-08-20"),
+        _dated_case("other-cp", "ООО Юг", "salary", "2026-09-20"),
+        _dated_case("trap", "ООО Север", None, "2026-09-25"),
+        _dated_case("inflow", "ООО Север", "sales", "2026-09-30", direction="inflow"),
+    ]
+
+    # По убыванию числа, при равном числе свежее раньше — как в запросе сайта.
+    assert compare.counterparty_history(asked, pool) == [
+        {"category_id": "rent", "count": 2, "last_date": "2026-09-15"},
+        {"category_id": "phone", "count": 1, "last_date": "2026-08-20"},
+        {"category_id": "storage", "count": 1, "last_date": "2026-08-01"},
+    ]
+    assert compare.counterparty_history(_dated_case("x", None, "rent", "2026-10-01"), pool) == []
+    assert compare.counterparty_history(_dated_case("y", "ООО Запад", "rent", "2026-10-01"), pool) == []
+
+
+def test_counterparty_history_keeps_the_three_most_frequent_categories() -> None:
+    asked = _dated_case("q", "ООО Север", "a", "2026-10-01")
+    pool = [asked] + [
+        _dated_case(f"{category}{n}", "ООО Север", category, "2026-09-01")
+        for category, times in (("a", 1), ("b", 4), ("c", 3), ("d", 2))
+        for n in range(times)
+    ]
+
+    assert [h["category_id"] for h in compare.counterparty_history(asked, pool)] == ["b", "c", "d"]
+
+
+def _spied_payloads(
+    cases: list[dict[str, Any]], category_ids: tuple[str, ...], *, with_history: bool
+) -> list[dict[str, Any]]:
+    categories = [{"id": c, "path": f"Расходы / {c}", "direction": "outflow"} for c in category_ids]
+    seen: list[dict[str, Any]] = []
+
+    class Spy(StubAdapter):
+        def complete(self, model: str, request: LlmRequest) -> LlmResponse:
+            seen.append(json.loads(extract_data_block(request.user)))
+            return super().complete(model, request)
+
+    routing = parse_routing(
+        {
+            "providers": {"stub": {"type": "stub"}},
+            "tasks": {"categorize_transactions": {"mode": "single", "models": ["stub/categorize"]}},
+        },
+        {},
+    )
+    pipeline = Pipeline(build_registry(), LlmGateway(routing, {"stub": Spy()}, retries_per_model=0))  # type: ignore[dict-item]
+    compare.evaluate(pipeline, EvalSet("s", categories, cases), with_history=with_history)
+    return seen
+
+
+def test_evaluate_with_history_sends_it_inside_operations_only_when_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(compare, "BATCH_SIZE", 2)
+    cases = [
+        _dated_case("c0", "ООО Север", "rent", "2026-09-01"),
+        _dated_case("c1", "ООО Север", "storage", "2026-09-02"),
+        _dated_case("c2", "ООО Север", "rent", "2026-09-03"),
+        _dated_case("alone", "ООО Юг", "rent", "2026-09-10"),
+    ]
+    categories = ("rent", "storage")
+
+    plain = _spied_payloads(cases, categories, with_history=False)
+    assert all("history" not in op for payload in plain for op in payload["operations"])
+
+    payloads = _spied_payloads(cases, categories, with_history=True)
+    operations = {op["id"]: op for payload in payloads for op in payload["operations"]}
+    # В проде операции одной пачки ещё не разнесены: история — только из кейсов вне пачки,
+    # иначе c0 увидел бы эталонную статью соседа c1, а c1 — статью c0.
+    assert operations["c0"]["history"] == [{"category_id": "rent", "count": 1, "last_date": "2026-09-03"}]
+    assert operations["c1"]["history"] == [{"category_id": "rent", "count": 1, "last_date": "2026-09-03"}]
+    assert "history" not in operations["alone"]
+
+
+def test_single_model_pipeline_runs_the_chosen_prompt_instead_of_the_current_one() -> None:
+    raw_routes = {
+        "providers": {"stub": {"type": "stub"}},
+        "tasks": {"categorize_transactions": {"mode": "single", "models": ["stub/categorize"]}},
+    }
+    payload = {
+        "categories": [{"id": "rent", "path": "Расходы / Аренда", "direction": "outflow"}],
+        "operations": [_operation("c1", "Оплата аренды офиса")],
+    }
+
+    current = compare.single_model_pipeline(raw_routes, "stub/categorize", {}, 1.0)
+    chosen = compare.single_model_pipeline(raw_routes, "stub/categorize", {}, 1.0, prompt_version="v1")
+
+    assert current.run(compare.TASK, compare.EVAL_COMPANY, payload).prompt_version == (
+        f"categorize_transactions/{categorize.PROMPT_VERSION}"
+    )
+    assert chosen.run(compare.TASK, compare.EVAL_COMPANY, payload).prompt_version == "categorize_transactions/v1"

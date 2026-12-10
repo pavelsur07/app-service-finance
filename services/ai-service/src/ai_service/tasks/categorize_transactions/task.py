@@ -27,18 +27,21 @@ def build_user(inp: CategorizeInput) -> str:
     return INSTRUCTION + "\n\n" + data_block(json.dumps(inp.model_dump(mode="json"), ensure_ascii=False))
 
 
-def build() -> TaskSpec[CategorizeInput, CategorizeOutput]:
+def build(prompt_version: str = PROMPT_VERSION) -> TaskSpec[CategorizeInput, CategorizeOutput]:
+    """Другая версия промпта — только для замера (`evals-compare --prompt`): сервис работает на текущей."""
     return TaskSpec(
         task_type=TASK_TYPE,
         input_model=CategorizeInput,
         output_model=CategorizeOutput,
-        prompt=Prompt.load(TASK_TYPE, PROMPT_VERSION, Path(__file__).parent / "prompts"),
+        prompt=Prompt.load(TASK_TYPE, prompt_version, Path(__file__).parent / "prompts"),
         risk=Risk.LOW,
         build_user=build_user,
         checks=(completeness, category_in_tree, direction_matches),
         confidence=batch_confidence,
         confidence_threshold=0.8,
         # Идентификаторы и суммы — не ПДн, а маскирование цифр испортило бы их (12 цифр похожи на ИНН).
-        mask_skip_keys=frozenset({"id", "category_id", "direction", "amount", "currency", "date"}),
+        mask_skip_keys=frozenset(
+            {"id", "category_id", "direction", "amount", "currency", "date", "count", "last_date"}
+        ),
         max_tokens=4096,
     )
