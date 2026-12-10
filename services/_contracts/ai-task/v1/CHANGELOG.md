@@ -1,5 +1,13 @@
 # ai-task — CHANGELOG
 
+## v1.5.0 (2026-12-10)
+
+`categorize_payload.operations[].history` — необязательная история контрагента: до 3 статей,
+в которые люди компании относили его в том же направлении (`category_id`, `count`,
+`last_date`), по убыванию `count`. `category_id` — из `categories`, иначе 422. Изменение
+аддитивное: payload без поля валиден, producer без поля работает как раньше
+(`docs/tasks/cash-categorization-memory`).
+
 ## v1.4.0 (2026-11-27)
 
 Добавлены `store_account_suggest_payload` / `store_account_suggest_output` — задача

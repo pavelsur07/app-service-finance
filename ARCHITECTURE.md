@@ -6345,6 +6345,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.289 | 2026-12-10 | ai-service: контракт `ai-task` v1.5.0 — необязательная история контрагента `categorize_payload.operations[].history` (`category_id`, `count`, `last_date`; статья вне справочника → 422); промпт `categorize_transactions/v5` лежит файлом, текущим остаётся v4; `evals-compare --history --prompt vN` — замер новой версии до включения; сверка версии промпта с Symfony снова работает (тест искал Action по пути до переноса и молча пропускался) (`docs/tasks/cash-categorization-memory`, Stage 2) |
 | 2.288 | 2026-12-10 | Cash: примеры ИИ-категоризации — решения компании: принятая подсказка и статья, подтверждённая проверкой статей, входят, неподтверждённое автоприменение — нет; у того же контрагента решения человека раньше разнесённых автоправилом (`CashCategorizationQuery::findExamplesFor`, `HUMAN_DECISION`; `docs/tasks/cash-categorization-memory`, Stage 1) |
 | 2.287 | 2026-12-10 | Inventory: себестоимость и стоимость остатков в отчёте «Остатки» — `StockReportValuator`, `StockReportValuation`, `InventoryStockReportQuery::getQuantitiesBySku()` (`docs/tasks/inventory-stock-value`) |
 | 2.286 | 2026-12-09 | Cash: проверка статей ДДС — `CashCategoryReview`, `CashCategoryReviewItem`, `CashCategoryReviewSetting`, `CashCategoryReviewQuery`, экран «Проверка» и баннер на списке операций (`docs/tasks/cash-category-review`) |

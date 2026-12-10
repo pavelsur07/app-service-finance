@@ -12,21 +12,29 @@
 С `with_examples` пачка получает примеры, как в проде (`examples` во входе, текущий промпт задачи): для каждой
 операции — до трёх других размеченных кейсов того же набора с тем же контрагентом или общими словами
 назначения. Сам кейс в примеры не попадает: ответ не подсказывается.
+
+С `with_history` операция получает историю контрагента (`history`), как в проде: статьи остальных
+размеченных кейсов набора с тем же контрагентом и направлением, до трёх по убыванию числа. Сам кейс в
+свою историю не входит. Набор собран по N последних операций на статью, поэтому история в нём чище
+боевой: замер показывает, умеет ли модель пользоваться историей, а не точность на проде.
 """
 
 import re
 import statistics
 import time
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
 from ai_service.core.pipeline import Pipeline
+from ai_service.core.task import TaskRegistry
 from ai_service.evals.sets import EvalSet
 from ai_service.llm.adapters import build_adapters
 from ai_service.llm.gateway import LlmGateway
 from ai_service.llm.routes import parse_routing
 from ai_service.llm.types import LlmUnavailableError
+from ai_service.tasks.categorize_transactions import task as categorize
 from ai_service.tasks.registry import build_registry
 
 TASK = "categorize_transactions"
@@ -38,6 +46,7 @@ TOP_ERRORS = 15
 EXAMPLES = 3
 EXAMPLES_PER_CASE = 3
 EXAMPLES_PER_BATCH = 30
+HISTORY_PER_CASE = 3
 _WORD = re.compile(r"[a-zа-яё]{4,}")
 
 
@@ -84,14 +93,18 @@ class Price:
     output: float
 
 
-def single_model_pipeline(raw_routes: dict[str, Any], model: str, env: dict[str, str], timeout: float) -> Pipeline:
+def single_model_pipeline(
+    raw_routes: dict[str, Any], model: str, env: dict[str, str], timeout: float, prompt_version: str | None = None
+) -> Pipeline:
+    """`prompt_version` — промпт задачи для замера до того, как он станет текущим в проде."""
     provider = model.split("/", 1)[0]
     raw = {
         "providers": {provider: raw_routes["providers"][provider]},
         "tasks": {TASK: {"mode": "single", "models": [model]}},
     }
     routing = parse_routing(raw, env)
-    return Pipeline(build_registry(), LlmGateway(routing, build_adapters(routing, timeout), retries_per_model=1))
+    registry = build_registry() if prompt_version is None else TaskRegistry([categorize.build(prompt_version)])
+    return Pipeline(registry, LlmGateway(routing, build_adapters(routing, timeout), retries_per_model=1))
 
 
 def available_models(raw_routes: dict[str, Any], env: dict[str, str]) -> list[str]:
@@ -99,7 +112,7 @@ def available_models(raw_routes: dict[str, Any], env: dict[str, str]) -> list[st
     return [ref.key for ref in routing.routes[TASK].models if routing.providers[ref.provider].available]
 
 
-def evaluate(pipeline: Pipeline, eval_set: EvalSet, with_examples: bool = False) -> Score:
+def evaluate(pipeline: Pipeline, eval_set: EvalSet, with_examples: bool = False, with_history: bool = False) -> Score:
     spec = build_registry().get(TASK)
     if spec is None:
         raise LookupError(TASK)
@@ -107,7 +120,10 @@ def evaluate(pipeline: Pipeline, eval_set: EvalSet, with_examples: bool = False)
     paths = {c["id"]: c["path"] for c in eval_set.categories}
     score = Score()
     for chunk in _chunks(eval_set.cases, BATCH_SIZE):
-        payload: dict[str, Any] = {"categories": eval_set.categories, "operations": [c["operation"] for c in chunk]}
+        operations = [c["operation"] for c in chunk]
+        if with_history:
+            operations = [_with_history(c, eval_set.cases) for c in chunk]
+        payload: dict[str, Any] = {"categories": eval_set.categories, "operations": operations}
         if with_examples:
             payload["examples"] = similar_examples(chunk, eval_set.cases)
         score.batches += 1
@@ -174,6 +190,37 @@ def similar_examples(chunk: list[dict[str, Any]], pool: list[dict[str, Any]]) ->
         }
         for c in list(picked.values())[:EXAMPLES_PER_BATCH]
     ]
+
+
+def counterparty_history(case: dict[str, Any], pool: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """История контрагента кейса: статьи остальных размеченных кейсов с тем же контрагентом и направлением."""
+    op = case["operation"]
+    counterparty = op.get("counterparty")
+    if counterparty is None:
+        return []
+    counts: Counter[str] = Counter()
+    last: dict[str, str] = {}
+    for other in pool:
+        other_op = other["operation"]
+        category = other["expected_category_id"]
+        if (
+            other["id"] == case["id"]
+            or category is None
+            or other_op.get("counterparty") != counterparty
+            or other_op["direction"] != op["direction"]
+        ):
+            continue
+        counts[category] += 1
+        # Даты — ISO-строки: сравниваются как текст.
+        last[category] = max(last.get(category, ""), str(other_op["date"]))
+    # Как в проде: по убыванию числа, при равенстве — свежее раньше.
+    ranked = sorted(sorted(counts), key=lambda c: (counts[c], last[c]), reverse=True)
+    return [{"category_id": c, "count": counts[c], "last_date": last[c]} for c in ranked[:HISTORY_PER_CASE]]
+
+
+def _with_history(case: dict[str, Any], pool: list[dict[str, Any]]) -> dict[str, Any]:
+    history = counterparty_history(case, pool)
+    return {**case["operation"], "history": history} if history else case["operation"]
 
 
 def _words(text: str | None) -> set[str]:

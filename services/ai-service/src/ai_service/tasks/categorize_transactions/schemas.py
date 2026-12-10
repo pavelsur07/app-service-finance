@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 MAX_OPERATIONS = 50
 MAX_CATEGORIES = 1000
 MAX_EXAMPLES = 50
+MAX_HISTORY = 3
 
 Direction = Literal["inflow", "outflow"]
 
@@ -24,6 +25,16 @@ class Category(BaseModel):
     description: str | None = Field(default=None, min_length=1, max_length=500, exclude_if=lambda v: v is None)
 
 
+class HistoryItem(BaseModel):
+    """Сколько раз люди компании относили контрагента операции (то же направление) в статью."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    category_id: str = Field(min_length=1, max_length=64)
+    count: int = Field(ge=1)
+    last_date: date
+
+
 class Operation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -35,10 +46,14 @@ class Operation(BaseModel):
     date: date
     description: str | None = Field(default=None, max_length=1024)
     counterparty: str | None = Field(default=None, max_length=255)
+    # Нет истории — нет ключа: вход операций без истории не меняется.
+    history: list[HistoryItem] | None = Field(
+        default=None, min_length=1, max_length=MAX_HISTORY, exclude_if=lambda v: v is None
+    )
 
 
 class Example(BaseModel):
-    """Как компания сама разнесла похожую операцию (человек или автоправило, не ИИ)."""
+    """Как компания сама разнесла похожую операцию (человек, автоправило или подтверждённая подсказка ИИ)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -65,6 +80,8 @@ class CategorizeInput(BaseModel):
         if any(e.category_id not in known for e in self.examples):
             # Рассинхрон справочника и примеров у отправителя — ошибка входа, а не ответ модели.
             raise ValueError("example category ids must be in categories")
+        if any(h.category_id not in known for o in self.operations for h in o.history or []):
+            raise ValueError("history category ids must be in categories")
         return self
 
 

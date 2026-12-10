@@ -45,7 +45,7 @@ php bin/console app:cash:ai-categorize-stats --company-id=<uuid>
 ```bash
 php bin/console app:cash:ai-eval-export --company-id=<uuid> > export.json   # ПДн в открытом виде, не коммитить
 python -m ai_service evals-import export.json --name <имя> --redact <название> [--redact <бренд>]  # обезличивание; результат просмотреть
-python -m ai_service evals-compare [--models a/m,b/m] [--sets synthetic,history/<имя>] [--examples]
+python -m ai_service evals-compare [--models a/m,b/m] [--sets synthetic,history/<имя>] [--examples] [--history] [--prompt v5]
 ```
 
 `evals-compare` гоняет каждую модель отдельно через тот же pipeline пачками по
@@ -59,6 +59,10 @@ python -m ai_service evals-compare [--models a/m,b/m] [--sets synthetic,history/
 С `--examples` пачка получает примеры разнесения, как в проде (`examples`, текущий промпт задачи): для каждой
 операции — до трёх других размеченных кейсов набора с тем же контрагентом или общими словами
 назначения; сам кейс в примеры не попадает. Сравнение «с примерами / без» — два прогона.
+С `--history` операция получает историю контрагента (`history`): до трёх статей остальных размеченных
+кейсов набора с тем же контрагентом и направлением, по убыванию числа; сам кейс в неё не входит.
+`--prompt vN` гоняет промпт, который ещё не стал текущим: так новая версия сравнивается с прежней до
+включения в проде. Набор истории собран по N последних операций на статью, история в нём чище боевой.
 Модели прод-маршрутов отвечают только через шлюз, то есть только с app-сервера
 (в контейнере `ai-service`; наборы — в образе, `AI_SERVICE_EVALS_DIR=/app/evals`).
 

@@ -154,3 +154,29 @@ def test_category_description_reaches_the_model_only_when_given() -> None:
     payload["categories"][1]["description"] = "Аренда офиса, склада, точки продаж"
     _, adapter = run(items((OP1, RENT, 0.9), (OP2, None, 0.0)), payload)
     assert "Аренда офиса, склада, точки продаж" in adapter.requests[0].user
+
+
+def test_counterparty_history_reaches_the_model_unmasked_and_only_when_given() -> None:
+    _, adapter = run(items((OP1, RENT, 0.9), (OP2, None, 0.0)))
+    assert '"history"' not in adapter.requests[0].user
+
+    payload = example("categorize_payload")
+    payload["operations"][0]["history"] = [{"category_id": RENT, "count": 12, "last_date": "2026-09-01"}]
+    _, adapter = run(items((OP1, RENT, 0.9), (OP2, None, 0.0)), payload)
+    expected = '"history": ' + json.dumps(payload["operations"][0]["history"])
+    assert expected in adapter.requests[0].user
+
+
+def test_history_with_category_outside_the_tree_is_an_input_error() -> None:
+    payload = example("categorize_payload")
+    payload["operations"][0]["history"] = [{"category_id": "foreign", "count": 3, "last_date": "2026-09-01"}]
+    with pytest.raises(PydanticValidationError, match="history category ids"):
+        CategorizeInput.model_validate(payload)
+
+
+def test_prompt_v5_explains_counterparty_history_and_keeps_marketplace_entities() -> None:
+    prompt = categorize.build("v5").prompt
+    assert prompt.id == "categorize_transactions/v5"
+    assert "history" in prompt.text
+    for name in ("Интернет Решения", "РВБ", "Вайлдберриз", "Яндекс Маркет", "Маркетплейс"):
+        assert name in prompt.text
