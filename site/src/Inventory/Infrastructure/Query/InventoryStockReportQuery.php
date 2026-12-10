@@ -185,6 +185,34 @@ final class InventoryStockReportQuery
         );
     }
 
+    /**
+     * Остаток и листинг каждого SKU по всему фильтру — для оценки себестоимостью. Группировка и
+     * исключение `in_supply` — как у getPage(), поэтому ключ `source_sku` совпадает со строкой отчёта.
+     *
+     * @return list<array{source_sku: ?string, listing_id: ?string, quantity: string}>
+     */
+    public function getQuantitiesBySku(
+        string $companyId,
+        MarketplaceType $source,
+        FulfillmentScheme $scheme,
+        \DateTimeImmutable $snapshotDate,
+    ): array {
+        /** @var list<array{source_sku: ?string, listing_id: ?string, quantity: string}> $rows */
+        $rows = $this->baseQueryBuilder($companyId, $source, $scheme, $snapshotDate)
+            ->select(
+                's.source_sku',
+                // listing_id выбирается по source_sku, поэтому внутри группы он один и тот же.
+                'MAX(s.listing_id::text) AS listing_id',
+                'COALESCE(SUM(s.quantity) FILTER (WHERE s.status <> :inSupply), 0.000) AS quantity',
+            )
+            ->setParameter('inSupply', StockStatus::InSupply->value)
+            ->groupBy('s.source_sku')
+            ->executeQuery()
+            ->fetchAllAssociative();
+
+        return $rows;
+    }
+
     private function baseQueryBuilder(
         string $companyId,
         MarketplaceType $source,

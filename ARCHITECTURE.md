@@ -4736,8 +4736,20 @@ buildQueryBuilder(
   считается в Twig по строкам текущей страницы. Количества в UI — целые (`vf_number`, 0 знаков).
   Один тип внутри схемы — пустой массив: колонка дублировала бы «Доступно расчётно».
   Результат передаётся в `getPage()`, которая добавляет `SUM(...) FILTER (WHERE ...)` на каждую колонку;
+- `getQuantitiesBySku(companyId, source, scheme, snapshotDate)` — `source_sku`, `MAX(listing_id)` и остаток
+  без `in_supply` по каждому SKU всего фильтра (группировка как у `getPage()`); источник для оценки;
 - `SELECT *` не используется; join с `inventory_locations` не нужен — склад в отчёте
   не выводится.
+
+### `StockReportValuator` (`src/Inventory/Application/StockReportValuator.php`)
+
+- `value(companyId, source, scheme, snapshotDate): StockReportValuation` — колонки «Себест., ₽» и «Сумма, ₽»
+  отчёта `/inventory/stocks`: себестоимость листинга на дату снимка через
+  `MarketplaceFacade::getCostPricesForListingsOnDate()`, сумма = остаток (с резервом, без `in_supply`) ×
+  себестоимость, округление до копейки по строке, итог — сумма округлённых строк;
+- `StockReportValuation` — ключ `source_sku` (`''` без SKU), `costPrice()`, `value()`, `sumFor(skus)` для
+  «Итого на странице», `totalValue` и `skusWithoutCost` (SKU с остатком без себестоимости) — для «Итого по фильтру»;
+- только чтение, транзакций нет.
 
 **Потребители:**
 - `MarketplaceSalesController` (`GET /marketplace/sales`, route `marketplace_sales_index`) —
@@ -6329,6 +6341,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.287 | 2026-12-10 | Inventory: себестоимость и стоимость остатков в отчёте «Остатки» — `StockReportValuator`, `StockReportValuation`, `InventoryStockReportQuery::getQuantitiesBySku()` (`docs/tasks/inventory-stock-value`) |
 | 2.286 | 2026-12-09 | Cash: проверка статей ДДС — `CashCategoryReview`, `CashCategoryReviewItem`, `CashCategoryReviewSetting`, `CashCategoryReviewQuery`, экран «Проверка» и баннер на списке операций (`docs/tasks/cash-category-review`) |
 | 2.285 | 2026-12-09 | MarketplaceOzon: реклама из предоплаты по дням (`ozon.ads.expense`, `ozon.ads.campaigns`, `source-fact-envelope` v1.9.0), пополнение — `ads_settlement`; отчёт по заказам ≠ начислению — разница без SKU; оценка по заказанному; гейт сверки отчёта и устаревшей оценки; `RULES_VERSION` `ozon-by-day-6` |
 | 2.284 | 2026-12-08 | MarketplaceOzon: оплата за заказ (тип 54) — на заказанный SKU из отчётов Ozon по заказам (`ozon.ads.statistics.orders`, `source-fact-envelope` v1.8.0), без отчёта — оценка по выручке; `MarketplaceOperationsFacade::estimatedSums()`, колонка «По оценке» на экране качества; `RULES_VERSION` `ozon-by-day-5` |

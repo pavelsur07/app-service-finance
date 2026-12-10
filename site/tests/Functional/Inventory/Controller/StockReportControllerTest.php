@@ -10,11 +10,13 @@ use App\Inventory\Entity\Location;
 use App\Inventory\Enum\StockSnapshotMappingStatus;
 use App\Inventory\Enum\StockStatus;
 use App\Inventory\Infrastructure\Query\InventoryStockReportQuery;
+use App\Marketplace\Entity\Inventory\MarketplaceInventoryCostPrice;
 use App\Marketplace\Enum\MarketplaceType;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Builders\Inventory\LocationBuilder;
 use App\Tests\Builders\Inventory\StockSnapshotBuilder;
+use App\Tests\Builders\Marketplace\MarketplaceListingBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -213,7 +215,7 @@ final class StockReportControllerTest extends WebTestCaseBase
         self::assertStringContainsString('MATCHED-SKU', $html);
         // Сортировка — по SKU убыванию, поэтому UNMAPPED-SKU первый. Остатки целые, статус словами.
         $cells = $crawler->filter('table tbody tr')->first()->filter('td')->each(static fn (Crawler $td): string => trim($td->text()));
-        self::assertSame(['UNMAPPED-SKU', '10', '3', '7', 'Не сопоставлен'], [$cells[2], $cells[4], $cells[5], $cells[6], $cells[7]]);
+        self::assertSame(['UNMAPPED-SKU', '10', '3', '7', 'Не сопоставлен'], [$cells[2], $cells[4], $cells[5], $cells[6], $cells[9]]);
         self::assertSame('Сопоставлен', trim($crawler->filter('table tbody tr')->last()->filter('td')->last()->text()));
     }
 
@@ -253,12 +255,12 @@ final class StockReportControllerTest extends WebTestCaseBase
         self::assertSame('Итого на странице', trim($crawler->filter('table tfoot th[scope="row"]')->text()));
         self::assertSame('3', $crawler->filter('table tfoot th')->attr('colspan'));
         $footer = $crawler->filter('table tfoot td')->each(static fn (Crawler $td): string => trim($td->text()));
-        self::assertSame(['', '12', '8', '4', ''], $footer);
+        self::assertSame(['', '12', '8', '4', '', '0,00', ''], $footer);
         self::assertStringContainsString('d-md-table-cell', (string) $crawler->filter('table tfoot td')->eq(0)->attr('class'));
         self::assertStringContainsString('d-md-table-cell', (string) $crawler->filter('table tfoot td')->eq(2)->attr('class'));
-        self::assertSame('1', $crawler->filter('table tfoot td')->eq(4)->attr('colspan'));
+        self::assertStringContainsString('d-md-table-cell', (string) $crawler->filter('table tfoot td')->eq(4)->attr('class'));
         self::assertSame(
-            'Итого по фильтру: остаток 12, резерв 8, доступно 4',
+            'Итого по фильтру: остаток 12, резерв 8, доступно 4, сумма 0,00 ₽ (без себестоимости: 2 SKU)',
             preg_replace('/\s+/u', ' ', trim($crawler->filter('.vf-stocks-totals')->text())),
         );
     }
@@ -298,7 +300,7 @@ final class StockReportControllerTest extends WebTestCaseBase
         }
         self::assertSame(['SKU-LOW' => ['3', '1', '500'], 'SKU-FULL' => ['10', '10', '—']], $cells);
         self::assertSame(
-            'Итого по фильтру: остаток 13, резерв 2, доступно 11, в поставке 500',
+            'Итого по фильтру: остаток 13, резерв 2, доступно 11, в поставке 500, сумма 0,00 ₽ (без себестоимости: 2 SKU)',
             preg_replace('/\s+/u', ' ', trim($crawler->filter('.vf-stocks-totals')->text())),
         );
         // Разбивки по типу склада нет: поставка не добавляет свой тип в «В том числе».
@@ -333,7 +335,7 @@ final class StockReportControllerTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         // Внутри схемы FBO один тип склада — колонка разбивки дублировала бы «Доступно расчётно» и не выводится.
         self::assertSame(
-            ['Снимок', 'Источник', 'SKU', 'Артикул продавца', 'Остаток', 'Резерв', 'Доступно', 'Сопоставление'],
+            ['Снимок', 'Источник', 'SKU', 'Артикул продавца', 'Остаток', 'Резерв', 'Доступно', 'Себест., ₽', 'Сумма, ₽', 'Сопоставление'],
             $crawler->filter('table thead th')->each(static fn (Crawler $th): string => trim($th->text())),
         );
 
@@ -345,12 +347,12 @@ final class StockReportControllerTest extends WebTestCaseBase
         self::assertSame('10', $cells[4]);
         self::assertSame('3', $cells[5]);
         self::assertSame('7', $cells[6]);
-        self::assertSame('Не сопоставлен', $cells[7]);
+        self::assertSame('Не сопоставлен', $cells[9]);
         // Дата снимка без секунд, полное время — в title.
         self::assertSame($this->daysAgo(1)->format('d.m.Y'), $cells[0]);
         self::assertSame($this->daysAgo(1)->setTime(9, 0)->format('d.m.Y H:i:s'), $crawler->filter('table tbody tr td')->first()->attr('title'));
         self::assertCount(1, $crawler->filter('table caption'));
-        self::assertCount(8, $crawler->filter('table thead th[scope="col"]'));
+        self::assertCount(10, $crawler->filter('table thead th[scope="col"]'));
     }
 
     public function testFbsSchemeShowsSellerWarehouseTypesWithBreakdown(): void
@@ -387,7 +389,7 @@ final class StockReportControllerTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         // Склад продавца у Ozon — два типа (fbs и rfbs), поэтому разбивка есть.
         self::assertSame(
-            ['Снимок', 'Источник', 'SKU', 'Артикул продавца', 'Остаток', 'Резерв', 'Доступно', 'В том числе', 'Сопоставление', 'FBS', 'RFBS'],
+            ['Снимок', 'Источник', 'SKU', 'Артикул продавца', 'Остаток', 'Резерв', 'Доступно', 'В том числе', 'Себест., ₽', 'Сумма, ₽', 'Сопоставление', 'FBS', 'RFBS'],
             $crawler->filter('table thead th')->each(static fn (Crawler $th): string => trim($th->text())),
         );
 
@@ -403,7 +405,7 @@ final class StockReportControllerTest extends WebTestCaseBase
         // Нулевая часть разбивки — прочерк, а не «0».
         $onlyFbs = $crawler->filter('table tbody tr')->last()->filter('td')->each(static fn (Crawler $td): string => trim($td->text()));
         self::assertSame(['SKU-FBS-ONLY', '3', '3', '—'], [$onlyFbs[2], $onlyFbs[6], $onlyFbs[7], $onlyFbs[8]]);
-        self::assertSame('3', $crawler->filter('table tfoot td')->eq(4)->attr('colspan'));
+        self::assertSame('2', $crawler->filter('table tfoot td')->eq(4)->attr('colspan'));
     }
 
     public function testRowWithoutFulfillmentTypeStaysInFboScheme(): void
@@ -493,7 +495,7 @@ final class StockReportControllerTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         // У Wildberries fulfillment_type всегда один, поэтому разбивка идёт по статусам остатка.
         self::assertSame(
-            ['Снимок', 'Источник', 'SKU', 'Артикул продавца', 'Остаток', 'Резерв', 'Доступно', 'В том числе', 'Сопоставление', 'На складе', 'В пути к клиенту', 'В пути от клиента'],
+            ['Снимок', 'Источник', 'SKU', 'Артикул продавца', 'Остаток', 'Резерв', 'Доступно', 'В том числе', 'Себест., ₽', 'Сумма, ₽', 'Сопоставление', 'На складе', 'В пути к клиенту', 'В пути от клиента'],
             $crawler->filter('table thead th')->each(static fn (Crawler $th): string => trim($th->text())),
         );
 
@@ -624,6 +626,70 @@ final class StockReportControllerTest extends WebTestCaseBase
         $secondPage = array_values(array_filter($links, static fn (string $href): bool => str_contains($href, 'page=2')));
         self::assertNotEmpty($secondPage);
         self::assertStringContainsString('scheme=fbs', $secondPage[0]);
+    }
+
+    public function testShowsCostPriceAndStockValueOnSnapshotDate(): void
+    {
+        $client = static::createClient();
+
+        $owner = UserBuilder::aUser()->withEmail('stocks-value@example.test')->build();
+        $company = CompanyBuilder::aCompany()->withId('11111111-1111-1111-1111-111111112099')->withOwner($owner)->build();
+        $companyId = (string) $company->getId();
+        $location = LocationBuilder::aLocation()->withCompanyId($companyId)->build();
+        $listing = MarketplaceListingBuilder::aListing()
+            ->forCompany($company)
+            ->withId('33333333-3333-4333-8333-333333332019')
+            ->withMarketplace(MarketplaceType::OZON)
+            ->withMarketplaceSku('SKU-COST')
+            ->build();
+
+        $this->persist(
+            $owner,
+            $company,
+            $location,
+            $listing,
+            // Действует на дату снимка — она и берётся; запись с сегодняшнего дня — позже снимка.
+            new MarketplaceInventoryCostPrice('55555555-5555-4555-8555-555555552001', $companyId, $listing, $this->daysAgo(30), '100.00'),
+            new MarketplaceInventoryCostPrice('55555555-5555-4555-8555-555555552002', $companyId, $listing, $this->daysAgo(0), '200.00'),
+            // Остаток 10 с резервом 2: сумма считается по остатку целиком.
+            $this->snapshot($company, $location, '901', MarketplaceType::OZON, $this->daysAgo(1), 'SKU-COST')
+                ->withListingId($listing->getId())
+                ->withMappingStatus(StockSnapshotMappingStatus::Mapped)
+                ->withQuantity('10.000')
+                ->withReservedQuantity('2.000'),
+            // Поставка в пути в стоимость остатка не входит.
+            $this->snapshot($company, $location, '902', MarketplaceType::OZON, $this->daysAgo(1), 'SKU-COST')
+                ->withListingId($listing->getId())
+                ->withMappingStatus(StockSnapshotMappingStatus::Mapped)
+                ->withStatus(StockStatus::InSupply)
+                ->withQuantity('5.000'),
+            $this->snapshot($company, $location, '903', MarketplaceType::OZON, $this->daysAgo(1), 'SKU-NO-COST')
+                ->withListingId(null)
+                ->withQuantity('3.000'),
+        );
+        $this->login($client, $owner, $company);
+
+        $crawler = $client->request('GET', '/inventory/stocks?date='.$this->daysAgo(1)->format('Y-m-d'));
+
+        self::assertResponseIsSuccessful();
+        $text = static fn (Crawler $node): string => trim((string) preg_replace('/[\s\x{00A0}]+/u', ' ', $node->text()));
+
+        $headers = $crawler->filter('table thead th')->each($text);
+        self::assertContains('Себест., ₽', $headers);
+        self::assertContains('Сумма, ₽', $headers);
+
+        $costRow = $crawler->filter('table tbody tr')->reduce(static fn (Crawler $row): bool => str_contains($row->text(), 'SKU-COST'));
+        self::assertSame('100,00', $text($costRow->filter('td.vf-stock-cost')));
+        self::assertSame('1 000,00', $text($costRow->filter('td.vf-stock-value')));
+
+        $noCostRow = $crawler->filter('table tbody tr')->reduce(static fn (Crawler $row): bool => str_contains($row->text(), 'SKU-NO-COST'));
+        self::assertSame('—', $text($noCostRow->filter('td.vf-stock-cost')));
+        self::assertSame('—', $text($noCostRow->filter('td.vf-stock-value')));
+
+        self::assertSame('1 000,00', $text($crawler->filter('table tfoot td.vf-stock-value')));
+        $totals = $text($crawler->filter('.vf-stocks-totals'));
+        self::assertStringContainsString('сумма 1 000,00 ₽', $totals);
+        self::assertStringContainsString('без себестоимости: 1 SKU', $totals);
     }
 
     private function seedTwoOzonDays(string $email, string $companyId, string $suffix): KernelBrowser
