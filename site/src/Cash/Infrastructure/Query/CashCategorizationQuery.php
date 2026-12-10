@@ -68,6 +68,18 @@ final readonly class CashCategorizationQuery
          ) own_decisions) < 3)
         SQL;
 
+    /**
+     * Статью операции `tx` поставил человек: ручная разбивка (правка, принятая подсказка ИИ, исправление после ИИ
+     * или автоправила) либо вердикт проверки статей с той же статьёй. Нужен параметр :companyId.
+     */
+    private const HUMAN_DECISION = <<<'SQL'
+        (EXISTS (SELECT 1 FROM cash_transaction_split human
+                 WHERE human.cash_transaction_id = tx.id AND human.source = 'manual')
+         OR EXISTS (SELECT 1 FROM cash_category_review_item reviewed
+                    WHERE reviewed.company_id = :companyId AND reviewed.transaction_id = tx.id
+                      AND reviewed.category_after_id = tx.cashflow_category_id))
+        SQL;
+
     /** Порог предложения автоправила по ИИ-подсказкам: операций со статьёй человека. */
     public const RULE_PROPOSAL_MIN_CONFIRMED = 3;
 
@@ -128,11 +140,13 @@ final readonly class CashCategorizationQuery
     }
 
     /**
-     * Примеры для пачки (docs/tasks/ai-routines, этап 3): операции компании за год, разнесённые человеком или
-     * автоправилом в несистемную статью (принятые и автоприменённые подсказки ИИ не берутся — модель не учится на
-     * своих ответах),
-     * похожие на операции пачки. Для каждой операции пачки — до `$perOperation` примеров: сначала тот же
-     * контрагент, затем больше общих слов назначения (полнотекстовый поиск, русская морфология). Один запрос.
+     * Примеры для пачки (docs/tasks/ai-routines, этап 3; docs/tasks/cash-categorization-memory): решения компании
+     * за год, похожие на операции пачки. Решение компании — операция с одной разбивкой и несистемной статьёй,
+     * кроме статьи от автоприменения ИИ, которую человек не подтвердил: модель не учится на своих ответах.
+     * Принятая подсказка — решение человека. Для каждой операции пачки — до `$perOperation` примеров: сначала тот
+     * же контрагент (решения человека раньше разнесённых автоправилом: правило не узнало операцию пачки, значит,
+     * она на них не похожа), затем больше общих слов назначения (полнотекстовый поиск, русская морфология).
+     * Один запрос.
      *
      * @param list<string> $transactionIds операции пачки
      *
@@ -161,7 +175,8 @@ final readonly class CashCategorizationQuery
                  SELECT tx.id, tx.direction, tx.description, tx.counterparty_id, tx.occurred_at,
                         COALESCE(counterparty.display_name, counterparty.name) AS counterparty,
                         tx.cashflow_category_id AS category_id,
-                        to_tsvector(\'russian\', COALESCE(tx.description, \'\')) AS document
+                        to_tsvector(\'russian\', COALESCE(tx.description, \'\')) AS document,
+                        '.self::HUMAN_DECISION.' AS human
                  FROM cash_transaction tx
                  JOIN "cashflow_categories" category ON category.id = tx.cashflow_category_id AND category.company_id = :companyId
                  LEFT JOIN counterparty ON counterparty.id = tx.counterparty_id AND counterparty.company_id = :companyId
@@ -171,31 +186,33 @@ final readonly class CashCategorizationQuery
                    AND tx.occurred_at >= :occurredFrom
                    AND category.is_system = false
                    AND (SELECT count(*) FROM cash_transaction_split split WHERE split.cash_transaction_id = tx.id) = 1
-                   AND NOT EXISTS (
-                       SELECT 1 FROM cash_category_suggestion s
-                       WHERE s.company_id = :companyId AND s.transaction_id = tx.id AND s.status IN (\'accepted\', \'auto_applied\')
-                   )
+                   AND (NOT EXISTS (
+                            SELECT 1 FROM cash_category_suggestion s
+                            WHERE s.company_id = :companyId AND s.transaction_id = tx.id
+                              AND s.status = \'auto_applied\' AND s.category_id = tx.cashflow_category_id
+                        ) OR '.self::HUMAN_DECISION.')
              )
              SELECT picked.direction, picked.description, picked.counterparty, picked.category_id
              FROM (
                  SELECT DISTINCT ON (near.id) near.id, near.direction, near.description, near.counterparty,
-                        near.category_id, near.same_counterparty, near.rank
+                        near.category_id, near.same_counterparty, near.human_first, near.rank
                  FROM batch
                  CROSS JOIN LATERAL (
                      SELECT pool.*,
                             COALESCE(pool.counterparty_id = batch.counterparty_id, false) AS same_counterparty,
+                            (COALESCE(pool.counterparty_id = batch.counterparty_id, false) AND pool.human) AS human_first,
                             CASE WHEN batch.words IS NULL THEN 0 ELSE ts_rank(pool.document, batch.words) END AS rank
                      FROM pool
                      -- Направление — как у операции: пример поступления списанию не подсказка (и в промпте, и в evals).
                      WHERE pool.direction = batch.direction
                        AND (pool.counterparty_id = batch.counterparty_id
                             OR (batch.words IS NOT NULL AND pool.document @@ batch.words))
-                     ORDER BY same_counterparty DESC, rank DESC, pool.occurred_at DESC, pool.id
+                     ORDER BY same_counterparty DESC, human_first DESC, rank DESC, pool.occurred_at DESC, pool.id
                      LIMIT :perOperation
                  ) near
-                 ORDER BY near.id, near.same_counterparty DESC, near.rank DESC
+                 ORDER BY near.id, near.same_counterparty DESC, near.human_first DESC, near.rank DESC
              ) picked
-             ORDER BY picked.same_counterparty DESC, picked.rank DESC, picked.id
+             ORDER BY picked.same_counterparty DESC, picked.human_first DESC, picked.rank DESC, picked.id
              LIMIT :limit',
             [
                 'companyId' => $companyId,

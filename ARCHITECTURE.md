@@ -3255,10 +3255,14 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
   исключённых — `CashCategorizationStats::$transferLikeSkipped` на странице «ИИ» кабинета).
   Примеры (`examples` в `categorize_payload`, промпт `categorize_transactions/v4`): к пачке —
   `CashCategorizationQuery::findExamplesFor` одним запросом, до 3 на операцию и 30 на пачку,
-  операции компании за 365 дней в несистемной статье с одной разбивкой (человек или автоправило;
-  подсказки ИИ `accepted`/`auto_applied` не берутся), того же направления, сначала тот же контрагент,
-  затем общие слова назначения (`to_tsvector('russian')`). Пример со статьёй вне справочника пачки mapper отбрасывает;
-  пустой список не передаётся.
+  решения компании за 365 дней: операции в несистемной статье с одной разбивкой, кроме статьи от
+  автоприменения ИИ (`auto_applied` с той же статьёй), которую человек не подтвердил. Решение человека
+  (`HUMAN_DECISION`) — ручная разбивка (правка, принятая подсказка, исправление после ИИ или
+  автоправила) либо вердикт проверки статей (`cash_category_review_item.category_after_id` = статья
+  операции). Того же направления; сначала тот же контрагент, у него решения человека раньше
+  разнесённых автоправилом, затем общие слова назначения (`to_tsvector('russian')`). Пример со статьёй
+  вне справочника пачки mapper отбрасывает; пустой список не передаётся. Эталонный набор
+  (`findManuallyCategorized`) принятые подсказки по-прежнему не берёт.
   Справочник — активные несистемные конечные статьи с путём (0 или больше 1000
   → пропуск компании). ИНН и счета не передаются.
 - `CashCategorizationResultConsumer`: строки `requested` по `task_id` (повтор
@@ -6341,6 +6345,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.288 | 2026-12-10 | Cash: примеры ИИ-категоризации — решения компании: принятая подсказка и статья, подтверждённая проверкой статей, входят, неподтверждённое автоприменение — нет; у того же контрагента решения человека раньше разнесённых автоправилом (`CashCategorizationQuery::findExamplesFor`, `HUMAN_DECISION`; `docs/tasks/cash-categorization-memory`, Stage 1) |
 | 2.287 | 2026-12-10 | Inventory: себестоимость и стоимость остатков в отчёте «Остатки» — `StockReportValuator`, `StockReportValuation`, `InventoryStockReportQuery::getQuantitiesBySku()` (`docs/tasks/inventory-stock-value`) |
 | 2.286 | 2026-12-09 | Cash: проверка статей ДДС — `CashCategoryReview`, `CashCategoryReviewItem`, `CashCategoryReviewSetting`, `CashCategoryReviewQuery`, экран «Проверка» и баннер на списке операций (`docs/tasks/cash-category-review`) |
 | 2.285 | 2026-12-09 | MarketplaceOzon: реклама из предоплаты по дням (`ozon.ads.expense`, `ozon.ads.campaigns`, `source-fact-envelope` v1.9.0), пополнение — `ads_settlement`; отчёт по заказам ≠ начислению — разница без SKU; оценка по заказанному; гейт сверки отчёта и устаревшей оценки; `RULES_VERSION` `ozon-by-day-6` |

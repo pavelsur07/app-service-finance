@@ -12,11 +12,14 @@ use App\Cash\Application\Service\AiCategorization\CashCategorizationPayloadMappe
 use App\Cash\Application\Service\AiCategorization\CashCategorizationResultConsumer;
 use App\Cash\Application\Service\AiCategorization\CashCategorySuggestionApplier;
 use App\Cash\Entity\Accounts\MoneyAccount;
+use App\Cash\Entity\Review\CashCategoryReviewItem;
 use App\Cash\Entity\Transaction\CashCategorySuggestion;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\Accounts\MoneyAccountType;
 use App\Cash\Enum\PaymentPlan\PaymentPlanType;
+use App\Cash\Enum\Review\CashCategoryReviewItemKind;
+use App\Cash\Enum\Review\CashCategorySource;
 use App\Cash\Enum\Transaction\CashCategorySuggestionDecisionOutcome;
 use App\Cash\Enum\Transaction\CashCategorySuggestionStatus as Status;
 use App\Cash\Enum\Transaction\CashDirection;
@@ -161,29 +164,96 @@ final class CashAiCategorizationTest extends IntegrationTestCase
         self::assertSame(0, $result->requested);
     }
 
-    public function testBatchCarriesSimilarCompanyDecisionsButNotAcceptedAiSuggestions(): void
+    public function testExamplesAreCompanyDecisionsIncludingAcceptedSuggestionsButNotUnconfirmedAutoApply(): void
     {
         $this->transaction('Оплата аренды склада за сентябрь', $this->rent, new \DateTimeImmutable('-30 days'));
-        $byAi = $this->transaction('Оплата аренды парковки за август', $this->rent, new \DateTimeImmutable('-40 days'));
+        $accepted = $this->transaction('Оплата аренды парковки за август', $this->rent, new \DateTimeImmutable('-40 days'));
         $autoApplied = $this->transaction('Оплата аренды стоянки за июль', $this->rent, new \DateTimeImmutable('-50 days'));
+        $this->assignedWithoutHuman($autoApplied);
         $this->transaction('Банковская комиссия за обслуживание', $this->rent, new \DateTimeImmutable('-20 days'));
         $this->transaction('Оплата аренды офиса в прошлом году', $this->rent, new \DateTimeImmutable('-400 days'));
         $this->transaction('Оплата аренды офиса за октябрь');
         $this->em->flush();
-        // Статью парковки поставил человек, приняв подсказку ИИ, стоянки — автоприменение ИИ: модель не должна
-        // учиться на своих ответах.
-        $this->suggested($byAi, $this->rent)->accept((string) $this->user->getId(), new \DateTimeImmutable());
+        // Принятая подсказка — решение человека. Автоприменение никто не подтверждал: модель не учится на своих ответах.
+        $this->suggested($accepted, $this->rent)->accept((string) $this->user->getId(), new \DateTimeImmutable());
         $this->suggested($autoApplied, $this->rent)->autoApply(new \DateTimeImmutable());
         $this->em->flush();
 
         $this->request();
 
-        self::assertSame([[
-            'direction' => 'outflow',
-            'description' => 'Оплата аренды склада за сентябрь',
-            'counterparty' => null,
-            'category_id' => (string) $this->rent->getId(),
-        ]], $this->ai->requests[0]['payload']['examples']);
+        self::assertEqualsCanonicalizing(
+            ['Оплата аренды склада за сентябрь', 'Оплата аренды парковки за август'],
+            array_column($this->ai->requests[0]['payload']['examples'], 'description'),
+        );
+    }
+
+    public function testAutoAppliedSuggestionCorrectedByHumanIsAnExampleWithTheHumanCategory(): void
+    {
+        $storage = $this->category('Хранение', PaymentPlanType::OUTFLOW);
+        $this->em->persist($storage);
+        // ИИ поставил «Аренду», человек исправил на «Хранение»: статья операции — решение человека.
+        $corrected = $this->transaction('Оплата аренды стоянки за июль', $storage, new \DateTimeImmutable('-50 days'));
+        $this->transaction('Оплата аренды офиса за октябрь');
+        $this->em->flush();
+        $this->suggested($corrected, $this->rent)->autoApply(new \DateTimeImmutable());
+        $this->em->flush();
+
+        $this->request();
+
+        self::assertSame(
+            [(string) $storage->getId()],
+            array_column($this->ai->requests[0]['payload']['examples'] ?? [], 'category_id'),
+        );
+    }
+
+    public function testAutoAppliedSuggestionConfirmedInReviewIsAnExample(): void
+    {
+        $autoApplied = $this->transaction('Оплата аренды стоянки за июль', $this->rent, new \DateTimeImmutable('-50 days'));
+        $this->assignedWithoutHuman($autoApplied);
+        $this->transaction('Оплата аренды офиса за октябрь');
+        $this->em->flush();
+        $this->suggested($autoApplied, $this->rent)->autoApply(new \DateTimeImmutable());
+        $this->em->persist(new CashCategoryReviewItem(
+            (string) $this->company->getId(),
+            (string) $autoApplied->getId(),
+            CashCategoryReviewItemKind::SAMPLE,
+            [],
+            CashCategorySource::AI_AUTO,
+            (string) $this->rent->getId(),
+            (string) $this->rent->getId(),
+            false,
+            (string) $this->user->getId(),
+            new \DateTimeImmutable(),
+        ));
+        $this->em->flush();
+
+        $this->request();
+
+        self::assertSame(
+            ['Оплата аренды стоянки за июль'],
+            array_column($this->ai->requests[0]['payload']['examples'] ?? [], 'description'),
+        );
+    }
+
+    public function testHumanDecisionOfSameCounterpartyGoesBeforeRuleAssignedOnes(): void
+    {
+        $north = CounterpartyBuilder::aCounterparty()->withId(Uuid::uuid4()->toString())->withCompany($this->company)->withName('ООО Север')->build();
+        $storage = $this->category('Хранение', PaymentPlanType::OUTFLOW);
+        $this->em->persist($north);
+        $this->em->persist($storage);
+        // Правило разнесло три похожие операции контрагента в «Аренду»; ту, что правило не узнало, человек отнёс в «Хранение».
+        foreach ([2, 3, 4] as $n) {
+            $byRule = $this->transaction(sprintf('Оплата по счёту %d', $n), $this->rent, new \DateTimeImmutable(sprintf('-%d days', 10 + $n)));
+            $byRule->setCounterparty($north);
+            $this->assignedWithoutHuman($byRule);
+        }
+        $this->transaction('Услуги ответственного хранения', $storage, new \DateTimeImmutable('-60 days'))->setCounterparty($north);
+        $this->transaction('Оплата по счёту 1')->setCounterparty($north);
+        $this->em->flush();
+
+        $this->request();
+
+        self::assertSame('Услуги ответственного хранения', $this->ai->requests[0]['payload']['examples'][0]['description']);
     }
 
     public function testSameCounterpartyAndDirectionWinOverWordMatches(): void
@@ -583,6 +653,14 @@ final class CashAiCategorizationTest extends IntegrationTestCase
         $this->em->persist($tx);
 
         return $tx;
+    }
+
+    /** Статью поставил не человек: разбивка как после автоправила или автоприменения ИИ. */
+    private function assignedWithoutHuman(CashTransaction $tx): void
+    {
+        $split = $tx->getSplits()->first();
+        self::assertNotFalse($split);
+        $split->changeSource(CashTransactionSplitSource::AUTO);
     }
 
     private function noAnswer(CashTransaction $tx, string $promptVersion): void

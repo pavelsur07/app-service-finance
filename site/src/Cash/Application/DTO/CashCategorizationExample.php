@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Cash\Application\DTO;
 
 /**
- * Как компания сама разнесла похожую операцию (человек или автоправило, не ИИ) — пример во входе
- * categorize_transactions (`examples`).
+ * Как компания сама разнесла похожую операцию (человек, автоправило или подсказка ИИ, подтверждённая
+ * человеком) — пример во входе categorize_transactions (`examples`).
  */
 final readonly class CashCategorizationExample
 {
