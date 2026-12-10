@@ -7,7 +7,10 @@ namespace App\Tests\Integration\Cash\Application;
 use App\Cash\Application\AiCategorization\AcceptCashCategorySuggestionAction;
 use App\Cash\Application\AiCategorization\DismissCashCategorySuggestionAction;
 use App\Cash\Application\AiCategorization\RequestCashAiCategorizationAction;
+use App\Cash\Application\DTO\CashCategorizationCategory;
 use App\Cash\Application\DTO\CashCategorizationExample;
+use App\Cash\Application\DTO\CashCategorizationHistoryItem;
+use App\Cash\Application\DTO\CashCategorizationOperation;
 use App\Cash\Application\Service\AiCategorization\CashCategorizationPayloadMapper;
 use App\Cash\Application\Service\AiCategorization\CashCategorizationResultConsumer;
 use App\Cash\Application\Service\AiCategorization\CashCategorySuggestionApplier;
@@ -16,6 +19,7 @@ use App\Cash\Entity\Review\CashCategoryReviewItem;
 use App\Cash\Entity\Transaction\CashCategorySuggestion;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
+use App\Cash\Entity\Transaction\CashTransactionSplit;
 use App\Cash\Enum\Accounts\MoneyAccountType;
 use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Cash\Enum\Review\CashCategoryReviewItemKind;
@@ -29,6 +33,7 @@ use App\Cash\Infrastructure\Query\CashCategorizationQuery;
 use App\Cash\Repository\Transaction\CashCategorizationTaskRepository;
 use App\Cash\Repository\Transaction\CashCategorySuggestionRepository;
 use App\Company\Entity\Company;
+use App\Company\Entity\Counterparty;
 use App\Company\Entity\User;
 use App\ServiceGateway\Application\DTO\AiCompanyBudget;
 use App\ServiceGateway\Application\DTO\AiCompanyOverview;
@@ -282,6 +287,160 @@ final class CashAiCategorizationTest extends IntegrationTestCase
         self::assertSame(['outflow'], array_values(array_unique(array_column($examples, 'direction'))));
     }
 
+    public function testOperationCarriesCounterpartyHistoryOfHumanDecisions(): void
+    {
+        $north = $this->counterparty('ООО Север');
+        $south = $this->counterparty('ООО Юг');
+        $storage = $this->category('Хранение', PaymentPlanType::OUTFLOW);
+        $this->em->persist($storage);
+        $phone = $this->category('Связь', PaymentPlanType::OUTFLOW);
+        $this->em->persist($phone);
+        $this->transaction('Аренда за сентябрь', $this->rent, new \DateTimeImmutable('-20 days'))->setCounterparty($north);
+        $this->transaction('Аренда за октябрь', $this->rent, new \DateTimeImmutable('-10 days'))->setCounterparty($north);
+        $this->transaction('Хранение за октябрь', $storage, new \DateTimeImmutable('-5 days'))->setCounterparty($north);
+        $this->transaction('Связь за октябрь', $phone, new \DateTimeImmutable('-4 days'))->setCounterparty($north);
+        // Не история: удалённая, перевод, разбивка на две статьи.
+        $deleted = $this->transaction('Аренда, удалена', $this->rent, new \DateTimeImmutable('-3 days'));
+        $deleted->setCounterparty($north);
+        $deleted->markDeleted(null);
+        $this->transaction('Аренда переводом', $this->rent, new \DateTimeImmutable('-2 days'), transfer: true)->setCounterparty($north);
+        $split = $this->transaction('Аренда и хранение', $this->rent, new \DateTimeImmutable('-1 day'));
+        $split->setCounterparty($north);
+        $split->replaceSplits([
+            new CashTransactionSplit($split, $this->rent, '80000.00', CashTransactionSplitSource::MANUAL),
+            new CashTransactionSplit($split, $storage, '5000.00', CashTransactionSplitSource::MANUAL),
+        ]);
+        // Не история: разнесло правило, другое направление, старше года, другой контрагент.
+        $byRule = $this->transaction('Аренда по правилу', $this->rent, new \DateTimeImmutable('-7 days'));
+        $byRule->setCounterparty($north);
+        $this->assignedWithoutHuman($byRule);
+        $income = CashTransactionBuilder::aCashTransaction()->withId(Uuid::uuid4()->toString())->forCompany($this->company)
+            ->withMoneyAccount($this->account)->withDirection(CashDirection::INFLOW)->withAmount('100.00')
+            ->withCashflowCategory($this->revenue)->build();
+        $income->setOccurredAt(new \DateTimeImmutable('-3 days'));
+        $income->setCounterparty($north);
+        $this->em->persist($income);
+        $this->transaction('Аренда в прошлом году', $this->rent, new \DateTimeImmutable('-400 days'))->setCounterparty($north);
+        $this->transaction('Аренда у другого', $this->rent, new \DateTimeImmutable('-8 days'))->setCounterparty($south);
+        $asked = $this->transaction('Оплата по счёту 1');
+        $asked->setCounterparty($north);
+        $withoutCounterparty = $this->transaction('Оплата по счёту 2');
+        $this->em->flush();
+
+        $this->request();
+
+        $operations = array_column($this->ai->requests[0]['payload']['operations'], null, 'id');
+        // По убыванию числа решений, при равном числе свежее раньше.
+        self::assertSame([
+            ['category_id' => (string) $this->rent->getId(), 'count' => 2, 'last_date' => (new \DateTimeImmutable('-10 days'))->format('Y-m-d')],
+            ['category_id' => (string) $phone->getId(), 'count' => 1, 'last_date' => (new \DateTimeImmutable('-4 days'))->format('Y-m-d')],
+            ['category_id' => (string) $storage->getId(), 'count' => 1, 'last_date' => (new \DateTimeImmutable('-5 days'))->format('Y-m-d')],
+        ], $operations[$asked->getId()]['history']);
+        // Нет контрагента — нет истории: ключа нет, вход операции прежний.
+        self::assertArrayNotHasKey('history', $operations[$withoutCounterparty->getId()]);
+    }
+
+    public function testCounterpartyHistoryCountsAutoAppliedCategoryOnlyAfterReviewVerdict(): void
+    {
+        $north = $this->counterparty('ООО Север');
+        $unconfirmed = $this->transaction('Аренда за сентябрь', $this->rent, new \DateTimeImmutable('-20 days'));
+        $confirmed = $this->transaction('Аренда за октябрь', $this->rent, new \DateTimeImmutable('-10 days'));
+        foreach ([$unconfirmed, $confirmed] as $autoApplied) {
+            $autoApplied->setCounterparty($north);
+            $this->assignedWithoutHuman($autoApplied);
+        }
+        $asked = $this->transaction('Оплата по счёту 1');
+        $asked->setCounterparty($north);
+        $this->em->flush();
+        $this->suggested($unconfirmed, $this->rent)->autoApply(new \DateTimeImmutable());
+        $this->suggested($confirmed, $this->rent)->autoApply(new \DateTimeImmutable());
+        $this->em->persist(new CashCategoryReviewItem(
+            (string) $this->company->getId(),
+            (string) $confirmed->getId(),
+            CashCategoryReviewItemKind::SAMPLE,
+            [],
+            CashCategorySource::AI_AUTO,
+            (string) $this->rent->getId(),
+            (string) $this->rent->getId(),
+            false,
+            (string) $this->user->getId(),
+            new \DateTimeImmutable(),
+        ));
+        $this->em->flush();
+
+        $this->request();
+
+        $operations = array_column($this->ai->requests[0]['payload']['operations'], null, 'id');
+        self::assertSame(
+            [['category_id' => (string) $this->rent->getId(), 'count' => 1, 'last_date' => (new \DateTimeImmutable('-10 days'))->format('Y-m-d')]],
+            $operations[$asked->getId()]['history'],
+        );
+    }
+
+    public function testCounterpartyHistoryKeepsThreeMostFrequentCategoriesAndIsCompanyScoped(): void
+    {
+        $north = $this->counterparty('ООО Север');
+        $asked = $this->transaction('Оплата по счёту 1');
+        $asked->setCounterparty($north);
+        $expected = [];
+        foreach (['Связь' => 1, 'Хранение' => 4, 'Доставка' => 3, 'Упаковка' => 2] as $name => $times) {
+            $category = $this->category($name, PaymentPlanType::OUTFLOW);
+            $this->em->persist($category);
+            for ($n = 0; $n < $times; ++$n) {
+                $this->transaction($name, $category, new \DateTimeImmutable('-10 days'))->setCounterparty($north);
+            }
+            $expected[(string) $category->getId()] = $times;
+        }
+        $this->em->flush();
+        arsort($expected);
+        $from = new \DateTimeImmutable('-365 days');
+
+        $all = array_map('strval', array_keys($expected));
+        $history = $this->query()->findCounterpartyHistoryFor((string) $this->company->getId(), [(string) $asked->getId()], $all, $from, 3);
+
+        self::assertSame(
+            array_slice($expected, 0, 3, true),
+            array_column($history[(string) $asked->getId()], 'count', 'categoryId'),
+        );
+        // Две операции одного контрагента в пачке получают одну и ту же историю.
+        $second = $this->transaction('Оплата по счёту 2');
+        $second->setCounterparty($north);
+        $this->em->flush();
+        $both = $this->query()->findCounterpartyHistoryFor((string) $this->company->getId(), [(string) $asked->getId(), (string) $second->getId()], $all, $from, 3);
+        self::assertEquals($history[(string) $asked->getId()], $both[(string) $second->getId()]);
+        self::assertEquals($history, [(string) $asked->getId() => $both[(string) $asked->getId()]]);
+        // Три места делят статьи справочника пачки: частые, но ушедшие из него (архив, стала группой),
+        // не вытесняют оставшиеся.
+        $rare = \array_slice($all, 2);
+        self::assertSame(
+            \array_slice($expected, 2, null, true),
+            array_column($this->query()->findCounterpartyHistoryFor((string) $this->company->getId(), [(string) $asked->getId()], $rare, $from, 3)[(string) $asked->getId()], 'count', 'categoryId'),
+        );
+        self::assertSame([], $this->query()->findCounterpartyHistoryFor((string) $this->company->getId(), [(string) $asked->getId()], [], $from, 3));
+        // Чужая компания по id операции ничего не получает.
+        self::assertSame([], $this->query()->findCounterpartyHistoryFor(Uuid::uuid4()->toString(), [(string) $asked->getId()], $all, $from, 3));
+    }
+
+    public function testHistoryWithCategoryOutsideTheBatchTreeIsDropped(): void
+    {
+        $mapper = new CashCategorizationPayloadMapper();
+        $rent = (string) $this->rent->getId();
+        $categories = [new CashCategorizationCategory($rent, 'Расходы / Аренда', 'OUTFLOW')];
+        $mixed = new CashCategorizationOperation(Uuid::uuid4()->toString(), 'OUTFLOW', '10.00', 'RUB', new \DateTimeImmutable(), 'Аренда', null);
+        $archivedOnly = new CashCategorizationOperation(Uuid::uuid4()->toString(), 'OUTFLOW', '10.00', 'RUB', new \DateTimeImmutable(), 'Аренда', null);
+        $archived = new CashCategorizationHistoryItem(Uuid::uuid4()->toString(), 5, new \DateTimeImmutable('2026-09-01'));
+        $kept = new CashCategorizationHistoryItem($rent, 2, new \DateTimeImmutable('2026-10-01'));
+
+        $payload = $mapper->payload($categories, [$mixed, $archivedOnly], [], [
+            $mixed->id => [$archived, $kept],
+            $archivedOnly->id => [$archived],
+        ]);
+
+        self::assertSame([['category_id' => $rent, 'count' => 2, 'last_date' => '2026-10-01']], $payload['operations'][0]['history']);
+        // Контракт не принимает пустую историю: ключа нет.
+        self::assertArrayNotHasKey('history', $payload['operations'][1]);
+    }
+
     public function testBatchWithoutSimilarDecisionsKeepsThePreviousPayloadShape(): void
     {
         $this->transaction('Банковская комиссия за обслуживание', $this->rent, new \DateTimeImmutable('-20 days'));
@@ -296,8 +455,8 @@ final class CashAiCategorizationTest extends IntegrationTestCase
     public function testExampleWithCategoryOutsideTheBatchTreeIsDropped(): void
     {
         $mapper = new CashCategorizationPayloadMapper();
-        $categories = [new \App\Cash\Application\DTO\CashCategorizationCategory((string) $this->rent->getId(), 'Расходы / Аренда', 'OUTFLOW')];
-        $operation = new \App\Cash\Application\DTO\CashCategorizationOperation(Uuid::uuid4()->toString(), 'OUTFLOW', '10.00', 'RUB', new \DateTimeImmutable(), 'Аренда', null);
+        $categories = [new CashCategorizationCategory((string) $this->rent->getId(), 'Расходы / Аренда', 'OUTFLOW')];
+        $operation = new CashCategorizationOperation(Uuid::uuid4()->toString(), 'OUTFLOW', '10.00', 'RUB', new \DateTimeImmutable(), 'Аренда', null);
 
         $payload = $mapper->payload($categories, [$operation], [
             new CashCategorizationExample('OUTFLOW', 'Аренда склада', null, (string) $this->rent->getId()),
@@ -653,6 +812,14 @@ final class CashAiCategorizationTest extends IntegrationTestCase
         $this->em->persist($tx);
 
         return $tx;
+    }
+
+    private function counterparty(string $name): Counterparty
+    {
+        $counterparty = CounterpartyBuilder::aCounterparty()->withId(Uuid::uuid4()->toString())->withCompany($this->company)->withName($name)->build();
+        $this->em->persist($counterparty);
+
+        return $counterparty;
     }
 
     /** Статью поставил не человек: разбивка как после автоправила или автоприменения ИИ. */

@@ -9,6 +9,7 @@ use App\Cash\Application\DTO\CashAiRuleProposal;
 use App\Cash\Application\DTO\CashCategorizationCategory;
 use App\Cash\Application\DTO\CashCategorizationExample;
 use App\Cash\Application\DTO\CashCategorizationHistoryCase;
+use App\Cash\Application\DTO\CashCategorizationHistoryItem;
 use App\Cash\Application\DTO\CashCategorizationOperation;
 use App\Cash\Application\DTO\CashCategorizationStats;
 use App\Cash\Application\DTO\CashCategorySuggestionView;
@@ -231,6 +232,88 @@ final readonly class CashCategorizationQuery
             counterparty: null === $row['counterparty'] ? null : (string) $row['counterparty'],
             categoryId: (string) $row['category_id'],
         ), $rows);
+    }
+
+    /**
+     * История контрагента для операций пачки (`history` в categorize_payload, docs/tasks/cash-categorization-memory):
+     * в какие статьи люди компании относили того же контрагента в том же направлении за год — до `$perOperation`
+     * статей по убыванию числа решений, при равенстве свежее раньше. Считаются только решения человека
+     * (`HUMAN_DECISION`): операции, разнесённые автоправилом, правило пачке не подошло, и они сбивают —
+     * на проде однозначная история из ручных решений верна в 94 % случаев против 80 % из всех.
+     *
+     * Один запрос; история считается один раз на пару «контрагент, направление», а не на операцию: пачка из
+     * 50 операций одного контрагента не читает его операции 50 раз. Операции пачки — без статьи, поэтому
+     * сами в историю не входят.
+     *
+     * @param list<string> $transactionIds операции пачки
+     * @param list<string> $categoryIds статьи справочника пачки: места в истории делят только они — частая, но
+     *                                  ушедшая из справочника статья (архив, стала группой) не вытесняет остальные
+     *
+     * @return array<string, list<CashCategorizationHistoryItem>> по id операции
+     */
+    public function findCounterpartyHistoryFor(string $companyId, array $transactionIds, array $categoryIds, \DateTimeImmutable $occurredFrom, int $perOperation): array
+    {
+        Assert::uuid($companyId);
+        Assert::allUuid($transactionIds);
+        Assert::allUuid($categoryIds);
+        Assert::range($perOperation, 1, 3);
+        if ([] === $transactionIds || [] === $categoryIds) {
+            return [];
+        }
+
+        $rows = $this->connection->fetchAllAssociative(
+            'WITH batch AS MATERIALIZED (
+                 SELECT b.id, b.counterparty_id, b.direction
+                 FROM cash_transaction b
+                 WHERE b.company_id = :companyId AND b.id IN (:ids) AND b.counterparty_id IS NOT NULL
+             ), counted AS (
+                 SELECT pair.counterparty_id, pair.direction, tx.cashflow_category_id AS category_id,
+                        count(*) AS decisions, max(tx.occurred_at) AS last_date
+                 FROM (SELECT DISTINCT batch.counterparty_id, batch.direction FROM batch) pair
+                 JOIN cash_transaction tx ON tx.company_id = :companyId AND tx.counterparty_id = pair.counterparty_id
+                      AND tx.direction = pair.direction
+                 JOIN "cashflow_categories" category ON category.id = tx.cashflow_category_id AND category.company_id = :companyId
+                 WHERE tx.deleted_at IS NULL
+                   AND tx.cashflow_category_id IN (:categoryIds)
+                   AND tx.is_transfer = false
+                   AND tx.occurred_at >= :occurredFrom
+                   AND category.is_system = false
+                   AND (SELECT count(*) FROM cash_transaction_split split WHERE split.cash_transaction_id = tx.id) = 1
+                   AND '.self::HUMAN_DECISION.'
+                 GROUP BY pair.counterparty_id, pair.direction, tx.cashflow_category_id
+             )
+             SELECT batch.id AS operation_id, ranked.category_id, ranked.decisions, ranked.last_date
+             FROM batch
+             JOIN (
+                 SELECT counted.counterparty_id, counted.direction, counted.category_id, counted.decisions, counted.last_date,
+                        row_number() OVER (
+                            PARTITION BY counted.counterparty_id, counted.direction
+                            ORDER BY counted.decisions DESC, counted.last_date DESC, counted.category_id
+                        ) AS position
+                 FROM counted
+             ) ranked ON ranked.counterparty_id = batch.counterparty_id AND ranked.direction = batch.direction
+             WHERE ranked.position <= :perOperation
+             ORDER BY batch.id, ranked.position',
+            [
+                'companyId' => $companyId,
+                'ids' => $transactionIds,
+                'categoryIds' => $categoryIds,
+                'occurredFrom' => $occurredFrom->format('Y-m-d'),
+                'perOperation' => $perOperation,
+            ],
+            ['ids' => ArrayParameterType::STRING, 'categoryIds' => ArrayParameterType::STRING],
+        );
+
+        $history = [];
+        foreach ($rows as $row) {
+            $history[(string) $row['operation_id']][] = new CashCategorizationHistoryItem(
+                (string) $row['category_id'],
+                (int) $row['decisions'],
+                new \DateTimeImmutable((string) $row['last_date']),
+            );
+        }
+
+        return $history;
     }
 
     /**
