@@ -6,6 +6,7 @@ namespace App\Cash\Application\Service\AiCategorization;
 
 use App\Cash\Application\DTO\CashCategorizationCategory;
 use App\Cash\Application\DTO\CashCategorizationExample;
+use App\Cash\Application\DTO\CashCategorizationHistoryItem;
 use App\Cash\Application\DTO\CashCategorizationOperation;
 
 /**
@@ -29,22 +30,32 @@ final readonly class CashCategorizationPayloadMapper
     }
 
     /**
-     * Примеры со статьёй вне справочника пачки (архивная, стала группой) отбрасываются: сервис отверг бы
-     * весь вход. Пустой список не передаётся — вход остаётся прежней формы.
+     * Примеры и записи истории со статьёй вне справочника пачки (архивная, стала группой) отбрасываются: сервис
+     * отверг бы весь вход. Пустой список не передаётся — вход остаётся прежней формы.
      *
      * @param list<CashCategorizationCategory> $categories
      * @param list<CashCategorizationOperation> $operations
      * @param list<CashCategorizationExample> $examples
+     * @param array<string, list<CashCategorizationHistoryItem>> $history история контрагента по id операции
      *
-     * @return array{categories: list<array<string, string>>, operations: list<array<string, string|null>>, examples?: list<array<string, string|null>>}
+     * @return array{categories: list<array<string, string>>, operations: list<array<string, string|list<array{category_id: string, count: int, last_date: string}>|null>>, examples?: list<array<string, string|null>>}
      */
-    public function payload(array $categories, array $operations, array $examples = []): array
+    public function payload(array $categories, array $operations, array $examples = [], array $history = []): array
     {
+        $known = array_fill_keys(array_map(static fn (CashCategorizationCategory $c): string => $c->id, $categories), true);
         $payload = [
             'categories' => array_map($this->category(...), $categories),
-            'operations' => array_map($this->operation(...), $operations),
+            'operations' => array_map(function (CashCategorizationOperation $operation) use ($history, $known): array {
+                $row = $this->operation($operation);
+                $past = array_values(array_filter($history[$operation->id] ?? [], static fn (CashCategorizationHistoryItem $h): bool => isset($known[$h->categoryId])));
+
+                return [] === $past ? $row : [...$row, 'history' => array_map(static fn (CashCategorizationHistoryItem $h): array => [
+                    'category_id' => $h->categoryId,
+                    'count' => $h->count,
+                    'last_date' => $h->lastDate->format('Y-m-d'),
+                ], $past)];
+            }, $operations),
         ];
-        $known = array_fill_keys(array_map(static fn (CashCategorizationCategory $c): string => $c->id, $categories), true);
         $examples = array_values(array_filter($examples, static fn (CashCategorizationExample $e): bool => isset($known[$e->categoryId])));
         if ([] !== $examples) {
             $payload['examples'] = array_map($this->example(...), $examples);

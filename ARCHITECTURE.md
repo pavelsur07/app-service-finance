@@ -3253,7 +3253,15 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
   перемещение» без слов «депозит/кредит/займ/процент» исключает операцию, пока у
   компании меньше 3 таких операций в несистемной статье (`TRANSFER_LIKE`; число
   исключённых — `CashCategorizationStats::$transferLikeSkipped` на странице «ИИ» кабинета).
-  Примеры (`examples` в `categorize_payload`, промпт `categorize_transactions/v4`): к пачке —
+  История контрагента (`operations[].history`, контракт `ai-task` v1.5.0, промпт
+  `categorize_transactions/v5`): `CashCategorizationQuery::findCounterpartyHistoryFor`
+  (`CashCategorizationHistoryItem`) одним запросом на пачку, один раз на пару «контрагент, направление»
+  — до 3 статей, в которые люди компании относили того же контрагента в том же направлении за
+  365 дней (`category_id`, `count`, `last_date`), по убыванию числа, при равенстве свежее раньше.
+  Считаются только решения человека (`HUMAN_DECISION`): операции, разнесённые автоправилом, не входят.
+  Места делят только статьи справочника пачки (`$categoryIds`): частая, но архивная или ставшая группой
+  статья не вытесняет остальные. Без контрагента или без истории ключа нет.
+  Примеры (`examples` в `categorize_payload`): к пачке —
   `CashCategorizationQuery::findExamplesFor` одним запросом, до 3 на операцию и 30 на пачку,
   решения компании за 365 дней: операции в несистемной статье с одной разбивкой, кроме статьи от
   автоприменения ИИ (`auto_applied` с той же статьёй), которую человек не подтвердил. Решение человека
@@ -6345,6 +6353,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.290 | 2026-12-10 | Cash: история контрагента в запросе ИИ-категоризации — `CashCategorizationQuery::findCounterpartyHistoryFor`, `CashCategorizationPayloadMapper::payload(..., $history)`; промпт `categorize_transactions/v5` текущий у сайта и сервиса (`RequestCashAiCategorizationAction::PROMPT_VERSION`), «нет ответа» на v4 переспрашивается один раз (`docs/tasks/cash-categorization-memory`, Stage 3) |
 | 2.289 | 2026-12-10 | ai-service: контракт `ai-task` v1.5.0 — необязательная история контрагента `categorize_payload.operations[].history` (`category_id`, `count`, `last_date`; статья вне справочника → задача `failed` с `invalid_payload`); промпт `categorize_transactions/v5` лежит файлом, текущим остаётся v4; `evals-compare --history --prompt vN` — замер новой версии до включения; сверка версии промпта с Symfony снова работает (тест искал Action по пути до переноса и молча пропускался) (`docs/tasks/cash-categorization-memory`, Stage 2) |
 | 2.288 | 2026-12-10 | Cash: примеры ИИ-категоризации — решения компании: принятая подсказка и статья, подтверждённая проверкой статей, входят, неподтверждённое автоприменение — нет; у того же контрагента решения человека раньше разнесённых автоправилом (`CashCategorizationQuery::findExamplesFor`, `HUMAN_DECISION`; `docs/tasks/cash-categorization-memory`, Stage 1) |
 | 2.287 | 2026-12-10 | Inventory: себестоимость и стоимость остатков в отчёте «Остатки» — `StockReportValuator`, `StockReportValuation`, `InventoryStockReportQuery::getQuantitiesBySku()` (`docs/tasks/inventory-stock-value`) |

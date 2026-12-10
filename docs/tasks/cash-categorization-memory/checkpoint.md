@@ -1,28 +1,22 @@
 ## Current checkpoint
 
-**Phase:** Stage 3 / Work item 3.1
-**Status:** implementing
-**Stage base commit:** <коммит Stage 2>
+**Phase:** handoff
+**Status:** ready for owner decision
+**Stage base commit:** 9c3ad4a7b (база задачи)
 
 ### Completed
 - Phase 0: замер «до» на проде (`measurements/before.md`), план.
-- Stage 1 (`abf0afa8e`): примеры из решений компании.
+- Stage 1: примеры из решений компании.
 - Stage 2: контракт v1.5.0, промпт v5 файлом, `evals-compare --history --prompt`.
-
-### Checks and baseline
-- `phpunit tests/Integration/Cash/Application/CashAiCategorizationTest.php` — OK, 25 тестов.
-- `pytest -m "not evals" tests/unit` (ai-service) — 194 passed, 1 skipped.
+- Stage 3: сайт шлёт историю контрагента, промпт v5 текущий (отдельный PR поверх первого).
 
 ### Review status
-- internal: Stage 1 и Stage 2 — итерация 1, open: none
-- external: не начато
+- internal: финальное в свежей сессии — BLOCKER 0, IMPORTANT 2 исправлены, open: none
+- external: Codex, 1 раунд — BLOCKER 0, IMPORTANT 4 (3 исправлены, 1 отклонена с причиной), open: none
 
 ### Exact next action
-- 3.1 — тесты `history` в запросе сайта (ветка `feat/cash-categorization-history` от этой).
-
-### Files to inspect first on resume
-- `site/src/Cash/Infrastructure/Query/CashCategorizationQuery.php` (`findExamplesFor`)
-- `site/tests/Integration/Cash/Application/CashAiCategorizationTest.php`
+- Владелец: «merge and deploy» первого PR → замер `evals-compare` на проде (три прогона, команды в
+  `handoff.md`) → второй PR, если v5 с историей не хуже v4.
 
 ### Локальное окружение
 - Тесты PHP: контейнер `asfccm-php` (БД `app_test_ccm` на `asfr-pg`, vendor из

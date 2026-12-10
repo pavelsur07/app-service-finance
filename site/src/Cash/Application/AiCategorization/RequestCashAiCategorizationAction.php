@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Application\AiCategorization;
 
 use App\Cash\Application\DTO\CashAiCategorizationRequestResult;
+use App\Cash\Application\DTO\CashCategorizationCategory;
 use App\Cash\Application\DTO\CashCategorizationOperation;
 use App\Cash\Application\Service\AiCategorization\CashCategorizationPayloadMapper;
 use App\Cash\Entity\Transaction\CashCategorizationTask;
@@ -40,11 +41,13 @@ final class RequestCashAiCategorizationAction
      * services/ai-service/tests/unit/test_symfony_prompt_version.py): «нет ответа» на прошлой версии
      * переспрашивается один раз.
      */
-    public const PROMPT_VERSION = 'categorize_transactions/v4';
+    public const PROMPT_VERSION = 'categorize_transactions/v5';
     /** Примеры разнесения компании на пачку (контракт — до 50): по три на операцию, за год. */
     private const EXAMPLES_PER_OPERATION = 3;
     private const EXAMPLES_PER_BATCH = 30;
     private const EXAMPLES_DAYS = 365;
+    /** История контрагента у операции (контракт — до 3 статей), за то же окно, что примеры. */
+    private const HISTORY_PER_OPERATION = 3;
     /** Лимиты контракта categorize_payload. */
     private const MAX_CATEGORIES = 1000;
     /** Наибольшее окно кандидатов (охват cron); окно компании — `lookbackDays` из лимитов ИИ. */
@@ -129,17 +132,15 @@ final class RequestCashAiCategorizationAction
 
         $requested = 0;
         $tasks = 0;
+        $categoryIds = array_map(static fn (CashCategorizationCategory $c): string => $c->id, $categories);
         foreach (array_chunk($operations, self::BATCH_SIZE) as $batch) {
             $key = 'cash-categorize:'.Uuid::uuid7()->toString();
             $taskId = $this->ai->taskIdFor($companyId, self::TASK_TYPE, $key);
-            $examples = $this->query->findExamplesFor(
-                $companyId,
-                array_map(static fn (CashCategorizationOperation $o): string => $o->id, $batch),
-                $now->modify(sprintf('-%d days', self::EXAMPLES_DAYS))->setTime(0, 0),
-                self::EXAMPLES_PER_OPERATION,
-                self::EXAMPLES_PER_BATCH,
-            );
-            $payload = $this->mapper->payload($categories, $batch, $examples);
+            $ids = array_map(static fn (CashCategorizationOperation $o): string => $o->id, $batch);
+            $since = $now->modify(sprintf('-%d days', self::EXAMPLES_DAYS))->setTime(0, 0);
+            $examples = $this->query->findExamplesFor($companyId, $ids, $since, self::EXAMPLES_PER_OPERATION, self::EXAMPLES_PER_BATCH);
+            $history = $this->query->findCounterpartyHistoryFor($companyId, $ids, $categoryIds, $since, self::HISTORY_PER_OPERATION);
+            $payload = $this->mapper->payload($categories, $batch, $examples, $history);
             $this->entityManager->wrapInTransaction(function () use ($batch, $companyId, $taskId, $key, $payload, $now): void {
                 $this->entityManager->persist(new CashCategorizationTask($taskId, $companyId, $key, $payload, $now));
                 foreach ($batch as $operation) {
