@@ -3,7 +3,7 @@
 from datetime import date
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MAX_OPERATIONS = 50
 MAX_CATEGORIES = 1000
@@ -50,6 +50,14 @@ class Operation(BaseModel):
     history: list[HistoryItem] | None = Field(
         default=None, min_length=1, max_length=MAX_HISTORY, exclude_if=lambda v: v is None
     )
+
+    @field_validator("history", mode="before")
+    @classmethod
+    def _history_is_a_list_when_given(cls, value: object) -> object:
+        # Схема контракта: поле либо отсутствует, либо массив. Умолчание валидатор не проходит.
+        if value is None:
+            raise ValueError("history must be a list when given")
+        return value
 
 
 class Example(BaseModel):

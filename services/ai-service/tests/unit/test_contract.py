@@ -80,6 +80,7 @@ def test_categorize_operation_history_is_optional_in_schema_and_model() -> None:
 @pytest.mark.parametrize(
     "history",
     [
+        None,
         [],
         [{"category_id": "0192f0a0-0000-7000-8000-00000000ca02", "count": 0, "last_date": "2026-09-01"}],
         [{"category_id": "0192f0a0-0000-7000-8000-00000000ca02", "count": 1, "last_date": "2026-09-01"}] * 4,
@@ -87,7 +88,7 @@ def test_categorize_operation_history_is_optional_in_schema_and_model() -> None:
         [{"category_id": "0192f0a0-0000-7000-8000-00000000ca02", "count": 1}],
     ],
 )
-def test_categorize_operation_history_rejected_by_schema_and_model(history: list[dict[str, object]]) -> None:
+def test_categorize_operation_history_rejected_by_schema_and_model(history: list[dict[str, object]] | None) -> None:
     payload = example("categorize_payload")
     payload["operations"][0]["history"] = history
     with pytest.raises(ValidationError):

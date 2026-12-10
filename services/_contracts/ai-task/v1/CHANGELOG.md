@@ -4,9 +4,13 @@
 
 `categorize_payload.operations[].history` — необязательная история контрагента: до 3 статей,
 в которые люди компании относили его в том же направлении (`category_id`, `count`,
-`last_date`), по убыванию `count`. `category_id` — из `categories`, иначе 422. Изменение
+`last_date`), по убыванию `count`. `category_id` — из `categories`; иначе, как и при любом
+несоответствии payload схеме задачи, задача завершается `failed` с `invalid_payload`. Изменение
 аддитивное: payload без поля валиден, producer без поля работает как раньше
 (`docs/tasks/cash-categorization-memory`).
+
+Описание `categorize_payload.examples` уточнено, форма не менялась: примером теперь может быть и
+подсказка ИИ, которую подтвердил человек (раньше — только человек или автоправило).
 
 ## v1.4.0 (2026-11-27)
 

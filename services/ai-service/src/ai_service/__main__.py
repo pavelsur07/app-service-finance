@@ -73,7 +73,11 @@ def main(argv: list[str] | None = None) -> int:
     comparer.add_argument(
         "--history", action="store_true", help="история контрагента у операций, как в проде (из других кейсов набора)"
     )
-    comparer.add_argument("--prompt", help="версия промпта задачи вместо текущей, например v5")
+    comparer.add_argument(
+        "--prompt",
+        choices=sorted(p.stem for p in (Path(categorize.__file__).parent / "prompts").glob("v*.md")),
+        help="версия промпта задачи вместо текущей",
+    )
     checker = commands.add_parser("gateway-check", help="проверки 2 и 4: /models через шлюз с токеном и без")
     checker.add_argument("--routes", type=Path, default=routes)
     pinger = commands.add_parser("llm-ping", help="проверка 3: короткий чат-запрос к каждому провайдеру маршрутов")

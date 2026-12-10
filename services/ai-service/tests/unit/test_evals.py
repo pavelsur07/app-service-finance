@@ -434,13 +434,16 @@ def test_counterparty_history_counts_other_labelled_cases_and_never_the_case_its
         _dated_case("a", "ООО Север", "rent", "2026-09-01"),
         _dated_case("b", "ООО Север", "rent", "2026-09-15"),
         _dated_case("c", "ООО Север", "storage", "2026-08-01"),
+        _dated_case("d", "ООО Север", "phone", "2026-08-20"),
         _dated_case("other-cp", "ООО Юг", "salary", "2026-09-20"),
         _dated_case("trap", "ООО Север", None, "2026-09-25"),
         _dated_case("inflow", "ООО Север", "sales", "2026-09-30", direction="inflow"),
     ]
 
+    # По убыванию числа, при равном числе свежее раньше — как в запросе сайта.
     assert compare.counterparty_history(asked, pool) == [
         {"category_id": "rent", "count": 2, "last_date": "2026-09-15"},
+        {"category_id": "phone", "count": 1, "last_date": "2026-08-20"},
         {"category_id": "storage", "count": 1, "last_date": "2026-08-01"},
     ]
     assert compare.counterparty_history(_dated_case("x", None, "rent", "2026-10-01"), pool) == []
@@ -458,8 +461,10 @@ def test_counterparty_history_keeps_the_three_most_frequent_categories() -> None
     assert [h["category_id"] for h in compare.counterparty_history(asked, pool)] == ["b", "c", "d"]
 
 
-def _spied_payloads(cases: list[dict[str, Any]], *, with_history: bool) -> list[dict[str, Any]]:
-    categories = [{"id": "rent", "path": "Расходы / Аренда", "direction": "outflow"}]
+def _spied_payloads(
+    cases: list[dict[str, Any]], category_ids: tuple[str, ...], *, with_history: bool
+) -> list[dict[str, Any]]:
+    categories = [{"id": c, "path": f"Расходы / {c}", "direction": "outflow"} for c in category_ids]
     seen: list[dict[str, Any]] = []
 
     class Spy(StubAdapter):
@@ -479,15 +484,25 @@ def _spied_payloads(cases: list[dict[str, Any]], *, with_history: bool) -> list[
     return seen
 
 
-def test_evaluate_with_history_sends_it_inside_operations_only_when_asked() -> None:
-    cases = [_dated_case(f"c{n}", "ООО Север", "rent", f"2026-09-0{n + 1}") for n in range(3)]
-    cases.append(_dated_case("alone", "ООО Юг", "rent", "2026-09-10"))
+def test_evaluate_with_history_sends_it_inside_operations_only_when_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(compare, "BATCH_SIZE", 2)
+    cases = [
+        _dated_case("c0", "ООО Север", "rent", "2026-09-01"),
+        _dated_case("c1", "ООО Север", "storage", "2026-09-02"),
+        _dated_case("c2", "ООО Север", "rent", "2026-09-03"),
+        _dated_case("alone", "ООО Юг", "rent", "2026-09-10"),
+    ]
+    categories = ("rent", "storage")
 
-    plain = _spied_payloads(cases, with_history=False)
-    assert all("history" not in op for op in plain[0]["operations"])
+    plain = _spied_payloads(cases, categories, with_history=False)
+    assert all("history" not in op for payload in plain for op in payload["operations"])
 
-    operations = {op["id"]: op for op in _spied_payloads(cases, with_history=True)[0]["operations"]}
-    assert operations["c0"]["history"] == [{"category_id": "rent", "count": 2, "last_date": "2026-09-03"}]
+    payloads = _spied_payloads(cases, categories, with_history=True)
+    operations = {op["id"]: op for payload in payloads for op in payload["operations"]}
+    # В проде операции одной пачки ещё не разнесены: история — только из кейсов вне пачки,
+    # иначе c0 увидел бы эталонную статью соседа c1, а c1 — статью c0.
+    assert operations["c0"]["history"] == [{"category_id": "rent", "count": 1, "last_date": "2026-09-03"}]
+    assert operations["c1"]["history"] == [{"category_id": "rent", "count": 1, "last_date": "2026-09-03"}]
     assert "history" not in operations["alone"]
 
 

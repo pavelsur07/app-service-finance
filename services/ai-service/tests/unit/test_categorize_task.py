@@ -161,7 +161,8 @@ def test_counterparty_history_reaches_the_model_unmasked_and_only_when_given() -
     assert '"history"' not in adapter.requests[0].user
 
     payload = example("categorize_payload")
-    payload["operations"][0]["history"] = [{"category_id": RENT, "count": 12, "last_date": "2026-09-01"}]
+    # Число, похожее на телефон: без count в mask_skip_keys оно стало бы токеном, а вход — невалидным.
+    payload["operations"][0]["history"] = [{"category_id": RENT, "count": 79161234567, "last_date": "2026-09-01"}]
     _, adapter = run(items((OP1, RENT, 0.9), (OP2, None, 0.0)), payload)
     expected = '"history": ' + json.dumps(payload["operations"][0]["history"])
     assert expected in adapter.requests[0].user

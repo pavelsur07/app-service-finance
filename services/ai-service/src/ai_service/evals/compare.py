@@ -13,10 +13,11 @@
 операции — до трёх других размеченных кейсов того же набора с тем же контрагентом или общими словами
 назначения. Сам кейс в примеры не попадает: ответ не подсказывается.
 
-С `with_history` операция получает историю контрагента (`history`), как в проде: статьи остальных
-размеченных кейсов набора с тем же контрагентом и направлением, до трёх по убыванию числа. Сам кейс в
-свою историю не входит. Набор собран по N последних операций на статью, поэтому история в нём чище
-боевой: замер показывает, умеет ли модель пользоваться историей, а не точность на проде.
+С `with_history` операция получает историю контрагента (`history`), как в проде: статьи размеченных
+кейсов набора вне её пачки с тем же контрагентом и направлением, до трёх по убыванию числа. Кейсы той же
+пачки в историю не входят: в проде они ещё не разнесены, а их статьи — ответы соседних операций. Набор
+собран по N последних операций на статью, поэтому история в нём чище боевой: замер показывает, умеет ли
+модель пользоваться историей, а не точность на проде.
 """
 
 import re
@@ -122,7 +123,10 @@ def evaluate(pipeline: Pipeline, eval_set: EvalSet, with_examples: bool = False,
     for chunk in _chunks(eval_set.cases, BATCH_SIZE):
         operations = [c["operation"] for c in chunk]
         if with_history:
-            operations = [_with_history(c, eval_set.cases) for c in chunk]
+            # В проде операции пачки ещё не разнесены: история — только из кейсов вне пачки.
+            in_chunk = {c["id"] for c in chunk}
+            outside = [c for c in eval_set.cases if c["id"] not in in_chunk]
+            operations = [_with_history(c, outside) for c in chunk]
         payload: dict[str, Any] = {"categories": eval_set.categories, "operations": operations}
         if with_examples:
             payload["examples"] = similar_examples(chunk, eval_set.cases)

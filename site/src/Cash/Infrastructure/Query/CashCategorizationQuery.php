@@ -70,7 +70,8 @@ final readonly class CashCategorizationQuery
 
     /**
      * Статью операции `tx` поставил человек: ручная разбивка (правка, принятая подсказка ИИ, исправление после ИИ
-     * или автоправила) либо вердикт проверки статей с той же статьёй. Нужен параметр :companyId.
+     * или автоправила) либо вердикт проверки статей с той же статьёй. Источник разбивки меняется только вместе со
+     * статьёй (`CashTransaction::replaceSplits`): правка суммы или описания ручной её не делает. Нужен :companyId.
      */
     private const HUMAN_DECISION = <<<'SQL'
         (EXISTS (SELECT 1 FROM cash_transaction_split human
