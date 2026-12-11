@@ -319,6 +319,8 @@ final readonly class CashCategoryReviewQuery
                 reasons: $reasons,
                 verdict: $verdict,
                 categoryChangedAt: null === $record['category_changed_at'] ? null : (string) $record['category_changed_at'],
+                aiCategoryId: null === $record['opinion_category_name'] ? null : (string) $record['opinion_category_id'],
+                usualCategoryId: $this->isTypical($record) ? (string) $record['usual_category_id'] : null,
             );
         }
 

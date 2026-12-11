@@ -35,6 +35,8 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[Route('/finance/cash-transactions/review', name: 'cash_category_review_index', methods: ['GET'])]
 final class CashCategoryReviewIndexController extends AbstractController
 {
+    /** Показать и решённые; по умолчанию — только нерешённые. */
+    public const SHOW_ALL = 'all';
     private const RECENT_REVIEWS = 5;
     private const PER_PAGE = 50;
     private const GROUPS = 20;
@@ -64,16 +66,32 @@ final class CashCategoryReviewIndexController extends AbstractController
         $rows = $closed ? [] : $this->query->rows($companyId, $month, $materiality);
         // Очередь раньше выборки: страницы режут готовый список.
         usort($rows, static fn (CashCategoryReviewRow $a, CashCategoryReviewRow $b): int => (CashCategoryReviewItemKind::QUEUE !== $a->kind) <=> (CashCategoryReviewItemKind::QUEUE !== $b->kind));
-        $pager = new Pagerfanta(new ArrayAdapter($rows));
+        $showAll = self::SHOW_ALL === $request->query->get('show');
+        $visible = $showAll ? $rows : array_values(array_filter($rows, static fn (CashCategoryReviewRow $row): bool => !$row->isDecided()));
+        $kindCounts = array_count_values(array_map(static fn (CashCategoryReviewRow $row): string => $row->kind->value, $visible));
+        $page = max(1, $request->query->getInt('page', 1));
+        // Одна строка — ответ экрану с JS после её решения (CashCategoryReviewBackParams).
+        $only = $request->query->get('row');
+        $pager = new Pagerfanta(new ArrayAdapter(null === $only ? $visible : array_values(array_filter($rows, static fn (CashCategoryReviewRow $row): bool => $row->transactionId === $only))));
         // После вердикта последняя страница может исчезнуть — показать предыдущую, а не 404.
-        $pager->setNormalizeOutOfRangePages(true)->setMaxPerPage(self::PER_PAGE)->setCurrentPage(max(1, $request->query->getInt('page', 1)));
+        $pager->setNormalizeOutOfRangePages(true)->setMaxPerPage(self::PER_PAGE)->setCurrentPage(null === $only ? $page : 1);
         $categories = $this->selectableCategories($this->categories->findTreeByCompany($company));
 
+        $pageRows = iterator_to_array($pager->getCurrentPageResults(), false);
+        $groups = array_slice(CashCategoryReviewGroup::fromRows($rows), 0, self::GROUPS);
+        $categoryOptions = $this->categoryOptions($categories);
+        $selectable = array_fill_keys(array_column(array_filter($categoryOptions, static fn (array $option): bool => !$option['disabled']), 'id'), true);
+
         return $this->render('cash/category_review/index.html.twig', [
-            'rows' => iterator_to_array($pager->getCurrentPageResults()),
+            'rows' => $pageRows,
+            'total' => count($rows),
+            'showAll' => $showAll,
+            'page' => null === $only ? $pager->getCurrentPage() : $page,
+            'suggestions' => array_map(static fn (CashCategoryReviewRow $row): array => $row->suggestions($selectable), $pageRows),
+            'groupSuggestions' => array_map(static fn (CashCategoryReviewGroup $group): array => $group->suggestions($selectable), $groups),
             'pager' => $pager,
-            'groups' => array_slice(CashCategoryReviewGroup::fromRows($rows), 0, self::GROUPS),
-            'kindCounts' => array_count_values(array_map(static fn (CashCategoryReviewRow $row): string => $row->kind->value, $rows)),
+            'groups' => $groups,
+            'kindCounts' => $kindCounts,
             'month' => $month,
             'months' => $months,
             'closed' => $closed,
@@ -85,7 +103,7 @@ final class CashCategoryReviewIndexController extends AbstractController
             'accuracy' => $this->query->accuracy($companyId, $now),
             'recentReviews' => $this->reviews->findRecent($companyId, self::RECENT_REVIEWS),
             'correctedAmounts' => $this->query->correctedAmounts($companyId),
-            'categoryOptions' => $this->categoryOptions($categories),
+            'categoryOptions' => $categoryOptions,
             // Дерево для виджета «Статья ДДС» (partials/_dds_tree_picker) — одно на все строки.
             'categoryTree' => $this->treeBuilder->build($categories),
             'reviewId' => Uuid::uuid7()->toString(),

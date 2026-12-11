@@ -7,9 +7,8 @@ namespace App\Cash\Application\Review;
 use App\Cash\Application\DTO\CashCategoryReviewGroup;
 use App\Cash\Application\DTO\CashCategoryReviewMonth;
 use App\Cash\Application\DTO\CashCategoryReviewRow;
-use App\Cash\Application\DTO\CashTransactionDTO;
 use App\Cash\Application\Service\CashSettlementSourceLifecycle;
-use App\Cash\Application\Transaction\UpdateCashTransactionAction;
+use App\Cash\Application\Service\Transaction\CashTransactionCategoryChanger;
 use App\Cash\Entity\Review\CashCategoryReviewItem;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\Review\CashCategoryReviewVerdict;
@@ -29,7 +28,7 @@ use Webmozart\Assert\Assert;
  * Вердикт проверяющего по одной операции или группе: «Верно» (`$categoryId` null или равен текущей статье)
  * или «Исправить». Группа решается целиком: одна изменившаяся операция — отказ по всем.
  *
- * Исправление идёт через `UpdateCashTransactionAction` — закрытый период, перевод, мультиразбивка
+ * Исправление идёт через `CashTransactionCategoryChanger` (обычная правка) — закрытый период, перевод, мультиразбивка
  * обрабатываются как в форме правки; его транзакция вложена в эту, статьи и вердикты коммитятся вместе.
  * Блокировки: проверка компании (advisory) → операции по возрастанию ID (`FOR UPDATE` до чтения) →
  * остатки по возрастанию ID счёта.
@@ -43,7 +42,7 @@ final class RecordCashCategoryReviewVerdictAction
         private readonly CashCategoryReviewItemRepository $items,
         private readonly CashTransactionRepository $transactions,
         private readonly CashflowCategoryRepository $categories,
-        private readonly UpdateCashTransactionAction $updateTransaction,
+        private readonly CashTransactionCategoryChanger $categoryChanger,
         private readonly CashSettlementSourceLifecycle $settlementLifecycle,
         private readonly ClockInterface $clock,
     ) {
@@ -94,7 +93,7 @@ final class RecordCashCategoryReviewVerdictAction
             uasort($byAccount, static fn (CashTransaction $a, CashTransaction $b): int => strcmp((string) $a->getMoneyAccount()->getId(), (string) $b->getMoneyAccount()->getId()));
             foreach ($byAccount as $transactionId => $tx) {
                 if (null !== $categoryId && $categoryId !== $rows[$transactionId]->categoryId) {
-                    $this->changeCategory($tx, $categoryId);
+                    $this->categoryChanger->change($tx, $categoryId);
                 }
             }
             // Время — после правок: их записи истории не должны оказаться «позже вердикта».
@@ -146,28 +145,5 @@ final class RecordCashCategoryReviewVerdictAction
             || !$category->getChildren()->isEmpty()) {
             throw CashCategoryReviewStateException::categoryUnavailable();
         }
-    }
-
-    private function changeCategory(CashTransaction $tx, string $categoryId): void
-    {
-        $dto = new CashTransactionDTO();
-        $dto->companyId = (string) $tx->getCompany()->getId();
-        $dto->moneyAccountId = (string) $tx->getMoneyAccount()->getId();
-        $dto->currency = $tx->getCurrency();
-        $dto->occurredAt = $tx->getOccurredAt();
-        $dto->amount = $tx->getAmount();
-        $dto->direction = $tx->getDirection();
-        $dto->description = $tx->getDescription();
-        $dto->counterpartyId = $tx->getCounterparty()?->getId();
-        $dto->projectDirectionId = $tx->getProjectDirection()?->getId();
-        $dto->responsibilityCenterId = $tx->getResponsibilityCenterId();
-        $dto->cashflowCategoryId = $categoryId;
-
-        // Проверка меняет только статью: НДС операции (в т. ч. ручной или из выписки) не пересчитывается.
-        $vatRate = $tx->getVatRatePercent();
-        $vatAmount = $tx->getVatAmount();
-        ($this->updateTransaction)($tx, $dto);
-        $tx->setVatRatePercent($vatRate);
-        $tx->setVatAmount($vatAmount);
     }
 }

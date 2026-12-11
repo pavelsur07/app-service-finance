@@ -3406,6 +3406,12 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
   `UpdateCashTransactionAction` (закрытый период, перевод, мультиразбивка — его ошибки), статьи и
   вердикты коммитятся одной транзакцией. Группа (`CashCategoryReviewGroup::fromRows`) — нерешённые
   строки одного контрагента, статьи, направления и валюты.
+  `UndoCashCategoryReviewVerdictAction(companyId, transactionId, seenVersion, month)` — отмена решения незакрытого
+  месяца: «исправлено» возвращает статью «было» (запись решения остаётся недействующей и хранит снимок первого
+  решения), «верно» удаляет запись; блокировки и сверка версии — те же, коммитит сам.
+  Экран: по умолчанию нерешённые, `?show=all` — все; решения уходят без перезагрузки
+  (`assets/pages/cash_category_review.js`, `partial=1` → `?row=ID` — страница с одной строкой), без JS — обычный POST.
+  Подсказки в один клик — `CashCategoryReviewRow::suggestions()` (ИИ и обычная статья контрагента).
   `CloseCashCategoryReviewAction(companyId, reviewId, month, userId)` — ключ повтора `reviewId` из формы
   (повтор возвращает закрытую); без вердикта у строки очереди или выборки →
   `CashCategoryReviewStateException`; к проверке привязываются вердикты её строк, остальные открытые
@@ -6374,6 +6380,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.294 | 2026-12-11 | Cash: проверка статей ДДС — колонка «Решение»: подсказки в один клик, отмена решения `UndoCashCategoryReviewVerdictAction`, без перезагрузки, фильтр «Нерешённые / Все»; смена статьи вынесена в `CashTransactionCategoryChanger` |
 | 2.293 | 2026-12-11 | Cash: ИИ-перепроверка статей месяца — `CashCategoryAiCheck` (`Version20261211130000`), `RequestCashCategoryAiCheckMessage`, `CashCategoryAiCheckGate`, `CashCategoryAiCheckResultConsumer` (`docs/tasks/cash-category-monthly-review`, Stage 3) |
 | 2.292 | 2026-12-11 | Cash: проверка статей ДДС — за календарный месяц (`CashCategoryReviewMonth`), вердикт на группу (`CashCategoryReviewGroup`), страницы по 50, `monthTotals()`, `correctedAmounts()`, баннер `overdueMonth()` вместо недельного (`docs/tasks/cash-category-monthly-review`, Stage 2) |
 | 2.291 | 2026-12-11 | Billing: функции тарифов — `TariffFeature`, `billing_tariffs.features` (`Version20261211120000`), страница `/admin/billing/tariffs`, `BillingFacadeInterface::hasFeature()` (`docs/tasks/cash-category-monthly-review`, Stage 1) |

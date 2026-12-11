@@ -6,8 +6,9 @@
 {% block content %}
 {# Вёрстка по образцу «Операций ДДС» (transaction/index.html.twig): vf-ops-head, карточка cashflow-ops, vf-ops-bar, vf-ops-table. #}
 {% set token = csrf_token('cash_category_review') %}
-{% set total = pager.nbResults %}
-{% set verdictUrl = path('cash_category_review_verdict', {month: month.key, page: pager.currentPage}) %}
+{% set backParams = {month: month.key, page: page}|merge(showAll ? {show: 'all'} : {}) %}
+{% set verdictUrl = path('cash_category_review_verdict', backParams) %}
+{% set undoUrl = path('cash_category_review_undo', backParams) %}
 {% set canWrite = is_granted('module.finance.write') %}
 <div class="vf-ops-head">
     <div class="vf-ops-head__title">
@@ -23,20 +24,20 @@
     </div>
 </div>
 
-<div class="card cashflow-ops vf-ops vf-category-review mb-4">
+<div class="card cashflow-ops vf-ops vf-category-review mb-4" data-show="{{ showAll ? 'all' : 'pending' }}">
     <div class="card-header">
         {% include 'transaction/_tabs.html.twig' with {active: 'review'} only %}
     </div>
 
     <details class="vf-review-howto">
-        <summary>Как проверять: статья верна — «Верно», неверна — выберите правильную в колонке «Статья», затем «Закрыть проверку». <span class="vf-review-howto__more">Подробнее</span></summary>
+        <summary>Как проверять: статья верна — «Верно», неверна — нажмите подсказку или «Другая статья», затем «Закрыть проверку». <span class="vf-review-howto__more">Подробнее</span></summary>
         <ol>
             <li>Пройдите по каждой строке: посмотрите контрагента, назначение платежа и статью ДДС.</li>
-            <li>Статья подходит — «Верно». Не подходит — нажмите на статью и выберите правильную (поиск по названию): исправление сохранится сразу.</li>
+            <li>Статья подходит — «Верно». Не подходит — нажмите подсказку (её дал ИИ, или это обычная статья контрагента) либо «Другая статья»: исправление сохранится сразу. Ошиблись — «Отменить».</li>
             <li>Похожие операции собраны в «Группы»: один вердикт — сразу на все.</li>
-            <li>Когда у всех строк есть вердикт, нажмите «Закрыть проверку». Следующая — через месяц.</li>
+            <li>Когда решены все строки, нажмите «Закрыть проверку». Следующая — через месяц.</li>
         </ol>
-        <p>«Требуют проверки» — операции с признаком возможной ошибки (колонка «Причина»). «Случайная выборка» — контроль операций, которые выглядят нормально: по ней считается точность правил, ИИ и ручного разнесения.</p>
+        <p>«Требуют проверки» — операции с признаком возможной ошибки (метка под контрагентом). «Случайная выборка» — контроль операций, которые выглядят нормально: по ней считается точность правил, ИИ и ручного разнесения.</p>
     </details>
 
     <div class="vf-ops-bar vf-review-bar" role="status">
@@ -47,6 +48,7 @@
                     <option value="{{ choice.key }}"{% if choice.key == month.key %} selected{% endif %}>{{ choice.label|capitalize }}</option>
                 {% endfor %}
             </select>
+            {% if showAll %}<input type="hidden" name="show" value="all">{% endif %}
             <noscript><button type="submit" class="btn btn-sm">Показать</button></noscript>
         </form>
         <span class="vf-review-threshold">Порог:
@@ -76,9 +78,15 @@
                 </div>
             </div>
         {% endif %}
+        {% if not closed %}
+            <div class="vf-seg vf-review-show" role="group" aria-label="Какие операции показать">
+                <a href="{{ path('cash_category_review_index', {month: month.key}) }}"{% if not showAll %} class="active" aria-current="true"{% endif %}>Нерешённые</a>
+                <a href="{{ path('cash_category_review_index', {month: month.key, show: 'all'}) }}"{% if showAll %} class="active" aria-current="true"{% endif %}>Все</a>
+            </div>
+        {% endif %}
         <span class="vf-review-bar__end vf-review-progress">Решено <strong>{{ decidedCount }}</strong> из {{ total }}</span>
         {% if canWrite and not closed %}
-            <form method="post" action="{{ path('cash_category_review_close') }}" title="{{ decidedCount < total ? 'Закрыть можно, когда у каждой операции есть вердикт' : '' }}">
+            <form method="post" action="{{ path('cash_category_review_close') }}" title="{{ decidedCount < total ? 'Закрыть можно, когда решены все операции' : '' }}">
                 <input type="hidden" name="_token" value="{{ token }}">
                 <input type="hidden" name="reviewId" value="{{ reviewId }}">
                 <input type="hidden" name="month" value="{{ month.key }}">
@@ -101,25 +109,26 @@
 
     <script type="application/json" id="review-category-tree">{{ categoryTree|json_encode(constant('JSON_UNESCAPED_UNICODE') b-or constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP'))|raw }}</script>
 
+    {# Обёртка есть и без групп: после решения без перезагрузки её содержимое заменяется целиком. #}
+    <div data-review-groups>
     {% if groups is not empty and canWrite %}
         <details class="vf-review-groups" open>
-            <summary>Группы — один вердикт на все операции контрагента с одной статьёй</summary>
+            <summary>Группы — одно решение на все операции контрагента с одной статьёй</summary>
             <div class="table-responsive">
                 <table class="table card-table table-vcenter vf-ops-table vf-review-table">
                     <colgroup>
                         <col>
                         <col class="vf-review-col-amount">
-                        <col class="vf-review-col-category">
-                        <col class="vf-review-col-verdict">
+                        <col class="vf-review-col-decision">
                     </colgroup>
                     <thead>
-                        <tr><th>Контрагент</th><th class="text-end">Сумма</th><th>Статья</th><th>Вердикт</th></tr>
+                        <tr><th>Контрагент</th><th class="text-end">Сумма</th><th>Решение</th></tr>
                     </thead>
                     <tbody>
                     {% for group in groups %}
                         {% set row = group.first %}
                         <tr class="vf-review-groups__row">
-                            <td>
+                            <td class="vf-review-cell-main">
                                 <div class="vf-ops-strong vf-review-clip" title="{{ row.counterpartyName }}">{{ row.counterpartyName }}</div>
                                 <details class="vf-ops-sub">
                                     <summary>Операций: {{ group.count }}{% if group.count > group.rows|length %}, за раз — {{ group.rows|length }}{% endif %}</summary>
@@ -128,17 +137,12 @@
                                     {% endfor %}
                                 </details>
                                 {% for reason in group.reasons %}
-                                    <span class="badge bg-orange-lt" data-reason="{{ reason.value }}">{{ reason.label }}</span>
+                                    <span class="badge bg-orange-lt vf-review-reason" data-reason="{{ reason.value }}">{{ reason.label }}</span>
                                 {% endfor %}
                             </td>
                             <td class="text-end vf-ops-amount">{{ group.amount|vf_amount(2, group.inflow ? 'income' : null, signed: true, currency: row.currency == 'RUB' ? '₽' : row.currency, negate: not group.inflow) }}</td>
-                            <td>{{ include('cash/category_review/_verdict_form.html.twig', {mode: 'correct', action: verdictUrl, token: token, seen: group.seen, category_id: row.categoryId, category_name: row.categoryName, options: categoryOptions}, with_context=false) }}</td>
                             <td class="vf-review-verdict">
-                                {% if row.source.value == 'none' %}
-                                    <span class="vf-ops-sub">Выберите статью</span>
-                                {% else %}
-                                    {{ include('cash/category_review/_verdict_form.html.twig', {mode: 'confirm', action: verdictUrl, token: token, seen: group.seen}, with_context=false) }}
-                                {% endif %}
+                                {{ include('cash/category_review/_decision.html.twig', {row: row, seen: group.seen, suggestions: groupSuggestions[loop.index0], options: categoryOptions, action: verdictUrl, token: token, canWrite: true, currentUserId: null}, with_context=false) }}
                             </td>
                         </tr>
                     {% endfor %}
@@ -147,6 +151,7 @@
             </div>
         </details>
     {% endif %}
+    </div>
 
     <div class="table-responsive">
         <table class="table card-table table-vcenter vf-ops-table vf-review-table">
@@ -154,9 +159,7 @@
                 <col class="vf-review-col-date">
                 <col class="vf-review-col-amount">
                 <col>
-                <col class="vf-review-col-category">
-                <col class="vf-review-col-reason">
-                <col class="vf-review-col-verdict">
+                <col class="vf-review-col-decision">
             </colgroup>
             <thead class="sticky-top">
                 <tr>
@@ -164,9 +167,7 @@
                     {% set amountsInRub = rows|filter(r => r.currency != 'RUB')|length == 0 %}
                     <th class="text-end">Сумма{% if amountsInRub %}, ₽{% endif %}</th>
                     <th>Контрагент</th>
-                    <th>Статья</th>
-                    <th>Причина</th>
-                    <th>Вердикт</th>
+                    <th>Решение</th>
                 </tr>
             </thead>
             <tbody>
@@ -174,50 +175,30 @@
             {% set groupRows = rows|filter(r => r.kind.value == group.kind) %}
             {% if groupRows is not empty %}
                 <tr class="vf-review-group" data-kind="{{ group.kind }}">
-                    <td colspan="6">{{ group.title }} — {{ kindCounts[group.kind] }}</td>
+                    <td colspan="4">{{ group.title }} — {{ kindCounts[group.kind] ?? 0 }}</td>
                 </tr>
             {% endif %}
-            {% for row in groupRows %}
+            {% for index, row in groupRows %}
                 {% set inflow = row.direction.value == 'INFLOW' %}
+                {% set seen = {(row.transactionId): row.categoryVersion} %}
                 <tr id="tx-{{ row.transactionId }}" class="vf-review-row{{ row.verdict ? ' vf-review-row--decided' : '' }}" data-kind="{{ row.kind.value }}">
                     <td><a class="vf-ops-date" href="{{ path('cash_transaction_show', {id: row.transactionId}) }}">{{ row.occurredAt|date('d.m.Y') }}</a></td>
                     <td class="text-end vf-ops-amount">{{ row.amount|vf_amount(2, inflow ? 'income' : null, signed: true, currency: amountsInRub or row.currency != 'RUB' ? row.currency : '₽', negate: not inflow) }}</td>
-                    <td>
+                    <td class="vf-review-cell-main">
                         <div class="vf-ops-strong vf-review-clip" title="{{ row.counterpartyName }}">{{ row.counterpartyName ?? '—' }}</div>
                         {% if row.description %}<div class="vf-ops-sub vf-review-clip" title="{{ row.description }}">{{ row.description }}</div>{% endif %}
-                    </td>
-                    <td>
-                        {% if canWrite and not row.multiSplit %}
-                            {# Выбор другой статьи сразу записывает вердикт «Исправить» (autosubmit); без JS — кнопкой. #}
-                            {{ include('cash/category_review/_verdict_form.html.twig', {mode: 'correct', autosubmit: true, action: verdictUrl, token: token, seen: {(row.transactionId): row.categoryVersion}, category_id: row.categoryId, category_name: row.categoryName, options: categoryOptions}, with_context=false) }}
-                        {% elseif row.categoryName %}
-                            <div class="vf-ops-strong vf-review-clip" title="{{ row.categoryName }}">{{ row.categoryName }}{% if row.multiSplit %} <span class="badge bg-secondary-lt">разбивка</span>{% endif %}</div>
-                        {% else %}
-                            <span class="vf-ops-badge-warn">Без статьи</span>
-                        {% endif %}
-                        <div class="vf-ops-sub vf-review-clip">
-                            {{ row.source.label }}
-                            {% if row.multiSplit and canWrite %} · <a href="{{ path('cash_transaction_splits', {id: row.transactionId}) }}">изменить разбивку</a>{% endif %}
-                            {% if currentUserId is not null and row.isSelfCheckFor(currentUserId) %}<span class="badge bg-yellow-lt vf-review-self" title="Статью последним ставили вы">ставили вы</span>{% endif %}
-                        </div>
-                        {% if row.aiCategoryName %}
-                            <div class="vf-review-clip"><span class="badge bg-azure-lt" title="Подсказка ИИ">ИИ: {{ row.aiCategoryName }}{% if row.aiConfidencePercent is not null %} · {{ row.aiConfidencePercent }}%{% endif %}</span></div>
-                        {% endif %}
-                        {% if row.usualCategoryName %}
-                            <div class="vf-ops-sub vf-review-clip" title="Обычно у контрагента: {{ row.usualCategoryName }}">Обычно у контрагента: {{ row.usualCategoryName }}</div>
-                        {% endif %}
-                    </td>
-                    <td>
                         {% for reason in row.reasons %}
                             <span class="badge bg-orange-lt vf-review-reason" data-reason="{{ reason.value }}">{{ reason.label }}</span>
-                        {% else %}
-                            <span class="badge bg-secondary-lt">Случайная выборка</span>
                         {% endfor %}
                     </td>
                     <td class="vf-review-verdict">
                         {% if row.verdict %}
                             <div class="vf-review-decided">
                                 <span class="badge {{ row.verdict.value == 'corrected' ? 'bg-blue-lt' : 'bg-green-lt' }}">{{ row.verdict.value == 'corrected' ? 'Исправлено' : 'Верно' }}</span>
+                                <span class="vf-review-clip" title="{{ row.categoryName }}">{{ row.categoryName }}</span>
+                                {% if canWrite %}
+                                    {{ include('cash/category_review/_verdict_form.html.twig', {mode: 'undo', action: undoUrl, token: token, seen: seen}, with_context=false) }}
+                                {% endif %}
                                 <div class="dropdown">
                                     <button type="button" class="btn btn-sm btn-ghost-secondary btn-icon vf-review-menu" data-bs-toggle="dropdown" aria-haspopup="menu" aria-expanded="false" aria-label="Действия">
                                         <i class="ti ti-dots" aria-hidden="true"></i>
@@ -230,21 +211,17 @@
                                     </div>
                                 </div>
                             </div>
-                        {% elseif not canWrite %}
-                            <span class="vf-ops-sub">Не проверено</span>
-                        {% elseif row.source.value == 'none' %}
-                            {# «Верно» для операции без статьи нет: её нужно разнести. #}
-                            <span class="vf-ops-sub">Выберите статью</span>
                         {% else %}
-                            {{ include('cash/category_review/_verdict_form.html.twig', {mode: 'confirm', action: verdictUrl, token: token, seen: {(row.transactionId): row.categoryVersion}}, with_context=false) }}
+                            {{ include('cash/category_review/_decision.html.twig', {row: row, seen: seen, suggestions: suggestions[index], options: categoryOptions, action: verdictUrl, token: token, canWrite: canWrite, currentUserId: currentUserId}, with_context=false) }}
                         {% endif %}
                     </td>
                 </tr>
             {% endfor %}
             {% endfor %}
             {% if rows is empty %}
+                {% set allDecided = not closed and total > 0 %}
                 <tr>
-                    <td colspan="6" class="vf-ops-empty vf-review-empty"><div class="vf-ops-empty__title">{{ closed ? month.label|capitalize ~ ' проверен' : 'Проверять нечего' }}</div><div class="vf-ops-empty__hint">{{ closed ? 'Изменения после закрытия попадут в следующую проверку.' : 'За месяц нет операций для проверки.' }}</div></td>
+                    <td colspan="4" class="vf-ops-empty vf-review-empty"><div class="vf-ops-empty__title">{{ closed ? month.label|capitalize ~ ' проверен' : (allDecided ? 'Всё решено' : 'Проверять нечего') }}</div><div class="vf-ops-empty__hint">{{ closed ? 'Изменения после закрытия попадут в следующую проверку.' : (allDecided ? 'Осталось нажать «Закрыть проверку».' : 'За месяц нет операций для проверки.') }}</div></td>
                 </tr>
             {% endif %}
             </tbody>

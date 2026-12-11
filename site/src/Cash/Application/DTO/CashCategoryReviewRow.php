@@ -42,6 +42,8 @@ final readonly class CashCategoryReviewRow
         public ?CashCategoryReviewVerdict $verdict,
         /** Время последней записи истории статьи или разбивки (с микросекундами). */
         public ?string $categoryChangedAt = null,
+        public ?string $aiCategoryId = null,
+        public ?string $usualCategoryId = null,
     ) {
     }
 
@@ -57,6 +59,39 @@ final readonly class CashCategoryReviewRow
     public function isDecided(): bool
     {
         return null !== $this->verdict;
+    }
+
+    /** ИИ назвал ту же статью. */
+    public function aiAgrees(): bool
+    {
+        return null !== $this->aiCategoryId && $this->aiCategoryId === $this->categoryId;
+    }
+
+    /**
+     * Статьи «в один клик»: от ИИ и обычная у контрагента, кроме текущей и недоступных.
+     *
+     * @param array<string, true> $selectable ID статей, которые можно выбрать
+     *
+     * @return list<CashCategoryReviewSuggestion>
+     */
+    public function suggestions(array $selectable): array
+    {
+        $suggestions = [];
+        foreach (array_unique(array_filter([$this->aiCategoryId, $this->usualCategoryId])) as $id) {
+            if ($this->multiSplit || $id === $this->categoryId || !isset($selectable[$id])) {
+                continue;
+            }
+            $fromAi = $id === $this->aiCategoryId;
+            $suggestions[] = new CashCategoryReviewSuggestion(
+                $id,
+                (string) ($fromAi ? $this->aiCategoryName : $this->usualCategoryName),
+                $fromAi,
+                $id === $this->usualCategoryId,
+                $fromAi ? $this->aiConfidencePercent : null,
+            );
+        }
+
+        return $suggestions;
     }
 
     public function isSelfCheckFor(string $userId): bool

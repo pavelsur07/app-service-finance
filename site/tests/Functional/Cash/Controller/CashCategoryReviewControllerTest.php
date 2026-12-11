@@ -56,28 +56,30 @@ final class CashCategoryReviewControllerTest extends WebTestCaseBase
         $client->submit($crawler->filter('#tx-'.$mismatchId.' .vf-review-confirm')->form());
         self::assertResponseRedirects();
         $crawler = $client->request('GET', '/finance/cash-transactions/review');
+        // По умолчанию — только нерешённые.
+        self::assertCount(0, $crawler->filter('#tx-'.$mismatchId));
         $client->submit($crawler->filter('#tx-'.$uncategorizedId.' .vf-review-correct')->form(['categoryId' => $rent]));
         self::assertResponseRedirects();
 
         $this->em()->clear();
         self::assertSame($rent, $this->em()->find(CashTransaction::class, $uncategorizedId)?->getCashflowCategory()?->getId());
         $crawler = $client->request('GET', '/finance/cash-transactions/review');
+        self::assertCount(0, $crawler->filter('.vf-review-row'));
+        self::assertStringContainsString('Всё решено', $crawler->filter('.vf-review-empty')->text());
+        self::assertNull($crawler->filter('.vf-review-close')->attr('disabled'));
+        $crawler = $client->request('GET', '/finance/cash-transactions/review?show=all');
+        self::assertSame('Все', trim($crawler->filter('.vf-review-show .active')->text()));
         self::assertStringContainsString('2 из 2', $crawler->filter('.vf-review-progress')->text());
         self::assertCount(1, $crawler->filter('#tx-'.$uncategorizedId.' a[href*="fromTransaction='.$uncategorizedId.'"]'));
         // Решённая строка: метка и меню вместо кнопок, дерево статей одно на страницу.
         self::assertCount(0, $crawler->filter('#tx-'.$uncategorizedId.' .vf-review-confirm'));
         self::assertCount(1, $crawler->filter('#tx-'.$uncategorizedId.'.vf-review-row--decided'));
         self::assertCount(1, $crawler->filter('script#review-category-tree'));
-        self::assertCount(2, $crawler->filter('.vf-review-correct [data-tree-source="#review-category-tree"]'));
         // Регрессия ревью: «Верно» по исправленной строке очереди давало 500.
-        $correct = $crawler->filter('#tx-'.$uncategorizedId.' .vf-review-correct')->form();
-        $values = $correct->getValues();
-        $client->request('POST', $correct->getUri(), [
-            '_token' => $values['_token'],
-            'seen' => [$uncategorizedId => $values['seen['.$uncategorizedId.']']],
-        ]);
+        $values = $crawler->filter('#tx-'.$uncategorizedId.' .vf-review-undo')->form()->getPhpValues();
+        $client->request('POST', '/finance/cash-transactions/review/verdict?month='.$this->month().'&show=all', ['_token' => $values['_token'], 'seen' => $values['seen']]);
         self::assertResponseRedirects();
-        $crawler = $client->request('GET', '/finance/cash-transactions/review');
+        $crawler = $client->followRedirect();
         self::assertSame('Исправлено', trim($crawler->filter('#tx-'.$uncategorizedId.' .vf-review-verdict .badge')->text()));
         self::assertNull($crawler->filter('.vf-review-close')->attr('disabled'));
 
@@ -250,10 +252,94 @@ final class CashCategoryReviewControllerTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertCount(1, $crawler->filter('#tx-'.$mismatch));
         self::assertCount(0, $crawler->filter('.vf-review-ai, .vf-review-close, .vf-review-groups'));
-        foreach (['ai-check', 'verdict', 'close'] as $command) {
+        foreach (['ai-check', 'verdict', 'undo', 'close'] as $command) {
             $client->request('POST', '/finance/cash-transactions/review/'.$command);
             self::assertResponseStatusCodeSame(403);
         }
+    }
+
+    public function testSuggestionIsAppliedAndUndone(): void
+    {
+        [$client, $company, $rent, $revenue, $mismatchId] = $this->prepare(8411);
+        $this->aiSuggestion($company, $mismatchId, $rent);
+
+        $crawler = $client->request('GET', '/finance/cash-transactions/review');
+        $button = $crawler->filter('#tx-'.$mismatchId.' .vf-review-suggest button[name="categoryId"][value="'.$rent.'"]');
+        self::assertStringContainsString('Аренда', $button->text());
+        self::assertStringContainsString('ИИ 92%', $button->text());
+        $client->submit($button->form());
+        self::assertResponseRedirects();
+        $this->em()->clear();
+        self::assertSame($rent, $this->em()->find(CashTransaction::class, $mismatchId)?->getCashflowCategory()?->getId());
+
+        $crawler = $client->request('GET', '/finance/cash-transactions/review?show=all');
+        $client->submit($crawler->filter('#tx-'.$mismatchId.' .vf-review-undo')->form());
+        self::assertResponseRedirects();
+        $crawler = $client->followRedirect();
+        self::assertStringContainsString('Решение отменено', $crawler->text());
+        self::assertSame('Все', trim($crawler->filter('.vf-review-show .active')->text()));
+        self::assertCount(0, $crawler->filter('#tx-'.$mismatchId.'.vf-review-row--decided'));
+        $this->em()->clear();
+        self::assertSame($revenue, $this->em()->find(CashTransaction::class, $mismatchId)?->getCashflowCategory()?->getId());
+    }
+
+    public function testPartialVerdictReturnsOnlyTheDecidedRow(): void
+    {
+        [$client, , , , $mismatchId, $uncategorizedId] = $this->prepare(8412);
+        $crawler = $client->request('GET', '/finance/cash-transactions/review');
+        $form = $crawler->filter('#tx-'.$mismatchId.' .vf-review-confirm')->form();
+
+        $client->request('POST', $form->getUri(), [...$form->getPhpValues(), 'partial' => '1']);
+        self::assertResponseRedirects();
+        $crawler = $client->followRedirect();
+
+        self::assertCount(1, $crawler->filter('.vf-review-row'));
+        self::assertCount(1, $crawler->filter('#tx-'.$mismatchId.'.vf-review-row--decided'));
+        self::assertCount(0, $crawler->filter('#tx-'.$uncategorizedId));
+        self::assertStringContainsString('1 из 2', $crawler->filter('.vf-review-progress')->text());
+    }
+
+    public function testUndoChecksTokenOwnerAndForm(): void
+    {
+        [$client, , , , $mismatchId] = $this->prepare(8413);
+        $crawler = $client->request('GET', '/finance/cash-transactions/review');
+        $client->submit($crawler->filter('#tx-'.$mismatchId.' .vf-review-confirm')->form());
+        $crawler = $client->request('GET', '/finance/cash-transactions/review?show=all');
+        $form = $crawler->filter('#tx-'.$mismatchId.' .vf-review-undo')->form();
+        $values = $form->getPhpValues();
+
+        $client->request('POST', $form->getUri(), [...$values, '_token' => 'wrong']);
+        self::assertResponseRedirects();
+        $client->request('POST', $form->getUri(), [...$values, 'seen' => 'нет']);
+        self::assertResponseRedirects();
+        self::assertStringContainsString('Форма устарела', $client->followRedirect()->text());
+        self::assertSame(1, (int) $this->em()->getConnection()->fetchOne('SELECT count(*) FROM cash_category_review_item'));
+
+        $client->restart();
+        $user = UserBuilder::aUser()->withIndex(8414)->build();
+        $company = CompanyBuilder::aCompany()->withIndex(8414)->withOwner($user)->build();
+        $this->em()->persist($user);
+        $this->em()->persist($company);
+        $this->em()->flush();
+        $this->login($client, $user, (string) $company->getId());
+        $client->request('POST', $form->getUri(), [...$values, '_token' => $this->csrfToken($client, 'cash_category_review')]);
+        self::assertResponseStatusCodeSame(404);
+        self::assertSame(1, (int) $this->em()->getConnection()->fetchOne('SELECT count(*) FROM cash_category_review_item'));
+    }
+
+    private function aiSuggestion(Company $company, string $transactionId, string $categoryId): void
+    {
+        $this->em()->getConnection()->insert('cash_category_suggestion', [
+            'id' => Uuid::uuid7()->toString(),
+            'company_id' => (string) $company->getId(),
+            'transaction_id' => $transactionId,
+            'task_id' => Uuid::uuid4()->toString(),
+            'status' => 'suggested',
+            'category_id' => $categoryId,
+            'confidence' => '0.9200',
+            'verdict' => 'accepted',
+            'requested_at' => (new \DateTimeImmutable('-1 day'))->format('Y-m-d H:i:s'),
+        ]);
     }
 
     /** @return list<RequestCashCategoryAiCheckMessage> */
