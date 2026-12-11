@@ -21,7 +21,7 @@ final class CashCategoryReviewStateException extends \DomainException
 
     public static function categoryChanged(): self
     {
-        return new self('Статья операции изменилась, пока открыт экран. Обновите страницу и проверьте снова.');
+        return new self('Операция изменилась, пока открыт экран. Обновите страницу и проверьте снова.');
     }
 
     public static function categoryRequired(): self
@@ -32,6 +32,11 @@ final class CashCategoryReviewStateException extends \DomainException
     public static function categoryUnavailable(): self
     {
         return new self('Эту статью выбрать нельзя: нужна действующая статья без вложенных, не системная.');
+    }
+
+    public static function aiCheckPending(): self
+    {
+        return new self('ИИ ещё перепроверяет операции. Закройте проверку, когда придёт ответ, — обычно в течение часа.');
     }
 
     public static function monthClosed(): self

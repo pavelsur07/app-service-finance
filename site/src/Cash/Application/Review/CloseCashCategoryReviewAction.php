@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Application\Review;
 
 use App\Cash\Application\DTO\CashCategoryReviewMonth;
+use App\Cash\Application\Service\AiCategorization\CashCategoryAiCheckGate;
 use App\Cash\Entity\Review\CashCategoryReview;
 use App\Cash\Entity\Review\CashCategoryReviewItem;
 use App\Cash\Enum\Review\CashCategoryReviewVerdict;
@@ -30,6 +31,7 @@ final class CloseCashCategoryReviewAction
         private readonly CashCategoryReviewQuery $query,
         private readonly CashCategoryReviewRepository $reviews,
         private readonly CashCategoryReviewItemRepository $items,
+        private readonly CashCategoryAiCheckGate $aiCheckGate,
         private readonly ClockInterface $clock,
     ) {
     }
@@ -62,6 +64,10 @@ final class CloseCashCategoryReviewAction
             $now = $this->clock->now();
             if ($this->query->isClosed($companyId, $month)) {
                 throw CashCategoryReviewStateException::monthClosed();
+            }
+            // Ответ, пришедший после закрытия, никто бы не увидел.
+            if ($this->aiCheckGate->isWaiting($companyId)) {
+                throw CashCategoryReviewStateException::aiCheckPending();
             }
             $materiality = $this->query->materiality($companyId, $now);
             $undecided = 0;

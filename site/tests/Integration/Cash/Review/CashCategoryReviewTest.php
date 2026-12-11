@@ -621,6 +621,32 @@ final class CashCategoryReviewTest extends IntegrationTestCase
         self::assertSame($this->revenue->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$first]));
     }
 
+    /** Контрагента или сумму сменили, пока экран открыт: вердикт по группе прежнего контрагента — отказ целиком. */
+    #[DataProvider('seenDetails')]
+    public function testVerdictIsRefusedWhenShownDetailsChanged(string $column): void
+    {
+        $landlord = $this->counterparty('Арендодатель');
+        $ids = [$this->tx($this->revenue, counterparty: $landlord), $this->tx($this->revenue, counterparty: $landlord)];
+        $seen = CashCategoryReviewGroup::fromRows(array_values($this->rowsById()))[0]->seen();
+        $value = 'amount' === $column ? '777.00' : $this->counterparty('Другой')->getId();
+        $this->connection->executeStatement("UPDATE cash_transaction SET {$column} = ? WHERE id = ?", [$value, $ids[1]]);
+        $this->em->clear();
+
+        try {
+            $this->verdicts($seen, (string) $this->rent->getId());
+            self::fail('Операция изменилась с показа экрана.');
+        } catch (CashCategoryReviewStateException) {
+        }
+        self::assertSame(0, $this->rowCount('cash_category_review_item'));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function seenDetails(): iterable
+    {
+        yield 'контрагент' => ['counterparty_id'];
+        yield 'сумма' => ['amount'];
+    }
+
     public function testGroupWithForeignOperationChangesNothing(): void
     {
         $own = $this->tx($this->revenue);

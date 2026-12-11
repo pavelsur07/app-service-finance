@@ -34,9 +34,15 @@ final readonly class CashCategoryAiCheckGate
             !$this->ai->isEnabledForCompany($companyId) => 'ИИ для компании не подключён.',
             $this->ai->budgetFor($companyId)->exceeded() => 'Месячный лимит ИИ исчерпан.',
             // Расход виден только с ответом: новый запрос до него обошёл бы лимит.
-            $this->checks->hasWaitingSince($companyId, $this->waitingSince()) => 'ИИ ещё отвечает на прошлый запрос — обычно в течение часа.',
+            $this->isWaiting($companyId) => 'ИИ ещё отвечает на прошлый запрос — обычно в течение часа.',
             default => null,
         };
+    }
+
+    /** Есть запрос, на который ИИ ещё может ответить. */
+    public function isWaiting(string $companyId): bool
+    {
+        return $this->checks->hasWaitingSince($companyId, $this->waitingSince());
     }
 
     public function waitingSince(): \DateTimeImmutable

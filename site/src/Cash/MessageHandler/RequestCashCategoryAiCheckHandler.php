@@ -87,13 +87,20 @@ final class RequestCashCategoryAiCheckHandler
             ];
         }
 
-        $saved = $this->entityManager->wrapInTransaction(function () use ($companyId, $ids, $tasks, $message, $now): bool {
+        $saved = $this->entityManager->wrapInTransaction(function () use ($companyId, $month, $cases, $ids, $tasks, $message, $now): bool {
             CloseCashCategoryReviewAction::lock($this->entityManager, $companyId);
-            // Параллельное второе нажатие: первый запрос уже записан.
-            if ($this->checks->hasWaitingSince($companyId, $this->gate->waitingSince())) {
+            // Пока собирались пачки: месяц закрыли, другое нажатие записало запрос или его ответ исчерпал лимит.
+            if ($this->reviewQuery->isClosed($companyId, $month) || null !== $this->gate->refusal($companyId)) {
                 return false;
             }
             $existing = $this->checks->findByTransactions($companyId, $ids);
+            // …или уже пришёл ответ об этих же статьях: кандидаты такими не бывают.
+            foreach ($cases as $case) {
+                $check = $existing[$case->operation->id] ?? null;
+                if (null !== $check?->getAnsweredAt() && $check->getCheckedCategoryId() === $case->categoryId) {
+                    return false;
+                }
+            }
             foreach ($tasks as $task) {
                 foreach ($task['cases'] as $case) {
                     $check = $existing[$case->operation->id] ?? null;
@@ -108,6 +115,8 @@ final class RequestCashCategoryAiCheckHandler
             return true;
         });
         if (!$saved) {
+            $this->logger->info('AI category check skipped.', [...$context, 'reason' => 'changed while preparing']);
+
             return;
         }
         foreach ($tasks as $task) {

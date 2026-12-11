@@ -7,6 +7,7 @@ namespace App\Tests\Functional\Billing;
 use App\Company\Entity\User;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Component\DomCrawler\Field\ChoiceFormField;
 
@@ -52,15 +53,25 @@ final class AdminTariffFeaturesTest extends WebTestCaseBase
         self::assertSame([], $this->tariffsWithFeature());
     }
 
-    public function testUnknownTariffAndFunctionChangeNothing(): void
+    /** @return iterable<string, array{mixed}> */
+    public static function unknownValues(): iterable
+    {
+        yield 'тариф' => [['nope' => ['cash_category_ai_check']]];
+        yield 'функция' => [['pro' => ['nope']]];
+        yield 'не список' => [['base' => 'cash_category_ai_check']];
+    }
+
+    #[DataProvider('unknownValues')]
+    public function testUnknownTariffAndFunctionChangeNothing(mixed $features): void
     {
         $this->client->loginUser($this->admin, 'admin');
+        $this->toggle(true);
         $token = (string) $this->client->request('GET', self::URL)->filter('input[name=_token]')->attr('value');
 
-        $this->client->request('POST', self::URL, ['_token' => $token, 'features' => ['nope' => ['cash_category_ai_check'], 'pro' => ['nope'], 'base' => 'cash_category_ai_check']]);
+        $this->client->request('POST', self::URL, ['_token' => $token, 'features' => $features]);
 
         self::assertResponseRedirects(self::URL);
-        self::assertSame([], $this->tariffsWithFeature());
+        self::assertSame(['pro'], $this->tariffsWithFeature());
     }
 
     public function testBadTokenIsRejected(): void

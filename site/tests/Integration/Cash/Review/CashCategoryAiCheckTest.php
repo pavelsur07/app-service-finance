@@ -8,6 +8,7 @@ use App\Billing\Facade\BillingFacadeInterface;
 use App\Cash\Application\AiCategorization\RequestCashAiCategorizationAction;
 use App\Cash\Application\DTO\CashCategoryReviewMonth;
 use App\Cash\Application\DTO\CashCategoryReviewRow;
+use App\Cash\Application\Review\CloseCashCategoryReviewAction;
 use App\Cash\Application\Service\AiCategorization\CashCategorizationBatchPayload;
 use App\Cash\Application\Service\AiCategorization\CashCategorizationPayloadMapper;
 use App\Cash\Application\Service\AiCategorization\CashCategorizationResultConsumer;
@@ -20,6 +21,7 @@ use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Cash\Enum\Review\CashCategoryReviewReason as Reason;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
+use App\Cash\Exception\CashCategoryReviewStateException;
 use App\Cash\Infrastructure\Query\CashCategorizationQuery;
 use App\Cash\Infrastructure\Query\CashCategoryReviewQuery;
 use App\Cash\Message\RequestCashCategoryAiCheckMessage;
@@ -226,6 +228,47 @@ final class CashCategoryAiCheckTest extends IntegrationTestCase
         self::assertFalse($this->connection->fetchOne('SELECT 1 FROM cash_category_ai_check WHERE transaction_id = ?', [$tx]));
     }
 
+    public function testAnswerReceivedWhilePreparingIsNotPaidAgain(): void
+    {
+        $tx = $this->tx($this->rent);
+        // Первое нажатие успело и отправить, и получить ответ, пока второе собирало пачки.
+        $this->whilePreparing = function () use ($tx): void {
+            $this->connection->insert('cash_category_ai_check', [
+                'transaction_id' => $tx, 'company_id' => $this->companyId(), 'task_id' => Uuid::uuid4()->toString(), 'checked_category_id' => $this->rent->getId(),
+                'requested_by_user_id' => $this->user->getId(), 'requested_at' => $this->clock->now()->format('Y-m-d H:i:s'),
+                'answered_at' => $this->clock->now()->format('Y-m-d H:i:s'), 'ai_category_id' => $this->rent->getId(), 'confidence' => '0.9000',
+            ]);
+        };
+
+        $this->handle();
+
+        self::assertSame([], $this->sent());
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT count(*) FROM cash_category_ai_check WHERE answered_at IS NOT NULL'));
+    }
+
+    public function testMonthClosedWhilePreparingIsNotSent(): void
+    {
+        $this->tx($this->rent);
+        $this->whilePreparing = fn () => $this->closeMonth();
+
+        $this->handle();
+
+        self::assertSame([], $this->sent());
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT count(*) FROM cash_category_ai_check'));
+    }
+
+    public function testMonthIsNotClosedUntilAnswer(): void
+    {
+        $tx = $this->tx($this->rent);
+        $check = CashCategoryAiCheckBuilder::aCheck()->forCompanyId($this->companyId())->forTransactionId($tx)->requestedAt(new \DateTimeImmutable())->build();
+        $this->em->persist($check);
+        $this->em->flush();
+
+        $this->expectException(CashCategoryReviewStateException::class);
+        $this->expectExceptionMessage('ИИ ещё');
+        self::getContainer()->get(CloseCashCategoryReviewAction::class)($this->companyId(), Uuid::uuid7()->toString(), $this->month(), (string) $this->user->getId());
+    }
+
     public function testForeignCompanyOperationsAreNotSent(): void
     {
         $this->tx($this->rent);
@@ -247,12 +290,7 @@ final class CashCategoryAiCheckTest extends IntegrationTestCase
     public function testClosedMonthIsNotSent(): void
     {
         $this->tx($this->rent);
-        $this->connection->insert('cash_category_review', [
-            'id' => Uuid::uuid7()->toString(), 'company_id' => $this->companyId(),
-            'period_from' => $this->month()->start->format('Y-m-d H:i:s'), 'period_to' => $this->month()->end()->format('Y-m-d H:i:s'),
-            'closed_at' => $this->clock->now()->format('Y-m-d H:i:s'), 'closed_by_user_id' => $this->user->getId(), 'materiality_source' => 'top',
-            'checked_count' => 0, 'corrected_count' => 0, 'self_checked_count' => 0,
-        ]);
+        $this->closeMonth();
 
         $this->handle();
 
@@ -283,6 +321,16 @@ final class CashCategoryAiCheckTest extends IntegrationTestCase
         null === $refusal ? self::assertNull($actual) : self::assertStringContainsString($refusal, (string) $actual);
         $this->handle($feature, $enabled, $spent);
         self::assertCount(null === $refusal ? 1 : 0, $this->requests);
+    }
+
+    private function closeMonth(): void
+    {
+        $this->connection->insert('cash_category_review', [
+            'id' => Uuid::uuid7()->toString(), 'company_id' => $this->companyId(),
+            'period_from' => $this->month()->start->format('Y-m-d H:i:s'), 'period_to' => $this->month()->end()->format('Y-m-d H:i:s'),
+            'closed_at' => $this->clock->now()->format('Y-m-d H:i:s'), 'closed_by_user_id' => $this->user->getId(), 'materiality_source' => 'top',
+            'checked_count' => 0, 'corrected_count' => 0, 'self_checked_count' => 0,
+        ]);
     }
 
     private function handle(bool $feature = true, bool $enabled = true, float $spent = 0.0): void
