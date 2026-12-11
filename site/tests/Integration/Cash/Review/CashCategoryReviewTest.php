@@ -10,6 +10,7 @@ use App\Cash\Application\DTO\CashCategoryReviewRow;
 use App\Cash\Application\Review\CloseCashCategoryReviewAction;
 use App\Cash\Application\Review\RecordCashCategoryReviewVerdictAction;
 use App\Cash\Application\Review\SaveCashCategoryReviewMaterialityAction;
+use App\Cash\Application\Review\UndoCashCategoryReviewVerdictAction;
 use App\Cash\Application\Service\Transaction\CashTransactionSplitSynchronizer;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Review\CashCategoryReview;
@@ -38,6 +39,7 @@ use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CounterpartyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
+use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 
@@ -255,6 +257,183 @@ final class CashCategoryReviewTest extends IntegrationTestCase
         $tx = $this->tx($this->rent);
         self::assertSame(CashCategoryReviewVerdict::CORRECTED, $this->verdict($tx, (string) $this->phone->getId()));
         self::assertSame(CashCategoryReviewVerdict::CONFIRMED, $this->verdict($tx, (string) $this->rent->getId()));
+    }
+
+    public function testUndoOfCorrectionRestoresCategoryAndKeepsFirstSnapshot(): void
+    {
+        $tx = $this->tx($this->revenue);
+        $this->verdict($tx, (string) $this->rent->getId());
+
+        $this->undo($tx);
+
+        self::assertSame($this->revenue->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$tx]));
+        $row = $this->rowsById()[$tx];
+        self::assertNull($row->verdict);
+        self::assertSame(CashCategoryReviewItemKind::QUEUE, $row->kind);
+        self::assertContains(Reason::DIRECTION_MISMATCH, $row->reasons);
+        // Снова решить можно, снимок первого решения прежний.
+        self::assertSame(CashCategoryReviewVerdict::CONFIRMED, $this->verdict($tx));
+        self::assertSame(1, $this->rowCount('cash_category_review_item'));
+    }
+
+    public function testUndoOfCorrectionOfUncategorizedRemovesCategory(): void
+    {
+        $tx = $this->tx(null);
+        $this->verdict($tx, (string) $this->rent->getId());
+
+        $this->undo($tx);
+
+        self::assertNull($this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$tx]));
+        $row = $this->rowsById()[$tx];
+        self::assertNull($row->verdict);
+        self::assertSame(Source::NONE, $row->source);
+    }
+
+    public function testUndoOfConfirmationKeepsCategory(): void
+    {
+        $tx = $this->tx($this->revenue);
+        $this->verdict($tx);
+        self::assertSame(CashCategoryReviewVerdict::CONFIRMED, $this->rowsById()[$tx]->verdict);
+
+        $this->undo($tx);
+
+        self::assertNull($this->rowsById()[$tx]->verdict);
+        self::assertSame($this->revenue->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$tx]));
+    }
+
+    public function testUndoKeepsVat(): void
+    {
+        $tx = $this->tx($this->revenue);
+        $this->connection->executeStatement('UPDATE cash_transaction SET vat_rate_percent = 10, vat_amount = 123.45 WHERE id = ?', [$tx]);
+        $this->em->clear();
+        $this->verdict($tx, (string) $this->rent->getId());
+
+        $this->undo($tx);
+
+        self::assertSame('123.45', $this->connection->fetchOne('SELECT vat_amount FROM cash_transaction WHERE id = ?', [$tx]));
+    }
+
+    public function testUndoReturnsToDisabledCategory(): void
+    {
+        $tx = $this->tx($this->revenue);
+        $this->verdict($tx, (string) $this->rent->getId());
+        $this->connection->executeStatement("UPDATE cashflow_categories SET status = 'disabled' WHERE id = ?", [(string) $this->revenue->getId()]);
+        $this->em->clear();
+
+        $this->undo($tx);
+
+        self::assertSame($this->revenue->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$tx]));
+    }
+
+    public function testUndoWithoutVerdictIsRefused(): void
+    {
+        $this->assertUndoRefused($this->tx($this->revenue));
+    }
+
+    public function testUndoIsRefusedWhenOperationChangedAfterVerdict(): void
+    {
+        $changed = $this->tx($this->revenue);
+        $this->verdict($changed, (string) $this->rent->getId());
+        $seen = $this->rowsById()[$changed]->decisionVersion();
+        $this->categorize($changed, $this->phone);
+        $this->assertUndoRefused($changed, $seen);
+        self::assertSame($this->phone->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$changed]));
+    }
+
+    public function testUndoReturnsToCategoryBeforeLastDecision(): void
+    {
+        // Регрессия ревью: исправили, потом сменили статью в журнале, «Верно», «Отменить» — возвращалась самая первая.
+        $confirmed = $this->tx($this->revenue);
+        $corrected = $this->tx($this->revenue);
+        $this->verdict($confirmed, (string) $this->rent->getId());
+        $this->categorize($confirmed, $this->phone);
+        self::assertSame(CashCategoryReviewVerdict::CONFIRMED, $this->verdict($confirmed));
+        $this->undo($confirmed);
+        self::assertSame($this->phone->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$confirmed]));
+        self::assertNull($this->rowsById()[$confirmed]->verdict);
+
+        $this->verdict($corrected, (string) $this->rent->getId());
+        $this->categorize($corrected, $this->phone);
+        self::assertSame(CashCategoryReviewVerdict::CORRECTED, $this->verdict($corrected, (string) $this->revenue->getId()));
+        $this->undo($corrected);
+        self::assertSame($this->phone->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$corrected]));
+    }
+
+    public function testUndoDoesNotMakeTheReviewerAuthorOfCategory(): void
+    {
+        $tx = $this->tx($this->revenue);
+        $this->splitSource($tx, 'import');
+        $this->verdict($tx, (string) $this->rent->getId());
+        $this->undo($tx);
+
+        $row = $this->rowsById()[$tx];
+        self::assertSame(Source::IMPORT, $row->source);
+        self::assertNull($row->categoryActorUserId);
+        self::assertSame(CashCategoryReviewVerdict::CONFIRMED, $this->verdict($tx));
+        self::assertSame(['source' => 'import', 'self_check' => false], $this->connection->fetchAssociative('SELECT source, self_check FROM cash_category_review_item'));
+    }
+
+    public function testUndoIsRefusedWhenOperationWasDecidedAgain(): void
+    {
+        // Регрессия ревью: старая форма отмены снимала новое решение с той же статьёй.
+        $tx = $this->tx($this->revenue);
+        $this->verdict($tx);
+        $seen = $this->rowsById()[$tx]->decisionVersion();
+        $this->undo($tx);
+        $this->verdict($tx);
+
+        $this->assertUndoRefused($tx, $seen);
+
+        self::assertSame(1, $this->rowCount('cash_category_review_item'));
+    }
+
+    public function testUndoIsRefusedInClosedMonth(): void
+    {
+        $tx = $this->tx($this->revenue);
+        $this->verdict($tx, (string) $this->rent->getId());
+        $seen = $this->rowsById()[$tx]->decisionVersion();
+        $this->close(Uuid::uuid7()->toString());
+
+        $this->assertUndoRefused($tx, $seen);
+
+        self::assertSame($this->rent->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$tx]));
+    }
+
+    public function testUndoOfForeignOperationIsNotFound(): void
+    {
+        $tx = $this->tx($this->revenue);
+        $this->verdict($tx, (string) $this->rent->getId());
+        $seen = $this->rowsById()[$tx]->decisionVersion();
+        $user = UserBuilder::aUser()->withIndex(77)->build();
+        $foreign = CompanyBuilder::aCompany()->withIndex(77)->withOwner($user)->build();
+        $this->em->persist($user);
+        $this->em->persist($foreign);
+        $this->em->flush();
+
+        $this->expectException(CashCategoryReviewTransactionNotFoundException::class);
+        self::getContainer()->get(UndoCashCategoryReviewVerdictAction::class)((string) $foreign->getId(), $tx, $seen, $this->month());
+    }
+
+    public function testSuggestionsAreSelectableCategoriesDifferentFromCurrent(): void
+    {
+        $counterparty = $this->counterparty('Арендодатель');
+        foreach (range(1, 3) as $i) {
+            $this->old($this->tx($this->rent, counterparty: $counterparty));
+        }
+        $both = $this->tx($this->phone, counterparty: $counterparty);
+        $this->suggestion($both, $this->rent, 'suggested');
+        $agreed = $this->tx($this->rent);
+        $this->suggestion($agreed, $this->rent, 'suggested');
+        $selectable = [(string) $this->rent->getId() => true, (string) $this->phone->getId() => true];
+        $rows = $this->rowsById();
+
+        $suggestions = $rows[$both]->suggestions($selectable);
+        self::assertCount(1, $suggestions);
+        self::assertSame([(string) $this->rent->getId(), 'Аренда', 'ИИ 91% · обычно'], [$suggestions[0]->categoryId, $suggestions[0]->categoryName, $suggestions[0]->label()]);
+        self::assertSame([], $rows[$agreed]->suggestions($selectable));
+        self::assertTrue($rows[$agreed]->aiAgrees());
+        // Статья стала группой или ушла в архив — кнопки нет.
+        self::assertSame([], $rows[$both]->suggestions([(string) $this->phone->getId() => true]));
     }
 
     public function testUncategorizedCannotBeConfirmedNorCorrectedToGroupOrSystemCategory(): void
@@ -730,6 +909,26 @@ final class CashCategoryReviewTest extends IntegrationTestCase
     private function verdicts(array $seen, ?string $categoryId, ?CashCategoryReviewMonth $month = null): array
     {
         return self::getContainer()->get(RecordCashCategoryReviewVerdictAction::class)($this->companyId(), $seen, (string) $this->user->getId(), $categoryId, $month ?? $this->month());
+    }
+
+    private function undo(string $txId, ?string $seen = null): void
+    {
+        $this->em->clear();
+        $seen ??= ($this->rowsById()[$txId] ?? null)?->decisionVersion() ?? '';
+        self::getContainer()->get(UndoCashCategoryReviewVerdictAction::class)($this->companyId(), $txId, $seen, $this->month());
+    }
+
+    private function assertUndoRefused(string $txId, ?string $seen = null): void
+    {
+        try {
+            $this->undo($txId, $seen);
+            self::fail('Отмена прошла.');
+        } catch (CashCategoryReviewStateException) {
+            // Отказ внутри wrapInTransaction закрывает EntityManager.
+            $manager = self::getContainer()->get('doctrine')->resetManager();
+            self::assertInstanceOf(EntityManagerInterface::class, $manager);
+            $this->em = $manager;
+        }
     }
 
     private function close(string $reviewId): CashCategoryReview

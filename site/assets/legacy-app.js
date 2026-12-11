@@ -28,6 +28,7 @@ import './picker_pill.js';
 import './confirm_modal.js';
 import './autosubmit.js';
 import './busy_submit.js';
+import { showFlashToasts } from './flash_toasts.js';
 import { initDdsTreePickers, observeDdsTreePickers } from './dds_tree_picker.js';
 import { initDdsOperation } from './pages/dds_operation.js';
 import { initBudgetVersions } from './pages/budget_versions.js';
@@ -67,6 +68,7 @@ import { initCompanyMembers } from './pages/company_members.js';
 import { initCompanyEditTabs } from './pages/company_edit.js';
 import { initProductShow } from './pages/product_show.js';
 import { initBillingTariff } from './pages/billing_tariff.js';
+import { initCashCategoryReview } from './pages/cash_category_review.js';
 import { initCashImportPreview } from './pages/cash_import_preview.js';
 import { initIntegrationsMarketplace } from './pages/integrations_marketplace.js';
 
@@ -85,16 +87,6 @@ document.addEventListener('click', (event) => {
 // Виджеты «Статья ДДС» / «Категория ОПиУ» (partials/_dds_tree_picker.html.twig) поверх
 // select формы, в том числе в строках, добавленных позже (коллекция операций документа);
 // страница «Операция ДДС» — после виджетов (её снимок формы видит их значения).
-// Flash-тосты (partials/_flash.html.twig): Bootstrap Toast из Tabler (window.bootstrap задаёт _layout/legacy).
-// Без Tabler (CDN не ответил) тост просто остаётся видимым: сообщение важнее автоскрытия.
-const showFlashToasts = () => {
-  const Toast = (window.bootstrap || window.tabler?.bootstrap)?.Toast;
-  document.querySelectorAll('.toast[data-bs-autohide]').forEach((toastEl) => {
-    if (Toast) Toast.getOrCreateInstance(toastEl).show();
-    else toastEl.classList.add('show');
-  });
-};
-
 const initDds = () => {
   initDdsTreePickers();
   observeDdsTreePickers();
@@ -136,6 +128,7 @@ const initDds = () => {
   initCompanyEditTabs();
   initProductShow();
   initBillingTariff();
+  initCashCategoryReview();
   initCashImportPreview();
   initIntegrationsMarketplace();
   showFlashToasts();

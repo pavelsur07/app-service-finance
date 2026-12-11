@@ -96,15 +96,10 @@ class CashCategoryReviewItem
         }
         Assert::uuid($companyId);
         Assert::uuid($transactionId);
-        Assert::nullOrUuid($categoryBeforeId);
-        Assert::same(CashCategoryReviewItemKind::QUEUE === $kind, [] !== $reasons, 'Причины есть только у очереди.');
         $this->id = $id ?? Uuid::uuid7()->toString();
         $this->companyId = $companyId;
         $this->transactionId = $transactionId;
-        $this->kind = $kind;
-        $this->reasons = array_map(static fn (CashCategoryReviewReason $reason): string => $reason->value, $reasons);
-        $this->source = $source;
-        $this->categoryBeforeId = $categoryBeforeId;
+        $this->snapshot($kind, $reasons, $source, $categoryBeforeId);
         $this->decide($categoryAfterId, $selfCheck, $decidedByUserId, $decidedAt);
     }
 
@@ -126,6 +121,28 @@ class CashCategoryReviewItem
         $this->selfCheck = CashCategoryReviewVerdict::CONFIRMED === $this->verdict && $selfCheck;
         $this->decidedByUserId = $decidedByUserId;
         $this->decidedAt = $decidedAt;
+    }
+
+    /**
+     * Статью сменили вне проверки — прежнее решение ни о чём не говорит: снимок «было» берётся заново.
+     *
+     * @param list<CashCategoryReviewReason> $reasons
+     */
+    public function restart(CashCategoryReviewItemKind $kind, array $reasons, CashCategorySource $source, ?string $categoryBeforeId): void
+    {
+        Assert::null($this->reviewId, 'Проверка уже закрыта.');
+        $this->snapshot($kind, $reasons, $source, $categoryBeforeId);
+    }
+
+    /** @param list<CashCategoryReviewReason> $reasons */
+    private function snapshot(CashCategoryReviewItemKind $kind, array $reasons, CashCategorySource $source, ?string $categoryBeforeId): void
+    {
+        Assert::nullOrUuid($categoryBeforeId);
+        Assert::same(CashCategoryReviewItemKind::QUEUE === $kind, [] !== $reasons, 'Причины есть только у очереди.');
+        $this->kind = $kind;
+        $this->reasons = array_map(static fn (CashCategoryReviewReason $reason): string => $reason->value, $reasons);
+        $this->source = $source;
+        $this->categoryBeforeId = $categoryBeforeId;
     }
 
     public function attachTo(string $reviewId): void

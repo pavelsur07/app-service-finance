@@ -39,6 +39,11 @@ final class CashCategoryReviewStateException extends \DomainException
         return new self('ИИ ещё перепроверяет операции. Закройте проверку, когда придёт ответ, — обычно в течение часа.');
     }
 
+    public static function nothingToUndo(): self
+    {
+        return new self('Отменять нечего: операция не решена. Обновите страницу.');
+    }
+
     public static function monthClosed(): self
     {
         return new self('Проверка за этот месяц уже закрыта. Обновите страницу.');

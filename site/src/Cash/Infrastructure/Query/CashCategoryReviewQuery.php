@@ -176,7 +176,7 @@ final readonly class CashCategoryReviewQuery
                              AND h.id <> tx.id AND h.deleted_at IS NULL AND h.is_transfer = false
                              AND h.occurred_at < tx.occurred_at) AS has_prior,
                    item.kind AS item_kind, item.reasons AS item_reasons, item.source AS item_source,
-                   item.category_after_id AS item_category_after_id, item.verdict AS item_verdict,
+                   item.category_before_id AS item_category_before_id, item.category_after_id AS item_category_after_id, item.verdict AS item_verdict,
                    item.decided_at AS item_decided_at,
                    (item.id IS NOT NULL) AS has_item,
                    (SELECT max(i.decided_at) FROM cash_category_review_item i
@@ -254,7 +254,7 @@ final readonly class CashCategoryReviewQuery
             $record['opinion_category_name'] = $checked ? $record['check_category_name'] : $record['ai_category_name'];
             $record['opinion_confidence'] = $checked ? $record['check_confidence'] : $record['ai_confidence'];
             $reasons = $this->reasons($record, $materiality->threshold, $topIds);
-            $source = $this->source($record);
+            $source = $this->isUndone($record) ? Source::from((string) $record['item_source']) : $this->source($record);
             $candidates[] = [$record, $reasons, $source];
         }
 
@@ -319,6 +319,9 @@ final readonly class CashCategoryReviewQuery
                 reasons: $reasons,
                 verdict: $verdict,
                 categoryChangedAt: null === $record['category_changed_at'] ? null : (string) $record['category_changed_at'],
+                aiCategoryId: null === $record['opinion_category_name'] ? null : (string) $record['opinion_category_id'],
+                decidedAt: null === $record['item_decided_at'] ? null : (string) $record['item_decided_at'],
+                usualCategoryId: $this->isTypical($record) ? (string) $record['usual_category_id'] : null,
             );
         }
 
@@ -515,6 +518,20 @@ final readonly class CashCategoryReviewQuery
     }
 
     /**
+     * Исправление отменено: статья снова «было». Её источник — из снимка первого решения, а не из записи истории,
+     * которую сделала отмена; автор не известен.
+     *
+     * @param array<string, mixed> $record
+     */
+    private function isUndone(array $record): bool
+    {
+        return (bool) $record['has_item']
+            && CashCategoryReviewVerdict::CORRECTED->value === $record['item_verdict']
+            && $record['item_category_before_id'] === $record['category_id']
+            && !$this->verdictStillValid($record);
+    }
+
+    /**
      * Операция уже проверена в закрытой проверке, и статья с тех пор не менялась.
      *
      * @param array<string, mixed> $record
@@ -573,6 +590,9 @@ final readonly class CashCategoryReviewQuery
     /** @param array<string, mixed> $record */
     private function actor(array $record, Source $source): ?string
     {
+        if ($this->isUndone($record)) {
+            return null;
+        }
         $actor = match ($source) {
             Source::AI_ACCEPTED => $record['ai_decided_by'],
             Source::MANUAL => $record['actor_user_id'],

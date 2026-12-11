@@ -1,15 +1,13 @@
 /* «Проверка статей ДДС» (templates/cash/category_review/index.html.twig): поверх стилей «Операций ДДС»
    (vf-ops-*). Колонки фиксированы — длинное назначение и названия статей не растягивают таблицу. */
-.vf-review-table {
-  table-layout: fixed;
-  min-width: 980px;
-}
+.vf-review-table { table-layout: fixed; }
 
 .vf-review-col-date { width: 110px; }
 .vf-review-col-amount { width: 140px; }
-.vf-review-col-category { width: 250px; }
-.vf-review-col-reason { width: 150px; }
-.vf-review-col-verdict { width: 150px; }
+.vf-review-col-decision { width: 460px; }
+
+/* Список статей раскрывается поверх таблицы: прокрутки у неё нет, на узком экране строки складываются. */
+.vf-category-review .table-responsive { overflow: visible; }
 
 .vf-review-table .vf-ops-amount { min-width: 0; }
 
@@ -51,19 +49,135 @@
   letter-spacing: .02em;
 }
 
-/* Статья — виджет «Статья ДДС» на всю ширину колонки. */
-.vf-review-correct .dds-picker { width: 100%; }
+/* Решение: текущая статья, под ней кнопки, под ними — статьи в один клик. */
+.vf-review-decision {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
 
-/* Вердикт: одна строка одной высоты в любом состоянии — кнопка «Верно» или метка с меню. */
+.vf-review-decision__current,
+.vf-review-decision__actions,
+.vf-review-suggest,
 .vf-review-decided {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
+  min-width: 0;
 }
 
-/* Решённые строки приглушены, нерешённые — в фокусе. */
+.vf-review-decision__actions,
+.vf-review-suggest__list { flex-wrap: wrap; }
+
+.vf-review-suggest > .vf-ops-sub { flex: none; }
+
+.vf-review-suggest__list {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vf-review-decision__current > .vf-ops-sub,
+.vf-review-decision__current > .badge { flex: none; }
+
+.vf-review-suggestion {
+  max-width: 100%;
+  gap: 6px;
+}
+
+.vf-review-suggestion__source {
+  flex: none;
+  color: var(--vf-text-muted);
+  font-weight: var(--vf-weight-regular);
+}
+
+/* «Другая статья» — виджет «Статья ДДС» высотой с кнопку; список прижат к правому краю: колонка последняя. */
+.vf-review-correct {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vf-review-correct .dds-picker { width: 170px; }
+.vf-review-correct .dds-field { height: 32px; }
+.vf-review-correct .dds-field__main { font-size: var(--vf-size-sm); }
+.vf-review-correct .dds-field__path { display: none; }
+
+.vf-review-correct .dds-field__value {
+  flex: 1;
+  max-width: none;
+}
+
+.vf-review-correct .dds-field__value.is-empty { color: var(--vf-text); }
+
+.vf-review-correct .dds-picker--wide .dds-pop {
+  left: auto;
+  right: 0;
+}
+
+/* Группа: кнопка замены — после выбора статьи. */
+.vf-review-correct:not(.is-picked):has(.dds-picker.is-ready) .vf-review-apply { display: none; }
+
+.vf-review-correct.is-picked,
+.vf-review-correct.is-picked .dds-picker { width: 100%; }
+
+.vf-review-decided > .vf-review-clip { flex: 0 1 auto; }
+.vf-review-decided > .dropdown { margin-left: auto; }
+.vf-review-decided .badge { flex: none; }
+.vf-review-undo .btn-link { padding-inline: 0; }
+
+/* Решённая строка сворачивается в одну строку, нерешённые — в фокусе. */
 .vf-review-row--decided > td:not(.vf-review-verdict) { opacity: .6; }
 .vf-review-row--decided:hover > td { opacity: 1; }
+
+.vf-review-row--decided .vf-review-cell-main > .vf-ops-sub,
+.vf-review-row--decided .vf-review-reason { display: none; }
+
+.vf-category-review [aria-busy="true"] {
+  opacity: .5;
+  pointer-events: none;
+}
+
+/* Уже 1200px колонка «Решение» съела бы контрагента: строка таблицы становится карточкой. */
+@media (max-width: 1199.98px) {
+  .vf-review-table,
+  .vf-review-table > tbody { display: block; }
+
+  .vf-review-table > thead,
+  .vf-review-table > colgroup { display: none; }
+
+  .vf-review-table > tbody > tr {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    border-bottom: 1px solid var(--vf-border);
+  }
+
+  .vf-review-table > tbody > tr > td {
+    min-width: 0;
+    padding-inline: var(--vf-space-4);
+    border: 0;
+  }
+
+  .vf-review-table > tbody > tr > .vf-review-cell-main,
+  .vf-review-table > tbody > tr > .vf-review-verdict,
+  .vf-review-table > tbody > tr > td[colspan] { grid-column: 1 / -1; }
+
+  .vf-review-groups__row > .vf-ops-amount { grid-column: 1 / -1; }
+
+  .vf-review-table > tbody > tr > .vf-review-cell-main,
+  .vf-review-table > tbody > tr > .vf-review-verdict { padding-top: 0; }
+
+  .vf-review-correct .dds-picker--wide .dds-pop { left: 0; right: auto; }
+}
+
+@media (max-width: 600px) {
+  .vf-review-correct,
+  .vf-review-correct .dds-picker { width: 100%; }
+
+  .vf-review-correct .dds-picker--wide .dds-pop { right: 0; }
+}
 
 /* Полоса сводки: период и порог слева, прогресс и закрытие справа. */
 .vf-review-bar strong { color: var(--vf-text); }

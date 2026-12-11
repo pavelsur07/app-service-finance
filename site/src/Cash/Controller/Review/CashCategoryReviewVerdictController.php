@@ -42,11 +42,7 @@ final class CashCategoryReviewVerdictController extends AbstractController
     {
         $month = CashCategoryReviewMonth::fromKey($request->query->get('month'), $this->clock->now());
         $seen = $request->request->all('seen');
-        $back = $this->redirectToRoute('cash_category_review_index', array_filter([
-            'month' => $month?->key(),
-            'page' => $request->query->getInt('page'),
-            '_fragment' => 1 === count($seen) ? 'tx-'.array_key_first($seen) : null,
-        ]));
+        $back = $this->redirectToRoute('cash_category_review_index', CashCategoryReviewBackParams::of($request, $month, array_keys($seen)));
         if (!$this->isCsrfTokenValid('cash_category_review', (string) $request->request->get('_token'))) {
             $this->addFlash('danger', 'Неверный CSRF токен.');
 

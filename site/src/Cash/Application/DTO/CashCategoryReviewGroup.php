@@ -72,6 +72,36 @@ final readonly class CashCategoryReviewGroup
         return CashDirection::INFLOW === $this->first()->direction;
     }
 
+    /**
+     * Статьи «в один клик», общие для всех операций ближайшего вердикта; уверенность у них разная — без неё.
+     *
+     * @param array<string, true> $selectable ID статей, которые можно выбрать
+     *
+     * @return list<CashCategoryReviewSuggestion>
+     */
+    public function suggestions(array $selectable): array
+    {
+        $common = null;
+        foreach ($this->rows as $row) {
+            $own = [];
+            foreach ($row->suggestions($selectable) as $suggestion) {
+                $known = $common[$suggestion->categoryId] ?? null;
+                if (null !== $common && null === $known) {
+                    continue;
+                }
+                $own[$suggestion->categoryId] = new CashCategoryReviewSuggestion(
+                    $suggestion->categoryId,
+                    $suggestion->categoryName,
+                    $suggestion->fromAi && (null === $known || $known->fromAi),
+                    $suggestion->usual && (null === $known || $known->usual),
+                );
+            }
+            $common = $own;
+        }
+
+        return array_values(array_filter($common, static fn (CashCategoryReviewSuggestion $s): bool => $s->fromAi || $s->usual));
+    }
+
     /** @return array<string, string> версия статьи, которую видит проверяющий, по ID операции */
     public function seen(): array
     {
