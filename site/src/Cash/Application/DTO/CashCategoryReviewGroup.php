@@ -15,9 +15,9 @@ final readonly class CashCategoryReviewGroup
     public const MAX_OPERATIONS = 50;
 
     /**
-     * @param non-empty-list<CashCategoryReviewRow> $rows   операции ближайшего вердикта, не больше {@see MAX_OPERATIONS}
-     * @param int                                   $count  всего нерешённых операций группы
-     * @param string                                $amount их сумма
+     * @param non-empty-list<CashCategoryReviewRow> $rows операции ближайшего вердикта, не больше {@see MAX_OPERATIONS}
+     * @param int $count всего нерешённых операций группы
+     * @param string $amount их сумма
      */
     private function __construct(public array $rows, public int $count, public string $amount)
     {

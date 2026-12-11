@@ -76,6 +76,17 @@
                 </div>
             </div>
         {% endif %}
+        {% if canWrite and not closed %}
+            <form method="post" action="{{ path('cash_category_review_ai_check') }}" class="vf-review-ai">
+                <input type="hidden" name="_token" value="{{ token }}">
+                <input type="hidden" name="month" value="{{ month.key }}">
+                <button type="submit" class="btn btn-sm" title="{{ aiCheckRefusal ?? 'ИИ заново определит статьи операций месяца, не зная текущих, и покажет расхождения. Статьи не меняет.' }}"{% if aiCheckRefusal is not null %} disabled{% endif %}>Перепроверить с ИИ</button>
+                <span class="vf-ops-sub">
+                    {%- if aiCheckStats.checked > 0 %}Проверено {{ aiCheckStats.checked }}, не согласен {{ aiCheckStats.disagreed }}. {% endif -%}
+                    {{- aiCheckRefusal -}}
+                </span>
+            </form>
+        {% endif %}
         <span class="vf-review-bar__end vf-review-progress">Решено <strong>{{ decidedCount }}</strong> из {{ total }}</span>
         {% if canWrite and not closed %}
             <form method="post" action="{{ path('cash_category_review_close') }}" title="{{ decidedCount < total ? 'Закрыть можно, когда у каждой операции есть вердикт' : '' }}">

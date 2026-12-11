@@ -100,6 +100,7 @@ framework:
             'App\Catalog\Message\ImportProductsMessage': async_pipeline
             'App\Cash\Message\ApplyAutoRulesForTransaction': async_pipeline
             'App\Cash\Message\EnqueueAutoRulesForRange': async_pipeline
+            'App\Cash\Message\RequestCashCategoryAiCheckMessage': async_pipeline
             'App\MarketplaceAnalytics\Message\RecalcSnapshotsMessage': async_pipeline
             'App\MarketplaceAds\Message\ProcessAdRawDocumentMessage': async_pipeline
             'App\MarketplaceAds\Message\DownloadOzonAdReportMessage': async_pipeline

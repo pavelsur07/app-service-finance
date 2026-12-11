@@ -7,6 +7,7 @@ namespace App\Cash\Controller\Review;
 use App\Cash\Application\DTO\CashCategoryReviewGroup;
 use App\Cash\Application\DTO\CashCategoryReviewMonth;
 use App\Cash\Application\DTO\CashCategoryReviewRow;
+use App\Cash\Application\Service\AiCategorization\CashCategoryAiCheckGate;
 use App\Cash\Application\Service\Category\CashflowCategoryTreeBuilder;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Enum\Review\CashCategoryReviewItemKind;
@@ -46,6 +47,7 @@ final class CashCategoryReviewIndexController extends AbstractController
         private readonly AuditContextProvider $auditContextProvider,
         private readonly ClockInterface $clock,
         private readonly CashflowCategoryTreeBuilder $treeBuilder,
+        private readonly CashCategoryAiCheckGate $aiCheckGate,
     ) {
     }
 
@@ -74,6 +76,8 @@ final class CashCategoryReviewIndexController extends AbstractController
             'month' => $month,
             'months' => $months,
             'closed' => $closed,
+            'aiCheckRefusal' => $this->aiCheckGate->refusal($companyId),
+            'aiCheckStats' => $this->query->aiCheckStats($companyId, $month),
             'totals' => $this->query->monthTotals($companyId, $month),
             'materiality' => $materiality,
             'decidedCount' => count(array_filter($rows, static fn (CashCategoryReviewRow $row): bool => $row->isDecided())),

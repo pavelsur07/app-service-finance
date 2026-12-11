@@ -3417,6 +3417,18 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
   `correctedAmounts()` — сумма исправленных операций по закрытым проверкам.
   Баннер «Проверьте статьи ДДС за …» на списке операций — `overdueMonth()`: с 6-го числа, если прошлый
   месяц не закрыт и в нём есть операции.
+- **ИИ-перепроверка** (функция тарифа `cash_category_ai_check`): POST `/review/ai-check` (`FINANCE_WRITE` +
+  CSRF) → `RequestCashCategoryAiCheckMessage` (`async_pipeline`) → `RequestCashCategoryAiCheckHandler`.
+  `CashCategoryAiCheckGate::refusal()` — функция тарифа (`BillingFacadeInterface::hasFeature`), подключение
+  ИИ, лимит расхода, нет запроса без ответа моложе суток; проверяется на экране, в контроллере и в
+  обработчике. До 1000 операций месяца с несистемной статьёй и одной разбивкой, не подтверждённых человеком
+  и не перепроверенных с текущей статьёй, уходят в `categorize_transactions` без статьи: она исключена и из
+  примеров, и из истории контрагента (`$excludeIds`). Entity `CashCategoryAiCheck`
+  (`cash_category_ai_check`, ключ — операция) пишется под блокировкой проверки до постановки задач. Ответ —
+  `CashCategoryAiCheckResultConsumer` (второй потребитель того же task_type, чужие задачи игнорирует):
+  статью не меняет; пока статья прежняя, ответ вытесняет подсказку в причине «ИИ не согласен». Сбой задачи
+  удаляет строку — операцию можно спросить снова. Вход задачи собирает общий с подсказками
+  `CashCategorizationBatchPayload`.
 
 ### Cash: идемпотентность файлового импорта и ручной транзакции
 
@@ -6362,6 +6374,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.293 | 2026-12-11 | Cash: ИИ-перепроверка статей месяца — `CashCategoryAiCheck` (`Version20261211130000`), `RequestCashCategoryAiCheckMessage`, `CashCategoryAiCheckGate`, `CashCategoryAiCheckResultConsumer` (`docs/tasks/cash-category-monthly-review`, Stage 3) |
 | 2.292 | 2026-12-11 | Cash: проверка статей ДДС — за календарный месяц (`CashCategoryReviewMonth`), вердикт на группу (`CashCategoryReviewGroup`), страницы по 50, `monthTotals()`, `correctedAmounts()`, баннер `overdueMonth()` вместо недельного (`docs/tasks/cash-category-monthly-review`, Stage 2) |
 | 2.291 | 2026-12-11 | Billing: функции тарифов — `TariffFeature`, `billing_tariffs.features` (`Version20261211120000`), страница `/admin/billing/tariffs`, `BillingFacadeInterface::hasFeature()` (`docs/tasks/cash-category-monthly-review`, Stage 1) |
 | 2.290 | 2026-12-10 | Cash: история контрагента в запросе ИИ-категоризации — `CashCategorizationQuery::findCounterpartyHistoryFor`, `CashCategorizationPayloadMapper::payload(..., $history)`; промпт `categorize_transactions/v5` текущий у сайта и сервиса (`RequestCashAiCategorizationAction::PROMPT_VERSION`), «нет ответа» на v4 переспрашивается один раз (`docs/tasks/cash-categorization-memory`, Stage 3) |

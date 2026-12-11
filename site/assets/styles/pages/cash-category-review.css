@@ -124,3 +124,10 @@
 }
 
 .vf-review-groups details > summary { cursor: pointer; }
+
+/* ИИ-перепроверка: кнопка и её состояние в одну строку. */
+.vf-review-ai {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Cash\Controller;
 
+use App\Billing\Enum\TariffCode;
+use App\Billing\Enum\TariffFeature;
+use App\Billing\Repository\TariffRepository;
 use App\Cash\Application\DTO\CashCategoryReviewMonth;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Review\CashCategoryReview;
@@ -12,8 +15,12 @@ use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Cash\Enum\Transaction\CashDirection;
+use App\Cash\Message\RequestCashCategoryAiCheckMessage;
 use App\Company\Entity\Company;
 use App\Company\Entity\User;
+use App\ServiceGateway\Application\DTO\AiCompanyBudget;
+use App\ServiceGateway\Facade\AiTaskFacadeInterface;
+use App\Tests\Builders\Billing\CompanySubscriptionBuilder;
 use App\Tests\Builders\Cash\CashTransactionBuilder;
 use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
@@ -21,6 +28,7 @@ use App\Tests\Builders\Company\CounterpartyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
 /**
  * Экран «Проверка статей ДДС»: показ, «Верно», «Исправить», закрытие, порог, баннер, чужая операция.
@@ -179,6 +187,56 @@ final class CashCategoryReviewControllerTest extends WebTestCaseBase
 
         self::assertResponseRedirects();
         self::assertStringContainsString('Форма устарела', $client->followRedirect()->text());
+    }
+
+    public function testAiCheckButtonDependsOnTariffFeature(): void
+    {
+        [$client, $company] = $this->prepare(8408);
+        $client->disableReboot();
+        $ai = $this->createStub(AiTaskFacadeInterface::class);
+        $ai->method('isEnabledForCompany')->willReturn(true);
+        $ai->method('budgetFor')->willReturn(new AiCompanyBudget(500.0, 0.0, 5000.0, 0.0, 90));
+        static::getContainer()->set(AiTaskFacadeInterface::class, $ai);
+        $tariff = static::getContainer()->get(TariffRepository::class)->findOneByCode(TariffCode::FRIEND);
+        self::assertNotNull($tariff);
+        $this->em()->persist(CompanySubscriptionBuilder::aSubscription()->forCompany((string) $company->getId())->onTariff($tariff)->perpetualFrom('2026-01-01')->build());
+        $this->em()->flush();
+        $bus = static::getContainer()->get('messenger.transport.async_pipeline');
+        self::assertInstanceOf(InMemoryTransport::class, $bus);
+
+        $crawler = $client->request('GET', '/finance/cash-transactions/review');
+        self::assertNotNull($crawler->filter('.vf-review-ai button')->attr('disabled'));
+        self::assertStringContainsString('не входит в ваш тариф', $crawler->filter('.vf-review-ai')->text());
+        // Кнопку не показали — сервер проверяет сам.
+        $values = ['_token' => $crawler->filter('.vf-review-ai input[name=_token]')->attr('value'), 'month' => $this->month()];
+        $client->request('POST', '/finance/cash-transactions/review/ai-check', $values);
+        self::assertResponseRedirects();
+        self::assertSame([], $this->aiCheckMessages($bus));
+
+        static::getContainer()->get(TariffRepository::class)->findOneByCode(TariffCode::FRIEND)?->changeFeatures([TariffFeature::CASH_CATEGORY_AI_CHECK]);
+        $this->em()->flush();
+        $crawler = $client->request('GET', '/finance/cash-transactions/review');
+        self::assertNull($crawler->filter('.vf-review-ai button')->attr('disabled'));
+        $client->request('POST', '/finance/cash-transactions/review/ai-check', [...$values, '_token' => 'wrong']);
+        self::assertSame([], $this->aiCheckMessages($bus));
+        $client->submit($crawler->filter('.vf-review-ai')->form());
+        self::assertResponseRedirects('/finance/cash-transactions/review?month='.$this->month());
+        $messages = $this->aiCheckMessages($bus);
+        self::assertCount(1, $messages);
+        self::assertSame([(string) $company->getId(), $this->month()], [$messages[0]->companyId, $messages[0]->month]);
+    }
+
+    /** @return list<RequestCashCategoryAiCheckMessage> */
+    private function aiCheckMessages(InMemoryTransport $transport): array
+    {
+        $messages = [];
+        foreach ($transport->getSent() as $envelope) {
+            if ($envelope->getMessage() instanceof RequestCashCategoryAiCheckMessage) {
+                $messages[] = $envelope->getMessage();
+            }
+        }
+
+        return $messages;
     }
 
     /** @return list<string> */

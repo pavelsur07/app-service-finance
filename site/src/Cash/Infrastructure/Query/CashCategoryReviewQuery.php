@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Infrastructure\Query;
 
+use App\Cash\Application\DTO\CashCategoryAiCheckStats;
 use App\Cash\Application\DTO\CashCategoryMateriality;
 use App\Cash\Application\DTO\CashCategoryMonthTotal;
 use App\Cash\Application\DTO\CashCategoryReviewAccuracy;
@@ -140,6 +141,8 @@ final readonly class CashCategoryReviewQuery
                    auto_audit.is_ai,
                    sug.status AS ai_status, sug.category_id AS ai_category_id, ai_cat.name AS ai_category_name,
                    sug.confidence AS ai_confidence, sug.decided_by_user_id AS ai_decided_by,
+                   ai_check.transaction_id AS check_id, ai_check.ai_category_id AS check_category_id,
+                   check_cat.name AS check_category_name, ai_check.confidence AS check_confidence,
                    -- Статью назначали после принятия подсказки (запись истории на минуту позже решения): уже не ИИ.
                    -- ponytail: окно в минуту вместо ссылки истории на подсказку; хватает, пока принятие и запись — один flush.
                    (sug.decided_at IS NOT NULL AND EXISTS (
@@ -190,6 +193,10 @@ final readonly class CashCategoryReviewQuery
                   AND s.status IN (\'suggested\', \'accepted\', \'auto_applied\')
                 ORDER BY s.requested_at DESC LIMIT 1
             ) sug ON true
+            LEFT JOIN cash_category_ai_check ai_check
+                ON ai_check.transaction_id = tx.id AND ai_check.company_id = :companyId AND ai_check.answered_at IS NOT NULL
+                AND ai_check.checked_category_id = tx.cashflow_category_id
+            LEFT JOIN "cashflow_categories" check_cat ON check_cat.id = ai_check.ai_category_id AND check_cat.company_id = :companyId
             LEFT JOIN "cashflow_categories" ai_cat ON ai_cat.id = sug.category_id AND ai_cat.company_id = :companyId
             LEFT JOIN LATERAL (
                 SELECT h.cashflow_category_id AS category_id, count(*) AS cnt, sum(count(*)) OVER () AS total
@@ -231,6 +238,11 @@ final readonly class CashCategoryReviewQuery
         $seed = $month->key();
         $candidates = [];
         foreach ($records as $record) {
+            // Перепроверка — свежий ответ именно о текущей статье: он вытесняет старую подсказку.
+            $checked = null !== $record['check_id'];
+            $record['opinion_category_id'] = $checked ? $record['check_category_id'] : $record['ai_category_id'];
+            $record['opinion_category_name'] = $checked ? $record['check_category_name'] : $record['ai_category_name'];
+            $record['opinion_confidence'] = $checked ? $record['check_confidence'] : $record['ai_confidence'];
             $reasons = $this->reasons($record, $materiality->threshold, $topIds);
             $source = $this->source($record);
             $candidates[] = [$record, $reasons, $source];
@@ -290,8 +302,8 @@ final readonly class CashCategoryReviewQuery
                 multiSplit: (int) $record['split_count'] > 1,
                 source: $source,
                 categoryActorUserId: $this->actor($record, $source),
-                aiCategoryName: null === $record['ai_category_name'] ? null : (string) $record['ai_category_name'],
-                aiConfidencePercent: null === $record['ai_confidence'] ? null : (int) round(100 * (float) $record['ai_confidence']),
+                aiCategoryName: null === $record['opinion_category_name'] ? null : (string) $record['opinion_category_name'],
+                aiConfidencePercent: null === $record['opinion_confidence'] ? null : (int) round(100 * (float) $record['opinion_confidence']),
                 usualCategoryName: $this->isTypical($record) ? (string) $record['usual_category_name'] : null,
                 kind: $kind,
                 reasons: $reasons,
@@ -354,6 +366,22 @@ final readonly class CashCategoryReviewQuery
         );
 
         return $hasOperations ? $month : null;
+    }
+
+    public function aiCheckStats(string $companyId, CashCategoryReviewMonth $month): CashCategoryAiCheckStats
+    {
+        Assert::uuid($companyId);
+        $row = $this->connection->fetchAssociative(
+            'SELECT count(c.answered_at) AS checked,
+                    count(*) FILTER (WHERE c.answered_at IS NOT NULL AND c.ai_category_id <> c.checked_category_id) AS disagreed,
+                    count(*) FILTER (WHERE c.answered_at IS NULL) AS waiting
+             FROM cash_category_ai_check c
+             JOIN cash_transaction tx ON tx.id = c.transaction_id AND tx.company_id = :companyId
+             WHERE c.company_id = :companyId AND tx.deleted_at IS NULL AND tx.occurred_at >= :start AND tx.occurred_at < :next',
+            ['companyId' => $companyId, 'start' => $month->start->format('Y-m-d'), 'next' => $month->next()->format('Y-m-d')],
+        );
+
+        return new CashCategoryAiCheckStats((int) ($row['checked'] ?? 0), (int) ($row['disagreed'] ?? 0), (int) ($row['waiting'] ?? 0));
     }
 
     /**
@@ -450,7 +478,7 @@ final readonly class CashCategoryReviewQuery
         if ($isMaterial) {
             $reasons[] = Reason::MATERIAL;
         }
-        if (!$uncategorized && null !== $record['ai_category_id'] && $record['ai_category_id'] !== $categoryId) {
+        if (!$uncategorized && null !== $record['opinion_category_id'] && $record['opinion_category_id'] !== $categoryId) {
             $reasons[] = Reason::AI_DISAGREEMENT;
         }
         if (null !== $record['last_reviewed_at'] && !$this->reviewedAndUnchanged($record)) {
