@@ -142,6 +142,60 @@ final readonly class CashCategorizationQuery
     }
 
     /**
+     * Операции месяца для ИИ-перепроверки статьи: с несистемной статьёй и одной разбивкой, не подтверждённые человеком
+     * в проверке, без ответа ИИ о текущей статье и без запроса новее `$waitingSince`. Крупные раньше.
+     *
+     * @return list<CashCategorizationHistoryCase>
+     */
+    public function findAiCheckCandidates(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $before, \DateTimeImmutable $waitingSince, int $limit): array
+    {
+        Assert::uuid($companyId);
+        Assert::range($limit, 1, 1000);
+
+        $rows = $this->connection->fetchAllAssociative(
+            'SELECT tx.id, tx.direction, tx.amount, tx.currency, tx.occurred_at, tx.description,
+                    COALESCE(counterparty.display_name, counterparty.name) AS counterparty,
+                    tx.cashflow_category_id AS category_id
+             FROM cash_transaction tx
+             JOIN "companies" company ON company.id = tx.company_id
+             JOIN "cashflow_categories" category ON category.id = tx.cashflow_category_id AND category.company_id = :companyId
+             LEFT JOIN counterparty ON counterparty.id = tx.counterparty_id AND counterparty.company_id = :companyId
+             WHERE tx.company_id = :companyId
+               AND tx.occurred_at >= :from AND tx.occurred_at < :before
+               AND tx.deleted_at IS NULL
+               AND tx.is_transfer = false
+               AND category.is_system = false
+               AND (company.finance_lock_before IS NULL OR tx.occurred_at >= company.finance_lock_before)
+               AND (SELECT count(*) FROM cash_transaction_split split WHERE split.cash_transaction_id = tx.id) = 1
+               AND NOT EXISTS (
+                   SELECT 1 FROM cash_category_review_item reviewed
+                   WHERE reviewed.company_id = :companyId AND reviewed.transaction_id = tx.id
+                     AND reviewed.category_after_id = tx.cashflow_category_id
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM cash_category_ai_check ai_check
+                   WHERE ai_check.company_id = :companyId AND ai_check.transaction_id = tx.id
+                     AND ((ai_check.answered_at IS NULL AND ai_check.requested_at > :waitingSince)
+                          OR (ai_check.answered_at IS NOT NULL AND ai_check.checked_category_id = tx.cashflow_category_id))
+               )
+             ORDER BY tx.amount DESC, tx.id
+             LIMIT :limit',
+            [
+                'companyId' => $companyId,
+                'from' => $from->format('Y-m-d'),
+                'before' => $before->format('Y-m-d'),
+                'waitingSince' => $waitingSince->format('Y-m-d H:i:s'),
+                'limit' => $limit,
+            ],
+        );
+
+        return array_map(static fn (array $row): CashCategorizationHistoryCase => new CashCategorizationHistoryCase(
+            self::operation($row),
+            (string) $row['category_id'],
+        ), $rows);
+    }
+
+    /**
      * Примеры для пачки (docs/tasks/ai-routines, этап 3; docs/tasks/cash-categorization-memory): решения компании
      * за год, похожие на операции пачки. Решение компании — операция с одной разбивкой и несистемной статьёй,
      * кроме статьи от автоприменения ИИ, которую человек не подтвердил: модель не учится на своих ответах.
@@ -151,10 +205,11 @@ final readonly class CashCategorizationQuery
      * Один запрос.
      *
      * @param list<string> $transactionIds операции пачки
+     * @param list<string> $excludeIds операции, чьи статьи модели не показывать (перепроверка вслепую)
      *
      * @return list<CashCategorizationExample>
      */
-    public function findExamplesFor(string $companyId, array $transactionIds, \DateTimeImmutable $occurredFrom, int $perOperation, int $limit): array
+    public function findExamplesFor(string $companyId, array $transactionIds, \DateTimeImmutable $occurredFrom, int $perOperation, int $limit, array $excludeIds = []): array
     {
         Assert::uuid($companyId);
         Assert::allUuid($transactionIds);
@@ -183,6 +238,7 @@ final readonly class CashCategorizationQuery
                  JOIN "cashflow_categories" category ON category.id = tx.cashflow_category_id AND category.company_id = :companyId
                  LEFT JOIN counterparty ON counterparty.id = tx.counterparty_id AND counterparty.company_id = :companyId
                  WHERE tx.company_id = :companyId
+                   AND tx.id NOT IN (:excludeIds)
                    AND tx.deleted_at IS NULL
                    AND tx.is_transfer = false
                    AND tx.occurred_at >= :occurredFrom
@@ -219,11 +275,12 @@ final readonly class CashCategorizationQuery
             [
                 'companyId' => $companyId,
                 'ids' => $transactionIds,
+                'excludeIds' => [...$excludeIds, ...$transactionIds],
                 'occurredFrom' => $occurredFrom->format('Y-m-d'),
                 'perOperation' => $perOperation,
                 'limit' => $limit,
             ],
-            ['ids' => ArrayParameterType::STRING],
+            ['ids' => ArrayParameterType::STRING, 'excludeIds' => ArrayParameterType::STRING],
         );
 
         return array_map(static fn (array $row): CashCategorizationExample => new CashCategorizationExample(
@@ -242,16 +299,17 @@ final readonly class CashCategorizationQuery
      * на проде однозначная история из ручных решений верна в 94 % случаев против 80 % из всех.
      *
      * Один запрос; история считается один раз на пару «контрагент, направление», а не на операцию: пачка из
-     * 50 операций одного контрагента не читает его операции 50 раз. Операции пачки — без статьи, поэтому
-     * сами в историю не входят.
+     * 50 операций одного контрагента не читает его операции 50 раз. Операции пачки и `$excludeIds`
+     * в историю не входят.
      *
      * @param list<string> $transactionIds операции пачки
      * @param list<string> $categoryIds статьи справочника пачки: места в истории делят только они — частая, но
      *                                  ушедшая из справочника статья (архив, стала группой) не вытесняет остальные
+     * @param list<string> $excludeIds операции, чьи статьи модели не показывать (перепроверка вслепую)
      *
      * @return array<string, list<CashCategorizationHistoryItem>> по id операции
      */
-    public function findCounterpartyHistoryFor(string $companyId, array $transactionIds, array $categoryIds, \DateTimeImmutable $occurredFrom, int $perOperation): array
+    public function findCounterpartyHistoryFor(string $companyId, array $transactionIds, array $categoryIds, \DateTimeImmutable $occurredFrom, int $perOperation, array $excludeIds = []): array
     {
         Assert::uuid($companyId);
         Assert::allUuid($transactionIds);
@@ -274,6 +332,7 @@ final readonly class CashCategorizationQuery
                       AND tx.direction = pair.direction
                  JOIN "cashflow_categories" category ON category.id = tx.cashflow_category_id AND category.company_id = :companyId
                  WHERE tx.deleted_at IS NULL
+                   AND tx.id NOT IN (:excludeIds)
                    AND tx.cashflow_category_id IN (:categoryIds)
                    AND tx.is_transfer = false
                    AND tx.occurred_at >= :occurredFrom
@@ -297,11 +356,12 @@ final readonly class CashCategorizationQuery
             [
                 'companyId' => $companyId,
                 'ids' => $transactionIds,
+                'excludeIds' => [...$excludeIds, ...$transactionIds],
                 'categoryIds' => $categoryIds,
                 'occurredFrom' => $occurredFrom->format('Y-m-d'),
                 'perOperation' => $perOperation,
             ],
-            ['ids' => ArrayParameterType::STRING, 'categoryIds' => ArrayParameterType::STRING],
+            ['ids' => ArrayParameterType::STRING, 'excludeIds' => ArrayParameterType::STRING, 'categoryIds' => ArrayParameterType::STRING],
         );
 
         $history = [];

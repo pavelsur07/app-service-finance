@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Cash\Infrastructure\Query;
 
+use App\Cash\Application\DTO\CashCategoryAiCheckStats;
 use App\Cash\Application\DTO\CashCategoryMateriality;
+use App\Cash\Application\DTO\CashCategoryMonthTotal;
 use App\Cash\Application\DTO\CashCategoryReviewAccuracy;
+use App\Cash\Application\DTO\CashCategoryReviewMonth;
 use App\Cash\Application\DTO\CashCategoryReviewRow;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
@@ -20,19 +23,22 @@ use Doctrine\DBAL\Connection;
 use Webmozart\Assert\Assert;
 
 /**
- * Данные проверки статей ДДС (docs/tasks/cash-category-review/plan.md §2).
+ * Данные проверки статей ДДС (docs/tasks/cash-category-review/plan.md §2, docs/tasks/cash-category-monthly-review).
  *
- * Период — операции, созданные или со сменой статьи в (from, to], и операции с открытым вердиктом.
+ * Проверка — операции календарного месяца и опоздавшие: операции других, уже закрытых месяцев,
+ * созданные, восстановленные, перенесённые датой или со сменой статьи после последнего закрытия.
  * Не входят: удалённые, переводы, операции закрытого периода (статью там не поменять).
  * SQL отдаёт признаки, причины очереди и выборку считает PHP.
  */
 final readonly class CashCategoryReviewQuery
 {
-    public const FIRST_PERIOD_DAYS = 7;
-    public const OVERDUE_DAYS = 7;
-    public const COMMIT_LAG_MINUTES = 60;
+    /** Число месяца, с которого незакрытая проверка прошлого месяца — повод напомнить. */
+    public const REMIND_FROM_DAY = 6;
     public const SAMPLE_PER_SOURCE = 5;
-    public const ACCURACY_DAYS = 28;
+    public const ACCURACY_DAYS = 100;
+    private const COMMIT_LAG_MINUTES = 60;
+    private const TOTALS_MONTHS = 3;
+    private const TOTALS_LIMIT = 10;
     private const COUNTERPARTY_HISTORY_DAYS = 90;
     private const COUNTERPARTY_MIN_HISTORY = 3;
     private const MATERIALITY_MONTHS = 3;
@@ -46,40 +52,22 @@ final readonly class CashCategoryReviewQuery
             OR a.diff::jsonb #> '{changes,cashflowCategory}' IS NOT NULL)
         SQL;
 
+    /** Закрытая проверка месяца; недельные проверки до 12.2026 месяц не закрывают. */
+    private const MONTHLY_REVIEW = "r.company_id = :companyId AND r.period_from = date_trunc('month', r.period_from)
+        AND r.period_to = r.period_from + interval '1 month' - interval '1 second'";
+
     public function __construct(private Connection $connection)
     {
     }
 
-    /** Начало текущей проверки: конец последней закрытой, иначе начало дня неделю назад (одно на весь день — форма закрытия сверяет его). */
-    public function periodFrom(string $companyId, \DateTimeImmutable $now): \DateTimeImmutable
+    public function isClosed(string $companyId, CashCategoryReviewMonth $month): bool
     {
         Assert::uuid($companyId);
-        $last = $this->connection->fetchOne(
-            'SELECT max(period_to) FROM cash_category_review WHERE company_id = :companyId',
-            ['companyId' => $companyId],
+
+        return (bool) $this->connection->fetchOne(
+            'SELECT EXISTS (SELECT 1 FROM cash_category_review r WHERE '.self::MONTHLY_REVIEW.' AND r.period_from = :start)',
+            ['companyId' => $companyId, 'start' => $month->start->format('Y-m-d H:i:s')],
         );
-
-        return is_string($last)
-            ? new \DateTimeImmutable($last)
-            : $now->modify(sprintf('-%d days', self::FIRST_PERIOD_DAYS))->setTime(0, 0);
-    }
-
-    /**
-     * Конец периода, предлагаемый экраном: на час раньше текущей секунды. `created_at` операции и записи
-     * истории назначаются до commit, поэтому импорт, закоммиченный после закрытия, мог бы оказаться целиком
-     * до конца закрытого периода и выпасть из проверки.
-     * ponytail: отставание вместо общей блокировки писателей; транзакция записи длиннее часа всё ещё может
-     * выпасть — тогда нужна блокировка, общая для импорта, правки и закрытия.
-     */
-    public function periodTo(\DateTimeImmutable $now): \DateTimeImmutable
-    {
-        return $this->latestPeriodTo($now)->modify(sprintf('-%d minutes', self::COMMIT_LAG_MINUTES));
-    }
-
-    /** Верхняя граница конца периода из формы: предыдущая целая секунда (даты хранятся с точностью до секунды). */
-    public function latestPeriodTo(\DateTimeImmutable $now): \DateTimeImmutable
-    {
-        return (new \DateTimeImmutable($now->format('Y-m-d H:i:s')))->modify('-1 second');
     }
 
     /**
@@ -120,26 +108,47 @@ final readonly class CashCategoryReviewQuery
     }
 
     /**
-     * Очередь, выборка и операции с открытым вердиктом за период.
+     * Очередь, выборка и операции с вердиктом за месяц.
+     *
+     * Опоздавшие считаются с запасом в час до закрытия: `created_at` операции и записи истории назначаются
+     * до commit, поэтому импорт, закоммиченный после закрытия, иначе выпал бы из всех проверок.
+     * ponytail: запас вместо общей блокировки писателей; транзакция записи длиннее часа всё ещё выпадет.
      *
      * @return list<CashCategoryReviewRow>
      */
-    public function rows(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, CashCategoryMateriality $materiality): array
+    public function rows(string $companyId, CashCategoryReviewMonth $month, CashCategoryMateriality $materiality): array
     {
         Assert::uuid($companyId);
+        $lastClosed = $this->connection->fetchOne('SELECT max(closed_at) FROM cash_category_review WHERE company_id = :companyId', ['companyId' => $companyId]);
+        $lateSince = is_string($lastClosed) ? (new \DateTimeImmutable($lastClosed))->modify(sprintf('-%d minutes', self::COMMIT_LAG_MINUTES)) : null;
         $records = $this->connection->fetchAllAssociative(
             'WITH period_ids AS (
                 SELECT tx.id FROM cash_transaction tx
-                WHERE tx.company_id = :companyId AND tx.created_at > :from AND tx.created_at <= :to
+                WHERE tx.company_id = :companyId AND tx.occurred_at >= :monthStart AND tx.occurred_at < :nextMonth
+                UNION
+                SELECT tx.id FROM cash_transaction tx
+                WHERE tx.company_id = :companyId AND tx.created_at > CAST(:lateSince AS timestamp)
                 UNION
                 SELECT a.entity_id::uuid FROM audit_log a
                 WHERE a.company_id = :companyId AND a.entity_class = :entityClass
-                  AND a.created_at >= :fromNext AND a.created_at < :toNext AND '.self::CATEGORY_AUDIT.'
-                UNION
-                SELECT i.transaction_id FROM cash_category_review_item i
-                WHERE i.company_id = :companyId AND i.review_id IS NULL
+                  AND a.created_at > CAST(:lateSince AS timestamp)
+                  AND ('.self::CATEGORY_AUDIT.' OR a.action = \'RESTORE\' OR jsonb_exists(COALESCE(a.diff::jsonb, \'{}\'::jsonb), \'occurredAt\'))
+            ),
+            -- Частая статья каждого контрагента одним проходом: на каждую операцию месяца история не перечитывается.
+            usual AS MATERIALIZED (
+                SELECT DISTINCT ON (t.counterparty_id) t.counterparty_id, t.category_id, t.cnt, t.total
+                FROM (SELECT h.counterparty_id, h.cashflow_category_id AS category_id, count(*) AS cnt,
+                             sum(count(*)) OVER (PARTITION BY h.counterparty_id) AS total
+                      FROM cash_transaction h
+                      JOIN "cashflow_categories" hc ON hc.id = h.cashflow_category_id AND hc.company_id = :companyId
+                      WHERE h.company_id = :companyId AND h.counterparty_id IS NOT NULL
+                        AND h.deleted_at IS NULL AND h.is_transfer = false
+                        AND h.occurred_at >= :historyFrom AND h.occurred_at < :monthStart
+                        AND (hc.system_code IS NULL OR hc.system_code NOT IN (:unallocatedCodes))
+                      GROUP BY h.counterparty_id, h.cashflow_category_id) t
+                ORDER BY t.counterparty_id, t.cnt DESC, t.category_id
             )
-            SELECT tx.id, tx.occurred_at, tx.created_at, tx.amount, tx.currency, tx.direction, tx.description,
+            SELECT tx.id, tx.occurred_at, tx.amount, tx.currency, tx.direction, tx.description,
                    tx.counterparty_id, COALESCE(cp.display_name, cp.name) AS counterparty_name,
                    tx.cashflow_category_id AS category_id, cat.name AS category_name, cat.system_code, cat.operation_type,
                    splits.cnt AS split_count, splits.source AS split_source,
@@ -147,6 +156,8 @@ final readonly class CashCategoryReviewQuery
                    auto_audit.is_ai,
                    sug.status AS ai_status, sug.category_id AS ai_category_id, ai_cat.name AS ai_category_name,
                    sug.confidence AS ai_confidence, sug.decided_by_user_id AS ai_decided_by,
+                   ai_check.transaction_id AS check_id, ai_check.ai_category_id AS check_category_id,
+                   check_cat.name AS check_category_name, ai_check.confidence AS check_confidence,
                    -- Статью назначали после принятия подсказки (запись истории на минуту позже решения): уже не ИИ.
                    -- ponytail: окно в минуту вместо ссылки истории на подсказку; хватает, пока принятие и запись — один flush.
                    (sug.decided_at IS NOT NULL AND EXISTS (
@@ -157,7 +168,9 @@ final readonly class CashCategoryReviewQuery
                               OR a.diff::jsonb #> \'{changes,cashflowCategory}\' IS NOT NULL
                               OR a.diff::jsonb #> \'{autoRules,cashflowCategory}\' IS NOT NULL))) AS reassigned_after_ai,
                    usual.category_id AS usual_category_id, usual_cat.name AS usual_category_name,
-                   usual.cnt AS usual_cnt, usual.total AS usual_total,
+                   -- Опоздавшая сама лежит в окне истории: свидетельством о себе она не считается.
+                   usual.cnt - CASE WHEN own.in_history AND tx.cashflow_category_id = usual.category_id THEN 1 ELSE 0 END AS usual_cnt,
+                   usual.total - CASE WHEN own.in_history THEN 1 ELSE 0 END AS usual_total,
                    EXISTS (SELECT 1 FROM cash_transaction h
                            WHERE h.company_id = :companyId AND h.counterparty_id = tx.counterparty_id
                              AND h.id <> tx.id AND h.deleted_at IS NULL AND h.is_transfer = false
@@ -197,36 +210,33 @@ final readonly class CashCategoryReviewQuery
                   AND s.status IN (\'suggested\', \'accepted\', \'auto_applied\')
                 ORDER BY s.requested_at DESC LIMIT 1
             ) sug ON true
+            LEFT JOIN cash_category_ai_check ai_check
+                ON ai_check.transaction_id = tx.id AND ai_check.company_id = :companyId AND ai_check.answered_at IS NOT NULL
+                AND ai_check.checked_category_id = tx.cashflow_category_id
+            LEFT JOIN "cashflow_categories" check_cat ON check_cat.id = ai_check.ai_category_id AND check_cat.company_id = :companyId
             LEFT JOIN "cashflow_categories" ai_cat ON ai_cat.id = sug.category_id AND ai_cat.company_id = :companyId
-            LEFT JOIN LATERAL (
-                SELECT h.cashflow_category_id AS category_id, count(*) AS cnt, sum(count(*)) OVER () AS total
-                FROM cash_transaction h
-                JOIN "cashflow_categories" hc ON hc.id = h.cashflow_category_id AND hc.company_id = :companyId
-                WHERE h.company_id = :companyId AND h.counterparty_id = tx.counterparty_id AND h.id <> tx.id
-                  AND h.deleted_at IS NULL AND h.is_transfer = false
-                  AND h.occurred_at >= :historyFrom AND h.occurred_at < :fromDate
-                  AND (hc.system_code IS NULL OR hc.system_code NOT IN (:unallocatedCodes))
-                GROUP BY h.cashflow_category_id
-                ORDER BY cnt DESC, h.cashflow_category_id
-                LIMIT 1
-            ) usual ON tx.counterparty_id IS NOT NULL
+            CROSS JOIN LATERAL (
+                SELECT tx.occurred_at >= :historyFrom AND tx.occurred_at < :monthStart AND cat.id IS NOT NULL
+                       AND (cat.system_code IS NULL OR cat.system_code NOT IN (:unallocatedCodes)) AS in_history
+            ) own
+            LEFT JOIN usual ON usual.counterparty_id = tx.counterparty_id
             LEFT JOIN "cashflow_categories" usual_cat ON usual_cat.id = usual.category_id AND usual_cat.company_id = :companyId
             LEFT JOIN cash_category_review_item item
                 ON item.transaction_id = tx.id AND item.review_id IS NULL AND item.company_id = :companyId
             WHERE tx.deleted_at IS NULL AND tx.is_transfer = false
+              AND (tx.occurred_at >= :monthStart AND tx.occurred_at < :nextMonth
+                   OR EXISTS (SELECT 1 FROM cash_category_review r
+                              WHERE '.self::MONTHLY_REVIEW.'
+                                AND tx.occurred_at >= r.period_from AND tx.occurred_at <= r.period_to))
               AND (company.finance_lock_before IS NULL OR tx.occurred_at >= company.finance_lock_before)
             ORDER BY tx.occurred_at DESC, tx.id',
             [
                 'companyId' => $companyId,
                 'entityClass' => CashTransaction::class,
-                'from' => $from->format('Y-m-d H:i:s'),
-                'to' => $to->format('Y-m-d H:i:s'),
-                // История пишется с микросекундами: границы периода — целые секунды, как у остальных дат.
-                'fromNext' => $from->modify('+1 second')->format('Y-m-d H:i:s'),
-                'toNext' => $to->modify('+1 second')->format('Y-m-d H:i:s'),
-                // История контрагента — по дате операции, а не загрузки: у только что загруженной истории она тоже есть.
-                'historyFrom' => $from->modify(sprintf('-%d days', self::COUNTERPARTY_HISTORY_DAYS))->format('Y-m-d'),
-                'fromDate' => $from->format('Y-m-d'),
+                'monthStart' => $month->start->format('Y-m-d'),
+                'nextMonth' => $month->next()->format('Y-m-d'),
+                'lateSince' => $lateSince?->format('Y-m-d H:i:s'),
+                'historyFrom' => $month->start->modify(sprintf('-%d days', self::COUNTERPARTY_HISTORY_DAYS))->format('Y-m-d'),
                 'unallocatedCodes' => [CashflowCategory::CODE_UNALLOCATED, CashflowCategory::SYSTEM_UNALLOCATED],
             ],
             ['unallocatedCodes' => ArrayParameterType::STRING],
@@ -235,15 +245,20 @@ final readonly class CashCategoryReviewQuery
         // Уже проверенные и не изменённые — до топа и выборки, иначе они занимают места и затем исчезают.
         $records = array_values(array_filter($records, fn (array $record): bool => (bool) $record['has_item'] || !$this->reviewedAndUnchanged($record)));
         $topIds = null === $materiality->threshold ? $this->topByAmount($records) : [];
-        $seed = $from->format('Y-m-d H:i:s');
+        $seed = $month->key();
         $candidates = [];
         foreach ($records as $record) {
-            $reasons = $this->reasons($record, $from, $materiality->threshold, $topIds);
+            // Перепроверка — свежий ответ именно о текущей статье: он вытесняет старую подсказку.
+            $checked = null !== $record['check_id'];
+            $record['opinion_category_id'] = $checked ? $record['check_category_id'] : $record['ai_category_id'];
+            $record['opinion_category_name'] = $checked ? $record['check_category_name'] : $record['ai_category_name'];
+            $record['opinion_confidence'] = $checked ? $record['check_confidence'] : $record['ai_confidence'];
+            $reasons = $this->reasons($record, $materiality->threshold, $topIds);
             $source = $this->source($record);
             $candidates[] = [$record, $reasons, $source];
         }
 
-        // Выборка: детерминированный порядок от начала периода — та же между открытиями экрана.
+        // Выборка: детерминированный порядок от месяца — та же между открытиями экрана.
         $sampleIds = [];
         $sampleItems = [];
         $bySource = [];
@@ -290,14 +305,15 @@ final readonly class CashCategoryReviewQuery
                 currency: (string) $record['currency'],
                 direction: CashDirection::from((string) $record['direction']),
                 description: null === $record['description'] ? null : (string) $record['description'],
+                counterpartyId: null === $record['counterparty_id'] ? null : (string) $record['counterparty_id'],
                 counterpartyName: null === $record['counterparty_name'] ? null : (string) $record['counterparty_name'],
                 categoryId: null === $record['category_id'] ? null : (string) $record['category_id'],
                 categoryName: null === $record['category_name'] ? null : (string) $record['category_name'],
                 multiSplit: (int) $record['split_count'] > 1,
                 source: $source,
                 categoryActorUserId: $this->actor($record, $source),
-                aiCategoryName: null === $record['ai_category_name'] ? null : (string) $record['ai_category_name'],
-                aiConfidencePercent: null === $record['ai_confidence'] ? null : (int) round(100 * (float) $record['ai_confidence']),
+                aiCategoryName: null === $record['opinion_category_name'] ? null : (string) $record['opinion_category_name'],
+                aiConfidencePercent: null === $record['opinion_confidence'] ? null : (int) round(100 * (float) $record['opinion_confidence']),
                 usualCategoryName: $this->isTypical($record) ? (string) $record['usual_category_name'] : null,
                 kind: $kind,
                 reasons: $reasons,
@@ -341,28 +357,106 @@ final readonly class CashCategoryReviewQuery
     }
 
     /**
-     * Сколько дней проверка не закрыта, если дольше срока; null — в срок или проверять нечего.
+     * Прошлый месяц, если его пора проверить: наступило 6-е число, проверка не закрыта, проверять есть что.
      */
-    public function overdueDays(string $companyId, \DateTimeImmutable $now): ?int
+    public function overdueMonth(string $companyId, \DateTimeImmutable $now): ?CashCategoryReviewMonth
     {
         Assert::uuid($companyId);
-        $lastClosed = $this->connection->fetchOne(
-            'SELECT max(closed_at) FROM cash_category_review WHERE company_id = :companyId',
-            ['companyId' => $companyId],
-        );
-        if (is_string($lastClosed)) {
-            $days = (int) (new \DateTimeImmutable($lastClosed))->diff($now)->days;
-
-            return $days > self::OVERDUE_DAYS ? $days : null;
+        $month = CashCategoryReviewMonth::choices($now)[0];
+        if ((int) $now->format('j') < self::REMIND_FROM_DAY || $this->isClosed($companyId, $month)) {
+            return null;
         }
-        // Проверок не было: напоминать, только если есть что проверять.
-        $since = $now->modify(sprintf('-%d days', self::FIRST_PERIOD_DAYS));
-        $hasRecent = (bool) $this->connection->fetchOne(
-            'SELECT EXISTS (SELECT 1 FROM cash_transaction WHERE company_id = :companyId AND deleted_at IS NULL AND created_at > :since)',
-            ['companyId' => $companyId, 'since' => $since->format('Y-m-d H:i:s')],
+        $hasOperations = (bool) $this->connection->fetchOne(
+            'SELECT EXISTS (SELECT 1 FROM cash_transaction tx
+                            JOIN "companies" company ON company.id = tx.company_id
+                            WHERE tx.company_id = :companyId AND tx.deleted_at IS NULL AND tx.is_transfer = false
+                              AND tx.occurred_at >= :start AND tx.occurred_at < :next
+                              AND (company.finance_lock_before IS NULL OR tx.occurred_at >= company.finance_lock_before))',
+            ['companyId' => $companyId, 'start' => $month->start->format('Y-m-d'), 'next' => $month->next()->format('Y-m-d')],
         );
 
-        return $hasRecent ? self::OVERDUE_DAYS + 1 : null;
+        return $hasOperations ? $month : null;
+    }
+
+    public function aiCheckStats(string $companyId, CashCategoryReviewMonth $month): CashCategoryAiCheckStats
+    {
+        Assert::uuid($companyId);
+        $row = $this->connection->fetchAssociative(
+            'SELECT count(c.answered_at) AS checked,
+                    count(*) FILTER (WHERE c.answered_at IS NOT NULL AND c.ai_category_id <> c.checked_category_id
+                                       AND tx.cashflow_category_id = c.checked_category_id) AS disagreed
+             FROM cash_category_ai_check c
+             JOIN cash_transaction tx ON tx.id = c.transaction_id AND tx.company_id = :companyId
+             WHERE c.company_id = :companyId AND tx.deleted_at IS NULL AND tx.occurred_at >= :start AND tx.occurred_at < :next',
+            ['companyId' => $companyId, 'start' => $month->start->format('Y-m-d'), 'next' => $month->next()->format('Y-m-d')],
+        );
+
+        return new CashCategoryAiCheckStats((int) ($row['checked'] ?? 0), (int) ($row['disagreed'] ?? 0));
+    }
+
+    /**
+     * Статьи, изменившиеся за месяц сильнее всего против среднего за три предыдущих
+     * (у молодой компании — за те из них, где были операции).
+     *
+     * @return list<CashCategoryMonthTotal>
+     */
+    public function monthTotals(string $companyId, CashCategoryReviewMonth $month): array
+    {
+        Assert::uuid($companyId);
+        $records = $this->connection->fetchAllAssociative(
+            'SELECT t.name, t.direction, t.amount, t.average
+             FROM (SELECT COALESCE(cat.name, \'Без статьи\') AS name, tx.direction,
+                          COALESCE(sum(COALESCE(s.amount, tx.amount)) FILTER (WHERE tx.occurred_at >= :start), 0)::numeric(18, 2) AS amount,
+                          round(COALESCE(sum(COALESCE(s.amount, tx.amount)) FILTER (WHERE tx.occurred_at < :start), 0)
+                                / (SELECT greatest(1, count(DISTINCT date_trunc(\'month\', m.occurred_at))) FROM cash_transaction m
+                                   WHERE m.company_id = :companyId AND m.deleted_at IS NULL AND m.is_transfer = false AND m.currency = \'RUB\'
+                                     AND m.occurred_at >= :from AND m.occurred_at < :start), 2) AS average
+                   FROM cash_transaction tx
+                   LEFT JOIN cash_transaction_split s ON s.cash_transaction_id = tx.id
+                   LEFT JOIN "cashflow_categories" cat
+                       ON cat.id = COALESCE(s.cashflow_category_id, tx.cashflow_category_id) AND cat.company_id = :companyId
+                   WHERE tx.company_id = :companyId AND tx.deleted_at IS NULL AND tx.is_transfer = false AND tx.currency = \'RUB\'
+                     AND tx.occurred_at >= :from AND tx.occurred_at < :next
+                   GROUP BY cat.id, cat.name, tx.direction) t
+             WHERE t.amount <> t.average
+             ORDER BY abs(t.amount - t.average) DESC, t.name LIMIT '.self::TOTALS_LIMIT,
+            [
+                'companyId' => $companyId,
+                'from' => $month->start->modify(sprintf('-%d months', self::TOTALS_MONTHS))->format('Y-m-d'),
+                'start' => $month->start->format('Y-m-d'),
+                'next' => $month->next()->format('Y-m-d'),
+            ],
+        );
+
+        return array_map(static fn (array $r): CashCategoryMonthTotal => new CashCategoryMonthTotal(
+            (string) $r['name'],
+            CashDirection::from((string) $r['direction']),
+            self::money($r['amount']),
+            self::money($r['average']),
+        ), $records);
+    }
+
+    /**
+     * Сумма исправленных операций по закрытым проверкам, RUB.
+     *
+     * @return array<string, string> по ID проверки; без исправлений проверки нет
+     */
+    public function correctedAmounts(string $companyId): array
+    {
+        Assert::uuid($companyId);
+        $amounts = [];
+        foreach ($this->connection->fetchAllKeyValue(
+            'SELECT i.review_id, sum(tx.amount)
+             FROM cash_category_review_item i
+             JOIN cash_transaction tx ON tx.id = i.transaction_id AND tx.company_id = :companyId AND tx.currency = \'RUB\'
+             WHERE i.company_id = :companyId AND i.review_id IS NOT NULL AND i.verdict = :corrected
+             GROUP BY i.review_id',
+            ['companyId' => $companyId, 'corrected' => CashCategoryReviewVerdict::CORRECTED->value],
+        ) as $reviewId => $amount) {
+            $amounts[(string) $reviewId] = self::money($amount);
+        }
+
+        return $amounts;
     }
 
     /**
@@ -371,7 +465,7 @@ final readonly class CashCategoryReviewQuery
      *
      * @return list<Reason>
      */
-    private function reasons(array $record, \DateTimeImmutable $from, ?string $threshold, array $topIds): array
+    private function reasons(array $record, ?string $threshold, array $topIds): array
     {
         $uncategorized = $this->isUncategorized($record);
         $categoryId = $record['category_id'];
@@ -388,7 +482,7 @@ final readonly class CashCategoryReviewQuery
         if (!$uncategorized && (int) $record['split_count'] <= 1 && $this->isTypical($record) && $record['usual_category_id'] !== $categoryId) {
             $reasons[] = Reason::COUNTERPARTY_ATYPICAL;
         }
-        if (null !== $record['counterparty_id'] && !(bool) $record['has_prior'] && new \DateTimeImmutable((string) $record['created_at']) > $from) {
+        if (null !== $record['counterparty_id'] && !(bool) $record['has_prior']) {
             $reasons[] = Reason::NEW_COUNTERPARTY;
         }
         $isMaterial = null === $threshold
@@ -397,7 +491,7 @@ final readonly class CashCategoryReviewQuery
         if ($isMaterial) {
             $reasons[] = Reason::MATERIAL;
         }
-        if (!$uncategorized && null !== $record['ai_category_id'] && $record['ai_category_id'] !== $categoryId) {
+        if (!$uncategorized && null !== $record['opinion_category_id'] && $record['opinion_category_id'] !== $categoryId) {
             $reasons[] = Reason::AI_DISAGREEMENT;
         }
         if (null !== $record['last_reviewed_at'] && !$this->reviewedAndUnchanged($record)) {
@@ -514,7 +608,7 @@ final readonly class CashCategoryReviewQuery
     }
 
     /**
-     * Порога нет — существенны 10 крупнейших операций RUB периода.
+     * Порога нет — существенны 10 крупнейших операций RUB месяца.
      *
      * @param list<array<string, mixed>> $records
      *

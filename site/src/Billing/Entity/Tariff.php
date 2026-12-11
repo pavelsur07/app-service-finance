@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Billing\Entity;
 
 use App\Billing\Enum\TariffCode;
+use App\Billing\Enum\TariffFeature;
 use App\Billing\Repository\TariffRepository;
 use Doctrine\ORM\Mapping as ORM;
 use Ramsey\Uuid\Uuid;
@@ -40,6 +41,10 @@ class Tariff
 
     #[ORM\Column(name: 'sort_order')]
     private int $sortOrder;
+
+    /** @var list<string> значения {@see TariffFeature}; неизвестное коду значение ничего не значит */
+    #[ORM\Column(type: 'json', options: ['default' => '[]'])]
+    private array $features = [];
 
     #[ORM\Column(name: 'created_at', type: 'datetime_immutable')]
     private \DateTimeImmutable $createdAt;
@@ -101,5 +106,18 @@ class Tariff
     public function getSortOrder(): int
     {
         return $this->sortOrder;
+    }
+
+    public function hasFeature(TariffFeature $feature): bool
+    {
+        return \in_array($feature->value, $this->features, true);
+    }
+
+    /**
+     * @param list<TariffFeature> $features полный набор функций тарифа
+     */
+    public function changeFeatures(array $features): void
+    {
+        $this->features = array_values(array_unique(array_map(static fn (TariffFeature $f): string => $f->value, $features)));
     }
 }

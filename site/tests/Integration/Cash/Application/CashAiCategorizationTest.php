@@ -11,6 +11,7 @@ use App\Cash\Application\DTO\CashCategorizationCategory;
 use App\Cash\Application\DTO\CashCategorizationExample;
 use App\Cash\Application\DTO\CashCategorizationHistoryItem;
 use App\Cash\Application\DTO\CashCategorizationOperation;
+use App\Cash\Application\Service\AiCategorization\CashCategorizationBatchPayload;
 use App\Cash\Application\Service\AiCategorization\CashCategorizationPayloadMapper;
 use App\Cash\Application\Service\AiCategorization\CashCategorizationResultConsumer;
 use App\Cash\Application\Service\AiCategorization\CashCategorySuggestionApplier;
@@ -855,6 +856,7 @@ final class CashAiCategorizationTest extends IntegrationTestCase
             $this->repository(),
             self::getContainer()->get(CashCategorizationTaskRepository::class),
             new CashCategorizationPayloadMapper(),
+            new CashCategorizationBatchPayload($this->query(), new CashCategorizationPayloadMapper()),
             $this->ai,
             $this->em,
             $this->clock,

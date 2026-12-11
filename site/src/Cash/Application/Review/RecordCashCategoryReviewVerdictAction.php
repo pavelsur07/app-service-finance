@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Cash\Application\Review;
 
+use App\Cash\Application\DTO\CashCategoryReviewGroup;
+use App\Cash\Application\DTO\CashCategoryReviewMonth;
 use App\Cash\Application\DTO\CashCategoryReviewRow;
 use App\Cash\Application\DTO\CashTransactionDTO;
 use App\Cash\Application\Service\CashSettlementSourceLifecycle;
@@ -24,13 +26,14 @@ use Psr\Clock\ClockInterface;
 use Webmozart\Assert\Assert;
 
 /**
- * Вердикт проверяющего: «Верно» (`$categoryId` null или равен текущей статье) или «Исправить».
+ * Вердикт проверяющего по одной операции или группе: «Верно» (`$categoryId` null или равен текущей статье)
+ * или «Исправить». Группа решается целиком: одна изменившаяся операция — отказ по всем.
  *
- * Строка ищется в периоде, который видел проверяющий (`$periodTo` из формы). Исправление идёт через
- * `UpdateCashTransactionAction` — закрытый период, перевод, мультиразбивка обрабатываются как в форме
- * правки; его транзакция вложена в эту, статья и вердикт коммитятся вместе. Блокировки: проверка
- * компании (advisory) → операция (`FOR UPDATE` до чтения). Повторное решение меняет только «стало»
- * открытого вердикта.
+ * Исправление идёт через `UpdateCashTransactionAction` — закрытый период, перевод, мультиразбивка
+ * обрабатываются как в форме правки; его транзакция вложена в эту, статьи и вердикты коммитятся вместе.
+ * Блокировки: проверка компании (advisory) → операции по возрастанию ID (`FOR UPDATE` до чтения) →
+ * остатки по возрастанию ID счёта.
+ * Повторное решение меняет только «стало» открытого вердикта.
  */
 final class RecordCashCategoryReviewVerdictAction
 {
@@ -47,69 +50,90 @@ final class RecordCashCategoryReviewVerdictAction
     }
 
     /**
-     * @param string $seenVersion `CashCategoryReviewRow::categoryVersion()` с экрана; другая сейчас — отказ, а не вердикт по невиденному
+     * @param array<string, string> $seenVersions `CashCategoryReviewRow::categoryVersion()` с экрана по ID операции;
+     *                                            другая сейчас — отказ, а не вердикт по невиденному
+     *
+     * @return list<CashCategoryReviewVerdict> в порядке `$seenVersions`, отсортированного по ID
      */
-    public function __invoke(string $companyId, string $transactionId, string $userId, ?string $categoryId, \DateTimeImmutable $periodTo, string $seenVersion): CashCategoryReviewVerdict
+    public function __invoke(string $companyId, array $seenVersions, string $userId, ?string $categoryId, CashCategoryReviewMonth $month): array
     {
         Assert::uuid($companyId);
         Assert::uuid($userId);
         Assert::nullOrUuid($categoryId);
+        Assert::allUuid(array_keys($seenVersions));
+        Assert::countBetween($seenVersions, 1, CashCategoryReviewGroup::MAX_OPERATIONS);
+        ksort($seenVersions);
 
-        return $this->entityManager->wrapInTransaction(function () use ($companyId, $transactionId, $userId, $categoryId, $periodTo, $seenVersion): CashCategoryReviewVerdict {
+        return $this->entityManager->wrapInTransaction(function () use ($companyId, $seenVersions, $userId, $categoryId, $month): array {
             CloseCashCategoryReviewAction::lock($this->entityManager, $companyId);
-            $tx = $this->transactions->findOneByIdAndCompanyId($transactionId, $companyId)
-                ?? throw CashCategoryReviewTransactionNotFoundException::forId($transactionId);
-            // Операция блокируется и перечитывается до чтения строки и сборки DTO: иначе правка, закоммиченная
-            // между ними, была бы перезаписана старыми суммой, счётом и назначением.
-            $this->settlementLifecycle->lock($tx);
-            $row = $this->findRow($companyId, $transactionId, $periodTo);
-            if ($row->categoryVersion() !== $seenVersion) {
-                throw CashCategoryReviewStateException::categoryChanged();
+            $transactions = [];
+            foreach (array_keys($seenVersions) as $transactionId) {
+                $tx = $this->transactions->findOneByIdAndCompanyId($transactionId, $companyId)
+                    ?? throw CashCategoryReviewTransactionNotFoundException::forId($transactionId);
+                // Операция блокируется и перечитывается до чтения строки и сборки DTO: иначе правка, закоммиченная
+                // между ними, была бы перезаписана старыми суммой, счётом и назначением.
+                $this->settlementLifecycle->lock($tx);
+                $transactions[$transactionId] = $tx;
+            }
+            $rows = $this->rows($companyId, $month);
+            foreach ($seenVersions as $transactionId => $seenVersion) {
+                $row = $rows[$transactionId] ?? throw CashCategoryReviewStateException::notInReview();
+                if ($row->categoryVersion() !== $seenVersion) {
+                    throw CashCategoryReviewStateException::categoryChanged();
+                }
+                if (CashCategorySource::NONE === $row->source && (null === $categoryId || $categoryId === $row->categoryId)) {
+                    throw CashCategoryReviewStateException::categoryRequired();
+                }
             }
 
-            $correct = null !== $categoryId && $categoryId !== $row->categoryId;
-            if ($correct) {
+            if (null !== $categoryId && [] !== array_filter(array_keys($transactions), static fn (string $id): bool => $categoryId !== $rows[$id]->categoryId)) {
                 $this->assertSelectable($companyId, $categoryId);
-                $this->changeCategory($tx, $categoryId);
-            } elseif (CashCategorySource::NONE === $row->source) {
-                throw CashCategoryReviewStateException::categoryRequired();
             }
-            $after = $correct ? $categoryId : $row->categoryId;
-            // Время — после правки: её запись истории не должна оказаться «позже вердикта».
+            // Правка блокирует остатки счёта до конца транзакции: счета — по порядку, как у переводов.
+            $byAccount = $transactions;
+            uasort($byAccount, static fn (CashTransaction $a, CashTransaction $b): int => strcmp((string) $a->getMoneyAccount()->getId(), (string) $b->getMoneyAccount()->getId()));
+            foreach ($byAccount as $transactionId => $tx) {
+                if (null !== $categoryId && $categoryId !== $rows[$transactionId]->categoryId) {
+                    $this->changeCategory($tx, $categoryId);
+                }
+            }
+            // Время — после правок: их записи истории не должны оказаться «позже вердикта».
             $now = $this->clock->now();
 
-            $item = $this->items->findOpenForTransaction($companyId, $transactionId);
-            if (null === $item) {
-                $item = new CashCategoryReviewItem(
-                    $companyId, $transactionId, $row->kind, $row->reasons, $row->source,
-                    $row->categoryId, $after, $row->isSelfCheckFor($userId), $userId, $now,
-                );
-                $this->entityManager->persist($item);
-            } else {
-                $item->decide($after, $row->isSelfCheckFor($userId), $userId, $now);
+            $verdicts = [];
+            foreach (array_keys($transactions) as $transactionId) {
+                $row = $rows[$transactionId];
+                $after = $categoryId ?? $row->categoryId;
+                $item = $this->items->findOpenForTransaction($companyId, $transactionId);
+                if (null === $item) {
+                    $item = new CashCategoryReviewItem(
+                        $companyId, $transactionId, $row->kind, $row->reasons, $row->source,
+                        $row->categoryId, $after, $row->isSelfCheckFor($userId), $userId, $now,
+                    );
+                    $this->entityManager->persist($item);
+                } else {
+                    $item->decide($after, $row->isSelfCheckFor($userId), $userId, $now);
+                }
+                $verdicts[] = $item->getVerdict();
             }
             $this->entityManager->flush();
 
-            return $item->getVerdict();
+            return $verdicts;
         });
     }
 
-    private function findRow(string $companyId, string $transactionId, \DateTimeImmutable $periodTo): CashCategoryReviewRow
+    /** @return array<string, CashCategoryReviewRow> */
+    private function rows(string $companyId, CashCategoryReviewMonth $month): array
     {
-        $now = $this->clock->now();
-        $rows = $this->query->rows(
-            $companyId,
-            $this->query->periodFrom($companyId, $now),
-            // Сервер не даёт форме сдвинуть конец периода ближе отставания на commit.
-            min($periodTo, $this->query->periodTo($now)),
-            $this->query->materiality($companyId, $now),
-        );
-        foreach ($rows as $row) {
-            if ($row->transactionId === $transactionId) {
-                return $row;
-            }
+        if ($this->query->isClosed($companyId, $month)) {
+            throw CashCategoryReviewStateException::monthClosed();
         }
-        throw CashCategoryReviewStateException::notInReview();
+        $rows = [];
+        foreach ($this->query->rows($companyId, $month, $this->query->materiality($companyId, $this->clock->now())) as $row) {
+            $rows[$row->transactionId] = $row;
+        }
+
+        return $rows;
     }
 
     /** Как у подсказки ИИ: действующая статья без вложенных, не системная («Не распределено» — не исправление). */

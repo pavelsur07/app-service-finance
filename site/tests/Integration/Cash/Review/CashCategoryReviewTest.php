@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Cash\Review;
 
+use App\Cash\Application\DTO\CashCategoryReviewGroup;
+use App\Cash\Application\DTO\CashCategoryReviewMonth;
 use App\Cash\Application\DTO\CashCategoryReviewRow;
 use App\Cash\Application\Review\CloseCashCategoryReviewAction;
 use App\Cash\Application\Review\RecordCashCategoryReviewVerdictAction;
@@ -36,6 +38,7 @@ use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CounterpartyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 
 /**
@@ -212,50 +215,6 @@ final class CashCategoryReviewTest extends IntegrationTestCase
         self::assertCount(10, $material);
     }
 
-    public function testConfirmIsIdempotentAndCloseStartsNextPeriod(): void
-    {
-        $tx = $this->tx($this->revenue);
-
-        self::assertSame(CashCategoryReviewVerdict::CONFIRMED, $this->verdict($tx));
-        self::assertSame(CashCategoryReviewVerdict::CONFIRMED, $this->verdict($tx));
-        self::assertSame(1, $this->rowCount('cash_category_review_item'));
-        self::assertSame(CashCategoryReviewVerdict::CONFIRMED, $this->rowsById()[$tx]->verdict);
-
-        $reviewId = Uuid::uuid7()->toString();
-        $from = $this->query->periodFrom($this->companyId(), new \DateTimeImmutable());
-        $review = $this->close($reviewId, $from);
-        $again = $this->close($reviewId, $from);
-
-        self::assertSame($review->getId(), $again->getId());
-        self::assertSame(1, $this->rowCount('cash_category_review'));
-        self::assertSame(1, $review->getCheckedCount());
-        self::assertSame(0, $review->getCorrectedCount());
-        self::assertSame($reviewId, $this->connection->fetchOne('SELECT review_id FROM cash_category_review_item'));
-        self::assertEquals($review->getPeriodTo(), $this->query->periodFrom($this->companyId(), new \DateTimeImmutable()));
-        self::assertArrayNotHasKey($tx, $this->rowsById());
-
-        // Форма из другой вкладки со старым началом периода закрыть ничего не может.
-        $this->expectException(CashCategoryReviewStateException::class);
-        $this->close(Uuid::uuid7()->toString(), $from);
-    }
-
-    public function testCloseRequiresVerdictForEveryRow(): void
-    {
-        $decided = $this->tx($this->revenue);
-        $undecided = $this->tx(null);
-        // Операции текущей секунды закрытие оставляет следующему периоду — эти созданы раньше.
-        $this->connection->executeStatement("UPDATE cash_transaction SET created_at = now() - interval '1 minute' WHERE id IN (?, ?)", [$decided, $undecided]);
-        $this->verdict($decided);
-
-        try {
-            $this->close(Uuid::uuid7()->toString(), $this->query->periodFrom($this->companyId(), new \DateTimeImmutable()));
-            self::fail('Закрылась проверка с неразобранной операцией.');
-        } catch (CashCategoryReviewStateException $e) {
-            self::assertStringContainsString('Не решено операций: 1', $e->getMessage());
-        }
-        self::assertSame(0, $this->rowCount('cash_category_review'));
-    }
-
     public function testCorrectChangesCategoryAndVerdictGoesStaleOnLaterChange(): void
     {
         $tx = $this->tx($this->revenue);
@@ -362,23 +321,6 @@ final class CashCategoryReviewTest extends IntegrationTestCase
         self::assertSame(Source::MANUAL, $this->rowsById()[$tx]->source);
     }
 
-    public function testCloseIgnoresFormPeriodEndCloserThanCommitLag(): void
-    {
-        $old = $this->tx($this->revenue);
-        $this->verdict($old);
-        $fresh = $this->tx($this->revenue);
-        // Операция «только что»: её импорт ещё мог бы не закоммититься — в следующую проверку.
-        $fiveMinutesAgo = (new \DateTimeImmutable('-5 minutes'))->format('Y-m-d H:i:s');
-        $this->connection->executeStatement('UPDATE cash_transaction SET created_at = ? WHERE id = ?', [$fiveMinutesAgo, $fresh]);
-        $this->connection->executeStatement('UPDATE audit_log SET created_at = ? WHERE entity_id = ?', [$fiveMinutesAgo, $fresh]);
-
-        $review = $this->close(Uuid::uuid7()->toString(), $this->query->periodFrom($this->companyId(), new \DateTimeImmutable()));
-
-        self::assertLessThanOrEqual($this->query->periodTo(new \DateTimeImmutable()), $review->getPeriodTo());
-        self::assertSame(1, $review->getCheckedCount());
-        self::assertArrayHasKey($fresh, $this->rowsById());
-    }
-
     public function testCorrectionKeepsVat(): void
     {
         $tx = $this->tx($this->rent);
@@ -387,26 +329,6 @@ final class CashCategoryReviewTest extends IntegrationTestCase
         $this->verdict($tx, (string) $this->phone->getId());
 
         self::assertSame(['vat_rate_percent' => 20, 'vat_amount' => '250.00'], $this->connection->fetchAssociative('SELECT vat_rate_percent, vat_amount FROM cash_transaction WHERE id = ?', [$tx]));
-    }
-
-    public function testReviewedUnchangedDoesNotTakeSamplePlaces(): void
-    {
-        $reviewed = [];
-        foreach (range(1, 5) as $i) {
-            $reviewed[] = $id = $this->tx($this->rent);
-            $this->splitSource($id, 'import');
-        }
-        // Статью правили после отсечки экрана, но до вердикта: запись истории попадает в окно следующего периода.
-        foreach ($reviewed as $id) {
-            $this->audit($id, ['cashflowCategory' => [(string) $this->phone->getId(), (string) $this->rent->getId()]]);
-            $this->verdict($id);
-        }
-        $this->close(Uuid::uuid7()->toString(), $this->query->periodFrom($this->companyId(), new \DateTimeImmutable()));
-        $new = $this->tx($this->rent);
-        $this->splitSource($new, 'import');
-        $this->connection->executeStatement('UPDATE cash_transaction SET created_at = ? WHERE id = ?', [(new \DateTimeImmutable('-30 minutes'))->format('Y-m-d H:i:s'), $new]);
-
-        self::assertSame([$new], array_keys($this->rowsById()));
     }
 
     public function testVerdictRefusesWhenCategoryChangedSinceScreenWasShown(): void
@@ -461,24 +383,10 @@ final class CashCategoryReviewTest extends IntegrationTestCase
         self::assertNull($this->rowsById()[$tx]->verdict);
     }
 
-    public function testCloseAttachesOnlyItemsOfItsRowsAndDropsOrphans(): void
-    {
-        $kept = $this->tx($this->revenue);
-        $deleted = $this->tx($this->revenue);
-        $this->verdict($kept);
-        $this->verdict($deleted);
-        $this->connection->executeStatement('UPDATE cash_transaction SET deleted_at = now() WHERE id = ?', [$deleted]);
-
-        $review = $this->close(Uuid::uuid7()->toString(), $this->query->periodFrom($this->companyId(), new \DateTimeImmutable()));
-
-        self::assertSame(1, $review->getCheckedCount());
-        self::assertSame([$kept], $this->connection->fetchFirstColumn('SELECT transaction_id FROM cash_category_review_item'));
-    }
-
     public function testLockedPeriodAndForeignOperationsAreNotReviewed(): void
     {
-        $locked = $this->tx($this->revenue, occurredAt: new \DateTimeImmutable('-40 days'));
-        $this->connection->executeStatement('UPDATE companies SET finance_lock_before = ? WHERE id = ?', [(new \DateTimeImmutable('-10 days'))->format('Y-m-d'), $this->companyId()]);
+        $locked = $this->tx($this->revenue, occurredAt: $this->month()->start);
+        $this->connection->executeStatement('UPDATE companies SET finance_lock_before = ? WHERE id = ?', [$this->month()->start->modify('+10 days')->format('Y-m-d'), $this->companyId()]);
         $foreignCompany = CompanyBuilder::aCompany()->withId(Uuid::uuid4()->toString())->withOwner($this->user)->withName('Чужая')->build();
         $this->em->persist($foreignCompany);
         $this->em->flush();
@@ -502,20 +410,6 @@ final class CashCategoryReviewTest extends IntegrationTestCase
         $this->em->clear();
         self::assertSame($this->revenue->getId(), $this->em->find(CashTransaction::class, $locked)?->getCashflowCategory()?->getId());
         self::assertSame(0, $this->rowCount('cash_category_review_item'));
-    }
-
-    public function testCategoryChangedAfterClosedReviewReturnsToQueue(): void
-    {
-        $tx = $this->tx($this->rent);
-        $this->verdict($tx);
-        $review = $this->close(Uuid::uuid7()->toString(), $this->query->periodFrom($this->companyId(), new \DateTimeImmutable()));
-        // Смена статьи после закрытия: запись истории позже закрытия.
-        $this->connection->executeStatement('UPDATE cash_category_review_item SET decided_at = ?', [$review->getPeriodTo()->modify('-1 hour')->format('Y-m-d H:i:s')]);
-        $this->connection->executeStatement('UPDATE cash_category_review SET period_to = ?, closed_at = ?', array_fill(0, 2, $review->getPeriodTo()->modify('-1 hour')->format('Y-m-d H:i:s')));
-
-        $this->categorize($tx, $this->phone);
-
-        self::assertContains(Reason::CHANGED_AFTER_REVIEW, $this->rowsById()[$tx]->reasons);
     }
 
     public function testAccuracyBySourceCountsClosedSampleOnly(): void
@@ -544,50 +438,309 @@ final class CashCategoryReviewTest extends IntegrationTestCase
         self::assertSame(['manual' => [1, 1, 100], 'rule' => [2, 1, 50]], $accuracy);
     }
 
-    public function testOverdueDays(): void
+    public function testConfirmIsIdempotentAndCloseClosesTheMonth(): void
     {
-        self::assertNull($this->query->overdueDays($this->companyId(), new \DateTimeImmutable()));
+        $tx = $this->tx($this->revenue);
+
+        self::assertSame(CashCategoryReviewVerdict::CONFIRMED, $this->verdict($tx));
+        self::assertSame(CashCategoryReviewVerdict::CONFIRMED, $this->verdict($tx));
+        self::assertSame(1, $this->rowCount('cash_category_review_item'));
+        self::assertSame(CashCategoryReviewVerdict::CONFIRMED, $this->rowsById()[$tx]->verdict);
+        self::assertFalse($this->query->isClosed($this->companyId(), $this->month()));
+
+        $reviewId = Uuid::uuid7()->toString();
+        $review = $this->close($reviewId);
+        $again = $this->close($reviewId);
+
+        self::assertSame($review->getId(), $again->getId());
+        self::assertSame(1, $this->rowCount('cash_category_review'));
+        self::assertSame(1, $review->getCheckedCount());
+        self::assertSame(0, $review->getCorrectedCount());
+        self::assertEquals($this->month()->start, $review->getPeriodFrom());
+        self::assertEquals($this->month()->end(), $review->getPeriodTo());
+        self::assertSame($reviewId, $this->connection->fetchOne('SELECT review_id FROM cash_category_review_item'));
+        self::assertTrue($this->query->isClosed($this->companyId(), $this->month()));
+        self::assertFalse($this->query->isClosed($this->companyId(), $this->month(2)));
+
+        // Форма из другой вкладки закрытый месяц второй раз не закроет.
+        $this->expectException(CashCategoryReviewStateException::class);
+        $this->close(Uuid::uuid7()->toString());
+    }
+
+    public function testClosedMonthAcceptsNoVerdicts(): void
+    {
+        $this->close(Uuid::uuid7()->toString());
+        $tx = $this->tx($this->revenue);
+
+        $this->expectException(CashCategoryReviewStateException::class);
+        $this->verdict($tx, seen: $this->rowsById()[$tx]->categoryVersion());
+    }
+
+    public function testCloseRequiresVerdictForEveryRow(): void
+    {
+        $decided = $this->tx($this->revenue);
+        $this->tx(null);
+        $this->verdict($decided);
+
+        try {
+            $this->close(Uuid::uuid7()->toString());
+            self::fail('Закрылась проверка с неразобранной операцией.');
+        } catch (CashCategoryReviewStateException $e) {
+            self::assertStringContainsString('Не решено операций: 1', $e->getMessage());
+        }
+        self::assertSame(0, $this->rowCount('cash_category_review'));
+    }
+
+    public function testOnlyOperationsOfTheMonthAreChecked(): void
+    {
+        $start = $this->month()->start;
+        $first = $this->tx($this->revenue, occurredAt: $start);
+        $last = $this->tx($this->revenue, occurredAt: $start->modify('last day of this month'));
+        $this->tx($this->revenue, occurredAt: $start->modify('-1 day'));
+        $this->tx($this->revenue, occurredAt: $start->modify('+1 month'));
+
+        self::assertEqualsCanonicalizing([$first, $last], array_keys($this->rowsById()));
+    }
+
+    public function testClosingOneMonthLeavesVerdictsOfAnother(): void
+    {
+        $tx = $this->tx($this->revenue);
+        $earlier = $this->tx($this->revenue, occurredAt: $this->month(2)->start);
+        $this->verdict($tx);
+        $this->verdict($earlier, month: $this->month(2));
+
+        $review = $this->close(Uuid::uuid7()->toString());
+
+        self::assertSame(1, $review->getCheckedCount());
+        self::assertSame([$earlier], $this->connection->fetchFirstColumn('SELECT transaction_id FROM cash_category_review_item WHERE review_id IS NULL'));
+        self::assertSame(CashCategoryReviewVerdict::CONFIRMED, $this->rowsById($this->month(2))[$earlier]->verdict);
+    }
+
+    public function testCloseAttachesOnlyItemsOfItsRows(): void
+    {
+        $kept = $this->tx($this->revenue);
+        $deleted = $this->tx($this->revenue);
+        $this->verdict($kept);
+        $this->verdict($deleted);
+        $this->connection->executeStatement('UPDATE cash_transaction SET deleted_at = now() WHERE id = ?', [$deleted]);
+
+        $review = $this->close(Uuid::uuid7()->toString());
+
+        self::assertSame(1, $review->getCheckedCount());
+        self::assertSame([$kept], $this->connection->fetchFirstColumn('SELECT transaction_id FROM cash_category_review_item WHERE review_id = ?', [$review->getId()]));
+    }
+
+    public function testLateOperationOfClosedMonthGoesToTheNextReview(): void
+    {
+        $reviewed = [];
+        foreach (range(1, 5) as $i) {
+            $reviewed[] = $id = $this->tx($this->rent);
+            $this->splitSource($id, 'import');
+            $this->verdict($id);
+        }
+        $this->close(Uuid::uuid7()->toString());
+        $late = $this->tx($this->rent);
+        $this->splitSource($late, 'import');
+        $this->connection->executeStatement('UPDATE cash_transaction SET created_at = ? WHERE id = ?', [(new \DateTimeImmutable())->format('Y-m-d H:i:s'), $late]);
+
+        // Проверенные и не изменённые не возвращаются и мест в выборке не занимают.
+        self::assertSame([$late], array_keys($this->rowsById($this->month(2))));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function arrivals(): iterable
+    {
+        yield 'перенесена датой' => ['occurredAt'];
+        yield 'восстановлена' => ['RESTORE'];
+    }
+
+    /** Операция появилась в закрытом месяце без смены статьи и без создания. */
+    #[DataProvider('arrivals')]
+    public function testOperationMovedOrRestoredIntoClosedMonthIsLate(string $change): void
+    {
+        $this->close(Uuid::uuid7()->toString());
+        $moved = $this->tx($this->revenue);
+        self::assertSame([], $this->rowsById($this->month(2)));
+
+        $this->audit($moved, 'RESTORE' === $change ? ['deletedAt' => ['2026-01-01', null]] : ['occurredAt' => ['2026-01-01', '2026-02-01']]);
+        $this->connection->executeStatement('UPDATE audit_log SET action = ? WHERE entity_id = ? AND action = ?', ['RESTORE' === $change ? 'RESTORE' : 'UPDATE', $moved, 'UPDATE']);
+
+        self::assertSame([$moved], array_keys($this->rowsById($this->month(2))));
+    }
+
+    public function testCategoryChangedAfterClosedReviewReturnsToQueue(): void
+    {
+        $tx = $this->tx($this->rent);
+        $this->verdict($tx);
+        $this->close(Uuid::uuid7()->toString());
+
+        $this->categorize($tx, $this->phone);
+
+        self::assertContains(Reason::CHANGED_AFTER_REVIEW, $this->rowsById($this->month(2))[$tx]->reasons);
+    }
+
+    public function testGroupVerdictConfirmsOrCorrectsAllOperations(): void
+    {
+        $landlord = $this->counterparty('Арендодатель');
+        $ids = [];
+        foreach (range(1, 3) as $i) {
+            $ids[] = $this->tx($this->revenue, counterparty: $landlord);
+        }
+        $this->tx($this->revenue);
+
+        $groups = CashCategoryReviewGroup::fromRows(array_values($this->rowsById()));
+        self::assertCount(1, $groups);
+        self::assertEqualsCanonicalizing($ids, array_map(static fn (CashCategoryReviewRow $row): string => $row->transactionId, $groups[0]->rows));
+        self::assertSame('4500.00', $groups[0]->amount);
+        self::assertSame([Reason::DIRECTION_MISMATCH, Reason::NEW_COUNTERPARTY], $groups[0]->reasons());
+
+        self::assertSame([CashCategoryReviewVerdict::CORRECTED], array_values(array_unique($this->verdicts($groups[0]->seen(), (string) $this->rent->getId()), \SORT_REGULAR)));
+        $rows = $this->rowsById();
+        foreach ($ids as $id) {
+            self::assertSame($this->rent->getId(), $rows[$id]->categoryId);
+            self::assertSame(CashCategoryReviewVerdict::CORRECTED, $rows[$id]->verdict);
+        }
+        self::assertSame([], CashCategoryReviewGroup::fromRows(array_values($rows)));
+    }
+
+    public function testGroupVerdictIsRefusedAsAWholeWhenOneOperationChanged(): void
+    {
+        $landlord = $this->counterparty('Арендодатель');
+        $first = $this->tx($this->revenue, counterparty: $landlord);
+        $second = $this->tx($this->revenue, counterparty: $landlord);
+        $seen = CashCategoryReviewGroup::fromRows(array_values($this->rowsById()))[0]->seen();
+        $this->categorize($second, $this->phone);
+
+        try {
+            $this->verdicts($seen, (string) $this->rent->getId());
+            self::fail('Групповой вердикт по изменившейся операции.');
+        } catch (CashCategoryReviewStateException $e) {
+            self::assertStringContainsString('изменилась', $e->getMessage());
+        }
+        self::assertSame(0, $this->rowCount('cash_category_review_item'));
+        self::assertSame($this->revenue->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$first]));
+    }
+
+    /** Контрагента или сумму сменили, пока экран открыт: вердикт по группе прежнего контрагента — отказ целиком. */
+    #[DataProvider('seenDetails')]
+    public function testVerdictIsRefusedWhenShownDetailsChanged(string $column): void
+    {
+        $landlord = $this->counterparty('Арендодатель');
+        $ids = [$this->tx($this->revenue, counterparty: $landlord), $this->tx($this->revenue, counterparty: $landlord)];
+        $seen = CashCategoryReviewGroup::fromRows(array_values($this->rowsById()))[0]->seen();
+        $value = 'amount' === $column ? '777.00' : $this->counterparty('Другой')->getId();
+        $this->connection->executeStatement("UPDATE cash_transaction SET {$column} = ? WHERE id = ?", [$value, $ids[1]]);
+        $this->em->clear();
+
+        try {
+            $this->verdicts($seen, (string) $this->rent->getId());
+            self::fail('Операция изменилась с показа экрана.');
+        } catch (CashCategoryReviewStateException) {
+        }
+        self::assertSame(0, $this->rowCount('cash_category_review_item'));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function seenDetails(): iterable
+    {
+        yield 'контрагент' => ['counterparty_id'];
+        yield 'сумма' => ['amount'];
+    }
+
+    public function testGroupWithForeignOperationChangesNothing(): void
+    {
+        $own = $this->tx($this->revenue);
+        $seen = [$own => $this->rowsById()[$own]->categoryVersion()];
+
+        try {
+            $this->verdicts([...$seen, Uuid::uuid4()->toString() => ''], (string) $this->rent->getId());
+            self::fail('Группа с операцией не своей компании.');
+        } catch (CashCategoryReviewTransactionNotFoundException) {
+        }
+        self::assertSame(0, $this->rowCount('cash_category_review_item'));
+        self::assertSame($this->revenue->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$own]));
+    }
+
+    public function testMonthTotalsCompareWithAverageOfThreeMonths(): void
+    {
+        $this->tx($this->rent, amount: '900.00');
+        $this->tx($this->rent, amount: '300.00', occurredAt: $this->month(2)->start);
+        $this->tx($this->rent, amount: '600.00', occurredAt: $this->month(4)->start);
+        $this->tx($this->rent, amount: '7777.00', occurredAt: $this->month(5)->start);
+        $this->tx(null, amount: '50.00');
+
+        $totals = [];
+        foreach ($this->query->monthTotals($this->companyId(), $this->month()) as $total) {
+            $totals[] = [$total->categoryName, $total->amount, $total->average];
+        }
+
+        // Среднее — по месяцам, где операции были: у молодой компании их меньше трёх.
+        self::assertSame([['Аренда', '900.00', '450.00'], ['Без статьи', '50.00', '0.00']], $totals);
+    }
+
+    public function testCorrectedAmountOfClosedReview(): void
+    {
+        $this->verdict($this->tx($this->revenue, amount: '1000.00'), (string) $this->rent->getId());
+        $this->verdict($this->tx($this->revenue, amount: '250.50'), (string) $this->rent->getId());
+        $this->verdict($this->tx($this->revenue, amount: '70.00'));
+        $review = $this->close(Uuid::uuid7()->toString());
+
+        self::assertSame([$review->getId() => '1250.50'], $this->query->correctedAmounts($this->companyId()));
+        self::assertSame([], $this->query->correctedAmounts(Uuid::uuid4()->toString()));
+    }
+
+    public function testReminderStartsOnTheSixthWhenLastMonthIsNotClosed(): void
+    {
+        $sixth = (new \DateTimeImmutable('first day of this month'))->setTime(9, 0)->modify('+5 days');
+        self::assertNull($this->query->overdueMonth($this->companyId(), $sixth), 'Проверять нечего.');
 
         $this->tx($this->rent);
-        self::assertSame(8, $this->query->overdueDays($this->companyId(), new \DateTimeImmutable()));
+        self::assertNull($this->query->overdueMonth($this->companyId(), $sixth->modify('-1 day')));
+        self::assertEquals($this->month(), $this->query->overdueMonth($this->companyId(), $sixth));
 
-        $review = CashCategoryReviewBuilder::aReview()->forCompanyId($this->companyId())
-            ->forPeriod(new \DateTimeImmutable('-20 days'), new \DateTimeImmutable('-10 days'))->build();
-        $this->em->persist($review);
-        $this->em->flush();
-        self::assertSame(10, $this->query->overdueDays($this->companyId(), new \DateTimeImmutable()));
-        self::assertNull($this->query->overdueDays($this->companyId(), new \DateTimeImmutable('-5 days')));
+        $this->verdict(array_key_first($this->rowsById()) ?? '');
+        $this->close(Uuid::uuid7()->toString());
+        self::assertNull($this->query->overdueMonth($this->companyId(), $sixth));
     }
 
     /** @return array<string, CashCategoryReviewRow> */
-    private function rowsById(): array
+    private function rowsById(?CashCategoryReviewMonth $month = null): array
     {
-        $now = new \DateTimeImmutable('+1 second');
-        $rows = $this->query->rows(
-            $this->companyId(),
-            $this->query->periodFrom($this->companyId(), $now),
-            $this->query->latestPeriodTo($now),
-            $this->query->materiality($this->companyId(), $now),
-        );
         $byId = [];
-        foreach ($rows as $row) {
+        foreach ($this->query->rows($this->companyId(), $month ?? $this->month(), $this->query->materiality($this->companyId(), new \DateTimeImmutable())) as $row) {
             $byId[$row->transactionId] = $row;
         }
 
         return $byId;
     }
 
-    private function verdict(string $txId, ?string $categoryId = null, ?string $seen = null): CashCategoryReviewVerdict
+    private function verdict(string $txId, ?string $categoryId = null, ?string $seen = null, ?CashCategoryReviewMonth $month = null): CashCategoryReviewVerdict
     {
         // Версия статьи, как её видел экран; строки вне проверки — версия из базы не нужна, отказ раньше.
-        $seen ??= ($this->rowsById()[$txId] ?? null)?->categoryVersion() ?? '';
+        $seen ??= ($this->rowsById($month)[$txId] ?? null)?->categoryVersion() ?? '';
 
-        return self::getContainer()->get(RecordCashCategoryReviewVerdictAction::class)($this->companyId(), $txId, (string) $this->user->getId(), $categoryId, new \DateTimeImmutable('+1 second'), $seen);
+        return $this->verdicts([$txId => $seen], $categoryId, $month)[0];
     }
 
-    private function close(string $reviewId, \DateTimeImmutable $from): CashCategoryReview
+    /**
+     * @param array<string, string> $seen
+     *
+     * @return list<CashCategoryReviewVerdict>
+     */
+    private function verdicts(array $seen, ?string $categoryId, ?CashCategoryReviewMonth $month = null): array
     {
-        return self::getContainer()->get(CloseCashCategoryReviewAction::class)($this->companyId(), $reviewId, $from, $this->query->latestPeriodTo(new \DateTimeImmutable()), (string) $this->user->getId());
+        return self::getContainer()->get(RecordCashCategoryReviewVerdictAction::class)($this->companyId(), $seen, (string) $this->user->getId(), $categoryId, $month ?? $this->month());
+    }
+
+    private function close(string $reviewId): CashCategoryReview
+    {
+        return self::getContainer()->get(CloseCashCategoryReviewAction::class)($this->companyId(), $reviewId, $this->month(), (string) $this->user->getId());
+    }
+
+    /** Месяц N назад; 1 — прошлый, его и проверяют. */
+    private function month(int $ago = 1): CashCategoryReviewMonth
+    {
+        return CashCategoryReviewMonth::choices(new \DateTimeImmutable())[$ago - 1];
     }
 
     private function saveThreshold(?string $threshold): void
@@ -609,23 +762,22 @@ final class CashCategoryReviewTest extends IntegrationTestCase
             ->withDirection($direction)
             ->withAmount($amount)
             ->withCashflowCategory($category)
-            ->withOccurredAt($occurredAt ?? new \DateTimeImmutable('-2 days'))
+            ->withOccurredAt($occurredAt ?? $this->month()->start->modify('+14 days'))
             ->build();
         $tx->setCounterparty($counterparty);
         $this->em->persist($tx);
         $this->em->flush();
-        // Конец периода отстаёт от «сейчас» на час — операция и её история создания раньше.
+        // Операция и её история создания — раньше отставания на commit (час) у закрытия проверки.
         $this->connection->executeStatement("UPDATE cash_transaction SET created_at = created_at - interval '2 hours' WHERE id = ?", [(string) $tx->getId()]);
         $this->connection->executeStatement("UPDATE audit_log SET created_at = created_at - interval '2 hours' WHERE entity_id = ?", [(string) $tx->getId()]);
 
         return (string) $tx->getId();
     }
 
-    /** Операция и её история создания — до текущего периода. */
+    /** Операция — до проверяемого месяца. */
     private function old(string $txId): void
     {
-        $this->connection->executeStatement("UPDATE cash_transaction SET created_at = now() - interval '30 days', occurred_at = (now() - interval '30 days')::date WHERE id = ?", [$txId]);
-        $this->connection->executeStatement("UPDATE audit_log SET created_at = now() - interval '30 days' WHERE entity_id = ?", [$txId]);
+        $this->connection->executeStatement('UPDATE cash_transaction SET occurred_at = ? WHERE id = ?', [$this->month()->start->modify('-20 days')->format('Y-m-d'), $txId]);
     }
 
     private function counterparty(string $name): Counterparty

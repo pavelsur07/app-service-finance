@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Cash\Controller\Review;
 
+use App\Cash\Application\DTO\CashCategoryReviewMonth;
 use App\Cash\Application\Review\CloseCashCategoryReviewAction;
 use App\Cash\Exception\CashCategoryReviewStateException;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Audit\AuditContextProvider;
 use App\Shared\Service\ActiveCompanyService;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Psr\Clock\ClockInterface;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -25,13 +27,15 @@ final class CashCategoryReviewCloseController extends AbstractController
         private readonly ActiveCompanyService $companyService,
         private readonly CloseCashCategoryReviewAction $action,
         private readonly AuditContextProvider $auditContextProvider,
+        private readonly ClockInterface $clock,
     ) {
     }
 
     #[IsGranted(ModuleAccess::FINANCE_WRITE)]
     public function __invoke(Request $request): RedirectResponse
     {
-        $back = $this->redirectToRoute('cash_category_review_index');
+        $month = CashCategoryReviewMonth::fromKey($request->request->get('month'), $this->clock->now());
+        $back = $this->redirectToRoute('cash_category_review_index', array_filter(['month' => $month?->key()]));
         if (!$this->isCsrfTokenValid('cash_category_review', (string) $request->request->get('_token'))) {
             $this->addFlash('danger', 'Неверный CSRF токен.');
 
@@ -39,16 +43,14 @@ final class CashCategoryReviewCloseController extends AbstractController
         }
         $userId = $this->auditContextProvider->getActorUserId() ?? throw $this->createAccessDeniedException();
         $reviewId = (string) $request->request->get('reviewId', '');
-        $periodFrom = PeriodField::parse($request->request->get('periodFrom'));
-        $periodTo = PeriodField::parse($request->request->get('periodTo'));
-        if (!Uuid::isValid($reviewId) || null === $periodFrom || null === $periodTo) {
+        if (!Uuid::isValid($reviewId) || null === $month) {
             $this->addFlash('danger', 'Форма устарела. Обновите страницу.');
 
             return $back;
         }
 
         try {
-            $review = ($this->action)((string) $this->companyService->getActiveCompany()->getId(), Uuid::fromString($reviewId)->toString(), $periodFrom, $periodTo, $userId);
+            $review = ($this->action)((string) $this->companyService->getActiveCompany()->getId(), Uuid::fromString($reviewId)->toString(), $month, $userId);
         } catch (CashCategoryReviewStateException $e) {
             $this->addFlash('danger', $e->getMessage());
 

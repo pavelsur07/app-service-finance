@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Billing\Facade;
 
+use App\Billing\Enum\TariffFeature;
 use App\Billing\Facade\DTO\BillingAccessDTO;
 
 /**
@@ -24,4 +25,9 @@ interface BillingFacadeInterface
      * @return array<string, BillingAccessDTO>
      */
     public function accessForCompanies(array $companyIds, \DateTimeImmutable $now): array;
+
+    /**
+     * Доступна ли компании функция тарифа: тариф действует (активен или льготный период) и функция в него входит.
+     */
+    public function hasFeature(string $companyId, TariffFeature $feature, \DateTimeImmutable $now): bool;
 }

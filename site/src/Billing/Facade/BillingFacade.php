@@ -8,6 +8,7 @@ use App\Billing\Domain\PaidPeriodCalculator;
 use App\Billing\Domain\SubscriptionAccessPolicy;
 use App\Billing\Entity\CompanySubscription;
 use App\Billing\Enum\AccessStatus;
+use App\Billing\Enum\TariffFeature;
 use App\Billing\Facade\DTO\BillingAccessDTO;
 use App\Billing\Repository\CompanySubscriptionRepository;
 
@@ -34,6 +35,14 @@ final class BillingFacade implements BillingFacadeInterface
         }
 
         return $result;
+    }
+
+    public function hasFeature(string $companyId, TariffFeature $feature, \DateTimeImmutable $now): bool
+    {
+        $subscription = $this->subscriptions->findOneByCompanyId($companyId);
+
+        return \in_array($this->policy->statusOn($subscription, $now), [AccessStatus::ACTIVE, AccessStatus::GRACE], true)
+            && true === $subscription?->tariffOn(PaidPeriodCalculator::day($now))->hasFeature($feature);
     }
 
     private function toDto(?CompanySubscription $subscription, \DateTimeImmutable $now): BillingAccessDTO

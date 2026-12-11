@@ -25,6 +25,7 @@ final readonly class CashCategoryReviewRow
         public string $currency,
         public CashDirection $direction,
         public ?string $description,
+        public ?string $counterpartyId,
         public ?string $counterpartyName,
         public ?string $categoryId,
         public ?string $categoryName,
@@ -45,12 +46,12 @@ final readonly class CashCategoryReviewRow
     }
 
     /**
-     * Версия статьи, которую видит проверяющий: статья и последняя запись её истории. Смена состава
-     * мультиразбивки `categoryId` не меняет, но пишет историю.
+     * Версия того, что видит проверяющий: статья, последняя запись её истории (смена состава мультиразбивки
+     * `categoryId` не меняет, но пишет историю), контрагент и сумма — по ним операция попала в группу.
      */
     public function categoryVersion(): string
     {
-        return ($this->categoryId ?? '').'|'.($this->categoryChangedAt ?? '');
+        return implode('|', [$this->categoryId, $this->categoryChangedAt, $this->counterpartyId, $this->direction->value, $this->amount, $this->currency]);
     }
 
     public function isDecided(): bool

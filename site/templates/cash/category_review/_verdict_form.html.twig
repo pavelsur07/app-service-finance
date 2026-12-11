@@ -1,0 +1,38 @@
+{# Форма вердикта проверки статей ДДС: по операции или группе операций.
+   mode: 'confirm' — «Верно»; 'correct' — выбор статьи.
+   seen: {ID операции: версия статьи}; action, token — адрес и CSRF.
+   Для 'correct': category_id, category_name, options; autosubmit — выбор статьи сразу записывает вердикт. #}
+<form method="post" action="{{ action }}" class="vf-review-{{ mode }}"{% if autosubmit|default(false) %} data-autosubmit{% endif %}>
+    <input type="hidden" name="_token" value="{{ token }}">
+    {% for id, version in seen %}<input type="hidden" name="seen[{{ id }}]" value="{{ version }}">{% endfor %}
+    {% if mode == 'confirm' %}
+        <button type="submit" class="btn btn-sm"><i class="ti ti-check me-1" aria-hidden="true"></i>{{ seen|length > 1 ? 'Верно для ' ~ seen|length : 'Верно' }}</button>
+    {% else %}
+        {% set select %}
+            <select name="categoryId" class="form-select form-select-sm dds-picker__native" aria-label="Статья ДДС" required>
+                {# Пустой вариант — только у операции без статьи: иначе виджет предложит «очистить», а вердикт без статьи невозможен.
+                   Текущая статья вне списка (системная, архивная) показывается как есть. #}
+                {% if category_id is null %}
+                    <option value="">Без статьи</option>
+                {% elseif options|filter(o => o.id == category_id) is empty %}
+                    <option value="{{ category_id }}" selected>{{ category_name }}</option>
+                {% endif %}
+                {% for option in options %}
+                    <option value="{{ option.id }}"{% if option.disabled %} disabled{% endif %}{% if option.id == category_id %} selected{% endif %}>{{ option.label }}</option>
+                {% endfor %}
+            </select>
+        {% endset %}
+        {{ include('partials/_dds_tree_picker.html.twig', {
+            select: select,
+            tree_source: '#review-category-tree',
+            placeholder: 'Без статьи',
+            empty_note: '',
+            wide: true,
+        }, with_context=false) }}
+        {% if autosubmit|default(false) %}
+            <noscript><button type="submit" class="btn btn-sm mt-1">Исправить</button></noscript>
+        {% else %}
+            <button type="submit" class="btn btn-sm mt-1">Исправить {{ seen|length }}</button>
+        {% endif %}
+    {% endif %}
+</form>

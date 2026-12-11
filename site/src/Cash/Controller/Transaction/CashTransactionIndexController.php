@@ -79,8 +79,8 @@ final class CashTransactionIndexController extends AbstractController
             // Статья, проставленная автоприменением и не изменённая: значок «ИИ» с уверенностью.
             'aiAutoAppliedByTransactionId' => $this->categorizationQuery->autoAppliedConfidence((string) $company->getId(), $transactionIds),
             'hasStandaloneTransactions' => (bool) array_diff($transactionIds, array_keys($transferByTransactionId)),
-            // Напоминание о еженедельной проверке статей (docs/tasks/cash-category-review).
-            'reviewOverdueDays' => $this->reviewQuery->overdueDays((string) $company->getId(), $this->clock->now()),
+            // Напоминание о проверке статей за прошлый месяц (docs/tasks/cash-category-monthly-review).
+            'reviewOverdueMonth' => $this->reviewQuery->overdueMonth((string) $company->getId(), $this->clock->now()),
         ]);
     }
 }

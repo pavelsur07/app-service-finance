@@ -13,7 +13,7 @@ use Webmozart\Assert\Assert;
 /**
  * Закрытая проверка статей ДДС: кто, когда, за какой период, с каким порогом и итогами.
  *
- * Следующая проверка начинается с `periodTo` последней закрытой. Unique (`company_id`, `period_from`)
+ * Период — календарный месяц (до 12.2026 — произвольный, с конца прошлой проверки). Unique (`company_id`, `period_from`)
  * не даёт закрыть один период дважды (повтор формы, две вкладки).
  */
 #[ORM\Entity(repositoryClass: CashCategoryReviewRepository::class)]

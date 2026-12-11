@@ -105,6 +105,27 @@
 
 /* Нижние карточки: у .vf-card шапка без вертикальных отступов (рассчитана на вкладки). */
 .vf-review-accuracy > .card-header,
+.vf-review-totals > .card-header,
 .vf-review-history > .card-header {
   padding: 12px var(--vf-space-4);
 }
+
+/* Месяц проверки — компактный select в полосе сводки. */
+.vf-review-month .form-select {
+  width: auto;
+  min-height: 32px;
+  padding: 4px 32px 4px 10px;
+  font-size: var(--vf-size-sm);
+}
+
+/* Группы: тот же вид строк, что у таблицы ниже; список операций раскрывается. */
+.vf-review-groups > summary {
+  padding: 10px var(--vf-space-4);
+  border-top: 1px solid var(--vf-border);
+  color: var(--vf-text);
+  font-size: var(--vf-size-sm);
+  font-weight: var(--vf-weight-semibold);
+  cursor: pointer;
+}
+
+.vf-review-groups details > summary { cursor: pointer; }

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Cash\Review;
 
+use App\Cash\Application\DTO\CashCategoryReviewMonth;
 use App\Cash\Application\Review\CloseCashCategoryReviewAction;
-use App\Cash\Infrastructure\Query\CashCategoryReviewQuery;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
@@ -38,19 +38,17 @@ final class CloseCashCategoryReviewConcurrencyTest extends IntegrationTestCase
         $this->em->flush();
         $companyId = (string) $company->getId();
         $userId = (string) $user->getId();
-        $query = new CashCategoryReviewQuery($this->connection);
-        $from = $query->periodFrom($companyId, new \DateTimeImmutable());
-        $to = $query->periodTo(new \DateTimeImmutable());
+        $month = CashCategoryReviewMonth::choices(new \DateTimeImmutable())[0];
         $first = Uuid::uuid7()->toString();
         $second = $retry ? $first : Uuid::uuid7()->toString();
         $worker = new Process(
-            [\PHP_BINARY, 'tests/Fixtures/Cash/close-category-review.php', $companyId, $userId, $second, $from->format('Y-m-d H:i:s'), $to->format('Y-m-d H:i:s')],
+            [\PHP_BINARY, 'tests/Fixtures/Cash/close-category-review.php', $companyId, $userId, $second, $month->key()],
             (string) self::getContainer()->getParameter('kernel.project_dir'),
             timeout: 20,
         );
         try {
             $this->connection->beginTransaction();
-            self::getContainer()->get(CloseCashCategoryReviewAction::class)($companyId, $first, $from, $to, $userId);
+            self::getContainer()->get(CloseCashCategoryReviewAction::class)($companyId, $first, $month, $userId);
             $worker->start();
             self::assertTrue($worker->waitUntil(static fn (string $type, string $output): bool => str_contains($output, "ready\n")), $worker->getErrorOutput());
 

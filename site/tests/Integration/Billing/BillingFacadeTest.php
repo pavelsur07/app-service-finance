@@ -6,6 +6,7 @@ namespace App\Tests\Integration\Billing;
 
 use App\Billing\Enum\AccessStatus;
 use App\Billing\Enum\TariffCode;
+use App\Billing\Enum\TariffFeature;
 use App\Billing\Facade\BillingFacadeInterface;
 use App\Billing\Repository\TariffRepository;
 use App\Tests\Builders\Billing\CompanySubscriptionBuilder;
@@ -63,6 +64,27 @@ final class BillingFacadeTest extends IntegrationTestCase
         self::assertNull($access->daysLeft);
     }
 
+    public function testFeatureRequiresActingTariffThatIncludesIt(): void
+    {
+        $now = new \DateTimeImmutable('2027-01-25');
+        self::assertFalse($this->hasAiCheck($now), 'Подписки нет.');
+
+        $this->persistSubscription(TariffCode::BASE, '2027-01-01', '2027-01-31');
+        self::assertFalse($this->hasAiCheck($now), 'Функция в тариф не входит.');
+
+        $tariffs = self::getContainer()->get(TariffRepository::class);
+        $tariffs->findOneByCode(TariffCode::PRO)?->changeFeatures([TariffFeature::CASH_CATEGORY_AI_CHECK]);
+        $this->em->flush();
+        self::assertFalse($this->hasAiCheck($now), 'Функция в другом тарифе.');
+
+        $tariffs->findOneByCode(TariffCode::BASE)?->changeFeatures([TariffFeature::CASH_CATEGORY_AI_CHECK]);
+        $this->em->flush();
+        $this->em->clear();
+        self::assertTrue($this->hasAiCheck($now));
+        self::assertTrue($this->hasAiCheck(new \DateTimeImmutable('2027-02-03')), 'Льготный период.');
+        self::assertFalse($this->hasAiCheck(new \DateTimeImmutable('2027-02-06')), 'Только чтение.');
+    }
+
     /**
      * Справочник в БД (после миграции или DbReset) совпадает с копией для DbReset.
      */
@@ -94,6 +116,11 @@ final class BillingFacadeTest extends IntegrationTestCase
         $this->em->persist(null === $until ? $builder->perpetualFrom($from)->build() : $builder->paid($from, $until)->build());
         $this->em->flush();
         $this->em->clear();
+    }
+
+    private function hasAiCheck(\DateTimeImmutable $now): bool
+    {
+        return $this->facade()->hasFeature(self::COMPANY_ID, TariffFeature::CASH_CATEGORY_AI_CHECK, $now);
     }
 
     private function facade(): BillingFacadeInterface
