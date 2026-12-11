@@ -153,6 +153,7 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
         'internal_wb_finance_sales_reports_slot' => ['firewall', 'App\Marketplace\Controller\Internal\WbFinanceSalesReportsSlotController::__invoke'],
         'internal_wb_finance_sales_reports_rate_limited' => ['firewall', 'App\Marketplace\Controller\Internal\WbFinanceSalesReportsRateLimitedController::__invoke'],
         'admin_billing_company_payment' => ['firewall', 'App\Billing\Controller\Admin\RegisterCompanyPaymentController::__invoke'],
+        'admin_billing_tariffs_save' => ['firewall', 'App\Billing\Controller\Admin\SaveTariffFeaturesController::__invoke'],
         'admin_billing_company_cancel_next' => ['firewall', 'App\Billing\Controller\Admin\CancelScheduledTariffController::__invoke'],
         'admin_ingestion_external_categories_confirm_ozon_type' => ['firewall', 'App\Admin\Controller\IngestionExternalCategoriesController::confirmOzonType'],
         'admin_marketplace_ozon_source_types_confirm' => ['firewall', 'App\MarketplaceOzon\Controller\Admin\ConfirmOzonSourceTypeController::__invoke'],

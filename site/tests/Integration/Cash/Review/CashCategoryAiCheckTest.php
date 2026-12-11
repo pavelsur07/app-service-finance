@@ -382,7 +382,9 @@ final class CashCategoryAiCheckTest extends IntegrationTestCase
 
     private function answer(string $txId, CashflowCategory $category): void
     {
-        $this->consume($this->aiResult($this->requests[array_key_last($this->requests)]['taskId'], [['operation_id' => $txId, 'category_id' => $category->getId(), 'confidence' => 0.9]]));
+        $last = end($this->requests);
+        self::assertIsArray($last);
+        $this->consume($this->aiResult($last['taskId'], [['operation_id' => $txId, 'category_id' => $category->getId(), 'confidence' => 0.9]]));
     }
 
     private function consume(AiTaskResult $result): void
@@ -450,9 +452,13 @@ final class CashCategoryAiCheckTest extends IntegrationTestCase
 
     private function tx(?CashflowCategory $category, ?\DateTimeImmutable $occurredAt = null): string
     {
+        $company = $this->em->getReference(Company::class, $this->companyId());
+        $account = $this->em->getReference(MoneyAccount::class, $this->account->getId());
+        self::assertNotNull($company);
+        self::assertNotNull($account);
         $tx = CashTransactionBuilder::aCashTransaction()->withId(Uuid::uuid4()->toString())
-            ->forCompany($this->em->getReference(Company::class, $this->companyId()))
-            ->withMoneyAccount($this->em->getReference(MoneyAccount::class, $this->account->getId()))
+            ->forCompany($company)
+            ->withMoneyAccount($account)
             ->withDirection(CashDirection::OUTFLOW)->withAmount('1500.00')
             ->withCashflowCategory(null === $category ? null : $this->em->getReference(CashflowCategory::class, $category->getId()))
             ->withOccurredAt($occurredAt ?? $this->month()->start->modify('+14 days'))

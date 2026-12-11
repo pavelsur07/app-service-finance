@@ -39,7 +39,7 @@ final class SaveTariffFeaturesController extends AbstractController
 
                 return $this->redirectToRoute('admin_billing_tariffs');
             }
-            $features[(string) $tariff] = array_values(array_filter($known));
+            $features[(string) $tariff] = array_values($known);
         }
         ($this->save)($features);
         $this->addFlash('success', 'Функции тарифов сохранены.');
