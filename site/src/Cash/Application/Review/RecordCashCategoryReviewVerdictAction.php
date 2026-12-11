@@ -32,7 +32,8 @@ use Webmozart\Assert\Assert;
  * обрабатываются как в форме правки; его транзакция вложена в эту, статьи и вердикты коммитятся вместе.
  * Блокировки: проверка компании (advisory) → операции по возрастанию ID (`FOR UPDATE` до чтения) →
  * остатки по возрастанию ID счёта.
- * Повторное решение меняет только «стало» открытого вердикта.
+ * Повторное решение меняет только «стало» открытого вердикта; если статью между ними сменили вне проверки —
+ * снимок «было» берётся заново.
  */
 final class RecordCashCategoryReviewVerdictAction
 {
@@ -111,6 +112,10 @@ final class RecordCashCategoryReviewVerdictAction
                     );
                     $this->entityManager->persist($item);
                 } else {
+                    // Статью меняли в журнале: «было» — статья до этого решения, иначе отмена вернёт давнюю.
+                    if (!$row->isDecided() && $item->getCategoryBeforeId() !== $row->categoryId) {
+                        $item->restart($row->kind, $row->reasons, $row->source, $row->categoryId);
+                    }
                     $item->decide($after, $row->isSelfCheckFor($userId), $userId, $now);
                 }
                 $verdicts[] = $item->getVerdict();

@@ -334,17 +334,64 @@ final class CashCategoryReviewTest extends IntegrationTestCase
     {
         $changed = $this->tx($this->revenue);
         $this->verdict($changed, (string) $this->rent->getId());
-        $seen = $this->rowsById()[$changed]->categoryVersion();
+        $seen = $this->rowsById()[$changed]->decisionVersion();
         $this->categorize($changed, $this->phone);
         $this->assertUndoRefused($changed, $seen);
         self::assertSame($this->phone->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$changed]));
+    }
+
+    public function testUndoReturnsToCategoryBeforeLastDecision(): void
+    {
+        // Регрессия ревью: исправили, потом сменили статью в журнале, «Верно», «Отменить» — возвращалась самая первая.
+        $confirmed = $this->tx($this->revenue);
+        $corrected = $this->tx($this->revenue);
+        $this->verdict($confirmed, (string) $this->rent->getId());
+        $this->categorize($confirmed, $this->phone);
+        self::assertSame(CashCategoryReviewVerdict::CONFIRMED, $this->verdict($confirmed));
+        $this->undo($confirmed);
+        self::assertSame($this->phone->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$confirmed]));
+        self::assertNull($this->rowsById()[$confirmed]->verdict);
+
+        $this->verdict($corrected, (string) $this->rent->getId());
+        $this->categorize($corrected, $this->phone);
+        self::assertSame(CashCategoryReviewVerdict::CORRECTED, $this->verdict($corrected, (string) $this->revenue->getId()));
+        $this->undo($corrected);
+        self::assertSame($this->phone->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$corrected]));
+    }
+
+    public function testUndoDoesNotMakeTheReviewerAuthorOfCategory(): void
+    {
+        $tx = $this->tx($this->revenue);
+        $this->splitSource($tx, 'import');
+        $this->verdict($tx, (string) $this->rent->getId());
+        $this->undo($tx);
+
+        $row = $this->rowsById()[$tx];
+        self::assertSame(Source::IMPORT, $row->source);
+        self::assertNull($row->categoryActorUserId);
+        self::assertSame(CashCategoryReviewVerdict::CONFIRMED, $this->verdict($tx));
+        self::assertSame(['source' => 'import', 'self_check' => false], $this->connection->fetchAssociative('SELECT source, self_check FROM cash_category_review_item'));
+    }
+
+    public function testUndoIsRefusedWhenOperationWasDecidedAgain(): void
+    {
+        // Регрессия ревью: старая форма отмены снимала новое решение с той же статьёй.
+        $tx = $this->tx($this->revenue);
+        $this->verdict($tx);
+        $seen = $this->rowsById()[$tx]->decisionVersion();
+        $this->undo($tx);
+        $this->verdict($tx);
+
+        $this->assertUndoRefused($tx, $seen);
+
+        self::assertSame(1, $this->rowCount('cash_category_review_item'));
     }
 
     public function testUndoIsRefusedInClosedMonth(): void
     {
         $tx = $this->tx($this->revenue);
         $this->verdict($tx, (string) $this->rent->getId());
-        $seen = $this->rowsById()[$tx]->categoryVersion();
+        $seen = $this->rowsById()[$tx]->decisionVersion();
         $this->close(Uuid::uuid7()->toString());
 
         $this->assertUndoRefused($tx, $seen);
@@ -356,7 +403,7 @@ final class CashCategoryReviewTest extends IntegrationTestCase
     {
         $tx = $this->tx($this->revenue);
         $this->verdict($tx, (string) $this->rent->getId());
-        $seen = $this->rowsById()[$tx]->categoryVersion();
+        $seen = $this->rowsById()[$tx]->decisionVersion();
         $user = UserBuilder::aUser()->withIndex(77)->build();
         $foreign = CompanyBuilder::aCompany()->withIndex(77)->withOwner($user)->build();
         $this->em->persist($user);
@@ -867,7 +914,7 @@ final class CashCategoryReviewTest extends IntegrationTestCase
     private function undo(string $txId, ?string $seen = null): void
     {
         $this->em->clear();
-        $seen ??= ($this->rowsById()[$txId] ?? null)?->categoryVersion() ?? '';
+        $seen ??= ($this->rowsById()[$txId] ?? null)?->decisionVersion() ?? '';
         self::getContainer()->get(UndoCashCategoryReviewVerdictAction::class)($this->companyId(), $txId, $seen, $this->month());
     }
 

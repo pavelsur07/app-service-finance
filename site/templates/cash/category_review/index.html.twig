@@ -40,7 +40,7 @@
         <p>«Требуют проверки» — операции с признаком возможной ошибки (метка под контрагентом). «Случайная выборка» — контроль операций, которые выглядят нормально: по ней считается точность правил, ИИ и ручного разнесения.</p>
     </details>
 
-    <div class="vf-ops-bar vf-review-bar" role="status">
+    <div class="vf-ops-bar vf-review-bar">
         <form method="get" action="{{ path('cash_category_review_index') }}" class="vf-review-month" data-autosubmit>
             <label class="visually-hidden" for="review-month">Месяц проверки</label>
             <select id="review-month" name="month" class="form-select form-select-sm">
@@ -84,7 +84,7 @@
                 <a href="{{ path('cash_category_review_index', {month: month.key, show: 'all'}) }}"{% if showAll %} class="active" aria-current="true"{% endif %}>Все</a>
             </div>
         {% endif %}
-        <span class="vf-review-bar__end vf-review-progress">Решено <strong>{{ decidedCount }}</strong> из {{ total }}</span>
+        <span class="vf-review-bar__end vf-review-progress" role="status">Решено <strong>{{ decidedCount }}</strong> из {{ total }}</span>
         {% if canWrite and not closed %}
             <form method="post" action="{{ path('cash_category_review_close') }}" title="{{ decidedCount < total ? 'Закрыть можно, когда решены все операции' : '' }}">
                 <input type="hidden" name="_token" value="{{ token }}">
@@ -197,7 +197,7 @@
                                 <span class="badge {{ row.verdict.value == 'corrected' ? 'bg-blue-lt' : 'bg-green-lt' }}">{{ row.verdict.value == 'corrected' ? 'Исправлено' : 'Верно' }}</span>
                                 <span class="vf-review-clip" title="{{ row.categoryName }}">{{ row.categoryName }}</span>
                                 {% if canWrite %}
-                                    {{ include('cash/category_review/_verdict_form.html.twig', {mode: 'undo', action: undoUrl, token: token, seen: seen}, with_context=false) }}
+                                    {{ include('cash/category_review/_verdict_form.html.twig', {mode: 'undo', action: undoUrl, token: token, seen: {(row.transactionId): row.decisionVersion}}, with_context=false) }}
                                 {% endif %}
                                 <div class="dropdown">
                                     <button type="button" class="btn btn-sm btn-ghost-secondary btn-icon vf-review-menu" data-bs-toggle="dropdown" aria-haspopup="menu" aria-expanded="false" aria-label="Действия">

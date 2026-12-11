@@ -44,6 +44,8 @@ final readonly class CashCategoryReviewRow
         public ?string $categoryChangedAt = null,
         public ?string $aiCategoryId = null,
         public ?string $usualCategoryId = null,
+        /** Время решения незакрытой проверки (с микросекундами), в том числе уже не действующего. */
+        public ?string $decidedAt = null,
     ) {
     }
 
@@ -54,6 +56,12 @@ final readonly class CashCategoryReviewRow
     public function categoryVersion(): string
     {
         return implode('|', [$this->categoryId, $this->categoryChangedAt, $this->counterpartyId, $this->direction->value, $this->amount, $this->currency]);
+    }
+
+    /** Версия решения для его отмены: та же операция могла быть решена снова с той же статьёй. */
+    public function decisionVersion(): string
+    {
+        return $this->categoryVersion().'|'.$this->decidedAt;
     }
 
     public function isDecided(): bool

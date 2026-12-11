@@ -99,7 +99,7 @@ final readonly class CashCategoryReviewGroup
             $common = $own;
         }
 
-        return array_values(array_filter($common ?? [], static fn (CashCategoryReviewSuggestion $s): bool => $s->fromAi || $s->usual));
+        return array_values(array_filter($common, static fn (CashCategoryReviewSuggestion $s): bool => $s->fromAi || $s->usual));
     }
 
     /** @return array<string, string> версия статьи, которую видит проверяющий, по ID операции */

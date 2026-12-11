@@ -77,6 +77,7 @@ final class CashCategoryReviewControllerTest extends WebTestCaseBase
         self::assertCount(1, $crawler->filter('script#review-category-tree'));
         // Регрессия ревью: «Верно» по исправленной строке очереди давало 500.
         $values = $crawler->filter('#tx-'.$uncategorizedId.' .vf-review-undo')->form()->getPhpValues();
+        $values['seen'][$uncategorizedId] = preg_replace('/\|[^|]*$/', '', $values['seen'][$uncategorizedId]);
         $client->request('POST', '/finance/cash-transactions/review/verdict?month='.$this->month().'&show=all', ['_token' => $values['_token'], 'seen' => $values['seen']]);
         self::assertResponseRedirects();
         $crawler = $client->followRedirect();
@@ -234,7 +235,8 @@ final class CashCategoryReviewControllerTest extends WebTestCaseBase
 
     public function testReadOnlyMemberOnlyLooks(): void
     {
-        [$client, $company, , , $mismatch] = $this->prepare(8409);
+        [$client, $company, $rent, , $mismatch] = $this->prepare(8409);
+        $this->aiSuggestion($company, $mismatch, $rent);
         $client->restart();
         $reader = UserBuilder::aUser()->withIndex(8410)->withRoles(['ROLE_COMPANY_USER'])->build();
         $owner = $this->em()->find(Company::class, $company->getId());
@@ -251,7 +253,8 @@ final class CashCategoryReviewControllerTest extends WebTestCaseBase
         $crawler = $client->request('GET', '/finance/cash-transactions/review');
         self::assertResponseIsSuccessful();
         self::assertCount(1, $crawler->filter('#tx-'.$mismatch));
-        self::assertCount(0, $crawler->filter('.vf-review-ai, .vf-review-close, .vf-review-groups'));
+        self::assertCount(0, $crawler->filter('.vf-review-ai, .vf-review-close, .vf-review-groups, [data-review-decision]'));
+        self::assertSame('ИИ 92%: Аренда', trim($crawler->filter('#tx-'.$mismatch.' .vf-review-hint')->text()));
         foreach (['ai-check', 'verdict', 'undo', 'close'] as $command) {
             $client->request('POST', '/finance/cash-transactions/review/'.$command);
             self::assertResponseStatusCodeSame(403);

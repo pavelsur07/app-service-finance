@@ -1,7 +1,8 @@
 {# Колонка «Решение» нерешённой строки или группы: текущая статья, «Верно», другая статья, подсказки в один клик.
    row — CashCategoryReviewRow (у группы — первая); seen — версии операций; suggestions — CashCategoryReviewSuggestion[];
-   options — статьи select'а; action, token; canWrite; currentUserId — для пометки «ставили вы» (у группы null). #}
+   options — статьи select'а; action, token; canWrite; currentUserId — для пометки «ставили вы». Источник статьи и мнение ИИ — только у одной операции: в группе они разные. #}
 {% set uncategorized = row.source.value == 'none' %}
+{% set single = seen|length == 1 %}
 {% set form = {action: action, token: token, seen: seen, uncategorized: uncategorized} %}
 <div class="vf-review-decision">
     <div class="vf-review-decision__current">
@@ -10,11 +11,11 @@
         {% else %}
             <span class="vf-ops-strong vf-review-clip" title="{{ row.categoryName }}">{{ row.categoryName }}</span>
             {% if row.multiSplit %}<span class="badge bg-secondary-lt">разбивка</span>{% endif %}
-            <span class="vf-ops-sub">{{ row.source.label }}{% if row.aiAgrees %} · ИИ согласен{% endif %}</span>
-            {% if currentUserId is not null and row.isSelfCheckFor(currentUserId) %}<span class="badge bg-yellow-lt vf-review-self" title="Статью последним ставили вы">ставили вы</span>{% endif %}
+            {% if single %}<span class="vf-ops-sub">{{ row.source.label }}{% if row.aiAgrees %} · ИИ согласен{% endif %}</span>{% endif %}
+            {% if single and currentUserId is not null and row.isSelfCheckFor(currentUserId) %}<span class="badge bg-yellow-lt vf-review-self" title="Статью последним ставили вы">ставили вы</span>{% endif %}
         {% endif %}
         {# Статью от ИИ выбрать нельзя (группа, архив) — кнопки нет, но мнение видно. #}
-        {% if currentUserId is not null and row.aiCategoryName and not row.aiAgrees and suggestions|filter(s => s.fromAi) is empty %}
+        {% if single and row.aiCategoryName and not row.aiAgrees and suggestions|filter(s => s.fromAi) is empty %}
             <span class="vf-ops-sub">ИИ: {{ row.aiCategoryName }}</span>
         {% endif %}
     </div>
@@ -27,11 +28,15 @@
                 <a class="btn btn-sm" href="{{ path('cash_transaction_splits', {id: row.transactionId}) }}">Изменить разбивку</a>
             {% else %}
                 {# Выбор статьи для одной операции сразу записывает решение; для группы — кнопкой. #}
-                {{ include('cash/category_review/_verdict_form.html.twig', form|merge({mode: 'correct', options: options, autosubmit: seen|length == 1}), with_context=false) }}
+                {{ include('cash/category_review/_verdict_form.html.twig', form|merge({mode: 'correct', options: options, autosubmit: single}), with_context=false) }}
             {% endif %}
         </div>
         {% if suggestions is not empty %}
             {{ include('cash/category_review/_verdict_form.html.twig', form|merge({mode: 'suggest', suggestions: suggestions}), with_context=false) }}
         {% endif %}
+    {% else %}
+        {% for suggestion in suggestions %}
+            <div class="vf-ops-sub vf-review-hint">{{ suggestion.label }}: {{ suggestion.categoryName }}</div>
+        {% endfor %}
     {% endif %}
 </div>

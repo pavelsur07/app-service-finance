@@ -22,7 +22,7 @@ use Webmozart\Assert\Assert;
  * Отменить решение по операции незакрытой проверки: операция снова не решена.
  *
  * «Исправлено» — вернуть статью «было»; запись решения остаётся (смена статьи делает её недействующей) и хранит
- * снимок первого решения: источник и выборка от отмены не зависят. «Верно» — запись удаляется, статья не меняется.
+ * снимок первого решения — источник и выборка от этой отмены не зависят. «Верно» — запись удаляется, статья не меняется.
  * Блокировки — как у {@see RecordCashCategoryReviewVerdictAction}.
  */
 final class UndoCashCategoryReviewVerdictAction
@@ -38,7 +38,7 @@ final class UndoCashCategoryReviewVerdictAction
     ) {
     }
 
-    /** @param string $seenVersion `CashCategoryReviewRow::categoryVersion()` с экрана; другая сейчас — отказ */
+    /** @param string $seenVersion `CashCategoryReviewRow::decisionVersion()` с экрана; другая сейчас — отказ */
     public function __invoke(string $companyId, string $transactionId, string $seenVersion, CashCategoryReviewMonth $month): void
     {
         Assert::uuid($companyId);
@@ -56,7 +56,7 @@ final class UndoCashCategoryReviewVerdictAction
                 $this->query->rows($companyId, $month, $this->query->materiality($companyId, $this->clock->now())),
                 static fn (CashCategoryReviewRow $row): bool => $row->transactionId === $transactionId,
             ) ?? throw CashCategoryReviewStateException::notInReview();
-            if ($row->categoryVersion() !== $seenVersion) {
+            if ($row->decisionVersion() !== $seenVersion) {
                 throw CashCategoryReviewStateException::categoryChanged();
             }
             $item = $this->items->findOpenForTransaction($companyId, $transactionId);
