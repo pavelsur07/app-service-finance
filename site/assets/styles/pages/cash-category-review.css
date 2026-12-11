@@ -111,7 +111,12 @@
 }
 
 /* Месяц проверки — компактный select в полосе сводки. */
-.vf-review-month select { width: auto; }
+.vf-review-month .form-select {
+  width: auto;
+  min-height: 32px;
+  padding: 4px 32px 4px 10px;
+  font-size: var(--vf-size-sm);
+}
 
 /* Группы: тот же вид строк, что у таблицы ниже; список операций раскрывается. */
 .vf-review-groups > summary {
@@ -124,10 +129,3 @@
 }
 
 .vf-review-groups details > summary { cursor: pointer; }
-
-/* ИИ-перепроверка: кнопка и её состояние в одну строку. */
-.vf-review-ai {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}

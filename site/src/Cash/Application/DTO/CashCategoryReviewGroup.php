@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Application\DTO;
 
+use App\Cash\Enum\Review\CashCategoryReviewReason;
 use App\Cash\Enum\Transaction\CashDirection;
 
 /**
@@ -51,6 +52,19 @@ final readonly class CashCategoryReviewGroup
     public function first(): CashCategoryReviewRow
     {
         return $this->rows[0];
+    }
+
+    /** @return list<CashCategoryReviewReason> причины операций ближайшего вердикта */
+    public function reasons(): array
+    {
+        $reasons = [];
+        foreach ($this->rows as $row) {
+            foreach ($row->reasons as $reason) {
+                $reasons[$reason->value] = $reason;
+            }
+        }
+
+        return array_values($reasons);
     }
 
     public function isInflow(): bool

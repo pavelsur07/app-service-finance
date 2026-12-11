@@ -65,7 +65,8 @@ final class CashCategoryReviewIndexController extends AbstractController
         // Очередь раньше выборки: страницы режут готовый список.
         usort($rows, static fn (CashCategoryReviewRow $a, CashCategoryReviewRow $b): int => (CashCategoryReviewItemKind::QUEUE !== $a->kind) <=> (CashCategoryReviewItemKind::QUEUE !== $b->kind));
         $pager = new Pagerfanta(new ArrayAdapter($rows));
-        $pager->setMaxPerPage(self::PER_PAGE)->setCurrentPage(max(1, $request->query->getInt('page', 1)));
+        // После вердикта последняя страница может исчезнуть — показать предыдущую, а не 404.
+        $pager->setNormalizeOutOfRangePages(true)->setMaxPerPage(self::PER_PAGE)->setCurrentPage(max(1, $request->query->getInt('page', 1)));
         $categories = $this->selectableCategories($this->categories->findTreeByCompany($company));
 
         return $this->render('cash/category_review/index.html.twig', [

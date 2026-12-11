@@ -26,7 +26,7 @@ use Webmozart\Assert\Assert;
  * Данные проверки статей ДДС (docs/tasks/cash-category-review/plan.md §2, docs/tasks/cash-category-monthly-review).
  *
  * Проверка — операции календарного месяца и опоздавшие: операции других, уже закрытых месяцев,
- * созданные или со сменой статьи после последнего закрытия.
+ * созданные, восстановленные, перенесённые датой или со сменой статьи после последнего закрытия.
  * Не входят: удалённые, переводы, операции закрытого периода (статью там не поменять).
  * SQL отдаёт признаки, причины очереди и выборку считает PHP.
  */
@@ -131,7 +131,22 @@ final readonly class CashCategoryReviewQuery
                 UNION
                 SELECT a.entity_id::uuid FROM audit_log a
                 WHERE a.company_id = :companyId AND a.entity_class = :entityClass
-                  AND a.created_at > CAST(:lateSince AS timestamp) AND '.self::CATEGORY_AUDIT.'
+                  AND a.created_at > CAST(:lateSince AS timestamp)
+                  AND ('.self::CATEGORY_AUDIT.' OR a.action = \'RESTORE\' OR jsonb_exists(COALESCE(a.diff::jsonb, \'{}\'::jsonb), \'occurredAt\'))
+            ),
+            -- Частая статья каждого контрагента одним проходом: на каждую операцию месяца история не перечитывается.
+            usual AS MATERIALIZED (
+                SELECT DISTINCT ON (t.counterparty_id) t.counterparty_id, t.category_id, t.cnt, t.total
+                FROM (SELECT h.counterparty_id, h.cashflow_category_id AS category_id, count(*) AS cnt,
+                             sum(count(*)) OVER (PARTITION BY h.counterparty_id) AS total
+                      FROM cash_transaction h
+                      JOIN "cashflow_categories" hc ON hc.id = h.cashflow_category_id AND hc.company_id = :companyId
+                      WHERE h.company_id = :companyId AND h.counterparty_id IS NOT NULL
+                        AND h.deleted_at IS NULL AND h.is_transfer = false
+                        AND h.occurred_at >= :historyFrom AND h.occurred_at < :monthStart
+                        AND (hc.system_code IS NULL OR hc.system_code NOT IN (:unallocatedCodes))
+                      GROUP BY h.counterparty_id, h.cashflow_category_id) t
+                ORDER BY t.counterparty_id, t.cnt DESC, t.category_id
             )
             SELECT tx.id, tx.occurred_at, tx.amount, tx.currency, tx.direction, tx.description,
                    tx.counterparty_id, COALESCE(cp.display_name, cp.name) AS counterparty_name,
@@ -153,7 +168,9 @@ final readonly class CashCategoryReviewQuery
                               OR a.diff::jsonb #> \'{changes,cashflowCategory}\' IS NOT NULL
                               OR a.diff::jsonb #> \'{autoRules,cashflowCategory}\' IS NOT NULL))) AS reassigned_after_ai,
                    usual.category_id AS usual_category_id, usual_cat.name AS usual_category_name,
-                   usual.cnt AS usual_cnt, usual.total AS usual_total,
+                   -- Опоздавшая сама лежит в окне истории: свидетельством о себе она не считается.
+                   usual.cnt - CASE WHEN own.in_history AND tx.cashflow_category_id = usual.category_id THEN 1 ELSE 0 END AS usual_cnt,
+                   usual.total - CASE WHEN own.in_history THEN 1 ELSE 0 END AS usual_total,
                    EXISTS (SELECT 1 FROM cash_transaction h
                            WHERE h.company_id = :companyId AND h.counterparty_id = tx.counterparty_id
                              AND h.id <> tx.id AND h.deleted_at IS NULL AND h.is_transfer = false
@@ -198,18 +215,11 @@ final readonly class CashCategoryReviewQuery
                 AND ai_check.checked_category_id = tx.cashflow_category_id
             LEFT JOIN "cashflow_categories" check_cat ON check_cat.id = ai_check.ai_category_id AND check_cat.company_id = :companyId
             LEFT JOIN "cashflow_categories" ai_cat ON ai_cat.id = sug.category_id AND ai_cat.company_id = :companyId
-            LEFT JOIN LATERAL (
-                SELECT h.cashflow_category_id AS category_id, count(*) AS cnt, sum(count(*)) OVER () AS total
-                FROM cash_transaction h
-                JOIN "cashflow_categories" hc ON hc.id = h.cashflow_category_id AND hc.company_id = :companyId
-                WHERE h.company_id = :companyId AND h.counterparty_id = tx.counterparty_id AND h.id <> tx.id
-                  AND h.deleted_at IS NULL AND h.is_transfer = false
-                  AND h.occurred_at >= :historyFrom AND h.occurred_at < :monthStart
-                  AND (hc.system_code IS NULL OR hc.system_code NOT IN (:unallocatedCodes))
-                GROUP BY h.cashflow_category_id
-                ORDER BY cnt DESC, h.cashflow_category_id
-                LIMIT 1
-            ) usual ON tx.counterparty_id IS NOT NULL
+            CROSS JOIN LATERAL (
+                SELECT tx.occurred_at >= :historyFrom AND tx.occurred_at < :monthStart AND cat.id IS NOT NULL
+                       AND (cat.system_code IS NULL OR cat.system_code NOT IN (:unallocatedCodes)) AS in_history
+            ) own
+            LEFT JOIN usual ON usual.counterparty_id = tx.counterparty_id
             LEFT JOIN "cashflow_categories" usual_cat ON usual_cat.id = usual.category_id AND usual_cat.company_id = :companyId
             LEFT JOIN cash_category_review_item item
                 ON item.transaction_id = tx.id AND item.review_id IS NULL AND item.company_id = :companyId
@@ -373,19 +383,20 @@ final readonly class CashCategoryReviewQuery
         Assert::uuid($companyId);
         $row = $this->connection->fetchAssociative(
             'SELECT count(c.answered_at) AS checked,
-                    count(*) FILTER (WHERE c.answered_at IS NOT NULL AND c.ai_category_id <> c.checked_category_id) AS disagreed,
-                    count(*) FILTER (WHERE c.answered_at IS NULL) AS waiting
+                    count(*) FILTER (WHERE c.answered_at IS NOT NULL AND c.ai_category_id <> c.checked_category_id
+                                       AND tx.cashflow_category_id = c.checked_category_id) AS disagreed
              FROM cash_category_ai_check c
              JOIN cash_transaction tx ON tx.id = c.transaction_id AND tx.company_id = :companyId
              WHERE c.company_id = :companyId AND tx.deleted_at IS NULL AND tx.occurred_at >= :start AND tx.occurred_at < :next',
             ['companyId' => $companyId, 'start' => $month->start->format('Y-m-d'), 'next' => $month->next()->format('Y-m-d')],
         );
 
-        return new CashCategoryAiCheckStats((int) ($row['checked'] ?? 0), (int) ($row['disagreed'] ?? 0), (int) ($row['waiting'] ?? 0));
+        return new CashCategoryAiCheckStats((int) ($row['checked'] ?? 0), (int) ($row['disagreed'] ?? 0));
     }
 
     /**
-     * Статьи, изменившиеся за месяц сильнее всего против среднего за три предыдущих.
+     * Статьи, изменившиеся за месяц сильнее всего против среднего за три предыдущих
+     * (у молодой компании — за те из них, где были операции).
      *
      * @return list<CashCategoryMonthTotal>
      */
@@ -396,7 +407,10 @@ final readonly class CashCategoryReviewQuery
             'SELECT t.name, t.direction, t.amount, t.average
              FROM (SELECT COALESCE(cat.name, \'Без статьи\') AS name, tx.direction,
                           COALESCE(sum(COALESCE(s.amount, tx.amount)) FILTER (WHERE tx.occurred_at >= :start), 0)::numeric(18, 2) AS amount,
-                          round(COALESCE(sum(COALESCE(s.amount, tx.amount)) FILTER (WHERE tx.occurred_at < :start), 0) / :months, 2) AS average
+                          round(COALESCE(sum(COALESCE(s.amount, tx.amount)) FILTER (WHERE tx.occurred_at < :start), 0)
+                                / (SELECT greatest(1, count(DISTINCT date_trunc(\'month\', m.occurred_at))) FROM cash_transaction m
+                                   WHERE m.company_id = :companyId AND m.deleted_at IS NULL AND m.is_transfer = false AND m.currency = \'RUB\'
+                                     AND m.occurred_at >= :from AND m.occurred_at < :start), 2) AS average
                    FROM cash_transaction tx
                    LEFT JOIN cash_transaction_split s ON s.cash_transaction_id = tx.id
                    LEFT JOIN "cashflow_categories" cat
@@ -411,7 +425,6 @@ final readonly class CashCategoryReviewQuery
                 'from' => $month->start->modify(sprintf('-%d months', self::TOTALS_MONTHS))->format('Y-m-d'),
                 'start' => $month->start->format('Y-m-d'),
                 'next' => $month->next()->format('Y-m-d'),
-                'months' => self::TOTALS_MONTHS,
             ],
         );
 

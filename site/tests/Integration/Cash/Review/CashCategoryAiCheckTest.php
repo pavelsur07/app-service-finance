@@ -10,6 +10,7 @@ use App\Cash\Application\DTO\CashCategoryReviewMonth;
 use App\Cash\Application\DTO\CashCategoryReviewRow;
 use App\Cash\Application\Service\AiCategorization\CashCategorizationBatchPayload;
 use App\Cash\Application\Service\AiCategorization\CashCategorizationPayloadMapper;
+use App\Cash\Application\Service\AiCategorization\CashCategorizationResultConsumer;
 use App\Cash\Application\Service\AiCategorization\CashCategoryAiCheckGate;
 use App\Cash\Application\Service\AiCategorization\CashCategoryAiCheckResultConsumer;
 use App\Cash\Entity\Accounts\MoneyAccount;
@@ -57,6 +58,7 @@ final class CashCategoryAiCheckTest extends IntegrationTestCase
     private MockClock $clock;
     /** @var list<array{taskId: string, payload: array<string, mixed>, userId: ?string}> */
     private array $requests = [];
+    private ?\Closure $whilePreparing = null;
 
     protected function setUp(): void
     {
@@ -179,7 +181,7 @@ final class CashCategoryAiCheckTest extends IntegrationTestCase
         self::assertSame($this->rent->getId(), $rows[$disputed]->categoryId);
         self::assertNotContains(Reason::AI_DISAGREEMENT, $rows[$agreed]->reasons);
         $stats = $this->reviewQuery()->aiCheckStats($this->companyId(), $this->month());
-        self::assertSame([2, 1, 0], [$stats->checked, $stats->disagreed, $stats->waiting]);
+        self::assertSame([2, 1], [$stats->checked, $stats->disagreed]);
     }
 
     public function testForeignCompanyResultChangesNothing(): void
@@ -189,7 +191,46 @@ final class CashCategoryAiCheckTest extends IntegrationTestCase
 
         $this->consume($this->aiResult($this->requests[0]['taskId'], [['operation_id' => $tx, 'category_id' => $this->phone->getId(), 'confidence' => 0.9]], Uuid::uuid4()->toString()));
 
-        self::assertSame(1, $this->reviewQuery()->aiCheckStats($this->companyId(), $this->month())->waiting);
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT count(*) FROM cash_category_ai_check WHERE answered_at IS NULL'));
+    }
+
+    public function testSuggestionsIgnoreCheckAnswer(): void
+    {
+        $tx = $this->tx($this->rent);
+        $this->handle();
+
+        // Импорт вызывает всех потребителей этого task_type: подсказки чужой ответ не трогают.
+        self::getContainer()->get(CashCategorizationResultConsumer::class)->consume($this->aiResult($this->requests[0]['taskId'], [['operation_id' => $tx, 'category_id' => $this->phone->getId(), 'confidence' => 0.99]]));
+        $this->em->flush();
+
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT count(*) FROM cash_category_suggestion'));
+        self::assertSame($this->rent->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$tx]));
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT count(*) FROM cash_category_ai_check WHERE answered_at IS NULL'));
+    }
+
+    public function testParallelPressSendsOnce(): void
+    {
+        $tx = $this->tx($this->rent);
+        $other = $this->tx($this->rent);
+        // Второе нажатие записало запрос, пока первое собирало пачки.
+        $this->whilePreparing = function () use ($other): void {
+            $this->connection->insert('cash_category_ai_check', [
+                'transaction_id' => $other, 'company_id' => $this->companyId(), 'task_id' => Uuid::uuid4()->toString(), 'checked_category_id' => $this->rent->getId(),
+                'requested_by_user_id' => $this->user->getId(), 'requested_at' => $this->clock->now()->format('Y-m-d H:i:s'),
+            ]);
+        };
+
+        $this->handle();
+
+        self::assertSame([], $this->sent());
+        self::assertFalse($this->connection->fetchOne('SELECT 1 FROM cash_category_ai_check WHERE transaction_id = ?', [$tx]));
+    }
+
+    public function testForeignCompanyOperationsAreNotSent(): void
+    {
+        $this->tx($this->rent);
+
+        self::assertSame([], (new CashCategorizationQuery($this->connection))->findAiCheckCandidates(Uuid::uuid4()->toString(), $this->month()->start, $this->month()->next(), $this->clock->now(), 100));
     }
 
     public function testFailedTaskCanBeRequestedAgain(): void
@@ -276,7 +317,11 @@ final class CashCategoryAiCheckTest extends IntegrationTestCase
         $ai = $this->createStub(AiTaskFacadeInterface::class);
         $ai->method('isEnabledForCompany')->willReturn($enabled);
         $ai->method('budgetFor')->willReturn(new AiCompanyBudget(500.0, $spent, 5000.0, $spent, 90));
-        $ai->method('taskIdFor')->willReturnCallback(static fn (string $companyId, string $type, string $key): string => Uuid::uuid5(Uuid::NAMESPACE_OID, $key)->toString());
+        $ai->method('taskIdFor')->willReturnCallback(function (string $companyId, string $type, string $key): string {
+            null === $this->whilePreparing || ($this->whilePreparing)();
+
+            return Uuid::uuid5(Uuid::NAMESPACE_OID, $key)->toString();
+        });
         $ai->method('requestTask')->willReturnCallback(function (string $companyId, string $type, array $payload, string $key, ?string $userId = null): string {
             $taskId = Uuid::uuid5(Uuid::NAMESPACE_OID, $key)->toString();
             $this->requests[] = ['taskId' => $taskId, 'payload' => $payload, 'userId' => $userId];

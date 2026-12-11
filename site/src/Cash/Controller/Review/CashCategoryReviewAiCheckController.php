@@ -54,7 +54,7 @@ final class CashCategoryReviewAiCheckController extends AbstractController
         }
 
         $this->bus->dispatch(new RequestCashCategoryAiCheckMessage($companyId, $month->key(), $userId));
-        $this->addFlash('success', 'Операции отправлены ИИ. Расхождения появятся в списке в течение часа.');
+        $this->addFlash('success', 'Запрос принят: ИИ проверит до 1000 самых крупных операций, которые ещё не проверял. Расхождения появятся в списке в течение часа.');
 
         return $back;
     }

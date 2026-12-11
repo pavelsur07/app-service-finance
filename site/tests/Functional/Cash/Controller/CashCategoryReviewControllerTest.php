@@ -17,6 +17,8 @@ use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Message\RequestCashCategoryAiCheckMessage;
 use App\Company\Entity\Company;
+use App\Company\Entity\CompanyMember;
+use App\Company\Entity\CompanyRole;
 use App\Company\Entity\User;
 use App\ServiceGateway\Application\DTO\AiCompanyBudget;
 use App\ServiceGateway\Facade\AiTaskFacadeInterface;
@@ -24,9 +26,11 @@ use App\Tests\Builders\Billing\CompanySubscriptionBuilder;
 use App\Tests\Builders\Cash\CashTransactionBuilder;
 use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
+use App\Tests\Builders\Company\CompanyMemberBuilder;
 use App\Tests\Builders\Company\CounterpartyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
+use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
@@ -224,6 +228,32 @@ final class CashCategoryReviewControllerTest extends WebTestCaseBase
         $messages = $this->aiCheckMessages($bus);
         self::assertCount(1, $messages);
         self::assertSame([(string) $company->getId(), $this->month()], [$messages[0]->companyId, $messages[0]->month]);
+    }
+
+    public function testReadOnlyMemberOnlyLooks(): void
+    {
+        [$client, $company, , , $mismatch] = $this->prepare(8409);
+        $client->restart();
+        $reader = UserBuilder::aUser()->withIndex(8410)->withRoles(['ROLE_COMPANY_USER'])->build();
+        $owner = $this->em()->find(Company::class, $company->getId());
+        self::assertNotNull($owner);
+        $role = new CompanyRole(Uuid::uuid7()->toString(), 'Чтение', ['finance' => 'read'], $owner);
+        $member = CompanyMemberBuilder::aMember()->withId(Uuid::uuid7()->toString())->withCompany($owner)->withUser($reader)
+            ->withRole(CompanyMember::ROLE_OPERATOR)->withAccessRole($role)->build();
+        foreach ([$reader, $role, $member] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $this->login($client, $reader, (string) $company->getId());
+
+        $crawler = $client->request('GET', '/finance/cash-transactions/review');
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $crawler->filter('#tx-'.$mismatch));
+        self::assertCount(0, $crawler->filter('.vf-review-ai, .vf-review-close, .vf-review-groups'));
+        foreach (['ai-check', 'verdict', 'close'] as $command) {
+            $client->request('POST', '/finance/cash-transactions/review/'.$command);
+            self::assertResponseStatusCodeSame(403);
+        }
     }
 
     /** @return list<RequestCashCategoryAiCheckMessage> */

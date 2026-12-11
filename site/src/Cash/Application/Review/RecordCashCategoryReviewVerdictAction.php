@@ -31,7 +31,8 @@ use Webmozart\Assert\Assert;
  *
  * Исправление идёт через `UpdateCashTransactionAction` — закрытый период, перевод, мультиразбивка
  * обрабатываются как в форме правки; его транзакция вложена в эту, статьи и вердикты коммитятся вместе.
- * Блокировки: проверка компании (advisory) → операции по возрастанию ID (`FOR UPDATE` до чтения).
+ * Блокировки: проверка компании (advisory) → операции по возрастанию ID (`FOR UPDATE` до чтения) →
+ * остатки по возрастанию ID счёта.
  * Повторное решение меняет только «стало» открытого вердикта.
  */
 final class RecordCashCategoryReviewVerdictAction
@@ -88,7 +89,10 @@ final class RecordCashCategoryReviewVerdictAction
             if (null !== $categoryId && [] !== array_filter(array_keys($transactions), static fn (string $id): bool => $categoryId !== $rows[$id]->categoryId)) {
                 $this->assertSelectable($companyId, $categoryId);
             }
-            foreach ($transactions as $transactionId => $tx) {
+            // Правка блокирует остатки счёта до конца транзакции: счета — по порядку, как у переводов.
+            $byAccount = $transactions;
+            uasort($byAccount, static fn (CashTransaction $a, CashTransaction $b): int => strcmp((string) $a->getMoneyAccount()->getId(), (string) $b->getMoneyAccount()->getId()));
+            foreach ($byAccount as $transactionId => $tx) {
                 if (null !== $categoryId && $categoryId !== $rows[$transactionId]->categoryId) {
                     $this->changeCategory($tx, $categoryId);
                 }

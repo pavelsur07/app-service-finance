@@ -42,7 +42,7 @@ class Tariff
     #[ORM\Column(name: 'sort_order')]
     private int $sortOrder;
 
-    /** @var list<string> значения {@see TariffFeature}; функции, убранные из кода, остаются в строке и ничего не значат */
+    /** @var list<string> значения {@see TariffFeature}; неизвестное коду значение ничего не значит */
     #[ORM\Column(type: 'json', options: ['default' => '[]'])]
     private array $features = [];
 

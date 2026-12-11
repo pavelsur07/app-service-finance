@@ -76,17 +76,6 @@
                 </div>
             </div>
         {% endif %}
-        {% if canWrite and not closed %}
-            <form method="post" action="{{ path('cash_category_review_ai_check') }}" class="vf-review-ai">
-                <input type="hidden" name="_token" value="{{ token }}">
-                <input type="hidden" name="month" value="{{ month.key }}">
-                <button type="submit" class="btn btn-sm" title="{{ aiCheckRefusal ?? 'ИИ заново определит статьи операций месяца, не зная текущих, и покажет расхождения. Статьи не меняет.' }}"{% if aiCheckRefusal is not null %} disabled{% endif %}>Перепроверить с ИИ</button>
-                <span class="vf-ops-sub">
-                    {%- if aiCheckStats.checked > 0 %}Проверено {{ aiCheckStats.checked }}, не согласен {{ aiCheckStats.disagreed }}. {% endif -%}
-                    {{- aiCheckRefusal -}}
-                </span>
-            </form>
-        {% endif %}
         <span class="vf-review-bar__end vf-review-progress">Решено <strong>{{ decidedCount }}</strong> из {{ total }}</span>
         {% if canWrite and not closed %}
             <form method="post" action="{{ path('cash_category_review_close') }}" title="{{ decidedCount < total ? 'Закрыть можно, когда у каждой операции есть вердикт' : '' }}">
@@ -97,6 +86,18 @@
             </form>
         {% endif %}
     </div>
+
+    {% if canWrite and not closed %}
+        <form method="post" action="{{ path('cash_category_review_ai_check') }}" class="vf-ops-bar vf-review-ai">
+            <input type="hidden" name="_token" value="{{ token }}">
+            <input type="hidden" name="month" value="{{ month.key }}">
+            <button type="submit" class="btn btn-sm"{% if aiCheckRefusal is not null %} disabled{% endif %}>Перепроверить с ИИ</button>
+            <span class="vf-ops-sub">
+                {% if aiCheckStats.checked > 0 %}Проверено {{ aiCheckStats.checked }}, не согласен {{ aiCheckStats.disagreed }}.{% endif %}
+                {{ aiCheckRefusal ?? 'ИИ заново определит статьи операций, не зная текущих, и покажет расхождения. Сам статьи не меняет.' }}
+            </span>
+        </form>
+    {% endif %}
 
     <script type="application/json" id="review-category-tree">{{ categoryTree|json_encode(constant('JSON_UNESCAPED_UNICODE') b-or constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP'))|raw }}</script>
 
@@ -123,9 +124,12 @@
                                 <details class="vf-ops-sub">
                                     <summary>Операций: {{ group.count }}{% if group.count > group.rows|length %}, за раз — {{ group.rows|length }}{% endif %}</summary>
                                     {% for item in group.rows %}
-                                        <div class="vf-review-clip" title="{{ item.description }}"><a href="{{ path('cash_transaction_show', {id: item.transactionId}) }}">{{ item.occurredAt|date('d.m.Y') }}</a> · {{ item.amount|vf_money }} · {{ item.description }}</div>
+                                        <div class="vf-review-clip" title="{{ item.description }}"><a href="{{ path('cash_transaction_show', {id: item.transactionId}) }}">{{ item.occurredAt|date('d.m.Y') }}</a> · {{ item.amount|vf_money }}{% if item.aiCategoryName %} · ИИ: {{ item.aiCategoryName }}{% endif %} · {{ item.description }}</div>
                                     {% endfor %}
                                 </details>
+                                {% for reason in group.reasons %}
+                                    <span class="badge bg-orange-lt" data-reason="{{ reason.value }}">{{ reason.label }}</span>
+                                {% endfor %}
                             </td>
                             <td class="text-end vf-ops-amount">{{ group.amount|vf_amount(2, group.inflow ? 'income' : null, signed: true, currency: row.currency == 'RUB' ? '₽' : row.currency, negate: not group.inflow) }}</td>
                             <td>{{ include('cash/category_review/_verdict_form.html.twig', {mode: 'correct', action: verdictUrl, token: token, seen: group.seen, category_id: row.categoryId, category_name: row.categoryName, options: categoryOptions}, with_context=false) }}</td>

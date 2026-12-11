@@ -38,6 +38,7 @@ use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CounterpartyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 
 /**
@@ -546,6 +547,27 @@ final class CashCategoryReviewTest extends IntegrationTestCase
         self::assertSame([$late], array_keys($this->rowsById($this->month(2))));
     }
 
+    /** @return iterable<string, array{string}> */
+    public static function arrivals(): iterable
+    {
+        yield 'перенесена датой' => ['occurredAt'];
+        yield 'восстановлена' => ['RESTORE'];
+    }
+
+    /** Операция появилась в закрытом месяце без смены статьи и без создания. */
+    #[DataProvider('arrivals')]
+    public function testOperationMovedOrRestoredIntoClosedMonthIsLate(string $change): void
+    {
+        $this->close(Uuid::uuid7()->toString());
+        $moved = $this->tx($this->revenue);
+        self::assertSame([], $this->rowsById($this->month(2)));
+
+        $this->audit($moved, 'RESTORE' === $change ? ['deletedAt' => ['2026-01-01', null]] : ['occurredAt' => ['2026-01-01', '2026-02-01']]);
+        $this->connection->executeStatement('UPDATE audit_log SET action = ? WHERE entity_id = ? AND action = ?', ['RESTORE' === $change ? 'RESTORE' : 'UPDATE', $moved, 'UPDATE']);
+
+        self::assertSame([$moved], array_keys($this->rowsById($this->month(2))));
+    }
+
     public function testCategoryChangedAfterClosedReviewReturnsToQueue(): void
     {
         $tx = $this->tx($this->rent);
@@ -570,6 +592,7 @@ final class CashCategoryReviewTest extends IntegrationTestCase
         self::assertCount(1, $groups);
         self::assertEqualsCanonicalizing($ids, array_map(static fn (CashCategoryReviewRow $row): string => $row->transactionId, $groups[0]->rows));
         self::assertSame('4500.00', $groups[0]->amount);
+        self::assertSame([Reason::DIRECTION_MISMATCH, Reason::NEW_COUNTERPARTY], $groups[0]->reasons());
 
         self::assertSame([CashCategoryReviewVerdict::CORRECTED], array_values(array_unique($this->verdicts($groups[0]->seen(), (string) $this->rent->getId()), \SORT_REGULAR)));
         $rows = $this->rowsById();
@@ -598,6 +621,20 @@ final class CashCategoryReviewTest extends IntegrationTestCase
         self::assertSame($this->revenue->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$first]));
     }
 
+    public function testGroupWithForeignOperationChangesNothing(): void
+    {
+        $own = $this->tx($this->revenue);
+        $seen = [$own => $this->rowsById()[$own]->categoryVersion()];
+
+        try {
+            $this->verdicts([...$seen, Uuid::uuid4()->toString() => ''], (string) $this->rent->getId());
+            self::fail('Группа с операцией не своей компании.');
+        } catch (CashCategoryReviewTransactionNotFoundException) {
+        }
+        self::assertSame(0, $this->rowCount('cash_category_review_item'));
+        self::assertSame($this->revenue->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$own]));
+    }
+
     public function testMonthTotalsCompareWithAverageOfThreeMonths(): void
     {
         $this->tx($this->rent, amount: '900.00');
@@ -611,7 +648,8 @@ final class CashCategoryReviewTest extends IntegrationTestCase
             $totals[] = [$total->categoryName, $total->amount, $total->average];
         }
 
-        self::assertSame([['Аренда', '900.00', '300.00'], ['Без статьи', '50.00', '0.00']], $totals);
+        // Среднее — по месяцам, где операции были: у молодой компании их меньше трёх.
+        self::assertSame([['Аренда', '900.00', '450.00'], ['Без статьи', '50.00', '0.00']], $totals);
     }
 
     public function testCorrectedAmountOfClosedReview(): void
