@@ -2573,7 +2573,9 @@ manage — только владелец. Новые права автомати
 - `Tariff` (`billing_tariffs`): `TariffCode` (`start`, `base`, `pro` —
   публичные; `friend`, `support`, `outsourcer` — скрытые), `isPublic`,
   `isPerpetual` (только `friend`), `isActive`, `sortOrder`. Справочник засеян
-  миграцией `Version20261101210000`; строк из кода не создаётся.
+  миграцией `Version20261101210000`; строк из кода не создаётся. `features` —
+  функции тарифа (`TariffFeature`: `cash_category_ai_check` — ИИ-перепроверка
+  статей ДДС), по умолчанию ни одной.
 - `TariffPrice` (`billing_tariff_prices`): цена публичного тарифа за 1/3/6/12
   мес готовой суммой в копейках; unique `(tariff_id, months)`.
 - `CompanySubscription` (`billing_company_subscriptions`): одна на компанию
@@ -2647,7 +2649,10 @@ manage — только владелец. Новые права автомати
   `graceUntil` при статусе `grace`, запланированный переход
   (`nextTariffName`, `nextTariffFrom`); `accessForCompanies(list<string> $companyIds, $now):
   array<string, BillingAccessDTO>` — то же для списка кабинетов одним запросом
-  (страница «Пользователи» в админке).
+  (страница «Пользователи» в админке); `hasFeature(string $companyId, TariffFeature
+  $feature, $now): bool` — тариф действует (`active`/`grace`) и функция в него входит.
+- Админка, настройки тарифов: `/admin/billing/tariffs` — какие функции входят в каждый
+  действующий тариф (`SaveTariffFeaturesAction`, точка входа).
 - Админка: `/admin/billing/companies/{companyId}` (`src/Billing/Controller/Admin/`,
   exempt в `ModuleAccessMap`, гейт — firewall `admin` + `ROLE_ADMIN`) — тариф,
   статус, назначение тарифа, отметка оплаты по счёту, история оплат; плашка
@@ -6353,6 +6358,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.291 | 2026-12-11 | Billing: функции тарифов — `TariffFeature`, `billing_tariffs.features` (`Version20261211120000`), страница `/admin/billing/tariffs`, `BillingFacadeInterface::hasFeature()` (`docs/tasks/cash-category-monthly-review`, Stage 1) |
 | 2.290 | 2026-12-10 | Cash: история контрагента в запросе ИИ-категоризации — `CashCategorizationQuery::findCounterpartyHistoryFor`, `CashCategorizationPayloadMapper::payload(..., $history)`; промпт `categorize_transactions/v5` текущий у сайта и сервиса (`RequestCashAiCategorizationAction::PROMPT_VERSION`), «нет ответа» на v4 переспрашивается один раз (`docs/tasks/cash-categorization-memory`, Stage 3) |
 | 2.289 | 2026-12-10 | ai-service: контракт `ai-task` v1.5.0 — необязательная история контрагента `categorize_payload.operations[].history` (`category_id`, `count`, `last_date`; статья вне справочника → задача `failed` с `invalid_payload`); промпт `categorize_transactions/v5` лежит файлом, текущим остаётся v4; `evals-compare --history --prompt vN` — замер новой версии до включения; сверка версии промпта с Symfony снова работает (тест искал Action по пути до переноса и молча пропускался) (`docs/tasks/cash-categorization-memory`, Stage 2) |
 | 2.288 | 2026-12-10 | Cash: примеры ИИ-категоризации — решения компании: принятая подсказка и статья, подтверждённая проверкой статей, входят, неподтверждённое автоприменение — нет; у того же контрагента решения человека раньше разнесённых автоправилом (`CashCategorizationQuery::findExamplesFor`, `HUMAN_DECISION`; `docs/tasks/cash-categorization-memory`, Stage 1) |

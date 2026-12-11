@@ -1,0 +1,44 @@
+{% extends 'admin/base.html.twig' %}
+
+{% block title %}Admin · Тарифы{% endblock %}
+
+{% block body %}
+  <div class="wz-head">
+    <div>
+      <h1 class="wz-title">Тарифы</h1>
+      <div class="wz-subtitle">Какие функции входят в тариф. Изменение действует сразу для всех кабинетов на этом тарифе.</div>
+    </div>
+  </div>
+
+  <form method="post" action="{{ path('admin_billing_tariffs_save') }}">
+    <input type="hidden" name="_token" value="{{ csrf_token('billing_tariff_features') }}">
+    <section class="card u-p-0 wz-scroll u-mb-4">
+      <table class="t-table">
+        <thead>
+          <tr>
+            <th>Функция</th>
+            {% for tariff in tariffs %}
+              <th>{{ tariff.name }}{% if not tariff.public %}<div class="form-hint">скрытый</div>{% endif %}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for feature in features %}
+            <tr data-tariff-feature="{{ feature.value }}">
+              <td>
+                <div class="u-fw-600">{{ feature.label }}</div>
+                <div class="form-hint">{{ feature.hint }}</div>
+              </td>
+              {% for tariff in tariffs %}
+                <td>
+                  <input type="checkbox" class="checkbox" name="features[{{ tariff.code.value }}][]" value="{{ feature.value }}" aria-label="{{ feature.label }} — {{ tariff.name }}"{% if tariff.hasFeature(feature) %} checked{% endif %}>
+                </td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    <button type="submit" class="btn btn-md btn-primary">Сохранить</button>
+  </form>
+{% endblock %}
