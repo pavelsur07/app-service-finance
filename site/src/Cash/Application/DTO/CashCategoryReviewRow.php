@@ -25,6 +25,7 @@ final readonly class CashCategoryReviewRow
         public string $currency,
         public CashDirection $direction,
         public ?string $description,
+        public ?string $counterpartyId,
         public ?string $counterpartyName,
         public ?string $categoryId,
         public ?string $categoryName,

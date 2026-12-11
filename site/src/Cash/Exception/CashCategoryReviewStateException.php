@@ -34,8 +34,8 @@ final class CashCategoryReviewStateException extends \DomainException
         return new self('Эту статью выбрать нельзя: нужна действующая статья без вложенных, не системная.');
     }
 
-    public static function periodMoved(): self
+    public static function monthClosed(): self
     {
-        return new self('Проверка за этот период уже закрыта. Обновите страницу.');
+        return new self('Проверка за этот месяц уже закрыта. Обновите страницу.');
     }
 }

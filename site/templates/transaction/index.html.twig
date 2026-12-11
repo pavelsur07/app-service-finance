@@ -101,9 +101,9 @@
     </div>
 </div>
 
-{% if reviewOverdueDays is not null %}
+{% if reviewOverdueMonth is not null %}
     <div class="alert alert-warning d-flex align-items-center justify-content-between gap-2 vf-review-banner" role="status">
-        <span>Проверка статей ДДС не закрыта {{ reviewOverdueDays }} дн.</span>
+        <span>Проверьте статьи ДДС за {{ reviewOverdueMonth.label }}</span>
         <a href="{{ path('cash_category_review_index') }}" class="btn btn-sm">Перейти к проверке</a>
     </div>
 {% endif %}

@@ -3354,19 +3354,19 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 
 ### Cash: проверка статей ДДС (`cash_category_review`)
 
-Еженедельный контроль статей по исключениям, экран «Операции ДДС» → «Проверка»
+Контроль статей за месяц по исключениям (делает финансовый менеджер), экран «Операции ДДС» → «Проверка»
 (`/finance/cash-transactions/review`, просмотр `FINANCE_READ`, запись `FINANCE_WRITE` + CSRF
-`cash_category_review`). План и решения — `docs/tasks/cash-category-review/plan.md`.
+`cash_category_review`). План и решения — `docs/tasks/cash-category-review/plan.md`,
+`docs/tasks/cash-category-monthly-review/plan.md`.
 
-- **Период** — `CashCategoryReviewQuery::periodFrom()`: конец последней закрытой проверки,
-  иначе начало дня 7 дней назад; в период входят операции, созданные или со сменой статьи в
-  (from, to] (`audit_log`: `CREATE`, `cashflowCategory`, `splits`, `changes.cashflowCategory`), и
-  операции с открытым вердиктом. Не входят удалённые, переводы, закрытый период
-  (`finance_lock_before`) и уже проверенные без смены статьи после вердикта. Границы — целые
-  секунды; конец периода `periodTo()` = текущая секунда минус час (даты операций и истории
-  назначаются до commit — отставание даёт долгому импорту закоммититься до закрытия) фиксируется
-  при открытии экрана и передаётся формами вердикта и закрытия; сервер не принимает конец позже
-  `periodTo(now)`. Вердикт действует, пока статья та же и после решения (`decided_at` с
+- **Месяц** — `CashCategoryReviewMonth`: завершённый календарный, не старше года (`choices()`,
+  `fromKey('Y-m')`); экран по умолчанию — прошлый. В проверку входят операции с датой в месяце и
+  опоздавшие: операции других, уже закрытых месяцев, созданные или со сменой статьи (`audit_log`:
+  `CREATE`, `cashflowCategory`, `splits`, `changes.cashflowCategory`) после последнего закрытия минус
+  час (даты операций и истории назначаются до commit). Не входят удалённые, переводы, закрытый период
+  (`finance_lock_before`) и уже проверенные без смены статьи после вердикта. Закрытый месяц
+  (`isClosed()`) — проверка с `period_from`/`period_to` ровно по границам месяца; недельные проверки до
+  12.2026 месяц не закрывают. Вердикт действует, пока статья та же и после решения (`decided_at` с
   микросекундами) нет записи истории статьи/разбивки. Уже проверенные без смены статьи отсекаются до
   топ-10 и выборки. «Принято ИИ» — пока после принятия статью не назначали заново.
 - **Источник статьи** (`CashCategorySource`) выводится, а не хранится: нет статьи / «Не
@@ -3376,12 +3376,12 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
   (пометка «ставили вы» и `self_check`) — автор последней записи истории статьи или принявший
   подсказку.
 - **Очередь** (`CashCategoryReviewReason`): без статьи, «Прочие…», тип статьи INFLOW/OUTFLOW ≠
-  направлению, нетипично для контрагента (операции с датой за 90 дней до начала периода: ≥ 3 и
+  направлению, нетипично для контрагента (операции с датой за 90 дней до начала месяца: ≥ 3 и
   ≥ 80% в одной другой статье), новый контрагент (нет его операций с более ранней датой, переводы не
-  считаются), существенная сумма (RUB ≥ порога; без порога — 10 крупнейших RUB за период),
+  считаются), существенная сумма (RUB ≥ порога; без порога — 10 крупнейших RUB за месяц),
   последняя подсказка ИИ (`suggested`/`accepted`/`auto_applied`, не отклонённая) со статьёй ≠ текущей,
   статья менялась после вердикта в закрытой проверке. **Выборка** — остальные операции, по 5 на
-  источник в порядке `md5(id || начало периода)`; решённые строки держат места в корзине
+  источник в порядке `md5(id || месяц)`; решённые строки держат места в корзине
   источника первого решения, хеш добирает только свободные.
 - **Порог существенности** — `materiality()`: ручной `cash_category_review_setting.materiality_threshold`,
   иначе 1% среднего месячного оборота RUB (поступления + списания, без переводов и удалённых)
@@ -3396,23 +3396,27 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 - Entity `CashCategoryReview` (`cash_category_review`) — закрытая проверка: период, кто и когда,
   порог и его источник (`CashCategoryMaterialitySource`), проверено / исправлено / сами себя.
   Unique (`company_id`, `period_from`). Entity `CashCategoryReviewSetting` — ручной порог компании.
-- `RecordCashCategoryReviewVerdictAction(companyId, transactionId, userId, ?categoryId, periodTo, seenVersion)` —
-  блокировки: проверка компании (advisory) → операция `FOR UPDATE` до чтения строки; версия
-  статьи (`CashCategoryReviewRow::categoryVersion()`: статья + время последней записи истории) ≠
-  виденной на экране — отказ; НДС операции при исправлении не пересчитывается;
-  «Верно» или «Исправить»; «Верно» без статьи и исправление на группу, архивную или системную
-  статью — отказ; своя операция вне проверки — отказ, чужая — 404. Исправление через вложенный
-  `UpdateCashTransactionAction` (закрытый период, перевод, мультиразбивка — его ошибки), статья и
-  вердикт коммитятся одной транзакцией.
-  `CloseCashCategoryReviewAction(companyId, reviewId, periodFrom, periodTo, userId)` — ключ повтора
-  `reviewId` из формы (повтор возвращает закрытую), `periodFrom` формы ≠ текущему → отказ;
-  без вердикта у строки очереди или выборки → `CashCategoryReviewStateException`; к проверке
-  привязываются вердикты её строк, открытые вердикты выпавших операций удаляются.
+- `RecordCashCategoryReviewVerdictAction(companyId, array<id, seenVersion>, userId, ?categoryId, month)` —
+  вердикт по одной операции или группе (до `CashCategoryReviewGroup::MAX_OPERATIONS` = 50), всё или
+  ничего. Блокировки: проверка компании (advisory) → операции по возрастанию ID `FOR UPDATE` до чтения
+  строк; версия статьи (`CashCategoryReviewRow::categoryVersion()`: статья + время последней записи
+  истории) ≠ виденной на экране — отказ; закрытый месяц — отказ; НДС операции при исправлении не
+  пересчитывается; «Верно» или «Исправить»; «Верно» без статьи и исправление на группу, архивную или
+  системную статью — отказ; своя операция вне проверки — отказ, чужая — 404. Исправление через вложенный
+  `UpdateCashTransactionAction` (закрытый период, перевод, мультиразбивка — его ошибки), статьи и
+  вердикты коммитятся одной транзакцией. Группа (`CashCategoryReviewGroup::fromRows`) — нерешённые
+  строки одного контрагента, статьи, направления и валюты.
+  `CloseCashCategoryReviewAction(companyId, reviewId, month, userId)` — ключ повтора `reviewId` из формы
+  (повтор возвращает закрытую); без вердикта у строки очереди или выборки →
+  `CashCategoryReviewStateException`; к проверке привязываются вердикты её строк, остальные открытые
+  вердикты остаются.
   `SaveCashCategoryReviewMaterialityAction` — ручной порог или null. Блокировки: advisory
   (`cash_category_review`, компания) первой, затем строки операции.
-- Точность по источникам — `accuracy()`: строки выборки закрытых проверок за 28 дней.
-  Баннер «Проверка статей ДДС не закрыта N дн.» на списке операций — `overdueDays()`: больше
-  7 дней с последнего закрытия или ни одного закрытия при операциях за 7 дней.
+- Точность по источникам — `accuracy()`: строки выборки проверок, закрытых за 100 дней. Итоги —
+  `monthTotals()`: 10 статей с наибольшим отклонением месяца от среднего за три предыдущих (RUB);
+  `correctedAmounts()` — сумма исправленных операций по закрытым проверкам.
+  Баннер «Проверьте статьи ДДС за …» на списке операций — `overdueMonth()`: с 6-го числа, если прошлый
+  месяц не закрыт и в нём есть операции.
 
 ### Cash: идемпотентность файлового импорта и ручной транзакции
 
@@ -6358,6 +6362,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.292 | 2026-12-11 | Cash: проверка статей ДДС — за календарный месяц (`CashCategoryReviewMonth`), вердикт на группу (`CashCategoryReviewGroup`), страницы по 50, `monthTotals()`, `correctedAmounts()`, баннер `overdueMonth()` вместо недельного (`docs/tasks/cash-category-monthly-review`, Stage 2) |
 | 2.291 | 2026-12-11 | Billing: функции тарифов — `TariffFeature`, `billing_tariffs.features` (`Version20261211120000`), страница `/admin/billing/tariffs`, `BillingFacadeInterface::hasFeature()` (`docs/tasks/cash-category-monthly-review`, Stage 1) |
 | 2.290 | 2026-12-10 | Cash: история контрагента в запросе ИИ-категоризации — `CashCategorizationQuery::findCounterpartyHistoryFor`, `CashCategorizationPayloadMapper::payload(..., $history)`; промпт `categorize_transactions/v5` текущий у сайта и сервиса (`RequestCashAiCategorizationAction::PROMPT_VERSION`), «нет ответа» на v4 переспрашивается один раз (`docs/tasks/cash-categorization-memory`, Stage 3) |
 | 2.289 | 2026-12-10 | ai-service: контракт `ai-task` v1.5.0 — необязательная история контрагента `categorize_payload.operations[].history` (`category_id`, `count`, `last_date`; статья вне справочника → задача `failed` с `invalid_payload`); промпт `categorize_transactions/v5` лежит файлом, текущим остаётся v4; `evals-compare --history --prompt vN` — замер новой версии до включения; сверка версии промпта с Symfony снова работает (тест искал Action по пути до переноса и молча пропускался) (`docs/tasks/cash-categorization-memory`, Stage 2) |
