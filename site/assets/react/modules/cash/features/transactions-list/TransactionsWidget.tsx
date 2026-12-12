@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { appliedChips, toSearch, withFilter, without } from './filters';
@@ -32,6 +32,12 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
     const [selection, setSelection] = useState<{ data: unknown; ids: ReadonlySet<string> }>({ data: null, ids: new Set() });
     const selected = selection.data === list.data && !list.loading ? selection.ids : new Set<string>();
     const [picked, setPicked] = useState<PickerItem[]>([]);
+    // Окно относится к странице, на которой его открыли: «Назад» или смена фильтров его закрывают,
+    // иначе подтверждение удаления отправило бы строки прежней страницы.
+    const pageKey = toSearch(list.filters, list.page);
+    useEffect(() => setDialog(null), [pageKey]);
+    // «Создать на основании» — по одной операции за раз: ответ второй не подменит операцию в подтверждении первой.
+    const creating = useRef(false);
 
     const counterpartyName = (id: string): string | null => {
         const known = [...picked, ...props.counterparties].find((c) => c.id === id)?.label;
@@ -85,7 +91,13 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
                 rowRequest(row.id, () => api.dismissSuggestion(row.ai_suggestion?.id ?? ''), 'не удалось отклонить подсказку.');
                 break;
             case 'createFrom':
-                rowRequest(row.id, () => createFrom(row.id, false), 'не удалось выполнить запрос.');
+                if (creating.current) {
+                    break;
+                }
+                creating.current = true;
+                rowRequest(row.id, () => createFrom(row.id, false).finally(() => {
+                    creating.current = false;
+                }), 'не удалось выполнить запрос.');
                 break;
             case 'autoRule':
                 setDialog({ kind: 'autoRule', id: row.id });
@@ -97,8 +109,6 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
     };
 
     const closeDialog = (): void => setDialog(null);
-    // «Редактировать» возвращает на ту же страницу списка: номер страницы — в адресе ссылки, как раньше.
-    const rowSearch = toSearch(list.filters, list.page);
 
     return (
         <div ref={rootRef}>
@@ -108,7 +118,7 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
                 notice={notice}
                 onNoticeClose={() => setNotice(null)}
                 search={toSearch(list.filters, 1)}
-                rowSearch={rowSearch}
+                rowSearch={pageKey}
                 filterBar={{
                     filters: list.filters,
                     accounts: props.accounts,

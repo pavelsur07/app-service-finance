@@ -174,6 +174,8 @@ final class CashTransactionListApiTest extends WebTestCaseBase
         self::assertSame([$id($b)], $ids('amountMin=200&amountMax=600'));
         self::assertSame([$id($a)], $ids('q=аренда'));
         self::assertSame([$id($a)], $ids('projectIds=19102000-0000-4000-8000-000000000001'));
+        // Разбор как у страницы и экспорта: пробелы вокруг и пустые элементы списка допустимы.
+        self::assertSame([$id($a)], $ids('projectIds='.rawurlencode(' 19102000-0000-4000-8000-000000000001, ,')));
         self::assertSame([], $ids('centerIds=19102000-0000-4000-8000-0000000000ff'));
         // Пустые параметры — «без фильтра», как в адресе HTML-страницы после «Сбросить».
         self::assertCount(3, $ids('accountId=&q=&currency='));

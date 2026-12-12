@@ -7,6 +7,7 @@ namespace App\Cash\Api\Request;
 use App\Cash\Application\DTO\CashTransactionFilters;
 use App\Cash\Enum\FiatCurrency;
 use Symfony\Component\Validator\Constraints as Assert;
+use Symfony\Component\Validator\Context\ExecutionContextInterface;
 
 /**
  * Фильтры и страница списка операций ДДС (GET /api/cash/transactions).
@@ -16,7 +17,6 @@ use Symfony\Component\Validator\Constraints as Assert;
  */
 final readonly class CashTransactionListRequest
 {
-    private const UUID_LIST = '/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(,[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})*$/';
     // Суммы хранятся без знака, decimal(18,2): копейки через точку, не больше двух знаков.
     private const AMOUNT = '/^\d{1,16}(\.\d{1,2})?$/';
 
@@ -43,15 +43,26 @@ final readonly class CashTransactionListRequest
         public ?string $amountMax = null,
         #[Assert\Length(max: 200)]
         public ?string $q = null,
-        #[Assert\Regex(self::UUID_LIST, message: 'Ожидается список UUID через запятую.')]
         public ?string $projectIds = null,
-        #[Assert\Regex(self::UUID_LIST, message: 'Ожидается список UUID через запятую.')]
         public ?string $centerIds = null,
         #[Assert\Positive]
         public int $page = 1,
         #[Assert\Range(min: 1, max: 200)]
         public int $limit = 20,
     ) {
+    }
+
+    /** Списки проектов и ЦФО — тем же разбором, что у страницы и экспорта: выборки по одной ссылке совпадают. */
+    #[Assert\Callback]
+    public function validateUuidLists(ExecutionContextInterface $context): void
+    {
+        foreach (['projectIds' => $this->projectIds, 'centerIds' => $this->centerIds] as $field => $value) {
+            try {
+                CashTransactionFilters::uuidList($value ?? '');
+            } catch (\InvalidArgumentException) {
+                $context->buildViolation('Ожидается список UUID через запятую.')->atPath($field)->addViolation();
+            }
+        }
     }
 
     /**
