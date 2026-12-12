@@ -678,7 +678,8 @@
   SEARCH_PROMO / ALL_SKU_PROMO → `ads_pay_per_order`, прочие — карантин; без отчёта расходов тип 33 — по решению. Сбой дня не останавливает остальные; один `error` на прогон.
 - Гейт `app:marketplace-ozon:health-check` (cron 09:20 МСК): код без решения в карантине дольше 24 ч;
   день с фактами не переведён; за 45 дней Σ канона дня ≠ `moz_day.canon_minor` (сумма расхождения в
-  рублях); последний день фактов кабинета старше D−2; отчёт по заказам дня ≠ оплате за заказ канона больше 1 ₽;
+  рублях); последний день фактов кабинета старше D−2; отчёт по заказам дня ≠ оплате за заказ канона больше 1 ₽
+  (дни до D−2 включительно: начисление приходит на D+2);
   оценка оплаты за заказ старше D−3 — `error`, exit 1.
 - `MarketplaceOzonFacadeInterface::dayStates(companyId, from, to): list<OzonDayState>` — переведённые дни
   (ревизия, актуальность правил, `total` / `canon` / `quarantine`) для экрана R10. Только чтение.
@@ -6381,6 +6382,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.295 | 2026-12-12 | MarketplaceOzon: гейт сверки отчёта по заказам с оплатой за заказ не проверяет дни моложе D−2 — начисление приходит на D+2, вчерашний день давал ложный `error` каждое утро |
 | 2.294 | 2026-12-11 | Cash: проверка статей ДДС — колонка «Решение»: подсказки в один клик, отмена решения `UndoCashCategoryReviewVerdictAction`, без перезагрузки, фильтр «Нерешённые / Все»; смена статьи вынесена в `CashTransactionCategoryChanger` |
 | 2.293 | 2026-12-11 | Cash: ИИ-перепроверка статей месяца — `CashCategoryAiCheck` (`Version20261211130000`), `RequestCashCategoryAiCheckMessage`, `CashCategoryAiCheckGate`, `CashCategoryAiCheckResultConsumer` (`docs/tasks/cash-category-monthly-review`, Stage 3) |
 | 2.292 | 2026-12-11 | Cash: проверка статей ДДС — за календарный месяц (`CashCategoryReviewMonth`), вердикт на группу (`CashCategoryReviewGroup`), страницы по 50, `monthTotals()`, `correctedAmounts()`, баннер `overdueMonth()` вместо недельного (`docs/tasks/cash-category-monthly-review`, Stage 2) |

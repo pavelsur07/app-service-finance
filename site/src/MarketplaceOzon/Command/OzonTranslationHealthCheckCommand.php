@@ -28,6 +28,7 @@ use Symfony\Component\Console\Output\OutputInterface;
  *   последние WINDOW_DAYS — строки канона потеряны или чужие;
  * - error: последний день фактов кабинета старше LAG_DAYS — сервис застрял на хвосте;
  * - error: отчёт Ozon по заказам дня ≠ оплате за заказ в каноне дня больше допуска (1 ₽) — разница осталась без SKU;
+ *   дни моложе ESTIMATE_DAYS не сверяются: начисление приходит на D+2;
  * - error: оплата за заказ разнесена оценкой дольше ESTIMATE_DAYS — отчёт по заказам не пришёл.
  *
  * exit 1 — штатный результат гейта.
@@ -40,7 +41,7 @@ final class OzonTranslationHealthCheckCommand extends Command
     public const WINDOW_DAYS = 45;
     /** by-day приходит на D+1; утром последний день — вчера. */
     public const LAG_DAYS = 2;
-    /** Отчёты по заказам заказываются ночью D+1; оценка дольше двух дней — отчёт застрял. */
+    /** Отчёты по заказам заказываются ночью D+1, начисление оплаты за заказ — на D+2; оценка дольше двух дней — отчёт застрял. */
     public const ESTIMATE_DAYS = 2;
 
     public function __construct(
@@ -95,7 +96,8 @@ final class OzonTranslationHealthCheckCommand extends Command
             $this->logger->error('Ozon translation health: cabinets lag behind.', ['count' => \count($lagging), 'lastDays' => $lagging]);
         }
 
-        $ordersMismatch = $this->ordersMismatch($today->modify(sprintf('-%d days', self::WINDOW_DAYS)), $today);
+        // начисление оплаты за заказ приходит на D+2: более свежие дни ещё не с чем сверять
+        $ordersMismatch = $this->ordersMismatch($today->modify(sprintf('-%d days', self::WINDOW_DAYS)), $today->modify(sprintf('-%d days', self::ESTIMATE_DAYS)));
         if ([] !== $ordersMismatch) {
             $this->logger->error('Ozon translation health: orders reports differ from pay-per-order accruals.', [
                 'count' => \count($ordersMismatch),

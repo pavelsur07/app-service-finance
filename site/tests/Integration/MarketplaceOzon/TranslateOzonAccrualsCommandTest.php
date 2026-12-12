@@ -226,7 +226,7 @@ final class TranslateOzonAccrualsCommandTest extends IntegrationTestCase
         self::assertStringContainsString('1 due', $this->translate());
         self::assertSame([], $estimated());
         self::assertEquals([['listing_id' => null, 'amount_minor' => -10000, 'allocation_key' => null]], $payPerOrder());
-        self::assertStringContainsString('1 orders report mismatches', $this->healthOutput());
+        self::assertStringContainsString('1 orders report mismatches', $this->healthOutput('2026-11-12 09:20:00'));
     }
 
     public function testPayPerOrderReportBelowAccrualAllocatesOnlyReportedPart(): void
@@ -239,13 +239,15 @@ final class TranslateOzonAccrualsCommandTest extends IntegrationTestCase
             ['listing_id' => $this->listingId, 'amount_minor' => -3000, 'allocation_key' => 'ads_orders_report'],
             ['listing_id' => null, 'amount_minor' => -7000, 'allocation_key' => null],
         ], $this->ops('ads_pay_per_order'));
-        self::assertStringContainsString('1 orders report mismatches', $this->healthOutput());
+        // начисление оплаты за заказ приходит на D+2: вчерашний день не сверяется
+        self::assertStringContainsString('0 orders report mismatches', $this->healthOutput());
+        self::assertStringContainsString('1 orders report mismatches', $this->healthOutput('2026-11-12 09:20:00'));
 
         // разница в пределах 1 ₽ — округление: весь расход по отчёту, гейт молчит
         $this->facts(2, [['sku' => '700', 'Расход, ₽' => '99,50']], self::ORDERS);
         $this->translate();
         self::assertEquals([['listing_id' => $this->listingId, 'amount_minor' => -10000, 'allocation_key' => 'ads_orders_report']], $this->ops('ads_pay_per_order'));
-        self::assertStringContainsString('0 orders report mismatches', $this->healthOutput());
+        self::assertStringContainsString('0 orders report mismatches', $this->healthOutput('2026-11-12 09:20:00'));
     }
 
     public function testPayPerOrderEstimateUsesOrderedSkusOfDayAndAlertsWhenStale(): void
@@ -290,7 +292,7 @@ final class TranslateOzonAccrualsCommandTest extends IntegrationTestCase
         self::assertEquals([['listing_id' => null, 'amount_minor' => -50000, 'allocation_key' => null]], $this->ops('ads_settlement'), 'пополнение — справочно');
         // BANNER без решения — в карантине
         self::assertSame([-60000, -1000], [$this->day()['canon_minor'], $this->day()['quarantine_minor']]);
-        self::assertStringContainsString('0 orders report mismatches', $this->healthOutput());
+        self::assertStringContainsString('0 orders report mismatches', $this->healthOutput('2026-11-12 09:20:00'));
     }
 
     public function testTopUpStaysExpenseOnDayWithoutExpenseReport(): void
