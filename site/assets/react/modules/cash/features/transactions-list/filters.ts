@@ -41,7 +41,8 @@ export function readFilters(search: string): ListState {
     for (const key of FILTER_KEYS) {
         const value = params.get(key)?.trim();
         if (value) {
-            filters[key] = value;
+            // Валюту сервер принимает в любом регистре, API — только заглавными.
+            filters[key] = key === 'currency' ? value.toUpperCase() : value;
         }
     }
     const page = Number.parseInt(params.get('page') ?? '', 10);
@@ -86,7 +87,8 @@ export function without(filters: Filters, keys: readonly FilterKey[]): Filters {
 
 /** «от 1 000 до 1 500,50»: копейки только если они есть. */
 export function amountLabel(min?: string, max?: string): string {
-    const fmt = (v: string): string => formatDecimal(v, /\.\d*[1-9]/.test(v) ? 2 : 0);
+    // Не число из адреса (`1e3`, `abc`) — как есть: остров не падает, API ответит 422 и предложит сброс.
+    const fmt = (v: string): string => (/^\d+(\.\d+)?$/.test(v) ? formatDecimal(v, /\.\d*[1-9]/.test(v) ? 2 : 0) : v);
 
     return [min ? `от ${fmt(min)}` : '', max ? `до ${fmt(max)}` : ''].filter(Boolean).join(' ');
 }

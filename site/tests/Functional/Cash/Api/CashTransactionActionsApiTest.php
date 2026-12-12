@@ -22,6 +22,7 @@ use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
 use App\Company\Entity\Company;
 use App\Company\Entity\CompanyMember;
+use App\Company\Entity\CompanyRole;
 use App\Company\Entity\User;
 use App\Finance\Entity\PLCategory;
 use App\Finance\Enum\PLFlow;
@@ -294,6 +295,110 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         self::assertSame('access_denied', $this->decode($client)['error']['code']);
         $this->em()->clear();
         self::assertFalse($this->reload($tx)->isDeleted());
+    }
+
+    public function testReadOnlyMemberSeesListButCannotChange(): void
+    {
+        $client = static::createClient();
+        [, $company, $account] = $this->seedCompany(9214);
+        $tx = $this->tx($company, $account, 1);
+        $reader = UserBuilder::aUser()->withIndex(9215)->withRoles(['ROLE_COMPANY_USER'])->build();
+        $role = new CompanyRole('59214000-0000-4000-8000-0000000000cc', 'Только просмотр', ['finance' => 'read'], $company);
+        foreach ([$reader, $role, CompanyMemberBuilder::aMember()->withCompany($company)->withUser($reader)->withAccessRole($role)->build()] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $this->login($client, $reader, $company);
+
+        $client->request('GET', '/api/cash/transactions');
+        self::assertResponseIsSuccessful();
+
+        $id = (string) $tx->getId();
+        foreach ([
+            ['DELETE', '/api/cash/transactions/'.$id, null],
+            ['POST', '/api/cash/transactions/bulk-delete', ['ids' => [$id]]],
+            ['POST', '/api/cash/transactions/'.$id.'/auto-rule', ['rule_id' => '59214000-0000-4000-8000-0000000000dd']],
+            ['POST', '/api/cash/transactions/'.$id.'/create-from', ['confirmed' => true]],
+        ] as [$method, $url, $json]) {
+            $this->call($client, $method, $url, $json);
+            self::assertResponseStatusCodeSame(403, $method.' '.$url);
+        }
+        $this->em()->clear();
+        self::assertFalse($this->reload($tx)->isDeleted());
+    }
+
+    public function testDeleteRefusesRowOfClosedPeriod(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9216);
+        $tx = $this->tx($company, $account, 1);
+        $company->setFinanceLockBefore(new \DateTimeImmutable('today'));
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+
+        $this->call($client, 'DELETE', '/api/cash/transactions/'.$tx->getId());
+
+        self::assertResponseStatusCodeSame(422);
+        $this->em()->clear();
+        self::assertFalse($this->reload($tx)->isDeleted());
+    }
+
+    public function testBulkDeleteLimitIsValidatedAsInput(): void
+    {
+        $client = static::createClient();
+        [$owner, $company] = $this->seedCompany(9217);
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+
+        $ids = array_map(static fn (int $n): string => sprintf('69217000-0000-4000-8000-%012d', $n), range(1, 21));
+        $this->call($client, 'POST', '/api/cash/transactions/bulk-delete', ['ids' => $ids]);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame('validation_failed', $this->decode($client)['error']['code']);
+    }
+
+    public function testAcceptOfStaleSuggestionSaysSoAndKeepsCategory(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9218);
+        $suggested = $this->category($company, 9218);
+        $manual = new CashflowCategory('59218000-0000-4000-8000-0000000000ee', $company);
+        $manual->setName('Связь');
+        $manual->setOperationType(PaymentPlanType::OUTFLOW);
+        $this->em()->persist($manual);
+        $tx = $this->tx($company, $account, 1);
+        $tx->setCashflowCategory($manual);
+        $suggestion = $this->suggestion($company, $tx, $suggested, 1);
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+
+        $this->call($client, 'POST', '/api/cash/ai-suggestions/'.$suggestion->getId().'/accept');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(['outcome' => 'stale'], $this->decode($client));
+        $this->em()->clear();
+        self::assertSame('59218000-0000-4000-8000-0000000000ee', $this->reload($tx)->getCashflowCategory()?->getId());
+    }
+
+    public function testCreateFromRefusesDeletedTransaction(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9219);
+        $plCategory = (new PLCategory('59219000-0000-4000-8000-0000000000bb', $company))->setName('Выбытия')->setFlow(PLFlow::EXPENSE);
+        $this->em()->persist($plCategory);
+        $category = $this->category($company, 9219)->setAllowPlDocument(true)->setPlCategory($plCategory);
+        $tx = $this->tx($company, $account, 1);
+        $tx->setCashflowCategory($category);
+        $tx->replaceSplits([new CashTransactionSplit($tx, $category, $tx->getAmount(), CashTransactionSplitSource::MANUAL)]);
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        // Удалили в другой вкладке, пока здесь было открыто подтверждение.
+        $this->em()->getConnection()->executeStatement('UPDATE cash_transaction SET deleted_at = NOW() WHERE id = :id', ['id' => $tx->getId()]);
+
+        $this->call($client, 'POST', '/api/cash/transactions/'.$tx->getId().'/create-from', ['confirmed' => true]);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM documents WHERE cash_transaction_id = :id', ['id' => $tx->getId()]));
     }
 
     /**

@@ -37,6 +37,6 @@ export interface TransactionsPageProps {
 }
 
 export interface Notice {
-    variant: 'success' | 'danger';
+    variant: 'success' | 'warning' | 'danger';
     text: string;
 }

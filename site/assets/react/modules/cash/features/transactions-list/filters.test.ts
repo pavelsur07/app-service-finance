@@ -8,6 +8,9 @@ describe('readFilters / toSearch — адрес страницы', () => {
         const state = readFilters('?accountId=a1&q=&foo=bar&page=3&direction=INFLOW');
         expect(state).toEqual({ filters: { accountId: 'a1', direction: 'INFLOW' }, page: 3 });
     });
+    it('валюта — заглавными, как принимает API', () => {
+        expect(readFilters('?currency=usd').filters).toEqual({ currency: 'USD' });
+    });
     it('кривая страница — первая', () => {
         expect(readFilters('?page=-2').page).toBe(1);
         expect(readFilters('?page=abc').page).toBe(1);
@@ -34,6 +37,8 @@ describe('amountLabel — копейки только если они есть',
         ['1000', undefined, `от 1${NBSP}000`],
         [undefined, '1500.50', `до 1${NBSP}500,50`],
         ['10.00', '20.5', 'от 10 до 20,50'],
+        // Не число из адреса — как есть, без исключения (иначе падает весь остров).
+        ['1e3', 'abc', 'от 1e3 до abc'],
     ])('%s..%s → %s', (min, max, expected) => {
         expect(amountLabel(min, max)).toBe(expected);
     });

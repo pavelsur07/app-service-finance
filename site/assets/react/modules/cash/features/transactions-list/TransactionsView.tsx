@@ -1,10 +1,10 @@
-import { useEffect, useRef } from 'react';
 import { AppliedFilters } from '@/react/shared/filters/AppliedFilters';
 import type { AppliedFilter } from '@/react/shared/filters/AppliedFilters';
 import { formatDecimal } from '@/react/shared/format/amount';
 import { pluralRu } from '@/react/shared/format/plural';
 import { navClick } from '@/react/shared/lib/navClick';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
+import { IndeterminateCheckbox } from '@/react/shared/ui/IndeterminateCheckbox';
 import { Pagination } from '@/react/shared/ui/Pagination';
 import { FilterBar } from './FilterBar';
 import type { FilterBarProps } from './FilterBar';
@@ -21,6 +21,8 @@ export interface TransactionsViewProps {
     onNoticeClose: () => void;
     /** Текущие фильтры без страницы (`?…`) — для экспорта и «Добавить». */
     search: string;
+    /** Адрес списка с номером страницы — для «Редактировать» (возврат на ту же страницу). */
+    rowSearch: string;
     filterBar: FilterBarProps;
     applied: AppliedFilter[];
     resetHref: string;
@@ -52,12 +54,6 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
     const allSelected = selectable.length > 0 && selectable.every((r) => selected.has(r.id));
     const someSelected = selected.size > 0 && !allSelected;
     const allRub = items.every((r) => r.currency === 'RUB');
-    const selectAllRef = useRef<HTMLInputElement>(null);
-    useEffect(() => {
-        if (selectAllRef.current !== null) {
-            selectAllRef.current.indeterminate = someSelected;
-        }
-    }, [someSelected]);
 
     return (
         <>
@@ -151,7 +147,7 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
 
                 {data === null && props.error === null && <div className="vf-ops-empty" role="status">Загрузка…</div>}
 
-                {data !== null && items.length === 0 && !props.loading && (props.hasFilters ? (
+                {data !== null && total === 0 && !props.loading && (props.hasFilters ? (
                     <div className="vf-ops-empty">
                         <div className="vf-ops-empty__title">Операции не найдены</div>
                         <div className="vf-ops-empty__hint">Измените фильтры или сбросьте их.</div>
@@ -175,13 +171,12 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
                             <thead className="sticky-top">
                                 <tr>
                                     <th className="w-1">
-                                        <input
-                                            ref={selectAllRef}
-                                            type="checkbox"
+                                        <IndeterminateCheckbox
+                                            indeterminate={someSelected}
                                             className="form-check-input m-0"
                                             aria-label="Выбрать все транзакции на странице"
                                             checked={allSelected}
-                                            disabled={selectable.length === 0}
+                                            disabled={selectable.length === 0 || props.loading}
                                             onChange={(e) => props.onSelectAll(e.target.checked)}
                                         />
                                     </th>
@@ -201,7 +196,7 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
                                         allRub={allRub}
                                         selected={selected.has(row.id)}
                                         canWrite={props.canWrite}
-                                        search={props.search}
+                                        search={props.rowSearch}
                                         busy={props.busyIds.has(row.id)}
                                         onSelect={(checked) => props.onSelect(row.id, checked)}
                                         onAccept={() => props.onRowAction('accept', row)}

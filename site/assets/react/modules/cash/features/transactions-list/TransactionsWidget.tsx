@@ -27,10 +27,10 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
     const [dialog, setDialog] = useState<Dialog | null>(null);
     const [notice, setNotice] = useState<Notice | null>(null);
     const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
-    // Выбор принадлежит странице: смена фильтров или страницы его сбрасывает.
-    const search = toSearch(list.filters, list.page);
-    const [selection, setSelection] = useState<{ search: string; ids: ReadonlySet<string> }>({ search, ids: new Set() });
-    const selected = selection.search === search ? selection.ids : new Set<string>();
+    // Выбор принадлежит загруженному ответу: новая страница, фильтр или перечитывание его сбрасывают,
+    // а пока идёт загрузка, на экране чужие для нового адреса строки — выбора нет.
+    const [selection, setSelection] = useState<{ data: unknown; ids: ReadonlySet<string> }>({ data: null, ids: new Set() });
+    const selected = selection.data === list.data && !list.loading ? selection.ids : new Set<string>();
     const [picked, setPicked] = useState<PickerItem[]>([]);
 
     const counterpartyName = (id: string): string | null => {
@@ -44,7 +44,7 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
         list.setFilters(filters);
     };
 
-    const select = (ids: ReadonlySet<string>): void => setSelection({ search, ids });
+    const select = (ids: ReadonlySet<string>): void => setSelection({ data: list.data, ids });
 
     /** Запрос по строке: кнопки строки выключены, пока он идёт; ошибка — сообщением над таблицей. */
     const rowRequest = (id: string, request: () => Promise<unknown>, fallback: string): void => {
@@ -77,7 +77,9 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
     const onRowAction = (action: RowAction, row: TransactionRow): void => {
         switch (action) {
             case 'accept':
-                rowRequest(row.id, () => api.acceptSuggestion(row.ai_suggestion?.id ?? ''), 'не удалось принять подсказку.');
+                rowRequest(row.id, () => api.acceptSuggestion(row.ai_suggestion?.id ?? '').then(({ outcome }) => setNotice(outcome === 'accepted'
+                    ? { variant: 'success', text: 'Статья из подсказки ИИ проставлена.' }
+                    : { variant: 'warning', text: 'Подсказка устарела: у операции уже есть статья или статья недоступна.' })), 'не удалось принять подсказку.');
                 break;
             case 'dismiss':
                 rowRequest(row.id, () => api.dismissSuggestion(row.ai_suggestion?.id ?? ''), 'не удалось отклонить подсказку.');
@@ -95,7 +97,8 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
     };
 
     const closeDialog = (): void => setDialog(null);
-    const filtersSearch = toSearch(list.filters, 1);
+    // «Редактировать» возвращает на ту же страницу списка: номер страницы — в адресе ссылки, как раньше.
+    const rowSearch = toSearch(list.filters, list.page);
 
     return (
         <div ref={rootRef}>
@@ -104,7 +107,8 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
                 reviewOverdueLabel={props.reviewOverdueLabel}
                 notice={notice}
                 onNoticeClose={() => setNotice(null)}
-                search={filtersSearch}
+                search={toSearch(list.filters, 1)}
+                rowSearch={rowSearch}
                 filterBar={{
                     filters: list.filters,
                     accounts: props.accounts,
@@ -158,7 +162,10 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
                     text="Операция будет перемещена во вкладку «Удалённые». При необходимости её можно восстановить."
                     confirmLabel="Удалить"
                     confirmClass="btn-danger"
-                    onConfirm={() => api.remove(dialog.row.id).then(list.reload)}
+                    onConfirm={() => api.remove(dialog.row.id).then(() => {
+                        setNotice({ variant: 'success', text: 'Транзакция удалена' });
+                        list.reload();
+                    })}
                     onClose={closeDialog}
                 />
             )}
@@ -169,8 +176,8 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
                     text={`Выбрано транзакций: ${dialog.ids.length}. Транзакции будут перемещены во вкладку «Удалённые». При необходимости их можно восстановить.`}
                     confirmLabel="Удалить"
                     confirmClass="btn-danger"
-                    onConfirm={() => api.bulkRemove(dialog.ids).then(() => {
-                        select(new Set());
+                    onConfirm={() => api.bulkRemove(dialog.ids).then(({ deleted }) => {
+                        setNotice({ variant: 'success', text: `Удалено транзакций: ${deleted}.` });
                         list.reload();
                     })}
                     onClose={closeDialog}
