@@ -58,7 +58,7 @@ Symfony обращается к сервисам по внутренней се�
    Messenger → `POST /internal/<command>` с `Idempotency-Key` → UI опрашивает
    статус. Повтор нажатия или ретрай не создают дублей; при недоступном
    сервисе команда ждёт в очереди.
-8. **Единые ошибки наружу** — формат `CLAUDE.md` «Обработка ошибок»
+8. **Единые ошибки наружу** — формат `site/src/CLAUDE.md`, «Обработка ошибок»
    (`{"error":{"code","message"}}`); коды шлюза: `service_unavailable`,
    `service_timeout`, `contract_violation`. Фронт не знает, какой сервис упал.
 9. **Токен — свой у каждого сервиса и направления** («Symfony → сервис» и
@@ -85,15 +85,15 @@ Symfony обращается к сервисам по внутренней се�
 
 ## 4. Текущее состояние против целевого
 
-Документ описывает целевую схему. На 2026-10-18 по репозиторию:
+Документ описывает целевую схему. На 2026-12-12 по репозиторию:
 
 | Целевое | Факт |
 |---|---|
-| модуль `ServiceGateway`, реестр сервисов | модуль есть: клиент покрытия на сервис (ozon-fetcher, wb-fetcher) и витрина, клиент ai-service (`ARCHITECTURE.md`, «ServiceGateway»); реестра нет — адрес и токен в env `OZON_FETCHER_*`, `WB_FETCHER_*`, `AI_SERVICE_*`; вкладки страницы покрытия — `CoverageServices`. Кабинеты сервис по-прежнему забирает сам из `/internal/marketplace-connections` |
+| модуль `ServiceGateway`, реестр сервисов | модуль есть: клиент покрытия на сервис (ozon-fetcher, wb-fetcher) и витрина, клиент ai-service (`ARCHITECTURE.md`, «ServiceGateway»); вне модуля остаётся клиент снимка поставок `Inventory/Infrastructure/Api/OzonFetcher/OzonSupplySnapshotClient` (`/internal/snapshots/latest`) — расхождение с §1; реестра нет — адрес и токен в env `OZON_FETCHER_*`, `WB_FETCHER_*`, `AI_SERVICE_*`; вкладки страницы покрытия — `CoverageServices`. Кабинеты сервис по-прежнему забирает сам из `/internal/marketplace-connections` |
 | `/internal/status`, `/internal/coverage` | `/internal/coverage` у ozon-fetcher и wb-fetcher — по контракту `service-coverage/v1` (v1.1 — недельный ключ `YYYY-Www`); `/internal/status` нет, вместо него `/internal/fetch-status` (своя схема). ai-service: `/internal/status` есть, `/internal/coverage` не нужен (задачи, не загрузка данных) |
 | витрина `data_coverage`, экран «Сервисы» | общей витрины нет; витрина покрытия сервисов `service_coverage_*` (ozon-fetcher, wb-fetcher; обновление cron каждые 10 минут, страница с вкладкой на сервис); экрана «Сервисы» нет |
 | circuit breaker, `trace_id` между Symfony и сервисом | circuit breaker нет; `X-Trace-Id` шлют клиенты ozon-fetcher и ai-service |
-| токен на направление | ozon-fetcher: «сервис → Symfony» — `INTERNAL_AUTH_TOKEN`, «Symfony → сервис» — `SERVICE_API_TOKEN` (секрет `OZON_FETCHER_API_TOKEN`); ai-service: только «Symfony → сервис» — `AI_SERVICE_API_TOKEN` (сервис в Symfony не ходит) |
+| токен на направление | ozon-fetcher: «сервис → Symfony» — `INTERNAL_AUTH_TOKEN`, «Symfony → сервис» — `SERVICE_API_TOKEN` (секрет `OZON_FETCHER_API_TOKEN`); wb-fetcher: «Symfony → сервис» — `WB_FETCHER_API_TOKEN`; ai-service: только «Symfony → сервис» — `AI_SERVICE_API_TOKEN` (сервис в Symfony не ходит) |
 | сервис только во внутренней сети, свой GlitchTip, переключатель, bootstrap БД в деплое | **есть** (ozon-fetcher, PR #2706–#2713); ai-service — постоянные API/business worker, доступ компаний через `ai_company_access` |
 
 У ozon-fetcher, wb-fetcher и ai-service временный rollout завершён: production

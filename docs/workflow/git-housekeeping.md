@@ -12,7 +12,8 @@ gh pr view <n> --json baseRefName
 База не `master` — дефект, а не вариант: PR вливается в feature-ветку, GitHub
 честно пишет `MERGED`, а в `master` ничего не попадает. Список веток и статус PR
 это не различают, поэтому `baseRefName` проверяется явно. Исправление:
-`gh pr edit <n> --base master`, затем заново смотреть полный дифф и CI — смена
+`gh api -X PATCH repos/{owner}/{repo}/pulls/<n> -f base=master` (`gh pr edit` в этом
+репозитории падает на Projects classic), затем заново смотреть полный дифф и CI — смена
 базы меняет содержимое PR.
 
 ## Удаление локальной ветки

@@ -16,10 +16,10 @@ source normalization маркетплейсов. Symfony остаётся вла
 
 | Сервис | Язык | Назначение | Статус |
 |---|---|---|---|
-| [ozon-fetcher](ozon-fetcher/README.md) | Go | Получение финансовых данных Ozon Seller API, публикация source facts | scaffold |
+| [ozon-fetcher](ozon-fetcher/README.md) | Go | Загрузка данных Ozon (Seller API и Performance API), публикация source facts | постоянный прод-запуск |
 | [wb-fetcher](wb-fetcher/README.md) | Go | Финансовые отчёты Wildberries (детальный отчёт о реализации, день и неделя) в raw S3 | постоянный прод-запуск ([инструкция](../docs/maintenance/wb-fetcher-prod.md)) |
 | [shared/fetchkit](shared/fetchkit/README.md) | Go | Общее ядро загрузчиков маркетплейсов: очередь задач, исполнитель, лимитер, raw в S3, HTTP API | библиотека, в ozon-fetcher и wb-fetcher |
-| [ai-service](ai-service/README.md) | Python | ИИ-задачи для Symfony: pipeline с проверками, несколько LLM | каркас, не в проде |
+| [ai-service](ai-service/README.md) | Python | ИИ-задачи для Symfony: pipeline с проверками, несколько LLM | постоянный прод-запуск ([инструкция](../docs/maintenance/ai-service-prod.md)) |
 
 ## Запуск (dev)
 

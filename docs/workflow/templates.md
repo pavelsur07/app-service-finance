@@ -1,7 +1,7 @@
 # Шаблоны рабочих документов
 
-Когда какой документ нужен — `AGENTS.md` §4 (таблица классификации). Small-задачи
-и Fast Path документов не создают: отчёт — описание PR. Large-задача держит
+Когда какой документ нужен — `AGENTS.md` §4 (таблица классификации). Fast Path, XS и
+Small документов не создают: отчёт — описание PR. Large-задача держит
 всё в `docs/tasks/<id>/`: `plan.md`, `checkpoint.md`, `stages/stage-<N>.md`,
 `handoff.md`.
 
@@ -92,7 +92,7 @@ Backend и frontend — в разных Stage.
 - iterations: <n>; BLOCKER/IMPORTANT: none; MINOR fixed: ...; FOLLOW-UP: ...
 
 #### External review
-- required: yes (HIGH-LOCAL) | no (LOW/MEDIUM — internal only)
+- required: yes (HIGH-LOCAL Stage, дифф > ~500 строк) | no (остальные Stage — только internal; раунд на handoff)
 - rounds: <n>; result: REVIEW_GREEN | fixed without re-run
 - confirmed fixed: ... ; rejected with reason: ... ; reviewer limitations: ...
 
@@ -106,10 +106,11 @@ Backend и frontend — в разных Stage.
 ### Фронтовый Stage — отличия
 
 Чеклист перед заполнением — `docs/workflow/stage-report-frontend.md`. В блоке
-Checks перечислять реально существующие команды: `npm run lint`,
-`npm run build`, при изменении контракта `npm run api:types:check`. Скриптов `typecheck` и
-`test` в проекте нет, их прогон не заявлять. Вместо автотестов записать, что
-именно проверено ручным smoke. Дополнительно указать новые Vite entry и точки
+Checks перечислять реально существующие команды. Для `site/`: `npm run lint`,
+`npm run build`, `npm run test:unit`, при изменении контракта
+`npm run api:types:check`; скрипта `typecheck` и тестов компонентов нет, их
+прогон не заявлять. Для `apps/`: `make front-typecheck front-lint front-test
+front-build`. Плюс записать, что именно проверено ручным smoke. Дополнительно указать новые Vite entry и точки
 монтирования, изменения CSS кита или DS-слоя легаси и размер бандла до и
 после.
 
@@ -147,6 +148,8 @@ Checks перечислять реально существующие коман
 Ready: PR #<n> "<title>" — merge into master with automatic production deploy?
 Reply: "merge and deploy #<n>"
 ```
+
+PR с миграцией — форма запроса из `docs/workflow/release.md`.
 
 ## STOP-сообщение
 

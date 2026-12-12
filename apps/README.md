@@ -2,7 +2,7 @@
 
 `account` — клиентский кабинет; `admin` — административный интерфейс.
 Оба — независимые React 19 / TypeScript / Vite SPA. Главная защищена сессией существующего Symfony; `/login` принимает существующие
-учётные данные. Бизнес-разделы остаются заглушками. Публичные `/about` и 404
+учётные данные. Бизнес-разделы — заглушки, кроме раздела админки «Пользователи». Публичные `/about` и 404
 не запрашивают сессию или данные компаний.
 Старые Twig-страницы и React 18 острова остаются в `site/`.
 
@@ -63,6 +63,7 @@ OFL шрифта лежит в `apps/packages/ds/public/fonts/Inter-OFL.txt` и 
 
 - `apps/*/src/app/` — маршрутизация и композиция приложения.
 - `apps/*/src/pages/` — главная, описание и неизвестный маршрут.
+- `apps/admin/src/features/` — бизнес-разделы админки (`users`).
 - `apps/*/src/shared/session/` — типы, адаптеры и жизненный цикл сессии; account picker.
 - `apps/*/src/app/SessionProvider.tsx` — React subscription и проверка на focus.
 - `apps/packages/ds/` — токены v3.5, Tailwind theme/preflight, локальный Inter,
@@ -70,7 +71,7 @@ OFL шрифта лежит в `apps/packages/ds/public/fonts/Inter-OFL.txt` и 
 - `site/packages/ui/` — только старый frontend; apps от пакета больше не зависят.
 - `site/packages/api/` — JSON-транспорт и общий MSW-контракт тестирования.
 
-API подключён через `file:../../site/packages/api`, ДС — через `file:../packages/ds`. Они находятся внутри
+API подключён через `file:../../site/packages/api`, ДС — через `file:../packages/ds`. API-пакет находится внутри
 `site/`, поскольку production build context старого приложения ограничен этим
 каталогом. Это сохраняет его сборку без изменений production Docker/CI.
 Для apps каноническая реализация — `apps/packages/ds`: JSON v3.5, generated
@@ -159,7 +160,7 @@ site продолжает их использовать. PR собирает в�
 
 Production deploy явно скачивает оба образа по release SHA и выполняет
 `up -d --no-deps --wait account admin`; ошибка readiness блокирует завершение.
-Backend обновляется раньше новых SPA. `spa-auth-e2e` обязателен для schema-ready
+Backend обновляется раньше новых SPA. `spa-auth-e2e` обязателен для `release-manifest`
 и deploy; проверяет dev, preview и production nginx через настоящий Symfony.
 Три режима идут параллельными leg'ами. В PR job запускается только при правке SPA
 или backend из фильтра `auth_e2e` (`changes` в `deploy.yml`); в master и при

@@ -12,22 +12,22 @@ Fast Path / Small / Large, STOP-список §3.4, политика ревью 
 ## Текущее состояние против целевого
 
 Документ описывает целевую архитектуру. Часть её ещё не существует. Ниже —
-факт на 2026-09-08, проверенный по репозиторию. Не выдавать целевое за
+факт на 2026-12-12, проверенный по репозиторию. Не выдавать целевое за
 существующее и не ссылаться в коде на то, чего нет.
 
 | Целевое | Факт |
 |---|---|
-| `assets/react/modules/<module>/features/*` | два — `modules/budget/features/budget-grid/` (04.11.2026), `modules/marketplace-analytics/features/unit-extended/` («Unit — Экономика», 09.11.2026); остальной React в `assets/react/_legacy/`, 72 файла (09.11.2026) |
-| `assets/react/entrypoints/` | `budget_grid_page.tsx`, `unit_extended_page.tsx`; остальные entry указывают прямо на файлы `_legacy/`. CSS Modules острова подключаются в шаблоне `vite_entry_link_tags('<entry>')` в блоке `stylesheets` — без него стили не придут |
-| `mountIsland`, `AppProviders`, `ErrorBoundary` | первые два не реализованы; `ErrorBoundary` — `shared/ui/ErrorBoundary.tsx` (09.11.2026) |
-| `apiFetch` в `assets/api/client.ts` | есть с 04.11.2026: JSON, `X-CSRF-Token`, ошибка `{error:{code,message}}` → `ApiError`, 401 → вход; `signal` — отмена (`AbortError` как есть) |
+| `assets/react/modules/<module>/features/*` | три — `modules/budget/features/budget-grid/`, `modules/cash/features/transactions-list/` («Операции ДДС»), `modules/marketplace-analytics/features/unit-extended/` («Unit — Экономика»); остальной React в `assets/react/_legacy/`, 68 файлов |
+| `assets/react/entrypoints/` | `budget_grid_page.tsx`, `cash_transactions_page.tsx`, `unit_extended_page.tsx`; остальные entry указывают прямо на файлы `_legacy/`. CSS Modules острова подключаются в шаблоне `vite_entry_link_tags('<entry>')` в блоке `stylesheets` — без него стили не придут |
+| `mountIsland`, `AppProviders`, `ErrorBoundary` | первые два не реализованы; `ErrorBoundary` — `shared/ui/ErrorBoundary.tsx` |
+| `apiFetch` в `assets/api/client.ts` | есть: JSON, `X-CSRF-Token`, ошибка `{error:{code,message}}` → `ApiError`, 401 → вход; `signal` — отмена (`AbortError` как есть) |
 | `templates/_macros/ui-kit.html.twig` | нет |
-| React-обёртки кита | одна: `assets/react/ui-kit/Button/` |
-| `assets/react/shared/` | `lib/cn.ts`; `ui/ErrorBoundary.tsx`; `format/number.ts` (`formatMoney`/`formatQty`, легаси `utils.ts` реэкспортирует); `period/` — фильтр периода по DS (`PeriodFilter`: пресеты + окно «Дата с / по», как «Транзакции ДДС»), с 09.11.2026 на «Unit — Экономика» и старой юнит-экономике |
+| React-обёртки кита | одна: `assets/react/ui-kit/Button/`; островами не используется — в легаси-shell CSS кита нет |
+| `assets/react/shared/` | `lib/` — `cn.ts`, `navClick.ts`; `ui/` — `ErrorBoundary`, `Amount`, `DropdownMenu`, `Modal`, `Pagination`, `IndeterminateCheckbox`, хуки `useDialog`, `useMenuKeys`, `usePopover`; `format/` — `number.ts` (`formatMoney`/`formatQty`, легаси `utils.ts` реэкспортирует), `amount.ts`, `plural.ts`; `period/` — фильтр периода по DS (`PeriodFilter`: пресеты + окно «Дата с / по»); `filters/` — пилюли фильтров: `FilterPill`, `ListPicker`, `CategoryTreePicker`, `AppliedFilters`. Перед новым компонентом искать здесь |
 
 Не установлены и потому не применяются: TanStack Query, React Hook Form, Zod,
-`clsx`, тест-раннер. Установка любой из них — отдельное одобрение Владельца
-(`AGENTS.md` §3.3), а не решение внутри задачи.
+`clsx`, тесты компонентов (jsdom, Testing Library). Установка любой из них —
+отдельное одобрение Владельца (`AGENTS.md` §3.3), а не решение внутри задачи.
 
 ## Гейты — что есть и чего нет
 
@@ -72,18 +72,21 @@ Node и npm живут только в контейнере, на хосте и�
 
 | Интерфейс | Реализация |
 |---|---|
-| Легаси (`_layout/legacy.html.twig`, Tabler) | `assets/styles/design-tokens.css` (токены `--vf-*`, слой `--tblr-*`), `assets/styles/vf-custom-classes.css`, Twig-фильтры `vf_money`/`vf_amount`/`vf_number`/`vf_minor` (`src/Twig/VfMoneyExtension.php`), partials `_pagination`, `_tabs`, `_period_presets`, `_confirm_modal` (подтверждение вместо `confirm()`, `assets/confirm_modal.js`) |
-| Новый слой (`_layout/app.html.twig`, React) и админка | CSS кита в `assets/styles/kit/` (подключается через `assets/styles/app.css`; значения токенов — DS), те же Twig-фильтры денег, функции `vf_currency_symbol`/`vf_currency_digits`, partials `app/_ui/_pagination`, `app/_ui/_tabs` |
+| Клиентские страницы и React-острова (`_layout/legacy.html.twig`, Tabler) | `assets/styles/design-tokens.css` (токены `--vf-*`, слой `--tblr-*`), `assets/styles/vf-custom-classes.css`, Twig-фильтры `vf_money`/`vf_amount`/`vf_number`/`vf_minor` (`src/Twig/VfMoneyExtension.php`), partials `_pagination`, `_tabs`, `_period_presets`, `_confirm_modal` (подтверждение вместо `confirm()`, `assets/confirm_modal.js`) |
+| Админка (`admin/base.html.twig`) | CSS кита в `assets/styles/kit/` (подключается через `assets/styles/app.css`; значения токенов — DS) + `admin_shell`, те же Twig-фильтры денег, функции `vf_currency_symbol`/`vf_currency_digits`, partials `app/_ui/_pagination`, `app/_ui/_tabs` |
 
-- Код расходится с листом DS — виноват код, в обоих интерфейсах. Новый слой на DS
+- Код расходится с листом DS — виноват код, в обоих интерфейсах. Кит на DS
   с 2026-10-12 (`docs/plan/ds-new-layer.md`): имена токенов кита прежние, значения —
   с листов.
+- Клиентского shell'а на ките нет (`_layout/app.html.twig` удалён 2026-11-15):
+  все клиентские страницы и React-острова рендерятся в легаси-shell, где CSS
+  кита не подключён. Классы кита там не сработают.
 - Деньги в обоих интерфейсах — только `vf_money` / `vf_amount` / `vf_money_short`
   (KPI), не деньги — `vf_number` (лист DS-Money: U+00A0, запятая, U+2212, копейки
   приглушены, «₽» в заголовке колонки, красный для сумм не используется). Копейки
   учёта в валюте с другой точностью — `minor|vf_minor(vf_currency_digits(cur))`,
   символ для заголовка — `vf_currency_symbol(cur)`.
-- Пагинация и вкладки разделов нового слоя — только `app/_ui/_pagination` и
+- Пагинация и вкладки разделов в админке — только `app/_ui/_pagination` и
   `app/_ui/_tabs` (больше 6 — в «Ещё»).
 - Выбор из справочника в легаси (поле формы, пилюля фильтра) — только ядро
   `picker_core.js` и его виды: `docs/design-system/components/entity-picker.md`.
@@ -96,7 +99,12 @@ Node и npm живут только в контейнере, на хосте и�
 Behavior layer (`states.css`) принадлежит коду: там поведение браузера, которого
 в макете нет. Новых классов он не вводит, только псевдоклассы на существующих.
 
-## CSS нового слоя (`assets/styles/kit/`)
+## CSS кита (`assets/styles/kit/`) — админка
+
+Кит подключает только админка (`admin/base.html.twig` → `app.css`). В клиентских
+шаблонах и React-островах — классы Tabler и DS-надстройки (`vf-*`), в CSS
+Modules островов — токены `--vf-*`; правила ниже про классы и токены кита к ним
+не относятся.
 
 **Токены.** Raw-токены в `kit/tokens/colors.css`, `typography.css`,
 `spacing.css`, `radius.css`, `shadows.css`; semantic-токены в `semantic.css`.
@@ -104,7 +112,7 @@ Behavior layer (`states.css`) принадлежит коду: там повед
 Raw-токен напрямую в компоненте запрещён, хардкод цвета запрещён везде, кроме
 `tokens/colors.css` (в легаси — кроме `design-tokens.css`).
 
-**Классы.** В Twig, React и CSS Modules нового слоя — классы кита
+**Классы.** В шаблонах админки — классы кита
 (`assets/styles/kit/components`, `patterns`). Кастомные `.my-button`,
 `.special-card` в модулях запрещены. Мелкий локальный оверрайд — CSS Module с
 классом-обёрткой:
@@ -135,7 +143,7 @@ Raw-токен напрямую в компоненте запрещён, хар
 
 **Smart / Dumb.** Нетривиальная фича делится минимум на два файла. Widget —
 smart: хук, состояние, обработчики, маппинг данных в пропсы. View — dumb:
-только JSX из компонентов кита и пропсы, без эффектов и запросов,
+только JSX из общих компонентов (`shared/ui`) и пропсы, без эффектов и запросов,
 тестируется одними пропсами.
 
 **TypeScript.** Запрещены `any`, non-null `!` и `@ts-ignore`: сужать через
@@ -202,7 +210,7 @@ _legacy        ← карантин, импортируется только и�
 `assets/react/_legacy/` — карантин. Правка legacy-файла означает задачу на
 миграцию в `modules/`, а не точечный патч. После миграции файлы из `_legacy/`
 удаляются в том же PR: две параллельные реализации запрещены. Цель — пустой
-`_legacy/`, сейчас в нём 72 файла.
+`_legacy/`, сейчас в нём 68 файлов.
 
 ## Naming
 
@@ -260,47 +268,35 @@ import * as Icons from '@tabler/icons-react';
 - `AGENTS.md` — workflow, полномочия, ревью, одно одобрение «merge and deploy».
 - `docs/workflow/stage-report-frontend.md` — фронтовый self-review checklist.
 - `docs/workflow/twig-conventions.md` — Twig: shell'ы, партиалы, что в шаблоне не живёт, гейт `make site-cs-twig`.
-- `screen-intake.md` в корне репозитория — анализ нового макета от дизайнера.
+- `screen-intake.md` в корне репозитория — анализ нового макета без кода;
+  `site/screens/screen-intake.md` — перенос макета в Twig + CSS. Оба — только по
+  явной команде Владельца.
 - `docs/design-system/sheets/` — листы дизайн-системы «Ваш Финдир» (эталон),
   `docs/design-system/README.md` — как их читать.
 - `docs/plan/ds-legacy-tabler-audit.md` — решения по DS и расхождения с поручением.
 - `site/screens/README.md` — матрица реализации макетов.
 
-## Дизайн-система в apps (ДС v3.4, 2026-11-15)
+## Приложения `apps/` (account, admin)
 
-Для `apps/account` и `apps/admin` эталон визуала — ДС v3.4: `docs/design-system/v3/`
-(листы `sheets/DS-*.html`, токены `tokens/ds-v3.tokens.json`, каркас
-`screens/App-Layout.html`). План и этапы — `docs/plan/ds-v3.md`. Правила этого файла
-про `site/` (Tabler, `assets/styles/kit`, листы `sheets/*.dc.html`) к apps не применяются,
-и наоборот: работа по ДС v3.4 `site/` не трогает.
-- Визуал apps — только из пакета `apps/packages/ds` (`@vashfindir/ds`): токены
-  (`--ds-*`, генерируются из JSON), стили, React-компоненты, `formatMoney`. CSS из
-  `site/assets` в apps не импортировать.
-- Tailwind v4 в apps — полностью; тема только на токенах ДС (`v3/tailwind/app.css`),
-  палитра Tailwind по умолчанию отключена, `bg-[#…]` запрещён. Компоненты — в пакете,
-  в приложениях Tailwind — раскладка и утилиты.
-- ДС v3.5: главная кнопка — blue (`#1d4ed8`); красный бренда — только логотип и
-  промо; ошибки и деструктивные действия — красный `danger-*` с иконкой и текстом;
-  суммы красным не окрашиваются; шрифт Inter. Тёмная тема отложена: `[data-theme="dark"]` и
+`apps/account/` и `apps/admin/` — отдельные React 19 SPA, выкатываются в прод вместе
+с релизом. Команды, структура, сессии, e2e и CI — `apps/README.md`; здесь только
+правила, которых там нет. Всё выше в этом файле (React 18, Tabler,
+`assets/styles/kit`, листы `sheets/*.dc.html`, отсутствие typecheck, список
+библиотек) относится к `site/` и к apps не применяется — и наоборот.
+
+- Эталон визуала — ДС v3.5 (структура v3.4, цвета и шрифт v3.5): листы
+  `docs/design-system/v3/sheets/DS-*.html`, каркас `v3/screens/App-Layout.html`,
+  токены `docs/design-system/v3.5/ds-v3.5.tokens.json`. План и этапы —
+  `docs/plan/ds-v3.md`.
+- Визуал — только из пакета `apps/packages/ds` (`@vashfindir/ds`): токены `--ds-*`
+  (генерируются из JSON), стили, React-компоненты, `formatMoney`. CSS из
+  `site/assets` и `@vashfindir/ui/styles.css` в apps не импортировать.
+- Tailwind v4 — тема только на токенах ДС (`v3/tailwind/app.css`), палитра по
+  умолчанию отключена, `bg-[#…]` запрещён. Компоненты — в пакете, в приложениях
+  Tailwind — раскладка и утилиты.
+- Главная кнопка — blue (`#1d4ed8`); красный бренда — только логотип и промо;
+  ошибки и деструктивные действия — `danger-*` с иконкой и текстом; суммы красным
+  не окрашиваются; шрифт Inter. Тёмная тема отложена: `[data-theme="dark"]` и
   `prefers-color-scheme: dark` в CSS apps не добавлять.
-- Нет листа для случая — ближайшее решение из компонентов пакета и `TODO(ds)`; новый
-  компонент — только с экраном в продукте (Decision 45).
-
-## Самостоятельные frontend-приложения (2026-11-11)
-
-`apps/account/` и `apps/admin/` — React 19 SPA, локальная подготовка интерфейсов.
-Правила выше про React 18, отсутствие typecheck и список установленных библиотек
-относятся к `site/`. Новые приложения имеют независимые npm lock-файлы,
-строгий typecheck, ESLint/Prettier, Vitest/MSW и Playwright. Команды и границы:
-`apps/README.md`. Общий API и временные UI JS wrappers — `site/packages/`.
-Apps используют `apps/packages/ds` (`@vashfindir/ds`): v3.5 токены `--ds-*`,
-Tailwind v4/preflight, локальный Inter. CSS из `site/assets/styles/kit/` и
-`@vashfindir/ui/styles.css` в apps не импортировать. App CSS entry импортирует
-DS styles и сканирует только свой src; shared DS добавляет компоненты.
-Команды typecheck/lint/test/build включают пакет; prebuild проверяет generated
-токены. Старые Button/EmptyState wrappers заменяются отдельным Stage 3.
-Старые API/Button/cn импорты совместимы; только старый API-адаптер перенаправляет
-на `/login`. Account/admin используют same-origin Symfony session API с отдельными host-only
-сессиями. Оркестрация находится в приложениях; shared API не делает redirect.
-Публичные about/404 не выполняют bootstrap. Команды реального HTTP E2E и
-изолированного локального входа описаны в `apps/README.md`.
+- Нет листа для случая — ближайшее решение из компонентов пакета и `TODO(ds)`;
+  новый компонент — только с экраном в продукте (Decision 45).

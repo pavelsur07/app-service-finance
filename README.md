@@ -2,14 +2,12 @@
 
 ## Scheduler
 
-* Запуск: `docker compose up -d scheduler`
-* Логи: `docker compose logs -f scheduler`
-* Проверка синтаксиса: `docker compose exec scheduler supercronic -test /etc/crontabs/app.cron`
-* Ручной прогон любой команды (минуя cron): `docker compose exec -T site-php-cli php /app/bin/console app:cash:auto-rules -vvv`
+* Scheduler работает только в проде (`docker-compose.prod.yml`), расписание — `docker/cron/app.cron`; в локальном compose сервиса нет.
+* Ручной прогон любой команды локально (минуя cron): `docker compose run --rm site-php-cli php bin/console app:cash:auto-rules:enqueue -vvv`
 
 ## Управление пользователями
 
-* Повысить пользователя до супер-админа: `docker compose exec -T site-php-cli php /app/bin/console security:promote user@example.com --super-admin`
+* Повысить пользователя до супер-админа: `docker compose exec -T site-php-cli php /app/bin/console app:user:promote-super-admin user@example.com`
 
 ### Смена пароля
 
@@ -33,4 +31,4 @@
 * Ключ — base64 от 32 байт: `openssl rand -base64 32`.
 
 ## Документация
-- Точка входа: `docs/README.md`
+- Правила и карта документов — `AGENTS.md`; контракты модулей — `ARCHITECTURE.md`; SPA — `apps/README.md`; сервисы — `services/README.md`; прод-доступ — `docs/maintenance/prod-access.md`.

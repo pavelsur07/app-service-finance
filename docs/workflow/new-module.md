@@ -3,21 +3,24 @@
 ## Структура каталогов модуля
 
 ```
-src/{Module}/Controller/          src/{Module}/Application/
-src/{Module}/Controller/Api/      src/{Module}/Application/Command/
-src/{Module}/Entity/              src/{Module}/Application/DTO/
-src/{Module}/Repository/          src/{Module}/Application/Processor/
+src/{Module}/Controller/          src/{Module}/Application/          (Action — здесь или в Action/)
+src/{Module}/Controller/Api/      src/{Module}/Application/Action/
+src/{Module}/Entity/              src/{Module}/Application/Command/  (DTO-команды сценариев)
+src/{Module}/Repository/          src/{Module}/Application/DTO/
 src/{Module}/Facade/              src/{Module}/Application/Service/
-src/{Module}/Enum/                src/{Module}/Application/Source/
-src/{Module}/Form/                src/{Module}/Domain/
-src/{Module}/DTO/                 src/{Module}/Domain/ValueObject/
-src/{Module}/Message/             src/{Module}/Domain/Service/
-src/{Module}/MessageHandler/      src/{Module}/Infrastructure/
-src/{Module}/EventSubscriber/     src/{Module}/Infrastructure/Api/
-src/{Module}/Exception/           src/{Module}/Infrastructure/Query/
-tests/Builders/{Module}/          src/{Module}/Infrastructure/Normalizer/
+src/{Module}/Enum/                src/{Module}/Domain/
+src/{Module}/Form/                src/{Module}/Domain/ValueObject/
+src/{Module}/DTO/                 src/{Module}/Domain/Service/
+src/{Module}/Message/             src/{Module}/Infrastructure/
+src/{Module}/MessageHandler/      src/{Module}/Infrastructure/Api/
+src/{Module}/EventListener/       src/{Module}/Infrastructure/Query/
+src/{Module}/Exception/           src/{Module}/Infrastructure/Normalizer/
+src/{Module}/Command/             (консольные команды)
 src/{Module}/Api/Request/         src/{Module}/Api/Response/
+tests/Builders/{Module}/
 ```
+
+Создавать только те каталоги, которые нужны задаче.
 
 ```yaml
 # config/routes.yaml
@@ -43,7 +46,10 @@ paths:
     '%kernel.project_dir%/templates/newmodule': NewModule
 ```
 
-Изменения в `config/packages/messenger.yaml` — 🟠 HIGH-LOCAL risk: усиленные проверки и review обязательны, но отдельный STOP перед изменением или Draft PR не требуется.
+Кроме конфигурации: зона контроллеров модуля в
+`site/src/Company/Security/ModuleAccessMap.php`, правило модуля в
+`site/tests/Architecture/ModuleBoundaryRules.php`, раздел `## Модуль <Имя>` в
+`ARCHITECTURE.md` и строка в `docs/architecture/changelog.md`.
 
----
+Изменение `messenger.yaml` — HIGH-LOCAL, без STOP (`CLAUDE.md`, «Слои»).
 

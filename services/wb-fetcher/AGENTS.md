@@ -1,7 +1,7 @@
 # wb-fetcher — правила сервиса
 
-Загрузка финансовых отчётов Wildberries (finance-api) по всем активным
-кабинетам: raw в S3, журнал загрузок в своей БД. План работ —
+Загрузка данных Wildberries по всем активным кабинетам — финансовые отчёты
+(finance-api), реклама, воронка, поисковые запросы: raw в S3, журнал загрузок в своей БД. План работ —
 `docs/tasks/wb-fetcher-finance/plan.md`, этапы — `stages/`.
 
 Общие правила — `services/AGENTS.md` и `services/go.md`; этот файл специфичнее
@@ -12,7 +12,7 @@
 - Go 1.27; ядро — `services/shared/fetchkit` (`replace` в `go.mod`): очередь
   задач, исполнитель, диспетчер, цикл планировщика, лимитер, raw S3, HTTP API.
   Ядро не копировать и не править под WB: провайдерская специфика — здесь.
-- `cmd/wb-fetcher/` — только wiring. `internal/wb` — клиент finance-api;
+- `cmd/wb-fetcher/` — только wiring. `internal/wb` — клиенты API WB (finance, реклама, воронка);
   `internal/connections` — кабинеты из Symfony; `internal/planner` — что ставить;
   `internal/executor` — адаптер `fetch.Adapter` (пагинация `rrdId`, общая квота Symfony);
   `internal/quota` — клиент квоты `wb-finance-quota` v1;
@@ -28,8 +28,9 @@
 кабинет, курсор `rrdId`, повтор после 429 с паузой из заголовков, raw в S3 без
 перезаписи (`wb/…`), журнал загрузок и покрытие.
 
-Публикует ревизии `wb.finance.sales-report.daily` фактами
-(`source-fact-envelope` v1, `internal/facts`): строка отчёта как есть, ключ `rrdId`.
+Публикует ревизии фактами (`source-fact-envelope` v1, `internal/facts`):
+`wb.finance.sales-report.daily` (строка отчёта как есть, ключ `rrdId`),
+`wb.ads.daily`, `wb.analytics.funnel`, `wb.analytics.search`.
 
 Не делает: не пишет в БД Symfony, не разбирает строки отчёта (разбор — Symfony `MarketplaceWb`), не решает об
 идемпотентности по состоянию Symfony, не отключает загрузку WB в Symfony —

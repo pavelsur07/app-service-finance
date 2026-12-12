@@ -15,10 +15,10 @@
 
 ## Как устроено
 
-| Где | Что |
+| Где (от `src/ai_service/`) | Что |
 |---|---|
 | `api/` | FastAPI: `/health`, `/ready`, `/internal/status`, API задач |
-| `store/` | SQL очереди, результатов, трасс; миграции |
+| `store/` | SQL очереди, результатов, трасс; миграции — `services/ai-service/migrations/*.sql` |
 | `worker/` | `FOR UPDATE SKIP LOCKED`, аренда, повторы, финализация одной транзакцией |
 | `core/pipeline.py` | prepare → generate → parse → verify → decide → finalize |
 | `core/task.py`, `tasks/` | `TaskSpec` + реестр; одна папка — одна задача |
@@ -42,9 +42,12 @@
 Адаптер — на семейство API: `openai_compatible` (OpenAI, DeepSeek, vLLM,
 Ollama…), `anthropic` (официальный SDK, без параметров сэмплинга — их
 отвергает текущая версия API), `yandexgpt` (Foundation Models), `stub` (без
-сети). Ключ — env из `api_key_env`; провайдер без ключа выключен. Какие три
-провайдера на старте — открытый вопрос ТЗ §12; живые вызовы — после решения и
-отдельного одобрения.
+сети). Ключ — env из `api_key_env`; провайдер без ключа выключен. В проде
+провайдеры — OpenAI, DeepSeek, Kimi, только через шлюз ИИ `ai.vashfindir.ru`
+(`gateway/README.md`): ключи провайдеров живут на шлюзе, сервис предъявляет
+`AI_GATEWAY_TOKEN`; при заданном `AI_SERVICE_LLM_GATEWAY_URL` сервис не стартует
+с `base_url` мимо шлюза. Новый провайдер или ключ — отдельное одобрение
+(корневой `AGENTS.md` §3.3).
 
 ## Гейты
 
