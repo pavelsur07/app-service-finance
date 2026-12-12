@@ -212,11 +212,11 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         self::assertSelectorTextContains('.vf-page-head h1', 'Экономика SKU');
         self::assertSelectorTextContains('nav[aria-label="Отчёт"] .nav-link.active[aria-current="page"]', 'По SKU');
         self::assertSelectorExists('form[method="get"] .form-control[name="from"][value="2026-11-10"]');
-        self::assertSelectorExists('input[name="q"][value="SKU-991"]');
-        self::assertSelectorExists('select[name="connection"] option[value="cabinet-2"][selected]');
-        self::assertSelectorExists('select[name="alloc"] option[value="0"][selected]');
-        self::assertSelectorExists('select[name="tags[]"] option[selected]');
-        self::assertSelectorExists('button.btn-primary');
+        self::assertSelectorExists('[data-economics-filters] form[role="search"] input[name="q"][value="SKU-991"]');
+        self::assertSelectorNotExists('[data-economics-filters] select');
+        self::assertSelectorTextContains('[data-economics-filter="connection"] .vf-ops-pill.active', 'Кабинет: cabinet-2');
+        self::assertSelectorExists('[data-economics-filters] input[role="switch"][name="alloc"]:not([checked])');
+        self::assertSelectorExists('[data-economics-filter="tags"] input[name="tags[]"][checked]');
         $table = $crawler->filter('[data-economics-table] table');
         $empty = $table->filter('tbody tr')->first()->filter('td');
         self::assertCount(1, $empty);
@@ -240,26 +240,26 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
 
         $crawler = $client->request('GET', self::URL, ['from' => '2026-11-10', 'to' => '2026-11-18', 'q' => 'SKU-991', 'page' => '1']);
         self::assertResponseIsSuccessful();
-        self::assertSelectorNotExists('.vf-seg a.active');
-        // Соседние .card-body в Tabler разделены border-top; у формы .row он съезжал на пресеты полосой.
+        self::assertSelectorNotExists('.vf-seg[aria-label="Период"] a.active');
+        // Период и фильтры — одна строка фильтров карточки, без соседних .card-body (Tabler делит их border-top).
         self::assertSelectorNotExists('.card-body + .card-body');
-        self::assertSelectorExists('.card-body > form[data-economics-filters].row');
+        self::assertSelectorExists('.card > .vf-card-bar[data-economics-filters]');
         self::assertSelectorTextContains('.vf-ops-range.active', '10.11.2026 — 18.11.2026');
         self::assertSelectorExists('.vf-period-pop form input[type="date"][name="from"][value="2026-11-10"]');
         self::assertSelectorExists('.vf-period-pop form input[type="date"][name="to"][value="2026-11-18"]');
         self::assertSelectorExists('.vf-period-pop form input[type="hidden"][name="q"][value="SKU-991"]');
-        self::assertSelectorExists('[data-economics-filters] input[type="hidden"][name="from"][value="2026-11-10"]');
-        self::assertSelectorExists('[data-economics-filters] input[type="hidden"][name="to"][value="2026-11-18"]');
+        self::assertSelectorExists('[data-economics-filters] form[role="search"] input[type="hidden"][name="from"][value="2026-11-10"]');
+        self::assertSelectorExists('[data-economics-filters] form[role="search"] input[type="hidden"][name="to"][value="2026-11-18"]');
 
         $yesterday = (new \DateTimeImmutable('yesterday'))->format('Y-m-d');
-        $href = (string) $crawler->filter('.vf-seg a')->first()->attr('href');
-        self::assertSame('Вчера', $crawler->filter('.vf-seg a')->first()->text());
+        $href = (string) $crawler->filter('.vf-seg[aria-label="Период"] a')->first()->attr('href');
+        self::assertSame('Вчера', $crawler->filter('.vf-seg[aria-label="Период"] a')->first()->text());
         parse_str((string) parse_url($href, \PHP_URL_QUERY), $query);
         self::assertSame(['q' => 'SKU-991', 'from' => $yesterday, 'to' => $yesterday], $query);
 
         $client->request('GET', $href);
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('.vf-seg a.active[aria-current="true"]', 'Вчера');
+        self::assertSelectorTextContains('.vf-seg[aria-label="Период"] a.active[aria-current="true"]', 'Вчера');
         self::assertSelectorNotExists('.vf-ops-range.active');
     }
 

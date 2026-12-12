@@ -98,12 +98,12 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
 
         $crawler = $client->request('GET', '/marketplace/economics', $period);
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('select[name="channel"] option[value="wildberries"]');
+        self::assertSelectorExists('[data-economics-filter="channel"] a.dropdown-item[href*="channel=wildberries"]');
         self::assertCount(1, $crawler->filter('tbody tr:contains("NM-992") [data-channel="wildberries"]'), 'метка канала у SKU');
 
         $crawler = $client->request('GET', '/marketplace/economics', $period + ['channel' => 'wildberries']);
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('select[name="channel"] option[value="wildberries"][selected]');
+        self::assertSelectorTextContains('[data-economics-filter="channel"] a.dropdown-item[aria-current="true"]', 'WB');
         $rows = $crawler->filter('tbody tr')->each(static fn ($r): string => $r->text());
         self::assertSame([], array_values(array_filter($rows, static fn (string $r): bool => str_contains($r, 'SKU-992'))), 'Ozon отфильтрован');
         $skuTotal = $crawler->filter('tbody tr:contains("Итого")')->last()->text();
@@ -181,9 +181,17 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('html[data-ui-mode="legacy"]');
         self::assertSelectorTextContains('nav[aria-label="Отчёт"] .nav-link.active[aria-current="page"]', 'Динамика');
-        self::assertSelectorExists('select.form-select[name="step"] option[value="month"][selected]');
-        self::assertSelectorExists('select[name="connection"] option[value="cabinet-2"][selected]');
-        self::assertSelectorExists('select[name="alloc"] option[value="0"][selected]');
+        // Строка фильтров — та же, что у «По SKU»: пресеты периода, пилюли, шаг сегментом.
+        self::assertSelectorExists('.card > .vf-card-bar[data-economics-filters]');
+        self::assertSelectorNotExists('[data-economics-filters] select');
+        self::assertSelectorExists('.vf-seg[aria-label="Период"] a');
+        self::assertSelectorTextContains('.vf-ops-range.active', '10.11.2026 — 18.11.2026');
+        self::assertSelectorTextContains('.vf-seg[aria-label="Шаг"] a.active[aria-current="true"]', 'По месяцам');
+        parse_str((string) parse_url((string) $crawler->filter('.vf-seg[aria-label="Шаг"] a')->first()->attr('href'), \PHP_URL_QUERY), $byDay);
+        self::assertEquals(['step' => 'day'] + array_diff_key($params, ['page' => true]), $byDay);
+        self::assertSelectorTextContains('[data-economics-filter="connection"] .vf-ops-pill.active', 'Кабинет: cabinet-2');
+        self::assertSelectorExists('[data-economics-filters] input[role="switch"][name="alloc"]:not([checked])');
+        self::assertSame(['Поиск: SKU-992', 'Кабинет: cabinet-2'], $crawler->filter('[data-economics-applied] .vf-chip')->each(static fn ($c): string => trim($c->text())));
         self::assertSelectorExists('input[name="q"][value="SKU-992"]');
         self::assertSelectorExists('input[name="to"][value="2026-11-18"]');
         $href = $crawler->filter('nav[aria-label="Отчёт"] a')->first()->attr('href');
