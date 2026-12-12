@@ -67,7 +67,7 @@ type AutoRuleState =
     | { step: 'applied'; result: AutoRuleApplyResult }
     | { step: 'apply-failed'; text: string };
 
-/** «Автоправило» одной операции — как `cash_transaction_auto_rule/_auto_rule_modal_body.html.twig`. */
+/** «Автоправило» одной операции: предпросмотр `CashAutoRulePreviewResponse` и применение. */
 export function AutoRuleDialog({ transactionId, api, onChanged, onClose }: AutoRuleDialogProps): JSX.Element {
     const [state, setState] = useState<AutoRuleState>({ step: 'loading' });
 

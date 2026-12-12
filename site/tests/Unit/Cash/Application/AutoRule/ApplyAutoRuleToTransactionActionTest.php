@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\Cash\Controller\Transaction;
+namespace App\Tests\Unit\Cash\Application\AutoRule;
 
 use App\Cash\Application\AutoRule\ApplyAutoRuleToTransactionAction;
 use App\Cash\Application\DTO\CashTransactionAutoRuleApplicationPlan;
@@ -12,18 +12,15 @@ use App\Cash\Application\Service\AutoRule\CashAutoRuleConflictRecorder;
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleProvenanceResolver;
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleService;
 use App\Cash\Application\Service\Transaction\CashTransactionSplitSynchronizer;
-use App\Cash\Controller\Transaction\CashAutoRuleApplyController;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleSkipReason;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
-use App\Company\Entity\Company;
 use App\Shared\Audit\AuditContextProvider;
 use App\Shared\Entity\AuditLog;
 use App\Shared\Repository\AuditLogRepository;
-use App\Shared\Service\ActiveCompanyService;
 use App\Tests\Builders\Cash\CashflowCategoryBuilder;
 use App\Tests\Builders\Cash\CashTransactionBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
@@ -32,12 +29,11 @@ use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Ramsey\Uuid\Uuid;
-use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
-use Symfony\Component\Security\Csrf\CsrfToken;
-use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 
-final class CashTransactionAutoRuleControllerTest extends TestCase
+/**
+ * Ручное применение автоправила к одной операции (окно «Автоправило» острова «Операции ДДС»).
+ */
+final class ApplyAutoRuleToTransactionActionTest extends TestCase
 {
     public function testManualApplyRejectsRuleIdThatIsNotTheCurrentWinner(): void
     {
@@ -52,8 +48,6 @@ final class CashTransactionAutoRuleControllerTest extends TestCase
             CashflowCategoryBuilder::aCashflowCategory()->withCompany($company)->build(),
         );
 
-        $companyService = $this->createMock(ActiveCompanyService::class);
-        $companyService->method('getActiveCompany')->willReturn($company);
         $transactionRepository = $this->createMock(CashTransactionRepository::class);
         $transactionRepository->method('findOneByIdAndCompanyIdForUpdate')
             ->with($transaction->getId(), $company->getId())
@@ -65,12 +59,6 @@ final class CashTransactionAutoRuleControllerTest extends TestCase
             winners: ['cashflowCategory' => $winner],
         ));
         $autoRuleService->expects(self::never())->method('applyRule');
-        $csrfTokenManager = $this->createMock(CsrfTokenManagerInterface::class);
-        $csrfTokenManager->expects(self::once())
-            ->method('isTokenValid')
-            ->with(self::callback(static fn (CsrfToken $token): bool => sprintf('apply-auto-rule%s', $transaction->getId()) === $token->getId()
-                && 'valid-token' === $token->getValue()))
-            ->willReturn(true);
         $entityManager = $this->createMock(EntityManagerInterface::class);
         $entityManager->expects(self::once())->method('wrapInTransaction')->willReturnCallback(
             static fn (callable $operation): mixed => $operation(),
@@ -80,19 +68,12 @@ final class CashTransactionAutoRuleControllerTest extends TestCase
         $auditContextProvider = $this->createMock(AuditContextProvider::class);
         $auditContextProvider->expects(self::never())->method('getActorUserId');
 
-        $response = (new CashAutoRuleApplyController(
-            $csrfTokenManager,
-            $companyService,
-            $this->action($entityManager, $transactionRepository, $autoRuleService, new AutoRuleDispatchGuard(), $auditContextProvider),
-        ))(
-            (string) $transaction->getId(),
-            Request::create('/', 'POST', ['ruleId' => Uuid::uuid4()->toString(), '_token' => 'valid-token']),
-        );
+        $result = $this->action($entityManager, $transactionRepository, $autoRuleService, new AutoRuleDispatchGuard(), $auditContextProvider)((string) $company->getId(), (string) $transaction->getId(), Uuid::uuid4()->toString());
 
         self::assertSame([
             'ok' => false,
             'message' => 'Подходящее правило не найдено',
-        ], json_decode((string) $response->getContent(), true, flags: \JSON_THROW_ON_ERROR));
+        ], $result);
     }
 
     public function testManualApplyFlushesOnceWithPartialConflictAndDispatchSuppressed(): void
@@ -108,8 +89,6 @@ final class CashTransactionAutoRuleControllerTest extends TestCase
             CashflowCategoryBuilder::aCashflowCategory()->withCompany($company)->build(),
         );
 
-        $companyService = $this->createMock(ActiveCompanyService::class);
-        $companyService->method('getActiveCompany')->willReturn($company);
         $transactionRepository = $this->createMock(CashTransactionRepository::class);
         $transactionRepository->method('findOneByIdAndCompanyIdForUpdate')
             ->with($transaction->getId(), $company->getId())
@@ -142,8 +121,6 @@ final class CashTransactionAutoRuleControllerTest extends TestCase
             ->method('applyRule')
             ->with($rule, $transaction, $match)
             ->willReturn($applicationPlan);
-        $csrfTokenManager = $this->createMock(CsrfTokenManagerInterface::class);
-        $csrfTokenManager->method('isTokenValid')->willReturn(true);
         $dispatchGuard = new AutoRuleDispatchGuard();
         $actorUserId = Uuid::uuid4()->toString();
         $auditContextProvider = $this->createMock(AuditContextProvider::class);
@@ -195,93 +172,35 @@ final class CashTransactionAutoRuleControllerTest extends TestCase
                 self::assertSame($applicationPlan, $dispatchGuard->getApplicationPlan());
             });
 
-        $response = (new CashAutoRuleApplyController(
-            $csrfTokenManager,
-            $companyService,
-            $this->action($entityManager, $transactionRepository, $autoRuleService, $dispatchGuard, $auditContextProvider),
-        ))(
-            (string) $transaction->getId(),
-            Request::create('/', 'POST', ['ruleId' => $rule->getId(), '_token' => 'valid-token']),
-        );
+        $result = $this->action($entityManager, $transactionRepository, $autoRuleService, $dispatchGuard, $auditContextProvider)((string) $company->getId(), (string) $transaction->getId(), (string) $rule->getId());
 
-        self::assertTrue(json_decode((string) $response->getContent(), true)['changed']);
-    }
-
-    #[\PHPUnit\Framework\Attributes\DataProvider('invalidCsrfTokenProvider')]
-    public function testManualApplyRejectsInvalidCsrfTokenBeforeLoadingTransaction(string $submittedToken): void
-    {
-        $companyService = $this->createMock(ActiveCompanyService::class);
-        $companyService->expects(self::never())->method('getActiveCompany');
-        $transactionRepository = $this->createMock(CashTransactionRepository::class);
-        $transactionRepository->expects(self::never())->method('findOneByIdAndCompanyIdForUpdate');
-        $autoRuleService = $this->createMock(CashTransactionAutoRuleService::class);
-        $autoRuleService->expects(self::never())->method('match');
-        $autoRuleService->expects(self::never())->method('applyRule');
-        $csrfTokenManager = $this->createMock(CsrfTokenManagerInterface::class);
-        $csrfTokenManager->method('isTokenValid')->willReturn(false);
-        $entityManager = $this->createMock(EntityManagerInterface::class);
-        $entityManager->expects(self::never())->method('wrapInTransaction');
-        $entityManager->expects(self::never())->method('persist');
-        $entityManager->expects(self::never())->method('flush');
-        $auditContextProvider = $this->createMock(AuditContextProvider::class);
-        $auditContextProvider->expects(self::never())->method('getActorUserId');
-
-        $response = (new CashAutoRuleApplyController(
-            $csrfTokenManager,
-            $companyService,
-            $this->action($entityManager, $transactionRepository, $autoRuleService, new AutoRuleDispatchGuard(), $auditContextProvider),
-        ))(
-            Uuid::uuid4()->toString(),
-            Request::create('/', 'POST', ['_token' => $submittedToken]),
-        );
-
-        self::assertSame(403, $response->getStatusCode());
-        self::assertSame([
-            'ok' => false,
-            'changed' => false,
-            'reason' => 'invalid_csrf_token',
-            'message' => 'Недействительный CSRF-токен.',
-        ], json_decode((string) $response->getContent(), true, flags: \JSON_THROW_ON_ERROR));
-    }
-
-    /** @return iterable<string, array{string}> */
-    public static function invalidCsrfTokenProvider(): iterable
-    {
-        yield 'invalid token' => ['invalid-token'];
-        yield 'missing token' => [''];
+        self::assertTrue($result['changed'] ?? null);
     }
 
     public function testManualApplyReportsSkipReasonWithoutWriting(): void
     {
         $company = CompanyBuilder::aCompany()->build();
         $transaction = CashTransactionBuilder::aCashTransaction()->forCompany($company)->build();
-        [$companyService, $transactionRepository, $csrfTokenManager, $entityManager] = $this->context($company, $transaction);
+        [$transactionRepository, $entityManager] = $this->context($transaction);
         $autoRuleService = $this->createMock(CashTransactionAutoRuleService::class);
         $autoRuleService->method('getSkipReason')->willReturn(CashTransactionAutoRuleSkipReason::MANUAL_SPLIT);
         $autoRuleService->expects(self::never())->method('match');
 
-        $response = (new CashAutoRuleApplyController(
-            $csrfTokenManager,
-            $companyService,
-            $this->action($entityManager, $transactionRepository, $autoRuleService, new AutoRuleDispatchGuard(), $this->createMock(AuditContextProvider::class)),
-        ))(
-            (string) $transaction->getId(),
-            Request::create('/', 'POST', ['_token' => 'valid-token']),
-        );
+        $result = $this->action($entityManager, $transactionRepository, $autoRuleService, new AutoRuleDispatchGuard(), $this->createMock(AuditContextProvider::class))((string) $company->getId(), (string) $transaction->getId(), '');
 
         self::assertSame([
             'ok' => false,
             'changed' => false,
             'reason' => CashTransactionAutoRuleSkipReason::MANUAL_SPLIT->value,
             'message' => CashTransactionAutoRuleSkipReason::MANUAL_SPLIT->label(),
-        ], json_decode((string) $response->getContent(), true, flags: \JSON_THROW_ON_ERROR));
+        ], $result);
     }
 
     public function testManualApplyReportsFullConflictWithoutWriting(): void
     {
         $company = CompanyBuilder::aCompany()->build();
         $transaction = CashTransactionBuilder::aCashTransaction()->forCompany($company)->build();
-        [$companyService, $transactionRepository, $csrfTokenManager, $entityManager] = $this->context($company, $transaction);
+        [$transactionRepository, $entityManager] = $this->context($transaction);
         $conflicting = new CashTransactionAutoRule(
             Uuid::uuid4()->toString(),
             $company,
@@ -299,67 +218,43 @@ final class CashTransactionAutoRuleControllerTest extends TestCase
         ));
         $autoRuleService->expects(self::never())->method('applyRule');
 
-        $response = (new CashAutoRuleApplyController(
-            $csrfTokenManager,
-            $companyService,
-            $this->action($entityManager, $transactionRepository, $autoRuleService, new AutoRuleDispatchGuard(), $this->createMock(AuditContextProvider::class)),
-        ))(
-            (string) $transaction->getId(),
-            Request::create('/', 'POST', ['_token' => 'valid-token']),
-        );
+        $result = $this->action($entityManager, $transactionRepository, $autoRuleService, new AutoRuleDispatchGuard(), $this->createMock(AuditContextProvider::class))((string) $company->getId(), (string) $transaction->getId(), '');
 
         self::assertSame([
             'ok' => false,
             'changed' => false,
             'reason' => 'conflict',
             'message' => 'Все найденные поля конфликтуют и не будут изменены',
-        ], json_decode((string) $response->getContent(), true, flags: \JSON_THROW_ON_ERROR));
+        ], $result);
     }
 
     /**
-     * @return array{ActiveCompanyService&\PHPUnit\Framework\MockObject\MockObject, CashTransactionRepository&\PHPUnit\Framework\MockObject\MockObject, CsrfTokenManagerInterface&\PHPUnit\Framework\MockObject\MockObject, EntityManagerInterface&\PHPUnit\Framework\MockObject\MockObject}
+     * @return array{CashTransactionRepository&\PHPUnit\Framework\MockObject\MockObject, EntityManagerInterface&\PHPUnit\Framework\MockObject\MockObject}
      */
-    private function context(Company $company, CashTransaction $transaction): array
+    private function context(CashTransaction $transaction): array
     {
-        $companyService = $this->createMock(ActiveCompanyService::class);
-        $companyService->method('getActiveCompany')->willReturn($company);
         $transactionRepository = $this->createMock(CashTransactionRepository::class);
         $transactionRepository->method('findOneByIdAndCompanyIdForUpdate')->willReturn($transaction);
-        $csrfTokenManager = $this->createMock(CsrfTokenManagerInterface::class);
-        $csrfTokenManager->method('isTokenValid')->willReturn(true);
         $entityManager = $this->createMock(EntityManagerInterface::class);
         $entityManager->method('wrapInTransaction')->willReturnCallback(static fn (callable $operation): mixed => $operation());
         $entityManager->expects(self::never())->method('persist');
         $entityManager->expects(self::never())->method('flush');
 
-        return [$companyService, $transactionRepository, $csrfTokenManager, $entityManager];
+        return [$transactionRepository, $entityManager];
     }
 
-    public function testManualApplyAnswersNotFoundForTransactionOutsideCompany(): void
+    public function testManualApplyReturnsNullForTransactionOutsideCompany(): void
     {
         $company = CompanyBuilder::aCompany()->build();
-        $companyService = $this->createMock(ActiveCompanyService::class);
-        $companyService->method('getActiveCompany')->willReturn($company);
         $transactionRepository = $this->createMock(CashTransactionRepository::class);
         $transactionRepository->method('findOneByIdAndCompanyIdForUpdate')->willReturn(null);
         $autoRuleService = $this->createMock(CashTransactionAutoRuleService::class);
         $autoRuleService->expects(self::never())->method('match');
-        $csrfTokenManager = $this->createMock(CsrfTokenManagerInterface::class);
-        $csrfTokenManager->method('isTokenValid')->willReturn(true);
         $entityManager = $this->createMock(EntityManagerInterface::class);
         $entityManager->method('wrapInTransaction')->willReturnCallback(static fn (callable $operation): mixed => $operation());
         $entityManager->expects(self::never())->method('flush');
 
-        $this->expectException(NotFoundHttpException::class);
-
-        (new CashAutoRuleApplyController(
-            $csrfTokenManager,
-            $companyService,
-            $this->action($entityManager, $transactionRepository, $autoRuleService, new AutoRuleDispatchGuard(), $this->createMock(AuditContextProvider::class)),
-        ))(
-            Uuid::uuid4()->toString(),
-            Request::create('/', 'POST', ['_token' => 'valid-token']),
-        );
+        self::assertNull($this->action($entityManager, $transactionRepository, $autoRuleService, new AutoRuleDispatchGuard(), $this->createMock(AuditContextProvider::class))((string) $company->getId(), Uuid::uuid4()->toString(), ''));
     }
 
     private function action(

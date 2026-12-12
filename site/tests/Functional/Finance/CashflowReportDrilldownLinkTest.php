@@ -97,15 +97,14 @@ final class CashflowReportDrilldownLinkTest extends WebTestCaseBase
         $crawler = $this->report(['from' => '2026-01-01', 'to' => '2026-02-28', 'group' => 'month']);
         $href = (string) $this->cell($crawler, $this->parent, 0)->filter('a')->attr('href');
 
-        $list = $this->client->request('GET', $href);
-        self::assertResponseIsSuccessful();
-        $text = $list->filter('table tbody')->text();
+        $rows = $this->listBehind($href);
+        $text = implode(' ', array_column($rows, 'description'));
         self::assertStringContainsString('TX-CHILD-1', $text);
         self::assertStringContainsString('TX-CHILD-2', $text);
         self::assertStringContainsString('TX-PARENT', $text);
         self::assertStringNotContainsString('TX-LEAF', $text);
         self::assertStringNotContainsString('TX-NEXT-MONTH', $text);
-        self::assertCount(3, $list->filter('.js-cash-transaction-select'));
+        self::assertCount(3, array_filter($rows, static fn (array $row): bool => null === $row['transfer_id']));
     }
 
     public function testQuarterColumnUsesQuarterBounds(): void
@@ -146,8 +145,7 @@ final class CashflowReportDrilldownLinkTest extends WebTestCaseBase
         sort($expected);
         self::assertSame($expected, $ids);
 
-        $list = $this->client->request('GET', (string) $this->cell($crawler, $this->leaf, 0)->filter('a')->attr('href'));
-        $text = $list->filter('table tbody')->text();
+        $text = implode(' ', array_column($this->listBehind((string) $this->cell($crawler, $this->leaf, 0)->filter('a')->attr('href')), 'description'));
         self::assertStringContainsString('TX-A1', $text);
         self::assertStringNotContainsString('TX-B', $text);
     }
@@ -175,6 +173,20 @@ final class CashflowReportDrilldownLinkTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
 
         return $crawler;
+    }
+
+    /**
+     * Операции за ссылкой ячейки: страница списка — остров, его данные — API с тем же адресом.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function listBehind(string $href): array
+    {
+        self::assertStringStartsWith('/finance/cash-transactions/?', $href);
+        $this->client->request('GET', '/api/cash/transactions?'.substr($href, \strlen('/finance/cash-transactions/?')));
+        self::assertResponseIsSuccessful();
+
+        return json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['items'];
     }
 
     private function cell(Crawler $crawler, CashflowCategory $category, int $periodIndex): Crawler

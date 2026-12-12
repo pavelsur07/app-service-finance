@@ -7015,30 +7015,6 @@ parameters:
 			path: tests/Functional/Cash/Controller/CashTransactionAutoRuleEditControllerTest.php
 
 		-
-			message: '#^Anonymous function should return string but returns string\|null\.$#'
-			identifier: return.type
-			count: 2
-			path: tests/Functional/Cash/Controller/CashTransactionBulkDeleteControllerTest.php
-
-		-
-			message: '#^Parameter \#2 \$ids of method App\\Tests\\Functional\\Cash\\Controller\\CashTransactionBulkDeleteControllerTest\:\:postSelection\(\) expects list\<string\>, array\{string\|null, string\|null\} given\.$#'
-			identifier: argument.type
-			count: 3
-			path: tests/Functional/Cash/Controller/CashTransactionBulkDeleteControllerTest.php
-
-		-
-			message: '#^You should use assertCount\(\$expectedCount, \$variable\) instead of assertSame\(\$expectedCount, \$variable\-\>count\(\)\)\.$#'
-			identifier: phpunit.assertCount
-			count: 3
-			path: tests/Functional/Cash/Controller/CashTransactionBulkDeleteControllerTest.php
-
-		-
-			message: '#^You should use assertCount\(\$expectedCount, \$variable\) instead of assertSame\(\$expectedCount, \$variable\-\>count\(\)\)\.$#'
-			identifier: phpunit.assertCount
-			count: 1
-			path: tests/Functional/Cash/Controller/CashTransactionCurrencyFilterTest.php
-
-		-
 			message: '#^Method App\\Tests\\Functional\\Cash\\Controller\\CashTransactionExportControllerTest\:\:readXlsxRows\(\) should return list\<list\<mixed\>\> but returns list\<array\<bool\|DateInterval\|DateTimeInterface\|float\|int\|string\|null\>\>\.$#'
 			identifier: return.type
 			count: 1
@@ -7131,7 +7107,7 @@ parameters:
 		-
 			message: '#^You should use assertCount\(\$expectedCount, \$variable\) instead of assertSame\(\$expectedCount, \$variable\-\>count\(\)\)\.$#'
 			identifier: phpunit.assertCount
-			count: 9
+			count: 5
 			path: tests/Functional/Cash/Controller/CashTransferControllerTest.php
 
 		-

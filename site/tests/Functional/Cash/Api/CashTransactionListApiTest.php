@@ -203,6 +203,28 @@ final class CashTransactionListApiTest extends WebTestCaseBase
         self::assertCount(21, $wide['items']);
     }
 
+    public function testSameDayRowsHaveStableOrderAcrossPages(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9106);
+        foreach ([7, 3, 21, 1, 14, 9, 2, 18, 5, 11, 20, 4, 16, 8, 13, 6, 19, 10, 15, 12, 17] as $n) {
+            $this->tx($company, $account, $n, '1.00', '2026-01-10', null);
+        }
+        $this->em()->flush();
+        $this->em()->clear();
+        $this->login($client, $owner, $company);
+
+        $ids = array_merge(
+            array_column($this->getJson($client, self::URL)['items'], 'id'),
+            array_column($this->getJson($client, self::URL.'?page=2')['items'], 'id'),
+        );
+
+        $expected = $ids;
+        rsort($expected);
+        self::assertCount(21, array_unique($ids));
+        self::assertSame($expected, $ids, 'одна дата — порядок по id, страницы не пересекаются');
+    }
+
     #[DataProvider('invalidQueries')]
     public function testInvalidInputIs422WithFields(string $query, string $field): void
     {

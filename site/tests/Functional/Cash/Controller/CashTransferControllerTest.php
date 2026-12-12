@@ -22,6 +22,7 @@ use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Ramsey\Uuid\Uuid;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class CashTransferControllerTest extends WebTestCaseBase
 {
@@ -88,14 +89,14 @@ final class CashTransferControllerTest extends WebTestCaseBase
         $client->request('GET', '/finance/cash-transactions/'.$sourceTransactionId.'/splits');
         self::assertResponseRedirects($location);
 
-        $list = $client->request('GET', '/finance/cash-transactions/');
-        self::assertResponseIsSuccessful();
-        self::assertSame(4, $list->filter('a[href="'.$location.'"]')->count());
-        self::assertSame(2, $list->filter('input[type="checkbox"][value][disabled]')->count());
-
-        $outflows = $client->request('GET', '/finance/cash-transactions/?direction=OUTFLOW');
-        self::assertSame(0, $outflows->filter('#cash-transactions-select-all[disabled]')->count());
-        self::assertSame(1, $outflows->filter('.js-cash-transaction-select')->count());
+        // Список: ноги перевода ведут на перевод и не выбираются (остров — по transfer_id).
+        $transferId = substr((string) $location, \strlen('/finance/cash-transfers/'));
+        $legs = static fn (array $items): array => array_values(array_filter($items, static fn (array $row): bool => null !== $row['transfer_id']));
+        $all = $this->listItems($client, '');
+        self::assertSame([$transferId, $transferId], array_column($legs($all), 'transfer_id'));
+        $outflows = $this->listItems($client, '?direction=OUTFLOW');
+        self::assertCount(1, $legs($outflows));
+        self::assertCount(2, $outflows, 'Есть что выбрать: отдельная операция среди оттоков.');
 
         $crawler = $client->request('GET', $location);
         $this->submitConfirmTrigger($client, $crawler->filter('[data-confirm-submit="Удалить"][data-confirm-action$="/delete"]'));
@@ -309,5 +310,16 @@ final class CashTransferControllerTest extends WebTestCaseBase
         $this->em()->flush();
 
         return [$company, $user, $rubAccount, $usdAccount];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function listItems(KernelBrowser $client, string $query): array
+    {
+        $client->request('GET', '/api/cash/transactions'.$query);
+        self::assertResponseIsSuccessful();
+
+        return json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['items'];
     }
 }

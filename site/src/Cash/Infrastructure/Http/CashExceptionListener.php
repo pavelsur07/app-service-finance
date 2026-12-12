@@ -42,8 +42,7 @@ final class CashExceptionListener implements EventSubscriberInterface
         $request = $event->getRequest();
         $exception = $event->getThrowable();
 
-        if ($exception instanceof CashApiExceptionInterface
-            && (str_starts_with($request->getPathInfo(), '/api/') || 'cash_transaction_create_from' === $request->attributes->get('_route'))) {
+        if ($exception instanceof CashApiExceptionInterface && str_starts_with($request->getPathInfo(), '/api/')) {
             $event->setResponse(self::error($exception->httpStatus(), $exception->errorCode(), $exception->publicMessage()));
 
             return;

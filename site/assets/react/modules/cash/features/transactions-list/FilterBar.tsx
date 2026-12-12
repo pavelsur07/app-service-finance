@@ -29,7 +29,7 @@ const DIRECTIONS = [
     { value: 'OUTFLOW', label: 'Отток' },
 ] as const;
 
-/** Строка фильтров — как `transaction/_filter_bar.html.twig`, без перезагрузки страницы. */
+/** Строка фильтров по эталону Operations.dc.html, без перезагрузки страницы. */
 export function FilterBar(props: FilterBarProps): JSX.Element {
     const { filters, onChange } = props;
     const set = (patch: Filters): void => onChange(withFilter(filters, patch));

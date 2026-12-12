@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useMenuKeys } from '@/react/shared/ui/useMenuKeys';
 import { cn } from '@/react/shared/lib/cn';
 import styles from './BudgetGrid.module.css';
 
@@ -44,22 +45,16 @@ export function BudgetDropdown(props: BudgetDropdownProps): JSX.Element {
         return () => document.removeEventListener('pointerdown', onPointer);
     }, [open]);
 
-    const close = (): void => {
+    const close = useCallback((): void => {
         setOpen(false);
         buttonRef.current?.focus({ preventScroll: true });
-    };
+    }, []);
 
-    const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-        if (!open) {
-            return;
-        }
+    const onKey = useCallback((event: KeyboardEvent): void => {
         if (event.key === 'Escape') {
             event.preventDefault();
             close();
 
-            return;
-        }
-        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
             return;
         }
         event.preventDefault();
@@ -67,10 +62,11 @@ export function BudgetDropdown(props: BudgetDropdownProps): JSX.Element {
         const index = items.indexOf(document.activeElement as HTMLElement);
         const next = event.key === 'ArrowDown' ? (index + 1) % items.length : (index - 1 + items.length) % items.length;
         items[next]?.focus();
-    };
+    }, [close]);
+    useMenuKeys(open, rootRef, onKey);
 
     return (
-        <div className="dropdown" ref={rootRef} onKeyDown={onKeyDown} data-budget-dropdown={props.dataAttr}>
+        <div className="dropdown" ref={rootRef} data-budget-dropdown={props.dataAttr}>
             <button
                 ref={buttonRef}
                 type="button"

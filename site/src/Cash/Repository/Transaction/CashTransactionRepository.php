@@ -644,7 +644,9 @@ SQL,
             ->andWhere('t.company = :company')
             ->andWhere('t.deletedAt IS NULL')
             ->setParameter('company', $company)
-            ->orderBy('t.occurredAt', \SortDirection::Descending);
+            ->orderBy('t.occurredAt', \SortDirection::Descending)
+            // Добивка по id: у операций одного дня порядок стабилен и страницы не пересекаются.
+            ->addOrderBy('t.id', \SortDirection::Descending);
 
         if ($filters['dateFrom'] ?? null) {
             $qb->andWhere('t.occurredAt >= :df')->setParameter('df', new \DateTimeImmutable($filters['dateFrom']));

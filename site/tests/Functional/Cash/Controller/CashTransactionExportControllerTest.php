@@ -292,29 +292,6 @@ final class CashTransactionExportControllerTest extends WebTestCaseBase
         self::assertResponseRedirects('/finance/cash-transactions/');
     }
 
-    public function testIndexPageRendersExportLinkWithCurrentFilters(): void
-    {
-        $client = static::createClient();
-        $em = $this->em();
-
-        $owner = UserBuilder::aUser()->withEmail('cash-export-link@example.test')->build();
-        $company = CompanyBuilder::aCompany()->withOwner($owner)->build();
-        $em->persist($owner);
-        $em->persist($company);
-        $em->flush();
-
-        $this->authenticate($client, $owner, $company);
-        $crawler = $client->request('GET', '/finance/cash-transactions/?dateFrom=2026-01-01&dateTo=2026-01-31');
-
-        self::assertResponseIsSuccessful();
-
-        $href = $crawler->filter('[data-testid="btn-export-xls"]')->attr('href');
-        self::assertNotNull($href);
-        self::assertStringStartsWith('/finance/cash-transactions/export', $href);
-        self::assertStringContainsString('dateFrom=2026-01-01', $href);
-        self::assertStringContainsString('dateTo=2026-01-31', $href);
-    }
-
     /**
      * Назначение платежа приходит из банковской выписки и может начинаться с «=».
      * В файле это должна быть строковая ячейка, а не формула. Проверка по XML листа:

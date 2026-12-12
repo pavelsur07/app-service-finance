@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { cn } from '@/react/shared/lib/cn';
 
 export interface PickerItem {
@@ -35,7 +35,6 @@ const DEBOUNCE_MS = 250;
 export function ListPicker({ items, selectedId, allLabel, onSelect, search }: ListPickerProps): JSX.Element {
     const [query, setQuery] = useState('');
     const [remote, setRemote] = useState<{ query: string; items: PickerItem[] | null; failed: boolean } | null>(null);
-    const listRef = useRef<HTMLDivElement>(null);
     const needle = query.trim();
     const load = search?.load;
     const minQuery = search?.minQuery ?? 2;
@@ -100,17 +99,10 @@ export function ListPicker({ items, selectedId, allLabel, onSelect, search }: Li
                         aria-label={search.ariaLabel}
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
-                        onKeyDown={(event) => {
-                            if (event.key === 'ArrowDown') {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                listRef.current?.querySelector<HTMLElement>('.dropdown-item')?.focus();
-                            }
-                        }}
                     />
                 </div>
             )}
-            <div className="vf-ops-pop__list" ref={listRef}>
+            <div className="vf-ops-pop__list">
                 {needle === '' && option(null)}
                 {shown === null ? (
                     <div className="vf-ops-pop__empty" role="status">Ищем…</div>

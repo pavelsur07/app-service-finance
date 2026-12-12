@@ -128,6 +128,7 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
                 data={list.data}
                 loading={list.loading}
                 error={list.error}
+                invalidFilters={list.invalidFilters}
                 onRetry={list.reload}
                 page={list.page}
                 pageHref={(page) => list.hrefFor(list.filters, page)}

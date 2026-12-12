@@ -10,6 +10,8 @@ export interface TransactionsState extends ListState {
     data: TransactionPage | null;
     loading: boolean;
     error: string | null;
+    /** Адрес с неверным фильтром (422): повтор не поможет, поможет сброс. */
+    invalidFilters: boolean;
     /** Новые фильтры — с первой страницы, запись в историю браузера. */
     setFilters: (filters: Filters) => void;
     setPage: (page: number) => void;
@@ -28,7 +30,7 @@ export function useTransactions(): TransactionsState {
     const [state, setState] = useState<ListState>(readLocation);
     const [data, setData] = useState<TransactionPage | null>(null);
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
+    const [error, setError] = useState<{ text: string; invalidFilters: boolean } | null>(null);
     const [reloadKey, setReloadKey] = useState(0);
     const search = toSearch(state.filters, state.page);
 
@@ -52,7 +54,13 @@ export function useTransactions(): TransactionsState {
                 if (controller.signal.aborted) {
                     return;
                 }
-                setError(e instanceof ApiError ? e.message : 'Не удалось загрузить операции.');
+                // Список под ошибкой не показываем: он от прежних фильтров.
+                setData(null);
+                const invalidFilters = e instanceof ApiError && e.status === 422;
+                setError({
+                    text: invalidFilters ? 'В адресе страницы неверный фильтр.' : e instanceof ApiError ? e.message : 'Не удалось загрузить операции.',
+                    invalidFilters,
+                });
                 setLoading(false);
             },
         );
@@ -77,7 +85,8 @@ export function useTransactions(): TransactionsState {
         ...state,
         data,
         loading,
-        error,
+        error: error?.text ?? null,
+        invalidFilters: error?.invalidFilters ?? false,
         setFilters: (filters: Filters) => navigate({ filters, page: 1 }),
         setPage: (page: number) => navigate({ filters: state.filters, page }),
         reload: () => setReloadKey((k) => k + 1),

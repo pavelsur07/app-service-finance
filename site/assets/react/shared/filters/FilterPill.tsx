@@ -18,7 +18,7 @@ export function FilterPill({ label, active, dialogLabel, popClassName, children 
     const popId = useId();
 
     return (
-        <div className="dropdown" ref={popover.rootRef} onKeyDown={popover.onKeyDown}>
+        <div className="dropdown" ref={popover.rootRef}>
             <button
                 ref={popover.buttonRef}
                 type="button"

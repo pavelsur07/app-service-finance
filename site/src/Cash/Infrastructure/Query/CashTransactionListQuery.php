@@ -98,7 +98,7 @@ final readonly class CashTransactionListQuery
     }
 
     /**
-     * Колонка «ОПиУ» — перенос условий `transaction/_row.html.twig` без изменений.
+     * Колонка «ОПиУ»: нарушенный маппинг → разнесено полностью → можно создать → недоступно.
      * Документ ОПиУ строится из одной категории (решение D1): предлагаем его только при одной строке разбивки.
      */
     private static function pnlStatus(CashTransaction $tx): string

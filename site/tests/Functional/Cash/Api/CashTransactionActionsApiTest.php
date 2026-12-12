@@ -150,6 +150,37 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         }
     }
 
+    public function testBulkDeleteRefusesAlreadyDeletedAndLockedRows(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9212);
+        $live = $this->tx($company, $account, 1);
+        $deleted = $this->tx($company, $account, 2);
+        $deleted->markDeleted((string) $owner->getId());
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+
+        $this->call($client, 'POST', '/api/cash/transactions/bulk-delete', ['ids' => [(string) $live->getId(), (string) $deleted->getId()]]);
+        self::assertResponseStatusCodeSame(422);
+        $this->em()->clear();
+        self::assertFalse($this->reload($live)->isDeleted(), 'Устаревший выбор (уже удалённая) — не удаляется ничего.');
+    }
+
+    public function testBulkDeleteRefusesRowsOfClosedPeriod(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9213);
+        $live = $this->tx($company, $account, 1);
+        $company->setFinanceLockBefore(new \DateTimeImmutable('today'));
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+
+        $this->call($client, 'POST', '/api/cash/transactions/bulk-delete', ['ids' => [(string) $live->getId()]]);
+        self::assertResponseStatusCodeSame(422);
+        $this->em()->clear();
+        self::assertFalse($this->reload($live)->isDeleted(), 'Закрытый период — не удаляется.');
+    }
+
     public function testSuggestionAcceptDismissAndRepeat(): void
     {
         $client = static::createClient();

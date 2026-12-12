@@ -1,5 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { useMenuKeys } from '@/react/shared/ui/useMenuKeys';
 import { buildPeriodPresets, formatDateRu } from './periodPresets';
 
 export interface PeriodFilterProps {
@@ -14,7 +15,7 @@ export interface PeriodFilterProps {
 }
 
 /**
- * Период по DS, как фильтр «Транзакции ДДС» (`transaction/_filter_bar.html.twig`):
+ * Период по DS, как фильтр «Операции ДДС» (`modules/cash/features/transactions-list/FilterBar.tsx`):
  * сегменты пресетов + кнопка с диапазоном, окно «Дата с / Дата по» → «Применить».
  * Одно место ввода дат: пресет подсвечен, когда диапазон совпал с ним, иначе подсвечена
  * кнопка диапазона. Окно — под состоянием React (не Bootstrap JS): Esc и клик мимо закрывают.
@@ -54,17 +55,18 @@ export function PeriodFilter({ from, to, onChange, onReset }: PeriodFilterProps)
         setOpen(!open);
     };
 
-    const close = (): void => {
+    const close = useCallback((): void => {
         setOpen(false);
         buttonRef.current?.focus({ preventScroll: true });
-    };
+    }, []);
 
-    const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-        if (open && event.key === 'Escape') {
+    const onKey = useCallback((event: KeyboardEvent): void => {
+        if (event.key === 'Escape') {
             event.preventDefault();
             close();
         }
-    };
+    }, [close]);
+    useMenuKeys(open, rootRef, onKey);
 
     const optional = onReset !== undefined;
     const invalid = optional
@@ -104,7 +106,7 @@ export function PeriodFilter({ from, to, onChange, onReset }: PeriodFilterProps)
                 })}
             </div>
 
-            <div className="dropdown" ref={rootRef} onKeyDown={onKeyDown}>
+            <div className="dropdown" ref={rootRef}>
                 <button
                     ref={buttonRef}
                     type="button"

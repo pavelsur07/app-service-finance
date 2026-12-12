@@ -9,7 +9,6 @@ use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionSplit;
 use App\Cash\Enum\PaymentPlan\PaymentPlanType;
-use App\Cash\Enum\Transaction\CashCategorySuggestionStatus;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
 use App\Company\Entity\Company;
@@ -25,76 +24,6 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
  */
 final class CashCategorySuggestionControllerTest extends WebTestCaseBase
 {
-    public function testListShowsSuggestionAndAcceptSetsCategory(): void
-    {
-        [$client, $suggestionId, $txId, $categoryId] = $this->prepare(8301);
-
-        $crawler = $client->request('GET', '/finance/cash-transactions/');
-        self::assertResponseIsSuccessful();
-        $badge = $crawler->filter('.vf-ops-ai-suggestion .badge');
-        self::assertCount(1, $badge);
-        self::assertStringContainsString('ИИ: Аренда · 91%', $badge->text());
-
-        $client->submit($crawler->filter('.vf-ops-ai-suggestion form')->first()->form());
-        self::assertResponseRedirects();
-
-        $this->em()->clear();
-        self::assertSame($categoryId, $this->em()->find(CashTransaction::class, $txId)?->getCashflowCategory()?->getId());
-        self::assertSame(CashCategorySuggestionStatus::ACCEPTED, $this->em()->find(CashCategorySuggestion::class, $suggestionId)?->getStatus());
-
-        $crawler = $client->request('GET', '/finance/cash-transactions/');
-        self::assertCount(0, $crawler->filter('.vf-ops-ai-suggestion'));
-    }
-
-    public function testDismissHidesSuggestionAndKeepsOperationUncategorized(): void
-    {
-        [$client, $suggestionId, $txId] = $this->prepare(8302);
-
-        $crawler = $client->request('GET', '/finance/cash-transactions/');
-        $client->submit($crawler->filter('.vf-ops-ai-suggestion form')->last()->form());
-        self::assertResponseRedirects();
-
-        $this->em()->clear();
-        self::assertNull($this->em()->find(CashTransaction::class, $txId)?->getCashflowCategory());
-        self::assertSame(CashCategorySuggestionStatus::DISMISSED, $this->em()->find(CashCategorySuggestion::class, $suggestionId)?->getStatus());
-        $crawler = $client->request('GET', '/finance/cash-transactions/');
-        self::assertCount(0, $crawler->filter('.vf-ops-ai-suggestion'));
-    }
-
-    public function testSuggestionOfAnotherCompanyIsNotAccepted(): void
-    {
-        [$client, $foreignId, $foreignTxId] = $this->prepare(8303);
-        $client->restart();
-
-        $user = UserBuilder::aUser()->withIndex(8304)->build();
-        $company = CompanyBuilder::aCompany()->withIndex(8304)->withOwner($user)->build();
-        $this->em()->persist($user);
-        $this->em()->persist($company);
-        $this->em()->flush();
-        $this->login($client, $user, (string) $company->getId());
-
-        $client->request('POST', '/finance/cash-transactions/ai-suggestions/'.$foreignId.'/accept', [
-            '_token' => $this->csrfToken($client, 'cash_category_suggestion_'.$foreignId),
-        ]);
-        self::assertResponseRedirects();
-
-        $this->em()->clear();
-        self::assertNull($this->em()->find(CashTransaction::class, $foreignTxId)?->getCashflowCategory());
-        self::assertSame(CashCategorySuggestionStatus::SUGGESTED, $this->em()->find(CashCategorySuggestion::class, $foreignId)?->getStatus());
-    }
-
-    public function testRequestWithoutCsrfTokenChangesNothing(): void
-    {
-        [$client, $suggestionId, $txId] = $this->prepare(8305);
-
-        $client->request('POST', '/finance/cash-transactions/ai-suggestions/'.$suggestionId.'/accept', ['_token' => 'wrong']);
-        self::assertResponseRedirects();
-
-        $this->em()->clear();
-        self::assertNull($this->em()->find(CashTransaction::class, $txId)?->getCashflowCategory());
-        self::assertSame(CashCategorySuggestionStatus::SUGGESTED, $this->em()->find(CashCategorySuggestion::class, $suggestionId)?->getStatus());
-    }
-
     public function testAutoAppliedCategoryIsMarkedInTheList(): void
     {
         [$client, $suggestionId, $txId, $categoryId] = $this->prepare(8306);
@@ -110,14 +39,15 @@ final class CashCategorySuggestionControllerTest extends WebTestCaseBase
         $em->flush();
         $em->clear();
 
-        $crawler = $client->request('GET', '/finance/cash-transactions/');
+        // Решения «Принять/Отклонить» — tests/Functional/Cash/Api/CashTransactionActionsApiTest.
+        $client->request('GET', '/api/cash/transactions');
 
         self::assertResponseIsSuccessful();
-        $badge = $crawler->filter('.vf-ops-ai-auto');
-        self::assertCount(1, $badge);
-        self::assertSame('ИИ', trim($badge->text()));
-        self::assertStringContainsString('уверенность 91%', (string) $badge->attr('title'));
-        self::assertCount(0, $crawler->filter('.vf-ops-ai-suggestion'));
+        $rows = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['items'];
+        $row = array_values(array_filter($rows, static fn (array $r): bool => $r['id'] === $txId))[0] ?? null;
+        self::assertIsArray($row);
+        self::assertSame(91, $row['ai_auto_applied_confidence']);
+        self::assertNull($row['ai_suggestion']);
     }
 
     /**

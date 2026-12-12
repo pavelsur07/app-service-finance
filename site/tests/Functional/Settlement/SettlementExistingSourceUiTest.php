@@ -47,13 +47,17 @@ final class SettlementExistingSourceUiTest extends WebTestCaseBase
         return [$client, $company, $cash];
     }
 
-    public function testBlockedBulkDeleteReturnsToExistingListWithExplanation(): void
+    public function testBlockedBulkDeleteIsRefusedWithExplanation(): void
     {
         [$client, $company, $cash] = $this->linkedPayment();
-        $client->request('POST', '/finance/cash-transactions/bulk-delete', ['_token' => $this->csrfToken($client, 'cash_transaction_bulk_delete'), 'transaction_ids' => [$cash->getId()]]);
-        self::assertResponseRedirects('/finance/cash-transactions/');
-        $client->followRedirect();
-        self::assertSelectorTextContains('.toast.text-bg-danger', 'Источник участвует во взаиморасчётах');
+        $client->request('POST', '/api/cash/transactions/bulk-delete', [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api'),
+        ], json_encode(['ids' => [$cash->getId()]], \JSON_THROW_ON_ERROR));
+        self::assertResponseStatusCodeSame(422);
+        $error = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['error'];
+        self::assertSame('settlement_source_in_use', $error['code']);
+        self::assertStringContainsString('Источник участвует во взаиморасчётах', $error['message']);
         self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM cash_transaction WHERE company_id = ? AND deleted_at IS NOT NULL', [$company->getId()]));
     }
 

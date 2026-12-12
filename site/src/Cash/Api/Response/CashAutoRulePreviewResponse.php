@@ -11,8 +11,8 @@ use App\Cash\Enum\Transaction\CashTransactionAutoRuleSkipReason;
 use OpenApi\Attributes as OA;
 
 /**
- * Окно «Автоправило» для одной операции. Раньше — HTML-фрагмент
- * `cash_transaction_auto_rule/_auto_rule_modal_body.html.twig`; поля и подписи те же.
+ * Окно «Автоправило» для одной операции (остров «Операции ДДС»): что найдено, что изменится,
+ * что пропущено из-за конфликтов; показываются только смены проекта и ЦФО.
  */
 #[OA\Schema(
     schema: 'CashAutoRulePreviewResponse',

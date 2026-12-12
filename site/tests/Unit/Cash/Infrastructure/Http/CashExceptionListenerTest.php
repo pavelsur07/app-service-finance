@@ -47,10 +47,9 @@ final class CashExceptionListenerTest extends TestCase
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('namedRouteErrors')]
-    public function testExplicitJsonRouteOutsideApiUsesDomainStatus(\Throwable $error, int $status, string $code): void
+    public function testCashApiExceptionUsesDomainStatus(\Throwable $error, int $status, string $code): void
     {
-        $request = Request::create('/finance/cash-transactions/id/create-from');
-        $request->attributes->set('_route', 'cash_transaction_create_from');
+        $request = Request::create('/api/cash/transactions/id/create-from', 'POST');
         $event = new ExceptionEvent($this->createMock(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST, $error);
         (new CashExceptionListener())->onKernelException($event);
         $response = $event->getResponse();

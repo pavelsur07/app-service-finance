@@ -29,6 +29,7 @@ export interface TransactionsViewProps {
     data: TransactionPage | null;
     loading: boolean;
     error: string | null;
+    invalidFilters: boolean;
     onRetry: () => void;
     page: number;
     pageHref: (page: number) => string;
@@ -42,7 +43,7 @@ export interface TransactionsViewProps {
     onRowAction: (action: RowAction, row: Row) => void;
 }
 
-/** Экран «Операции ДДС» — разметка `transaction/index.html.twig`, только пропсы. */
+/** Экран «Операции ДДС» (бывшая Twig-разметка страницы), только пропсы. */
 export function TransactionsView(props: TransactionsViewProps): JSX.Element {
     const { data, selected } = props;
     const items = data?.items ?? [];
@@ -142,7 +143,9 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
                 {props.error !== null && (
                     <div className="alert alert-danger m-3 d-flex align-items-center justify-content-between gap-2" role="alert">
                         <span>{props.error}</span>
-                        <button type="button" className="btn btn-sm" onClick={props.onRetry}>Повторить</button>
+                        {props.invalidFilters
+                            ? <a href={props.resetHref} className="btn btn-sm" onClick={navClick(props.onResetAll)}>Сбросить фильтры</a>
+                            : <button type="button" className="btn btn-sm" onClick={props.onRetry}>Повторить</button>}
                     </div>
                 )}
 

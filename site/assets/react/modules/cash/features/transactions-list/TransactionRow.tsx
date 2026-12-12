@@ -28,7 +28,7 @@ const PNL = {
     available: { icon: 'ti-file-plus text-secondary', text: 'Можно создать документ ОПиУ' },
 } as const;
 
-/** Строка операции — как `transaction/_row.html.twig`. */
+/** Строка операции: дата/счёт, сумма DS-Money, статьи и подсказка ИИ, контрагент, ОПиУ, меню. */
 export function TransactionRow({ row, allRub, selected, canWrite, search, busy, ...on }: TransactionRowProps): JSX.Element {
     const inflow = row.direction === 'INFLOW';
     const date = formatDateRu(row.occurred_at);
