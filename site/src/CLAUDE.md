@@ -24,7 +24,7 @@ Messages — `messenger.yaml`. Готовые блоки — `docs/workflow/new-
 ## Обработка ошибок
 
 - Доменные исключения в `src/{Module}/Exception/`: `final class`, extends
-  `\RuntimeException` или `AppException`, имя по причине
+  `\RuntimeException` или `\DomainException`, имя по причине
   (`DocumentNotFoundException`).
 - Поток: Domain/Action бросает → ExceptionListener маппит в HTTP-статус и JSON
   → в JSON-контроллере нет `try/catch`, кроме технических кейсов (stream,

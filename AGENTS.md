@@ -7,7 +7,10 @@ linked documents — read the one your task touches, not all of them:
 |---|---|---|
 | `CLAUDE.md` | Backend PHP/Symfony rules, quality gates | always (auto-loaded) |
 | `CLAUDE.frontend.md` | React / TypeScript / design-system rules | frontend task |
-| `PATTERNS.md`, `ARCHITECTURE.md` | Code patterns; live Facade, Enum, Entity contracts | only the section the task needs |
+| `site/src/CLAUDE.md` | Backend detail: Messenger transports, error handling, logging, performance | task touching `site/src` |
+| `PATTERNS.md` | Code patterns, numbered sections | only the section the task needs |
+| `ARCHITECTURE.md` | Live contracts: cross-cutting sections first, then one `## Модуль <Name>` section per module; map — `grep -n '^## ' ARCHITECTURE.md` | only the section the task needs, never the whole file |
+| `docs/architecture/changelog.md` | History of contract changes, newest first | a contract or module changed — add one line |
 | `docs/workflow/external-review.md` | External review: script, prompt, failure handling | before calling the reviewer |
 | `docs/workflow/release.md` | Migration deploy: dispatch, gates, request templates | PR carries a migration |
 | `docs/workflow/templates.md` | plan, checkpoint, Stage Report, handoff, STOP message | Large task |
@@ -19,21 +22,26 @@ linked documents — read the one your task touches, not all of them:
 | `docs/workflow/new-module.md` | New module configuration and directory layout | creating `src/{Module}` |
 | `docs/maintenance/quality-gates.md` | PHPStan baseline, cs-check, branch protection: design and history | red gate, CI trouble |
 | `docs/maintenance/prod-access.md` | Production access: alias, wrappers, allowlists, log/backup paths | before touching production |
+| `docs/workflow/local-acceptance.md` | `make site-accept`: full local gates in one sequential run | handoff gates of a backend task |
+| `apps/README.md` | Standalone SPAs `apps/account`, `apps/admin`: commands, structure, sessions, e2e, CI | task touching `apps/` |
+| `gateway/README.md` | Telegram and AI gateway (nginx) on a separate host, own deploy workflow `deploy-gateway.yml` | task touching `gateway/` |
 | `services/AGENTS.md` | Go/Python services monorepo: boundaries, contracts, pull model (Symfony pulls results) | task touching `services/` |
 | `docs/architecture/service-gateway.md` | Symfony as the single gateway to services: registry, standard endpoints, timeouts, read models, async commands, tokens, new-service checklist | any task where Symfony, the frontend or the admin talks to `services/` |
 
 Main application: `site/` (Symfony 7.4, Doctrine, PostgreSQL, Redis, Messenger,
 Twig, React/Vite, Docker Compose, Makefile). Services monorepo: `services/`
-(Go/Python; правила и контракты — `services/AGENTS.md`, `_contracts/`). Verify
+(Go/Python; правила и контракты — `services/AGENTS.md`, `_contracts/`).
+Standalone SPAs: `apps/account`, `apps/admin`. Gateway: `gateway/`. Verify
 paths with `ls`/`rg`; do not assume.
 
 ## Стиль
-- пиши по русский
-- код в блоках
-- отвечай коротко и по делу
-- один комит одна задача
-- Always переда началом разрабатываем технический план и чек-лист приемки
-- Always начинать разработку с тестов
+
+- Пиши по-русски, коротко и по делу; код — в блоках.
+- План и чек-лист приёмки — всегда до начала работ: в чате для Fast Path, XS и
+  Small, `plan.md` для Large (§4, §5).
+- Разработку начинай с тестов: сначала красный тест, потом код (§6).
+- Один коммит — одна задача: несвязанные правки в коммит не попадают. В Large
+  задаче коммит на Stage (§8).
 
 ## 1. Role
 
@@ -359,7 +367,7 @@ Policy:
 
 ## 10. Commands
 
-Docker Compose and Makefile; `make help` lists targets. Do not run host-level
+Docker Compose and Makefile; targets are listed in the `Makefile` itself. Do not run host-level
 `php`, `composer`, `npm` unless the environment clearly supports it. Do not
 install system packages.
 

@@ -3,7 +3,7 @@
 > Читай нужный раздел по задаче, не весь файл.
 > Новые разделы — только в конец файла; номера существующих разделов не менять (CLAUDE.md ссылается на них по номерам).
 > Примеры на Product/Deal/Order и т.п. — иллюстративные, не из кодовой базы. Реальные эталоны помечены строкой «Эталон: ..., проверено <дата>» и подтверждены grep по коду.
-> Версия: 1.3 / 2026-08-20
+> История правок — `git log PATTERNS.md`. Дата «проверено» у эталона — день, когда его сверяли с кодом.
 
 ## Навигация
 
@@ -71,17 +71,14 @@ final class ProductCreateController extends AbstractController
     {
         $companyId = $this->companyService->getActiveCompany()->getId();
 
-        try {
-            $id = ($this->action)($companyId, CreateProductCommand::fromRequest($request));
-            return $this->json(['data' => ['id' => $id]], 201);
-        } catch (\DomainException $e) {
-            return $this->json(['error' => ['code' => 'domain_error', 'message' => $e->getMessage()]], 422);
-        }
+        $id = ($this->action)($companyId, CreateProductCommand::fromRequest($request));
+
+        return $this->json(['data' => ['id' => $id]], 201);
     }
 }
 ```
 
-**Правила:** один контроллер = один `__invoke` · маршруты через `#[Route]` · ноль бизнес-логики
+**Правила:** один контроллер = один `__invoke` · маршруты через `#[Route]` · ноль бизнес-логики · доменные исключения в JSON-контроллере не ловить — их переводит ExceptionListener модуля (§13)
 
 ---
 
@@ -160,9 +157,11 @@ final class CreateDocumentFromTransactionAction
 сообщением. Журнал, который должен пережить откат, — после rollback отдельной
 транзакцией: DBAL через соединение EM откатывается вместе с ним.
 
-Схема, не эталон: методов `getForUpdate`, `findDocumentIdByRequestKey`,
-`recalcPLRegisterDay` пока нет — их вводит задача идемпотентности Cash/Finance
-(`docs/tasks/cash-pl-idempotency/`).
+Пример — схема, имена методов условные. Эталон:
+`App\Cash\Application\Document\CreateDocumentFromTransactionAction`, проверено
+2026-12-12. В коде ключа запроса нет: повтор отсекается остатком под
+`FOR UPDATE`; чтение под блокировкой — `findOneByIdAndCompanyIdForUpdate()` после
+`clear()`, пересчёт регистра — `updatePLRegisterForDocument()`.
 
 ---
 
@@ -247,7 +246,7 @@ App\Catalog\Domain\ProductSkuUniquenessChecker:
     '@App\Catalog\Infrastructure\ProductSkuUniquenessCheckerDoctrine'
 ```
 
-Для внешних API — та же структура: `Infrastructure/Api/Contract/` → `Infrastructure/Api/Wildberries/`.
+Для внешних API — та же структура: интерфейс в `Domain/` (`App\BankSync\Domain\BankProviderInterface`), адаптер — в `Infrastructure/` (`Infrastructure/Bank/Alfa/`).
 
 Эталон: `ProductSkuUniquenessChecker`, `ProductSkuUniquenessCheckerDoctrine`, проверено 2026-09-13
 
@@ -298,35 +297,36 @@ final class ProductQuery
 
 **Когда Query вместо Repository:** сложные JOIN · агрегации (COUNT, SUM, GROUP BY) · отчёты · нужны только скалярные данные
 
-Эталон: `ProductQuery`, `ProductListFilter`, проверено 2026-09-13
+Эталон: `App\MarketplaceAnalytics\Infrastructure\Query\SnapshotListQuery::buildQueryBuilder()` — принимает `companyId`, отдаёт `QueryBuilder` под Pagerfanta; проверено 2026-12-12
 
 ---
 
 ## 7. Facade
 
 ```php
-// src/Company/Facade/CounterpartyFacade.php
-final readonly class CounterpartyFacade
+// src/Company/Facade/CounterpartyFacade.php (фрагмент)
+final class CounterpartyFacade
 {
     public function __construct(private readonly CounterpartyRepository $repository) {}
 
-    /** @return list<array{id: string, name: string}> */
-    public function getChoicesForCompany(string $companyId): array
-    {
-        return $this->repository->findChoicesForCompany($companyId);
-    }
+    /** @return list<CounterpartyChoiceDTO> */
+    public function getSelectable(string $companyId, ?string $keepId = null): array { /* … */ }
 
-    /** @return array<string, string> uuid => name */
-    public function getNamesByIds(array $ids): array
+    /**
+     * @param list<string> $ids
+     *
+     * @return array<string, string> uuid => name
+     */
+    public function getLabelsByIds(string $companyId, array $ids): array
     {
-        return $this->repository->findNamesByIds($ids);
+        return $this->repository->getLabelsByIds($companyId, $ids);
     }
 }
 ```
 
-**Правила:** `final readonly class` · новый Facade — интерфейс `{Name}FacadeInterface` + `final` реализация, потребители зависят от интерфейса (unit-тест мокает интерфейс, без `bypass-finals`; образец — `MarketplaceAnalyticsFacadeInterface`) · принимает скаляры/DTO, не Entity чужого модуля · новый метод возвращает DTO, Enum или скаляры, не Entity · без бизнес-логики · минимальный публичный интерфейс
+**Правила:** `final readonly class`, если нет изменяемого состояния, иначе `final class` · каждый метод-запрос принимает `companyId` · новый Facade — интерфейс `{Name}FacadeInterface` + `final` реализация, потребители зависят от интерфейса (unit-тест мокает интерфейс, без `bypass-finals`; образец — `MarketplaceAnalyticsFacadeInterface`) · принимает скаляры/DTO, не Entity чужого модуля · новый метод возвращает DTO, Enum или скаляры, не Entity · без бизнес-логики · минимальный публичный интерфейс
 
-Эталон: `CounterpartyFacade`, проверено 2026-09-13
+Эталон: `CounterpartyFacade`, проверено 2026-12-12
 
 ---
 
@@ -334,18 +334,18 @@ final readonly class CounterpartyFacade
 
 ```php
 // Controller: получить данные через Facade
-$choices = $this->counterpartyFacade->getChoicesForCompany($companyId);
+$choices = $this->counterpartyFacade->getSelectable($companyId); // list<CounterpartyChoiceDTO>
 $form = $this->createForm(CreateDealType::class, null, ['counterparty_choices' => $choices]);
 
 // Form: ChoiceType, не EntityType
 $builder->add('counterpartyId', ChoiceType::class, [
     'label'       => 'Контрагент',
     'placeholder' => 'Без контрагента',
-    'choices'     => array_column($options['counterparty_choices'], 'id', 'name'),
+    'choices'     => array_column($options['counterparty_choices'], 'id', 'name'), // name => id
 ]);
 
 // Шаблон: имена по ID
-$counterpartyNames = $this->counterpartyFacade->getNamesByIds($ids);
+$counterpartyNames = $this->counterpartyFacade->getLabelsByIds($companyId, $ids);
 // {{ counterparty_names[deal.counterpartyId] ?? '—' }}
 ```
 
@@ -355,7 +355,7 @@ $counterpartyNames = $this->counterpartyFacade->getNamesByIds($ids);
 
 ```yaml
 # config/services.yaml
-App\Marketplace\Service\WbCommissionCalculator:
+App\Marketplace\Wildberries\CostCalculator\WbCommissionCalculator:
     tags: [{ name: 'app.marketplace.cost_calculator', priority: 110 }]
 
 App\Marketplace\Wildberries\Application\Action\ProcessWbCostsAction:
@@ -378,17 +378,16 @@ final class ProcessWbCostsAction
 }
 ```
 
-**Текущие теги:**
+В новом коде тег задаётся атрибутами, без `services.yaml`:
+`#[AutoconfigureTag(self::TAG)]` на интерфейсе и `#[AutowireIterator(Interface::TAG)]`
+у потребителя — образец `App\BankSync\Domain\BankProviderInterface` и
+`App\BankSync\Infrastructure\Bank\BankProviderRegistry`.
 
-| Тег | Назначение |
-|---|---|
-| `app.marketplace.cost_calculator` | Калькуляторы WB-затрат |
-| `marketplace.data_source` | Источники данных для закрытия месяца |
-| `app.notification.sender` | Каналы отправки уведомлений |
+Действующие теги — `ARCHITECTURE.md`, «Tagged Services — текущие группы».
 
 **Когда:** набор однотипных обработчиков · новый обработчик = новый класс + тег (OCP)
 
-Эталон: `WbCommissionCalculator`, `ProcessWbCostsAction`, проверено 2026-09-13
+Эталон: `WbCommissionCalculator`, `ProcessWbCostsAction` (yaml, легаси-модуль), `BankProviderInterface`, `BankProviderRegistry` (атрибуты); проверено 2026-12-12
 
 ---
 
@@ -401,7 +400,7 @@ final class ProcessWbCostsAction
 | Транспорт | Когда | Примеры |
 |---|---|---|
 | `async_sync` | Внешние HTTP (marketplace, банк, email) | `SyncOzonListingCatalogMessage`, `SendEmailMessage` |
-| `async_pipeline` | Локальная обработка, DB/CPU-heavy | `ProcessRawDocumentMessage`, `RecalcSnapshotsMessage` |
+| `async_pipeline` | Локальная обработка, DB/CPU-heavy | `ProcessRawDocumentStepMessage`, `RecalcSnapshotsMessage` |
 | `async_ads` | Ozon Performance polling (до 10 мин) | `FetchOzonAdStatisticsMessage` |
 | `async_wb_finance` | Только WB financial report по дням, ретраи до 20 раз | `SyncWbFinancialReportDayMessage` |
 | `ingest_fetch` | Ingestion: загрузка из внешнего источника | `RunSyncChunkMessage` |
@@ -436,35 +435,33 @@ final class SyncReportMessageHandler
     public function __construct(
         private readonly ConnectionRepository $connectionRepository,
         private readonly SyncReportAction $action,
+        private readonly EntityManagerInterface $em,
         private readonly LoggerInterface $logger,
     ) {}
 
     public function __invoke(SyncReportMessage $message): void
     {
+        $context = ['companyId' => $message->companyId, 'connectionId' => $message->connectionId];
+
         $connection = $this->connectionRepository
             ->findByIdAndCompany($message->connectionId, $message->companyId);
 
         if ($connection === null) {
-            $this->logger->warning('Соединение не найдено', ['connectionId' => $message->connectionId]);
+            $this->logger->warning('Соединение не найдено', $context);
             return;
         }
 
-        try {
-            ($this->action)($connection, $message->actorUserId);
-        } catch (\Exception $e) {
-            $this->logger->error('Ошибка синхронизации WB', [
-                'error'        => $e->getMessage(),
-                'connectionId' => $message->connectionId,
-            ]);
-            throw $e; // перебросить для retry
-        }
+        $this->logger->info('Синхронизация отчёта: старт', $context);
+        ($this->action)($connection, $message->actorUserId); // вызванный Action только persist()
+        $this->em->flush();                                  // commit — у Handler: он точка входа
+        $this->logger->info('Синхронизация отчёта: финиш', $context);
     }
 }
 ```
 
-**Правила:** нет `Request`/`Session`/`Security` · Entity загружать заново по ID из Message · catch → log → rethrow
+**Правила:** нет `Request`/`Session`/`Security` · Entity загружать заново по ID из Message · commit делает Handler, вызванный Action не коммитит · старт и финиш — `info` с ID и `companyId` · исключения не глотать; `catch (\Exception)` → `error` → rethrow ради retry не писать: уровни и `Recoverable`/`Unrecoverable` — §23
 
-Эталон: `SyncWbFinancialReportDayMessage`, `SyncWbFinancialReportDayHandler`, проверено 2026-09-19
+Эталон: `SyncWbFinancialReportDayMessage`, `SyncWbFinancialReportDayHandler` (легаси-модуль; ветки исключений — §23), проверено 2026-12-12
 
 ---
 
@@ -487,7 +484,10 @@ class MarketplaceMonthClose
     #[ORM\Column]
     private string $status = 'open';
 
+    #[ORM\Column]
     private \DateTimeImmutable $createdAt;
+
+    #[ORM\Column]
     private \DateTimeImmutable $updatedAt;
 
     public function __construct(string $id, string $companyId, MarketplaceType $marketplace)
@@ -521,9 +521,9 @@ class MarketplaceMonthClose
 }
 ```
 
-**Правила:** `new Entity()` только в Action · инварианты защищаются в конструкторе и в методах изменения состояния (`close()`, `reopen()`) — это и есть место для правил агрегата · guard-методы бросают доменное исключение · нет Repository/Messenger/EntityManager внутри, другие агрегаты не меняются · ID — UUID v7: передаёт вызывающий код или конструктор генерирует при `?string $id = null`, переданный — `Assert::uuid()` · `DateTimeImmutable` везде
+**Правила:** Entity создаёт сценарий под транзакцией точки входа (Action, Handler, Command, импорт), в тестах — Builder · инварианты защищаются в конструкторе и в методах изменения состояния (`close()`, `reopen()`) — это и есть место для правил агрегата · guard-методы бросают доменное исключение · нет Repository/Messenger/EntityManager внутри, другие агрегаты не меняются · ID — UUID v7: передаёт вызывающий код или конструктор генерирует при `?string $id = null`, переданный — `Assert::uuid()` · `DateTimeImmutable` везде
 
-Эталон: `MarketplaceMonthClose`, проверено 2026-09-13
+Пример упрощён: в настоящем `MarketplaceMonthClose` статус — enum, методы — `closeStage()`/`reopenStage()`. Эталон: `App\Budget\Entity\BudgetVersion` — `Assert::uuid()` для `id` и `companyId`, статус-enum, guard-методы `approve()`/`archive()`; проверено 2026-12-12
 
 ---
 
@@ -579,7 +579,7 @@ final class ProductListFilter
 
 **Правила:** `readonly` для Command · Command строится из Request DTO (`fromRequest(CreateProductRequest)`), не из `Symfony\...\Request` · Entity как DTO не использовать
 
-> Filter DTO выше — legacy-форма. В новом коде query-параметры принимает Request DTO с `#[MapQueryString]` (§25), ручной `fromRequest(Request $request)` не писать.
+> Filter DTO выше — legacy-форма. В новом коде query-параметры принимает Request DTO с `#[MapQueryString]` (§25), ручной `fromRequest(Request $request)` не писать. Лимит сверх 200 новый код молча не обрезает, а отдаёт 422 (`site/src/CLAUDE.md`, «Производительность»).
 
 ---
 
@@ -601,7 +601,7 @@ try {
 }
 ```
 
-`catch (\Throwable)` / `catch (\Exception)` ради flash — нельзя.
+`catch (\Throwable)` / `catch (\Exception)` ради flash — нельзя; если такой catch нужен технически — `logger->error` с `companyId` до flash.
 
 ### Доменное исключение
 
@@ -617,7 +617,7 @@ final class DocumentNotFoundException extends \RuntimeException
 ```
 
 - `final class`, имя — причина (`...NotFoundException`, `...ExpiredException`).
-- extends `\RuntimeException` или `AppException`.
+- extends `\RuntimeException` или `\DomainException`. В существующем коде встречается базовый `throw new \DomainException(...)` — в новом бросать именованный класс.
 - Место — `src/{Module}/Exception/`.
 
 ### Формат ответа (новый код — только так)
@@ -647,7 +647,7 @@ try {
 - `return null` там, где сущность обязана существовать — бросай исключение.
 - Бизнес-ошибки через try/catch в JSON-контроллере — маппинг делает ExceptionListener. В HTML-контроллере — только конкретное доменное исключение → flash/ошибка формы.
 
-> Историческая версия раздела описывала поток «Controller ловит \DomainException → JSON 422» — устарела, в старом коде встречается, не применять в новом. Актуальные правила — CLAUDE.md «Обработка ошибок».
+> Историческая версия раздела описывала поток «Controller ловит \DomainException → JSON 422» — устарела, в старом коде встречается, не применять в новом. Актуальные правила — `site/src/CLAUDE.md`, «Обработка ошибок».
 
 ---
 
@@ -692,23 +692,26 @@ if ($product === null) {
 ## 15. Doctrine Listeners
 
 ```php
-#[AsDoctrineListener(event: Events::postPersist)]
+#[AsDoctrineListener(event: Events::prePersist)]
 #[AsDoctrineListener(event: Events::postUpdate)]
 final class AuditLogListener // в {Module}/EventListener/, без implements EventSubscriber
 {
-    public function postPersist(PostPersistEventArgs $args): void
+    public function prePersist(PrePersistEventArgs $args): void
     {
         if (!$args->getObject() instanceof CashTransaction) {
             return;
         }
-        // side-effect: не вызывать flush()!
+        // Новую сущность (AuditLog) добавлять через persist() здесь: в postPersist
+        // INSERT уже выполнены, запись не попадёт в этот flush. flush() не вызывать!
     }
 }
 ```
 
 **Когда:** аудит · автообновление `updatedAt` · денормализация read-моделей
 
-**Нельзя:** flush() · бросать исключения · зависеть от Request/Session
+**Нельзя:** flush() · бросать исключения · зависеть от Request/Session напрямую (контекст запроса — через провайдер с запасным путём для воркера, как `AuditContextProvider`)
+
+Эталон: `App\Cash\EventListener\AuditLogListener`, проверено 2026-12-12
 
 ---
 
@@ -744,21 +747,19 @@ final class ProductSkuPolicyTest extends TestCase
 ### Integration — Action с реальной БД
 
 ```php
-final class CreateProductActionTest extends KernelTestCase
+final class CreateProductActionTest extends IntegrationTestCase // ядро и $this->em готовы в setUp()
 {
     public function testCreatesProduct(): void
     {
-        self::bootKernel();
-        $em     = self::getContainer()->get(EntityManagerInterface::class);
         $action = self::getContainer()->get(CreateProductAction::class);
 
         $company = CompanyBuilder::aCompany()->withIndex(1)->build();
-        $em->persist($company);
-        $em->flush();
+        $this->em->persist($company);
+        $this->em->flush();
 
         $id = ($action)($company->getId(), new CreateProductCommand('Тест', 'TST-001'));
 
-        $product = $em->find(Product::class, $id);
+        $product = $this->em->find(Product::class, $id);
         $this->assertSame('TST-001', $product->getSku());
     }
 
@@ -776,10 +777,12 @@ final class CreateProductActionTest extends KernelTestCase
 | Слой | Тип | Приоритет |
 |---|---|---|
 | Domain (Policy, ValueObject) | Unit | 🔴 Высокий |
-| Application (Action) | Integration (KernelTestCase) | 🔴 Высокий |
-| Facade | Integration | 🟡 Средний |
-| Controller | Functional (WebTestCase) | 🟡 Средний |
+| Application (Action) | Integration (`IntegrationTestCase`) | 🔴 Высокий |
+| Facade | Unit на Facade или Functional через вызывающий код | 🟡 Средний |
+| Controller | Functional (`WebTestCaseBase`) | 🟡 Средний |
 | Infrastructure (Query) | Integration | 🟢 Низкий |
+
+Базовые классы проекта — `App\Tests\Support\Kernel\IntegrationTestCase` и `WebTestCaseBase`.
 
 Эталон: `ProductSkuPolicyTest`, `CompanyBuilder`, проверено 2026-09-13
 
@@ -866,11 +869,12 @@ Builder должен быть детерминированным: не испо�
 
 ### Sync vs Async
 
-| < 2 сек, пользователь ждёт | → Sync (Action) |
+| Условие | Решение |
 |---|---|
-| > 3 сек или внешний API | → Async (Messenger) |
-| Побочный эффект (email, пуш) | → Async |
-| Нужен retry при падении | → Async |
+| < 2 сек, пользователь ждёт | Sync (Action) |
+| > 2 сек или внешний API | Async (Messenger) |
+| Побочный эффект (email, пуш) | Async |
+| Нужен retry при падении | Async |
 | Цепочка тяжёлых шагов | → Async, каждый шаг = Message |
 
 ---
@@ -922,7 +926,7 @@ final class SnapshotShowController extends AbstractController
 {
     #[OA\Get(summary: 'Снэпшот по ID', tags: ['Marketplace Analytics'])]
     #[OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))]
-    #[OA\Response(response: 200, description: 'Найдено', content: new OA\JsonContent(ref: '#/components/schemas/SnapshotResponse'))]
+    #[OA\Response(response: 200, description: 'Найдено', content: new Model(type: SnapshotResponse::class))]
     #[OA\Response(response: 404, description: 'Не найдено')]
     #[Route('/api/marketplace-analytics/snapshots/{id}', methods: ['GET'])]
     public function __invoke(string $id): JsonResponse { /* логика не меняется */ }
@@ -937,20 +941,20 @@ final class SnapshotShowController extends AbstractController
 - [ ] Все HTTP-коды ответа включая 401, 422
 - [ ] Response-DTO имеет `#[OA\Schema]` с полями как в JSON
 - [ ] Новый тег зарегистрирован в `nelmio_api_doc.yaml`
-- [ ] Запущен `make api-types`, `schema.d.ts` закоммичен
+- [ ] Запущен `make api-types` (для `/api/account/v1/**` — `make front-api-types`), сгенерированный файл закоммичен
 
 ### TypeScript-контур
 
-```typescript
-// site/assets/api/client.ts
-import { api } from '@/api/client';
-const { data, error } = await api.GET('/api/marketplace-analytics/snapshots', {
-    params: { query: { page: 1 } },
-});
-```
+Клиент и правила запросов — `CLAUDE.frontend.md`, абзац «Данные»: запросы идут
+через `apiFetch` из `site/assets/api/client.ts`. Типы генерируются из OpenAPI,
+коммитятся в git, CI сверяет:
 
-`schema.d.ts` генерируется через `make api-types`, коммитится в git. CI проверяет соответствие.
-**Нельзя:** править `schema.d.ts` руками · использовать сырой `fetch()`.
+| API | Команда | Файл |
+|---|---|---|
+| `/api/**` | `make api-types` | `site/assets/api/schema.d.ts` |
+| `/api/account/v1/**` (область `account`) | `make front-api-types` | `site/packages/api/src/generated/account-schema.d.ts` |
+
+**Нельзя:** править сгенерированные файлы руками · использовать сырой `fetch()`.
 
 ### Анти-паттерны
 
@@ -1023,7 +1027,7 @@ public function __invoke(string $dealId, string $companyId, DealStatus $new): vo
 }
 ```
 
-**Правила:** события — `readonly class` только со scalar ID · `pullDomainEvents()` вызывать после `flush()` · подписчики в других модулях — `EventSubscriber` или `#[AsEventListener]`, не прямой вызов · тяжёлые подписчики (email, пересчёт) → dispatch через Messenger
+**Правила:** события — `final readonly class`: ID, Enum, `DateTimeImmutable`, без Entity · `pullDomainEvents()` вызывать после `flush()` · подписчики в других модулях — `EventSubscriber` или `#[AsEventListener]`, не прямой вызов · тяжёлые необязательные подписчики (email) → dispatch через Messenger; обязательный эффект (пересчёт) — отметка в той же транзакции (§22, случай 3)
 
 **Живой пример — Cash → Analytics.** `App\Cash\Domain\Event\CashTransactionsChanged(companyId)`
 отправляют Action'ы Cash после `flush()` и пересчёта остатков (явный `dispatch`, без
@@ -1053,15 +1057,16 @@ class Document
 ```
 
 ```php
-// Action: передавать version из запроса
+// Action: передавать version из запроса. Эталон: UpdateFinancialResponsibilityCenterAction (проверено 2026-12-12)
 public function __invoke(string $id, string $companyId, int $expectedVersion, UpdateCommand $cmd): void
 {
     $document = $this->repo->findByIdAndCompany($id, $companyId)
         ?? throw new DocumentNotFoundException($id);
 
     try {
+        $this->em->lock($document, LockMode::OPTIMISTIC, $expectedVersion); // сверка с версией из запроса
         $document->update($cmd);
-        $this->em->flush(); // Doctrine проверит version автоматически
+        $this->em->flush(); // без lock() сверялась бы только версия, загруженная в этом же запросе
     } catch (OptimisticLockException) {
         throw new \DomainException('Документ был изменён другим пользователем. Обновите страницу.');
     }
@@ -1089,7 +1094,7 @@ public function __invoke(string $id, string $companyId, int $expectedVersion, Up
 
 ```php
 // Форма: скрытое поле с UUIDv7, сгенерированным при показе формы (не при отправке).
-// Образец — CashTransferController / CashTransferType (idempotency_key).
+// Образец — CashTransferNewController / CashTransferType (idempotencyKey).
 
 try {
     $this->em->wrapInTransaction(fn () => $this->create($companyId, $key, $cmd));
@@ -1119,10 +1124,10 @@ try {
 Handler сначала проверяет состояние; работа уже сделана — `info` и выход.
 Многофазный Handler — захват статуса отдельным commit, обработка порциями,
 финализация; зависший промежуточный статус снимается по таймауту.
-Фазы есть в `CashFileImportHandler` (`queued` → `processing` → `done/failed`),
-но образец неполный: таймаута/lease нет, повторная доставка выходит на любом
-статусе, кроме `queued`, и job, оставшийся в `processing` после падения
-процесса, сам не восстановится.
+Образец — `CashFileImportHandler`: захват `queued` → `processing` своим commit,
+импорт пачками, финализация. Роль lease играет блокировка счёта
+`CashImportAccountLock`: задание в `processing` при свободной блокировке
+считается брошенным и продолжается, дедуп по количеству дописывает недостающее.
 
 **3. Повтор эффекта** (событие или пересчёт после commit). `dispatch()` после
 commit теряется при падении между ними, а повтор сценария уходит в ветку
@@ -1143,7 +1148,7 @@ read-only и чистых вычислений.
 
 ## 23. Логирование: выбор уровня (error vs warning)
 
-> Правила уровней, инжекта и запретов — в `CLAUDE.md` (раздел «Логирование»).
+> Правила уровней и запретов — `site/src/CLAUDE.md`, «Логирование».
 > Здесь — как на практике выбрать `error` vs `warning` и не засорять GlitchTip.
 
 ### Главное правило
@@ -1160,19 +1165,19 @@ read-only и чистых вычислений.
 
 ### Messenger Handler — канонический паттерн
 
-Эталон: `App\Marketplace\Wildberries\MessageHandler\SyncWbFinancialReportDayHandler`.
+Эталон: `App\Marketplace\Wildberries\MessageHandler\SyncWbFinancialReportDayHandler` (ниже — две его базовые ветки).
 
 ```php
 try {
     // ... работа handler'а
-} catch (MarketplaceRateLimitException|MarketplaceTemporaryApiException $e) {
+} catch (MarketplaceTemporaryApiException $e) {
     // Ожидаемо и повторяемо → warning + Recoverable (Messenger сделает retry)
     $this->logger->warning('WB sync: temporary API failure, will retry.', [
         'company_id' => $message->companyId,
         'error' => $e->getMessage(),
     ]);
     throw new RecoverableMessageHandlingException($e->getMessage(), 0, $e);
-} catch (MarketplaceAuthException|MarketplaceBadRequestException $e) {
+} catch (MarketplaceBadRequestException $e) {
     // Неустранимо → error (нужен человек) + Unrecoverable (без retry)
     $this->logger->error('WB sync: non-retryable failure.', [
         'company_id' => $message->companyId,
@@ -1181,6 +1186,13 @@ try {
     throw new UnrecoverableMessageHandlingException($e->getMessage(), 0, $e);
 }
 ```
+
+Исключение без `throw` — тоже паттерн, когда повтор Messenger не нужен:
+- лимит API (`MarketplaceRateLimitException`): `warning`, handler сам планирует
+  отложенное продолжение и делает `return` — без `Recoverable`;
+- отказ, состояние которого уже записано (`MarketplaceAuthException`): `error` и
+  `return` без `Unrecoverable` — иначе к error добавятся CRITICAL Messenger и
+  запись в `failed`, три карточки GlitchTip на один отказ.
 
 Антипаттерны (создают ложные алерты в GlitchTip):
 - `error` на transient-сбое, который тут же ретраится → **это `warning`**.
@@ -1211,7 +1223,7 @@ if ($failures !== []) {
 }
 ```
 
-> Перед `before_send` стоит in-process rate-limiter (`SentryRateLimiter`): первые N одинаковых событий за окно проходят, остальные дропаются. Это страховка от заливки, **а не замена** агрегации в коде.
+> Первым шагом `before_send` (`SentryBeforeSend`) работает in-process rate-limiter (`SentryRateLimiter`): первые N одинаковых событий за окно проходят, остальные дропаются. Это страховка от заливки, **а не замена** агрегации в коде.
 
 ### HTTP 4xx — не инцидент
 
@@ -1219,9 +1231,9 @@ if ($failures !== []) {
 
 ### Секреты/PII
 
-`before_send` (`EventScrubber`) чистит `extra`/`tags`/`request` по ключам, но это страховка. Не клади токены/пароли/ИНН/ФИО в context логов — см. запреты в `CLAUDE.md`.
+`before_send` (`EventScrubber`) чистит `extra`/`tags`/`request` по ключам, но это страховка. Не клади токены/пароли/ИНН/ФИО в context логов — см. запреты в `site/src/CLAUDE.md`, «Логирование».
 
-Эталон: `SyncWbFinancialReportDayHandler`, `MarketplaceRateLimitException`, `MarketplaceTemporaryApiException`, `MarketplaceAuthException`, `MarketplaceBadRequestException`, `SentryRateLimiter`, `EventScrubber`, проверено 2026-09-13
+Эталон: `SyncWbFinancialReportDayHandler`, `MarketplaceRateLimitException`, `MarketplaceTemporaryApiException`, `MarketplaceAuthException`, `MarketplaceBadRequestException`, `SentryRateLimiter`, `EventScrubber`, проверено 2026-12-12
 
 ---
 
@@ -1428,7 +1440,7 @@ private Money $amount;
 
 ### Известные ограничения текущего Money
 
-Codex не должен обходить эти ограничения локальным кодом. Для изменения требуется отдельная задача на сам Value Object и его тесты.
+Эти ограничения не обходить локальным кодом. Для изменения требуется отдельная задача на сам Value Object и его тесты.
 
 1. Неизвестная Intl валюта получает fallback scale `2`.
 2. `add()`, `subtract()` и `negate()` не используют `createSafe()` и требуют отдельной проверки единообразной обработки overflow.
@@ -1514,15 +1526,17 @@ final readonly class ListProductsRequest
         public ?string $search = null,
         #[Assert\Positive]
         public int $page = 1,
-        #[Assert\Range(min: 1, max: 200)] // потолок из раздела «Производительность»
-        public int $perPage = 50,
+        #[Assert\Range(min: 1, max: 200)] // потолок — site/src/CLAUDE.md, «Производительность»
+        public int $limit = 50,
     ) {}
 }
 ```
 
 ```php
-public function __invoke(#[MapQueryString] ListProductsRequest $query): JsonResponse
+public function __invoke(#[MapQueryString(validationFailedStatusCode: 422)] ListProductsRequest $query): JsonResponse
 ```
+
+У `MapQueryString` код ошибки валидации по умолчанию — 404; 422 задавать явно.
 
 `companyId` полем Request DTO быть не может: он берётся из сессии через
 `ActiveCompanyService` и в OpenAPI не документируется (§14, §19).
@@ -1619,7 +1633,7 @@ Request DTO живёт только в контроллере: Action прини
 
 ### Ошибки валидации
 
-`MapRequestPayload` бросает `HttpException(422)` с телом Symfony по умолчанию —
+`MapRequestPayload` при ошибке валидации отдаёт 422 с телом Symfony по умолчанию —
 это **не** формат проекта `{"error":{"code","message"}}` (§13). Пока в модуле нет
 `ExceptionListener`, переводящего `ValidationFailedException` в этот формат,
 эндпоинт отдаёт два разных контракта ошибки. Образец слушателя:
@@ -1627,7 +1641,7 @@ Request DTO живёт только в контроллере: Action прини
 
 ### Правила
 
-- Request/Response DTO — `final readonly class`, только скаляры, `enum` и вложенные DTO
+- Request/Response DTO — `final readonly class`, только скаляры, `enum` и вложенные DTO (пустой класс-схема под `#[OA\Schema]` — `final class`)
 - Entity никогда не сериализуется в ответ напрямую и не принимается на вход
 - `Assert`-атрибуты — на Request DTO, не в контроллере и не в Action
 - Одна пара DTO — один эндпоинт; общий `ProductRequest` на create и update запрещён
