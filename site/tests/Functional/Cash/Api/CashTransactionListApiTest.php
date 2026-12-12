@@ -1,0 +1,418 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Functional\Cash\Api;
+
+use App\Cash\Entity\Accounts\MoneyAccount;
+use App\Cash\Entity\Transaction\CashCategorySuggestion;
+use App\Cash\Entity\Transaction\CashflowCategory;
+use App\Cash\Entity\Transaction\CashTransaction;
+use App\Cash\Entity\Transfer\CashTransfer;
+use App\Cash\Enum\PaymentPlan\PaymentPlanType;
+use App\Cash\Enum\Transaction\CashDirection;
+use App\Company\Entity\Company;
+use App\Company\Entity\CompanyMember;
+use App\Company\Entity\ProjectDirection;
+use App\Company\Entity\User;
+use App\Finance\Entity\Document;
+use App\Finance\Entity\DocumentOperation;
+use App\Finance\Enum\PLFlow;
+use App\Tests\Builders\Cash\CashTransactionBuilder;
+use App\Tests\Builders\Cash\MoneyAccountBuilder;
+use App\Tests\Builders\Company\CompanyBuilder;
+use App\Tests\Builders\Company\CompanyMemberBuilder;
+use App\Tests\Builders\Company\CounterpartyBuilder;
+use App\Tests\Builders\Company\UserBuilder;
+use App\Tests\Builders\Finance\PLCategoryBuilder;
+use App\Tests\Support\Kernel\WebTestCaseBase;
+use Doctrine\Bundle\DoctrineBundle\DataCollector\DoctrineDataCollector;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Component\HttpKernel\Profiler\Profile;
+
+/**
+ * GET /api/cash/transactions: страница операций ДДС для React-острова.
+ */
+final class CashTransactionListApiTest extends WebTestCaseBase
+{
+    private const URL = '/api/cash/transactions';
+
+    public function testRowCarriesReadyValuesForTheIsland(): void
+    {
+        $client = static::createClient();
+        $em = $this->em();
+        [$owner, $company, $account] = $this->seedCompany(9101);
+
+        $allowed = $this->category($company, 9101, 'Аренда', allowPl: true);
+        $counterparty = CounterpartyBuilder::aCounterparty()->withId('29101000-0000-4000-8000-000000000001')->withCompany($company)->withName('ООО Ромашка')->build();
+        $project = new ProjectDirection('19101000-0000-4000-8000-000000000001', $company, 'Магазин');
+        $em->persist($counterparty);
+        $em->persist($project);
+
+        $available = $this->tx($company, $account, 1, '85000.00', '2026-11-05', $allowed);
+        $available->setCounterparty($counterparty);
+        $available->setProjectDirection($project);
+        $available->setDescription('Оплата аренды');
+
+        $violated = $this->tx($company, $account, 2, '100.00', '2026-11-04', $allowed);
+        $violated->markAsHavingViolatedDocument();
+
+        $done = $this->tx($company, $account, 3, '300.00', '2026-11-03', $allowed);
+        $this->attachDocument($done, '300.00', 1);
+
+        $uncategorized = $this->tx($company, $account, 4, '50.00', '2026-11-02', null, CashDirection::INFLOW);
+        $suggestion = new CashCategorySuggestion((string) $company->getId(), (string) $uncategorized->getId(), '79101000-0000-4000-8000-000000000001', new \DateTimeImmutable('-1 hour'));
+        $suggestion->suggest((string) $allowed->getId(), 0.91, 'accepted', 'stub/categorize', 'categorize_transactions/v1', new \DateTimeImmutable());
+        $em->persist($suggestion);
+
+        $source = $this->tx($company, $account, 5, '10.00', '2026-11-01', null, CashDirection::OUTFLOW, transfer: true);
+        $cash = MoneyAccountBuilder::aMoneyAccount()->withId('39101000-0000-4000-8000-000000000002')->forCompany($company)->withName('Касса')->build();
+        $em->persist($cash);
+        $target = $this->tx($company, $cash, 6, '10.00', '2026-11-01', null, CashDirection::INFLOW, transfer: true);
+        $transfer = new CashTransfer('69101000-0000-4000-8000-000000000001', $company, $source, $target, 'transfer-9101');
+        $em->persist($transfer);
+        $em->flush();
+        $em->clear();
+
+        $this->login($client, $owner, $company);
+        $body = $this->getJson($client, self::URL);
+
+        self::assertSame(6, $body['total']);
+        self::assertSame(1, $body['page']);
+        self::assertSame(20, $body['limit']);
+        $rows = array_column($body['items'], null, 'id');
+
+        self::assertSame([
+            'id' => (string) $available->getId(),
+            'occurred_at' => '2026-11-05',
+            'amount' => '85000.00',
+            'currency' => 'RUB',
+            'direction' => 'OUTFLOW',
+            'account' => ['id' => (string) $account->getId(), 'name' => $account->getName()],
+            'categories' => ['Аренда'],
+            'splits_count' => 1,
+            'project' => ['id' => '19101000-0000-4000-8000-000000000001', 'name' => 'Магазин'],
+            'counterparty' => ['id' => (string) $counterparty->getId(), 'name' => 'ООО Ромашка'],
+            'description' => 'Оплата аренды',
+            'transfer_id' => null,
+            'pnl_status' => 'available',
+            'create_from' => ['allowed' => true, 'reason' => null],
+            'ai_suggestion' => null,
+            'ai_auto_applied_confidence' => null,
+        ], $rows[(string) $available->getId()]);
+
+        self::assertSame('violated', $rows[(string) $violated->getId()]['pnl_status']);
+        self::assertSame(['allowed' => false, 'reason' => 'Сначала исправьте маппинг категорий ОПиУ'], $rows[(string) $violated->getId()]['create_from']);
+
+        self::assertSame('done', $rows[(string) $done->getId()]['pnl_status']);
+        self::assertSame(['allowed' => false, 'reason' => 'Транзакция уже полностью разнесена'], $rows[(string) $done->getId()]['create_from']);
+
+        $uncategorizedRow = $rows[(string) $uncategorized->getId()];
+        self::assertSame('unavailable', $uncategorizedRow['pnl_status']);
+        self::assertSame([], $uncategorizedRow['categories']);
+        self::assertSame('INFLOW', $uncategorizedRow['direction']);
+        self::assertSame([
+            'id' => $suggestion->getId(),
+            'category_name' => 'Аренда',
+            'confidence_percent' => 91,
+            'needs_review' => false,
+        ], $uncategorizedRow['ai_suggestion']);
+
+        foreach ([$source, $target] as $leg) {
+            self::assertSame('69101000-0000-4000-8000-000000000001', $rows[(string) $leg->getId()]['transfer_id']);
+            self::assertNull($rows[(string) $leg->getId()]['create_from']);
+            self::assertSame('unavailable', $rows[(string) $leg->getId()]['pnl_status']);
+        }
+
+        // Новые сверху — тот же порядок, что на HTML-странице.
+        self::assertSame((string) $available->getId(), $body['items'][0]['id']);
+    }
+
+    public function testEveryFilterNarrowsTheListAndNeverLeaksAnotherCompany(): void
+    {
+        $client = static::createClient();
+        $em = $this->em();
+        [$owner, $company, $rub] = $this->seedCompany(9102);
+        $usd = MoneyAccountBuilder::aMoneyAccount()->withId('39102000-0000-4000-8000-000000000002')->forCompany($company)->withName('USD')->withCurrency('USD')->build();
+        $em->persist($usd);
+        $parent = $this->category($company, 9102, 'Расходы');
+        $child = $this->category($company, 9103, 'Аренда');
+        $child->setParent($parent);
+        $counterparty = CounterpartyBuilder::aCounterparty()->withId('29102000-0000-4000-8000-000000000001')->withCompany($company)->build();
+        $project = new ProjectDirection('19102000-0000-4000-8000-000000000001', $company, 'Опт');
+        $em->persist($counterparty);
+        $em->persist($project);
+
+        $a = $this->tx($company, $rub, 1, '100.00', '2026-10-01', $child);
+        $a->setDescription('аренда офиса');
+        $a->setCounterparty($counterparty);
+        $a->setProjectDirection($project);
+        $b = $this->tx($company, $usd, 2, '500.00', '2026-10-15', null, CashDirection::INFLOW);
+        $c = $this->tx($company, $rub, 3, '1000.00', '2026-11-20', $parent);
+
+        [, $foreignCompany, $foreignAccount] = $this->seedCompany(9104);
+        $foreign = $this->tx($foreignCompany, $foreignAccount, 1, '100.00', '2026-10-01', null);
+        $foreign->setDescription('аренда офиса');
+        $em->flush();
+        $em->clear();
+        $this->login($client, $owner, $company);
+
+        $ids = fn (string $query): array => array_column($this->getJson($client, self::URL.'?'.$query)['items'], 'id');
+        $id = static fn (CashTransaction $tx): string => (string) $tx->getId();
+
+        self::assertEqualsCanonicalizing([$id($a), $id($b), $id($c)], $ids(''));
+        self::assertSame([$id($b), $id($a)], $ids('dateFrom=2026-10-01&dateTo=2026-10-31'));
+        self::assertSame([$id($b)], $ids('accountId=39102000-0000-4000-8000-000000000002'));
+        self::assertSame([$id($c)], $ids('categoryId='.$parent->getId()));
+        self::assertSame([$id($c), $id($a)], $ids('categoryId='.$parent->getId().'&includeChildren=1'));
+        self::assertSame([$id($a)], $ids('counterpartyId='.$counterparty->getId()));
+        self::assertSame([$id($b)], $ids('direction=INFLOW'));
+        self::assertSame([$id($b)], $ids('currency=USD'));
+        self::assertSame([$id($b)], $ids('amountMin=200&amountMax=600'));
+        self::assertSame([$id($a)], $ids('q=аренда'));
+        self::assertSame([$id($a)], $ids('projectIds=19102000-0000-4000-8000-000000000001'));
+        self::assertSame([], $ids('centerIds=19102000-0000-4000-8000-0000000000ff'));
+        // Пустые параметры — «без фильтра», как в адресе HTML-страницы после «Сбросить».
+        self::assertCount(3, $ids('accountId=&q=&currency='));
+        self::assertNotContains($id($foreign), $ids('q=аренда'));
+        self::assertSame([], $ids('accountId='.$foreignAccount->getId()));
+    }
+
+    public function testPagination(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9105);
+        for ($day = 1; $day <= 21; ++$day) {
+            $this->tx($company, $account, $day, '1.00', sprintf('2026-01-%02d', $day), null);
+        }
+        $this->em()->flush();
+        $this->em()->clear();
+        $this->login($client, $owner, $company);
+
+        $first = $this->getJson($client, self::URL);
+        self::assertCount(20, $first['items']);
+        self::assertSame(21, $first['total']);
+
+        $second = $this->getJson($client, self::URL.'?page=2');
+        self::assertCount(1, $second['items']);
+        self::assertSame('2026-01-01', $second['items'][0]['occurred_at']);
+        self::assertSame(2, $second['page']);
+
+        $wide = $this->getJson($client, self::URL.'?limit=200');
+        self::assertCount(21, $wide['items']);
+    }
+
+    #[DataProvider('invalidQueries')]
+    public function testInvalidInputIs422WithFields(string $query, string $field): void
+    {
+        $client = static::createClient();
+        [$owner, $company] = $this->seedCompany(9106);
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+
+        $client->request('GET', self::URL.'?'.$query);
+
+        self::assertResponseStatusCodeSame(422);
+        $body = $this->decode($client);
+        self::assertSame('validation_failed', $body['error']['code']);
+        self::assertIsString($body['error']['message']);
+        self::assertArrayHasKey($field, $body['error']['fields'] ?? [], json_encode($body, \JSON_UNESCAPED_UNICODE) ?: '');
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function invalidQueries(): iterable
+    {
+        yield 'limit больше 200' => ['limit=201', 'limit'];
+        yield 'page ноль' => ['page=0', 'page'];
+        yield 'неизвестная валюта' => ['currency=BTC', 'currency'];
+        yield 'дата не ISO' => ['dateFrom=01.11.2026', 'dateFrom'];
+        yield 'счёт не UUID' => ['accountId=abc', 'accountId'];
+        yield 'направление' => ['direction=SIDEWAYS', 'direction'];
+        yield 'сумма с запятой' => ['amountMin=1,5', 'amountMin'];
+        yield 'проекты не UUID' => ['projectIds=abc,def', 'projectIds'];
+    }
+
+    public function testQueryCountDoesNotGrowWithRows(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9107);
+        $category = $this->category($company, 9107, 'Аренда', allowPl: true);
+        $ids = [(string) $company->getId(), (string) $account->getId(), (string) $category->getId()];
+        $seed = function (int $from, int $to) use ($ids): void {
+            // После clear() прежние объекты отсоединены — берём свежие.
+            $company = $this->em()->find(Company::class, $ids[0]);
+            $account = $this->em()->find(MoneyAccount::class, $ids[1]);
+            $category = $this->em()->find(CashflowCategory::class, $ids[2]);
+            self::assertNotNull($company);
+            self::assertNotNull($account);
+            self::assertNotNull($category);
+            for ($i = $from; $i <= $to; ++$i) {
+                $counterparty = CounterpartyBuilder::aCounterparty()->withId(sprintf('29107000-0000-4000-8000-%012d', $i))->withIndex($i)->withCompany($company)->build();
+                $project = new ProjectDirection(sprintf('19107000-0000-4000-8000-%012d', $i), $company, 'Проект '.$i);
+                $this->em()->persist($counterparty);
+                $this->em()->persist($project);
+                $tx = $this->tx($company, $account, $i, '300.00', '2026-11-01', $category);
+                $tx->setCounterparty($counterparty);
+                $tx->setProjectDirection($project);
+                $this->attachDocument($tx, '100.00', $i);
+            }
+            $this->em()->flush();
+            $this->em()->clear();
+        };
+
+        $seed(1, 2);
+        $this->login($client, $owner, $company);
+        $this->countQueries($client);
+        $forTwo = $this->countQueries($client);
+
+        $seed(3, 12);
+        $forTwelve = $this->countQueries($client);
+
+        self::assertSame($forTwo, $forTwelve, sprintf('2 строки — %d запросов, 12 строк — %d: N+1.', $forTwo, $forTwelve));
+    }
+
+    public function testMemberWithoutFinanceAccessGets403InApiFormat(): void
+    {
+        $client = static::createClient();
+        [, $company] = $this->seedCompany(9108);
+        $member = UserBuilder::aUser()->withIndex(9109)->withRoles(['ROLE_COMPANY_USER'])->build();
+        $this->em()->persist($member);
+        $this->em()->persist(CompanyMemberBuilder::aMember()->withCompany($company)->withUser($member)->withRole(CompanyMember::ROLE_OPERATOR)->withAccessRole(null)->build());
+        $this->em()->flush();
+        $this->login($client, $member, $company);
+
+        $client->request('GET', self::URL);
+
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame('access_denied', $this->decode($client)['error']['code']);
+    }
+
+    public function testUnknownCashApiPathIs404InApiFormat(): void
+    {
+        $client = static::createClient();
+        [$owner, $company] = $this->seedCompany(9110);
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+
+        $client->request('GET', '/api/cash/transactions/not-a-route/really');
+
+        self::assertResponseStatusCodeSame(404);
+        self::assertSame('not_found', $this->decode($client)['error']['code']);
+    }
+
+    /**
+     * @return array{0: User, 1: Company, 2: MoneyAccount}
+     */
+    private function seedCompany(int $index): array
+    {
+        $owner = UserBuilder::aUser()->withIndex($index)->build();
+        $company = CompanyBuilder::aCompany()->withIndex($index)->withOwner($owner)->build();
+        $account = MoneyAccountBuilder::aMoneyAccount()
+            ->withId(sprintf('3%04d000-0000-4000-8000-000000000001', $index))
+            ->forCompany($company)
+            ->withName('Расчётный '.$index)
+            ->build();
+        foreach ([$owner, $company, $account] as $entity) {
+            $this->em()->persist($entity);
+        }
+
+        return [$owner, $company, $account];
+    }
+
+    private function category(Company $company, int $index, string $name, bool $allowPl = false): CashflowCategory
+    {
+        $category = new CashflowCategory(sprintf('5%04d000-0000-4000-8000-000000000001', $index), $company);
+        $category->setName($name);
+        $category->setOperationType(PaymentPlanType::OUTFLOW);
+        $category->setAllowPlDocument($allowPl);
+        $this->em()->persist($category);
+
+        return $category;
+    }
+
+    private function tx(
+        Company $company,
+        MoneyAccount $account,
+        int $n,
+        string $amount,
+        string $date,
+        ?CashflowCategory $category,
+        CashDirection $direction = CashDirection::OUTFLOW,
+        bool $transfer = false,
+    ): CashTransaction {
+        $builder = CashTransactionBuilder::aCashTransaction()
+            ->withId(sprintf('6%s-0000-4000-8000-%012d', substr((string) $company->getId(), -7), $n))
+            ->forCompany($company)
+            ->withMoneyAccount($account)
+            ->withAmount($amount)
+            ->withCurrency($account->getCurrency())
+            ->withDirection($direction)
+            ->withOccurredAt(new \DateTimeImmutable($date))
+            ->withCashflowCategory($category);
+        $tx = ($transfer ? $builder->asTransfer() : $builder)->build();
+        $this->em()->persist($tx);
+
+        return $tx;
+    }
+
+    private function attachDocument(CashTransaction $tx, string $amount, int $n): void
+    {
+        $company = $tx->getCompany();
+        $plCategory = PLCategoryBuilder::aPLCategory()->forCompany($company)->withName('ОПиУ '.$tx->getId())->withFlow(PLFlow::EXPENSE)->build();
+        $document = new Document(sprintf('7%s-0000-4000-8000-%012d', substr((string) $company->getId(), -7), $n), $company);
+        $document->setDate(new \DateTimeImmutable('2026-11-01'));
+        $operation = new DocumentOperation();
+        $operation->setCategory($plCategory);
+        $operation->setAmount($amount);
+        $document->addOperation($operation);
+        $tx->addDocument($document);
+        foreach ([$plCategory, $operation, $document] as $entity) {
+            $this->em()->persist($entity);
+        }
+    }
+
+    private function login(KernelBrowser $client, User $user, Company $company): void
+    {
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function getJson(KernelBrowser $client, string $url): array
+    {
+        $client->request('GET', $url);
+        self::assertResponseIsSuccessful((string) $client->getResponse()->getContent());
+
+        return $this->decode($client);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function decode(KernelBrowser $client): array
+    {
+        self::assertStringStartsWith('application/json', (string) $client->getResponse()->headers->get('Content-Type'));
+        $body = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertIsArray($body);
+
+        return $body;
+    }
+
+    private function countQueries(KernelBrowser $client): int
+    {
+        $client->enableProfiler();
+        $client->request('GET', self::URL);
+        self::assertResponseIsSuccessful();
+        $profile = $client->getProfile();
+        self::assertInstanceOf(Profile::class, $profile);
+        $collector = $profile->getCollector('db');
+        self::assertInstanceOf(DoctrineDataCollector::class, $collector);
+
+        return $collector->getQueryCount();
+    }
+}

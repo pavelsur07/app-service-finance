@@ -61,6 +61,8 @@ nelmio_api_doc:
         tags:
             - name: Account session
               description: 'Новый account: отдельная host-only сессия, JSON и CSRF'
+            - name: Cash
+              description: 'Операции ДДС для React-острова: список и действия; CSRF — X-CSRF-Token (cash_api)'
             - name: External API
               description: 'Внешнее подключение, отдельный stateless Bearer firewall'
             - name: Health

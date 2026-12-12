@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Список операций ДДС активной компании */
+        get: operations["get_api_cash_transaction_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health/live": {
         parameters: {
             query?: never;
@@ -337,6 +354,44 @@ export interface components {
         SelectActiveCompanyRequest: {
             targetCompanyId: string;
         };
+        CashTransactionListRequest: {
+            /** @default null */
+            dateFrom: string | null;
+            /** @default null */
+            dateTo: string | null;
+            /** @default null */
+            accountId: string | null;
+            /** @default null */
+            categoryId: string | null;
+            /** @default null */
+            includeChildren: boolean | null;
+            /** @default null */
+            counterpartyId: string | null;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            direction: "INFLOW" | "OUTFLOW" | "" | null;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            currency: "RUB" | "USD" | "EUR" | "KZT" | "" | null;
+            /** @default null */
+            amountMin: string | null;
+            /** @default null */
+            amountMax: string | null;
+            /** @default null */
+            q: string | null;
+            /** @default null */
+            projectIds: string | null;
+            /** @default null */
+            centerIds: string | null;
+            /** @default 1 */
+            page: number;
+            /** @default 20 */
+            limit: number;
+        };
         /** @description Тело запроса на создание маркетплейс-аналитики */
         CreateMarketplaceAnalyticsRequest: {
             /** @example Аналитика за Q1 2026 */
@@ -397,6 +452,69 @@ export interface components {
                 /** @enum {string} */
                 admin: "none" | "read" | "write";
             };
+        };
+        CashTransactionRowResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            occurred_at: string;
+            /**
+             * @description Без знака, decimal-строка
+             * @example 85000.00
+             */
+            amount: string;
+            /** @example RUB */
+            currency: string;
+            /** @enum {string} */
+            direction: "INFLOW" | "OUTFLOW";
+            account: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            /** @description Статьи строк разбивки */
+            categories: string[];
+            splits_count: number;
+            project: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            counterparty: {
+                /** Format: uuid */
+                id: string;
+                /** @description Показываемое имя (displayName ?? name) */
+                name: string;
+            } | null;
+            description: string | null;
+            /**
+             * Format: uuid
+             * @description Операция — нога перевода
+             */
+            transfer_id: string | null;
+            /** @enum {string} */
+            pnl_status: "violated" | "done" | "available" | "unavailable";
+            /** @description null — пункт «Создать на основании» не показывается */
+            create_from: {
+                allowed: boolean;
+                reason: string | null;
+            } | null;
+            ai_suggestion: {
+                /** Format: uuid */
+                id: string;
+                category_name: string;
+                confidence_percent: number;
+                needs_review: boolean;
+            } | null;
+            /** @description Статья проставлена ИИ автоматически, % */
+            ai_auto_applied_confidence: number | null;
+        };
+        CashTransactionListResponse: {
+            items: components["schemas"]["CashTransactionRowResponse"][];
+            /** @description Число операций по фильтру */
+            total: number;
+            page: number;
+            limit: number;
         };
         SpaCsrfResponse: {
             tokens: {
@@ -677,6 +795,63 @@ export interface operations {
             };
             /** @description Нет сессии */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_transaction_list: {
+        parameters: {
+            query?: {
+                dateFrom?: string | null;
+                dateTo?: string | null;
+                accountId?: string | null;
+                categoryId?: string | null;
+                includeChildren?: boolean | null;
+                counterpartyId?: string | null;
+                direction?: "INFLOW" | "OUTFLOW" | "" | null;
+                currency?: "RUB" | "USD" | "EUR" | "KZT" | "" | null;
+                amountMin?: string | null;
+                amountMax?: string | null;
+                q?: string | null;
+                projectIds?: string | null;
+                centerIds?: string | null;
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница операций */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashTransactionListResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные фильтры: {error: {code: validation_failed, message, fields}} */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
