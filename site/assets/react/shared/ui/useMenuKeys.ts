@@ -17,6 +17,11 @@ export function useMenuKeys(open: boolean, rootRef: RefObject<HTMLElement>, onKe
             if (!KEYS.includes(event.key) || !(rootRef.current?.contains(event.target as Node) ?? false)) {
                 return;
             }
+            // Поле-combobox (дерево статей) само ведёт курсор стрелками; Bootstrap стрелки из полей
+            // ввода не трогает — отдаём их полю. Esc по-прежнему закрывает окно.
+            if (event.key !== 'Escape' && event.target instanceof HTMLInputElement && event.target.getAttribute('role') === 'combobox') {
+                return;
+            }
             event.stopPropagation();
             onKey(event);
         };

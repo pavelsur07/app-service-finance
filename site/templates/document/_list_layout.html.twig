@@ -204,10 +204,12 @@
             {# Статья — дерево с поиском, как в формах (docs/design-system/components/dds-tree-picker), вид «пилюля».
                Группа — «включая вложенные» (includeChildren=1); старая ссылка без флажка — точное совпадение:
                операции заводятся и на родительские статьи. Выбор отправляет форму (data-autosubmit). #}
-            <form method="get" action="{{ path(route) }}" data-autosubmit>
+            {# autocomplete="off": «Назад» не восстанавливает select без скрытого includeChildren. #}
+            <form method="get" action="{{ path(route) }}" data-autosubmit autocomplete="off">
+                <label class="visually-hidden" for="doc-filter-category">Статья ОПиУ</label>
                 {{ ui.hidden(baseQuery|filter((v, k) => k not in ['category', 'includeChildren'])) }}
                 {% set categorySelect %}
-                    <select name="category" class="form-select dds-picker__native" aria-label="Статья ОПиУ">
+                    <select id="doc-filter-category" name="category" class="form-select dds-picker__native">
                         <option value="">Все статьи</option>
                         {% for c in categories %}
                             <option value="{{ c.id }}"{% if filters.categoryId == c.id %} selected{% endif %}>{{ c.name }}</option>

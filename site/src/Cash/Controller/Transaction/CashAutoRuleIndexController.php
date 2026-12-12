@@ -67,7 +67,7 @@ final class CashAutoRuleIndexController extends AbstractController
         if ([] !== $filterCategories && '1' === $request->query->get('includeChildren')) {
             for ($i = 0; $i < \count($filterCategories); ++$i) {
                 foreach ($categories as $category) {
-                    if ($category->getParent() === $filterCategories[$i]) {
+                    if ($category->getParent() === $filterCategories[$i] && !\in_array($category, $filterCategories, true)) {
                         $filterCategories[] = $category;
                     }
                 }

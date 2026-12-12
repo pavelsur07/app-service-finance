@@ -203,7 +203,7 @@
             <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Закрыть"></button>
         </div>
         <div class="offcanvas-body">
-            <form method="get" class="d-flex flex-column gap-4">
+            <form method="get" class="d-flex flex-column gap-4" autocomplete="off">
                 {% if filters.q != '' %}
                     <input type="hidden" name="q" value="{{ filters.q }}">
                 {% endif %}

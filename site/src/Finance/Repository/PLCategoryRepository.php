@@ -111,7 +111,7 @@ class PLCategoryRepository extends ServiceEntityRepository
         $ids = $this->getEntityManager()->getConnection()->fetchFirstColumn(
             'WITH RECURSIVE subtree AS (
                 SELECT id FROM pl_categories WHERE id = :id AND company_id = :company
-                UNION ALL
+                UNION
                 SELECT c.id FROM pl_categories c JOIN subtree s ON c.parent_id = s.id WHERE c.company_id = :company
             ) SELECT id FROM subtree',
             ['id' => $categoryId, 'company' => $companyId],
