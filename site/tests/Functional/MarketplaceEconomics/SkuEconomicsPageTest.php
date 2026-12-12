@@ -241,9 +241,9 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         $crawler = $client->request('GET', self::URL, ['from' => '2026-11-10', 'to' => '2026-11-18', 'q' => 'SKU-991', 'page' => '1']);
         self::assertResponseIsSuccessful();
         self::assertSelectorNotExists('.vf-seg[aria-label="Период"] a.active');
-        // Период и фильтры — одна строка фильтров карточки, без соседних .card-body (Tabler делит их border-top).
-        self::assertSelectorNotExists('.card-body + .card-body');
+        // Период и фильтры — одна строка фильтров карточки, не .card-body: соседние .card-body Tabler делит border-top.
         self::assertSelectorExists('.card > .vf-card-bar[data-economics-filters]');
+        self::assertSelectorNotExists('[data-economics-filters] ~ .card-body');
         self::assertSelectorTextContains('.vf-ops-range.active', '10.11.2026 — 18.11.2026');
         self::assertSelectorExists('.vf-period-pop form input[type="date"][name="from"][value="2026-11-10"]');
         self::assertSelectorExists('.vf-period-pop form input[type="date"][name="to"][value="2026-11-18"]');

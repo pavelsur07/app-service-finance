@@ -51,7 +51,7 @@
     current_to: to,
     class: 'vf-seg',
 } only %}{% endset %}
-{% set rangeLabel = bar.day(from) ~ ' — ' ~ bar.day(to) %}
+{% set rangeLabel %}{{ bar.day(from) }} — {{ bar.day(to) }}{% endset %}
 
 <div class="vf-card-bar d-print-none" data-economics-filters>
     <div class="vf-card-bar__row">
@@ -72,8 +72,9 @@
         {% endif %}
     </div>
 
-    {# Период — пресеты DS и одно окно «Дата с / по», как в «Операциях ДДС». Свой ряд: шесть пресетов,
-       поиск и диапазон в один ряд не помещаются уже на 1440 — ряды заданы явно, а не переносом. #}
+    {# Период — пресеты DS и одно окно «Дата с / по», как в «Операциях ДДС». Свой ряд: рядом с поиском
+       шесть пресетов и диапазон не помещаются уже на 1440 (диапазон уезжал отдельной строкой), а сегмент
+       вида и переключатель не помещаются рядом с пилюлями — ряды заданы явно, а не переносом. #}
     <div class="vf-card-bar__row">
         {{ presetsHtml }}
         <div class="dropdown">
@@ -111,7 +112,9 @@
     </div>
 
     <div class="vf-card-bar__row">
-        <span class="vf-caps-label">Фильтры</span>
+        {% if channels|length > 1 or connections|length > 1 or allCategories is not empty or allTags is not empty %}
+            <span class="vf-caps-label">Фильтры</span>
+        {% endif %}
 
         {% if channels|length > 1 %}
             <div class="dropdown" data-economics-filter="channel">
@@ -209,8 +212,9 @@
 
         <div class="vf-card-bar__spacer"></div>
 
-        {# Разнесение применяется сразу (data-autosubmit); скрытое alloc=0 перед флажком — значение выключенного переключателя. #}
-        <form method="get" action="{{ path(route) }}" data-autosubmit>
+        {# Разнесение применяется сразу (data-autosubmit); скрытое alloc=0 перед флажком — значение выключенного
+           переключателя. autocomplete="off": «Назад» не восстанавливает флажок в состоянии, которого у отчёта нет. #}
+        <form method="get" action="{{ path(route) }}" data-autosubmit autocomplete="off">
             {{ ui.hidden(base|filter((v, k) => k != 'alloc')) }}
             <input type="hidden" name="alloc" value="0">
             <label class="form-check form-switch">
@@ -223,17 +227,20 @@
 </div>
 
 {% set chips = [] %}
-{% if search %}{% set chips = chips|merge([{label: 'Поиск: ' ~ searchName, drop: ['q']}]) %}{% endif %}
+{% if search != '' %}{% set chips = chips|merge([{label: 'Поиск: ' ~ searchName, drop: ['q']}]) %}{% endif %}
 {% if channel %}{% set chips = chips|merge([{label: 'Канал: ' ~ channelName, drop: ['channel']}]) %}{% endif %}
 {% if connection %}{% set chips = chips|merge([{label: 'Кабинет: ' ~ connectionName, drop: ['connection']}]) %}{% endif %}
 {% if categoryLabel %}{% set chips = chips|merge([{label: categoryLabel, drop: ['category']}]) %}{% endif %}
 {% if tagsLabel %}{% set chips = chips|merge([{label: tagsLabel, drop: tagKeys}]) %}{% endif %}
 {% if chips is not empty %}
+    {# «Сбросить всё» снимает ровно показанное чипсами: параметры другой вкладки (категории на «Динамике») остаются. #}
+    {% set applied = [] %}
+    {% for chip in chips %}{% set applied = applied|merge(chip.drop) %}{% endfor %}
     <div class="vf-applied d-print-none" data-economics-applied>
         <span class="vf-caps-label">Применено</span>
         {% for chip in chips %}
             <span class="vf-chip">{{ chip.label }}<a href="{{ path(route, base|filter((v, k) => k not in chip.drop)) }}" aria-label="Снять фильтр «{{ chip.label }}»"><i class="ti ti-x" aria-hidden="true"></i></a></span>
         {% endfor %}
-        <a href="{{ path(route, base|filter((v, k) => k not in ['q', 'channel', 'connection', 'category']|merge(tagKeys))) }}" class="small fw-medium">Сбросить всё</a>
+        <a href="{{ path(route, base|filter((v, k) => k not in applied)) }}" class="small fw-medium">Сбросить всё</a>
     </div>
 {% endif %}

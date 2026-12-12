@@ -123,6 +123,8 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
 
         $crawler = $client->request('GET', self::URL, self::PERIOD + ['category' => 'none']);
         self::assertSame('500,00', $this->totalsRow($crawler, 'Итого по выбранным')['revenue']);
+        self::assertSame('Категория: Без категории', trim($crawler->filter('[data-economics-filter="category"] .vf-ops-pill.active')->text()));
+        self::assertSame(['none'], $crawler->filter('[data-economics-filter="category"] input[name="category[]"][checked]')->extract(['value']));
 
         $client->request('GET', self::URL, self::PERIOD + ['category' => ['not-a-uuid']]);
         self::assertResponseStatusCodeSame(422);
@@ -186,10 +188,15 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
 
         // Группировка и разнесение — вид отчёта, а не фильтр: в «Применено» их нет, «Сбросить всё» их сохраняет.
         self::assertSame('По категориям', trim($bar->filter('.vf-seg[aria-label="Группировка"] a.active')->text()));
-        self::assertCount(1, $bar->filter('input[type="checkbox"][role="switch"][name="alloc"][value="1"]:not([checked])'));
+        // Выключенный переключатель отправляет alloc=0 скрытым полем перед флажком и несёт остальные фильтры.
+        $alloc = $bar->filter('form[data-autosubmit]');
+        self::assertCount(1, $alloc->filter('input[type="hidden"][name="alloc"][value="0"] + label input[type="checkbox"][role="switch"][name="alloc"][value="1"]:not([checked])'));
+        self::assertCount(1, $alloc->filter('input[type="hidden"][name="q"][value="OZ"]'));
+        self::assertCount(0, $alloc->filter('input[type="hidden"][name="page"]'));
         $applied = $crawler->filter('[data-economics-applied]');
         self::assertSame(['Поиск: OZ', 'Канал: Ozon', 'Категория: Платья', 'Теги: все 2'], $applied->filter('.vf-chip')->each(fn (Crawler $c): string => $this->text($c)));
         self::assertEquals(array_diff_key($params, ['q' => true, 'page' => true]), $this->query($applied->filter('.vf-chip a')->first()));
+        self::assertEquals(array_diff_key($params, ['tags' => true, 'tags_mode' => true, 'page' => true]), $this->query($applied->filter('.vf-chip a')->last()));
         self::assertEquals(self::PERIOD + ['group' => 'category', 'alloc' => '0', 'sort' => 'revenue'], $this->query($applied->filter('a:contains("Сбросить всё")')));
 
         // Без фильтров: пилюли не подсвечены, строки «Применено» нет, разнесение включено.
@@ -198,6 +205,10 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         self::assertCount(0, $plain->filter('[data-economics-filters] .vf-ops-pill.active'));
         self::assertCount(0, $plain->filter('[data-economics-applied]'));
         self::assertCount(1, $plain->filter('[data-economics-filters] input[role="switch"][name="alloc"][checked]'));
+
+        // Поиск «0» — тоже фильтр.
+        $zero = $client->request('GET', self::URL, self::PERIOD + ['q' => '0']);
+        self::assertSame(['Поиск: 0'], $zero->filter('[data-economics-applied] .vf-chip')->each(fn (Crawler $c): string => $this->text($c)));
     }
 
     public function testXlsxHasCategoryAndTagsAfterChannel(): void

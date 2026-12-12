@@ -15,11 +15,11 @@
         <i class="ti ti-chevron-down" aria-hidden="true"></i>
     </button>
 {% endmacro %}
-{# Список значений (tags[]) — по полю на значение. #}
+{# Список значений (tags[]) — по полю на значение; вложенные массивы из адреса пропускаются. #}
 {% macro hidden(params) %}
     {% for k, v in params %}
         {% if v is iterable %}
-            {% for item in v %}<input type="hidden" name="{{ k }}[]" value="{{ item }}">{% endfor %}
+            {% for item in v|filter(i => i is not iterable) %}<input type="hidden" name="{{ k }}[]" value="{{ item }}">{% endfor %}
         {% else %}
             <input type="hidden" name="{{ k }}" value="{{ v }}">
         {% endif %}
