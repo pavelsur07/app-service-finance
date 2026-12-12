@@ -65,6 +65,15 @@ final class CashflowCategoryTreeType extends AbstractType
 
     public function finishView(FormView $view, FormInterface $form, array $options): void
     {
+        // Сохранённое значение-группа (выбрано до виджета, или у статьи позже появились
+        // дочерние) не блокируется: браузер не отправляет выбранный disabled-вариант, и
+        // поле пришло бы пустым.
+        foreach ($view->vars['choices'] ?? [] as $choice) {
+            if ($choice instanceof ChoiceView && $choice->value === $view->vars['value']) {
+                unset($choice->attr['disabled']);
+            }
+        }
+
         // Вид соседа уже есть, если поле направления добавлено в форму раньше статьи;
         // иначе виджет просто работает без фильтра. Значения option — индексы
         // ChoiceType или value enum'а, поэтому приток/отток ищем по данным.

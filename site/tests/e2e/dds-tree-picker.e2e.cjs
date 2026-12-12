@@ -121,6 +121,10 @@ const server = http.createServer((req, res) => {
     return (pop.bottom <= f.top && pop.top >= 0) || JSON.stringify({ pop, f });
   });
   await t('popover 440px wide, not narrower than the field', async () => (await popRect('p')).width >= 440 || JSON.stringify(await popRect('p')));
+  await p.type('#p .dds-pop__input', 'свар');
+  await t('typing keeps the side (no jump below the field)', async () => { const pop = await popRect('p'); const f = await fieldRect('p'); return pop.bottom <= f.top || JSON.stringify({ pop, f }); });
+  await p.evaluate(() => new Promise((r) => { window.scrollBy(0, 900); requestAnimationFrame(() => requestAnimationFrame(r)); }));
+  await t('field scrolled off screen closes the popover', async () => (await hidden('#p .dds-pop')) || 'still open');
   await p.keyboard.press('Escape');
   await p.evaluate(() => { document.body.style.padding = '24px 24px 1500px'; window.scrollTo(0, 0); });
   await p.click('#p .dds-field__main');
@@ -150,6 +154,10 @@ const server = http.createServer((req, res) => {
   await p.type('#pp .dds-pop__input', 'расх');
   await p.keyboard.press('Enter');
   await t('any-mode: search finds a group, Enter picks it', async () => (await parVal()) === 'a' || await parVal());
+  await p.click('#pp .dds-field__main');
+  await p.type('#pp .dds-pop__input', 'аренд');
+  await p.keyboard.press('Enter');
+  await t('any-mode: search for a nested leaf picks the leaf, not its ancestor', async () => (await parVal()) === 'c' || await parVal());
   await t('any-mode: leaves have no flow tag', async () => { await p.click('#pp .dds-field__main'); return (await p.$$eval('#pp .dds-tree__tag', (ns) => ns.every((n) => n.textContent === ''))) || 'tag shown'; });
   await p.keyboard.press('Escape');
   await t('any-mode: clear returns to root', async () => { await p.click('#pp .dds-field__clear'); return (await parVal()) === '' || await parVal(); });

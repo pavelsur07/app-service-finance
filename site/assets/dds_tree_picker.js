@@ -241,7 +241,7 @@ export class DdsTreePicker {
     });
     this.onReflow = (e) => {
       // Прокрутка самого списка окно не двигает: пересчёт сбросил бы её позицию.
-      if (!e || !(e.target instanceof Node) || !this.pop.contains(e.target)) this.place();
+      if (!e || !(e.target instanceof Node) || !this.pop.contains(e.target)) this.place(true);
     };
     this.onDocDown = (e) => {
       if (this.state.open && !this.root.contains(e.target)) this.close(false);
@@ -293,6 +293,7 @@ export class DdsTreePicker {
     this.input.value = '';
     this.pop.hidden = false;
     this.btn.setAttribute('aria-expanded', 'true');
+    this.side = null;
     this.render();
     window.addEventListener('scroll', this.onReflow, { capture: true, passive: true });
     window.addEventListener('resize', this.onReflow);
@@ -315,18 +316,31 @@ export class DdsTreePicker {
     window.removeEventListener('resize', this.onReflow);
   }
 
-  /** Ставит открытое окно у поля: сторона, высота и ширина — по свободному месту экрана. */
-  place() {
+  /**
+   * Ставит открытое окно у поля: высота и ширина — по свободному месту экрана. Сторона
+   * выбирается при открытии и при прокрутке/ресайзе (`reflow`), а не при каждой перерисовке:
+   * иначе окно перескакивало бы под поле, пока в поиске сокращается список.
+   */
+  place(reflow = false) {
     if (!this.state.open) return;
+    const view = document.documentElement;
+    const anchor = this.field.getBoundingClientRect();
+    // Поле ушло за экран (страницу прокрутили) — окно не висит над чужим содержимым.
+    if (anchor.bottom < 0 || anchor.top > view.clientHeight) {
+      this.close(false);
+      return;
+    }
+    if (reflow) this.side = null;
     const s = this.pop.style;
     s.maxHeight = '';
-    const view = document.documentElement;
     const p = placePopover({
-      anchor: this.field.getBoundingClientRect(),
+      anchor,
       height: this.pop.offsetHeight,
       width: POP_WIDTH,
       viewport: { width: view.clientWidth, height: view.clientHeight },
+      side: this.side || undefined,
     });
+    this.side = p.up ? 'up' : 'down';
     s.top = p.top === null ? 'auto' : `${p.top}px`;
     s.bottom = p.bottom === null ? 'auto' : `${p.bottom}px`;
     s.left = `${p.left}px`;
@@ -351,6 +365,7 @@ export class DdsTreePicker {
     this.valueEl.textContent = cur ? cur.node.name : legacy || this.placeholder;
     this.valueEl.classList.toggle('is-empty', !cur && !legacy);
     this.pathText.textContent = cur ? cur.path : '';
+    this.pathEl.hidden = !(cur && cur.path);
     this.btn.title = cur && cur.path ? `${cur.path} › ${cur.node.name}` : '';
     this.btn.disabled = this.disabled;
     this.field.classList.toggle('is-disabled', this.disabled);
@@ -388,7 +403,9 @@ export class DdsTreePicker {
         const self = this.selectAny && (!q || force || at >= 0);
         if (!sub.count && !self) return;
         const open = q ? true : !this.state.collapsed.has(String(n.id));
-        rows.push({ group: true, node: n, depth, count: sub.count, open, at, pickable: this.selectAny });
+        // В режиме «любой узел» группа выбирается, только если сама подходит под поиск:
+        // иначе Enter по первой строке выбрал бы предка найденной статьи.
+        rows.push({ group: true, node: n, depth, count: sub.count, open, at, pickable: self });
         if (open) rows.push(...sub.rows);
         count += sub.count + (self ? 1 : 0);
       } else {

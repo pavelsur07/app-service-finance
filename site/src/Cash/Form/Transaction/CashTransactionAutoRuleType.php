@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Form\Transaction;
 
+use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
@@ -18,6 +19,7 @@ use Symfony\Component\Form\Extension\Core\Type\IntegerType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
+use Symfony\Component\Validator\Constraints\NotNull;
 
 class CashTransactionAutoRuleType extends AbstractType
 {
@@ -60,10 +62,18 @@ class CashTransactionAutoRuleType extends AbstractType
                     };
                 },
             ])
-            // Без пустого варианта: setCashflowCategory() не принимает null.
+            // Пустой вариант — чтобы новое правило не получало первую статью молча. Пусто —
+            // ошибка формы (NotNull), а не 500: setCashflowCategory() не принимает null.
             ->add('cashflowCategory', CashflowCategoryTreeType::class, [
                 'choices' => $options['categories'],
                 'required' => true,
+                'placeholder' => 'Выберите статью',
+                'constraints' => [new NotNull(message: 'Выберите статью ДДС.')],
+                'setter' => static function (CashTransactionAutoRule $rule, ?CashflowCategory $category): void {
+                    if (null !== $category) {
+                        $rule->setCashflowCategory($category);
+                    }
+                },
                 'direction_field' => 'operationType',
                 'label' => 'Статья ДДС',
                 'picker' => ['empty_note' => ''],

@@ -1,9 +1,10 @@
 {# Поле CashflowCategoryTreeType: обычный select внутри виджета «Статья ДДС». #}
 {% block cashflow_category_tree_widget %}
     {%- set attr = attr|merge({class: (attr.class|default('') ~ ' dds-picker__native')|trim}) -%}
-    {{- include('partials/_dds_tree_picker.html.twig', {
+    {#- picker — только подписи и режим: разметку, дерево и направление он не переопределяет. -#}
+    {{- include('partials/_dds_tree_picker.html.twig', picker|merge({
         select: block('choice_widget'),
         tree: tree,
         direction: direction,
-    }|merge(picker), with_context=false) -}}
+    }), with_context=false) -}}
 {% endblock %}

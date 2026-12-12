@@ -37,4 +37,8 @@ describe('placePopover', () => {
         const p = placePopover({ anchor: anchor(100, 20, 350), height: 100, width: 440, viewport: { width: 390, height: 800 } });
         expect(p).toMatchObject({ left: 8, width: 390 - 16 });
     });
+    it('keeps the given side while the list shrinks (typing in search)', () => {
+        const p = placePopover({ anchor: anchor(400, 100), height: 120, width: 440, viewport, side: 'up' });
+        expect(p).toMatchObject({ up: true, top: null, bottom: 304, maxHeight: 120 });
+    });
 });
