@@ -11,7 +11,6 @@ use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Company\Entity\ProjectDirection;
 use App\Company\Form\Type\CounterpartyPickerType;
 use App\Shared\Form\Type\ProjectDirectionPickerType;
-use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\CollectionType;
@@ -20,6 +19,7 @@ use Symfony\Component\Form\Extension\Core\Type\IntegerType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
+use Symfony\Component\Validator\Constraints\NotNull;
 
 class CashTransactionAutoRuleType extends AbstractType
 {
@@ -62,13 +62,21 @@ class CashTransactionAutoRuleType extends AbstractType
                     };
                 },
             ])
-            ->add('cashflowCategory', EntityType::class, [
-                'class' => CashflowCategory::class,
+            // Пустой вариант — чтобы новое правило не получало первую статью молча. Пусто —
+            // ошибка формы (NotNull), а не 500: setCashflowCategory() не принимает null.
+            ->add('cashflowCategory', CashflowCategoryTreeType::class, [
                 'choices' => $options['categories'],
-                'choice_label' => static function (CashflowCategory $item) {
-                    return str_repeat('—', $item->getLevel() - 1).' '.$item->getName();
+                'required' => true,
+                'placeholder' => 'Выберите статью',
+                'constraints' => [new NotNull(message: 'Выберите статью ДДС.')],
+                'setter' => static function (CashTransactionAutoRule $rule, ?CashflowCategory $category): void {
+                    if (null !== $category) {
+                        $rule->setCashflowCategory($category);
+                    }
                 },
-                'label' => 'Категория движения ДДС',
+                'direction_field' => 'operationType',
+                'label' => 'Статья ДДС',
+                'picker' => ['empty_note' => ''],
             ])
             ->add('projectDirection', ProjectDirectionPickerType::class, [
                 'choices' => $options['projectDirections'],

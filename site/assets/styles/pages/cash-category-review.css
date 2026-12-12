@@ -112,10 +112,6 @@
 
 .vf-review-correct .dds-field__value.is-empty { color: var(--vf-text); }
 
-.vf-review-correct .dds-picker--wide .dds-pop {
-  left: auto;
-  right: 0;
-}
 
 /* Группа: кнопка замены — после выбора статьи. */
 .vf-review-correct:not(.is-picked):has(.dds-picker.is-ready) .vf-review-apply { display: none; }
@@ -169,14 +165,12 @@
   .vf-review-table > tbody > tr > .vf-review-cell-main,
   .vf-review-table > tbody > tr > .vf-review-verdict { padding-top: 0; }
 
-  .vf-review-correct .dds-picker--wide .dds-pop { left: 0; right: auto; }
 }
 
 @media (max-width: 600px) {
   .vf-review-correct,
   .vf-review-correct .dds-picker { width: 100%; }
 
-  .vf-review-correct .dds-picker--wide .dds-pop { right: 0; }
 }
 
 /* Полоса сводки: период и порог слева, прогресс и закрытие справа. */

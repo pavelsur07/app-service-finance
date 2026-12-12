@@ -48,7 +48,16 @@ final class CashflowCategoryControllerTest extends WebTestCaseBase
             $crawler->filter('#cashflow-category-new-form')->attr('data-controller'),
         );
         $parentOptions = $crawler->filter('select[id$="_parent"] option');
-        self::assertSame('— Корневая категория —', trim($parentOptions->first()->text()));
+        self::assertSame('Корневая статья', trim($parentOptions->first()->text()));
+        // «Родитель» — общий виджет-дерево в режиме «любой узел»: группы не блокируются.
+        $picker = $crawler->filterXPath('//div[@data-dds-picker][.//select[@name="cashflow_category[parent]"]]');
+        self::assertSame('any', $picker->attr('data-pick'));
+        self::assertSame('Корневая статья', $picker->attr('data-placeholder'));
+        self::assertCount(0, $picker->filter('option[disabled]'));
+        self::assertEqualsCanonicalizing(
+            [$operating->getId(), $regular->getId()],
+            array_column(json_decode((string) $picker->attr('data-tree'), true, flags: \JSON_THROW_ON_ERROR), 'id'),
+        );
         self::assertEqualsCanonicalizing(
             [$operating->getId(), $regular->getId()],
             $parentOptions->slice(1)->each(static fn ($option): ?string => $option->attr('value')),
@@ -123,6 +132,10 @@ final class CashflowCategoryControllerTest extends WebTestCaseBase
         self::assertNotContains($category->getId(), $parentValues);
         self::assertNotContains($descendant->getId(), $parentValues);
         self::assertNotContains($technical->getId(), $parentValues);
+        self::assertSame(
+            [['id' => $parent->getId(), 'name' => 'Инвестиции', 'flow' => 'both']],
+            json_decode((string) $crawler->filterXPath('//div[@data-dds-picker][.//select[@name="cashflow_category[parent]"]]')->attr('data-tree'), true, flags: \JSON_THROW_ON_ERROR),
+        );
 
         $form = $crawler->filter('#cashflow-category-edit-form')->form();
         $form['cashflow_category[parent]'] = '';

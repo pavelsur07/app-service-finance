@@ -19,17 +19,17 @@
                 </div>
             </div>
             <div class="row">
-                <div class="col-md-3">
-                    {{ form_row(form.cashflowCategory) }}
+                <div class="col-md-6">
+                    {{ form_row(form.cashflowCategory, {row_attr: {class: 'mb-3 vf-field--l'}}) }}
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-6">
+                    {{ form_row(form.counterparty) }}
+                </div>
+                <div class="col-md-6">
                     {{ form_row(form.projectDirection) }}
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-6">
                     {{ form_row(form.responsibilityCenterId) }}
-                </div>
-                <div class="col-md-3">
-                    {{ form_row(form.counterparty) }}
                 </div>
             </div>
             <fieldset

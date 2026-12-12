@@ -106,6 +106,61 @@ const server = http.createServer((req, res) => {
   await t('names are text, not HTML', async () => (await p.evaluate(() => window.__xss === undefined && !document.querySelector('.dds-tree script'))) || 'html injected');
   await p.keyboard.press('Escape');
   await t('clear button empties value', async () => { await p.click('.dds-field__clear'); return (await val()) === '' && (await text('.dds-field__value')) === 'Не распределено' || await val(); });
+  await t('full path in tooltip', async () => { await p.select('#dir', '1'); await p.select('#cat', '5');
+    return (await p.$eval('.dds-field__main', (b) => b.title)) === 'Выбытие › Заработная плата › Производство › Цех №1 › Сварщики' || 'bad title'; });
+  await t('path truncated from the start', async () => (await p.$eval('.dds-field__path', (n) => getComputedStyle(n).direction)) === 'rtl' || 'ltr');
+
+  // Положение окна: fixed от поля, по свободному месту экрана.
+  const popRect = (id) => p.$eval(`#${id} .dds-pop`, (n) => { const r = n.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width }; });
+  const fieldRect = (id) => p.$eval(`#${id} .dds-field`, (n) => { const r = n.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
+  await p.setViewport({ width: 1440, height: 700 });
+  await p.evaluate(() => { document.body.style.padding = '800px 24px 1500px'; const r = document.querySelector('#p .dds-field').getBoundingClientRect(); window.scrollTo(0, window.scrollY + r.bottom - (innerHeight - 40)); });
+  await p.click('#p .dds-field__main');
+  await t('near the bottom opens up and fits the screen', async () => {
+    const pop = await popRect('p'); const f = await fieldRect('p');
+    return (pop.bottom <= f.top && pop.top >= 0) || JSON.stringify({ pop, f });
+  });
+  await t('popover 440px wide, not narrower than the field', async () => (await popRect('p')).width >= 440 || JSON.stringify(await popRect('p')));
+  await p.type('#p .dds-pop__input', 'свар');
+  await t('typing keeps the side (no jump below the field)', async () => { const pop = await popRect('p'); const f = await fieldRect('p'); return pop.bottom <= f.top || JSON.stringify({ pop, f }); });
+  await p.evaluate(() => new Promise((r) => { window.scrollBy(0, 900); requestAnimationFrame(() => requestAnimationFrame(r)); }));
+  await t('field scrolled off screen closes the popover', async () => (await hidden('#p .dds-pop')) || 'still open');
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => { document.body.style.padding = '24px 24px 1500px'; window.scrollTo(0, 0); });
+  await p.click('#p .dds-field__main');
+  await t('with room below opens down', async () => (await popRect('p')).top >= (await fieldRect('p')).bottom || 'opened up');
+  await p.keyboard.press('Escape');
+  await p.setViewport({ width: 390, height: 700 });
+  await p.click('#p .dds-field__main');
+  await t('narrow screen: inside the viewport with margins', async () => {
+    const r = await popRect('p'); const vw = await p.evaluate(() => document.documentElement.clientWidth);
+    return (r.left >= 8 && r.right <= vw - 8) || JSON.stringify({ r, vw });
+  });
+  await p.keyboard.press('Escape');
+  await p.setViewport({ width: 700, height: 800 });
+
+  // Режим «любой узел» (поле «Родитель»): группа выбирается строкой, раскрывается шевроном.
+  const parVal = () => p.$eval('#par', (n) => n.value);
+  await t('any-mode: empty value shows placeholder', async () => (await p.$eval('#pp .dds-field__value', (n) => n.textContent)) === 'Корневая статья' || 'bad placeholder');
+  await p.click('#pp .dds-field__main');
+  await t('any-mode: chevron collapses, does not select', async () => {
+    await p.click('#pp .dds-tree__group[data-d="0"] .dds-tree__toggle');
+    return ((await parVal()) === '' && (await p.$eval('#pp .dds-tree__group[data-d="0"]', (n) => n.getAttribute('aria-expanded'))) === 'false') || 'bad';
+  });
+  await p.click('#pp .dds-tree__group[data-d="0"] .dds-tree__toggle');
+  await t('any-mode: group row selects the group', async () => { await p.click('#pp .dds-tree__group[data-d="1"] .dds-tree__name'); return (await parVal()) === 'b' || await parVal(); });
+  await t('any-mode: field shows group with path', async () => (await p.$eval('#pp .dds-field__value', (n) => n.textContent)) === 'Офис' && (await p.$eval('#pp .dds-field__path', (n) => n.textContent)) === 'Расходы' || 'bad label');
+  await p.click('#pp .dds-field__main');
+  await p.type('#pp .dds-pop__input', 'расх');
+  await p.keyboard.press('Enter');
+  await t('any-mode: search finds a group, Enter picks it', async () => (await parVal()) === 'a' || await parVal());
+  await p.click('#pp .dds-field__main');
+  await p.type('#pp .dds-pop__input', 'аренд');
+  await p.keyboard.press('Enter');
+  await t('any-mode: search for a nested leaf picks the leaf, not its ancestor', async () => (await parVal()) === 'c' || await parVal());
+  await t('any-mode: leaves have no flow tag', async () => { await p.click('#pp .dds-field__main'); return (await p.$$eval('#pp .dds-tree__tag', (ns) => ns.every((n) => n.textContent === ''))) || 'tag shown'; });
+  await p.keyboard.press('Escape');
+  await t('any-mode: clear returns to root', async () => { await p.click('#pp .dds-field__clear'); return (await parVal()) === '' || await parVal(); });
   await t('no console errors', async () => errs.length === 0 || errs.join('|'));
 
   await browser.close();

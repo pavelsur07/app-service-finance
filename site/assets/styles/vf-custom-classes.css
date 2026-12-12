@@ -2364,6 +2364,10 @@
 .u-max-w-420 { max-width: 420px; }
 .u-min-w-280 { min-width: 280px; }
 .u-min-w-16r { min-width: 16rem; }
+
+/* Ширина поля формы по раскладке, а не по колонке сетки (docs/design-system/components/dds-tree-picker/README.md, «Ширина»):
+   L — выбор статьи ДДС, путь «Группа › Статья» помещается. На узком экране — вся ширина колонки. */
+.vf-field--l { max-width: 480px; }
 .vf-spinner-xs { width: .7rem; height: .7rem; }   /* spinner-border-sm ещё меньше (кнопка «Проверить» в подключениях) */
 
 /* Раскрывающийся блок-карточка (details.vf-disclosure > summary.vf-disclosure__summary): шеврон, сводка,

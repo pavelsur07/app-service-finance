@@ -7063,12 +7063,6 @@ parameters:
 			path: tests/Functional/Cash/Controller/CashTransactionSplitsControllerTest.php
 
 		-
-			message: '#^Parameter \#1 \$user of method Symfony\\Bundle\\FrameworkBundle\\KernelBrowser\:\:loginUser\(\) expects Symfony\\Component\\Security\\Core\\User\\UserInterface, object given\.$#'
-			identifier: argument.type
-			count: 5
-			path: tests/Functional/Cash/Controller/CashTransactionSplitsControllerTest.php
-
-		-
 			message: '#^Symfony\\Component\\DomCrawler\\Form does not accept string\|null\.$#'
 			identifier: offsetAssign.valueType
 			count: 2

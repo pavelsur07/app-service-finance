@@ -8,7 +8,6 @@ use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Enum\Transaction\CashflowCategoryStatus;
 use App\Cash\Enum\Transaction\CashflowFlowKind;
 use App\Finance\Entity\PLCategory;
-use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
@@ -85,15 +84,12 @@ class CashflowCategoryType extends AbstractType
         // Статью базового дерева (с кодом консолидации) не переносят: сущность это запрещает.
         if (!$options['protected_system_fields'] && !$options['lock_parent']) {
             $builder
-                ->add('parent', EntityType::class, [
-                    'class' => CashflowCategory::class,
+                // Виджет-дерево в режиме «любой узел»: родителем может стать и группа, и лист.
+                ->add('parent', CashflowCategoryTreeType::class, [
                     'choices' => $options['parents'],
-                    'choice_label' => static function (CashflowCategory $item) {
-                        return str_repeat('—', $item->getLevel() - 1).' '.$item->getName();
-                    },
-                    'required' => false,
-                    'placeholder' => '— Корневая категория —',
+                    'placeholder' => 'Корневая статья',
                     'label' => 'Родитель',
+                    'picker' => ['pick' => 'any', 'placeholder' => 'Корневая статья', 'empty_note' => '', 'flow_labels' => ['in' => '', 'out' => '']],
                     'attr' => [
                         'data-cashflow-category-flow-kind-target' => 'parent',
                         'data-action' => 'change->cashflow-category-flow-kind#toggle',

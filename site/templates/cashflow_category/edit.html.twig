@@ -60,7 +60,7 @@
                                 </div>
                                 <div class="col-md-6">
                                     {% if form.children.parent is defined %}
-                                        {{ form_row(form.parent) }}
+                                        {{ form_row(form.parent, {row_attr: {class: 'mb-3 vf-field--l'}}) }}
                                     {% else %}
                                         <label class="form-label">Родитель</label>
                                         <input type="text" class="form-control" value="{{ article.parent ? article.parent.name : '— Нет (корневая категория) —' }}" disabled>
