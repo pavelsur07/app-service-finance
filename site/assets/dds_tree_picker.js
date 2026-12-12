@@ -27,10 +27,17 @@
  * `data-pick="any"` — выбирается любой узел, не только лист (поле «Родитель»):
  * группа раскрывается шевроном, щелчок по строке выбирает её.
  *
+ * Фильтры: `data-all-label` — первая строка «Все статьи» (пустое значение);
+ * `[data-dds-children]` внутри корня — скрытое поле «включая вложенные»: '1', когда выбрана
+ * группа (иначе пустое и disabled — в адрес не попадает); `data-variant="pill"` — поле в виде
+ * пилюли фильтра, `data-value-prefix` — подпись перед значением («Статья: »).
+ * Строки дерева — общая логика с React-версией: dds_tree_rows.js.
+ *
  * Окно — position: fixed от поля (не обрезается таблицей с прокруткой): вниз, если
  * помещается, иначе туда, где места больше; ширина 440 px, не уже поля и не шире экрана.
  */
 import { placePopover } from './placement.js';
+import { groupIds, indexTree, treeRows } from './dds_tree_rows.js';
 
 const POP_WIDTH = 440;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -91,29 +98,23 @@ export class DdsTreePicker {
     this.flowLabels = { ...FLOW_LABEL, ...JSON.parse(root.dataset.flowLabels || '{}') };
     this.pathBelow = root.hasAttribute('data-path-below');
     this.selectAny = root.dataset.pick === 'any';
+    this.allLabel = root.dataset.allLabel || '';
+    this.pill = root.dataset.variant === 'pill';
+    this.valuePrefix = root.dataset.valuePrefix || '';
+    this.childrenInput = root.querySelector('[data-dds-children]');
     this.dirSelector = root.dataset.directionSource || '';
     this.inValue = root.dataset.dirInValue ?? 'in';
     this.outValue = root.dataset.dirOutValue ?? 'out';
     uidSeq += 1;
     this.uid = `ddsp-${uidSeq}`;
     this.state = { open: false, q: '', cursor: -1, showAll: false, collapsed: new Set(), note: '' };
-    this.byId = new Map();
-    this.index(this.tree, []);
+    this.byId = indexTree(this.tree, this.selectAny);
     this.buildDom();
     this.bind();
     this.syncField();
   }
 
   /* ---------- данные ---------- */
-  index(nodes, trail) {
-    nodes.forEach((n) => {
-      if (n.children) {
-        if (this.selectAny) this.byId.set(String(n.id), { node: n, path: trail.join(' › ') });
-        this.index(n.children, trail.concat(n.name));
-      } else this.byId.set(String(n.id), { node: n, path: trail.join(' › ') });
-    });
-  }
-
   get direction() {
     if (!this.dirSelector) return '';
     let v = '';
@@ -166,7 +167,7 @@ export class DdsTreePicker {
         'aria-labelledby': labelId ? `${labelId} ${this.uid}-value` : null,
       },
       this.valueEl,
-      this.pathBelow ? '' : this.pathEl,
+      this.pathBelow || this.pill ? '' : this.pathEl,
       icon('M6 9l6 6 6-6', 14, 'dds-field__chev'),
     );
     this.valueEl.id = `${this.uid}-value`;
@@ -194,7 +195,7 @@ export class DdsTreePicker {
     this.dirToggle = el('button', { type: 'button', class: 'dds-link' });
     this.expandBtn = el('button', { type: 'button', class: 'dds-link' }, 'Развернуть всё');
     this.collapseBtn = el('button', { type: 'button', class: 'dds-link' }, 'Свернуть всё');
-    const hasGroups = this.collectGroups(this.tree).length > 0;
+    const hasGroups = groupIds(this.tree).length > 0;
     this.meta = el(
       'div',
       { class: 'dds-pop__meta', hidden: !hasGroups && !this.dirSelector },
@@ -236,7 +237,7 @@ export class DdsTreePicker {
       this.render();
     });
     this.collapseBtn.addEventListener('click', () => {
-      this.collectGroups(this.tree).forEach((id) => this.state.collapsed.add(id));
+      groupIds(this.tree).forEach((id) => this.state.collapsed.add(id));
       this.render();
     });
     this.onReflow = (e) => {
@@ -271,16 +272,6 @@ export class DdsTreePicker {
     this.unlisten();
     document.removeEventListener('mousedown', this.onDocDown);
     if (this.onDir) document.querySelectorAll(this.dirSelector).forEach((n) => n.removeEventListener('change', this.onDir));
-  }
-
-  collectGroups(nodes, acc = []) {
-    nodes.forEach((n) => {
-      if (n.children) {
-        acc.push(String(n.id));
-        this.collectGroups(n.children, acc);
-      }
-    });
-    return acc;
   }
 
   openPop() {
@@ -352,6 +343,11 @@ export class DdsTreePicker {
   setValue(id, fire) {
     if (!this.select) return;
     this.select.value = id;
+    if (this.childrenInput) {
+      const group = !!this.byId.get(String(id))?.node.children;
+      this.childrenInput.value = group ? '1' : '';
+      this.childrenInput.disabled = !group;
+    }
     this.state.note = '';
     this.syncField();
     if (fire) this.select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -362,7 +358,8 @@ export class DdsTreePicker {
     // Сохранённое значение вне листьев дерева (группа, статья другой структуры) не
     // прячется за плейсхолдером: показываем текст варианта select'а как есть.
     const legacy = !cur && this.value !== '' ? this.select?.selectedOptions[0]?.textContent.replace(/^[\s\u00a0—-]+/, '') : '';
-    this.valueEl.textContent = cur ? cur.node.name : legacy || this.placeholder;
+    this.valueEl.textContent = cur ? this.valuePrefix + cur.node.name : legacy || this.placeholder;
+    this.field.classList.toggle('is-active', !!cur);
     this.valueEl.classList.toggle('is-empty', !cur && !legacy);
     this.pathText.textContent = cur ? cur.path : '';
     this.pathEl.hidden = !(cur && cur.path);
@@ -370,7 +367,7 @@ export class DdsTreePicker {
     this.btn.disabled = this.disabled;
     this.field.classList.toggle('is-disabled', this.disabled);
     this.field.classList.toggle('is-invalid', !!this.select?.classList.contains('is-invalid'));
-    this.clearBtn.hidden = !(cur && this.canClear) || this.disabled;
+    this.clearBtn.hidden = !(cur && this.canClear) || this.disabled || this.pill;
     const note = this.state.note || (!cur ? this.emptyNote : '');
     this.noteEl.textContent = note;
     this.noteEl.hidden = !note;
@@ -392,35 +389,11 @@ export class DdsTreePicker {
     if (this.state.open) this.render();
   }
 
-  /* ---------- построение строк ---------- */
-  build(nodes, depth, force, q) {
-    const rows = [];
-    let count = 0;
-    nodes.forEach((n) => {
-      const at = q ? n.name.toLowerCase().indexOf(q) : -1;
-      if (n.children) {
-        const sub = this.build(n.children, depth + 1, force || at >= 0, q);
-        const self = this.selectAny && (!q || force || at >= 0);
-        if (!sub.count && !self) return;
-        const open = q ? true : !this.state.collapsed.has(String(n.id));
-        // В режиме «любой узел» группа выбирается, только если сама подходит под поиск:
-        // иначе Enter по первой строке выбрал бы предка найденной статьи.
-        rows.push({ group: true, node: n, depth, count: sub.count, open, at, pickable: self });
-        if (open) rows.push(...sub.rows);
-        count += sub.count + (self ? 1 : 0);
-      } else {
-        if (!this.flowOk(n)) return;
-        if (q && !force && at < 0) return;
-        count += 1;
-        rows.push({ leaf: true, node: n, depth, at, pickable: true });
-      }
-    });
-    return { rows, count };
-  }
-
   render() {
     const q = this.state.q.trim().toLowerCase();
-    const { rows } = this.build(this.tree, 0, false, q);
+    const rows = treeRows(this.tree, { q, collapsed: this.state.collapsed, pickGroups: this.selectAny, flowOk: (n) => this.flowOk(n) });
+    // «Все статьи» — первая строка без поиска: снимает фильтр.
+    if (this.allLabel && !q) rows.unshift({ group: false, all: true, node: { id: '', name: this.allLabel }, depth: 0, at: -1, pickable: true });
     const d = this.direction;
     this.dirNote.textContent = d ? (this.state.showAll ? 'Показаны все статьи.' : `Статьи для ${d === 'in' ? 'притока' : 'оттока'}.`) : '';
     this.dirToggle.textContent = d ? (this.state.showAll ? 'Только подходящие' : 'Показать все') : '';
@@ -472,6 +445,7 @@ export class DdsTreePicker {
           });
           row = el('div', attrs, chev, name, el('span', { class: 'dds-tree__count' }, String(r.count)), tail);
         } else {
+          if (r.all) attrs.class += ' dds-tree__all';
           row = el('button', { type: 'button', ...attrs }, name, el('span', { class: 'dds-tree__tag' }, !d || this.state.showAll ? this.flowLabels[n.flow] || '' : ''), tail);
         }
         row.addEventListener('click', () => this.pick(n));

@@ -161,6 +161,25 @@ const server = http.createServer((req, res) => {
   await t('any-mode: leaves have no flow tag', async () => { await p.click('#pp .dds-field__main'); return (await p.$$eval('#pp .dds-tree__tag', (ns) => ns.every((n) => n.textContent === ''))) || 'tag shown'; });
   await p.keyboard.press('Escape');
   await t('any-mode: clear returns to root', async () => { await p.click('#pp .dds-field__clear'); return (await parVal()) === '' || await parVal(); });
+
+  // Фильтр списка: пилюля, «Все статьи», группа — со вложенными (скрытое поле includeChildren).
+  const flt = () => p.evaluate(() => {
+    const ch = document.querySelector('#pf [data-dds-children]');
+    return `${document.getElementById('flt').value}|${ch.disabled ? '-' : ch.value}|${document.querySelector('#pf .dds-field__value').textContent}|${document.querySelector('#pf .dds-field').classList.contains('is-active')}`;
+  });
+  await t('filter: empty shows placeholder, children off', async () => (await flt()) === '|-|Статья ДДС|false' || await flt());
+  await p.click('#pf .dds-field__main');
+  await t('filter: first row is «Все статьи», checked', async () => (await p.$eval('#pf .dds-tree__row', (n) => n.classList.contains('dds-tree__all') && n.textContent.includes('Все статьи') && n.getAttribute('aria-selected') === 'true')) || 'bad');
+  await p.click('#pf .dds-tree__group[data-d="1"] .dds-tree__name');
+  await t('filter: group pick sets includeChildren=1 and pill label', async () => (await flt()) === 'b|1|Статья: Офис|true' || await flt());
+  await t('filter: pill has no path and no clear button', async () => (await p.$eval('#pf .dds-field__clear', (n) => n.hidden)) && (await p.$('#pf .dds-field .dds-field__path')) === null || 'shown');
+  await p.click('#pf .dds-field__main');
+  await p.type('#pf .dds-pop__input', 'аренд');
+  await p.keyboard.press('Enter');
+  await t('filter: leaf pick turns children off', async () => (await flt()) === 'c|-|Статья: Аренда|true' || await flt());
+  await p.click('#pf .dds-field__main');
+  await p.click('#pf .dds-tree__all');
+  await t('filter: «Все статьи» resets', async () => (await flt()) === '|-|Статья ДДС|false' || await flt());
   await t('no console errors', async () => errs.length === 0 || errs.join('|'));
 
   await browser.close();
