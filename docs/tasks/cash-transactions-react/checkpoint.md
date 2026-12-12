@@ -15,8 +15,8 @@
 - окружение: свои `asfc-pg`/`asfc-redis` в сети `app-service-finance_default`; PHP — `docker run` образа `app-service-finance-site-php-cli`.
 
 ### Review status
-- internal: Stage 1–4 — open: none; финальное — pending
-- external: pending (handoff)
+- internal: финальное — BLOCKER/IMPORTANT 0 открытых
+- external: Codex 3 раунда — green (fixed without re-run), см. handoff.md
 
 ### Exact next action
-- Финальное внутреннее ревью (свежая сессия), внешнее Codex, `handoff.md`, push + PR.
+- push + PR → Ready → merge → deploy → проверка на проде.
