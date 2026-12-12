@@ -3211,6 +3211,21 @@ dry-run; каждая компания — своя транзакция; ост
 - `DeleteCashflowCategoryAction`: `assertCanDelete()` сущности (системная, есть дочерние — `\DomainException`) → `Infrastructure\Query\CashflowCategoryUsageQuery` → `CashflowCategoryInUseException` с числами (`DTO\CashflowCategoryUsage::summary()`: операции, отдельно удалённые, платежи календаря, правила). FK-отказ при `flush()` (ссылку добавили после проверки) переводится в то же исключение. Коммит — Action, голый `flush()`.
 - `CashflowCategoryUsageQuery($companyId, ?$categoryId)` — один SQL по компании: операция считается один раз, даже если статья у неё и в шапке, и в разбивке; возвращает только используемые статьи. Список и карточка статьи передают результат в диалог удаления (`partials/_confirm_modal`, режим `data-confirm-blocked`): у используемой статьи кнопки удаления нет, есть причина и ссылка на операции.
 
+### Cash: выбор статьи ДДС в формах
+
+- Поле статьи ДДС — `CashflowCategoryTreeType` (`ChoiceType` над статьями, которые передаёт
+  вызывающий в `choices`; дерево — `CashflowCategoryTreeBuilder`). Тема
+  `form/cashflow_category_tree_theme.html.twig` оборачивает `<select>` виджетом
+  `partials/_dds_tree_picker.html.twig`; без JS работает `<select>`.
+- `direction_field` — соседнее поле-enum (`CashDirection`, `CashTransactionAutoRuleOperationType`):
+  значения `INFLOW`/`OUTFLOW` фильтруют дерево, остальные — без фильтра.
+- `picker` — параметры виджета; `pick: any` — выбирается любой узел, группы в `<select>` не
+  блокируются («Родитель» в `CashflowCategoryType`, кандидаты — `CashflowCategoryPage::regularParentChoices`).
+- Строки разбивки (`CashTransactionSplitRowType`, значение — id) оборачиваются виджетом в
+  шаблоне; дерево одно на страницу (`categoryTree` контроллера, `tree_source`).
+- `EntityType` статей ДДС в формах запрещён гейтом `CashflowCategoryFieldGateTest`;
+  исключение — `PaymentPlanType` (платёжный календарь, отложено).
+
 ### Cash: ИИ-подсказки статей ДДС (`cash_category_suggestion`)
 
 Подсказки с решением человека и автоприменение по флагу компании за воротами
@@ -6408,6 +6423,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.298 | 2026-12-12 | Cash: выбор статьи ДДС в формах — только `CashflowCategoryTreeType` (виджет-дерево `_dds_tree_picker`): автоправило (`direction_field: operationType`), «Родитель» справочника (`picker.pick: any`), строки разбивки (дерево `CashflowCategoryTreeBuilder` одно на страницу); опция `picker` — параметры виджета; гейт `CashflowCategoryFieldGateTest` (исключение — `PaymentPlanType`); окно виджета fixed, вверх/вниз по месту (`assets/placement.js`). Спецификация — `docs/design-system/components/dds-tree-picker/README.md` (`docs/tasks/dds-category-picker`) |
 | 2.297 | 2026-12-12 | Cash: «Операции ДДС» — React-остров `cash-transactions` без перезагрузок; JSON API `/api/cash/transactions*` и `/api/cash/ai-suggestions/*`, CSRF `cash_api`; HTML-маршруты массового удаления, автоправила, «Создать на основании» и подсказок ИИ удалены (`docs/tasks/cash-transactions-react`) |
 | 2.296 | 2026-12-12 | Marketplace: ночные `ozon-financial-reports:sync` и `ozon-listing-catalog:sync` не ставят задачи подключениям Ozon с `authStatus = FAILED` (`ActiveOzonConnectionsQuery::executeSyncable()`) — отказ ключа больше не копится в failed-очереди по 3 сообщения за ночь |
 | 2.295 | 2026-12-12 | MarketplaceOzon: гейт сверки отчёта по заказам с оплатой за заказ не проверяет дни моложе D−2 — начисление приходит на D+2, вчерашний день давал ложный `error` каждое утро |
