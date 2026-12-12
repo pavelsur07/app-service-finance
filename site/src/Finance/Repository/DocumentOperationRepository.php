@@ -8,6 +8,7 @@ use App\Finance\Application\Service\DocumentPlContribution;
 use App\Finance\DTO\DocumentListDTO;
 use App\Finance\DTO\DocumentListTotalsDTO;
 use App\Finance\Entity\DocumentOperation;
+use App\Finance\Entity\PLCategory;
 use App\Finance\Enum\DocumentType;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Enum\PlNature;
@@ -231,7 +232,7 @@ class DocumentOperationRepository extends ServiceEntityRepository
         }
 
         if (null !== $dto->categoryId) {
-            $queryBuilder->andWhere('category.id = :categoryId')->setParameter('categoryId', $dto->categoryId);
+            $queryBuilder->andWhere('category.id IN (:categoryIds)')->setParameter('categoryIds', $this->categoryIds($companyId, $dto));
         }
 
         if (null !== $dto->amountFrom) {
@@ -252,5 +253,20 @@ class DocumentOperationRepository extends ServiceEntityRepository
     private static function containsPattern(string $value): string
     {
         return '%'.addcslashes(mb_strtolower($value), '%_\\').'%';
+    }
+
+    /**
+     * Статьи фильтра: выбранная или, с «включая вложенные», она и потомки — только своей компании.
+     *
+     * @return list<string>
+     */
+    private function categoryIds(string $companyId, DocumentListDTO $dto): array
+    {
+        $id = (string) $dto->categoryId;
+        if (!$dto->includeChildren) {
+            return [$id];
+        }
+
+        return $this->getEntityManager()->getRepository(PLCategory::class)->findSubtreeIds($companyId, $id) ?: [$id];
     }
 }

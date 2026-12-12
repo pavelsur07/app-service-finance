@@ -9,6 +9,7 @@ use App\Finance\DTO\DocumentListDTO;
 use App\Finance\DTO\DocumentListTotalsDTO;
 use App\Finance\Entity\Document;
 use App\Finance\Entity\DocumentOperation;
+use App\Finance\Entity\PLCategory;
 use App\Finance\Enum\DocumentType;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Enum\PlNature;
@@ -214,8 +215,8 @@ class DocumentRepository extends ServiceEntityRepository
             $queryBuilder->setParameter('direction', $dto->direction)->setParameter('directionNone', PLFlow::NONE);
         }
         if (null !== $dto->categoryId) {
-            $operationConditions[] = 'fCategory.id = :categoryId';
-            $queryBuilder->setParameter('categoryId', $dto->categoryId);
+            $operationConditions[] = 'fCategory.id IN (:categoryIds)';
+            $queryBuilder->setParameter('categoryIds', $this->categoryIds($companyId, $dto));
         }
         if (null !== $dto->amountFrom) {
             $operationConditions[] = 'ABS(fOp.amount) >= :amountFrom';
@@ -343,5 +344,20 @@ class DocumentRepository extends ServiceEntityRepository
             'responsibilityCenterId' => null !== $row['responsibility_center_id'] ? (string) $row['responsibility_center_id'] : null,
             'operations' => $operations,
         ];
+    }
+
+    /**
+     * Статьи фильтра: выбранная или, с «включая вложенные», она и потомки — только своей компании.
+     *
+     * @return list<string>
+     */
+    private function categoryIds(string $companyId, DocumentListDTO $dto): array
+    {
+        $id = (string) $dto->categoryId;
+        if (!$dto->includeChildren) {
+            return [$id];
+        }
+
+        return $this->getEntityManager()->getRepository(PLCategory::class)->findSubtreeIds($companyId, $id) ?: [$id];
     }
 }

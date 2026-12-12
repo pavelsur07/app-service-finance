@@ -38,6 +38,8 @@ class DocumentListDTO
     /** Границы модуля суммы операции, десятичная строка с точкой: «1 000,50» → `1000.50`. */
     public readonly ?string $amountFrom;
     public readonly ?string $amountTo;
+    /** Статья вместе со вложенными (выбрана группа в дереве фильтра); без флажка — точное совпадение. */
+    public readonly bool $includeChildren;
 
     public function __construct(
         public readonly Company $company,
@@ -56,7 +58,9 @@ class DocumentListDTO
         ?string $categoryId = null,
         ?string $amountFrom = null,
         ?string $amountTo = null,
+        ?string $includeChildren = null,
     ) {
+        $this->includeChildren = '1' === $includeChildren;
         $this->dateFrom = self::parseDate($dateFrom)?->setTime(0, 0, 0);
         $this->dateTo = self::parseDate($dateTo)?->setTime(23, 59, 59);
         $this->type = DocumentType::tryFrom(self::normalizeText($type) ?? '');
@@ -107,6 +111,7 @@ class DocumentListDTO
             $query->getString('category'),
             $query->getString('amountFrom'),
             $query->getString('amountTo'),
+            $query->getString('includeChildren'),
         );
     }
 

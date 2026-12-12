@@ -111,6 +111,43 @@ final class DocumentOperationIndexViewTest extends WebTestCaseBase
         self::assertCount(1, $documents->filter('tbody[data-document-row]'));
     }
 
+    public function testCategoryPillIsTreePickerAndGroupIncludesChildrenOnRequest(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->prepareCompanyContext();
+        [$income] = $this->persistCategories($company);
+        $group = PLCategoryBuilder::aPLCategory()->withId(Uuid::uuid4()->toString())->forCompany($company)->withName('Доходы группа')->withFlow(PLFlow::INCOME)->build();
+        $this->em()->persist($group);
+        $income->setParent($group);
+        $this->persistDocument($company, 'IN', [[$income, '150.00']]);
+        // Чужая компания: та же структура — её операции не должны попасть ни в одну выборку.
+        [$foreignUser, $foreignCompany] = $this->prepareCompanyContext();
+        [$foreignIncome] = $this->persistCategories($foreignCompany);
+        $foreignIncome->setParent($group);
+        $this->persistDocument($foreignCompany, 'FOREIGN', [[$foreignIncome, '70.00']]);
+        $groupId = (string) $group->getId();
+
+        // Старая ссылка без флажка — точное совпадение: на саму группу операций нет.
+        self::assertCount(0, $this->requestOperations($client, $user, $company, ['category' => $groupId])->filter('tr[data-operation-row]'));
+
+        $crawler = $this->requestOperations($client, $user, $company, ['category' => $groupId, 'includeChildren' => '1']);
+        self::assertCount(1, $crawler->filter('tr[data-operation-row]'));
+        $chips = $crawler->filter('.vf-chip')->each(static fn (Crawler $chip): string => self::normalize($chip->text()));
+        self::assertContains('Статья: Доходы группа и вложенные', $chips);
+        $documentsTab = (string) $crawler->filter('.card-header .nav-link')->eq(0)->attr('href');
+        self::assertStringContainsString('includeChildren=1', $documentsTab);
+        self::assertCount(1, $client->request('GET', $documentsTab)->filter('tbody[data-document-row]'));
+
+        $picker = $crawler->filter('form [data-dds-picker][data-variant="pill"]');
+        self::assertCount(1, $picker);
+        self::assertSame('any', $picker->attr('data-pick'));
+        self::assertSame('Все статьи', $picker->attr('data-all-label'));
+        self::assertSame($groupId, $picker->filter('select[name="category"] option[selected]')->attr('value'));
+        self::assertNull($picker->filter('input[name="includeChildren"]')->attr('disabled'));
+        // Остальные фильтры уходят скрытыми полями той же формы.
+        self::assertCount(0, $picker->closest('form')?->filter('input[type="hidden"][name="category"]') ?? new Crawler());
+    }
+
     public function testNeighbourRoutesStillResolve(): void
     {
         $client = static::createClient();
