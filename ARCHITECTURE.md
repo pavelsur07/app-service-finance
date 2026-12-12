@@ -25,6 +25,8 @@
 | `Telegram` | Telegram-бот, вебхуки | — |
 | `MoySklad` | Интеграция с МойСклад | `string $companyId` ✅ |
 | `OneC` | Подключение 1С: Бухгалтерия предприятия 3.0, приём пакетов счетов | `string $companyId` ✅ |
+| `Api` | Внешние Bearer-ключи API компании и подготовленные права (api-management) | `string $companyId` ✅ |
+| `Settlement` | Ядро взаиморасчётов с контрагентами: основания расчётов, распределения, погашения | `string $companyId` ✅ |
 | `Analytics` | Аналитические запросы и дашборды | — |
 | `MarketplaceAnalytics` | Аналитика маркетплейсов (витрина) | — |
 | `MarketplaceAds` | **Легаси с 13.11.2026.** Рекламные отчёты WB/Ozon: загрузка raw → распределение затрат | `string $companyId` ✅ |
@@ -76,7 +78,7 @@
 | `ListingDailySnapshot` | MarketplaceAnalytics | `string $companyId` ✅ |
 | `AdRawDocument` | MarketplaceAds | `string $companyId` ✅ |
 | `AdDocument` | MarketplaceAds | `string $companyId` ✅ |
-| `AdDocumentLine` | MarketplaceAds | `string $companyId` ✅ |
+| `AdDocumentLine` | MarketplaceAds | своего поля нет — компания через `AdDocument` |
 | `AdLoadJob` | MarketplaceAds | `string $companyId` ✅ |
 | `AdChunkProgress` | MarketplaceAds | через `jobId` (IDOR через AdLoadJob) |
 | `OzonAdPendingReport` | MarketplaceAds | `string $companyId` ✅ |
@@ -108,7 +110,8 @@
 | `CashTransactionSplit` | Cash | `string $companyId` ✅ |
 | `CashTransaction`, `MoneyAccount` и др. | Cash | `Company $company` (legacy) |
 | `Deal`, `ChargeType` | Deals | `Company $company` (legacy) |
-| `PLCategory`, `Document`, `DocumentOperation`, `PLDailyTotal`, `PLMonthlySnapshot` | Finance | `Company $company` (legacy) |
+| `PLCategory`, `Document`, `PLDailyTotal`, `PLMonthlySnapshot` | Finance | `Company $company` (legacy) |
+| `DocumentOperation` | Finance | своего поля нет — компания через `Document` |
 | `ProjectDirection`, `Counterparty`, `ReportApiKey` | Company | `Company $company` (legacy) |
 | `CompanyRole` | Company | `?Company $company` — `NULL` = системный шаблон (общий для всех компаний) |
 
@@ -508,8 +511,6 @@ GET  /api/public/{resource}?token=...  — публичный API
 
 **CI:** job `api-types-check` в `.github/workflows/deploy.yml` проверяет синхронизацию `schema.d.ts` на каждом PR.
 
-**Демо-компонент:** `site/assets/react/marketplace-analytics/SnapshotListDemo.tsx` — референс использования типизированного клиента.
-
 ## Messenger: транспорты и воркеры
 
 Источник — `config/packages/messenger.yaml`, `docker-compose*.yml`.
@@ -534,13 +535,14 @@ GET  /api/public/{resource}?token=...  — публичный API
 - **Транзиентные сбои ingestion не попадают в `failed`.** Когда `RunSyncChunkMessage` исчерпал ретраи на `ConnectorTransientException` (5xx/таймаут внешнего API), `SyncJobFailureSubscriber` переводит job в `FAILED` с причиной и ставит `SentToFailureTransportStamp` — штатный отказ Messenger от failure transport. Повтор такого сообщения был бы no-op (терминальный статус), а работу подхватывает следующий плановый запуск. Остальные исключения (баг, `ObjectStorageException`, `UnrecoverableMessageHandlingException`) по-прежнему уходят в `failed`.
 - **Починка** — решение человека: `messenger:failed:show|retry|remove`; мутации на проде только по отдельному разрешению Владельца (`docs/maintenance/prod-access.md`). Гейт красный, пока сообщение не разобрано, и это намеренно: ему нечего «починить» самому.
 
-## Redis — три назначения
+## Redis — назначения
 
 | Назначение | DSN |
 |---|---|
-| Сессии | `redis://site-redis:6379` (prefix `sess_`, TTL 14 дней) |
-| Messenger | `redis://site-redis:6379/messages` (transport `async`) |
-| Lock | `redis://site-redis:6379?prefix=symfony-locks` |
+| Сессии | `REDIS_DSN` (`redis://site-redis:6379`, prefix `sess_`, TTL 14 дней) |
+| Messenger | свой поток на транспорт: `MESSENGER_TRANSPORT_DSN_SYNC` (`…/messages_sync`), `_PIPELINE` (`…/messages_pipeline`), `_ADS` (`…/messages_ads`), `_WB_FINANCE` (`…/messages_wb_finance`) |
+| Lock | `REDIS_DSN` + `?prefix=symfony-locks` (`config/packages/lock.yaml`) |
+| Кэш-пулы | `REDIS_DSN`: `cache.rate_limiter` (в том числе троттлинг WB finance), `cache.project_direction_import`, `cache.mcp_sessions` (`config/packages/cache.yaml`) |
 
 ## Cron-задачи
 
@@ -612,12 +614,18 @@ GET  /api/public/{resource}?token=...  — публичный API
 | `app:marketplace-wb:translate` | `7-59/15 * * * *` | Перевод дневного отчёта WB из `sf_fact` в канон (все кабинеты); `--relink` — `58 6 * * *` |
 | `app:marketplace-wb:health-check` | `25 9 * * *` | Гейт переводчика WB — как у Ozon, только по включённым компаниям |
 | `app:marketplace-ozon:health-check` | `20 9 * * *` | Гейт переводчика Ozon: код без решения в карантине > 24 ч, непереведённый день, канон ≠ перевод за 45 дней или кабинет отстал больше D−2 — ERROR, exit 1 |
+| `app:marketplace-funnel:translate` | `9-59/15 * * * *` | Воронка продаж (`MarketplaceFunnel`): факты воронки Ozon и WB из `sf_fact` → `mfn_row`, все кабинеты |
+| `app:marketplace-funnel:health-check` | `43 9 * * *` | Гейт воронки: непереведённый день или строки таблицы расходятся с переведённым — ERROR, exit 1 |
+| `app:marketplace-orders:translate` | `11-59/15 * * * *` | Заказы по дню заказа (`MarketplaceOrders`): факты заказов Ozon и отчёта о реализации WB из `sf_fact` → `mord_line` |
+| `app:marketplace-orders:health-check` | `44 9 * * *` | Гейт заказов: непереведённый день, строки расходятся с переведённым или статус Ozon вне словаря — ERROR, exit 1 |
 | `app:service-gateway:coverage:refresh` | `*/10 * * * *` | Витрина покрытия ozon-fetcher из `GET /internal/coverage` (ServiceGateway); недоступен — WARNING, витрина прежняя; нарушение контракта — ERROR |
 | `app:ai-service:import-results` | `*/5 * * * *` | Импорт результатов ai-service курсором с ack (ServiceGateway → потребители, напр. Cash); выключено (нет адреса или токена) — exit 0; недоступен — WARNING; нарушение контракта — ERROR |
 | `app:cash:recover-payment-intake` | `*/5 * * * *` | Повторная отправка `CashTransactionsChanged` после подтверждения MCP-черновиков (сбой отправки после commit); сбой компании — ERROR, exit 1 |
-| `app:cash:ai-categorize --all-enabled` | `25 * * * *` | Компании allowlist ai-service с операциями за 90 дней: автоприменение по флагу компании, затем постановка ИИ-подсказок статей ДДС; сбой компании — ERROR, остальные идут дальше |
+| `app:cash:ai-categorize --all-enabled` | `25 * * * *` | Все подключённые к ИИ компании, в том числе без новых операций (запись в журнале запусков нужна гейту «тишины»): автоприменение по флагу компании, затем постановка ИИ-подсказок статей ДДС; сбой компании — ERROR, остальные идут дальше |
+| `app:ai-service:health-check` | `50 * * * *` | Гейт «тишины» ИИ (`docs/workflow/health-gates.md`): компания без запуска > 3 ч или половина результатов `failed` — ERROR, exit 1 |
 | `app:storage:healthcheck` | `*/5 * * * *` | Синтетическая проверка объектного хранилища (write→read→delete); сбой → `error` → GlitchTip |
 | `app:billing:expiry-reminders` | `0 10 * * *` | Напоминания владельцам об окончании оплаты (7/3/1/0 дней, пробный — 3/0) → `async_sync`; отправленные пропускает, дубль отсекает handler (`billing_expiry_reminders`); сбой постановки — exit 1 + один `error`, повторный запуск безопасен |
+| `app:billing:yookassa-sync` | `*/10 * * * *` | Сверка незавершённых онлайн-оплат с ЮKassa (потерянное уведомление); без ключей выходит сразу |
 | `app:mailer:healthcheck` | `7 * * * *` | Проверка SMTP без отправки письма; сбой → `error` + exit 1 |
 | `app:directories:integrity-check` | `37 7 * * *` | Read-only гейт справочников: соседние статьи ОПиУ, ДДС и Баланса с одинаковым названием; exit 1 + один агрегированный `error`; деревья ОПиУ без кодов шаблона — справочный `info` |
 | `app:messenger:failed-queue-check` | `32 7 * * *` | Read-only гейт очереди `failed`: глубина и возраст; ERROR при возрасте ≥ 12 ч или глубине ≥ 10 |
@@ -737,20 +745,6 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 | 2026-11-13 | MarketplaceAds | `MarketplaceAds` — легаси на тех же условиях, что `Ingestion` и `Marketplace`: только исправления, без которых ломается прод, и удаление. Загрузка и разнесение рекламы переходят в переводчики каналов нового контура (`MarketplaceOzon`, `MarketplaceWb`, `docs/tasks/marketplace-profit-pipeline/DATA.md`); до перехода текущие cron и данные модуля работают без изменений | Разнесение рекламы зависит от канала (Ozon CPC, оплата за заказ, ALL_SKU_PROMO; WB `upd` + `fullstats`) и в новой схеме принадлежит переводчику канала (решение Владельца) |
 | 2026-11-13 | Marketplace, Ingestion | `Ingestion` и `Marketplace` — легаси: только исправления, без которых ломается прод, и удаление. Новых возможностей там нет, данные маркетплейсов для экономики, сверок и ОПиУ идут в новый контур (проектируется, `docs/tasks/marketplace-profit-pipeline`). Исключение — живая зона `Marketplace`: листинги (`MarketplaceListing`, `MarketplaceListingBarcode`, `MarketplaceListingTag`, их фасады) и себестоимость по датам (`MarketplaceInventoryCostPrice`): развиваются как прежде | Аудит 13.11 (`docs/tasks/marketplace-profit-pipeline/AUDIT.md`): оба модуля смешивают загрузку, хранение, классификацию и учёт; `Marketplace` — 555 файлов, 487 записей baseline, 119 из 273 коммитов с августа — исправления и ремонт (решение Владельца) |
 | 2026-10-30 | Cash | Автоприменение ИИ-подсказок — только по флагу компании и при открытых воротах (≥ 100 решений людей по уверенным подсказкам, точность ≥ 0.95); разбивка `auto`, статус `auto_applied`, исправление человеком считается ошибкой и закрывает ворота | Ошибочная статья тихо искажает ДДС и ОПиУ; автоприменение должно опираться на измеренную точность на данных компании и само выключаться при её падении |
-
-## Рефакторинг legacy — приоритеты
-
-**Приоритет 1 (высокий):**
-- `src/Entity/PLCategory` → `Finance/Entity/`
-- `src/Entity/ProjectDirection` → нужный модуль
-- `src/Entity/Counterparty` → `Company/Entity/`
-- `src/Entity/Document`, `DocumentOperation` → `Cash/Entity/`
-- `src/Repository/` → в соответствующие `{Module}/Repository/`
-- `src/Service/` → в `{Module}/Application/` или `{Module}/Domain/Service/`
-
-**Приоритет 2 (средний):**
-- Устранить прямые импорты `App\Entity\PLCategory` из `Marketplace/Controller/` → заменить на Facade
-- Устранить `App\Repository\ProjectDirectionRepository` из `Marketplace/` → заменить на Facade
 
 ## Модуль Analytics
 
@@ -1553,9 +1547,9 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
   закрытом периоде (`finance_lock_before`).
 - `RequestCashAiCategorizationAction(companyId, limit)` — точка входа команды
   `app:cash:ai-categorize --company-id= [--limit=200]` (lock по компании) и
-  cron `app:cash:ai-categorize --all-enabled` (компании allowlist с операциями за
-  90 дней, `CashAiCategorizationCompaniesQuery`; сбой компании не останавливает
-  остальные). Сервис выключен для компании → ничего. Пачка до 50 операций:
+  cron `app:cash:ai-categorize --all-enabled` (все подключённые к ИИ компании —
+  `AiTaskFacadeInterface::connectedCompanyIds()`, в том числе без новых операций;
+  сбой компании не останавливает остальные). Сервис выключен для компании → ничего. Пачка до 50 операций:
   `CashCategorizationTask` (`cash_categorization_task`: `id` = `task_id =
   taskIdFor(...)`, ключ повтора, исходный payload, `dispatched_at`) и строки
   `requested` — одной `wrapInTransaction`, после commit `requestTask`. Задача с
@@ -1977,6 +1971,10 @@ listCashflowReportRows(string $companyId, \DateTimeImmutable $from, \DateTimeImm
 // до него (не раньше открытия счёта), иначе входящий остаток счёта. С $currency — счета валюты по названию
 getReportOpeningBalances(string $companyId, \DateTimeImmutable $date, ?string $currency = null): list<MoneyAccountOpeningBalance>
 getGroupReportOpeningBalances(non-empty-list<string> $companyIds, \DateTimeImmutable $date, string $currency): list<MoneyAccountOpeningBalance>
+
+// Подсказки статей ИИ компании, запрошенные с момента: по статусам и решения людей (страница «ИИ» кабинета в админке).
+// С $occurredFrom — ещё и число операций без статьи, похожих на перевод собственных средств, с этой даты (в ИИ не отправляются)
+getAiSuggestionStats(string $companyId, \DateTimeImmutable $requestedSince, ?\DateTimeImmutable $occurredFrom = null): CashCategorizationStats
 ```
 
 DTO `MoneyAccountSummary`, `MoneyAccountDailyBalanceRow`, `CashStatementLine`, `CashflowCategoryNode`,
@@ -2095,6 +2093,8 @@ getCompaniesByIds(array $companyIds): array
 
 // Контрагент строго в рамках компании — защита от обращения к чужим данным по id
 findCounterpartyByIdAndCompany(string $counterpartyId, string $companyId): ?Counterparty
+// Проект строго в рамках компании; невалидный UUID или чужая компания — null
+findProjectDirectionByIdAndCompany(string $projectDirectionId, string $companyId): ?ProjectDirection
 
 // Компании, доступные пользователю: которыми он владеет либо в которых
 // состоит активным CompanyMember; помеченные к удалению не входят. Для выбора компании при межкомпанийных
@@ -4352,6 +4352,13 @@ getListingBarcodes(string $companyId, string $marketplace): array
 // и атомарно обновляет MarketplaceListing.marketplaceVariantId (chrtId), isActive и barcodes.
 // Токен должен иметь категорию Content или Promotion.
 refreshWbListingCatalog(string $companyId, string $connectionId): int
+
+// Активные Ozon PERFORMANCE-подключения (всех компаний при $companyId = null): connectionId, companyId, marketplace, connectionType, clientId
+getActiveOzonPerformanceConnections(?string $companyId = null): array
+// Возвраты за период по листингам; ключ результата — listingId
+getReturnAggregatesByListing(string $companyId, ?string $marketplace, \DateTimeImmutable $from, \DateTimeImmutable $to): array<string, ListingReturnAggregateDTO>
+// Метаданные листингов компании по списку id; ключ результата — id листинга
+getListingsMetaByIds(string $companyId, list<string> $listingIds): array<string, ListingMetaDTO>
 ```
 
 **Inventory mapping-контракт через Facade:**
@@ -4483,6 +4490,7 @@ enum FinancialReportSyncMode: string
     case REFRESH_14D = 'refresh_14d';
     case MISSING = 'missing';
     case MANUAL = 'manual';
+    case POLL = 'poll';
 }
 ```
 
@@ -4517,12 +4525,13 @@ enum DefaultSaleMappingPreviewStatus: string
 ```php
 enum PipelineStatus: string
 {
+    case LOADING   = 'loading';
     case PENDING   = 'pending';
     case RUNNING   = 'running';
     case COMPLETED = 'completed';
     case FAILED    = 'failed';
 
-    public function getLabel(): string;     // Ожидает / Выполняется / Завершён / Ошибка
+    public function getLabel(): string;     // Загружается / Ожидает / Выполняется / Завершён / Ошибка
     public function isTerminal(): bool;     // true для COMPLETED, FAILED
     public function isRunning(): bool;      // true для RUNNING
 }
@@ -5575,8 +5584,9 @@ enum AdLoadJobStatus: string
     case RUNNING   = 'running';
     case COMPLETED = 'completed';
     case FAILED    = 'failed';
+    case PARTIAL_SUCCESS = 'partial_success'; // часть батчей OK, часть FAILED/ABANDONED; ставит финализатор cron-пайплайна
 
-    public function isTerminal(): bool; // true для COMPLETED, FAILED
+    public function isTerminal(): bool; // true для COMPLETED, FAILED, PARTIAL_SUCCESS
 }
 ```
 
