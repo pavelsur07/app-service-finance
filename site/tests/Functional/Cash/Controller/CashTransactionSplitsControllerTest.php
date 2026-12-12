@@ -8,6 +8,7 @@ use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Company\Entity\Company;
+use App\Company\Entity\User;
 use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
@@ -53,6 +54,39 @@ final class CashTransactionSplitsControllerTest extends WebTestCaseBase
         self::assertNotNull($reloaded);
         self::assertCount(2, $reloaded->getSplits());
         self::assertSame('1000.00', $reloaded->getSplitsTotal());
+    }
+
+    /**
+     * Статья строки — общий виджет-дерево (компактный вид): дерево одно на страницу,
+     * направление — направление самой операции; строки из прототипа тоже с виджетом.
+     */
+    public function testRowCategoryIsTreePickerWithDirectionOfTransaction(): void
+    {
+        $client = static::createClient();
+        [$company, $user, $transaction, $rent, $ads] = $this->fixtures();
+
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $crawler = $client->request('GET', sprintf('/finance/cash-transactions/%s/splits', $transaction->getId()));
+        self::assertResponseIsSuccessful();
+
+        $pickers = $crawler->filter('[data-split-row] div[data-dds-picker]');
+        self::assertGreaterThan(0, $pickers->count());
+        self::assertCount($pickers->count(), $crawler->filter('[data-split-row] div[data-dds-picker] select.dds-picker__native'));
+        self::assertSame('#split-category-tree', $pickers->attr('data-tree-source'));
+        self::assertSame('#split-direction', $pickers->attr('data-direction-source'));
+        self::assertSame(CashDirection::INFLOW->value, $pickers->attr('data-dir-in-value'));
+        self::assertSame(CashDirection::OUTFLOW->value, $pickers->attr('data-dir-out-value'));
+        self::assertSame(CashDirection::OUTFLOW->value, $crawler->filter('#split-direction')->attr('value'));
+
+        $tree = json_decode($crawler->filter('script#split-category-tree')->text(), true, flags: \JSON_THROW_ON_ERROR);
+        // Порядок одноуровневых статей с равным sort не задан — сравнение без порядка.
+        self::assertEqualsCanonicalizing([
+            ['id' => $rent->getId(), 'name' => $rent->getName(), 'flow' => 'both'],
+            ['id' => $ads->getId(), 'name' => $ads->getName(), 'flow' => 'both'],
+        ], $tree);
+
+        self::assertStringContainsString('data-dds-picker', $crawler->filter('template[data-split-prototype]')->html());
     }
 
     public function testSumMismatchKeepsUserOnFormWithError(): void
@@ -149,7 +183,7 @@ final class CashTransactionSplitsControllerTest extends WebTestCaseBase
     }
 
     /**
-     * @return array{0: Company, 1: object, 2: CashTransaction, 3: CashflowCategory, 4: CashflowCategory}
+     * @return array{0: Company, 1: User, 2: CashTransaction, 3: CashflowCategory, 4: CashflowCategory}
      */
     private function fixtures(): array
     {

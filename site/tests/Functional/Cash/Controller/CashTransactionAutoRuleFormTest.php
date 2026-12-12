@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Cash\Controller;
 
+use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
+use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
@@ -129,5 +131,61 @@ final class CashTransactionAutoRuleFormTest extends WebTestCaseBase
             'Укажите название автоправила.',
             (string) $client->getResponse()->getContent(),
         );
+    }
+
+    /**
+     * «Статья ДДС» — общий виджет-дерево: группы не выбираются, направление берётся из
+     * «Тип операции» («Любое» — без фильтра), выбранная статья доходит до правила.
+     */
+    public function testCategoryIsTreePickerFilteredByOperationType(): void
+    {
+        $client = static::createClient();
+
+        $user = UserBuilder::aUser()->withIndex(1)->asCompanyOwner()->build();
+        $company = CompanyBuilder::aCompany()->withIndex(1)->withOwner($user)->build();
+        $group = new CashflowCategory('44444444-4444-4444-4444-444444444410', $company);
+        $group->setName('Расходы')->setSort(1)->setOperationType(PaymentPlanType::OUTFLOW);
+        $rent = new CashflowCategory('44444444-4444-4444-4444-444444444411', $company);
+        $rent->setName('Аренда')->setSort(2)->setParent($group);
+        $bank = new CashflowCategory('44444444-4444-4444-4444-444444444412', $company);
+        $bank->setName('Комиссия банка')->setSort(3)->setParent($group);
+        $rule = new CashTransactionAutoRule(Uuid::uuid4()->toString(), $company, 'Аренда', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::OUTFLOW, $rent);
+        $rule->addCondition(new CashTransactionAutoRuleCondition(
+            field: CashTransactionAutoRuleConditionField::DESCRIPTION,
+            operator: CashTransactionAutoRuleConditionOperator::CONTAINS,
+            value: 'аренд',
+        ));
+        foreach ([$user, $company, $group, $rent, $bank, $rule] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $crawler = $client->request('GET', sprintf('/cash-transaction-auto-rules/%s/edit', $rule->getId()));
+        self::assertResponseIsSuccessful();
+
+        $picker = $crawler->filterXPath('//div[@data-dds-picker][.//select[@name="cash_transaction_auto_rule[cashflowCategory]"]]');
+        self::assertCount(1, $picker);
+        self::assertSame('[name="cash_transaction_auto_rule[operationType]"]', $picker->attr('data-direction-source'));
+        self::assertSame(CashTransactionAutoRuleOperationType::INFLOW->value, $picker->attr('data-dir-in-value'));
+        self::assertSame(CashTransactionAutoRuleOperationType::OUTFLOW->value, $picker->attr('data-dir-out-value'));
+        self::assertSame([[
+            'id' => $group->getId(),
+            'name' => 'Расходы',
+            'children' => [
+                ['id' => $rent->getId(), 'name' => 'Аренда', 'flow' => 'out'],
+                ['id' => $bank->getId(), 'name' => 'Комиссия банка', 'flow' => 'out'],
+            ],
+        ]], json_decode((string) $picker->attr('data-tree'), true, flags: \JSON_THROW_ON_ERROR));
+        self::assertSame('disabled', $picker->filter(sprintf('option[value="%s"]', $group->getId()))->attr('disabled'));
+        // Пустого варианта нет: правило без статьи не сохраняется (setCashflowCategory не принимает null).
+        self::assertCount(0, $picker->filter('option[value=""]'));
+
+        $crawler = $client->submit($crawler->selectButton('Проверить')->form(), [
+            'cash_transaction_auto_rule[cashflowCategory]' => (string) $bank->getId(),
+        ]);
+        self::assertResponseIsSuccessful();
+        self::assertSame((string) $bank->getId(), $crawler->filter('select[name="cash_transaction_auto_rule[cashflowCategory]"] option[selected]')->attr('value'));
     }
 }

@@ -2,7 +2,21 @@
 
 {% block title %}Разбивка операции по статьям{% endblock %}
 
+{# Статья строки — виджет-дерево (компактный вид): дерево одно на страницу, направление — операции. #}
+{% macro categoryPicker(field) %}
+    <div class="vf-field--l">{{ include('partials/_dds_tree_picker.html.twig', {
+        select: form_widget(field, {attr: {class: 'form-select dds-picker__native'}}),
+        tree_source: '#split-category-tree',
+        direction: {source: '#split-direction', in: 'INFLOW', out: 'OUTFLOW'},
+        placeholder: 'Выберите статью',
+        empty_note: '',
+    }, with_context=false) }}</div>
+{% endmacro %}
+
 {% block body %}
+{% import _self as splits %}
+<script type="application/json" id="split-category-tree">{{ categoryTree|json_encode(constant('JSON_UNESCAPED_UNICODE') b-or constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP'))|raw }}</script>
+<input type="hidden" id="split-direction" value="{{ transaction.direction.value }}">
 <div class="card">
     <div class="card-header d-flex justify-content-between align-items-center">
         <h3 class="card-title mb-0">Разбивка по статьям ДДС</h3>
@@ -46,7 +60,7 @@
                     {% for row in form.rows %}
                         <tr data-split-row>
                             <td>
-                                {{ form_widget(row.cashflowCategoryId, {attr: {class: 'form-select'}}) }}
+                                {{ splits.categoryPicker(row.cashflowCategoryId) }}
                                 {{ form_errors(row.cashflowCategoryId) }}
                             </td>
                             <td>
@@ -81,7 +95,7 @@
            ячейку значило бы получить статью и сумму в одном столбце. #}
         <template data-split-prototype>
             <tr data-split-row>
-                <td>{{ form_widget(form.rows.vars.prototype.cashflowCategoryId, {attr: {class: 'form-select'}}) }}</td>
+                <td>{{ splits.categoryPicker(form.rows.vars.prototype.cashflowCategoryId) }}</td>
                 <td>{{ form_widget(form.rows.vars.prototype.amount) }}</td>
                 <td class="text-end">
                     <button type="button" class="btn btn-link text-danger p-0" data-remove-row>Удалить</button>

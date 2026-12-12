@@ -6,6 +6,7 @@ namespace App\Cash\Controller\Transaction;
 
 use App\Cash\Application\DTO\CashTransactionSplitInput;
 use App\Cash\Application\DTO\CashTransactionSplitsInput;
+use App\Cash\Application\Service\Category\CashflowCategoryTreeBuilder;
 use App\Cash\Application\Transaction\SaveCashTransactionSplitsAction;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionSplit;
@@ -30,6 +31,7 @@ final class CashTransactionSplitsController extends AbstractController
         private readonly CashTransferRepository $transferRepository,
         private readonly CashflowCategoryRepository $categoryRepository,
         private readonly SaveCashTransactionSplitsAction $saveSplits,
+        private readonly CashflowCategoryTreeBuilder $treeBuilder,
     ) {
     }
 
@@ -67,7 +69,8 @@ final class CashTransactionSplitsController extends AbstractController
             }
         }
 
-        return $this->render('transaction/splits.html.twig', ['transaction' => $transaction, 'form' => $form->createView()]);
+        // Дерево для виджета «Статья ДДС» — одно на все строки (partials/_dds_tree_picker, tree_source).
+        return $this->render('transaction/splits.html.twig', ['transaction' => $transaction, 'form' => $form->createView(), 'categoryTree' => $this->treeBuilder->build($categories)]);
     }
 
     private function buildInput(CashTransaction $transaction): CashTransactionSplitsInput

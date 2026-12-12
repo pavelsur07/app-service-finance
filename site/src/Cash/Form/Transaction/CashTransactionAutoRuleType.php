@@ -4,14 +4,12 @@ declare(strict_types=1);
 
 namespace App\Cash\Form\Transaction;
 
-use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Company\Entity\ProjectDirection;
 use App\Company\Form\Type\CounterpartyPickerType;
 use App\Shared\Form\Type\ProjectDirectionPickerType;
-use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\CollectionType;
@@ -62,13 +60,13 @@ class CashTransactionAutoRuleType extends AbstractType
                     };
                 },
             ])
-            ->add('cashflowCategory', EntityType::class, [
-                'class' => CashflowCategory::class,
+            // Без пустого варианта: setCashflowCategory() не принимает null.
+            ->add('cashflowCategory', CashflowCategoryTreeType::class, [
                 'choices' => $options['categories'],
-                'choice_label' => static function (CashflowCategory $item) {
-                    return str_repeat('—', $item->getLevel() - 1).' '.$item->getName();
-                },
-                'label' => 'Категория движения ДДС',
+                'required' => true,
+                'direction_field' => 'operationType',
+                'label' => 'Статья ДДС',
+                'picker' => ['empty_note' => ''],
             ])
             ->add('projectDirection', ProjectDirectionPickerType::class, [
                 'choices' => $options['projectDirections'],
