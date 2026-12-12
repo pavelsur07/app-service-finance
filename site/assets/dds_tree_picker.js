@@ -24,7 +24,15 @@
  * строкам, добавленным позже (data-prototype), и отключает у удалённых.
  * Подписи: `data-noun`, `data-not-found`, `data-flow-labels` ({in, out}),
  * `data-path-below` — путь листа строкой под полем.
+ * `data-pick="any"` — выбирается любой узел, не только лист (поле «Родитель»):
+ * группа раскрывается шевроном, щелчок по строке выбирает её.
+ *
+ * Окно — position: fixed от поля (не обрезается таблицей с прокруткой): вниз, если
+ * помещается, иначе туда, где места больше; ширина 440 px, не уже поля и не шире экрана.
  */
+import { placePopover } from './placement.js';
+
+const POP_WIDTH = 440;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const FLOW_LABEL = { in: 'Приток', out: 'Отток', both: '' };
 
@@ -82,6 +90,7 @@ export class DdsTreePicker {
     this.notFound = root.dataset.notFound || (root.dataset.noun ? 'Ничего не найдено. Проверьте название' : 'Статья не найдена. Проверьте название');
     this.flowLabels = { ...FLOW_LABEL, ...JSON.parse(root.dataset.flowLabels || '{}') };
     this.pathBelow = root.hasAttribute('data-path-below');
+    this.selectAny = root.dataset.pick === 'any';
     this.dirSelector = root.dataset.directionSource || '';
     this.inValue = root.dataset.dirInValue ?? 'in';
     this.outValue = root.dataset.dirOutValue ?? 'out';
@@ -98,8 +107,10 @@ export class DdsTreePicker {
   /* ---------- данные ---------- */
   index(nodes, trail) {
     nodes.forEach((n) => {
-      if (n.children) this.index(n.children, trail.concat(n.name));
-      else this.byId.set(String(n.id), { node: n, path: trail.join(' › ') });
+      if (n.children) {
+        if (this.selectAny) this.byId.set(String(n.id), { node: n, path: trail.join(' › ') });
+        this.index(n.children, trail.concat(n.name));
+      } else this.byId.set(String(n.id), { node: n, path: trail.join(' › ') });
     });
   }
 
@@ -141,6 +152,9 @@ export class DdsTreePicker {
     const labelId = this.labelEl?.id || null;
     this.valueEl = el('span', { class: 'dds-field__value' });
     this.pathEl = el(this.pathBelow ? 'div' : 'span', { class: this.pathBelow ? 'dds-field__path dds-field__path--below' : 'dds-field__path' });
+    // Длинный путь обрезается с начала («… › Аренда»): контейнер rtl, текст внутри — ltr.
+    this.pathText = el('span', { dir: 'ltr' });
+    this.pathEl.append(this.pathText);
     this.btn = el(
       'button',
       {
@@ -225,6 +239,10 @@ export class DdsTreePicker {
       this.collectGroups(this.tree).forEach((id) => this.state.collapsed.add(id));
       this.render();
     });
+    this.onReflow = (e) => {
+      // Прокрутка самого списка окно не двигает: пересчёт сбросил бы её позицию.
+      if (!e || !(e.target instanceof Node) || !this.pop.contains(e.target)) this.place();
+    };
     this.onDocDown = (e) => {
       if (this.state.open && !this.root.contains(e.target)) this.close(false);
     };
@@ -250,6 +268,7 @@ export class DdsTreePicker {
 
   destroy() {
     if (openPicker === this) openPicker = null;
+    this.unlisten();
     document.removeEventListener('mousedown', this.onDocDown);
     if (this.onDir) document.querySelectorAll(this.dirSelector).forEach((n) => n.removeEventListener('change', this.onDir));
   }
@@ -275,7 +294,9 @@ export class DdsTreePicker {
     this.pop.hidden = false;
     this.btn.setAttribute('aria-expanded', 'true');
     this.render();
-    this.input.focus();
+    window.addEventListener('scroll', this.onReflow, { capture: true, passive: true });
+    window.addEventListener('resize', this.onReflow);
+    this.input.focus({ preventScroll: true });
     const sel = this.treeEl.querySelector('[aria-selected="true"]');
     if (sel) sel.scrollIntoView({ block: 'nearest' });
   }
@@ -285,7 +306,33 @@ export class DdsTreePicker {
     this.state.open = false;
     this.pop.hidden = true;
     this.btn.setAttribute('aria-expanded', 'false');
+    this.unlisten();
     if (returnFocus) this.btn.focus();
+  }
+
+  unlisten() {
+    window.removeEventListener('scroll', this.onReflow, { capture: true });
+    window.removeEventListener('resize', this.onReflow);
+  }
+
+  /** Ставит открытое окно у поля: сторона, высота и ширина — по свободному месту экрана. */
+  place() {
+    if (!this.state.open) return;
+    const s = this.pop.style;
+    s.maxHeight = '';
+    const view = document.documentElement;
+    const p = placePopover({
+      anchor: this.field.getBoundingClientRect(),
+      height: this.pop.offsetHeight,
+      width: POP_WIDTH,
+      viewport: { width: view.clientWidth, height: view.clientHeight },
+    });
+    s.top = p.top === null ? 'auto' : `${p.top}px`;
+    s.bottom = p.bottom === null ? 'auto' : `${p.bottom}px`;
+    s.left = `${p.left}px`;
+    s.width = `${p.width}px`;
+    s.maxHeight = `${p.maxHeight}px`;
+    this.pop.classList.toggle('is-up', p.up);
   }
 
   setValue(id, fire) {
@@ -303,7 +350,8 @@ export class DdsTreePicker {
     const legacy = !cur && this.value !== '' ? this.select?.selectedOptions[0]?.textContent.replace(/^[\s\u00a0—-]+/, '') : '';
     this.valueEl.textContent = cur ? cur.node.name : legacy || this.placeholder;
     this.valueEl.classList.toggle('is-empty', !cur && !legacy);
-    this.pathEl.textContent = cur ? cur.path : '';
+    this.pathText.textContent = cur ? cur.path : '';
+    this.btn.title = cur && cur.path ? `${cur.path} › ${cur.node.name}` : '';
     this.btn.disabled = this.disabled;
     this.field.classList.toggle('is-disabled', this.disabled);
     this.field.classList.toggle('is-invalid', !!this.select?.classList.contains('is-invalid'));
@@ -337,16 +385,17 @@ export class DdsTreePicker {
       const at = q ? n.name.toLowerCase().indexOf(q) : -1;
       if (n.children) {
         const sub = this.build(n.children, depth + 1, force || at >= 0, q);
-        if (!sub.count) return;
+        const self = this.selectAny && (!q || force || at >= 0);
+        if (!sub.count && !self) return;
         const open = q ? true : !this.state.collapsed.has(String(n.id));
-        rows.push({ group: true, node: n, depth, count: sub.count, open });
+        rows.push({ group: true, node: n, depth, count: sub.count, open, at, pickable: this.selectAny });
         if (open) rows.push(...sub.rows);
-        count += sub.count;
+        count += sub.count + (self ? 1 : 0);
       } else {
         if (!this.flowOk(n)) return;
         if (q && !force && at < 0) return;
         count += 1;
-        rows.push({ leaf: true, node: n, depth, at });
+        rows.push({ leaf: true, node: n, depth, at, pickable: true });
       }
     });
     return { rows, count };
@@ -359,7 +408,7 @@ export class DdsTreePicker {
     this.dirNote.textContent = d ? (this.state.showAll ? 'Показаны все статьи.' : `Статьи для ${d === 'in' ? 'притока' : 'оттока'}.`) : '';
     this.dirToggle.textContent = d ? (this.state.showAll ? 'Только подходящие' : 'Показать все') : '';
     this.dirToggle.hidden = !d;
-    const leaves = rows.filter((r) => r.leaf);
+    const leaves = rows.filter((r) => r.pickable);
     if (this.state.cursor < 0 && q && leaves.length) this.state.cursor = 0;
     if (this.state.cursor >= leaves.length) this.state.cursor = leaves.length - 1;
     this.leaves = leaves;
@@ -369,68 +418,54 @@ export class DdsTreePicker {
         el('div', { class: 'dds-pop__empty' }, `${this.notFound}${d && !this.state.showAll ? ' или покажите все статьи.' : '.'}`),
       );
       this.input.removeAttribute('aria-activedescendant');
+      this.place();
       return;
     }
     const value = String(this.value);
     let li = -1;
     rows.forEach((r) => {
       const n = r.node;
-      if (r.group) {
-        const g = el(
-          'button',
-          {
-            type: 'button',
-            class: 'dds-tree__row dds-tree__group',
-            role: 'treeitem',
-            'aria-expanded': String(r.open),
-            'aria-level': r.depth + 1,
-            'data-d': r.depth,
-            tabindex: '-1',
-          },
-          icon('M9 6l6 6-6 6', 14, 'dds-tree__chev'),
-          el('span', { class: 'dds-tree__name' }, n.name),
-          el('span', { class: 'dds-tree__count' }, String(r.count)),
-        );
-        g.style.setProperty('--d', r.depth);
-        g.addEventListener('click', () => {
-          const id = String(n.id);
-          if (this.state.collapsed.has(id)) this.state.collapsed.delete(id);
-          else this.state.collapsed.add(id);
-          this.render();
-          this.input.focus();
-        });
-        this.treeEl.append(g);
+      const name = el('span', { class: 'dds-tree__name' });
+      if (r.at >= 0 && q) {
+        name.append(n.name.slice(0, r.at), el('span', { class: 'dds-tree__hit' }, n.name.slice(r.at, r.at + q.length)), n.name.slice(r.at + q.length));
       } else {
+        name.append(n.name);
+      }
+      const toggle = () => {
+        const id = String(n.id);
+        if (this.state.collapsed.has(id)) this.state.collapsed.delete(id);
+        else this.state.collapsed.add(id);
+        this.render();
+        this.input.focus();
+      };
+      const attrs = { class: `dds-tree__row ${r.group ? 'dds-tree__group' : 'dds-tree__leaf'}`, role: 'treeitem', 'aria-level': r.depth + 1, 'data-d': r.depth, tabindex: '-1' };
+      if (r.group) attrs['aria-expanded'] = String(r.open);
+      let row;
+      if (r.pickable) {
         li += 1;
         const isSel = String(n.id) === value;
-        const name = el('span', { class: 'dds-tree__name' });
-        if (r.at >= 0 && q) {
-          name.append(n.name.slice(0, r.at), el('span', { class: 'dds-tree__hit' }, n.name.slice(r.at, r.at + q.length)), n.name.slice(r.at + q.length));
+        Object.assign(attrs, { id: `${this.uid}-i${li}`, 'aria-selected': String(isSel), 'data-cur': String(li === this.state.cursor) });
+        const tail = [el('span', { class: 'dds-tree__check' }, isSel ? '✓' : '')];
+        if (r.group) {
+          // Группа, которую можно выбрать: шеврон — отдельная кнопка, строка выбирает.
+          const chev = el('button', { type: 'button', class: 'dds-tree__toggle', tabindex: '-1', 'aria-label': r.open ? 'Свернуть' : 'Раскрыть' }, icon('M9 6l6 6-6 6', 14, 'dds-tree__chev'));
+          chev.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggle();
+          });
+          row = el('div', attrs, chev, name, el('span', { class: 'dds-tree__count' }, String(r.count)), tail);
         } else {
-          name.append(n.name);
+          row = el('button', { type: 'button', ...attrs }, name, el('span', { class: 'dds-tree__tag' }, !d || this.state.showAll ? this.flowLabels[n.flow] || '' : ''), tail);
         }
-        const b = el(
-          'button',
-          {
-            type: 'button',
-            class: 'dds-tree__row dds-tree__leaf',
-            role: 'treeitem',
-            id: `${this.uid}-i${li}`,
-            'aria-selected': String(isSel),
-            'aria-level': r.depth + 1,
-            'data-cur': String(li === this.state.cursor),
-            'data-d': r.depth,
-            tabindex: '-1',
-          },
-          name,
-          el('span', { class: 'dds-tree__tag' }, !d || this.state.showAll ? this.flowLabels[n.flow] || '' : ''),
-          el('span', { class: 'dds-tree__check' }, isSel ? '✓' : ''),
-        );
-        b.style.setProperty('--d', r.depth);
-        b.addEventListener('click', () => this.pick(n));
-        this.treeEl.append(b);
+        row.addEventListener('click', () => this.pick(n));
+      } else {
+        row = el('button', { type: 'button', ...attrs }, icon('M9 6l6 6-6 6', 14, 'dds-tree__chev'), name, el('span', { class: 'dds-tree__count' }, String(r.count)));
+        row.addEventListener('click', toggle);
       }
+      row.style.setProperty('--d', r.depth);
+      this.treeEl.append(row);
     });
+    this.place();
     if (this.state.cursor >= 0) {
       const cur = this.treeEl.querySelector('[data-cur="true"]');
       if (cur) {
