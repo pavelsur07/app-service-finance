@@ -6,6 +6,11 @@ export interface PeriodFilterProps {
     from: string;
     to: string;
     onChange: (from: string, to: string) => void;
+    /**
+     * Период необязателен (список операций): границу можно не задавать, без периода кнопка —
+     * «Выбрать период», в окне есть «Сбросить». Без `onReset` обе даты обязательны.
+     */
+    onReset?: () => void;
 }
 
 /**
@@ -14,7 +19,7 @@ export interface PeriodFilterProps {
  * Одно место ввода дат: пресет подсвечен, когда диапазон совпал с ним, иначе подсвечена
  * кнопка диапазона. Окно — под состоянием React (не Bootstrap JS): Esc и клик мимо закрывают.
  */
-export function PeriodFilter({ from, to, onChange }: PeriodFilterProps): JSX.Element {
+export function PeriodFilter({ from, to, onChange, onReset }: PeriodFilterProps): JSX.Element {
     const presets = useMemo(() => buildPeriodPresets(), []);
     const activePreset = presets.find((p) => p.from === from && p.to === to) ?? null;
 
@@ -61,7 +66,10 @@ export function PeriodFilter({ from, to, onChange }: PeriodFilterProps): JSX.Ele
         }
     };
 
-    const invalid = draftFrom === '' || draftTo === '' || draftFrom > draftTo;
+    const optional = onReset !== undefined;
+    const invalid = optional
+        ? (draftFrom === '' && draftTo === '') || (draftFrom !== '' && draftTo !== '' && draftFrom > draftTo)
+        : draftFrom === '' || draftTo === '' || draftFrom > draftTo;
 
     const apply = (event: FormEvent<HTMLFormElement>): void => {
         event.preventDefault();
@@ -72,7 +80,8 @@ export function PeriodFilter({ from, to, onChange }: PeriodFilterProps): JSX.Ele
         close();
     };
 
-    const rangeLabel = `${formatDateRu(from) || '…'} — ${formatDateRu(to) || '…'}`;
+    const empty = from === '' && to === '';
+    const rangeLabel = optional && empty ? 'Выбрать период' : `${formatDateRu(from) || '…'} — ${formatDateRu(to) || '…'}`;
 
     return (
         <>
@@ -99,11 +108,11 @@ export function PeriodFilter({ from, to, onChange }: PeriodFilterProps): JSX.Ele
                 <button
                     ref={buttonRef}
                     type="button"
-                    className={`btn vf-ops-range${activePreset === null ? ' active' : ''}`}
+                    className={`btn vf-ops-range${activePreset === null && !empty ? ' active' : ''}`}
                     aria-haspopup="dialog"
                     aria-expanded={open}
                     aria-controls={open ? popId : undefined}
-                    aria-label={`Выбрать период: ${rangeLabel}`}
+                    aria-label={optional && empty ? rangeLabel : `Выбрать период: ${rangeLabel}`}
                     onClick={toggle}
                 >
                     <i className="ti ti-calendar" aria-hidden="true" />
@@ -143,6 +152,18 @@ export function PeriodFilter({ from, to, onChange }: PeriodFilterProps): JSX.Ele
                                 </div>
                             </div>
                             <div className="vf-ops-pop__footer">
+                                {optional && !empty && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-link"
+                                        onClick={() => {
+                                            onReset();
+                                            close();
+                                        }}
+                                    >
+                                        Сбросить
+                                    </button>
+                                )}
                                 <button type="submit" className="btn btn-primary btn-sm" disabled={invalid}>
                                     Применить
                                 </button>
