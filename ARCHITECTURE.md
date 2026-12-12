@@ -1,11 +1,10 @@
 # ARCHITECTURE.md — VashFinDir
 
-> **Живой документ.** Обновляется после каждого нового модуля или изменения публичного контракта.
-> Читается: Claude Code (через CLAUDE.md) и Claude.ai Projects (через Knowledge).
-> В разделах — только текущее состояние контрактов; история этапов («Stage N добавил…») — строкой в «Changelog».
-> Версия: 1.86 / 2026-09-01
-
----
+> **Живой документ: только текущее состояние контрактов.** Обновляется в том же PR, что и модуль или публичный контракт.
+> История изменений — одной строкой в `docs/architecture/changelog.md` (новые сверху), в разделы её не писать.
+> Читается: Claude Code и Codex (по `AGENTS.md`), Claude.ai Projects (через Knowledge).
+> **Целиком не читать.** Карта файла: `grep -n '^## ' ARCHITECTURE.md`. Сквозные темы (Shared, безопасность, Messenger, Cron, конфигурация, ADR) — разделы до модулей; контракты модуля — раздел `## Модуль <Имя>`.
+> Facade-методы, Enum и поля Entity брать отсюда и из кода, не выдумывать. Новый метод, Enum или Entity, однозначно следующий из задачи, — создать и описать здесь в том же Stage (`CLAUDE.md`, «Перед кодом»).
 
 ## Модули (`src/`)
 
@@ -55,8 +54,6 @@
 `ProjectDirection`, `Counterparty`, `ReportApiKey` → `Company/Entity/`.
 
 Каталоги оставлены как guard-путь: класть сюда новые Entity/Service/Repository/Controller всё равно запрещено — используй `src/{Module}/`.
-
----
 
 ## Entity — статус миграции на `string $companyId`
 
@@ -114,6 +111,2820 @@
 | `PLCategory`, `Document`, `DocumentOperation`, `PLDailyTotal`, `PLMonthlySnapshot` | Finance | `Company $company` (legacy) |
 | `ProjectDirection`, `Counterparty`, `ReportApiKey` | Company | `Company $company` (legacy) |
 | `CompanyRole` | Company | `?Company $company` — `NULL` = системный шаблон (общий для всех компаний) |
+
+## Shared-сервисы (доступны во всех модулях)
+
+```php
+// Текущая компания из сессии — обязателен в каждом контроллере
+App\Shared\Service\ActiveCompanyService::getActiveCompany(): Company
+
+// Структурированное логирование (каналы: import.bank1c, recalc, deprecation)
+App\Shared\Service\AppLogger
+
+// Диагностические замеры этапов (Marketplace M1), no-op при выключенном флаге
+App\Shared\Infrastructure\Performance\PerformanceRecorder
+
+// Шифрование sensitive-полей (токены, ключи API)
+App\Shared\Security\Service\SodiumFieldEncryptionService
+
+// Перешифровка значения активной версией ключа (с проверкой расшифровкой)
+App\Shared\Security\Service\SecretRotationService
+
+// Ротатор секретов модуля для app:security:rotate-keys (тег app.security.secret_rotator)
+App\Shared\Security\Contract\SecretRotatorInterface
+```
+
+### `src/Shared/Enum/AuditLogAction.php`
+
+```php
+enum AuditLogAction: string
+{
+    case CREATE = 'CREATE';
+    case UPDATE = 'UPDATE';
+    case SOFT_DELETE = 'SOFT_DELETE';
+    case DELETE = 'DELETE';
+    case RESTORE = 'RESTORE';
+}
+```
+
+### `src/Shared/Domain/AbcClass.php`
+
+```php
+enum AbcClass: string
+{
+    case A = 'A'; // накопленная доля до листинга < 80%
+    case B = 'B'; // < 95%
+    case C = 'C'; // остальные; для выручки — и значение ≤ 0
+    case D = 'D'; // убыток: прибыль ≤ 0 (только ABC по прибыли)
+}
+```
+Классы обоих отчётов считает `Shared\Domain\AbcClassificationPolicy` (в копейках, равные значения — по ID).
+`UnitExtendedQuery` отдаёт `abcRevenue` (база — выручка − возвраты) и `abcProfit` по всему
+набору периода/маркетплейса/тегов — до поиска и лимита строк.
+Без фильтра по тегам `UnitExtendedQuery` отдаёт `unallocated` — затраты без листинга
+(комиссия/логистика/прочие по `resolveUnitBucket`, `profit = −totalCosts`, разбивка), и
+они входят в `totals`; под фильтром тегов и без таких затрат — `null`. Реклама в
+`totals.adSpend` — по статистике (паритет с efficiency); листинг только с рекламой —
+строка с убытком (висячий `listing_id` статистики — только в `totals`). Учётные рекламные
+категории (`AdStatisticsCostCategories::codes()`) не входят ни в строки, ни в `unallocated`.
+Карточки (`WidgetSummaryQuery`) = «Итого» в P&L-знаке, с тегами и без: группы
+`Комиссия`/`Логистика`/`Реклама`/`Прочие` по `resolveUnitBucket`, реклама — та же
+статистика, `adAccrued` — учёт рекламы справкой (`null` под тегами). Сходимость —
+`UnitExtendedUnallocatedRowTest`.
+Прибыль (строки, «Итого», свод по тегам, карточки, ABC) — после НДС: `revenueWithSpp` (продажи − возвраты по цене
+с СПП) и `vat` даёт `MarketplaceFacade::getRevenueWithSppByListing()` (`ListingRevenueWithSppDTO`; Ozon —
+`raw_data.commission.sale_price`, WB — `total_revenue` продажи и `retailAmount` возврата; округление НДС по
+листингу × дню), ставки — `VatRatesByMonth`. Операция без цены с СПП (Ozon v3) в базу не входит и считается в
+`sppMissingRows` / `vatMissingRows` — на экране и в xlsx предупреждение.
+
+### Shared Value Objects — `Money`
+
+`App\Shared\Domain\ValueObject\Money` — `final readonly`, хранит сумму в минорных единицах
+(`int $amountMinor`) и валюту ISO-4217. Вся арифметика — bcmath, без float.
+
+```php
+// Создание / конвертация
+Money::fromMinor(int $amountMinor, string $currency): self
+Money::fromString(string $decimal, string $currency): self   // '1 234,56' -> minor; scale по валюте (Intl)
+$money->toDecimalString(): string                            // 12345 (RUB) -> '123.45'
+
+// Арифметика (валюта обязана совпадать → MoneyMismatchException)
+$money->add(self): self;  $money->subtract(self): self;  $money->negate(): self
+$money->multiply(string $factor, RoundingMode = HALF_UP): self
+$money->percentage(string $percent, RoundingMode = HALF_UP): self
+$money->multiplyByRatio(string $numerator, string $denominator, RoundingMode = HALF_UP): self
+                                                             // × numerator/denominator, одно округление; НДС «из суммы»
+$money->abs(): self
+
+// Сравнение / предикаты
+$money->compareTo(self): int;  $money->equals(self): bool
+$money->isZero(): bool;  $money->isPositive(): bool;  $money->isNegative(): bool
+$money->amountMinor(): int;  $money->currency(): string
+```
+
+- `App\Shared\Domain\ValueObject\RoundingMode` — enum `HALF_UP` (от нуля) / `HALF_EVEN` (банковское).
+- Округление масштаба — по числу знаков валюты (`Intl\Currencies::getFractionDigits`, fallback 2).
+- Диапазон: PHP `int` 64-бит ≈ ±9.2·10¹⁶ ₽ (минор). Выход за пределы (в `fromString`,
+  `multiply`, `percentage`, `multiplyByRatio`, `abs` при `PHP_INT_MIN`) бросает
+  `MoneyOverflowException` — тихого int-wrap нет.
+- `multiplyByRatio`: числитель и знаменатель — decimal-строки до 12 знаков после
+  точки, знаменатель не ноль; результат точен (верное округление `HALF_UP` и
+  `HALF_EVEN`) при |знаменателе| < 10¹². Деления «на произвольное число»
+  отдельно нет — только эта операция.
+
+**Doctrine-маппинг (Embeddable):** `Money` помечен `#[ORM\Embeddable]` и встраивается в Entity
+через `#[ORM\Embedded(class: Money::class)]` → две колонки (`*_amount_minor` bigint + `*_currency`).
+Сумма мапится кастомным типом `App\Shared\Infrastructure\Doctrine\MoneyAmountType`
+(`money_amount_minor`, extends `BigIntType`) — гидрирует bigint в PHP `int`, а не string.
+Зарегистрирован в `config/packages/doctrine.yaml > dbal.types`; namespace VO покрыт маппингом
+`SharedValueObject`. SQL-агрегация по сумме (`SUM`/`ORDER BY`) работает на отдельной колонке.
+
+**BIGINT со `string`-свойством** мапится типом `bigint_string`
+(`App\Shared\Infrastructure\Doctrine\StringBigIntType`, extends `BigIntType`) — гидрирует
+строку на любой версии DBAL. Штатный `Types::BIGINT` для `string`-свойства не использовать:
+в DBAL 4 он отдаёт `int`, и UnitOfWork видит изменение у каждой загруженной сущности.
+
+**Схема БД: миграции — источник истины.** Прод, CI и тесты создают схему только миграциями.
+Маппинг сущностей обязан совпадать с БД после миграций; сверку держит гейт
+`tests/Integration/Shared/Doctrine/SchemaInSyncWithMigrationsTest` (CI, integration).
+
+- Объекты, которых нет в атрибутах, модуль описывает в
+  `src/{Module}/Infrastructure/Doctrine/{Module}SchemaExtension` (`SchemaExtension`, тег
+  `app.doctrine_schema_extension`, применяет `SchemaExtensionListener` на `postGenerateSchema`):
+  DBAL-таблицы (`deals_deal_sequence`, `product_import_sequences`,
+  `marketplace_listing_tag_assignments`), последовательность `companies_public_id_seq`, внешние
+  ключи на строковые ссылки (`string $companyId`), составные ключи `(company_id, …)` Баланса и
+  МойСклад, частичные индексы и индексы по выражению, хранение `timestamp(6)` у колонок Ingestion и
+  Inventory, объявленных `datetime_immutable`.
+- Индекс по выражению описывается так, как его видит интроспекция DBAL: обычные колонки и `WHERE`
+  без выражения; `WHERE` — в нормализованном виде `pg_get_expr()` (`((status)::text = 'x'::text)`).
+  Так же — в атрибутах сущностей.
+- Атрибут повторяет миграцию: `default`, длина, `Types::JSONB` для `jsonb`, имя индекса.
+- `doctrine.dbal.schema_manager_factory` → `NormalizingSchemaManagerFactory`: интроспекция
+  возвращает `timestamp(3)/(6)` их типы (`datetime_immutable_utc_ms` / `_us`), `now()` — как
+  `CurrentTimestamp`, `jsonb` — как тип `jsonb`. Только сравнение схемы; runtime-запросы не затронуты.
+- Гейт без исключений: расхождение закрывается миграцией или описанием в маппинге.
+
+## Tagged Services — текущие группы
+
+| Тег | Назначение |
+|---|---|
+| `app.marketplace.cost_calculator` | Калькуляторы WB-затрат (priority в services.yaml) |
+| `marketplace.data_source` | Источники данных для закрытия месяца |
+| `app.notification.sender` | Каналы отправки уведомлений |
+| `marketplace_ads.raw_data_parser` | Парсеры raw-данных рекламных отчётов (Ozon, WB) |
+| `app.security.secret_rotator` | Ротаторы секретов модулей для `app:security:rotate-keys`: `MarketplaceSecretRotator` (`api_key`), `MoySkladSecretRotator` (`access_token`, `refresh_token`), `BankSyncSecretRotator` (`credentials`) |
+| `marketplace_ads.platform_client` | API-клиенты рекламных площадок. `OzonAdClient` работает с Ozon Performance API (OAuth2, async-репорты, CSV). `WildberriesAdClient` читает текущие `/adv/v1/upd` и `/adv/v3/fullstats` с точным JSON-number boundary |
+
+## Firewall и роли безопасности
+
+```
+spa_account → stateful, SPA_ACCOUNT_HOST + /api/account/v1/, отдельный context
+spa_admin   → stateful, SPA_ADMIN_HOST + /api/admin/v1/, системный ROLE_ADMIN
+main        → form_login для пользователей
+admin       → отдельный firewall для /admin
+public_api  → stateless, анонимный /api/public/
+internal_api → stateless, /internal/* для сервисов services/
+```
+
+### Same-origin account/admin API
+
+`Shared/Security/Spa` использует существующий provider User и password hasher.
+`SpaHttpSubscriber` до routing/security запрещает чужой host/prefix, проверяет
+Origin (Referer fallback), нормализует JSON и ставит no-store. CSRF purpose
+realm+login/logout/company_select; новый transport не делает redirect.
+Сессии Redis host-only, отдельные contexts, без SSO/Domain cookie. Admin role
+проверяется до выдачи сессии и при последующих запросах; company admin отдельно.
+
+`Company/Application/Query/AccountSessionQuery` возвращает user, active_company
+и permissions через текущий ActiveCompanyService/ModuleAccessResolver. Discovery
+и `CompanyFacade::listAccessibleCompaniesForUser` используют единый repository
+query: owner или ACTIVE membership, без deletionRequestedAt, DISTINCT, name/id.
+Выбор компании проверяет userHasAccess и меняет только active_company_id текущей
+сессии. Admin session не содержит компанию и отдаёт `access.super_admin`. Экран
+пользователей вызывает `/api/admin/v1/users` и методы карточки, смены роли и
+создания аккаунта. Смена роли использует общий Action с legacy. Контроллер
+`PUT /api/admin/v1/companies/{companyId}/ai-access` находится в ServiceGateway
+и использует тот же Action, что legacy. Назначения CSRF — `user_role`,
+`ai_access`, `account_create`. Контракты — TASK/API area account;
+генерируемые TS-типы — site/packages/api/src/generated/account-schema.d.ts.
+
+### Внутренний API `/internal/*` (сервисы `services/`)
+
+- Firewall `internal_api` (`^/internal/`), `InternalServiceAuthenticator` →
+  `InternalAccessPolicy`: `Authorization: Bearer <INTERNAL_AUTH_TOKEN>`
+  (`hash_equals`, токен ≥ 32 символов) и IP клиента в `INTERNAL_ALLOWED_IPS`
+  (CIDR через запятую, `IpUtils`). Principal — `InternalServicePrincipal`,
+  роль `ROLE_INTERNAL_SERVICE`, без пользователя и компании.
+- Пустой токен или allowlist — закрыто для всех (fail-closed). В `site/.env`
+  значения пустые; прод-значения задаются вместе с выводом сервисов на прод.
+- Отказ: `{"error":{"code","message"}}` — 401 `internal_auth_required`,
+  403 `internal_ip_forbidden`, 403 `internal_api_disabled`; warning-лог с
+  путём, IP и причиной, без токена.
+- nginx (`docker/common/nginx/conf.d/default.conf`): `/internal/` с
+  `X-Forwarded-For` (пришёл через публичный traefik) → 404. Сервисы ходят в
+  `site-nginx` напрямую по docker-сети.
+- Контроллеры — `App\{Module}\Controller\Internal\`; модульный гейт их
+  пропускает (`ModuleAccessMap::EXEMPT_PREFIXES`), контекст компании не
+  используется. `GET /internal/ping` → `{"status":"ok"}`.
+- `GET /internal/marketplace-connections?provider=ozon` — снимок активных
+  Ozon-кабинетов с ключами по контракту `services/_contracts/marketplace-connections/v1`
+  (`MarketplaceConnectionsController` → `ActiveConnectionCredentialsQuery`
+  (`@companyScopeExempt`, расшифровка через `ConnectionApiKeyCodec`) →
+  `MarketplaceConnectionsSnapshotBuilder`). Кабинет = компания: seller и
+  performance одной компании — один элемент; `connection_ref` — id seller,
+  без seller — id performance. Ключ, который не расшифровался, — кабинет без
+  него, один error-лог на запрос; кабинет без пригодных ключей не выдаётся.
+  Ресурсы seller — финансовые всегда, отправления (`ozon.orders.fbo`,
+  `ozon.orders.fbs`) — только компаниям из параметра `ozon_fetcher.orders_companies`
+  (`site/config/services.yaml`; `['*']` — всем, `[]` — никому), начисления по
+  отправлениям (`ozon.finance.accrual-postings`) — из них компаниям
+  `ozon_fetcher.accrual_postings_companies`, каталог товаров (`ozon.products.list`,
+  `ozon.products.info`) — компаниям `ozon_fetcher.products_companies`, снимки остатков
+  (`ozon.stocks`) — компаниям `ozon_fetcher.stocks_companies`, снимки цен (`ozon.prices`) и
+  остатков по складам (`ozon.stocks.warehouses`, только вместе с `ozon.stocks`) — компаниям
+  `ozon_fetcher.snapshots_companies`, поисковая аналитика (`ozon.analytics.queries`,
+  `ozon.analytics.queries.details`, только вместе с `ozon.stocks`) — компаниям
+  `ozon_fetcher.search_analytics_companies`, воронка продаж (`ozon.analytics.funnel`) — им же без условия
+  остатков, возвраты (`ozon.returns`) — компаниям
+  `ozon_fetcher.returns_companies`, снимки акций, поставок и кластеров (`ozon.actions`, `ozon.supplies`,
+  `ozon.clusters`) — компаниям `ozon_fetcher.reference_companies`; ресурсы
+  рекламы performance (`ozon.ads.campaigns`, `ozon.ads.expense`, `ozon.ads.daily`) — компаниям
+  `ozon_fetcher.ads_companies`, отчёты по товарам (`ozon.ads.statistics`,
+  `ozon.ads.statistics.tail`) и по заказам (`ozon.ads.statistics.orders`) — из них компаниям `ozon_fetcher.ads_reports_companies`.
+- `GET /internal/marketplace-connections?provider=wildberries` — снимок активных
+  WB-кабинетов для wb-fetcher (тот же контроллер и Query → `WbConnectionsSnapshotBuilder`):
+  кабинет = seller-подключение WB, `connection_ref` и `seller.client_id` — id подключения
+  (единица лимита отчёта WB, как бакет `connection:<id>` в `WbFinanceRateLimiter`),
+  `performance: null`; без пригодного токена не выдаётся. Ресурсы
+  `wb.finance.sales-report.daily`, `wb.finance.sales-report.weekly` — компаниям из
+  `wb_fetcher.finance_companies` (`['*']` — всем, `[]` — никому), остальным `[]`. На проде `['*']`:
+  кабинеты ограничивает allowlist wb-fetcher (`vars.WB_FETCHER_CONNECTION_ALLOWLIST`, `docs/maintenance/wb-fetcher-prod.md`).
+  Другие провайдеры — 422 `unsupported_provider`.
+- `POST /internal/wb-finance/sales-reports/slot` и `POST /internal/wb-finance/sales-reports/rate-limited`
+  (`WbFinanceSalesReportsSlotController`, `WbFinanceSalesReportsRateLimitedController`) — общая с
+  wb-fetcher квота WB finance (контракт `services/_contracts/wb-finance-quota/v1`): слот и 429 через
+  `WbFinanceThrottleFacade` в бакете `connection:<connection_ref>` — тот же, что у
+  `SyncWbFinancialReportDayHandler` и Ingestion. Неверный вход — 422 `invalid_request`.
+
+Иерархия ролей: `ROLE_USER → ROLE_COMPANY_USER → ROLE_COMPANY_OWNER`
+Admin-роли: `ROLE_ADMIN → ROLE_SUPER_ADMIN`
+
+Публичное API: токен через `?token=...` (ReportApiKey)
+Rate limiting: `reports_api` — 60 req/мин · `registration` — 5 req/10 мин
+Login throttling: 5 попыток / 15 мин (`security.yaml`, firewall `main`)
+
+## Модульные роли доступа (`src/Company/Security/`)
+
+Владелец компании раздаёт участникам доступ к группам модулей через **шаблоны ролей**
+(`company_role`). Per-member override отсутствует по решению владельца: нестандартный
+доступ = копия шаблона. Уровни — `none | read | write`, `write ⊃ read`.
+
+| Класс | Роль |
+|---|---|
+| `Module` (enum) | 5 групп модулей — единственный источник списка |
+| `AccessLevel` (enum) | `none/read/write` + `atLeast()` |
+| `ModuleAccess` | Константы атрибутов `module.<group>.read|write` + `parse()` |
+| `ModuleAccessMap` | Карта FQCN/namespace-префиксов контроллеров → `Module`; побеждает самый длинный префикс |
+| `ModuleAccessVoter` | Голосует по `module.*`, делегирует резолверу |
+| `ModuleAccessResolver` | Уровни текущего пользователя; мемоизация на запрос по паре (user, company), `ResetInterface`; `allowsForCompany()` применяет те же правила к явной компании и её членству |
+| `ModuleAccessSubscriber` | **Read-гейт fail-closed** на `kernel.controller`: неклассифицированный контроллер без `#[PublicAccess]` → 403 |
+| `PublicAccess` (attribute) | Снимает модульный гейт с класса или метода |
+| `SystemCompanyRoles` | 5 системных шаблонов с фиксированными UUID (те же значения вставляет миграция) |
+
+**Write-гейты.** POST-only экшены — атрибутом `#[IsGranted(ModuleAccess::X_WRITE)]`;
+смешанные `GET+POST` — `denyAccessUnlessGranted()` в теле, иначе атрибут гейтил бы и чтение.
+Расставлены во всех пяти группах (Stage 3 — finance/deals/catalog/admin, Stage 4 — marketplace).
+Инвариант держит `ModuleWriteGateCoverageTest` (integration): обход идёт по скомпилированной
+RouteCollection, мутирующий маршрут без гейта своего модуля роняет тест. Правило fail-closed —
+**роут без явного `methods:` считается мутирующим**, потому что роутер принимает на него и POST;
+read-страница обязана объявлять `methods: ['GET']`. Маршруты, закрытые не модульным гейтом
+(firewall админки, owner-проверка внутри Action, личные настройки, `#[PublicAccess]`),
+перечислены в карте политик теста поимённо, и устаревшая запись в ней — тоже падение.
+
+**`ROLE_COMPANY_OWNER` не заменяет модульный write-гейт.** Это глобальная роль из `role_hierarchy`,
+её ставит `CreateCompanyOwnerAccountAction` при регистрации: она означает «пользователь зарегистрирован
+как владелец компании», а не «владелец активной компании». Владелец компании A, будучи read-only
+участником компании B, проходит такой гейт и пишет в компанию B. Пять контроллеров, стоявших только
+под ней (Inventory snapshots, MarketplaceAds Ozon load/extract, MarketplaceAnalytics), получили
+`MARKETPLACE_WRITE`; глобальная роль оставлена как дополнительный coarse-гейт.
+Настоящая per-company проверка — `assertOwner($company)` или Action, сверяющий `$company->getUser()`.
+
+**Owner-only, а не `admin.write`.** Управление шаблонами (`CompanyRoleController`) и
+назначение шаблона участнику остаются под `assertOwner`. `module.admin.write` слабее:
+участник с ним отредактировал бы свой шаблон и выдал себе `finance:write`. То же для
+`ReportApiKeyController::generate/revoke`.
+
+**Exempt-зоны** (свои гейты, модульным не покрыты): `App\Admin\`,
+`App\Analytics\`, `App\Notification\`, `App\Telegram\Controller\Admin\`,
+`App\Marketplace\Controller\Admin\`, `App\MarketplaceAds\Controller\Api\Admin\`,
+плюс точечно `ProfileController`, `UiModeController`, `CompanyController`,
+`HomeRedirectController`, `CounterpartySearchController`.
+
+**Инвариант покрытия** проверяется тестом `ControllerAccessCoverageTest`: каждый routed-контроллер
+в `src/` либо в карте, либо помечен `#[PublicAccess]`. Новый контроллер в новом неймспейсе
+без записи в карте получит 403 — это by design, тест ловит это на CI.
+
+**Лендинг.** `/` → `HomeRedirectController` (`app_home_index`) редиректит на первый доступный
+модуль. Финансовый дашборд — `/finance` (`app_finance_index`), React-пилот — `/dashboard`
+(`app_dashboard_index`).
+
+**Меню.** `partials/_sidebar.html.twig` и вложенные `_sidebar_marketplace` / `_sidebar_report`
+скрывают разделы по `is_granted('module.<group>.read')`. Однородные блоки закрыты целиком,
+смешанные — на двух уровнях: блок показывается при доступе хотя бы к одному из своих модулей,
+а пункты внутри гейтятся каждый под свой («Справочники» = finance + catalog, «Интеграции» =
+admin + finance + marketplace). «Главная» не гейтится — за ней exempt-редирект.
+Админка использует собственный `admin/partials/_sidebar.html.twig` и модульными гейтами
+не затронута. Инвариант: `SidebarModuleVisibilityTest`.
+
+**Actions** (`src/Company/Application/`): `SaveCompanyRoleAction` (создание/изменение +
+проверка уникальности имени), `DeleteCompanyRoleAction`, `AssignCompanyMemberAccessRoleAction`.
+`flush()` живёт только в них — `CompanyRoleRepository`/`CompanyMemberRepository` его не вызывают.
+
+### `src/Company/Security/Module.php`
+
+```php
+enum Module: string
+{
+    case FINANCE = 'finance';          // Cash, Finance, Balance, Report, Loan + Counterparty/ЦФО/ProjectDirection
+    case MARKETPLACE = 'marketplace';  // Marketplace, MarketplaceAds, MarketplaceAnalytics, Inventory, Ingestion, MoySklad
+    case DEALS = 'deals';
+    case CATALOG = 'catalog';
+    case ADMIN = 'admin';              // Company (прочее), Billing, Telegram (пользовательские интеграции)
+}
+```
+Группы `system` нет: `Admin`, `/admin/*` и debug-роуты в exempt-зоне под
+`ROLE_ADMIN`/`ROLE_SUPER_ADMIN`. Модуль, который нельзя выдать шаблоном, в enum не нужен.
+
+### `src/Company/Security/AccessLevel.php`
+
+```php
+enum AccessLevel: string
+{
+    case NONE = 'none';
+    case READ = 'read';
+    case WRITE = 'write';
+}
+```
+`atLeast()` реализует `write ⊃ read`. `allows($module, NONE)` не грантит никому.
+
+## Маршруты — конвенция
+
+```
+GET  /{module}/{resource}              — список
+GET  /{module}/{resource}/new          — форма создания
+GET  /{module}/{resource}/{id}         — просмотр
+GET  /{module}/{resource}/{id}/edit    — редактирование
+
+GET  /api/{module}/{resource}          — API список (авторизованный)
+POST /api/{module}/{resource}          — API создание
+GET  /api/public/{resource}?token=...  — публичный API
+```
+
+## API Documentation
+
+**URL:** `https://app.vashfindir.ru/api/doc` (требует авторизации `ROLE_USER`)
+**Spec JSON:** `https://app.vashfindir.ru/api/doc.json`
+
+**Инструмент:** `nelmio/api-doc-bundle` (OpenAPI 3.x)
+
+### Coverage
+
+| Статус | Эндпоинтов | Примечание |
+|---|---|---|
+| Документировано | 5 | Health (live, ready) + MarketplaceAnalytics (create, snapshots list, snapshot show) |
+| Ожидает документации | ~47 | См. план по модулям |
+| Исключено (debug/admin) | ~22 | Не публикуются в OpenAPI |
+
+### Задокументированные эндпоинты
+
+| Модуль | Эндпоинт | PR |
+|---|---|---|
+| Analytics | GET /api/health/live | PR-1 |
+| Analytics | GET /api/health/ready | PR-1 |
+| MarketplaceAnalytics | POST /api/marketplaceanalytics | PR-2 |
+| MarketplaceAnalytics | GET /api/marketplace-analytics/snapshots | PR-2 |
+| MarketplaceAnalytics | GET /api/marketplace-analytics/snapshots/{id} | PR-2 |
+
+### Правила документирования
+
+- Атрибуты `#[OA\*]` ставятся над методом контроллера, логика метода не меняется
+- Debug- и admin-эндпоинты в OpenAPI не публикуются (см. `path_patterns` в `config/packages/nelmio_api_doc.yaml`)
+- Формат ошибок: целевой — `Problem` (RFC 7807), существующие legacy-форматы документируются как есть
+- Request/Response DTO описываются `#[OA\Schema]` рядом с классом DTO
+- Паттерн документирования — см. `PATTERNS.md` раздел 19
+
+### Типы для фронтенда
+
+**Генератор:** `openapi-typescript` (devDep в `site/package.json`)
+**Клиент:** `openapi-fetch` (runtime-dep)
+**Путь:** `site/assets/api/`
+
+- `schema.d.ts` — автогенерируется, лежит в git
+- `client.ts` — типизированный клиент `openapi-fetch`
+- `README.md` — инструкции для разработчиков
+
+**Как регенерировать:** `make api-types` (экспортирует спеку через `bin/console nelmio:apidoc:dump` и запускает `openapi-typescript`)
+
+**CI:** job `api-types-check` в `.github/workflows/deploy.yml` проверяет синхронизацию `schema.d.ts` на каждом PR.
+
+**Демо-компонент:** `site/assets/react/marketplace-analytics/SnapshotListDemo.tsx` — референс использования типизированного клиента.
+
+## Messenger: транспорты и воркеры
+
+Источник — `config/packages/messenger.yaml`, `docker-compose*.yml`.
+
+| Транспорт | Воркер (`messenger:consume`) | Что идёт |
+|---|---|---|
+| `async_sync` | `async_sync` | Внешние HTTP: Ozon accrual/realization/catalog, inventory-загрузка, Cash-импорты, e-mail, MoySklad, задачи ai-service (`SubmitAiTaskMessage`), проверка платежей ЮKassa (`ApplyYooKassaPaymentMessage`) |
+| `async_pipeline` | `async_pipeline` | Локальная DB-обработка: Process*-сообщения Marketplace, Ads raw, нормализация inventory, auto-rules, ImportProducts |
+| `async_wb_finance` | `async_wb_finance` | `SyncWbFinancialReportDayMessage` (retry до 20 раз) |
+| `async_ads` | `async_ads` | Ozon Performance polling (`LoadOzonAdStatisticsRangeMessage`, `FetchOzonAdStatisticsMessage`, `RequestOzonAdBatchMessage`) |
+| `ingest_fetch`, `ingest_normalize` | отдельных воркеров нет: DSN общие с `async_sync` / `async_pipeline` | `RunSyncChunkMessage`, `NormalizeRawRecordMessage` |
+| `failed` | не потребляется; read-only гейт `app:messenger:failed-queue-check` | Исчерпавшие ретраи сообщения любого транспорта |
+
+## Messenger: очередь `failed` и её мониторинг (R-03)
+
+- **Failure transport один на всю шину:** `failure_transport: failed` → `doctrine://default?queue_name=failed` (`config/packages/messenger.yaml`). Сюда попадают сообщения после исчерпания ретраев любого транспорта (`async_sync`, `async_pipeline`, `async_wb_finance`, `async_ads`, `ingest_*`); `ingest_fetch/normalize` делят Redis-стримы с `async_sync/pipeline`, поэтому в разбивке они видны как исходный транспорт `async_sync`/`async_pipeline`.
+- **Хранилище:** таблица `messenger_messages` (id, body, headers, queue_name, created_at, available_at, delivered_at; индекс по `queue_name`), строки с `queue_name = 'failed'`. Сериализатор PHP: заголовки пустые, весь конверт (класс сообщения, `SentToFailureTransportStamp` с исходным транспортом, детали ошибки) — в `body` как `addslashes(serialize(Envelope))`.
+- **Время:** `created_at/available_at` Messenger пишет в **UTC** без зоны (`new DateTimeImmutable('UTC')`), в отличие от прикладных таблиц (МСК). `created_at` — момент отправки в `failed` (ретраи исчерпаны), а не создания исходного сообщения.
+- **Гейт `app:messenger:failed-queue-check`** (cron 07:32 ежедневно, read-only): `FailedTransportQuery` — агрегатный SELECT (глубина, `MIN(created_at)`, возраст считается в БД как `NOW() AT TIME ZONE 'UTC' − MIN(created_at)`); разбивка по классу и исходному транспорту берётся регулярным выражением из `body` без `unserialize` по выборке из ≤ 500 старейших (покрытие печатается). Ни ACK, ни retry, ни remove, ни UPDATE; наружу уходят только счётчики и имена классов.
+- **Политика** (`FailedQueueHealthPolicy`, пороги — параметры `app.failed_queue.*`, границы включительные): очередь пуста — OK; есть сообщения, самое старое моложе 12 ч и их меньше 10 — WARNING (`warning`, в GlitchTip не уходит, exit 0); самое старое ≥ 12 ч **или** глубина ≥ 10 — ERROR (при суточном запуске сообщение краснеет в течение 12–36 ч после сбоя) (`logger->error` → GlitchTip, exit 1). Свежее сообщение один раз уже подняло `critical` из воркера; гейт нужен забытым.
+- **Защита от шторма:** один агрегированный `error` на запуск со стабильным текстом `Messenger failed queue unhealthy` (детали — в контексте: `failed_count`, `oldest_age`, `breakdown`), GlitchTip группирует повторы; запуск раз в сутки, поэтому неизменная очередь даёт одно событие в день. Недоступность хранилища — отдельный `error` `Messenger failed queue check unavailable`, а не «очередь пуста».
+- **Транзиентные сбои ingestion не попадают в `failed`.** Когда `RunSyncChunkMessage` исчерпал ретраи на `ConnectorTransientException` (5xx/таймаут внешнего API), `SyncJobFailureSubscriber` переводит job в `FAILED` с причиной и ставит `SentToFailureTransportStamp` — штатный отказ Messenger от failure transport. Повтор такого сообщения был бы no-op (терминальный статус), а работу подхватывает следующий плановый запуск. Остальные исключения (баг, `ObjectStorageException`, `UnrecoverableMessageHandlingException`) по-прежнему уходят в `failed`.
+- **Починка** — решение человека: `messenger:failed:show|retry|remove`; мутации на проде только по отдельному разрешению Владельца (`docs/maintenance/prod-access.md`). Гейт красный, пока сообщение не разобрано, и это намеренно: ему нечего «починить» самому.
+
+## Redis — три назначения
+
+| Назначение | DSN |
+|---|---|
+| Сессии | `redis://site-redis:6379` (prefix `sess_`, TTL 14 дней) |
+| Messenger | `redis://site-redis:6379/messages` (transport `async`) |
+| Lock | `redis://site-redis:6379?prefix=symfony-locks` |
+
+## Cron-задачи
+
+> Все cron-команды: `docker/cron/app.cron` (supercronic), флаги `--no-interaction --quiet`.
+>
+> GlitchTip: scheduler не получает `SENTRY_DSN` — supercronic слал бы каждый упавший крон общей карточкой «error running command: exit status 1» поверх ошибки команды. PHP берёт DSN из `CRON_SENTRY_DSN` (`config/packages/sentry.yaml`). Ненулевой exit команды, которая не записала `error`/`critical` (например, `warning` + exit 1), отправляет `ConsoleExitCodeReporter` — одна ошибка с именем команды в тексте, карточка на команду; обрыв команды фаталом PHP (OOM) — «terminated abnormally» из shutdown-функции. Не ловится: SIGKILL (OOM-killer) и фатал до старта команды (загрузка ядра). Репортер работает в любом контейнере с DSN, не только в scheduler: ручной `bin/console` с ненулевым exit без `error` тоже даёт карточку. Молчание самого scheduler — heartbeat `GLITCHTIP_SCHEDULER_HEARTBEAT_URL`.
+
+| Команда | Расписание | Назначение |
+|---|---|---|
+| **Marketplace — WB** | | |
+| `app:marketplace:wb-financial-reports:sync --mode=daily --max-days=1` | `10 3 * * *` | Ежедневное планирование WB financial sync за вчерашний день (date-based команда); задачи — `SyncWbFinancialReportDayMessage` → `async_wb_finance` |
+| `app:marketplace:wb-financial-reports:orchestrate --refresh-days-back=14` | `20 3-23 * * *` | Почасовой (с 03:20 до 23:20, 21 прогон в сутки) safe planner: current-month daily/retry/missing/empty recovery, затем rolling refresh последних 14 дней; не больше одной задачи на подключение за прогон |
+| `app:marketplace:wb-costs:unrecognized-check --days-back=14` | `40 6 * * *` | Read-only гейт: нераспознанные операции затрат WB за 14 дней у активных seller-подключений (`WbUnrecognizedCostsQuery` по `unprocessed_cost_types`); exit 1 — новый тип операции, один агрегированный `error`. Документы старше окна не краснят гейт |
+| `app:moysklad:mapping-bulk:requeue` | `*/10 * * * *` | Переотправка пакетов принятия предложений МойСклад без heartbeat >10 мин; повтор безопасен |
+| `app:moysklad:mapping-diagnostics:refresh` | `*/5 * * * *` | Пересчёт отсутствующих или устаревших отчётов диагностики маппинга МойСклад по активным подключениям; только чтение и dispatch, повтор — тот же runId |
+| `app:moysklad:mapping-auto-apply` | `30 5 * * *` | Пакет однозначных предложений МойСклад для подключений с включённым автоприменением; один в сутки |
+| `app:moysklad:store-balance:daily` | `30 23 * * *` | `SyncStockSnapshotMessage` для подключений с включённой записью складов в Баланс; оценку и проводку ставит снимок |
+| `app:moysklad:store-balance:requeue` | `*/15 * * * *` | Повтор оценки складов: последний completed-снимок за 2 дня без прогона, зависший `valuing`/`posting`, `valued` при включённой записи, `partial`, временный сбой старше 30 мин; до 6 попыток |
+| `app:marketplace:cost-pl-mapping:sync-default` | `35 4 * * *`, `45 6 * * *` | Частичный базовый маппинг затрат в ОПиУ по шаблону для всех активных SELLER-подключений (ozon, wildberries) — до пересборки 04:45, чтобы новые категории ночи попали в ОПиУ утром. Ручные и отключённые правила не трогает. Повтор в 06:45 — перед гейтом, чтобы категории утренних загрузок не краснили его |
+| `app:marketplace:cost-pl-mapping:unmapped-check` | `50 6 * * *` | Read-only гейт: затраты текущего и прошлого месяца без документа ОПиУ, у категории которых нет решения по ОПиУ (`WITHOUT_PL_DECISION`); Ozon — только распознанные коды. exit 1 + один агрегированный `error`; зеленеет, как только статья назначена |
+| `app:marketplace:month-preliminary-rebuild` | `45 4 * * *` | Ежедневная пересборка предварительного ОПиУ за текущий месяц для всех активных подключений; вручную `--company-id --marketplace --month=YYYY-MM --stage [--execute]` — один этап за любой месяц, синхронно, без `--execute` только preflight |
+| **Marketplace — Ozon** | | |
+| `app:marketplace:ozon-listing-catalog:sync` | `40 3 * * *` | Синхронизация каталога листингов Ozon (`SyncOzonListingCatalogMessage` → `async_sync`) |
+| `app:marketplace:ozon-financial-reports:sync --days-back=2` | `0 4 * * *` | Планирование Ozon accrual by-day за последние 2 дня (`SyncOzonAccrualByDayMessage` → `async_sync`) |
+| `app:marketplace:ozon-financial-reports:freshness-check` | `50 6 * * *` | Read-only гейт: у каждого активного seller-подключения Ozon есть документ начислений за вчера |
+| `app:marketplace:ozon-reconciliation:check` | `10 7 * * *` | Гейт сверки: снимки за текущий и прошлый месяц у компаний с активным Ozon seller-подключением |
+| `app:marketplace:ozon-realization-poll` | `17 * * * *` | Почасовой опрос отчёта о реализации Ozon; работает только в окне `OzonRealizationPollWindow` |
+| `app:marketplace:ozon-realization-catchup` | `30 5 * * *` | Догоняющее применение загруженных, но не применённых отчётов за последние закрытые месяцы |
+| `app:marketplace:ozon-realization-check` | `20 7 * * *` | Гейт: отчёт о реализации получен и применён (активен с 9-го по 16-е число) |
+| `app:marketplace:ozon-realization-unapplied-check` | `25 7 * * *` | Read-only гейт: загруженные, но не применённые отчёты о реализации |
+| **Inventory** | | |
+| `app:inventory:ozon-daily-sync` | `5 4 * * *` | Диспатч загрузки Ozon Inventory snapshot по активным Ozon SELLER подключениям |
+| `app:inventory:wb-daily-sync` | `15 4 * * *` | Диспатч загрузки Wildberries Inventory snapshot по активным WB SELLER подключениям |
+| `app:inventory:stock-freshness-check` | `30 5 * * *` | Read-only гейт: у каждого активного подключения есть свежий снимок остатков |
+| `app:inventory:unmapped-stock-check` | `40 5 * * *` | Read-only гейт: нет новых остатков по вариантам, которых нет в каталоге маркетплейса |
+| `app:inventory:ozon-supplies-sync` | `50 5 * * *` | Поставки Ozon в пути из снимка `ozon.supplies` ozon-fetcher → строки `in_supply` дня |
+| **MarketplaceAds** | | |
+| `app:marketplace-ads:daily-sync` | `30 4 * * *` | Создаёт `AdLoadJob` за вчера для компаний с подключением Ozon Performance |
+| `app:marketplace-ads:reconcile --marketplace=ozon --all-active --days-back=14 --include-rate-limited` | `10,40 6-23 * * *` | Дозагрузка пропущенных дат рекламных расходов Ozon за 14 дней |
+| `app:marketplace-ads:ozon-poll-reports` | `*/2 * * * *` | Legacy Messenger-pipeline: per-UUID polling (оставлен до Task-11.9b) |
+| `app:marketplace-ads:scheduler` | `* * * * *` | Берёт один PLANNED batch → POST `/statistics` → IN_FLIGHT |
+| `app:marketplace-ads:poller` | `* * * * *` + второй запуск со сдвигом 30 с | Обрабатывает все IN_FLIGHT: poll + download + финализация |
+| `app:marketplace-ads:finalizer` | `* * * * *` | RUNNING jobs → COMPLETED / FAILED / PARTIAL_SUCCESS |
+| `app:marketplace-ads:wb-daily-spend` | `15 6 * * *` | Загрузка расхода рекламы WB за завершённый день с распределением по nmId |
+| **Ingestion** | | |
+| `app:ingestion:run-incremental --resource=<wildberries_orders_marketplace|wildberries_orders_statistics>` | `39`, `41` минута каждого часа | Почасовой обход заказов WB, отдельная строка на ресурс (заказы Ozon — `ozon-fetcher`) |
+| `app:ingestion:run-incremental` | `0 3 * * *` | Суточный обход остальных (финансовых) ресурсов |
+| `app:ingestion:orders:refresh-statuses` | `47 * * * *` | Почасовой перепрос статусов заказов |
+| `app:ingestion:reap-stale-jobs` | `52 * * * *` | Перевод застрявших `OPEN`/`RUNNING` задач в `FAILED` (`stale_no_progress`) |
+| `app:ingestion:normalize-pending --limit=50` | `*/10 * * * *` | Safety net: повторный dispatch `NormalizeRawRecordMessage` для записей, оставшихся `PENDING` |
+| `app:ingestion:ozon-accrual:rolling-refresh --days-back=45 --limit=50 --execute` | `30 2 * * *` | Rolling-refresh Ozon accrual за 45 дней |
+| `app:ingestion:ozon-accrual:daily-maintenance --days-back=45 --execute` | `15 5 * * *` | Ежедневное обслуживание таксономии категорий Ozon accrual по сохранённым by-day raw |
+| `app:ingestion:ozon-accrual:reconcile-financial-projection --days-back=30 --execute --dispatch-normalization` | `45 5 * * *` | Сверка финансовой проекции Ozon accrual с очередью нормализации |
+| `app:ingestion:ozon-accrual:reconcile-financial-projection --days-back=30 --execute --repair-enrichment-only` | `30 6 * * *` | Ремонт только enrichment у проекции Ozon accrual |
+| `app:ingestion:ozon-accrual:verify-rolling-refresh --days-back=45 --limit=100` | `45 6 * * *` | Проверка результата rolling-refresh |
+| `app:ingestion:raw:prune --dry-run` | `50 5 * * *` | Retention сырья: СОЗНАТЕЛЬНО `--dry-run` — печатает, сколько записей и байт ушло бы; `--execute` — решение Владельца |
+| `app:ingestion:ozon-performance:daily-load --window=month-to-date` | `25 7 * * *` | Планирование Ozon Performance ingestion с начала месяца до вчерашнего дня; HTTP-загрузка выполняется `ingest_fetch` worker'ом |
+| `app:marketplace-ads:ozon-search-promo:sync` | `30 8 * * *` | Оплата за заказ Ozon из загруженных отчётов по заказам — в рекламную статистику по SKU, месяц вчерашнего дня |
+| **Инфраструктура** | | |
+| `app:source-facts:pull` | `*/15 * * * *` | Забор пачек фактов из ozon-fetcher (`source-fact-envelope` v1) в `sf_*`, ack после commit; недоступен — WARNING; нарушение контракта списка — ERROR |
+| `app:source-facts:health-check` | `10 9 * * *` | Гейт приёма фактов: карантин или поток без применённых пачек > 36 ч — ERROR, exit 1 |
+| `app:marketplace-ozon:translate` | `5-59/15 * * * *` | Перевод начислений Ozon by-day из `sf_fact` в канон `mo_operation`; день — транзакция; сбой дня — ERROR в конце прогона |
+| `app:marketplace-ozon:translate --relink` | `57 6 * * *` | То же + повторный перевод дней с операциями без листинга (листинг появился после перевода) |
+| `app:marketplace-economics:refresh` | `10-59/15 * * * *` | Пересчёт витрины экономики SKU по дням, заменённым в каноне; день — транзакция; сбой дня — ERROR в конце прогона |
+| `app:marketplace-economics:refresh --recent=45` | `15 7 * * *` | То же + все дни с операциями за 45 суток (себестоимость и реклама легаси меняются без отметки в каноне) |
+| `app:marketplace-pl-projection:sync-template --all --execute` | `40 * * * *` | preset-правила «вид операции → статья ОПиУ» компаний с операциями канона — по шаблону платформы; custom не трогает; в ОПиУ не пишет |
+| `app:marketplace-economics:health-check` | `30 9 * * *` | Гейт витрины: Σ витрины дня ≠ Σ канона, заменённый день не пересчитан > 60 мин или нераспределённое за 7 дней > 1 % затрат — ERROR, exit 1 |
+| `app:marketplace-economics:weekly-report` | `0 9 * * 1` | Отчёт R3 «Неделя»: сводка и xlsx за прошлую неделю владельцу (почта) и в Telegram; `ECONOMICS_WEEKLY_REPORT_COMPANIES`; сбой компании — ERROR, exit 1 |
+| `app:marketplace-wb:translate` | `7-59/15 * * * *` | Перевод дневного отчёта WB из `sf_fact` в канон (все кабинеты); `--relink` — `58 6 * * *` |
+| `app:marketplace-wb:health-check` | `25 9 * * *` | Гейт переводчика WB — как у Ozon, только по включённым компаниям |
+| `app:marketplace-ozon:health-check` | `20 9 * * *` | Гейт переводчика Ozon: код без решения в карантине > 24 ч, непереведённый день, канон ≠ перевод за 45 дней или кабинет отстал больше D−2 — ERROR, exit 1 |
+| `app:service-gateway:coverage:refresh` | `*/10 * * * *` | Витрина покрытия ozon-fetcher из `GET /internal/coverage` (ServiceGateway); недоступен — WARNING, витрина прежняя; нарушение контракта — ERROR |
+| `app:ai-service:import-results` | `*/5 * * * *` | Импорт результатов ai-service курсором с ack (ServiceGateway → потребители, напр. Cash); выключено (нет адреса или токена) — exit 0; недоступен — WARNING; нарушение контракта — ERROR |
+| `app:cash:recover-payment-intake` | `*/5 * * * *` | Повторная отправка `CashTransactionsChanged` после подтверждения MCP-черновиков (сбой отправки после commit); сбой компании — ERROR, exit 1 |
+| `app:cash:ai-categorize --all-enabled` | `25 * * * *` | Компании allowlist ai-service с операциями за 90 дней: автоприменение по флагу компании, затем постановка ИИ-подсказок статей ДДС; сбой компании — ERROR, остальные идут дальше |
+| `app:storage:healthcheck` | `*/5 * * * *` | Синтетическая проверка объектного хранилища (write→read→delete); сбой → `error` → GlitchTip |
+| `app:billing:expiry-reminders` | `0 10 * * *` | Напоминания владельцам об окончании оплаты (7/3/1/0 дней, пробный — 3/0) → `async_sync`; отправленные пропускает, дубль отсекает handler (`billing_expiry_reminders`); сбой постановки — exit 1 + один `error`, повторный запуск безопасен |
+| `app:mailer:healthcheck` | `7 * * * *` | Проверка SMTP без отправки письма; сбой → `error` + exit 1 |
+| `app:directories:integrity-check` | `37 7 * * *` | Read-only гейт справочников: соседние статьи ОПиУ, ДДС и Баланса с одинаковым названием; exit 1 + один агрегированный `error`; деревья ОПиУ без кодов шаблона — справочный `info` |
+| `app:messenger:failed-queue-check` | `32 7 * * *` | Read-only гейт очереди `failed`: глубина и возраст; ERROR при возрасте ≥ 12 ч или глубине ≥ 10 |
+| `app:disk:healthcheck` | `34 7 * * *` | Read-only гейт диска хоста (каталог данных Docker через overlay): заполнение по inode и по байтам; ERROR + exit 1 при ≥ 85% |
+| `app:cash:integrity-check` | `43 7 * * *` | Read-only гейт ДДС: задания файлового импорта, потерянные дольше 24 ч, `allocated_amount` ≠ сумме живых документов ОПиУ, журналы импорта без времени завершения дольше 24 ч (предикаты команд ремонта); exit 1 + один агрегированный `error`; Redis недоступен — отдельный `error` |
+| `app:finance:verify-pl-register` | `44 7 * * *` | Read-only сверка регистра ОПиУ с документами по всем компаниям; расхождение — exit 1 + один агрегированный `error`, починка — `app:finance:recalc-pl-register` |
+| `bank-sync:alfa:certificates-check` | `50 7 * * *` | Read-only гейт без сети: сроки сертификатов канала Альфы — CA серверов банка (`config/bank_sync/alfa/ca-bundle.pem`) и клиентский из `ALFA_TLS_CERT_PATH` (пусто — «не настроен», exit 0). ≤ 30 дней — `warning`; ≤ 14 дней, истёк или файл не читается — exit 1 + один агрегированный `error`. Клиентский сертификат — по серийному номеру (в CN — ФИО); также сертификаты подписи `id_token` из `ALFA_{SANDBOX,PROD}_ID_SIGNING_CERT_PATH` (пусто — «не настроен») |
+| `bank-sync:alfa:consents-sync` | `52 7 * * *` | Сверка сроков согласий Alfa ID (раздел «BankSync → Cash»): Alfa ID не настроен или нет подключений — exit 0; истекающие, истёкшие (→ `revoked`), не найденные в банке или занятые — один агрегированный `warning` с ID подключений; отказ в токене приложения или канал не настроен — exit 1 + один `error`; банк недоступен — `warning` + exit 1, данные не тронуты |
+| heartbeat GlitchTip (`wget` на `$GLITCHTIP_SCHEDULER_HEARTBEAT_URL`) | `*/30 * * * *` | Сигнал живости scheduler'а; пропускается, если переменная не задана |
+
+The production PHP CLI image used by workers and the scheduler disables only
+the dynamic-load entry for `opcache.so`, which is not needed in this runtime
+and cannot resolve `zend_jit_status` on the current Alpine/musl build. The
+image build fails if the entry is not disabled or the startup warning remains.
+The production PHP-FPM image and its opcache configuration are unchanged.
+
+**Правила для новых cron-команд:**
+- Класс в `src/{Module}/Command/`, `final class`, `#[AsCommand]`
+- `LockableTrait` обязателен если команда может идти дольше интервала запуска
+- Нет `Request`/`Session`/`Security` — CLI-контекст, companyId из аргумента/итерации по БД
+- Per-item try/catch: сбой одной компании / одной записи не прерывает весь запуск
+- Exit code: `Command::SUCCESS` / `Command::FAILURE`
+
+**Отключённые WB-запуски и чем они заменены.** В `app.cron` этих строк больше нет —
+знание живёт здесь, чтобы расписание читалось как расписание, а не как архив.
+
+| Что отключено | Когда и почему | Чем закрыто сегодня |
+|---|---|---|
+| `app:marketplace:wb-daily-sync` (`0 3 * * *`) | После TASK-028-FIX. Команда сохранена для backward compatibility и диспатчит уже новое `SyncWbFinancialReportDayMessage` | `app:marketplace:wb-financial-reports:sync --mode=daily` в 03:10 |
+| `wb-financial-reports:sync --mode=refresh14` (`*/30 6-23 * * *`) | Дублировал работу оркестратора | `wb-financial-reports:orchestrate --refresh-days-back=14`, rolling refresh последних 14 дней |
+| `wb-financial-reports:sync --mode=missing` (`10 * * * *`) | Там же | Тот же оркестратор: режимы `daily/retry/missing/empty` |
+
+**Удалённые закомментированные cron-строки (legacy, не возвращать).**
+
+| Что удалено | Почему | Чем закрыто сегодня |
+|---|---|---|
+| `app:cash:auto-rules:enqueue` (`*/5 * * * *`) | Автоправила ДДС работают событийно (`CashTransactionAutoRulesListener` → `ApplyAutoRulesForTransaction`); команда требует `companyId`, а строка без аргумента неработоспособна; возврат cron породил бы дублирующую массовую работу | Событийный путь. Сама CLI-команда остаётся ручным инструментом (по компании), на неё ссылается страница «Авто-правило прим.» |
+| `app:money-account:snapshot` (`10 2 * * *`) | Команды не существует; ночной пересчёт остатков как обязательное задание не нужен | `AccountBalanceService::recalculateDailyRange` из записывающих путей и CLI `app:daily-balance:recalc` вручную |
+
+## Конфигурация — где что лежит
+
+```
+config/
+├── packages/
+│   ├── doctrine.yaml      ← маппинг Entity по модулям
+│   ├── messenger.yaml     ← routing Messages по транспортам
+│   ├── security.yaml      ← firewall, роли, rate limiting
+│   ├── monolog.yaml       ← каналы логирования
+│   └── test/              ← переопределения для тестов
+├── routes.yaml            ← маршруты по модулям
+├── services.yaml          ← tagged services, interface bindings
+└── pnl_template.yaml      ← бизнес-конфигурация шаблона PnL
+```
+
+Готовые блоки конфигурации нового модуля — docs/workflow/new-module.md
+
+## Чувствительные данные — шифрование
+
+Сервис: `App\Shared\Security\Service\SodiumFieldEncryptionService`
+
+**Что шифруется обязательно:** API-ключи маркетплейсов, OAuth client_secret, токены банков.
+
+```php
+// Шифрование перед сохранением (в Action или Entity-сеттере)
+$encrypted = $this->encryption->encrypt($plaintext);
+$connection->setApiKey($encrypted);
+
+// Расшифровка при использовании (в Infrastructure/Api-клиенте)
+$apiKey = $this->encryption->decrypt($connection->getApiKey());
+```
+
+**Правила:**
+- Шифровать в Action до `flush()`, не в Controller
+- Расшифровывать только в Infrastructure-слое (API-клиент), не в Controller / Facade
+- Не логировать plaintext — ни в DEBUG, ни в Sentry контексте
+- Ротация ключей — `app:security:rotate-keys` (dry-run по умолчанию, `--execute`,
+  `--module=<имя>`), порядок — `docs/maintenance/encryption-key-rotation.md`.
+  Команда собирает `SecretRotatorInterface` по тегу; ротатор живёт в модуле-владельце,
+  читает и пишет через DBAL с условием «значение не изменилось с момента чтения», не
+  коммитит — порция из 100 секретов = транзакция команды.
+  `app:marketplace:rotate-connection-keys` — устаревшая обёртка над
+  `--module=marketplace`
+
+**Как добавить зашифрованное поле в новую Entity:**
+1. Хранить как `string` в БД (не отдельный тип)
+2. Getter возвращает зашифрованную строку — расшифровка на стороне вызывающего
+3. Добавить в `ARCHITECTURE.md` в список чувствительных полей
+4. Реализовать `SecretRotatorInterface` в модуле (образец — `BankSyncSecretRotator`) и
+   добавить строку в таблицу тега `app.security.secret_rotator`: поле без ротатора
+   станет нечитаемым после удаления старого ключа
+
+## ADR — Architecture Decision Records
+
+> Ключевые решения принятые в Projects-чатах. Дата · модуль · что решили · почему.
+
+| Дата | Область | Решение | Причина |
+|---|---|---|---|
+| 2026-11-14 | ai-service / technical eval | **Отменено 2026-11-23 (код удалён, 2.244).** Ночная проверка имеет отдельные ai_eval_run/ai_eval_budget/ai_eval_call и eval-worker того же image; ai-task/company usage не используются. Резерв до HTTP, settlement известной usage, неизвестный резерв сохраняется; caps30/day900/month MSK,164/job82/model. API вычисляет общий с worker fingerprint; terminal report immutable, lease expiry не повторяет оплаченные cases. | Согласованный владельцем технический контроль качества и расходов, без платёжных сумм/ПДн в state; бизнесочередь не блокируется. |
+| 2026-11-14 | ai-service / PaymentIntake | **Отменено 2026-11-23 (код удалён, 2.244).** Необязательный `TaskSpec.prepare_output(input, output, CheckContext)` после parse и до неизменных checks; результат повторно валидируется outputschema. PaymentIntake переводит неподтверждённые optionalполя в null/unknown+вопрос и явно исключает справочные итоги; критические ошибки денег/ID/privacy остаются отказом. Остальные задачи defaultNone. | Нельзя терять проверяемые кандидаты из-за неподтверждённого paid или принимать reference total как новый платёж; окончательный финансовый факт подтверждает человек вSymfony. |
+| 2026-03-28 | Infrastructure | Redis: БД0=сессии, `/messages`=Messenger, `prefix=symfony-locks`=Lock | Изоляция назначений, один инстанс |
+| 2026-03-28 | Infrastructure | Messenger worker: `--time-limit=3600`, `restart: always` | Утечки памяти при долгих воркерах |
+| 2026-04-23 | MarketplaceAds | Ozon batch: один POST на один `RequestOzonAdBatchMessage` | Ozon лимит «1 активная выгрузка на аккаунт», FIFO Redis сериализует |
+| 2026-04-23 | MarketplaceAds | `FOR UPDATE SKIP LOCKED` в `findNextPlanned()` | Защита от race condition при параллельных cron-тиках |
+| 2026-04-23 | MarketplaceAds | `pollOneReport()` вместо `/statistics/list` | Инцидент 23.04.2026: list возвращал total=0 при реальных OK отчётах |
+| 2026-04-27 | Marketplace | Откат soft-mode в `CloseMonthStageAction` | Preflight должен быть строгим; soft-режим создавал непредсказуемые результаты |
+| 2026-05-11 | Inventory | `present` хранится как `quantity`, `reserved` как `reservedQuantity`, без `StockStatus::Reserved` | `reserved` — количественная компонента текущего остатка, а не отдельное физическое состояние товара |
+| 2026-05-11 | Inventory | Нормализация raw snapshot запускается через `async_pipeline` после completed raw-загрузки | Raw-загрузка = внешний HTTP, нормализация = локальная DB-heavy обработка |
+| 2026-05-11 | Inventory | Маппинг Inventory → Marketplace идёт через MarketplaceFacade по `sourceSku` | Соблюдение границ модулей и запрет прямого импорта Marketplace repository/service |
+| 2026-09-28 | Marketplace | Preflight COSTS: нераспознанная затрата — категория вне каталога (`OzonCostCategory` / `WbCostCategory`, плюс легаси `ozon_other_service`); затраты без решения по ОПиУ блокируют. Блокируют только финальное закрытие (`PreflightMonthCloseCommand::$preliminary`); WB вне каталога — только без маппинга | Проверка искала лишь `ozon_other_service`, а by-day пишет `ozon_unknown_*`; затраты без маппинга молча выпадали из ОПиУ. Оперативный ОПиУ не должен замирать на новой услуге |
+| 2026-09-28 | Marketplace | Оперативное закрытие затрат Ozon берёт только распознанные коды (`OzonCostCategory::recognizedCodes()`); фильтр один на `UnprocessedCostsQuery` и `MarkProcessedQuery` — `PreliminaryCostFilter` | Раньше исключалась только `ozon_other_service`, а `ozon_unknown_*` из by-day попадали в оперативный ОПиУ; определение «нераспознанного» расходилось с preflight |
+| 2026-10-04 | Marketplace | Финальное закрытие месяца блокируется неполными днями WB-периода (`report_days_ready`), а после привязки строк — инвариантом «ничего подходящего не осталось» с откатом; оперативное закрытие — только предупреждение | R-04/M-01: месяц закрывался при `failed`/`conflict` днях и непривязанных строках; на проде июнь b57d7682 закрыт финально при дне в `conflict` |
+| 2026-10-30 | ai-service | ИИ-задачи — отдельный Python-сервис с общим pipeline `prepare → generate → parse → verify → decide → finalize`; вердикт решают проверки, высокий риск никогда не принимается автоматически | Модель не источник цифр: проверяемость и единый путь для всех задач |
+| 2026-10-30 | ai-service | LLM Gateway: провайдеры через адаптеры по семейству API (OpenAI-совместимый, Anthropic, YandexGPT), маршрут задачи в `routes.yaml`, режимы `single`/`fallback`, `vote` — этап 2 | Минимум 3 модели без зашитого провайдера; задачи SDK не импортируют |
+| 2026-10-31 | ai-service | Провайдеры моделей — только через свой шлюз `ai.vashfindir.ru`, сервис предъявляет токен шлюза; сторож `base_url` при старте | Ключи провайдеров не живут на app: компрометация app не раскрывает ключи, отзыв — смена токена (решение Владельца 31.10) |
+| 2026-10-30 | ServiceGateway | Обмен с ai-service — pull: Symfony ставит задачу (`Idempotency-Key`) и забирает результаты курсором с ack; сервис не пишет в Symfony | Сервис не знает о БД Symfony; повтор безопасен с обеих сторон |
+| 2026-10-30 | Cash | ИИ-категоризация ДДС — сначала только подсказки с решением человека; запись задачи (ключ, payload) и строки подсказок пишутся до постановки с предсказанным `task_id`, задача без ответа переотправляется тем же ключом и payload | Автоприменение — после периода подсказок (решение Владельца); падение между commit и dispatch или потерянное сообщение не теряют задачу, запоздалый ответ принимается |
+| 2026-11-13 | MarketplaceAds | `MarketplaceAds` — легаси на тех же условиях, что `Ingestion` и `Marketplace`: только исправления, без которых ломается прод, и удаление. Загрузка и разнесение рекламы переходят в переводчики каналов нового контура (`MarketplaceOzon`, `MarketplaceWb`, `docs/tasks/marketplace-profit-pipeline/DATA.md`); до перехода текущие cron и данные модуля работают без изменений | Разнесение рекламы зависит от канала (Ozon CPC, оплата за заказ, ALL_SKU_PROMO; WB `upd` + `fullstats`) и в новой схеме принадлежит переводчику канала (решение Владельца) |
+| 2026-11-13 | Marketplace, Ingestion | `Ingestion` и `Marketplace` — легаси: только исправления, без которых ломается прод, и удаление. Новых возможностей там нет, данные маркетплейсов для экономики, сверок и ОПиУ идут в новый контур (проектируется, `docs/tasks/marketplace-profit-pipeline`). Исключение — живая зона `Marketplace`: листинги (`MarketplaceListing`, `MarketplaceListingBarcode`, `MarketplaceListingTag`, их фасады) и себестоимость по датам (`MarketplaceInventoryCostPrice`): развиваются как прежде | Аудит 13.11 (`docs/tasks/marketplace-profit-pipeline/AUDIT.md`): оба модуля смешивают загрузку, хранение, классификацию и учёт; `Marketplace` — 555 файлов, 487 записей baseline, 119 из 273 коммитов с августа — исправления и ремонт (решение Владельца) |
+| 2026-10-30 | Cash | Автоприменение ИИ-подсказок — только по флагу компании и при открытых воротах (≥ 100 решений людей по уверенным подсказкам, точность ≥ 0.95); разбивка `auto`, статус `auto_applied`, исправление человеком считается ошибкой и закрывает ворота | Ошибочная статья тихо искажает ДДС и ОПиУ; автоприменение должно опираться на измеренную точность на данных компании и само выключаться при её падении |
+
+## Рефакторинг legacy — приоритеты
+
+**Приоритет 1 (высокий):**
+- `src/Entity/PLCategory` → `Finance/Entity/`
+- `src/Entity/ProjectDirection` → нужный модуль
+- `src/Entity/Counterparty` → `Company/Entity/`
+- `src/Entity/Document`, `DocumentOperation` → `Cash/Entity/`
+- `src/Repository/` → в соответствующие `{Module}/Repository/`
+- `src/Service/` → в `{Module}/Application/` или `{Module}/Domain/Service/`
+
+**Приоритет 2 (средний):**
+- Устранить прямые импорты `App\Entity\PLCategory` из `Marketplace/Controller/` → заменить на Facade
+- Устранить `App\Repository\ProjectDirectionRepository` из `Marketplace/` → заменить на Facade
+
+## Модуль Analytics
+
+### Analytics dashboard: валюта Cash-виджетов
+
+- `GET /api/dashboard/v1/snapshot` принимает `currency` из `FiatCurrency` и
+  по умолчанию использует `RUB`. Ответ возвращает выбранную валюту в
+  `context.cash_currency`; cache key, telemetry, warmup и Cash drilldowns
+  содержат тот же код валюты.
+- Free cash, зарезервированные фонды, inflow/outflow, CAPEX, cashflow split и
+  top-cash фильтруются по валюте до `SUM`. Revenue, profit и top-P&L не зависят
+  от Cash currency selector и сохраняют текущую семантику ОПиУ.
+- Список операций и XLSX export используют единый `CashTransactionFilters` и
+  поддерживают `currency`; company scope применяется независимо от фильтра,
+  а пустой параметр сохраняет прежний список всех валют без их агрегации.
+- Home и dashboard UI сохраняют выбранную RUB/USD/EUR/KZT валюту в URL и
+  передают её в snapshot API. Server-rendered Home balance учитывает только
+  активные счета выбранной валюты; URL без параметра намеренно означает RUB.
+
+### Legacy dashboard: динамика остатка
+
+- `GET /api/finance/dashboard/balance-dynamics` принимает `period=30|60|90`
+  (default `30`) и `currency=RUB|USD|EUR|KZT` (default `RUB`). Компания всегда
+  берётся из authenticated active-company context.
+- Остаток каждого дня — сумма активных счетов выбранной валюты на конец дня:
+  последний snapshot не позже даты либо opening balance, если snapshot ещё не
+  создан. До даты открытия счёт в сумму и проверку порога не входит. Fallback на
+  opening balance нужен только до первого snapshot; актуальность snapshot-ов
+  обеспечивает штатный cash balance recalculation.
+- Если за весь период нет ни одного активного счёта выбранной валюты, endpoint
+  возвращает `points: []`: это empty state графика, и линии потоков также не
+  строятся.
+- Потоки агрегируются по `CashTransactionSplit` со знаком transaction direction
+  и тем же dashboard scope, что сверка ДДС: без transfer, deleted, technical и
+  unallocated строк. Потоки сохраняют исторические операции неактивных счетов,
+  как отчёт ДДС; фильтр active применяется только к линии текущих остатков. Все
+  суммы API — decimal strings, без FX и float arithmetic.
+- Legacy `/finance` монтирует React-виджет в
+  `#finance-balance-dynamics-root` через отдельный Vite entry
+  `finance_balance_dynamics`; app-mode `/finance` и `/dashboard` этот entry не
+  подключают.
+- Виджет имеет независимый от KPI период 30/60/90 дней, строит native SVG без
+  chart-зависимости и подключает переиспользуемые стили
+  `assets/styles/components/financial-chart.css`.
+
+## Модуль Api
+
+### Api — внешние Bearer-ключи и подготовленные права (api-management)
+
+`Api/Entity/ApiKey`: UUID v7, scalar companyId, publicIdentifier unique, SHA-256 secretHash (не сериализуется/не журналируется), name, createdBy, UTC createdAt/expiresAt/revokedAt/lastUsedAt; optimistic version. PostgreSQL timezone-aware timestamps сохраняют абсолютную границу90 суток при hydration в любой зоне.
+
+`CreateApiKeyAction(companyId,userId,name): CreatedApiKey`, `RenameApiKeyAction(companyId,userId,keyId,name): ApiKey`, `RevokeApiKeyAction(companyId,userId,keyId): ApiKey` сверяют фактического владельца через CompanyFacade внутри транзакции; Shared AuditLog пишется атомарно по allowlist. No-op не создаёт аудит. Отзыв не восстанавливается. DTO выдачи секрета запрещает PHP serialization; SECRET лишь в непосредственном no-store ответе.
+
+`AuthenticateApiKeyAction(token,publicCompanyId,ip): ApiPrincipal` — общий validator для UI и stateless firewall `/api/external/v1/`. Bootstrap `ApiKeyRepository::findOneByPublicIdentifier` — документированное company-scope исключение; проверяет secret/expiry/revoke и CompanyFacade resolution, затем все операции scoped. Principal несёт company/key, роль ROLE_EXTERNAL_API без пользовательской роли. Request context создаётся сервером и не принимает actor/channel/request ID клиента. `auth/check` требует ApiAccess(CONNECTION); отсутствие политики закрывает endpoint. Выбранные предметные scopes могут сохраняться, действующие пока пусты. 60/min/key, failed-auth20/min/IP; no-store + Problem Details. Старый ReportApiKey полностью независим.
+
+`Ingestion` session filter обслуживает только User; Shared AuditContext берёт API company из principal и не читает сессию. Подключение предметных модулей через Facade→общий Action и дальнейший аудит каналов — отдельная задача; [обязательный контракт](site/src/Api/readme.md).
+
+Public ID schema diff caveat: DBAL introspects `nextval()` as autoincrement/default-null, unlike the non-PK generated ORM mapping. The resulting `companies.public_id` schema difference is accepted and MUST NOT be applied. Keep its explicit mapping/DB default: removing it can generate DROP DEFAULT and break old inserts omitting public_id. See Version20260913090000 docblock.
+
+`ApiScopeCatalog`: explicit resources/actions/presets, all disconnected. `ApiScopePolicy::effectiveScopes(selected,enabled,connected)` даёт только известное пересечение. ApiKey хранит JSON selectedScopes/enabledResources с пустыми defaults. `SaveApiKeyPermissionsAction(companyId,userId,keyId,selectedScopes,enabledResources,expectedVersion): ApiKey` проверяет владельца и optimistic version под scoped row lock;409 требует перечитать, unknown scope/enable disconnected422, no-op без аудита. Отдельная миграция20260913090200; подключение модуля не включает ресурс старого ключа. Principal несёт preparedScopes/effectiveScopes, ApiAccessSubscriber требует известный effective scope либо auth.check; тестовые endpoints толькоenv=test.
+
+## Модуль Balance
+
+### `BalanceFacade` (`src/Balance/Facade/BalanceFacade.php`)
+
+Автономный учет: финансовые провайдеры Cash/Funds и старые ссылки не используются.
+`BalanceCategoryType`: `ASSET = asset`, `PASSIVE = passive`; капитал входит в пассив.
+Статьи `balance_articles`: group/article, четыре уровня без виртуальных сторон.
+Отдельные `BalanceAccount` принадлежат конечным статьям; счета не уровень дерева.
+
+```php
+getCategoriesForCompany(string $companyId): array
+getReportForCompany(string $companyId, \DateTimeImmutable $date): BalanceReport
+seedDefaultStructure(string $companyId): bool
+/** @return list<BalancePostingAccount> неархивные счета с неархивной цепочкой статей */
+getPostingAccounts(string $companyId): array
+getBookStatus(string $companyId): BalanceBookStatus
+canPostFromSource(string $companyId, string $userId): bool
+setAccountBalanceFromSource(string $companyId, string $actorId, string $accountId, string $counterAccountId,
+    \DateTimeImmutable $date, string $targetMinor, string $currency, string $reason, string $requestKey): ?string
+```
+
+Установка остатка из внешнего источника (`setAccountBalanceFromSource`, сейчас — склады МойСклад):
+без HTTP-сессии, права автора (`prepare` + `post`) читаются свежими под блокировкой
+(`BalanceAccess::lockForDelegatedMutation`, повторно после блокировки книги); целевой счёт не актив, книга не начата,
+валюта книги ≠ `currency`, совпадение счетов, закрытый период —
+`BalanceLedgerException`, нет прав — `AccessDeniedException`. Δ = цель − остаток на дату, вторая строка —
+корреспондирующий счёт (та же сторона — обратное направление, другая — то же); Δ = 0 → `null`.
+Повтор с тем же `requestKey` возвращает ту же проведённую корректировку; черновик или документ другого вида под ключом — ошибка. Коммитит сам Facade (своя транзакция Баланса),
+вызывающий не держит открытую транзакцию.
+
+`BalanceReport`: `getRoots()` (каждая `BalanceRowView` имеет точный `amountMinor`),
+`getCurrency()`, `isInitialized()`, `getAssetMinor()`, `getPassiveMinor()`,
+`getDifferenceMinor()`. Совместимые decimal-карты: `getAssetTotals()`,
+`getPassiveTotals()`, `getDifferences()`, `getTotals()` (только актив, не сумма сторон).
+Дерево и суммы строятся из одного снимка. Архив/видимость не исключают остатки из итогов.
+
+Стартовая структура новой компании: шаблон профиля бизнеса — реестр `balance.structure_templates`
+(`config/services.yaml`), файлы `site/config/balance/templates/<profile>.yaml`, поле `profile` в файле;
+профиль приходит из `CompanyCreatedEvent` и `CompanyOnboardingBackfillEvent`, фикстуры передают его
+явно, остальные пути (ленивый сид, `seedDefaultStructure()`, `app:balance:seed-missing-structure`)
+берут его через `CompanyFacade::getBusinessProfile()`; аудит сида пишет
+`{template, version}`. Универсальный шаблон — тот же без `AR_MARKETPLACES` и `INV_MARKETPLACE`. Маркетплейсный шаблон
+(версия 4 — 34 узла, три уровня, под продавца на маркетплейсах: деньги по видам счетов, расчёты с
+маркетплейсами, склады, в т. ч. `INV_FULFILLMENT` «Склады ФФ (фулфилмент)», налоги, кредиты; `code` —
+стабильный контракт статьи, порядок задаёт позиция, id в файле нет; у конечной статьи — список
+`accounts: [{code, name, allow_negative}]`: типовой справочник счетов — счёт у каждой конечной статьи,
+28 счетов `ACC_*` (универсальный — 24, без счетов маркетплейсов); минус разрешён у `ACC_AR_OZON`,
+`ACC_AR_WB`, `ACC_RETAINED`, `ACC_INV_ADJUSTMENT` — корреспондирующий счёт оценки складов МойСклад),
+читается и проверяется `BalanceStructureTemplateReader` (глубина ≤ 4, уникальные `code` статей и
+отдельно счетов, `article` без `children`, `accounts` только у `article`, сторона наследуется от
+родителя), статьи применяет `SeedBalanceStructureAction` (идемпотентно, только пустой компании),
+справочник — `SyncStandardChartAction`: у компании со структурой под блокировкой книги добирает
+недостающие по `code` конечные статьи (под существующей группой той же стороны и глубины < 4, после
+предыдущей статьи шаблона; группы не воссоздаются) и счета по шаблону, которым дерево засеяно (аудит сида,
+иначе текущий профиль); существующие статьи и счета, включая счёт пользователя с типовым кодом, не
+меняются; нет совместимого родителя или статья в архиве — пропуск с одним warning. Однократно на версию шаблона: отметка `balance_audit_events` (book, `chart_sync`,
+`{template, version, created}`) — удалённое пользователем не возвращается. Запись как у ручного создания
+(нулевое `balance_account_states`, аудит `system_seed`); книга не инициализируется. Оба запускает слушатель
+`Balance\EventListener\SeedBalanceStructureOnCompanyCreated` на событии
+`App\Company\Event\CompanyCreatedEvent(companyId, businessProfile)` — его диспатчат оба пути создания
+компании (форма `CompanyController::new` и `CreateCompanyOwnerAccountAction`) после flush внутри
+транзакции.
+`seedDefaultStructure()` остаётся для ручного восстановления. Компании, созданные до сида, получают
+структуру лениво: `EnsureBalanceStructureAction` вызывается в `BalanceController`,
+`BalanceAccountsController` и `BalanceStructureController` после проверки прав, сначала дешёвая проверка (нет статей и книга
+не инициализирована), потом системный сид (`system_seed`) и справочник; у компании со структурой —
+только `SyncStandardChartAction` (после отметки версии — один запрос). `BalanceFacade::ensureStandardChart()`
+делает то же для чужих модулей (страница «Склады» МойСклад при финансовом доступе), коммитит сам. Бэкфилл для компаний без структуры —
+`app:balance:seed-missing-structure` (`SeedMissingBalanceStructuresAction`): по умолчанию dry-run,
+запись только с `--execute --expected-count=<из dry-run>`; кандидат — компания без статей и с
+неинициализированной книгой; останов на первой ошибке, повторный запуск продолжает.
+
+Сущности: `BalanceBook`, `BalanceCategory`, `BalanceAccount`, `BalanceOperation`,
+`BalanceOperationLine`, `BalanceAccountState`, `BalancePeriod`, `BalanceAccessGrant`,
+`BalanceAuditEvent`. Все принадлежат компании; новые таблицы и составные FK описаны
+в `docs/tasks/balance-ledger/schema.md`. Legacy `balance_categories` и
+`balance_category_links` остаются нетронутым техническим архивом без ORM runtime.
+
+`BalanceLedgerService`: configureBook, saveDraft, post, reverse, deleteDraft,
+prepareTargetCorrection, postTargetCorrection и rebuildCurrentStates (владелец, основание). Инициатор проверяется `BalanceAccess`.
+Проведение берет company FOR SHARE перед book FOR UPDATE, проверяет свежие финансовые права,
+ожидаемую версию черновика и явное подтверждение нулевого открытия. Использует точные минимальные единицы валюты,
+сбалансированные изменения, защиту повторов, версии черновиков и проверку всей
+последующей истории затронутых остатков и агрегатов; обычное добавление использует текущие состояния.
+Восстановление состояний отдельно проверяет весь проведенный журнал и сверяет результат.
+Удаленный черновик сохраняет защиту ключа запроса через индексированный audit tombstone. Проведенные данные неизменяемы;
+сторно и оригинал оба участвуют в суммах. Установка остатка создает корректировку
+с проверяемым снимком расчета, без автоматического изменения капитала.
+
+`LedgerQuery`: book, articles/categories/category, accounts/account, document,
+balance, journal, accountCard, articleCard, statement, compare, periods, grants,
+audit. Каждый запрос принимает `companyId`; суммы — строки минимальных единиц.
+Обороты могут превышать диапазон отдельного BIGINT остатка и форматируются без float.
+Журнал, карточки движений и аудит используют Pagerfanta; карточки сохраняют итоги всего периода и сквозной остаток. Многозапросные отчеты читают согласованный снимок.
+
+`BalancePeriodAction`: последовательное закрытие завершенных месяцев после сверки,
+переоткрытие только последнего закрытого месяца с основанием. Черновики предупреждаются,
+но не влияют на суммы. Финансовые мутации и период используют единый порядок company → book, совместимый с отзывом членства и прав.
+Закрытие и повторное открытие имеют разные разрешения.
+`BalanceAccess`: активная компания + свежие финансовые права Company + prepare/post/manage_periods/reopen_periods;
+manage — только владелец. Новые права автоматически сотрудникам не назначаются.
+
+`CompanyFacade::listMembers(string $companyId): list<array{id:string,label:string}>`
+возвращает владельца и активных участников для выбора прав. Авторизация выполняется
+вызывающим контроллером; финансовых данных этот инфраструктурный контракт не передает.
+
+`CompanyFacade::financialAccess(string $companyId, string $userId, bool $lock = false)`
+возвращает owner/read/write из актуальных членства и шаблона прав. При lock=true требует
+транзакцию и берет company FOR SHARE, согласованную с существующим PESSIMISTIC_WRITE
+операций изменения членства и ролей. Запросы с неверными идентификаторами закрыты.
+
+`CompanyFacade::userHasModuleAccess(string $companyId, string $userId, Module $module, AccessLevel $level): bool`
+— право пользователя на модуль без HTTP-сессии (фоновые задачи от имени пользователя): владелец или
+активный участник через `ModuleAccessResolver::allowsForCompany`. Неверные/чужие ID → false.
+
+> **Остальные Facade** добавлять сюда по мере реализации модулей.
+
+## Модуль BankSync
+
+### BankSync → Cash: загрузка выписки
+
+- `BankSync` хранит подключения (`bank_sync_connection`: `company_id`, `bank_code`, `base_url`, учётные данные только шифротекстом `credentials_encrypted` + `credentials_key_version`; внутри — JSON с `type`: `static_token` `{token}` или `oauth2` `{access_token, refresh_token, access_expires_at}`, `Infrastructure\Security\BankCredentialsCodec`; `status` — `active` / `needs_reauth` / `revoked` / `disabled` + `status_reason`, `status_changed_at`, CHECK в миграции; `external_subject` — `sub` пользователя банка из `id_token`, без персональных данных, новый вход его заменяет и обнуляет `consent_expires_at`; `consent_expires_at` (DATE) — срок согласия по ночной сверке) счета банка (`bank_sync_account`, раздел ниже) и курсоры счетов (`bank_sync_import_cursor`, unique `(company_id, bank_code, account_number)`, последний загруженный день). FK на `companies` с `ON DELETE CASCADE` — только в миграции.
+- Адаптер банка — `Domain\BankProviderInterface` (тег `bank_sync.provider`, выбор по `BankCode` в `Infrastructure\Bank\BankProviderRegistry`): `listAccounts()` и `fetchStatementDay()` (все страницы дня) отдают DTO `Application\DTO\*`; формат банка дальше адаптера не выходит. Альфа: `GET {base}/api/jp/open-banking/v3.0/aisp-le/accounts` (`Data.Account[]`: первый номер `RU.CBR.BBAN`, БИК из `Servicer`, `status` `Enabled` → разрешён; повтор номера — один счёт; счёт без номера или валюты — пропуск с агрегированным `warning`; `Meta.totalPages` > 1 — `BankApiRequestFailedException`, параметра страницы у метода нет), `GET {base}/api/jp/v1/statement/transactions` (`accountNumber`, `statementDate`, `page`; следующая страница — `_links` rel `next`), ключ операции — `uuid`; `RUR` → `RUB`. Обороты дня — `AlfaApiClient::getSummary()` (`GET {base}/api/jp/v1/statement/summary`, `accountNumber`, `statementDate`) → `AlfaStatementMapper::mapSummary()` → `AlfaStatementSummary` (остатки со знаком, обороты без знака, число операций; `isConsistent()` — входящий + приход − расход = исходящий; нет поля — `BankApiRequestFailedException`); пока используется только проверкой песочницы, хранения нет. `X-TraceId` ответов собирает `AlfaTraceIdRecorder` (последние 50, сброс между сообщениями). В лог запроса — метод, путь без query, статус, время, `X-TraceId`; тело и номер счёта — нет. 408/429/5xx/сеть — `BankApiUnavailableException`, прочие отказы и нечитаемый ответ — `BankApiRequestFailedException`.
+- Канал Альфы — двусторонний TLS (минимум 1.2) на всех путях хоста, включая token endpoint: `AlfaApiClient` получает отдельный ленивый сервис `bank_sync.alfa.http_client` (`Infrastructure\Bank\Alfa\AlfaHttpClientFactory`, `HttpClient::create()` вне профайлера), общий `http_client` и клиенты других модулей сертификата не получают. `AlfaTlsConfig`: клиентский сертификат и ключ PEM — файлы вне git, пути и пароль ключа — `ALFA_TLS_CERT_PATH`, `ALFA_TLS_KEY_PATH`, `ALFA_TLS_KEY_PASSPHRASE` (`default::` — переменной может не быть); CA серверов — только УЦ Минцифры из `config/bank_sync/alfa/ca-bundle.pem` (`cafile` + `capath` на ту же папку, системное хранилище не используется). Конфигурация проверяется при первом запросе (заданы, читаются, ключ открывается паролем и подходит к сертификату), иначе `BankChannelNotConfiguredException` с именем переменной — без путей и пароля; в Handler — один `error` и `UnrecoverableMessageHandlingException`. Проверка API песочницы — `bank-sync:alfa:sandbox-check` (только чтение, только `active`-подключение к песочнице, токен не обновляет: счета, день дважды — стабильность `uuid`/`transactionId`, обороты; `--save-fixtures` — ответы через `AlfaFixtureAnonymizer`; `docs/tasks/bank-sync/alfa-demo.md`). На проде сертификаты — `${SERVER_DIR}/shared/alfa` → `/app/var/secrets/alfa` только для чтения (php-fpm, php-cli, воркер `async_sync`, scheduler), `ALFA_TLS_*` и `ALFA_SANDBOX_*` — секреты деплоя. Проверка канала вручную — `bank-sync:alfa:channel-probe --target=sandbox|production` (ответ банка без токена — TLS пройден); сроки — ночной гейт `bank-sync:alfa:certificates-check` (раздел «Cron-задачи»); замена сертификата — `docs/tasks/bank-sync/alfa-demo.md`.
+- Статусы (`Enum\BankConnectionStatus`, переходы — методы `BankConnection`): загружается только `active` (`canSync()`); `markNeedsReauth()` — банк отверг токен или refresh; `markRevoked()` — доступ отозван, в `active` только через `reauthorize()` (новый вход/токен); `disable()`/`enable()` — флажок пользователя, `enable()` только из `disabled`. Недопустимый переход — `BankConnectionStatusTransitionException`.
+- Вход по OAuth 2.0 (Authorization Code + PKCE S256) — `Domain\OAuth\BankAuthorizationProviderInterface` (тег `bank_sync.authorization_provider`, `Infrastructure\OAuth\BankAuthorizationProviderRegistry`; адреса, scope, пара приложения — у реализации банка, общий POST token endpoint — `Infrastructure\OAuth\OAuthTokenEndpointClient`: 400/401 → `BankAuthorizationRejectedException`, 408/429/5xx/сеть → `BankApiUnavailableException`, прочее → `BankApiRequestFailedException`; тела запроса и ответа не логируются). `POST /bank-connections/oauth/start` (CSRF, `FINANCE_WRITE`; новое подключение или `connection_id` для переподключения) → `StartBankAuthorizationAction`: `state` (UUID v4) + `code_verifier` + ID подключения (новый UUID v7) в сессии (`AuthorizationSessionStore`, 10 минут, одноразово) → редирект в банк. `GET /bank-connections/oauth/callback` → `CompleteBankAuthorizationAction`: `state` забирается из сессии, проверяются срок и активная компания, `state` отмечается одноразово в Redis (`AuthorizationStateClaims`, `SET NX`: сессии в Redis без блокировки, параллельный callback с тем же `state` — отказ), затем под сессионной `BankConnectionTokenLock::acquire()` (до 10 с, иначе `BankConnectionBusyException` → flash): сверка среды существующего подключения (`base_url` сменили после старта — отказ `connection_changed` до обмена) → обмен кода (HTTP вне транзакции) → `wrapInTransaction()` → перечитанное `reauthorize()` того же подключения или новое с ID из `state` → снятие блокировки. Блокировка от обмена до commit: при двух параллельных повторных входах сохраняется последняя выданная банком пара. `state` хранит и `nonce` (`bin2hex(random_bytes(16))`); обмен кода возвращает `AuthorizationGrant` (токены + `sub`), `sub` пишется в `external_subject`. Провайдер перечисляет настроенные среды (`environments()`); кнопка входа и «Переподключить» — только в настроенной среде, ненастроенная — `BankAuthorizationNotConfiguredException` (flash «пока не подключён»; в callback — один `error`). Песочница — только для `ROLE_ADMIN` (`OAuthStartController::SANDBOX_ROLE`): кнопка скрыта, старт и переподключение (среда — из подключения) и callback с `state` песочницы у остальных — `BankEnvironmentNotAllowedException` → 403, в callback — до обмена кода.
+- Альфа — `Infrastructure\Bank\Alfa\AlfaAuthorizationProvider` (Alfa ID, OIDC): своя пара приложения на среду — `ALFA_{SANDBOX,PROD}_CLIENT_ID`, `_CLIENT_SECRET`, `_ID_SIGNING_CERT_PATH` (`AlfaIdConfig`, `default::`; не задана любая из трёх — среда не настроена); authorize — `id-sandbox.alfabank.ru` / `id.alfabank.ru` `/oidc/authorize`, scope `openid transactions obru_accounts_le`; token, revoke и client-consents — `{base_url}/oidc/…` по mTLS через `bank_sync.alfa.token_endpoint_client`. Ответ без `id_token` или непрошедший `Infrastructure\OAuth\IdTokenVerifier` (только RS256; подпись — любым непросроченным сертификатом из файла, JWKS у банка нет; `iss` из списка среды, `aud`/`azp` = `client_id`, `exp`/`iat` ±60 с, `nonce`, `sub`) — `BankIdTokenInvalidException` с причиной, один `error`, подключение не создаётся. `invalid_client`/`unauthorized_client` token endpoint — `BankApiRequestFailedException` (наша настройка), не отказ клиента.
+- Статический токен вводится формой только у банков с `BankCode::supportsStaticToken()` (у Альфы — нет: `/bank-connections/new` без таких банков — 404); у подключения по входу форма меняет только флажок «Активно», токен или среда — `BankStaticTokenNotSupportedException`.
+- Удаление (`DeleteBankConnectionAction`): под `BankConnectionTokenLock` (10 с, иначе `BankConnectionBusyException`) на перечитанной строке — отзыв refresh в банке (`revoke()`, RFC 7009; сбой, нерасшифровываемые учётные данные или ненастроенная среда — `warning`, удаление продолжается) → `wrapInTransaction()`: блокировка каталога подключения (`BankAccountCatalog::lockConnection()`, та же advisory, что у загрузки, — до чтения списка счетов), `FOR UPDATE` счетов банка подключения, `CashFacade::clearBankApiStatementSource()` их денежных счетов в порядке id, `remove()` подключения (счета банка — FK `ON DELETE CASCADE`). Каталог после своей блокировки проверяет, что подключение ещё есть, иначе счетов не создаёт.
+- Сроки согласий — `bank-sync:alfa:consents-sync` (cron 07:52, раздел «Cron-задачи»): по каждой настроенной среде с подключениями, у которых известен `sub`, все согласия приложения (токен Client Credentials, страницы по 1000; пустая или неполная страница раньше `totalCount` — отказ, ничего не меняется) — HTTP до записи в БД; `Domain\Consent\ConsentExpiryPolicy`: ближайший срок действующего согласия → `consent_expires_at` (новый срок — под блокировкой токенов, если учётные данные не сменились за время запроса; ≤ 30 дней — предупреждение в списке подключений и «Переподключить»); все неактивны или истекли → `revoked` (`consent_expired`) под блокировкой токенов, если учётные данные не сменились; банк о `sub` не знает — без изменений.
+- Транзакциями загрузки владеет `MessageHandler\SyncBankConnectionHandler` (`SyncBankConnectionMessage` → `async_sync`; ставят `bank-sync:enqueue --bank=alfa` и кнопка «Запустить импорт сейчас» — только `active`):
+  0. OAuth-access истекает в ближайшие 5 минут (`Application\OAuthTokenRefresher`) → сессионная `BankConnectionTokenLock::acquire()` (ждёт до 30 с, иначе `BankConnectionBusyException` и ретрай) → `refresh()` подключения из БД → обновление у банка (HTTP вне транзакции) → `flush()` сразу → снятие блокировки. Отказ обновления → `needs_reauth` (`refresh_rejected`) там же под блокировкой, одно `warning`, сообщение завершается без ретрая и без `error`;
+  1. `CashFacade::startStatementImportLog()` → `flush()` (журнал `bank:alfa` и его lease);
+  2. счета банка (HTTP) → `wrapInTransaction()`: `Application\BankAccountCatalog::synchronize()` под `pg_advisory_xact_lock(hashtext('bank_sync_account_catalog'), hashtext(connectionId))` — новые счета создаются непривязанными, известные обновляются, пропавшие из ответа помечаются `present_in_bank = false` (привязка и курсор сохраняются). Грузится только привязанный, разрешённый в банке и присутствующий в ответе счёт (`BankAccount::isLoadable()`); остальные — `info` и счётчик `accounts_not_loaded`. Денежный счёт привязки — `CashFacade::getStatementImportAccount()`: неактивен или валюта не совпала — пропуск с `warning`. Затем `tryLockAccountForStatementImport()` (сессионная `CashImportAccountLock`, общая с файлом и 1С; занято — пропуск с `warning`);
+  3. каждый день от «курсор − 1» (первый раз — 7 дней назад) по сегодня: страницы дня по HTTP вне транзакции → `wrapInTransaction()`: `BankAccountRepository::lockLoadableMoneyAccountId()` (`FOR UPDATE` строки счёта банка — привязка, отвязка и удаление ждут commit дня; привязка сменилась или счёт перестал грузиться — день не пишется, курсор не двигается, счёт останавливается с `info`) → `CashFacade::importBankStatementDay()` + сдвиг курсора;
+  4. `finishStatementImportLog()` → `flush()`. При сбое журнал закрывается с ошибкой, если EM открыт, иначе только снимается lease (`abandonStatementImportLog()`, журнал закроет `app:cash:close-open-import-logs`).
+- `importBankStatementDay()` (`Cash\Application\ImportBankStatementDayAction`) работает только внутри транзакции вызывающего (иначе `StatementImportOutsideTransactionException`): строки → `CashTransaction` (UUID v7, `import_source` = код банка, `external_id` = ключ операции, системный проект и ЦФО), дубли — одним запросом по пачке, включая удалённые пользователем строки (их держит `uniq_cashflow_import`), и внутри дня; строка не в валюте счёта — ошибка в результате, не создаётся. Затем `flush()` и пересчёт `money_account_daily_balance` от первого дня строк по сегодня.
+- Учётные данные и статус подключения меняются только под `BankConnectionTokenLock` на перечитанной строке: обновление и `needs_reauth` в Handler, callback входа, `SaveBankConnectionAction` (изменение существующего; занято — ошибка формы).
+- 403 API данных — у токена нет нужных прав: `needs_reauth` (`insufficient_scope`) по тому же правилу, без обновления и без `error`.
+- 401 API данных: статический токен → `needs_reauth` (`token_rejected`), если в строке всё ещё отвергнутые учётные данные (иначе их уже заменили — без смены статуса); OAuth → обновление под блокировкой с отвергнутым access (если его уже заменил другой процесс — без запроса к банку) и один повтор загрузки в этом же сообщении (не ретраем транспорта: у него нет счётчика); 401 и на повторе → `needs_reauth` (`token_rejected`) по тому же правилу, отказ обновления → `needs_reauth` (`refresh_rejected`).
+- Порядок блокировок: блокировка токенов подключения (сессионная, снимается до загрузки) → блокировка каталога подключения (транзакционная) → строки `bank_sync_account` (в порядке номера) → строки `money_account` (в порядке id) → блокировка импорта счёта (сессионная) → транзакция дня (строка счёта банка → блокировка пересчёта остатков счёта).
+- Повторы: временный сбой банка — исходное исключение, повтор по `retry_strategy` транспорта (день повторится с курсора); отказ банка (кроме 401), нет подключения, неизвестный банк, нерасшифровываемые учётные данные — `UnrecoverableMessageHandlingException` и `error`. Номер счёта и строки выписки в `warning`/`error` не пишутся.
+- Счета банка и привязка (`bank_sync_account`, `Entity\BankAccount`): unique `(company_id, connection_id, account_number)`; `money_account_id` — денежный счёт, куда грузится выписка (null — «не привязан»), частичный unique `(company_id, money_account_id) WHERE money_account_id IS NOT NULL` — один денежный счёт получает выписку из одного счёта банка; FK на компанию и подключение — `CASCADE`, на `money_account` — `SET NULL`; FK и частичный unique — только в миграции. Подбор по номеру не загружает: совпадение цифр с номером денежного счёта — только выбранный по умолчанию вариант формы (`Application\BankAccountLinkChoices`). Привязывает `LinkBankAccountAction` (денежный счёт активен и в валюте счёта банка — иначе `MoneyAccountNotLinkableException`; занят другим счётом банка — `MoneyAccountAlreadyLinkedException`, в т. ч. по `UniqueConstraintViolation` после rollback; повтор той же привязки — без изменений), отвязывает `UnlinkBankAccountAction`; обе в `wrapInTransaction()` перечитывают строку счёта банка под `FOR UPDATE` (`BankAccountRepository::lockOneByIdAndCompanyId()`; строку удалили — `BankAccountNotFoundException` без изменений Cash) и в той же транзакции ставят или снимают признак Cash `money_account.bank_api_source` (код банка) через `CashFacade`.
+- Cash не зависит от BankSync (`ModuleBoundaryRules::test_cash_does_not_depend_on_bank_sync`). UI — `/bank-connections/` (маршруты `bank_sync_connection_*`, модуль доступа FINANCE, запись — `FINANCE_WRITE`); счета подключения — `GET /bank-connections/{id}/accounts` (`bank_sync_connection_accounts`, чтение FINANCE), привязка и отвязка — `POST …/accounts/{accountId}/link|unlink` (`bank_sync_account_link`/`_unlink`, `FINANCE_WRITE`, CSRF; счёт банка чужой компании или другого подключения — 404). В списке подключений — число непривязанных счетов, присутствующих в ответе банка.
+
+## Модуль Billing
+
+### Billing: тарифы и оплаченный период (`billing_*`)
+
+План задачи — `docs/tasks/billing/TASK.md`. Есть ядро, админка, страница
+клиента, пробный период, напоминания, режим «только чтение» за флагом и
+онлайн-оплата через ЮKassa (этапы 1–5; без ключей магазина оплата скрыта),
+смена тарифа при действующем периоде (этап 6), доделки админки и журнала
+(этап 7).
+Всем кабинетам, существовавшим на 01.11.2026, назначен «Друг»
+(`Version20261101230000`).
+
+- `Tariff` (`billing_tariffs`): `TariffCode` (`start`, `base`, `pro` —
+  публичные; `friend`, `support`, `outsourcer` — скрытые), `isPublic`,
+  `isPerpetual` (только `friend`), `isActive`, `sortOrder`. Справочник засеян
+  миграцией `Version20261101210000`; строк из кода не создаётся. `features` —
+  функции тарифа (`TariffFeature`: `cash_category_ai_check` — ИИ-перепроверка
+  статей ДДС), по умолчанию ни одной.
+- `TariffPrice` (`billing_tariff_prices`): цена публичного тарифа за 1/3/6/12
+  мес готовой суммой в копейках; unique `(tariff_id, months)`.
+- `CompanySubscription` (`billing_company_subscriptions`): одна на компанию
+  (unique `company_id`); `paidFrom` — начало непрерывно оплаченного отрезка,
+  `paidUntil` — «оплачено по» включительно, `NULL` у бессрочного тарифа;
+  `isTrial` — пробный период (всегда с `paidUntil`, CHECK), снимается первой
+  оплатой и назначением тарифа. Запланированный переход (понижение) —
+  `nextTariff`/`nextTariffFrom` (оба или ни одного, `paid_from <
+  next_tariff_from <= paid_until`, CHECK): с этой даты действует `nextTariff`.
+  Действующий на дату тариф — `tariffOn($day)`, начало его отрезка —
+  `paidFromOn($day)`; `getTariff()` — сохранённый, без перехода. Наступивший
+  переход переносится в `tariff` при следующей оплате; назначение тарифа и
+  новый период переход снимают.
+- `BillingPayment` (`billing_payments`): неизменяемый журнал (FK на
+  `companies` — `ON DELETE RESTRICT`, как у `billing_checkouts`: компания с
+  оплатами не удаляется, журнал не стирается; `company_delete` в этом случае
+  упадёт на FK — как уже падает на кассе и статьях, созданных онбордингом); `id` — ключ
+  повтора от вызывающего; unique `(source, external_id)`; уплаченная сумма,
+  срок и период фиксируются в записи; `carriedDays`/`carriedKopecks` — дни,
+  добавленные к периоду за остаток прежнего тарифа, и этот остаток в копейках
+  (только повышение, иначе 0).
+- План оплаты — `PaymentPlanner` (domain, `PaymentPlanResolver` подставляет
+  справочник цен и журнал оплат; одни правила у зачисления, старта онлайн-оплаты
+  и подсказки на `/company/price`): подписки нет, истекла или бессрочная —
+  `new_period`; тот же тариф, пробный период или оплата запланированного —
+  `renewal`; другой публичный тариф при действующем периоде: дороже (цена за
+  1 мес) — `upgrade` (с дня зачисления на N мес + дни за остаток, тариф сразу),
+  дешевле — `downgrade` (с `paidUntil + 1`, переход запланирован). Остаток —
+  по оплатам действующего тарифа в его текущем отрезке с непрошедшим периодом
+  и без `superseded_by_payment_id`: `(сумма + carriedKopecks) ×
+  неиспользованные дни / дни периода`; дни = остаток × дни нового срока / цена
+  нового тарифа за этот срок по справочнику (не уплаченная сумма), вниз до
+  целого. Зачисленное повышение помечает учтённые оплаты
+  `superseded_by_payment_id` — второй раз их остаток не переносится.
+  Отказ (`TariffChangeNotSupportedException`, смена — «Назначить тариф»):
+  скрытый тариф, равная цена, другой тариф при запланированном переходе,
+  оплаты не покрывают ровно дни до `paidUntil` без разрывов и пересечений
+  (период назначен без оплаты или правлен вручную), оплата получена в
+  более ранний день (МСК), чем уже зачисленная
+  оплата другого тарифа (уведомления не по порядку; по дням — счёт вводится
+  датой). Повтор (`paymentId`/`externalId`) ищется до
+  этих проверок и возвращает исходную оплату. Онлайн: пока есть
+  незавершённая попытка другого тарифа (со ссылкой или без) моложе
+  `StartCheckoutAction::OPEN_CHECKOUT_HOURS` (1 ч), новая не создаётся и
+  повтор попытки без ссылки отклоняется; попытка без ссылки старше 1 ч ссылку
+  не получает (новая форма); проверка и запись — под
+  `pg_advisory_xact_lock(billing_checkout:{companyId})`. Окно — от создания
+  попытки: `updated_at` двигает cron-сверка. Окно эвристическое: ссылка,
+  оплаченная после него вместе с другим тарифом, уйдёт в `failed_to_apply`.
+- Период «от даты оплаты» — `PaidPeriodCalculator`: день зачисления по Москве;
+  оплата до окончания продолжает с `paidUntil + 1`, после — с дня зачисления;
+  конец = начало + N мес − 1 день, нет числа в целевом месяце — его последний
+  день. Даты-колонки читаются по `Y-m-d` без перевода зоны.
+- Пробный период — `StartTrialAction` (`TRIAL_TARIFF` = «База»,
+  `TRIAL_DAYS` = 14, считая день начала по Москве): listener
+  `CompanyCreatedEvent` и `CompanyOnboardingBackfillEvent` (пункт
+  `billing_trial`). Не точка входа: только `persist()` под той же
+  advisory-блокировкой, коммитит транзакция создания компании или backfill;
+  подписка есть — ничего. Один на владельца: у владельца есть другой кабинет
+  с подпиской (`CompanyFacade::ownedCompanyIds`) — новый кабинет остаётся без
+  тарифа, его назначает админ. Тариф пробного отсутствует или отключён —
+  `error`, без пробного, создание компании не ломается. Оплата во время
+  пробного — любой платный тариф, период от конца пробного (`renewal`):
+  `paidFrom` до конца пробного лежит в будущем, тариф уже платный.
+- Статус — `SubscriptionAccessPolicy` (не хранится): `active` (оплачено или
+  бессрочный) → `grace` (`GRACE_DAYS` = 5 после `paidUntil`) → `read_only`;
+  `none` — подписки нет.
+- `BillingFacadeInterface::accessFor(string $companyId, DateTimeImmutable
+  $now): BillingAccessDTO` — статус, код и название действующего на дату
+  тарифа, `paidUntil`, дней до окончания, `trial`, последний день льготного периода
+  `graceUntil` при статусе `grace`, запланированный переход
+  (`nextTariffName`, `nextTariffFrom`); `accessForCompanies(list<string> $companyIds, $now):
+  array<string, BillingAccessDTO>` — то же для списка кабинетов одним запросом
+  (страница «Пользователи» в админке); `hasFeature(string $companyId, TariffFeature
+  $feature, $now): bool` — тариф действует (`active`/`grace`) и функция в него входит.
+- Админка, настройки тарифов: `/admin/billing/tariffs` — какие функции входят в каждый
+  действующий тариф (`SaveTariffFeaturesAction`, точка входа).
+- Админка: `/admin/billing/companies/{companyId}` (`src/Billing/Controller/Admin/`,
+  exempt в `ModuleAccessMap`, гейт — firewall `admin` + `ROLE_ADMIN`) — тариф,
+  статус, назначение тарифа, отметка оплаты по счёту, история оплат; плашка
+  тарифа со ссылкой — в строке кабинета на `/admin/users`. Назначение тарифа
+  с окончанием раньше последнего оплаченного дня (`MAX(period_until)`
+  журнала) — только с флажком `confirm_shorten` (проверка до транзакции и под
+  блокировкой). Отмена запланированного перехода —
+  `CancelScheduledTariffAction` (POST `…/next-tariff/cancel`, точка входа, та
+  же блокировка компании; до `paidUntil` остаётся текущий тариф): осознанная
+  уступка администратора — дни, оплаченные дешёвым тарифом, клиент получает
+  на текущем; журнал с подпиской после этого расходится, поэтому повышение до
+  `paidUntil` онлайн отклоняется («изменён вручную») и делается назначением.
+  Граница сокращения — последний оплаченный день журнала без перенесённых в
+  повышение оплат, но не позже текущего `paidUntil`.
+- Клиент: `/company/price` (`company_price_index`,
+  `src/Billing/Controller/Client/`, exempt в `ModuleAccessMap` — любому
+  участнику) — тариф и статус, цены публичных тарифов за 1/3/6/12 мес, «как
+  оплатить» (`APP_MAIL_REPLY_TO`); история оплат — только владельцу.
+  Баннер `billing/_partials/expiry_notice.html.twig` в обоих layout'ах через
+  Twig-функцию `billing_notice()` (`ExpiryNotice`): за 7 дней до «оплачено
+  по» и в сам этот день (`daysLeft` ≤ 8), в льготные дни и в «только чтение»;
+  истёкший пробный — свои тексты.
+- Режим «только чтение»: `ReadOnlyModeSubscriber` (`KernelEvents::CONTROLLER`,
+  main-request, firewall `main`) отклоняет `POST`/`PUT`/`PATCH`/`DELETE`
+  кабинета в статусе `read_only` (`ReadOnlyRule`; `grace` и `none` не
+  ограничиваются). Статус — у компании, которую меняет запрос: из пути
+  (`{companyId}`, `ReadOnlyRule::COMPANY_ID_ROUTES`) при доступе
+  пользователя, иначе активной. Приоритет −8 — после `ModuleAccessSubscriber`
+  и `#[IsGranted]`. Белый список — `ReadOnlyRule::ALLOWED_ROUTES` (вход/выход,
+  пароль, тема, переключение/создание/удаление компании, приглашение, отзыв
+  доступа, пересчёт и предпросмотр отчётов). Ответ: HTML — 303 на
+  `/company/price` с flash; JSON/XHR/`/api/` — 403
+  `{"error":{"code":"billing_read_only","message"},"message"}`. Флаг `BILLING_READ_ONLY_ENFORCED`
+  (по умолчанию `false`; в `.env.test` — `true`): выключен — только `info`
+  «заблокировал бы». Внешнее API (`/api/external/v1`), админка и фоновые
+  загрузки не ограничиваются.
+- Напоминания: `app:billing:expiry-reminders` (cron 10:00) →
+  `ScheduleExpiryRemindersAction`: оплаченный период — за 7/3/1/0 дней,
+  пробный — за 3/0; уже отправленные пропускает, сбой постановки — ERROR,
+  лечится повторным запуском. `SendBillingExpiryReminderMessage` →
+  `async_sync`; handler пропускает, если «оплачено по» изменилось, и перед
+  SMTP застолбляет строку `billing_expiry_reminders` (unique `(company_id,
+  paid_until, days_before)`): повторная доставка и двойная постановка второго
+  письма не дают; сбой SMTP снимает отметку и уходит в retry. Письмо —
+  владельцу кабинета. В письме нет названия
+  компании и ссылок (адрес нового кабинета не подтверждён; у воркера нет
+  базового URL).
+- Запись: `RegisterPaymentAction` — точка входа, коммитит сама одним
+  `wrapInTransaction()` под `pg_advisory_xact_lock(hashtextextended(
+  'billing_subscription:'||companyId, 0))`; повтор по `id` или по `external_id`
+  в компании при любом `source` (ручная отметка онлайн-платежа и
+  автозачисление — одни деньги) возвращает исходную оплату; `UniqueConstraintViolation` —
+  поиск DBAL после rollback. Оплата другого тарифа при действующем платном
+  периоде — `TariffChangeNotSupportedException`; бессрочный и отключённый
+  тарифы не оплачиваются. `AssignTariffAction` — назначение тарифа
+  администратором (бессрочный — без даты окончания, остальные — с периодом),
+  коммитит сам под той же блокировкой. Ввод обоих Action и правила тарифа
+  (смена при действующем периоде, снятие «Друга» без
+  `RegisterPaymentCommand::$confirmLeavePerpetual` →
+  `PerpetualTariffChangeNotConfirmedException`) проверяются до транзакции,
+  чтобы EM вызывающего оставался открытым, и повторно под блокировкой —
+  против гонки (тогда исключение закрывает EM). Сумма ≤ `INT` колонки.
+- Онлайн-оплата ЮKassa (`docs/tasks/billing/yookassa-setup.md`):
+  `YooKassaConfig` — `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY` (пусто —
+  выключено: кнопки нет, cron выходит сразу, проверка платежа не ходит в
+  ЮKassa), `YOOKASSA_RECEIPT_VAT_CODE` (чек 54-ФЗ; пусто — без чека).
+  `YooKassaClient` (`Infrastructure/YooKassa`, HTTP-клиент
+  `billing.yookassa.http_client` без профайлера): `POST /v3/payments`
+  (`capture: true`, redirect, `Idempotence-Key`, metadata `checkout_id`,
+  `company_id`) и `GET /v3/payments/{id}`; 202/408/429/5xx/сеть —
+  `YooKassaUnavailableException`, прочие отказы и нечитаемый ответ —
+  `YooKassaRequestFailedException`. В лог — без тела, ключей и ID платежа в
+  адресе.
+- `BillingCheckout` (`billing_checkouts`): попытка онлайн-оплаты; `id` —
+  скрытый UUIDv7 формы (каноническая запись), он же `Idempotence-Key` и ID
+  будущей `BillingPayment`; сумма — из справочника при создании; статус
+  `pending` → `succeeded` / `canceled` / `failed_to_apply` (переходы — DBAL
+  `UPDATE … WHERE status = 'pending'` в `ApplyYooKassaPaymentAction`);
+  `updated_at` — время последней проверки; unique `provider_payment_id`.
+- `StartCheckoutAction` — точка входа (`POST /company/price/checkout`,
+  `company_price_checkout`, только владелец, CSRF; в белом списке
+  «только чтение»): проверки до денег (публичный тариф с ценой за срок, не
+  бессрочный тариф у кабинета, без смены тарифа при действующем платном
+  периоде; ID формы не занят оплатой или попыткой) → `flush` попытки → HTTP
+  вне транзакции → `flush` ссылки. Повтор той же формы — та же ссылка; с
+  другим тарифом или сроком — отказ «форма устарела»; упавшая ЮKassa
+  оставляет попытку без ссылки, повтор проверяет правила заново и проходит с
+  тем же ключом. Страница тарифа — `Cache-Control: no-store`.
+- `ApplyYooKassaPaymentAction` — точка входа; статус попытки читается из БД;
+  истина — `GET` платежа. Фазы: `RegisterPaymentAction` (`source =
+  yookassa`, `externalId` — ID платежа, `paymentId` — ID попытки,
+  `receivedAt` — `captured_at` по Москве) → отметка `succeeded`; оплата с ID
+  попытки или с ID платежа в номере уже есть (сбой между фазами, ручная
+  отметка администратором) — сразу отметка, без повторных правил тарифа. `canceled` → `canceled`; `pending` — только время проверки.
+  Сумма или валюта не совпали, доменный отказ зачисления, metadata не
+  совпала, платежа нет в магазине (404) — `failed_to_apply` + `error`.
+  Админка кабинета показывает `failed_to_apply` и `pending` с платежом
+  старше суток, пока оплату с ID платежа ЮKassa в номере не отметят
+  вручную. Вызовы: `ApplyYooKassaPaymentMessage` → `async_sync` (из
+  уведомления `POST /billing/yookassa/webhook` — `#[PublicAccess]`,
+  `PUBLIC_ACCESS` в `access_control`, тело не доверяется; в очередь — только
+  ID незавершённой попытки, остальное — 200 без действий, не-JSON — 400; и
+  из cron `app:billing:yookassa-sync` каждые 10 мин — `pending` со ссылкой
+  старше 5 мин без ограничения возраста, давно не проверенные первыми, до
+  200); синхронно — при возврате на `/company/price?checkout={id}`.
+  Handler: недоступность ЮKassa — обычное исключение (повторы по
+  `retry_strategy`), отказ — `Unrecoverable`.
+
+## Модуль Budget
+
+### Budget: варианты бюджета ОПиУ и плановые суммы (`budget_*`)
+
+План задачи — `docs/tasks/pl-budget/TASK.md`, UI — `ui-ux.md`. Собственного
+Facade нет: план читает только сам модуль; Facade появится с первым
+потребителем (связка с ДДС). Доступ — модуль FINANCE (`ModuleAccessMap`
+`App\Budget\`), запись — `ModuleAccess::FINANCE_WRITE`.
+
+- `BudgetVersion` (`budget_versions`): вариант на календарный год (2000–2100),
+  `BudgetVersionStatus` `draft` / `approved` / `archived`, `copiedFromId` —
+  справочная ссылка без FK. Переходы — `BudgetVersionStatus::allowsTransitionTo()`:
+  черновик ↔ утверждён, черновик ↔ архив; утверждённый в архив — только через
+  черновик. Редактируется только черновик. Один утверждённый вариант на
+  `(company_id, year)` — частичный unique `uniq_budget_versions_approved_year`.
+- `BudgetLine` (`budget_lines`): ячейка «вариант × статья ОПиУ × месяц (1-е
+  число) × проект × ЦФО» — unique `uniq_budget_lines_cell`; `amount`
+  `NUMERIC(18,2)` строкой в знаке значения отчёта ОПиУ (доход − расход, как
+  `PLDailyTotalFactsProvider`); `BudgetLineSource` `manual` / `sales_plan`
+  (снимок плана продаж — после MVP) / `rule` (считает правило, вручную не
+  пишется); `comment` до 500 символов. Статья, проект и
+  ЦФО — строки без FK: удаление статьи в Finance не падает на плане. Строка
+  нулевой суммы без комментария не хранится.
+- `BudgetRule` (`budget_rules`): правило «X % от строки-базы» статьи в паре
+  варианта — unique `uniq_budget_rules_target` (вариант × статья × проект × ЦФО),
+  `base_category_id` (лист или итог дерева ОПиУ, денежный), `percent`
+  `NUMERIC(6,2)` 0 < X ≤ 1000. Пишется DBAL под блокировкой варианта.
+- FK `company_id` → `companies` ON DELETE CASCADE у всех таблиц, строки и правила →
+  вариант ON DELETE CASCADE (`BudgetSchemaExtension`).
+- Actions (каждое — точка входа, коммитит само):
+  - `CreateBudgetVersionAction(CreateBudgetVersionCommand)` — пустой черновик на
+    год или копия варианта своей компании (год исходника, строки с новыми
+    UUIDv7, одна транзакция). `versionId` задаёт вызывающий — повтор
+    возвращает существующий вариант.
+  - `CreateBudgetVersionFromFactAction(CreateBudgetVersionFromFactCommand)` →
+    `BudgetFactFillResult` — «Заполнить из факта {год−1}»: черновик года и в
+    каждой активной паре факт ОПиУ того же месяца прошлого года по всем листьям
+    (`BudgetFillPlanner`, помощник `last_year_fact`, вариант A для «Общего»),
+    одна транзакция, запись под блокировкой варианта. Повтор с тем же
+    `versionId` — `created = false`, ничего не пишет.
+  - `ChangeBudgetVersionStatusAction(ChangeBudgetVersionStatusCommand)` —
+    утвердить / вернуть в черновик / архивировать / восстановить. Утверждение и
+    возврат утверждённого — только владелец компании (`CompanyFacade::isOwner`),
+    иначе `BudgetApprovalForbiddenException`; второй утверждённый на год —
+    `BudgetYearAlreadyApprovedException`. Повтор с тем же статусом — без
+    изменений.
+  - `RenameBudgetVersionAction(RenameBudgetVersionCommand)` → итоговое название —
+    переименовать черновик (≤ 120 символов, пробелы по краям срезаются); статус
+    перечитывается под блокировкой варианта, не черновик —
+    `BudgetVersionNotEditableException`. Повтор с тем же названием — без изменений.
+  - `SaveBudgetLinesAction(SaveBudgetLinesCommand)` — пачка до 5000 ячеек,
+    целиком или ничего: листовая статья (`PLCategoryType::LEAF_INPUT`) своей
+    компании, активная пара (`FinancialResponsibilityCenterFacade::getActivePairs`),
+    месяц года варианта, сумма; upsert `ON CONFLICT`, ноль без комментария
+    удаляет строку, одна ячейка дважды — последняя. Не черновик —
+    `BudgetVersionNotEditableException`.
+- Блокировка: `BudgetVersionLock` — `pg_advisory_xact_lock('budget_version:'||id)`;
+  смена статуса и сохранение ячеек одного варианта идут по очереди, статус
+  перечитывается под блокировкой. Порядок: вариант → строки.
+- Маршруты (`src/Budget/Controller/`, имена `budget_*`, страницы — легаси-слой в
+  DS раздела ОПиУ, пункт меню в группе «Доходы и расходы»):
+
+| Маршрут | Метод | Что | Доступ |
+|---|---|---|---|
+| `/finance/budget?year=&copy=` | GET | список вариантов года, архив отдельно; `copy` — вариант этого года: окно «Новый вариант» открыто способом «Копия» с ним (право записи) | чтение |
+| `/finance/budget/versions` | POST | создать вариант: `method` = `empty` / `copy` (`copyFrom`) / `fact` (форма, CSRF `budget_version_create`, `versionId` из формы); ошибка ввода — в сессию `budget_new_form`, список открывает окно снова | запись |
+| `/finance/budget/versions/{id}/status/{draft\|approved\|archived}` | POST | смена статуса (CSRF `budget_version_status{id}`) | запись; утверждение — владелец |
+| `/finance/budget/versions/{id}` | GET | экран варианта: шапка Twig (название с карандашом, кнопка статуса с причиной недоступности текстом, «⋯» — Копировать, Выгрузить в Excel, В архив; баннеры статуса и роли «Чтение»), React-остров `budget-grid` (entry `budget_grid_page`; props: `versionId`, `year`, `editable`, `canWrite`, `isOwner`, `pairs` с `projectName`/`centerName`, `gridUrl`, `cellsUrl`, `csrfToken`, `plCategoriesUrl`); остров рисует порталом в слоты шапки `data-budget-head-slot` индикатор сохранения и «Помощники ▾», разрез — пилюли «Проект»/«ЦФО» в адресе `?project=&center=` (`all` — все) | чтение |
+| `/finance/budget/versions/{id}/grid?project=&center=` | GET | JSON сетки `BudgetGridView`: пара — с комментариями и правилами; одно измерение (другое пусто или `all`) — сумма пар этого проекта / ЦФО; без обоих — сумма всех пар (`BudgetPairResolver::resolveSlice`, неизвестное значение — 422 `budget_invalid_pair`) | чтение |
+| `/finance/budget/versions/{id}/name` | POST | переименовать черновик: JSON `{name}` → `{name}`, `X-CSRF-Token` (`budget_cells`) | запись |
+| `/finance/budget/plan-fact?year=&version=&projects[]=&centers[]=&show=&layout=&period=` | GET | вкладка «План–факт» (Twig): вариант по умолчанию — утверждённый, иначе первый неархивный с подсказкой; проекты (с дочерними) и ЦФО — мультивыбор пилюлями, по умолчанию и при полном выборе — вся компания, неизвестные id отбрасываются, старый `?project=&center=` — списки из одного значения (`BudgetPlanFactFilterResolver`); `show` plan/fact/diff/percent/all («Все показатели»), `layout` columns/rows (по умолчанию: месяцы — rows, кварталы — columns), `period` month/quarter; показатель, раскладка и период помнятся в сессии (`budget_plan_fact_view`); блок «Итого» по закрытым месяцам и «План года»; факт месяца — ссылка на `finance_report_preview` с теми же фильтрами | чтение |
+| `/finance/budget/versions/{id}/plan-fact?project=&center=` | GET | JSON `BudgetPlanFactView`: план, факт, отклонение по месяцам и году; без пары — вся компания | чтение |
+| `/finance/budget/versions/{id}/fill` | POST | помощник заполнения: JSON `{helper, project, center, categoryIds, months, params, apply, confirmOverwrite}` → `{cells, changed, overwrite, skipped, applied}`; без `apply` — предпросмотр; `X-CSRF-Token` (`budget_cells`) | запись |
+| `/finance/budget/versions/{id}/export` | GET | xlsx варианта (`?project=&center=` — пара, без них — вся компания); лист «План» по `Infrastructure\Xlsx\BudgetPlanSheet` | чтение |
+| `/finance/budget/versions/{id}/import` | POST | загрузка плана пары из xlsx: multipart `file` (≤ 2 МБ, .xlsx), `project`, `center`, `apply`, `confirmOverwrite` (`1`) → ответ `/fill` + `warnings`, `ignored`; `X-CSRF-Token` (`budget_cells`) | запись |
+| `/finance/budget/versions/{id}/rules` | POST | правило статьи пары: JSON `{project, center, categoryId, baseCategoryId, percent}` → `{changed}` (пересчитанные ячейки); `X-CSRF-Token` (`budget_cells`) | запись |
+| `/finance/budget/versions/{id}/rules/delete` | POST | снять правило: `{project, center, categoryId}` → `{removed}`; суммы остаются ручными | запись |
+| `/finance/budget/versions/{id}/cells` | POST | JSON `{cells:[…]}` → `SaveBudgetLinesAction`, заголовок `X-CSRF-Token` (`budget_cells`) | запись |
+
+- Строка сетки (`BudgetGridRow`): `id`, `code`, `name`, `level`, `type`, `flow`
+  (`income`/`expense`/`none`), `format` (`PLValueFormat`; деньги — 2 знака,
+  показатели — 4), `editable`, `values` (`Y-m` → сумма), `total`, `comments`.
+- Остров (`assets/react/modules/budget/features/budget-grid/`): ввод в расходной
+  статье положительным числом, хранение с минусом (решение Владельца 04.11);
+  автосохранение пачкой через 1 с, правка хранит свою пару; итоги дерева —
+  перечитыванием `grid` после сохранения; 409 → только чтение.
+- Сетка: `BudgetGridBuilder` — 12 месяцев и колонка `total` (KPI года ≠ сумма
+  месяцев) через `FinanceFacade::calculatePlTree()`; лист показывает
+  сохранённую сумму, скрытые статьи пропускаются, лист без кода —
+  предупреждение (в итоги отчёта не попадает). Ячейки — `BudgetCellsQuery`.
+  Дерево и колонки считает `BudgetTreeCalculator` (общий для сетки и план–факт).
+- План–факт: `BudgetPlanFactBuilder` — план (`BudgetCellsQuery`) и факт
+  (`FinanceFacade::getPlFactAmountsByMonth`) двумя прогонками калькулятора
+  (`BudgetTreeCalculator::calculateColumns`: колонка = набор месяцев, KPI
+  квартала — формула от сумм квартала). Колонки (`BudgetPlanFactColumn`):
+  12 месяцев, кварталы `Y-Qn`, `ytd`, `total`; месяц закрыт, если раньше
+  текущего по Москве; текущий — факт без отклонения, будущий и `total` —
+  только план; квартал и `ytd` сравнивают только закрытые месяцы;
+  ячейка — `Domain\BudgetVariance` (`plan`, `fact`, `diff` = факт − план,
+  `percent` = diff / |план|, `significant` при |%| > `THRESHOLD_PERCENT` = 10;
+  план 0 при факте ≠ 0 — значимо без `%`; не-деньги — без `%` и пометки). Минус
+  отклонения — хуже для прибыли и в доходах, и в расходах.
+- Страница «План–факт» — срез мультивыбора (`BudgetPlanFactFilter`,
+  `BudgetPlanFactBuilder::buildFiltered`): проект — с дочерними, как отчёт ОПиУ;
+  план — сумма пар среза (`BudgetCellsQuery::fetchSlice`), факт —
+  `FinanceFacade::getPlFactAmountsByMonthForSlice`. JSON `/versions/{id}/plan-fact`
+  и помощники — точная пара (`build`, `getPlFactAmountsByMonth`).
+- Системный ЦФО «Общий» (`BudgetPairResolver::isGeneralCenter`, в срезе — среди
+  выбранных ЦФО) включает строки регистра без ЦФО (решение Владельца 04.11,
+  вариант A) — в план–факте и в помощниках «из факта»; в фильтре подписан
+  «Общий (включая «Не задано»)». Отчёт ОПиУ при фильтре по ЦФО строки без ЦФО не
+  показывает, поэтому при «Общем» в фильтре ЦФО ссылок «факт → отчёт» нет;
+  в остальных случаях ссылка несёт те же проекты и ЦФО, суммы совпадают.
+- Помощники заполнения (`BudgetFillHelper`: `last_year_fact`, `average`,
+  `distribute`, `copy_right`, `percent_of`): `BudgetFillPlanner` считает
+  ячейки пары черновика (только изменяемые; `sales_plan` — пропуск;
+  комментарий сохраняется; арифметика — `Domain\BudgetFillMath`);
+  `FillBudgetCellsAction` пишет их одним вызовом `SaveBudgetLinesAction` (его
+  транзакция и блокировка). Перезапись заполненных — только с
+  `confirmOverwrite`, иначе 409 `budget_fill_overwrite_unconfirmed`. В острове —
+  окно «Быстрое заполнение» (`BudgetFillDialog`, чистая логика выбора и
+  предпросмотра — `fill-logic.ts`): настройка → предпросмотр без `apply` →
+  применение тем же телом запроса.
+- Excel: `BudgetPlanXlsxWriter` пишет сетку (`BudgetGridBuilder`) на лист
+  «План» — шапка, служебная строка `year=…;project=…;center=…`, таблица «Код ·
+  Статья · 12 месяцев · Год · ID статьи»; листья-расходы — в знаке ввода
+  (положительные), итоги и показатели — как на экране. `BudgetPlanXlsxReader`
+  читает тот же формат (заголовок — по колонке «ID статьи», пустое = 0, ≤ 2000
+  строк). `BudgetImportPlanner` — статья по ID, без ID — по коду; только
+  листья ввода; остальное по правилам помощников (`sales_plan`,
+  комментарий, перезапись); итоги, неизвестные строки, другая пара или год —
+  в `warnings`/`ignored`. `ImportBudgetCellsAction` — предпросмотр или запись
+  под `BudgetVersionLock` тем же путём, что `FillBudgetCellsAction`.
+- Правило «X % от строки»: `SetBudgetRuleAction` / `RemoveBudgetRuleAction`
+  (точки входа, блокировка варианта). `BudgetRuleCalculator::recalculate()` —
+  база по плану пары **без статей с правилом** (циклов и цепочек нет), X % по
+  месяцам, знак по направлению статьи, источник `rule`; без своей транзакции —
+  вызывают `SetBudgetRuleAction`, `SaveBudgetLinesAction`,
+  `FillBudgetCellsAction`, `ImportBudgetCellsAction` в своей транзакции после
+  записи (производные — в транзакции источника). Запреты: база — статья с
+  правилом; цель — база другого правила. `BudgetLinesWriter::validate()`
+  отклоняет ручную запись в статью с правилом; помощники и импорт её пропускают
+  (`skipped`). Снятие: `rule` → `manual`. Копия варианта копирует правила.
+  Сетка: у строки `rule {percent, baseCategoryId, baseName}`, `editable: false`;
+  остров — метка правила и панель «Правило %» (props `rulesUrl`, `rulesDeleteUrl`).
+- Пара «проект × ЦФО» из запроса — `BudgetPairResolver`; неактивная или чужая —
+  `InvalidBudgetPairException` (422 `budget_invalid_pair`).
+- «Итог года» в списке: `BudgetYearTotals::netProfit()` — один
+  `calculatePlTree` на все варианты года (вариант = колонка), строка с кодом
+  `NET_PROFIT`; нет такой строки в дереве компании — колонки нет.
+- Ошибки: `BudgetExceptionListener` для `/finance/budget*` — JSON
+  `{error:{code,message}}` для `/grid`, `/plan-fact`, `/cells`, `/fill`, `/export`, `/import`, `/rules` и `Accept: application/json`:
+  404 `budget_version_not_found`, 422 `budget_invalid_input` /
+  `budget_invalid_pair`, 409 `budget_fill_overwrite_unconfirmed` /
+  `budget_version_not_editable` / `budget_year_already_approved` /
+  `budget_invalid_transition`, 403 `budget_approval_forbidden`; HTML-формы
+  показывают ошибку тостом.
+
+## Модуль Cash
+
+### Cash transaction auto-rule governance
+
+- `CashTransactionAutoRule` is company-owned and has an immutable company, a Doctrine-managed optimistic-lock `revision`, lifecycle timestamps, and nullable user IDs for create/update/disable actors.
+- Создание, изменение и повторное включение проходят через предпросмотр и подтверждение с правом записи финансов. Форма сравнивает действующий набор с предложенным на одних и тех же операциях. До подтверждения обработчик использует прежние правила. Подпись связывает компанию, пользователя, UUID правила, условия, назначаемые поля, приоритет и версии. При сохранении сервер сверяет снимок под блокировкой, повтор определяет по записи аудита. Отключение и удаление остаются отдельными действиями.
+- Условие назначения платежа поддерживает `CONTAINS`, `NOT_CONTAINS` и `EQUAL`; регистр и е/ё нормализуются одинаково. Пустое назначение не удовлетворяет ни одному из трёх операторов.
+- One matcher is shared by preview, manual apply, and the worker. It resolves category, project, ЦФО, and counterparty by the same priority, specificity (condition count plus a direction constraint), and immutable-rule-ID ordering. Project and ЦФО winners are then applied as one validated pair; category and counterparty remain independent.
+- Exact conditions may additionally match a company-owned money account, currency, import-source identifier, transfer flag, and normalized document type. Money accounts use a foreign-key identity and are restricted to the rule company. Missing import lineage is represented explicitly by `__MISSING__`; it is not treated as an empty condition value. Existing source data is not normalized or backfilled by the rule module.
+- The authenticated company-scoped preview is read-only and always models the `safe` application plan; it does not predict `replace_auto_assigned` changes. It uses one active-pair snapshot, limits only displayed rows, and calculates full-period counts plus independent month, currency, resulting-category, resulting-project, and resulting-ЦФО breakdowns.
+- The authenticated rule-candidate report is also read-only and company-scoped. It inspects the last 180 days, accepts only the latest user-confirmed category assignment, requires at least five samples across three operation dates with 100% category consistency, and proposes one exact condition signal at a time. It returns at most 100 category-only candidates and never creates rules, dispatches work, or changes historical transactions.
+- Из кандидата форма получает проверенные в компании направление, сигнал и целевую статью. Для запроса `cash_rule_phrase/v1` через ServiceGateway нужны действующий ИИ-доступ и бюджет. Модель получает обезличенные примеры одного контрагента. Cash проверяет предложенную фразу на ручных назначениях, показывает совпадения с целевой и другими статьями и открывает общий процесс подтверждения.
+- В списке правил статистика за период сгруппирована по версиям. Источник назначений и ручных исправлений — аудит поля статьи, период определяется по моменту назначения. Для каждой компании первое фактическое применение открывает период наблюдения. Неоднозначные совпадения старых событий в пределах одной секунды не засчитываются как исправления; новые события аудита имеют микросекундную точность. Конфликт статьи записывается при реальном применении один раз на компанию, правило, версию и операцию. Для конфликта период определяется по первому наблюдению. Счётчик и список операций используют общий запрос.
+- A category/counterparty conflict skips only its field. A project or ЦФО conflict blocks both paired changes. Existing custom pairs are preserved, the exact `PROJECT_GENERAL × CFO_GENERAL` pair is an eligible placeholder, incomplete/unavailable pairs fail closed, `CF_UNALLOC` remains empty for category filling, and null rule targets never clear transaction fields.
+- Range processing has two explicit modes. `safe` preserves the existing fill-only behavior. `replace_auto_assigned` may additionally replace an assigned category or the complete project×ЦФО pair only when the latest same-company field audit proves that the current value was assigned by an auto rule and still equals that audit's `after` value. A later manual audit, unknown provenance, conflicting same-second audit, or a manually owned half of the pair fails closed and preserves the complete pair. Counterparties are never force-replaced, and a missing current winner never clears an old value.
+- Each actual auto-rule mutation persists one `AuditLog` for the `CashTransaction` in the same flush. Its diff contains a range/transaction correlation UUID, apply mode, per-field rule ID/revision, and changed field before/after IDs; descriptions, INNs, and bank payloads are excluded. User-launched range work also propagates the initiating user ID to the audit record.
+- Range messages propagate one correlation UUID to every child transaction message and safe structured log. Optional message fields plus native-serialization wakeup keep payloads queued before this contract backward-compatible.
+- `AutoRuleDispatchGuard` carries the application plan during that flush so the generic transaction audit subscriber does not duplicate the explicit provenance record.
+- `app:cash-auto-rules:assign-general-cfo` is a manual transition command for Stage 7.9.2. It is read-only by default and targets only active `PROJECT_GENERAL` rules without a ЦФО. `--execute` requires an existing approving user UUID and the exact candidate count from dry-run, validates every company's active `PROJECT_GENERAL × CFO_GENERAL` pair before changing any rule, and commits all assignments atomically through Doctrine so rule revision and actor metadata are preserved. It never applies rules to transactions or processes history.
+
+### Cash: разбивка транзакции ДДС по категориям (`cash_transaction_split`)
+
+- `CashTransactionSplit` — строка разбивки: транзакция, `string $companyId`, категория ДДС, положительная сумма и `CashTransactionSplitSource` (`manual` / `auto` / `import`). Уникальна пара (транзакция, категория); удаление транзакции каскадно удаляет строки.
+- `CashTransaction::replaceSplits()` — единственная точка проверки инвариантов набора: состав непустой, сумма строк строго равна сумме транзакции, категории не повторяются, все строки принадлежат этой транзакции. При количестве строк больше одной запрещены категории с `allowPlDocument = true` — документы ОПиУ строятся из одной категории транзакции, и мультиразбивка их семантику не поддерживает. Строки с совпадающей категорией переиспользуются, а не пересоздаются: пара DELETE+INSERT по одному ключу в одном flush падает на уникальном индексе.
+- `CashTransactionSplitSynchronizer` — dual-write на переходный период: строки повторяют `cash_transaction.cashflow_category_id` один в один, включая её пустое состояние (нет категории → нет строк). Вызывается из ручного создания и редактирования (`CashTransactionService`), воркера автоправил и ручного применения правила в контроллере. Синхронизация безусловна: защита ручной категоризации от автоправил живёт на уровне колонки (режимы `SAFE` и `REPLACE_AUTO_ASSIGNED` плюс провенанс из `AuditLog`), и дублировать её на уровне строк нельзя — ранний выход оставил бы колонку и строки рассинхронизированными.
+- Происхождение строк описывает колонка `source`, а не аудит: `CashTransactionAutoRuleProvenanceResolver` восстанавливает провенанс скалярного поля из истории `AuditLog` и на коллекции не работает. На поле `splits` резолвер не расширяется. `source` меняется только вместе с категорией: правка суммы его не трогает, иначе редактирование суммы человеком помечало бы авто-категорию как ручную.
+- Суммы строк валидируются на точность до двух знаков: bcmath со scale 2 усекает лишнее, а `NUMERIC(18,2)` округляет, поэтому без проверки «1.999» прошло бы инвариант как «1.99» и легло бы в БД как «2.00».
+- Изменение состава строк пишет один aggregate-`AuditLog` на `CashTransaction` с `diff['splits'] = [before, after]`. Не аудируется только состав новой транзакции — он покрыт её CREATE-записью; первое назначение категории существующей транзакции (например пришедшей импортом) аудируется, потому что дифф скалярной колонки не содержит `source`. Во время работы автоправил запись подавляется, потому что план правила пишет собственный аудит.
+- `app:cash:backfill-transaction-splits` переносит колонку в строки: батчами, идемпотентно (берёт только транзакции без строк), `source` определяется существующим провенанс-резолвером. Без `--execute` только считает объём. `app:cash:verify-transaction-splits` сверяет построчно — состав, суммы, company/категорию, orphan-строки — и печатает своё покрытие; ненулевой exit code при любом расхождении.
+
+- Stage 3 разбивки ДДС: все читатели категории транзакции переведены на строки `cash_transaction_split` — отчёт ДДС, ведомость, тех. сверка ops, экспорт и агрегации `CashTransactionRepository`, candidate-query автоправил, prefiller, AI-агент, `PaymentPlanMatcher`, оба пути создания документа ОПиУ и шаблоны. Колонка `cash_transaction.cashflow_category_id` остаётся только на пути записи (dual-write) до отдельной contract-задачи.
+- `CashFacade::serializeTransaction()` отдаёт массив `splits` (`categoryId`, `categoryName`, `amount`). Поле `category` сохранено для обратной совместимости и заполняется, только когда строка одна; при разбивке оно `null`, потому что одна категория из нескольких была бы ложью для интеграции.
+- Транзакция без категории строк не имеет, поэтому все читатели используют `LEFT JOIN` и `COALESCE(split.amount, t.amount)` там, где такие транзакции обязаны учитываться. `INNER JOIN` молча выкинул бы их из ведомости, выгрузки и дашборда.
+- Потоковый экспорт (`iterateByCompanyWithFilters`) переведён с `toIterable()` на `getArrayResult()`: Doctrine запрещает итерировать запрос с join коллекции, а одна строка выгрузки на строку разбивки без такого join не получается. Потолок зафиксирован в коде.
+
+- Stage 4 разбивки ДДС: ручная разбивка сделана отдельным действием `/finance/cash-transactions/{id}/splits` (`CashTransactionSplitsController`), а не переделкой формы транзакции — обычная операция с одной статьёй пишется прежним путём. `SaveCashTransactionSplitsAction` собирает строки с `source = manual`, отдаёт проверку инвариантов агрегату, проецирует legacy-колонку и снимает устаревший `PaymentPlanMatch`.
+- `SaveCashTransactionSplitsAction` сохраняет состав, проекцию, аудит и снятие сопоставления одной транзакцией под блокировкой исходной `cash_transaction`. `UpdateCashTransactionAction` использует ту же блокировку через `CashSettlementSourceLifecycle::lockWithComposition()`, который перечитывает источник, компанию и загруженные дочерние строки. Для мультиразбивки обычная форма запрещает изменение нормализованной суммы, валюты и категории (`CashTransactionMultiSplitException`); остальные поля можно редактировать. Операция с действующими документами ОПиУ не переводится в мультиразбивку.
+- При разбивке колонка `cash_transaction.cashflow_category_id` проецируется в системную «Не распределено», а не в `NULL`: суммы отчёта по колонке остаются верными, и точкой невозврата остаётся только `DROP COLUMN`.
+- Автоправила не трогают вручную разбитые операции: `CashTransactionAutoRuleService::getSkipReason()` возвращает `CashTransactionAutoRuleSkipReason::MANUAL_SPLIT`. Проверка стоит там же, где «удалено» и «закрытый период», а не в синхронизаторе строк — ранний выход в синхронизаторе оставил бы колонку и строки рассинхронизированными.
+- `CashflowCategoryRepository::findOneByIdAndCompanyId()` — выбор статьи из формы строго в пределах компании.
+
+### Cash: валютный контракт счетов и обычных транзакций
+
+- `App\Cash\Enum\FiatCurrency` — единый список поддерживаемых валют Cash:
+  `RUB`, `USD`, `EUR`, `KZT`; формы, DTO и import/write-paths не должны
+  дублировать этот список строковыми массивами.
+- Валюта `MoneyAccount` задаётся при создании и неизменяема после первого
+  сохранения. Для уже сохранённого счёта смена валюты требует отдельной
+  миграционной процедуры, а не обычного редактирования. `CRYPTO_WALLET`
+  остаётся вне fiat-контракта и сохраняет свои существующие коды валют.
+- Валюта `CashTransaction` является производной от выбранного счёта. Ручная
+  запись, `CashFacade` и импорты отклоняют неподдерживаемую валюту и mismatch
+  со счётом; при допустимой смене счёта транзакция получает его валюту.
+- Пользовательские ссылки транзакции (счёт, контрагент, статья, проект и ЦФО)
+  разрешаются только в пределах компании транзакции; переданный UUID другой
+  компании не превращается в Doctrine reference.
+- `PaymentPlan` пока не имеет собственной валюты, поэтому автоматический
+  matcher рассматривает только RUB-транзакции. Существующие сохранённые связи
+  остаются читаемыми независимо от валюты для обратной совместимости.
+
+### Cash: ставка НДС операции ДДС
+
+- `Cash\Service\Vat\VatPolicy::decideForCash(string $companyId, CashDirection,
+  occurredAt)` — ставка операции ДДС, созданной или изменённой через `AddCashTransactionAction`
+  (форма, `CashFacade::createTransaction()`, Telegram) и
+  `UpdateCashTransactionAction` — через `CashTransactionService::applyVat()`;
+  банковский и файловый импорт НДС не выделяют;
+  результат пишется в `vatRatePercent`/`vatAmount`. НДС выделяется только из
+  расходов; режим НДС — налоговый профиль компании на дату операции
+  (`CompanyTaxProfileFacadeInterface::taxProfileOn()`): нет профиля и «без НДС» —
+  без НДС, УСН 5% / 7% — фиксированная ставка, общие ставки — общая ставка на
+  дату операции.
+- Ставка режима — `Company\Enum\VatMode::ratePercentOn(date)` (общий источник для
+  Cash и переменной `VAT_RATE` формул ОПиУ); общая ставка: 18% до 2019, 20% с 01.01.2019,
+  22% с 01.01.2026; граница по календарной дате операции в её часовом поясе.
+  Сохранённые операции при смене справочника не пересчитываются.
+
+### Cash: агрегат перевода между денежными счетами (`cash_transfer`)
+
+- `CashTransfer` связывает ровно две уникальные `CashTransaction`: исходящую
+  ногу со счёта-источника и входящую на счёт-получатель. Суммы и валюты не
+  дублируются в агрегате: источником истины остаются транзакции.
+- Обе ноги принадлежат одной компании, разным активным не-криптовалютным
+  счетам и имеют одну дату. Они помечены `isTransfer=true` и содержат по одной
+  строке разбивки: `CF_TECH_OUT` для списания и `CF_TECH_IN` для поступления.
+  Это обязательные активные системные дочерние категории корня `CF_TECH`.
+- Для перевода в одной валюте фактические суммы должны совпадать, FX-поля
+  остаются `NULL`. Кросс-валютный v1 разрешает только `RUB↔USD` и `RUB↔EUR`;
+  пользователь передаёт обе фактические суммы, а агрегат хранит производный
+  effective rate «валюта назначения за единицу валюты источника» со scale 18,
+  датой операции и источником `manual_effective`. Float не используется.
+- `CreateCashTransferAction` выполняет агрегат, ноги, разбивки, аудит и
+  пересчёт обоих счетов в одной DB-транзакции. PostgreSQL advisory lock и
+  unique `(company_id, idempotency_key)` сериализуют повторную команду;
+  duplicate-result не повторяет side effects. Snapshot cache инвалидируется
+  один раз после commit. Ключ идентифицирует первую принятую команду, не
+  является dedupe hash её полей и должен повторно отправляться только с тем же
+  payload; повтор всегда возвращает исходный агрегат.
+- Технические ноги обходят VAT, `PaymentPlanMatcher` и автоправила. Комиссия
+  банка является отдельной обычной исходящей операцией, а не третьей ногой.
+- `CashTransferLifecycleAction` удаляет или восстанавливает агрегат и обе ноги
+  только вместе, под company-scoped pessimistic lock и в одной DB-транзакции.
+  Операция повторно проверяет состояние пары и открытость периода, пишет аудит
+  агрегата и обеих ног, пересчитывает оба счёта в стабильном UUID-порядке и
+  инвалидирует snapshot cache один раз после commit.
+- `UpdateCashTransferAction` (`CashFacade::updateTransfer()`, коммитит сам)
+  правит перевод на месте: дату, оба счёта, обе суммы и примечание; ID агрегата
+  и ног сохраняются, split-строки `CF_TECH_OUT`/`CF_TECH_IN` переиспользуются.
+  Проверки счетов и периода — общий `CashTransferGuard` (как у create/lifecycle);
+  закрытый период проверяется по старой и по новой дате. Курс пересчитывается из
+  сумм, инварианты пары повторяет `CashTransfer::amend()`. Защита от потерянной
+  правки — `CashTransfer::getVersionToken()` (sha256 редактируемого состояния,
+  не `updated_at`: колонка хранит секунды); расхождение →
+  `CashTransferConcurrentModificationException`; ABA (чужая правка, вернувшая
+  прежнее состояние) конфликтом осознанно не считается. Повтор правки, уже
+  приведшей к запрошенному состоянию, — no-op без аудита и пересчёта. Суммы
+  проверяются калькулятором курса по сырому вводу, как при создании. Проверки
+  идут вне транзакции по перечитанной паре (отказ не закрывает EM) и
+  повторяются под блокировкой. Порядок блокировок правки: `FOR SHARE` строки
+  `companies` (держит закрытие периода до commit) → `FOR UPDATE` агрегата →
+  обеих ног по UUID; затем `refresh()` агрегата, ног, компании и выбранных
+  счетов. «Изменений нет» решается только под блокировкой. Удаление и
+  восстановление перечитывают агрегат и ноги после `FOR UPDATE`. Аудит: UPDATE агрегата (всегда) и
+  ног с диффом. Пересчёт: объединение старых и новых счетов в UUID-порядке с
+  min(старая, новая дата); snapshot cache — после commit.
+- Обычные edit/delete/restore, ручная разбивка и bulk-delete отвергают
+  транзакцию, если она является ногой `cash_transfer`. Legacy-транзакции с
+  `isTransfer=true`, не связанные с агрегатом, сохраняют прежнее поведение и
+  не спариваются автоматически.
+- ДДС-отчёт читает технические split-строки в исходной валюте каждой ноги:
+  same-currency перевод даёт нулевой net, а cross-currency перевод остаётся
+  двумя независимыми движениями без пересчёта и смешанного итога. Soft-delete
+  агрегата исключает из отчёта обе ноги.
+- UI агрегата расположен под `/finance/cash-transfers`: форма разрешает только
+  company-scoped активные fiat-счета, hidden UUIDv7 служит idempotency key, а
+  create/edit/delete/restore делегируют финансовую семантику в `CashFacade`.
+  Правка — `cash_transfer_edit` (`GET/POST /finance/cash-transfers/{id}/edit`,
+  `CashTransferEditController`): та же форма в режиме `edit` с hidden
+  `expectedVersion` вместо ключа повтора; удалённый перевод или перевод с
+  неактивным/крипто-счётом → redirect на show с flash,
+  конфликт версии и доменный отказ → 422 с ошибкой формы.
+  Связанная нога ведёт на show агрегата и не предоставляет отдельные edit,
+  split, delete, restore или bulk actions.
+- Read-only команда `app:cash:verify-transfers` обрабатывает детальную область
+  пакетами компаний и сверяет структуру пары, tenant/account/currency/direction,
+  обязательные `CF_TECH_OUT`/`CF_TECH_IN` split-строки, суммы same-currency,
+  effective-rate, pair deletion, idempotency и уникальное владение ногами.
+  Две проверки глобальной уникальности (`company + idempotency key` и владение
+  ногой между source/target ролями) выполняются отдельными aggregate scans,
+  чтобы не скрыть нарушение на границе company batches.
+  Вывод содержит только агрегированные счётчики; legacy `isTransfer=true` без
+  агрегата — INFO, а не ошибка. Repair/execute режима у команды нет.
+
+### Company → Cash: системные статьи ДДС и денежные счета по `CompanyCreatedEvent`
+
+- `Cash\EventListener\EnsureCashflowSystemCategoriesOnCompanyCreated` на
+  `App\Company\Event\CompanyCreatedEvent` вызывает `EnsureCashflowSystemCategoriesAction`:
+  7 системных статей (`CF_OP`, `CF_FIN`, `CF_INV`, `CF_TECH`, `CF_TECH_IN`, `CF_TECH_OUT`,
+  `CF_UNALLOC`), идемпотентно, с `flush`. Company больше не вызывает сервис Cash.
+- `Cash\EventListener\EnsureDefaultMoneyAccountsOnCompanyCreated` вызывает
+  `EnsureDefaultMoneyAccountsAction`: «Основной счет» (BANK, RUB) и касса «Основная»
+  (CASH, RUB), `isDefault = false`. Оба создаются, только если у компании нет ни одного
+  денежного счёта (любого типа, включая неактивные, — `MoneyAccountRepository::existsByCompanyId()`):
+  у компании со своими счетами параллельный набор «по умолчанию» не появляется. Company (`CompanyOwnerMembershipCreator`) сущности Cash не создаёт; ID новых
+  компании, участника и проекта — UUID v7.
+- Оба пути создания компании — `CompanyController::new` и
+  `Company\Application\CreateCompanyOwnerAccountAction` (регистрация и админка через
+  `CompanyFacade::createOwnerAccount`) — диспатчат событие после flush внутри
+  `wrapInTransaction`: сбой подписчика откатывает и компанию.
+- Помощники представления Cash живут в модуле: Twig-расширения
+  `Cash\Infrastructure\Twig\MaskingExtension` (`mask_account`) и `MoneyTotalsExtension`
+  (`money_totals_widget`, `is_funds_feature_enabled`); аудит изменений `CashTransaction` —
+  `Cash\EventListener\AuditLogListener` (пишет `Shared\Entity\AuditLog`).
+
+### Cash: документ ОПиУ из транзакции ДДС
+
+- `CreateDocumentFromTransactionAction` и `CreatePnlDocumentFromTransactionAction` отвергают мультиразбивку (`CashTransactionMultiSplitException`), перевод и закрытый период после блокировки источника; выполняют проверку остатка, создание документа, `flush()` и `FinanceFacade::updatePLRegisterForDocument()` одним `wrapInTransaction()`.
+- Внутри: `EntityManager::clear()` и `CashTransactionRepository::findOneByIdAndCompanyIdForUpdate()` — вызывающий загрузил транзакцию (и коллекцию документов) до блокировки, поэтому она перечитывается под `FOR UPDATE`. Параллельный или повторный запрос ждёт commit первого и видит остаток 0: отказ «Транзакция уже полностью разнесена» / «Сумма документа должна быть больше нуля», второй документ не создаётся. Ключа повтора нет: оба пути создают документ на весь остаток.
+- Сущность, переданная в Action, после вызова отсоединена (`clear()`): вызывающий использует только её id.
+
+### Cash: удаление статьи ДДС
+
+- На `cashflow_categories` ссылаются без `ON DELETE`: `cash_transaction`, `cash_transaction_split`, `payment_plan`, `cash_transaction_auto_rule`. Используемую статью удалить нельзя.
+- `DeleteCashflowCategoryAction`: `assertCanDelete()` сущности (системная, есть дочерние — `\DomainException`) → `Infrastructure\Query\CashflowCategoryUsageQuery` → `CashflowCategoryInUseException` с числами (`DTO\CashflowCategoryUsage::summary()`: операции, отдельно удалённые, платежи календаря, правила). FK-отказ при `flush()` (ссылку добавили после проверки) переводится в то же исключение. Коммит — Action, голый `flush()`.
+- `CashflowCategoryUsageQuery($companyId, ?$categoryId)` — один SQL по компании: операция считается один раз, даже если статья у неё и в шапке, и в разбивке; возвращает только используемые статьи. Список и карточка статьи передают результат в диалог удаления (`partials/_confirm_modal`, режим `data-confirm-blocked`): у используемой статьи кнопки удаления нет, есть причина и ссылка на операции.
+
+### Cash: выбор статьи ДДС в формах
+
+- Поле статьи ДДС — `CashflowCategoryTreeType` (`ChoiceType` над статьями, которые передаёт
+  вызывающий в `choices`; дерево — `CashflowCategoryTreeBuilder`). Тема
+  `form/cashflow_category_tree_theme.html.twig` оборачивает `<select>` виджетом
+  `partials/_dds_tree_picker.html.twig`; без JS работает `<select>`.
+- `direction_field` — соседнее поле-enum (`CashDirection`, `CashTransactionAutoRuleOperationType`):
+  значения `INFLOW`/`OUTFLOW` фильтруют дерево, остальные — без фильтра.
+- `picker` — параметры виджета; `pick: any` — выбирается любой узел, группы в `<select>` не
+  блокируются («Родитель» в `CashflowCategoryType`, кандидаты — `CashflowCategoryPage::regularParentChoices`).
+- Строки разбивки (`CashTransactionSplitRowType`, значение — id) оборачиваются виджетом в
+  шаблоне; дерево одно на страницу (`categoryTree` контроллера, `tree_source`).
+- `EntityType` статей ДДС в формах запрещён гейтом `CashflowCategoryFieldGateTest`;
+  исключение — `PaymentPlanType` (платёжный календарь, отложено).
+- Фильтры по статье (список автоправил, «Документы ОПиУ», «Операции ДДС») — тот же виджет в
+  режиме «любой узел» с «Все статьи»; группа — `includeChildren=1`: статья и потомки
+  (автоправила — `paginateByCompany()` со списком статей, документы — `DocumentListDTO::$includeChildren`
+  и `PLCategoryRepository::findSubtreeIds()`, операции — `CashTransactionFilters`). Без флажка — точное
+  совпадение. React — `CategoryTreePicker`, строки дерева общие (`assets/dds_tree_rows.js`).
+
+### Cash: ИИ-подсказки статей ДДС (`cash_category_suggestion`)
+
+Подсказки с решением человека и автоприменение по флагу компании за воротами
+качества (`docs/tasks/ai/stages/stage-2.md`). Задача
+ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_payload` /
+`categorize_output`.
+
+- Entity `CashCategorySuggestion`: компания, операция, `task_id`, статус
+  `CashCategorySuggestionStatus` (`requested` → `suggested` / `no_answer` /
+  `failed` / `stale`; `suggested` → `accepted` / `dismissed` / `auto_applied` /
+  `stale`; `no_answer` и `suggested` у операции, ещё ждущей статью, → `stale` одним UPDATE
+  `CashCategorySuggestionRepository::reopenAfterTreeChange()` после смены дерева статей — ответ выбран
+  из старого дерева, операция снова кандидат (`suggested` у разнесённой человеком операции — решение
+  правкой, история точности, не трогается): при замене
+  ядром `ReplaceUnusedCashflowTreeWithCoreAction` (`category_tree_replaced`), при загрузке из JSON
+  `ImportCashflowCategoryTreeAction` (`category_tree_imported`, в транзакции загрузки) и командой
+  `app:cash:ai-suggestions:reopen-no-answer <companyId> [--execute]` (`reopened`; имя прежнее ради
+  wrapper codex-console); принятие и автоприменение (`CashCategorySuggestionApplier`) сначала берут
+  блокировку дерева компании, потом подсказку), статья,
+  уверенность `decimal(5,4)`, вердикт, модель, версия промпта, кто и когда решил.
+  Unique (`task_id`, `transaction_id`); частичный unique
+  `uniq_cash_category_suggestion_open` — не больше одной открытой
+  (`requested`/`suggested`) подсказки на операцию (только в миграции). FK на
+  компанию и операцию `ON DELETE CASCADE`, на статью FK нет.
+- «Без статьи» — один SQL-фрагмент `CashCategorizationQuery`: статьи нет или
+  она `CF_UNALLOC`/`UNALLOCATED`, нет разбивки, не перевод, не удалена, не в
+  закрытом периоде (`finance_lock_before`).
+- `RequestCashAiCategorizationAction(companyId, limit)` — точка входа команды
+  `app:cash:ai-categorize --company-id= [--limit=200]` (lock по компании) и
+  cron `app:cash:ai-categorize --all-enabled` (компании allowlist с операциями за
+  90 дней, `CashAiCategorizationCompaniesQuery`; сбой компании не останавливает
+  остальные). Сервис выключен для компании → ничего. Пачка до 50 операций:
+  `CashCategorizationTask` (`cash_categorization_task`: `id` = `task_id =
+  taskIdFor(...)`, ключ повтора, исходный payload, `dispatched_at`) и строки
+  `requested` — одной `wrapInTransaction`, после commit `requestTask`. Задача с
+  `requested` и последней отправкой старше 1 ч переотправляется с тем же ключом
+  и payload (отметка коммитится до отправки; сервис на тот же ключ с другим
+  payload ответил бы 409); строки без ответа старше 7 дней → `failed`
+  (`expired`); запись задачи без `requested` удаляется. Кандидаты — без статьи,
+  за 90 дней, созданы раньше чем 10 мин назад (автоправила отработали), без
+  открытой подсказки и меньше 3 сбоев ответа (`expired` не считается); `no_answer` на прошлой
+  версии промпта не блокирует — операция переспрашивается один раз на текущей
+  (`RequestCashAiCategorizationAction::PROMPT_VERSION`, сверка с сервисом —
+  `test_symfony_prompt_version.py`); не перевод
+  собственных средств: фраза «перевод/перемещение собственных средств», «внутреннее
+  перемещение» без слов «депозит/кредит/займ/процент» исключает операцию, пока у
+  компании меньше 3 таких операций в несистемной статье (`TRANSFER_LIKE`; число
+  исключённых — `CashCategorizationStats::$transferLikeSkipped` на странице «ИИ» кабинета).
+  История контрагента (`operations[].history`, контракт `ai-task` v1.5.0, промпт
+  `categorize_transactions/v5`): `CashCategorizationQuery::findCounterpartyHistoryFor`
+  (`CashCategorizationHistoryItem`) одним запросом на пачку, один раз на пару «контрагент, направление»
+  — до 3 статей, в которые люди компании относили того же контрагента в том же направлении за
+  365 дней (`category_id`, `count`, `last_date`), по убыванию числа, при равенстве свежее раньше.
+  Считаются только решения человека (`HUMAN_DECISION`): операции, разнесённые автоправилом, не входят.
+  Места делят только статьи справочника пачки (`$categoryIds`): частая, но архивная или ставшая группой
+  статья не вытесняет остальные. Без контрагента или без истории ключа нет.
+  Примеры (`examples` в `categorize_payload`): к пачке —
+  `CashCategorizationQuery::findExamplesFor` одним запросом, до 3 на операцию и 30 на пачку,
+  решения компании за 365 дней: операции в несистемной статье с одной разбивкой, кроме статьи от
+  автоприменения ИИ (`auto_applied` с той же статьёй), которую человек не подтвердил. Решение человека
+  (`HUMAN_DECISION`) — ручная разбивка (правка, принятая подсказка, исправление после ИИ или
+  автоправила) либо вердикт проверки статей (`cash_category_review_item.category_after_id` = статья
+  операции). Того же направления; сначала тот же контрагент, у него решения человека раньше
+  разнесённых автоправилом, затем общие слова назначения (`to_tsvector('russian')`). Пример со статьёй
+  вне справочника пачки mapper отбрасывает; пустой список не передаётся. Эталонный набор
+  (`findManuallyCategorized`) принятые подсказки по-прежнему не берёт.
+  Справочник — активные несистемные конечные статьи с путём (0 или больше 1000
+  → пропуск компании). ИНН и счета не передаются.
+- `CashCategorizationResultConsumer`: строки `requested` по `task_id` (повтор
+  результата — no-op); `rejected`/`failed` или нарушение контракта → `failed`;
+  нет ответа по операции → `failed` (`missing_item`); операция уже со статьёй →
+  `stale`; статья не активная конечная статья компании → `stale`; иначе
+  `suggested`/`no_answer`. Только `persist()`, коммитит импорт.
+- Список операций (остров «Операции ДДС»): у операции без статьи
+  со статусом `suggested` — «ИИ: статья · %» и «Принять» / «Отклонить»
+  (`POST /api/cash/ai-suggestions/{id}/accept|dismiss`, `FINANCE_WRITE`,
+  заголовок `X-CSRF-Token` `cash_api`).
+- `AcceptCashCategorySuggestionAction` — в `wrapInTransaction`: подсказка
+  `FOR UPDATE` (`refresh` с блокировкой, статус проверяется после захвата), затем
+  операция `FOR UPDATE` — порядок «подсказка → операция»; уже со статьёй (в т. ч. закрытый период) или статья недоступна →
+  `stale`, статья человека не перезаписывается; иначе как ручная правка —
+  `setCashflowCategory`, разбивка `MANUAL`, после commit
+  `CashTransactionsChanged`. `DismissCashCategorySuggestionAction` — только
+  статус, под той же блокировкой подсказки. Решение человека окончательно:
+  параллельный запрос получает `CashCategorySuggestionStateException`.
+  Логика применения — `Application\Service\CashCategorySuggestionApplier::apply()`
+  (только `persist()`, транзакцией владеет вызывающий Action): с автором —
+  разбивка `MANUAL`, статус `accepted`, недопустимое состояние — исключение;
+  без автора (автоприменение) — разбивка `AUTO`, статус `auto_applied`, вместо
+  исключения `stale` (`not_applicable`) или `null`, чтобы EntityManager не
+  закрывался в цикле.
+- Автоприменение: флаг `cash_ai_categorization_setting` (PK `company_id`,
+  `auto_apply`, `updated_at`; нет строки = выключено), команда
+  `app:cash:ai-auto-apply --company-id= [--enable|--disable]` — флаг и
+  состояние ворот. Ворота — `Domain\Policy\CashAiAutoApplyPolicy`: флаг включён,
+  решений по уверенным (`confidence ≥ 0.90`) подсказкам не меньше 100 и
+  точность на них не ниже 0.95; решения — `accepted`, `dismissed`, «исправлено»
+  и автоприменения, после которых человек сменил статью (ошибка). Правка
+  операции считается решением человека только при ручной разбивке (`manual`):
+  статья от автоправила или импорта ворота не двигает.
+  Статистика — `CashCategorizationQuery::autoApplyGateStats()`. Подсказка
+  применяется при `confidence ≥ 0.90` и вердикте сервиса `accepted`.
+  `AutoApplyCashCategorySuggestionsAction` запускается первым шагом
+  `app:cash:ai-categorize`: ворота закрыты → ничего; иначе до 200 подсказок
+  (`findAutoApplicable`, операция «без статьи»), по каждой своя
+  `wrapInTransaction` с `apply(..., null)` под `AutoRuleDispatchGuard::suppress`
+  (общая запись `AuditLogListener` и постановка автоправил подавлены); applier
+  пишет свою запись `audit_log` с `aiSuggestion` и `changes.cashflowCategory` —
+  по ней `CashTransactionAutoRuleProvenanceResolver` считает статью
+  авто-назначенной, и автоправила в режиме `replace_auto_assigned` её
+  перезаписывают, пока её не сменил человек. Один `CashTransactionsChanged` после
+  всех commit. В списке операций у автоприменённой статьи значок «ИИ» с
+  уверенностью (`autoAppliedConfidence`), пока статья операции та же.
+- Payload задачи строит `Application\Service\CashCategorizationPayloadMapper` —
+  один код для постановки и выгрузки золотого набора. Статья справочника — `id`, путь,
+  направление и непустое описание «что входит и почему» (`description`, до 500 символов,
+  ai-task v1.2.0); промпт v4 велит сверяться с ним.
+- `app:cash:ai-eval-export --company-id= [--per-category=20] [--limit=400]` —
+  read-only, JSON `cash-categorize-history/v1` в stdout: справочник и кейсы
+  «операция → статья» из `CashCategorizationQuery::findManuallyCategorized`
+  (одна разбивка `manual`, несистемная статья, не перевод, не удалена, без
+  принятой ИИ-подсказки; не больше N последних на статью); статья не из
+  текущего справочника конечных — кейс пропускается. Содержит ПДн в открытом
+  виде: в репозиторий — только через `python -m ai_service evals-import` с `--redact`
+  (название и бренды компании → `[COMPANY]`; UUID в назначениях → `[ID]`).
+- Метки точности: `accepted`, `dismissed`; «исправлено» — операция получила
+  другую статью при открытой подсказке (считается запросом). `app:cash:ai-categorize-stats
+  --company-id=` — доли статусов и точность `accepted / (accepted + dismissed + исправлено)`;
+  состояние ворот автоприменения — `app:cash:ai-auto-apply --company-id=`.
+- Предложения автоправил — `CashCategorizationQuery::findRuleProposals()`
+  (детерминированно, без LLM): группа «контрагент + направление» по операциям с
+  ИИ-подсказкой; статья человека — текущая статья операции с ручной разбивкой
+  (источник разбивки меняется только вместе со статьёй); подтверждение — она
+  совпала с подсказкой, против — отказ или другая статья; не меньше
+  `RULE_PROPOSAL_MIN_CONFIRMED` (3) подтверждений одной статьи, ни одного решения
+  против в группе, контрагент не в архиве, нет активного правила
+  с условием `COUNTERPARTY` на него. Раздел «Предложения ИИ» на странице
+  «Кандидаты правил» (`CashTransactionAutoRuleCandidateController`), кнопка
+  «Создать правило» — форма нового правила с `?fromTransaction=` последней
+  подтверждённой операции (`CashTransactionAutoRulePrefiller`); правило сохраняет
+  человек.
+
+### Cash: проверка статей ДДС (`cash_category_review`)
+
+Контроль статей за месяц по исключениям (делает финансовый менеджер), экран «Операции ДДС» → «Проверка»
+(`/finance/cash-transactions/review`, просмотр `FINANCE_READ`, запись `FINANCE_WRITE` + CSRF
+`cash_category_review`). План и решения — `docs/tasks/cash-category-review/plan.md`,
+`docs/tasks/cash-category-monthly-review/plan.md`.
+
+- **Месяц** — `CashCategoryReviewMonth`: завершённый календарный, не старше года (`choices()`,
+  `fromKey('Y-m')`); экран по умолчанию — прошлый. В проверку входят операции с датой в месяце и
+  опоздавшие: операции других, уже закрытых месяцев, созданные, восстановленные, перенесённые датой или
+  со сменой статьи (`audit_log`: `CREATE`, `RESTORE`, `occurredAt`, `cashflowCategory`, `splits`, `changes.cashflowCategory`) после последнего закрытия минус
+  час (даты операций и истории назначаются до commit). Не входят удалённые, переводы, закрытый период
+  (`finance_lock_before`) и уже проверенные без смены статьи после вердикта. Закрытый месяц
+  (`isClosed()`) — проверка с `period_from`/`period_to` ровно по границам месяца; недельные проверки до
+  12.2026 месяц не закрывают. Вердикт действует, пока статья та же и после решения (`decided_at` с
+  микросекундами) нет записи истории статьи/разбивки. Уже проверенные без смены статьи отсекаются до
+  топ-10 и выборки. «Принято ИИ» — пока после принятия статью не назначали заново.
+- **Источник статьи** (`CashCategorySource`) выводится, а не хранится: нет статьи / «Не
+  распределено» без мультиразбивки → `none`; разбивка `auto` → `ai_auto`, если последняя
+  автоматическая запись истории с `aiSuggestion`, иначе `rule`; разбивка `import` → `import`;
+  подсказка ИИ `accepted` с той же статьёй → `ai_accepted`; иначе `manual`. Автор статьи
+  (пометка «ставили вы» и `self_check`) — автор последней записи истории статьи или принявший
+  подсказку.
+- **Очередь** (`CashCategoryReviewReason`): без статьи, «Прочие…», тип статьи INFLOW/OUTFLOW ≠
+  направлению, нетипично для контрагента (операции с датой за 90 дней до начала месяца: ≥ 3 и
+  ≥ 80% в одной другой статье), новый контрагент (нет его операций с более ранней датой, переводы не
+  считаются), существенная сумма (RUB ≥ порога; без порога — 10 крупнейших RUB за месяц),
+  последняя подсказка ИИ (`suggested`/`accepted`/`auto_applied`, не отклонённая) со статьёй ≠ текущей,
+  статья менялась после вердикта в закрытой проверке. **Выборка** — остальные операции, по 5 на
+  источник в порядке `md5(id || месяц)`; решённые строки держат места в корзине
+  источника первого решения, хеш добирает только свободные.
+- **Порог существенности** — `materiality()`: ручной `cash_category_review_setting.materiality_threshold`,
+  иначе 1% среднего месячного оборота RUB (поступления + списания, без переводов и удалённых)
+  за 3 полных месяца с округлением до 2 значащих цифр, иначе (первая операция позже начала
+  этих месяцев) — топ-10.
+- Entity `CashCategoryReviewItem` (`cash_category_review_item`) — снимок первого решения (вид
+  `queue`/`sample`, причины, источник, статья «было») и последнее решение (статья «стало», кто и
+  когда, `self_check`); вердикт `corrected`, если «стало» ≠ «было», иначе `confirmed`.
+  Открытый (`review_id IS NULL`) у операции один — частичный unique
+  `uniq_cash_category_review_item_open`; действует, пока статья операции равна `category_after_id`.
+  FK на компанию, операцию (индекс `transaction_id`) и проверку `ON DELETE CASCADE`.
+- Entity `CashCategoryReview` (`cash_category_review`) — закрытая проверка: период, кто и когда,
+  порог и его источник (`CashCategoryMaterialitySource`), проверено / исправлено / сами себя.
+  Unique (`company_id`, `period_from`). Entity `CashCategoryReviewSetting` — ручной порог компании.
+- `RecordCashCategoryReviewVerdictAction(companyId, array<id, seenVersion>, userId, ?categoryId, month)` —
+  вердикт по одной операции или группе (до `CashCategoryReviewGroup::MAX_OPERATIONS` = 50), всё или
+  ничего. Блокировки: проверка компании (advisory) → операции по возрастанию ID `FOR UPDATE` до чтения
+  строк → остатки по возрастанию ID счёта; версия статьи (`CashCategoryReviewRow::categoryVersion()`: статья, время последней записи
+  истории, контрагент, направление, сумма) ≠ виденной на экране — отказ; закрытый месяц — отказ; НДС операции при исправлении не
+  пересчитывается; «Верно» или «Исправить»; «Верно» без статьи и исправление на группу, архивную или
+  системную статью — отказ; своя операция вне проверки — отказ, чужая — 404. Исправление через вложенный
+  `UpdateCashTransactionAction` (закрытый период, перевод, мультиразбивка — его ошибки), статьи и
+  вердикты коммитятся одной транзакцией. Группа (`CashCategoryReviewGroup::fromRows`) — нерешённые
+  строки одного контрагента, статьи, направления и валюты.
+  `UndoCashCategoryReviewVerdictAction(companyId, transactionId, seenVersion, month)` — отмена решения незакрытого
+  месяца: «исправлено» возвращает статью «было» (запись решения остаётся недействующей и хранит снимок первого
+  решения, источник на экране — из него), «верно» удаляет запись; сверка версии решения (`decisionVersion()`),
+  блокировки те же, коммитит сам. Статью после решения сменили вне проверки — следующее решение берёт снимок «было» заново.
+  Экран: по умолчанию нерешённые, `?show=all` — все; решения уходят без перезагрузки
+  (`assets/pages/cash_category_review.js`, `partial=1` → `?row=ID` — страница с одной строкой), без JS — обычный POST.
+  Подсказки в один клик — `CashCategoryReviewRow::suggestions()` (ИИ и обычная статья контрагента).
+  `CloseCashCategoryReviewAction(companyId, reviewId, month, userId)` — ключ повтора `reviewId` из формы
+  (повтор возвращает закрытую); без вердикта у строки очереди или выборки →
+  `CashCategoryReviewStateException`; к проверке привязываются вердикты её строк, остальные открытые
+  вердикты остаются.
+  `SaveCashCategoryReviewMaterialityAction` — ручной порог или null. Блокировки: advisory
+  (`cash_category_review`, компания) первой, затем строки операции.
+- Точность по источникам — `accuracy()`: строки выборки проверок, закрытых за 100 дней. Итоги —
+  `monthTotals()`: 10 статей с наибольшим отклонением месяца от среднего за три предыдущих (RUB);
+  `correctedAmounts()` — сумма исправленных операций по закрытым проверкам.
+  Баннер «Проверьте статьи ДДС за …» на списке операций — `overdueMonth()`: с 6-го числа, если прошлый
+  месяц не закрыт и в нём есть операции.
+- **ИИ-перепроверка** (функция тарифа `cash_category_ai_check`): POST `/review/ai-check` (`FINANCE_WRITE` +
+  CSRF) → `RequestCashCategoryAiCheckMessage` (`async_pipeline`) → `RequestCashCategoryAiCheckHandler`.
+  `CashCategoryAiCheckGate::refusal()` — функция тарифа (`BillingFacadeInterface::hasFeature`), подключение
+  ИИ, лимит расхода, нет запроса без ответа моложе суток; проверяется на экране, в контроллере и в
+  обработчике. До 1000 операций месяца с несистемной статьёй и одной разбивкой, не подтверждённых человеком
+  и не перепроверенных с текущей статьёй, уходят в `categorize_transactions` без статьи: она исключена и из
+  примеров, и из истории контрагента (`$excludeIds`). Entity `CashCategoryAiCheck`
+  (`cash_category_ai_check`, ключ — операция) пишется под блокировкой проверки до постановки задач. Ответ —
+  `CashCategoryAiCheckResultConsumer` (второй потребитель того же task_type, чужие задачи игнорирует):
+  статью не меняет; пока статья прежняя, ответ вытесняет подсказку в причине «ИИ не согласен». Сбой задачи
+  удаляет строку — операцию можно спросить снова. Пока ответа ждут, месяц не закрыть. Вход задачи собирает общий с подсказками
+  `CashCategorizationBatchPayload`.
+
+### Cash: идемпотентность файлового импорта и ручной транзакции
+
+- Состояния `cash_file_import` и `bank1c_import` несут `company_id` и `account_id`. `CashImportSession::read()` проверяет активную компанию и scoped счёт до storage/preview/перехода к committed job, возвращает `CashImportSessionState` (payload + проверенный account), без повторного scoped запроса; состояние без компании или с недоступным счётом удаляется, требуется повторная загрузка.
+- `CashFileMappingValidator::validate()` используется профилями (создание/правка), сохранением mapping, применением профиля и подготовкой/подтверждением плана. Допустимы только `date`, `amount`, `inflow`, `outflow`, `counterparty`, `description`, `currency`, `doc_number` со строкой/null. Неполный черновик допустим; `validateForImport()` перед подготовкой/подтверждением требует дату и хотя бы один источник суммы (amount/inflow/outflow). Односторонние приходные/расходные профили поддерживаются как прежде. Пригодность отдельных строк и финансовые правила определяет прежний normalizer. При выборе любой колонки приход/расход сохраняется приоритет нормализатора перед amount, включая POST формы mapping. Неполная направленная пара не отбрасывается в пользу amount.
+- `UploadCashFileImportAction` проверяет успешную загрузку, доступность/размер (непустой, ≤32 MiB), расширение CSV/XLS/XLSX и читаемый заголовок до записи storage. Формат/конвертация дают ошибку ввода; технический сбой storage остаётся отдельной ошибкой. Существующие пределы LegacyXlsConverter (включая 20 MiB исходника) сохранены. `TemporaryFileFactory::withExtensionPath()` обеспечивает временный файл с расширением и cleanup. Канонический storage key задаёт `CashFileStorage::storageKey()`, включая legacy чтение без расширения.
+- `PrepareCashFileImportAction` создаёт либо загружает immutable план по прежнему context hash; `ConfirmCashFileImportAction` проверяет company/account/file/mapping/actor, применяет явный выбор и вызывает существующий Start Action. `CashFileDescriptionPlan::selectDescriptions()` валидирует выбранные строки, поддерживает all/none/видимую страницу и возвращает только разрешённые update_description IDs. HTTP-сессия и CSRF остаются в одноэкшеновых контроллерах; ошибки несовпадения плана/строк дают 403.
+- Контроллеры импорта — final `__invoke`, зависимости constructor readonly; Session получена из Request. `CashFileImportPage` переиспользует HTTP mapping/JSON/input/actor helpers; `Bank1CImportPage` форматирует представление. Прежняя нормализация кодировки 1С вынесена в `ClientBank1CImportService`, правила финансового импорта не меняются.
+- Фильтры журнала `date_from/date_to` принимают только существующие даты `Y-m-d` и прямой диапазон; неверный фильтр рендерится с HTTP 422 без DB date cast.
+- `CashFileDescriptionPlan` анализирует первый лист целиком через общую `CashFileNormalizedRows::iterate()`/`CashFileImportService::planInput()`. `CashFileDescriptionMatcher` распределяет точные совпадения прежде предложений, учитывает количественность, документ/контрагента и конфликтующие требования. Пустой текст не очищает описание; технические различия краёв/переносов игнорируются, внутреннее форматирование сохраняется. Неоднозначность не превращается в create.
+- План хранится immutable JSON в `cash-file-plans/<companyId>/<sha256>.json`; reference/context связан с компанией, счётом, оригинальными bytes, mapping, инициатором и версией. В `CashFileImportJob::options` — ссылка `description_plan`, явные `selected_descriptions` и прогресс; суммы и target ID из браузера не принимаются. `StartCashFileImportJobAction` канонизирует выбор и под advisory transaction lock возвращает один job на confirmation ID.
+- `ApplyCashFileDescriptionsAction` под существующим account lock обрабатывает выбранные обновления пачками100. `CashTransactionRepository::findImportCandidates` возвращает scoped scalar snapshot; `findForDescriptionUpdate` требует активную транзакцию, блокирует отсортированные company/account ID и затем читает только реально заблокированные строки с контрагентами. Проверка snapshot, описание, audit и `description_finished` атомарны. Новый managed-граф освобождается после пачки; старые managed-объекты вызывающего кода сохраняются.
+- После повторного сопоставления create допускается только для исходно одобренных новых строк. Перед фактическим созданием `planInput()` должен строго совпасть с approved InputRow, включая дату/сумму; изменение parser/clock context даёт конфликт. Legacy-квота второй раз не вычитается. Старые jobs без плана сохраняют прежний путь; новые требуют обновлённого handler.
+- Twig preview показывает весь план страницами50, реальный snapshot кандидата, old/new и причины. Выбор изначально пуст; mapping/profile сбрасывает согласие. POST требует `FINANCE_WRITE`/CSRF, результат — `FINANCE_READ` и scoped job; повтор confirmation не отправляет сообщение повторно.
+- `CashTransaction::overrideImportedDescription(string)` меняет описание и персистит `imported_description_overridden=true`; пустой текст и превышение1024 символов запрещены. Флаг по умолчанию `false`, внешняя идентичность и rawData не меняются. Повтор 1С с overwrite сохраняет защищённое описание и его dedupe hash; банковский дневной импорт пропускает существующие external ID.
+- Обновление описания пишет явный `AuditLog` (old/new и инициатор плана) в транзакции применения; существующий `AutoRuleDispatchGuard::suppress()` подавляет автоправила и дублирующий subscriber-аудит, как при ручном применении правил.
+
+- `CashFileImportService` считает дубль по количеству: каждая транзакция, бывшая в БД до импорта, закрывает не больше одной строки файла. Импорт — два прохода по файлу: первый считает строки по ключу (`dedupe_hash` — дата, сумма, назначение — и номер документа) и для каждого хеша распределяет совпадения с `CashTransactionRepository::countActiveByCompanyDedupeGroupedByDocNumber()`: строки с номером — сначала тот же номер, оставшиеся — транзакции без номера; строки без номера — всё, что осталось (максимум совпадений, пустой номер совпадает с любым); второй проход пишет строки сверх квоты. Результат не зависит от порядка строк, нарезки на пачки (200 строк) и закоммиченных пачек самого импорта: повтор файла не создаёт ничего, прерванный импорт дописывает недостающее.
+- `CashFileImportHandler` — фазы захват (queued → processing, свой commit) → импорт пачками → финализация под `Infrastructure\Lock\CashImportAccountLock` — сессионным `pg_try_advisory_lock(hashtext('cash_import_account'), hashtext(company:account))`, снимается в `finally`. Занято — задание не трогается, `RecoverableMessageHandlingException` с `retryDelay` 60 с (Messenger повторяет recoverable без лимита `max_retries`). Задание в `processing` при свободной блокировке — воркер умер (сессионная блокировка снялась с его соединением): импорт продолжается, затем `recalculateCommittedRows()` пересчитывает остатки по всем строкам задания с первого старта, `warning`. `done`/`failed` — пропуск без блокировки.
+- Форма создания транзакции ДДС (`cash_transaction_new`) выдаёт `CashTransactionDTO::$idempotencyKey` (UUIDv7, скрытое поле, опция формы `idempotency_key`); `AddCashTransactionAction` использует его как ID: транзакция компании с этим ID уже есть — возвращается она (событие `CashTransactionsChanged` повторяется). Транзакция, совпадение с плановым платежом и пересчёт остатков — один `wrapInTransaction()`, событие — после commit. Гонку одновременных отправок останавливает PK: проигравший ловит `UniqueConstraintViolationException`, проверяет DBAL-запросом, что ключ принадлежит той же компании, и возвращает транзакцию через свежий EntityManager; ключ чужой компании — исключение.
+- Коммитами импортов владеет точка входа: `ClientBank1CImportService::import()` и `CashFileImportService::import()` получают замыкание коммита (строка 1С, пачка файла) и сами `flush()` не вызывают; `ImportLogger::finish()` только помечает журнал. Коммитят `ImportBank1CStatementAction` (журнал 1С сохраняется и при отказе, если EM открыт), `CashFileImportHandler`; банковскую выписку — `BankSync\MessageHandler\SyncBankConnectionHandler` (раздел «BankSync → Cash: загрузка выписки»).
+- Блокировка счёта `CashImportAccountLock` общая для всех импортов выписок: файловый (выше), `ClientBank1CImportService` (синхронный импорт 1С; занято — `CashImportAccountBusyException`, контроллер — flash и возврат к предпросмотру, предпросмотр блокировку не берёт) и загрузка выписки банка по API (`CashFacade::tryLockAccountForStatementImport()`; занятый счёт пропускается с `warning` и догружается следующим прогоном с курсора).
+- Импорт 1С дедуплицирует по `external_id` с номером вхождения в файле (вне правила «по количеству»): одинаковые платёжные ордера одного файла — разные строки (ФНС взыскивает одним решением несколькими ордерами).
+- Ремонт: `app:cash:close-lost-import-jobs --company=… [--older-than-hours=24]` закрывает в `failed` задания `queued` старше порога, чьего ID нет ни в `messenger_messages` (failed-транспорт), ни в Redis-очереди `async_sync` (stream и отложенные повторы, `Infrastructure\Messenger\RedisImportQueueProbe`: `__queue` раньше stream, два прохода, `dbindex`/stream как у Symfony; Redis недоступен — отказ). Закрытие обратимо: `CashFileImportJob::failAsLost()` ставит маркер, и доставленное позже сообщение (воркер держал его между `ZPOPMIN` и `XADD`) запускает задание — `CashFileImportHandler` принимает `isClosedAsLost()` как `queued`); `app:cash:recalculate-allocated-amounts --company=…` пересчитывает `allocated_amount`, разошедшийся с суммой операций живых документов, под `FOR UPDATE` строки транзакции. Обе по умолчанию dry-run; `--execute` требует `--expected-count` из dry-run, транзакция — в команде.
+- `app:cash:close-open-import-logs --company=… [--older-than-hours=24]` проставляет `finished_at` журналам импорта (`import_log`), открытым дольше порога, без задания в `queued`/`processing` и без lease журнала (`Infrastructure\Lock\CashImportLogLease` — сессионная advisory-блокировка по ID журнала, её держат `ImportBank1CStatementAction` и загрузка выписки банка от `CashFacade::startStatementImportLog()` до `finishStatementImportLog()`/`abandonStatementImportLog()`): время завершения задания (МСК → UTC, не раньше старта), иначе время старта; счётчики не меняются. Dry-run по умолчанию, `--execute` с `--expected-count`, кандидаты под `FOR UPDATE`. `started_at` журнала — UTC (`ImportLogger`), порог считается в UTC.
+- Ночной гейт `app:cash:integrity-check` (cron 07:43, read-only): dry-run трёх ремонтов по компаниям из `Infrastructure\Query\CashIntegrityCompaniesQuery` (задания `queued` старше 24 ч; живые транзакции ДДС; журналы без `finished_at` старше 24 ч). Находки — exit 1 и один `error` «Cash integrity check failed» (счётчики по компаниям); Redis очереди недоступен — отдельный `error` «Cash integrity check unavailable».
+
+### Cash: плановые платежи — сопоставление и правила повтора
+
+- Форма `payment_calendar_new` выдаёт `PaymentPlanDTO::$idempotencyKey` (UUIDv7, опция `idempotency_key`); `CreatePaymentPlanAction` делает его ID плана: план компании с этим ID уже есть — возвращается он; гонка — через PK, как у ручной транзакции. Без ключа (не из формы) — UUIDv7, повтор не распознаётся. Так же форма движения по фонду (`money_fund_movement[idempotencyKey]`, `FundMovementController::__invoke`) и `CreateMoneyFundMovementAction` (`MoneyFundMovementRepository::findOneByIdAndCompanyId()`).
+
+- Один план — одно сопоставление: `payment_plan_match` уникален и по `transaction_id`, и по `plan_id` (`uniq_payment_plan_match_plan`). `PaymentPlanMatcher::matchForTransaction()` ранжирует кандидатов (score, разница суммы, разница даты) и берёт первый, для которого `PaymentPlanRepository::lockIfAvailableForMatch()` под `FOR UPDATE` строки плана подтверждает статус не `PAID`/`CANCELED` и отсутствие сопоставления; занятый параллельно план — следующий кандидат. Требует активной транзакции вызывающего, сам не коммитит.
+- Правила повтора (`PaymentRecurrenceRule`): пути создания в коде нет (ни формы, ни API), `MaterializeRecurringPaymentPlansAction` вызывается при открытии календаря, но без правил ничего не создаёт (на проде правил 0); схема под неё не меняется. Решение Владельца (23.10.2026) для будущего UI правил: экземпляр правила идентифицирует пара «правило + исходная дата»; правка суммы или статьи меняет тот же план, а не порождает новый; ключ держит unique в БД.
+
+### Cash: HTTP-контракты и восстановление доставки импорта
+
+- Контроллеры Cash — final `__invoke` с constructor injection; общий HTTP-контекст находится в `Cash\Http`, записи/оркестрация — в Actions. `SaveCashflowCategoryAction::createDraft()` и `SaveCashTransactionAutoRuleAction::createDraft()` выдают новые UUIDv7 без записи; существующие ID не преобразуются. `EnqueueCashAutoRulesAction` отправляет существующее `EnqueueAutoRulesForRange` за текущий год, сохраняя режим/инициатора и прежний transport.
+- `StartCashFileImportJobAction` проверяет компанию счёта и атомарно сохраняет журнал + queued job, в том числе без confirmation ID. Повтор confirmation возвращает прежнее задание. `DispatchCashFileImportJobAction` отправляет существующее сообщение; TransportException/Redis transport errors оставляют durable queued-намерение и пишет только IDs/класс ошибки. HTTP сохраняет committed_job_id до отправки; повтор подтверждения не создаёт второго job.
+- `app:cash:import:recover-delivery [companyId] [--execute]`: по умолчанию dry-run; queued старше 120 секунд; без компании — все подходящие компании. `CashImportDeliveryLock` берёт session advisory lease `cash_import_delivery` по компании до общего снимка очереди, занятые компании пропускаются. `CashFileImportDeliveryQuery` читает keyset-порции 100 с продвижением через пропущенные записи; Redis-проверка одна на запуск для всех кандидатов (два прохода, stream XRANGE по500, delayed ZSCAN COUNT500). Перед отправкой заново проверяются queued/возраст/failed. Сетевой I/O не держит row locks или новую DB-транзакцию. Очередь недоступна — FAILURE без объявления сообщений отсутствующими. processing/done/failed/lost-closed не перезапускаются; дубли безопасно принимает существующий Handler. Команда не включает расписание; production-периодичность/--execute требуют отдельного согласования. Восстановление потерянного processing вне гарантии.
+- `CashExceptionListener` обслуживает CashApiExceptionInterface только на `/api/`. Формат `{error:{code,message}}`; `CashTransactionNotFoundException` —404, `CashInvalidCsrfException` —403, `CashDocumentOperationException`/multi-split —422; успех прежний. HTML-маршруты не перехватываются.
+- Списки счетов, фондов, файловых профилей и планов используют `CashListPagination` + Pagerfanta QueryAdapter: page=1, limit=50, максимум200; ошибочный параметр/недоступная страница —422. Repository listQuery/calendarQuery всегда scoped; сортировка заканчивается ID. `PaymentCalendarQuery` отдаёт query плана и полный forecast за период; form choices/иерархии/экспорт не обрезаются.
+
+### Cash: страница «Операции ДДС» и JSON API
+
+- `/finance/cash-transactions/` (`CashTransactionIndexController`, `FINANCE_READ`) — оболочка: Twig рисует только
+  `<div data-island="cash-transactions">`, Vite entry `cash_transactions_page`. Props: `csrfToken` (`cash_api`),
+  `canWrite`, `accounts`, `categories` (дерево с `level`), `currencies`, `counterparties` (применённый, даже архивный,
+  первым, затем первые 20 неархивных), `reviewOverdueLabel`. Неверный фильтр в адресе — flash и redirect без фильтров.
+- Остров держит фильтры, вкладки и страницу в адресе с прежними именами параметров (`dateFrom`, `dateTo`, `accountId`,
+  `categoryId`, `includeChildren`, `counterpartyId`, `direction`, `currency`, `amountMin`, `amountMax`, `q`,
+  `projectIds`, `centerIds`, `page`): ссылки из отчётов и экспорт работают без изменений, «Назад» — по `popstate`.
+  Меню и окна — состояние React, не Bootstrap JS (`shared/ui/useMenuKeys` перехватывает Esc и стрелки раньше Bootstrap).
+- JSON API (`Controller/Api/Transaction`, ошибки — `{error:{code,message,fields?}}` через `CashExceptionListener`):
+
+| Маршрут | Доступ | Ответ |
+|---|---|---|
+| `GET /api/cash/transactions` | `FINANCE_READ` | `{items, total, page, limit}`; фильтры как у страницы (`includeChildren` — только `1`), `limit` 1–200; ошибка фильтра — 422 `validation_failed` |
+| `DELETE /api/cash/transactions/{id}` | `FINANCE_WRITE` | 204; повтор по удалённой — 204 |
+| `POST /api/cash/transactions/bulk-delete` | `FINANCE_WRITE` | `{deleted}`; удалённая, закрытый период, источник взаиморасчёта — 422, ничего не удаляется |
+| `GET /api/cash/transactions/{id}/auto-rule` | `FINANCE_READ` | `CashAutoRulePreviewResponse`: `skipped/found/conflict/none`, изменения проекта и ЦФО |
+| `POST /api/cash/transactions/{id}/auto-rule` | `FINANCE_WRITE` | `{ok, changed, message?, rule_name?}` |
+| `POST /api/cash/transactions/{id}/create-from` | `FINANCE_WRITE` | `needs_confirmation` / `redirect` / `success` |
+| `POST /api/cash/ai-suggestions/{id}/accept`, `…/dismiss` | `FINANCE_WRITE` | `{outcome}` / 204 |
+
+- `CashApiCsrfListener`: небезопасный метод маршрута `api_cash_*` (по имени после роутера, не по сырому пути — `%63ash`
+  не обходит) без валидного `X-CSRF-Token` (`cash_api`) — 403
+  `cash_invalid_csrf`. Чужая операция — 404.
+
+### Cash: размещение классов
+
+Куда класть новый класс модуля Cash (раскладка слоёв — `site/src/Cash/README.md`):
+
+| Что | Куда |
+|---|---|
+| Action сценария | `Application/<Context>/` (Transaction, Transfer, Accounts, Funds, Category, Document, AutoRule, AiCategorization, PaymentPlan, Import) |
+| DTO: входы, команды, результаты, данные форм | `Application/DTO/` |
+| Read-запросы, отчёты, проекции | `Infrastructure/Query/` |
+| Слушатели событий Symfony и Doctrine (`#[AsEventListener]`, `#[AsDoctrineListener]`) | `EventListener/` |
+| Новый stateless-сервис | `Application/Service/<Context>/` |
+| `Service/` | новое не класть; переносить при касании, кроме защищённого пути 1С и его общих зависимостей (`docs/tasks/cash-context-refactor/protected-paths.txt`) |
+
+### Cash → Analytics: событие `CashTransactionsChanged`
+
+- `App\Cash\Domain\Event\CashTransactionsChanged(string $companyId)` — синхронное
+  доменное событие «данные ДДС компании изменились». Отправляется после `flush()` и
+  пересчёта остатков из `Add/Update/Delete/RestoreCashTransactionAction`, `BulkDeleteCashTransactionsAction`,
+  `CreateCashTransferAction`, `CashTransferLifecycleAction` и
+  `SoftDeleteCompanyTransactionsCommand`.
+- Подписчик `Analytics\Infrastructure\Cache\InvalidateSnapshotOnCashChangeListener`
+  вызывает `SnapshotCacheInvalidator::invalidateForCompanyId()` — версия кэша дашборда
+  компании растёт.
+- Только для последствий, которые можно потерять: при сбое подписчика кэш истечёт сам.
+  Денежные последствия на это событие не вешать.
+- Cash не зависит от `App\Analytics` — гейт `test_cash_does_not_depend_on_analytics`
+  (`site/tests/Architecture/ModuleBoundaryRules.php`).
+
+### `CashFacade` (`src/Cash/Facade/CashFacade.php`)
+
+```php
+// Постраничные справочники Cash для внешних клиентов. Ключ — UUID последней строки.
+listExternalAccounts(string $companyId, ?string $search, ?string $afterId, int $fetchLimit): array
+listExternalCategories(string $companyId, ?string $search, ?string $afterId, int $fetchLimit): array
+// Фактические операции с полным распределением, исключая удалённые. Курсор по дате и ID.
+listExternalTransactions(string $companyId, DateTimeImmutable $from, DateTimeImmutable $to, ?string $accountId, ?string $categoryId, ?CashDirection $direction, ?array $after, int $fetchLimit): array
+
+// Загрузка банковской выписки (вызывает BankSync; раздел «BankSync → Cash: загрузка выписки»)
+// Чтение: активный денежный счёт компании по id — цель загрузки привязанного счёта банка; иначе null
+getStatementImportAccount(string $companyId, string $moneyAccountId): ?StatementImportAccount
+// Чтение: активные денежные счета компании в валюте — варианты привязки (по названию; номер — только цифры)
+listStatementLinkCandidates(string $companyId, string $currency): list<StatementLinkCandidate>
+// Признак «выписка по API» (`money_account.bank_api_source`): только внутри транзакции вызывающего, счёт перечитывается под FOR UPDATE; коммитит BankSync (привязка/отвязка/удаление)
+markBankApiStatementSource(string $companyId, string $moneyAccountId, string $bankCode): void // чужой счёт — StatementImportTargetNotFoundException
+clearBankApiStatementSource(string $companyId, string $moneyAccountId): void // чужой или отсутствующий — без изменений
+// Сессионная блокировка импорта в счёт (общая с файлом и 1С); снимает release…
+tryLockAccountForStatementImport(string $companyId, string $moneyAccountId): bool
+releaseAccountStatementImportLock(string $companyId, string $moneyAccountId): void
+// Журнал импорта + lease; коммитит вызывающий
+startStatementImportLog(string $companyId, string $source): string
+// Счётчики и итог в журнал, finished_at, снятие lease; коммитит вызывающий
+finishStatementImportLog(string $companyId, string $importLogId, StatementImportSummary $summary): void
+// Только снятие lease, когда EM закрыт сбоем
+abandonStatementImportLog(string $importLogId): void
+// Строки дня → ДДС и пересчёт остатков; только внутри транзакции вызывающего, коммитит он
+importBankStatementDay(string $companyId, string $moneyAccountId, string $source, BankStatementDayInput $day): BankStatementDayResult
+
+// Черновик MCP, без проводки и разбора текста. Доверенный контекст предоставляет MCP.
+createMcpCashDraft(CreateMcpCashDraft $command): McpCashDraftResult
+
+// Создать ДДС-транзакцию из внешнего модуля (идемпотентно для внешних источников)
+createTransaction(CreateCashTransactionCommand $command): CreateCashTransactionResult
+
+// Атомарно создать перевод между двумя счетами (идемпотентно в пределах компании)
+createTransfer(CreateCashTransferCommand $command): CreateCashTransferResult
+
+// Атомарно soft-delete агрегат и обе ноги
+deleteTransfer(string $companyId, string $transferId, ?string $actorUserId = null, ?string $reason = null): void
+
+// Атомарно восстановить агрегат и обе ноги
+restoreTransfer(string $companyId, string $transferId, ?string $actorUserId = null): void
+```
+
+Чтение для дашборда Analytics (этап 7.1 плана Cash). Суммы — decimal string с двумя
+знаками; переводы и удалённые операции не входят; период `from..to` по дню
+включительно; валюта операции равна `$currency`. Агрегаты считает
+`Cash\Infrastructure\Query\CashDashboardQuery`.
+
+```php
+// Последняя активность ДДС: max(updatedAt транзакций, occurredAt движений фондов) или null.
+// Сейчас всегда null — см. «Находки» в docs/tasks/cash-architecture/plan.md
+getLastCashActivityAt(string $companyId): ?\DateTimeImmutable
+
+// Id активных счетов в валюте, по названию
+listActiveMoneyAccountIds(string $companyId, string $currency): list<string>
+
+// Сумма остатков счетов на конец дня; пустой список счетов → '0.00'
+sumClosingBalancesUpToDate(string $companyId, \DateTimeImmutable $date, list<string> $accountIds): string
+
+// Остаток фондов в валюте на конец дня, в минорных единицах
+sumFundBalancesMinorUpToDate(string $companyId, \DateTimeImmutable $date, string $currency): int
+
+// Поступления (только в валюте счёта) — итог и по дням
+sumInflowExcludingTransfers(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, string $currency): string
+sumInflowByDayExcludingTransfers(...same): list<CashDailyAmount>
+
+// Расходы со знаком, как хранятся (модуль берёт потребитель) — итог, по дням, CAPEX
+sumOutflowExcludingTransfers(...same): string
+sumOutflowByDayExcludingTransfers(...same): list<CashDailyAmount>
+sumCapexOutflowExcludingTransfers(...same): string
+
+// Модуль расходов по статьям, по убыванию; categoryId = null — «Без категории»
+sumOutflowByCategoryExcludingTransfers(...same): list<CashCategoryAmount>
+
+// Сумма разбивок по видам потока
+sumNetByFlowKindExcludingTransfers(...same): array{OPERATING: string, INVESTING: string, FINANCING: string}
+```
+
+DTO: `CashDailyAmount(date, amount)`, `CashCategoryAmount(categoryId, categoryName, amountAbs)`
+в `src/Cash/Application/DTO/`.
+
+Чтение для отчётов Finance (этап 7.2 плана Cash): остатки, обороты, выписка, KPI дашборда.
+
+```php
+// Счета компании; $typeFirst — порядок «тип, название», иначе по названию
+listMoneyAccounts(string $companyId, bool $activeOnly, ?string $currency = null, bool $typeFirst = false): list<MoneyAccountSummary>
+
+// Остаток на начало дня (входящий этого дня либо исходящий последнего дня до него) / на конец дня.
+// Ключ — id счёта; счета без строк регистра и чужие счета в ответ не попадают
+getOpeningBalancesUpToDate(string $companyId, \DateTimeImmutable $date, list<string> $accountIds): array<string, string>
+getClosingBalancesUpToDate(string $companyId, \DateTimeImmutable $date, list<string> $accountIds): array<string, string>
+
+// Обороты счетов за период в валюте счёта, переводы включены
+sumTurnoversByAccount(string $companyId, list<string> $accountIds, \DateTimeImmutable $from, \DateTimeImmutable $to): array<string, array{inflow: string, outflow: string}>
+
+// Валовые обороты по строкам разбивки без переводов и технических статей
+sumGrossTurnoverExcludingTransfers(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, string $currency, ?CashflowFlowKind $flowKind): array{inflow: string, outflow: string}
+
+// Строки регистра остатков за период; пустой $accountIds — все счета компании
+listDailyBalances(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, list<string> $accountIds): list<MoneyAccountDailyBalanceRow>
+
+// Строки выписки: по строке разбивки, транзакция без разбивки — одной строкой.
+// $accountId/$categoryId: null, '' и '0' — без фильтра. Фильтр по статье опирается на частичную
+// гидрацию разбивок: вызывать один раз на EntityManager (см. «Находки» плана Cash)
+listStatementLines(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?string $accountId, ?string $categoryId): list<CashStatementLine>
+
+// Запись: пересчитать регистр ежедневных остатков всех счетов компании за период
+recalculateDailyBalances(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): void
+```
+
+Для методов чтения отчётов чужие id счетов и статей не дают ошибки — строки другой
+компании просто не попадают в ответ; `\DomainException` бросается только для
+неизвестной компании.
+
+Чтение для отчёта ДДС (`Report\Cashflow\CashflowReportBuilder`) и Telegram-сводки
+(этап 7.3 плана Cash). `MoneyAccountSummary` с 7.3 несёт `currentBalance`.
+
+```php
+// Все статьи ДДС компании в порядке обхода дерева; children — те же объекты, что в списке
+getCashflowCategoryTree(string $companyId): list<CashflowCategoryNode>
+
+// Строки отчёта ДДС (строки разбивки, без удалённых) с фильтрами CashflowReportRowFilter
+// (охват KPI дашборда, валюта, проекты, ЦФО); порядок строк не задан
+listCashflowReportRows(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, CashflowReportRowFilter $filter): list<CashflowReportRow>
+
+// Входящий остаток каждого счёта на начало дня: строка регистра за день, иначе последняя
+// до него (не раньше открытия счёта), иначе входящий остаток счёта. С $currency — счета валюты по названию
+getReportOpeningBalances(string $companyId, \DateTimeImmutable $date, ?string $currency = null): list<MoneyAccountOpeningBalance>
+getGroupReportOpeningBalances(non-empty-list<string> $companyIds, \DateTimeImmutable $date, string $currency): list<MoneyAccountOpeningBalance>
+```
+
+DTO `MoneyAccountSummary`, `MoneyAccountDailyBalanceRow`, `CashStatementLine`, `CashflowCategoryNode`,
+`CashflowReportRow`, `CashflowReportRowFilter`, `MoneyAccountOpeningBalance` — в
+`src/Cash/Application/DTO/`; выборки выписки, отчёта ДДС, оборотов по счетам и валовых
+оборотов — `Cash\Infrastructure\Query\CashReportQuery`.
+
+Все методы принимают `companyId` и бросают `\DomainException`, если компания или
+запрошенная сущность к ней не относится.
+
+Обычные root-категории ДДС хранят собственный `flowKind`; дочерние наследуют
+его от root. Обычные категории могут быть дочерними у `CF_OP`, `CF_FIN`, `CF_INV`
+или обычной нетехнической категории. `CF_TECH`, `CF_TECH_IN`, `CF_TECH_OUT`, `CF_UNALLOC`
+не принимают обычных потомков, а `TECHNICAL` зарезервирован для системных категорий.
+
+**Назначение:** `CashFacade` — единственный публичный контракт Cash-модуля для чтения и записи данных ДДС из других модулей.
+
+Другие модули не должны:
+- создавать `CashTransaction` напрямую;
+- вызывать `CashTransactionService` и Action'ы записи `Add/Update/Delete/RestoreCashTransactionAction` напрямую;
+- делать `persist/flush` `CashTransaction` самостоятельно.
+
+**DTO команды:** `CreateCashTransactionCommand` (`src/Cash/Application/DTO/CreateCashTransactionCommand.php`)
+- `companyId`
+- `moneyAccountId`
+- `direction`
+- `amount`
+- `currency`
+- `occurredAt`
+- `description` (`nullable`)
+- `counterpartyId` (`nullable`)
+- `cashflowCategoryId` (`nullable`)
+- `projectDirectionId` (`nullable`)
+- `importSource` (`nullable`)
+- `externalId` (`nullable`)
+- `dedupeHash` (`nullable`)
+- `rawData` (`nullable`)
+- `responsibilityCenterId` (`nullable`; accepted with `projectDirectionId` only, otherwise `null/null` resolves to the company system pair)
+
+**DTO результата:** `CreateCashTransactionResult` (`src/Cash/Application/DTO/CreateCashTransactionResult.php`)
+- `transactionId: string`
+- `created: bool`
+- `duplicate: bool`
+
+**Side effects:** создание через `CashFacade::createTransaction()` сохраняет все side effects `AddCashTransactionAction`:
+- VAT logic;
+- project × ЦФО pair resolution through the company-scoped Cash resolver;
+- `PaymentPlanMatcher`;
+- `ApplyAutoRulesForTransaction`;
+- `DailyBalanceRecalculator`;
+- событие `CashTransactionsChanged` (сброс кэша дашборда в Analytics).
+
+#### Регистр ежедневных остатков
+
+- `AccountBalanceService` — единственная реализация формулы `opening + inflow - outflow = closing`.
+- `DailyBalanceRecalculator` только выбирает счета компании и делегирует пересчёт каноническому сервису.
+- `MoneyAccount.openingBalanceDate` — начало расчётного учёта по счёту; более ранние операции остаются в реестре, но не входят в остатки.
+- Будущая `openingBalanceDate` запрещена формой счёта и сервисом пересчёта.
+- `openingBalance` является остатком на начало `openingBalanceDate`; далее `opening` каждого дня равен `closing` предыдущего дня.
+- Soft-deleted операции исключаются. `isTransfer` не влияет на остаток: направление определяется только `INFLOW`/`OUTFLOW`.
+- Денежная арифметика выполняется decimal-строками через BCMath; снапшоты создаются непрерывно по календарным дням.
+- Методы чтения не запускают пересчёт: снапшоты создаются после изменения счёта, операций, импорта или явной команды пересчёта.
+- `SaveMoneyAccountAction` сохраняет счёт, параметры банковской ссылки (`MoneyAccountBankLinkInput`) и пересчитывает остатки одной ORM/DBAL-транзакцией на соединении EM. Общая advisory-блокировка счёта берётся до первого сохранения параметров; ожидающий сохранения сценарий не держит блокировку строки, чтобы не блокировать завершающий пересчёт. После DBAL-пересчёта управляемый счёт обновляется (`refresh`), чтобы следующий ORM flush не затёр баланс.
+- Пересчёт одного счёта берёт PostgreSQL advisory lock и перечитывает сохранённые параметры счёта после ожидания; если вызывающий уже открыл транзакцию, сервис её не завершает. Самостоятельный вызов оборачивается в DBAL-транзакцию. Более ранние снапшоты удаляются по актуальной `openingBalanceDate`; формулы не изменены.
+- `SaveMoneyAccountAction::createDraft()`, `SaveMoneyFundAction::createDraft()` и `CreateMoneyFundMovementAction::createDraft()` создают новые объекты для существующих entity-bound форм; новые счета/фонды получают UUIDv7. Сумма движения фонда обрабатывается `CreateMoneyFundMovementAction::setAmount()` через общий Money, строка сохраняется до преобразования; пользователь задаётся Action при сохранении.
+- `PaymentCalendarPage` — общий HTTP-presenter index/new/edit: фильтры и формы, существующая материализация при GET. `PaymentCalendarQuery` и `PaymentPlanRepository::findForCalendar()` читают scoped данные/forecast; контрагенты — только через `CounterpartyFacade`.
+- `MoneyAccount.currentBalance` пока сохраняется как совместимое поле и обновляется DBAL-запросом до последнего `closing` не позже текущей даты; источником истины остаётся `MoneyAccountDailyBalance`.
+
+**Идемпотентность внешних источников:**
+- Для внешних источников нужно заполнять `importSource` и `externalId`.
+- Идемпотентность обеспечивается unique constraint `uniq_cashflow_import(company_id, import_source, external_id)`.
+- Если запись с тем же `companyId + importSource + externalId` уже существует, `CashFacade` возвращает:
+  - `created=false`
+  - `duplicate=true`
+
+Важно: одинаковые `amount`/`description`/`occurredAt` **не** являются жёстким ключом дедубликации. Две реальные одинаковые операции разрешены, если `externalId` разный.
+
+**Race-safe поведение:**
+- При `UniqueConstraintViolationException` `CashFacade` делает DBAL lookup по:
+  - `company_id`
+  - `import_source`
+  - `external_id`
+- Если запись найдена, возвращается duplicate-result (без HTTP 500).
+
+## Модуль Company
+
+### `CompanyFacade` (`src/Company/Facade/CompanyFacade.php`)
+
+```php
+// Создать пользователя-владельца, компанию и активного CompanyMember OWNER.
+// Используется внешними модулями, включая Admin, вместо прямого вызова Company Service/Application.
+createOwnerAccount(string $email, string $plainPassword, string $companyName, BusinessProfile $businessProfile = BusinessProfile::DEFAULT): Company
+
+// Найти компанию по внутреннему UUID
+findById(string $companyId): ?Company
+
+// Глобальное разрешение публичного ID; само по себе не предоставляет доступ к данным.
+findByPublicId(int $publicId): ?Company
+
+// Только фактический владелец companies.user_id; роли участника и admin.write не подходят.
+isOwner(string $companyId, string $userId): bool
+
+// ID всех активных компаний (без помеченных к удалению)
+// @return list<string>
+getAllActiveCompanyIds(): array
+
+// ID компаний, помеченных владельцем к удалению: фоновые задачи их пропускают
+// (напоминания биллинга). Только чтение.
+// @return list<string>
+getDeletionRequestedCompanyIds(): array
+
+// Компании по списку ID как простые DTO-массивы
+// @param list<string> $companyIds
+// @return list<array{id: string, name: string}>
+getCompaniesByIds(array $companyIds): array
+
+// Контрагент строго в рамках компании — защита от обращения к чужим данным по id
+findCounterpartyByIdAndCompany(string $counterpartyId, string $companyId): ?Counterparty
+
+// Компании, доступные пользователю: которыми он владеет либо в которых
+// состоит активным CompanyMember; помеченные к удалению не входят. Для выбора компании при межкомпанийных
+// операциях (например, импорт справочников).
+// @return list<array{id: string, name: string}>
+listAccessibleCompaniesForUser(string $userId): array
+
+// ID компаний, которыми пользователь владеет (без членства); не UUID → []. Billing: пробный период — один на владельца.
+// @return list<string>
+ownedCompanyIds(string $userId): array
+
+// Владелец компании либо активный CompanyMember — иначе доступа нет.
+userHasAccess(string $companyId, string $userId): bool
+
+// Пользователь с таким id существует (без проверки доступа к компании); не UUID → false.
+userExists(string $userId): bool
+
+// Системный проект «Основной» (PROJECT_GENERAL, иначе по имени) — для документов без проекта.
+findDefaultProjectDirection(string $companyId): ?ProjectDirection
+
+// Проекты компании для пикера в формах с legacy-ассоциацией ProjectDirection:
+// $treeOrder — обход дерева, иначе по названию.
+listProjectDirectionEntities(string $companyId, bool $treeOrder): list<ProjectDirection>
+
+// Проекты компании в порядке дерева для отчётов и фильтров чужих модулей;
+// level — 1 у корня. Нет компании — пустой список.
+listProjectDirections(string $companyId): list<Application\DTO\ProjectDirectionDTO(id, name, level)>
+```
+
+`Shared\Form\Type\ProjectDirectionPickerType` с этапа 7.5b плана Cash — `ChoiceType`
+(не `EntityType`): список проектов передаётся опцией `choices` (из
+`listProjectDirectionEntities`), значения — id, опция `class` оставлена для совместимости
+и принимает только `ProjectDirection`. Тема — `project_direction_picker`.
+
+`Company::getPublicId(): ?int` — постоянный публичный номер, `null` до первого flush.
+PostgreSQL выдаёт номер из `companies_public_id_seq` (INTEGER, начало 100000, NO CYCLE);
+существующие компании получают backfill при добавлении колонки. UNIQUE + NOT NULL,
+постоянный DB default сохраняет совместимость старых INSERT. ORM получает значение
+после INSERT, не пишет его при UPDATE; setter отсутствует. UUID и внешние ссылки
+остаются прежними. Пропуски последовательности допустимы, удалённые номера не выдаются
+повторно; после публикации номеров откат только forward-fix.
+
+### Справочник проектов (`Company`)
+
+`ProjectDirection` хранит необязательные `code` (до 15 символов, верхний
+регистр, `[A-Z][A-Z0-9_]{0,14}`) и многострочное `description` (до 300
+символов). Заполненный код уникален внутри компании. `systemCode` определяет
+системный проект и сохраняется при его редактировании.
+
+JSON v1 содержит `version`, `companyId`, `projects` с полями `id`, `name`,
+`code`, `description`, `sort`, `parentId`. Импорт обновляет проекты по UUID,
+добавляет новые UUID из файла и сохраняет отсутствующие в файле проекты.
+Внешние ссылки, правила выбора проекта по умолчанию и связи с ЦФО сохраняются.
+
+Создание, редактирование, удаление и подтверждение импорта берут одну
+транзакционную advisory-блокировку `project_directions:<companyId>`.
+Успешная запись меняет `companies.project_direction_revision` в той же
+транзакции. Предпросмотр читает ревизию и строки одним SQL-снимком.
+Подтверждение сравнивает ревизию под блокировкой и повторяет проверку
+итогового дерева до первой записи. Форма редактирования передаёт ревизию
+открытого справочника. При конфликте правки сохраняются в форме для сверки.
+
+`GET /project-directions/export` требует `finance.read`. Предпросмотр на
+`/project-directions/import` и подтверждение на
+`POST /project-directions/import/confirm` требуют `finance.write`; оба POST
+проверяют CSRF. Redis хранит проверенные поля JSON и ревизию до 15 минут.
+Для каждой сессии, пользователя и компании действует последний успешный
+предпросмотр. Подтверждение забирает его один раз. Перед декодированием
+проверяется сложность структуры JSON. При массовых ошибках показаны первые 100.
+
+Экран `GET /project-directions/copy` и оба POST (`copy/preview`,
+`copy/confirm`) требуют `finance.write` в активной компании. Оба POST
+проверяют CSRF и `finance.read` в источнике. Одноразовый предпросмотр
+хранится в Redis 15 минут с привязкой к пользователю, сессии и паре компаний.
+
+Межкомпанийное копирование сохраняет в `project_direction_copy_mappings`
+одну запись на пару (проект источника, компания-получатель). Внешние ключи
+связывают её с обоими проектами и удаляют соответствие при удалении любого
+из них. Системные проекты сопоставляются по `systemCode`. Запись добавляет
+только новые проекты и связи, сохраняя поля и родителей существующих проектов.
+
+`CopyProjectDirectionsAction` берёт блокировки обоих справочников в порядке
+UUID. Подтверждение сравнивает обе ревизии, заново строит план и проверяет
+коды и дерево. Пакетная запись проектов, соответствий и новой ревизии
+получателя выполняется в одной транзакции.
+
+### Справочник контрагентов (`Company`)
+
+`CounterpartyFacade` (`src/Company/Facade/CounterpartyFacade.php`) — единственная точка
+доступа соседних модулей к справочнику **для форм**:
+
+```php
+// Варианты выбора как DTO: Entity чужого модуля в формы не попадает.
+// Архивные не предлагаются, но уже выбранный архивный остаётся (keepId).
+// includeArchived=true — полный набор для фильтров календаря; обычные формы сохраняют default=false.
+// @return list<CounterpartyChoiceDTO>  id, name, inn, kpp, isArchived, displayName, type, shownName(), label()
+// label() и data-name пикера — по shownName() = displayName ?? name
+getSelectable(string $companyId, ?string $keepId = null, bool $includeArchived = false): array
+
+// Ключ сопоставления карточки по тем же правилам, что у CounterpartyNameNormalizer.
+normalizedNameParts(string $name): array // core, legalFormHint
+// Блокирует и перечитывает карточку компании. Совпавший ИНН допускает повтор;
+// чужой ИНН или изменённое название возвращают false. КПП сохраняется.
+// Транзакция и flush — в AssignIntragroupTaxIdAction.
+assignMissingInn(string $companyId, string $counterpartyId, string $expectedName, string $inn): bool
+
+// Контрагент строго в рамках компании — для форм, которым нужна сама сущность.
+findEntityByIdAndCompany(string $counterpartyId, string $companyId): ?Counterparty
+
+// Для импортов ДДС (этап 7.5 плана Cash): контрагентов ищет и создаёт Company, импорт
+// только кэширует. Создание — persist() без flush, flush за вызывающим Action/Handler.
+// ИНН из списка, которые у компании уже заведены (как хранятся).
+findExistingInns(string $companyId, list<string> $inns): list<string>
+findOrCreateByInn(Company $company, string $inn, CounterpartyName $name, CounterpartyType $type): Counterparty
+// По нормализованному названию (ядро + подсказка ОПФ), как CounterpartyRepository::findOneByNormalizedName.
+findOrCreateByNormalizedName(Company $company, CounterpartyName $name, CounterpartyType $type): Counterparty
+```
+
+`CounterpartyChoiceDTO` с 7.5 несёт `type` (`CounterpartyType`): его читает пикер
+контрагента в строке фильтров операций ДДС.
+
+Выбор контрагента в формах — только через `CounterpartyPickerType`
+(`src/Company/Form/Type/CounterpartyPickerType.php`): `company_id` обязателен и
+проверяется как UUID, поэтому tenant-фильтр нельзя забыть; `choices` — полный
+company-scoped список, он же no-JS fallback и граница допустимых значений при submit;
+`value_type: 'entity'` подключает `CounterpartyEntityTransformer` (id ↔ Entity) для
+форм, привязанных к сущности. Разметка — `templates/form/counterparty_picker_theme.html.twig`,
+поиск — `assets/counterparty_picker.js` через `GET /api/counterparties/search`.
+`EntityType` с `Counterparty` в проекте больше не используется.
+
+Вне форм `CounterpartyRepository` пока импортируется напрямую из `DealManager`,
+`CreatePLDocumentAction`, `FinanceFacade` — остаток
+долга, отдельная задача.
+
+Название контрагента разделено на три роли и записывается только целиком:
+
+```php
+// src/Company/Domain/ValueObject/CounterpartyName.php — immutable VO
+// display        — как ввёл пользователь: 'ООО "Ромашка"'
+// legalFormHint  — разобранная ОПФ: 'ООО' | null. АРТЕФАКТ РАЗБОРА СТРОКИ,
+//                  не правовой статус: не показывать пользователю, не ветвить
+//                  бизнес-логику. Статус — CounterpartyType и длина ИНН.
+// core           — нормализованное название для поиска и сравнения: 'РОМАШКА'
+//
+// Конструктор приватный: создать VO можно только нормализатором.
+
+// src/Company/Domain/Service/CounterpartyNameNormalizer.php
+// Чистый детерминированный сервис, единственная точка нормализации.
+normalize(string $rawName): CounterpartyName
+
+// Entity Counterparty: name/legalFormHint/nameCore пишутся только вместе
+rename(CounterpartyName $name): void          // + touch updatedAt
+refreshNormalizedName(CounterpartyName $name) // backfill: updatedAt не меняется
+assignTaxIds(?string $inn, ?string $kpp)      // КПП без ИНН — исключение
+hasInconsistentLegalFormHint(): bool          // диагностика: 'ИП' + 10-значный ИНН
+effectiveLegalFormHint(CounterpartyName): ?string  // подсказка после кросс-проверки по ИНН
+// assignTaxIds() сам сбрасывает 'ИП' при 10-значном ИНН — инвариант держится
+// во всех путях записи, включая импорт 1С
+belongsToCompany(string $companyId): bool     // IDOR-guard
+archive(): void / restore(): void
+// setName/setInn/setCompany/setIsArchived/setUpdatedAt удалены намеренно
+
+// src/Company/Application/SaveCounterpartyAction.php
+// Создание и изменение записи справочника (нормализация, проверка ИНН,
+// сброс несогласованной подсказки ОПФ с логом warning).
+__invoke(Company $company, CounterpartyFormData $data, ?Counterparty $counterparty = null): Counterparty
+
+// src/Company/Application/BackfillCounterpartyNamesAction.php
+// Идемпотентный пересчёт производных полей; updatedAt не трогает.
+// CLI: app:counterparty:backfill-names [--dry-run] [--report-company-id] [--similarity]
+__invoke(bool $dryRun): CounterpartyBackfillResult
+
+// Отображаемое название — производное от name (docs/plan/counterparty-display-name.md).
+// Сырое name и импорт не меняются; показ — displayName ?? name (этап 5).
+// src/Company/Domain/Service/CounterpartyDisplayNameFormatter.php — чистые правила,
+// null = «не уверен, показывать name»; RULES_VERSION поднимать при смене результата.
+format(string $rawName): ?string
+
+// Entity Counterparty: displayName / displayNameSource (CounterpartyDisplayNameSource:
+// auto | manual) / displayRulesVersion
+setManualDisplayName(string $name): void  // правка пользователя, главнее правил; + touch
+// rename() поля отображаемого названия не трогает. После реального переименования
+// SaveCounterpartyAction сбрасывает авто-название условным UPDATE (CounterpartyDisplayNameWriter::
+// resetAuto(), manual не трогает) — сброс в памяти по устаревшему снимку затёр бы flush'ем ручное,
+// записанное «Применить» параллельно
+// «Применить» / «Вернуть исходное» в списке — Apply/ResetCounterpartyDisplayNameAction, запись
+// manual условным UPDATE (writeManualIfUnchanged / resetManual); условия показа —
+// CounterpartyDisplayNameSuggestion
+
+// src/Company/Application/RefreshCounterpartyDisplayNamesAction.php
+// Пересчёт: CounterpartyDisplayNameBacklogQuery (скалярные порции по id; companyId = null — все
+// компании, только CLI; companyId — одна компания) + CounterpartyDisplayNameWriter::writeAutoIfUnchanged()
+// — условный UPDATE (name не изменился, источник не manual, версия правил ещё не текущая):
+// параллельная правка пользователя не перезаписывается, параллельный повтор не пишет дважды.
+// updatedAt не меняется; идемпотентно. Транзакции нет: каждый UPDATE независим (autocommit),
+// обрыв посередине оставляет согласованное состояние, повтор дописывает остаток.
+// CLI: app:counterparty:refresh-display-names [--dry-run] [--samples=50, только с --dry-run]
+// Кнопка «Нормализовать названия» в списке: Preview/ApplyCounterpartyNormalizeController
+// (FINANCE_WRITE, активная компания; предпросмотр — dry-run, «Применить» — запись)
+__invoke(bool $dryRun, int $sampleLimit = 50, ?string $companyId = null): CounterpartyDisplayNameRefreshResult
+
+// src/Company/Infrastructure/Query/CounterpartySearchQuery.php — DBAL, скаляры
+// Цифры → префикс по inn; иначе nameCore префикс + similarity(nameCore) > 0.3.
+// Всегда company_id и is_archived = false, LIMIT 20.
+search(string $companyId, string $query, int $limit = 20): array
+
+// src/Company/Infrastructure/Query/CounterpartyDuplicateCandidatesQuery.php
+// Только отчёт, ничего не меняет. ОПФ обязана совпадать: ООО и АО с одним
+// названием — разные юрлица.
+findSimilarNamePairs(float $threshold = 0.6, ?string $companyId = null): array
+findSameInnGroups(?string $companyId = null): array
+findInvalidInnRows(?string $companyId = null): array
+
+// src/Company/Repository/CounterpartyRepository.php
+findSelectableByCompany(string $companyId, ?string $keepId = null): array // архивные скрыты, выбранное остаётся
+findOneByIdAndCompany(string $id, string $companyId): ?Counterparty
+findOneByNormalizedName(string $companyId, string $nameCore, ?string $legalFormHint): ?Counterparty
+findOneByInn(string $companyId, string $inn, ?string $exceptId = null): ?Counterparty
+findAllForBackfill(): iterable
+```
+
+Публичный endpoint: `GET /api/counterparties/search?q=` — автокомплит,
+companyId только из сессии, ответ `[{id, name, displayName, inn, kpp, type}]` без пагинации;
+`name` — сырое, `displayName` — отображаемое или `null` (с 14.10.2026, этап 5
+`docs/plan/counterparty-display-name.md`; показывать `displayName ?? name`).
+`legalFormHint` в ответе намеренно отсутствует.
+
+`name_core` в БД пока nullable: `SET NOT NULL` — contract-миграцией после
+backfill на PROD (`docs/tasks/counterparty-name-normalization/plan.md`).
+
+### `FinancialResponsibilityCenterFacade` (`src/Company/Facade/FinancialResponsibilityCenterFacade.php`)
+
+```php
+// Активные ЦФО компании как scalar DTO для форм и соседних модулей.
+// @return list<FinancialResponsibilityCenterDTO>
+getActiveChoices(string $companyId): array
+
+// Один ЦФО с обязательной проверкой company boundary.
+// DTO содержит optimistic-lock version для последующей записи.
+findByIdAndCompany(string $id, string $companyId): ?FinancialResponsibilityCenterDTO
+
+// Названия ЦФО компании (включая архивные) одним запросом; чужие id отбрасываются.
+// @param list<string> $ids  @return array<string, string> id => name
+getNamesByIds(string $companyId, array $ids): array
+
+// Системная пара PROJECT_GENERAL × CFO_GENERAL компании как scalar DTO.
+findGeneralPair(string $companyId): ?FinancialResponsibilityCenterProjectDTO
+
+// Один company-scoped snapshot всех активных разрешённых пар для batch planning.
+// @return list<FinancialResponsibilityCenterProjectDTO>
+getActivePairs(string $companyId): array
+
+// Проверка разрешённой пары project × ЦФО в рамках компании.
+isProjectAllowed(string $companyId, string $projectDirectionId, string $responsibilityCenterId): bool
+
+// @return list<string> project direction IDs
+getAllowedProjectIds(string $companyId, string $responsibilityCenterId): array
+```
+
+Внутреннее управление справочником выполняют company-scoped Actions:
+
+- `CreateFinancialResponsibilityCenterAction` — создаёт обычный ЦФО с автоматически сгенерированным стабильным кодом;
+- `UpdateFinancialResponsibilityCenterAction` — изменяет имя/сортировку с expected version;
+- `ArchiveFinancialResponsibilityCenterAction` — архивирует обычный ЦФО с expected version;
+- `ConfigureFinancialResponsibilityCenterProjectsAction` — атомарно заменяет разрешённые проекты, повышает версию ЦФО и не позволяет удалить системную пару.
+
+Actions не являются публичным cross-module API; соседние модули используют только facade/DTO.
+
+Защищённый справочник доступен существующим пользователям через `Справочники → ЦФО` (`/financial-responsibility-centers/`). Twig-контроллеры явно ограничивают каждое чтение активной компанией и передают изменения существующих записей в Actions с expected version. Основные данные и разрешённые проекты сохраняются отдельными POST-формами, чтобы конфликт одной операции не приводил к частичному применению другой. Проекты передаются в форму по UUID, а отображаются полным путём по дереву, поэтому совпадающие названия не скрывают допустимые пары. Системный ЦФО отображается в списке, но не может быть переименован или архивирован; его системную пару нельзя снять.
+
+### Company: налоговый профиль (`company_tax_profiles`)
+
+- `CompanyTaxProfile`: `companyId`, `TaxRegime` (ОСНО, УСН, АУСН, ПСН, ЕСХН),
+  `VatMode` (без НДС, УСН 5%, УСН 7%, общие ставки), `validFrom` — 1-е число
+  месяца или `null` (начальный профиль, «с начала учёта»). Допустимые сочетания —
+  `TaxRegime::allowedVatModes()`, проверяются в конструкторе и `change()`.
+  Unique `(company_id, valid_from) NULLS NOT DISTINCT` и CHECK «1-е число» — в
+  миграции `Version20261101120000`. Подвид УСН не хранится.
+- `taxRatePercent` (`tax_rate_percent NUMERIC(5,2) NULL`, CHECK 0…100,
+  `Version20261117210000`) — ставка налога режима (УСН 6/15, АУСН 8/20), вводит
+  владелец; необязательна при любом режиме, `null` — не задана. Отдаётся в
+  `CompanyTaxProfileDTO::$taxRatePercent`, читает переменная `TAX_RATE` формул ОПиУ.
+  Повторное сохранение того же месяца заменяет период целиком, включая ставку.
+- Профиль на дату — последний датированный с `validFrom ≤ календарной даты`
+  (в часовом поясе переданной даты), иначе начальный, иначе `null`.
+- `CompanyTaxProfileFacadeInterface::taxProfileOn(string $companyId,
+  DateTimeImmutable $date): ?CompanyTaxProfileDTO` — чтение для других модулей
+  (`VatPolicy`, строка режима в шапках отчётов ДДС и ОПиУ через Twig
+  `active_company_tax_profile()`).
+- `Company\Facade\VatRatesByMonth::rates(companyId, from, to): array<Y-m, int>` — ставка НДС по месяцам
+  периода (профиль на первый день месяца в периоде, 0 — без НДС); читают `MarketplaceEconomics` и
+  `MarketplaceAnalytics`.
+- Запись: `SaveCompanyTaxProfileAction` (upsert по `(company, validFrom)`, повтор
+  того же месяца меняет тот же период) и `DeleteCompanyTaxProfileAction` —
+  транзакцией владеют сами, под `pg_advisory_xact_lock(hashtextextended(
+  'company_tax_profile:'||companyId))`. При создании компании начальный профиль
+  пишет `CompanyTaxProfileWriter::upsert()` (только persist) в транзакции
+  `CompanyController::new`. Меняет только владелец компании (`/company/{id}/tax-profile`).
+- Сохранённые операции при смене профиля не пересчитываются.
+- `companies.tax_system` удалено (`Version20261101180000`): значение перенесено
+  в начальный профиль; `down` восстанавливает колонку из начального профиля
+  (сочетания вне старого enum — `NULL`).
+- Откат миграции (`DROP TABLE`) возвращает состояние до неё, но теряет периоды,
+  сохранённые после деплоя; `tax_system` к тому времени устаревает.
+
+### Company: группа консолидации (`company_consolidation_member`)
+
+- Одна таблица: `company_id` PK, `head_company_id`, `created_at`. FK обоих столбцов на
+  `companies` с `ON DELETE CASCADE` — в миграции `Version20261117150000`. У головной компании
+  своя строка, в которой `head_company_id = company_id`. PK держит инварианты: компания входит
+  не больше чем в одну группу, головная не участник чужой группы, участник не головная.
+- `ConsolidationGroupFacadeInterface`:
+  - `headOf(string $companyId): ?string` — головная компания группы (для головной — она сама,
+    вне группы — `null`);
+  - `members(string $headCompanyId): list<string>` — все компании группы, головная первой;
+    пусто, если компания не головная.
+  - `lockedHeadOf(string $companyId): ?string` — то же, что `headOf()`, но из БД и под
+    блокировкой кабинета владельца до конца транзакции вызывающего; брать первой, до блокировок
+    своего модуля.
+  - `headsOf(list<string> $companyIds): array<string, string>` — головные одним запросом
+    (ночная проверка): companyId => headCompanyId в порядке входа, вне группы — нет ключа.
+  Дерево ДДС головной компании — эталон группы (задача `cashflow-group-chart`).
+- Запись: `ConfigureConsolidationGroupAction(headCompanyId, ownerUserId, enabled, memberIds)` —
+  транзакцией владеет сам, под `pg_advisory_xact_lock(hashtextextended(
+  'company_consolidation:'||ownerUserId))`. Выключение удаляет группу целиком, включение
+  заменяет состав. Головная компания и участники — только компании этого владельца. Отказ —
+  `InvalidConsolidationGroupException`, данные не меняются. Меняет только владелец, в блоке
+  «Консолидация» настроек компании (`POST /company/{id}/consolidation`). Участнику блок
+  показывает его группу без формы.
+
+### Company: общий минимальный остаток
+
+- `Company.minimumBalance` хранится как embedded shared `Money` и по умолчанию
+  равен `0 RUB`. Значение не может быть отрицательным.
+- Это общий порог для сводного графика компании. Существующий
+  `MoneyAccount.minimumSafeBalance` остаётся отдельным account-level полем и
+  автоматически в общий порог не агрегируется.
+- Порог сравнивается с остатком только при совпадении валют; автоматической
+  FX-конвертации нет.
+
+### Онбординг компании: `CompanyCreatedEvent` и дозаполнение
+
+Стартовые данные новой компании заводят модули-подписчики; Company о них не знает.
+`App\Company\Event\CompanyCreatedEvent(companyId, businessProfile)` диспатчат оба пути создания
+(`CompanyController::new` и `CreateCompanyOwnerAccountAction` — регистрация и админка) после
+flush внутри `wrapInTransaction`: сбой любого подписчика откатывает компанию целиком.
+
+Шаблоны выбираются по профилю через реестры `finance.pl_templates` и `balance.structure_templates`
+(`config/services.yaml`): у каждого профиля запись, профиль без своего шаблона указывает на
+маркетплейсный явно. Шаблоны: `MARKETPLACE` — `pl_templates/marketplace.json` (72 статьи, CM1–CM4, ДРР),
+`templates/marketplace.yaml` (33 статьи); `UNIVERSAL` — `pl_templates/universal.json` (43 статьи, версия 4: выручка,
+себестоимость, валовая прибыль и маржа, косвенные расходы с группой «Помещения и производство», одна статья «Сервисы и
+подписки» (административные), EBITDA, «Штрафы, пени и разовые убытки» (`BELOW_EBITDA_OTHER_EXPENSE`) ниже EBITDA,
+чистая прибыль; «Фото, видео, дизайн» — только в расширении маркетплейса),
+`templates/universal.yaml` (31 статья — без расчётов и складов маркетплейсов). Код статьи значит одно и то же во всех шаблонах:
+ОПиУ — тип, поток, формат, код родителя; Баланс — сторона, вид, код родителя, статья счёта.
+Согласие держит `tests/Integration/Onboarding/TemplateRegistryTest`. В обоих ОПиУ «Расходы ниже EBITDA»
+(`BELOW_EBITDA_TOTAL`) включают амортизацию (`BELOW_EBITDA_DEPRECIATION`) и налог на прибыль
+(`BELOW_EBITDA_PROFIT_TAX`).
+
+Профиль бизнеса — `Company::$businessProfile`, enum `App\Company\Enum\BusinessProfile`
+(`MARKETPLACE` «Маркетплейсы и e-com», `UNIVERSAL` «Базовый»; `DEFAULT = MARKETPLACE`, колонка
+`companies.business_profile`, у компаний до появления профиля — `MARKETPLACE`). Выбирается
+при создании: вопрос «Как вы продаёте?» при регистрации (не по приглашению), в `/company/new`
+и в создании аккаунта в админке — общий тип поля `Company\Form\BusinessProfileType`; без
+значения или с пустым — `DEFAULT`, неизвестное значение — ошибка формы. Меняется в настройках
+компании (`/company/{id}/edit`, опция формы `business_profile_help`): справочники не меняются,
+запрос без поля профиль не сбрасывает (значение по умолчанию — текущий), смена — INFO-лог.
+
+Ночная проверка справочников — `app:directories:integrity-check` (Company, только чтение, cron
+07:37): `Company\Event\DirectoryIntegrityCheckEvent` со списком компаний; подписчики Finance
+(`CheckPLCategoryDirectory`), Cash (`CheckCashflowCategoryDirectory`, кроме отключённых) и Balance
+(`CheckBalanceArticleDirectory`, кроме архивных) сообщают соседние статьи с одинаковым названием
+(`lower(btrim(name))`, один родитель) как `DirectoryDuplicate`; Finance ещё отмечает (`note()`,
+на результат не влияет) деревья ОПиУ без единого кода шаблона. Находки — exit 1 и один
+агрегированный `error` («Directory duplicates found», счётчики по справочникам).
+
+| Кто | Что создаёт | Правило повторного запуска |
+|---|---|---|
+| Company (`CompanyOwnerMembershipCreator`, до события) | участник-владелец, проект «Общий» (`PROJECT_GENERAL`), ЦФО «Общий» (`CFO_GENERAL`) и их связь | — |
+| Cash `EnsureCashflowSystemCategoriesOnCompanyCreated` | 7 системных статей ДДС | по `system_code` |
+| Cash `ApplyCashflowCoreTemplateOnCompanyCreated` (priority −10, после системных) | ядро ДДС `config/cash/cashflow_templates/core.yaml` (v2): 7 групп и 30 статей с кодом консолидации (`group_code`), направлением и описанием «что входит и почему» с пометкой «ОПиУ — напрямую, в …» или «ОПиУ — не попадает»; связи с ОПиУ не ставит; одно на все профили; backfill не применяет | нет ни одной несистемной статьи ДДС |
+| Cash `EnsureDefaultMoneyAccountsOnCompanyCreated` | «Основной счет» BANK RUB, касса «Основная» CASH RUB | нет ни одного денежного счёта |
+| Finance `ApplyDefaultPLTreeOnCompanyCreated` | дерево ОПиУ шаблона профиля (`config/finance/pl_templates/`) | нет ни одной статьи ОПиУ |
+| Balance `SeedBalanceStructureOnCompanyCreated` | книга (не инициализирована), статьи и учётные счета шаблона профиля (`config/balance/templates/`) | статьи — нет статей; счета — нет ни одного счёта |
+
+Существующей компании ядро ДДС ставит `app:cash:cashflow-core:apply <companyId> [--execute]`
+(`ReplaceUnusedCashflowTreeWithCoreAction`): без `--execute` печатает план; с `--execute`
+команда владеет транзакцией (`wrapInTransaction`, `pg_advisory_xact_lock(hashtext(companyId))` —
+тот же ключ, что у `CashflowCategoryStructureMigrator`). Внутри: системные статьи (идемпотентно),
+открытые ИИ-подсказки на удаляемые статьи → `stale`, удаление несистемных статей (с листьев),
+ядро. Если хоть на одну несистемную статью ссылается операция (в т. ч. удалённая), разбивка,
+платёжный календарь или правило, а также пока подсказки ИИ ждут ответа (`requested`: ответ на
+старый список статей сослался бы на удалённую), команда отказывает и данные не меняет. Открытые
+подсказки берутся `FOR UPDATE`; если ядро создано не полностью (статью завели параллельно),
+транзакция откатывается. Если дерево уже совпадает с ядром по путям названий, команда не
+пересоздаёт его, а только проставляет `group_code` статьям без кода. Статья с кодом блокирует замену.
+
+**Код консолидации `cashflow_categories.group_code`** (`varchar(64) NULL`, unique
+`(company_id, group_code)`) — ключ, по которому статьи разных компаний сводятся в
+консолидированный ДДС (задача `cashflow-group-chart`). Коды ядра заданы в `core.yaml`
+(`{OP|FIN|INV}_{IN|OUT}[_SLUG]`, проверяет `CashflowCoreTemplateReader`, утверждены в
+`docs/tasks/cashflow-group-chart/chart.md`) и не меняются. `CashflowCategory::assignGroupCode()`
+назначает код один раз. Статью с кодом нельзя удалить (`assertCanDelete`, `PreRemove`) и
+перенести (`setParent`); в форме правки поле «Родитель» скрыто (`lock_parent`), переименовать
+можно. `DeleteCashflowCategoryAction` берёт блокировку дерева компании (`lockTree()`) и перепроверяет
+код по строке под `FOR UPDATE` (`CashflowCategoryRepository::lockStoredPlacement()`,
+`wrapInTransaction`): форма могла загрузить статью до того, как ей проставили код. `SaveCashflowCategoryAction` владеет транзакцией соединения
+(`Connection::transactional()`, не `wrapInTransaction()` — тот сделал бы `flush()` изменённой формой
+статьи и при отказе): `lockTreePlacements()` берёт `pg_advisory_xact_lock(hashtext(companyId))` (ключ
+загрузки из JSON и синхронизации эталона) и читает родителя и код всех статей компании; по ним с
+новым местом статьи перепроверяются: статья и родитель не удалены, цикл, глубина до 5 уровней с
+потомками, уникальность кода, вид деятельности нового корня по базе равен вычисленному формой, а при
+смене вида деятельности — состав поддерева по базе равен поддереву в памяти;
+затем `lockStoredPlacement()` — код консолидации. Отказ — строкой из транзакции до записи, затем
+`DomainException` (flash); EntityManager остаётся открытым. Команда берёт дерево компании
+`lockTreeByCompany()` (FOR UPDATE + refresh) после advisory lock. Ставят код онбординг (`ApplyCashflowCoreTemplateAction`), `app:cash:cashflow-core:apply` и
+синхронизация с эталоном группы.
+
+**Синхронизация с эталоном группы** — `SyncCashflowGroupChartAction` и команда
+`app:cash:group-chart:sync <companyId> [--execute]` (без `--execute` — план, `plan()` только
+читает). Эталон участника группы (`ConsolidationGroupFacadeInterface::headOf() ≠ сама`) —
+несистемные статьи головной компании; статьи головной без кода получают `group_code` = свой id.
+Эталон головной компании и компании вне группы — `core.yaml`. Для каждого узла эталона, от
+родителей к детям:
+- статья с тем же кодом уже есть — ничего не меняется;
+- одна статья без кода с тем же названием (регистр, «ё», знаки) в ветке привязанного родителя —
+  получает код;
+- две и больше, другое действующее направление (с наследованием от предков) или глубина больше
+  5 уровней — конфликт: узел и его дети пропускаются;
+- нет ни одной — статья создаётся. Обычная корневая статья головной создаётся корнем со своим
+  `flowKind`; одноимённый корень участника с другим видом деятельности — конфликт.
+Ничего не удаляется, не переименовывается и не переносится. Транзакцией владеет команда
+(`wrapInTransaction`). Порядок блокировок: первой — блокировка кабинета владельца через
+`ConsolidationGroupFacadeInterface::lockedHeadOf()` (та же, что у `ConfigureConsolidationGroupAction`;
+состав читается из БД и не меняется до commit), затем `pg_advisory_xact_lock(hashtext(...))`
+головной компании, потом компании (источник раньше производных; ключ тот же, что у
+`CashflowCategoryStructureMigrator`), затем `lockTreeByCompany()` обеих. Применение с
+изменениями пишется в журнал `cashflow_group_chart_applications` (миграция
+`Version20261117180000`): `source` (`core`/`head`), `head_company_id`, счётчики привязанных,
+созданных, конфликтов и кодов головной компании.
+
+Экран «Эталон группы» — `GET /cashflow-categories/group-chart` (активная компания, ссылка со
+страницы статей ДДС): эталон, план `plan()`, «Не сопоставлено» (несистемные статьи без кода,
+`CashflowGroupChartSyncPlan::unmatched`) с выбором свободного кода эталона (`freeCodes`).
+«Применить план» — `POST …/group-chart/apply` (`ApplyCashflowGroupChartAction` владеет
+транзакцией вокруг той же синхронизации). Ручная привязка — `POST /cashflow-categories/{id}/group-code`:
+`BindCashflowCategoryGroupCodeAction` владеет транзакцией, внутри `SyncCashflowGroupChartAction::bind()`
+под теми же блокировками; только ставит код, дерево не перестраивает. Отказ (статья не своя или
+системная, уже с кодом, кода нет в эталоне или он занят, другое действующее направление или вид
+деятельности) — значением из транзакции до записи, затем `CashflowGroupChartBindingException` (flash).
+Привязка к статье головной без кода ставит коды головной, как синхронизация. Запись — FINANCE_WRITE.
+Ночная проверка `app:directories:integrity-check`: `CheckCashflowGroupChartDrift` для компаний групп
+(`headsOf`) делает `plan()` и при расхождении (привязать, создать, конфликты, статьи без кода)
+пишет справочную строку `ДДС-группа` — на exit code не влияет; компании вне групп не проверяются.
+
+**Загрузка дерева из JSON** — `GET|POST /cashflow-categories/import` (выбор файла и предпросмотр,
+ничего не пишет) и `POST /cashflow-categories/import/apply`; POST обоих — FINANCE_WRITE (на
+смешанном маршруте — рантайм-гейт в теле). Формат файла —
+выгрузка `GET /cashflow-categories/export/json`. План строит `CashflowCategoryImportPlanner`
+(только читает): статья с `id` компании обновляется; без `id` или с UUID, которого нет ни у одной
+компании, — создаётся (с этим `id`: он же ключ повтора); `id` статьи другой компании
+(`CashflowCategoryRepository::findIdsOutsideCompany()`) или не UUID — отказ (принятый риск: по
+известному UUID видно, есть ли он у другой компании; перебором uuid7 не найти); конфликт первичного
+ключа при одновременном создании того же id в двух компаниях — отказ «Форма устарела», не 500;
+родителя задаёт вложенность `children`, у статьи верхнего уровня — `parentId`; поля, которого нет
+в файле, и статьи, которых нет в файле, загрузка не меняет и ничего не удаляет. Вид деятельности
+читается только у корня, потомкам проставляется производным. Любая ошибка (системная статья,
+перенос статьи с `group_code` или смена её `operationType`, глубина больше 5, цикл, дубль кода, чужая статья ОПиУ) отклоняет
+файл целиком. `ImportCashflowCategoryTreeAction` владеет транзакцией (`wrapInTransaction`):
+`pg_advisory_xact_lock(hashtext(companyId))` (ключ тот же, что у синхронизации эталона), затем
+`lockTreeByCompany()`, пересчёт плана и сверка отпечатка с показанным в предпросмотре — при
+расхождении отказ значением из транзакции до записи. Меняющиеся коды освобождаются промежуточным
+`flush()` в той же транзакции. Ключ повтора — ID новых статей (UUIDv7), выданные предпросмотром и
+возвращаемые формой: повторная отправка находит статьи созданными и ничего не пишет.
+
+**Консолидированный ДДС группы** — `GET /finance/reports/cashflow/group?from=&to=` (по умолчанию —
+текущий месяц) и `…/group/export.xlsx`, ссылка «ДДС группы» на странице отчёта ДДС. Группа активной
+компании (`headOf`, `members` — головная первой). `BuildCashflowGroupReport` (только чтение): суммы
+`CashflowGroupReportQuery` (один SQL по компаниям группы, охват как у `listCashflowReportRows`: строки
+разбивки не удалённых транзакций, дата в периоде, знак по направлению) сворачиваются к ключу статьи —
+ближайший предок с `group_code`; операция прямо на системной статье — `sys:<systemCode>` (секция);
+статья без кода под системной и код, которого нет в дереве головной, — «Не сопоставлено». Строки —
+дерево головной компании, суммы с подстатьями. Колонки компаний сохраняют полный оборот.
+Колонка «Элиминация» сторнирует строки разбивки двух сверенных ног в периоде. Итого по группе
+складывает колонки компаний и элиминацию со знаком. `CashIntragroupQuery` читает операции RUB
+с ИНН контрагента другой компании группы в окне [from − 10; to + 10] дней. `IntragroupMatcher`
+сопоставляет встречные ИНН, равные суммы и интервал от выплаты до поступления 0–5 дней,
+жадно по разнице дней, дате выплаты, ID выплаты и поступления. `BuildCashflowReconciliation`
+различает пары в периоде, деньги в пути и операции без пары. Одна нога в периоде сохраняет
+свой оборот. Контроль: поступления минус выплаты равны нетто без пары плюс нетто в пути.
+Последняя дата по активному RUB-счёту учитывает всю историю, отставание более трёх дней считается
+от последней даты группы. Отчёт открывает один снимок REPEATABLE READ READ ONLY. Внешняя
+транзакция вызывающего должна иметь изоляцию REPEATABLE READ или SERIALIZABLE. Другие валюты сохраняются отдельно по компаниям. Компании без ИНН
+перечисляются предупреждением. Доступ (`CashflowGroupReportRequest`): владелец всех компаний
+группы, иначе 403; компания вне группы — пояснение. DTO: `CashflowGroupReport`, `CashflowGroupReportLine`.
+
+Страница и XLSX принимают `view=periods|companies`. По умолчанию открывается вид по периодам с шагом `month`. На странице заголовки и суммы статей ведут к виду по компаниям за даты колонки. Строки сверки ведут к спискам за те же даты.
+
+Для вида по периодам `BuildCashflowGroupReport` принимает шаг week/month/quarter/year; без шага возвращает разрез по компаниям. В одном снимке `CashflowGroupReportQuery` агрегирует обороты по календарному периоду, компании, категории и валюте. `CashflowGroupPeriodProjection` распределяет уже сопоставленные ноги по колонкам. Внутри колонки элиминируется только полная пара. Итог всего диапазона учитывает обе ноги независимо от границ колонок. `CashFacade::getGroupReportOpeningBalances` выбирает RUB-счета всей группы, включая архивные. Общий с ДДС компании запрос регистра читает входящие остатки за одно обращение для всего списка счетов. Изменения баланса накапливаются в точных десятичных суммах. Основание недели для группы — понедельник, крайние колонки обрезаются по диапазону. При превышении 36 колонок шаг укрупняется вплоть до года. Диапазон свыше 36 календарных лет возвращает CashflowGroupRangeTooLarge сразу после проверки владельца, до чтения движений и счетов. В этом случае HTML и прямая ссылка экспорта возвращают HTTP 200 с формой выбора диапазона. В XLSX обоих видов точно представимые суммы записываются числами, остальные сохраняются точным десятичным текстом.
+
+`CashIntragroupDecision` хранит в `cash_intragroup_decision` UUIDv7 формы, головную компанию,
+тип `IntragroupDecisionType` (PAIR/UNPAIR), ID выплаты/поступления, автора и время. Три уникальности включают company_id головной компании:
+по каждой ноге PAIR и по (company_id, type, outflow_transaction_id, inflow_transaction_id).
+Действие решения ограничено текущей головой обеих компаний. При смене головы прежние записи
+сохраняются, не попадают в сверку новой группы и снова учитываются при возврате конфигурации. При удалении операции решение сохраняется для разбора. Эффективные PAIR
+резервируют обе ноги до автоматического подбора независимо от дат. UNPAIR запрещает только
+одно сочетание. Если изменились направление, валюты, принадлежность, идентификация или равенство
+сумм, недействительное решение не действует. Его можно удалить в сверке. Для ручной пары
+даты могут идти в обратном порядке, суммы обязаны совпасть до копейки. Варианты ручного выбора
+ограничены свободными встречными операциями ±15 дней с равной суммой.
+`IntragroupDecisionAction` и `AssignIntragroupTaxIdAction` владеют транзакцией и commit.
+Первая блокировка — кабинет через lockedHeadOf(), затем права владельца и строки компаний
+в порядке ID, затем операции или карточка. Предложение ИНН проверяется при записи:
+нормализованное название или префикс из 10/12 цифр другой компании. Двусмысленное совпадение
+пропускается. Удаление решения адресуется UUID и головной компанией, повтор безопасен.
+
+Экран сверки `GET …/group/reconciliation` использует тот же период и снимок. Ссылки раскрывают пары конкретной статьи, операцию в пути и дату встречной операции. Формы `POST …/reconciliation/decision`, `…/remove` и `…/inn` требуют FINANCE_WRITE, владения всей группой и CSRF для текущей головы. Action повторно проверяет голову под блокировкой, затем контроллер возвращает 303 на сверку за прежний период.
+
+Компании, созданные до онбординга, дозаполняет `app:company:onboarding-backfill
+[--company=<uuid>] [--execute --expected-count=N] [-v]` (`BackfillCompanyOnboardingAction`):
+по каждой компании диспатчит `CompanyOnboardingBackfillEvent(companyId, businessProfile, execute)`; подписчики
+Cash (`BackfillDefaultMoneyAccounts`), Finance (`BackfillDefaultPLTree`), Balance
+(`BackfillBalanceSetup`: нет структуры — структура и счета, иначе только счета) теми же
+правилами считают (dry-run, по умолчанию) или создают недостающее и пишут итог в
+`report()`. `--execute` — только с `--expected-count`, равным числу компаний с пробелами из
+dry-run; каждая компания — своя транзакция; останов на первой ошибке, повторный запуск
+продолжает. ДДС не дозаполняется: системные статьи у существующих компаний уже есть.
+
+### Удаление компании: запрос, срок ожидания, восстановление
+
+Удаление двухшаговое (задача `docs/tasks/company-deletion`). Владелец запрашивает удаление на
+`/company/{id}/delete` (`Company\Controller\Deletion\DeleteCompanyController`, GET — страница с
+датой очистки, POST — ввод названия компании, сравнение без учёта регистра и лишних пробелов).
+`RequestCompanyDeletionAction` в `wrapInTransaction` берёт `SELECT … FOR UPDATE` строки
+`companies`, вызывает `Company::requestDeletion(now, userId)` (колонки `deletion_requested_at`,
+`deletion_requested_by`), синхронно диспатчит `Company\Event\CompanyDeletionRequestedEvent(companyId)`
+и коммитит; повтор — без изменений и без события. Не владелец — `CompanyDeletionNotAllowedException`
+(404), неверное название — `CompanyDeletionConfirmationMismatchException` (ошибка формы, 422).
+Данные хранятся `Company::DELETION_GRACE_DAYS` = 30 дней (`getDeletionDueAt()`); окончательная
+очистка — этап 2 задачи.
+
+Подписчики события только меняют сущности, коммитит Action:
+
+| Кто | Что делает |
+|---|---|
+| Marketplace `DeactivateConnectionsOnCompanyDeletionRequested` | `marketplace_connections.is_active = false` (Seller и Performance) |
+| MoySklad `DeactivateConnectionsOnCompanyDeletionRequested` | `moysklad_connections.is_active = false` |
+| BankSync `DisableConnectionsOnCompanyDeletionRequested` | `ACTIVE`/`NEEDS_REAUTH` → `DISABLED`; согласие в банке не отзывается; OAuth callback, завершившийся после пометки, подключение не сохраняет (`BankCompanyDeletionRequestedException`, `FOR SHARE` строки компании) |
+| Telegram `BlockBindingsOnCompanyDeletionRequested` | привязки клиентов → `blocked`, подписки на отчёты выключаются; новая привязка по ранее выданной ссылке отклоняется в `/start` (`FOR SHARE` строки компании) |
+
+Помеченная компания: не попадает в список компаний (отдельный блок «Будут удалены» с кнопкой
+«Восстановить»), переключатель, `company_set_active` (404), `ActiveCompanyService` (из сессии
+игнорируется, выбирается другая компания владельца или участника), `getAllActiveCompanyIds()` /
+`getAllActiveCompanyProfiles()` (обход компаний cron-командами) и напоминания биллинга; внешний API
+(`AuthenticateApiKeyAction`) отвечает 403, ключ отчётов (`ReportApiKeyManager::findCompanyByRawKey`) не
+находит компанию; `CompanyFacade::userHasAccess()` / `listAccessibleCompaniesForUser()` её не видят
+(межкомпанийный импорт, права Баланса); напоминание биллинга из очереди не отправляется
+(`SendBillingExpiryReminderHandler`) — доступ возвращается восстановлением.
+Восстановление — `POST /company/{id}/restore` (`RestoreCompanyDeletionAction`, та же блокировка
+строки): пометка снимается, подключения остаются выключенными — их включает пользователь. Оба
+контроллера — в `ModuleAccessMap::EXEMPT_EXACT` (работают без активной компании) и в белом списке
+`Billing\Domain\ReadOnlyRule`.
+
+### `src/Company/Enum/CounterpartyDisplayNameSource.php`
+
+```php
+enum CounterpartyDisplayNameSource: string
+{
+    case AUTO = 'auto';      // правила CounterpartyDisplayNameFormatter
+    case MANUAL = 'manual';  // правка пользователя, правила не трогают
+}
+```
+
+## Модуль Finance
+
+### Finance: Ingestion P&L projection is disabled
+
+- Ingestion canonical transactions are not projected into `PLDailyTotal`, `PLMonthlySnapshot`, `Document`, or `DocumentOperation`.
+- The dirty-period table, rebuild actions, batch command, and `PnlFacade` integration have been removed. Finance/Marketplace legacy writers remain responsible for P&L aggregates.
+- Запрет закреплён машинно: правило PHPat `ModuleBoundaryRules::test_ingestion_does_not_create_pnl_operations()` запрещает любую зависимость `App\Ingestion` от `App\Finance`. Один запрет на весь namespace закрывает и прямой путь, и обращение через фасад. Исполняется в составе `make site-stan`.
+- Надгробия удалены: `MarkPnlPeriodDirtyMessage`, `RebuildPnlPeriodMessage`, их обработчики и транспорт `pnl_rebuild` больше не существуют. Очередь была пуста на PROD; ни один воркер транспорт не слушал.
+- Из `IngestionFacade` убран `getTransactions()` — он добавлялся для отменённого этапа ОПиУ и вызывающих не имел; вместе с ним удалён `FinancialTransactionView`. `countOpenIssues()` оставлен: спецификация определяет его как admin-контракт, к ОПиУ он отношения не имеет.
+
+### Finance: перенос дерева категорий ОПиУ между компаниями
+
+- `ImportPLCategoryTreeAction` принимает источник как `list<App\Finance\Application\DTO\PLCategoryTreeNode>` в DFS pre-order, а не компанию: одно и то же дерево приходит либо из другой компании аккаунта, либо из файла, выгруженного в чужом аккаунте. Матчинг узла — по `code`, при его отсутствии по `(parent, name)`; узлы целевой компании, отсутствующие в источнике, не удаляются и не изменяются. Второго дерева импорт не строит (все режимы): если у компании есть статьи и импорт создаёт корневую статью, источник должен опознать своими корневыми узлами (по коду или `(parent, name)`) не меньше половины корневых статей компании и хотя бы одну — корень компании, совпавший со вложенным узлом, остаётся корнем и опознанным не считается — иначе `Finance\Exception\PLTreeWouldDuplicateException` (наследник `\DomainException`: экран показывает отказ, команда — exit 1). В режиме шаблона (`onlyCreate`) новая статья, похожая по названию на неопознанную статью компании (`Finance\Application\Service\PLCategoryNameSimilarity`: одинаковые после нормализации регистра, «ё», знаков и пробелов либо одно совпадает с началом другого до разделителя `/ ( , : ; |` или тире с пробелами, не короче 6 символов; продолжение словами — другая статья) не создаётся вместе со своими новыми потомками; одна статья компании гасит не больше одного узла, точные совпадения — в приоритете. Результат — `ImportPLCategoryTreeResult::$similar` и `$skippedWithSimilar` (потомки), там же `companyRoots` и `recognizedRoots`. Правило «потомков суммирует только подытог без формулы» — `PLCategoryType::sumsChildren()`.
+- «Сопоставить с шаблоном» (`/pl-categories/import/template-mapping`, `PLTemplateMappingController` — GET, `PLTemplateMappingSaveController` — POST, `FINANCE_WRITE`): статьи шаблона профиля компании, которых у неё нет по коду (`PLTemplateMappingBuilder`), с выбором своей статьи без кода того же типа и подсказкой по похожему названию. `BindPLCategoriesToTemplateAction(companyId, [code => categoryId])` присваивает коды одной транзакцией; сопоставляется статья того же типа и уровня (корень — с корнем шаблона), группе шаблона, суммирующей потомков, — только суммирующая статья; любое нарушение (код не из шаблона или занят, статья чужая, с кодом, другого типа или уровня, выбрана дважды) — `PLTemplateBindingException`, ничего не записано. Статьи перечитываются под блокировкой строки (в порядке id) внутри транзакции и проверяются заново целиком: одновременное сохранение или правка статьи не проходят мимо проверок. После сопоставления «Базовый шаблон ОПиУ» дополняет дерево компании вместо второго дерева.
+- `PLCategoryTreeExporter` — единственное место сериализации формата обмена (`fromEntities()`, `toFilePayload()`), `PLCategoryTreeFileReader::read()` — единственное место разбора и валидации файла. Набор полей в обоих обязан совпадать с `ImportPLCategoryTreeAction::applyFields()`; расхождение означает тихую потерю настройки строки P&L при переносе.
+- Формат файла v1 (`PLCategoryTreeExporter::FORMAT_VERSION`): `{version, exportedAt, company, categories[]}`, категория — `{name, code, type, format, flow, expenseType, weightInParent, isVisible, formula, calcOrder, sortOrder, children[]}`. `id` и `level` не пишутся и не читаются: идентификаторы чужого аккаунта в целевой компании смысла не имеют, уровень выводится из вложенности. Читатель игнорирует неизвестные ключи и дополнительно принимает голый массив категорий — формат прежней выгрузки без конверта. Категория обязана нести весь набор полей: импорт перезаписывает поля целиком, поэтому отсутствующее поле означало бы тихую замену настройки строки P&L значением по умолчанию (`flow` INCOME → NONE, вес −0.5000 → 1.0000) под видом обычного «обновить». `children` необязателен.
+- Импорт всегда идёт в активную компанию; из файла не читается ни идентификатор компании, ни идентификаторы категорий. Ограничения читателя: 1 МБ, 1000 узлов, 5 уровней, уникальность `code` внутри файла (иначе нарушается `uniq_plcat_company_code` уже в середине транзакции).
+- Удаление статьи ОПиУ (`DeletePLCategoryAction`): `pl_daily_totals` статьи переносятся в «Без категории»; удаление отклоняется (`Finance\Exception\PLCategoryInUseException`), если `Finance\Infrastructure\Query\PLCategoryUsageQuery` находит вложенные статьи, операции документов (в т. ч. удалённых), статьи ДДС, кредиты (проценты/комиссия) или правила разнесения продаж маркетплейсов; FK-отказ в гонке — то же исключение. Экран показывает причину заранее в диалоге `partials/_confirm_modal` (режим `data-confirm-blocked`, `pl_category/_delete_trigger.html.twig`) со ссылкой-выходом на каждую причину (`data-confirm-links`): документы и удалённые документы со статьёй (`/documents/deleted?category=`), связанные статьи ДДС и кредиты поимённо (`PLCategoryUsage::$cashflowCategoryRefs`, `$loanRefs`; больше трёх — список), правила продаж маркетплейсов, из карточки — список статей.
+- Режимы импорта из файла и из компании: по умолчанию «только добавить» (`ImportPLCategoryTreeCommand::$updateExisting = false`) — совпавшие статьи не меняются и служат родителями новым; перезапись совпавших — только по отметке «Также обновить существующие статьи» в предпросмотре. Предпросмотр считает оба режима; у обновляемой строки `ImportPLCategoryTreeRow::$changes` — список `ImportPLCategoryTreeFieldChange` (поле, было, станет, `affectsReport` — родитель, код, тип, движение, вес, формула, порядок расчёта). Применение передаёт `expectedFingerprint` выбранного режима (`ImportPLCategoryTreeResult::$fingerprint` — хеш всего, что импорт запишет: поля источника, место в дереве и текущие значения обновляемых полей); другой план к моменту применения — `Finance\Exception\PLImportPreviewOutdatedException` (наследник `\DomainException`), ничего не меняется. Шаблон и статьи маркетплейса — режим `onlyCreate`, без отпечатка.
+- Переменные формул — `Finance\Report\PlFormulaVariables`: `VAT_RATE` (ставка НДС по `VatMode::ratePercentOn()`) и `TAX_RATE` (`CompanyTaxProfileDTO::$taxRatePercent`), обе в процентах, из налогового профиля на последний день периода отчёта (`PlReportPeriod::$to`; профиль меняется с 1-го числа, для месяца точно). Если ставки в месяцах периода различаются (квартал, год, «Итого» через смену профиля), денежные статьи (`PLValueFormat::MONEY`), чья формула читает переменную напрямую или через неденежные статьи (`TAX_PCT = TAX_RATE`), считаются помесячно и складываются — итог равен сумме месячных колонок, зависящие от них статьи берут сложенное значение; проценты и коэффициенты остаются по ставке конца периода (`PlReportCalculator::sumByMonthsIfRateChanges()`). Расчёт на заранее посчитанных фактах (`withFacts()`: предпросмотр ОПиУ по тегам и проектам, бюджет) по месяцам не раскладывается — сумма колонки от периода не зависит; там переменная берётся по ставке конца переданного периода. Пример: `REV_TOTAL * TAX_RATE / 100`. Профиль читается, только если переменная есть в формуле; незаданная ставка (нет профиля, пустая ставка налога, калькулятор собран без `PlFormulaVariables`) — 0 и предупреждение в `PlReportResult::$warnings`. Имена зарезервированы: переменная выигрывает у статьи с тем же кодом, форма статьи такой код отклоняет, импорт дерева не считает их неизвестными кодами; в форме статьи — вкладка «Налоги» палитры переменных.
+- Формулы переносятся как есть. `ImportPLCategoryTreeResult::$unresolvedFormulaCodes` — предупреждение о токенах формул, которых не будет в целевой компании после импорта; это эвристика на токенах, парсера формул в проекте нет.
+- Базовый шаблон дерева — по профилю бизнеса компании: реестр `finance.pl_templates` (`config/services.yaml`), файлы `config/finance/pl_templates/<profile>.json` (формат v1 + `profile`, `templateVersion`; `DefaultPLCategoryTreeProvider::nodes(BusinessProfile)`): коды статей совпадают с `pl_code` шаблонов маппинга маркетплейсов, согласие держит `DefaultPLCategoryTreeProviderTest`. Применяется экраном импорта («Базовый шаблон ОПиУ») или `app:finance:pl-tree:apply-default <companyId> [--execute]` (печатает `create`/`similar`/`skip` и итог `create N, keep existing M, similar S; company roots recognized K of R`) в режиме `ImportPLCategoryTreeCommand::$onlyCreate`: совпавшие по коду категории не меняются и служат родителями новым; если в шаблоне статья — подытог без формулы (сумма потомков), а у компании совпавшая по коду статья так не считается (строка ввода, KPI, подытог с формулой — `PlReportCalculator` потомков не суммирует), импорт отказывает: новые статьи под ней выпали бы из итогов.
+- Происхождение дерева — `Finance\Entity\PLTemplateApplication` (`pl_template_applications`): каждое применение стартового шаблона, создавшее статьи (профиль, `templateVersion`, сколько создано, источник `onboarding|screen|command`). Единый путь — `ApplyDefaultPLTemplateAction(companyId, dryRun, source, ?profile)`: импорт в режиме `onlyCreate` и запись одной транзакцией; экран, команда и `EnsureDefaultPLTreeAction` вызывают его. Происхождение — последняя запись (`PLTemplateApplicationRepository::findLatestByCompanyId()`); шаблон другого профиля к непустому дереву с происхождением не применяется (`PLTemplateProfileMismatchException`), проверка повторяется под `pg_advisory_xact_lock` по компании; пустое дерево собирается любым шаблоном. У компаний без записи (созданы до учёта) проверки нет. Экран импорта показывает происхождение.
+- Статьи маркетплейса в «Базовом» дереве — `ExtendPLTreeWithMarketplaceAction(companyId, dryRun)`: шаблон `config/finance/pl_templates/universal_marketplace_extension.json` (параметр `finance.pl_marketplace_extension`, `DefaultPLCategoryTreeProvider::marketplaceExtension()`) — полное дерево «Базового» со вставленными статьями маркетплейсного шаблона (те же коды и места; все коды шаблонов маппинга затрат и продаж — `TemplateRegistryTest`) и формулами `REV_TOTAL = REV_SALES_TOTAL + REV_NOT_SPP_TOTAL`, `EBITDA = GROSS_PROFIT + PROMO_TOTAL + OPEX_WH_TOTAL + PRODUCT_INFRA_TOTAL + OVERHEAD_TOTAL` («Выручка с СПП» — справочно, вне итогов). Только компания `UNIVERSAL` с деревом «Базового» (`GROSS_PROFIT`, `REV_SALES_TOTAL`); статьи — импортом `onlyCreate`, формула заменяется, только если она всё ещё шаблонная (иначе `PLTreeExtensionException`), под той же блокировкой по компании и условной записью; уже существующие статьи маркетплейса и итоги должны стоять на местах шаблона и быть его типа, статьи ввода шаблона — с его направлением; похожая своя статья отклоняет дополнение; итоги на пути к `NET_PROFIT` должны считаться по шаблону (шаблонные формулы KPI, группы без формул). Перед фиксацией — сверка расчётом (`PLContributionVerifier`: тот же `PlReportCalculator`, по прогону на статью): вклад каждой статьи ввода шаблона в `REV_TOTAL`, `GROSS_PROFIT`, `EBITDA` и `NET_PROFIT` — как по самому шаблону (там итоги — суммы), иначе откат; запись происхождения `UNIVERSAL` / `mp_extension`. Экран импорта — карточка «Статьи маркетплейса» (`?source=marketplace`, применение — `PLMarketplaceExtensionController`, `FINANCE_WRITE`). `FinanceFacade::needsMarketplacePlExtension(companyId)` — подсказка на `/marketplace/connections` у компании «Базовый» с подключением.
+- Новая компания получает базовый шаблон автоматически: `Finance\EventListener\ApplyDefaultPLTreeOnCompanyCreated` на `CompanyCreatedEvent` вызывает `EnsureDefaultPLTreeAction(companyId, profile: из события)` — шаблон профиля применяется тем же импортом в режиме `onlyCreate`, только если у компании нет ни одной статьи ОПиУ (`PLCategoryRepository::existsByCompanyId()`); настроенное дерево не дополняется. Ошибка шаблона или импорта откатывает создание компании. Импорт в компанию без статей не ищет совпадения по каждому узлу — искать нечего.
+
+### Finance: уровень строки отчёта ОПиУ
+
+- `PlComputedRow::$level` — глубина строки в обходе дерева `PlReportCalculator` (корень = 1), а не сохранённый `PLCategory.level`. Это значение уходит в веб-отчёт, его сворачивание, XLSX, JSON предпросмотра и публичный JSON. Строка считается группой, если следующая строка глубже, поэтому устаревший `level` в БД не должен превращать лист в группу.
+- `PLCategory.level` — денормализованная глубина: `setParent()` пересчитывает её каскадом по потомкам. Предел 5 уровней проверяют вызывающие (форма «Создать»/«Изменить» предлагает только подходящих родителей, импорт проверяет итоговое дерево).
+
+### Finance: выгрузка операций ОПиУ в JSON
+
+- `App\Finance\Infrastructure\Export\PlOperationJsonExporter::export(companyId, companyName, exportedAt)` — единственное место сборки плоской выгрузки операций ОПиУ. Строка результата = одна `DocumentOperation` с продублированными полями своего документа; конверт `{exported_at, company, count, operations[]}`.
+- Маршрут `document_operations_export_json` (`GET /documents/operations/export.json`, `PlOperationJsonExportController`) — кнопка «Выгрузить JSON» в шапке страницы «Документы ОПиУ». Путь намеренно из двух сегментов: `/documents/export.json` перехватил бы `document_show` (`/documents/{id}`).
+- Выгрузка отдаёт все операции активной компании: фильтры страницы `document_index` (поиск, период, направление, проект, ЦФО и др.) к ней не применяются — кнопка выгружает всё. Изоляция компании — `WHERE d.company_id` плюс `company_id = d.company_id` в каждом JOIN справочника: FK на `pl_categories`, `"counterparty"` и `project_directions` компанию не несут, поэтому строка с чужой ссылкой отдаёт `NULL` вместо чужого названия. Закреплено тестами `testExcludesOtherCompanyOperations` и `testDoesNotLeakForeignCompanyReferenceNames`.
+- `amount` остаётся строкой (`NUMERIC(15,2)`); `project` — значение операции с фоллбэком на документ, как его показывает экран; `counterparty` — контрагент документа (у операции он всегда тот же, см. «Один документ ОПиУ — один контрагент»).
+
+### Finance: справочники документа ОПиУ — только своей компании
+
+- `Document` и `DocumentOperation` держат инвариант: контрагент, проект, основание ДДС (`CashTransaction`) и статья ОПиУ — компании документа. Сеттеры, `Document::addOperation()` (операцию форма и импорт заполняют до привязки), `DocumentOperation::setDocument()` (синхронизирует обе стороны связи — операция попадает в коллекцию документа) и `Document::setCompany()` (с откатом) бросают `App\Finance\Exception\DocumentForeignReferenceException` (`getReference()`, `getReferenceId()`); `null` разрешён. Сравнение — по id компании. Гидрация из БД сеттеры не вызывает.
+- FK компанию не несут, поэтому без инварианта чужое название показали бы `show`, `edit`, `copy`, JSON документа и «Удалённые», а регистр ОПиУ разнёс бы сумму по чужой статье. Списки вкладок дополнительно присоединяют справочники только своей компании — на случай строк, записанных в обход сущности.
+- ЦФО (`responsibilityCenterId`) — строковый id без связи, сущность его не проверяет; путь записи — форма (активные ЦФО компании) и `FinanceDocumentResponsibilityCenterNormalizer`.
+- `CashTransactionController::createPnlDocument` ловит исключение: `logger->error` с `companyId` и flash вместо 500 (испорченная статья ДДС или справочник операции ДДС).
+
+### Finance: один документ ОПиУ — один контрагент
+
+- Источник правды — `documents.counterparty_id`. `document_operations.counterparty_id` — копия, которую ведёт только агрегат: `DocumentOperation::inheritCounterparty()` (`@internal`) читает значение своего документа; его вызывают `DocumentOperation::setDocument()` (а значит и `Document::addOperation()`) и `Document::setCounterparty()` — для всех операций. Публичного сеттера контрагента у операции нет, поэтому операцию с контрагентом, отличным от шапки, через сущность не построить.
+- Формы: поле `counterparty` — только у `DocumentType` (шапка). `DocumentOperationType` поля не имеет; ключ `counterparty` в POST строки (страница, открытая до выкладки) отбрасывается в `PRE_SUBMIT`.
+- Команды: контрагент — только `CreatePLDocumentCommand::$counterpartyId`; у `CreatePLDocumentOperationCommand` его нет. Пути из ДДС (`FinanceFacade::createDocumentFromCashTransaction`, `CashTransactionToDocumentService`), копия документа и займы задают контрагента только шапке.
+- Исторические расхождения выровнены миграцией `Version20261029120000` (бэкап — `document_counterparty_repair_backup`). Чтения `op.counterparty ?? document.counterparty` в списках, журнале, `show` и RawPl-отчёте дают то же значение.
+
+### Finance: сверка регистра ОПиУ с документами
+
+- `app:finance:verify-pl-register [--company=UUID] [--from=Y-m-d] [--to=Y-m-d]` (`VerifyPlRegisterCommand`) ничего не пишет: окно компании пересчитывается в памяти `PLRegisterUpdater::calculateRows()` — тот же отбор документов (активные, неудалённые) и та же агрегация, что у `recalcRange()`, — и сравнивается с `PLDailyTotalRepository::findRowsForRange()` по ключу частичных unique-индексов (день, статья, проект, ЦФО). Обход — компании из `PLRegisterCompanyRangesQuery` (есть активные документы или строки регистра), окно — по календарным месяцам; месяц читается одним снимком (`REPEATABLE READ`, откат, прежний уровень изоляции восстанавливается), после месяца `clear()`. Расхождение со статьёй — exit 1 и один агрегированный `error` «PL register differs from documents» (счётчики, ID компаний); cron 07:44.
+- Строка — `Application\DTO\PLRegisterRow`, суммы — decimal-строки с двумя знаками, как их пишет пересчёт; сравнение — `bccomp`.
+- Exit code ≠ 0 — есть строки «нет в регистре», «лишние со статьёй» или «расходятся суммы». Строка без статьи, которой нет в документах, — след `DeletePLCategoryAction` (суммы удалённой статьи переносятся в «без статьи»): печатается отдельно и сверку не валит.
+- На проде — через `codex-console` (блок команды в `docs/maintenance/codex-console.sh`, аргументы только `--company`/`--from`/`--to` строгого формата).
+
+### Finance: пересчёт регистра ОПиУ — транзакция и блокировка
+
+- `PLRegisterUpdater::updateForDocument()` / `recalcRange()` заменяют окно (DELETE → чтение активных документов → upsert) в `Connection::transactional()` под `PLDailyTotalRepository::acquireRecalculationLock()` — `pg_advisory_xact_lock(hashtext('pl_register'), hashtext(company_id))`. Во внешней транзакции вызывающего DBAL вкладывает её точкой сохранения, блокировка держится до внешнего commit; без внешней транзакции окно всё равно заменяется атомарно. Собственного `flush()` нет: записи регистра — DBAL, UnitOfWork вызывающего сохраняет вызывающий (до вызова — документ читается из БД).
+- Формы `document_new` / `document_copy` выдают ключ повтора — скрытое `document[idempotencyKey]` (UUIDv7, опция формы `idempotency_key`), контроллер читает его до создания сущности и делает ID документа. `CreateManualDocumentAction`: документ компании с этим ID уже есть — возвращается он (сброс кэша повторяется); гонку останавливает PK — проигравший проверяет DBAL-запросом владельца ключа и читает документ свежим EntityManager, ключ чужой компании — исключение.
+- Документ и регистр — один commit: `CreateManualDocumentAction` (создание и копия из формы `document_new` / `document_copy`), `UpdateManualDocumentAction` (правка `document_edit`, прежний и новый день), `SoftDeleteDocumentAction`, `RestoreDocumentAction`, `DeletePLDocumentAction`, `CreatePLDocumentAction` (`FinanceFacade::createPLDocument()`; в транзакции закрытия месяца маркетплейса — точка сохранения) — все `wrapInTransaction`; Cash-пути — см. «Cash: документ ОПиУ из транзакции ДДС». `DocumentController` и `PLCategoryController` (`SavePLCategoryAction`) не пишут сами.
+- Правка, удаление и восстановление документа с основанием ДДС берут строку транзакции под `PESSIMISTIC_WRITE` и `refresh()` — распределённая сумма и проверка остатка считаются по свежей коллекции документов. Правка перечитывает транзакцию, соседние документы и их операции (`refresh()` по одному: перечитанная коллекция иначе гидрирует их из identity map со старыми суммами), но не сам документ — он несёт несохранённые правки формы. Строка документа берётся `FOR UPDATE` после строки транзакции (`DocumentRepository::lockStoredRegisterState()`), и сохранённое состояние, из которого строится регистр (день, статус, тип, проект, ЦФО, операции без учёта порядка: сумма, статья, проект, ЦФО), сверяется с загруженным формой (исходные данные UnitOfWork): параллельная правка того же документа или его удаление — отказ «Документ изменён другим пользователем», форму открывают заново. Проверка в контроллере до Action — для ошибки формы; отказ под блокировкой (остаток изменил параллельный запрос) — flash и повторное открытие формы.
+- Месячный снимок (`PLSnapshotBuilder::rebuildMonthly()`, команды `app:pl:snapshot:rebuild` и `app:finance:recalc-pl-register`) заменяет строки месяца компании (DELETE → upsert) в `Connection::transactional()` без `flush()` под `pg_advisory_xact_lock(hashtext('pl_monthly_snapshot'), hashtext(company:period))` (`PLMonthlySnapshotRepository::acquireRebuildLock()`); строка «без статьи» не множится ни при повторе, ни при параллельной пересборке (NULL в уникальном индексе различны).
+- Порядок блокировок: источник (строка `cash_transaction`) → строка документа → регистр ОПиУ компании. Регистр-блокировку раньше строки транзакции ДДС не берёт никто.
+- Кэш дашборда (`SnapshotCacheInvalidator`): пересчёт сбрасывает версию сам, но во внешней транзакции это раньше её commit — параллельный запрос мог бы закешировать старые суммы под новой версией. Владельцы сценария сбрасывают ещё раз после commit: Finance-экшены — `PLRegisterUpdater::invalidateCacheForCompanyId()`, Cash-экшены — `FinanceFacade::invalidatePLRegisterCache()`.
+
+### Finance: списки «Документы ОПиУ» и «Операции»
+
+- Вкладки раздела: `document_index` (`GET /documents/`, документы), `document_operation_index` (`GET /documents/operations`, `DocumentOperationIndexController`, одна строка — одна `DocumentOperation`), `document_deleted_index`. У роута операций `priority: 10`: у роутов документа `{id}` без требования формата, и `/documents/operations` иначе ушёл бы в `document_show`.
+- Фильтры обеих вкладок — один `DocumentListDTO::fromQuery()` с одними именами параметров (`q`, `dateFrom`, `dateTo`, `direction`, `type`, `status`, `number`, `counterparty`, `projectDirection`, `responsibilityCenter`, `category`, `includeChildren` (статья со вложенными, `PLCategoryRepository::findSubtreeIds()` — только статьи компании), `amountFrom`, `amountTo`, `limit` 20/30/50); мусор в параметре = «фильтр не задан». Ссылки вкладок переносят фильтры друг другу.
+- Вкладка документов (`DocumentRepository::findByCompany()` / `summarizeByCompany()`): условия на операции — `EXISTS`, документ гидрируется со всеми операциями; направление, статья и сумма — условия на одну и ту же операцию.
+- Вкладка операций (`DocumentOperationRepository::paginateForList()` / `summarizeForList()` / `marketplaceBucketSums()` / `countByDocuments()`): компания — через join документа (`IDENTITY(d.company)`), удалённые документы не входят; проект, ЦФО и контрагент — значения операции, иначе документа (как в `PLRegisterUpdater`); направление — природа операции (flow статьи, у `NONE` — знак суммы). Fetch-join только связей «к одному»: `d.operations` не присоединяется.
+- Справочники обеих вкладок (статья, контрагент, проект, основание ДДС) присоединяются с условием `IDENTITY(x.company) = :companyId`: FK компанию не несут, испорченная ссылка на справочник чужой компании гидрируется пустой — чужое название не показывается, не ищется и не входит в итог (как в JSON-выгрузке; тест `testForeignReferenceNamesDoNotLeakOnEitherTab`).
+- Деньги строк и итога — правила регистра ОПиУ: `DocumentPlContribution::forDocument()` (строка документа) и `::forOperation()` (строка операции). Обычный документ — модуль операции; `marketplace_pl` — значение для отчёта: в доход `amount`, в расход `−amount` (`DocumentPlContribution::contribution()`), итог статьи бывает отрицательным; сумма строк равна итогу. Итог — `DocumentListTotalsDTO::fromAggregates()` по валютам (основание ДДС без пересчёта, иначе RUB).
+
+### Finance: переход из отчёта ДДС в «Транзакции ДДС»
+
+- Ненулевая сумма статьи в отчёте ДДС (`report_cashflow_index`, макрос `render_category`) — ссылка на `cash_transaction_index` с фильтрами ячейки: `categoryId`, `includeChildren=1` (только у статьи с вложенными), `dateFrom`/`dateTo` — границы колонки, обрезанные периодом отчёта, `currency` — валюта таблицы. JS отчёта (`assets/pages/cashflow_report.js`) открывает ссылку двойным кликом по ячейке, одиночный клик мышью гасит; клавиатура, касание, Ctrl/Cmd и средняя кнопка — как у обычной ссылки.
+- База ссылки — `drilldown` в payload `CashflowReportBuilder::build()`: `projectIds` (уже раскрытые дочерние направления) и `centerIds` (в том числе legacy `responsibilityCenterId`), только когда фильтр отчёта активен; `null` в режиме сверки с дашбордом — там отчёт исключает переводы и технические статьи, список так не фильтрует, и ссылок нет. Сальдо ссылок не имеет.
+- Фильтры списка (`CashTransactionFilters`, общие для экрана и экспорта): `includeChildren=1` — `categoryId` вместе с поддеревом статьи своей компании (`CashTransactionRepository::categoryWithDescendantIds()`); `projectIds`/`centerIds` — UUID через запятую, `IN` по `t.projectDirection`/`t.responsibilityCenterId`; невалидный UUID — flash и redirect. Списки строкой, а не `[]`: контракт фильтров — `array<string, string|null>`.
+- Список показывает полную сумму операции: у операции с разбивкой по нескольким статьям строка больше доли в ячейке, набор операций при этом совпадает.
+
+### Finance: responsibility-center fact-schema expansion
+
+- Stage 7.5 adds nullable scalar `responsibility_center_id` UUID columns to `cash_transaction`, `documents`, `document_operations`, and `pl_daily_totals`. Each column has a restrictive FK to Company-owned `financial_responsibility_centers`.
+- Stage 7.6.2 connects `CashTransactionService` and `CashFacade` to `CashTransactionResponsibilityCenterResolver`. New core Cash/facade-created transactions with empty project/ЦФО receive the company `PROJECT_GENERAL × CFO_GENERAL` pair; explicit pairs are accepted only when active and allowed. The existing manual Cash form exposes the scalar ЦФО choice so its existing project field can submit a complete pair. Duplicate facade branches return before pair resolution and never rewrite existing classification.
+- Stage 7.6.4 keeps file, 1C client-bank, and bank-provider imports on their direct `CashTransaction` writer paths to preserve existing duplicate, overwrite, preview, batching, logging, cursor, and balance behavior. Each import resolves the company system pair once and applies it only to newly persisted transactions. Existing 1C overwrite rows keep their stored Project×ЦФО. Dynamic project→ЦФО filtering, Finance Entity mappings, and P&L writes remain deferred to later approved units.
+- Stage 7.7.1 maps the already deployed nullable scalar `responsibility_center_id` columns on `Document`, `DocumentOperation`, and `PLDailyTotal`. `FinanceResponsibilityCenterPairValidator` reuses the Company responsibility-center facade to validate only complete Project × ЦФО pairs; `NULL` ЦФО remains valid for legacy facts. No Finance writer or P&L aggregation key is switched in 7.7.1.
+- Stage 7.7.2 propagates Cash transaction ЦФО into newly created Finance `Document` and `DocumentOperation` rows. Manual Finance document forms expose a scalar ЦФО choice and validate Project × ЦФО server-side; operation-level pair overrides document-level pair, while missing operation project/ЦФО inherits from the document. New manual rows with an empty pair default to company `PROJECT_GENERAL × CFO_GENERAL`; unchanged historical incomplete or archived current pairs remain saveable. Marketplace `createPLDocument()` callers still pass `NULL` ЦФО unless a later contract stage explicitly supplies it.
+- Stage 7.7.3 switches new document-driven `pl_daily_totals` writes to the `Project × ЦФО` aggregation key. `PLRegisterUpdater` groups by operation ЦФО, falls back to document ЦФО, and keeps `NULL` as the legacy unallocated bucket. The storage contract uses two partial unique expression indexes: categorized rows key by `company_id × pl_category_id × date × project_direction_id × COALESCE(responsibility_center_id, zero-uuid)`, while uncategorized rows key by `company_id × date × project_direction_id × COALESCE(responsibility_center_id, zero-uuid) WHERE pl_category_id IS NULL`. `pl_category_id` still uses default PostgreSQL nullable semantics; no `NULLS NOT DISTINCT` is used. Category deletion merges affected daily totals into the uncategorized bucket before removing the category so the partial unique index is not violated. Reports without a ЦФО dimension continue to read summed totals.
+- Stage 7.7.4 adds the read-side `responsibilityCenterId` filter to P&L preview, preview JSON, and public P&L JSON endpoints. `PlReportCalculator`, grid builder, project comparison builder, and `PLDailyTotalFactsProvider` pass the optional ЦФО filter through to `pl_daily_totals`; invalid or foreign ЦФО ids are ignored at controller boundaries. Project comparison can now show project columns scoped to one selected ЦФО. Raw P&L debug output displays Project and ЦФО for document operations and daily totals. No historical rebuild or data backfill is performed.
+- The P&L Preview UI/JSON additionally accepts `quarter`, `projectDirectionIds[]`, and `responsibilityCenterIds[]`. The legacy `dimensionFiltersPresent` marker applies to both lists; the filter card uses `projectFiltersPresent` and `responsibilityCenterFiltersPresent` so an empty selection is tracked independently for each dimension. Lists are validated against the active company; selected project subtrees are deduplicated before facts are summed, and the project comparison total is calculated from their union. `null` remains the unfiltered/all state (including legacy unallocated ЦФО facts), while an explicit empty list returns no matching facts. Submitting every active choice is normalized to `null`, so the visible «all selected» state remains identical to the default periods report and retains unallocated facts. When a tracked dimension has no active choices, a list omitted under its marker is an explicit empty selection and returns no facts; the UI omits a dimension marker when an empty catalogue is in its default unfiltered state. In the projects layout any plural request switches `Итого` to the deduplicated union of selected project columns. Legacy singular Preview parameters remain compatible. Public P&L endpoints keep their existing `day|week|month` and singular-filter contracts.
+- Stage 7.8.1 adds the same optional read-only ЦФО filter to the existing ДДС cashflow report and public cashflow JSON/CSV endpoints. `CashflowReportRequestMapper` resolves active company-owned `responsibilityCenterId` values through `FinancialResponsibilityCenterFacade`; invalid, archived, or foreign ids are ignored. `CashflowReportBuilder` filters transaction category totals by `CashTransaction::responsibilityCenterId` when selected, while account opening/closing balances remain company-wide because account balances are not stored by ЦФО. The default unfiltered report remains unchanged and includes legacy `NULL` rows.
+- Stage 7.8.2 adds an additive read-side Project × ЦФО matrix to the existing ДДС cashflow report and JSON payload. `CashflowReportBuilder` groups the selected transaction row set by project, responsibility center, currency, and existing period buckets; inflows stay positive and outflows negative. The UI renders the same matrix in both directions (`ЦФО → проекты` and `Проект → ЦФО`). Legacy `NULL` ЦФО rows appear as `Не задано`; missing projects appear as `Без проекта`. Account balances remain company-wide and no historical recalculation is performed.
+- The cashflow UI, protected JSON export, and public JSON/CSV endpoints additionally accept `projectDirectionIds[]` and `responsibilityCenterIds[]`, with independent `projectFiltersPresent` and `responsibilityCenterFiltersPresent` markers for explicit empty selections. Both lists are validated against the active company and combine with AND; selected project subtrees are deduplicated before filtering transactions. `null` remains the unfiltered/all state and includes legacy unallocated transactions, while an explicit empty list returns no movements. A partial project or responsibility-center selection excludes the corresponding legacy `NULL` movements (`Без проекта` / `Не задано`). A marker submitted for an empty catalogue is also an explicit empty selection; the Stage 2 UI must omit that marker for an empty default catalogue. Selecting every available choice normalizes to `null`. A plural responsibility-center marker or list takes precedence over a simultaneous singular `responsibilityCenterId`; the legacy response field contains the selected id only when exactly one plural center remains. Existing `from`, `to`, `group`, and singular `responsibilityCenterId` requests remain compatible; account opening/closing balances remain company-wide.
+- The protected cashflow UI and JSON export support the opt-in reconciliation scope `reconcile=dashboard&activity=<operating|financing|investing|all>&currency=<FiatCurrency>`. It uses the dashboard period and gross split aggregator rules: one currency, no transfers, no deleted movements, no technical categories, and no unallocated category for a specific activity. Project/ЦФО filters are ignored in this scope. Account opening/closing balances keep the existing company-wide report semantics: archived accounts and all categorized movements in the selected currency, including transfers and technical categories, remain included, so balances may differ from both the filtered movement rows and the active-account dashboard balance. Public cashflow JSON/CSV ignore all three reconciliation parameters and keep their existing contract.
+- The expand migration performs no fact backfill, classification inference, or P&L rebuild. Existing rows remain `NULL` and later UI/report stages interpret that state as `Не распределено`.
+- Stage 7.5 originally left `pl_daily_totals` uniqueness unchanged; Stage 7.7.3 is the reviewed switch point. Stage 7.11 removed the temporary runtime old-schema detection after production migration acceptance, so the runtime writer now requires the Project × ЦФО indexes. `old code / new schema` is not a supported rollback mode after the switch migration because the old writer targets the removed project-only unique key; rollback requires a reviewed forward-fix or redeploying Stage 7.7.3-compatible code. The migration locks `pl_daily_totals` before duplicate guards and is forward-only because restoring the old project-only unique key can collapse separate ЦФО buckets.
+
+### `PLCategoryFacade` (`src/Finance/Facade/PLCategoryFacade.php`)
+
+```php
+// Дерево категорий в виде DTO (для ChoiceType в формах)
+// @return PLCategoryDTO[]
+getTreeByCompanyId(string $companyId): array
+
+// Дерево категорий в виде Entity (legacy: для EntityType пока Loan не мигрирован на string $plCategoryId)
+// @return PLCategory[]
+findTreeEntitiesByCompanyId(string $companyId): array
+
+// Найти одну категорию по ID с проверкой принадлежности компании
+findByIdAndCompany(string $categoryId, string $companyId): ?PLCategoryDTO
+```
+`PLCategoryDTO`: `id`, `name`, `level`, `parentId`, `sortOrder`, `code`, `type` (`PLCategoryType`), `flow` (`PLFlow`), `isVisible`.
+
+### `FinanceFacade` (`src/Finance/Facade/FinanceFacade.php`)
+
+```php
+// Сверить сохранённый регистр с каноническим расчётом из документов, без записи.
+// Сравнивает день/статью/проект/ЦФО, income и expense; строки без статьи
+// игнорируются, как у verify-pl-register. Вызывающий владеет согласованным
+// снимком; внутри ремонта — общей транзакцией и блокировкой пересчёта.
+isPLRegisterConsistent(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): bool;
+
+// Создать PL-документ из внешнего источника
+//
+// ВАЖНО — семантика amount у DocumentOperation:
+// - Для документов с type=marketplace_pl используется ЗНАКОВАЯ семантика:
+//     отрицательная сумма = расход (charge),
+//     положительная сумма = доход или сторно (storno) расхода.
+//   PLRegisterUpdater::aggregateDocuments() уважает эту семантику без модуля:
+//     nature == INCOME  → income  += signedAmount
+//     nature == EXPENSE → expense += -signedAmount
+//   income/expense статьи за день могут быть отрицательными (сторно больше
+//   начислений, маркетплейс забрал компенсацию) — CHECK ≥ 0 снят.
+//   Поток revenue: знак строки — по природе статьи (±|amount|), is_negative
+//   маппинга продаж на знак не влияет; поток costs — знак is_negative/сторно.
+// - Для остальных типов документов (CASHFLOW_*, TAXES, LOANS, PAYROLL и др.)
+//   сохраняется legacy-семантика: amount всегда >= 0, направление
+//   (income/expense) определяется по category.flow через nature, и в
+//   pl_daily_totals идёт abs(amount).
+createPLDocument(
+    string $companyId,
+    PLDocumentSource $source,
+    PLDocumentStream $stream,
+    string $periodFrom,
+    string $periodTo,
+    array $entries,
+    ?string $projectDirectionId = null,
+): string  // ID созданного документа
+
+// Физически удалить технический PL-документ при переоткрытии месяца Marketplace.
+// Не использовать для ручного удаления из UI.
+deletePLDocument(string $companyId, string $documentId): void
+
+// Создать Document + DocumentOperation из транзакции ДДС (без flush).
+// Транзакцию передаёт вызывающий Action Cash (Finance не читает репозитории Cash).
+// Бросает DomainException, если tx другой компании или не совпадает с командой / IDOR по сущностям
+createDocumentFromCashTransaction(
+    string $companyId,
+    CashTransaction $tx,             // App\Cash\Entity\Transaction\CashTransaction
+    CreateDocumentCommand $command,  // App\Cash\Application\DTO\CreateDocumentCommand
+): string  // ID созданного Document
+
+// Обновить PL-регистр за день документа (вызывать после flush в Action)
+updatePLRegisterForDocument(string $documentId): void
+
+// Сбросить кэш дашборда компании после commit транзакции, в которой вызывался
+// updatePLRegisterForDocument() (сброс внутри транзакции виден раньше новых сумм)
+public function invalidatePLRegisterCache(string $companyId): void
+
+// Предпросмотр ОПиУ без записи: дерево статей компании со значениями по колонкам, как если
+// бы суммы колонок провели документом marketplace_pl. Суммы — в знаке строк документа
+// (после is_negative). Пустой список или повтор ключа колонки — InvalidArgumentException.
+calculatePlPreview(
+    string $companyId,
+    \DateTimeImmutable $from,
+    \DateTimeImmutable $to,
+    array $columns,                 // list<Application\DTO\PlPreviewColumn(key, amountsByCategoryId)>
+    ?string $natureBaseColumn = null, // колонка-итог: знак статьи по ней, остальные — линейные доли
+): PlPreviewResult                  // rows: list<PlPreviewRow(values[columnKey])>, unplaced, warnings
+
+// Дерево ОПиУ по колонкам из сумм в знаке значения отчёта (доход − расход): без перевода по
+// flow, формулы/KPI/вес в родителе — тем же PlReportCalculator. Потребитель — Budget (итоги плана).
+calculatePlTree(
+    string $companyId,
+    \DateTimeImmutable $from,
+    \DateTimeImmutable $to,
+    array $columns,                 // list<PlPreviewColumn(key, amountsByCategoryId)>
+): PlPreviewResult
+
+// Факт ОПиУ по месяцам года из pl_daily_totals одним GROUP BY: 'Y-m' → categoryId → сумма в знаке
+// отчёта (доход − расход), нули отброшены. Проект и ЦФО — точное совпадение (без дочерних проектов:
+// у дочернего своя пара и свой план); includeUnassignedCenter — к ЦФО добавить строки без ЦФО
+// (Budget передаёт true для системного ЦФО «Общий»). Потребитель — Budget (план–факт, помощники).
+getPlFactAmountsByMonth(
+    string $companyId,
+    int $year,
+    ?string $projectDirectionId = null,
+    ?string $responsibilityCenterId = null,
+    bool $includeUnassignedCenter = false,
+): array                            // array<string month, array<string categoryId, string amount>>
+
+// То же для среза мультивыбора: проекты — списки точных id (поддерево разворачивает вызывающий),
+// ЦФО — список; null — без фильтра по измерению, пустой список — пустой результат;
+// includeUnassignedCenter — плюс строки без ЦФО. Потребитель — Budget (страница «План–факт»).
+getPlFactAmountsByMonthForSlice(
+    string $companyId,
+    int $year,
+    ?array $projectDirectionIds,     // list<string>|null
+    ?array $responsibilityCenterIds, // list<string>|null
+    bool $includeUnassignedCenter = false,
+): array                            // array<string month, array<string categoryId, string amount>>
+
+// Есть ли ненулевой факт ОПиУ за год хотя бы в одной ячейке «проект × ЦФО × статья × месяц»
+// (встречные суммы разных пар не гасят друг друга). Потребитель — Budget («Заполнить из факта»).
+hasPlFactInYear(string $companyId, int $year): bool
+
+// Код строке ввода без кода (только persist, flush — у вызывающего). Отчёт ОПиУ берёт суммы по
+// коду: у листа без кода регистр есть, в отчёте — ноль. false — у статьи уже этот код.
+// PLCategoryCodeAssignmentException: статьи нет у компании, не LEAF_INPUT, другой код, код занят.
+assignPlCategoryCode(string $companyId, string $categoryId, string $code): bool
+```
+
+Предпросмотр (`Report\PlPreviewCalculator`) переводит сумму статьи в факт так же, как
+`PLRegisterUpdater` для `marketplace_pl`: суммы статьи складываются со знаком, от итога берётся
+модуль; flow INCOME → `+|S|`, EXPENSE → `−|S|`, без flow → `S`. С `natureBaseColumn` (Marketplace передаёт `total`)
+направление берётся по сумме колонки-итога и применяется ко всем колонкам линейно: факт доли =
+`±знак(S_итога) × S_доли`, доли складываются в итог (доля с обратным итогу знаком не становится
+вторым расходом). Итог статьи 0 или статьи нет в итоге — доли со знаком документа, без модуля.
+Без него каждая колонка считается как отдельный документ. Регистр берёт модуль в корзине
+«день документа × проект», предпросмотр — по колонке за весь период. Дерево считает тот же
+`PlReportCalculator` через `withFacts(InMemoryFactsProvider)` — регистр не читается. Сумма на
+статье, которой нет в компании, которая не `LEAF_INPUT` или без `code`, в отчёт ОПиУ не попадает
+(калькулятор берёт факты только у листьев по коду) и возвращается в `unplaced` с причиной
+`PlPreviewUnplacedReason` (`category_not_found` / `not_leaf_input` / `no_code`); название чужой
+статьи не раскрывается.
+
+Ручное удаление на странице «Документы ОПиУ» является мягким: `Document` получает
+`deleted_at`, `deleted_by` и `delete_reason`, а основные списки, отчёты и JSON-выгрузки
+читают только неудалённые документы. `SoftDeleteDocumentAction` и
+`RestoreDocumentAction` ограничивают поиск активной компанией, сохраняют операции
+документа, пересчитывают связанное распределение транзакции ДДС и регистр ОПиУ за
+день документа. Восстановление связанного с ДДС документа отклоняется, если его сумма
+больше доступного остатка транзакции. Удалённые записи доступны на отдельной вкладке
+`/documents/deleted`; просматривать, редактировать, копировать и экспортировать их как
+активные документы нельзя.
+
+Технический `FinanceFacade::deletePLDocument()` намеренно сохраняет физическую
+семантику: его использует переоткрытие месяца Marketplace для удаления и повторного
+построения производных документов.
+
+## Модуль Ingestion
 
 ### Ingestion: tenant isolation
 
@@ -196,6 +3007,7 @@
 - Deployment does not rewrite rows directly, but the daily Ozon financial-projection reconcile job may automatically reprocess records selected by its health query after deployment. A complete historical repair still requires an explicitly scoped inline replay (`--company-id`, `--from`, `--to`, `--include-done`, `--execute-inline`) for the corresponding Ozon or WB command; running it outside an isolated local/test environment is a separate Production Gate.
 - WB finance deductions preserve the provider reason in `sourceData`. `deduction > 0` maps to `ADJUSTMENT/OUT`, `deduction < 0` to `ADJUSTMENT/IN`; known voluntary goods compensation and warehouse disposal reasons also receive stable category code, label, and group metadata.
 - `OzonSellerReportConnector` is the first production source connector. It supports `ozon_seller_daily_report` (`/v3/finance/transaction/list`) and `ozon_seller_realization` (`/v2/finance/realization`) through the Ingestion Ozon adapter. Legacy Marketplace Ozon jobs remain enabled until a later shadow/switch task.
+
 ### Ingestion: orders
 
 - Заказы живут в `Ingestion` как `IngestOrder` / `IngestOrderItem` / `IngestOrderStatusEvent`. `Marketplace\Entity\MarketplaceOrder` не затрагивается: у него своя роль и своя запись.
@@ -315,704 +3127,562 @@
 - `ShopSelector` persists the selected shop in `localStorage` key `ingestion.selected_shop`; reconciliation requires a concrete shop and does not call its API until one is selected.
 - Coverage is also used as the current shop-options source because the backend verification API exposes shop options only through the coverage response.
 
-### Finance: Ingestion P&L projection is disabled
+### `OzonAccrualTypesAdminFacadeInterface` (`src/Ingestion/Facade/OzonAccrualTypesAdminFacade.php`)
 
-- Ingestion canonical transactions are not projected into `PLDailyTotal`, `PLMonthlySnapshot`, `Document`, or `DocumentOperation`.
-- The dirty-period table, rebuild actions, batch command, and `PnlFacade` integration have been removed. Finance/Marketplace legacy writers remain responsible for P&L aggregates.
-- Запрет закреплён машинно: правило PHPat `ModuleBoundaryRules::test_ingestion_does_not_create_pnl_operations()` запрещает любую зависимость `App\Ingestion` от `App\Finance`. Один запрет на весь namespace закрывает и прямой путь, и обращение через фасад. Исполняется в составе `make site-stan`.
-- Надгробия удалены: `MarkPnlPeriodDirtyMessage`, `RebuildPnlPeriodMessage`, их обработчики и транспорт `pnl_rebuild` больше не существуют. Очередь была пуста на PROD; ни один воркер транспорт не слушал.
-- Из `IngestionFacade` убран `getTransactions()` — он добавлялся для отменённого этапа ОПиУ и вызывающих не имел; вместе с ним удалён `FinancialTransactionView`. `countOpenIssues()` оставлен: спецификация определяет его как admin-контракт, к ОПиУ он отношения не имеет.
+Админский контракт справочника типов начислений Ozon; потребитель —
+`Admin\Controller\IngestionExternalCategoriesController` (`ROLE_ADMIN`). Решения
+глобальные — действуют для всех компаний; актор обязателен.
 
-### Finance: перенос дерева категорий ОПиУ между компаниями
+```php
+// Очередь «Новые типы Ozon»: типы справочника с начислениями known = false и
+// предложение (код, название, группа и её источник: отчёт Ozon / правило / нет).
+typeQueue(int $limit = 100): list<App\Ingestion\Application\DTO\OzonAccrualTypeQueueItem>
+// Спорные группы: отчёт кабинета подтвердил другую группу, чем действующая.
+groupDisputes(): list<App\Ingestion\Application\DTO\OzonAccrualTypeDisputeView>
+// Закрытый список групп Ozon для форм.
+ozonGroups(): list<App\Ingestion\Application\DTO\CategoryGroupView>
+// Маппинг по умолчанию неразобранным внешним категориям типа: код из справочника,
+// название и группа админа, known = true, тип транзакции = текущий тип строк.
+confirmType(int $typeId, string $groupCode, string $label, string $actorUserId): int
+// Принять группу из спорного отчёта или оставить действующую.
+resolveGroupDispute(int $typeId, string $expectedGroupCode, string $expectedDisputedGroupCode, bool $accept, string $actorUserId): void
+// Импорт xlsx «Детализация начислений» (файл не сохраняется).
+importDetailsReport(string $companyId, string $path, bool $dryRun, string $actorUserId): App\Ingestion\Application\DTO\OzonAccrualDetailsImportResult
+```
 
-- `ImportPLCategoryTreeAction` принимает источник как `list<App\Finance\Application\DTO\PLCategoryTreeNode>` в DFS pre-order, а не компанию: одно и то же дерево приходит либо из другой компании аккаунта, либо из файла, выгруженного в чужом аккаунте. Матчинг узла — по `code`, при его отсутствии по `(parent, name)`; узлы целевой компании, отсутствующие в источнике, не удаляются и не изменяются. Второго дерева импорт не строит (все режимы): если у компании есть статьи и импорт создаёт корневую статью, источник должен опознать своими корневыми узлами (по коду или `(parent, name)`) не меньше половины корневых статей компании и хотя бы одну — корень компании, совпавший со вложенным узлом, остаётся корнем и опознанным не считается — иначе `Finance\Exception\PLTreeWouldDuplicateException` (наследник `\DomainException`: экран показывает отказ, команда — exit 1). В режиме шаблона (`onlyCreate`) новая статья, похожая по названию на неопознанную статью компании (`Finance\Application\Service\PLCategoryNameSimilarity`: одинаковые после нормализации регистра, «ё», знаков и пробелов либо одно совпадает с началом другого до разделителя `/ ( , : ; |` или тире с пробелами, не короче 6 символов; продолжение словами — другая статья) не создаётся вместе со своими новыми потомками; одна статья компании гасит не больше одного узла, точные совпадения — в приоритете. Результат — `ImportPLCategoryTreeResult::$similar` и `$skippedWithSimilar` (потомки), там же `companyRoots` и `recognizedRoots`. Правило «потомков суммирует только подытог без формулы» — `PLCategoryType::sumsChildren()`.
-- «Сопоставить с шаблоном» (`/pl-categories/import/template-mapping`, `PLTemplateMappingController` — GET, `PLTemplateMappingSaveController` — POST, `FINANCE_WRITE`): статьи шаблона профиля компании, которых у неё нет по коду (`PLTemplateMappingBuilder`), с выбором своей статьи без кода того же типа и подсказкой по похожему названию. `BindPLCategoriesToTemplateAction(companyId, [code => categoryId])` присваивает коды одной транзакцией; сопоставляется статья того же типа и уровня (корень — с корнем шаблона), группе шаблона, суммирующей потомков, — только суммирующая статья; любое нарушение (код не из шаблона или занят, статья чужая, с кодом, другого типа или уровня, выбрана дважды) — `PLTemplateBindingException`, ничего не записано. Статьи перечитываются под блокировкой строки (в порядке id) внутри транзакции и проверяются заново целиком: одновременное сохранение или правка статьи не проходят мимо проверок. После сопоставления «Базовый шаблон ОПиУ» дополняет дерево компании вместо второго дерева.
-- `PLCategoryTreeExporter` — единственное место сериализации формата обмена (`fromEntities()`, `toFilePayload()`), `PLCategoryTreeFileReader::read()` — единственное место разбора и валидации файла. Набор полей в обоих обязан совпадать с `ImportPLCategoryTreeAction::applyFields()`; расхождение означает тихую потерю настройки строки P&L при переносе.
-- Формат файла v1 (`PLCategoryTreeExporter::FORMAT_VERSION`): `{version, exportedAt, company, categories[]}`, категория — `{name, code, type, format, flow, expenseType, weightInParent, isVisible, formula, calcOrder, sortOrder, children[]}`. `id` и `level` не пишутся и не читаются: идентификаторы чужого аккаунта в целевой компании смысла не имеют, уровень выводится из вложенности. Читатель игнорирует неизвестные ключи и дополнительно принимает голый массив категорий — формат прежней выгрузки без конверта. Категория обязана нести весь набор полей: импорт перезаписывает поля целиком, поэтому отсутствующее поле означало бы тихую замену настройки строки P&L значением по умолчанию (`flow` INCOME → NONE, вес −0.5000 → 1.0000) под видом обычного «обновить». `children` необязателен.
-- Импорт всегда идёт в активную компанию; из файла не читается ни идентификатор компании, ни идентификаторы категорий. Ограничения читателя: 1 МБ, 1000 узлов, 5 уровней, уникальность `code` внутри файла (иначе нарушается `uniq_plcat_company_code` уже в середине транзакции).
-- Удаление статьи ОПиУ (`DeletePLCategoryAction`): `pl_daily_totals` статьи переносятся в «Без категории»; удаление отклоняется (`Finance\Exception\PLCategoryInUseException`), если `Finance\Infrastructure\Query\PLCategoryUsageQuery` находит вложенные статьи, операции документов (в т. ч. удалённых), статьи ДДС, кредиты (проценты/комиссия) или правила разнесения продаж маркетплейсов; FK-отказ в гонке — то же исключение. Экран показывает причину заранее в диалоге `partials/_confirm_modal` (режим `data-confirm-blocked`, `pl_category/_delete_trigger.html.twig`) со ссылкой-выходом на каждую причину (`data-confirm-links`): документы и удалённые документы со статьёй (`/documents/deleted?category=`), связанные статьи ДДС и кредиты поимённо (`PLCategoryUsage::$cashflowCategoryRefs`, `$loanRefs`; больше трёх — список), правила продаж маркетплейсов, из карточки — список статей.
-- Режимы импорта из файла и из компании: по умолчанию «только добавить» (`ImportPLCategoryTreeCommand::$updateExisting = false`) — совпавшие статьи не меняются и служат родителями новым; перезапись совпавших — только по отметке «Также обновить существующие статьи» в предпросмотре. Предпросмотр считает оба режима; у обновляемой строки `ImportPLCategoryTreeRow::$changes` — список `ImportPLCategoryTreeFieldChange` (поле, было, станет, `affectsReport` — родитель, код, тип, движение, вес, формула, порядок расчёта). Применение передаёт `expectedFingerprint` выбранного режима (`ImportPLCategoryTreeResult::$fingerprint` — хеш всего, что импорт запишет: поля источника, место в дереве и текущие значения обновляемых полей); другой план к моменту применения — `Finance\Exception\PLImportPreviewOutdatedException` (наследник `\DomainException`), ничего не меняется. Шаблон и статьи маркетплейса — режим `onlyCreate`, без отпечатка.
-- Переменные формул — `Finance\Report\PlFormulaVariables`: `VAT_RATE` (ставка НДС по `VatMode::ratePercentOn()`) и `TAX_RATE` (`CompanyTaxProfileDTO::$taxRatePercent`), обе в процентах, из налогового профиля на последний день периода отчёта (`PlReportPeriod::$to`; профиль меняется с 1-го числа, для месяца точно). Если ставки в месяцах периода различаются (квартал, год, «Итого» через смену профиля), денежные статьи (`PLValueFormat::MONEY`), чья формула читает переменную напрямую или через неденежные статьи (`TAX_PCT = TAX_RATE`), считаются помесячно и складываются — итог равен сумме месячных колонок, зависящие от них статьи берут сложенное значение; проценты и коэффициенты остаются по ставке конца периода (`PlReportCalculator::sumByMonthsIfRateChanges()`). Расчёт на заранее посчитанных фактах (`withFacts()`: предпросмотр ОПиУ по тегам и проектам, бюджет) по месяцам не раскладывается — сумма колонки от периода не зависит; там переменная берётся по ставке конца переданного периода. Пример: `REV_TOTAL * TAX_RATE / 100`. Профиль читается, только если переменная есть в формуле; незаданная ставка (нет профиля, пустая ставка налога, калькулятор собран без `PlFormulaVariables`) — 0 и предупреждение в `PlReportResult::$warnings`. Имена зарезервированы: переменная выигрывает у статьи с тем же кодом, форма статьи такой код отклоняет, импорт дерева не считает их неизвестными кодами; в форме статьи — вкладка «Налоги» палитры переменных.
-- Формулы переносятся как есть. `ImportPLCategoryTreeResult::$unresolvedFormulaCodes` — предупреждение о токенах формул, которых не будет в целевой компании после импорта; это эвристика на токенах, парсера формул в проекте нет.
-- Базовый шаблон дерева — по профилю бизнеса компании: реестр `finance.pl_templates` (`config/services.yaml`), файлы `config/finance/pl_templates/<profile>.json` (формат v1 + `profile`, `templateVersion`; `DefaultPLCategoryTreeProvider::nodes(BusinessProfile)`): коды статей совпадают с `pl_code` шаблонов маппинга маркетплейсов, согласие держит `DefaultPLCategoryTreeProviderTest`. Применяется экраном импорта («Базовый шаблон ОПиУ») или `app:finance:pl-tree:apply-default <companyId> [--execute]` (печатает `create`/`similar`/`skip` и итог `create N, keep existing M, similar S; company roots recognized K of R`) в режиме `ImportPLCategoryTreeCommand::$onlyCreate`: совпавшие по коду категории не меняются и служат родителями новым; если в шаблоне статья — подытог без формулы (сумма потомков), а у компании совпавшая по коду статья так не считается (строка ввода, KPI, подытог с формулой — `PlReportCalculator` потомков не суммирует), импорт отказывает: новые статьи под ней выпали бы из итогов.
-- Происхождение дерева — `Finance\Entity\PLTemplateApplication` (`pl_template_applications`): каждое применение стартового шаблона, создавшее статьи (профиль, `templateVersion`, сколько создано, источник `onboarding|screen|command`). Единый путь — `ApplyDefaultPLTemplateAction(companyId, dryRun, source, ?profile)`: импорт в режиме `onlyCreate` и запись одной транзакцией; экран, команда и `EnsureDefaultPLTreeAction` вызывают его. Происхождение — последняя запись (`PLTemplateApplicationRepository::findLatestByCompanyId()`); шаблон другого профиля к непустому дереву с происхождением не применяется (`PLTemplateProfileMismatchException`), проверка повторяется под `pg_advisory_xact_lock` по компании; пустое дерево собирается любым шаблоном. У компаний без записи (созданы до учёта) проверки нет. Экран импорта показывает происхождение.
-- Статьи маркетплейса в «Базовом» дереве — `ExtendPLTreeWithMarketplaceAction(companyId, dryRun)`: шаблон `config/finance/pl_templates/universal_marketplace_extension.json` (параметр `finance.pl_marketplace_extension`, `DefaultPLCategoryTreeProvider::marketplaceExtension()`) — полное дерево «Базового» со вставленными статьями маркетплейсного шаблона (те же коды и места; все коды шаблонов маппинга затрат и продаж — `TemplateRegistryTest`) и формулами `REV_TOTAL = REV_SALES_TOTAL + REV_NOT_SPP_TOTAL`, `EBITDA = GROSS_PROFIT + PROMO_TOTAL + OPEX_WH_TOTAL + PRODUCT_INFRA_TOTAL + OVERHEAD_TOTAL` («Выручка с СПП» — справочно, вне итогов). Только компания `UNIVERSAL` с деревом «Базового» (`GROSS_PROFIT`, `REV_SALES_TOTAL`); статьи — импортом `onlyCreate`, формула заменяется, только если она всё ещё шаблонная (иначе `PLTreeExtensionException`), под той же блокировкой по компании и условной записью; уже существующие статьи маркетплейса и итоги должны стоять на местах шаблона и быть его типа, статьи ввода шаблона — с его направлением; похожая своя статья отклоняет дополнение; итоги на пути к `NET_PROFIT` должны считаться по шаблону (шаблонные формулы KPI, группы без формул). Перед фиксацией — сверка расчётом (`PLContributionVerifier`: тот же `PlReportCalculator`, по прогону на статью): вклад каждой статьи ввода шаблона в `REV_TOTAL`, `GROSS_PROFIT`, `EBITDA` и `NET_PROFIT` — как по самому шаблону (там итоги — суммы), иначе откат; запись происхождения `UNIVERSAL` / `mp_extension`. Экран импорта — карточка «Статьи маркетплейса» (`?source=marketplace`, применение — `PLMarketplaceExtensionController`, `FINANCE_WRITE`). `FinanceFacade::needsMarketplacePlExtension(companyId)` — подсказка на `/marketplace/connections` у компании «Базовый» с подключением.
-- Новая компания получает базовый шаблон автоматически: `Finance\EventListener\ApplyDefaultPLTreeOnCompanyCreated` на `CompanyCreatedEvent` вызывает `EnsureDefaultPLTreeAction(companyId, profile: из события)` — шаблон профиля применяется тем же импортом в режиме `onlyCreate`, только если у компании нет ни одной статьи ОПиУ (`PLCategoryRepository::existsByCompanyId()`); настроенное дерево не дополняется. Ошибка шаблона или импорта откатывает создание компании. Импорт в компанию без статей не ищет совпадения по каждому узлу — искать нечего.
+### `OzonAccrualCategoryFacade` (`src/Ingestion/Facade/OzonAccrualCategoryFacade.php`)
 
-### Finance: уровень строки отчёта ОПиУ
+> Marketplace этим фасадом больше не пользуется: с 11.09.2026 услуги by-day
+> разбирает `OzonAccrualServiceCategoryResolver` по каталогу
+> `Marketplace\Ozon\Domain\OzonCostCategory` — тому же, на котором построен маппинг
+> затрат к категориям ОПиУ. Словари расходились, и затрата заводилась, но до
+> отчёта не доходила. Фасад остаётся контрактом Ingestion для его собственных нужд.
 
-- `PlComputedRow::$level` — глубина строки в обходе дерева `PlReportCalculator` (корень = 1), а не сохранённый `PLCategory.level`. Это значение уходит в веб-отчёт, его сворачивание, XLSX, JSON предпросмотра и публичный JSON. Строка считается группой, если следующая строка глубже, поэтому устаревший `level` в БД не должен превращать лист в группу.
-- `PLCategory.level` — денормализованная глубина: `setParent()` пересчитывает её каскадом по потомкам. Предел 5 уровней проверяют вызывающие (форма «Создать»/«Изменить» предлагает только подходящих родителей, импорт проверяет итоговое дерево).
+```php
+// Разобрать услугу Ozon из /v1/finance/accrual/by-day в категорию затрат.
+// Read-only, без зависимостей: каталог категорий статический.
+// Разрешает ТОЛЬКО по имени из справочника /v1/finance/accrual/types;
+// номер type_id статью не выбирает (в каталоге `OzonAccrualCategory` карты
+// type_id нет), алиасы сверены с `description` справочника Ozon.
+// Неразобранная услуга возвращается с known = false и группой
+// «Требует классификации» — видимая очередь на ручной разбор, не NULL и не «прочее».
+resolveByServiceType(?string $typeId, ?string $typeName): App\Ingestion\Application\DTO\OzonAccrualCategoryView
+```
 
-### Finance: выгрузка операций ОПиУ в JSON
+### `IngestionFacade` (`src/Ingestion/Facade/IngestionFacade.php`)
 
-- `App\Finance\Infrastructure\Export\PlOperationJsonExporter::export(companyId, companyName, exportedAt)` — единственное место сборки плоской выгрузки операций ОПиУ. Строка результата = одна `DocumentOperation` с продублированными полями своего документа; конверт `{exported_at, company, count, operations[]}`.
-- Маршрут `document_operations_export_json` (`GET /documents/operations/export.json`, `PlOperationJsonExportController`) — кнопка «Выгрузить JSON» в шапке страницы «Документы ОПиУ». Путь намеренно из двух сегментов: `/documents/export.json` перехватил бы `document_show` (`/documents/{id}`).
-- Выгрузка отдаёт все операции активной компании: фильтры страницы `document_index` (поиск, период, направление, проект, ЦФО и др.) к ней не применяются — кнопка выгружает всё. Изоляция компании — `WHERE d.company_id` плюс `company_id = d.company_id` в каждом JOIN справочника: FK на `pl_categories`, `"counterparty"` и `project_directions` компанию не несут, поэтому строка с чужой ссылкой отдаёт `NULL` вместо чужого названия. Закреплено тестами `testExcludesOtherCompanyOperations` и `testDoesNotLeakForeignCompanyReferenceNames`.
-- `amount` остаётся строкой (`NUMERIC(15,2)`); `project` — значение операции с фоллбэком на документ, как его показывает экран; `counterparty` — контрагент документа (у операции он всегда тот же, см. «Один документ ОПиУ — один контрагент»).
+```php
+// Verification UI/API read models. Другого контракта у фасада нет: канонические
+// транзакции наружу не отдаются — Ingestion не питает ими ОПиУ.
+// @return array{cells: list<CoverageCellView>, shops: list<ShopOptionView>}
+getCoverage(string $companyId, ?string $shopRef, DateTimeImmutable $from, DateTimeImmutable $to): array
 
-### Finance: справочники документа ОПиУ — только своей компании
+// @return array{summary: ReconciliationSummaryView, byType: list<ReconciliationByTypeView>}
+getReconciliation(string $companyId, ?string $shopRef, int $year, int $month): array
 
-- `Document` и `DocumentOperation` держат инвариант: контрагент, проект, основание ДДС (`CashTransaction`) и статья ОПиУ — компании документа. Сеттеры, `Document::addOperation()` (операцию форма и импорт заполняют до привязки), `DocumentOperation::setDocument()` (синхронизирует обе стороны связи — операция попадает в коллекцию документа) и `Document::setCompany()` (с откатом) бросают `App\Finance\Exception\DocumentForeignReferenceException` (`getReference()`, `getReferenceId()`); `null` разрешён. Сравнение — по id компании. Гидрация из БД сеттеры не вызывает.
-- FK компанию не несут, поэтому без инварианта чужое название показали бы `show`, `edit`, `copy`, JSON документа и «Удалённые», а регистр ОПиУ разнёс бы сумму по чужой статье. Списки вкладок дополнительно присоединяют справочники только своей компании — на случай строк, записанных в обход сущности.
-- ЦФО (`responsibilityCenterId`) — строковый id без связи, сущность его не проверяет; путь записи — форма (активные ЦФО компании) и `FinanceDocumentResponsibilityCenterNormalizer`.
-- `CashTransactionController::createPnlDocument` ловит исключение: `logger->error` с `companyId` и flash вместо 500 (испорченная статья ДДС или справочник операции ДДС).
+// @return array{items: list<IssueListItemView>, meta: PaginationMeta}
+listIssues(string $companyId, ?string $shopRef, ?int $year, ?int $month, int $page, int $limit): array
 
-### Finance: один документ ОПиУ — один контрагент
+// Строки загруженных отчётов Ozon Performance «Оплата за заказ» (`…:orders:…`, ресурс
+// ozon_performance_search_promo_statistics) за дни [from, to]: по одной на (заказ, SKU, день), из
+// последней версии; день, SKU заказанного и продвигаемого товара, расход. Только чтение. Читает
+// MarketplaceAds (SyncOzonSearchPromoSpendAction) и сводная команда search-promo-orders-summary.
+// $allSku — отчёт «все товары» (ALL_SKU_PROMO, `…:all-sku-orders:…`) вместо «выбранных» (SEARCH_PROMO).
+getOzonSearchPromoOrders(string $companyId, DateTimeImmutable $from, DateTimeImmutable $to, bool $allSku = false): OzonSearchPromoOrders
 
-- Источник правды — `documents.counterparty_id`. `document_operations.counterparty_id` — копия, которую ведёт только агрегат: `DocumentOperation::inheritCounterparty()` (`@internal`) читает значение своего документа; его вызывают `DocumentOperation::setDocument()` (а значит и `Document::addOperation()`) и `Document::setCounterparty()` — для всех операций. Публичного сеттера контрагента у операции нет, поэтому операцию с контрагентом, отличным от шапки, через сущность не построить.
-- Формы: поле `counterparty` — только у `DocumentType` (шапка). `DocumentOperationType` поля не имеет; ключ `counterparty` в POST строки (страница, открытая до выкладки) отбрасывается в `PRE_SUBMIT`.
-- Команды: контрагент — только `CreatePLDocumentCommand::$counterpartyId`; у `CreatePLDocumentOperationCommand` его нет. Пути из ДДС (`FinanceFacade::createDocumentFromCashTransaction`, `CashTransactionToDocumentService`), копия документа и займы задают контрагента только шапке.
-- Исторические расхождения выровнены миграцией `Version20261029120000` (бэкап — `document_counterparty_repair_backup`). Чтения `op.counterparty ?? document.counterparty` в списках, журнале, `show` и RawPl-отчёте дают то же значение.
+// @return array{byMonth: list<FinancialSummaryMonthView>, byCategory: list<FinancialSummaryCategoryView>, marketplaceCategories: list<FinancialSummaryMarketplaceCategoryView>}
+getFinancialSummary(string $companyId, ?string $shopRef, int $yearFrom, int $monthFrom, int $yearTo, int $monthTo): array
+```
 
-### Finance: сверка регистра ОПиУ с документами
+### `MarketplaceListingFacade` (`src/Ingestion/Facade/MarketplaceListingFacade.php`)
 
-- `app:finance:verify-pl-register [--company=UUID] [--from=Y-m-d] [--to=Y-m-d]` (`VerifyPlRegisterCommand`) ничего не пишет: окно компании пересчитывается в памяти `PLRegisterUpdater::calculateRows()` — тот же отбор документов (активные, неудалённые) и та же агрегация, что у `recalcRange()`, — и сравнивается с `PLDailyTotalRepository::findRowsForRange()` по ключу частичных unique-индексов (день, статья, проект, ЦФО). Обход — компании из `PLRegisterCompanyRangesQuery` (есть активные документы или строки регистра), окно — по календарным месяцам; месяц читается одним снимком (`REPEATABLE READ`, откат, прежний уровень изоляции восстанавливается), после месяца `clear()`. Расхождение со статьёй — exit 1 и один агрегированный `error` «PL register differs from documents» (счётчики, ID компаний); cron 07:44.
-- Строка — `Application\DTO\PLRegisterRow`, суммы — decimal-строки с двумя знаками, как их пишет пересчёт; сравнение — `bccomp`.
-- Exit code ≠ 0 — есть строки «нет в регистре», «лишние со статьёй» или «расходятся суммы». Строка без статьи, которой нет в документах, — след `DeletePLCategoryAction` (суммы удалённой статьи переносятся в «без статьи»): печатается отдельно и сверку не валит.
-- На проде — через `codex-console` (блок команды в `docs/maintenance/codex-console.sh`, аргументы только `--company`/`--from`/`--to` строгого формата).
+```php
+findBySupplierSku(string $companyId, string $marketplace, string $supplierSku): ?string
+findByMarketplaceSku(string $companyId, string $marketplace, string $marketplaceSku): ?string
+findByBarcode(string $companyId, string $marketplace, string $barcode): ?string
+```
 
-### Finance: пересчёт регистра ОПиУ — транзакция и блокировка
+## Модуль Inventory
 
-- `PLRegisterUpdater::updateForDocument()` / `recalcRange()` заменяют окно (DELETE → чтение активных документов → upsert) в `Connection::transactional()` под `PLDailyTotalRepository::acquireRecalculationLock()` — `pg_advisory_xact_lock(hashtext('pl_register'), hashtext(company_id))`. Во внешней транзакции вызывающего DBAL вкладывает её точкой сохранения, блокировка держится до внешнего commit; без внешней транзакции окно всё равно заменяется атомарно. Собственного `flush()` нет: записи регистра — DBAL, UnitOfWork вызывающего сохраняет вызывающий (до вызова — документ читается из БД).
-- Формы `document_new` / `document_copy` выдают ключ повтора — скрытое `document[idempotencyKey]` (UUIDv7, опция формы `idempotency_key`), контроллер читает его до создания сущности и делает ID документа. `CreateManualDocumentAction`: документ компании с этим ID уже есть — возвращается он (сброс кэша повторяется); гонку останавливает PK — проигравший проверяет DBAL-запросом владельца ключа и читает документ свежим EntityManager, ключ чужой компании — исключение.
-- Документ и регистр — один commit: `CreateManualDocumentAction` (создание и копия из формы `document_new` / `document_copy`), `UpdateManualDocumentAction` (правка `document_edit`, прежний и новый день), `SoftDeleteDocumentAction`, `RestoreDocumentAction`, `DeletePLDocumentAction`, `CreatePLDocumentAction` (`FinanceFacade::createPLDocument()`; в транзакции закрытия месяца маркетплейса — точка сохранения) — все `wrapInTransaction`; Cash-пути — см. «Cash: документ ОПиУ из транзакции ДДС». `DocumentController` и `PLCategoryController` (`SavePLCategoryAction`) не пишут сами.
-- Правка, удаление и восстановление документа с основанием ДДС берут строку транзакции под `PESSIMISTIC_WRITE` и `refresh()` — распределённая сумма и проверка остатка считаются по свежей коллекции документов. Правка перечитывает транзакцию, соседние документы и их операции (`refresh()` по одному: перечитанная коллекция иначе гидрирует их из identity map со старыми суммами), но не сам документ — он несёт несохранённые правки формы. Строка документа берётся `FOR UPDATE` после строки транзакции (`DocumentRepository::lockStoredRegisterState()`), и сохранённое состояние, из которого строится регистр (день, статус, тип, проект, ЦФО, операции без учёта порядка: сумма, статья, проект, ЦФО), сверяется с загруженным формой (исходные данные UnitOfWork): параллельная правка того же документа или его удаление — отказ «Документ изменён другим пользователем», форму открывают заново. Проверка в контроллере до Action — для ошибки формы; отказ под блокировкой (остаток изменил параллельный запрос) — flash и повторное открытие формы.
-- Месячный снимок (`PLSnapshotBuilder::rebuildMonthly()`, команды `app:pl:snapshot:rebuild` и `app:finance:recalc-pl-register`) заменяет строки месяца компании (DELETE → upsert) в `Connection::transactional()` без `flush()` под `pg_advisory_xact_lock(hashtext('pl_monthly_snapshot'), hashtext(company:period))` (`PLMonthlySnapshotRepository::acquireRebuildLock()`); строка «без статьи» не множится ни при повторе, ни при параллельной пересборке (NULL в уникальном индексе различны).
-- Порядок блокировок: источник (строка `cash_transaction`) → строка документа → регистр ОПиУ компании. Регистр-блокировку раньше строки транзакции ДДС не берёт никто.
-- Кэш дашборда (`SnapshotCacheInvalidator`): пересчёт сбрасывает версию сам, но во внешней транзакции это раньше её commit — параллельный запрос мог бы закешировать старые суммы под новой версией. Владельцы сценария сбрасывают ещё раз после commit: Finance-экшены — `PLRegisterUpdater::invalidateCacheForCompanyId()`, Cash-экшены — `FinanceFacade::invalidatePLRegisterCache()`.
+### `InventorySnapshotSession` — поля
 
-### Finance: списки «Документы ОПиУ» и «Операции»
+- `id` — UUID;
+- `companyId` — string UUID;
+- `source` — `MarketplaceType`;
+- `status` — `SnapshotSessionStatus`;
+- `triggerType` — `SnapshotTriggerType`;
+- `triggeredBy` — UUID пользователя (для manual-trigger), nullable;
+- `expectedPages` — ожидаемое число страниц, nullable;
+- `receivedPages` — число сохранённых raw-страниц;
+- `errorMessage` — текст ошибки для `partial/failed`;
+- `correlationId` — UUID трассировки;
+- `startedAt` — время старта загрузки;
+- `finishedAt` — фактическое поле `completedAt`;
+- `requestParams` на уровне session в текущей реализации отсутствует; технические параметры (включая `connectionId`) фиксируются в `InventoryRawSnapshot.requestParams`;
+- `createdAt` / `updatedAt`.
 
-- Вкладки раздела: `document_index` (`GET /documents/`, документы), `document_operation_index` (`GET /documents/operations`, `DocumentOperationIndexController`, одна строка — одна `DocumentOperation`), `document_deleted_index`. У роута операций `priority: 10`: у роутов документа `{id}` без требования формата, и `/documents/operations` иначе ушёл бы в `document_show`.
-- Фильтры обеих вкладок — один `DocumentListDTO::fromQuery()` с одними именами параметров (`q`, `dateFrom`, `dateTo`, `direction`, `type`, `status`, `number`, `counterparty`, `projectDirection`, `responsibilityCenter`, `category`, `includeChildren` (статья со вложенными, `PLCategoryRepository::findSubtreeIds()` — только статьи компании), `amountFrom`, `amountTo`, `limit` 20/30/50); мусор в параметре = «фильтр не задан». Ссылки вкладок переносят фильтры друг другу.
-- Вкладка документов (`DocumentRepository::findByCompany()` / `summarizeByCompany()`): условия на операции — `EXISTS`, документ гидрируется со всеми операциями; направление, статья и сумма — условия на одну и ту же операцию.
-- Вкладка операций (`DocumentOperationRepository::paginateForList()` / `summarizeForList()` / `marketplaceBucketSums()` / `countByDocuments()`): компания — через join документа (`IDENTITY(d.company)`), удалённые документы не входят; проект, ЦФО и контрагент — значения операции, иначе документа (как в `PLRegisterUpdater`); направление — природа операции (flow статьи, у `NONE` — знак суммы). Fetch-join только связей «к одному»: `d.operations` не присоединяется.
-- Справочники обеих вкладок (статья, контрагент, проект, основание ДДС) присоединяются с условием `IDENTITY(x.company) = :companyId`: FK компанию не несут, испорченная ссылка на справочник чужой компании гидрируется пустой — чужое название не показывается, не ищется и не входит в итог (как в JSON-выгрузке; тест `testForeignReferenceNamesDoNotLeakOnEitherTab`).
-- Деньги строк и итога — правила регистра ОПиУ: `DocumentPlContribution::forDocument()` (строка документа) и `::forOperation()` (строка операции). Обычный документ — модуль операции; `marketplace_pl` — значение для отчёта: в доход `amount`, в расход `−amount` (`DocumentPlContribution::contribution()`), итог статьи бывает отрицательным; сумма строк равна итогу. Итог — `DocumentListTotalsDTO::fromAggregates()` по валютам (основание ДДС без пересчёта, иначе RUB).
+Семантика:
+- одна session = одна raw-загрузка;
+- только `completed` session становится входом для async-normalization;
+- `partial` / `failed` автоматически не нормализуются.
 
-### Finance: переход из отчёта ДДС в «Транзакции ДДС»
+### `InventoryRawSnapshot` — поля
 
-- Ненулевая сумма статьи в отчёте ДДС (`report_cashflow_index`, макрос `render_category`) — ссылка на `cash_transaction_index` с фильтрами ячейки: `categoryId`, `includeChildren=1` (только у статьи с вложенными), `dateFrom`/`dateTo` — границы колонки, обрезанные периодом отчёта, `currency` — валюта таблицы. JS отчёта (`assets/pages/cashflow_report.js`) открывает ссылку двойным кликом по ячейке, одиночный клик мышью гасит; клавиатура, касание, Ctrl/Cmd и средняя кнопка — как у обычной ссылки.
-- База ссылки — `drilldown` в payload `CashflowReportBuilder::build()`: `projectIds` (уже раскрытые дочерние направления) и `centerIds` (в том числе legacy `responsibilityCenterId`), только когда фильтр отчёта активен; `null` в режиме сверки с дашбордом — там отчёт исключает переводы и технические статьи, список так не фильтрует, и ссылок нет. Сальдо ссылок не имеет.
-- Фильтры списка (`CashTransactionFilters`, общие для экрана и экспорта): `includeChildren=1` — `categoryId` вместе с поддеревом статьи своей компании (`CashTransactionRepository::categoryWithDescendantIds()`); `projectIds`/`centerIds` — UUID через запятую, `IN` по `t.projectDirection`/`t.responsibilityCenterId`; невалидный UUID — flash и redirect. Списки строкой, а не `[]`: контракт фильтров — `array<string, string|null>`.
-- Список показывает полную сумму операции: у операции с разбивкой по нескольким статьям строка больше доли в ячейке, набор операций при этом совпадает.
+- `id`;
+- `companyId`;
+- `snapshotSessionId`;
+- `source`;
+- `sourceEndpoint`;
+- `requestParams`;
+- `responseStatus`;
+- `responseBody`;
+- `fetchedAt`;
+- `fetchDurationMs`;
+- `correlationId`;
+- `pageNumber`;
+- `isProcessed`;
+- `processedAt`;
+- `processingError`;
+- `createdAt`.
 
-### Finance: responsibility-center fact-schema expansion
+Семантика:
+- хранит raw-страницу ответа Ozon;
+- raw JSON используется для диагностики и повторной нормализации;
+- raw-слой не используется напрямую UI-отчётом остатков.
 
-- Stage 7.5 adds nullable scalar `responsibility_center_id` UUID columns to `cash_transaction`, `documents`, `document_operations`, and `pl_daily_totals`. Each column has a restrictive FK to Company-owned `financial_responsibility_centers`.
-- Stage 7.6.2 connects `CashTransactionService` and `CashFacade` to `CashTransactionResponsibilityCenterResolver`. New core Cash/facade-created transactions with empty project/ЦФО receive the company `PROJECT_GENERAL × CFO_GENERAL` pair; explicit pairs are accepted only when active and allowed. The existing manual Cash form exposes the scalar ЦФО choice so its existing project field can submit a complete pair. Duplicate facade branches return before pair resolution and never rewrite existing classification.
-- Stage 7.6.4 keeps file, 1C client-bank, and bank-provider imports on their direct `CashTransaction` writer paths to preserve existing duplicate, overwrite, preview, batching, logging, cursor, and balance behavior. Each import resolves the company system pair once and applies it only to newly persisted transactions. Existing 1C overwrite rows keep their stored Project×ЦФО. Dynamic project→ЦФО filtering, Finance Entity mappings, and P&L writes remain deferred to later approved units.
-- Stage 7.7.1 maps the already deployed nullable scalar `responsibility_center_id` columns on `Document`, `DocumentOperation`, and `PLDailyTotal`. `FinanceResponsibilityCenterPairValidator` reuses the Company responsibility-center facade to validate only complete Project × ЦФО pairs; `NULL` ЦФО remains valid for legacy facts. No Finance writer or P&L aggregation key is switched in 7.7.1.
-- Stage 7.7.2 propagates Cash transaction ЦФО into newly created Finance `Document` and `DocumentOperation` rows. Manual Finance document forms expose a scalar ЦФО choice and validate Project × ЦФО server-side; operation-level pair overrides document-level pair, while missing operation project/ЦФО inherits from the document. New manual rows with an empty pair default to company `PROJECT_GENERAL × CFO_GENERAL`; unchanged historical incomplete or archived current pairs remain saveable. Marketplace `createPLDocument()` callers still pass `NULL` ЦФО unless a later contract stage explicitly supplies it.
-- Stage 7.7.3 switches new document-driven `pl_daily_totals` writes to the `Project × ЦФО` aggregation key. `PLRegisterUpdater` groups by operation ЦФО, falls back to document ЦФО, and keeps `NULL` as the legacy unallocated bucket. The storage contract uses two partial unique expression indexes: categorized rows key by `company_id × pl_category_id × date × project_direction_id × COALESCE(responsibility_center_id, zero-uuid)`, while uncategorized rows key by `company_id × date × project_direction_id × COALESCE(responsibility_center_id, zero-uuid) WHERE pl_category_id IS NULL`. `pl_category_id` still uses default PostgreSQL nullable semantics; no `NULLS NOT DISTINCT` is used. Category deletion merges affected daily totals into the uncategorized bucket before removing the category so the partial unique index is not violated. Reports without a ЦФО dimension continue to read summed totals.
-- Stage 7.7.4 adds the read-side `responsibilityCenterId` filter to P&L preview, preview JSON, and public P&L JSON endpoints. `PlReportCalculator`, grid builder, project comparison builder, and `PLDailyTotalFactsProvider` pass the optional ЦФО filter through to `pl_daily_totals`; invalid or foreign ЦФО ids are ignored at controller boundaries. Project comparison can now show project columns scoped to one selected ЦФО. Raw P&L debug output displays Project and ЦФО for document operations and daily totals. No historical rebuild or data backfill is performed.
-- The P&L Preview UI/JSON additionally accepts `quarter`, `projectDirectionIds[]`, and `responsibilityCenterIds[]`. The legacy `dimensionFiltersPresent` marker applies to both lists; the filter card uses `projectFiltersPresent` and `responsibilityCenterFiltersPresent` so an empty selection is tracked independently for each dimension. Lists are validated against the active company; selected project subtrees are deduplicated before facts are summed, and the project comparison total is calculated from their union. `null` remains the unfiltered/all state (including legacy unallocated ЦФО facts), while an explicit empty list returns no matching facts. Submitting every active choice is normalized to `null`, so the visible «all selected» state remains identical to the default periods report and retains unallocated facts. When a tracked dimension has no active choices, a list omitted under its marker is an explicit empty selection and returns no facts; the UI omits a dimension marker when an empty catalogue is in its default unfiltered state. In the projects layout any plural request switches `Итого` to the deduplicated union of selected project columns. Legacy singular Preview parameters remain compatible. Public P&L endpoints keep their existing `day|week|month` and singular-filter contracts.
-- Stage 7.8.1 adds the same optional read-only ЦФО filter to the existing ДДС cashflow report and public cashflow JSON/CSV endpoints. `CashflowReportRequestMapper` resolves active company-owned `responsibilityCenterId` values through `FinancialResponsibilityCenterFacade`; invalid, archived, or foreign ids are ignored. `CashflowReportBuilder` filters transaction category totals by `CashTransaction::responsibilityCenterId` when selected, while account opening/closing balances remain company-wide because account balances are not stored by ЦФО. The default unfiltered report remains unchanged and includes legacy `NULL` rows.
-- Stage 7.8.2 adds an additive read-side Project × ЦФО matrix to the existing ДДС cashflow report and JSON payload. `CashflowReportBuilder` groups the selected transaction row set by project, responsibility center, currency, and existing period buckets; inflows stay positive and outflows negative. The UI renders the same matrix in both directions (`ЦФО → проекты` and `Проект → ЦФО`). Legacy `NULL` ЦФО rows appear as `Не задано`; missing projects appear as `Без проекта`. Account balances remain company-wide and no historical recalculation is performed.
-- The cashflow UI, protected JSON export, and public JSON/CSV endpoints additionally accept `projectDirectionIds[]` and `responsibilityCenterIds[]`, with independent `projectFiltersPresent` and `responsibilityCenterFiltersPresent` markers for explicit empty selections. Both lists are validated against the active company and combine with AND; selected project subtrees are deduplicated before filtering transactions. `null` remains the unfiltered/all state and includes legacy unallocated transactions, while an explicit empty list returns no movements. A partial project or responsibility-center selection excludes the corresponding legacy `NULL` movements (`Без проекта` / `Не задано`). A marker submitted for an empty catalogue is also an explicit empty selection; the Stage 2 UI must omit that marker for an empty default catalogue. Selecting every available choice normalizes to `null`. A plural responsibility-center marker or list takes precedence over a simultaneous singular `responsibilityCenterId`; the legacy response field contains the selected id only when exactly one plural center remains. Existing `from`, `to`, `group`, and singular `responsibilityCenterId` requests remain compatible; account opening/closing balances remain company-wide.
-- The protected cashflow UI and JSON export support the opt-in reconciliation scope `reconcile=dashboard&activity=<operating|financing|investing|all>&currency=<FiatCurrency>`. It uses the dashboard period and gross split aggregator rules: one currency, no transfers, no deleted movements, no technical categories, and no unallocated category for a specific activity. Project/ЦФО filters are ignored in this scope. Account opening/closing balances keep the existing company-wide report semantics: archived accounts and all categorized movements in the selected currency, including transfers and technical categories, remain included, so balances may differ from both the filtered movement rows and the active-account dashboard balance. Public cashflow JSON/CSV ignore all three reconciliation parameters and keep their existing contract.
-- The expand migration performs no fact backfill, classification inference, or P&L rebuild. Existing rows remain `NULL` and later UI/report stages interpret that state as `Не распределено`.
-- Stage 7.5 originally left `pl_daily_totals` uniqueness unchanged; Stage 7.7.3 is the reviewed switch point. Stage 7.11 removed the temporary runtime old-schema detection after production migration acceptance, so the runtime writer now requires the Project × ЦФО indexes. `old code / new schema` is not a supported rollback mode after the switch migration because the old writer targets the removed project-only unique key; rollback requires a reviewed forward-fix or redeploying Stage 7.7.3-compatible code. The migration locks `pl_daily_totals` before duplicate guards and is forward-only because restoring the old project-only unique key can collapse separate ЦФО buckets.
+### `StockSnapshot` — поля
 
-### ServiceGateway: витрина покрытия сервисов
-
-Правило — `docs/architecture/service-gateway.md` (§2.6: экран читает витрину, не сервис).
-
-- Источник — `GET /internal/coverage` сервиса по контракту
-  `services/_contracts/service-coverage/v1`. Клиент `ServiceCoverageHttpClient`
-  — экземпляр на сервис в `config/services.yaml` (тег `app.service_coverage_client`):
-  `ozon-fetcher` — `OZON_FETCHER_BASE_URL` / `OZON_FETCHER_API_TOKEN`, `wb-fetcher` —
-  `WB_FETCHER_BASE_URL` / `WB_FETCHER_API_TOKEN`; токен направления «Symfony →
-  сервис» (не `INTERNAL_AUTH_TOKEN`), `timeout` 2 с, `max_duration` 5 с,
-  `X-Trace-Id`, `$.service` ответа = имя сервиса. Повторов внутри вызова нет —
-  повтор делает cron. Пустые адрес или токен — обновление сервиса выключено.
-  Вкладки страницы — реестр `CoverageServices` (имя → вкладка, env токена).
-- Разбор `ServiceCoverageV1Parser` строгий: лишний или недостающий ключ, тип,
-  формат (`period_key` — `YYYY-MM-DD`, `YYYY-MM`, ISO-неделя `YYYY-Www` или
-  `ref`), дубль строки → `ContractViolationException`. Транспорт, таймаут,
-  ответ не 200 → `ServiceUnavailableException`.
-- Витрина: `service_coverage_snapshot` (одна строка на сервис: `generated_at`,
-  `refreshed_at`, окно, `cabinets_total`) и `service_coverage_row`
-  (`service × resource_type × period_key` → `cabinets_expected` и шесть
-  счётчиков статусов, `last_success_at`; уникальный ключ по трём полям).
-  Данных компаний нет — методы Repository помечены `@companyScopeExempt`.
-- `RefreshServiceCoverageAction` вызывает сервис до транзакции и заменяет
-  снимок сервиса одной транзакцией (`wrapInTransaction`): сбой вызова или
-  контракта оставляет витрину прежней.
-- `app:service-gateway:coverage:refresh` обходит все клиенты, lock на сервис;
-  сбой одного сервиса не мешает остальным. На сервис: выключено → INFO;
-  недоступен → WARNING и exit 0 (ненулевой exit без `error` — ошибка в GlitchTip, `ConsoleExitCodeReporter`);
-  нарушение контракта → ERROR, итог команды — exit 1, остальные сервисы обновлены.
-- Страница «Покрытие Сервис GO» — `ServiceCoverageController`,
-  `admin_service_gateway_coverage` → `GET /admin/services/coverage?service=ozon-fetcher|wb-fetcher&month=YYYY-MM`,
-  вкладки Ozon | Wildberries (месяц сохраняется), без `service` — Ozon, неизвестный → 404;
-  `ROLE_ADMIN`, exempt в `ModuleAccessMap`. Месяцы — только M, M-1, M-2 (МСК), иначе redirect с flash
-  на тот же сервис. Прежний адрес `/admin/services/ozon-fetcher/coverage`
-  (`admin_service_gateway_ozon_fetcher_coverage`, `LegacyOzonFetcherCoverageController`) — 301 на вкладку Ozon.
-  Сетку строит `CoverageHeatmapBuilder` (без БД), обязательные строки — по сервису: дневные отчёты —
-  ячейка на день; недельные (`YYYY-Www`) — ячейка на ISO-неделю шириной в её дни внутри месяца
-  (`IsoWeeks`), «будущая», пока неделя не закончилась; месячные и справочник — одна ячейка на месяц;
-  цвета `ok`/`partial`/`err`/`empty`/`future` (`kit/components/coverage.css`); «устарело» — снимок старше 30 минут.
-- Чтение — `ServiceCoverageMonthQuery::fetch($service, 'YYYY-MM')`: снимок и
-  строки месяца (дни месяца, ключ месяца, ISO-недели, пересекающие месяц, `ref`) одним запросом —
-  согласованный снимок при параллельной замене.
-
-### ServiceGateway: ai-service
-
-ТЗ — `docs/tasks/ai/TZ_AI_service_VashFinDir.md`; сервис — `services/ai-service`
-(Python, постоянные API и business worker); контракт — `services/_contracts/ai-task/v1`.
-
-- Доступ — `AiServiceAccess`: `AI_SERVICE_BASE_URL`,
-  `AI_SERVICE_API_TOKEN` (направление «Symfony → сервис») — настройка подключения; любое
-  пустое значение — выключено для всех. Компания получает ИИ, только если подключена
-  администратором: строка в `ai_company_access` (unique `company_id`), переключатель «ИИ» у
-  кабинета в `/admin/users` → `POST /admin/ai/companies/{companyId}/access` →
-  `SetAiCompanyAccessAction` (одна инструкция SQL, повтор безопасен; коммитит сама).
-- `AiTaskFacadeInterface`: `isEnabledForCompany`, `enabledCompanyIds(list)` (сервис включён и
-  компания подключена, одним запросом), `connectedCompanyIds()` (охват cron
-  `ai-categorize --all-enabled` — все подключённые, в т. ч. без новых операций),
-  `isServiceEnabled`, `grantedCompanyIds(list)` (подключение без учёта выключателя — админка),
-  `budgetFor`, `companyOverview`, `exhaustedCompanyIds(list)`, `adminAccessForCompanies(list)` (состояния подключённых кабинетов и их
-  исчерпанные лимиты одним SQL-запросом),
-  `recordRun` (журнал; одна инструкция
-  SQL, коммитится сама).
-- Учёт расходов — `ai_usage`: строка на принятый результат (токены, модель, `cost_rub` по
-  `ai.prices` в `config/packages/ai_prices.yaml` — копия `services/ai-service/config/prices.yaml`,
-  сверка — pytest сервиса). Пишет `ImportAiResultsAction` в транзакции потребителя,
-  `ON CONFLICT (task_id) DO NOTHING`.
-- Лимиты — `ai_company_access.monthly_limit_rub` (по умолчанию 500 ₽) и `lookback_days` (7/30/90),
-  общий `ai.monthly_limit_rub` (5000 ₽); месяц — календарный МСК. `RequestCashAiCategorizationAction`
-  проверяет лимит перед запуском компании (`budget_exceeded`, перерасход — не больше одного запуска)
-  и не шлёт новые пачки, пока есть запросы без ответа (`awaiting_results`); стоимость — по
-  наибольшей цене среди моделей результата (токены в контракте — суммой);
-  переотправка задач без ответа лимитом не останавливается. Правка — `UpdateAiCompanyLimitsAction`.
-- Журнал запусков — `ai_run` (компания, итог, причина пропуска, класс исключения; 90 дней).
-  Гейт `app:ai-service:health-check` (cron :50): компания без запуска > 3 ч или ≥ 50 % `failed`
-  при ≥ 10 результатах за сутки — `error`; исчерпанный лимит — `warning`.
-- Админка: `/admin/ai/companies/{companyId}` (`Admin\AiCompanyPageController` — в Admin, чтобы не
-  дать цикл Cash ↔ ServiceGateway) — подключение, расход, запуски, подсказки за 7 дней
-  (`CashFacade::getAiSuggestionStats`), форма лимитов → `POST …/limits`.
-- Провайдеры моделей (OpenAI, DeepSeek, Kimi) — только через шлюз
-  `ai.vashfindir.ru` (`docs/tasks/ai/gateway/`): в `services/ai-service/config/routes.yaml`
-  `base_url` шлюза и один токен `AI_GATEWAY_TOKEN`, ключи провайдеров — только на
-  шлюзе. При заданном `AI_SERVICE_LLM_GATEWAY_URL` (прод-compose) провайдер мимо
-  шлюза не загружается — сервис не стартует. Связь: `gateway-check` (бесплатно,
-  в деплое при включённом сервисе), `llm-ping`.
-- `AiTaskFacadeInterface` (реализация `AiTaskFacade`):
-  `requestTask(companyId, taskType, payload, idempotencyKey, ?requestedByUserId): ?string` —
-  выводит `task_id` из компании, типа и ключа (UUIDv5: повтор — тот же `task_id`)
-  и диспатчит `SubmitAiTaskMessage`; null —
-  выключено для компании. Ничего не пишет и не коммитит; вызывать после commit
-  своей транзакции. `taskIdFor(companyId, taskType, idempotencyKey): string` —
-  тот же `task_id` без постановки: потребитель записывает его в своей транзакции
-  до `requestTask`. `isEnabledForCompany(companyId): bool`.
-- `AiTaskFacadeInterface::PLATFORM_COMPANY_ID` — компания платформы для задач по общим данным
-  (справочник кодов маркетплейсов): включена вместе с сервисом, без строки в `ai_company_access`;
-  расход в `ai_usage` под этим id входит только в общий лимит, бюджет клиентов не трогает.
-- `SubmitAiTaskMessage` → `async_sync`. `SubmitAiTaskHandler` — `POST /internal/tasks`
-  с `Idempotency-Key`: сервис недоступен → исключение без Recoverable-маркера
-  (повторы по `max_retries` транспорта, затем `failed`; Recoverable обходит
-  лимит), выключено для компании → сообщение снимается с WARNING, отказ
-  сервиса (`AiTaskRejectedException`, стабильный `code`) или нарушение
-  контракта → `Unrecoverable`.
-- Клиент `AiServiceClient`: `timeout` 3 с, `max_duration` 10 с, `X-Trace-Id`;
-  транспорт, 401, 408, 429, 5xx → `ServiceUnavailableException`; прочие коды →
-  `AiTaskRejectedException`. Разбор `AiTaskV1Parser` строгий, как у
-  `ServiceCoverageV1Parser`, но результат с нарушением откладывается
-  (`AiResultsPage::$invalid`), а не отвергает страницу; фикстуры парсера —
-  копии `examples` контракта (тест сервиса сверяет их побайтно).
-- Результаты: `ImportAiResultsAction` — pull `GET /internal/tasks?status=done`
-  страницами по 100 до конца очереди (курсор обязан расти); HTTP вне
-  транзакции → каждый результат в своей `wrapInTransaction` → `ack` страницы
-  после commit. Сбой ack — сервис отдаст результаты снова, потребители
-  идемпотентны по `taskId`. Без потребителя, сбой потребителя (EM
-  пересоздаётся через `ManagerRegistry::resetManager()`), нарушение контракта —
-  результат не подтверждается и остаётся в сервисе, не загораживая следующие;
-  по каждому виду — один агрегированный ERROR за прогон.
-- Потребитель — `AiTaskResultConsumerInterface` (тег
-  `app.service_gateway.ai_task_result_consumer`): `supports(taskType)`,
-  `consume(AiTaskResult)`; только `persist()`, транзакцией владеет импорт. Потребителей одного task_type
-  может быть несколько (`marketplace_source_type_draft` — переводчики Ozon и WB): вызываются все в одной
-  транзакции, каждый игнорирует чужие задачи; расход записывается один раз.
-  Вход `AiTaskResult` — DTO (`status` — `AiResultStatus`: `accepted`,
-  `needs_review`, `rejected`, `failed`; `checks` — `list<AiCheck>`; `output` —
-  массив по контракту задачи). Сейчас — `EchoAiTaskResultConsumer` (только лог)
-  и `Cash\Application\Service\CashCategorizationResultConsumer`
-  (`categorize_transactions`, см. «Cash: ИИ-подсказки статей ДДС»).
-- Команды: `app:ai-service:echo --company-id=` — диагностическая задача
-  `echo`; `app:ai-service:import-results` (lock) — один проход импорта.
-  Cron импорта не подключён (вывод в прод — отдельное одобрение).
-
-### ServiceGateway: канал фактов
-
-Контракт — `services/_contracts/source-fact-envelope/v1` (pull + ack). Клиент —
-`SourceFactsHttpClient`, по экземпляру на сервис с тегом `app.source_facts_client`
-(`services.yaml`): ozon-fetcher (`OZON_FETCHER_BASE_URL`/`_API_TOKEN`), wb-fetcher
-(`WB_FETCHER_BASE_URL`/`_API_TOKEN`). Клиент без базового URL в `sources()` не попадает.
-
-- `SourceFactsGatewayFacadeInterface`: `sources()` (сервис → публикуемые ресурсы:
-  `ozon.finance.accrual-by-day`, `ozon.finance.accrual-types`, `ozon.ads.statistics`, `ozon.ads.statistics.orders`, `ozon.ads.expense`, `ozon.ads.campaigns`, `ozon.analytics.funnel`, `ozon.orders.fbo`, `ozon.orders.fbs`, `wb.finance.sales-report.daily`,
-  `wb.ads.daily`, `wb.analytics.funnel`), `batches()`, `page()`, `ack()`. Данных не меняет и не коммитит.
-- Компанию пачки определяет фасад по `connection_ref` из активных подключений
-  (`getActiveOzonSellerConnections()` ∪ `getActiveWbSellerConnections()`); подключения нет — `companyId = null`.
-- Страница отдаётся телом ответа как есть (`SourceFactPage::body`), проверенным по контракту:
-  числа источника не проходят через `float` PHP. 404 и 502 страницы — `ContractViolationException`
-  (повтор бесполезен), остальные не-200 и транспорт — `ServiceUnavailableException`.
-
-### MarketplaceRawFacts: приём фактов из сервисов
-
-Первый модуль нового контура данных маркетплейсов (`docs/tasks/marketplace-profit-pipeline`).
-
-**Устав.** Причина изменений — контракт и транспорт фактов. Модуль хранит записи источника как
-есть и ведёт ревизии периодов. В модуле не должно быть: имён каналов и маркетплейсов, разбора
-`payload`, категорий, сумм, листингов, операций ОПиУ, обращений к провайдерам. Ресурс — непрозрачная
-строка. Внешняя зависимость одна — фасад `ServiceGateway` (гейт
-`ModuleBoundaryRules::test_marketplace_raw_facts_knows_neither_channels_nor_accounting`).
-
-| Таблица | Что | Ключ |
+| Поле | Тип | Описание |
 |---|---|---|
-| `sf_batch` | журнал пачек сервиса: `applied` / `superseded` / `quarantined` (+ `reason`, `attempts`). У применённой пачки `ref` в `details` хранится время публикации источником в UTC с дробной частью | unique `(service, batch_id)` |
-| `sf_period` | текущая ревизия периода кабинета, `fact_count` | unique `(company_id, connection_ref, resource_type, period_key)` |
-| `sf_fact` | версии записей: `source_key`, `payload_hash`, `payload` jsonb, `first_revision`, `last_seen_revision` | unique по периоду + `(source_key, payload_hash)` |
+| `id` | `string` UUID | PK |
+| `companyId` | `string` UUID | IDOR-ключ |
+| `snapshotSessionId` | `string` UUID | Ссылка на InventorySnapshotSession |
+| `snapshotDate` | `DateTimeImmutable/date` | День snapshot |
+| `snapshotAt` | `DateTimeImmutable` | Точное время snapshot |
+| `locationId` | `string` UUID | Ссылка на Inventory Location |
+| `source` | `MarketplaceType` | Источник: сейчас Ozon |
+| `sourceSku` | `string` | SKU источника, для Ozon = `stocks[].sku` |
+| `sourceOfferId` | `?string` | Для Ozon = `item.offer_id` |
+| `fulfillmentType` | `?string` | Для Ozon = `stocks[].type` (`fbo`, `fbs`, `rfbs`) |
+| `listingId` | `?string` UUID | ID MarketplaceListing, если найден |
+| `productId` | `?string` UUID | Product ID, если listing связан с товаром |
+| `status` | `StockStatus` | Для этапа 1 всегда `Available` |
+| `mappingStatus` | `StockSnapshotMappingStatus` | `mapped` / `unmapped` / `ambiguous` |
+| `quantity` | `numeric(14,3)` | Для Ozon = `stocks[].present` |
+| `reservedQuantity` | `numeric(14,3)` | Для Ozon = `stocks[].reserved` |
+| `rawSnapshotId` | `string` UUID | Ссылка на raw page |
+| `createdAt` | `DateTimeImmutable` | — |
 
-- Действующие записи периода: `first_revision <= current_revision <= last_seen_revision`. Строки не
-  удаляются и не перезаписываются. Потребитель узнаёт об изменении периода, сравнивая
-  `current_revision` со своей обработанной ревизией.
-- `PullSourceFactsAction` (команда `app:source-facts:pull`, cron `*/15`) — точка входа и владелец
-  транзакций. Две фазы, каждая идемпотентна: загрузка страниц (HTTP вне транзакции, страница — один
-  оператор `INSERT … SELECT FROM jsonb_array_elements … ON CONFLICT`) и активация (одна транзакция:
-  `sf_period` + `sf_batch`). Ack — после commit. Блокировок нет: монотонность ревизии держит условие
-  `WHERE current_revision < EXCLUDED.current_revision` в самом операторе.
-- Ревизия не новее текущей — `superseded`, подтверждается без применения. Нет активного подключения
-  или ответ страницы не по контракту — `quarantined`: пачка **не** подтверждается и приходит снова;
-  `error` в журнал — один на прогон и только о новых пачках. Сервис недоступен — прогон прерван,
-  WARNING, повтор по расписанию.
-- Приём охватывает все действительные подключения, без rollout-списка компаний.
+Зафиксировано:
+- `availableForSale` не хранится в БД;
+- `availableForSale = quantity - reservedQuantity` считается в Query/UI;
+- `reserved` не является отдельным `StockStatus`;
+- `StockStatus::Reserved` не существует и не добавляется на этапе 1.
 
-- Гейт `app:source-facts:health-check` (cron 09:10 МСК): пачки в карантине или поток
-  (кабинет × ресурс) без применённых пачек дольше 36 ч — `error`, exit 1. Период `ref` обновляется при изменении содержимого и исключён из проверки свежести.
-- `MarketplaceRawFactsFacadeInterface` (только чтение, для переводчиков каналов): `periods(resourceType,
-  ?companyId)` — периоды с текущей ревизией, всех компаний (переводчик, гейт) или одной (экран R10); `activeFacts(companyId, connectionRef, resourceType,
-  periodKey)` — действующие записи периода (`SourceFactRecord`: `source_key`, `payload`), а
-  `latestReferenceFacts(resourceType)` — записи непустого общего справочника (`ref`) с самым поздним `created_at` источника. Выбор снимка и чтение его записей выполняются одним запросом. Модуль в
-  `MODULES_WITH_FACADE`: внутренние слои закрыты.
+**Уникальность StockSnapshot (этап 1):**
+- `company_id`
+- `snapshot_date`
+- `source`
+- `source_sku`
+- `fulfillment_type`
+- `location_id`
+- `status`
 
-### MarketplaceOperations: канон операций маркетплейсов
+Почему так:
+- `source_sku` обязателен в ключе, чтобы unmapped SKU за один день не конфликтовали;
+- `listing_id` и `product_id` могут быть `null`, это ненадёжный ключ идемпотентности;
+- upsert выполняется по day-level snapshot key.
 
-Второй модуль нового контура (`docs/tasks/marketplace-profit-pipeline/DATA.md` §5, §9).
+### `Location` — Inventory
 
-**Устав.** Причина изменений — общая модель операций всех каналов. Модуль хранит операции, которые
-пишут переводчики каналов, и проверяет их вход. В модуле не должно быть: правил Ozon / WB, разбора
-исходных записей, статей ОПиУ и проектов, себестоимости, агрегатов и отчётов. От канала остаётся
-строка `channel` (гейт `ModuleBoundaryRules::test_marketplace_operations_knows_no_channels`); запись
-только через фасад (модуль в `MODULES_WITH_FACADE`).
+- используется как универсальная локация остатка;
+- на этапе 1 для Ozon создаются агрегированные технические локации по fulfillment bucket:
+  - `fbo`;
+  - `fbs`;
+  - `rfbs`;
+  - `unknown` (если `fulfillmentType` отсутствует);
+- это summary-location первого этапа, не детализация по складам Ozon;
+- складская детализация — отдельный этап.
 
-| Таблица | Что | Ключ |
+### `InventoryFacade` (`src/Inventory/Facade/InventoryFacade.php`)
+
+```php
+// Остатки на дату отчёта по листингам вместе с происхождением данных.
+// Возвращает Application\DTO\StockOnDateResult, а не голую карту.
+getStockQtyByListingOnReportDate(
+    string $companyId,
+    \DateTimeImmutable $reportDate,
+    ?string $marketplace = null,          // 'ozon' | 'wildberries' | null — все источники
+    ?FulfillmentScheme $scheme = null,    // Fbo | Fbs | null — обе схемы вместе
+): StockOnDateResult
+```
+
+`StockOnDateResult` (`src/Inventory/Application/DTO/StockOnDateResult.php`):
+
+| Поле | Тип | Смысл |
 |---|---|---|
-| `mo_operation` | операция: `channel`, `connection_ref`, `operation_date`, `listing_id` (пусто — без SKU), `source_type` (код маркетплейса как есть), `kind`, `amount_minor` + `currency`, `quantity`, `source_refs` jsonb, `rules_version`, `allocation_key` | `id` UUID v7; индекс `(company_id, channel, connection_ref, operation_date)` |
-| `mo_dirty_window` | день кабинета заменён после последнего пересчёта витрины | `(company_id, channel, connection_ref, operation_date)` |
+| `qtyByListingId` | `array<string, float>` | listingId → остаток, шт. **Отсутствие ключа = остаток неизвестен, а не ноль** |
+| `snapshotDateBySource` | `array<string, string>` | marketplace → дата снапшота (`Y-m-d`), из которого взяты данные |
+| `staleSources` | `array<string, string>` | marketplace → дата последнего снапшота, отброшенного как протухший |
 
-- Вид — enum `OperationKind` с уровнем `CascadeLevel` (`revenue` / `md1` / `md2` / `overhead` /
-  `info`). Сверка с кабинетом — по `source_type`, экономика — по `kind`. Сторно — тот же вид и
-  `source_type` с обратным знаком.
-- `MarketplaceOperationsFacadeInterface::replaceDay(DayOperations): int` — замена дня кабинета
-  целиком: `pg_advisory_xact_lock` дня → `DELETE` дня → `INSERT` порциями по 500 → отметка
-  `mo_dirty_window`. **Коммитит вызывающий** (Action / Handler переводчика); без активной транзакции —
-  `\LogicException`. Блокировка одна на вызов; переводчик, который заменяет несколько дней в одной
-  транзакции, берёт их по возрастанию даты.
-- Чтение для витрины: `dirtyDays(limit, ?markedBefore)` и `days(from, to)` — списки `DayWindow`
-  (`@companyScopeExempt`, cron); `takeDay(DayWindow): list<OperationRecord>` — та же блокировка дня, что у
-  `replaceDay`, операции и снятие отметки `mo_dirty_window`. **Коммитит вызывающий** (команда витрины);
-  без транзакции — `\LogicException`; откат вызывающего возвращает отметку.
-- Проекция ОПиУ: `plSums(companyId, from, to, ?channel): list<CanonPlSum>` — Σ по (канал, кабинет, день, вид, код источника), все виды; начисления и списания ключа — отдельными строками; `companyIds()` — компании с операциями (cron). Только чтение.
-- Сверки: `daySums(channel, from, to, ?companyId): list<CanonDaySum>` — Σ канона по (компания, кабинет,
-  день) без видов уровня «справочно»; без компании — гейт переводчика (`@companyScopeExempt`), с компанией —
-  экран R10. Только чтение.
+Правило выбора snapshot: точное совпадение с датой отчёта → иначе последний с
+`snapshot_date <= reportDate` → **но не старше порога свежести**; такой источник
+попадает в `staleSources`, а его листинги в результат не входят. Остановившаяся
+загрузка не должна выглядеть здоровыми данными.
 
-### MarketplaceOzon: переводчик Ozon
+Порог задаёт `Inventory\Domain\StockSnapshotFreshnessPolicy` (по умолчанию 2 дня) —
+единственное определение понятия «снапшот протух». Его же использует гейт
+`app:inventory:stock-freshness-check`, чтобы предикат не разошёлся между запросом
+и мониторингом.
 
-Третий модуль нового контура (`docs/tasks/marketplace-profit-pipeline/DATA.md` §4, §9; этап 4).
+### Query — Inventory
 
-**Устав.** Причина изменений — Ozon (форма начислений, справочник типов). Модуль переводит
-начисления by-day из `MarketplaceRawFacts` в канон. В модуле не должно быть: правил WB, статей ОПиУ,
-экономики и отчётов, обращений к API Ozon, зависимости от легаси (`Ingestion`, `MarketplaceAds`,
-внутренности `Marketplace`). Зависимости — только фасады `MarketplaceRawFacts`, `MarketplaceOperations`,
-`Marketplace` (листинги) (гейт `ModuleBoundaryRules::test_marketplace_ozon_uses_only_facades`).
+#### `InventoryStockReportQuery`
 
-| Таблица | Что | Ключ |
-|---|---|---|
-| `moz_source_type` | решение по коду Ozon: `kind` или `pending` (ждёт администратора), название, где встретился впервые, черновик ИИ | `source_type` |
-| `moz_day` | переведённый день: ревизия фактов, ревизия статистики рекламы (`ads_revision`, 0 — не было), версия правил, `total_minor` (Σ `total_amount`) = `canon_minor` + `quarantine_minor`, операции без листинга | `(company_id, connection_ref, operation_date)` |
-| `moz_quarantine` | компоненты с кодом без решения: сумма, число строк, до 20 ссылок на факты | `(company_id, connection_ref, operation_date, source_type)` |
+- DBAL read-model для `GET /inventory/stocks`;
+- обязательный IDOR-фильтр `company_id = :companyId`;
+- ровно три фильтра: `source` (через `MarketplaceType`), `scheme` (`FulfillmentScheme`) и `snapshotDate`;
+- схема вычисляется из `fulfillment_type` одним SQL-выражением:
+  `CASE WHEN LOWER(TRIM(COALESCE(fulfillment_type, ''))) IN ('fbs', 'rfbs') THEN 'fbs' ELSE 'fbo' END`
+  (`FulfillmentScheme::FBS_TYPES`); строка без типа — FBO. Каждая строка снимка попадает ровно в одну схему,
+  поэтому сумма «Доступно расчётно» по FBO и FBS равна прежнему общему значению;
+- `findEffectiveSnapshotDate(companyId, source, scheme, date): ?\DateTimeImmutable` —
+  последний `snapshot_date <= :date` (`ORDER BY … DESC LIMIT 1` по индексу) **внутри схемы**, то есть семантика «остатки **на** дату»:
+  в день без синхронизации (или без строк выбранной схемы) берётся ближайший предыдущий снимок.
+  `null` — снимков на эту дату и раньше нет;
+- `getPage(companyId, page, perPage, source, scheme, snapshotDate, breakdownColumns = [])` — выборка одного дня
+  (`snapshot_date = :snapshotDate`); на день по источнику существует ровно один срез
+  за счёт уникального ключа `uniq_inventory_stock_snapshot_day_item` и `upsertDaySnapshot()`;
+- строка результата — **один `source_sku`** (`GROUP BY s.source_sku`): записи снимка по всем
+  складам, типам и статусам суммируются, **кроме `in_supply`**. `quantity`, `reserved_quantity` и
+  `available_for_sale = SUM(quantity - reserved_quantity)` — агрегаты без поставок, `in_supply` —
+  отдельная сумма поставок Ozon в пути; `snapshot_at`, `source_offer_id`, `mapping_status` — `MAX()`
+  внутри группы. `getTotals()` — то же, итог `StockReportTotals::$inSupply`; разбивка
+  `getBreakdownColumns()` строки `in_supply` не учитывает. Колонка «В поставке» в отчёте — только при
+  `inSupply > 0`;
+- pagination через Pagerfanta; count-модификатор считает
+  `COUNT(DISTINCT COALESCE(s.source_sku, ''))`, то есть страницы считаются по SKU,
+  а не по записям снимка;
+- `getBreakdownColumns(companyId, source, scheme, snapshotDate): array<string, array{value, label}>` —
+  колонки разбивки «Доступно расчётно» по типам склада, ключ = алиас колонки в строке
+  (`bd_<value>`). Набор строится по данным дня внутри схемы: у Ozon разбивка по `fulfillment_type`
+  (в FBS — `FBS` / `RFBS`), у Wildberries разбивка идёт по `StockStatus` в порядке объявления enum;
+- `getTotals(companyId, source, scheme, snapshotDate): StockReportTotals` — `SUM` тех же строк, что
+  попадают в `getPage()` (без группировки по SKU): `quantity`, `reservedQuantity`, `availableForSale`
+  numeric-строками. Шаблон показывает его как «Итого по фильтру» над таблицей; «Итого на странице»
+  считается в Twig по строкам текущей страницы. Количества в UI — целые (`vf_number`, 0 знаков).
+  Один тип внутри схемы — пустой массив: колонка дублировала бы «Доступно расчётно».
+  Результат передаётся в `getPage()`, которая добавляет `SUM(...) FILTER (WHERE ...)` на каждую колонку;
+- `getQuantitiesBySku(companyId, source, scheme, snapshotDate)` — `source_sku`, `MAX(listing_id)` и остаток
+  без `in_supply` по каждому SKU всего фильтра (группировка как у `getPage()`); источник для оценки;
+- `SELECT *` не используется; join с `inventory_locations` не нужен — склад в отчёте
+  не выводится.
 
-- Коды: `ozon:field:{sale_amount|bonus|coinvestment|sale_commission}` (вид задаёт переводчик:
-  `sale`/`return` по знаку, `spp`, `coinvestment`, `commission`), `ozon:service:{type_id}` (вид —
-  `moz_source_type`, для кода без записи применяется `OzonAccrualTypeSeed`). Существующий `pending`
-  ждёт подтверждения даже при добавлении вида в коде. `ozon:unexplained` — остаток, который разбор не
-  объяснил (всегда карантин). `bonus` и `coinvestment` — справочно, в итог дня не входят.
-- Формат продажи с 01.12.2026 (признак — `sale_commission` = null; `docs/tasks/ozon-byday-dec-format`):
-  `ozon:field:seller_price` (`seller_price` × qty, `sale`/`return`), `ozon:calc:spp` (= выручка −
-  `sale_amount`, `spp`), `ozon:field:coinvestment`, `ozon:field:commission`, `ozon:calc:spp_offset`
-  (`sale_amount` − выручка) и `ozon:field:bonus:payout` (доплата Ozon сверх `sale_amount`) — оба
-  `commission`, где Ozon держал зачёт СПП до 01.12. Легаси (`OzonAccrual*RawProcessor`, сверка
-  `OzonRawAccrualTotalsQuery`) берёт ту же базу через `Marketplace\Ozon\Domain\OzonByDaySaleBasis`;
-  зачёт СПП с `bonus` — строка `ozon_sale_commission` `…-spp-offset-product-N`.
-- `app:marketplace-ozon:translate` (cron `*/15`, со сдвигом 5 мин после приёма фактов; `--relink` раз
-  в сутки) — точка входа и владелец транзакций: день — одна транзакция, `TranslateOzonDayAction` →
-  `replaceDay` (блокировка дня — внутри) + карантин + `moz_day`. День переводится, если ревизия
-  фактов или рекламных отчётов того же дня выросла (`moz_day.ads_revision` — сумма ревизий обоих), сменилась `RULES_VERSION`, по коду его карантина
-  принято решение или (`--relink`) есть операции без листинга.
-- CPC кабинета (`ads_cpc` без SKU, by-day тип 41) разносится по листингам пропорционально расходу SKU
-  из фактов `ozon.ads.statistics` того же дня (`AdsStatisticsShares`, наибольший остаток, Σ дня не
-  меняется, `allocation_key = ads_statistics_share`). SKU без листинга и день без статистики — доля
-  остаётся без SKU. Дата статистики = дата начисления CPC (сверка Вумджой, 14.11).
-- Оплата за заказ (`ads_pay_per_order` без SKU, тип 54) — по расходу заказанных SKU из фактов
-  `ozon.ads.statistics.orders` того же дня (`ads_orders_report`); отчёта нет или он без расхода — оценка по
-  заказанному за день (`MarketplaceOrdersFacadeInterface::cohortRows`), нет заказов — по выручке SKU
-  (`MarketplaceOperationsFacadeInterface::ESTIMATE_ALLOCATION_KEY` = `revenue_share`, сумма
-  по кабинетам — `estimatedSums(companyId, from, to)`, колонка «По оценке» экрана R10); нет ни того, ни другого — без SKU.
-  Отчёт загружен (даже пустой) — веса только из него, недостача больше 1 ₽ остаётся без SKU.
-- Реклама из предоплаты: день с фактами `ozon.ads.expense` — пополнение (тип 33) справочно (`ads_settlement`),
-  расход — `prepaymentSpent` кампании (`ozon:ads:prepayment:{вид}` по снимку `ozon.ads.campaigns`): SKU → `ads_cpc`,
-  SEARCH_PROMO / ALL_SKU_PROMO → `ads_pay_per_order`, прочие — карантин; без отчёта расходов тип 33 — по решению. Сбой дня не останавливает остальные; один `error` на прогон.
-- Гейт `app:marketplace-ozon:health-check` (cron 09:20 МСК): код без решения в карантине дольше 24 ч;
-  день с фактами не переведён; за 45 дней Σ канона дня ≠ `moz_day.canon_minor` (сумма расхождения в
-  рублях); последний день фактов кабинета старше D−2; отчёт по заказам дня ≠ оплате за заказ канона больше 1 ₽
-  (дни до D−2 включительно: начисление приходит на D+2);
-  оценка оплаты за заказ старше D−3 — `error`, exit 1.
-- `MarketplaceOzonFacadeInterface::dayStates(companyId, from, to): list<OzonDayState>` — переведённые дни
-  (ревизия, актуальность правил, `total` / `canon` / `quarantine`) для экрана R10. Только чтение.
-- `OzonAccrualTypeDictionary` читает справочник `ozon.finance.accrual-types` через `SourceFacts`, используя
-  описание Ozon и его техническое имя как запасное название. Для известных кодов до поступления снимка
-  доступно встроенное название. В конце прогона `RequestOzonSourceTypeDraftsAction` создаёт задачу
-  `marketplace_source_type_draft` (ai-task v1.3) от `PLATFORM_COMPANY_ID` для кода с названием и без вида.
-  Код с готовым видом в `OzonAccrualTypeSeed` ожидает подтверждения без запроса ИИ.
-  При новом названии создаётся новая задача, повтор отправки использует ключ сохранённой задачи.
-  `OzonSourceTypeDraftConsumer` применяет ответ только для текущего ожидающего `task_id`, пока код не подтверждён.
-- Решение — администратор платформы на `/admin/marketplace/ozon-source-types` (`ROLE_ADMIN`, вне карты
-  модулей компании): вид из `OperationKind`, название; `ConfirmOzonSourceTypeAction` — один `UPDATE` только
-  для кода без решения. Форма показывает официальное название и отдаёт приоритет встроенному виду;
-  черновик относится только к текущему названию. Если названия ещё нет, экран показывает ожидание
-  описания Ozon. Дни карантина с подтверждённым кодом переводит следующий прогон.
+#### `StockReportValuator` (`src/Inventory/Application/StockReportValuator.php`)
 
-### MarketplaceWb: переводчик WB
+- `value(companyId, source, scheme, snapshotDate): StockReportValuation` — колонки «Себест., ₽» и «Сумма, ₽»
+  отчёта `/inventory/stocks`: себестоимость листинга на дату снимка через
+  `MarketplaceFacade::getCostPricesForListingsOnDate()`, сумма = остаток (с резервом, без `in_supply`) ×
+  себестоимость, округление до копейки по строке, итог — сумма округлённых строк;
+- `StockReportValuation` — ключ `source_sku` (`''` без SKU), `costPrice()`, `value()`, `sumFor(skus)` для
+  «Итого на странице», `totalValue` и `skusWithoutCost` (SKU с остатком без себестоимости) — для «Итого по фильтру»;
+- только чтение, транзакций нет.
 
-Модуль нового контура (этап 8.3, `stages/stage-8.md`), устроен как `MarketplaceOzon`.
+**Потребители:**
+- `MarketplaceSalesController` (`GET /marketplace/sales`, route `marketplace_sales_index`) —
+  оборачивает `QueryBuilder` в `Pagerfanta\Doctrine\DBAL\QueryAdapter`, per_page=50.
+  Query-параметры: `marketplace`, `date_from`, `date_to`, `page`. Невалидные/массивные
+  значения (`?marketplace[]=foo`, `?date_from=2026-04-31`) читаются через
+  `query->all()` + локальные guard-helper'ы и трактуются как «фильтр не задан» —
+  graceful-fallback вместо 400/500. Pagerfanta-навигация сохраняет активные
+  фильтры через `routeParams` в include `partials/_pagerfanta.html.twig`.
+- `SalesJsonExportController` (`GET /marketplace/sales/export.json`, route
+  `marketplace_sales_export_json`) — `executeQuery()->fetchAllAssociative()` →
+  `JsonResponse` с `Content-Disposition: attachment; filename="marketplace-sales-<Ymd-His>.json"`
+  и encoding `JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES`.
+  Payload: `{exported_at: ATOM, filters: {marketplace, date_from, date_to}, count, sales[]}`.
+  Те же три фильтра, та же graceful-fallback-семантика. Endpoint **не** входит в
+  публичный OpenAPI — потребляется из Twig обычным `<a href>`, `schema.d.ts` не
+  затронут.
 
-**Устав.** Причина изменений — WB (поля детального отчёта, причины удержаний). Модуль переводит строки
-`wb.finance.sales-report.daily` и кампании `wb.ads.daily` из `MarketplaceRawFacts` в канон (канал `wildberries`). В модуле не должно быть:
-правил Ozon, статей ОПиУ, экономики, обращений к API WB, зависимости от легаси WB (`Marketplace/Wildberries`,
-`Ingestion`, `MarketplaceAds`). Зависимости — только фасады `MarketplaceRawFacts`, `MarketplaceOperations`,
-`Marketplace` (листинги) (гейт `ModuleBoundaryRules::test_marketplace_wb_uses_only_facades`).
+### `src/Inventory/Enum/SnapshotSessionStatus.php`
 
-| Таблица | Что | Ключ |
-|---|---|---|
-| `mwb_source_type` | решение по коду WB: `kind` или `pending`, название, где встретился впервые (`ai_draft` — черновик ИИ) | `source_type` |
-| `mwb_day` | переведённый день: ревизия фактов отчёта и рекламы (`ads_revision`, 0 — без рекламы), версия правил, `total_minor` (Σ компонентов без справочных) = `canon_minor` + `quarantine_minor`, операции без листинга | `(company_id, connection_ref, operation_date)` |
-| `mwb_quarantine` | компоненты с кодом без решения: сумма, число строк, до 20 ссылок на факты | `(company_id, connection_ref, operation_date, source_type)` |
+```php
+enum SnapshotSessionStatus: string
+{
+    case Pending = 'pending';
+    case InProgress = 'in_progress';
+    case Completed = 'completed';
+    case Partial = 'partial';
+    case Failed = 'failed';
+}
+```
 
-- Правила строки — `SalesReportTranslator` (таблица в `stage-8.md`, 8.3): `wb:field:*` и `wb:calc:*` — вид
-  задаёт переводчик или `WbSourceTypeSeed`; `wb:deduction:{причина}` (без номера документа и месяца) и
-  `wb:payout:{операция}` — справочник или решение администратора. Знаки — как в источнике; итог строки без
-  справочных = `±forPay` + поля затрат. Справочно (`CascadeLevel::INFO`): `spp`, `ads_settlement`.
-- Листинг — `nmId` + `techSize` (`findListingsByMarketplaceSkus` отдаёт `size`; размеры сравниваются без
-  регистра и кириллических двойников латиницы); у `nmId` один листинг — он. Размера в строке нет (возмещение
-  логистики, реклама по nmId) — сумма остаётся на артикуле: по его размерам пропорционально проданным за день
-  штукам, без продаж — поровну (ключ `wb_size_sales_share`, у рекламы — `ads_statistics_share`). Известный
-  размер без листинга — операция без SKU (`unresolved`).
-- Реклама — `AdsDayTranslator`: кампания дня → `ads_cpc` = −Σ `expenses[].updSum`, по nmId пропорционально
-  Σ `statistics…nms[].sum` (наибольший остаток, ключ `ads_statistics_share`), нет весов — без SKU; nmId с
-  несколькими листингами — по размерам, как строка без размера. Код `wb:ads:campaign`. Удержание «WB Продвижение» в отчёте — справочное
-  (`ads_settlement`), иначе реклама дважды. Справочность итогов дня — по итоговому виду (сид, решение), не по виду компонента. Новая ревизия рекламы дня — день переводится заново.
-- `app:marketplace-wb:translate` (cron `7-59/15`, `--relink` 06:58) — точка входа и владелец транзакций:
-  день — одна транзакция, `TranslateWbDayAction` → `replaceDay` + карантин + `mwb_day`. Все кабинеты WB
-  с фактами, без переключателя.
-- Гейт `app:marketplace-wb:health-check` (cron 09:25 МСК): то же, что у Ozon (карантин > 24 ч, непереведённый
-  день, канон ≠ перевод за 45 дней, кабинет старше D−2), по всем кабинетам.
-- Решение — `/admin/marketplace/wb-source-types` (`ROLE_ADMIN`), `ConfirmWbSourceTypeAction` — один `UPDATE`
-  только для кода без решения. Черновик ИИ — `RequestWbSourceTypeDraftsAction` в конце прогона перевода
-  (задача `marketplace_source_type_draft`, канал `wb`, от компании платформы, ключ повтора — код; как у Ozon),
-  ответ — `WbSourceTypeDraftConsumer` → `mwb_source_type.ai_draft`; экран показывает черновик и выбирает его
-  вид заранее (вид из `WbSourceTypeSeed::SUGGESTED` важнее).
-- `MarketplaceWbFacadeInterface::dayStates(companyId, from, to): list<WbDayState>` — переведённые дни
-  (ревизия фактов отчёта, актуальность правил, `total` / `canon` / `quarantine`) для экрана R10. Только чтение.
+### `src/Inventory/Enum/SnapshotTriggerType.php`
 
-### MarketplaceFunnel: таблица воронки продаж
+```php
+enum SnapshotTriggerType: string
+{
+    case ScheduledNight = 'scheduled_night';
+    case ScheduledDay = 'scheduled_day';
+    case Manual = 'manual';
+    case Retry = 'retry';
+}
+```
 
-Модуль задачи `docs/tasks/marketplace-funnel` (этап 5).
+### `src/Inventory/Enum/StockStatus.php`
 
-**Устав.** Причина изменений — ступени воронки маркетплейсов (показы, переходы в карточку, корзины,
-заказы, выкупы). Модуль переводит факты `ozon.analytics.funnel`, `wb.analytics.funnel` и `wb.analytics.search` из `MarketplaceRawFacts`
-в дневную таблицу. В модуле не должно быть: денег канона, статей ОПиУ, экономики SKU, листингов,
-обращений к API маркетплейсов. Зависимости — фасады `MarketplaceRawFacts` и `Marketplace` (названия листингов) (гейт
-`ModuleBoundaryRules::test_marketplace_funnel_stays_out_of_money_and_legacy`).
+```php
+enum StockStatus: string
+{
+    case Available = 'available';
+    case InTransitToCustomer = 'in_transit_to_customer';
+    case InTransitFromCustomer = 'in_transit_from_customer';
+    case OnAcceptance = 'on_acceptance';
+    case Defect = 'defect';
+    case Blocked = 'blocked';
+    case InSupply = 'in_supply'; // «В поставке»: активная заявка на поставку FBO Ozon, в остаток не входит
 
-| Таблица | Что | Ключ |
-|---|---|---|
-| `mfn_day` | переведённый день источника кабинета: `channel`, `source`, ревизия фактов, версия правил, `available` (false — маркетплейс не отдал день по тарифу: «нет данных»), `row_count`, `control_sum` (Σ всех ступеней строк дня) | `(company_id, channel, connection_ref, operation_date, source)` |
-| `mfn_row` | воронка товара за день: `marketplace_sku` (SKU Ozon, nmId WB), `source` (`total` — вся воронка, `search` — переходы из поиска WB; `search` — часть `total`, не слагаемое), `impressions`, `impressions_search`, `card_views`, `cart_adds`, `orders`, `revenue_minor`, `buyouts`, `cancels`, `returns`; ступень без данных — NULL | `(company_id, channel, connection_ref, operation_date, marketplace_sku, source)` |
+    public function label(): string; // «На складе», «В пути к клиенту», «В пути от клиента», …
+}
+```
 
-- Ozon — `OzonFunnelTranslator`: метрики по порядку запроса сервиса (`ozon.FunnelMetrics`, 14 штук);
-  другое число метрик — день не переводится. Запись `ozon:analytics.funnel:unavailable` — день без строк,
-  `available = false`.
-- WB — `WbFunnelTranslator`: `statistic.selected`; ступень без поля — NULL; общих показов и возвратов нет (NULL), первая ступень —
-  `card_views` (`openCount`).
-- Поиск WB — `WbSearchTranslator`: источник `search`, ступени `card_views` (`openCard`), `cart_adds`
-  (`addToCart`), `orders`; остальные — NULL. Запись `wb:analytics.search:unavailable` (нет подписки «Джем») —
-  день без строк, `available = false`. Видимость и средняя позиция остаются в фактах.
-- `app:marketplace-funnel:translate` (cron `9-59/15`) — точка входа и владелец транзакций: день источника — одна
-  транзакция, замена целиком под `pg_advisory_xact_lock` дня (`FunnelStore::replaceDay`). Переводится день
-  с новой ревизией фактов или другой версией правил (`FunnelRow::RULES_VERSION`). Все кабинеты с фактами.
-- Гейт `app:marketplace-funnel:health-check` (cron 09:43 МСК): день с фактами не переведён; строки
-  `mfn_row` дня расходятся с `mfn_day` (число строк, контрольная сумма).
-- Товар хранится идентификатором маркетплейса: строка без листинга не отбрасывается, листинг находит читатель.
-- Экран R9 `/marketplace/funnel` (`FunnelController`, доступ `module.marketplace.read`, `?format=xlsx`):
-  `FunnelReportQuery` (всегда с `companyId`) суммирует ступени по товарам за период, `FunnelReportBuilder`
-  подставляет названия листингов (`Marketplace\Facade`), считает итог и сортирует. Ступень без данных —
-  «нет данных», не ноль; дни `available = false` показаны числом в пояснении.
-  Фильтр `source` (`FunnelReport::SOURCES`) выбирает источник строк и дней; виден компании, у которой
-  есть дни поиска. Источники не складываются: без фильтра — только `total`.
+Важно: `reserved` не является значением `StockStatus`.
 
-### MarketplaceSalesPlan: план продаж маркетплейсов
+### `src/Inventory/Enum/StockSnapshotMappingStatus.php`
 
-Модуль задачи `docs/tasks/marketplace-sales-plan`.
+```php
+enum StockSnapshotMappingStatus: string
+{
+    case Mapped = 'mapped';
+    case Unmapped = 'unmapped';
+    case Ambiguous = 'ambiguous';
 
-**Устав.** Причина изменений — план продаж маркетплейсов по дням заказа и его сравнение с фактом.
-В модуле не должно быть: денег канона, статей ОПиУ, чтения фактов `MarketplaceRawFacts`, легаси-заказов
-`Ingestion`. Зависимости — `Marketplace\Facade` (листинги, теги, себестоимость) и
-`MarketplaceOrdersFacadeInterface` (когорты факта); гейт
-`ModuleBoundaryRules::test_marketplace_sales_plan_reads_only_facades`.
+    public function label(): string; // «Сопоставлен» / «Не сопоставлен» / «Неоднозначно» — подпись бейджа в отчёте
+}
+```
 
-| Таблица | Что | Ключ |
-|---|---|---|
-| `msp_plan_day` | план листинга на день заказа: `sales_qty` (1–100 000; строка с нулём не хранится; чек и себестоимость единицы — до 10 млн ₽, чтобы суммы отчёта не выходили за int64), `sales_amount_minor` (продажи до СПП, копейки), `cost_amount_minor` (себестоимость продаж, копейки), `channel` (`ozon` / `wildberries` — маркетплейс листинга при записи) | `uniq_msp_plan_day_cell (company_id, listing_id, plan_date)` |
+Семантика:
+- `unmapped` — по `sourceSku` не найден `MarketplaceListing`;
+- `mapped` — найден ровно один `MarketplaceListing`;
+- `ambiguous` — найдено больше одного `MarketplaceListing`, автоматически не выбираем.
 
-- Запись — только DBAL через `SalesPlanWriter` (upsert ячейки, количество 0 удаляет строку) внутри
-  транзакции точки входа, первым — `pg_advisory_xact_lock('msp_plan:' || company_id)`.
-- `FillSalesPlanMonthAction` — точка входа, коммитит сама: месяц выбранных листингов, продажи месяца
-  раскладываются по дням (`MonthSpread`: день `i` из `N` — `floor((i+1)·Q/N) − floor(i·Q/N)`), каждый день
-  месяца перезаписывается. Себестоимость не задана — цена листинга на первый день месяца
-  (`MarketplaceFacade::getCostPricesForListingsOnDate`), без цены — 0. Листинг не своей компании или не
-  Ozon/WB отклоняет всю пачку (`InvalidSalesPlanException`).
-- `ImportSalesPlanAction` — точка входа, коммитит сама: файл по дням (`SalesPlanXlsxReader`, до 60 000 строк,
-  колонки по заголовку). Без отпечатка — предпросмотр, с отпечатком — применение под блокировкой, план
-  пересчитывается и сверяется (`SalesPlanImportOutdatedException`; пустой план при несовпадении — уже
-  применён). Пустые «Продажи, шт» — строка ничего не меняет, 0 — удалить день; дни вне файла не меняются;
-  строки с ошибкой пропускаются и показываются.
+### `src/Inventory/Enum/LocationType.php`
 
-Экран — меню «Маркетплейсы» → «План-Факт» (доступ — модуль `MARKETPLACE`; чтение — `MARKETPLACE_READ`,
-запись — `MARKETPLACE_WRITE` на контроллере):
+```php
+enum LocationType: string
+{
+    case MpWarehouse = 'mp_warehouse';
+    case MpAcceptance = 'mp_acceptance';
+    case MpInTransitToCustomer = 'mp_in_transit_to_customer';
+    case MpInTransitFromCustomer = 'mp_in_transit_from_customer';
+    case SellerWarehouse = 'seller_warehouse'; // склад продавца (FBS)
+}
+```
 
-| Маршрут | Что |
-|---|---|
-| `GET /marketplace/sales-plan` (`marketplace_sales_plan_report`) | вкладка «РнП» (`SalesPlanFactBuilder`): период (по умолчанию текущий месяц, до 366 дней), вид «Динамика» (дни, ISO-недели, месяцы) или «Товары» (по 50, сортировка по числовым колонкам), маркетплейс, поиск, теги, SKU (`skus[]` = `канал:SKU`, до 500, все размеры SKU; варианты — `SalesPlanPageBuilder::skuOptions`: активные листинги Ozon/WB и листинги с планом за период); `?format=xlsx` — тот же вид файлом |
-| `GET /marketplace/sales-plan/plan` (`marketplace_sales_plan_plan`) | вкладка «План»: итоги месяца по листингам (активные Ozon/WB и листинги с планом), фильтр месяц / маркетплейс / поиск / теги; `?edit=<листинг>` — боковая панель строки: месяц целиком и дни с планом и фактом (`SalesPlanFactBuilder` с `SalesPlanFactFilter::$listingId`); листинг ищется только среди строк компании под фильтром; `&base=ГГГГ-ММ` (12 месяцев до месяца плана, не позже прошлого) подставляет в поля месяца панели факт месяца-основы — шт и средний чек — и цену листинга на 1-е число месяца плана (`SalesPlanBaseMonth`), ничего не записывая: пишет «Разложить по дням» |
-| `POST …/plan/fill` | «Заполнить месяц»: отмеченные листинги или все по фильтру → `FillSalesPlanMonthAction`; из панели — «Разложить по дням» одного листинга |
-| `POST …/plan/days` (`marketplace_sales_plan_days`) | «Сохранить дни» панели: дни месяца одного листинга → `ImportSalesPlanAction` (предпросмотр, при ошибке ничего не пишется, затем применение с отпечатком); пусто или 0 — убрать день, чек и себестоимость единицы — одни на месяц, дни вне месяца не трогаются; изменённые продажи месяца (`qty` ≠ `wasQty`) — отказ: их пишет «Разложить по дням» |
-| `GET …/plan/file` | xlsx «листинг × день месяца» с текущим планом, до 60 000 строк |
-| `POST …/plan/file/upload` → `POST …/plan/file/apply` | предпросмотр файла без записи → применение с отпечатком |
+### `src/Inventory/Enum/FulfillmentScheme.php`
 
-«РнП» — только чтение:
-- План — `msp_plan_day` (по дням — `SalesPlanQuery::dailyTotals`, по товарам — `totalsByListing`). Факт —
-  `MarketplaceOrdersFacadeInterface::cohortRows()`: строка когорты находит листинг по SKU и размеру
-  (`ListingMatcher`: пустой размер Ozon — первый листинг SKU; иначе тот же размер, кириллические двойники —
-  латиница; не нашёлся, но листинг у карточки один — он). Не нашла — строка «Без листинга» канала; при
-  поиске и тегах её нет. Итог = сумма строк = сумма когорт периода под фильтром.
-- Себестоимость факта — продано × цена листинга на день заказа (`getCostPricesForListingsOnDate`, запрос на
-  каждый день с продажами); без цены и у продаж «Без листинга» — 0 и пометка «нет себестоимости» у строки,
-  периода «Динамики» и итога.
-- Формулы (`PlanFactCell`): отклонение = факт − план; выполнение = факт / план с одним знаком, при плане 0 —
-  «—»; средний чек = сумма / шт; валовая прибыль = сумма − себестоимость. «К дате» — по вчера включительно.
-- Когорта дня дозревает 30 дней (`CohortMaturity`), период — пока дозревает его последний день; провал
-  (< 90 %) подсвечивается только у закрытых строк с полным фактом. Период раньше первого дня факта
-  (`coverage()`; маркетплейс без факта — только если в выборке есть его план) или с днём без перевода
-  (`gaps()`) — пометка «факт неполный» и предупреждение над таблицей.
-- Заказано, в пути, отменено — справочно, только Ozon.
+```php
+enum FulfillmentScheme: string
+{
+    case Fbo = 'fbo'; // товар на складе маркетплейса
+    case Fbs = 'fbs'; // товар на складе продавца
+    public const FBS_TYPES = ['fbs', 'rfbs'];
+    public function label(): string;                                   // 'FBO' | 'FBS'
+    public static function fromFulfillmentType(?string $type): self;   // FBS_TYPES → Fbs, остальное → Fbo
+}
+```
+Переключатель отчёта `/inventory/stocks` (`?scheme=fbo|fbs`, по умолчанию `fbo`); смысл одинаков
+для всех источников, отдельных положений под Ozon / WB / rFBS нет.
 
-Таблицы обеих вкладок — классы «Экономики SKU» (`me-sku-table`, ширины 72 / 112 px), шапка «РнП» в два
-уровня: группа → короткая подпись, полное название в `title`; колонка товара закреплена (`.msp-table`, 240 px).
+### Inventory routes
 
-### MarketplaceOrders: заказы и продажи по дню заказа
+- `GET /inventory/snapshots` — список raw-загрузок;
+- `POST /inventory/snapshots/request` — ручной запуск raw-загрузки Ozon;
+- `POST /inventory/snapshots/request/wildberries` — ручной запуск raw-загрузки Wildberries;
+- `GET /inventory/snapshots/{id}/json` — raw JSON по session;
+- `GET /inventory/stocks` — UI-отчёт по нормализованным остаткам; фильтры `source`, `scheme` (FBO / FBS), `date`.
 
-Модуль задачи `docs/tasks/marketplace-sales-plan` (Stage 4).
+### Inventory — Ozon stock normalization
 
-**Устав.** Причина изменений — факт продаж по дню заказа (когорты). Источник — только факты
-`MarketplaceRawFacts`: `ozon.orders.fbo`, `ozon.orders.fbs` (отправления) и `wb.finance.sales-report.daily`
-(строка «Продажа» с днём заказа `orderDt`). В модуле не должно быть: денег канона, легаси-заказов `Ingestion`,
-привязки к листингам (делает потребитель), экрана (гейт `ModuleBoundaryRules::test_marketplace_orders_reads_raw_facts_only`).
+Первый этап Inventory для Ozon:
 
-| Таблица | Что | Ключ |
-|---|---|---|
-| `mord_line` | Ozon — строка SKU отправления (`status` `ordered` / `delivered` / `cancelled`, исходный `raw_status`), WB — продажа (`delivered`, `order_ref` = `srid`, `line_key` = ключ факта); `order_date` — день заказа по МСК, `period_date` — день фактов, `amount_minor` — до СПП за все штуки | PK `(company_id, channel, order_ref, line_key, connection_ref, source)`; замена — `(company_id, channel, connection_ref, source, period_date)` |
-| `mord_day` | день фактов, переведённый в строки: ревизия, версия правил, число строк, Σ штук, Σ копеек | PK `(company_id, channel, connection_ref, source, period_date)`; `source` — `fbo` / `fbs` / `sales` |
+```text
+SyncOzonInventorySnapshotMessage (async_sync)
+↓
+SyncOzonInventorySnapshotHandler
+↓ Ozon Seller API POST /v4/product/info/stocks
+InventoryRawSnapshot
+↓ completed session
+NormalizeInventorySnapshotMessage (async_pipeline)
+↓
+NormalizeInventorySnapshotHandler
+↓
+NormalizeInventorySnapshotAction
+↓
+OzonProductStocksRawNormalizer
+↓
+StockSnapshot
+↓
+GET /inventory/stocks
+```
 
-- `app:marketplace-orders:translate` (cron `11-59/15`) — точка входа, коммитит сама: день — одна транзакция,
-  `pg_advisory_xact_lock('mord:' || dayKey)` → день с более новой ревизией не перезаписывается → удаление
-  строк дня → вставка → upsert `mord_day`. День
-  переводится при новой ревизии фактов или смене `OrderLine::RULES_VERSION`; товар без SKU, количества,
-  цены или с ценой не в рублях (Ozon `currency_code`, WB `currency`) — день не переводится. Отправление другого дня по МСК пропускается — оно
-  переводится в своём дне.
-- `app:marketplace-orders:health-check` (09:44) — непереведённые дни, расхождение контрольных сумм, строки
-  без переведённого дня, статусы
-  Ozon вне словаря (`docs/workflow/health-gates.md`).
-- `MarketplaceOrdersFacadeInterface` — только чтение, не коммитит:
-  - `cohortRows(companyId, from, to, ?channel): list<OrderCohortRow>` — «канал × день заказа × SKU × размер»:
-    продано (шт, ₽ до СПП); у Ozon ещё заказано, отменено, в пути (= заказано − продано − отменено), у WB — `null`;
-  - `coverage(companyId): list<OrdersCoverage>` — первый и последний день фактов канала, время перевода.
-  - `gaps(companyId): list<OrdersGap>` — дни заказа с неполным фактом: день источника не переведён или не
-    переводится; Ozon — сам день, WB — день отчёта и `WbSaleTranslator::SALE_LAG_DAYS` (30) дней до него.
+Семантика Ozon:
+- `stocks[].sku` → `StockSnapshot.sourceSku`;
+- `item.offer_id` → `StockSnapshot.sourceOfferId`;
+- `stocks[].type` → `StockSnapshot.fulfillmentType`;
+- `stocks[].present` → `StockSnapshot.quantity`;
+- `stocks[].reserved` → `StockSnapshot.reservedQuantity`;
+- `status = StockStatus::Available`;
+- `source = MarketplaceType::OZON`;
+- `availableForSale = quantity - reservedQuantity` считается в Query/UI.
 
-### MarketplaceEconomics: витрина экономики SKU
+Маппинг:
+- `sourceSku` ищется в MarketplaceListing через MarketplaceFacade;
+- 0 листингов → `StockSnapshotMappingStatus::Unmapped`;
+- 1 листинг → `StockSnapshotMappingStatus::Mapped`;
+- >1 листинга → `StockSnapshotMappingStatus::Ambiguous`;
+- при orphan listing `productId = null`, но `mappingStatus = mapped`.
 
-Четвёртый модуль нового контура (`docs/tasks/marketplace-profit-pipeline/DATA.md` §4; этап 5).
+Ограничение этапа:
+- не покрывает остатки по каждому складу Ozon;
+- не покрывает товары в пути к клиенту;
+- не покрывает возвраты от клиента;
+- эти потоки добавляются отдельными загрузками/normalizer-ами.
 
-**Устав.** Причина изменений — показатели и отчёты экономики SKU. Модуль строит витрину кабинет × день ×
-листинг × показатель из канона и считает уровни каскада. В модуле не должно быть: правил каналов
-(переводчики), исходных фактов, статей ОПиУ, обращений к провайдерам, правок легаси. Зависимости —
-только фасады `MarketplaceOperations` (канон), `Marketplace` (себестоимость на дату), `MarketplaceAds`
-(доли рекламы SKU — временно, до этапа 6), `Inventory` (остатки), `Company` (налоговый профиль —
-ставка НДС) (гейт
-`ModuleBoundaryRules::test_marketplace_economics_reads_canon_only`). Легаси-экран
-`/marketplace-analytics/unit-extended` работает параллельно и от модуля не зависит.
+#### Ozon — поставки в пути (`in_supply`)
 
-| Таблица | Что | Ключ |
-|---|---|---|
-| `me_day_line` | строка витрины: `listing_id` (пусто — без SKU), `measure` (вид канона или `cost_price` / `ads_allocated` / `storage_share` / `overhead_share`), `level` (`revenue` / `cost_price` / `md1` / `md2` / `overhead` / `info`), `amount_minor`, `quantity`, `allocation_key` | `id`; индекс `(company_id, operation_date)` |
-| `me_weekly_report` | отметка отправки недельного отчёта: `delivery` (`email` / `telegram`), `sent_at` | `(company_id, week_start, delivery)` |
-| `me_day` | пересчитанный день: `canon_minor` (Σ канона без справочных), `unallocated_minor`, `cost_price_minor`, листингов без себестоимости, версия правил | `(company_id, channel, connection_ref, operation_date)` |
+Задача `docs/tasks/ozon-supplies-in-transit`. Источник — `ozon-fetcher`, а не Ozon: снимок
+`ozon.supplies` (05:00) по каналу `GET /internal/snapshots/latest` (контракт
+`services/_contracts/service-snapshot/v1`, токен `OZON_FETCHER_API_TOKEN`, адрес `OZON_FETCHER_BASE_URL`;
+пустые — команда пропускает всё).
 
-- Расчёт дня — `DayEconomicsCalculator` (чистая функция): себестоимость = (продано − возвращено) × цена на
-  дату (D5); реклама без SKU из канона — каждый вид по долям SKU в статистике легаси своего вида (клики —
-  `legacy_clicks_share`, оплата за заказ — `legacy_order_share`; нет статистики — без SKU); хранение без
-  SKU — по остатку на дату (`stock_share`), без остатков — по выручке, уровень СМ1; логистика до покупателя
-  без SKU (`logistics_to*`) — по отгруженным штукам (`sales_qty_share`), нет штук — по выручке; прочие прямые
-  (СМ1) без SKU — по выручке SKU за день (`revenue_share`, D3); прямые — на СМ1 с `measure` своего вида (у SKU —
-  та же статья и уровень, что в итоге кабинета); общие без SKU — по выручке на «общие». Разнесение — пара строк (доля на SKU и обратная без SKU), поэтому
-  Σ строк без `cost_price`/`info` = `canon_minor`, строки без SKU — нераспределённое.
-- R1/R2 «Не разносить» (`alloc=0`, `SkuEconomicsFilter::$allocated = false`) — запрос без строк с
-  `allocation_key` (пары разнесения дают 0): у SKU только свои затраты, затраты без SKU — в «Нераспределено»,
-  итог кабинета тот же.
-- `app:marketplace-economics:refresh` (cron `*/15` со сдвигом 5 мин после перевода; `--recent=45` ночью;
-  `--from/--to` вручную; дни с прежней `RULES_VERSION` пересчитываются сами) — точка входа и владелец транзакций: день — одна транзакция,
-  `RefreshEconomicsDayAction` → `takeDay` (блокировка дня канона, снятие отметки) → замена дня витрины
-  под `pg_advisory_xact_lock` `me:…`. Порядок блокировок — день канона раньше дня витрины.
-- Гейт `app:marketplace-economics:health-check` (cron 09:30 МСК): Σ витрины дня ≠ Σ канона или заменённый
-  день не пересчитан дольше 60 мин — `error`, exit 1.
-- Отчёт R1 «Экономика SKU» — `GET /marketplace/economics` (`SkuEconomicsController`, новый слой
-  `_layout/app.html.twig`, серверный Twig; `?format=xlsx` — та же выборка файлом; доступ
-  `MARKETPLACE_READ`): период ≤ 366 дней (иначе 422), канал (`?channel=ozon|wildberries`, фильтр виден при двух
-  каналах, метка канала у SKU и колонка «Канал» в xlsx), кабинет, теги, поиск, сортировка, «с разнесением /
-  без», Pagerfanta ≤ 200. `SkuEconomicsReportBuilder` — свод `me_day_line` за период и прошлый период той же
-  длины (`SkuEconomicsQuery`), уровни — `SkuMetrics`. Без фильтра итог = кабинет (SKU + нераспределённое);
-  с тегами, категорией или поиском — Σ строк. Нет витрины — пустое состояние со ссылкой на легаси-экран.
-- Категории и теги листингов в R1 (модуль Marketplace, при чтении через
-  `ListingCategoryFacadeInterface::categoriesForListings()` и `ListingTagFacade::tagsForListings()` — по одному
-  запросу на отчёт; витрина и запрос не меняются): колонки «Категория» и «Теги» (группа «Листинг», на экране и в
-  xlsx после «Канал»), фильтр `?category[]=<uuid>|none` (несколько; скаляр `?category=` принимается), теги
-  `?tags[]=` с `?tags_mode=all` — все выбранные, иначе любой. Группировка `?group=category|tag`
-  (`SkuEconomicsReport::$groupBy`): группа (`SkuEconomicsGroup`, `id` категории или тега) — `SkuMetrics::merge()`
-  строк, проценты из сумм; группы по выбранной сортировке, «Без категории» / «Без тегов» последней; без пагинации.
-  По категориям: название — ссылка на R1 с фильтром категории; Σ групп + «Нераспределено» = итог кабинета (без
-  фильтров); в пояснении — доля выручки строк с категорией; xlsx — первая колонка «Категория», строки по группам,
-  без групповых подытогов. По тегам: листинг входит целиком в каждую свою группу, поэтому Σ групп может быть больше
-  итога, «Итого» — каждый листинг один раз (пояснение на экране); тег — ссылка на R1 с `tags[]=<id>`, «Без тегов» без
-  ссылки; xlsx — плоский список листингов с колонкой «Теги».
-- Каскад `SkuMetrics` (как ОПиУ шаблона маркетплейса): выручка (до СПП) → выручка с СПП = выручка − СПП −
-  соинвестирование (`ads_settlement` в СПП не входит) → НДС к уплате = выручка с СПП × ставка / (100 + ставка)
-  → выручка без НДС → СМ1 / СМ2 / СМ3 от выручки без НДС; проценты и ДРР — от выручки до СПП. Ставка —
-  `VatRatesByMonth`: `CompanyTaxProfileFacadeInterface::taxProfileOn()` на первый день каждого месяца периода,
-  `VatMode::ratePercentOn()`; `SkuEconomicsQuery` считает НДС в SQL (`numeric`, без float) с округлением по
-  листингу × дню и сворачивает в ключ (листинг / шаг) — итоги R1 и R2 совпадают при любом шаге. Нет профиля или
-  «без НДС» — 0. Уровни с НДС общие для R1, R2, xlsx (с ДРР) и R3 (в письме — «СМ — за вычетом НДС»).
-- Классы ABC строк SKU считаются по выручке до СПП с учётом возвратов и по СМ3 за период, после отбора кабинета, канала, тегов и категории, до поиска и пагинации. Без разнесения доступен только класс оборота.
-- Колонки R1: обязательные — SKU, наименование, продано, выручка, СМ1, СМ2, СМ3 (с разнесением) и % итогового
-  уровня; остальные скрываются окном «Колонки» (`data-economics-columns`), скрытые хранятся в `localStorage`
-  браузера (`marketplace-economics:hidden-columns`) и применяются только к необязательным колонкам текущего
-  вида (с разнесением / без), новые колонки видны по умолчанию; xlsx — все колонки.
-- Отчёт R2 «Динамика» — `GET /marketplace/economics/dynamics` (`EconomicsDynamicsController`, вкладка рядом с
-  R1, те же фильтры + шаг день / неделя / месяц, `?format=xlsx`): `EconomicsDynamicsReportBuilder` —
-  `SkuEconomicsQuery::byStep` (`date_trunc`, неделя с понедельника), все шаги периода (пустые — нули, края
-  обрезаны периодом), график — встроенный SVG. Набор SKU при тегах или поиске берётся из R1 за тот же
-  период, поэтому итог R2 = итог R1.
-- Гейт витрины дополнительно: за 7 дней Σ |нераспределённого| > 1 % затрат компании — `error`.
-- `MarketplaceEconomicsFacadeInterface::costPrice(companyId, from, to, ?channel): EconomicsCostPrice` — себестоимость проданного за период (Σ `me_day.cost_price_minor`, ≤ 0) и число дней с проданным без цены; потребитель — проекция ОПиУ.
-- `MarketplaceEconomicsFacadeInterface::daySums(companyId, from, to): list<EconomicsDaySum>` — Σ строк
-  витрины дня (без себестоимости и справочных), нераспределённое и затраты для экрана R10. Только чтение.
-- Отчёт R3 «Неделя» — `app:marketplace-economics:weekly-report` (cron `0 9 * * 1` МСК; `--week`, `--company`,
-  `--dry-run`): за прошлую неделю R1 (`SkuEconomicsReportBuilder`, с разнесением) → сводка
-  `WeeklyEconomicsSummary` (итог против прошлой недели, топ-5 роста и падения СМ2 — SKU с меткой канала, SKU в
-  минусе, ДРР > 20 %, при двух каналах — выручка и СМ2 каждого = R1 с фильтром канала)
-  и xlsx R1 владельцу компании на почту (`NotificationRouter`, синхронно) и привязанным пользователям в
-  Telegram (`TelegramFacadeInterface::sendDocumentToCompany`). Включение — `ECONOMICS_WEEKLY_REPORT_COMPANIES`
-  (UUID через запятую, `*` — все, пусто — выключено). Журнал `me_weekly_report` (ключ
-  `(company_id, week_start, delivery)`): отметка `INSERT … ON CONFLICT DO NOTHING` до отправки, сбой или
-  0 получателей — отметка снимается; повтор прогона дошлёт только неотправленное. Транзакций нет.
+- `app:inventory:ozon-supplies-sync [--company-id]` (cron 05:50) → `SyncOzonSuppliesAction` по каждому
+  активному seller-подключению Ozon (`connection_ref` = id подключения). Action коммитит сам: HTTP —
+  до транзакции, запись дня — одна `wrapInTransaction()`.
+- `OzonSupplyOrdersParser`: страницы списка, деталей и состава; состав без `bundle_id` идёт по одной
+  поставке в порядке возрастания `bundle_id` до `has_next: false` — группы сопоставляются по этому
+  порядку, расхождение числа групп и поставок — `UnexpectedValueException` (команда — ERROR, exit 1,
+  ничего не пишет). Заявки `DATA_FILLING` (черновик) не учитываются.
+- Строки: `status = in_supply`, `fulfillment_type = fbo`, `reserved_quantity = 0`, одна строка на
+  SKU × склад назначения; локация `mp_acceptance`, `external_id = supply:<warehouse_id>` (без склада —
+  `supply`, «Ozon — поставки»). Сопоставление с листингом — как у остатков Ozon (ровно один листинг).
+- **Сессия.** Строки пишутся с `snapshot_session_id`/`snapshot_at` **последней сессии остатков
+  (`available`) той же даты**: «последняя сессия дня» у `StockQtyByListingOnDateQuery` и
+  `SessionsToRenormalizeQuery` не меняется, а фильтр `status = available` поставки не видит — остаток
+  юнит-экономики и оборачиваемости прежний. Ответ сервиса сохраняется отдельной сессией
+  (`InventoryRawSnapshot`, `source_endpoint` `ozon-fetcher …`), `raw_snapshot_id` строк — на неё.
+- Повтор за день — замена окна: DELETE строк `in_supply` дня + INSERT. Снимок старше 2 дней, нет
+  сессии остатков за дату снимка, 404 или 5xx/сеть сервиса — WARNING и пропуск кабинета; 401/403/422
+  и ответ вне контракта — ERROR, exit 1.
+- `in_supply` исключён из гейта непривязанных остатков (`UnmappedStockVariantsQuery`), подсчёта
+  непривязанных строк `SessionsToRenormalizeQuery` и выбора последней сессии
+  `StockQtyByListingOnDateQuery`.
 
-### MarketplaceQuality: экран R10 «Качество данных»
+### Inventory — Wildberries FBW stock normalization
 
-Пятый модуль нового контура (`docs/tasks/marketplace-profit-pipeline/stages/stage-7.md` §7.3).
+Orchestration: ночной cron `app:inventory:wb-daily-sync` (04:15 MSK) и ручной запуск
+через `POST /inventory/snapshots/request/wildberries`. Обе точки входят в один Action.
 
-**Устав.** Причина изменений — сводка качества данных по звеньям «факты → перевод → канон → витрина».
-Таблиц и записи нет. Зависимости — только фасады и DTO контрактов `MarketplaceRawFacts`, `MarketplaceOzon`, `MarketplaceWb`,
-`MarketplaceOperations`, `MarketplaceEconomics` (PHPat `test_marketplace_quality_reads_facades_only`).
+```text
+RequestWbInventorySnapshotAction
+↓ SyncWbInventorySnapshotMessage (async_sync)
+SyncWbInventorySnapshotHandler
+↓ обязательный refreshWbListingCatalog()
+WB Product Cards list + trash → MarketplaceListing.marketplaceVariantId/isActive
+↓ POST /api/analytics/v1/stocks-report/wb-warehouses, limit/offset
+InventoryRawSnapshot
+↓ completed session
+NormalizeInventorySnapshotMessage (async_pipeline)
+↓
+NormalizeInventorySnapshotAction → StockSnapshot
+```
 
-- `GET /marketplace/economics/quality` (`DataQualityController`, вкладка рядом с R1/R2, активная компания,
-  `ROLE_COMPANY_USER`, модуль `MARKETPLACE`): окно 45 дней до вчера. `DataQualityReportBuilder` — по кабинету
-  последние дни фактов / перевода / витрины, дней не переведено, Σ фактов (по переводчику: `MarketplaceRawFacts`
-  payload не читает), карантина, канона, витрины и доля нераспределённого; список дней с расхождением по
-  звеньям (не переведён, карантин, перевод ≠ канон, канон ≠ витрина). Каналы Ozon и WB — каждый со своим
-  переводчиком, ресурсом фактов (WB — отчёт о продажах) и каноном канала. Гейты — в модулях звеньев.
+429, transport и 5xx до первой raw-страницы завершают сессию как `failed`,
+после сохранённых страниц — как `partial`; такие сессии не нормализуются.
+`failed`/`partial` терминальны, поэтому следующий ночной прогон заводит новую сессию.
+Сессия, застрявшая в `pending`/`in_progress` (например, при смерти воркера посреди
+выгрузки), наоборот блокирует все последующие: `findLatestActiveByCompanyAndSource()`
+не ограничен возрастом. Ручной сброс такой сессии — единственный выход; то же
+поведение у Ozon.
+Подключение должно использовать токен с доступом к Content API и Analytics API.
+Активные Product Cards сохраняются с `MarketplaceListing.isActive = true`, карточки
+из `/content/v2/get/cards/trash` — с `isActive = false`. Оба набора участвуют в
+точном маппинге остатков по `chrtId`; отсутствие карточки в обоих ответах само по
+себе не деактивирует существующий листинг.
 
-### MarketplacePlProjection: ОПиУ маркетплейсов из канона
+Нормализатор WB принимает raw-страницы ответа
+`POST /api/analytics/v1/stocks-report/wb-warehouses` и агрегирует строки по
+`chrtId + warehouseId`, не смешивая размеры одной карточки. Существующая схема
+`StockSnapshot` используется без дополнительной миграции.
 
-Шестой модуль нового контура (`docs/tasks/marketplace-pl-projection`).
+Семантика WB:
+- `chrtId` → `StockSnapshot.sourceSku` и точный маппинг листинга через `MarketplaceFacade::findListingsByMarketplaceVariantIds()`;
+- `nmId` → `StockSnapshot.sourceOfferId` для трассировки родительской карточки;
+- `warehouseId` → `Location.externalId`, `warehouseName` → `Location.name`;
+- WB является источником правды для своих складов: при нормализации обновляются `Location.code`, `name`, `metadata` и `isActive`;
+- `quantity` → `StockStatus::Available`;
+- `inWayToClient` → `StockStatus::InTransitToCustomer`;
+- `inWayFromClient` → `StockStatus::InTransitFromCustomer`;
+- для всех трёх строк `fulfillmentType = fbw`, `reservedQuantity = 0`;
+- все страницы одной сессии используют единый `snapshotAt = session.startedAt`.
 
-**Устав.** Причина изменений — правила «операция канона → статья ОПиУ компании» и проекция ОПиУ по дням.
-В документы ОПиУ, `pl_daily_totals` и закрытие месяца модуль **не пишет**: ОПиУ ведёт легаси. Зависимости —
-`Finance\Facade` / `DTO` / `Enum` (статьи) и виды `MarketplaceOperations` (PHPat
-`test_marketplace_pl_projection_reads_facades_only`); канон, переводчики и экономика SKU модуль не знают
-(`test_pipeline_does_not_know_pl_projection`).
+`StockQtyByListingOnDateQuery` выбирает последнюю целую snapshot-сессию отдельно
+для каждого marketplace source, содержащую хотя бы один замапленный листинг,
+и суммирует только `StockStatus::Available` по всем типам склада — у Ozon это `fbo` + `fbs`,
+у WB с ноября 2026 `fbw` + `fbs` (склад продавца). Параметр `$scheme` (`FulfillmentScheme`)
+оставляет только одну схему тем же CASE-выражением, что в `InventoryStockReportQuery`;
+фильтр применяется к строкам выбранной сессии, а не к выбору сессии — день без FBS-строк
+не «откатывается» на старую сессию, а даёт пустой `qtyByListingId` при заполненном
+`snapshotDateBySource`.
+Товары в пути в количественный остаток `InventoryFacade` не входят.
 
-- `mpp_rule` (сущность-схема `ProjectionRule`, запись — `Infrastructure\Query\RuleStore`, DBAL): ключ — вид
-  `kind` (для всех каналов или с `channel`) либо код источника `source_type` канала (вид пуст; форму держит
-  CHECK `chk_mpp_rule_key`); `valid_from` — с какого дня действует (базовое — `Rule::BASE_DATE`);
-  `pl_category_id = NULL` — «исключено из ОПиУ»; `origin` — `RuleOrigin` `preset` / `custom`;
-  `template_version` — версия шаблона, записавшая `preset`. Unique
-  `(company_id, kind, channel, source_type, valid_from) NULLS NOT DISTINCT`.
-- Подбор — `Domain\RuleResolver::resolve(rules, kind, channel, sourceType, day): ?Rule`: среди действующих на
-  день — код источника → вид × канал → вид, при равной точности — более поздний `valid_from`; `null` —
-  правила нет («не сопоставлено»).
-- Шаблон платформы — `Domain\MappingTemplate` (`VERSION`, `rules(): list<TemplateRule>`): код статьи
-  стандартного дерева на каждый `OperationKind` (справочные виды — «исключено») и исключения по каналу и
-  коду. Новый вид канона без строки шаблона роняет `MappingTemplateTest`. Правка шаблона — поднять `VERSION`.
-  Шаблон повторяет базовый маппинг легаси (`default_cost_mapping.yaml`): услуга Ozon, которую легаси ведёт
-  не в статью своего вида, — исключение по коду источника; паритет держит `TemplateLegacyParityTest`.
-- `Application\Action\SyncTemplateAction(companyId, execute): TemplateSyncPlan` — приводит базовые `preset`
-  к шаблону по кодам листов (`LEAF_INPUT`) дерева компании; ключ с `custom` не трогает; статьи нет — правила
-  нет; `preset` вне шаблона удаляется. Транзакцией владеет Action, блокировка —
-  `pg_advisory_xact_lock('mpp_rule:{companyId}')`. Консоль —
-  `app:marketplace-pl-projection:sync-template --company-id=… | --all [--execute]` (без `--execute` — план;
-  `--all` — компании с операциями канона); cron `40 * * * *` — `--all --execute`.
-- Проекция — `Application\Service\ProjectionBuilder::build(companyId, from, to, ?channel): ProjectionReport`:
-  `MarketplaceOperationsFacadeInterface::plSums()` (Σ канона по каналу, кабинету, дню, виду и коду источника)
-  × правило на день. Считается при чтении, ничего не хранит. Строка `ProjectionLine` — канал × вид × код ×
-  `ProjectionStatus` (`mapped` / `excluded` — правило без статьи / `unmapped` — правила нет) × статья;
-  Σ канона = Σ трёх статусов. `ProjectionReport::amountsByCategory()` — рубли в знаке строки документа
-  `marketplace_pl`, вход `FinanceFacade::calculatePlPreview()`.
-- Расчётные строки (`ProjectionReport::$derivedByCategory`, в тождество канона не входят), статья — по коду
-  листа в дереве компании: «Продажи с СПП» `REV_SPP_SALES` = продажи − СПП и соинвестирование продаж,
-  «Возвраты с СПП» `REV_SPP_RETURNS` — то же по возвратам (`ProjectionBuilder::revenueWithSpp()`); себестоимость
-  `COGS_PRODUCT_REV` = `MarketplaceEconomicsFacadeInterface::costPrice()` — проданное за вычетом возвратов одной
-  суммой, «Себестоимость возвратов» отдельно не выделяется. Нет статьи с кодом или у части проданного нет
-  цены — предупреждение на экране.
-- Экран — `GET /marketplace/economics/pl` (`marketplace_pl_projection`, `PlProjectionController`, вкладка «ОПиУ»,
-  модуль `MARKETPLACE`): `from`, `to` (по умолчанию текущий месяц, МСК; не длиннее 366 дней), `channel`.
-  Колонки дерева — новый расчёт, текущий (`Marketplace\Facade\LegacyPlPreviewFacadeInterface::amountsByCategory()` —
-  «Итого» предпросмотра ОПиУ легаси) и разница; ниже — «не сопоставлено» и «исключено» по видам и кодам.
-  Таблица повторяет дерево статей компании до границы — строки с кодом `CM3` и следующей `CM3K`
-  (`Application\Service\TreeCut`), пустые строки на месте (`hide_empty=1` — скрыть); статьи ниже границы с
-  суммой — блок «Ниже СМ3»; кода `CM3` в дереве нет — дерево целиком.
+#### Wildberries FBS — остатки склада продавца
+
+Та же сессия и тот же обработчик: после последней FBW-страницы `SyncWbInventorySnapshotHandler`
+выполняет фазу FBS (`fetchSellerStockPages`):
+
+```text
+MarketplaceFacade::getListingBarcodes(companyId, 'wildberries')   — пусто → фаза пропускается (info)
+↓ GET https://marketplace-api.wildberries.ru/api/v3/warehouses      — склады продавца
+↓ POST /api/v3/stocks/{warehouseId} {"skus": [баркоды]} порциями по WbInventoryClient::SELLER_STOCKS_CHUNK (1000)
+InventoryRawSnapshot: sourceEndpoint = '/api/v3/stocks/<id>', requestParams.warehouseId / warehouseName / chunk,
+                      pageNumber продолжает нумерацию FBW-страниц
+```
+
+- Токен должен иметь категорию «Маркетплейс». 401/403/429/5xx/transport в FBS-фазе — `warning`
+  `WB seller warehouse stocks skipped.`, сессия всё равно `completed` с данными FBW; повтора внутри
+  сессии нет, следующая ночь — новая попытка. Страницы FBS-фазы сохраняются **только все вместе**
+  одним `flush()` после успеха всех складов и порций: частичный набор складов продавца выглядел бы
+  полным остатком дня, и отчёт в режиме FBS показал бы его вместо предыдущего полного дня.
+- Баркоды передаются в WB строками (`array_map(strval(...), array_keys(...))`): числовой баркод PHP
+  делает int-ключом массива.
+- `fetchSellerWarehouseStocks()` принимает только ответ со списком `stocks` из объектов с `sku`; HTTP 200
+  другой формы — `WbInventoryApiException`, и фаза отбрасывается целиком (иначе страница сохранилась бы,
+  нормализатор её пропустил бы, и неполный набор складов выглядел бы полным).
+- Повторная доставка: FBW-страницы и FBS-страницы различаются по `sourceEndpoint`; при наличии хотя бы
+  одной FBS-страницы фаза не повторяется.
+- Нормализатор `WbSellerWarehouseStocksRawNormalizer` берёт только страницы с префиксом `/api/v3/stocks/`:
+  `sku` (баркод) → `sourceSku`, `amount` → `StockStatus::Available` (отрицательное → 0),
+  `fulfillmentType = fbs`, `reservedQuantity = 0`; локация `LocationType::SellerWarehouse`,
+  `externalId = seller:<warehouseId>`, `code = WB-FBS-<warehouseId>`, `name` — имя склада.
+- `sourceSku` — баркод, а не `chrtId`: у одного размера бывает несколько баркодов, и `chrtId`
+  в уникальном ключе снимка схлопнул бы их. Листинг и `sourceOfferId` (nmId) подставляет
+  `NormalizeInventorySnapshotAction` по карте `getListingBarcodes()`; баркоды берутся из каталога,
+  поэтому строки по построению `mapped`.
+
+### Messenger routing — Inventory
+
+- `App\Inventory\Message\SyncOzonInventorySnapshotMessage` → `async_sync`;
+- `App\Inventory\Message\SyncWbInventorySnapshotMessage` → `async_sync`;
+- `App\Inventory\Message\NormalizeInventorySnapshotMessage` → `async_pipeline`.
+
+Объяснение:
+- `SyncOzonInventorySnapshotMessage` выполняет внешний HTTP-запрос к Ozon;
+- `SyncWbInventorySnapshotMessage` обновляет WB Product Cards и загружает raw-остатки;
+- `NormalizeInventorySnapshotMessage` выполняет локальную DB-heavy обработку raw JSON.
+
+## Модуль Marketplace
 
 ### Marketplace: WB financial report sync status (дневной статус)
 
@@ -1421,23 +4091,6 @@ CSRF для repair привязан к active company: `ozon_pl_mapping_repair_<
   канала, — с пустым `marketplace`. Каналы в файле — по алфавиту `value`.
   Тексты — `StringCell`. На вкладке обе выгрузки — пункты меню кнопки «Скачать xlsx».
 
-### `UnitEconomyCostMapping` — поля
-
-| Поле | Тип | Описание |
-|---|---|---|
-| `id` | `string` (UUID v7) | PK |
-| `companyId` | `string` (UUID) | Неизменяем, без setter |
-| `marketplace` | `MarketplaceType` | WB, Ozon и др. |
-| `unitEconomyCostType` | `UnitEconomyCostType` | Статья юнит-экономики (11 фиксированных) |
-| `costCategoryId` | `string` (UUID) | ID категории затрат МП (из `marketplace_cost_categories`) |
-| `costCategoryName` | `string` | Название для отображения |
-| `createdAt` | `DateTimeImmutable` | — |
-| `updatedAt` | `DateTimeImmutable` | — |
-
-**Логика:** одна категория МП → одна статья (UniqueConstraint по `companyId + marketplace + costCategoryId`).
-Одна статья ← несколько категорий МП.
-Удалено: `isSystem`, `costCategoryCode`.
-
 ### `MarketplaceConnection` — поля
 
 | Поле | Тип | Описание |
@@ -1460,279 +4113,8 @@ CSRF для repair привязан к active company: `ozon_pl_mapping_repair_<
 
 **Уникальность:** `UniqueConstraint` по `(company_id, marketplace, connection_type)` — одна компания может иметь два подключения к одному маркетплейсу (Seller + Performance), но только по одному каждого типа.
 
-### `InventorySnapshotSession` — поля
-
-- `id` — UUID;
-- `companyId` — string UUID;
-- `source` — `MarketplaceType`;
-- `status` — `SnapshotSessionStatus`;
-- `triggerType` — `SnapshotTriggerType`;
-- `triggeredBy` — UUID пользователя (для manual-trigger), nullable;
-- `expectedPages` — ожидаемое число страниц, nullable;
-- `receivedPages` — число сохранённых raw-страниц;
-- `errorMessage` — текст ошибки для `partial/failed`;
-- `correlationId` — UUID трассировки;
-- `startedAt` — время старта загрузки;
-- `finishedAt` — фактическое поле `completedAt`;
-- `requestParams` на уровне session в текущей реализации отсутствует; технические параметры (включая `connectionId`) фиксируются в `InventoryRawSnapshot.requestParams`;
-- `createdAt` / `updatedAt`.
-
-Семантика:
-- одна session = одна raw-загрузка;
-- только `completed` session становится входом для async-normalization;
-- `partial` / `failed` автоматически не нормализуются.
-
-### `InventoryRawSnapshot` — поля
-
-- `id`;
-- `companyId`;
-- `snapshotSessionId`;
-- `source`;
-- `sourceEndpoint`;
-- `requestParams`;
-- `responseStatus`;
-- `responseBody`;
-- `fetchedAt`;
-- `fetchDurationMs`;
-- `correlationId`;
-- `pageNumber`;
-- `isProcessed`;
-- `processedAt`;
-- `processingError`;
-- `createdAt`.
-
-Семантика:
-- хранит raw-страницу ответа Ozon;
-- raw JSON используется для диагностики и повторной нормализации;
-- raw-слой не используется напрямую UI-отчётом остатков.
-
-### `StockSnapshot` — поля
-
-| Поле | Тип | Описание |
-|---|---|---|
-| `id` | `string` UUID | PK |
-| `companyId` | `string` UUID | IDOR-ключ |
-| `snapshotSessionId` | `string` UUID | Ссылка на InventorySnapshotSession |
-| `snapshotDate` | `DateTimeImmutable/date` | День snapshot |
-| `snapshotAt` | `DateTimeImmutable` | Точное время snapshot |
-| `locationId` | `string` UUID | Ссылка на Inventory Location |
-| `source` | `MarketplaceType` | Источник: сейчас Ozon |
-| `sourceSku` | `string` | SKU источника, для Ozon = `stocks[].sku` |
-| `sourceOfferId` | `?string` | Для Ozon = `item.offer_id` |
-| `fulfillmentType` | `?string` | Для Ozon = `stocks[].type` (`fbo`, `fbs`, `rfbs`) |
-| `listingId` | `?string` UUID | ID MarketplaceListing, если найден |
-| `productId` | `?string` UUID | Product ID, если listing связан с товаром |
-| `status` | `StockStatus` | Для этапа 1 всегда `Available` |
-| `mappingStatus` | `StockSnapshotMappingStatus` | `mapped` / `unmapped` / `ambiguous` |
-| `quantity` | `numeric(14,3)` | Для Ozon = `stocks[].present` |
-| `reservedQuantity` | `numeric(14,3)` | Для Ozon = `stocks[].reserved` |
-| `rawSnapshotId` | `string` UUID | Ссылка на raw page |
-| `createdAt` | `DateTimeImmutable` | — |
-
-Зафиксировано:
-- `availableForSale` не хранится в БД;
-- `availableForSale = quantity - reservedQuantity` считается в Query/UI;
-- `reserved` не является отдельным `StockStatus`;
-- `StockStatus::Reserved` не существует и не добавляется на этапе 1.
-
-**Уникальность StockSnapshot (этап 1):**
-- `company_id`
-- `snapshot_date`
-- `source`
-- `source_sku`
-- `fulfillment_type`
-- `location_id`
-- `status`
-
-Почему так:
-- `source_sku` обязателен в ключе, чтобы unmapped SKU за один день не конфликтовали;
-- `listing_id` и `product_id` могут быть `null`, это ненадёжный ключ идемпотентности;
-- upsert выполняется по day-level snapshot key.
-
-### `Location` — Inventory
-
-- используется как универсальная локация остатка;
-- на этапе 1 для Ozon создаются агрегированные технические локации по fulfillment bucket:
-  - `fbo`;
-  - `fbs`;
-  - `rfbs`;
-  - `unknown` (если `fulfillmentType` отсутствует);
-- это summary-location первого этапа, не детализация по складам Ozon;
-- складская детализация — отдельный этап.
-
-### `AdLoadJob` — поля
-
-| Поле | Тип | Описание |
-|---|---|---|
-| `id` | `string` (UUID v7) | PK |
-| `companyId` | `string` (UUID) | Неизменяем, без setter |
-| `marketplace` | `MarketplaceType` | WB, Ozon |
-| `dateFrom` / `dateTo` | `DateTimeImmutable` | Диапазон загрузки (нормализован до 00:00, включительно) |
-| `totalDays` | `int` | Автосчёт из diff + 1 в конструкторе |
-| `loadedDays` | `int` | Атомарный счётчик фактически загруженных дней (raw SQL `UPDATE ... SET loaded_days = loaded_days + :delta`, минуя UoW) |
-| `chunksTotal` | `int` | Кол-во чанков по 62 дня, проставляется один раз в `LoadOzonAdStatisticsRangeHandler` |
-| `status` | `AdLoadJobStatus` | `pending` / `running` / `completed` / `failed` |
-| `failureReason` | `?string` | Причина FAILED |
-| `startedAt` / `finishedAt` | `?DateTimeImmutable` | — |
-| `createdAt` / `updatedAt` | `DateTimeImmutable` | — |
-
-**Финализация job'а** выполняется через COUNT по `marketplace_ad_raw_documents`: per-document FAILED-статус `AdRawDocument` — источник правды. Отдельные диагностические счётчики `processed_days` / `failed_days` удалены как мёртвые.
-
-### `AdChunkProgress` — поля
-
-| Поле | Тип | Описание |
-|---|---|---|
-| `id` | `string` (UUID v7) | PK |
-| `jobId` | `string` (UUID) | Ссылка на `AdLoadJob` |
-| `dateFrom` / `dateTo` | `DateTimeImmutable` | Диапазон чанка (нормализован до 00:00) |
-| `completedAt` | `DateTimeImmutable` | Время фиксации успеха |
-
-**Уникальность:** `UniqueConstraint` по `(job_id, date_from, date_to)` — делает фиксацию чанка идемпотентной на уровне БД. При Messenger-retry `FetchOzonAdStatisticsHandler` тот же чанк упрётся в uq-нарушение и не приведёт к двойному инкременту `loadedDays`.
-
-### `OzonAdPendingReport` — поля
-
-Таблица `marketplace_ad_pending_reports`. Фиксирует каждый запрошенный у Ozon
-Performance отчёт: UUID сохраняется ДО polling'а, что делает любой сбой
-pipeline'а (timeout, рестарт worker'а, exception) видимым для диагностики и
-даёт точку отталкивания для будущей resume-логики (задача 3).
-
-| Поле | Тип | Описание |
-|---|---|---|
-| `id` | `string` (UUID v7) | PK |
-| `companyId` | `string` (UUID) | Неизменяем, без setter |
-| `ozonUuid` | `string` | UUID отчёта в Ozon Performance (`POST /api/client/statistics.UUID`). Уникален |
-| `jobId` | `?string` (UUID) | Ссылка на `AdLoadJob`, если отчёт запрошен range-пайплайном; `null` для legacy `fetchAdStatistics()` |
-| `dateFrom` / `dateTo` | `DateTimeImmutable` | Диапазон отчёта |
-| `campaignIds` | `list<string>` | campaign IDs, отправленные в `POST /statistics` (jsonb) |
-| `state` | `string` | Canonical state из {@see OzonAdPendingReportState} |
-| `pollAttempts` | `int` | Счётчик итераций polling'а (обновляется raw DBAL) |
-| `lastCheckedAt` | `?DateTimeImmutable` | Время последней итерации |
-| `firstNonPendingAt` | `?DateTimeImmutable` | Первая итерация, на которой state сошёл с `NOT_STARTED`; фиксируется один раз (COALESCE-guard в Repository) |
-| `finalizedAt` | `?DateTimeImmutable` | Выставляется один раз при `markFinalized`; guard против повторной терминализации |
-| `nextPollAt` | `?DateTimeImmutable` | Плановое время следующего polling'а. `NULL` = «опросить немедленно на ближайшем тике cron-а». Используется poll-cron'ом с partial-индексом `idx_ad_pending_report_next_poll` (`WHERE finalized_at IS NULL`). Введено в step 2/5 async-poll redesign |
-| `errorMessage` | `?string` | Диагностика для state=ERROR / ABANDONED |
-| `requestedAt` | `DateTimeImmutable` | Время создания записи |
-| `createdAt` / `updatedAt` | `DateTimeImmutable` | — |
-
-**Уникальность:** `UniqueConstraint` по `ozon_uuid`. Индексы: `company_id`, `job_id`, `state`, partial `idx_ad_pending_report_next_poll` на `next_poll_at WHERE finalized_at IS NULL`.
-
-### `AdScheduledBatch` — поля
-
-Таблица `marketplace_ad_scheduled_batches` (см. миграция Task-11.1). План
-последовательной обработки одного батча Ozon Performance (подмножество
-кампаний ≤ 10, поддиапазон дат ≤ 62 дня) cron-командами Task-11.3+.
-
-| Поле | Тип | Описание |
-|---|---|---|
-| `id` | `string` (UUID) | PK. Передаётся извне в конструктор (bulk-scheduler может генерировать серию ID заранее). |
-| `jobId` | `string` (UUID) | Ссылка на `AdLoadJob` |
-| `companyId` | `string` (UUID) | Неизменяем, без setter |
-| `marketplace` | `string` | Дефолт `'ozon'`, на Task-11.2 других значений не ожидается |
-| `campaignIds` | `list<string>` | JSONB с ID кампаний в батче |
-| `dateFrom` / `dateTo` | `DateTimeImmutable` | Диапазон батча (нормализован до 00:00, включительно) |
-| `batchIndex` | `int` | Порядковый номер батча в рамках job'а; входит в UNIQUE `(job_id, batch_index)` |
-| `state` | `AdScheduledBatchState` | `PLANNED` / `IN_FLIGHT` / `OK` / `FAILED` / `ABANDONED` |
-| `scheduledAt` | `DateTimeImmutable` | Когда батч готов к обработке (scheduler picks oldest) |
-| `startedAt` / `finishedAt` | `?DateTimeImmutable` | Устанавливаются cron-командами при переходе `PLANNED → IN_FLIGHT → terminal` |
-| `ozonUuid` | `?string` | UUID отчёта от POST `/api/client/statistics` |
-| `storagePath` / `fileHash` / `fileSize` | `?string` / `?string` / `?int` | Итоговый CSV/ZIP на диске (аналогично `AdRawDocument.storagePath`) |
-| `retryCount` | `int` | Счётчик попыток, по умолчанию 0 |
-| `lastError` | `?string` | Диагностика последней неуспешной попытки |
-| `createdAt` / `updatedAt` | `DateTimeImmutable` | — |
-
-**Индексы:** partial `idx_asb_scheduler (scheduled_at) WHERE state='PLANNED'`, partial `idx_asb_poller (id) WHERE state='IN_FLIGHT'`, `idx_asb_job (job_id, state)`, UNIQUE `idx_asb_job_batch (job_id, batch_index)` — последний обеспечивает идемпотентность планирования.
-
-**Repository (`AdScheduledBatchRepository`):**
-- `findNextPlanned(): ?AdScheduledBatch` — native SQL `FOR UPDATE SKIP LOCKED`, порядок `scheduled_at ASC, batch_index ASC`, предикат `scheduled_at <= NOW()` (retry/backoff через `setScheduledAt()` в будущее не выбирается)
-- `findAllInFlight(): list<AdScheduledBatch>` — порядок `started_at ASC`
-- `findByJobId(string $jobId, string $companyId): list<AdScheduledBatch>` — IDOR-guard по `companyId`
-- `findDownloadableByJobId(string $jobId, string $companyId): list<AdScheduledBatch>` — `storage_path IS NOT NULL` + IDOR-guard (вызывается из UI Task-11.8)
-- `countStatesForJob(string $jobId, string $companyId): array<string,int>` — raw DBAL `GROUP BY state` + IDOR-guard
-- `save(AdScheduledBatch $batch): void` — persist без flush (консистентно с `AdLoadJobRepository::save()`), вызывающий сам flush'ит в конце транзакции
-
-Dead code на Task-11.2: Repository ещё никем не вызывается, будет использован в Task-11.3+ (planner / poster / poller / finalizer).
-
----
-
-## Facade — публичные методы
-
-> Используй **только** эти методы. Не выдумывай новые без обновления этого файла.
-> Нет нужного метода — спроси, не создавай самостоятельно.
-
-### `OzonAccrualTypesAdminFacadeInterface` (`src/Ingestion/Facade/OzonAccrualTypesAdminFacade.php`)
-
-Админский контракт справочника типов начислений Ozon; потребитель —
-`Admin\Controller\IngestionExternalCategoriesController` (`ROLE_ADMIN`). Решения
-глобальные — действуют для всех компаний; актор обязателен.
-
-```php
-// Очередь «Новые типы Ozon»: типы справочника с начислениями known = false и
-// предложение (код, название, группа и её источник: отчёт Ozon / правило / нет).
-typeQueue(int $limit = 100): list<App\Ingestion\Application\DTO\OzonAccrualTypeQueueItem>
-// Спорные группы: отчёт кабинета подтвердил другую группу, чем действующая.
-groupDisputes(): list<App\Ingestion\Application\DTO\OzonAccrualTypeDisputeView>
-// Закрытый список групп Ozon для форм.
-ozonGroups(): list<App\Ingestion\Application\DTO\CategoryGroupView>
-// Маппинг по умолчанию неразобранным внешним категориям типа: код из справочника,
-// название и группа админа, known = true, тип транзакции = текущий тип строк.
-confirmType(int $typeId, string $groupCode, string $label, string $actorUserId): int
-// Принять группу из спорного отчёта или оставить действующую.
-resolveGroupDispute(int $typeId, string $expectedGroupCode, string $expectedDisputedGroupCode, bool $accept, string $actorUserId): void
-// Импорт xlsx «Детализация начислений» (файл не сохраняется).
-importDetailsReport(string $companyId, string $path, bool $dryRun, string $actorUserId): App\Ingestion\Application\DTO\OzonAccrualDetailsImportResult
-```
-
-### `OzonAccrualCategoryFacade` (`src/Ingestion/Facade/OzonAccrualCategoryFacade.php`)
-
-> Marketplace этим фасадом больше не пользуется: с 11.09.2026 услуги by-day
-> разбирает `OzonAccrualServiceCategoryResolver` по каталогу
-> `Marketplace\Ozon\Domain\OzonCostCategory` — тому же, на котором построен маппинг
-> затрат к категориям ОПиУ. Словари расходились, и затрата заводилась, но до
-> отчёта не доходила. Фасад остаётся контрактом Ingestion для его собственных нужд.
-
-```php
-// Разобрать услугу Ozon из /v1/finance/accrual/by-day в категорию затрат.
-// Read-only, без зависимостей: каталог категорий статический.
-// Разрешает ТОЛЬКО по имени из справочника /v1/finance/accrual/types;
-// номер type_id статью не выбирает (в каталоге `OzonAccrualCategory` карты
-// type_id нет), алиасы сверены с `description` справочника Ozon.
-// Неразобранная услуга возвращается с known = false и группой
-// «Требует классификации» — видимая очередь на ручной разбор, не NULL и не «прочее».
-resolveByServiceType(?string $typeId, ?string $typeName): App\Ingestion\Application\DTO\OzonAccrualCategoryView
-```
-
-### `IngestionFacade` (`src/Ingestion/Facade/IngestionFacade.php`)
-```php
-// Verification UI/API read models. Другого контракта у фасада нет: канонические
-// транзакции наружу не отдаются — Ingestion не питает ими ОПиУ.
-// @return array{cells: list<CoverageCellView>, shops: list<ShopOptionView>}
-getCoverage(string $companyId, ?string $shopRef, DateTimeImmutable $from, DateTimeImmutable $to): array
-
-// @return array{summary: ReconciliationSummaryView, byType: list<ReconciliationByTypeView>}
-getReconciliation(string $companyId, ?string $shopRef, int $year, int $month): array
-
-// @return array{items: list<IssueListItemView>, meta: PaginationMeta}
-listIssues(string $companyId, ?string $shopRef, ?int $year, ?int $month, int $page, int $limit): array
-
-// Строки загруженных отчётов Ozon Performance «Оплата за заказ» (`…:orders:…`, ресурс
-// ozon_performance_search_promo_statistics) за дни [from, to]: по одной на (заказ, SKU, день), из
-// последней версии; день, SKU заказанного и продвигаемого товара, расход. Только чтение. Читает
-// MarketplaceAds (SyncOzonSearchPromoSpendAction) и сводная команда search-promo-orders-summary.
-// $allSku — отчёт «все товары» (ALL_SKU_PROMO, `…:all-sku-orders:…`) вместо «выбранных» (SEARCH_PROMO).
-getOzonSearchPromoOrders(string $companyId, DateTimeImmutable $from, DateTimeImmutable $to, bool $allSku = false): OzonSearchPromoOrders
-
-// @return array{byMonth: list<FinancialSummaryMonthView>, byCategory: list<FinancialSummaryCategoryView>, marketplaceCategories: list<FinancialSummaryMarketplaceCategoryView>}
-getFinancialSummary(string $companyId, ?string $shopRef, int $yearFrom, int $monthFrom, int $yearTo, int $monthTo): array
-```
-
-### `MarketplaceListingFacade` (`src/Ingestion/Facade/MarketplaceListingFacade.php`)
-```php
-findBySupplierSku(string $companyId, string $marketplace, string $supplierSku): ?string
-findByMarketplaceSku(string $companyId, string $marketplace, string $marketplaceSku): ?string
-findByBarcode(string $companyId, string $marketplace, string $barcode): ?string
-```
-
 ### `MarketplaceSyncFacade` (`src/Marketplace/Facade/MarketplaceSyncFacade.php`)
+
 ```php
 // Активные SELLER-подключения ОДНОЙ компании: по одному на кабинет продавца.
 // Ingestion ходит сюда за парами (компания, маркетплейс) — прямой вызов
@@ -1767,2116 +4149,8 @@ Ozon-путь ходил через `FetchMarketplaceDataCommand` на `/v2/fina
 Живые пути — `app:marketplace:wb-financial-reports:{sync,orchestrate}`,
 `app:marketplace:ozon-financial-reports:sync` и Ingestion accrual.
 
-### `CompanyFacade` (`src/Company/Facade/CompanyFacade.php`)
-```php
-// Создать пользователя-владельца, компанию и активного CompanyMember OWNER.
-// Используется внешними модулями, включая Admin, вместо прямого вызова Company Service/Application.
-createOwnerAccount(string $email, string $plainPassword, string $companyName, BusinessProfile $businessProfile = BusinessProfile::DEFAULT): Company
-
-// Найти компанию по внутреннему UUID
-findById(string $companyId): ?Company
-
-// Глобальное разрешение публичного ID; само по себе не предоставляет доступ к данным.
-findByPublicId(int $publicId): ?Company
-
-// Только фактический владелец companies.user_id; роли участника и admin.write не подходят.
-isOwner(string $companyId, string $userId): bool
-
-// ID всех активных компаний (без помеченных к удалению)
-// @return list<string>
-getAllActiveCompanyIds(): array
-
-// ID компаний, помеченных владельцем к удалению: фоновые задачи их пропускают
-// (напоминания биллинга). Только чтение.
-// @return list<string>
-getDeletionRequestedCompanyIds(): array
-
-// Компании по списку ID как простые DTO-массивы
-// @param list<string> $companyIds
-// @return list<array{id: string, name: string}>
-getCompaniesByIds(array $companyIds): array
-
-// Контрагент строго в рамках компании — защита от обращения к чужим данным по id
-findCounterpartyByIdAndCompany(string $counterpartyId, string $companyId): ?Counterparty
-
-// Компании, доступные пользователю: которыми он владеет либо в которых
-// состоит активным CompanyMember; помеченные к удалению не входят. Для выбора компании при межкомпанийных
-// операциях (например, импорт справочников).
-// @return list<array{id: string, name: string}>
-listAccessibleCompaniesForUser(string $userId): array
-
-// ID компаний, которыми пользователь владеет (без членства); не UUID → []. Billing: пробный период — один на владельца.
-// @return list<string>
-ownedCompanyIds(string $userId): array
-
-// Владелец компании либо активный CompanyMember — иначе доступа нет.
-userHasAccess(string $companyId, string $userId): bool
-
-// Пользователь с таким id существует (без проверки доступа к компании); не UUID → false.
-userExists(string $userId): bool
-
-// Системный проект «Основной» (PROJECT_GENERAL, иначе по имени) — для документов без проекта.
-findDefaultProjectDirection(string $companyId): ?ProjectDirection
-
-// Проекты компании для пикера в формах с legacy-ассоциацией ProjectDirection:
-// $treeOrder — обход дерева, иначе по названию.
-listProjectDirectionEntities(string $companyId, bool $treeOrder): list<ProjectDirection>
-
-// Проекты компании в порядке дерева для отчётов и фильтров чужих модулей;
-// level — 1 у корня. Нет компании — пустой список.
-listProjectDirections(string $companyId): list<Application\DTO\ProjectDirectionDTO(id, name, level)>
-```
-
-`Shared\Form\Type\ProjectDirectionPickerType` с этапа 7.5b плана Cash — `ChoiceType`
-(не `EntityType`): список проектов передаётся опцией `choices` (из
-`listProjectDirectionEntities`), значения — id, опция `class` оставлена для совместимости
-и принимает только `ProjectDirection`. Тема — `project_direction_picker`.
-
-`Company::getPublicId(): ?int` — постоянный публичный номер, `null` до первого flush.
-PostgreSQL выдаёт номер из `companies_public_id_seq` (INTEGER, начало 100000, NO CYCLE);
-существующие компании получают backfill при добавлении колонки. UNIQUE + NOT NULL,
-постоянный DB default сохраняет совместимость старых INSERT. ORM получает значение
-после INSERT, не пишет его при UPDATE; setter отсутствует. UUID и внешние ссылки
-остаются прежними. Пропуски последовательности допустимы, удалённые номера не выдаются
-повторно; после публикации номеров откат только forward-fix.
-
-### Справочник проектов (`Company`)
-
-`ProjectDirection` хранит необязательные `code` (до 15 символов, верхний
-регистр, `[A-Z][A-Z0-9_]{0,14}`) и многострочное `description` (до 300
-символов). Заполненный код уникален внутри компании. `systemCode` определяет
-системный проект и сохраняется при его редактировании.
-
-JSON v1 содержит `version`, `companyId`, `projects` с полями `id`, `name`,
-`code`, `description`, `sort`, `parentId`. Импорт обновляет проекты по UUID,
-добавляет новые UUID из файла и сохраняет отсутствующие в файле проекты.
-Внешние ссылки, правила выбора проекта по умолчанию и связи с ЦФО сохраняются.
-
-Создание, редактирование, удаление и подтверждение импорта берут одну
-транзакционную advisory-блокировку `project_directions:<companyId>`.
-Успешная запись меняет `companies.project_direction_revision` в той же
-транзакции. Предпросмотр читает ревизию и строки одним SQL-снимком.
-Подтверждение сравнивает ревизию под блокировкой и повторяет проверку
-итогового дерева до первой записи. Форма редактирования передаёт ревизию
-открытого справочника. При конфликте правки сохраняются в форме для сверки.
-
-`GET /project-directions/export` требует `finance.read`. Предпросмотр на
-`/project-directions/import` и подтверждение на
-`POST /project-directions/import/confirm` требуют `finance.write`; оба POST
-проверяют CSRF. Redis хранит проверенные поля JSON и ревизию до 15 минут.
-Для каждой сессии, пользователя и компании действует последний успешный
-предпросмотр. Подтверждение забирает его один раз. Перед декодированием
-проверяется сложность структуры JSON. При массовых ошибках показаны первые 100.
-
-Экран `GET /project-directions/copy` и оба POST (`copy/preview`,
-`copy/confirm`) требуют `finance.write` в активной компании. Оба POST
-проверяют CSRF и `finance.read` в источнике. Одноразовый предпросмотр
-хранится в Redis 15 минут с привязкой к пользователю, сессии и паре компаний.
-
-Межкомпанийное копирование сохраняет в `project_direction_copy_mappings`
-одну запись на пару (проект источника, компания-получатель). Внешние ключи
-связывают её с обоими проектами и удаляют соответствие при удалении любого
-из них. Системные проекты сопоставляются по `systemCode`. Запись добавляет
-только новые проекты и связи, сохраняя поля и родителей существующих проектов.
-
-`CopyProjectDirectionsAction` берёт блокировки обоих справочников в порядке
-UUID. Подтверждение сравнивает обе ревизии, заново строит план и проверяет
-коды и дерево. Пакетная запись проектов, соответствий и новой ревизии
-получателя выполняется в одной транзакции.
-
-### Справочник контрагентов (`Company`)
-
-`CounterpartyFacade` (`src/Company/Facade/CounterpartyFacade.php`) — единственная точка
-доступа соседних модулей к справочнику **для форм**:
-
-```php
-// Варианты выбора как DTO: Entity чужого модуля в формы не попадает.
-// Архивные не предлагаются, но уже выбранный архивный остаётся (keepId).
-// includeArchived=true — полный набор для фильтров календаря; обычные формы сохраняют default=false.
-// @return list<CounterpartyChoiceDTO>  id, name, inn, kpp, isArchived, displayName, type, shownName(), label()
-// label() и data-name пикера — по shownName() = displayName ?? name
-getSelectable(string $companyId, ?string $keepId = null, bool $includeArchived = false): array
-
-// Ключ сопоставления карточки по тем же правилам, что у CounterpartyNameNormalizer.
-normalizedNameParts(string $name): array // core, legalFormHint
-// Блокирует и перечитывает карточку компании. Совпавший ИНН допускает повтор;
-// чужой ИНН или изменённое название возвращают false. КПП сохраняется.
-// Транзакция и flush — в AssignIntragroupTaxIdAction.
-assignMissingInn(string $companyId, string $counterpartyId, string $expectedName, string $inn): bool
-
-// Контрагент строго в рамках компании — для форм, которым нужна сама сущность.
-findEntityByIdAndCompany(string $counterpartyId, string $companyId): ?Counterparty
-
-// Для импортов ДДС (этап 7.5 плана Cash): контрагентов ищет и создаёт Company, импорт
-// только кэширует. Создание — persist() без flush, flush за вызывающим Action/Handler.
-// ИНН из списка, которые у компании уже заведены (как хранятся).
-findExistingInns(string $companyId, list<string> $inns): list<string>
-findOrCreateByInn(Company $company, string $inn, CounterpartyName $name, CounterpartyType $type): Counterparty
-// По нормализованному названию (ядро + подсказка ОПФ), как CounterpartyRepository::findOneByNormalizedName.
-findOrCreateByNormalizedName(Company $company, CounterpartyName $name, CounterpartyType $type): Counterparty
-```
-
-`CounterpartyChoiceDTO` с 7.5 несёт `type` (`CounterpartyType`): его читает пикер
-контрагента в строке фильтров операций ДДС.
-
-Выбор контрагента в формах — только через `CounterpartyPickerType`
-(`src/Company/Form/Type/CounterpartyPickerType.php`): `company_id` обязателен и
-проверяется как UUID, поэтому tenant-фильтр нельзя забыть; `choices` — полный
-company-scoped список, он же no-JS fallback и граница допустимых значений при submit;
-`value_type: 'entity'` подключает `CounterpartyEntityTransformer` (id ↔ Entity) для
-форм, привязанных к сущности. Разметка — `templates/form/counterparty_picker_theme.html.twig`,
-поиск — `assets/counterparty_picker.js` через `GET /api/counterparties/search`.
-`EntityType` с `Counterparty` в проекте больше не используется.
-
-Вне форм `CounterpartyRepository` пока импортируется напрямую из `DealManager`,
-`CreatePLDocumentAction`, `FinanceFacade` — остаток
-долга, отдельная задача.
-
-Название контрагента разделено на три роли и записывается только целиком:
-
-```php
-// src/Company/Domain/ValueObject/CounterpartyName.php — immutable VO
-// display        — как ввёл пользователь: 'ООО "Ромашка"'
-// legalFormHint  — разобранная ОПФ: 'ООО' | null. АРТЕФАКТ РАЗБОРА СТРОКИ,
-//                  не правовой статус: не показывать пользователю, не ветвить
-//                  бизнес-логику. Статус — CounterpartyType и длина ИНН.
-// core           — нормализованное название для поиска и сравнения: 'РОМАШКА'
-//
-// Конструктор приватный: создать VO можно только нормализатором.
-
-// src/Company/Domain/Service/CounterpartyNameNormalizer.php
-// Чистый детерминированный сервис, единственная точка нормализации.
-normalize(string $rawName): CounterpartyName
-
-// Entity Counterparty: name/legalFormHint/nameCore пишутся только вместе
-rename(CounterpartyName $name): void          // + touch updatedAt
-refreshNormalizedName(CounterpartyName $name) // backfill: updatedAt не меняется
-assignTaxIds(?string $inn, ?string $kpp)      // КПП без ИНН — исключение
-hasInconsistentLegalFormHint(): bool          // диагностика: 'ИП' + 10-значный ИНН
-effectiveLegalFormHint(CounterpartyName): ?string  // подсказка после кросс-проверки по ИНН
-// assignTaxIds() сам сбрасывает 'ИП' при 10-значном ИНН — инвариант держится
-// во всех путях записи, включая импорт 1С
-belongsToCompany(string $companyId): bool     // IDOR-guard
-archive(): void / restore(): void
-// setName/setInn/setCompany/setIsArchived/setUpdatedAt удалены намеренно
-
-// src/Company/Application/SaveCounterpartyAction.php
-// Создание и изменение записи справочника (нормализация, проверка ИНН,
-// сброс несогласованной подсказки ОПФ с логом warning).
-__invoke(Company $company, CounterpartyFormData $data, ?Counterparty $counterparty = null): Counterparty
-
-// src/Company/Application/BackfillCounterpartyNamesAction.php
-// Идемпотентный пересчёт производных полей; updatedAt не трогает.
-// CLI: app:counterparty:backfill-names [--dry-run] [--report-company-id] [--similarity]
-__invoke(bool $dryRun): CounterpartyBackfillResult
-
-// Отображаемое название — производное от name (docs/plan/counterparty-display-name.md).
-// Сырое name и импорт не меняются; показ — displayName ?? name (этап 5).
-// src/Company/Domain/Service/CounterpartyDisplayNameFormatter.php — чистые правила,
-// null = «не уверен, показывать name»; RULES_VERSION поднимать при смене результата.
-format(string $rawName): ?string
-
-// Entity Counterparty: displayName / displayNameSource (CounterpartyDisplayNameSource:
-// auto | manual) / displayRulesVersion
-setManualDisplayName(string $name): void  // правка пользователя, главнее правил; + touch
-// rename() поля отображаемого названия не трогает. После реального переименования
-// SaveCounterpartyAction сбрасывает авто-название условным UPDATE (CounterpartyDisplayNameWriter::
-// resetAuto(), manual не трогает) — сброс в памяти по устаревшему снимку затёр бы flush'ем ручное,
-// записанное «Применить» параллельно
-// «Применить» / «Вернуть исходное» в списке — Apply/ResetCounterpartyDisplayNameAction, запись
-// manual условным UPDATE (writeManualIfUnchanged / resetManual); условия показа —
-// CounterpartyDisplayNameSuggestion
-
-// src/Company/Application/RefreshCounterpartyDisplayNamesAction.php
-// Пересчёт: CounterpartyDisplayNameBacklogQuery (скалярные порции по id; companyId = null — все
-// компании, только CLI; companyId — одна компания) + CounterpartyDisplayNameWriter::writeAutoIfUnchanged()
-// — условный UPDATE (name не изменился, источник не manual, версия правил ещё не текущая):
-// параллельная правка пользователя не перезаписывается, параллельный повтор не пишет дважды.
-// updatedAt не меняется; идемпотентно. Транзакции нет: каждый UPDATE независим (autocommit),
-// обрыв посередине оставляет согласованное состояние, повтор дописывает остаток.
-// CLI: app:counterparty:refresh-display-names [--dry-run] [--samples=50, только с --dry-run]
-// Кнопка «Нормализовать названия» в списке: Preview/ApplyCounterpartyNormalizeController
-// (FINANCE_WRITE, активная компания; предпросмотр — dry-run, «Применить» — запись)
-__invoke(bool $dryRun, int $sampleLimit = 50, ?string $companyId = null): CounterpartyDisplayNameRefreshResult
-
-// src/Company/Infrastructure/Query/CounterpartySearchQuery.php — DBAL, скаляры
-// Цифры → префикс по inn; иначе nameCore префикс + similarity(nameCore) > 0.3.
-// Всегда company_id и is_archived = false, LIMIT 20.
-search(string $companyId, string $query, int $limit = 20): array
-
-// src/Company/Infrastructure/Query/CounterpartyDuplicateCandidatesQuery.php
-// Только отчёт, ничего не меняет. ОПФ обязана совпадать: ООО и АО с одним
-// названием — разные юрлица.
-findSimilarNamePairs(float $threshold = 0.6, ?string $companyId = null): array
-findSameInnGroups(?string $companyId = null): array
-findInvalidInnRows(?string $companyId = null): array
-
-// src/Company/Repository/CounterpartyRepository.php
-findSelectableByCompany(string $companyId, ?string $keepId = null): array // архивные скрыты, выбранное остаётся
-findOneByIdAndCompany(string $id, string $companyId): ?Counterparty
-findOneByNormalizedName(string $companyId, string $nameCore, ?string $legalFormHint): ?Counterparty
-findOneByInn(string $companyId, string $inn, ?string $exceptId = null): ?Counterparty
-findAllForBackfill(): iterable
-```
-
-Публичный endpoint: `GET /api/counterparties/search?q=` — автокомплит,
-companyId только из сессии, ответ `[{id, name, displayName, inn, kpp, type}]` без пагинации;
-`name` — сырое, `displayName` — отображаемое или `null` (с 14.10.2026, этап 5
-`docs/plan/counterparty-display-name.md`; показывать `displayName ?? name`).
-`legalFormHint` в ответе намеренно отсутствует.
-
-`name_core` в БД пока nullable: `SET NOT NULL` — contract-миграцией после
-backfill на PROD (`docs/tasks/counterparty-name-normalization/plan.md`).
-
-### `FinancialResponsibilityCenterFacade` (`src/Company/Facade/FinancialResponsibilityCenterFacade.php`)
-
-```php
-// Активные ЦФО компании как scalar DTO для форм и соседних модулей.
-// @return list<FinancialResponsibilityCenterDTO>
-getActiveChoices(string $companyId): array
-
-// Один ЦФО с обязательной проверкой company boundary.
-// DTO содержит optimistic-lock version для последующей записи.
-findByIdAndCompany(string $id, string $companyId): ?FinancialResponsibilityCenterDTO
-
-// Названия ЦФО компании (включая архивные) одним запросом; чужие id отбрасываются.
-// @param list<string> $ids  @return array<string, string> id => name
-getNamesByIds(string $companyId, array $ids): array
-
-// Системная пара PROJECT_GENERAL × CFO_GENERAL компании как scalar DTO.
-findGeneralPair(string $companyId): ?FinancialResponsibilityCenterProjectDTO
-
-// Один company-scoped snapshot всех активных разрешённых пар для batch planning.
-// @return list<FinancialResponsibilityCenterProjectDTO>
-getActivePairs(string $companyId): array
-
-// Проверка разрешённой пары project × ЦФО в рамках компании.
-isProjectAllowed(string $companyId, string $projectDirectionId, string $responsibilityCenterId): bool
-
-// @return list<string> project direction IDs
-getAllowedProjectIds(string $companyId, string $responsibilityCenterId): array
-```
-
-Внутреннее управление справочником выполняют company-scoped Actions:
-
-- `CreateFinancialResponsibilityCenterAction` — создаёт обычный ЦФО с автоматически сгенерированным стабильным кодом;
-- `UpdateFinancialResponsibilityCenterAction` — изменяет имя/сортировку с expected version;
-- `ArchiveFinancialResponsibilityCenterAction` — архивирует обычный ЦФО с expected version;
-- `ConfigureFinancialResponsibilityCenterProjectsAction` — атомарно заменяет разрешённые проекты, повышает версию ЦФО и не позволяет удалить системную пару.
-
-Actions не являются публичным cross-module API; соседние модули используют только facade/DTO.
-
-Защищённый справочник доступен существующим пользователям через `Справочники → ЦФО` (`/financial-responsibility-centers/`). Twig-контроллеры явно ограничивают каждое чтение активной компанией и передают изменения существующих записей в Actions с expected version. Основные данные и разрешённые проекты сохраняются отдельными POST-формами, чтобы конфликт одной операции не приводил к частичному применению другой. Проекты передаются в форму по UUID, а отображаются полным путём по дереву, поэтому совпадающие названия не скрывают допустимые пары. Системный ЦФО отображается в списке, но не может быть переименован или архивирован; его системную пару нельзя снять.
-
-### `PLCategoryFacade` (`src/Finance/Facade/PLCategoryFacade.php`)
-```php
-// Дерево категорий в виде DTO (для ChoiceType в формах)
-// @return PLCategoryDTO[]
-getTreeByCompanyId(string $companyId): array
-
-// Дерево категорий в виде Entity (legacy: для EntityType пока Loan не мигрирован на string $plCategoryId)
-// @return PLCategory[]
-findTreeEntitiesByCompanyId(string $companyId): array
-
-// Найти одну категорию по ID с проверкой принадлежности компании
-findByIdAndCompany(string $categoryId, string $companyId): ?PLCategoryDTO
-```
-`PLCategoryDTO`: `id`, `name`, `level`, `parentId`, `sortOrder`, `code`, `type` (`PLCategoryType`), `flow` (`PLFlow`), `isVisible`.
-
-### `FinanceFacade` (`src/Finance/Facade/FinanceFacade.php`)
-```php
-// Сверить сохранённый регистр с каноническим расчётом из документов, без записи.
-// Сравнивает день/статью/проект/ЦФО, income и expense; строки без статьи
-// игнорируются, как у verify-pl-register. Вызывающий владеет согласованным
-// снимком; внутри ремонта — общей транзакцией и блокировкой пересчёта.
-isPLRegisterConsistent(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): bool;
-
-// Создать PL-документ из внешнего источника
-//
-// ВАЖНО — семантика amount у DocumentOperation:
-// - Для документов с type=marketplace_pl используется ЗНАКОВАЯ семантика:
-//     отрицательная сумма = расход (charge),
-//     положительная сумма = доход или сторно (storno) расхода.
-//   PLRegisterUpdater::aggregateDocuments() уважает эту семантику без модуля:
-//     nature == INCOME  → income  += signedAmount
-//     nature == EXPENSE → expense += -signedAmount
-//   income/expense статьи за день могут быть отрицательными (сторно больше
-//   начислений, маркетплейс забрал компенсацию) — CHECK ≥ 0 снят.
-//   Поток revenue: знак строки — по природе статьи (±|amount|), is_negative
-//   маппинга продаж на знак не влияет; поток costs — знак is_negative/сторно.
-// - Для остальных типов документов (CASHFLOW_*, TAXES, LOANS, PAYROLL и др.)
-//   сохраняется legacy-семантика: amount всегда >= 0, направление
-//   (income/expense) определяется по category.flow через nature, и в
-//   pl_daily_totals идёт abs(amount).
-createPLDocument(
-    string $companyId,
-    PLDocumentSource $source,
-    PLDocumentStream $stream,
-    string $periodFrom,
-    string $periodTo,
-    array $entries,
-    ?string $projectDirectionId = null,
-): string  // ID созданного документа
-
-// Физически удалить технический PL-документ при переоткрытии месяца Marketplace.
-// Не использовать для ручного удаления из UI.
-deletePLDocument(string $companyId, string $documentId): void
-
-// Создать Document + DocumentOperation из транзакции ДДС (без flush).
-// Транзакцию передаёт вызывающий Action Cash (Finance не читает репозитории Cash).
-// Бросает DomainException, если tx другой компании или не совпадает с командой / IDOR по сущностям
-createDocumentFromCashTransaction(
-    string $companyId,
-    CashTransaction $tx,             // App\Cash\Entity\Transaction\CashTransaction
-    CreateDocumentCommand $command,  // App\Cash\Application\DTO\CreateDocumentCommand
-): string  // ID созданного Document
-
-// Обновить PL-регистр за день документа (вызывать после flush в Action)
-updatePLRegisterForDocument(string $documentId): void
-
-// Сбросить кэш дашборда компании после commit транзакции, в которой вызывался
-// updatePLRegisterForDocument() (сброс внутри транзакции виден раньше новых сумм)
-public function invalidatePLRegisterCache(string $companyId): void
-
-// Предпросмотр ОПиУ без записи: дерево статей компании со значениями по колонкам, как если
-// бы суммы колонок провели документом marketplace_pl. Суммы — в знаке строк документа
-// (после is_negative). Пустой список или повтор ключа колонки — InvalidArgumentException.
-calculatePlPreview(
-    string $companyId,
-    \DateTimeImmutable $from,
-    \DateTimeImmutable $to,
-    array $columns,                 // list<Application\DTO\PlPreviewColumn(key, amountsByCategoryId)>
-    ?string $natureBaseColumn = null, // колонка-итог: знак статьи по ней, остальные — линейные доли
-): PlPreviewResult                  // rows: list<PlPreviewRow(values[columnKey])>, unplaced, warnings
-
-// Дерево ОПиУ по колонкам из сумм в знаке значения отчёта (доход − расход): без перевода по
-// flow, формулы/KPI/вес в родителе — тем же PlReportCalculator. Потребитель — Budget (итоги плана).
-calculatePlTree(
-    string $companyId,
-    \DateTimeImmutable $from,
-    \DateTimeImmutable $to,
-    array $columns,                 // list<PlPreviewColumn(key, amountsByCategoryId)>
-): PlPreviewResult
-
-// Факт ОПиУ по месяцам года из pl_daily_totals одним GROUP BY: 'Y-m' → categoryId → сумма в знаке
-// отчёта (доход − расход), нули отброшены. Проект и ЦФО — точное совпадение (без дочерних проектов:
-// у дочернего своя пара и свой план); includeUnassignedCenter — к ЦФО добавить строки без ЦФО
-// (Budget передаёт true для системного ЦФО «Общий»). Потребитель — Budget (план–факт, помощники).
-getPlFactAmountsByMonth(
-    string $companyId,
-    int $year,
-    ?string $projectDirectionId = null,
-    ?string $responsibilityCenterId = null,
-    bool $includeUnassignedCenter = false,
-): array                            // array<string month, array<string categoryId, string amount>>
-
-// То же для среза мультивыбора: проекты — списки точных id (поддерево разворачивает вызывающий),
-// ЦФО — список; null — без фильтра по измерению, пустой список — пустой результат;
-// includeUnassignedCenter — плюс строки без ЦФО. Потребитель — Budget (страница «План–факт»).
-getPlFactAmountsByMonthForSlice(
-    string $companyId,
-    int $year,
-    ?array $projectDirectionIds,     // list<string>|null
-    ?array $responsibilityCenterIds, // list<string>|null
-    bool $includeUnassignedCenter = false,
-): array                            // array<string month, array<string categoryId, string amount>>
-
-// Есть ли ненулевой факт ОПиУ за год хотя бы в одной ячейке «проект × ЦФО × статья × месяц»
-// (встречные суммы разных пар не гасят друг друга). Потребитель — Budget («Заполнить из факта»).
-hasPlFactInYear(string $companyId, int $year): bool
-
-// Код строке ввода без кода (только persist, flush — у вызывающего). Отчёт ОПиУ берёт суммы по
-// коду: у листа без кода регистр есть, в отчёте — ноль. false — у статьи уже этот код.
-// PLCategoryCodeAssignmentException: статьи нет у компании, не LEAF_INPUT, другой код, код занят.
-assignPlCategoryCode(string $companyId, string $categoryId, string $code): bool
-```
-
-Предпросмотр (`Report\PlPreviewCalculator`) переводит сумму статьи в факт так же, как
-`PLRegisterUpdater` для `marketplace_pl`: суммы статьи складываются со знаком, от итога берётся
-модуль; flow INCOME → `+|S|`, EXPENSE → `−|S|`, без flow → `S`. С `natureBaseColumn` (Marketplace передаёт `total`)
-направление берётся по сумме колонки-итога и применяется ко всем колонкам линейно: факт доли =
-`±знак(S_итога) × S_доли`, доли складываются в итог (доля с обратным итогу знаком не становится
-вторым расходом). Итог статьи 0 или статьи нет в итоге — доли со знаком документа, без модуля.
-Без него каждая колонка считается как отдельный документ. Регистр берёт модуль в корзине
-«день документа × проект», предпросмотр — по колонке за весь период. Дерево считает тот же
-`PlReportCalculator` через `withFacts(InMemoryFactsProvider)` — регистр не читается. Сумма на
-статье, которой нет в компании, которая не `LEAF_INPUT` или без `code`, в отчёт ОПиУ не попадает
-(калькулятор берёт факты только у листьев по коду) и возвращается в `unplaced` с причиной
-`PlPreviewUnplacedReason` (`category_not_found` / `not_leaf_input` / `no_code`); название чужой
-статьи не раскрывается.
-
-Ручное удаление на странице «Документы ОПиУ» является мягким: `Document` получает
-`deleted_at`, `deleted_by` и `delete_reason`, а основные списки, отчёты и JSON-выгрузки
-читают только неудалённые документы. `SoftDeleteDocumentAction` и
-`RestoreDocumentAction` ограничивают поиск активной компанией, сохраняют операции
-документа, пересчитывают связанное распределение транзакции ДДС и регистр ОПиУ за
-день документа. Восстановление связанного с ДДС документа отклоняется, если его сумма
-больше доступного остатка транзакции. Удалённые записи доступны на отдельной вкладке
-`/documents/deleted`; просматривать, редактировать, копировать и экспортировать их как
-активные документы нельзя.
-
-Технический `FinanceFacade::deletePLDocument()` намеренно сохраняет физическую
-семантику: его использует переоткрытие месяца Marketplace для удаления и повторного
-построения производных документов.
-
-### `BalanceFacade` (`src/Balance/Facade/BalanceFacade.php`)
-
-Автономный учет: финансовые провайдеры Cash/Funds и старые ссылки не используются.
-`BalanceCategoryType`: `ASSET = asset`, `PASSIVE = passive`; капитал входит в пассив.
-Статьи `balance_articles`: group/article, четыре уровня без виртуальных сторон.
-Отдельные `BalanceAccount` принадлежат конечным статьям; счета не уровень дерева.
-
-```php
-getCategoriesForCompany(string $companyId): array
-getReportForCompany(string $companyId, \DateTimeImmutable $date): BalanceReport
-seedDefaultStructure(string $companyId): bool
-/** @return list<BalancePostingAccount> неархивные счета с неархивной цепочкой статей */
-getPostingAccounts(string $companyId): array
-getBookStatus(string $companyId): BalanceBookStatus
-canPostFromSource(string $companyId, string $userId): bool
-setAccountBalanceFromSource(string $companyId, string $actorId, string $accountId, string $counterAccountId,
-    \DateTimeImmutable $date, string $targetMinor, string $currency, string $reason, string $requestKey): ?string
-```
-
-Установка остатка из внешнего источника (`setAccountBalanceFromSource`, сейчас — склады МойСклад):
-без HTTP-сессии, права автора (`prepare` + `post`) читаются свежими под блокировкой
-(`BalanceAccess::lockForDelegatedMutation`, повторно после блокировки книги); целевой счёт не актив, книга не начата,
-валюта книги ≠ `currency`, совпадение счетов, закрытый период —
-`BalanceLedgerException`, нет прав — `AccessDeniedException`. Δ = цель − остаток на дату, вторая строка —
-корреспондирующий счёт (та же сторона — обратное направление, другая — то же); Δ = 0 → `null`.
-Повтор с тем же `requestKey` возвращает ту же проведённую корректировку; черновик или документ другого вида под ключом — ошибка. Коммитит сам Facade (своя транзакция Баланса),
-вызывающий не держит открытую транзакцию.
-
-`BalanceReport`: `getRoots()` (каждая `BalanceRowView` имеет точный `amountMinor`),
-`getCurrency()`, `isInitialized()`, `getAssetMinor()`, `getPassiveMinor()`,
-`getDifferenceMinor()`. Совместимые decimal-карты: `getAssetTotals()`,
-`getPassiveTotals()`, `getDifferences()`, `getTotals()` (только актив, не сумма сторон).
-Дерево и суммы строятся из одного снимка. Архив/видимость не исключают остатки из итогов.
-
-Стартовая структура новой компании: шаблон профиля бизнеса — реестр `balance.structure_templates`
-(`config/services.yaml`), файлы `site/config/balance/templates/<profile>.yaml`, поле `profile` в файле;
-профиль приходит из `CompanyCreatedEvent` и `CompanyOnboardingBackfillEvent`, фикстуры передают его
-явно, остальные пути (ленивый сид, `seedDefaultStructure()`, `app:balance:seed-missing-structure`)
-берут его через `CompanyFacade::getBusinessProfile()`; аудит сида пишет
-`{template, version}`. Универсальный шаблон — тот же без `AR_MARKETPLACES` и `INV_MARKETPLACE`. Маркетплейсный шаблон
-(версия 4 — 34 узла, три уровня, под продавца на маркетплейсах: деньги по видам счетов, расчёты с
-маркетплейсами, склады, в т. ч. `INV_FULFILLMENT` «Склады ФФ (фулфилмент)», налоги, кредиты; `code` —
-стабильный контракт статьи, порядок задаёт позиция, id в файле нет; у конечной статьи — список
-`accounts: [{code, name, allow_negative}]`: типовой справочник счетов — счёт у каждой конечной статьи,
-28 счетов `ACC_*` (универсальный — 24, без счетов маркетплейсов); минус разрешён у `ACC_AR_OZON`,
-`ACC_AR_WB`, `ACC_RETAINED`, `ACC_INV_ADJUSTMENT` — корреспондирующий счёт оценки складов МойСклад),
-читается и проверяется `BalanceStructureTemplateReader` (глубина ≤ 4, уникальные `code` статей и
-отдельно счетов, `article` без `children`, `accounts` только у `article`, сторона наследуется от
-родителя), статьи применяет `SeedBalanceStructureAction` (идемпотентно, только пустой компании),
-справочник — `SyncStandardChartAction`: у компании со структурой под блокировкой книги добирает
-недостающие по `code` конечные статьи (под существующей группой той же стороны и глубины < 4, после
-предыдущей статьи шаблона; группы не воссоздаются) и счета по шаблону, которым дерево засеяно (аудит сида,
-иначе текущий профиль); существующие статьи и счета, включая счёт пользователя с типовым кодом, не
-меняются; нет совместимого родителя или статья в архиве — пропуск с одним warning. Однократно на версию шаблона: отметка `balance_audit_events` (book, `chart_sync`,
-`{template, version, created}`) — удалённое пользователем не возвращается. Запись как у ручного создания
-(нулевое `balance_account_states`, аудит `system_seed`); книга не инициализируется. Оба запускает слушатель
-`Balance\EventListener\SeedBalanceStructureOnCompanyCreated` на событии
-`App\Company\Event\CompanyCreatedEvent(companyId, businessProfile)` — его диспатчат оба пути создания
-компании (форма `CompanyController::new` и `CreateCompanyOwnerAccountAction`) после flush внутри
-транзакции.
-`seedDefaultStructure()` остаётся для ручного восстановления. Компании, созданные до сида, получают
-структуру лениво: `EnsureBalanceStructureAction` вызывается в `BalanceController`,
-`BalanceAccountsController` и `BalanceStructureController` после проверки прав, сначала дешёвая проверка (нет статей и книга
-не инициализирована), потом системный сид (`system_seed`) и справочник; у компании со структурой —
-только `SyncStandardChartAction` (после отметки версии — один запрос). `BalanceFacade::ensureStandardChart()`
-делает то же для чужих модулей (страница «Склады» МойСклад при финансовом доступе), коммитит сам. Бэкфилл для компаний без структуры —
-`app:balance:seed-missing-structure` (`SeedMissingBalanceStructuresAction`): по умолчанию dry-run,
-запись только с `--execute --expected-count=<из dry-run>`; кандидат — компания без статей и с
-неинициализированной книгой; останов на первой ошибке, повторный запуск продолжает.
-
-Сущности: `BalanceBook`, `BalanceCategory`, `BalanceAccount`, `BalanceOperation`,
-`BalanceOperationLine`, `BalanceAccountState`, `BalancePeriod`, `BalanceAccessGrant`,
-`BalanceAuditEvent`. Все принадлежат компании; новые таблицы и составные FK описаны
-в `docs/tasks/balance-ledger/schema.md`. Legacy `balance_categories` и
-`balance_category_links` остаются нетронутым техническим архивом без ORM runtime.
-
-`BalanceLedgerService`: configureBook, saveDraft, post, reverse, deleteDraft,
-prepareTargetCorrection, postTargetCorrection и rebuildCurrentStates (владелец, основание). Инициатор проверяется `BalanceAccess`.
-Проведение берет company FOR SHARE перед book FOR UPDATE, проверяет свежие финансовые права,
-ожидаемую версию черновика и явное подтверждение нулевого открытия. Использует точные минимальные единицы валюты,
-сбалансированные изменения, защиту повторов, версии черновиков и проверку всей
-последующей истории затронутых остатков и агрегатов; обычное добавление использует текущие состояния.
-Восстановление состояний отдельно проверяет весь проведенный журнал и сверяет результат.
-Удаленный черновик сохраняет защиту ключа запроса через индексированный audit tombstone. Проведенные данные неизменяемы;
-сторно и оригинал оба участвуют в суммах. Установка остатка создает корректировку
-с проверяемым снимком расчета, без автоматического изменения капитала.
-
-`LedgerQuery`: book, articles/categories/category, accounts/account, document,
-balance, journal, accountCard, articleCard, statement, compare, periods, grants,
-audit. Каждый запрос принимает `companyId`; суммы — строки минимальных единиц.
-Обороты могут превышать диапазон отдельного BIGINT остатка и форматируются без float.
-Журнал, карточки движений и аудит используют Pagerfanta; карточки сохраняют итоги всего периода и сквозной остаток. Многозапросные отчеты читают согласованный снимок.
-
-`BalancePeriodAction`: последовательное закрытие завершенных месяцев после сверки,
-переоткрытие только последнего закрытого месяца с основанием. Черновики предупреждаются,
-но не влияют на суммы. Финансовые мутации и период используют единый порядок company → book, совместимый с отзывом членства и прав.
-Закрытие и повторное открытие имеют разные разрешения.
-`BalanceAccess`: активная компания + свежие финансовые права Company + prepare/post/manage_periods/reopen_periods;
-manage — только владелец. Новые права автоматически сотрудникам не назначаются.
-
-`CompanyFacade::listMembers(string $companyId): list<array{id:string,label:string}>`
-возвращает владельца и активных участников для выбора прав. Авторизация выполняется
-вызывающим контроллером; финансовых данных этот инфраструктурный контракт не передает.
-
-`CompanyFacade::financialAccess(string $companyId, string $userId, bool $lock = false)`
-возвращает owner/read/write из актуальных членства и шаблона прав. При lock=true требует
-транзакцию и берет company FOR SHARE, согласованную с существующим PESSIMISTIC_WRITE
-операций изменения членства и ролей. Запросы с неверными идентификаторами закрыты.
-
-`CompanyFacade::userHasModuleAccess(string $companyId, string $userId, Module $module, AccessLevel $level): bool`
-— право пользователя на модуль без HTTP-сессии (фоновые задачи от имени пользователя): владелец или
-активный участник через `ModuleAccessResolver::allowsForCompany`. Неверные/чужие ID → false.
-
-> **Остальные Facade** добавлять сюда по мере реализации модулей.
-
-### Cash transaction auto-rule governance
-
-- `CashTransactionAutoRule` is company-owned and has an immutable company, a Doctrine-managed optimistic-lock `revision`, lifecycle timestamps, and nullable user IDs for create/update/disable actors.
-- Создание, изменение и повторное включение проходят через предпросмотр и подтверждение с правом записи финансов. Форма сравнивает действующий набор с предложенным на одних и тех же операциях. До подтверждения обработчик использует прежние правила. Подпись связывает компанию, пользователя, UUID правила, условия, назначаемые поля, приоритет и версии. При сохранении сервер сверяет снимок под блокировкой, повтор определяет по записи аудита. Отключение и удаление остаются отдельными действиями.
-- Условие назначения платежа поддерживает `CONTAINS`, `NOT_CONTAINS` и `EQUAL`; регистр и е/ё нормализуются одинаково. Пустое назначение не удовлетворяет ни одному из трёх операторов.
-- One matcher is shared by preview, manual apply, and the worker. It resolves category, project, ЦФО, and counterparty by the same priority, specificity (condition count plus a direction constraint), and immutable-rule-ID ordering. Project and ЦФО winners are then applied as one validated pair; category and counterparty remain independent.
-- Exact conditions may additionally match a company-owned money account, currency, import-source identifier, transfer flag, and normalized document type. Money accounts use a foreign-key identity and are restricted to the rule company. Missing import lineage is represented explicitly by `__MISSING__`; it is not treated as an empty condition value. Existing source data is not normalized or backfilled by the rule module.
-- The authenticated company-scoped preview is read-only and always models the `safe` application plan; it does not predict `replace_auto_assigned` changes. It uses one active-pair snapshot, limits only displayed rows, and calculates full-period counts plus independent month, currency, resulting-category, resulting-project, and resulting-ЦФО breakdowns.
-- The authenticated rule-candidate report is also read-only and company-scoped. It inspects the last 180 days, accepts only the latest user-confirmed category assignment, requires at least five samples across three operation dates with 100% category consistency, and proposes one exact condition signal at a time. It returns at most 100 category-only candidates and never creates rules, dispatches work, or changes historical transactions.
-- Из кандидата форма получает проверенные в компании направление, сигнал и целевую статью. Для запроса `cash_rule_phrase/v1` через ServiceGateway нужны действующий ИИ-доступ и бюджет. Модель получает обезличенные примеры одного контрагента. Cash проверяет предложенную фразу на ручных назначениях, показывает совпадения с целевой и другими статьями и открывает общий процесс подтверждения.
-- В списке правил статистика за период сгруппирована по версиям. Источник назначений и ручных исправлений — аудит поля статьи, период определяется по моменту назначения. Для каждой компании первое фактическое применение открывает период наблюдения. Неоднозначные совпадения старых событий в пределах одной секунды не засчитываются как исправления; новые события аудита имеют микросекундную точность. Конфликт статьи записывается при реальном применении один раз на компанию, правило, версию и операцию. Для конфликта период определяется по первому наблюдению. Счётчик и список операций используют общий запрос.
-- A category/counterparty conflict skips only its field. A project or ЦФО conflict blocks both paired changes. Existing custom pairs are preserved, the exact `PROJECT_GENERAL × CFO_GENERAL` pair is an eligible placeholder, incomplete/unavailable pairs fail closed, `CF_UNALLOC` remains empty for category filling, and null rule targets never clear transaction fields.
-- Range processing has two explicit modes. `safe` preserves the existing fill-only behavior. `replace_auto_assigned` may additionally replace an assigned category or the complete project×ЦФО pair only when the latest same-company field audit proves that the current value was assigned by an auto rule and still equals that audit's `after` value. A later manual audit, unknown provenance, conflicting same-second audit, or a manually owned half of the pair fails closed and preserves the complete pair. Counterparties are never force-replaced, and a missing current winner never clears an old value.
-- Each actual auto-rule mutation persists one `AuditLog` for the `CashTransaction` in the same flush. Its diff contains a range/transaction correlation UUID, apply mode, per-field rule ID/revision, and changed field before/after IDs; descriptions, INNs, and bank payloads are excluded. User-launched range work also propagates the initiating user ID to the audit record.
-- Range messages propagate one correlation UUID to every child transaction message and safe structured log. Optional message fields plus native-serialization wakeup keep payloads queued before this contract backward-compatible.
-- `AutoRuleDispatchGuard` carries the application plan during that flush so the generic transaction audit subscriber does not duplicate the explicit provenance record.
-- `app:cash-auto-rules:assign-general-cfo` is a manual transition command for Stage 7.9.2. It is read-only by default and targets only active `PROJECT_GENERAL` rules without a ЦФО. `--execute` requires an existing approving user UUID and the exact candidate count from dry-run, validates every company's active `PROJECT_GENERAL × CFO_GENERAL` pair before changing any rule, and commits all assignments atomically through Doctrine so rule revision and actor metadata are preserved. It never applies rules to transactions or processes history.
-
-### Cash: разбивка транзакции ДДС по категориям (`cash_transaction_split`)
-
-- `CashTransactionSplit` — строка разбивки: транзакция, `string $companyId`, категория ДДС, положительная сумма и `CashTransactionSplitSource` (`manual` / `auto` / `import`). Уникальна пара (транзакция, категория); удаление транзакции каскадно удаляет строки.
-- `CashTransaction::replaceSplits()` — единственная точка проверки инвариантов набора: состав непустой, сумма строк строго равна сумме транзакции, категории не повторяются, все строки принадлежат этой транзакции. При количестве строк больше одной запрещены категории с `allowPlDocument = true` — документы ОПиУ строятся из одной категории транзакции, и мультиразбивка их семантику не поддерживает. Строки с совпадающей категорией переиспользуются, а не пересоздаются: пара DELETE+INSERT по одному ключу в одном flush падает на уникальном индексе.
-- `CashTransactionSplitSynchronizer` — dual-write на переходный период: строки повторяют `cash_transaction.cashflow_category_id` один в один, включая её пустое состояние (нет категории → нет строк). Вызывается из ручного создания и редактирования (`CashTransactionService`), воркера автоправил и ручного применения правила в контроллере. Синхронизация безусловна: защита ручной категоризации от автоправил живёт на уровне колонки (режимы `SAFE` и `REPLACE_AUTO_ASSIGNED` плюс провенанс из `AuditLog`), и дублировать её на уровне строк нельзя — ранний выход оставил бы колонку и строки рассинхронизированными.
-- Происхождение строк описывает колонка `source`, а не аудит: `CashTransactionAutoRuleProvenanceResolver` восстанавливает провенанс скалярного поля из истории `AuditLog` и на коллекции не работает. На поле `splits` резолвер не расширяется. `source` меняется только вместе с категорией: правка суммы его не трогает, иначе редактирование суммы человеком помечало бы авто-категорию как ручную.
-- Суммы строк валидируются на точность до двух знаков: bcmath со scale 2 усекает лишнее, а `NUMERIC(18,2)` округляет, поэтому без проверки «1.999» прошло бы инвариант как «1.99» и легло бы в БД как «2.00».
-- Изменение состава строк пишет один aggregate-`AuditLog` на `CashTransaction` с `diff['splits'] = [before, after]`. Не аудируется только состав новой транзакции — он покрыт её CREATE-записью; первое назначение категории существующей транзакции (например пришедшей импортом) аудируется, потому что дифф скалярной колонки не содержит `source`. Во время работы автоправил запись подавляется, потому что план правила пишет собственный аудит.
-- `app:cash:backfill-transaction-splits` переносит колонку в строки: батчами, идемпотентно (берёт только транзакции без строк), `source` определяется существующим провенанс-резолвером. Без `--execute` только считает объём. `app:cash:verify-transaction-splits` сверяет построчно — состав, суммы, company/категорию, orphan-строки — и печатает своё покрытие; ненулевой exit code при любом расхождении.
-
-- Stage 3 разбивки ДДС: все читатели категории транзакции переведены на строки `cash_transaction_split` — отчёт ДДС, ведомость, тех. сверка ops, экспорт и агрегации `CashTransactionRepository`, candidate-query автоправил, prefiller, AI-агент, `PaymentPlanMatcher`, оба пути создания документа ОПиУ и шаблоны. Колонка `cash_transaction.cashflow_category_id` остаётся только на пути записи (dual-write) до отдельной contract-задачи.
-- `CashFacade::serializeTransaction()` отдаёт массив `splits` (`categoryId`, `categoryName`, `amount`). Поле `category` сохранено для обратной совместимости и заполняется, только когда строка одна; при разбивке оно `null`, потому что одна категория из нескольких была бы ложью для интеграции.
-- Транзакция без категории строк не имеет, поэтому все читатели используют `LEFT JOIN` и `COALESCE(split.amount, t.amount)` там, где такие транзакции обязаны учитываться. `INNER JOIN` молча выкинул бы их из ведомости, выгрузки и дашборда.
-- Потоковый экспорт (`iterateByCompanyWithFilters`) переведён с `toIterable()` на `getArrayResult()`: Doctrine запрещает итерировать запрос с join коллекции, а одна строка выгрузки на строку разбивки без такого join не получается. Потолок зафиксирован в коде.
-
-- Stage 4 разбивки ДДС: ручная разбивка сделана отдельным действием `/finance/cash-transactions/{id}/splits` (`CashTransactionSplitsController`), а не переделкой формы транзакции — обычная операция с одной статьёй пишется прежним путём. `SaveCashTransactionSplitsAction` собирает строки с `source = manual`, отдаёт проверку инвариантов агрегату, проецирует legacy-колонку и снимает устаревший `PaymentPlanMatch`.
-- `SaveCashTransactionSplitsAction` сохраняет состав, проекцию, аудит и снятие сопоставления одной транзакцией под блокировкой исходной `cash_transaction`. `UpdateCashTransactionAction` использует ту же блокировку через `CashSettlementSourceLifecycle::lockWithComposition()`, который перечитывает источник, компанию и загруженные дочерние строки. Для мультиразбивки обычная форма запрещает изменение нормализованной суммы, валюты и категории (`CashTransactionMultiSplitException`); остальные поля можно редактировать. Операция с действующими документами ОПиУ не переводится в мультиразбивку.
-- При разбивке колонка `cash_transaction.cashflow_category_id` проецируется в системную «Не распределено», а не в `NULL`: суммы отчёта по колонке остаются верными, и точкой невозврата остаётся только `DROP COLUMN`.
-- Автоправила не трогают вручную разбитые операции: `CashTransactionAutoRuleService::getSkipReason()` возвращает `CashTransactionAutoRuleSkipReason::MANUAL_SPLIT`. Проверка стоит там же, где «удалено» и «закрытый период», а не в синхронизаторе строк — ранний выход в синхронизаторе оставил бы колонку и строки рассинхронизированными.
-- `CashflowCategoryRepository::findOneByIdAndCompanyId()` — выбор статьи из формы строго в пределах компании.
-
-### Cash: валютный контракт счетов и обычных транзакций
-
-- `App\Cash\Enum\FiatCurrency` — единый список поддерживаемых валют Cash:
-  `RUB`, `USD`, `EUR`, `KZT`; формы, DTO и import/write-paths не должны
-  дублировать этот список строковыми массивами.
-- Валюта `MoneyAccount` задаётся при создании и неизменяема после первого
-  сохранения. Для уже сохранённого счёта смена валюты требует отдельной
-  миграционной процедуры, а не обычного редактирования. `CRYPTO_WALLET`
-  остаётся вне fiat-контракта и сохраняет свои существующие коды валют.
-- Валюта `CashTransaction` является производной от выбранного счёта. Ручная
-  запись, `CashFacade` и импорты отклоняют неподдерживаемую валюту и mismatch
-  со счётом; при допустимой смене счёта транзакция получает его валюту.
-- Пользовательские ссылки транзакции (счёт, контрагент, статья, проект и ЦФО)
-  разрешаются только в пределах компании транзакции; переданный UUID другой
-  компании не превращается в Doctrine reference.
-- `PaymentPlan` пока не имеет собственной валюты, поэтому автоматический
-  matcher рассматривает только RUB-транзакции. Существующие сохранённые связи
-  остаются читаемыми независимо от валюты для обратной совместимости.
-
-### Cash: ставка НДС операции ДДС
-
-- `Cash\Service\Vat\VatPolicy::decideForCash(string $companyId, CashDirection,
-  occurredAt)` — ставка операции ДДС, созданной или изменённой через `AddCashTransactionAction`
-  (форма, `CashFacade::createTransaction()`, Telegram) и
-  `UpdateCashTransactionAction` — через `CashTransactionService::applyVat()`;
-  банковский и файловый импорт НДС не выделяют;
-  результат пишется в `vatRatePercent`/`vatAmount`. НДС выделяется только из
-  расходов; режим НДС — налоговый профиль компании на дату операции
-  (`CompanyTaxProfileFacadeInterface::taxProfileOn()`): нет профиля и «без НДС» —
-  без НДС, УСН 5% / 7% — фиксированная ставка, общие ставки — общая ставка на
-  дату операции.
-- Ставка режима — `Company\Enum\VatMode::ratePercentOn(date)` (общий источник для
-  Cash и переменной `VAT_RATE` формул ОПиУ); общая ставка: 18% до 2019, 20% с 01.01.2019,
-  22% с 01.01.2026; граница по календарной дате операции в её часовом поясе.
-  Сохранённые операции при смене справочника не пересчитываются.
-
-### Cash: агрегат перевода между денежными счетами (`cash_transfer`)
-
-- `CashTransfer` связывает ровно две уникальные `CashTransaction`: исходящую
-  ногу со счёта-источника и входящую на счёт-получатель. Суммы и валюты не
-  дублируются в агрегате: источником истины остаются транзакции.
-- Обе ноги принадлежат одной компании, разным активным не-криптовалютным
-  счетам и имеют одну дату. Они помечены `isTransfer=true` и содержат по одной
-  строке разбивки: `CF_TECH_OUT` для списания и `CF_TECH_IN` для поступления.
-  Это обязательные активные системные дочерние категории корня `CF_TECH`.
-- Для перевода в одной валюте фактические суммы должны совпадать, FX-поля
-  остаются `NULL`. Кросс-валютный v1 разрешает только `RUB↔USD` и `RUB↔EUR`;
-  пользователь передаёт обе фактические суммы, а агрегат хранит производный
-  effective rate «валюта назначения за единицу валюты источника» со scale 18,
-  датой операции и источником `manual_effective`. Float не используется.
-- `CreateCashTransferAction` выполняет агрегат, ноги, разбивки, аудит и
-  пересчёт обоих счетов в одной DB-транзакции. PostgreSQL advisory lock и
-  unique `(company_id, idempotency_key)` сериализуют повторную команду;
-  duplicate-result не повторяет side effects. Snapshot cache инвалидируется
-  один раз после commit. Ключ идентифицирует первую принятую команду, не
-  является dedupe hash её полей и должен повторно отправляться только с тем же
-  payload; повтор всегда возвращает исходный агрегат.
-- Технические ноги обходят VAT, `PaymentPlanMatcher` и автоправила. Комиссия
-  банка является отдельной обычной исходящей операцией, а не третьей ногой.
-- `CashTransferLifecycleAction` удаляет или восстанавливает агрегат и обе ноги
-  только вместе, под company-scoped pessimistic lock и в одной DB-транзакции.
-  Операция повторно проверяет состояние пары и открытость периода, пишет аудит
-  агрегата и обеих ног, пересчитывает оба счёта в стабильном UUID-порядке и
-  инвалидирует snapshot cache один раз после commit.
-- `UpdateCashTransferAction` (`CashFacade::updateTransfer()`, коммитит сам)
-  правит перевод на месте: дату, оба счёта, обе суммы и примечание; ID агрегата
-  и ног сохраняются, split-строки `CF_TECH_OUT`/`CF_TECH_IN` переиспользуются.
-  Проверки счетов и периода — общий `CashTransferGuard` (как у create/lifecycle);
-  закрытый период проверяется по старой и по новой дате. Курс пересчитывается из
-  сумм, инварианты пары повторяет `CashTransfer::amend()`. Защита от потерянной
-  правки — `CashTransfer::getVersionToken()` (sha256 редактируемого состояния,
-  не `updated_at`: колонка хранит секунды); расхождение →
-  `CashTransferConcurrentModificationException`; ABA (чужая правка, вернувшая
-  прежнее состояние) конфликтом осознанно не считается. Повтор правки, уже
-  приведшей к запрошенному состоянию, — no-op без аудита и пересчёта. Суммы
-  проверяются калькулятором курса по сырому вводу, как при создании. Проверки
-  идут вне транзакции по перечитанной паре (отказ не закрывает EM) и
-  повторяются под блокировкой. Порядок блокировок правки: `FOR SHARE` строки
-  `companies` (держит закрытие периода до commit) → `FOR UPDATE` агрегата →
-  обеих ног по UUID; затем `refresh()` агрегата, ног, компании и выбранных
-  счетов. «Изменений нет» решается только под блокировкой. Удаление и
-  восстановление перечитывают агрегат и ноги после `FOR UPDATE`. Аудит: UPDATE агрегата (всегда) и
-  ног с диффом. Пересчёт: объединение старых и новых счетов в UUID-порядке с
-  min(старая, новая дата); snapshot cache — после commit.
-- Обычные edit/delete/restore, ручная разбивка и bulk-delete отвергают
-  транзакцию, если она является ногой `cash_transfer`. Legacy-транзакции с
-  `isTransfer=true`, не связанные с агрегатом, сохраняют прежнее поведение и
-  не спариваются автоматически.
-- ДДС-отчёт читает технические split-строки в исходной валюте каждой ноги:
-  same-currency перевод даёт нулевой net, а cross-currency перевод остаётся
-  двумя независимыми движениями без пересчёта и смешанного итога. Soft-delete
-  агрегата исключает из отчёта обе ноги.
-- UI агрегата расположен под `/finance/cash-transfers`: форма разрешает только
-  company-scoped активные fiat-счета, hidden UUIDv7 служит idempotency key, а
-  create/edit/delete/restore делегируют финансовую семантику в `CashFacade`.
-  Правка — `cash_transfer_edit` (`GET/POST /finance/cash-transfers/{id}/edit`,
-  `CashTransferEditController`): та же форма в режиме `edit` с hidden
-  `expectedVersion` вместо ключа повтора; удалённый перевод или перевод с
-  неактивным/крипто-счётом → redirect на show с flash,
-  конфликт версии и доменный отказ → 422 с ошибкой формы.
-  Связанная нога ведёт на show агрегата и не предоставляет отдельные edit,
-  split, delete, restore или bulk actions.
-- Read-only команда `app:cash:verify-transfers` обрабатывает детальную область
-  пакетами компаний и сверяет структуру пары, tenant/account/currency/direction,
-  обязательные `CF_TECH_OUT`/`CF_TECH_IN` split-строки, суммы same-currency,
-  effective-rate, pair deletion, idempotency и уникальное владение ногами.
-  Две проверки глобальной уникальности (`company + idempotency key` и владение
-  ногой между source/target ролями) выполняются отдельными aggregate scans,
-  чтобы не скрыть нарушение на границе company batches.
-  Вывод содержит только агрегированные счётчики; legacy `isTransfer=true` без
-  агрегата — INFO, а не ошибка. Repair/execute режима у команды нет.
-
-### Analytics dashboard: валюта Cash-виджетов
-
-- `GET /api/dashboard/v1/snapshot` принимает `currency` из `FiatCurrency` и
-  по умолчанию использует `RUB`. Ответ возвращает выбранную валюту в
-  `context.cash_currency`; cache key, telemetry, warmup и Cash drilldowns
-  содержат тот же код валюты.
-- Free cash, зарезервированные фонды, inflow/outflow, CAPEX, cashflow split и
-  top-cash фильтруются по валюте до `SUM`. Revenue, profit и top-P&L не зависят
-  от Cash currency selector и сохраняют текущую семантику ОПиУ.
-- Список операций и XLSX export используют единый `CashTransactionFilters` и
-  поддерживают `currency`; company scope применяется независимо от фильтра,
-  а пустой параметр сохраняет прежний список всех валют без их агрегации.
-- Home и dashboard UI сохраняют выбранную RUB/USD/EUR/KZT валюту в URL и
-  передают её в snapshot API. Server-rendered Home balance учитывает только
-  активные счета выбранной валюты; URL без параметра намеренно означает RUB.
-
-### Company: налоговый профиль (`company_tax_profiles`)
-
-- `CompanyTaxProfile`: `companyId`, `TaxRegime` (ОСНО, УСН, АУСН, ПСН, ЕСХН),
-  `VatMode` (без НДС, УСН 5%, УСН 7%, общие ставки), `validFrom` — 1-е число
-  месяца или `null` (начальный профиль, «с начала учёта»). Допустимые сочетания —
-  `TaxRegime::allowedVatModes()`, проверяются в конструкторе и `change()`.
-  Unique `(company_id, valid_from) NULLS NOT DISTINCT` и CHECK «1-е число» — в
-  миграции `Version20261101120000`. Подвид УСН не хранится.
-- `taxRatePercent` (`tax_rate_percent NUMERIC(5,2) NULL`, CHECK 0…100,
-  `Version20261117210000`) — ставка налога режима (УСН 6/15, АУСН 8/20), вводит
-  владелец; необязательна при любом режиме, `null` — не задана. Отдаётся в
-  `CompanyTaxProfileDTO::$taxRatePercent`, читает переменная `TAX_RATE` формул ОПиУ.
-  Повторное сохранение того же месяца заменяет период целиком, включая ставку.
-- Профиль на дату — последний датированный с `validFrom ≤ календарной даты`
-  (в часовом поясе переданной даты), иначе начальный, иначе `null`.
-- `CompanyTaxProfileFacadeInterface::taxProfileOn(string $companyId,
-  DateTimeImmutable $date): ?CompanyTaxProfileDTO` — чтение для других модулей
-  (`VatPolicy`, строка режима в шапках отчётов ДДС и ОПиУ через Twig
-  `active_company_tax_profile()`).
-- `Company\Facade\VatRatesByMonth::rates(companyId, from, to): array<Y-m, int>` — ставка НДС по месяцам
-  периода (профиль на первый день месяца в периоде, 0 — без НДС); читают `MarketplaceEconomics` и
-  `MarketplaceAnalytics`.
-- Запись: `SaveCompanyTaxProfileAction` (upsert по `(company, validFrom)`, повтор
-  того же месяца меняет тот же период) и `DeleteCompanyTaxProfileAction` —
-  транзакцией владеют сами, под `pg_advisory_xact_lock(hashtextextended(
-  'company_tax_profile:'||companyId))`. При создании компании начальный профиль
-  пишет `CompanyTaxProfileWriter::upsert()` (только persist) в транзакции
-  `CompanyController::new`. Меняет только владелец компании (`/company/{id}/tax-profile`).
-- Сохранённые операции при смене профиля не пересчитываются.
-- `companies.tax_system` удалено (`Version20261101180000`): значение перенесено
-  в начальный профиль; `down` восстанавливает колонку из начального профиля
-  (сочетания вне старого enum — `NULL`).
-- Откат миграции (`DROP TABLE`) возвращает состояние до неё, но теряет периоды,
-  сохранённые после деплоя; `tax_system` к тому времени устаревает.
-
-### Company: группа консолидации (`company_consolidation_member`)
-
-- Одна таблица: `company_id` PK, `head_company_id`, `created_at`. FK обоих столбцов на
-  `companies` с `ON DELETE CASCADE` — в миграции `Version20261117150000`. У головной компании
-  своя строка, в которой `head_company_id = company_id`. PK держит инварианты: компания входит
-  не больше чем в одну группу, головная не участник чужой группы, участник не головная.
-- `ConsolidationGroupFacadeInterface`:
-  - `headOf(string $companyId): ?string` — головная компания группы (для головной — она сама,
-    вне группы — `null`);
-  - `members(string $headCompanyId): list<string>` — все компании группы, головная первой;
-    пусто, если компания не головная.
-  - `lockedHeadOf(string $companyId): ?string` — то же, что `headOf()`, но из БД и под
-    блокировкой кабинета владельца до конца транзакции вызывающего; брать первой, до блокировок
-    своего модуля.
-  - `headsOf(list<string> $companyIds): array<string, string>` — головные одним запросом
-    (ночная проверка): companyId => headCompanyId в порядке входа, вне группы — нет ключа.
-  Дерево ДДС головной компании — эталон группы (задача `cashflow-group-chart`).
-- Запись: `ConfigureConsolidationGroupAction(headCompanyId, ownerUserId, enabled, memberIds)` —
-  транзакцией владеет сам, под `pg_advisory_xact_lock(hashtextextended(
-  'company_consolidation:'||ownerUserId))`. Выключение удаляет группу целиком, включение
-  заменяет состав. Головная компания и участники — только компании этого владельца. Отказ —
-  `InvalidConsolidationGroupException`, данные не меняются. Меняет только владелец, в блоке
-  «Консолидация» настроек компании (`POST /company/{id}/consolidation`). Участнику блок
-  показывает его группу без формы.
-
-### Billing: тарифы и оплаченный период (`billing_*`)
-
-План задачи — `docs/tasks/billing/TASK.md`. Есть ядро, админка, страница
-клиента, пробный период, напоминания, режим «только чтение» за флагом и
-онлайн-оплата через ЮKassa (этапы 1–5; без ключей магазина оплата скрыта),
-смена тарифа при действующем периоде (этап 6), доделки админки и журнала
-(этап 7).
-Всем кабинетам, существовавшим на 01.11.2026, назначен «Друг»
-(`Version20261101230000`).
-
-- `Tariff` (`billing_tariffs`): `TariffCode` (`start`, `base`, `pro` —
-  публичные; `friend`, `support`, `outsourcer` — скрытые), `isPublic`,
-  `isPerpetual` (только `friend`), `isActive`, `sortOrder`. Справочник засеян
-  миграцией `Version20261101210000`; строк из кода не создаётся. `features` —
-  функции тарифа (`TariffFeature`: `cash_category_ai_check` — ИИ-перепроверка
-  статей ДДС), по умолчанию ни одной.
-- `TariffPrice` (`billing_tariff_prices`): цена публичного тарифа за 1/3/6/12
-  мес готовой суммой в копейках; unique `(tariff_id, months)`.
-- `CompanySubscription` (`billing_company_subscriptions`): одна на компанию
-  (unique `company_id`); `paidFrom` — начало непрерывно оплаченного отрезка,
-  `paidUntil` — «оплачено по» включительно, `NULL` у бессрочного тарифа;
-  `isTrial` — пробный период (всегда с `paidUntil`, CHECK), снимается первой
-  оплатой и назначением тарифа. Запланированный переход (понижение) —
-  `nextTariff`/`nextTariffFrom` (оба или ни одного, `paid_from <
-  next_tariff_from <= paid_until`, CHECK): с этой даты действует `nextTariff`.
-  Действующий на дату тариф — `tariffOn($day)`, начало его отрезка —
-  `paidFromOn($day)`; `getTariff()` — сохранённый, без перехода. Наступивший
-  переход переносится в `tariff` при следующей оплате; назначение тарифа и
-  новый период переход снимают.
-- `BillingPayment` (`billing_payments`): неизменяемый журнал (FK на
-  `companies` — `ON DELETE RESTRICT`, как у `billing_checkouts`: компания с
-  оплатами не удаляется, журнал не стирается; `company_delete` в этом случае
-  упадёт на FK — как уже падает на кассе и статьях, созданных онбордингом); `id` — ключ
-  повтора от вызывающего; unique `(source, external_id)`; уплаченная сумма,
-  срок и период фиксируются в записи; `carriedDays`/`carriedKopecks` — дни,
-  добавленные к периоду за остаток прежнего тарифа, и этот остаток в копейках
-  (только повышение, иначе 0).
-- План оплаты — `PaymentPlanner` (domain, `PaymentPlanResolver` подставляет
-  справочник цен и журнал оплат; одни правила у зачисления, старта онлайн-оплаты
-  и подсказки на `/company/price`): подписки нет, истекла или бессрочная —
-  `new_period`; тот же тариф, пробный период или оплата запланированного —
-  `renewal`; другой публичный тариф при действующем периоде: дороже (цена за
-  1 мес) — `upgrade` (с дня зачисления на N мес + дни за остаток, тариф сразу),
-  дешевле — `downgrade` (с `paidUntil + 1`, переход запланирован). Остаток —
-  по оплатам действующего тарифа в его текущем отрезке с непрошедшим периодом
-  и без `superseded_by_payment_id`: `(сумма + carriedKopecks) ×
-  неиспользованные дни / дни периода`; дни = остаток × дни нового срока / цена
-  нового тарифа за этот срок по справочнику (не уплаченная сумма), вниз до
-  целого. Зачисленное повышение помечает учтённые оплаты
-  `superseded_by_payment_id` — второй раз их остаток не переносится.
-  Отказ (`TariffChangeNotSupportedException`, смена — «Назначить тариф»):
-  скрытый тариф, равная цена, другой тариф при запланированном переходе,
-  оплаты не покрывают ровно дни до `paidUntil` без разрывов и пересечений
-  (период назначен без оплаты или правлен вручную), оплата получена в
-  более ранний день (МСК), чем уже зачисленная
-  оплата другого тарифа (уведомления не по порядку; по дням — счёт вводится
-  датой). Повтор (`paymentId`/`externalId`) ищется до
-  этих проверок и возвращает исходную оплату. Онлайн: пока есть
-  незавершённая попытка другого тарифа (со ссылкой или без) моложе
-  `StartCheckoutAction::OPEN_CHECKOUT_HOURS` (1 ч), новая не создаётся и
-  повтор попытки без ссылки отклоняется; попытка без ссылки старше 1 ч ссылку
-  не получает (новая форма); проверка и запись — под
-  `pg_advisory_xact_lock(billing_checkout:{companyId})`. Окно — от создания
-  попытки: `updated_at` двигает cron-сверка. Окно эвристическое: ссылка,
-  оплаченная после него вместе с другим тарифом, уйдёт в `failed_to_apply`.
-- Период «от даты оплаты» — `PaidPeriodCalculator`: день зачисления по Москве;
-  оплата до окончания продолжает с `paidUntil + 1`, после — с дня зачисления;
-  конец = начало + N мес − 1 день, нет числа в целевом месяце — его последний
-  день. Даты-колонки читаются по `Y-m-d` без перевода зоны.
-- Пробный период — `StartTrialAction` (`TRIAL_TARIFF` = «База»,
-  `TRIAL_DAYS` = 14, считая день начала по Москве): listener
-  `CompanyCreatedEvent` и `CompanyOnboardingBackfillEvent` (пункт
-  `billing_trial`). Не точка входа: только `persist()` под той же
-  advisory-блокировкой, коммитит транзакция создания компании или backfill;
-  подписка есть — ничего. Один на владельца: у владельца есть другой кабинет
-  с подпиской (`CompanyFacade::ownedCompanyIds`) — новый кабинет остаётся без
-  тарифа, его назначает админ. Тариф пробного отсутствует или отключён —
-  `error`, без пробного, создание компании не ломается. Оплата во время
-  пробного — любой платный тариф, период от конца пробного (`renewal`):
-  `paidFrom` до конца пробного лежит в будущем, тариф уже платный.
-- Статус — `SubscriptionAccessPolicy` (не хранится): `active` (оплачено или
-  бессрочный) → `grace` (`GRACE_DAYS` = 5 после `paidUntil`) → `read_only`;
-  `none` — подписки нет.
-- `BillingFacadeInterface::accessFor(string $companyId, DateTimeImmutable
-  $now): BillingAccessDTO` — статус, код и название действующего на дату
-  тарифа, `paidUntil`, дней до окончания, `trial`, последний день льготного периода
-  `graceUntil` при статусе `grace`, запланированный переход
-  (`nextTariffName`, `nextTariffFrom`); `accessForCompanies(list<string> $companyIds, $now):
-  array<string, BillingAccessDTO>` — то же для списка кабинетов одним запросом
-  (страница «Пользователи» в админке); `hasFeature(string $companyId, TariffFeature
-  $feature, $now): bool` — тариф действует (`active`/`grace`) и функция в него входит.
-- Админка, настройки тарифов: `/admin/billing/tariffs` — какие функции входят в каждый
-  действующий тариф (`SaveTariffFeaturesAction`, точка входа).
-- Админка: `/admin/billing/companies/{companyId}` (`src/Billing/Controller/Admin/`,
-  exempt в `ModuleAccessMap`, гейт — firewall `admin` + `ROLE_ADMIN`) — тариф,
-  статус, назначение тарифа, отметка оплаты по счёту, история оплат; плашка
-  тарифа со ссылкой — в строке кабинета на `/admin/users`. Назначение тарифа
-  с окончанием раньше последнего оплаченного дня (`MAX(period_until)`
-  журнала) — только с флажком `confirm_shorten` (проверка до транзакции и под
-  блокировкой). Отмена запланированного перехода —
-  `CancelScheduledTariffAction` (POST `…/next-tariff/cancel`, точка входа, та
-  же блокировка компании; до `paidUntil` остаётся текущий тариф): осознанная
-  уступка администратора — дни, оплаченные дешёвым тарифом, клиент получает
-  на текущем; журнал с подпиской после этого расходится, поэтому повышение до
-  `paidUntil` онлайн отклоняется («изменён вручную») и делается назначением.
-  Граница сокращения — последний оплаченный день журнала без перенесённых в
-  повышение оплат, но не позже текущего `paidUntil`.
-- Клиент: `/company/price` (`company_price_index`,
-  `src/Billing/Controller/Client/`, exempt в `ModuleAccessMap` — любому
-  участнику) — тариф и статус, цены публичных тарифов за 1/3/6/12 мес, «как
-  оплатить» (`APP_MAIL_REPLY_TO`); история оплат — только владельцу.
-  Баннер `billing/_partials/expiry_notice.html.twig` в обоих layout'ах через
-  Twig-функцию `billing_notice()` (`ExpiryNotice`): за 7 дней до «оплачено
-  по» и в сам этот день (`daysLeft` ≤ 8), в льготные дни и в «только чтение»;
-  истёкший пробный — свои тексты.
-- Режим «только чтение»: `ReadOnlyModeSubscriber` (`KernelEvents::CONTROLLER`,
-  main-request, firewall `main`) отклоняет `POST`/`PUT`/`PATCH`/`DELETE`
-  кабинета в статусе `read_only` (`ReadOnlyRule`; `grace` и `none` не
-  ограничиваются). Статус — у компании, которую меняет запрос: из пути
-  (`{companyId}`, `ReadOnlyRule::COMPANY_ID_ROUTES`) при доступе
-  пользователя, иначе активной. Приоритет −8 — после `ModuleAccessSubscriber`
-  и `#[IsGranted]`. Белый список — `ReadOnlyRule::ALLOWED_ROUTES` (вход/выход,
-  пароль, тема, переключение/создание/удаление компании, приглашение, отзыв
-  доступа, пересчёт и предпросмотр отчётов). Ответ: HTML — 303 на
-  `/company/price` с flash; JSON/XHR/`/api/` — 403
-  `{"error":{"code":"billing_read_only","message"},"message"}`. Флаг `BILLING_READ_ONLY_ENFORCED`
-  (по умолчанию `false`; в `.env.test` — `true`): выключен — только `info`
-  «заблокировал бы». Внешнее API (`/api/external/v1`), админка и фоновые
-  загрузки не ограничиваются.
-- Напоминания: `app:billing:expiry-reminders` (cron 10:00) →
-  `ScheduleExpiryRemindersAction`: оплаченный период — за 7/3/1/0 дней,
-  пробный — за 3/0; уже отправленные пропускает, сбой постановки — ERROR,
-  лечится повторным запуском. `SendBillingExpiryReminderMessage` →
-  `async_sync`; handler пропускает, если «оплачено по» изменилось, и перед
-  SMTP застолбляет строку `billing_expiry_reminders` (unique `(company_id,
-  paid_until, days_before)`): повторная доставка и двойная постановка второго
-  письма не дают; сбой SMTP снимает отметку и уходит в retry. Письмо —
-  владельцу кабинета. В письме нет названия
-  компании и ссылок (адрес нового кабинета не подтверждён; у воркера нет
-  базового URL).
-- Запись: `RegisterPaymentAction` — точка входа, коммитит сама одним
-  `wrapInTransaction()` под `pg_advisory_xact_lock(hashtextextended(
-  'billing_subscription:'||companyId, 0))`; повтор по `id` или по `external_id`
-  в компании при любом `source` (ручная отметка онлайн-платежа и
-  автозачисление — одни деньги) возвращает исходную оплату; `UniqueConstraintViolation` —
-  поиск DBAL после rollback. Оплата другого тарифа при действующем платном
-  периоде — `TariffChangeNotSupportedException`; бессрочный и отключённый
-  тарифы не оплачиваются. `AssignTariffAction` — назначение тарифа
-  администратором (бессрочный — без даты окончания, остальные — с периодом),
-  коммитит сам под той же блокировкой. Ввод обоих Action и правила тарифа
-  (смена при действующем периоде, снятие «Друга» без
-  `RegisterPaymentCommand::$confirmLeavePerpetual` →
-  `PerpetualTariffChangeNotConfirmedException`) проверяются до транзакции,
-  чтобы EM вызывающего оставался открытым, и повторно под блокировкой —
-  против гонки (тогда исключение закрывает EM). Сумма ≤ `INT` колонки.
-- Онлайн-оплата ЮKassa (`docs/tasks/billing/yookassa-setup.md`):
-  `YooKassaConfig` — `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY` (пусто —
-  выключено: кнопки нет, cron выходит сразу, проверка платежа не ходит в
-  ЮKassa), `YOOKASSA_RECEIPT_VAT_CODE` (чек 54-ФЗ; пусто — без чека).
-  `YooKassaClient` (`Infrastructure/YooKassa`, HTTP-клиент
-  `billing.yookassa.http_client` без профайлера): `POST /v3/payments`
-  (`capture: true`, redirect, `Idempotence-Key`, metadata `checkout_id`,
-  `company_id`) и `GET /v3/payments/{id}`; 202/408/429/5xx/сеть —
-  `YooKassaUnavailableException`, прочие отказы и нечитаемый ответ —
-  `YooKassaRequestFailedException`. В лог — без тела, ключей и ID платежа в
-  адресе.
-- `BillingCheckout` (`billing_checkouts`): попытка онлайн-оплаты; `id` —
-  скрытый UUIDv7 формы (каноническая запись), он же `Idempotence-Key` и ID
-  будущей `BillingPayment`; сумма — из справочника при создании; статус
-  `pending` → `succeeded` / `canceled` / `failed_to_apply` (переходы — DBAL
-  `UPDATE … WHERE status = 'pending'` в `ApplyYooKassaPaymentAction`);
-  `updated_at` — время последней проверки; unique `provider_payment_id`.
-- `StartCheckoutAction` — точка входа (`POST /company/price/checkout`,
-  `company_price_checkout`, только владелец, CSRF; в белом списке
-  «только чтение»): проверки до денег (публичный тариф с ценой за срок, не
-  бессрочный тариф у кабинета, без смены тарифа при действующем платном
-  периоде; ID формы не занят оплатой или попыткой) → `flush` попытки → HTTP
-  вне транзакции → `flush` ссылки. Повтор той же формы — та же ссылка; с
-  другим тарифом или сроком — отказ «форма устарела»; упавшая ЮKassa
-  оставляет попытку без ссылки, повтор проверяет правила заново и проходит с
-  тем же ключом. Страница тарифа — `Cache-Control: no-store`.
-- `ApplyYooKassaPaymentAction` — точка входа; статус попытки читается из БД;
-  истина — `GET` платежа. Фазы: `RegisterPaymentAction` (`source =
-  yookassa`, `externalId` — ID платежа, `paymentId` — ID попытки,
-  `receivedAt` — `captured_at` по Москве) → отметка `succeeded`; оплата с ID
-  попытки или с ID платежа в номере уже есть (сбой между фазами, ручная
-  отметка администратором) — сразу отметка, без повторных правил тарифа. `canceled` → `canceled`; `pending` — только время проверки.
-  Сумма или валюта не совпали, доменный отказ зачисления, metadata не
-  совпала, платежа нет в магазине (404) — `failed_to_apply` + `error`.
-  Админка кабинета показывает `failed_to_apply` и `pending` с платежом
-  старше суток, пока оплату с ID платежа ЮKassa в номере не отметят
-  вручную. Вызовы: `ApplyYooKassaPaymentMessage` → `async_sync` (из
-  уведомления `POST /billing/yookassa/webhook` — `#[PublicAccess]`,
-  `PUBLIC_ACCESS` в `access_control`, тело не доверяется; в очередь — только
-  ID незавершённой попытки, остальное — 200 без действий, не-JSON — 400; и
-  из cron `app:billing:yookassa-sync` каждые 10 мин — `pending` со ссылкой
-  старше 5 мин без ограничения возраста, давно не проверенные первыми, до
-  200); синхронно — при возврате на `/company/price?checkout={id}`.
-  Handler: недоступность ЮKassa — обычное исключение (повторы по
-  `retry_strategy`), отказ — `Unrecoverable`.
-
-### Budget: варианты бюджета ОПиУ и плановые суммы (`budget_*`)
-
-План задачи — `docs/tasks/pl-budget/TASK.md`, UI — `ui-ux.md`. Собственного
-Facade нет: план читает только сам модуль; Facade появится с первым
-потребителем (связка с ДДС). Доступ — модуль FINANCE (`ModuleAccessMap`
-`App\Budget\`), запись — `ModuleAccess::FINANCE_WRITE`.
-
-- `BudgetVersion` (`budget_versions`): вариант на календарный год (2000–2100),
-  `BudgetVersionStatus` `draft` / `approved` / `archived`, `copiedFromId` —
-  справочная ссылка без FK. Переходы — `BudgetVersionStatus::allowsTransitionTo()`:
-  черновик ↔ утверждён, черновик ↔ архив; утверждённый в архив — только через
-  черновик. Редактируется только черновик. Один утверждённый вариант на
-  `(company_id, year)` — частичный unique `uniq_budget_versions_approved_year`.
-- `BudgetLine` (`budget_lines`): ячейка «вариант × статья ОПиУ × месяц (1-е
-  число) × проект × ЦФО» — unique `uniq_budget_lines_cell`; `amount`
-  `NUMERIC(18,2)` строкой в знаке значения отчёта ОПиУ (доход − расход, как
-  `PLDailyTotalFactsProvider`); `BudgetLineSource` `manual` / `sales_plan`
-  (снимок плана продаж — после MVP) / `rule` (считает правило, вручную не
-  пишется); `comment` до 500 символов. Статья, проект и
-  ЦФО — строки без FK: удаление статьи в Finance не падает на плане. Строка
-  нулевой суммы без комментария не хранится.
-- `BudgetRule` (`budget_rules`): правило «X % от строки-базы» статьи в паре
-  варианта — unique `uniq_budget_rules_target` (вариант × статья × проект × ЦФО),
-  `base_category_id` (лист или итог дерева ОПиУ, денежный), `percent`
-  `NUMERIC(6,2)` 0 < X ≤ 1000. Пишется DBAL под блокировкой варианта.
-- FK `company_id` → `companies` ON DELETE CASCADE у всех таблиц, строки и правила →
-  вариант ON DELETE CASCADE (`BudgetSchemaExtension`).
-- Actions (каждое — точка входа, коммитит само):
-  - `CreateBudgetVersionAction(CreateBudgetVersionCommand)` — пустой черновик на
-    год или копия варианта своей компании (год исходника, строки с новыми
-    UUIDv7, одна транзакция). `versionId` задаёт вызывающий — повтор
-    возвращает существующий вариант.
-  - `CreateBudgetVersionFromFactAction(CreateBudgetVersionFromFactCommand)` →
-    `BudgetFactFillResult` — «Заполнить из факта {год−1}»: черновик года и в
-    каждой активной паре факт ОПиУ того же месяца прошлого года по всем листьям
-    (`BudgetFillPlanner`, помощник `last_year_fact`, вариант A для «Общего»),
-    одна транзакция, запись под блокировкой варианта. Повтор с тем же
-    `versionId` — `created = false`, ничего не пишет.
-  - `ChangeBudgetVersionStatusAction(ChangeBudgetVersionStatusCommand)` —
-    утвердить / вернуть в черновик / архивировать / восстановить. Утверждение и
-    возврат утверждённого — только владелец компании (`CompanyFacade::isOwner`),
-    иначе `BudgetApprovalForbiddenException`; второй утверждённый на год —
-    `BudgetYearAlreadyApprovedException`. Повтор с тем же статусом — без
-    изменений.
-  - `RenameBudgetVersionAction(RenameBudgetVersionCommand)` → итоговое название —
-    переименовать черновик (≤ 120 символов, пробелы по краям срезаются); статус
-    перечитывается под блокировкой варианта, не черновик —
-    `BudgetVersionNotEditableException`. Повтор с тем же названием — без изменений.
-  - `SaveBudgetLinesAction(SaveBudgetLinesCommand)` — пачка до 5000 ячеек,
-    целиком или ничего: листовая статья (`PLCategoryType::LEAF_INPUT`) своей
-    компании, активная пара (`FinancialResponsibilityCenterFacade::getActivePairs`),
-    месяц года варианта, сумма; upsert `ON CONFLICT`, ноль без комментария
-    удаляет строку, одна ячейка дважды — последняя. Не черновик —
-    `BudgetVersionNotEditableException`.
-- Блокировка: `BudgetVersionLock` — `pg_advisory_xact_lock('budget_version:'||id)`;
-  смена статуса и сохранение ячеек одного варианта идут по очереди, статус
-  перечитывается под блокировкой. Порядок: вариант → строки.
-- Маршруты (`src/Budget/Controller/`, имена `budget_*`, страницы — легаси-слой в
-  DS раздела ОПиУ, пункт меню в группе «Доходы и расходы»):
-
-| Маршрут | Метод | Что | Доступ |
-|---|---|---|---|
-| `/finance/budget?year=&copy=` | GET | список вариантов года, архив отдельно; `copy` — вариант этого года: окно «Новый вариант» открыто способом «Копия» с ним (право записи) | чтение |
-| `/finance/budget/versions` | POST | создать вариант: `method` = `empty` / `copy` (`copyFrom`) / `fact` (форма, CSRF `budget_version_create`, `versionId` из формы); ошибка ввода — в сессию `budget_new_form`, список открывает окно снова | запись |
-| `/finance/budget/versions/{id}/status/{draft\|approved\|archived}` | POST | смена статуса (CSRF `budget_version_status{id}`) | запись; утверждение — владелец |
-| `/finance/budget/versions/{id}` | GET | экран варианта: шапка Twig (название с карандашом, кнопка статуса с причиной недоступности текстом, «⋯» — Копировать, Выгрузить в Excel, В архив; баннеры статуса и роли «Чтение»), React-остров `budget-grid` (entry `budget_grid_page`; props: `versionId`, `year`, `editable`, `canWrite`, `isOwner`, `pairs` с `projectName`/`centerName`, `gridUrl`, `cellsUrl`, `csrfToken`, `plCategoriesUrl`); остров рисует порталом в слоты шапки `data-budget-head-slot` индикатор сохранения и «Помощники ▾», разрез — пилюли «Проект»/«ЦФО» в адресе `?project=&center=` (`all` — все) | чтение |
-| `/finance/budget/versions/{id}/grid?project=&center=` | GET | JSON сетки `BudgetGridView`: пара — с комментариями и правилами; одно измерение (другое пусто или `all`) — сумма пар этого проекта / ЦФО; без обоих — сумма всех пар (`BudgetPairResolver::resolveSlice`, неизвестное значение — 422 `budget_invalid_pair`) | чтение |
-| `/finance/budget/versions/{id}/name` | POST | переименовать черновик: JSON `{name}` → `{name}`, `X-CSRF-Token` (`budget_cells`) | запись |
-| `/finance/budget/plan-fact?year=&version=&projects[]=&centers[]=&show=&layout=&period=` | GET | вкладка «План–факт» (Twig): вариант по умолчанию — утверждённый, иначе первый неархивный с подсказкой; проекты (с дочерними) и ЦФО — мультивыбор пилюлями, по умолчанию и при полном выборе — вся компания, неизвестные id отбрасываются, старый `?project=&center=` — списки из одного значения (`BudgetPlanFactFilterResolver`); `show` plan/fact/diff/percent/all («Все показатели»), `layout` columns/rows (по умолчанию: месяцы — rows, кварталы — columns), `period` month/quarter; показатель, раскладка и период помнятся в сессии (`budget_plan_fact_view`); блок «Итого» по закрытым месяцам и «План года»; факт месяца — ссылка на `finance_report_preview` с теми же фильтрами | чтение |
-| `/finance/budget/versions/{id}/plan-fact?project=&center=` | GET | JSON `BudgetPlanFactView`: план, факт, отклонение по месяцам и году; без пары — вся компания | чтение |
-| `/finance/budget/versions/{id}/fill` | POST | помощник заполнения: JSON `{helper, project, center, categoryIds, months, params, apply, confirmOverwrite}` → `{cells, changed, overwrite, skipped, applied}`; без `apply` — предпросмотр; `X-CSRF-Token` (`budget_cells`) | запись |
-| `/finance/budget/versions/{id}/export` | GET | xlsx варианта (`?project=&center=` — пара, без них — вся компания); лист «План» по `Infrastructure\Xlsx\BudgetPlanSheet` | чтение |
-| `/finance/budget/versions/{id}/import` | POST | загрузка плана пары из xlsx: multipart `file` (≤ 2 МБ, .xlsx), `project`, `center`, `apply`, `confirmOverwrite` (`1`) → ответ `/fill` + `warnings`, `ignored`; `X-CSRF-Token` (`budget_cells`) | запись |
-| `/finance/budget/versions/{id}/rules` | POST | правило статьи пары: JSON `{project, center, categoryId, baseCategoryId, percent}` → `{changed}` (пересчитанные ячейки); `X-CSRF-Token` (`budget_cells`) | запись |
-| `/finance/budget/versions/{id}/rules/delete` | POST | снять правило: `{project, center, categoryId}` → `{removed}`; суммы остаются ручными | запись |
-| `/finance/budget/versions/{id}/cells` | POST | JSON `{cells:[…]}` → `SaveBudgetLinesAction`, заголовок `X-CSRF-Token` (`budget_cells`) | запись |
-
-- Строка сетки (`BudgetGridRow`): `id`, `code`, `name`, `level`, `type`, `flow`
-  (`income`/`expense`/`none`), `format` (`PLValueFormat`; деньги — 2 знака,
-  показатели — 4), `editable`, `values` (`Y-m` → сумма), `total`, `comments`.
-- Остров (`assets/react/modules/budget/features/budget-grid/`): ввод в расходной
-  статье положительным числом, хранение с минусом (решение Владельца 04.11);
-  автосохранение пачкой через 1 с, правка хранит свою пару; итоги дерева —
-  перечитыванием `grid` после сохранения; 409 → только чтение.
-- Сетка: `BudgetGridBuilder` — 12 месяцев и колонка `total` (KPI года ≠ сумма
-  месяцев) через `FinanceFacade::calculatePlTree()`; лист показывает
-  сохранённую сумму, скрытые статьи пропускаются, лист без кода —
-  предупреждение (в итоги отчёта не попадает). Ячейки — `BudgetCellsQuery`.
-  Дерево и колонки считает `BudgetTreeCalculator` (общий для сетки и план–факт).
-- План–факт: `BudgetPlanFactBuilder` — план (`BudgetCellsQuery`) и факт
-  (`FinanceFacade::getPlFactAmountsByMonth`) двумя прогонками калькулятора
-  (`BudgetTreeCalculator::calculateColumns`: колонка = набор месяцев, KPI
-  квартала — формула от сумм квартала). Колонки (`BudgetPlanFactColumn`):
-  12 месяцев, кварталы `Y-Qn`, `ytd`, `total`; месяц закрыт, если раньше
-  текущего по Москве; текущий — факт без отклонения, будущий и `total` —
-  только план; квартал и `ytd` сравнивают только закрытые месяцы;
-  ячейка — `Domain\BudgetVariance` (`plan`, `fact`, `diff` = факт − план,
-  `percent` = diff / |план|, `significant` при |%| > `THRESHOLD_PERCENT` = 10;
-  план 0 при факте ≠ 0 — значимо без `%`; не-деньги — без `%` и пометки). Минус
-  отклонения — хуже для прибыли и в доходах, и в расходах.
-- Страница «План–факт» — срез мультивыбора (`BudgetPlanFactFilter`,
-  `BudgetPlanFactBuilder::buildFiltered`): проект — с дочерними, как отчёт ОПиУ;
-  план — сумма пар среза (`BudgetCellsQuery::fetchSlice`), факт —
-  `FinanceFacade::getPlFactAmountsByMonthForSlice`. JSON `/versions/{id}/plan-fact`
-  и помощники — точная пара (`build`, `getPlFactAmountsByMonth`).
-- Системный ЦФО «Общий» (`BudgetPairResolver::isGeneralCenter`, в срезе — среди
-  выбранных ЦФО) включает строки регистра без ЦФО (решение Владельца 04.11,
-  вариант A) — в план–факте и в помощниках «из факта»; в фильтре подписан
-  «Общий (включая «Не задано»)». Отчёт ОПиУ при фильтре по ЦФО строки без ЦФО не
-  показывает, поэтому при «Общем» в фильтре ЦФО ссылок «факт → отчёт» нет;
-  в остальных случаях ссылка несёт те же проекты и ЦФО, суммы совпадают.
-- Помощники заполнения (`BudgetFillHelper`: `last_year_fact`, `average`,
-  `distribute`, `copy_right`, `percent_of`): `BudgetFillPlanner` считает
-  ячейки пары черновика (только изменяемые; `sales_plan` — пропуск;
-  комментарий сохраняется; арифметика — `Domain\BudgetFillMath`);
-  `FillBudgetCellsAction` пишет их одним вызовом `SaveBudgetLinesAction` (его
-  транзакция и блокировка). Перезапись заполненных — только с
-  `confirmOverwrite`, иначе 409 `budget_fill_overwrite_unconfirmed`. В острове —
-  окно «Быстрое заполнение» (`BudgetFillDialog`, чистая логика выбора и
-  предпросмотра — `fill-logic.ts`): настройка → предпросмотр без `apply` →
-  применение тем же телом запроса.
-- Excel: `BudgetPlanXlsxWriter` пишет сетку (`BudgetGridBuilder`) на лист
-  «План» — шапка, служебная строка `year=…;project=…;center=…`, таблица «Код ·
-  Статья · 12 месяцев · Год · ID статьи»; листья-расходы — в знаке ввода
-  (положительные), итоги и показатели — как на экране. `BudgetPlanXlsxReader`
-  читает тот же формат (заголовок — по колонке «ID статьи», пустое = 0, ≤ 2000
-  строк). `BudgetImportPlanner` — статья по ID, без ID — по коду; только
-  листья ввода; остальное по правилам помощников (`sales_plan`,
-  комментарий, перезапись); итоги, неизвестные строки, другая пара или год —
-  в `warnings`/`ignored`. `ImportBudgetCellsAction` — предпросмотр или запись
-  под `BudgetVersionLock` тем же путём, что `FillBudgetCellsAction`.
-- Правило «X % от строки»: `SetBudgetRuleAction` / `RemoveBudgetRuleAction`
-  (точки входа, блокировка варианта). `BudgetRuleCalculator::recalculate()` —
-  база по плану пары **без статей с правилом** (циклов и цепочек нет), X % по
-  месяцам, знак по направлению статьи, источник `rule`; без своей транзакции —
-  вызывают `SetBudgetRuleAction`, `SaveBudgetLinesAction`,
-  `FillBudgetCellsAction`, `ImportBudgetCellsAction` в своей транзакции после
-  записи (производные — в транзакции источника). Запреты: база — статья с
-  правилом; цель — база другого правила. `BudgetLinesWriter::validate()`
-  отклоняет ручную запись в статью с правилом; помощники и импорт её пропускают
-  (`skipped`). Снятие: `rule` → `manual`. Копия варианта копирует правила.
-  Сетка: у строки `rule {percent, baseCategoryId, baseName}`, `editable: false`;
-  остров — метка правила и панель «Правило %» (props `rulesUrl`, `rulesDeleteUrl`).
-- Пара «проект × ЦФО» из запроса — `BudgetPairResolver`; неактивная или чужая —
-  `InvalidBudgetPairException` (422 `budget_invalid_pair`).
-- «Итог года» в списке: `BudgetYearTotals::netProfit()` — один
-  `calculatePlTree` на все варианты года (вариант = колонка), строка с кодом
-  `NET_PROFIT`; нет такой строки в дереве компании — колонки нет.
-- Ошибки: `BudgetExceptionListener` для `/finance/budget*` — JSON
-  `{error:{code,message}}` для `/grid`, `/plan-fact`, `/cells`, `/fill`, `/export`, `/import`, `/rules` и `Accept: application/json`:
-  404 `budget_version_not_found`, 422 `budget_invalid_input` /
-  `budget_invalid_pair`, 409 `budget_fill_overwrite_unconfirmed` /
-  `budget_version_not_editable` / `budget_year_already_approved` /
-  `budget_invalid_transition`, 403 `budget_approval_forbidden`; HTML-формы
-  показывают ошибку тостом.
-
-### Company: общий минимальный остаток
-
-- `Company.minimumBalance` хранится как embedded shared `Money` и по умолчанию
-  равен `0 RUB`. Значение не может быть отрицательным.
-- Это общий порог для сводного графика компании. Существующий
-  `MoneyAccount.minimumSafeBalance` остаётся отдельным account-level полем и
-  автоматически в общий порог не агрегируется.
-- Порог сравнивается с остатком только при совпадении валют; автоматической
-  FX-конвертации нет.
-
-### Legacy dashboard: динамика остатка
-
-- `GET /api/finance/dashboard/balance-dynamics` принимает `period=30|60|90`
-  (default `30`) и `currency=RUB|USD|EUR|KZT` (default `RUB`). Компания всегда
-  берётся из authenticated active-company context.
-- Остаток каждого дня — сумма активных счетов выбранной валюты на конец дня:
-  последний snapshot не позже даты либо opening balance, если snapshot ещё не
-  создан. До даты открытия счёт в сумму и проверку порога не входит. Fallback на
-  opening balance нужен только до первого snapshot; актуальность snapshot-ов
-  обеспечивает штатный cash balance recalculation.
-- Если за весь период нет ни одного активного счёта выбранной валюты, endpoint
-  возвращает `points: []`: это empty state графика, и линии потоков также не
-  строятся.
-- Потоки агрегируются по `CashTransactionSplit` со знаком transaction direction
-  и тем же dashboard scope, что сверка ДДС: без transfer, deleted, technical и
-  unallocated строк. Потоки сохраняют исторические операции неактивных счетов,
-  как отчёт ДДС; фильтр active применяется только к линии текущих остатков. Все
-  суммы API — decimal strings, без FX и float arithmetic.
-- Legacy `/finance` монтирует React-виджет в
-  `#finance-balance-dynamics-root` через отдельный Vite entry
-  `finance_balance_dynamics`; app-mode `/finance` и `/dashboard` этот entry не
-  подключают.
-- Виджет имеет независимый от KPI период 30/60/90 дней, строит native SVG без
-  chart-зависимости и подключает переиспользуемые стили
-  `assets/styles/components/financial-chart.css`.
-
-### Онбординг компании: `CompanyCreatedEvent` и дозаполнение
-
-Стартовые данные новой компании заводят модули-подписчики; Company о них не знает.
-`App\Company\Event\CompanyCreatedEvent(companyId, businessProfile)` диспатчат оба пути создания
-(`CompanyController::new` и `CreateCompanyOwnerAccountAction` — регистрация и админка) после
-flush внутри `wrapInTransaction`: сбой любого подписчика откатывает компанию целиком.
-
-Шаблоны выбираются по профилю через реестры `finance.pl_templates` и `balance.structure_templates`
-(`config/services.yaml`): у каждого профиля запись, профиль без своего шаблона указывает на
-маркетплейсный явно. Шаблоны: `MARKETPLACE` — `pl_templates/marketplace.json` (72 статьи, CM1–CM4, ДРР),
-`templates/marketplace.yaml` (33 статьи); `UNIVERSAL` — `pl_templates/universal.json` (43 статьи, версия 4: выручка,
-себестоимость, валовая прибыль и маржа, косвенные расходы с группой «Помещения и производство», одна статья «Сервисы и
-подписки» (административные), EBITDA, «Штрафы, пени и разовые убытки» (`BELOW_EBITDA_OTHER_EXPENSE`) ниже EBITDA,
-чистая прибыль; «Фото, видео, дизайн» — только в расширении маркетплейса),
-`templates/universal.yaml` (31 статья — без расчётов и складов маркетплейсов). Код статьи значит одно и то же во всех шаблонах:
-ОПиУ — тип, поток, формат, код родителя; Баланс — сторона, вид, код родителя, статья счёта.
-Согласие держит `tests/Integration/Onboarding/TemplateRegistryTest`. В обоих ОПиУ «Расходы ниже EBITDA»
-(`BELOW_EBITDA_TOTAL`) включают амортизацию (`BELOW_EBITDA_DEPRECIATION`) и налог на прибыль
-(`BELOW_EBITDA_PROFIT_TAX`).
-
-Профиль бизнеса — `Company::$businessProfile`, enum `App\Company\Enum\BusinessProfile`
-(`MARKETPLACE` «Маркетплейсы и e-com», `UNIVERSAL` «Базовый»; `DEFAULT = MARKETPLACE`, колонка
-`companies.business_profile`, у компаний до появления профиля — `MARKETPLACE`). Выбирается
-при создании: вопрос «Как вы продаёте?» при регистрации (не по приглашению), в `/company/new`
-и в создании аккаунта в админке — общий тип поля `Company\Form\BusinessProfileType`; без
-значения или с пустым — `DEFAULT`, неизвестное значение — ошибка формы. Меняется в настройках
-компании (`/company/{id}/edit`, опция формы `business_profile_help`): справочники не меняются,
-запрос без поля профиль не сбрасывает (значение по умолчанию — текущий), смена — INFO-лог.
-
-Ночная проверка справочников — `app:directories:integrity-check` (Company, только чтение, cron
-07:37): `Company\Event\DirectoryIntegrityCheckEvent` со списком компаний; подписчики Finance
-(`CheckPLCategoryDirectory`), Cash (`CheckCashflowCategoryDirectory`, кроме отключённых) и Balance
-(`CheckBalanceArticleDirectory`, кроме архивных) сообщают соседние статьи с одинаковым названием
-(`lower(btrim(name))`, один родитель) как `DirectoryDuplicate`; Finance ещё отмечает (`note()`,
-на результат не влияет) деревья ОПиУ без единого кода шаблона. Находки — exit 1 и один
-агрегированный `error` («Directory duplicates found», счётчики по справочникам).
-
-| Кто | Что создаёт | Правило повторного запуска |
-|---|---|---|
-| Company (`CompanyOwnerMembershipCreator`, до события) | участник-владелец, проект «Общий» (`PROJECT_GENERAL`), ЦФО «Общий» (`CFO_GENERAL`) и их связь | — |
-| Cash `EnsureCashflowSystemCategoriesOnCompanyCreated` | 7 системных статей ДДС | по `system_code` |
-| Cash `ApplyCashflowCoreTemplateOnCompanyCreated` (priority −10, после системных) | ядро ДДС `config/cash/cashflow_templates/core.yaml` (v2): 7 групп и 30 статей с кодом консолидации (`group_code`), направлением и описанием «что входит и почему» с пометкой «ОПиУ — напрямую, в …» или «ОПиУ — не попадает»; связи с ОПиУ не ставит; одно на все профили; backfill не применяет | нет ни одной несистемной статьи ДДС |
-| Cash `EnsureDefaultMoneyAccountsOnCompanyCreated` | «Основной счет» BANK RUB, касса «Основная» CASH RUB | нет ни одного денежного счёта |
-| Finance `ApplyDefaultPLTreeOnCompanyCreated` | дерево ОПиУ шаблона профиля (`config/finance/pl_templates/`) | нет ни одной статьи ОПиУ |
-| Balance `SeedBalanceStructureOnCompanyCreated` | книга (не инициализирована), статьи и учётные счета шаблона профиля (`config/balance/templates/`) | статьи — нет статей; счета — нет ни одного счёта |
-
-Существующей компании ядро ДДС ставит `app:cash:cashflow-core:apply <companyId> [--execute]`
-(`ReplaceUnusedCashflowTreeWithCoreAction`): без `--execute` печатает план; с `--execute`
-команда владеет транзакцией (`wrapInTransaction`, `pg_advisory_xact_lock(hashtext(companyId))` —
-тот же ключ, что у `CashflowCategoryStructureMigrator`). Внутри: системные статьи (идемпотентно),
-открытые ИИ-подсказки на удаляемые статьи → `stale`, удаление несистемных статей (с листьев),
-ядро. Если хоть на одну несистемную статью ссылается операция (в т. ч. удалённая), разбивка,
-платёжный календарь или правило, а также пока подсказки ИИ ждут ответа (`requested`: ответ на
-старый список статей сослался бы на удалённую), команда отказывает и данные не меняет. Открытые
-подсказки берутся `FOR UPDATE`; если ядро создано не полностью (статью завели параллельно),
-транзакция откатывается. Если дерево уже совпадает с ядром по путям названий, команда не
-пересоздаёт его, а только проставляет `group_code` статьям без кода. Статья с кодом блокирует замену.
-
-**Код консолидации `cashflow_categories.group_code`** (`varchar(64) NULL`, unique
-`(company_id, group_code)`) — ключ, по которому статьи разных компаний сводятся в
-консолидированный ДДС (задача `cashflow-group-chart`). Коды ядра заданы в `core.yaml`
-(`{OP|FIN|INV}_{IN|OUT}[_SLUG]`, проверяет `CashflowCoreTemplateReader`, утверждены в
-`docs/tasks/cashflow-group-chart/chart.md`) и не меняются. `CashflowCategory::assignGroupCode()`
-назначает код один раз. Статью с кодом нельзя удалить (`assertCanDelete`, `PreRemove`) и
-перенести (`setParent`); в форме правки поле «Родитель» скрыто (`lock_parent`), переименовать
-можно. `DeleteCashflowCategoryAction` берёт блокировку дерева компании (`lockTree()`) и перепроверяет
-код по строке под `FOR UPDATE` (`CashflowCategoryRepository::lockStoredPlacement()`,
-`wrapInTransaction`): форма могла загрузить статью до того, как ей проставили код. `SaveCashflowCategoryAction` владеет транзакцией соединения
-(`Connection::transactional()`, не `wrapInTransaction()` — тот сделал бы `flush()` изменённой формой
-статьи и при отказе): `lockTreePlacements()` берёт `pg_advisory_xact_lock(hashtext(companyId))` (ключ
-загрузки из JSON и синхронизации эталона) и читает родителя и код всех статей компании; по ним с
-новым местом статьи перепроверяются: статья и родитель не удалены, цикл, глубина до 5 уровней с
-потомками, уникальность кода, вид деятельности нового корня по базе равен вычисленному формой, а при
-смене вида деятельности — состав поддерева по базе равен поддереву в памяти;
-затем `lockStoredPlacement()` — код консолидации. Отказ — строкой из транзакции до записи, затем
-`DomainException` (flash); EntityManager остаётся открытым. Команда берёт дерево компании
-`lockTreeByCompany()` (FOR UPDATE + refresh) после advisory lock. Ставят код онбординг (`ApplyCashflowCoreTemplateAction`), `app:cash:cashflow-core:apply` и
-синхронизация с эталоном группы.
-
-**Синхронизация с эталоном группы** — `SyncCashflowGroupChartAction` и команда
-`app:cash:group-chart:sync <companyId> [--execute]` (без `--execute` — план, `plan()` только
-читает). Эталон участника группы (`ConsolidationGroupFacadeInterface::headOf() ≠ сама`) —
-несистемные статьи головной компании; статьи головной без кода получают `group_code` = свой id.
-Эталон головной компании и компании вне группы — `core.yaml`. Для каждого узла эталона, от
-родителей к детям:
-- статья с тем же кодом уже есть — ничего не меняется;
-- одна статья без кода с тем же названием (регистр, «ё», знаки) в ветке привязанного родителя —
-  получает код;
-- две и больше, другое действующее направление (с наследованием от предков) или глубина больше
-  5 уровней — конфликт: узел и его дети пропускаются;
-- нет ни одной — статья создаётся. Обычная корневая статья головной создаётся корнем со своим
-  `flowKind`; одноимённый корень участника с другим видом деятельности — конфликт.
-Ничего не удаляется, не переименовывается и не переносится. Транзакцией владеет команда
-(`wrapInTransaction`). Порядок блокировок: первой — блокировка кабинета владельца через
-`ConsolidationGroupFacadeInterface::lockedHeadOf()` (та же, что у `ConfigureConsolidationGroupAction`;
-состав читается из БД и не меняется до commit), затем `pg_advisory_xact_lock(hashtext(...))`
-головной компании, потом компании (источник раньше производных; ключ тот же, что у
-`CashflowCategoryStructureMigrator`), затем `lockTreeByCompany()` обеих. Применение с
-изменениями пишется в журнал `cashflow_group_chart_applications` (миграция
-`Version20261117180000`): `source` (`core`/`head`), `head_company_id`, счётчики привязанных,
-созданных, конфликтов и кодов головной компании.
-
-Экран «Эталон группы» — `GET /cashflow-categories/group-chart` (активная компания, ссылка со
-страницы статей ДДС): эталон, план `plan()`, «Не сопоставлено» (несистемные статьи без кода,
-`CashflowGroupChartSyncPlan::unmatched`) с выбором свободного кода эталона (`freeCodes`).
-«Применить план» — `POST …/group-chart/apply` (`ApplyCashflowGroupChartAction` владеет
-транзакцией вокруг той же синхронизации). Ручная привязка — `POST /cashflow-categories/{id}/group-code`:
-`BindCashflowCategoryGroupCodeAction` владеет транзакцией, внутри `SyncCashflowGroupChartAction::bind()`
-под теми же блокировками; только ставит код, дерево не перестраивает. Отказ (статья не своя или
-системная, уже с кодом, кода нет в эталоне или он занят, другое действующее направление или вид
-деятельности) — значением из транзакции до записи, затем `CashflowGroupChartBindingException` (flash).
-Привязка к статье головной без кода ставит коды головной, как синхронизация. Запись — FINANCE_WRITE.
-Ночная проверка `app:directories:integrity-check`: `CheckCashflowGroupChartDrift` для компаний групп
-(`headsOf`) делает `plan()` и при расхождении (привязать, создать, конфликты, статьи без кода)
-пишет справочную строку `ДДС-группа` — на exit code не влияет; компании вне групп не проверяются.
-
-**Загрузка дерева из JSON** — `GET|POST /cashflow-categories/import` (выбор файла и предпросмотр,
-ничего не пишет) и `POST /cashflow-categories/import/apply`; POST обоих — FINANCE_WRITE (на
-смешанном маршруте — рантайм-гейт в теле). Формат файла —
-выгрузка `GET /cashflow-categories/export/json`. План строит `CashflowCategoryImportPlanner`
-(только читает): статья с `id` компании обновляется; без `id` или с UUID, которого нет ни у одной
-компании, — создаётся (с этим `id`: он же ключ повтора); `id` статьи другой компании
-(`CashflowCategoryRepository::findIdsOutsideCompany()`) или не UUID — отказ (принятый риск: по
-известному UUID видно, есть ли он у другой компании; перебором uuid7 не найти); конфликт первичного
-ключа при одновременном создании того же id в двух компаниях — отказ «Форма устарела», не 500;
-родителя задаёт вложенность `children`, у статьи верхнего уровня — `parentId`; поля, которого нет
-в файле, и статьи, которых нет в файле, загрузка не меняет и ничего не удаляет. Вид деятельности
-читается только у корня, потомкам проставляется производным. Любая ошибка (системная статья,
-перенос статьи с `group_code` или смена её `operationType`, глубина больше 5, цикл, дубль кода, чужая статья ОПиУ) отклоняет
-файл целиком. `ImportCashflowCategoryTreeAction` владеет транзакцией (`wrapInTransaction`):
-`pg_advisory_xact_lock(hashtext(companyId))` (ключ тот же, что у синхронизации эталона), затем
-`lockTreeByCompany()`, пересчёт плана и сверка отпечатка с показанным в предпросмотре — при
-расхождении отказ значением из транзакции до записи. Меняющиеся коды освобождаются промежуточным
-`flush()` в той же транзакции. Ключ повтора — ID новых статей (UUIDv7), выданные предпросмотром и
-возвращаемые формой: повторная отправка находит статьи созданными и ничего не пишет.
-
-**Консолидированный ДДС группы** — `GET /finance/reports/cashflow/group?from=&to=` (по умолчанию —
-текущий месяц) и `…/group/export.xlsx`, ссылка «ДДС группы» на странице отчёта ДДС. Группа активной
-компании (`headOf`, `members` — головная первой). `BuildCashflowGroupReport` (только чтение): суммы
-`CashflowGroupReportQuery` (один SQL по компаниям группы, охват как у `listCashflowReportRows`: строки
-разбивки не удалённых транзакций, дата в периоде, знак по направлению) сворачиваются к ключу статьи —
-ближайший предок с `group_code`; операция прямо на системной статье — `sys:<systemCode>` (секция);
-статья без кода под системной и код, которого нет в дереве головной, — «Не сопоставлено». Строки —
-дерево головной компании, суммы с подстатьями. Колонки компаний сохраняют полный оборот.
-Колонка «Элиминация» сторнирует строки разбивки двух сверенных ног в периоде. Итого по группе
-складывает колонки компаний и элиминацию со знаком. `CashIntragroupQuery` читает операции RUB
-с ИНН контрагента другой компании группы в окне [from − 10; to + 10] дней. `IntragroupMatcher`
-сопоставляет встречные ИНН, равные суммы и интервал от выплаты до поступления 0–5 дней,
-жадно по разнице дней, дате выплаты, ID выплаты и поступления. `BuildCashflowReconciliation`
-различает пары в периоде, деньги в пути и операции без пары. Одна нога в периоде сохраняет
-свой оборот. Контроль: поступления минус выплаты равны нетто без пары плюс нетто в пути.
-Последняя дата по активному RUB-счёту учитывает всю историю, отставание более трёх дней считается
-от последней даты группы. Отчёт открывает один снимок REPEATABLE READ READ ONLY. Внешняя
-транзакция вызывающего должна иметь изоляцию REPEATABLE READ или SERIALIZABLE. Другие валюты сохраняются отдельно по компаниям. Компании без ИНН
-перечисляются предупреждением. Доступ (`CashflowGroupReportRequest`): владелец всех компаний
-группы, иначе 403; компания вне группы — пояснение. DTO: `CashflowGroupReport`, `CashflowGroupReportLine`.
-
-Страница и XLSX принимают `view=periods|companies`. По умолчанию открывается вид по периодам с шагом `month`. На странице заголовки и суммы статей ведут к виду по компаниям за даты колонки. Строки сверки ведут к спискам за те же даты.
-
-Для вида по периодам `BuildCashflowGroupReport` принимает шаг week/month/quarter/year; без шага возвращает разрез по компаниям. В одном снимке `CashflowGroupReportQuery` агрегирует обороты по календарному периоду, компании, категории и валюте. `CashflowGroupPeriodProjection` распределяет уже сопоставленные ноги по колонкам. Внутри колонки элиминируется только полная пара. Итог всего диапазона учитывает обе ноги независимо от границ колонок. `CashFacade::getGroupReportOpeningBalances` выбирает RUB-счета всей группы, включая архивные. Общий с ДДС компании запрос регистра читает входящие остатки за одно обращение для всего списка счетов. Изменения баланса накапливаются в точных десятичных суммах. Основание недели для группы — понедельник, крайние колонки обрезаются по диапазону. При превышении 36 колонок шаг укрупняется вплоть до года. Диапазон свыше 36 календарных лет возвращает CashflowGroupRangeTooLarge сразу после проверки владельца, до чтения движений и счетов. В этом случае HTML и прямая ссылка экспорта возвращают HTTP 200 с формой выбора диапазона. В XLSX обоих видов точно представимые суммы записываются числами, остальные сохраняются точным десятичным текстом.
-
-`CashIntragroupDecision` хранит в `cash_intragroup_decision` UUIDv7 формы, головную компанию,
-тип `IntragroupDecisionType` (PAIR/UNPAIR), ID выплаты/поступления, автора и время. Три уникальности включают company_id головной компании:
-по каждой ноге PAIR и по (company_id, type, outflow_transaction_id, inflow_transaction_id).
-Действие решения ограничено текущей головой обеих компаний. При смене головы прежние записи
-сохраняются, не попадают в сверку новой группы и снова учитываются при возврате конфигурации. При удалении операции решение сохраняется для разбора. Эффективные PAIR
-резервируют обе ноги до автоматического подбора независимо от дат. UNPAIR запрещает только
-одно сочетание. Если изменились направление, валюты, принадлежность, идентификация или равенство
-сумм, недействительное решение не действует. Его можно удалить в сверке. Для ручной пары
-даты могут идти в обратном порядке, суммы обязаны совпасть до копейки. Варианты ручного выбора
-ограничены свободными встречными операциями ±15 дней с равной суммой.
-`IntragroupDecisionAction` и `AssignIntragroupTaxIdAction` владеют транзакцией и commit.
-Первая блокировка — кабинет через lockedHeadOf(), затем права владельца и строки компаний
-в порядке ID, затем операции или карточка. Предложение ИНН проверяется при записи:
-нормализованное название или префикс из 10/12 цифр другой компании. Двусмысленное совпадение
-пропускается. Удаление решения адресуется UUID и головной компанией, повтор безопасен.
-
-Экран сверки `GET …/group/reconciliation` использует тот же период и снимок. Ссылки раскрывают пары конкретной статьи, операцию в пути и дату встречной операции. Формы `POST …/reconciliation/decision`, `…/remove` и `…/inn` требуют FINANCE_WRITE, владения всей группой и CSRF для текущей головы. Action повторно проверяет голову под блокировкой, затем контроллер возвращает 303 на сверку за прежний период.
-
-Компании, созданные до онбординга, дозаполняет `app:company:onboarding-backfill
-[--company=<uuid>] [--execute --expected-count=N] [-v]` (`BackfillCompanyOnboardingAction`):
-по каждой компании диспатчит `CompanyOnboardingBackfillEvent(companyId, businessProfile, execute)`; подписчики
-Cash (`BackfillDefaultMoneyAccounts`), Finance (`BackfillDefaultPLTree`), Balance
-(`BackfillBalanceSetup`: нет структуры — структура и счета, иначе только счета) теми же
-правилами считают (dry-run, по умолчанию) или создают недостающее и пишут итог в
-`report()`. `--execute` — только с `--expected-count`, равным числу компаний с пробелами из
-dry-run; каждая компания — своя транзакция; останов на первой ошибке, повторный запуск
-продолжает. ДДС не дозаполняется: системные статьи у существующих компаний уже есть.
-
-### Удаление компании: запрос, срок ожидания, восстановление
-
-Удаление двухшаговое (задача `docs/tasks/company-deletion`). Владелец запрашивает удаление на
-`/company/{id}/delete` (`Company\Controller\Deletion\DeleteCompanyController`, GET — страница с
-датой очистки, POST — ввод названия компании, сравнение без учёта регистра и лишних пробелов).
-`RequestCompanyDeletionAction` в `wrapInTransaction` берёт `SELECT … FOR UPDATE` строки
-`companies`, вызывает `Company::requestDeletion(now, userId)` (колонки `deletion_requested_at`,
-`deletion_requested_by`), синхронно диспатчит `Company\Event\CompanyDeletionRequestedEvent(companyId)`
-и коммитит; повтор — без изменений и без события. Не владелец — `CompanyDeletionNotAllowedException`
-(404), неверное название — `CompanyDeletionConfirmationMismatchException` (ошибка формы, 422).
-Данные хранятся `Company::DELETION_GRACE_DAYS` = 30 дней (`getDeletionDueAt()`); окончательная
-очистка — этап 2 задачи.
-
-Подписчики события только меняют сущности, коммитит Action:
-
-| Кто | Что делает |
-|---|---|
-| Marketplace `DeactivateConnectionsOnCompanyDeletionRequested` | `marketplace_connections.is_active = false` (Seller и Performance) |
-| MoySklad `DeactivateConnectionsOnCompanyDeletionRequested` | `moysklad_connections.is_active = false` |
-| BankSync `DisableConnectionsOnCompanyDeletionRequested` | `ACTIVE`/`NEEDS_REAUTH` → `DISABLED`; согласие в банке не отзывается; OAuth callback, завершившийся после пометки, подключение не сохраняет (`BankCompanyDeletionRequestedException`, `FOR SHARE` строки компании) |
-| Telegram `BlockBindingsOnCompanyDeletionRequested` | привязки клиентов → `blocked`, подписки на отчёты выключаются; новая привязка по ранее выданной ссылке отклоняется в `/start` (`FOR SHARE` строки компании) |
-
-Помеченная компания: не попадает в список компаний (отдельный блок «Будут удалены» с кнопкой
-«Восстановить»), переключатель, `company_set_active` (404), `ActiveCompanyService` (из сессии
-игнорируется, выбирается другая компания владельца или участника), `getAllActiveCompanyIds()` /
-`getAllActiveCompanyProfiles()` (обход компаний cron-командами) и напоминания биллинга; внешний API
-(`AuthenticateApiKeyAction`) отвечает 403, ключ отчётов (`ReportApiKeyManager::findCompanyByRawKey`) не
-находит компанию; `CompanyFacade::userHasAccess()` / `listAccessibleCompaniesForUser()` её не видят
-(межкомпанийный импорт, права Баланса); напоминание биллинга из очереди не отправляется
-(`SendBillingExpiryReminderHandler`) — доступ возвращается восстановлением.
-Восстановление — `POST /company/{id}/restore` (`RestoreCompanyDeletionAction`, та же блокировка
-строки): пометка снимается, подключения остаются выключенными — их включает пользователь. Оба
-контроллера — в `ModuleAccessMap::EXEMPT_EXACT` (работают без активной компании) и в белом списке
-`Billing\Domain\ReadOnlyRule`.
-
-### Company → Cash: системные статьи ДДС и денежные счета по `CompanyCreatedEvent`
-
-- `Cash\EventListener\EnsureCashflowSystemCategoriesOnCompanyCreated` на
-  `App\Company\Event\CompanyCreatedEvent` вызывает `EnsureCashflowSystemCategoriesAction`:
-  7 системных статей (`CF_OP`, `CF_FIN`, `CF_INV`, `CF_TECH`, `CF_TECH_IN`, `CF_TECH_OUT`,
-  `CF_UNALLOC`), идемпотентно, с `flush`. Company больше не вызывает сервис Cash.
-- `Cash\EventListener\EnsureDefaultMoneyAccountsOnCompanyCreated` вызывает
-  `EnsureDefaultMoneyAccountsAction`: «Основной счет» (BANK, RUB) и касса «Основная»
-  (CASH, RUB), `isDefault = false`. Оба создаются, только если у компании нет ни одного
-  денежного счёта (любого типа, включая неактивные, — `MoneyAccountRepository::existsByCompanyId()`):
-  у компании со своими счетами параллельный набор «по умолчанию» не появляется. Company (`CompanyOwnerMembershipCreator`) сущности Cash не создаёт; ID новых
-  компании, участника и проекта — UUID v7.
-- Оба пути создания компании — `CompanyController::new` и
-  `Company\Application\CreateCompanyOwnerAccountAction` (регистрация и админка через
-  `CompanyFacade::createOwnerAccount`) — диспатчат событие после flush внутри
-  `wrapInTransaction`: сбой подписчика откатывает и компанию.
-- Помощники представления Cash живут в модуле: Twig-расширения
-  `Cash\Infrastructure\Twig\MaskingExtension` (`mask_account`) и `MoneyTotalsExtension`
-  (`money_totals_widget`, `is_funds_feature_enabled`); аудит изменений `CashTransaction` —
-  `Cash\EventListener\AuditLogListener` (пишет `Shared\Entity\AuditLog`).
-
-### Cash: документ ОПиУ из транзакции ДДС
-
-- `CreateDocumentFromTransactionAction` и `CreatePnlDocumentFromTransactionAction` отвергают мультиразбивку (`CashTransactionMultiSplitException`), перевод и закрытый период после блокировки источника; выполняют проверку остатка, создание документа, `flush()` и `FinanceFacade::updatePLRegisterForDocument()` одним `wrapInTransaction()`.
-- Внутри: `EntityManager::clear()` и `CashTransactionRepository::findOneByIdAndCompanyIdForUpdate()` — вызывающий загрузил транзакцию (и коллекцию документов) до блокировки, поэтому она перечитывается под `FOR UPDATE`. Параллельный или повторный запрос ждёт commit первого и видит остаток 0: отказ «Транзакция уже полностью разнесена» / «Сумма документа должна быть больше нуля», второй документ не создаётся. Ключа повтора нет: оба пути создают документ на весь остаток.
-- Сущность, переданная в Action, после вызова отсоединена (`clear()`): вызывающий использует только её id.
-
-### Cash: удаление статьи ДДС
-
-- На `cashflow_categories` ссылаются без `ON DELETE`: `cash_transaction`, `cash_transaction_split`, `payment_plan`, `cash_transaction_auto_rule`. Используемую статью удалить нельзя.
-- `DeleteCashflowCategoryAction`: `assertCanDelete()` сущности (системная, есть дочерние — `\DomainException`) → `Infrastructure\Query\CashflowCategoryUsageQuery` → `CashflowCategoryInUseException` с числами (`DTO\CashflowCategoryUsage::summary()`: операции, отдельно удалённые, платежи календаря, правила). FK-отказ при `flush()` (ссылку добавили после проверки) переводится в то же исключение. Коммит — Action, голый `flush()`.
-- `CashflowCategoryUsageQuery($companyId, ?$categoryId)` — один SQL по компании: операция считается один раз, даже если статья у неё и в шапке, и в разбивке; возвращает только используемые статьи. Список и карточка статьи передают результат в диалог удаления (`partials/_confirm_modal`, режим `data-confirm-blocked`): у используемой статьи кнопки удаления нет, есть причина и ссылка на операции.
-
-### Cash: выбор статьи ДДС в формах
-
-- Поле статьи ДДС — `CashflowCategoryTreeType` (`ChoiceType` над статьями, которые передаёт
-  вызывающий в `choices`; дерево — `CashflowCategoryTreeBuilder`). Тема
-  `form/cashflow_category_tree_theme.html.twig` оборачивает `<select>` виджетом
-  `partials/_dds_tree_picker.html.twig`; без JS работает `<select>`.
-- `direction_field` — соседнее поле-enum (`CashDirection`, `CashTransactionAutoRuleOperationType`):
-  значения `INFLOW`/`OUTFLOW` фильтруют дерево, остальные — без фильтра.
-- `picker` — параметры виджета; `pick: any` — выбирается любой узел, группы в `<select>` не
-  блокируются («Родитель» в `CashflowCategoryType`, кандидаты — `CashflowCategoryPage::regularParentChoices`).
-- Строки разбивки (`CashTransactionSplitRowType`, значение — id) оборачиваются виджетом в
-  шаблоне; дерево одно на страницу (`categoryTree` контроллера, `tree_source`).
-- `EntityType` статей ДДС в формах запрещён гейтом `CashflowCategoryFieldGateTest`;
-  исключение — `PaymentPlanType` (платёжный календарь, отложено).
-- Фильтры по статье (список автоправил, «Документы ОПиУ», «Операции ДДС») — тот же виджет в
-  режиме «любой узел» с «Все статьи»; группа — `includeChildren=1`: статья и потомки
-  (автоправила — `paginateByCompany()` со списком статей, документы — `DocumentListDTO::$includeChildren`
-  и `PLCategoryRepository::findSubtreeIds()`, операции — `CashTransactionFilters`). Без флажка — точное
-  совпадение. React — `CategoryTreePicker`, строки дерева общие (`assets/dds_tree_rows.js`).
-
-### Cash: ИИ-подсказки статей ДДС (`cash_category_suggestion`)
-
-Подсказки с решением человека и автоприменение по флагу компании за воротами
-качества (`docs/tasks/ai/stages/stage-2.md`). Задача
-ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_payload` /
-`categorize_output`.
-
-- Entity `CashCategorySuggestion`: компания, операция, `task_id`, статус
-  `CashCategorySuggestionStatus` (`requested` → `suggested` / `no_answer` /
-  `failed` / `stale`; `suggested` → `accepted` / `dismissed` / `auto_applied` /
-  `stale`; `no_answer` и `suggested` у операции, ещё ждущей статью, → `stale` одним UPDATE
-  `CashCategorySuggestionRepository::reopenAfterTreeChange()` после смены дерева статей — ответ выбран
-  из старого дерева, операция снова кандидат (`suggested` у разнесённой человеком операции — решение
-  правкой, история точности, не трогается): при замене
-  ядром `ReplaceUnusedCashflowTreeWithCoreAction` (`category_tree_replaced`), при загрузке из JSON
-  `ImportCashflowCategoryTreeAction` (`category_tree_imported`, в транзакции загрузки) и командой
-  `app:cash:ai-suggestions:reopen-no-answer <companyId> [--execute]` (`reopened`; имя прежнее ради
-  wrapper codex-console); принятие и автоприменение (`CashCategorySuggestionApplier`) сначала берут
-  блокировку дерева компании, потом подсказку), статья,
-  уверенность `decimal(5,4)`, вердикт, модель, версия промпта, кто и когда решил.
-  Unique (`task_id`, `transaction_id`); частичный unique
-  `uniq_cash_category_suggestion_open` — не больше одной открытой
-  (`requested`/`suggested`) подсказки на операцию (только в миграции). FK на
-  компанию и операцию `ON DELETE CASCADE`, на статью FK нет.
-- «Без статьи» — один SQL-фрагмент `CashCategorizationQuery`: статьи нет или
-  она `CF_UNALLOC`/`UNALLOCATED`, нет разбивки, не перевод, не удалена, не в
-  закрытом периоде (`finance_lock_before`).
-- `RequestCashAiCategorizationAction(companyId, limit)` — точка входа команды
-  `app:cash:ai-categorize --company-id= [--limit=200]` (lock по компании) и
-  cron `app:cash:ai-categorize --all-enabled` (компании allowlist с операциями за
-  90 дней, `CashAiCategorizationCompaniesQuery`; сбой компании не останавливает
-  остальные). Сервис выключен для компании → ничего. Пачка до 50 операций:
-  `CashCategorizationTask` (`cash_categorization_task`: `id` = `task_id =
-  taskIdFor(...)`, ключ повтора, исходный payload, `dispatched_at`) и строки
-  `requested` — одной `wrapInTransaction`, после commit `requestTask`. Задача с
-  `requested` и последней отправкой старше 1 ч переотправляется с тем же ключом
-  и payload (отметка коммитится до отправки; сервис на тот же ключ с другим
-  payload ответил бы 409); строки без ответа старше 7 дней → `failed`
-  (`expired`); запись задачи без `requested` удаляется. Кандидаты — без статьи,
-  за 90 дней, созданы раньше чем 10 мин назад (автоправила отработали), без
-  открытой подсказки и меньше 3 сбоев ответа (`expired` не считается); `no_answer` на прошлой
-  версии промпта не блокирует — операция переспрашивается один раз на текущей
-  (`RequestCashAiCategorizationAction::PROMPT_VERSION`, сверка с сервисом —
-  `test_symfony_prompt_version.py`); не перевод
-  собственных средств: фраза «перевод/перемещение собственных средств», «внутреннее
-  перемещение» без слов «депозит/кредит/займ/процент» исключает операцию, пока у
-  компании меньше 3 таких операций в несистемной статье (`TRANSFER_LIKE`; число
-  исключённых — `CashCategorizationStats::$transferLikeSkipped` на странице «ИИ» кабинета).
-  История контрагента (`operations[].history`, контракт `ai-task` v1.5.0, промпт
-  `categorize_transactions/v5`): `CashCategorizationQuery::findCounterpartyHistoryFor`
-  (`CashCategorizationHistoryItem`) одним запросом на пачку, один раз на пару «контрагент, направление»
-  — до 3 статей, в которые люди компании относили того же контрагента в том же направлении за
-  365 дней (`category_id`, `count`, `last_date`), по убыванию числа, при равенстве свежее раньше.
-  Считаются только решения человека (`HUMAN_DECISION`): операции, разнесённые автоправилом, не входят.
-  Места делят только статьи справочника пачки (`$categoryIds`): частая, но архивная или ставшая группой
-  статья не вытесняет остальные. Без контрагента или без истории ключа нет.
-  Примеры (`examples` в `categorize_payload`): к пачке —
-  `CashCategorizationQuery::findExamplesFor` одним запросом, до 3 на операцию и 30 на пачку,
-  решения компании за 365 дней: операции в несистемной статье с одной разбивкой, кроме статьи от
-  автоприменения ИИ (`auto_applied` с той же статьёй), которую человек не подтвердил. Решение человека
-  (`HUMAN_DECISION`) — ручная разбивка (правка, принятая подсказка, исправление после ИИ или
-  автоправила) либо вердикт проверки статей (`cash_category_review_item.category_after_id` = статья
-  операции). Того же направления; сначала тот же контрагент, у него решения человека раньше
-  разнесённых автоправилом, затем общие слова назначения (`to_tsvector('russian')`). Пример со статьёй
-  вне справочника пачки mapper отбрасывает; пустой список не передаётся. Эталонный набор
-  (`findManuallyCategorized`) принятые подсказки по-прежнему не берёт.
-  Справочник — активные несистемные конечные статьи с путём (0 или больше 1000
-  → пропуск компании). ИНН и счета не передаются.
-- `CashCategorizationResultConsumer`: строки `requested` по `task_id` (повтор
-  результата — no-op); `rejected`/`failed` или нарушение контракта → `failed`;
-  нет ответа по операции → `failed` (`missing_item`); операция уже со статьёй →
-  `stale`; статья не активная конечная статья компании → `stale`; иначе
-  `suggested`/`no_answer`. Только `persist()`, коммитит импорт.
-- Список операций (остров «Операции ДДС»): у операции без статьи
-  со статусом `suggested` — «ИИ: статья · %» и «Принять» / «Отклонить»
-  (`POST /api/cash/ai-suggestions/{id}/accept|dismiss`, `FINANCE_WRITE`,
-  заголовок `X-CSRF-Token` `cash_api`).
-- `AcceptCashCategorySuggestionAction` — в `wrapInTransaction`: подсказка
-  `FOR UPDATE` (`refresh` с блокировкой, статус проверяется после захвата), затем
-  операция `FOR UPDATE` — порядок «подсказка → операция»; уже со статьёй (в т. ч. закрытый период) или статья недоступна →
-  `stale`, статья человека не перезаписывается; иначе как ручная правка —
-  `setCashflowCategory`, разбивка `MANUAL`, после commit
-  `CashTransactionsChanged`. `DismissCashCategorySuggestionAction` — только
-  статус, под той же блокировкой подсказки. Решение человека окончательно:
-  параллельный запрос получает `CashCategorySuggestionStateException`.
-  Логика применения — `Application\Service\CashCategorySuggestionApplier::apply()`
-  (только `persist()`, транзакцией владеет вызывающий Action): с автором —
-  разбивка `MANUAL`, статус `accepted`, недопустимое состояние — исключение;
-  без автора (автоприменение) — разбивка `AUTO`, статус `auto_applied`, вместо
-  исключения `stale` (`not_applicable`) или `null`, чтобы EntityManager не
-  закрывался в цикле.
-- Автоприменение: флаг `cash_ai_categorization_setting` (PK `company_id`,
-  `auto_apply`, `updated_at`; нет строки = выключено), команда
-  `app:cash:ai-auto-apply --company-id= [--enable|--disable]` — флаг и
-  состояние ворот. Ворота — `Domain\Policy\CashAiAutoApplyPolicy`: флаг включён,
-  решений по уверенным (`confidence ≥ 0.90`) подсказкам не меньше 100 и
-  точность на них не ниже 0.95; решения — `accepted`, `dismissed`, «исправлено»
-  и автоприменения, после которых человек сменил статью (ошибка). Правка
-  операции считается решением человека только при ручной разбивке (`manual`):
-  статья от автоправила или импорта ворота не двигает.
-  Статистика — `CashCategorizationQuery::autoApplyGateStats()`. Подсказка
-  применяется при `confidence ≥ 0.90` и вердикте сервиса `accepted`.
-  `AutoApplyCashCategorySuggestionsAction` запускается первым шагом
-  `app:cash:ai-categorize`: ворота закрыты → ничего; иначе до 200 подсказок
-  (`findAutoApplicable`, операция «без статьи»), по каждой своя
-  `wrapInTransaction` с `apply(..., null)` под `AutoRuleDispatchGuard::suppress`
-  (общая запись `AuditLogListener` и постановка автоправил подавлены); applier
-  пишет свою запись `audit_log` с `aiSuggestion` и `changes.cashflowCategory` —
-  по ней `CashTransactionAutoRuleProvenanceResolver` считает статью
-  авто-назначенной, и автоправила в режиме `replace_auto_assigned` её
-  перезаписывают, пока её не сменил человек. Один `CashTransactionsChanged` после
-  всех commit. В списке операций у автоприменённой статьи значок «ИИ» с
-  уверенностью (`autoAppliedConfidence`), пока статья операции та же.
-- Payload задачи строит `Application\Service\CashCategorizationPayloadMapper` —
-  один код для постановки и выгрузки золотого набора. Статья справочника — `id`, путь,
-  направление и непустое описание «что входит и почему» (`description`, до 500 символов,
-  ai-task v1.2.0); промпт v4 велит сверяться с ним.
-- `app:cash:ai-eval-export --company-id= [--per-category=20] [--limit=400]` —
-  read-only, JSON `cash-categorize-history/v1` в stdout: справочник и кейсы
-  «операция → статья» из `CashCategorizationQuery::findManuallyCategorized`
-  (одна разбивка `manual`, несистемная статья, не перевод, не удалена, без
-  принятой ИИ-подсказки; не больше N последних на статью); статья не из
-  текущего справочника конечных — кейс пропускается. Содержит ПДн в открытом
-  виде: в репозиторий — только через `python -m ai_service evals-import` с `--redact`
-  (название и бренды компании → `[COMPANY]`; UUID в назначениях → `[ID]`).
-- Метки точности: `accepted`, `dismissed`; «исправлено» — операция получила
-  другую статью при открытой подсказке (считается запросом). `app:cash:ai-categorize-stats
-  --company-id=` — доли статусов и точность `accepted / (accepted + dismissed + исправлено)`;
-  состояние ворот автоприменения — `app:cash:ai-auto-apply --company-id=`.
-- Предложения автоправил — `CashCategorizationQuery::findRuleProposals()`
-  (детерминированно, без LLM): группа «контрагент + направление» по операциям с
-  ИИ-подсказкой; статья человека — текущая статья операции с ручной разбивкой
-  (источник разбивки меняется только вместе со статьёй); подтверждение — она
-  совпала с подсказкой, против — отказ или другая статья; не меньше
-  `RULE_PROPOSAL_MIN_CONFIRMED` (3) подтверждений одной статьи, ни одного решения
-  против в группе, контрагент не в архиве, нет активного правила
-  с условием `COUNTERPARTY` на него. Раздел «Предложения ИИ» на странице
-  «Кандидаты правил» (`CashTransactionAutoRuleCandidateController`), кнопка
-  «Создать правило» — форма нового правила с `?fromTransaction=` последней
-  подтверждённой операции (`CashTransactionAutoRulePrefiller`); правило сохраняет
-  человек.
-
-### Cash: проверка статей ДДС (`cash_category_review`)
-
-Контроль статей за месяц по исключениям (делает финансовый менеджер), экран «Операции ДДС» → «Проверка»
-(`/finance/cash-transactions/review`, просмотр `FINANCE_READ`, запись `FINANCE_WRITE` + CSRF
-`cash_category_review`). План и решения — `docs/tasks/cash-category-review/plan.md`,
-`docs/tasks/cash-category-monthly-review/plan.md`.
-
-- **Месяц** — `CashCategoryReviewMonth`: завершённый календарный, не старше года (`choices()`,
-  `fromKey('Y-m')`); экран по умолчанию — прошлый. В проверку входят операции с датой в месяце и
-  опоздавшие: операции других, уже закрытых месяцев, созданные, восстановленные, перенесённые датой или
-  со сменой статьи (`audit_log`: `CREATE`, `RESTORE`, `occurredAt`, `cashflowCategory`, `splits`, `changes.cashflowCategory`) после последнего закрытия минус
-  час (даты операций и истории назначаются до commit). Не входят удалённые, переводы, закрытый период
-  (`finance_lock_before`) и уже проверенные без смены статьи после вердикта. Закрытый месяц
-  (`isClosed()`) — проверка с `period_from`/`period_to` ровно по границам месяца; недельные проверки до
-  12.2026 месяц не закрывают. Вердикт действует, пока статья та же и после решения (`decided_at` с
-  микросекундами) нет записи истории статьи/разбивки. Уже проверенные без смены статьи отсекаются до
-  топ-10 и выборки. «Принято ИИ» — пока после принятия статью не назначали заново.
-- **Источник статьи** (`CashCategorySource`) выводится, а не хранится: нет статьи / «Не
-  распределено» без мультиразбивки → `none`; разбивка `auto` → `ai_auto`, если последняя
-  автоматическая запись истории с `aiSuggestion`, иначе `rule`; разбивка `import` → `import`;
-  подсказка ИИ `accepted` с той же статьёй → `ai_accepted`; иначе `manual`. Автор статьи
-  (пометка «ставили вы» и `self_check`) — автор последней записи истории статьи или принявший
-  подсказку.
-- **Очередь** (`CashCategoryReviewReason`): без статьи, «Прочие…», тип статьи INFLOW/OUTFLOW ≠
-  направлению, нетипично для контрагента (операции с датой за 90 дней до начала месяца: ≥ 3 и
-  ≥ 80% в одной другой статье), новый контрагент (нет его операций с более ранней датой, переводы не
-  считаются), существенная сумма (RUB ≥ порога; без порога — 10 крупнейших RUB за месяц),
-  последняя подсказка ИИ (`suggested`/`accepted`/`auto_applied`, не отклонённая) со статьёй ≠ текущей,
-  статья менялась после вердикта в закрытой проверке. **Выборка** — остальные операции, по 5 на
-  источник в порядке `md5(id || месяц)`; решённые строки держат места в корзине
-  источника первого решения, хеш добирает только свободные.
-- **Порог существенности** — `materiality()`: ручной `cash_category_review_setting.materiality_threshold`,
-  иначе 1% среднего месячного оборота RUB (поступления + списания, без переводов и удалённых)
-  за 3 полных месяца с округлением до 2 значащих цифр, иначе (первая операция позже начала
-  этих месяцев) — топ-10.
-- Entity `CashCategoryReviewItem` (`cash_category_review_item`) — снимок первого решения (вид
-  `queue`/`sample`, причины, источник, статья «было») и последнее решение (статья «стало», кто и
-  когда, `self_check`); вердикт `corrected`, если «стало» ≠ «было», иначе `confirmed`.
-  Открытый (`review_id IS NULL`) у операции один — частичный unique
-  `uniq_cash_category_review_item_open`; действует, пока статья операции равна `category_after_id`.
-  FK на компанию, операцию (индекс `transaction_id`) и проверку `ON DELETE CASCADE`.
-- Entity `CashCategoryReview` (`cash_category_review`) — закрытая проверка: период, кто и когда,
-  порог и его источник (`CashCategoryMaterialitySource`), проверено / исправлено / сами себя.
-  Unique (`company_id`, `period_from`). Entity `CashCategoryReviewSetting` — ручной порог компании.
-- `RecordCashCategoryReviewVerdictAction(companyId, array<id, seenVersion>, userId, ?categoryId, month)` —
-  вердикт по одной операции или группе (до `CashCategoryReviewGroup::MAX_OPERATIONS` = 50), всё или
-  ничего. Блокировки: проверка компании (advisory) → операции по возрастанию ID `FOR UPDATE` до чтения
-  строк → остатки по возрастанию ID счёта; версия статьи (`CashCategoryReviewRow::categoryVersion()`: статья, время последней записи
-  истории, контрагент, направление, сумма) ≠ виденной на экране — отказ; закрытый месяц — отказ; НДС операции при исправлении не
-  пересчитывается; «Верно» или «Исправить»; «Верно» без статьи и исправление на группу, архивную или
-  системную статью — отказ; своя операция вне проверки — отказ, чужая — 404. Исправление через вложенный
-  `UpdateCashTransactionAction` (закрытый период, перевод, мультиразбивка — его ошибки), статьи и
-  вердикты коммитятся одной транзакцией. Группа (`CashCategoryReviewGroup::fromRows`) — нерешённые
-  строки одного контрагента, статьи, направления и валюты.
-  `UndoCashCategoryReviewVerdictAction(companyId, transactionId, seenVersion, month)` — отмена решения незакрытого
-  месяца: «исправлено» возвращает статью «было» (запись решения остаётся недействующей и хранит снимок первого
-  решения, источник на экране — из него), «верно» удаляет запись; сверка версии решения (`decisionVersion()`),
-  блокировки те же, коммитит сам. Статью после решения сменили вне проверки — следующее решение берёт снимок «было» заново.
-  Экран: по умолчанию нерешённые, `?show=all` — все; решения уходят без перезагрузки
-  (`assets/pages/cash_category_review.js`, `partial=1` → `?row=ID` — страница с одной строкой), без JS — обычный POST.
-  Подсказки в один клик — `CashCategoryReviewRow::suggestions()` (ИИ и обычная статья контрагента).
-  `CloseCashCategoryReviewAction(companyId, reviewId, month, userId)` — ключ повтора `reviewId` из формы
-  (повтор возвращает закрытую); без вердикта у строки очереди или выборки →
-  `CashCategoryReviewStateException`; к проверке привязываются вердикты её строк, остальные открытые
-  вердикты остаются.
-  `SaveCashCategoryReviewMaterialityAction` — ручной порог или null. Блокировки: advisory
-  (`cash_category_review`, компания) первой, затем строки операции.
-- Точность по источникам — `accuracy()`: строки выборки проверок, закрытых за 100 дней. Итоги —
-  `monthTotals()`: 10 статей с наибольшим отклонением месяца от среднего за три предыдущих (RUB);
-  `correctedAmounts()` — сумма исправленных операций по закрытым проверкам.
-  Баннер «Проверьте статьи ДДС за …» на списке операций — `overdueMonth()`: с 6-го числа, если прошлый
-  месяц не закрыт и в нём есть операции.
-- **ИИ-перепроверка** (функция тарифа `cash_category_ai_check`): POST `/review/ai-check` (`FINANCE_WRITE` +
-  CSRF) → `RequestCashCategoryAiCheckMessage` (`async_pipeline`) → `RequestCashCategoryAiCheckHandler`.
-  `CashCategoryAiCheckGate::refusal()` — функция тарифа (`BillingFacadeInterface::hasFeature`), подключение
-  ИИ, лимит расхода, нет запроса без ответа моложе суток; проверяется на экране, в контроллере и в
-  обработчике. До 1000 операций месяца с несистемной статьёй и одной разбивкой, не подтверждённых человеком
-  и не перепроверенных с текущей статьёй, уходят в `categorize_transactions` без статьи: она исключена и из
-  примеров, и из истории контрагента (`$excludeIds`). Entity `CashCategoryAiCheck`
-  (`cash_category_ai_check`, ключ — операция) пишется под блокировкой проверки до постановки задач. Ответ —
-  `CashCategoryAiCheckResultConsumer` (второй потребитель того же task_type, чужие задачи игнорирует):
-  статью не меняет; пока статья прежняя, ответ вытесняет подсказку в причине «ИИ не согласен». Сбой задачи
-  удаляет строку — операцию можно спросить снова. Пока ответа ждут, месяц не закрыть. Вход задачи собирает общий с подсказками
-  `CashCategorizationBatchPayload`.
-
-### Cash: идемпотентность файлового импорта и ручной транзакции
-
-- Состояния `cash_file_import` и `bank1c_import` несут `company_id` и `account_id`. `CashImportSession::read()` проверяет активную компанию и scoped счёт до storage/preview/перехода к committed job, возвращает `CashImportSessionState` (payload + проверенный account), без повторного scoped запроса; состояние без компании или с недоступным счётом удаляется, требуется повторная загрузка.
-- `CashFileMappingValidator::validate()` используется профилями (создание/правка), сохранением mapping, применением профиля и подготовкой/подтверждением плана. Допустимы только `date`, `amount`, `inflow`, `outflow`, `counterparty`, `description`, `currency`, `doc_number` со строкой/null. Неполный черновик допустим; `validateForImport()` перед подготовкой/подтверждением требует дату и хотя бы один источник суммы (amount/inflow/outflow). Односторонние приходные/расходные профили поддерживаются как прежде. Пригодность отдельных строк и финансовые правила определяет прежний normalizer. При выборе любой колонки приход/расход сохраняется приоритет нормализатора перед amount, включая POST формы mapping. Неполная направленная пара не отбрасывается в пользу amount.
-- `UploadCashFileImportAction` проверяет успешную загрузку, доступность/размер (непустой, ≤32 MiB), расширение CSV/XLS/XLSX и читаемый заголовок до записи storage. Формат/конвертация дают ошибку ввода; технический сбой storage остаётся отдельной ошибкой. Существующие пределы LegacyXlsConverter (включая 20 MiB исходника) сохранены. `TemporaryFileFactory::withExtensionPath()` обеспечивает временный файл с расширением и cleanup. Канонический storage key задаёт `CashFileStorage::storageKey()`, включая legacy чтение без расширения.
-- `PrepareCashFileImportAction` создаёт либо загружает immutable план по прежнему context hash; `ConfirmCashFileImportAction` проверяет company/account/file/mapping/actor, применяет явный выбор и вызывает существующий Start Action. `CashFileDescriptionPlan::selectDescriptions()` валидирует выбранные строки, поддерживает all/none/видимую страницу и возвращает только разрешённые update_description IDs. HTTP-сессия и CSRF остаются в одноэкшеновых контроллерах; ошибки несовпадения плана/строк дают 403.
-- Контроллеры импорта — final `__invoke`, зависимости constructor readonly; Session получена из Request. `CashFileImportPage` переиспользует HTTP mapping/JSON/input/actor helpers; `Bank1CImportPage` форматирует представление. Прежняя нормализация кодировки 1С вынесена в `ClientBank1CImportService`, правила финансового импорта не меняются.
-- Фильтры журнала `date_from/date_to` принимают только существующие даты `Y-m-d` и прямой диапазон; неверный фильтр рендерится с HTTP 422 без DB date cast.
-- `CashFileDescriptionPlan` анализирует первый лист целиком через общую `CashFileNormalizedRows::iterate()`/`CashFileImportService::planInput()`. `CashFileDescriptionMatcher` распределяет точные совпадения прежде предложений, учитывает количественность, документ/контрагента и конфликтующие требования. Пустой текст не очищает описание; технические различия краёв/переносов игнорируются, внутреннее форматирование сохраняется. Неоднозначность не превращается в create.
-- План хранится immutable JSON в `cash-file-plans/<companyId>/<sha256>.json`; reference/context связан с компанией, счётом, оригинальными bytes, mapping, инициатором и версией. В `CashFileImportJob::options` — ссылка `description_plan`, явные `selected_descriptions` и прогресс; суммы и target ID из браузера не принимаются. `StartCashFileImportJobAction` канонизирует выбор и под advisory transaction lock возвращает один job на confirmation ID.
-- `ApplyCashFileDescriptionsAction` под существующим account lock обрабатывает выбранные обновления пачками100. `CashTransactionRepository::findImportCandidates` возвращает scoped scalar snapshot; `findForDescriptionUpdate` требует активную транзакцию, блокирует отсортированные company/account ID и затем читает только реально заблокированные строки с контрагентами. Проверка snapshot, описание, audit и `description_finished` атомарны. Новый managed-граф освобождается после пачки; старые managed-объекты вызывающего кода сохраняются.
-- После повторного сопоставления create допускается только для исходно одобренных новых строк. Перед фактическим созданием `planInput()` должен строго совпасть с approved InputRow, включая дату/сумму; изменение parser/clock context даёт конфликт. Legacy-квота второй раз не вычитается. Старые jobs без плана сохраняют прежний путь; новые требуют обновлённого handler.
-- Twig preview показывает весь план страницами50, реальный snapshot кандидата, old/new и причины. Выбор изначально пуст; mapping/profile сбрасывает согласие. POST требует `FINANCE_WRITE`/CSRF, результат — `FINANCE_READ` и scoped job; повтор confirmation не отправляет сообщение повторно.
-- `CashTransaction::overrideImportedDescription(string)` меняет описание и персистит `imported_description_overridden=true`; пустой текст и превышение1024 символов запрещены. Флаг по умолчанию `false`, внешняя идентичность и rawData не меняются. Повтор 1С с overwrite сохраняет защищённое описание и его dedupe hash; банковский дневной импорт пропускает существующие external ID.
-- Обновление описания пишет явный `AuditLog` (old/new и инициатор плана) в транзакции применения; существующий `AutoRuleDispatchGuard::suppress()` подавляет автоправила и дублирующий subscriber-аудит, как при ручном применении правил.
-
-- `CashFileImportService` считает дубль по количеству: каждая транзакция, бывшая в БД до импорта, закрывает не больше одной строки файла. Импорт — два прохода по файлу: первый считает строки по ключу (`dedupe_hash` — дата, сумма, назначение — и номер документа) и для каждого хеша распределяет совпадения с `CashTransactionRepository::countActiveByCompanyDedupeGroupedByDocNumber()`: строки с номером — сначала тот же номер, оставшиеся — транзакции без номера; строки без номера — всё, что осталось (максимум совпадений, пустой номер совпадает с любым); второй проход пишет строки сверх квоты. Результат не зависит от порядка строк, нарезки на пачки (200 строк) и закоммиченных пачек самого импорта: повтор файла не создаёт ничего, прерванный импорт дописывает недостающее.
-- `CashFileImportHandler` — фазы захват (queued → processing, свой commit) → импорт пачками → финализация под `Infrastructure\Lock\CashImportAccountLock` — сессионным `pg_try_advisory_lock(hashtext('cash_import_account'), hashtext(company:account))`, снимается в `finally`. Занято — задание не трогается, `RecoverableMessageHandlingException` с `retryDelay` 60 с (Messenger повторяет recoverable без лимита `max_retries`). Задание в `processing` при свободной блокировке — воркер умер (сессионная блокировка снялась с его соединением): импорт продолжается, затем `recalculateCommittedRows()` пересчитывает остатки по всем строкам задания с первого старта, `warning`. `done`/`failed` — пропуск без блокировки.
-- Форма создания транзакции ДДС (`cash_transaction_new`) выдаёт `CashTransactionDTO::$idempotencyKey` (UUIDv7, скрытое поле, опция формы `idempotency_key`); `AddCashTransactionAction` использует его как ID: транзакция компании с этим ID уже есть — возвращается она (событие `CashTransactionsChanged` повторяется). Транзакция, совпадение с плановым платежом и пересчёт остатков — один `wrapInTransaction()`, событие — после commit. Гонку одновременных отправок останавливает PK: проигравший ловит `UniqueConstraintViolationException`, проверяет DBAL-запросом, что ключ принадлежит той же компании, и возвращает транзакцию через свежий EntityManager; ключ чужой компании — исключение.
-- Коммитами импортов владеет точка входа: `ClientBank1CImportService::import()` и `CashFileImportService::import()` получают замыкание коммита (строка 1С, пачка файла) и сами `flush()` не вызывают; `ImportLogger::finish()` только помечает журнал. Коммитят `ImportBank1CStatementAction` (журнал 1С сохраняется и при отказе, если EM открыт), `CashFileImportHandler`; банковскую выписку — `BankSync\MessageHandler\SyncBankConnectionHandler` (раздел «BankSync → Cash: загрузка выписки»).
-- Блокировка счёта `CashImportAccountLock` общая для всех импортов выписок: файловый (выше), `ClientBank1CImportService` (синхронный импорт 1С; занято — `CashImportAccountBusyException`, контроллер — flash и возврат к предпросмотру, предпросмотр блокировку не берёт) и загрузка выписки банка по API (`CashFacade::tryLockAccountForStatementImport()`; занятый счёт пропускается с `warning` и догружается следующим прогоном с курсора).
-- Импорт 1С дедуплицирует по `external_id` с номером вхождения в файле (вне правила «по количеству»): одинаковые платёжные ордера одного файла — разные строки (ФНС взыскивает одним решением несколькими ордерами).
-- Ремонт: `app:cash:close-lost-import-jobs --company=… [--older-than-hours=24]` закрывает в `failed` задания `queued` старше порога, чьего ID нет ни в `messenger_messages` (failed-транспорт), ни в Redis-очереди `async_sync` (stream и отложенные повторы, `Infrastructure\Messenger\RedisImportQueueProbe`: `__queue` раньше stream, два прохода, `dbindex`/stream как у Symfony; Redis недоступен — отказ). Закрытие обратимо: `CashFileImportJob::failAsLost()` ставит маркер, и доставленное позже сообщение (воркер держал его между `ZPOPMIN` и `XADD`) запускает задание — `CashFileImportHandler` принимает `isClosedAsLost()` как `queued`); `app:cash:recalculate-allocated-amounts --company=…` пересчитывает `allocated_amount`, разошедшийся с суммой операций живых документов, под `FOR UPDATE` строки транзакции. Обе по умолчанию dry-run; `--execute` требует `--expected-count` из dry-run, транзакция — в команде.
-- `app:cash:close-open-import-logs --company=… [--older-than-hours=24]` проставляет `finished_at` журналам импорта (`import_log`), открытым дольше порога, без задания в `queued`/`processing` и без lease журнала (`Infrastructure\Lock\CashImportLogLease` — сессионная advisory-блокировка по ID журнала, её держат `ImportBank1CStatementAction` и загрузка выписки банка от `CashFacade::startStatementImportLog()` до `finishStatementImportLog()`/`abandonStatementImportLog()`): время завершения задания (МСК → UTC, не раньше старта), иначе время старта; счётчики не меняются. Dry-run по умолчанию, `--execute` с `--expected-count`, кандидаты под `FOR UPDATE`. `started_at` журнала — UTC (`ImportLogger`), порог считается в UTC.
-- Ночной гейт `app:cash:integrity-check` (cron 07:43, read-only): dry-run трёх ремонтов по компаниям из `Infrastructure\Query\CashIntegrityCompaniesQuery` (задания `queued` старше 24 ч; живые транзакции ДДС; журналы без `finished_at` старше 24 ч). Находки — exit 1 и один `error` «Cash integrity check failed» (счётчики по компаниям); Redis очереди недоступен — отдельный `error` «Cash integrity check unavailable».
-
-### BankSync → Cash: загрузка выписки
-
-- `BankSync` хранит подключения (`bank_sync_connection`: `company_id`, `bank_code`, `base_url`, учётные данные только шифротекстом `credentials_encrypted` + `credentials_key_version`; внутри — JSON с `type`: `static_token` `{token}` или `oauth2` `{access_token, refresh_token, access_expires_at}`, `Infrastructure\Security\BankCredentialsCodec`; `status` — `active` / `needs_reauth` / `revoked` / `disabled` + `status_reason`, `status_changed_at`, CHECK в миграции; `external_subject` — `sub` пользователя банка из `id_token`, без персональных данных, новый вход его заменяет и обнуляет `consent_expires_at`; `consent_expires_at` (DATE) — срок согласия по ночной сверке) счета банка (`bank_sync_account`, раздел ниже) и курсоры счетов (`bank_sync_import_cursor`, unique `(company_id, bank_code, account_number)`, последний загруженный день). FK на `companies` с `ON DELETE CASCADE` — только в миграции.
-- Адаптер банка — `Domain\BankProviderInterface` (тег `bank_sync.provider`, выбор по `BankCode` в `Infrastructure\Bank\BankProviderRegistry`): `listAccounts()` и `fetchStatementDay()` (все страницы дня) отдают DTO `Application\DTO\*`; формат банка дальше адаптера не выходит. Альфа: `GET {base}/api/jp/open-banking/v3.0/aisp-le/accounts` (`Data.Account[]`: первый номер `RU.CBR.BBAN`, БИК из `Servicer`, `status` `Enabled` → разрешён; повтор номера — один счёт; счёт без номера или валюты — пропуск с агрегированным `warning`; `Meta.totalPages` > 1 — `BankApiRequestFailedException`, параметра страницы у метода нет), `GET {base}/api/jp/v1/statement/transactions` (`accountNumber`, `statementDate`, `page`; следующая страница — `_links` rel `next`), ключ операции — `uuid`; `RUR` → `RUB`. Обороты дня — `AlfaApiClient::getSummary()` (`GET {base}/api/jp/v1/statement/summary`, `accountNumber`, `statementDate`) → `AlfaStatementMapper::mapSummary()` → `AlfaStatementSummary` (остатки со знаком, обороты без знака, число операций; `isConsistent()` — входящий + приход − расход = исходящий; нет поля — `BankApiRequestFailedException`); пока используется только проверкой песочницы, хранения нет. `X-TraceId` ответов собирает `AlfaTraceIdRecorder` (последние 50, сброс между сообщениями). В лог запроса — метод, путь без query, статус, время, `X-TraceId`; тело и номер счёта — нет. 408/429/5xx/сеть — `BankApiUnavailableException`, прочие отказы и нечитаемый ответ — `BankApiRequestFailedException`.
-- Канал Альфы — двусторонний TLS (минимум 1.2) на всех путях хоста, включая token endpoint: `AlfaApiClient` получает отдельный ленивый сервис `bank_sync.alfa.http_client` (`Infrastructure\Bank\Alfa\AlfaHttpClientFactory`, `HttpClient::create()` вне профайлера), общий `http_client` и клиенты других модулей сертификата не получают. `AlfaTlsConfig`: клиентский сертификат и ключ PEM — файлы вне git, пути и пароль ключа — `ALFA_TLS_CERT_PATH`, `ALFA_TLS_KEY_PATH`, `ALFA_TLS_KEY_PASSPHRASE` (`default::` — переменной может не быть); CA серверов — только УЦ Минцифры из `config/bank_sync/alfa/ca-bundle.pem` (`cafile` + `capath` на ту же папку, системное хранилище не используется). Конфигурация проверяется при первом запросе (заданы, читаются, ключ открывается паролем и подходит к сертификату), иначе `BankChannelNotConfiguredException` с именем переменной — без путей и пароля; в Handler — один `error` и `UnrecoverableMessageHandlingException`. Проверка API песочницы — `bank-sync:alfa:sandbox-check` (только чтение, только `active`-подключение к песочнице, токен не обновляет: счета, день дважды — стабильность `uuid`/`transactionId`, обороты; `--save-fixtures` — ответы через `AlfaFixtureAnonymizer`; `docs/tasks/bank-sync/alfa-demo.md`). На проде сертификаты — `${SERVER_DIR}/shared/alfa` → `/app/var/secrets/alfa` только для чтения (php-fpm, php-cli, воркер `async_sync`, scheduler), `ALFA_TLS_*` и `ALFA_SANDBOX_*` — секреты деплоя. Проверка канала вручную — `bank-sync:alfa:channel-probe --target=sandbox|production` (ответ банка без токена — TLS пройден); сроки — ночной гейт `bank-sync:alfa:certificates-check` (раздел «Cron-задачи»); замена сертификата — `docs/tasks/bank-sync/alfa-demo.md`.
-- Статусы (`Enum\BankConnectionStatus`, переходы — методы `BankConnection`): загружается только `active` (`canSync()`); `markNeedsReauth()` — банк отверг токен или refresh; `markRevoked()` — доступ отозван, в `active` только через `reauthorize()` (новый вход/токен); `disable()`/`enable()` — флажок пользователя, `enable()` только из `disabled`. Недопустимый переход — `BankConnectionStatusTransitionException`.
-- Вход по OAuth 2.0 (Authorization Code + PKCE S256) — `Domain\OAuth\BankAuthorizationProviderInterface` (тег `bank_sync.authorization_provider`, `Infrastructure\OAuth\BankAuthorizationProviderRegistry`; адреса, scope, пара приложения — у реализации банка, общий POST token endpoint — `Infrastructure\OAuth\OAuthTokenEndpointClient`: 400/401 → `BankAuthorizationRejectedException`, 408/429/5xx/сеть → `BankApiUnavailableException`, прочее → `BankApiRequestFailedException`; тела запроса и ответа не логируются). `POST /bank-connections/oauth/start` (CSRF, `FINANCE_WRITE`; новое подключение или `connection_id` для переподключения) → `StartBankAuthorizationAction`: `state` (UUID v4) + `code_verifier` + ID подключения (новый UUID v7) в сессии (`AuthorizationSessionStore`, 10 минут, одноразово) → редирект в банк. `GET /bank-connections/oauth/callback` → `CompleteBankAuthorizationAction`: `state` забирается из сессии, проверяются срок и активная компания, `state` отмечается одноразово в Redis (`AuthorizationStateClaims`, `SET NX`: сессии в Redis без блокировки, параллельный callback с тем же `state` — отказ), затем под сессионной `BankConnectionTokenLock::acquire()` (до 10 с, иначе `BankConnectionBusyException` → flash): сверка среды существующего подключения (`base_url` сменили после старта — отказ `connection_changed` до обмена) → обмен кода (HTTP вне транзакции) → `wrapInTransaction()` → перечитанное `reauthorize()` того же подключения или новое с ID из `state` → снятие блокировки. Блокировка от обмена до commit: при двух параллельных повторных входах сохраняется последняя выданная банком пара. `state` хранит и `nonce` (`bin2hex(random_bytes(16))`); обмен кода возвращает `AuthorizationGrant` (токены + `sub`), `sub` пишется в `external_subject`. Провайдер перечисляет настроенные среды (`environments()`); кнопка входа и «Переподключить» — только в настроенной среде, ненастроенная — `BankAuthorizationNotConfiguredException` (flash «пока не подключён»; в callback — один `error`). Песочница — только для `ROLE_ADMIN` (`OAuthStartController::SANDBOX_ROLE`): кнопка скрыта, старт и переподключение (среда — из подключения) и callback с `state` песочницы у остальных — `BankEnvironmentNotAllowedException` → 403, в callback — до обмена кода.
-- Альфа — `Infrastructure\Bank\Alfa\AlfaAuthorizationProvider` (Alfa ID, OIDC): своя пара приложения на среду — `ALFA_{SANDBOX,PROD}_CLIENT_ID`, `_CLIENT_SECRET`, `_ID_SIGNING_CERT_PATH` (`AlfaIdConfig`, `default::`; не задана любая из трёх — среда не настроена); authorize — `id-sandbox.alfabank.ru` / `id.alfabank.ru` `/oidc/authorize`, scope `openid transactions obru_accounts_le`; token, revoke и client-consents — `{base_url}/oidc/…` по mTLS через `bank_sync.alfa.token_endpoint_client`. Ответ без `id_token` или непрошедший `Infrastructure\OAuth\IdTokenVerifier` (только RS256; подпись — любым непросроченным сертификатом из файла, JWKS у банка нет; `iss` из списка среды, `aud`/`azp` = `client_id`, `exp`/`iat` ±60 с, `nonce`, `sub`) — `BankIdTokenInvalidException` с причиной, один `error`, подключение не создаётся. `invalid_client`/`unauthorized_client` token endpoint — `BankApiRequestFailedException` (наша настройка), не отказ клиента.
-- Статический токен вводится формой только у банков с `BankCode::supportsStaticToken()` (у Альфы — нет: `/bank-connections/new` без таких банков — 404); у подключения по входу форма меняет только флажок «Активно», токен или среда — `BankStaticTokenNotSupportedException`.
-- Удаление (`DeleteBankConnectionAction`): под `BankConnectionTokenLock` (10 с, иначе `BankConnectionBusyException`) на перечитанной строке — отзыв refresh в банке (`revoke()`, RFC 7009; сбой, нерасшифровываемые учётные данные или ненастроенная среда — `warning`, удаление продолжается) → `wrapInTransaction()`: блокировка каталога подключения (`BankAccountCatalog::lockConnection()`, та же advisory, что у загрузки, — до чтения списка счетов), `FOR UPDATE` счетов банка подключения, `CashFacade::clearBankApiStatementSource()` их денежных счетов в порядке id, `remove()` подключения (счета банка — FK `ON DELETE CASCADE`). Каталог после своей блокировки проверяет, что подключение ещё есть, иначе счетов не создаёт.
-- Сроки согласий — `bank-sync:alfa:consents-sync` (cron 07:52, раздел «Cron-задачи»): по каждой настроенной среде с подключениями, у которых известен `sub`, все согласия приложения (токен Client Credentials, страницы по 1000; пустая или неполная страница раньше `totalCount` — отказ, ничего не меняется) — HTTP до записи в БД; `Domain\Consent\ConsentExpiryPolicy`: ближайший срок действующего согласия → `consent_expires_at` (новый срок — под блокировкой токенов, если учётные данные не сменились за время запроса; ≤ 30 дней — предупреждение в списке подключений и «Переподключить»); все неактивны или истекли → `revoked` (`consent_expired`) под блокировкой токенов, если учётные данные не сменились; банк о `sub` не знает — без изменений.
-- Транзакциями загрузки владеет `MessageHandler\SyncBankConnectionHandler` (`SyncBankConnectionMessage` → `async_sync`; ставят `bank-sync:enqueue --bank=alfa` и кнопка «Запустить импорт сейчас» — только `active`):
-  0. OAuth-access истекает в ближайшие 5 минут (`Application\OAuthTokenRefresher`) → сессионная `BankConnectionTokenLock::acquire()` (ждёт до 30 с, иначе `BankConnectionBusyException` и ретрай) → `refresh()` подключения из БД → обновление у банка (HTTP вне транзакции) → `flush()` сразу → снятие блокировки. Отказ обновления → `needs_reauth` (`refresh_rejected`) там же под блокировкой, одно `warning`, сообщение завершается без ретрая и без `error`;
-  1. `CashFacade::startStatementImportLog()` → `flush()` (журнал `bank:alfa` и его lease);
-  2. счета банка (HTTP) → `wrapInTransaction()`: `Application\BankAccountCatalog::synchronize()` под `pg_advisory_xact_lock(hashtext('bank_sync_account_catalog'), hashtext(connectionId))` — новые счета создаются непривязанными, известные обновляются, пропавшие из ответа помечаются `present_in_bank = false` (привязка и курсор сохраняются). Грузится только привязанный, разрешённый в банке и присутствующий в ответе счёт (`BankAccount::isLoadable()`); остальные — `info` и счётчик `accounts_not_loaded`. Денежный счёт привязки — `CashFacade::getStatementImportAccount()`: неактивен или валюта не совпала — пропуск с `warning`. Затем `tryLockAccountForStatementImport()` (сессионная `CashImportAccountLock`, общая с файлом и 1С; занято — пропуск с `warning`);
-  3. каждый день от «курсор − 1» (первый раз — 7 дней назад) по сегодня: страницы дня по HTTP вне транзакции → `wrapInTransaction()`: `BankAccountRepository::lockLoadableMoneyAccountId()` (`FOR UPDATE` строки счёта банка — привязка, отвязка и удаление ждут commit дня; привязка сменилась или счёт перестал грузиться — день не пишется, курсор не двигается, счёт останавливается с `info`) → `CashFacade::importBankStatementDay()` + сдвиг курсора;
-  4. `finishStatementImportLog()` → `flush()`. При сбое журнал закрывается с ошибкой, если EM открыт, иначе только снимается lease (`abandonStatementImportLog()`, журнал закроет `app:cash:close-open-import-logs`).
-- `importBankStatementDay()` (`Cash\Application\ImportBankStatementDayAction`) работает только внутри транзакции вызывающего (иначе `StatementImportOutsideTransactionException`): строки → `CashTransaction` (UUID v7, `import_source` = код банка, `external_id` = ключ операции, системный проект и ЦФО), дубли — одним запросом по пачке, включая удалённые пользователем строки (их держит `uniq_cashflow_import`), и внутри дня; строка не в валюте счёта — ошибка в результате, не создаётся. Затем `flush()` и пересчёт `money_account_daily_balance` от первого дня строк по сегодня.
-- Учётные данные и статус подключения меняются только под `BankConnectionTokenLock` на перечитанной строке: обновление и `needs_reauth` в Handler, callback входа, `SaveBankConnectionAction` (изменение существующего; занято — ошибка формы).
-- 403 API данных — у токена нет нужных прав: `needs_reauth` (`insufficient_scope`) по тому же правилу, без обновления и без `error`.
-- 401 API данных: статический токен → `needs_reauth` (`token_rejected`), если в строке всё ещё отвергнутые учётные данные (иначе их уже заменили — без смены статуса); OAuth → обновление под блокировкой с отвергнутым access (если его уже заменил другой процесс — без запроса к банку) и один повтор загрузки в этом же сообщении (не ретраем транспорта: у него нет счётчика); 401 и на повторе → `needs_reauth` (`token_rejected`) по тому же правилу, отказ обновления → `needs_reauth` (`refresh_rejected`).
-- Порядок блокировок: блокировка токенов подключения (сессионная, снимается до загрузки) → блокировка каталога подключения (транзакционная) → строки `bank_sync_account` (в порядке номера) → строки `money_account` (в порядке id) → блокировка импорта счёта (сессионная) → транзакция дня (строка счёта банка → блокировка пересчёта остатков счёта).
-- Повторы: временный сбой банка — исходное исключение, повтор по `retry_strategy` транспорта (день повторится с курсора); отказ банка (кроме 401), нет подключения, неизвестный банк, нерасшифровываемые учётные данные — `UnrecoverableMessageHandlingException` и `error`. Номер счёта и строки выписки в `warning`/`error` не пишутся.
-- Счета банка и привязка (`bank_sync_account`, `Entity\BankAccount`): unique `(company_id, connection_id, account_number)`; `money_account_id` — денежный счёт, куда грузится выписка (null — «не привязан»), частичный unique `(company_id, money_account_id) WHERE money_account_id IS NOT NULL` — один денежный счёт получает выписку из одного счёта банка; FK на компанию и подключение — `CASCADE`, на `money_account` — `SET NULL`; FK и частичный unique — только в миграции. Подбор по номеру не загружает: совпадение цифр с номером денежного счёта — только выбранный по умолчанию вариант формы (`Application\BankAccountLinkChoices`). Привязывает `LinkBankAccountAction` (денежный счёт активен и в валюте счёта банка — иначе `MoneyAccountNotLinkableException`; занят другим счётом банка — `MoneyAccountAlreadyLinkedException`, в т. ч. по `UniqueConstraintViolation` после rollback; повтор той же привязки — без изменений), отвязывает `UnlinkBankAccountAction`; обе в `wrapInTransaction()` перечитывают строку счёта банка под `FOR UPDATE` (`BankAccountRepository::lockOneByIdAndCompanyId()`; строку удалили — `BankAccountNotFoundException` без изменений Cash) и в той же транзакции ставят или снимают признак Cash `money_account.bank_api_source` (код банка) через `CashFacade`.
-- Cash не зависит от BankSync (`ModuleBoundaryRules::test_cash_does_not_depend_on_bank_sync`). UI — `/bank-connections/` (маршруты `bank_sync_connection_*`, модуль доступа FINANCE, запись — `FINANCE_WRITE`); счета подключения — `GET /bank-connections/{id}/accounts` (`bank_sync_connection_accounts`, чтение FINANCE), привязка и отвязка — `POST …/accounts/{accountId}/link|unlink` (`bank_sync_account_link`/`_unlink`, `FINANCE_WRITE`, CSRF; счёт банка чужой компании или другого подключения — 404). В списке подключений — число непривязанных счетов, присутствующих в ответе банка.
-
-### Cash: плановые платежи — сопоставление и правила повтора
-
-- Форма `payment_calendar_new` выдаёт `PaymentPlanDTO::$idempotencyKey` (UUIDv7, опция `idempotency_key`); `CreatePaymentPlanAction` делает его ID плана: план компании с этим ID уже есть — возвращается он; гонка — через PK, как у ручной транзакции. Без ключа (не из формы) — UUIDv7, повтор не распознаётся. Так же форма движения по фонду (`money_fund_movement[idempotencyKey]`, `FundMovementController::__invoke`) и `CreateMoneyFundMovementAction` (`MoneyFundMovementRepository::findOneByIdAndCompanyId()`).
-
-- Один план — одно сопоставление: `payment_plan_match` уникален и по `transaction_id`, и по `plan_id` (`uniq_payment_plan_match_plan`). `PaymentPlanMatcher::matchForTransaction()` ранжирует кандидатов (score, разница суммы, разница даты) и берёт первый, для которого `PaymentPlanRepository::lockIfAvailableForMatch()` под `FOR UPDATE` строки плана подтверждает статус не `PAID`/`CANCELED` и отсутствие сопоставления; занятый параллельно план — следующий кандидат. Требует активной транзакции вызывающего, сам не коммитит.
-- Правила повтора (`PaymentRecurrenceRule`): пути создания в коде нет (ни формы, ни API), `MaterializeRecurringPaymentPlansAction` вызывается при открытии календаря, но без правил ничего не создаёт (на проде правил 0); схема под неё не меняется. Решение Владельца (23.10.2026) для будущего UI правил: экземпляр правила идентифицирует пара «правило + исходная дата»; правка суммы или статьи меняет тот же план, а не порождает новый; ключ держит unique в БД.
-
-### Cash: HTTP-контракты и восстановление доставки импорта
-
-- Контроллеры Cash — final `__invoke` с constructor injection; общий HTTP-контекст находится в `Cash\Http`, записи/оркестрация — в Actions. `SaveCashflowCategoryAction::createDraft()` и `SaveCashTransactionAutoRuleAction::createDraft()` выдают новые UUIDv7 без записи; существующие ID не преобразуются. `EnqueueCashAutoRulesAction` отправляет существующее `EnqueueAutoRulesForRange` за текущий год, сохраняя режим/инициатора и прежний transport.
-- `StartCashFileImportJobAction` проверяет компанию счёта и атомарно сохраняет журнал + queued job, в том числе без confirmation ID. Повтор confirmation возвращает прежнее задание. `DispatchCashFileImportJobAction` отправляет существующее сообщение; TransportException/Redis transport errors оставляют durable queued-намерение и пишет только IDs/класс ошибки. HTTP сохраняет committed_job_id до отправки; повтор подтверждения не создаёт второго job.
-- `app:cash:import:recover-delivery [companyId] [--execute]`: по умолчанию dry-run; queued старше 120 секунд; без компании — все подходящие компании. `CashImportDeliveryLock` берёт session advisory lease `cash_import_delivery` по компании до общего снимка очереди, занятые компании пропускаются. `CashFileImportDeliveryQuery` читает keyset-порции 100 с продвижением через пропущенные записи; Redis-проверка одна на запуск для всех кандидатов (два прохода, stream XRANGE по500, delayed ZSCAN COUNT500). Перед отправкой заново проверяются queued/возраст/failed. Сетевой I/O не держит row locks или новую DB-транзакцию. Очередь недоступна — FAILURE без объявления сообщений отсутствующими. processing/done/failed/lost-closed не перезапускаются; дубли безопасно принимает существующий Handler. Команда не включает расписание; production-периодичность/--execute требуют отдельного согласования. Восстановление потерянного processing вне гарантии.
-- `CashExceptionListener` обслуживает CashApiExceptionInterface только на `/api/`. Формат `{error:{code,message}}`; `CashTransactionNotFoundException` —404, `CashInvalidCsrfException` —403, `CashDocumentOperationException`/multi-split —422; успех прежний. HTML-маршруты не перехватываются.
-- Списки счетов, фондов, файловых профилей и планов используют `CashListPagination` + Pagerfanta QueryAdapter: page=1, limit=50, максимум200; ошибочный параметр/недоступная страница —422. Repository listQuery/calendarQuery всегда scoped; сортировка заканчивается ID. `PaymentCalendarQuery` отдаёт query плана и полный forecast за период; form choices/иерархии/экспорт не обрезаются.
-
-### Cash: страница «Операции ДДС» и JSON API
-
-- `/finance/cash-transactions/` (`CashTransactionIndexController`, `FINANCE_READ`) — оболочка: Twig рисует только
-  `<div data-island="cash-transactions">`, Vite entry `cash_transactions_page`. Props: `csrfToken` (`cash_api`),
-  `canWrite`, `accounts`, `categories` (дерево с `level`), `currencies`, `counterparties` (применённый, даже архивный,
-  первым, затем первые 20 неархивных), `reviewOverdueLabel`. Неверный фильтр в адресе — flash и redirect без фильтров.
-- Остров держит фильтры, вкладки и страницу в адресе с прежними именами параметров (`dateFrom`, `dateTo`, `accountId`,
-  `categoryId`, `includeChildren`, `counterpartyId`, `direction`, `currency`, `amountMin`, `amountMax`, `q`,
-  `projectIds`, `centerIds`, `page`): ссылки из отчётов и экспорт работают без изменений, «Назад» — по `popstate`.
-  Меню и окна — состояние React, не Bootstrap JS (`shared/ui/useMenuKeys` перехватывает Esc и стрелки раньше Bootstrap).
-- JSON API (`Controller/Api/Transaction`, ошибки — `{error:{code,message,fields?}}` через `CashExceptionListener`):
-
-| Маршрут | Доступ | Ответ |
-|---|---|---|
-| `GET /api/cash/transactions` | `FINANCE_READ` | `{items, total, page, limit}`; фильтры как у страницы (`includeChildren` — только `1`), `limit` 1–200; ошибка фильтра — 422 `validation_failed` |
-| `DELETE /api/cash/transactions/{id}` | `FINANCE_WRITE` | 204; повтор по удалённой — 204 |
-| `POST /api/cash/transactions/bulk-delete` | `FINANCE_WRITE` | `{deleted}`; удалённая, закрытый период, источник взаиморасчёта — 422, ничего не удаляется |
-| `GET /api/cash/transactions/{id}/auto-rule` | `FINANCE_READ` | `CashAutoRulePreviewResponse`: `skipped/found/conflict/none`, изменения проекта и ЦФО |
-| `POST /api/cash/transactions/{id}/auto-rule` | `FINANCE_WRITE` | `{ok, changed, message?, rule_name?}` |
-| `POST /api/cash/transactions/{id}/create-from` | `FINANCE_WRITE` | `needs_confirmation` / `redirect` / `success` |
-| `POST /api/cash/ai-suggestions/{id}/accept`, `…/dismiss` | `FINANCE_WRITE` | `{outcome}` / 204 |
-
-- `CashApiCsrfListener`: небезопасный метод маршрута `api_cash_*` (по имени после роутера, не по сырому пути — `%63ash`
-  не обходит) без валидного `X-CSRF-Token` (`cash_api`) — 403
-  `cash_invalid_csrf`. Чужая операция — 404.
-
-### Cash: размещение классов
-
-Куда класть новый класс модуля Cash (раскладка слоёв — `site/src/Cash/README.md`):
-
-| Что | Куда |
-|---|---|
-| Action сценария | `Application/<Context>/` (Transaction, Transfer, Accounts, Funds, Category, Document, AutoRule, AiCategorization, PaymentPlan, Import) |
-| DTO: входы, команды, результаты, данные форм | `Application/DTO/` |
-| Read-запросы, отчёты, проекции | `Infrastructure/Query/` |
-| Слушатели событий Symfony и Doctrine (`#[AsEventListener]`, `#[AsDoctrineListener]`) | `EventListener/` |
-| Новый stateless-сервис | `Application/Service/<Context>/` |
-| `Service/` | новое не класть; переносить при касании, кроме защищённого пути 1С и его общих зависимостей (`docs/tasks/cash-context-refactor/protected-paths.txt`) |
-
-### Cash → Analytics: событие `CashTransactionsChanged`
-
-- `App\Cash\Domain\Event\CashTransactionsChanged(string $companyId)` — синхронное
-  доменное событие «данные ДДС компании изменились». Отправляется после `flush()` и
-  пересчёта остатков из `Add/Update/Delete/RestoreCashTransactionAction`, `BulkDeleteCashTransactionsAction`,
-  `CreateCashTransferAction`, `CashTransferLifecycleAction` и
-  `SoftDeleteCompanyTransactionsCommand`.
-- Подписчик `Analytics\Infrastructure\Cache\InvalidateSnapshotOnCashChangeListener`
-  вызывает `SnapshotCacheInvalidator::invalidateForCompanyId()` — версия кэша дашборда
-  компании растёт.
-- Только для последствий, которые можно потерять: при сбое подписчика кэш истечёт сам.
-  Денежные последствия на это событие не вешать.
-- Cash не зависит от `App\Analytics` — гейт `test_cash_does_not_depend_on_analytics`
-  (`site/tests/Architecture/ModuleBoundaryRules.php`).
-
-### Пользовательский MCP (`src/Mcp`)
-
-- `/mcp` использует отдельный stateless firewall и OAuth Authorization Code с PKCE S256. Выдача согласия и отзыв подключений проходят в обычной сессии кабинета. Внешние вызовы используют только bearer-токен, выданный для канонического ресурса `/mcp`.
-- Пользователь выбирает одну собственную компанию при выдаче согласия. Запросы фильтруются актуальными финансовыми правами и статусом подписки. При `NONE` доступ закрыт. Разрешение на черновики выдаётся отдельно. Отзыв применяется к подключению, его access и refresh токенам.
-- MCP-каталог публикует `list_reference_items`, `list_cash_transactions` и `create_cash_draft` по схемам `site/contracts/mcp/v1`. Инструменты работают через DTO Cash и CashFacade. Сессии старой ревизии протокола и лимиты хранятся в Redis. Современная ревизия проверяет полномочия на каждом вызове.
-- Черновик связывает компанию, владельца, подключение и внешний ID. Подтверждение из раздела ДДС создаёт фактическую операцию с `importSource=mcp`. Повтор создания сверяется с исходными параметрами и возвращает прежний ID и текущий статус.
-- В аудит канала `mcp` передаются ID вызова, ID подключения, код результата и длительность. Настройка стенда и клиентов описана в [инструкции](docs/tasks/mcp-cash/oauth.md).
-
-### `CashFacade` (`src/Cash/Facade/CashFacade.php`)
-```php
-// Постраничные справочники Cash для внешних клиентов. Ключ — UUID последней строки.
-listExternalAccounts(string $companyId, ?string $search, ?string $afterId, int $fetchLimit): array
-listExternalCategories(string $companyId, ?string $search, ?string $afterId, int $fetchLimit): array
-// Фактические операции с полным распределением, исключая удалённые. Курсор по дате и ID.
-listExternalTransactions(string $companyId, DateTimeImmutable $from, DateTimeImmutable $to, ?string $accountId, ?string $categoryId, ?CashDirection $direction, ?array $after, int $fetchLimit): array
-
-// Загрузка банковской выписки (вызывает BankSync; раздел «BankSync → Cash: загрузка выписки»)
-// Чтение: активный денежный счёт компании по id — цель загрузки привязанного счёта банка; иначе null
-getStatementImportAccount(string $companyId, string $moneyAccountId): ?StatementImportAccount
-// Чтение: активные денежные счета компании в валюте — варианты привязки (по названию; номер — только цифры)
-listStatementLinkCandidates(string $companyId, string $currency): list<StatementLinkCandidate>
-// Признак «выписка по API» (`money_account.bank_api_source`): только внутри транзакции вызывающего, счёт перечитывается под FOR UPDATE; коммитит BankSync (привязка/отвязка/удаление)
-markBankApiStatementSource(string $companyId, string $moneyAccountId, string $bankCode): void // чужой счёт — StatementImportTargetNotFoundException
-clearBankApiStatementSource(string $companyId, string $moneyAccountId): void // чужой или отсутствующий — без изменений
-// Сессионная блокировка импорта в счёт (общая с файлом и 1С); снимает release…
-tryLockAccountForStatementImport(string $companyId, string $moneyAccountId): bool
-releaseAccountStatementImportLock(string $companyId, string $moneyAccountId): void
-// Журнал импорта + lease; коммитит вызывающий
-startStatementImportLog(string $companyId, string $source): string
-// Счётчики и итог в журнал, finished_at, снятие lease; коммитит вызывающий
-finishStatementImportLog(string $companyId, string $importLogId, StatementImportSummary $summary): void
-// Только снятие lease, когда EM закрыт сбоем
-abandonStatementImportLog(string $importLogId): void
-// Строки дня → ДДС и пересчёт остатков; только внутри транзакции вызывающего, коммитит он
-importBankStatementDay(string $companyId, string $moneyAccountId, string $source, BankStatementDayInput $day): BankStatementDayResult
-
-// Черновик MCP, без проводки и разбора текста. Доверенный контекст предоставляет MCP.
-createMcpCashDraft(CreateMcpCashDraft $command): McpCashDraftResult
-
-// Создать ДДС-транзакцию из внешнего модуля (идемпотентно для внешних источников)
-createTransaction(CreateCashTransactionCommand $command): CreateCashTransactionResult
-
-// Атомарно создать перевод между двумя счетами (идемпотентно в пределах компании)
-createTransfer(CreateCashTransferCommand $command): CreateCashTransferResult
-
-// Атомарно soft-delete агрегат и обе ноги
-deleteTransfer(string $companyId, string $transferId, ?string $actorUserId = null, ?string $reason = null): void
-
-// Атомарно восстановить агрегат и обе ноги
-restoreTransfer(string $companyId, string $transferId, ?string $actorUserId = null): void
-```
-
-Чтение для дашборда Analytics (этап 7.1 плана Cash). Суммы — decimal string с двумя
-знаками; переводы и удалённые операции не входят; период `from..to` по дню
-включительно; валюта операции равна `$currency`. Агрегаты считает
-`Cash\Infrastructure\Query\CashDashboardQuery`.
-
-```php
-// Последняя активность ДДС: max(updatedAt транзакций, occurredAt движений фондов) или null.
-// Сейчас всегда null — см. «Находки» в docs/tasks/cash-architecture/plan.md
-getLastCashActivityAt(string $companyId): ?\DateTimeImmutable
-
-// Id активных счетов в валюте, по названию
-listActiveMoneyAccountIds(string $companyId, string $currency): list<string>
-
-// Сумма остатков счетов на конец дня; пустой список счетов → '0.00'
-sumClosingBalancesUpToDate(string $companyId, \DateTimeImmutable $date, list<string> $accountIds): string
-
-// Остаток фондов в валюте на конец дня, в минорных единицах
-sumFundBalancesMinorUpToDate(string $companyId, \DateTimeImmutable $date, string $currency): int
-
-// Поступления (только в валюте счёта) — итог и по дням
-sumInflowExcludingTransfers(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, string $currency): string
-sumInflowByDayExcludingTransfers(...same): list<CashDailyAmount>
-
-// Расходы со знаком, как хранятся (модуль берёт потребитель) — итог, по дням, CAPEX
-sumOutflowExcludingTransfers(...same): string
-sumOutflowByDayExcludingTransfers(...same): list<CashDailyAmount>
-sumCapexOutflowExcludingTransfers(...same): string
-
-// Модуль расходов по статьям, по убыванию; categoryId = null — «Без категории»
-sumOutflowByCategoryExcludingTransfers(...same): list<CashCategoryAmount>
-
-// Сумма разбивок по видам потока
-sumNetByFlowKindExcludingTransfers(...same): array{OPERATING: string, INVESTING: string, FINANCING: string}
-```
-
-DTO: `CashDailyAmount(date, amount)`, `CashCategoryAmount(categoryId, categoryName, amountAbs)`
-в `src/Cash/Application/DTO/`.
-
-Чтение для отчётов Finance (этап 7.2 плана Cash): остатки, обороты, выписка, KPI дашборда.
-
-```php
-// Счета компании; $typeFirst — порядок «тип, название», иначе по названию
-listMoneyAccounts(string $companyId, bool $activeOnly, ?string $currency = null, bool $typeFirst = false): list<MoneyAccountSummary>
-
-// Остаток на начало дня (входящий этого дня либо исходящий последнего дня до него) / на конец дня.
-// Ключ — id счёта; счета без строк регистра и чужие счета в ответ не попадают
-getOpeningBalancesUpToDate(string $companyId, \DateTimeImmutable $date, list<string> $accountIds): array<string, string>
-getClosingBalancesUpToDate(string $companyId, \DateTimeImmutable $date, list<string> $accountIds): array<string, string>
-
-// Обороты счетов за период в валюте счёта, переводы включены
-sumTurnoversByAccount(string $companyId, list<string> $accountIds, \DateTimeImmutable $from, \DateTimeImmutable $to): array<string, array{inflow: string, outflow: string}>
-
-// Валовые обороты по строкам разбивки без переводов и технических статей
-sumGrossTurnoverExcludingTransfers(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, string $currency, ?CashflowFlowKind $flowKind): array{inflow: string, outflow: string}
-
-// Строки регистра остатков за период; пустой $accountIds — все счета компании
-listDailyBalances(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, list<string> $accountIds): list<MoneyAccountDailyBalanceRow>
-
-// Строки выписки: по строке разбивки, транзакция без разбивки — одной строкой.
-// $accountId/$categoryId: null, '' и '0' — без фильтра. Фильтр по статье опирается на частичную
-// гидрацию разбивок: вызывать один раз на EntityManager (см. «Находки» плана Cash)
-listStatementLines(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?string $accountId, ?string $categoryId): list<CashStatementLine>
-
-// Запись: пересчитать регистр ежедневных остатков всех счетов компании за период
-recalculateDailyBalances(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): void
-```
-
-Для методов чтения отчётов чужие id счетов и статей не дают ошибки — строки другой
-компании просто не попадают в ответ; `\DomainException` бросается только для
-неизвестной компании.
-
-Чтение для отчёта ДДС (`Report\Cashflow\CashflowReportBuilder`) и Telegram-сводки
-(этап 7.3 плана Cash). `MoneyAccountSummary` с 7.3 несёт `currentBalance`.
-
-```php
-// Все статьи ДДС компании в порядке обхода дерева; children — те же объекты, что в списке
-getCashflowCategoryTree(string $companyId): list<CashflowCategoryNode>
-
-// Строки отчёта ДДС (строки разбивки, без удалённых) с фильтрами CashflowReportRowFilter
-// (охват KPI дашборда, валюта, проекты, ЦФО); порядок строк не задан
-listCashflowReportRows(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, CashflowReportRowFilter $filter): list<CashflowReportRow>
-
-// Входящий остаток каждого счёта на начало дня: строка регистра за день, иначе последняя
-// до него (не раньше открытия счёта), иначе входящий остаток счёта. С $currency — счета валюты по названию
-getReportOpeningBalances(string $companyId, \DateTimeImmutable $date, ?string $currency = null): list<MoneyAccountOpeningBalance>
-getGroupReportOpeningBalances(non-empty-list<string> $companyIds, \DateTimeImmutable $date, string $currency): list<MoneyAccountOpeningBalance>
-```
-
-DTO `MoneyAccountSummary`, `MoneyAccountDailyBalanceRow`, `CashStatementLine`, `CashflowCategoryNode`,
-`CashflowReportRow`, `CashflowReportRowFilter`, `MoneyAccountOpeningBalance` — в
-`src/Cash/Application/DTO/`; выборки выписки, отчёта ДДС, оборотов по счетам и валовых
-оборотов — `Cash\Infrastructure\Query\CashReportQuery`.
-
-Все методы принимают `companyId` и бросают `\DomainException`, если компания или
-запрошенная сущность к ней не относится.
-
-Обычные root-категории ДДС хранят собственный `flowKind`; дочерние наследуют
-его от root. Обычные категории могут быть дочерними у `CF_OP`, `CF_FIN`, `CF_INV`
-или обычной нетехнической категории. `CF_TECH`, `CF_TECH_IN`, `CF_TECH_OUT`, `CF_UNALLOC`
-не принимают обычных потомков, а `TECHNICAL` зарезервирован для системных категорий.
-
-**Назначение:** `CashFacade` — единственный публичный контракт Cash-модуля для чтения и записи данных ДДС из других модулей.
-
-Другие модули не должны:
-- создавать `CashTransaction` напрямую;
-- вызывать `CashTransactionService` и Action'ы записи `Add/Update/Delete/RestoreCashTransactionAction` напрямую;
-- делать `persist/flush` `CashTransaction` самостоятельно.
-
-**DTO команды:** `CreateCashTransactionCommand` (`src/Cash/Application/DTO/CreateCashTransactionCommand.php`)
-- `companyId`
-- `moneyAccountId`
-- `direction`
-- `amount`
-- `currency`
-- `occurredAt`
-- `description` (`nullable`)
-- `counterpartyId` (`nullable`)
-- `cashflowCategoryId` (`nullable`)
-- `projectDirectionId` (`nullable`)
-- `importSource` (`nullable`)
-- `externalId` (`nullable`)
-- `dedupeHash` (`nullable`)
-- `rawData` (`nullable`)
-- `responsibilityCenterId` (`nullable`; accepted with `projectDirectionId` only, otherwise `null/null` resolves to the company system pair)
-
-**DTO результата:** `CreateCashTransactionResult` (`src/Cash/Application/DTO/CreateCashTransactionResult.php`)
-- `transactionId: string`
-- `created: bool`
-- `duplicate: bool`
-
-**Side effects:** создание через `CashFacade::createTransaction()` сохраняет все side effects `AddCashTransactionAction`:
-- VAT logic;
-- project × ЦФО pair resolution through the company-scoped Cash resolver;
-- `PaymentPlanMatcher`;
-- `ApplyAutoRulesForTransaction`;
-- `DailyBalanceRecalculator`;
-- событие `CashTransactionsChanged` (сброс кэша дашборда в Analytics).
-
-#### Регистр ежедневных остатков
-
-- `AccountBalanceService` — единственная реализация формулы `opening + inflow - outflow = closing`.
-- `DailyBalanceRecalculator` только выбирает счета компании и делегирует пересчёт каноническому сервису.
-- `MoneyAccount.openingBalanceDate` — начало расчётного учёта по счёту; более ранние операции остаются в реестре, но не входят в остатки.
-- Будущая `openingBalanceDate` запрещена формой счёта и сервисом пересчёта.
-- `openingBalance` является остатком на начало `openingBalanceDate`; далее `opening` каждого дня равен `closing` предыдущего дня.
-- Soft-deleted операции исключаются. `isTransfer` не влияет на остаток: направление определяется только `INFLOW`/`OUTFLOW`.
-- Денежная арифметика выполняется decimal-строками через BCMath; снапшоты создаются непрерывно по календарным дням.
-- Методы чтения не запускают пересчёт: снапшоты создаются после изменения счёта, операций, импорта или явной команды пересчёта.
-- `SaveMoneyAccountAction` сохраняет счёт, параметры банковской ссылки (`MoneyAccountBankLinkInput`) и пересчитывает остатки одной ORM/DBAL-транзакцией на соединении EM. Общая advisory-блокировка счёта берётся до первого сохранения параметров; ожидающий сохранения сценарий не держит блокировку строки, чтобы не блокировать завершающий пересчёт. После DBAL-пересчёта управляемый счёт обновляется (`refresh`), чтобы следующий ORM flush не затёр баланс.
-- Пересчёт одного счёта берёт PostgreSQL advisory lock и перечитывает сохранённые параметры счёта после ожидания; если вызывающий уже открыл транзакцию, сервис её не завершает. Самостоятельный вызов оборачивается в DBAL-транзакцию. Более ранние снапшоты удаляются по актуальной `openingBalanceDate`; формулы не изменены.
-- `SaveMoneyAccountAction::createDraft()`, `SaveMoneyFundAction::createDraft()` и `CreateMoneyFundMovementAction::createDraft()` создают новые объекты для существующих entity-bound форм; новые счета/фонды получают UUIDv7. Сумма движения фонда обрабатывается `CreateMoneyFundMovementAction::setAmount()` через общий Money, строка сохраняется до преобразования; пользователь задаётся Action при сохранении.
-- `PaymentCalendarPage` — общий HTTP-presenter index/new/edit: фильтры и формы, существующая материализация при GET. `PaymentCalendarQuery` и `PaymentPlanRepository::findForCalendar()` читают scoped данные/forecast; контрагенты — только через `CounterpartyFacade`.
-- `MoneyAccount.currentBalance` пока сохраняется как совместимое поле и обновляется DBAL-запросом до последнего `closing` не позже текущей даты; источником истины остаётся `MoneyAccountDailyBalance`.
-
-**Идемпотентность внешних источников:**
-- Для внешних источников нужно заполнять `importSource` и `externalId`.
-- Идемпотентность обеспечивается unique constraint `uniq_cashflow_import(company_id, import_source, external_id)`.
-- Если запись с тем же `companyId + importSource + externalId` уже существует, `CashFacade` возвращает:
-  - `created=false`
-  - `duplicate=true`
-
-Важно: одинаковые `amount`/`description`/`occurredAt` **не** являются жёстким ключом дедубликации. Две реальные одинаковые операции разрешены, если `externalId` разный.
-
-**Race-safe поведение:**
-- При `UniqueConstraintViolationException` `CashFacade` делает DBAL lookup по:
-  - `company_id`
-  - `import_source`
-  - `external_id`
-- Если запись найдена, возвращается duplicate-result (без HTTP 500).
-
-### `MarketplaceAdsFacade` (`src/MarketplaceAds/Facade/MarketplaceAdsFacade.php`)
-```php
-// Рекламные затраты, распределённые на листинг за одну дату.
-// Каждый элемент = одна кампания, атрибутированная листингу по доле продаж.
-// @return AdCostForListingDTO[]
-getAdCostsForListingAndDate(
-    string $companyId,
-    string $listingId,
-    \DateTimeImmutable $date,
-): array
-
-// Суммарные рекламные затраты компании за период.
-// $marketplace = MarketplaceType::value ('wildberries', 'ozon') или null (все).
-// $kind = Marketplace\Enum\AdSpendKind: CLICKS — всё, кроме служебной кампании оплаты за заказ
-// Ozon (`search-promo`, OzonSearchPromoCampaign), PAY_PER_ORDER — только она, null — всё.
-// Возвращает decimal-строку, например "4567.89"; "0" если данных нет.
-getTotalAdCostForPeriod(
-    string $companyId,
-    \DateTimeImmutable $dateFrom,
-    \DateTimeImmutable $dateTo,
-    ?string $marketplace = null,
-    ?AdSpendKind $kind = null,
-): string
-
-// РР с разрезом по листингам за период.
-// Для построения строк отчётов с колонкой РР по листингу.
-// Возвращает только attributed listingId (те, что есть в marketplace_ad_document_lines).
-// Включает «висячие» listing_id без живого листинга — для согласованности с totals.
-// Для totals (полная сумма за период) использовать getTotalAdCostForPeriod().
-// $kind — как у getTotalAdCostForPeriod().
-// @return array<string, string>  listingId => decimal-string adSpend
-getAdSpendByListingForPeriod(
-    string $companyId,
-    \DateTimeImmutable $from,
-    \DateTimeImmutable $to,
-    ?string $marketplace = null,
-    ?AdSpendKind $kind = null,
-): array
-
-// Оплата за заказ Ozon с привязкой к действующим листингам компании, с опциональным фильтром.
-// estimated входит в linked и содержит расходы, распределённые по продажам.
-// @return array{linked: float, estimated: float}
-getOzonPayPerOrderAttribution(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?array $listingIds = null): array
-```
-
-### `MarketplaceAnalyticsFacade` (`src/MarketplaceAnalytics/Facade/MarketplaceAnalyticsFacade.php`)
-```php
-// Юнит-экономика по листингам за период
-// @return ListingUnitEconomics[]
-getUnitEconomics(string $companyId, AnalysisPeriod $period, ?string $marketplace): array
-
-// Сводка по портфелю за период
-getPortfolioSummary(string $companyId, AnalysisPeriod $period, ?string $marketplace): PortfolioSummary
-
-// Запросить async пересчёт снапшотов за период, возвращает jobId
-requestRecalc(string $companyId, AnalysisPeriod $period): string
-
-// Синхронно пересчитать дневные снапшоты заданных листингов в пределах периода.
-// Публичная cross-module точка для каскадов после изменения себестоимости.
-// @param list<string> $listingIds
-recalculateSnapshotsForListings(string $companyId, array $listingIds, \DateTimeImmutable $dateFrom, \DateTimeImmutable $dateTo, string $marketplace): void
-
-// Создать маппинг категории затрат МП → статья юнит-экономики
-// Выбрасывает DomainException если маппинг для данной категории уже существует
-addCostMapping(string $companyId, string $marketplace, UnitEconomyCostType $unitEconomyCostType, string $costCategoryId, string $costCategoryName): UnitEconomyCostMapping
-
-// Удалить маппинг
-// Выбрасывает DomainException если маппинг не найден
-deleteCostMapping(string $companyId, string $mappingId): void
-
-// Переназначить статью юнит-экономики для маппинга (API только, UI кнопки нет)
-// Выбрасывает DomainException если маппинг не найден
-remapCostMapping(string $companyId, string $mappingId, UnitEconomyCostType $newType): UnitEconomyCostMapping
-```
-
 ### `LegacyPlPreviewFacadeInterface` (`src/Marketplace/Facade/LegacyPlPreviewFacade.php`)
+
 ```php
 // Что текущий расчёт отнёс бы на статьи ОПиУ за период («Итого» предпросмотра ОПиУ), в знаке строки
 // документа marketplace_pl. Только чтение; потребитель — MarketplacePlProjection (колонка сравнения).
@@ -3885,6 +4159,7 @@ amountsByCategory(string $companyId, \DateTimeImmutable $from, \DateTimeImmutabl
 ```
 
 ### `ListingCategoryFacadeInterface` (`src/Marketplace/Facade/ListingCategoryFacadeInterface.php`)
+
 ```php
 // Справочник категорий листингов компании, по имени
 // @return list<ListingCategoryDTO> {id, name}
@@ -3899,6 +4174,7 @@ categoriesForListings(string $companyId, array $listingIds): array
 Только чтение, ничего не коммитит. Реализация — `ListingCategoryFacade`.
 
 ### `ListingTagFacade` (`src/Marketplace/Facade/ListingTagFacade.php`)
+
 ```php
 // Справочник тегов листингов компании (для фильтров/автоподсказки)
 // @return list<ListingTagDTO> {id, name}
@@ -3918,6 +4194,7 @@ tagsForListings(string $companyId, array $listingIds): array
 Потребитель: `MarketplaceAnalytics` (фильтр `tags[]` + колонка тегов в расширенной юнит-экономике).
 
 ### `WbFinanceThrottleFacade` (`src/Marketplace/Facade/WbFinanceThrottleFacade.php`)
+
 ```php
 // Троттлинг WB finance sales-reports. За фасадом — тот же WbFinanceRateLimiter
 // (limiter.wb_finance + Redis cooldown), что у SyncWbFinancialReportDayHandler:
@@ -3933,6 +4210,7 @@ registerSalesReportsRemote429(string $sellerBucketId, ?int $retryAfterSeconds, i
 Потребители: `Ingestion` (`WbFinanceReportClient`), внутренние эндпоинты квоты для wb-fetcher (`WbFinanceSalesReports*Controller`, контракт `wb-finance-quota` v1).
 
 ### `CostCategoryCatalogFacade` (`src/Marketplace/Facade/CostCategoryCatalogFacade.php`)
+
 ```php
 // Справочники категорий затрат как данные; правила группировки — у потребителя.
 // Без зависимостей: каталоги OzonCostCategory / WbCostCategory статические.
@@ -3945,6 +4223,7 @@ wbCostCategoryGroups(): array
 Потребитель: `MarketplaceAnalytics` (`MarketplaceCostAnalyticsGroupResolver`).
 
 ### `MarketplaceFacade` (`src/Marketplace/Facade/MarketplaceFacade.php`)
+
 ```php
 // Постраничный read-контракт для внешнего маппинга (без фильтра по Catalog product).
 // Включает неактивные листинги; page >= 1, perPage 1..100, search до 100 символов.
@@ -4083,47 +4362,552 @@ refreshWbListingCatalog(string $companyId, string $connectionId): int
 - Inventory не импортирует напрямую Marketplace repository/service;
 - связь с MarketplaceListing в `StockSnapshot` хранится как `listingId: ?string` (без ManyToOne).
 
----
+### Query — Marketplace
 
-### `InventoryFacade` (`src/Inventory/Facade/InventoryFacade.php`)
+> Read-model на DBAL для страницы продаж и JSON-экспорта. Возвращает `QueryBuilder`
+> вместо массива — индексная страница оборачивает его в Pagerfanta-адаптер,
+> экспорт делает `executeQuery()->fetchAllAssociative()` напрямую.
+
+#### `SalesListQuery` (`src/Marketplace/Infrastructure/Query/SalesListQuery.php`)
 
 ```php
-// Остатки на дату отчёта по листингам вместе с происхождением данных.
-// Возвращает Application\DTO\StockOnDateResult, а не голую карту.
-getStockQtyByListingOnReportDate(
+// Читает marketplace_sales + marketplace_listings (INNER JOIN по listing_id).
+// SELECT покрывает 10 колонок, ORDER BY sale_date DESC.
+// Все фильтры применяются через DBAL parameter binding:
+//   - companyId    — обязательный (IDOR);
+//   - marketplace  — опциональный (значение enum MarketplaceType);
+//   - from / to    — опциональный диапазон sale_date, границы ВКЛЮЧИТЕЛЬНЫЕ
+//                    (`>=` и `<=`), формат Y-m-d (sale_date в БД — тип DATE).
+buildQueryBuilder(
     string $companyId,
-    \DateTimeImmutable $reportDate,
-    ?string $marketplace = null,          // 'ozon' | 'wildberries' | null — все источники
-    ?FulfillmentScheme $scheme = null,    // Fbo | Fbs | null — обе схемы вместе
-): StockOnDateResult
+    ?string $marketplace,
+    ?\DateTimeImmutable $from = null,
+    ?\DateTimeImmutable $to = null,
+): \Doctrine\DBAL\Query\QueryBuilder
 ```
 
-`StockOnDateResult` (`src/Inventory/Application/DTO/StockOnDateResult.php`):
+### `src/Marketplace/Enum/MarketplaceRawFormat.php`
 
-| Поле | Тип | Смысл |
+```php
+enum MarketplaceRawFormat: string
+{
+    case OZON_TRANSACTION_LIST_V3 = 'ozon::v3/finance/transaction/list';        // снят Ozon 09.09.2026, документы остаются
+    case OZON_ACCRUAL_BY_DAY = 'ozon::v1/finance/accrual/by-day';               // замена v3
+    case OZON_REALIZATION_V2 = 'ozon::v2/finance/realization';
+    case OZON_MUTUAL_SETTLEMENT_V1 = '/v1/finance/mutual-settlement';
+    case WB_FINANCE_SALES_REPORTS_DETAILED = 'wildberries::finance-sales-reports-detailed';
+    case WB_REPORT_DETAIL_BY_PERIOD = 'wildberries::reportDetailByPeriod';      // легаси WB, документы до 14.05.2026
+
+    public static function tryFromApiEndpoint(?string $apiEndpoint): ?self;
+}
+```
+
+Поколение API, из которого получен сырой документ. Значения равны
+`marketplace_raw_documents.api_endpoint` — колонка заполнена на всех документах,
+поэтому различение форматов не потребовало миграции. Перечислены все значения,
+реально встречающиеся на PROD.
+
+**Контракт выбора классификатора строк.** `RowClassifierInterface::supports()`
+и `RowClassifierRegistry::get()` принимают тот же `?MarketplaceRawFormat $format`
+и по той же причине: реестр возвращает первый подошедший, а строки by-day имеют
+совсем другую форму, чем операции снятого v3. `OzonReportRowClassifier` отвергает
+`OZON_ACCRUAL_BY_DAY`, `OzonAccrualByDayRowClassifier` claims только его, WB
+формат игнорирует.
+
+**Разбор by-day.** Строка by-day — начисление, а не операция: одно начисление
+`POSTING` несёт и выручку, и комиссию, и услуги. Поэтому классификатор решает
+только «продажа или возврат» (по знаку `sale_amount`), а затраты читает
+`OzonAccrualCostsRawProcessor` из документа целиком — тем же приёмом, каким это
+уже сделано для легаси-формата.
+
+Документ by-day несёт две части: `accruals` — строки конвейера, и
+`service_types` — справочник `/v1/finance/accrual/types`. Справочник хранится в
+документе, а не отдельно: документ переобрабатывается и через месяц, а
+справочник к тому времени изменится.
+
+**Контракт выбора процессора.** `MarketplaceRawProcessorRegistry::get()` и
+`MarketplaceRawProcessorInterface::supports()` принимают четвёртым аргументом
+`?MarketplaceRawFormat $format`:
+
+- `null` — «формат не передан». Так ходят вызывающие, которые о форматах не
+  знают; легаси-процессоры такой документ принимают, поведение прежнее.
+- переданный формат — процессор обязан заявить его явно. Ozon-процессоры
+  продаж, затрат и возвратов принимают только `OZON_TRANSACTION_LIST_V3`:
+  реестр возвращает ПЕРВЫЙ подошедший, и без явного различения они затеняли бы
+  процессоры by-day порядком сервисов в контейнере.
+- WB-процессоры формат игнорируют: у Wildberries два поколения отчёта уже
+  сосуществуют под одним `document_type` и обслуживаются теми же процессорами.
+
+`ProcessMarketplaceRawDocumentAction` выводит формат из `apiEndpoint` документа.
+Пустой `apiEndpoint` даёт `null` и прежнее поведение; **незнакомый непустой**
+бросает `UnrecoverableMessageHandlingException` до любой обработки — отдать
+такой документ легаси-процессору значило бы молча создать финансовые записи по
+чужой схеме.
+
+### `src/Marketplace/Enum/AdvertisingType.php`
+
+```php
+enum AdvertisingType: string
+{
+    case CPC = 'cpc';
+    case OTHER = 'other';
+    case EXTERNAL = 'external';
+}
+```
+
+### `src/Marketplace/Enum/FinancialReportSyncStatus.php`
+
+```php
+enum FinancialReportSyncStatus: string
+{
+    case QUEUED = 'queued';
+    case LOADING = 'loading';
+    case RAW_LOADED = 'raw_loaded';
+    case PROCESSING = 'processing';
+    case SUCCESS = 'success';
+    case EMPTY = 'empty';
+    case FAILED = 'failed';
+    case FAILED_FINAL = 'failed_final';
+    case AUTH_FAILED = 'auth_failed';
+    case CONFLICT = 'conflict';
+}
+```
+
+### `src/Marketplace/Enum/FinancialReportSyncMode.php`
+
+```php
+enum FinancialReportSyncMode: string
+{
+    case INITIAL = 'initial';
+    case DAILY = 'daily';
+    case REFRESH_14D = 'refresh_14d';
+    case MISSING = 'missing';
+    case MANUAL = 'manual';
+}
+```
+
+### `src/Marketplace/Enum/OrderStatus.php`
+
+```php
+enum OrderStatus: string
+{
+    case ORDERED = 'ordered';
+    case DELIVERED = 'delivered';
+    case RETURNED = 'returned';
+    case CANCELLED = 'cancelled';
+}
+```
+
+### `src/Marketplace/Enum/DefaultSaleMappingPreviewStatus.php`
+
+```php
+enum DefaultSaleMappingPreviewStatus: string
+{
+    case WILL_CREATE = 'will_create';
+    case SKIPPED_EXISTING = 'skipped_existing';
+    case MISSING_PL_CATEGORY = 'missing_pl_category';
+    case INVALID_TARGET_CATEGORY = 'invalid_target_category';
+}
+```
+`MISSING_PL_CATEGORY` и `INVALID_TARGET_CATEGORY` блокируют применение целиком
+(`DefaultSaleMappingPreviewResult::hasBlockingIssues()`).
+
+### `src/Marketplace/Enum/PipelineStatus.php`
+
+```php
+enum PipelineStatus: string
+{
+    case PENDING   = 'pending';
+    case RUNNING   = 'running';
+    case COMPLETED = 'completed';
+    case FAILED    = 'failed';
+
+    public function getLabel(): string;     // Ожидает / Выполняется / Завершён / Ошибка
+    public function isTerminal(): bool;     // true для COMPLETED, FAILED
+    public function isRunning(): bool;      // true для RUNNING
+}
+```
+
+### `src/Marketplace/Enum/OzonTransactionTotalsCheckStatus.php`
+
+```php
+enum OzonTransactionTotalsCheckStatus: string
+{
+    case OK      = 'ok';
+    case WARNING = 'warning';
+    case FAILED  = 'failed';
+    case SKIPPED = 'skipped';
+
+    public function getLabel(): string;     // Успешно / Предупреждение / Ошибка / Пропущено
+    public function isSuccessful(): bool;   // true только для OK
+    public function isBlocking(): bool;     // true только для FAILED
+}
+```
+
+### `src/Marketplace/Enum/PipelineStep.php`
+
+```php
+enum PipelineStep: string
+{
+    case SALES   = 'sales';
+    case RETURNS = 'returns';
+    case COSTS   = 'costs';
+
+    public function getLabel(): string; // Продажи / Возвраты / Затраты
+}
+```
+
+### `src/Marketplace/Enum/PipelineTrigger.php`
+
+```php
+enum PipelineTrigger: string
+{
+    case AUTO   = 'auto';
+    case MANUAL = 'manual';
+
+    public function getLabel(): string; // Автоматически / Вручную
+}
+```
+
+### `src/Marketplace/Enum/MarketplaceCostOperationType.php`
+
+```php
+enum MarketplaceCostOperationType: string
+{
+    case CHARGE = 'charge';   // Начисление
+    case STORNO = 'storno';   // Сторно
+
+    public function getDisplayName(): string; // Начисление / Сторно
+}
+```
+> Явная классификация операции затраты. Заменяет определение типа по знаку `amount`.
+
+### `src/Marketplace/Enum/MarketplaceConnectionType.php`
+
+```php
+enum MarketplaceConnectionType: string
+{
+    case SELLER      = 'seller';      // Основное (Seller API: финансы, продажи, остатки)
+    case PERFORMANCE = 'performance'; // Реклама (Performance API: OAuth2 Bearer)
+
+    public function getDisplayName(): string; // Основное / Реклама (Performance)
+}
+```
+> Тип подключения к маркетплейсу. У Ozon два независимых API: `api-seller.ozon.ru` (статический Client-Id + Api-Key) и `api-performance.ozon.ru` (OAuth2 client_id + client_secret). Позволяет одной компании иметь два подключения к одному маркетплейсу.
+
+### Messenger routing — Marketplace (WB financial report day)
+
+- `App\Marketplace\Message\SyncWbFinancialReportDayMessage` → `async_wb_finance` (воркер `messenger:consume async_wb_finance`, retry до 20 раз).
+
+Назначение:
+- загрузка WB financial report за один `businessDate` (date-based sync для initial / refresh_14d / missing сценариев).
+- business date интерпретируется в timezone `Europe/Moscow` (дата WB-бизнеса, а не UTC).
+
+Краткий pipeline:
+- `WB API` → `MarketplaceRawDocument`;
+- `MarketplaceRawDocument` → `ProcessDayReportMessage`;
+- `ProcessDayReportMessage` → расчёт sales / returns / costs;
+- после успешной обработки статуса дня фиксируется `FinancialReportSyncStatus::SUCCESS`.
+
+Payload (только scalar):
+- `companyId` — `string` UUID;
+- `connectionId` — `string` UUID;
+- `businessDate` — `string` в формате `YYYY-MM-DD`;
+- `mode` — `string`, значение `FinancialReportSyncMode`;
+- `forceRefresh` — `bool`.
+
+
+Ограничения payload:
+- message не содержит `apiKey`, `token`, `connection` entity или любые другие ORM-объекты.
+- `empty day` (`FinancialReportSyncStatus::EMPTY`) не считается `missing day` и не должен попадать в missing-планирование.
+- rate limit WB sync: не более **1 request/min** на пару `connection + endpoint`.
+
+#### State entities
+
+- `MarketplaceFinancialReportSyncStatus` — дневной статус синхронизации по ключу `companyId + connectionId + businessDate + reportType`.
+- `MarketplaceFinancialReportSyncError` — append-only история ошибок по `syncStatusId`.
+- `MarketplaceRawDocument` — raw JSON WB financial report; связь с дневным статусом через `rawDocumentId` в `MarketplaceFinancialReportSyncStatus`.
+- `rawDocumentId` — последний загруженный документ дня, а не результат текущей попытки: `LOADING`, `QUEUED` и ошибки загрузки (`FAILED`, `FAILED_FINAL`, `AUTH_FAILED`, `CONFLICT`) его сохраняют. Ссылку снимают только `EMPTY` (WB ответил, что данных нет) и начало многостраничной перезаписи того же документа (`stagingRawDocumentId` совпал со ссылкой): тогда документ неполон. Результат обработки (`syncByRawPipelineResult`) не трогает статус загрузки — `QUEUED`, `LOADING`, `FAILED`, `AUTH_FAILED` и `FAILED_FINAL` от ответа WB (`MarketplaceBadRequestException`, `MarketplaceInvalidApiResponseException`): днём владеет попытка загрузки. `FAILED_FINAL` от pipeline и `CONFLICT` (документ дня ещё в обработке) финализация обновляет — переобработка лечит день. Запасной документ отчёта для статуса без ссылки не берётся, если он загружен до последнего пустого ответа WB (`last_empty_at`). `markLoading()` общий с Ozon-реализацией: там тоже сохраняются ссылка и `rowsHash`. Отчёт WB не считает строки документа, который перезаписывается страницами (`loading`), если статус вне `raw_loaded`/`processing`/`success`.
+
+#### Status lifecycle
+
+- `LOADING` — началась загрузка WB API.
+- `EMPTY` — WB вернул пустой день; raw document не создаётся; missing-планирование этот день не включает.
+- `RAW_LOADED` — raw document сохранён.
+- `PROCESSING` — отправлен `ProcessDayReportMessage`.
+- `SUCCESS` — обработка raw завершена успешно.
+- `FAILED` — retryable-ошибка; день может попасть в missing/retry-due планирование.
+- `FAILED_FINAL` — unrecoverable processing/API ошибка.
+- `AUTH_FAILED` — ошибка авторизации WB API. Хендлер пишет `error` и завершает сообщение без исключения: без повтора, без очереди `failed`, одна карточка GlitchTip.
+- `CONFLICT` — terminal-результат: in-flight raw блокирует запуск (`WbRawDocumentRefreshConflictException`) либо legacy reconcile. Частичная переобработка с сохранёнными linked rows этот статус не выставляет.
+
+#### Восстановление зависших дней
+
+Источник времени у всех порогов — `MarketplaceFinancialReportSyncStatus::updatedAt`; heartbeat'а нет. Зависший день возвращается в работу штатным `orchestrate` (cron раз в час): счётчик due-retry оркестратора и `findRetryDueDays()` используют один и тот же предикат — область гейта равна области repair.
+
+| Состояние | Порог | Что делается |
 |---|---|---|
-| `qtyByListingId` | `array<string, float>` | listingId → остаток, шт. **Отсутствие ключа = остаток неизвестен, а не ноль** |
-| `snapshotDateBySource` | `array<string, string>` | marketplace → дата снапшота (`Y-m-d`), из которого взяты данные |
-| `staleSources` | `array<string, string>` | marketplace → дата последнего снапшота, отброшенного как протухший |
+| `QUEUED` без `next_retry_at` (потерян dispatch после claim), `LOADING` | `STUCK_RECLAIM_INTERVAL` = 2 ч | `claimForQueue()` → заново `SyncWbFinancialReportDayMessage` |
+| `RAW_LOADED`, `PROCESSING` (потерян dispatch `ProcessDayReportMessage`, неполный fan-out трёх шагов, потеря Redis-очереди) | `PROCESSING_STUCK_RECLAIM_INTERVAL` = 6 ч | `reclaimStaleProcessing()` → заново `ProcessDayReportMessage` для **уже загруженного** raw-документа, `forceRefresh=false`; повторной загрузки из WB API нет |
 
-Правило выбора snapshot: точное совпадение с датой отчёта → иначе последний с
-`snapshot_date <= reportDate` → **но не старше порога свежести**; такой источник
-попадает в `staleSources`, а его листинги в результат не входят. Остановившаяся
-загрузка не должна выглядеть здоровыми данными.
+`reclaimStaleProcessing()`: одна транзакция, тот же advisory-lock и `PESSIMISTIC_WRITE`, что у `claimForQueue()`; «зависло ли» проверяется под lock, захват = `markProcessing()` (свежий `updatedAt`), поэтому конкурирующий планировщик получает `null`. Если у дня нет raw-документа или режима — день возвращается в `QUEUED` и идёт обычным синком. `claimForQueue()` статусы `RAW_LOADED/PROCESSING` по-прежнему не отдаёт (его использует и Ozon realization со своей логикой). Каждый перехват пишет `warning` с компанией, датой, прежним статусом и возрастом.
 
-Порог задаёт `Inventory\Domain\StockSnapshotFreshnessPolicy` (по умолчанию 2 дня) —
-единственное определение понятия «снапшот протух». Его же использует гейт
-`app:inventory:stock-freshness-check`, чтобы предикат не разошёлся между запросом
-и мониторингом.
+Пределы механизма (осознанные, не дефекты):
+- **Порог 6 ч — оценка, не замер.** Он заметно больше redelivery-окна Redis-транспорта (1 ч по умолчанию), но задержку шагов в `async_pipeline` (общий с `CloseMonthStage`, `RebuildPreliminary`, `ReprocessCosts`) никто не измерял. Heartbeat'а нет: если обработка дня идёт дольше порога, повторный `ProcessDayReportMessage` пересечётся с ещё идущей. Продажи/возвраты защищены уникальностью srid (шаг-дубль упадёт и пометит день `FAILED_FINAL`), затраты уникального ограничения не имеют, только прикладной дедуп — теоретически возможны дубли строк затрат. Перед массовым применением на проде стоит измерить фактическое время `processing` (read-only).
+- **Скорость и очерёдность.** Восстановление идёт внутри обычного прогона `orchestrate` (раз в час): не более одного дня на подключение за прогон, и пока в окне есть день `QUEUED` с будущим `next_retry_at` (ожидание следующей страницы / 429), ветка due-retry в этом прогоне не выполняется — перехват откладывается на ближайший прогон после наступления срока (минуты), а не навсегда. То же ограничение уже действовало для `QUEUED/LOADING`.
+- **`forceRefresh` не хранится в статусе**, поэтому повторная обработка идёт с `forceRefresh=false`: если день зависал после refresh (`refresh_14d`), существующие srid не перезаписываются, а исчезнувшие у WB строки не удаляются; день завершится `SUCCESS`, а ближайший refresh это выровняет.
+- **Raw-документа нет** (удалён): `ProcessDayReportHandler` бросает `UnrecoverableMessageHandlingException`, статус остаётся `PROCESSING` со свежим `updatedAt`, и день будет перехватываться раз в 6 ч с сообщением в `failed` каждый раз — это видимо в `messenger:failed`.
+- Если `dispatch` после commit упадёт (Redis недоступен), исключение выйдет из планировщика, а день повторно станет кандидатом через 6 ч (так же ведёт себя `claimAndDispatch` с порогом 2 ч).
 
----
+#### Закрытие месяца: гейт целостности (R-04 / M-01)
 
-## Repository — ключевые методы MarketplaceAds
+Финальное закрытие этапа месяца не проходит, пока данные закрываемого периода неполны. Проверка ограничена компанией, маркетплейсом и периодом закрытия: ошибка за июнь не блокирует сентябрь, ошибка другой компании — тоже. Гейт только обнаруживает, ничего не повторяет, не переоткрывает и не меняет.
+
+**Где.** `MonthClosePreflightAction` → проверка `report_days_ready` (оба этапа); предпроверку зовёт контроллер синхронно (пользователь видит причины) и `CloseMonthStageAction` повторно внутри транзакции под `MonthCloseAdvisoryLockQuery`. Логика — `MarketplacePeriodIntegrityChecker`, политика — `MonthCloseDayCoverageEvaluator` и методы `FinancialReportSyncStatus`.
+
+**Политика статусов дня** (`FinancialReportSyncStatus`, `match` без default — новый case обязан получить решение, юнит-тест перечисляет все):
+
+| Группа | Статусы | Для закрытия |
+|---|---|---|
+| готов (`isReadyForMonthClose`) | `success`, `empty` | допускается; `empty` — корректно полученный пустой отчёт |
+| в процессе (`isInProgress`) | `queued`, `loading`, `raw_loaded`, `processing` | блокирует: закрытие не должно гоняться с обработкой |
+| ошибка/конфликт (`isFailedOrInconsistent`) | `failed`, `failed_final`, `auth_failed`, `conflict` | блокирует |
+
+Это не `canRetry`: `failed` retryable, но к закрытию не готов. Отсутствие строки статуса у ожидаемого дня блокирует (`missing`), а не считается успехом.
+
+**Ожидаемые дни.** Дни закрываемого периода по «вчера» (МСК) по календарной модели WB-планировщика (`WbFinancialReportPeriodResolver`); сегодняшний и будущие дни не требуются, поэтому финальное закрытие ещё идущего месяца проверяет только уже завершённые дни. Подневная загрузка планируется с 1 января текущего года, поэтому период, начавшийся раньше (декабрь прошлого года, закрываемый в январе), проверяется только если по нему есть хотя бы одна строка статуса. Подневной модели нет — проверки нет — у Ozon/Yandex/Sber (у Ozon нет подневных статусов), для месяца без завершённых дней и для периода прошлых лет без статусов.
+
+**Исключение для legacy.** День со статусом `failed` или без строки статуса не блокирует, если его покрывает завершённый документ `reportDetailByPeriod`, заканчивающийся не позже 14.05.2026 (`WbReportDayCoverageQuery::LEGACY_FORMAT_LAST_DAY`): до этой даты данные WB шли им, а `failed` подневного загрузчика за те даты — его 429 (на проде январь–апрель). `failed_final`, `auth_failed`, `conflict` и дни «в процессе» исключением не снимаются.
+
+**Серьёзность.** Финальное закрытие — ошибка (блокирует). Оперативное (`preliminary`, cron 04:45) — предупреждение: оно по определению работает на неполных данных текущего месяца.
+
+**Инвариант после привязки (M-01, только финальное закрытие).** После `markProcessed`, до закрытия этапа, источники этапа повторно запрашивают необработанные строки (`getUnprocessedEntries`); результат обязан быть пустым, иначе `RuntimeException` и откат всей транзакции (документ, привязки, этап), ретрай Messenger перечитает данные. Сырой `document_id IS NULL` не используется: часть строк законно остаётся без документа (затраты `include_in_pl = false`, продажи с нулевой суммой по маппингу, оперативный режим), а исключения заданы теми же запросами, что собирают документ. Перед коммитом дни проверяются ещё раз. Из инварианта исключены источники реализации Ozon (`ozon_realization*`): их выборка берёт строки «внутри периода», а привязка — только с точным совпадением периода, и на частичном периоде инвариант отменял бы закрытие навсегда; реализацию страхуют `ozon-realization-unapplied-check` и catch-up. В оперативном закрытии инварианта нет: документ пересобирается следующим прогоном, а откат из-за строки в миллисекундном окне шумел бы ошибкой в ночной пересборке.
+
+**Пределы.**
+- Остаточное окно между последней проверкой и коммитом — миллисекунды: гейт не берёт блокировки на подневные синки WB.
+- Подневная готовность Ozon не проверяется (нет модели); для Ozon действует только инвариант после привязки.
+- Гейт не ловит дрейф уже закрытых месяцев (строки, пришедшие после закрытия); для этого нужна отдельная read-only сверка.
+- `CloseMonthStageHandler` по-прежнему гасит `DomainException` как warning; причины пользователь видит из синхронной предпроверки в контроллере.
+
+#### Modes
+
+- `daily` — вчерашний business day.
+- `initial` — диапазон от start date до yesterday.
+- `refresh14` — последние 14 дней, `forceRefresh=true`.
+- `missing` — отсутствующие/retry-due дни; не трогает `EMPTY`/`SUCCESS`/in-flight.
+- `manual` — ручной запуск.
+
+#### Refresh / safe replace contract
+
+- `forceRefresh=true` передаётся в `ProcessDayReportMessage`.
+- Перед reprocess WB `sales_report` удаляются только generated rows без связанного `document`.
+- Связанные с `document` rows текущего raw-документа сохраняются, а его незакреплённые generated rows пересоздаются.
+- Частичная переобработка — успех: шаг `succeeded`, документ `COMPLETED`, день `SUCCESS`. `ProcessMarketplaceRawDocumentAction` возвращает `ProcessRawDocumentResult{processedRows, preservedLinkedRows}`; при `preservedLinkedRows > 0` пишется warning, а сводка переобработки отдаёт `partial_steps` и `linked_rows_preserved` (flash в UI, warning в CLI).
+- Ошибкой частичная переобработка не считается: строки закрытого документа неизменяемы by design, повторный прогон дал бы тот же результат, поэтому гейт остаётся достижимо зелёным.
+- Linked row чужого raw-документа с тем же external ID сохраняется и не влияет на текущий raw-документ.
+- Автоматические режимы не планируют `CONFLICT` повторно; такой день (in-flight raw) доступен только через ручной force-refresh.
+
+#### Planner rules
+
+- Дни в `LOADING`/`PROCESSING` повторно не планируются.
+- `daily` без force пропускает дни со статусами `SUCCESS`/`EMPTY`.
+- `refresh14` планирует и `SUCCESS`, и `EMPTY` c `forceRefresh=true`.
+- `missing` сначала выбирает retry-due дни в `FAILED`, затем отсутствующие дни, и ограничивается `maxDays`.
+
+#### Command: `app:marketplace:wb-financial-reports:reconcile-legacy`
+
+Назначение:
+- one-time reconciliation legacy WB-данных в дневные `MarketplaceFinancialReportSyncStatus` без WB API-вызовов;
+- заполняет статус только при наличии доказуемых данных (`raw` или generated rows), неизвестные дни оставляет `missing`;
+- отсутствие строк **не** конвертируется в `EMPTY`.
+
+Правила:
+- не удаляет и не пересчитывает существующие записи;
+- не перезаписывает существующие sync statuses;
+- для `raw`-дней переносит `apiEndpoint` из raw, чтобы не искажать исторический источник;
+- после reconciliation следующий шаг: `app:marketplace:wb-financial-reports:sync --mode=missing --max-days=10`.
+
+#### Command: `app:marketplace:wb-financial-reports:sync`
+
+Назначение:
+- единая точка ручного/cron-планирования date-based WB financial report sync;
+- команда только планирует задачи в Messenger и не делает прямых WB HTTP-вызовов.
+
+Режимы:
+- `all`, `initial`, `daily`, `refresh14`, `missing`.
+
+Правила range/date опций:
+- `--date` и `--from/--to` разрешены только для explicit mode (`initial`, `daily`, `refresh14`);
+- `--mode=all` + `--date`/`--from`/`--to` запрещено;
+- `--mode=missing` + `--date`/`--from`/`--to` запрещено, для missing используется `--max-days`.
+
+Message/worker:
+- Message: `App\Marketplace\Message\SyncWbFinancialReportDayMessage`;
+- Worker: `App\Marketplace\Wildberries\MessageHandler\SyncWbFinancialReportDayHandler`.
+- Пагинация `sales-reports/detailed` (и в `WbFinanceSalesReportClient`, и в Ingestion `WbFinanceReportClient`):
+  после **каждой** непустой страницы — следующая с `rrdId` последней строки, через
+  `wb_finance.rate_limit_interval_seconds`; конец отчёта дня — только 204 или `[]`, неполная страница
+  концом не считается (документация WB). День с данными — минимум два запроса; в обработку
+  (`ProcessDayReportMessage`) уходит один раз, после пустой страницы. В Ingestion пустая страница
+  конца дня — сырьё `wb-sales-report-detailed:<день>:rrd-<последний rrdId>` с маркером `_ingestion_empty`.
+
+### Диагностика производительности Marketplace M1
+
+Подробно — `docs/architecture/marketplace-audit/09-m1-diagnostics.md`. Только замеры: сообщения, routing, raw, нормализация и финансы не меняются.
+
+- **Флаг:** `MARKETPLACE_PERF_DIAGNOSTICS` (параметр `app.performance_diagnostics_enabled`, по умолчанию `0`; prod — `${MARKETPLACE_PERF_DIAGNOSTICS:-1}` в `x-php-env`). Читается при старте процесса — смена требует пересоздания PHP-контейнеров.
+- **`App\Shared\Infrastructure\Performance\PerformanceRecorder`** — область замера на сообщение воркера (`MessengerPerformanceSubscriber`) или запуск `app:marketplace:*` (`ConsolePerformanceSubscriber`); этапы `PerformanceStage` копятся в памяти и пишутся одним событием на этап при закрытии области. API: `start()`, `add()`, `addElapsed()`, `measure()`, `setProvider()`. Вне области и с выключенным флагом — no-op. Ошибка записи не пробрасывается (одна строка в stderr через `error_log` на процесс).
+- **Точки замеров:** `PerformanceObjectStorage` (декоратор `ObjectStorageInterface`), `MarketplaceFlushPerformanceListener` (Doctrine flush: raw → `storage_write/postgres`, строки учёта и Finance → `financial_posting`), Ozon/WB API-клиенты, загрузка raw в pipeline-обработчиках, классификация строк и вызовы процессоров в `ProcessMarketplaceRawDocumentAction`, `extract*` Ozon by-day, `MarketplaceCostCategoryResolver` и `MarketplaceCostPriceResolver` (`financial_mapping`).
+- **Лог:** канал Monolog `performance` → `var/log/performance-<Y-m-d>.jsonl` (rotating_file, 14 файлов, том `site_var_log`), исключён из `main` и `console`.
+- **Отчёт:** `app:marketplace:perf-report [--from --to --format=md|json --max-mb --max-events --skip-queues]` — read-only, в allowlist `codex-console` (без `--log-dir`); период ≤ 31 дня; живой снимок Redis-потоков (`MessengerQueueSnapshotQuery`: XLEN/XPENDING/XRANGE COUNT 1/ZCARD) и `failed` (`FailedTransportQuery`).
+
+## Модуль MarketplaceAds
+
+### `AdLoadJob` — поля
+
+| Поле | Тип | Описание |
+|---|---|---|
+| `id` | `string` (UUID v7) | PK |
+| `companyId` | `string` (UUID) | Неизменяем, без setter |
+| `marketplace` | `MarketplaceType` | WB, Ozon |
+| `dateFrom` / `dateTo` | `DateTimeImmutable` | Диапазон загрузки (нормализован до 00:00, включительно) |
+| `totalDays` | `int` | Автосчёт из diff + 1 в конструкторе |
+| `loadedDays` | `int` | Атомарный счётчик фактически загруженных дней (raw SQL `UPDATE ... SET loaded_days = loaded_days + :delta`, минуя UoW) |
+| `chunksTotal` | `int` | Кол-во чанков по 62 дня, проставляется один раз в `LoadOzonAdStatisticsRangeHandler` |
+| `status` | `AdLoadJobStatus` | `pending` / `running` / `completed` / `failed` |
+| `failureReason` | `?string` | Причина FAILED |
+| `startedAt` / `finishedAt` | `?DateTimeImmutable` | — |
+| `createdAt` / `updatedAt` | `DateTimeImmutable` | — |
+
+**Финализация job'а** выполняется через COUNT по `marketplace_ad_raw_documents`: per-document FAILED-статус `AdRawDocument` — источник правды. Отдельные диагностические счётчики `processed_days` / `failed_days` удалены как мёртвые.
+
+### `AdChunkProgress` — поля
+
+| Поле | Тип | Описание |
+|---|---|---|
+| `id` | `string` (UUID v7) | PK |
+| `jobId` | `string` (UUID) | Ссылка на `AdLoadJob` |
+| `dateFrom` / `dateTo` | `DateTimeImmutable` | Диапазон чанка (нормализован до 00:00) |
+| `completedAt` | `DateTimeImmutable` | Время фиксации успеха |
+
+**Уникальность:** `UniqueConstraint` по `(job_id, date_from, date_to)` — делает фиксацию чанка идемпотентной на уровне БД. При Messenger-retry `FetchOzonAdStatisticsHandler` тот же чанк упрётся в uq-нарушение и не приведёт к двойному инкременту `loadedDays`.
+
+### `OzonAdPendingReport` — поля
+
+Таблица `marketplace_ad_pending_reports`. Фиксирует каждый запрошенный у Ozon
+Performance отчёт: UUID сохраняется ДО polling'а, что делает любой сбой
+pipeline'а (timeout, рестарт worker'а, exception) видимым для диагностики и
+даёт точку отталкивания для будущей resume-логики (задача 3).
+
+| Поле | Тип | Описание |
+|---|---|---|
+| `id` | `string` (UUID v7) | PK |
+| `companyId` | `string` (UUID) | Неизменяем, без setter |
+| `ozonUuid` | `string` | UUID отчёта в Ozon Performance (`POST /api/client/statistics.UUID`). Уникален |
+| `jobId` | `?string` (UUID) | Ссылка на `AdLoadJob`, если отчёт запрошен range-пайплайном; `null` для legacy `fetchAdStatistics()` |
+| `dateFrom` / `dateTo` | `DateTimeImmutable` | Диапазон отчёта |
+| `campaignIds` | `list<string>` | campaign IDs, отправленные в `POST /statistics` (jsonb) |
+| `state` | `string` | Canonical state из {@see OzonAdPendingReportState} |
+| `pollAttempts` | `int` | Счётчик итераций polling'а (обновляется raw DBAL) |
+| `lastCheckedAt` | `?DateTimeImmutable` | Время последней итерации |
+| `firstNonPendingAt` | `?DateTimeImmutable` | Первая итерация, на которой state сошёл с `NOT_STARTED`; фиксируется один раз (COALESCE-guard в Repository) |
+| `finalizedAt` | `?DateTimeImmutable` | Выставляется один раз при `markFinalized`; guard против повторной терминализации |
+| `nextPollAt` | `?DateTimeImmutable` | Плановое время следующего polling'а. `NULL` = «опросить немедленно на ближайшем тике cron-а». Используется poll-cron'ом с partial-индексом `idx_ad_pending_report_next_poll` (`WHERE finalized_at IS NULL`). Введено в step 2/5 async-poll redesign |
+| `errorMessage` | `?string` | Диагностика для state=ERROR / ABANDONED |
+| `requestedAt` | `DateTimeImmutable` | Время создания записи |
+| `createdAt` / `updatedAt` | `DateTimeImmutable` | — |
+
+**Уникальность:** `UniqueConstraint` по `ozon_uuid`. Индексы: `company_id`, `job_id`, `state`, partial `idx_ad_pending_report_next_poll` на `next_poll_at WHERE finalized_at IS NULL`.
+
+### `AdScheduledBatch` — поля
+
+Таблица `marketplace_ad_scheduled_batches` (см. миграция Task-11.1). План
+последовательной обработки одного батча Ozon Performance (подмножество
+кампаний ≤ 10, поддиапазон дат ≤ 62 дня) cron-командами Task-11.3+.
+
+| Поле | Тип | Описание |
+|---|---|---|
+| `id` | `string` (UUID) | PK. Передаётся извне в конструктор (bulk-scheduler может генерировать серию ID заранее). |
+| `jobId` | `string` (UUID) | Ссылка на `AdLoadJob` |
+| `companyId` | `string` (UUID) | Неизменяем, без setter |
+| `marketplace` | `string` | Дефолт `'ozon'`, на Task-11.2 других значений не ожидается |
+| `campaignIds` | `list<string>` | JSONB с ID кампаний в батче |
+| `dateFrom` / `dateTo` | `DateTimeImmutable` | Диапазон батча (нормализован до 00:00, включительно) |
+| `batchIndex` | `int` | Порядковый номер батча в рамках job'а; входит в UNIQUE `(job_id, batch_index)` |
+| `state` | `AdScheduledBatchState` | `PLANNED` / `IN_FLIGHT` / `OK` / `FAILED` / `ABANDONED` |
+| `scheduledAt` | `DateTimeImmutable` | Когда батч готов к обработке (scheduler picks oldest) |
+| `startedAt` / `finishedAt` | `?DateTimeImmutable` | Устанавливаются cron-командами при переходе `PLANNED → IN_FLIGHT → terminal` |
+| `ozonUuid` | `?string` | UUID отчёта от POST `/api/client/statistics` |
+| `storagePath` / `fileHash` / `fileSize` | `?string` / `?string` / `?int` | Итоговый CSV/ZIP на диске (аналогично `AdRawDocument.storagePath`) |
+| `retryCount` | `int` | Счётчик попыток, по умолчанию 0 |
+| `lastError` | `?string` | Диагностика последней неуспешной попытки |
+| `createdAt` / `updatedAt` | `DateTimeImmutable` | — |
+
+**Индексы:** partial `idx_asb_scheduler (scheduled_at) WHERE state='PLANNED'`, partial `idx_asb_poller (id) WHERE state='IN_FLIGHT'`, `idx_asb_job (job_id, state)`, UNIQUE `idx_asb_job_batch (job_id, batch_index)` — последний обеспечивает идемпотентность планирования.
+
+**Repository (`AdScheduledBatchRepository`):**
+- `findNextPlanned(): ?AdScheduledBatch` — native SQL `FOR UPDATE SKIP LOCKED`, порядок `scheduled_at ASC, batch_index ASC`, предикат `scheduled_at <= NOW()` (retry/backoff через `setScheduledAt()` в будущее не выбирается)
+- `findAllInFlight(): list<AdScheduledBatch>` — порядок `started_at ASC`
+- `findByJobId(string $jobId, string $companyId): list<AdScheduledBatch>` — IDOR-guard по `companyId`
+- `findDownloadableByJobId(string $jobId, string $companyId): list<AdScheduledBatch>` — `storage_path IS NOT NULL` + IDOR-guard (вызывается из UI Task-11.8)
+- `countStatesForJob(string $jobId, string $companyId): array<string,int>` — raw DBAL `GROUP BY state` + IDOR-guard
+- `save(AdScheduledBatch $batch): void` — persist без flush (консистентно с `AdLoadJobRepository::save()`), вызывающий сам flush'ит в конце транзакции
+
+Dead code на Task-11.2: Repository ещё никем не вызывается, будет использован в Task-11.3+ (planner / poster / poller / finalizer).
+
+### `MarketplaceAdsFacade` (`src/MarketplaceAds/Facade/MarketplaceAdsFacade.php`)
+
+```php
+// Рекламные затраты, распределённые на листинг за одну дату.
+// Каждый элемент = одна кампания, атрибутированная листингу по доле продаж.
+// @return AdCostForListingDTO[]
+getAdCostsForListingAndDate(
+    string $companyId,
+    string $listingId,
+    \DateTimeImmutable $date,
+): array
+
+// Суммарные рекламные затраты компании за период.
+// $marketplace = MarketplaceType::value ('wildberries', 'ozon') или null (все).
+// $kind = Marketplace\Enum\AdSpendKind: CLICKS — всё, кроме служебной кампании оплаты за заказ
+// Ozon (`search-promo`, OzonSearchPromoCampaign), PAY_PER_ORDER — только она, null — всё.
+// Возвращает decimal-строку, например "4567.89"; "0" если данных нет.
+getTotalAdCostForPeriod(
+    string $companyId,
+    \DateTimeImmutable $dateFrom,
+    \DateTimeImmutable $dateTo,
+    ?string $marketplace = null,
+    ?AdSpendKind $kind = null,
+): string
+
+// РР с разрезом по листингам за период.
+// Для построения строк отчётов с колонкой РР по листингу.
+// Возвращает только attributed listingId (те, что есть в marketplace_ad_document_lines).
+// Включает «висячие» listing_id без живого листинга — для согласованности с totals.
+// Для totals (полная сумма за период) использовать getTotalAdCostForPeriod().
+// $kind — как у getTotalAdCostForPeriod().
+// @return array<string, string>  listingId => decimal-string adSpend
+getAdSpendByListingForPeriod(
+    string $companyId,
+    \DateTimeImmutable $from,
+    \DateTimeImmutable $to,
+    ?string $marketplace = null,
+    ?AdSpendKind $kind = null,
+): array
+
+// Оплата за заказ Ozon с привязкой к действующим листингам компании, с опциональным фильтром.
+// estimated входит в linked и содержит расходы, распределённые по продажам.
+// @return array{linked: float, estimated: float}
+getOzonPayPerOrderAttribution(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?array $listingIds = null): array
+```
+
+### Repository — ключевые методы MarketplaceAds
 
 > Контракты репозиториев, используемых handler'ами Ozon Ads pipeline.
 > Все методы — IDOR-safe: `company_id` в WHERE там, где применимо.
 
-### `AdLoadJobRepository` (`src/MarketplaceAds/Repository/AdLoadJobRepository.php`)
+#### `AdLoadJobRepository` (`src/MarketplaceAds/Repository/AdLoadJobRepository.php`)
+
 ```php
 // Загрузка с IDOR-проверкой по companyId
 findByIdAndCompany(string $id, string $companyId): ?AdLoadJob
@@ -4150,7 +4934,8 @@ markCompleted(string $jobId, string $companyId): int
 markFailed(string $jobId, string $companyId, string $reason): int
 ```
 
-### `AdChunkProgressRepository` (`src/MarketplaceAds/Repository/AdChunkProgressRepository.php`)
+#### `AdChunkProgressRepository` (`src/MarketplaceAds/Repository/AdChunkProgressRepository.php`)
+
 ```php
 // Идемпотентная фиксация успеха чанка. true — фиксация прошла;
 // false — чанк уже был помечен (Messenger retry) → caller должен пропустить
@@ -4168,7 +4953,8 @@ markChunkCompleted(
 countCompletedChunks(string $jobId, string $companyId): int
 ```
 
-### `AdRawDocumentRepository` (`src/MarketplaceAds/Repository/AdRawDocumentRepository.php`)
+#### `AdRawDocumentRepository` (`src/MarketplaceAds/Repository/AdRawDocumentRepository.php`)
+
 ```php
 // Загрузка с IDOR-проверкой
 findByIdAndCompany(string $id, string $companyId): ?AdRawDocument
@@ -4206,7 +4992,8 @@ findByCompanyMarketplaceAndDateRange(
 ): array
 ```
 
-### `OzonAdPendingReportRepository` (`src/MarketplaceAds/Repository/OzonAdPendingReportRepository.php`)
+#### `OzonAdPendingReportRepository` (`src/MarketplaceAds/Repository/OzonAdPendingReportRepository.php`)
+
 ```php
 // Сохраняет запись о запрошенном отчёте (state = REQUESTED) + flush.
 // flush() намеренно внутри — caller (OzonAdClient::requestStatistics()) не должен
@@ -4312,7 +5099,8 @@ updateStateWithSchedule(
 ): int
 ```
 
-### `OzonAdClient::requestStatisticsOnly` (`src/MarketplaceAds/Infrastructure/Api/Ozon/OzonAdClient.php`)
+#### `OzonAdClient::requestStatisticsOnly` (`src/MarketplaceAds/Infrastructure/Api/Ozon/OzonAdClient.php`)
+
 ```php
 // Async-poll flow (step 5): только POST /statistics, без polling'а и без download'а.
 // Выполняет resolveCredentials → token → listSkuCampaigns → filterCampaignsForDateRange →
@@ -4335,7 +5123,8 @@ requestStatisticsOnly(
 ): array
 ```
 
-### `OzonAdClient::pollOneReport` (`src/MarketplaceAds/Infrastructure/Api/Ozon/OzonAdClient.php`)
+#### `OzonAdClient::pollOneReport` (`src/MarketplaceAds/Infrastructure/Api/Ozon/OzonAdClient.php`)
+
 ```php
 // Один GET /api/client/statistics/{uuid} — надёжный per-UUID poll. Возвращает
 // uppercase state и сырой ответ (для диагностики / логирования). Ретраев нет —
@@ -4349,7 +5138,8 @@ requestStatisticsOnly(
 pollOneReport(string $companyId, string $uuid): array
 ```
 
-### `OzonAdClient::listReportsForCompany` (`src/MarketplaceAds/Infrastructure/Api/Ozon/OzonAdClient.php`) — @deprecated v1.17
+#### `OzonAdClient::listReportsForCompany` (`src/MarketplaceAds/Infrastructure/Api/Ozon/OzonAdClient.php`) — @deprecated v1.17
+
 ```php
 // @deprecated Since v1.17: /statistics/list ненадёжен (инцидент 23.04.2026).
 //             Используйте pollOneReport($companyId, $uuid).
@@ -4362,7 +5152,7 @@ pollOneReport(string $companyId, string $uuid): array
 listReportsForCompany(string $companyId): array
 ```
 
-### `OzonAdReportPoller` (`src/MarketplaceAds/Application/Service/OzonAdReportPoller.php`)
+#### `OzonAdReportPoller` (`src/MarketplaceAds/Application/Service/OzonAdReportPoller.php`)
 
 Per-company state machine для per-UUID polling'а (v1.17). `__invoke(companyId): PollResult`.
 
@@ -4385,7 +5175,7 @@ Per-company state machine для per-UUID polling'а (v1.17). `__invoke(companyI
 Backoff: `30 / 60 / 120 / 300 / 600 сек` по `poll_attempts` (1-based), clamp на 600.
 MAX_AGE_BEFORE_ABANDON_SECONDS = 10 800 (3 часа, v1.15).
 
-### `OzonPollReportsCommand` (`app:marketplace-ads:ozon-poll-reports`)
+#### `OzonPollReportsCommand` (`app:marketplace-ads:ozon-poll-reports`)
 
 ```
 app:marketplace-ads:ozon-poll-reports [--company-id=UUID] [--dry-run]
@@ -4404,7 +5194,8 @@ app:marketplace-ads:ozon-poll-reports [--company-id=UUID] [--dry-run]
 (ограничено backpressure v1.13 сверху 3). Итого ≤ 3×companies HTTP-calls за тик.
 Median time REQUEST → OK detection ~60-180s.
 
-### `OzonAdClient::downloadAndConvertReport` (`src/MarketplaceAds/Infrastructure/Api/Ozon/OzonAdClient.php`)
+#### `OzonAdClient::downloadAndConvertReport` (`src/MarketplaceAds/Infrastructure/Api/Ozon/OzonAdClient.php`)
+
 ```php
 // Скачивает готовый (state=OK/READY) Ozon-отчёт по UUID и конвертирует CSV
 // в структуру date => ['campaigns' => [...]] (совместимо с shape'ом
@@ -4425,13 +5216,13 @@ downloadAndConvertReport(
 ): array
 ```
 
-### `DownloadOzonAdReportMessage` (`src/MarketplaceAds/Message/DownloadOzonAdReportMessage.php`)
+#### `DownloadOzonAdReportMessage` (`src/MarketplaceAds/Message/DownloadOzonAdReportMessage.php`)
 
 Scalar-only Messenger-сообщение: `(companyId, pendingReportId)`. Диспатчится
 `OzonAdReportPoller` при переходе pending-отчёта в state=OK/READY.
 Routing: `async_pipeline` (retry 3× 5s/10s/20s).
 
-### `DownloadOzonAdReportHandler` (`src/MarketplaceAds/MessageHandler/DownloadOzonAdReportHandler.php`)
+#### `DownloadOzonAdReportHandler` (`src/MarketplaceAds/MessageHandler/DownloadOzonAdReportHandler.php`)
 
 Async-обработчик `DownloadOzonAdReportMessage`. Завершает ингест готового
 отчёта:
@@ -4480,7 +5271,7 @@ OzonAdReportPoller (state=OK)
             └─ [if zero docs AND pending.jobId !== null] AdLoadJobFinalizer::tryFinalize
 ```
 
-### Async-poll pipeline (step 5 redesign, 22.04.2026)
+#### Async-poll pipeline (step 5 redesign, 22.04.2026)
 
 ```
 Cron OzonAdDailySyncCommand (04:30 daily) → DispatchOzonAdLoadAction
@@ -4567,7 +5358,7 @@ on state=OK:
 `OzonAdClient::requestStatisticsOnly()` остаются в коде как dead-but-preserved
 до отдельного cleanup-PR в ~2 недели после стабилизации step 5 / rate-limit fix.
 
-### `AdRawDocument.raw_payload` — поддерживаемые формы
+#### `AdRawDocument.raw_payload` — поддерживаемые формы
 
 `OzonAdRawDataParser` принимает две формы и возвращает одинаковый список `AdRawEntry`:
 
@@ -4608,7 +5399,7 @@ on state=OK:
 `AdRawDocument` остаётся в `DRAFT` до исправления маппинга. Намеренный
 `__unallocated__` считается успешно обработанным и не требует листинга.
 
-### Ozon: оплата за заказ по SKU
+#### Ozon: оплата за заказ по SKU
 
 `app:marketplace-ads:ozon-search-promo:sync [--company-id=] [--from= --to=]` (cron 08:30, lock) —
 после загрузки Ingestion (07:25) переносит отчёты Ozon Performance по заказам продвижения в поиске в
@@ -4639,7 +5430,7 @@ IngestionFacade::getOzonSearchPromoOrders()
 `ozon_performance_search_promo_statistics`; кампании ALL_SKU_PROMO отбираются из списка без фильтра
 `advObjectType` — на фильтр Ozon отвечает 500.
 
-### Wildberries daily ad spend orchestration
+#### Wildberries daily ad spend orchestration
 
 `app:marketplace-ads:wb-daily-spend` is a locked, cron-driven command. By
 default it loads yesterday in `Europe/Moscow`; `--date=Y-m-d` supports an
@@ -4682,14 +5473,12 @@ also separates intentional `__unallocated__` expense from real `nmId`
 documents without a line. A mismatch resets the raw document to `DRAFT` and
 fails that connection; all comparisons use `Money` in RUB minor units.
 
----
-
-## Query — MarketplaceAds
+### Query — MarketplaceAds
 
 > Read-model агрегаты на DBAL (минуя ORM hydration). Используются напрямую из
 > Controllers и не через Facade — это внутренний read-слой модуля.
 
-### `WbAdSpendReconciliationQuery` (`src/MarketplaceAds/Infrastructure/Query/WbAdSpendReconciliationQuery.php`)
+#### `WbAdSpendReconciliationQuery` (`src/MarketplaceAds/Infrastructure/Query/WbAdSpendReconciliationQuery.php`)
 
 ```php
 // Tenant-scoped persisted reconciliation for one WB raw document.
@@ -4710,7 +5499,8 @@ documents-without-lines total = __unallocated__ total + unmapped-nmId total
 An `__unallocated__` document with any `AdDocumentLine` fails reconciliation
 by design. The normal projection never creates such a line.
 
-### `AdEfficiencyQuery` (`src/MarketplaceAds/Infrastructure/Query/AdEfficiencyQuery.php`)
+#### `AdEfficiencyQuery` (`src/MarketplaceAds/Infrastructure/Query/AdEfficiencyQuery.php`)
+
 ```php
 // Страница отчёта «Эффективность рекламы»: SKU × выручка × рекламные затраты × ДРР %.
 // Читает marketplace_sales + marketplace_ad_document_lines/marketplace_ad_documents +
@@ -4743,7 +5533,8 @@ getPage(
   `MarketplaceAdsFacade::getTotalAdCostForPeriod()`). Сами «висячие» listing_id в `items` не
   появляются — для них нет видимой строки.
 
-### `AdSpendByListingQuery` (`src/MarketplaceAds/Infrastructure/Query/AdSpendByListingQuery.php`)
+#### `AdSpendByListingQuery` (`src/MarketplaceAds/Infrastructure/Query/AdSpendByListingQuery.php`)
+
 ```php
 // РР с разрезом по листингам за период. Используется через MarketplaceAdsFacade
 // (getAdSpendByListingForPeriod) для построения строк отчётов другими модулями.
@@ -4760,456 +5551,143 @@ getByListingForPeriod(
 ): array
 ```
 
----
+### `src/MarketplaceAds/Enum/AdRawDocumentStatus.php`
 
-## Query — Marketplace
-
-> Read-model на DBAL для страницы продаж и JSON-экспорта. Возвращает `QueryBuilder`
-> вместо массива — индексная страница оборачивает его в Pagerfanta-адаптер,
-> экспорт делает `executeQuery()->fetchAllAssociative()` напрямую.
-
-### `SalesListQuery` (`src/Marketplace/Infrastructure/Query/SalesListQuery.php`)
 ```php
-// Читает marketplace_sales + marketplace_listings (INNER JOIN по listing_id).
-// SELECT покрывает 10 колонок, ORDER BY sale_date DESC.
-// Все фильтры применяются через DBAL parameter binding:
-//   - companyId    — обязательный (IDOR);
-//   - marketplace  — опциональный (значение enum MarketplaceType);
-//   - from / to    — опциональный диапазон sale_date, границы ВКЛЮЧИТЕЛЬНЫЕ
-//                    (`>=` и `<=`), формат Y-m-d (sale_date в БД — тип DATE).
-buildQueryBuilder(
-    string $companyId,
-    ?string $marketplace,
-    ?\DateTimeImmutable $from = null,
-    ?\DateTimeImmutable $to = null,
-): \Doctrine\DBAL\Query\QueryBuilder
-```
-
-## Query — Inventory
-
-### `InventoryStockReportQuery`
-
-- DBAL read-model для `GET /inventory/stocks`;
-- обязательный IDOR-фильтр `company_id = :companyId`;
-- ровно три фильтра: `source` (через `MarketplaceType`), `scheme` (`FulfillmentScheme`) и `snapshotDate`;
-- схема вычисляется из `fulfillment_type` одним SQL-выражением:
-  `CASE WHEN LOWER(TRIM(COALESCE(fulfillment_type, ''))) IN ('fbs', 'rfbs') THEN 'fbs' ELSE 'fbo' END`
-  (`FulfillmentScheme::FBS_TYPES`); строка без типа — FBO. Каждая строка снимка попадает ровно в одну схему,
-  поэтому сумма «Доступно расчётно» по FBO и FBS равна прежнему общему значению;
-- `findEffectiveSnapshotDate(companyId, source, scheme, date): ?\DateTimeImmutable` —
-  последний `snapshot_date <= :date` (`ORDER BY … DESC LIMIT 1` по индексу) **внутри схемы**, то есть семантика «остатки **на** дату»:
-  в день без синхронизации (или без строк выбранной схемы) берётся ближайший предыдущий снимок.
-  `null` — снимков на эту дату и раньше нет;
-- `getPage(companyId, page, perPage, source, scheme, snapshotDate, breakdownColumns = [])` — выборка одного дня
-  (`snapshot_date = :snapshotDate`); на день по источнику существует ровно один срез
-  за счёт уникального ключа `uniq_inventory_stock_snapshot_day_item` и `upsertDaySnapshot()`;
-- строка результата — **один `source_sku`** (`GROUP BY s.source_sku`): записи снимка по всем
-  складам, типам и статусам суммируются, **кроме `in_supply`**. `quantity`, `reserved_quantity` и
-  `available_for_sale = SUM(quantity - reserved_quantity)` — агрегаты без поставок, `in_supply` —
-  отдельная сумма поставок Ozon в пути; `snapshot_at`, `source_offer_id`, `mapping_status` — `MAX()`
-  внутри группы. `getTotals()` — то же, итог `StockReportTotals::$inSupply`; разбивка
-  `getBreakdownColumns()` строки `in_supply` не учитывает. Колонка «В поставке» в отчёте — только при
-  `inSupply > 0`;
-- pagination через Pagerfanta; count-модификатор считает
-  `COUNT(DISTINCT COALESCE(s.source_sku, ''))`, то есть страницы считаются по SKU,
-  а не по записям снимка;
-- `getBreakdownColumns(companyId, source, scheme, snapshotDate): array<string, array{value, label}>` —
-  колонки разбивки «Доступно расчётно» по типам склада, ключ = алиас колонки в строке
-  (`bd_<value>`). Набор строится по данным дня внутри схемы: у Ozon разбивка по `fulfillment_type`
-  (в FBS — `FBS` / `RFBS`), у Wildberries разбивка идёт по `StockStatus` в порядке объявления enum;
-- `getTotals(companyId, source, scheme, snapshotDate): StockReportTotals` — `SUM` тех же строк, что
-  попадают в `getPage()` (без группировки по SKU): `quantity`, `reservedQuantity`, `availableForSale`
-  numeric-строками. Шаблон показывает его как «Итого по фильтру» над таблицей; «Итого на странице»
-  считается в Twig по строкам текущей страницы. Количества в UI — целые (`vf_number`, 0 знаков).
-  Один тип внутри схемы — пустой массив: колонка дублировала бы «Доступно расчётно».
-  Результат передаётся в `getPage()`, которая добавляет `SUM(...) FILTER (WHERE ...)` на каждую колонку;
-- `getQuantitiesBySku(companyId, source, scheme, snapshotDate)` — `source_sku`, `MAX(listing_id)` и остаток
-  без `in_supply` по каждому SKU всего фильтра (группировка как у `getPage()`); источник для оценки;
-- `SELECT *` не используется; join с `inventory_locations` не нужен — склад в отчёте
-  не выводится.
-
-### `StockReportValuator` (`src/Inventory/Application/StockReportValuator.php`)
-
-- `value(companyId, source, scheme, snapshotDate): StockReportValuation` — колонки «Себест., ₽» и «Сумма, ₽»
-  отчёта `/inventory/stocks`: себестоимость листинга на дату снимка через
-  `MarketplaceFacade::getCostPricesForListingsOnDate()`, сумма = остаток (с резервом, без `in_supply`) ×
-  себестоимость, округление до копейки по строке, итог — сумма округлённых строк;
-- `StockReportValuation` — ключ `source_sku` (`''` без SKU), `costPrice()`, `value()`, `sumFor(skus)` для
-  «Итого на странице», `totalValue` и `skusWithoutCost` (SKU с остатком без себестоимости) — для «Итого по фильтру»;
-- только чтение, транзакций нет.
-
-**Потребители:**
-- `MarketplaceSalesController` (`GET /marketplace/sales`, route `marketplace_sales_index`) —
-  оборачивает `QueryBuilder` в `Pagerfanta\Doctrine\DBAL\QueryAdapter`, per_page=50.
-  Query-параметры: `marketplace`, `date_from`, `date_to`, `page`. Невалидные/массивные
-  значения (`?marketplace[]=foo`, `?date_from=2026-04-31`) читаются через
-  `query->all()` + локальные guard-helper'ы и трактуются как «фильтр не задан» —
-  graceful-fallback вместо 400/500. Pagerfanta-навигация сохраняет активные
-  фильтры через `routeParams` в include `partials/_pagerfanta.html.twig`.
-- `SalesJsonExportController` (`GET /marketplace/sales/export.json`, route
-  `marketplace_sales_export_json`) — `executeQuery()->fetchAllAssociative()` →
-  `JsonResponse` с `Content-Disposition: attachment; filename="marketplace-sales-<Ymd-His>.json"`
-  и encoding `JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES`.
-  Payload: `{exported_at: ATOM, filters: {marketplace, date_from, date_to}, count, sales[]}`.
-  Те же три фильтра, та же graceful-fallback-семантика. Endpoint **не** входит в
-  публичный OpenAPI — потребляется из Twig обычным `<a href>`, `schema.d.ts` не
-  затронут.
-
----
-
-## Telegram: фасад для других модулей
-
-`App\Telegram\Facade\TelegramFacadeInterface` (реализация `TelegramFacade`):
-
-- `sendDocumentToCompany(companyId, path, fileName, caption): array{sent, failed}` — файл (multipart
-  `sendDocument`, подпись ≤ 1024 символов) каждому пользователю с активной привязкой
-  `client_bindings` к компании у активного бота. Нет бота или привязок — `0/0`. HTTP вызывается вне
-  транзакций, данных не пишет; сбой одного получателя — `warning` и `failed`, остальным отправляется.
-  Потребитель — недельный отчёт `MarketplaceEconomics`.
-
-## Telegram → Cash: контракт интеграции
-
-### Сообщение бота → ДДС
-
-ИИ в боте нет: текст операции разбирает `CreateTelegramCashTransactionAction`
-регулярками (сумма — первое число, направление — знак или слово) и сразу пишет
-в ДДС выбранной кассы (цепочка ниже). Кнопки `pi:` старых карточек отвечают
-«разбор отключён» и ничего не меняют; правка сообщения (`edited_message`)
-игнорируется. Право записи и выбор кассы — `TelegramBindingAction`.
-
-### Черновики Cash (MCP)
-
-`cash_payment_intake_draft` хранит черновики платежей MCP: создание —
-`CashFacade::createMcpCashDraft`, чтение/подтверждение/отмена —
-`PaymentIntakeAction` (`listMcpDrafts`, `getMcpDraft`, `confirmMcp`, `cancelMcp`);
-другие источники черновиков недоступны. Подтверждение в одной транзакции пишет
-ДДС (`import_source=mcp`, `external_id = draftId/itemId`) и ставит
-`cash_event_pending`; `CashTransactionsChanged` отправляется после commit. Если
-отправка упала, cron `app:cash:recover-payment-intake` переотправляет событие
-по всем компаниям (порции по 100, платежи не меняет); сбой компании — ERROR,
-остальные идут дальше, exit 1.
-
-### Legacy: одна операция из сообщения
-
-Telegram создаёт ДДС-транзакции только через цепочку:
-
-`TelegramWebhookController` → `CreateTelegramCashTransactionAction` → `CashFacade::createTransaction()`.
-
-**Telegram externalId:**
-- `telegram:{sha256(botId|chatId|messageId)}`
-- Технически: `externalId = 'telegram:' . hash('sha256', botId . '|' . chatId . '|' . messageId)`
-
-**Telegram rawData:**
-- `source = telegram`
-- `update_id`
-- `message_id`
-- `chat_id`
-- `from_id`
-- `message_date`
-- `text`
-- `bot_id_fallback`
-
-Если `chatId`/`messageId` отсутствуют:
-- `CashTransaction` не создаётся;
-- webhook отвечает `ok`;
-- пишется warning.
-
-**Webhook URL (конфигурация):**
-- Публичный URL вебхука задаётся через `.env` → `TELEGRAM_WEBHOOK_URL` (параметр `telegram.webhook_url`, bind `string $telegramWebhookUrl`).
-- Используется в `TelegramBotController::webhookSet()` (вызов `setWebhook`) и проверке статуса.
-- Прод-дефолт — шлюз `gateway/` (сайт `tg.vashfindir.ru`): `https://tg.vashfindir.ru/telegram/webhook`. Хардкод URL запрещён.
-- В проде значение передаётся через `docker-compose.prod.yml` (якорь `x-php-env`), а не через репозиторный `.env`.
-
-**Webhook secret_token (аутентификация):**
-- `TELEGRAM_WEBHOOK_SECRET` (параметр `telegram.webhook_secret`, bind `string $telegramWebhookSecret`).
-- При `setWebhook` передаётся как `secret_token`; Telegram шлёт его в заголовке `X-Telegram-Bot-Api-Secret-Token`.
-- `TelegramWebhookController` сверяет заголовок (`hash_equals`); несовпадение → HTTP 403, апдейт не обрабатывается.
-- Пустой секрет = проверка выключена (для совместимости при rollout). В проде задать случайным значением и переустановить вебхук.
-
-**Telegram Bot API base URL (исходящие вызовы):**
-- `TELEGRAM_API_BASE_URL` (параметр `telegram.api_base_url`, bind `string $telegramApiBaseUrl`), без завершающего слэша.
-- Используется во ВСЕХ исходящих вызовах: `sendMessage`/`editMessageText`/`getFile`/скачивание файла (`TelegramWebhookController`) и `setWebhook`/`getWebhookInfo` (`TelegramBotController`).
-- Дефолт `https://api.telegram.org`. В проде app-сервер не имеет прямого доступа к Telegram → значение `https://tg.vashfindir.ru/bot-api` (reverse-proxy на шлюзе `gateway/`, `location /bot-api/`, доступ по IP app-сервера).
-- Схема: вход — `tg.vashfindir.ru/telegram/webhook` → app; выход — app → `tg.vashfindir.ru/bot-api/` → `api.telegram.org`.
-- Шлюз — проект `gateway/` (`gateway/README.md`): системный nginx на хосте `109.73.204.179` (там же `mybots.vashfindir.ru`, его не трогать), сайт `gateway/nginx/sites/tg.vashfindir.ru.conf` (на хосте `sites-available/tg-gateway`), общие сниппеты `app-only.conf` (IP app — `conf.d/gateway-app.conf`, `geo` + `return 403`) и `upstream-tls.conf`, JSON access log `gateway_json`; сайт `ai.vashfindir.ru` — прокси к OpenAI/DeepSeek/Kimi для ai-service (только IP app + токен шлюза `AI_GATEWAY_TOKEN`, ключи провайдеров только на шлюзе в `/etc/nginx/gateway-secrets.conf`, `docs/tasks/ai/gateway/g1.md`); сертификат certbot (`certbot certonly --nginx`). Деплой — `.github/workflows/deploy-gateway.yml`: на PR `nginx -t` в контейнере, на master установка всего набора с бэкапом, `nginx -t`, reload и проверками, при провале — откат набора целиком; секреты `TG_SSH_PRIVATE_KEY`, `TG_SERVER_HOST`, `TG_SERVER_USER`. `/bot-api/` — только IP app, без access log (токен бота в URL).
-
-**Политика обработки ошибок вебхука:**
-- `TelegramWebhookController` ВСЕГДА отвечает HTTP 200 (иначе Telegram ретраит апдейт).
-- Ошибки не глушатся: непойманные исключения и сбои создания ДДС логируются через `LoggerInterface::error` (→ Sentry).
-- Доменные ошибки создания операции (`\DomainException`, напр. закрытый период; `CurrencyMismatchException`) показываются пользователю текстом в чат; прочие сбои → сообщение «Не удалось сохранить операцию, попробуйте позже».
-- Нулевая сумма (`0.00`) операцией не считается — пользователю возвращается подсказка формата.
-- **Ни одна ветка не завершается молча.** Дубль по `external_id` и неполная идентичность
-  сообщения тоже отвечают пользователю в чат: 200 без ответа неотличим снаружи от
-  мёртвого бота, и именно так выглядел инцидент 13.09.2026.
-- Логи вебхука идут в **отдельный канал Monolog `telegram`** (не в общий `app`). На проде
-  у канала свой stream-handler уровня `info`, потому что `main` — `fingers_crossed` с
-  `action_level: error`, и INFO из него до stderr не доходит. `ERROR` канала по-прежнему
-  попадает в Sentry/GlitchTip: sentry-хендлер не ограничен списком каналов
-  (инвариант `SentryChannelCoverageTest`).
-- Уровни сбоев Bot API: `403`/`429` — `WARNING` (проходят сами: бот заблокирован, flood
-  control); всё остальное, включая `400`, `401`, `5xx`, ответ без `ok:true` и ответ не от
-  Telegram (шлюз `gateway/`, прокси) — `ERROR`, потому что ответа не получит уже никто.
-- В логи канала не попадают: текст сообщения пользователя (суммы, контрагенты, назначения
-  платежей), токен привязки из `/start` и токен бота — он лежит в URL Bot API и вырезается
-  из текста исключений перед логированием.
-
-
-## Enum — актуальные значения
-
-> Используй **только** эти значения. Не придумывай новые без обновления файла.
-
-### `src/Marketplace/Enum/MarketplaceRawFormat.php`
-```php
-enum MarketplaceRawFormat: string
+enum AdRawDocumentStatus: string
 {
-    case OZON_TRANSACTION_LIST_V3 = 'ozon::v3/finance/transaction/list';        // снят Ozon 09.09.2026, документы остаются
-    case OZON_ACCRUAL_BY_DAY = 'ozon::v1/finance/accrual/by-day';               // замена v3
-    case OZON_REALIZATION_V2 = 'ozon::v2/finance/realization';
-    case OZON_MUTUAL_SETTLEMENT_V1 = '/v1/finance/mutual-settlement';
-    case WB_FINANCE_SALES_REPORTS_DETAILED = 'wildberries::finance-sales-reports-detailed';
-    case WB_REPORT_DETAIL_BY_PERIOD = 'wildberries::reportDetailByPeriod';      // легаси WB, документы до 14.05.2026
+    case DRAFT     = 'draft';
+    case PROCESSED = 'processed';
+    case FAILED    = 'failed';
 
-    public static function tryFromApiEndpoint(?string $apiEndpoint): ?self;
+    public function getLabel(): string;   // Черновик / Обработан / Ошибка
+    public function isDraft(): bool;      // true для DRAFT
+    public function isTerminal(): bool;   // true для PROCESSED, FAILED
 }
 ```
 
-Поколение API, из которого получен сырой документ. Значения равны
-`marketplace_raw_documents.api_endpoint` — колонка заполнена на всех документах,
-поэтому различение форматов не потребовало миграции. Перечислены все значения,
-реально встречающиеся на PROD.
+### `src/MarketplaceAds/Enum/AdLoadJobStatus.php`
 
-**Контракт выбора классификатора строк.** `RowClassifierInterface::supports()`
-и `RowClassifierRegistry::get()` принимают тот же `?MarketplaceRawFormat $format`
-и по той же причине: реестр возвращает первый подошедший, а строки by-day имеют
-совсем другую форму, чем операции снятого v3. `OzonReportRowClassifier` отвергает
-`OZON_ACCRUAL_BY_DAY`, `OzonAccrualByDayRowClassifier` claims только его, WB
-формат игнорирует.
-
-**Разбор by-day.** Строка by-day — начисление, а не операция: одно начисление
-`POSTING` несёт и выручку, и комиссию, и услуги. Поэтому классификатор решает
-только «продажа или возврат» (по знаку `sale_amount`), а затраты читает
-`OzonAccrualCostsRawProcessor` из документа целиком — тем же приёмом, каким это
-уже сделано для легаси-формата.
-
-Документ by-day несёт две части: `accruals` — строки конвейера, и
-`service_types` — справочник `/v1/finance/accrual/types`. Справочник хранится в
-документе, а не отдельно: документ переобрабатывается и через месяц, а
-справочник к тому времени изменится.
-
-**Контракт выбора процессора.** `MarketplaceRawProcessorRegistry::get()` и
-`MarketplaceRawProcessorInterface::supports()` принимают четвёртым аргументом
-`?MarketplaceRawFormat $format`:
-
-- `null` — «формат не передан». Так ходят вызывающие, которые о форматах не
-  знают; легаси-процессоры такой документ принимают, поведение прежнее.
-- переданный формат — процессор обязан заявить его явно. Ozon-процессоры
-  продаж, затрат и возвратов принимают только `OZON_TRANSACTION_LIST_V3`:
-  реестр возвращает ПЕРВЫЙ подошедший, и без явного различения они затеняли бы
-  процессоры by-day порядком сервисов в контейнере.
-- WB-процессоры формат игнорируют: у Wildberries два поколения отчёта уже
-  сосуществуют под одним `document_type` и обслуживаются теми же процессорами.
-
-`ProcessMarketplaceRawDocumentAction` выводит формат из `apiEndpoint` документа.
-Пустой `apiEndpoint` даёт `null` и прежнее поведение; **незнакомый непустой**
-бросает `UnrecoverableMessageHandlingException` до любой обработки — отдать
-такой документ легаси-процессору значило бы молча создать финансовые записи по
-чужой схеме.
-
-### `src/Company/Security/Module.php`
 ```php
-enum Module: string
+enum AdLoadJobStatus: string
 {
-    case FINANCE = 'finance';          // Cash, Finance, Balance, Report, Loan + Counterparty/ЦФО/ProjectDirection
-    case MARKETPLACE = 'marketplace';  // Marketplace, MarketplaceAds, MarketplaceAnalytics, Inventory, Ingestion, MoySklad
-    case DEALS = 'deals';
-    case CATALOG = 'catalog';
-    case ADMIN = 'admin';              // Company (прочее), Billing, Telegram (пользовательские интеграции)
-}
-```
-Группы `system` нет: `Admin`, `/admin/*` и debug-роуты в exempt-зоне под
-`ROLE_ADMIN`/`ROLE_SUPER_ADMIN`. Модуль, который нельзя выдать шаблоном, в enum не нужен.
+    case PENDING   = 'pending';
+    case RUNNING   = 'running';
+    case COMPLETED = 'completed';
+    case FAILED    = 'failed';
 
-### `src/Company/Enum/CounterpartyDisplayNameSource.php`
-```php
-enum CounterpartyDisplayNameSource: string
-{
-    case AUTO = 'auto';      // правила CounterpartyDisplayNameFormatter
-    case MANUAL = 'manual';  // правка пользователя, правила не трогают
+    public function isTerminal(): bool; // true для COMPLETED, FAILED
 }
 ```
 
-### `src/Company/Security/AccessLevel.php`
-```php
-enum AccessLevel: string
-{
-    case NONE = 'none';
-    case READ = 'read';
-    case WRITE = 'write';
-}
-```
-`atLeast()` реализует `write ⊃ read`. `allows($module, NONE)` не грантит никому.
+### `src/MarketplaceAds/Enum/OzonAdPendingReportState.php`
 
-### `src/Shared/Enum/AuditLogAction.php`
 ```php
-enum AuditLogAction: string
+// Canonical state для записей marketplace_ad_pending_reports.
+// Реализовано как final class с константами, а не PHP enum: исходные raw-значения
+// Ozon API (NOT_STARTED / IN_PROGRESS / OK / READY / ERROR / CANCELLED / NOT_FOUND)
+// приходят в state как есть, и clean-mapping «raw → canonical» выполняется в
+// OzonAdClient::pollReport(). Canonical набор:
+final class OzonAdPendingReportState
 {
-    case CREATE = 'CREATE';
-    case UPDATE = 'UPDATE';
-    case SOFT_DELETE = 'SOFT_DELETE';
-    case DELETE = 'DELETE';
-    case RESTORE = 'RESTORE';
-}
-```
+    public const REQUESTED   = 'REQUESTED';
+    public const NOT_STARTED = 'NOT_STARTED';
+    public const IN_PROGRESS = 'IN_PROGRESS';
+    public const OK          = 'OK';
+    public const ERROR       = 'ERROR';
+    public const ABANDONED   = 'ABANDONED';
 
-### `src/Marketplace/Enum/AdvertisingType.php`
-```php
-enum AdvertisingType: string
-{
-    case CPC = 'cpc';
-    case OTHER = 'other';
-    case EXTERNAL = 'external';
+    // Состояния, в которых запись ещё не финализирована (finalized_at IS NULL).
+    public const IN_FLIGHT_STATES = ['REQUESTED', 'NOT_STARTED', 'IN_PROGRESS'];
+
+    // Терминальные: markFinalized() принимает только эти.
+    public const TERMINAL_STATES = ['OK', 'ERROR', 'ABANDONED'];
+
+    public static function isTerminal(string $state): bool;
 }
 ```
 
-### `src/Inventory/Enum/SnapshotSessionStatus.php`
+> **Остальные Enum** (ProductStatus, TransactionType, MarketplaceType и др.) добавлять сюда по мере реализации.
+> Не угадывать значения — спрашивать или смотреть в исходниках.
+
+### Exceptions — MarketplaceAds
+
+#### `src/MarketplaceAds/Infrastructure/Api/Ozon/OzonPermanentApiException.php`
+
+Permanent-ошибка Ozon API (403, missing credentials, отсутствие scope «Продвижение»).
+Бросается из `OzonAdClient`, ловится в `FetchOzonAdStatisticsHandler` →
+`markFailed` + `UnrecoverableMessageHandlingException`. Messenger не ретраит.
+
+#### `src/MarketplaceAds/Exception/OzonStatisticsQueueFullException.php`
+
 ```php
-enum SnapshotSessionStatus: string
+final class OzonStatisticsQueueFullException extends \RuntimeException
 {
-    case Pending = 'pending';
-    case InProgress = 'in_progress';
-    case Completed = 'completed';
-    case Partial = 'partial';
-    case Failed = 'failed';
+    public function __construct(string $reportUuid, int $waitedSeconds);
+    public function getReportUuid(): string;
+    public function getWaitedSeconds(): int;
 }
 ```
+> Ozon Performance API перегружен: отчёт застрял в `NOT_STARTED` дольше 5 минут
+> (`OzonAdClient::POLL_NOT_STARTED_MAX_SECONDS`). Отдельный тип от
+> `OzonPermanentApiException`, потому что причина временная — стоит повторить
+> загрузку вручную позже (как правило, на следующий день). `FetchOzonAdStatisticsHandler`
+> ловит, маркирует job failed с понятным пользовательским сообщением и оборачивает
+> в `UnrecoverableMessageHandlingException`, чтобы Messenger не ретраил в пределах
+> минут — ретрай имеет смысл только после нормализации очереди Ozon.
 
-### `src/Inventory/Enum/SnapshotTriggerType.php`
+## Модуль MarketplaceAnalytics
+
+### `UnitEconomyCostMapping` — поля
+
+| Поле | Тип | Описание |
+|---|---|---|
+| `id` | `string` (UUID v7) | PK |
+| `companyId` | `string` (UUID) | Неизменяем, без setter |
+| `marketplace` | `MarketplaceType` | WB, Ozon и др. |
+| `unitEconomyCostType` | `UnitEconomyCostType` | Статья юнит-экономики (11 фиксированных) |
+| `costCategoryId` | `string` (UUID) | ID категории затрат МП (из `marketplace_cost_categories`) |
+| `costCategoryName` | `string` | Название для отображения |
+| `createdAt` | `DateTimeImmutable` | — |
+| `updatedAt` | `DateTimeImmutable` | — |
+
+**Логика:** одна категория МП → одна статья (UniqueConstraint по `companyId + marketplace + costCategoryId`).
+Одна статья ← несколько категорий МП.
+Удалено: `isSystem`, `costCategoryCode`.
+
+### `MarketplaceAnalyticsFacade` (`src/MarketplaceAnalytics/Facade/MarketplaceAnalyticsFacade.php`)
+
 ```php
-enum SnapshotTriggerType: string
-{
-    case ScheduledNight = 'scheduled_night';
-    case ScheduledDay = 'scheduled_day';
-    case Manual = 'manual';
-    case Retry = 'retry';
-}
+// Юнит-экономика по листингам за период
+// @return ListingUnitEconomics[]
+getUnitEconomics(string $companyId, AnalysisPeriod $period, ?string $marketplace): array
+
+// Сводка по портфелю за период
+getPortfolioSummary(string $companyId, AnalysisPeriod $period, ?string $marketplace): PortfolioSummary
+
+// Запросить async пересчёт снапшотов за период, возвращает jobId
+requestRecalc(string $companyId, AnalysisPeriod $period): string
+
+// Синхронно пересчитать дневные снапшоты заданных листингов в пределах периода.
+// Публичная cross-module точка для каскадов после изменения себестоимости.
+// @param list<string> $listingIds
+recalculateSnapshotsForListings(string $companyId, array $listingIds, \DateTimeImmutable $dateFrom, \DateTimeImmutable $dateTo, string $marketplace): void
+
+// Создать маппинг категории затрат МП → статья юнит-экономики
+// Выбрасывает DomainException если маппинг для данной категории уже существует
+addCostMapping(string $companyId, string $marketplace, UnitEconomyCostType $unitEconomyCostType, string $costCategoryId, string $costCategoryName): UnitEconomyCostMapping
+
+// Удалить маппинг
+// Выбрасывает DomainException если маппинг не найден
+deleteCostMapping(string $companyId, string $mappingId): void
+
+// Переназначить статью юнит-экономики для маппинга (API только, UI кнопки нет)
+// Выбрасывает DomainException если маппинг не найден
+remapCostMapping(string $companyId, string $mappingId, UnitEconomyCostType $newType): UnitEconomyCostMapping
 ```
-
-### `src/Inventory/Enum/StockStatus.php`
-```php
-enum StockStatus: string
-{
-    case Available = 'available';
-    case InTransitToCustomer = 'in_transit_to_customer';
-    case InTransitFromCustomer = 'in_transit_from_customer';
-    case OnAcceptance = 'on_acceptance';
-    case Defect = 'defect';
-    case Blocked = 'blocked';
-    case InSupply = 'in_supply'; // «В поставке»: активная заявка на поставку FBO Ozon, в остаток не входит
-
-    public function label(): string; // «На складе», «В пути к клиенту», «В пути от клиента», …
-}
-```
-
-Важно: `reserved` не является значением `StockStatus`.
-
-### `src/Inventory/Enum/StockSnapshotMappingStatus.php`
-```php
-enum StockSnapshotMappingStatus: string
-{
-    case Mapped = 'mapped';
-    case Unmapped = 'unmapped';
-    case Ambiguous = 'ambiguous';
-
-    public function label(): string; // «Сопоставлен» / «Не сопоставлен» / «Неоднозначно» — подпись бейджа в отчёте
-}
-```
-
-Семантика:
-- `unmapped` — по `sourceSku` не найден `MarketplaceListing`;
-- `mapped` — найден ровно один `MarketplaceListing`;
-- `ambiguous` — найдено больше одного `MarketplaceListing`, автоматически не выбираем.
-
-### `src/Inventory/Enum/LocationType.php`
-```php
-enum LocationType: string
-{
-    case MpWarehouse = 'mp_warehouse';
-    case MpAcceptance = 'mp_acceptance';
-    case MpInTransitToCustomer = 'mp_in_transit_to_customer';
-    case MpInTransitFromCustomer = 'mp_in_transit_from_customer';
-    case SellerWarehouse = 'seller_warehouse'; // склад продавца (FBS)
-}
-```
-
-### `src/Inventory/Enum/FulfillmentScheme.php`
-```php
-enum FulfillmentScheme: string
-{
-    case Fbo = 'fbo'; // товар на складе маркетплейса
-    case Fbs = 'fbs'; // товар на складе продавца
-    public const FBS_TYPES = ['fbs', 'rfbs'];
-    public function label(): string;                                   // 'FBO' | 'FBS'
-    public static function fromFulfillmentType(?string $type): self;   // FBS_TYPES → Fbs, остальное → Fbo
-}
-```
-Переключатель отчёта `/inventory/stocks` (`?scheme=fbo|fbs`, по умолчанию `fbo`); смысл одинаков
-для всех источников, отдельных положений под Ozon / WB / rFBS нет.
-
-
-### `src/Marketplace/Enum/FinancialReportSyncStatus.php`
-```php
-enum FinancialReportSyncStatus: string
-{
-    case QUEUED = 'queued';
-    case LOADING = 'loading';
-    case RAW_LOADED = 'raw_loaded';
-    case PROCESSING = 'processing';
-    case SUCCESS = 'success';
-    case EMPTY = 'empty';
-    case FAILED = 'failed';
-    case FAILED_FINAL = 'failed_final';
-    case AUTH_FAILED = 'auth_failed';
-    case CONFLICT = 'conflict';
-}
-```
-
-### `src/Marketplace/Enum/FinancialReportSyncMode.php`
-```php
-enum FinancialReportSyncMode: string
-{
-    case INITIAL = 'initial';
-    case DAILY = 'daily';
-    case REFRESH_14D = 'refresh_14d';
-    case MISSING = 'missing';
-    case MANUAL = 'manual';
-}
-```
-
-### `src/Marketplace/Enum/OrderStatus.php`
-```php
-enum OrderStatus: string
-{
-    case ORDERED = 'ordered';
-    case DELIVERED = 'delivered';
-    case RETURNED = 'returned';
-    case CANCELLED = 'cancelled';
-}
-```
-
-### `src/Marketplace/Enum/DefaultSaleMappingPreviewStatus.php`
-```php
-enum DefaultSaleMappingPreviewStatus: string
-{
-    case WILL_CREATE = 'will_create';
-    case SKIPPED_EXISTING = 'skipped_existing';
-    case MISSING_PL_CATEGORY = 'missing_pl_category';
-    case INVALID_TARGET_CATEGORY = 'invalid_target_category';
-}
-```
-`MISSING_PL_CATEGORY` и `INVALID_TARGET_CATEGORY` блокируют применение целиком
-(`DefaultSaleMappingPreviewResult::hasBlockingIssues()`).
 
 ### `src/MarketplaceAnalytics/Enum/UnitEconomyCostType.php`
+
 ```php
 enum UnitEconomyCostType: string
 {
@@ -5231,6 +5709,7 @@ enum UnitEconomyCostType: string
 ```
 
 ### `src/MarketplaceAnalytics/Enum/DataQualityFlag.php`
+
 ```php
 enum DataQualityFlag: string
 {
@@ -5243,6 +5722,7 @@ enum DataQualityFlag: string
 ```
 
 ### `src/MarketplaceAnalytics/Enum/SnapshotRecalcScope.php`
+
 ```php
 enum SnapshotRecalcScope: string
 {
@@ -5251,36 +5731,8 @@ enum SnapshotRecalcScope: string
 }
 ```
 
-### `src/Shared/Domain/AbcClass.php`
-```php
-enum AbcClass: string
-{
-    case A = 'A'; // накопленная доля до листинга < 80%
-    case B = 'B'; // < 95%
-    case C = 'C'; // остальные; для выручки — и значение ≤ 0
-    case D = 'D'; // убыток: прибыль ≤ 0 (только ABC по прибыли)
-}
-```
-Классы обоих отчётов считает `Shared\Domain\AbcClassificationPolicy` (в копейках, равные значения — по ID).
-`UnitExtendedQuery` отдаёт `abcRevenue` (база — выручка − возвраты) и `abcProfit` по всему
-набору периода/маркетплейса/тегов — до поиска и лимита строк.
-Без фильтра по тегам `UnitExtendedQuery` отдаёт `unallocated` — затраты без листинга
-(комиссия/логистика/прочие по `resolveUnitBucket`, `profit = −totalCosts`, разбивка), и
-они входят в `totals`; под фильтром тегов и без таких затрат — `null`. Реклама в
-`totals.adSpend` — по статистике (паритет с efficiency); листинг только с рекламой —
-строка с убытком (висячий `listing_id` статистики — только в `totals`). Учётные рекламные
-категории (`AdStatisticsCostCategories::codes()`) не входят ни в строки, ни в `unallocated`.
-Карточки (`WidgetSummaryQuery`) = «Итого» в P&L-знаке, с тегами и без: группы
-`Комиссия`/`Логистика`/`Реклама`/`Прочие` по `resolveUnitBucket`, реклама — та же
-статистика, `adAccrued` — учёт рекламы справкой (`null` под тегами). Сходимость —
-`UnitExtendedUnallocatedRowTest`.
-Прибыль (строки, «Итого», свод по тегам, карточки, ABC) — после НДС: `revenueWithSpp` (продажи − возвраты по цене
-с СПП) и `vat` даёт `MarketplaceFacade::getRevenueWithSppByListing()` (`ListingRevenueWithSppDTO`; Ozon —
-`raw_data.commission.sale_price`, WB — `total_revenue` продажи и `retailAmount` возврата; округление НДС по
-листингу × дню), ставки — `VatRatesByMonth`. Операция без цены с СПП (Ozon v3) в базу не входит и считается в
-`sppMissingRows` / `vatMissingRows` — на экране и в xlsx предупреждение.
-
 ### `src/MarketplaceAnalytics/Enum/TurnoverBucket.php`
+
 ```php
 enum TurnoverBucket: string
 {
@@ -5335,1515 +5787,493 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 `StreamedResponse` `stock-turnover-<date>-<period>d.xlsx`; `Infrastructure/Export/StockTurnoverXlsxExporter::export(StockTurnoverReport, outputPath)`
 — лист «Оборачиваемость» (строки) и лист «Сводка» (та же сводка до фильтра корзины).
 
-### `src/Marketplace/Enum/PipelineStatus.php`
-```php
-enum PipelineStatus: string
-{
-    case PENDING   = 'pending';
-    case RUNNING   = 'running';
-    case COMPLETED = 'completed';
-    case FAILED    = 'failed';
+## Модуль MarketplaceEconomics
 
-    public function getLabel(): string;     // Ожидает / Выполняется / Завершён / Ошибка
-    public function isTerminal(): bool;     // true для COMPLETED, FAILED
-    public function isRunning(): bool;      // true для RUNNING
-}
-```
+### MarketplaceEconomics: витрина экономики SKU
 
-### `src/Marketplace/Enum/OzonTransactionTotalsCheckStatus.php`
-```php
-enum OzonTransactionTotalsCheckStatus: string
-{
-    case OK      = 'ok';
-    case WARNING = 'warning';
-    case FAILED  = 'failed';
-    case SKIPPED = 'skipped';
+Четвёртый модуль нового контура (`docs/tasks/marketplace-profit-pipeline/DATA.md` §4; этап 5).
 
-    public function getLabel(): string;     // Успешно / Предупреждение / Ошибка / Пропущено
-    public function isSuccessful(): bool;   // true только для OK
-    public function isBlocking(): bool;     // true только для FAILED
-}
-```
+**Устав.** Причина изменений — показатели и отчёты экономики SKU. Модуль строит витрину кабинет × день ×
+листинг × показатель из канона и считает уровни каскада. В модуле не должно быть: правил каналов
+(переводчики), исходных фактов, статей ОПиУ, обращений к провайдерам, правок легаси. Зависимости —
+только фасады `MarketplaceOperations` (канон), `Marketplace` (себестоимость на дату), `MarketplaceAds`
+(доли рекламы SKU — временно, до этапа 6), `Inventory` (остатки), `Company` (налоговый профиль —
+ставка НДС) (гейт
+`ModuleBoundaryRules::test_marketplace_economics_reads_canon_only`). Легаси-экран
+`/marketplace-analytics/unit-extended` работает параллельно и от модуля не зависит.
 
-### `src/Marketplace/Enum/PipelineStep.php`
-```php
-enum PipelineStep: string
-{
-    case SALES   = 'sales';
-    case RETURNS = 'returns';
-    case COSTS   = 'costs';
+| Таблица | Что | Ключ |
+|---|---|---|
+| `me_day_line` | строка витрины: `listing_id` (пусто — без SKU), `measure` (вид канона или `cost_price` / `ads_allocated` / `storage_share` / `overhead_share`), `level` (`revenue` / `cost_price` / `md1` / `md2` / `overhead` / `info`), `amount_minor`, `quantity`, `allocation_key` | `id`; индекс `(company_id, operation_date)` |
+| `me_weekly_report` | отметка отправки недельного отчёта: `delivery` (`email` / `telegram`), `sent_at` | `(company_id, week_start, delivery)` |
+| `me_day` | пересчитанный день: `canon_minor` (Σ канона без справочных), `unallocated_minor`, `cost_price_minor`, листингов без себестоимости, версия правил | `(company_id, channel, connection_ref, operation_date)` |
 
-    public function getLabel(): string; // Продажи / Возвраты / Затраты
-}
-```
+- Расчёт дня — `DayEconomicsCalculator` (чистая функция): себестоимость = (продано − возвращено) × цена на
+  дату (D5); реклама без SKU из канона — каждый вид по долям SKU в статистике легаси своего вида (клики —
+  `legacy_clicks_share`, оплата за заказ — `legacy_order_share`; нет статистики — без SKU); хранение без
+  SKU — по остатку на дату (`stock_share`), без остатков — по выручке, уровень СМ1; логистика до покупателя
+  без SKU (`logistics_to*`) — по отгруженным штукам (`sales_qty_share`), нет штук — по выручке; прочие прямые
+  (СМ1) без SKU — по выручке SKU за день (`revenue_share`, D3); прямые — на СМ1 с `measure` своего вида (у SKU —
+  та же статья и уровень, что в итоге кабинета); общие без SKU — по выручке на «общие». Разнесение — пара строк (доля на SKU и обратная без SKU), поэтому
+  Σ строк без `cost_price`/`info` = `canon_minor`, строки без SKU — нераспределённое.
+- R1/R2 «Не разносить» (`alloc=0`, `SkuEconomicsFilter::$allocated = false`) — запрос без строк с
+  `allocation_key` (пары разнесения дают 0): у SKU только свои затраты, затраты без SKU — в «Нераспределено»,
+  итог кабинета тот же.
+- `app:marketplace-economics:refresh` (cron `*/15` со сдвигом 5 мин после перевода; `--recent=45` ночью;
+  `--from/--to` вручную; дни с прежней `RULES_VERSION` пересчитываются сами) — точка входа и владелец транзакций: день — одна транзакция,
+  `RefreshEconomicsDayAction` → `takeDay` (блокировка дня канона, снятие отметки) → замена дня витрины
+  под `pg_advisory_xact_lock` `me:…`. Порядок блокировок — день канона раньше дня витрины.
+- Гейт `app:marketplace-economics:health-check` (cron 09:30 МСК): Σ витрины дня ≠ Σ канона или заменённый
+  день не пересчитан дольше 60 мин — `error`, exit 1.
+- Отчёт R1 «Экономика SKU» — `GET /marketplace/economics` (`SkuEconomicsController`, новый слой
+  `_layout/app.html.twig`, серверный Twig; `?format=xlsx` — та же выборка файлом; доступ
+  `MARKETPLACE_READ`): период ≤ 366 дней (иначе 422), канал (`?channel=ozon|wildberries`, фильтр виден при двух
+  каналах, метка канала у SKU и колонка «Канал» в xlsx), кабинет, теги, поиск, сортировка, «с разнесением /
+  без», Pagerfanta ≤ 200. `SkuEconomicsReportBuilder` — свод `me_day_line` за период и прошлый период той же
+  длины (`SkuEconomicsQuery`), уровни — `SkuMetrics`. Без фильтра итог = кабинет (SKU + нераспределённое);
+  с тегами, категорией или поиском — Σ строк. Нет витрины — пустое состояние со ссылкой на легаси-экран.
+- Категории и теги листингов в R1 (модуль Marketplace, при чтении через
+  `ListingCategoryFacadeInterface::categoriesForListings()` и `ListingTagFacade::tagsForListings()` — по одному
+  запросу на отчёт; витрина и запрос не меняются): колонки «Категория» и «Теги» (группа «Листинг», на экране и в
+  xlsx после «Канал»), фильтр `?category[]=<uuid>|none` (несколько; скаляр `?category=` принимается), теги
+  `?tags[]=` с `?tags_mode=all` — все выбранные, иначе любой. Группировка `?group=category|tag`
+  (`SkuEconomicsReport::$groupBy`): группа (`SkuEconomicsGroup`, `id` категории или тега) — `SkuMetrics::merge()`
+  строк, проценты из сумм; группы по выбранной сортировке, «Без категории» / «Без тегов» последней; без пагинации.
+  По категориям: название — ссылка на R1 с фильтром категории; Σ групп + «Нераспределено» = итог кабинета (без
+  фильтров); в пояснении — доля выручки строк с категорией; xlsx — первая колонка «Категория», строки по группам,
+  без групповых подытогов. По тегам: листинг входит целиком в каждую свою группу, поэтому Σ групп может быть больше
+  итога, «Итого» — каждый листинг один раз (пояснение на экране); тег — ссылка на R1 с `tags[]=<id>`, «Без тегов» без
+  ссылки; xlsx — плоский список листингов с колонкой «Теги».
+- Каскад `SkuMetrics` (как ОПиУ шаблона маркетплейса): выручка (до СПП) → выручка с СПП = выручка − СПП −
+  соинвестирование (`ads_settlement` в СПП не входит) → НДС к уплате = выручка с СПП × ставка / (100 + ставка)
+  → выручка без НДС → СМ1 / СМ2 / СМ3 от выручки без НДС; проценты и ДРР — от выручки до СПП. Ставка —
+  `VatRatesByMonth`: `CompanyTaxProfileFacadeInterface::taxProfileOn()` на первый день каждого месяца периода,
+  `VatMode::ratePercentOn()`; `SkuEconomicsQuery` считает НДС в SQL (`numeric`, без float) с округлением по
+  листингу × дню и сворачивает в ключ (листинг / шаг) — итоги R1 и R2 совпадают при любом шаге. Нет профиля или
+  «без НДС» — 0. Уровни с НДС общие для R1, R2, xlsx (с ДРР) и R3 (в письме — «СМ — за вычетом НДС»).
+- Классы ABC строк SKU считаются по выручке до СПП с учётом возвратов и по СМ3 за период, после отбора кабинета, канала, тегов и категории, до поиска и пагинации. Без разнесения доступен только класс оборота.
+- Колонки R1: обязательные — SKU, наименование, продано, выручка, СМ1, СМ2, СМ3 (с разнесением) и % итогового
+  уровня; остальные скрываются окном «Колонки» (`data-economics-columns`), скрытые хранятся в `localStorage`
+  браузера (`marketplace-economics:hidden-columns`) и применяются только к необязательным колонкам текущего
+  вида (с разнесением / без), новые колонки видны по умолчанию; xlsx — все колонки.
+- Отчёт R2 «Динамика» — `GET /marketplace/economics/dynamics` (`EconomicsDynamicsController`, вкладка рядом с
+  R1, те же фильтры + шаг день / неделя / месяц, `?format=xlsx`): `EconomicsDynamicsReportBuilder` —
+  `SkuEconomicsQuery::byStep` (`date_trunc`, неделя с понедельника), все шаги периода (пустые — нули, края
+  обрезаны периодом), график — встроенный SVG. Набор SKU при тегах или поиске берётся из R1 за тот же
+  период, поэтому итог R2 = итог R1.
+- Гейт витрины дополнительно: за 7 дней Σ |нераспределённого| > 1 % затрат компании — `error`.
+- `MarketplaceEconomicsFacadeInterface::costPrice(companyId, from, to, ?channel): EconomicsCostPrice` — себестоимость проданного за период (Σ `me_day.cost_price_minor`, ≤ 0) и число дней с проданным без цены; потребитель — проекция ОПиУ.
+- `MarketplaceEconomicsFacadeInterface::daySums(companyId, from, to): list<EconomicsDaySum>` — Σ строк
+  витрины дня (без себестоимости и справочных), нераспределённое и затраты для экрана R10. Только чтение.
+- Отчёт R3 «Неделя» — `app:marketplace-economics:weekly-report` (cron `0 9 * * 1` МСК; `--week`, `--company`,
+  `--dry-run`): за прошлую неделю R1 (`SkuEconomicsReportBuilder`, с разнесением) → сводка
+  `WeeklyEconomicsSummary` (итог против прошлой недели, топ-5 роста и падения СМ2 — SKU с меткой канала, SKU в
+  минусе, ДРР > 20 %, при двух каналах — выручка и СМ2 каждого = R1 с фильтром канала)
+  и xlsx R1 владельцу компании на почту (`NotificationRouter`, синхронно) и привязанным пользователям в
+  Telegram (`TelegramFacadeInterface::sendDocumentToCompany`). Включение — `ECONOMICS_WEEKLY_REPORT_COMPANIES`
+  (UUID через запятую, `*` — все, пусто — выключено). Журнал `me_weekly_report` (ключ
+  `(company_id, week_start, delivery)`): отметка `INSERT … ON CONFLICT DO NOTHING` до отправки, сбой или
+  0 получателей — отметка снимается; повтор прогона дошлёт только неотправленное. Транзакций нет.
 
-### `src/Marketplace/Enum/PipelineTrigger.php`
-```php
-enum PipelineTrigger: string
-{
-    case AUTO   = 'auto';
-    case MANUAL = 'manual';
+## Модуль MarketplaceFunnel
 
-    public function getLabel(): string; // Автоматически / Вручную
-}
-```
+### MarketplaceFunnel: таблица воронки продаж
 
-### `src/Marketplace/Enum/MarketplaceCostOperationType.php`
-```php
-enum MarketplaceCostOperationType: string
-{
-    case CHARGE = 'charge';   // Начисление
-    case STORNO = 'storno';   // Сторно
+Модуль задачи `docs/tasks/marketplace-funnel` (этап 5).
 
-    public function getDisplayName(): string; // Начисление / Сторно
-}
-```
-> Явная классификация операции затраты. Заменяет определение типа по знаку `amount`.
+**Устав.** Причина изменений — ступени воронки маркетплейсов (показы, переходы в карточку, корзины,
+заказы, выкупы). Модуль переводит факты `ozon.analytics.funnel`, `wb.analytics.funnel` и `wb.analytics.search` из `MarketplaceRawFacts`
+в дневную таблицу. В модуле не должно быть: денег канона, статей ОПиУ, экономики SKU, листингов,
+обращений к API маркетплейсов. Зависимости — фасады `MarketplaceRawFacts` и `Marketplace` (названия листингов) (гейт
+`ModuleBoundaryRules::test_marketplace_funnel_stays_out_of_money_and_legacy`).
 
-### `src/Marketplace/Enum/MarketplaceConnectionType.php`
-```php
-enum MarketplaceConnectionType: string
-{
-    case SELLER      = 'seller';      // Основное (Seller API: финансы, продажи, остатки)
-    case PERFORMANCE = 'performance'; // Реклама (Performance API: OAuth2 Bearer)
+| Таблица | Что | Ключ |
+|---|---|---|
+| `mfn_day` | переведённый день источника кабинета: `channel`, `source`, ревизия фактов, версия правил, `available` (false — маркетплейс не отдал день по тарифу: «нет данных»), `row_count`, `control_sum` (Σ всех ступеней строк дня) | `(company_id, channel, connection_ref, operation_date, source)` |
+| `mfn_row` | воронка товара за день: `marketplace_sku` (SKU Ozon, nmId WB), `source` (`total` — вся воронка, `search` — переходы из поиска WB; `search` — часть `total`, не слагаемое), `impressions`, `impressions_search`, `card_views`, `cart_adds`, `orders`, `revenue_minor`, `buyouts`, `cancels`, `returns`; ступень без данных — NULL | `(company_id, channel, connection_ref, operation_date, marketplace_sku, source)` |
 
-    public function getDisplayName(): string; // Основное / Реклама (Performance)
-}
-```
-> Тип подключения к маркетплейсу. У Ozon два независимых API: `api-seller.ozon.ru` (статический Client-Id + Api-Key) и `api-performance.ozon.ru` (OAuth2 client_id + client_secret). Позволяет одной компании иметь два подключения к одному маркетплейсу.
+- Ozon — `OzonFunnelTranslator`: метрики по порядку запроса сервиса (`ozon.FunnelMetrics`, 14 штук);
+  другое число метрик — день не переводится. Запись `ozon:analytics.funnel:unavailable` — день без строк,
+  `available = false`.
+- WB — `WbFunnelTranslator`: `statistic.selected`; ступень без поля — NULL; общих показов и возвратов нет (NULL), первая ступень —
+  `card_views` (`openCount`).
+- Поиск WB — `WbSearchTranslator`: источник `search`, ступени `card_views` (`openCard`), `cart_adds`
+  (`addToCart`), `orders`; остальные — NULL. Запись `wb:analytics.search:unavailable` (нет подписки «Джем») —
+  день без строк, `available = false`. Видимость и средняя позиция остаются в фактах.
+- `app:marketplace-funnel:translate` (cron `9-59/15`) — точка входа и владелец транзакций: день источника — одна
+  транзакция, замена целиком под `pg_advisory_xact_lock` дня (`FunnelStore::replaceDay`). Переводится день
+  с новой ревизией фактов или другой версией правил (`FunnelRow::RULES_VERSION`). Все кабинеты с фактами.
+- Гейт `app:marketplace-funnel:health-check` (cron 09:43 МСК): день с фактами не переведён; строки
+  `mfn_row` дня расходятся с `mfn_day` (число строк, контрольная сумма).
+- Товар хранится идентификатором маркетплейса: строка без листинга не отбрасывается, листинг находит читатель.
+- Экран R9 `/marketplace/funnel` (`FunnelController`, доступ `module.marketplace.read`, `?format=xlsx`):
+  `FunnelReportQuery` (всегда с `companyId`) суммирует ступени по товарам за период, `FunnelReportBuilder`
+  подставляет названия листингов (`Marketplace\Facade`), считает итог и сортирует. Ступень без данных —
+  «нет данных», не ноль; дни `available = false` показаны числом в пояснении.
+  Фильтр `source` (`FunnelReport::SOURCES`) выбирает источник строк и дней; виден компании, у которой
+  есть дни поиска. Источники не складываются: без фильтра — только `total`.
 
-### `src/MarketplaceAds/Enum/AdRawDocumentStatus.php`
-```php
-enum AdRawDocumentStatus: string
-{
-    case DRAFT     = 'draft';
-    case PROCESSED = 'processed';
-    case FAILED    = 'failed';
+## Модуль MarketplaceOperations
 
-    public function getLabel(): string;   // Черновик / Обработан / Ошибка
-    public function isDraft(): bool;      // true для DRAFT
-    public function isTerminal(): bool;   // true для PROCESSED, FAILED
-}
-```
+### MarketplaceOperations: канон операций маркетплейсов
 
-### `src/MarketplaceAds/Enum/AdLoadJobStatus.php`
-```php
-enum AdLoadJobStatus: string
-{
-    case PENDING   = 'pending';
-    case RUNNING   = 'running';
-    case COMPLETED = 'completed';
-    case FAILED    = 'failed';
+Второй модуль нового контура (`docs/tasks/marketplace-profit-pipeline/DATA.md` §5, §9).
 
-    public function isTerminal(): bool; // true для COMPLETED, FAILED
-}
-```
+**Устав.** Причина изменений — общая модель операций всех каналов. Модуль хранит операции, которые
+пишут переводчики каналов, и проверяет их вход. В модуле не должно быть: правил Ozon / WB, разбора
+исходных записей, статей ОПиУ и проектов, себестоимости, агрегатов и отчётов. От канала остаётся
+строка `channel` (гейт `ModuleBoundaryRules::test_marketplace_operations_knows_no_channels`); запись
+только через фасад (модуль в `MODULES_WITH_FACADE`).
 
-### `src/MarketplaceAds/Enum/OzonAdPendingReportState.php`
-```php
-// Canonical state для записей marketplace_ad_pending_reports.
-// Реализовано как final class с константами, а не PHP enum: исходные raw-значения
-// Ozon API (NOT_STARTED / IN_PROGRESS / OK / READY / ERROR / CANCELLED / NOT_FOUND)
-// приходят в state как есть, и clean-mapping «raw → canonical» выполняется в
-// OzonAdClient::pollReport(). Canonical набор:
-final class OzonAdPendingReportState
-{
-    public const REQUESTED   = 'REQUESTED';
-    public const NOT_STARTED = 'NOT_STARTED';
-    public const IN_PROGRESS = 'IN_PROGRESS';
-    public const OK          = 'OK';
-    public const ERROR       = 'ERROR';
-    public const ABANDONED   = 'ABANDONED';
+| Таблица | Что | Ключ |
+|---|---|---|
+| `mo_operation` | операция: `channel`, `connection_ref`, `operation_date`, `listing_id` (пусто — без SKU), `source_type` (код маркетплейса как есть), `kind`, `amount_minor` + `currency`, `quantity`, `source_refs` jsonb, `rules_version`, `allocation_key` | `id` UUID v7; индекс `(company_id, channel, connection_ref, operation_date)` |
+| `mo_dirty_window` | день кабинета заменён после последнего пересчёта витрины | `(company_id, channel, connection_ref, operation_date)` |
 
-    // Состояния, в которых запись ещё не финализирована (finalized_at IS NULL).
-    public const IN_FLIGHT_STATES = ['REQUESTED', 'NOT_STARTED', 'IN_PROGRESS'];
+- Вид — enum `OperationKind` с уровнем `CascadeLevel` (`revenue` / `md1` / `md2` / `overhead` /
+  `info`). Сверка с кабинетом — по `source_type`, экономика — по `kind`. Сторно — тот же вид и
+  `source_type` с обратным знаком.
+- `MarketplaceOperationsFacadeInterface::replaceDay(DayOperations): int` — замена дня кабинета
+  целиком: `pg_advisory_xact_lock` дня → `DELETE` дня → `INSERT` порциями по 500 → отметка
+  `mo_dirty_window`. **Коммитит вызывающий** (Action / Handler переводчика); без активной транзакции —
+  `\LogicException`. Блокировка одна на вызов; переводчик, который заменяет несколько дней в одной
+  транзакции, берёт их по возрастанию даты.
+- Чтение для витрины: `dirtyDays(limit, ?markedBefore)` и `days(from, to)` — списки `DayWindow`
+  (`@companyScopeExempt`, cron); `takeDay(DayWindow): list<OperationRecord>` — та же блокировка дня, что у
+  `replaceDay`, операции и снятие отметки `mo_dirty_window`. **Коммитит вызывающий** (команда витрины);
+  без транзакции — `\LogicException`; откат вызывающего возвращает отметку.
+- Проекция ОПиУ: `plSums(companyId, from, to, ?channel): list<CanonPlSum>` — Σ по (канал, кабинет, день, вид, код источника), все виды; начисления и списания ключа — отдельными строками; `companyIds()` — компании с операциями (cron). Только чтение.
+- Сверки: `daySums(channel, from, to, ?companyId): list<CanonDaySum>` — Σ канона по (компания, кабинет,
+  день) без видов уровня «справочно»; без компании — гейт переводчика (`@companyScopeExempt`), с компанией —
+  экран R10. Только чтение.
 
-    // Терминальные: markFinalized() принимает только эти.
-    public const TERMINAL_STATES = ['OK', 'ERROR', 'ABANDONED'];
+## Модуль MarketplaceOrders
 
-    public static function isTerminal(string $state): bool;
-}
-```
+### MarketplaceOrders: заказы и продажи по дню заказа
 
-> **Остальные Enum** (ProductStatus, TransactionType, MarketplaceType и др.) добавлять сюда по мере реализации.
-> Не угадывать значения — спрашивать или смотреть в исходниках.
+Модуль задачи `docs/tasks/marketplace-sales-plan` (Stage 4).
 
----
+**Устав.** Причина изменений — факт продаж по дню заказа (когорты). Источник — только факты
+`MarketplaceRawFacts`: `ozon.orders.fbo`, `ozon.orders.fbs` (отправления) и `wb.finance.sales-report.daily`
+(строка «Продажа» с днём заказа `orderDt`). В модуле не должно быть: денег канона, легаси-заказов `Ingestion`,
+привязки к листингам (делает потребитель), экрана (гейт `ModuleBoundaryRules::test_marketplace_orders_reads_raw_facts_only`).
 
-## Exceptions — MarketplaceAds
+| Таблица | Что | Ключ |
+|---|---|---|
+| `mord_line` | Ozon — строка SKU отправления (`status` `ordered` / `delivered` / `cancelled`, исходный `raw_status`), WB — продажа (`delivered`, `order_ref` = `srid`, `line_key` = ключ факта); `order_date` — день заказа по МСК, `period_date` — день фактов, `amount_minor` — до СПП за все штуки | PK `(company_id, channel, order_ref, line_key, connection_ref, source)`; замена — `(company_id, channel, connection_ref, source, period_date)` |
+| `mord_day` | день фактов, переведённый в строки: ревизия, версия правил, число строк, Σ штук, Σ копеек | PK `(company_id, channel, connection_ref, source, period_date)`; `source` — `fbo` / `fbs` / `sales` |
 
-### `src/MarketplaceAds/Infrastructure/Api/Ozon/OzonPermanentApiException.php`
-Permanent-ошибка Ozon API (403, missing credentials, отсутствие scope «Продвижение»).
-Бросается из `OzonAdClient`, ловится в `FetchOzonAdStatisticsHandler` →
-`markFailed` + `UnrecoverableMessageHandlingException`. Messenger не ретраит.
+- `app:marketplace-orders:translate` (cron `11-59/15`) — точка входа, коммитит сама: день — одна транзакция,
+  `pg_advisory_xact_lock('mord:' || dayKey)` → день с более новой ревизией не перезаписывается → удаление
+  строк дня → вставка → upsert `mord_day`. День
+  переводится при новой ревизии фактов или смене `OrderLine::RULES_VERSION`; товар без SKU, количества,
+  цены или с ценой не в рублях (Ozon `currency_code`, WB `currency`) — день не переводится. Отправление другого дня по МСК пропускается — оно
+  переводится в своём дне.
+- `app:marketplace-orders:health-check` (09:44) — непереведённые дни, расхождение контрольных сумм, строки
+  без переведённого дня, статусы
+  Ozon вне словаря (`docs/workflow/health-gates.md`).
+- `MarketplaceOrdersFacadeInterface` — только чтение, не коммитит:
+  - `cohortRows(companyId, from, to, ?channel): list<OrderCohortRow>` — «канал × день заказа × SKU × размер»:
+    продано (шт, ₽ до СПП); у Ozon ещё заказано, отменено, в пути (= заказано − продано − отменено), у WB — `null`;
+  - `coverage(companyId): list<OrdersCoverage>` — первый и последний день фактов канала, время перевода.
+  - `gaps(companyId): list<OrdersGap>` — дни заказа с неполным фактом: день источника не переведён или не
+    переводится; Ozon — сам день, WB — день отчёта и `WbSaleTranslator::SALE_LAG_DAYS` (30) дней до него.
 
-### `src/MarketplaceAds/Exception/OzonStatisticsQueueFullException.php`
-```php
-final class OzonStatisticsQueueFullException extends \RuntimeException
-{
-    public function __construct(string $reportUuid, int $waitedSeconds);
-    public function getReportUuid(): string;
-    public function getWaitedSeconds(): int;
-}
-```
-> Ozon Performance API перегружен: отчёт застрял в `NOT_STARTED` дольше 5 минут
-> (`OzonAdClient::POLL_NOT_STARTED_MAX_SECONDS`). Отдельный тип от
-> `OzonPermanentApiException`, потому что причина временная — стоит повторить
-> загрузку вручную позже (как правило, на следующий день). `FetchOzonAdStatisticsHandler`
-> ловит, маркирует job failed с понятным пользовательским сообщением и оборачивает
-> в `UnrecoverableMessageHandlingException`, чтобы Messenger не ретраил в пределах
-> минут — ретрай имеет смысл только после нормализации очереди Ozon.
+## Модуль MarketplaceOzon
 
----
+### MarketplaceOzon: переводчик Ozon
 
-## Shared-сервисы (доступны во всех модулях)
+Третий модуль нового контура (`docs/tasks/marketplace-profit-pipeline/DATA.md` §4, §9; этап 4).
 
-```php
-// Текущая компания из сессии — обязателен в каждом контроллере
-App\Shared\Service\ActiveCompanyService::getActiveCompany(): Company
+**Устав.** Причина изменений — Ozon (форма начислений, справочник типов). Модуль переводит
+начисления by-day из `MarketplaceRawFacts` в канон. В модуле не должно быть: правил WB, статей ОПиУ,
+экономики и отчётов, обращений к API Ozon, зависимости от легаси (`Ingestion`, `MarketplaceAds`,
+внутренности `Marketplace`). Зависимости — только фасады `MarketplaceRawFacts`, `MarketplaceOperations`,
+`Marketplace` (листинги) (гейт `ModuleBoundaryRules::test_marketplace_ozon_uses_only_facades`).
 
-// Структурированное логирование (каналы: import.bank1c, recalc, deprecation)
-App\Shared\Service\AppLogger
+| Таблица | Что | Ключ |
+|---|---|---|
+| `moz_source_type` | решение по коду Ozon: `kind` или `pending` (ждёт администратора), название, где встретился впервые, черновик ИИ | `source_type` |
+| `moz_day` | переведённый день: ревизия фактов, ревизия статистики рекламы (`ads_revision`, 0 — не было), версия правил, `total_minor` (Σ `total_amount`) = `canon_minor` + `quarantine_minor`, операции без листинга | `(company_id, connection_ref, operation_date)` |
+| `moz_quarantine` | компоненты с кодом без решения: сумма, число строк, до 20 ссылок на факты | `(company_id, connection_ref, operation_date, source_type)` |
 
-// Диагностические замеры этапов (Marketplace M1), no-op при выключенном флаге
-App\Shared\Infrastructure\Performance\PerformanceRecorder
+- Коды: `ozon:field:{sale_amount|bonus|coinvestment|sale_commission}` (вид задаёт переводчик:
+  `sale`/`return` по знаку, `spp`, `coinvestment`, `commission`), `ozon:service:{type_id}` (вид —
+  `moz_source_type`, для кода без записи применяется `OzonAccrualTypeSeed`). Существующий `pending`
+  ждёт подтверждения даже при добавлении вида в коде. `ozon:unexplained` — остаток, который разбор не
+  объяснил (всегда карантин). `bonus` и `coinvestment` — справочно, в итог дня не входят.
+- Формат продажи с 01.12.2026 (признак — `sale_commission` = null; `docs/tasks/ozon-byday-dec-format`):
+  `ozon:field:seller_price` (`seller_price` × qty, `sale`/`return`), `ozon:calc:spp` (= выручка −
+  `sale_amount`, `spp`), `ozon:field:coinvestment`, `ozon:field:commission`, `ozon:calc:spp_offset`
+  (`sale_amount` − выручка) и `ozon:field:bonus:payout` (доплата Ozon сверх `sale_amount`) — оба
+  `commission`, где Ozon держал зачёт СПП до 01.12. Легаси (`OzonAccrual*RawProcessor`, сверка
+  `OzonRawAccrualTotalsQuery`) берёт ту же базу через `Marketplace\Ozon\Domain\OzonByDaySaleBasis`;
+  зачёт СПП с `bonus` — строка `ozon_sale_commission` `…-spp-offset-product-N`.
+- `app:marketplace-ozon:translate` (cron `*/15`, со сдвигом 5 мин после приёма фактов; `--relink` раз
+  в сутки) — точка входа и владелец транзакций: день — одна транзакция, `TranslateOzonDayAction` →
+  `replaceDay` (блокировка дня — внутри) + карантин + `moz_day`. День переводится, если ревизия
+  фактов или рекламных отчётов того же дня выросла (`moz_day.ads_revision` — сумма ревизий обоих), сменилась `RULES_VERSION`, по коду его карантина
+  принято решение или (`--relink`) есть операции без листинга.
+- CPC кабинета (`ads_cpc` без SKU, by-day тип 41) разносится по листингам пропорционально расходу SKU
+  из фактов `ozon.ads.statistics` того же дня (`AdsStatisticsShares`, наибольший остаток, Σ дня не
+  меняется, `allocation_key = ads_statistics_share`). SKU без листинга и день без статистики — доля
+  остаётся без SKU. Дата статистики = дата начисления CPC (сверка Вумджой, 14.11).
+- Оплата за заказ (`ads_pay_per_order` без SKU, тип 54) — по расходу заказанных SKU из фактов
+  `ozon.ads.statistics.orders` того же дня (`ads_orders_report`); отчёта нет или он без расхода — оценка по
+  заказанному за день (`MarketplaceOrdersFacadeInterface::cohortRows`), нет заказов — по выручке SKU
+  (`MarketplaceOperationsFacadeInterface::ESTIMATE_ALLOCATION_KEY` = `revenue_share`, сумма
+  по кабинетам — `estimatedSums(companyId, from, to)`, колонка «По оценке» экрана R10); нет ни того, ни другого — без SKU.
+  Отчёт загружен (даже пустой) — веса только из него, недостача больше 1 ₽ остаётся без SKU.
+- Реклама из предоплаты: день с фактами `ozon.ads.expense` — пополнение (тип 33) справочно (`ads_settlement`),
+  расход — `prepaymentSpent` кампании (`ozon:ads:prepayment:{вид}` по снимку `ozon.ads.campaigns`): SKU → `ads_cpc`,
+  SEARCH_PROMO / ALL_SKU_PROMO → `ads_pay_per_order`, прочие — карантин; без отчёта расходов тип 33 — по решению. Сбой дня не останавливает остальные; один `error` на прогон.
+- Гейт `app:marketplace-ozon:health-check` (cron 09:20 МСК): код без решения в карантине дольше 24 ч;
+  день с фактами не переведён; за 45 дней Σ канона дня ≠ `moz_day.canon_minor` (сумма расхождения в
+  рублях); последний день фактов кабинета старше D−2; отчёт по заказам дня ≠ оплате за заказ канона больше 1 ₽
+  (дни до D−2 включительно: начисление приходит на D+2);
+  оценка оплаты за заказ старше D−3 — `error`, exit 1.
+- `MarketplaceOzonFacadeInterface::dayStates(companyId, from, to): list<OzonDayState>` — переведённые дни
+  (ревизия, актуальность правил, `total` / `canon` / `quarantine`) для экрана R10. Только чтение.
+- `OzonAccrualTypeDictionary` читает справочник `ozon.finance.accrual-types` через `SourceFacts`, используя
+  описание Ozon и его техническое имя как запасное название. Для известных кодов до поступления снимка
+  доступно встроенное название. В конце прогона `RequestOzonSourceTypeDraftsAction` создаёт задачу
+  `marketplace_source_type_draft` (ai-task v1.3) от `PLATFORM_COMPANY_ID` для кода с названием и без вида.
+  Код с готовым видом в `OzonAccrualTypeSeed` ожидает подтверждения без запроса ИИ.
+  При новом названии создаётся новая задача, повтор отправки использует ключ сохранённой задачи.
+  `OzonSourceTypeDraftConsumer` применяет ответ только для текущего ожидающего `task_id`, пока код не подтверждён.
+- Решение — администратор платформы на `/admin/marketplace/ozon-source-types` (`ROLE_ADMIN`, вне карты
+  модулей компании): вид из `OperationKind`, название; `ConfirmOzonSourceTypeAction` — один `UPDATE` только
+  для кода без решения. Форма показывает официальное название и отдаёт приоритет встроенному виду;
+  черновик относится только к текущему названию. Если названия ещё нет, экран показывает ожидание
+  описания Ozon. Дни карантина с подтверждённым кодом переводит следующий прогон.
 
-// Шифрование sensitive-полей (токены, ключи API)
-App\Shared\Security\Service\SodiumFieldEncryptionService
+## Модуль MarketplacePlProjection
 
-// Перешифровка значения активной версией ключа (с проверкой расшифровкой)
-App\Shared\Security\Service\SecretRotationService
+### MarketplacePlProjection: ОПиУ маркетплейсов из канона
 
-// Ротатор секретов модуля для app:security:rotate-keys (тег app.security.secret_rotator)
-App\Shared\Security\Contract\SecretRotatorInterface
-```
+Шестой модуль нового контура (`docs/tasks/marketplace-pl-projection`).
 
-### Shared Value Objects — `Money`
+**Устав.** Причина изменений — правила «операция канона → статья ОПиУ компании» и проекция ОПиУ по дням.
+В документы ОПиУ, `pl_daily_totals` и закрытие месяца модуль **не пишет**: ОПиУ ведёт легаси. Зависимости —
+`Finance\Facade` / `DTO` / `Enum` (статьи) и виды `MarketplaceOperations` (PHPat
+`test_marketplace_pl_projection_reads_facades_only`); канон, переводчики и экономика SKU модуль не знают
+(`test_pipeline_does_not_know_pl_projection`).
 
-`App\Shared\Domain\ValueObject\Money` — `final readonly`, хранит сумму в минорных единицах
-(`int $amountMinor`) и валюту ISO-4217. Вся арифметика — bcmath, без float.
+- `mpp_rule` (сущность-схема `ProjectionRule`, запись — `Infrastructure\Query\RuleStore`, DBAL): ключ — вид
+  `kind` (для всех каналов или с `channel`) либо код источника `source_type` канала (вид пуст; форму держит
+  CHECK `chk_mpp_rule_key`); `valid_from` — с какого дня действует (базовое — `Rule::BASE_DATE`);
+  `pl_category_id = NULL` — «исключено из ОПиУ»; `origin` — `RuleOrigin` `preset` / `custom`;
+  `template_version` — версия шаблона, записавшая `preset`. Unique
+  `(company_id, kind, channel, source_type, valid_from) NULLS NOT DISTINCT`.
+- Подбор — `Domain\RuleResolver::resolve(rules, kind, channel, sourceType, day): ?Rule`: среди действующих на
+  день — код источника → вид × канал → вид, при равной точности — более поздний `valid_from`; `null` —
+  правила нет («не сопоставлено»).
+- Шаблон платформы — `Domain\MappingTemplate` (`VERSION`, `rules(): list<TemplateRule>`): код статьи
+  стандартного дерева на каждый `OperationKind` (справочные виды — «исключено») и исключения по каналу и
+  коду. Новый вид канона без строки шаблона роняет `MappingTemplateTest`. Правка шаблона — поднять `VERSION`.
+  Шаблон повторяет базовый маппинг легаси (`default_cost_mapping.yaml`): услуга Ozon, которую легаси ведёт
+  не в статью своего вида, — исключение по коду источника; паритет держит `TemplateLegacyParityTest`.
+- `Application\Action\SyncTemplateAction(companyId, execute): TemplateSyncPlan` — приводит базовые `preset`
+  к шаблону по кодам листов (`LEAF_INPUT`) дерева компании; ключ с `custom` не трогает; статьи нет — правила
+  нет; `preset` вне шаблона удаляется. Транзакцией владеет Action, блокировка —
+  `pg_advisory_xact_lock('mpp_rule:{companyId}')`. Консоль —
+  `app:marketplace-pl-projection:sync-template --company-id=… | --all [--execute]` (без `--execute` — план;
+  `--all` — компании с операциями канона); cron `40 * * * *` — `--all --execute`.
+- Проекция — `Application\Service\ProjectionBuilder::build(companyId, from, to, ?channel): ProjectionReport`:
+  `MarketplaceOperationsFacadeInterface::plSums()` (Σ канона по каналу, кабинету, дню, виду и коду источника)
+  × правило на день. Считается при чтении, ничего не хранит. Строка `ProjectionLine` — канал × вид × код ×
+  `ProjectionStatus` (`mapped` / `excluded` — правило без статьи / `unmapped` — правила нет) × статья;
+  Σ канона = Σ трёх статусов. `ProjectionReport::amountsByCategory()` — рубли в знаке строки документа
+  `marketplace_pl`, вход `FinanceFacade::calculatePlPreview()`.
+- Расчётные строки (`ProjectionReport::$derivedByCategory`, в тождество канона не входят), статья — по коду
+  листа в дереве компании: «Продажи с СПП» `REV_SPP_SALES` = продажи − СПП и соинвестирование продаж,
+  «Возвраты с СПП» `REV_SPP_RETURNS` — то же по возвратам (`ProjectionBuilder::revenueWithSpp()`); себестоимость
+  `COGS_PRODUCT_REV` = `MarketplaceEconomicsFacadeInterface::costPrice()` — проданное за вычетом возвратов одной
+  суммой, «Себестоимость возвратов» отдельно не выделяется. Нет статьи с кодом или у части проданного нет
+  цены — предупреждение на экране.
+- Экран — `GET /marketplace/economics/pl` (`marketplace_pl_projection`, `PlProjectionController`, вкладка «ОПиУ»,
+  модуль `MARKETPLACE`): `from`, `to` (по умолчанию текущий месяц, МСК; не длиннее 366 дней), `channel`.
+  Колонки дерева — новый расчёт, текущий (`Marketplace\Facade\LegacyPlPreviewFacadeInterface::amountsByCategory()` —
+  «Итого» предпросмотра ОПиУ легаси) и разница; ниже — «не сопоставлено» и «исключено» по видам и кодам.
+  Таблица повторяет дерево статей компании до границы — строки с кодом `CM3` и следующей `CM3K`
+  (`Application\Service\TreeCut`), пустые строки на месте (`hide_empty=1` — скрыть); статьи ниже границы с
+  суммой — блок «Ниже СМ3»; кода `CM3` в дереве нет — дерево целиком.
 
-```php
-// Создание / конвертация
-Money::fromMinor(int $amountMinor, string $currency): self
-Money::fromString(string $decimal, string $currency): self   // '1 234,56' -> minor; scale по валюте (Intl)
-$money->toDecimalString(): string                            // 12345 (RUB) -> '123.45'
+## Модуль MarketplaceQuality
 
-// Арифметика (валюта обязана совпадать → MoneyMismatchException)
-$money->add(self): self;  $money->subtract(self): self;  $money->negate(): self
-$money->multiply(string $factor, RoundingMode = HALF_UP): self
-$money->percentage(string $percent, RoundingMode = HALF_UP): self
-$money->multiplyByRatio(string $numerator, string $denominator, RoundingMode = HALF_UP): self
-                                                             // × numerator/denominator, одно округление; НДС «из суммы»
-$money->abs(): self
+### MarketplaceQuality: экран R10 «Качество данных»
 
-// Сравнение / предикаты
-$money->compareTo(self): int;  $money->equals(self): bool
-$money->isZero(): bool;  $money->isPositive(): bool;  $money->isNegative(): bool
-$money->amountMinor(): int;  $money->currency(): string
-```
+Пятый модуль нового контура (`docs/tasks/marketplace-profit-pipeline/stages/stage-7.md` §7.3).
 
-- `App\Shared\Domain\ValueObject\RoundingMode` — enum `HALF_UP` (от нуля) / `HALF_EVEN` (банковское).
-- Округление масштаба — по числу знаков валюты (`Intl\Currencies::getFractionDigits`, fallback 2).
-- Диапазон: PHP `int` 64-бит ≈ ±9.2·10¹⁶ ₽ (минор). Выход за пределы (в `fromString`,
-  `multiply`, `percentage`, `multiplyByRatio`, `abs` при `PHP_INT_MIN`) бросает
-  `MoneyOverflowException` — тихого int-wrap нет.
-- `multiplyByRatio`: числитель и знаменатель — decimal-строки до 12 знаков после
-  точки, знаменатель не ноль; результат точен (верное округление `HALF_UP` и
-  `HALF_EVEN`) при |знаменателе| < 10¹². Деления «на произвольное число»
-  отдельно нет — только эта операция.
+**Устав.** Причина изменений — сводка качества данных по звеньям «факты → перевод → канон → витрина».
+Таблиц и записи нет. Зависимости — только фасады и DTO контрактов `MarketplaceRawFacts`, `MarketplaceOzon`, `MarketplaceWb`,
+`MarketplaceOperations`, `MarketplaceEconomics` (PHPat `test_marketplace_quality_reads_facades_only`).
 
-**Doctrine-маппинг (Embeddable):** `Money` помечен `#[ORM\Embeddable]` и встраивается в Entity
-через `#[ORM\Embedded(class: Money::class)]` → две колонки (`*_amount_minor` bigint + `*_currency`).
-Сумма мапится кастомным типом `App\Shared\Infrastructure\Doctrine\MoneyAmountType`
-(`money_amount_minor`, extends `BigIntType`) — гидрирует bigint в PHP `int`, а не string.
-Зарегистрирован в `config/packages/doctrine.yaml > dbal.types`; namespace VO покрыт маппингом
-`SharedValueObject`. SQL-агрегация по сумме (`SUM`/`ORDER BY`) работает на отдельной колонке.
+- `GET /marketplace/economics/quality` (`DataQualityController`, вкладка рядом с R1/R2, активная компания,
+  `ROLE_COMPANY_USER`, модуль `MARKETPLACE`): окно 45 дней до вчера. `DataQualityReportBuilder` — по кабинету
+  последние дни фактов / перевода / витрины, дней не переведено, Σ фактов (по переводчику: `MarketplaceRawFacts`
+  payload не читает), карантина, канона, витрины и доля нераспределённого; список дней с расхождением по
+  звеньям (не переведён, карантин, перевод ≠ канон, канон ≠ витрина). Каналы Ozon и WB — каждый со своим
+  переводчиком, ресурсом фактов (WB — отчёт о продажах) и каноном канала. Гейты — в модулях звеньев.
 
-**BIGINT со `string`-свойством** мапится типом `bigint_string`
-(`App\Shared\Infrastructure\Doctrine\StringBigIntType`, extends `BigIntType`) — гидрирует
-строку на любой версии DBAL. Штатный `Types::BIGINT` для `string`-свойства не использовать:
-в DBAL 4 он отдаёт `int`, и UnitOfWork видит изменение у каждой загруженной сущности.
+## Модуль MarketplaceRawFacts
 
-**Схема БД: миграции — источник истины.** Прод, CI и тесты создают схему только миграциями.
-Маппинг сущностей обязан совпадать с БД после миграций; сверку держит гейт
-`tests/Integration/Shared/Doctrine/SchemaInSyncWithMigrationsTest` (CI, integration).
+### MarketplaceRawFacts: приём фактов из сервисов
 
-- Объекты, которых нет в атрибутах, модуль описывает в
-  `src/{Module}/Infrastructure/Doctrine/{Module}SchemaExtension` (`SchemaExtension`, тег
-  `app.doctrine_schema_extension`, применяет `SchemaExtensionListener` на `postGenerateSchema`):
-  DBAL-таблицы (`deals_deal_sequence`, `product_import_sequences`,
-  `marketplace_listing_tag_assignments`), последовательность `companies_public_id_seq`, внешние
-  ключи на строковые ссылки (`string $companyId`), составные ключи `(company_id, …)` Баланса и
-  МойСклад, частичные индексы и индексы по выражению, хранение `timestamp(6)` у колонок Ingestion и
-  Inventory, объявленных `datetime_immutable`.
-- Индекс по выражению описывается так, как его видит интроспекция DBAL: обычные колонки и `WHERE`
-  без выражения; `WHERE` — в нормализованном виде `pg_get_expr()` (`((status)::text = 'x'::text)`).
-  Так же — в атрибутах сущностей.
-- Атрибут повторяет миграцию: `default`, длина, `Types::JSONB` для `jsonb`, имя индекса.
-- `doctrine.dbal.schema_manager_factory` → `NormalizingSchemaManagerFactory`: интроспекция
-  возвращает `timestamp(3)/(6)` их типы (`datetime_immutable_utc_ms` / `_us`), `now()` — как
-  `CurrentTimestamp`, `jsonb` — как тип `jsonb`. Только сравнение схемы; runtime-запросы не затронуты.
-- Гейт без исключений: расхождение закрывается миграцией или описанием в маппинге.
+Первый модуль нового контура данных маркетплейсов (`docs/tasks/marketplace-profit-pipeline`).
 
----
+**Устав.** Причина изменений — контракт и транспорт фактов. Модуль хранит записи источника как
+есть и ведёт ревизии периодов. В модуле не должно быть: имён каналов и маркетплейсов, разбора
+`payload`, категорий, сумм, листингов, операций ОПиУ, обращений к провайдерам. Ресурс — непрозрачная
+строка. Внешняя зависимость одна — фасад `ServiceGateway` (гейт
+`ModuleBoundaryRules::test_marketplace_raw_facts_knows_neither_channels_nor_accounting`).
 
-## Tagged Services — текущие группы
+| Таблица | Что | Ключ |
+|---|---|---|
+| `sf_batch` | журнал пачек сервиса: `applied` / `superseded` / `quarantined` (+ `reason`, `attempts`). У применённой пачки `ref` в `details` хранится время публикации источником в UTC с дробной частью | unique `(service, batch_id)` |
+| `sf_period` | текущая ревизия периода кабинета, `fact_count` | unique `(company_id, connection_ref, resource_type, period_key)` |
+| `sf_fact` | версии записей: `source_key`, `payload_hash`, `payload` jsonb, `first_revision`, `last_seen_revision` | unique по периоду + `(source_key, payload_hash)` |
 
-| Тег | Назначение |
+- Действующие записи периода: `first_revision <= current_revision <= last_seen_revision`. Строки не
+  удаляются и не перезаписываются. Потребитель узнаёт об изменении периода, сравнивая
+  `current_revision` со своей обработанной ревизией.
+- `PullSourceFactsAction` (команда `app:source-facts:pull`, cron `*/15`) — точка входа и владелец
+  транзакций. Две фазы, каждая идемпотентна: загрузка страниц (HTTP вне транзакции, страница — один
+  оператор `INSERT … SELECT FROM jsonb_array_elements … ON CONFLICT`) и активация (одна транзакция:
+  `sf_period` + `sf_batch`). Ack — после commit. Блокировок нет: монотонность ревизии держит условие
+  `WHERE current_revision < EXCLUDED.current_revision` в самом операторе.
+- Ревизия не новее текущей — `superseded`, подтверждается без применения. Нет активного подключения
+  или ответ страницы не по контракту — `quarantined`: пачка **не** подтверждается и приходит снова;
+  `error` в журнал — один на прогон и только о новых пачках. Сервис недоступен — прогон прерван,
+  WARNING, повтор по расписанию.
+- Приём охватывает все действительные подключения, без rollout-списка компаний.
+
+- Гейт `app:source-facts:health-check` (cron 09:10 МСК): пачки в карантине или поток
+  (кабинет × ресурс) без применённых пачек дольше 36 ч — `error`, exit 1. Период `ref` обновляется при изменении содержимого и исключён из проверки свежести.
+- `MarketplaceRawFactsFacadeInterface` (только чтение, для переводчиков каналов): `periods(resourceType,
+  ?companyId)` — периоды с текущей ревизией, всех компаний (переводчик, гейт) или одной (экран R10); `activeFacts(companyId, connectionRef, resourceType,
+  periodKey)` — действующие записи периода (`SourceFactRecord`: `source_key`, `payload`), а
+  `latestReferenceFacts(resourceType)` — записи непустого общего справочника (`ref`) с самым поздним `created_at` источника. Выбор снимка и чтение его записей выполняются одним запросом. Модуль в
+  `MODULES_WITH_FACADE`: внутренние слои закрыты.
+
+## Модуль MarketplaceSalesPlan
+
+### MarketplaceSalesPlan: план продаж маркетплейсов
+
+Модуль задачи `docs/tasks/marketplace-sales-plan`.
+
+**Устав.** Причина изменений — план продаж маркетплейсов по дням заказа и его сравнение с фактом.
+В модуле не должно быть: денег канона, статей ОПиУ, чтения фактов `MarketplaceRawFacts`, легаси-заказов
+`Ingestion`. Зависимости — `Marketplace\Facade` (листинги, теги, себестоимость) и
+`MarketplaceOrdersFacadeInterface` (когорты факта); гейт
+`ModuleBoundaryRules::test_marketplace_sales_plan_reads_only_facades`.
+
+| Таблица | Что | Ключ |
+|---|---|---|
+| `msp_plan_day` | план листинга на день заказа: `sales_qty` (1–100 000; строка с нулём не хранится; чек и себестоимость единицы — до 10 млн ₽, чтобы суммы отчёта не выходили за int64), `sales_amount_minor` (продажи до СПП, копейки), `cost_amount_minor` (себестоимость продаж, копейки), `channel` (`ozon` / `wildberries` — маркетплейс листинга при записи) | `uniq_msp_plan_day_cell (company_id, listing_id, plan_date)` |
+
+- Запись — только DBAL через `SalesPlanWriter` (upsert ячейки, количество 0 удаляет строку) внутри
+  транзакции точки входа, первым — `pg_advisory_xact_lock('msp_plan:' || company_id)`.
+- `FillSalesPlanMonthAction` — точка входа, коммитит сама: месяц выбранных листингов, продажи месяца
+  раскладываются по дням (`MonthSpread`: день `i` из `N` — `floor((i+1)·Q/N) − floor(i·Q/N)`), каждый день
+  месяца перезаписывается. Себестоимость не задана — цена листинга на первый день месяца
+  (`MarketplaceFacade::getCostPricesForListingsOnDate`), без цены — 0. Листинг не своей компании или не
+  Ozon/WB отклоняет всю пачку (`InvalidSalesPlanException`).
+- `ImportSalesPlanAction` — точка входа, коммитит сама: файл по дням (`SalesPlanXlsxReader`, до 60 000 строк,
+  колонки по заголовку). Без отпечатка — предпросмотр, с отпечатком — применение под блокировкой, план
+  пересчитывается и сверяется (`SalesPlanImportOutdatedException`; пустой план при несовпадении — уже
+  применён). Пустые «Продажи, шт» — строка ничего не меняет, 0 — удалить день; дни вне файла не меняются;
+  строки с ошибкой пропускаются и показываются.
+
+Экран — меню «Маркетплейсы» → «План-Факт» (доступ — модуль `MARKETPLACE`; чтение — `MARKETPLACE_READ`,
+запись — `MARKETPLACE_WRITE` на контроллере):
+
+| Маршрут | Что |
 |---|---|
-| `app.marketplace.cost_calculator` | Калькуляторы WB-затрат (priority в services.yaml) |
-| `marketplace.data_source` | Источники данных для закрытия месяца |
-| `app.notification.sender` | Каналы отправки уведомлений |
-| `marketplace_ads.raw_data_parser` | Парсеры raw-данных рекламных отчётов (Ozon, WB) |
-| `app.security.secret_rotator` | Ротаторы секретов модулей для `app:security:rotate-keys`: `MarketplaceSecretRotator` (`api_key`), `MoySkladSecretRotator` (`access_token`, `refresh_token`), `BankSyncSecretRotator` (`credentials`) |
-| `marketplace_ads.platform_client` | API-клиенты рекламных площадок. `OzonAdClient` работает с Ozon Performance API (OAuth2, async-репорты, CSV). `WildberriesAdClient` читает текущие `/adv/v1/upd` и `/adv/v3/fullstats` с точным JSON-number boundary |
+| `GET /marketplace/sales-plan` (`marketplace_sales_plan_report`) | вкладка «РнП» (`SalesPlanFactBuilder`): период (по умолчанию текущий месяц, до 366 дней), вид «Динамика» (дни, ISO-недели, месяцы) или «Товары» (по 50, сортировка по числовым колонкам), маркетплейс, поиск, теги, SKU (`skus[]` = `канал:SKU`, до 500, все размеры SKU; варианты — `SalesPlanPageBuilder::skuOptions`: активные листинги Ozon/WB и листинги с планом за период); `?format=xlsx` — тот же вид файлом |
+| `GET /marketplace/sales-plan/plan` (`marketplace_sales_plan_plan`) | вкладка «План»: итоги месяца по листингам (активные Ozon/WB и листинги с планом), фильтр месяц / маркетплейс / поиск / теги; `?edit=<листинг>` — боковая панель строки: месяц целиком и дни с планом и фактом (`SalesPlanFactBuilder` с `SalesPlanFactFilter::$listingId`); листинг ищется только среди строк компании под фильтром; `&base=ГГГГ-ММ` (12 месяцев до месяца плана, не позже прошлого) подставляет в поля месяца панели факт месяца-основы — шт и средний чек — и цену листинга на 1-е число месяца плана (`SalesPlanBaseMonth`), ничего не записывая: пишет «Разложить по дням» |
+| `POST …/plan/fill` | «Заполнить месяц»: отмеченные листинги или все по фильтру → `FillSalesPlanMonthAction`; из панели — «Разложить по дням» одного листинга |
+| `POST …/plan/days` (`marketplace_sales_plan_days`) | «Сохранить дни» панели: дни месяца одного листинга → `ImportSalesPlanAction` (предпросмотр, при ошибке ничего не пишется, затем применение с отпечатком); пусто или 0 — убрать день, чек и себестоимость единицы — одни на месяц, дни вне месяца не трогаются; изменённые продажи месяца (`qty` ≠ `wasQty`) — отказ: их пишет «Разложить по дням» |
+| `GET …/plan/file` | xlsx «листинг × день месяца» с текущим планом, до 60 000 строк |
+| `POST …/plan/file/upload` → `POST …/plan/file/apply` | предпросмотр файла без записи → применение с отпечатком |
 
----
+«РнП» — только чтение:
+- План — `msp_plan_day` (по дням — `SalesPlanQuery::dailyTotals`, по товарам — `totalsByListing`). Факт —
+  `MarketplaceOrdersFacadeInterface::cohortRows()`: строка когорты находит листинг по SKU и размеру
+  (`ListingMatcher`: пустой размер Ozon — первый листинг SKU; иначе тот же размер, кириллические двойники —
+  латиница; не нашёлся, но листинг у карточки один — он). Не нашла — строка «Без листинга» канала; при
+  поиске и тегах её нет. Итог = сумма строк = сумма когорт периода под фильтром.
+- Себестоимость факта — продано × цена листинга на день заказа (`getCostPricesForListingsOnDate`, запрос на
+  каждый день с продажами); без цены и у продаж «Без листинга» — 0 и пометка «нет себестоимости» у строки,
+  периода «Динамики» и итога.
+- Формулы (`PlanFactCell`): отклонение = факт − план; выполнение = факт / план с одним знаком, при плане 0 —
+  «—»; средний чек = сумма / шт; валовая прибыль = сумма − себестоимость. «К дате» — по вчера включительно.
+- Когорта дня дозревает 30 дней (`CohortMaturity`), период — пока дозревает его последний день; провал
+  (< 90 %) подсвечивается только у закрытых строк с полным фактом. Период раньше первого дня факта
+  (`coverage()`; маркетплейс без факта — только если в выборке есть его план) или с днём без перевода
+  (`gaps()`) — пометка «факт неполный» и предупреждение над таблицей.
+- Заказано, в пути, отменено — справочно, только Ozon.
 
-## Firewall и роли безопасности
+Таблицы обеих вкладок — классы «Экономики SKU» (`me-sku-table`, ширины 72 / 112 px), шапка «РнП» в два
+уровня: группа → короткая подпись, полное название в `title`; колонка товара закреплена (`.msp-table`, 240 px).
 
-```
-spa_account → stateful, SPA_ACCOUNT_HOST + /api/account/v1/, отдельный context
-spa_admin   → stateful, SPA_ADMIN_HOST + /api/admin/v1/, системный ROLE_ADMIN
-main        → form_login для пользователей
-admin       → отдельный firewall для /admin
-public_api  → stateless, анонимный /api/public/
-internal_api → stateless, /internal/* для сервисов services/
-```
+## Модуль MarketplaceWb
 
-### Same-origin account/admin API
+### MarketplaceWb: переводчик WB
 
-`Shared/Security/Spa` использует существующий provider User и password hasher.
-`SpaHttpSubscriber` до routing/security запрещает чужой host/prefix, проверяет
-Origin (Referer fallback), нормализует JSON и ставит no-store. CSRF purpose
-realm+login/logout/company_select; новый transport не делает redirect.
-Сессии Redis host-only, отдельные contexts, без SSO/Domain cookie. Admin role
-проверяется до выдачи сессии и при последующих запросах; company admin отдельно.
+Модуль нового контура (этап 8.3, `stages/stage-8.md`), устроен как `MarketplaceOzon`.
 
-`Company/Application/Query/AccountSessionQuery` возвращает user, active_company
-и permissions через текущий ActiveCompanyService/ModuleAccessResolver. Discovery
-и `CompanyFacade::listAccessibleCompaniesForUser` используют единый repository
-query: owner или ACTIVE membership, без deletionRequestedAt, DISTINCT, name/id.
-Выбор компании проверяет userHasAccess и меняет только active_company_id текущей
-сессии. Admin session не содержит компанию и отдаёт `access.super_admin`. Экран
-пользователей вызывает `/api/admin/v1/users` и методы карточки, смены роли и
-создания аккаунта. Смена роли использует общий Action с legacy. Контроллер
-`PUT /api/admin/v1/companies/{companyId}/ai-access` находится в ServiceGateway
-и использует тот же Action, что legacy. Назначения CSRF — `user_role`,
-`ai_access`, `account_create`. Контракты — TASK/API area account;
-генерируемые TS-типы — site/packages/api/src/generated/account-schema.d.ts.
+**Устав.** Причина изменений — WB (поля детального отчёта, причины удержаний). Модуль переводит строки
+`wb.finance.sales-report.daily` и кампании `wb.ads.daily` из `MarketplaceRawFacts` в канон (канал `wildberries`). В модуле не должно быть:
+правил Ozon, статей ОПиУ, экономики, обращений к API WB, зависимости от легаси WB (`Marketplace/Wildberries`,
+`Ingestion`, `MarketplaceAds`). Зависимости — только фасады `MarketplaceRawFacts`, `MarketplaceOperations`,
+`Marketplace` (листинги) (гейт `ModuleBoundaryRules::test_marketplace_wb_uses_only_facades`).
 
-### Внутренний API `/internal/*` (сервисы `services/`)
-
-- Firewall `internal_api` (`^/internal/`), `InternalServiceAuthenticator` →
-  `InternalAccessPolicy`: `Authorization: Bearer <INTERNAL_AUTH_TOKEN>`
-  (`hash_equals`, токен ≥ 32 символов) и IP клиента в `INTERNAL_ALLOWED_IPS`
-  (CIDR через запятую, `IpUtils`). Principal — `InternalServicePrincipal`,
-  роль `ROLE_INTERNAL_SERVICE`, без пользователя и компании.
-- Пустой токен или allowlist — закрыто для всех (fail-closed). В `site/.env`
-  значения пустые; прод-значения задаются вместе с выводом сервисов на прод.
-- Отказ: `{"error":{"code","message"}}` — 401 `internal_auth_required`,
-  403 `internal_ip_forbidden`, 403 `internal_api_disabled`; warning-лог с
-  путём, IP и причиной, без токена.
-- nginx (`docker/common/nginx/conf.d/default.conf`): `/internal/` с
-  `X-Forwarded-For` (пришёл через публичный traefik) → 404. Сервисы ходят в
-  `site-nginx` напрямую по docker-сети.
-- Контроллеры — `App\{Module}\Controller\Internal\`; модульный гейт их
-  пропускает (`ModuleAccessMap::EXEMPT_PREFIXES`), контекст компании не
-  используется. `GET /internal/ping` → `{"status":"ok"}`.
-- `GET /internal/marketplace-connections?provider=ozon` — снимок активных
-  Ozon-кабинетов с ключами по контракту `services/_contracts/marketplace-connections/v1`
-  (`MarketplaceConnectionsController` → `ActiveConnectionCredentialsQuery`
-  (`@companyScopeExempt`, расшифровка через `ConnectionApiKeyCodec`) →
-  `MarketplaceConnectionsSnapshotBuilder`). Кабинет = компания: seller и
-  performance одной компании — один элемент; `connection_ref` — id seller,
-  без seller — id performance. Ключ, который не расшифровался, — кабинет без
-  него, один error-лог на запрос; кабинет без пригодных ключей не выдаётся.
-  Ресурсы seller — финансовые всегда, отправления (`ozon.orders.fbo`,
-  `ozon.orders.fbs`) — только компаниям из параметра `ozon_fetcher.orders_companies`
-  (`site/config/services.yaml`; `['*']` — всем, `[]` — никому), начисления по
-  отправлениям (`ozon.finance.accrual-postings`) — из них компаниям
-  `ozon_fetcher.accrual_postings_companies`, каталог товаров (`ozon.products.list`,
-  `ozon.products.info`) — компаниям `ozon_fetcher.products_companies`, снимки остатков
-  (`ozon.stocks`) — компаниям `ozon_fetcher.stocks_companies`, снимки цен (`ozon.prices`) и
-  остатков по складам (`ozon.stocks.warehouses`, только вместе с `ozon.stocks`) — компаниям
-  `ozon_fetcher.snapshots_companies`, поисковая аналитика (`ozon.analytics.queries`,
-  `ozon.analytics.queries.details`, только вместе с `ozon.stocks`) — компаниям
-  `ozon_fetcher.search_analytics_companies`, воронка продаж (`ozon.analytics.funnel`) — им же без условия
-  остатков, возвраты (`ozon.returns`) — компаниям
-  `ozon_fetcher.returns_companies`, снимки акций, поставок и кластеров (`ozon.actions`, `ozon.supplies`,
-  `ozon.clusters`) — компаниям `ozon_fetcher.reference_companies`; ресурсы
-  рекламы performance (`ozon.ads.campaigns`, `ozon.ads.expense`, `ozon.ads.daily`) — компаниям
-  `ozon_fetcher.ads_companies`, отчёты по товарам (`ozon.ads.statistics`,
-  `ozon.ads.statistics.tail`) и по заказам (`ozon.ads.statistics.orders`) — из них компаниям `ozon_fetcher.ads_reports_companies`.
-- `GET /internal/marketplace-connections?provider=wildberries` — снимок активных
-  WB-кабинетов для wb-fetcher (тот же контроллер и Query → `WbConnectionsSnapshotBuilder`):
-  кабинет = seller-подключение WB, `connection_ref` и `seller.client_id` — id подключения
-  (единица лимита отчёта WB, как бакет `connection:<id>` в `WbFinanceRateLimiter`),
-  `performance: null`; без пригодного токена не выдаётся. Ресурсы
-  `wb.finance.sales-report.daily`, `wb.finance.sales-report.weekly` — компаниям из
-  `wb_fetcher.finance_companies` (`['*']` — всем, `[]` — никому), остальным `[]`. На проде `['*']`:
-  кабинеты ограничивает allowlist wb-fetcher (`vars.WB_FETCHER_CONNECTION_ALLOWLIST`, `docs/maintenance/wb-fetcher-prod.md`).
-  Другие провайдеры — 422 `unsupported_provider`.
-- `POST /internal/wb-finance/sales-reports/slot` и `POST /internal/wb-finance/sales-reports/rate-limited`
-  (`WbFinanceSalesReportsSlotController`, `WbFinanceSalesReportsRateLimitedController`) — общая с
-  wb-fetcher квота WB finance (контракт `services/_contracts/wb-finance-quota/v1`): слот и 429 через
-  `WbFinanceThrottleFacade` в бакете `connection:<connection_ref>` — тот же, что у
-  `SyncWbFinancialReportDayHandler` и Ingestion. Неверный вход — 422 `invalid_request`.
-
-Иерархия ролей: `ROLE_USER → ROLE_COMPANY_USER → ROLE_COMPANY_OWNER`
-Admin-роли: `ROLE_ADMIN → ROLE_SUPER_ADMIN`
-
-Публичное API: токен через `?token=...` (ReportApiKey)
-Rate limiting: `reports_api` — 60 req/мин · `registration` — 5 req/10 мин
-Login throttling: 5 попыток / 15 мин (`security.yaml`, firewall `main`)
-
----
-
-## Модульные роли доступа (`src/Company/Security/`)
-
-Владелец компании раздаёт участникам доступ к группам модулей через **шаблоны ролей**
-(`company_role`). Per-member override отсутствует по решению владельца: нестандартный
-доступ = копия шаблона. Уровни — `none | read | write`, `write ⊃ read`.
-
-| Класс | Роль |
-|---|---|
-| `Module` (enum) | 5 групп модулей — единственный источник списка |
-| `AccessLevel` (enum) | `none/read/write` + `atLeast()` |
-| `ModuleAccess` | Константы атрибутов `module.<group>.read|write` + `parse()` |
-| `ModuleAccessMap` | Карта FQCN/namespace-префиксов контроллеров → `Module`; побеждает самый длинный префикс |
-| `ModuleAccessVoter` | Голосует по `module.*`, делегирует резолверу |
-| `ModuleAccessResolver` | Уровни текущего пользователя; мемоизация на запрос по паре (user, company), `ResetInterface`; `allowsForCompany()` применяет те же правила к явной компании и её членству |
-| `ModuleAccessSubscriber` | **Read-гейт fail-closed** на `kernel.controller`: неклассифицированный контроллер без `#[PublicAccess]` → 403 |
-| `PublicAccess` (attribute) | Снимает модульный гейт с класса или метода |
-| `SystemCompanyRoles` | 5 системных шаблонов с фиксированными UUID (те же значения вставляет миграция) |
-
-**Write-гейты.** POST-only экшены — атрибутом `#[IsGranted(ModuleAccess::X_WRITE)]`;
-смешанные `GET+POST` — `denyAccessUnlessGranted()` в теле, иначе атрибут гейтил бы и чтение.
-Расставлены во всех пяти группах (Stage 3 — finance/deals/catalog/admin, Stage 4 — marketplace).
-Инвариант держит `ModuleWriteGateCoverageTest` (integration): обход идёт по скомпилированной
-RouteCollection, мутирующий маршрут без гейта своего модуля роняет тест. Правило fail-closed —
-**роут без явного `methods:` считается мутирующим**, потому что роутер принимает на него и POST;
-read-страница обязана объявлять `methods: ['GET']`. Маршруты, закрытые не модульным гейтом
-(firewall админки, owner-проверка внутри Action, личные настройки, `#[PublicAccess]`),
-перечислены в карте политик теста поимённо, и устаревшая запись в ней — тоже падение.
-
-**`ROLE_COMPANY_OWNER` не заменяет модульный write-гейт.** Это глобальная роль из `role_hierarchy`,
-её ставит `CreateCompanyOwnerAccountAction` при регистрации: она означает «пользователь зарегистрирован
-как владелец компании», а не «владелец активной компании». Владелец компании A, будучи read-only
-участником компании B, проходит такой гейт и пишет в компанию B. Пять контроллеров, стоявших только
-под ней (Inventory snapshots, MarketplaceAds Ozon load/extract, MarketplaceAnalytics), получили
-`MARKETPLACE_WRITE`; глобальная роль оставлена как дополнительный coarse-гейт.
-Настоящая per-company проверка — `assertOwner($company)` или Action, сверяющий `$company->getUser()`.
-
-**Owner-only, а не `admin.write`.** Управление шаблонами (`CompanyRoleController`) и
-назначение шаблона участнику остаются под `assertOwner`. `module.admin.write` слабее:
-участник с ним отредактировал бы свой шаблон и выдал себе `finance:write`. То же для
-`ReportApiKeyController::generate/revoke`.
-
-**Exempt-зоны** (свои гейты, модульным не покрыты): `App\Admin\`,
-`App\Analytics\`, `App\Notification\`, `App\Telegram\Controller\Admin\`,
-`App\Marketplace\Controller\Admin\`, `App\MarketplaceAds\Controller\Api\Admin\`,
-плюс точечно `ProfileController`, `UiModeController`, `CompanyController`,
-`HomeRedirectController`, `CounterpartySearchController`.
-
-**Инвариант покрытия** проверяется тестом `ControllerAccessCoverageTest`: каждый routed-контроллер
-в `src/` либо в карте, либо помечен `#[PublicAccess]`. Новый контроллер в новом неймспейсе
-без записи в карте получит 403 — это by design, тест ловит это на CI.
-
-**Лендинг.** `/` → `HomeRedirectController` (`app_home_index`) редиректит на первый доступный
-модуль. Финансовый дашборд — `/finance` (`app_finance_index`), React-пилот — `/dashboard`
-(`app_dashboard_index`).
-
-**Меню.** `partials/_sidebar.html.twig` и вложенные `_sidebar_marketplace` / `_sidebar_report`
-скрывают разделы по `is_granted('module.<group>.read')`. Однородные блоки закрыты целиком,
-смешанные — на двух уровнях: блок показывается при доступе хотя бы к одному из своих модулей,
-а пункты внутри гейтятся каждый под свой («Справочники» = finance + catalog, «Интеграции» =
-admin + finance + marketplace). «Главная» не гейтится — за ней exempt-редирект.
-Админка использует собственный `admin/partials/_sidebar.html.twig` и модульными гейтами
-не затронута. Инвариант: `SidebarModuleVisibilityTest`.
-
-**Actions** (`src/Company/Application/`): `SaveCompanyRoleAction` (создание/изменение +
-проверка уникальности имени), `DeleteCompanyRoleAction`, `AssignCompanyMemberAccessRoleAction`.
-`flush()` живёт только в них — `CompanyRoleRepository`/`CompanyMemberRepository` его не вызывают.
-
----
-
-## API Documentation
-
-**URL:** `https://app.vashfindir.ru/api/doc` (требует авторизации `ROLE_USER`)
-**Spec JSON:** `https://app.vashfindir.ru/api/doc.json`
-
-**Инструмент:** `nelmio/api-doc-bundle` (OpenAPI 3.x)
-
-### Coverage
-
-| Статус | Эндпоинтов | Примечание |
+| Таблица | Что | Ключ |
 |---|---|---|
-| Документировано | 5 | Health (live, ready) + MarketplaceAnalytics (create, snapshots list, snapshot show) |
-| Ожидает документации | ~47 | См. план по модулям |
-| Исключено (debug/admin) | ~22 | Не публикуются в OpenAPI |
-
-### Задокументированные эндпоинты
-
-| Модуль | Эндпоинт | PR |
-|---|---|---|
-| Analytics | GET /api/health/live | PR-1 |
-| Analytics | GET /api/health/ready | PR-1 |
-| MarketplaceAnalytics | POST /api/marketplaceanalytics | PR-2 |
-| MarketplaceAnalytics | GET /api/marketplace-analytics/snapshots | PR-2 |
-| MarketplaceAnalytics | GET /api/marketplace-analytics/snapshots/{id} | PR-2 |
-
-### Правила документирования
-
-- Атрибуты `#[OA\*]` ставятся над методом контроллера, логика метода не меняется
-- Debug- и admin-эндпоинты в OpenAPI не публикуются (см. `path_patterns` в `config/packages/nelmio_api_doc.yaml`)
-- Формат ошибок: целевой — `Problem` (RFC 7807), существующие legacy-форматы документируются как есть
-- Request/Response DTO описываются `#[OA\Schema]` рядом с классом DTO
-- Паттерн документирования — см. `PATTERNS.md` раздел 19
-
-### Типы для фронтенда
-
-**Генератор:** `openapi-typescript` (devDep в `site/package.json`)
-**Клиент:** `openapi-fetch` (runtime-dep)
-**Путь:** `site/assets/api/`
-
-- `schema.d.ts` — автогенерируется, лежит в git
-- `client.ts` — типизированный клиент `openapi-fetch`
-- `README.md` — инструкции для разработчиков
-
-**Как регенерировать:** `make api-types` (экспортирует спеку через `bin/console nelmio:apidoc:dump` и запускает `openapi-typescript`)
-
-**CI:** job `api-types-check` в `.github/workflows/deploy.yml` проверяет синхронизацию `schema.d.ts` на каждом PR.
-
-**Демо-компонент:** `site/assets/react/marketplace-analytics/SnapshotListDemo.tsx` — референс использования типизированного клиента.
-
----
-
-## Маршруты — конвенция
-
-```
-GET  /{module}/{resource}              — список
-GET  /{module}/{resource}/new          — форма создания
-GET  /{module}/{resource}/{id}         — просмотр
-GET  /{module}/{resource}/{id}/edit    — редактирование
-
-GET  /api/{module}/{resource}          — API список (авторизованный)
-POST /api/{module}/{resource}          — API создание
-GET  /api/public/{resource}?token=...  — публичный API
-```
-
-### Inventory routes
-
-- `GET /inventory/snapshots` — список raw-загрузок;
-- `POST /inventory/snapshots/request` — ручной запуск raw-загрузки Ozon;
-- `POST /inventory/snapshots/request/wildberries` — ручной запуск raw-загрузки Wildberries;
-- `GET /inventory/snapshots/{id}/json` — raw JSON по session;
-- `GET /inventory/stocks` — UI-отчёт по нормализованным остаткам; фильтры `source`, `scheme` (FBO / FBS), `date`.
-
-## Inventory — Ozon stock normalization
-
-Первый этап Inventory для Ozon:
-
-```text
-SyncOzonInventorySnapshotMessage (async_sync)
-↓
-SyncOzonInventorySnapshotHandler
-↓ Ozon Seller API POST /v4/product/info/stocks
-InventoryRawSnapshot
-↓ completed session
-NormalizeInventorySnapshotMessage (async_pipeline)
-↓
-NormalizeInventorySnapshotHandler
-↓
-NormalizeInventorySnapshotAction
-↓
-OzonProductStocksRawNormalizer
-↓
-StockSnapshot
-↓
-GET /inventory/stocks
-```
-
-Семантика Ozon:
-- `stocks[].sku` → `StockSnapshot.sourceSku`;
-- `item.offer_id` → `StockSnapshot.sourceOfferId`;
-- `stocks[].type` → `StockSnapshot.fulfillmentType`;
-- `stocks[].present` → `StockSnapshot.quantity`;
-- `stocks[].reserved` → `StockSnapshot.reservedQuantity`;
-- `status = StockStatus::Available`;
-- `source = MarketplaceType::OZON`;
-- `availableForSale = quantity - reservedQuantity` считается в Query/UI.
-
-Маппинг:
-- `sourceSku` ищется в MarketplaceListing через MarketplaceFacade;
-- 0 листингов → `StockSnapshotMappingStatus::Unmapped`;
-- 1 листинг → `StockSnapshotMappingStatus::Mapped`;
-- >1 листинга → `StockSnapshotMappingStatus::Ambiguous`;
-- при orphan listing `productId = null`, но `mappingStatus = mapped`.
-
-Ограничение этапа:
-- не покрывает остатки по каждому складу Ozon;
-- не покрывает товары в пути к клиенту;
-- не покрывает возвраты от клиента;
-- эти потоки добавляются отдельными загрузками/normalizer-ами.
-
-### Ozon — поставки в пути (`in_supply`)
-
-Задача `docs/tasks/ozon-supplies-in-transit`. Источник — `ozon-fetcher`, а не Ozon: снимок
-`ozon.supplies` (05:00) по каналу `GET /internal/snapshots/latest` (контракт
-`services/_contracts/service-snapshot/v1`, токен `OZON_FETCHER_API_TOKEN`, адрес `OZON_FETCHER_BASE_URL`;
-пустые — команда пропускает всё).
-
-- `app:inventory:ozon-supplies-sync [--company-id]` (cron 05:50) → `SyncOzonSuppliesAction` по каждому
-  активному seller-подключению Ozon (`connection_ref` = id подключения). Action коммитит сам: HTTP —
-  до транзакции, запись дня — одна `wrapInTransaction()`.
-- `OzonSupplyOrdersParser`: страницы списка, деталей и состава; состав без `bundle_id` идёт по одной
-  поставке в порядке возрастания `bundle_id` до `has_next: false` — группы сопоставляются по этому
-  порядку, расхождение числа групп и поставок — `UnexpectedValueException` (команда — ERROR, exit 1,
-  ничего не пишет). Заявки `DATA_FILLING` (черновик) не учитываются.
-- Строки: `status = in_supply`, `fulfillment_type = fbo`, `reserved_quantity = 0`, одна строка на
-  SKU × склад назначения; локация `mp_acceptance`, `external_id = supply:<warehouse_id>` (без склада —
-  `supply`, «Ozon — поставки»). Сопоставление с листингом — как у остатков Ozon (ровно один листинг).
-- **Сессия.** Строки пишутся с `snapshot_session_id`/`snapshot_at` **последней сессии остатков
-  (`available`) той же даты**: «последняя сессия дня» у `StockQtyByListingOnDateQuery` и
-  `SessionsToRenormalizeQuery` не меняется, а фильтр `status = available` поставки не видит — остаток
-  юнит-экономики и оборачиваемости прежний. Ответ сервиса сохраняется отдельной сессией
-  (`InventoryRawSnapshot`, `source_endpoint` `ozon-fetcher …`), `raw_snapshot_id` строк — на неё.
-- Повтор за день — замена окна: DELETE строк `in_supply` дня + INSERT. Снимок старше 2 дней, нет
-  сессии остатков за дату снимка, 404 или 5xx/сеть сервиса — WARNING и пропуск кабинета; 401/403/422
-  и ответ вне контракта — ERROR, exit 1.
-- `in_supply` исключён из гейта непривязанных остатков (`UnmappedStockVariantsQuery`), подсчёта
-  непривязанных строк `SessionsToRenormalizeQuery` и выбора последней сессии
-  `StockQtyByListingOnDateQuery`.
-
-## Inventory — Wildberries FBW stock normalization
-
-Orchestration: ночной cron `app:inventory:wb-daily-sync` (04:15 MSK) и ручной запуск
-через `POST /inventory/snapshots/request/wildberries`. Обе точки входят в один Action.
-
-```text
-RequestWbInventorySnapshotAction
-↓ SyncWbInventorySnapshotMessage (async_sync)
-SyncWbInventorySnapshotHandler
-↓ обязательный refreshWbListingCatalog()
-WB Product Cards list + trash → MarketplaceListing.marketplaceVariantId/isActive
-↓ POST /api/analytics/v1/stocks-report/wb-warehouses, limit/offset
-InventoryRawSnapshot
-↓ completed session
-NormalizeInventorySnapshotMessage (async_pipeline)
-↓
-NormalizeInventorySnapshotAction → StockSnapshot
-```
-
-429, transport и 5xx до первой raw-страницы завершают сессию как `failed`,
-после сохранённых страниц — как `partial`; такие сессии не нормализуются.
-`failed`/`partial` терминальны, поэтому следующий ночной прогон заводит новую сессию.
-Сессия, застрявшая в `pending`/`in_progress` (например, при смерти воркера посреди
-выгрузки), наоборот блокирует все последующие: `findLatestActiveByCompanyAndSource()`
-не ограничен возрастом. Ручной сброс такой сессии — единственный выход; то же
-поведение у Ozon.
-Подключение должно использовать токен с доступом к Content API и Analytics API.
-Активные Product Cards сохраняются с `MarketplaceListing.isActive = true`, карточки
-из `/content/v2/get/cards/trash` — с `isActive = false`. Оба набора участвуют в
-точном маппинге остатков по `chrtId`; отсутствие карточки в обоих ответах само по
-себе не деактивирует существующий листинг.
-
-Нормализатор WB принимает raw-страницы ответа
-`POST /api/analytics/v1/stocks-report/wb-warehouses` и агрегирует строки по
-`chrtId + warehouseId`, не смешивая размеры одной карточки. Существующая схема
-`StockSnapshot` используется без дополнительной миграции.
-
-Семантика WB:
-- `chrtId` → `StockSnapshot.sourceSku` и точный маппинг листинга через `MarketplaceFacade::findListingsByMarketplaceVariantIds()`;
-- `nmId` → `StockSnapshot.sourceOfferId` для трассировки родительской карточки;
-- `warehouseId` → `Location.externalId`, `warehouseName` → `Location.name`;
-- WB является источником правды для своих складов: при нормализации обновляются `Location.code`, `name`, `metadata` и `isActive`;
-- `quantity` → `StockStatus::Available`;
-- `inWayToClient` → `StockStatus::InTransitToCustomer`;
-- `inWayFromClient` → `StockStatus::InTransitFromCustomer`;
-- для всех трёх строк `fulfillmentType = fbw`, `reservedQuantity = 0`;
-- все страницы одной сессии используют единый `snapshotAt = session.startedAt`.
-
-`StockQtyByListingOnDateQuery` выбирает последнюю целую snapshot-сессию отдельно
-для каждого marketplace source, содержащую хотя бы один замапленный листинг,
-и суммирует только `StockStatus::Available` по всем типам склада — у Ozon это `fbo` + `fbs`,
-у WB с ноября 2026 `fbw` + `fbs` (склад продавца). Параметр `$scheme` (`FulfillmentScheme`)
-оставляет только одну схему тем же CASE-выражением, что в `InventoryStockReportQuery`;
-фильтр применяется к строкам выбранной сессии, а не к выбору сессии — день без FBS-строк
-не «откатывается» на старую сессию, а даёт пустой `qtyByListingId` при заполненном
-`snapshotDateBySource`.
-Товары в пути в количественный остаток `InventoryFacade` не входят.
-
-### Wildberries FBS — остатки склада продавца
-
-Та же сессия и тот же обработчик: после последней FBW-страницы `SyncWbInventorySnapshotHandler`
-выполняет фазу FBS (`fetchSellerStockPages`):
-
-```text
-MarketplaceFacade::getListingBarcodes(companyId, 'wildberries')   — пусто → фаза пропускается (info)
-↓ GET https://marketplace-api.wildberries.ru/api/v3/warehouses      — склады продавца
-↓ POST /api/v3/stocks/{warehouseId} {"skus": [баркоды]} порциями по WbInventoryClient::SELLER_STOCKS_CHUNK (1000)
-InventoryRawSnapshot: sourceEndpoint = '/api/v3/stocks/<id>', requestParams.warehouseId / warehouseName / chunk,
-                      pageNumber продолжает нумерацию FBW-страниц
-```
-
-- Токен должен иметь категорию «Маркетплейс». 401/403/429/5xx/transport в FBS-фазе — `warning`
-  `WB seller warehouse stocks skipped.`, сессия всё равно `completed` с данными FBW; повтора внутри
-  сессии нет, следующая ночь — новая попытка. Страницы FBS-фазы сохраняются **только все вместе**
-  одним `flush()` после успеха всех складов и порций: частичный набор складов продавца выглядел бы
-  полным остатком дня, и отчёт в режиме FBS показал бы его вместо предыдущего полного дня.
-- Баркоды передаются в WB строками (`array_map(strval(...), array_keys(...))`): числовой баркод PHP
-  делает int-ключом массива.
-- `fetchSellerWarehouseStocks()` принимает только ответ со списком `stocks` из объектов с `sku`; HTTP 200
-  другой формы — `WbInventoryApiException`, и фаза отбрасывается целиком (иначе страница сохранилась бы,
-  нормализатор её пропустил бы, и неполный набор складов выглядел бы полным).
-- Повторная доставка: FBW-страницы и FBS-страницы различаются по `sourceEndpoint`; при наличии хотя бы
-  одной FBS-страницы фаза не повторяется.
-- Нормализатор `WbSellerWarehouseStocksRawNormalizer` берёт только страницы с префиксом `/api/v3/stocks/`:
-  `sku` (баркод) → `sourceSku`, `amount` → `StockStatus::Available` (отрицательное → 0),
-  `fulfillmentType = fbs`, `reservedQuantity = 0`; локация `LocationType::SellerWarehouse`,
-  `externalId = seller:<warehouseId>`, `code = WB-FBS-<warehouseId>`, `name` — имя склада.
-- `sourceSku` — баркод, а не `chrtId`: у одного размера бывает несколько баркодов, и `chrtId`
-  в уникальном ключе снимка схлопнул бы их. Листинг и `sourceOfferId` (nmId) подставляет
-  `NormalizeInventorySnapshotAction` по карте `getListingBarcodes()`; баркоды берутся из каталога,
-  поэтому строки по построению `mapped`.
-
-## Messenger routing — Inventory
-
-- `App\Inventory\Message\SyncOzonInventorySnapshotMessage` → `async_sync`;
-- `App\Inventory\Message\SyncWbInventorySnapshotMessage` → `async_sync`;
-- `App\Inventory\Message\NormalizeInventorySnapshotMessage` → `async_pipeline`.
-
-Объяснение:
-- `SyncOzonInventorySnapshotMessage` выполняет внешний HTTP-запрос к Ozon;
-- `SyncWbInventorySnapshotMessage` обновляет WB Product Cards и загружает raw-остатки;
-- `NormalizeInventorySnapshotMessage` выполняет локальную DB-heavy обработку raw JSON.
-
-## Messenger routing — Marketplace (WB financial report day)
-
-- `App\Marketplace\Message\SyncWbFinancialReportDayMessage` → `async_wb_finance` (воркер `messenger:consume async_wb_finance`, retry до 20 раз).
-
-Назначение:
-- загрузка WB financial report за один `businessDate` (date-based sync для initial / refresh_14d / missing сценариев).
-- business date интерпретируется в timezone `Europe/Moscow` (дата WB-бизнеса, а не UTC).
-
-Краткий pipeline:
-- `WB API` → `MarketplaceRawDocument`;
-- `MarketplaceRawDocument` → `ProcessDayReportMessage`;
-- `ProcessDayReportMessage` → расчёт sales / returns / costs;
-- после успешной обработки статуса дня фиксируется `FinancialReportSyncStatus::SUCCESS`.
-
-Payload (только scalar):
-- `companyId` — `string` UUID;
-- `connectionId` — `string` UUID;
-- `businessDate` — `string` в формате `YYYY-MM-DD`;
-- `mode` — `string`, значение `FinancialReportSyncMode`;
-- `forceRefresh` — `bool`.
-
-
-Ограничения payload:
-- message не содержит `apiKey`, `token`, `connection` entity или любые другие ORM-объекты.
-- `empty day` (`FinancialReportSyncStatus::EMPTY`) не считается `missing day` и не должен попадать в missing-планирование.
-- rate limit WB sync: не более **1 request/min** на пару `connection + endpoint`.
-
-### State entities
-
-- `MarketplaceFinancialReportSyncStatus` — дневной статус синхронизации по ключу `companyId + connectionId + businessDate + reportType`.
-- `MarketplaceFinancialReportSyncError` — append-only история ошибок по `syncStatusId`.
-- `MarketplaceRawDocument` — raw JSON WB financial report; связь с дневным статусом через `rawDocumentId` в `MarketplaceFinancialReportSyncStatus`.
-- `rawDocumentId` — последний загруженный документ дня, а не результат текущей попытки: `LOADING`, `QUEUED` и ошибки загрузки (`FAILED`, `FAILED_FINAL`, `AUTH_FAILED`, `CONFLICT`) его сохраняют. Ссылку снимают только `EMPTY` (WB ответил, что данных нет) и начало многостраничной перезаписи того же документа (`stagingRawDocumentId` совпал со ссылкой): тогда документ неполон. Результат обработки (`syncByRawPipelineResult`) не трогает статус загрузки — `QUEUED`, `LOADING`, `FAILED`, `AUTH_FAILED` и `FAILED_FINAL` от ответа WB (`MarketplaceBadRequestException`, `MarketplaceInvalidApiResponseException`): днём владеет попытка загрузки. `FAILED_FINAL` от pipeline и `CONFLICT` (документ дня ещё в обработке) финализация обновляет — переобработка лечит день. Запасной документ отчёта для статуса без ссылки не берётся, если он загружен до последнего пустого ответа WB (`last_empty_at`). `markLoading()` общий с Ozon-реализацией: там тоже сохраняются ссылка и `rowsHash`. Отчёт WB не считает строки документа, который перезаписывается страницами (`loading`), если статус вне `raw_loaded`/`processing`/`success`.
-
-### Status lifecycle
-
-- `LOADING` — началась загрузка WB API.
-- `EMPTY` — WB вернул пустой день; raw document не создаётся; missing-планирование этот день не включает.
-- `RAW_LOADED` — raw document сохранён.
-- `PROCESSING` — отправлен `ProcessDayReportMessage`.
-- `SUCCESS` — обработка raw завершена успешно.
-- `FAILED` — retryable-ошибка; день может попасть в missing/retry-due планирование.
-- `FAILED_FINAL` — unrecoverable processing/API ошибка.
-- `AUTH_FAILED` — ошибка авторизации WB API. Хендлер пишет `error` и завершает сообщение без исключения: без повтора, без очереди `failed`, одна карточка GlitchTip.
-- `CONFLICT` — terminal-результат: in-flight raw блокирует запуск (`WbRawDocumentRefreshConflictException`) либо legacy reconcile. Частичная переобработка с сохранёнными linked rows этот статус не выставляет.
-
-### Восстановление зависших дней
-
-Источник времени у всех порогов — `MarketplaceFinancialReportSyncStatus::updatedAt`; heartbeat'а нет. Зависший день возвращается в работу штатным `orchestrate` (cron раз в час): счётчик due-retry оркестратора и `findRetryDueDays()` используют один и тот же предикат — область гейта равна области repair.
-
-| Состояние | Порог | Что делается |
-|---|---|---|
-| `QUEUED` без `next_retry_at` (потерян dispatch после claim), `LOADING` | `STUCK_RECLAIM_INTERVAL` = 2 ч | `claimForQueue()` → заново `SyncWbFinancialReportDayMessage` |
-| `RAW_LOADED`, `PROCESSING` (потерян dispatch `ProcessDayReportMessage`, неполный fan-out трёх шагов, потеря Redis-очереди) | `PROCESSING_STUCK_RECLAIM_INTERVAL` = 6 ч | `reclaimStaleProcessing()` → заново `ProcessDayReportMessage` для **уже загруженного** raw-документа, `forceRefresh=false`; повторной загрузки из WB API нет |
-
-`reclaimStaleProcessing()`: одна транзакция, тот же advisory-lock и `PESSIMISTIC_WRITE`, что у `claimForQueue()`; «зависло ли» проверяется под lock, захват = `markProcessing()` (свежий `updatedAt`), поэтому конкурирующий планировщик получает `null`. Если у дня нет raw-документа или режима — день возвращается в `QUEUED` и идёт обычным синком. `claimForQueue()` статусы `RAW_LOADED/PROCESSING` по-прежнему не отдаёт (его использует и Ozon realization со своей логикой). Каждый перехват пишет `warning` с компанией, датой, прежним статусом и возрастом.
-
-Пределы механизма (осознанные, не дефекты):
-- **Порог 6 ч — оценка, не замер.** Он заметно больше redelivery-окна Redis-транспорта (1 ч по умолчанию), но задержку шагов в `async_pipeline` (общий с `CloseMonthStage`, `RebuildPreliminary`, `ReprocessCosts`) никто не измерял. Heartbeat'а нет: если обработка дня идёт дольше порога, повторный `ProcessDayReportMessage` пересечётся с ещё идущей. Продажи/возвраты защищены уникальностью srid (шаг-дубль упадёт и пометит день `FAILED_FINAL`), затраты уникального ограничения не имеют, только прикладной дедуп — теоретически возможны дубли строк затрат. Перед массовым применением на проде стоит измерить фактическое время `processing` (read-only).
-- **Скорость и очерёдность.** Восстановление идёт внутри обычного прогона `orchestrate` (раз в час): не более одного дня на подключение за прогон, и пока в окне есть день `QUEUED` с будущим `next_retry_at` (ожидание следующей страницы / 429), ветка due-retry в этом прогоне не выполняется — перехват откладывается на ближайший прогон после наступления срока (минуты), а не навсегда. То же ограничение уже действовало для `QUEUED/LOADING`.
-- **`forceRefresh` не хранится в статусе**, поэтому повторная обработка идёт с `forceRefresh=false`: если день зависал после refresh (`refresh_14d`), существующие srid не перезаписываются, а исчезнувшие у WB строки не удаляются; день завершится `SUCCESS`, а ближайший refresh это выровняет.
-- **Raw-документа нет** (удалён): `ProcessDayReportHandler` бросает `UnrecoverableMessageHandlingException`, статус остаётся `PROCESSING` со свежим `updatedAt`, и день будет перехватываться раз в 6 ч с сообщением в `failed` каждый раз — это видимо в `messenger:failed`.
-- Если `dispatch` после commit упадёт (Redis недоступен), исключение выйдет из планировщика, а день повторно станет кандидатом через 6 ч (так же ведёт себя `claimAndDispatch` с порогом 2 ч).
-
-### Закрытие месяца: гейт целостности (R-04 / M-01)
-
-Финальное закрытие этапа месяца не проходит, пока данные закрываемого периода неполны. Проверка ограничена компанией, маркетплейсом и периодом закрытия: ошибка за июнь не блокирует сентябрь, ошибка другой компании — тоже. Гейт только обнаруживает, ничего не повторяет, не переоткрывает и не меняет.
-
-**Где.** `MonthClosePreflightAction` → проверка `report_days_ready` (оба этапа); предпроверку зовёт контроллер синхронно (пользователь видит причины) и `CloseMonthStageAction` повторно внутри транзакции под `MonthCloseAdvisoryLockQuery`. Логика — `MarketplacePeriodIntegrityChecker`, политика — `MonthCloseDayCoverageEvaluator` и методы `FinancialReportSyncStatus`.
-
-**Политика статусов дня** (`FinancialReportSyncStatus`, `match` без default — новый case обязан получить решение, юнит-тест перечисляет все):
-
-| Группа | Статусы | Для закрытия |
-|---|---|---|
-| готов (`isReadyForMonthClose`) | `success`, `empty` | допускается; `empty` — корректно полученный пустой отчёт |
-| в процессе (`isInProgress`) | `queued`, `loading`, `raw_loaded`, `processing` | блокирует: закрытие не должно гоняться с обработкой |
-| ошибка/конфликт (`isFailedOrInconsistent`) | `failed`, `failed_final`, `auth_failed`, `conflict` | блокирует |
-
-Это не `canRetry`: `failed` retryable, но к закрытию не готов. Отсутствие строки статуса у ожидаемого дня блокирует (`missing`), а не считается успехом.
-
-**Ожидаемые дни.** Дни закрываемого периода по «вчера» (МСК) по календарной модели WB-планировщика (`WbFinancialReportPeriodResolver`); сегодняшний и будущие дни не требуются, поэтому финальное закрытие ещё идущего месяца проверяет только уже завершённые дни. Подневная загрузка планируется с 1 января текущего года, поэтому период, начавшийся раньше (декабрь прошлого года, закрываемый в январе), проверяется только если по нему есть хотя бы одна строка статуса. Подневной модели нет — проверки нет — у Ozon/Yandex/Sber (у Ozon нет подневных статусов), для месяца без завершённых дней и для периода прошлых лет без статусов.
-
-**Исключение для legacy.** День со статусом `failed` или без строки статуса не блокирует, если его покрывает завершённый документ `reportDetailByPeriod`, заканчивающийся не позже 14.05.2026 (`WbReportDayCoverageQuery::LEGACY_FORMAT_LAST_DAY`): до этой даты данные WB шли им, а `failed` подневного загрузчика за те даты — его 429 (на проде январь–апрель). `failed_final`, `auth_failed`, `conflict` и дни «в процессе» исключением не снимаются.
-
-**Серьёзность.** Финальное закрытие — ошибка (блокирует). Оперативное (`preliminary`, cron 04:45) — предупреждение: оно по определению работает на неполных данных текущего месяца.
-
-**Инвариант после привязки (M-01, только финальное закрытие).** После `markProcessed`, до закрытия этапа, источники этапа повторно запрашивают необработанные строки (`getUnprocessedEntries`); результат обязан быть пустым, иначе `RuntimeException` и откат всей транзакции (документ, привязки, этап), ретрай Messenger перечитает данные. Сырой `document_id IS NULL` не используется: часть строк законно остаётся без документа (затраты `include_in_pl = false`, продажи с нулевой суммой по маппингу, оперативный режим), а исключения заданы теми же запросами, что собирают документ. Перед коммитом дни проверяются ещё раз. Из инварианта исключены источники реализации Ozon (`ozon_realization*`): их выборка берёт строки «внутри периода», а привязка — только с точным совпадением периода, и на частичном периоде инвариант отменял бы закрытие навсегда; реализацию страхуют `ozon-realization-unapplied-check` и catch-up. В оперативном закрытии инварианта нет: документ пересобирается следующим прогоном, а откат из-за строки в миллисекундном окне шумел бы ошибкой в ночной пересборке.
-
-**Пределы.**
-- Остаточное окно между последней проверкой и коммитом — миллисекунды: гейт не берёт блокировки на подневные синки WB.
-- Подневная готовность Ozon не проверяется (нет модели); для Ozon действует только инвариант после привязки.
-- Гейт не ловит дрейф уже закрытых месяцев (строки, пришедшие после закрытия); для этого нужна отдельная read-only сверка.
-- `CloseMonthStageHandler` по-прежнему гасит `DomainException` как warning; причины пользователь видит из синхронной предпроверки в контроллере.
-
-### Modes
-
-- `daily` — вчерашний business day.
-- `initial` — диапазон от start date до yesterday.
-- `refresh14` — последние 14 дней, `forceRefresh=true`.
-- `missing` — отсутствующие/retry-due дни; не трогает `EMPTY`/`SUCCESS`/in-flight.
-- `manual` — ручной запуск.
-
-### Refresh / safe replace contract
-
-- `forceRefresh=true` передаётся в `ProcessDayReportMessage`.
-- Перед reprocess WB `sales_report` удаляются только generated rows без связанного `document`.
-- Связанные с `document` rows текущего raw-документа сохраняются, а его незакреплённые generated rows пересоздаются.
-- Частичная переобработка — успех: шаг `succeeded`, документ `COMPLETED`, день `SUCCESS`. `ProcessMarketplaceRawDocumentAction` возвращает `ProcessRawDocumentResult{processedRows, preservedLinkedRows}`; при `preservedLinkedRows > 0` пишется warning, а сводка переобработки отдаёт `partial_steps` и `linked_rows_preserved` (flash в UI, warning в CLI).
-- Ошибкой частичная переобработка не считается: строки закрытого документа неизменяемы by design, повторный прогон дал бы тот же результат, поэтому гейт остаётся достижимо зелёным.
-- Linked row чужого raw-документа с тем же external ID сохраняется и не влияет на текущий raw-документ.
-- Автоматические режимы не планируют `CONFLICT` повторно; такой день (in-flight raw) доступен только через ручной force-refresh.
-
-### Planner rules
-
-- Дни в `LOADING`/`PROCESSING` повторно не планируются.
-- `daily` без force пропускает дни со статусами `SUCCESS`/`EMPTY`.
-- `refresh14` планирует и `SUCCESS`, и `EMPTY` c `forceRefresh=true`.
-- `missing` сначала выбирает retry-due дни в `FAILED`, затем отсутствующие дни, и ограничивается `maxDays`.
-
-
-
-### Command: `app:marketplace:wb-financial-reports:reconcile-legacy`
-
-Назначение:
-- one-time reconciliation legacy WB-данных в дневные `MarketplaceFinancialReportSyncStatus` без WB API-вызовов;
-- заполняет статус только при наличии доказуемых данных (`raw` или generated rows), неизвестные дни оставляет `missing`;
-- отсутствие строк **не** конвертируется в `EMPTY`.
-
-Правила:
-- не удаляет и не пересчитывает существующие записи;
-- не перезаписывает существующие sync statuses;
-- для `raw`-дней переносит `apiEndpoint` из raw, чтобы не искажать исторический источник;
-- после reconciliation следующий шаг: `app:marketplace:wb-financial-reports:sync --mode=missing --max-days=10`.
-### Command: `app:marketplace:wb-financial-reports:sync`
-
-Назначение:
-- единая точка ручного/cron-планирования date-based WB financial report sync;
-- команда только планирует задачи в Messenger и не делает прямых WB HTTP-вызовов.
-
-Режимы:
-- `all`, `initial`, `daily`, `refresh14`, `missing`.
-
-Правила range/date опций:
-- `--date` и `--from/--to` разрешены только для explicit mode (`initial`, `daily`, `refresh14`);
-- `--mode=all` + `--date`/`--from`/`--to` запрещено;
-- `--mode=missing` + `--date`/`--from`/`--to` запрещено, для missing используется `--max-days`.
-
-Message/worker:
-- Message: `App\Marketplace\Message\SyncWbFinancialReportDayMessage`;
-- Worker: `App\Marketplace\Wildberries\MessageHandler\SyncWbFinancialReportDayHandler`.
-- Пагинация `sales-reports/detailed` (и в `WbFinanceSalesReportClient`, и в Ingestion `WbFinanceReportClient`):
-  после **каждой** непустой страницы — следующая с `rrdId` последней строки, через
-  `wb_finance.rate_limit_interval_seconds`; конец отчёта дня — только 204 или `[]`, неполная страница
-  концом не считается (документация WB). День с данными — минимум два запроса; в обработку
-  (`ProcessDayReportMessage`) уходит один раз, после пустой страницы. В Ingestion пустая страница
-  конца дня — сырьё `wb-sales-report-detailed:<день>:rrd-<последний rrdId>` с маркером `_ingestion_empty`.
-
----
-
-## Messenger: очередь `failed` и её мониторинг (R-03)
-
-- **Failure transport один на всю шину:** `failure_transport: failed` → `doctrine://default?queue_name=failed` (`config/packages/messenger.yaml`). Сюда попадают сообщения после исчерпания ретраев любого транспорта (`async_sync`, `async_pipeline`, `async_wb_finance`, `async_ads`, `ingest_*`); `ingest_fetch/normalize` делят Redis-стримы с `async_sync/pipeline`, поэтому в разбивке они видны как исходный транспорт `async_sync`/`async_pipeline`.
-- **Хранилище:** таблица `messenger_messages` (id, body, headers, queue_name, created_at, available_at, delivered_at; индекс по `queue_name`), строки с `queue_name = 'failed'`. Сериализатор PHP: заголовки пустые, весь конверт (класс сообщения, `SentToFailureTransportStamp` с исходным транспортом, детали ошибки) — в `body` как `addslashes(serialize(Envelope))`.
-- **Время:** `created_at/available_at` Messenger пишет в **UTC** без зоны (`new DateTimeImmutable('UTC')`), в отличие от прикладных таблиц (МСК). `created_at` — момент отправки в `failed` (ретраи исчерпаны), а не создания исходного сообщения.
-- **Гейт `app:messenger:failed-queue-check`** (cron 07:32 ежедневно, read-only): `FailedTransportQuery` — агрегатный SELECT (глубина, `MIN(created_at)`, возраст считается в БД как `NOW() AT TIME ZONE 'UTC' − MIN(created_at)`); разбивка по классу и исходному транспорту берётся регулярным выражением из `body` без `unserialize` по выборке из ≤ 500 старейших (покрытие печатается). Ни ACK, ни retry, ни remove, ни UPDATE; наружу уходят только счётчики и имена классов.
-- **Политика** (`FailedQueueHealthPolicy`, пороги — параметры `app.failed_queue.*`, границы включительные): очередь пуста — OK; есть сообщения, самое старое моложе 12 ч и их меньше 10 — WARNING (`warning`, в GlitchTip не уходит, exit 0); самое старое ≥ 12 ч **или** глубина ≥ 10 — ERROR (при суточном запуске сообщение краснеет в течение 12–36 ч после сбоя) (`logger->error` → GlitchTip, exit 1). Свежее сообщение один раз уже подняло `critical` из воркера; гейт нужен забытым.
-- **Защита от шторма:** один агрегированный `error` на запуск со стабильным текстом `Messenger failed queue unhealthy` (детали — в контексте: `failed_count`, `oldest_age`, `breakdown`), GlitchTip группирует повторы; запуск раз в сутки, поэтому неизменная очередь даёт одно событие в день. Недоступность хранилища — отдельный `error` `Messenger failed queue check unavailable`, а не «очередь пуста».
-- **Транзиентные сбои ingestion не попадают в `failed`.** Когда `RunSyncChunkMessage` исчерпал ретраи на `ConnectorTransientException` (5xx/таймаут внешнего API), `SyncJobFailureSubscriber` переводит job в `FAILED` с причиной и ставит `SentToFailureTransportStamp` — штатный отказ Messenger от failure transport. Повтор такого сообщения был бы no-op (терминальный статус), а работу подхватывает следующий плановый запуск. Остальные исключения (баг, `ObjectStorageException`, `UnrecoverableMessageHandlingException`) по-прежнему уходят в `failed`.
-- **Починка** — решение человека: `messenger:failed:show|retry|remove`; мутации на проде только по отдельному разрешению Владельца (`docs/maintenance/prod-access.md`). Гейт красный, пока сообщение не разобрано, и это намеренно: ему нечего «починить» самому.
-
-## Redis — три назначения
-
-| Назначение | DSN |
-|---|---|
-| Сессии | `redis://site-redis:6379` (prefix `sess_`, TTL 14 дней) |
-| Messenger | `redis://site-redis:6379/messages` (transport `async`) |
-| Lock | `redis://site-redis:6379?prefix=symfony-locks` |
-
-
----
-
-## Диагностика производительности Marketplace M1
-
-Подробно — `docs/architecture/marketplace-audit/09-m1-diagnostics.md`. Только замеры: сообщения, routing, raw, нормализация и финансы не меняются.
-
-- **Флаг:** `MARKETPLACE_PERF_DIAGNOSTICS` (параметр `app.performance_diagnostics_enabled`, по умолчанию `0`; prod — `${MARKETPLACE_PERF_DIAGNOSTICS:-1}` в `x-php-env`). Читается при старте процесса — смена требует пересоздания PHP-контейнеров.
-- **`App\Shared\Infrastructure\Performance\PerformanceRecorder`** — область замера на сообщение воркера (`MessengerPerformanceSubscriber`) или запуск `app:marketplace:*` (`ConsolePerformanceSubscriber`); этапы `PerformanceStage` копятся в памяти и пишутся одним событием на этап при закрытии области. API: `start()`, `add()`, `addElapsed()`, `measure()`, `setProvider()`. Вне области и с выключенным флагом — no-op. Ошибка записи не пробрасывается (одна строка в stderr через `error_log` на процесс).
-- **Точки замеров:** `PerformanceObjectStorage` (декоратор `ObjectStorageInterface`), `MarketplaceFlushPerformanceListener` (Doctrine flush: raw → `storage_write/postgres`, строки учёта и Finance → `financial_posting`), Ozon/WB API-клиенты, загрузка raw в pipeline-обработчиках, классификация строк и вызовы процессоров в `ProcessMarketplaceRawDocumentAction`, `extract*` Ozon by-day, `MarketplaceCostCategoryResolver` и `MarketplaceCostPriceResolver` (`financial_mapping`).
-- **Лог:** канал Monolog `performance` → `var/log/performance-<Y-m-d>.jsonl` (rotating_file, 14 файлов, том `site_var_log`), исключён из `main` и `console`.
-- **Отчёт:** `app:marketplace:perf-report [--from --to --format=md|json --max-mb --max-events --skip-queues]` — read-only, в allowlist `codex-console` (без `--log-dir`); период ≤ 31 дня; живой снимок Redis-потоков (`MessengerQueueSnapshotQuery`: XLEN/XPENDING/XRANGE COUNT 1/ZCARD) и `failed` (`FailedTransportQuery`).
-
----
-
-## Конфигурация — где что лежит
-
-```
-config/
-├── packages/
-│   ├── doctrine.yaml      ← маппинг Entity по модулям
-│   ├── messenger.yaml     ← routing Messages по транспортам
-│   ├── security.yaml      ← firewall, роли, rate limiting
-│   ├── monolog.yaml       ← каналы логирования
-│   └── test/              ← переопределения для тестов
-├── routes.yaml            ← маршруты по модулям
-├── services.yaml          ← tagged services, interface bindings
-└── pnl_template.yaml      ← бизнес-конфигурация шаблона PnL
-```
-
-Готовые блоки конфигурации нового модуля — docs/workflow/new-module.md
-
----
-
-## Рефакторинг legacy — приоритеты
-
-**Приоритет 1 (высокий):**
-- `src/Entity/PLCategory` → `Finance/Entity/`
-- `src/Entity/ProjectDirection` → нужный модуль
-- `src/Entity/Counterparty` → `Company/Entity/`
-- `src/Entity/Document`, `DocumentOperation` → `Cash/Entity/`
-- `src/Repository/` → в соответствующие `{Module}/Repository/`
-- `src/Service/` → в `{Module}/Application/` или `{Module}/Domain/Service/`
-
-**Приоритет 2 (средний):**
-- Устранить прямые импорты `App\Entity\PLCategory` из `Marketplace/Controller/` → заменить на Facade
-- Устранить `App\Repository\ProjectDirectionRepository` из `Marketplace/` → заменить на Facade
-
----
-
-## Решения принятых в Projects-чатах
-
-> Перенесено в раздел [ADR](#adr--architecture-decision-records) ниже.
-> Формат: дата · модуль · что решили · почему.
-
----
-
-
----
-
-## Cron-задачи
-
-> Все cron-команды: `docker/cron/app.cron` (supercronic), флаги `--no-interaction --quiet`.
->
-> GlitchTip: scheduler не получает `SENTRY_DSN` — supercronic слал бы каждый упавший крон общей карточкой «error running command: exit status 1» поверх ошибки команды. PHP берёт DSN из `CRON_SENTRY_DSN` (`config/packages/sentry.yaml`). Ненулевой exit команды, которая не записала `error`/`critical` (например, `warning` + exit 1), отправляет `ConsoleExitCodeReporter` — одна ошибка с именем команды в тексте, карточка на команду; обрыв команды фаталом PHP (OOM) — «terminated abnormally» из shutdown-функции. Не ловится: SIGKILL (OOM-killer) и фатал до старта команды (загрузка ядра). Репортер работает в любом контейнере с DSN, не только в scheduler: ручной `bin/console` с ненулевым exit без `error` тоже даёт карточку. Молчание самого scheduler — heartbeat `GLITCHTIP_SCHEDULER_HEARTBEAT_URL`.
-
-| Команда | Расписание | Назначение |
-|---|---|---|
-| **Marketplace — WB** | | |
-| `app:marketplace:wb-financial-reports:sync --mode=daily --max-days=1` | `10 3 * * *` | Ежедневное планирование WB financial sync за вчерашний день (date-based команда); задачи — `SyncWbFinancialReportDayMessage` → `async_wb_finance` |
-| `app:marketplace:wb-financial-reports:orchestrate --refresh-days-back=14` | `20 3-23 * * *` | Почасовой (с 03:20 до 23:20, 21 прогон в сутки) safe planner: current-month daily/retry/missing/empty recovery, затем rolling refresh последних 14 дней; не больше одной задачи на подключение за прогон |
-| `app:marketplace:wb-costs:unrecognized-check --days-back=14` | `40 6 * * *` | Read-only гейт: нераспознанные операции затрат WB за 14 дней у активных seller-подключений (`WbUnrecognizedCostsQuery` по `unprocessed_cost_types`); exit 1 — новый тип операции, один агрегированный `error`. Документы старше окна не краснят гейт |
-| `app:moysklad:mapping-bulk:requeue` | `*/10 * * * *` | Переотправка пакетов принятия предложений МойСклад без heartbeat >10 мин; повтор безопасен |
-| `app:moysklad:mapping-diagnostics:refresh` | `*/5 * * * *` | Пересчёт отсутствующих или устаревших отчётов диагностики маппинга МойСклад по активным подключениям; только чтение и dispatch, повтор — тот же runId |
-| `app:moysklad:mapping-auto-apply` | `30 5 * * *` | Пакет однозначных предложений МойСклад для подключений с включённым автоприменением; один в сутки |
-| `app:moysklad:store-balance:daily` | `30 23 * * *` | `SyncStockSnapshotMessage` для подключений с включённой записью складов в Баланс; оценку и проводку ставит снимок |
-| `app:moysklad:store-balance:requeue` | `*/15 * * * *` | Повтор оценки складов: последний completed-снимок за 2 дня без прогона, зависший `valuing`/`posting`, `valued` при включённой записи, `partial`, временный сбой старше 30 мин; до 6 попыток |
-| `app:marketplace:cost-pl-mapping:sync-default` | `35 4 * * *`, `45 6 * * *` | Частичный базовый маппинг затрат в ОПиУ по шаблону для всех активных SELLER-подключений (ozon, wildberries) — до пересборки 04:45, чтобы новые категории ночи попали в ОПиУ утром. Ручные и отключённые правила не трогает. Повтор в 06:45 — перед гейтом, чтобы категории утренних загрузок не краснили его |
-| `app:marketplace:cost-pl-mapping:unmapped-check` | `50 6 * * *` | Read-only гейт: затраты текущего и прошлого месяца без документа ОПиУ, у категории которых нет решения по ОПиУ (`WITHOUT_PL_DECISION`); Ozon — только распознанные коды. exit 1 + один агрегированный `error`; зеленеет, как только статья назначена |
-| `app:marketplace:month-preliminary-rebuild` | `45 4 * * *` | Ежедневная пересборка предварительного ОПиУ за текущий месяц для всех активных подключений; вручную `--company-id --marketplace --month=YYYY-MM --stage [--execute]` — один этап за любой месяц, синхронно, без `--execute` только preflight |
-| **Marketplace — Ozon** | | |
-| `app:marketplace:ozon-listing-catalog:sync` | `40 3 * * *` | Синхронизация каталога листингов Ozon (`SyncOzonListingCatalogMessage` → `async_sync`) |
-| `app:marketplace:ozon-financial-reports:sync --days-back=2` | `0 4 * * *` | Планирование Ozon accrual by-day за последние 2 дня (`SyncOzonAccrualByDayMessage` → `async_sync`) |
-| `app:marketplace:ozon-financial-reports:freshness-check` | `50 6 * * *` | Read-only гейт: у каждого активного seller-подключения Ozon есть документ начислений за вчера |
-| `app:marketplace:ozon-reconciliation:check` | `10 7 * * *` | Гейт сверки: снимки за текущий и прошлый месяц у компаний с активным Ozon seller-подключением |
-| `app:marketplace:ozon-realization-poll` | `17 * * * *` | Почасовой опрос отчёта о реализации Ozon; работает только в окне `OzonRealizationPollWindow` |
-| `app:marketplace:ozon-realization-catchup` | `30 5 * * *` | Догоняющее применение загруженных, но не применённых отчётов за последние закрытые месяцы |
-| `app:marketplace:ozon-realization-check` | `20 7 * * *` | Гейт: отчёт о реализации получен и применён (активен с 9-го по 16-е число) |
-| `app:marketplace:ozon-realization-unapplied-check` | `25 7 * * *` | Read-only гейт: загруженные, но не применённые отчёты о реализации |
-| **Inventory** | | |
-| `app:inventory:ozon-daily-sync` | `5 4 * * *` | Диспатч загрузки Ozon Inventory snapshot по активным Ozon SELLER подключениям |
-| `app:inventory:wb-daily-sync` | `15 4 * * *` | Диспатч загрузки Wildberries Inventory snapshot по активным WB SELLER подключениям |
-| `app:inventory:stock-freshness-check` | `30 5 * * *` | Read-only гейт: у каждого активного подключения есть свежий снимок остатков |
-| `app:inventory:unmapped-stock-check` | `40 5 * * *` | Read-only гейт: нет новых остатков по вариантам, которых нет в каталоге маркетплейса |
-| `app:inventory:ozon-supplies-sync` | `50 5 * * *` | Поставки Ozon в пути из снимка `ozon.supplies` ozon-fetcher → строки `in_supply` дня |
-| **MarketplaceAds** | | |
-| `app:marketplace-ads:daily-sync` | `30 4 * * *` | Создаёт `AdLoadJob` за вчера для компаний с подключением Ozon Performance |
-| `app:marketplace-ads:reconcile --marketplace=ozon --all-active --days-back=14 --include-rate-limited` | `10,40 6-23 * * *` | Дозагрузка пропущенных дат рекламных расходов Ozon за 14 дней |
-| `app:marketplace-ads:ozon-poll-reports` | `*/2 * * * *` | Legacy Messenger-pipeline: per-UUID polling (оставлен до Task-11.9b) |
-| `app:marketplace-ads:scheduler` | `* * * * *` | Берёт один PLANNED batch → POST `/statistics` → IN_FLIGHT |
-| `app:marketplace-ads:poller` | `* * * * *` + второй запуск со сдвигом 30 с | Обрабатывает все IN_FLIGHT: poll + download + финализация |
-| `app:marketplace-ads:finalizer` | `* * * * *` | RUNNING jobs → COMPLETED / FAILED / PARTIAL_SUCCESS |
-| `app:marketplace-ads:wb-daily-spend` | `15 6 * * *` | Загрузка расхода рекламы WB за завершённый день с распределением по nmId |
-| **Ingestion** | | |
-| `app:ingestion:run-incremental --resource=<wildberries_orders_marketplace|wildberries_orders_statistics>` | `39`, `41` минута каждого часа | Почасовой обход заказов WB, отдельная строка на ресурс (заказы Ozon — `ozon-fetcher`) |
-| `app:ingestion:run-incremental` | `0 3 * * *` | Суточный обход остальных (финансовых) ресурсов |
-| `app:ingestion:orders:refresh-statuses` | `47 * * * *` | Почасовой перепрос статусов заказов |
-| `app:ingestion:reap-stale-jobs` | `52 * * * *` | Перевод застрявших `OPEN`/`RUNNING` задач в `FAILED` (`stale_no_progress`) |
-| `app:ingestion:normalize-pending --limit=50` | `*/10 * * * *` | Safety net: повторный dispatch `NormalizeRawRecordMessage` для записей, оставшихся `PENDING` |
-| `app:ingestion:ozon-accrual:rolling-refresh --days-back=45 --limit=50 --execute` | `30 2 * * *` | Rolling-refresh Ozon accrual за 45 дней |
-| `app:ingestion:ozon-accrual:daily-maintenance --days-back=45 --execute` | `15 5 * * *` | Ежедневное обслуживание таксономии категорий Ozon accrual по сохранённым by-day raw |
-| `app:ingestion:ozon-accrual:reconcile-financial-projection --days-back=30 --execute --dispatch-normalization` | `45 5 * * *` | Сверка финансовой проекции Ozon accrual с очередью нормализации |
-| `app:ingestion:ozon-accrual:reconcile-financial-projection --days-back=30 --execute --repair-enrichment-only` | `30 6 * * *` | Ремонт только enrichment у проекции Ozon accrual |
-| `app:ingestion:ozon-accrual:verify-rolling-refresh --days-back=45 --limit=100` | `45 6 * * *` | Проверка результата rolling-refresh |
-| `app:ingestion:raw:prune --dry-run` | `50 5 * * *` | Retention сырья: СОЗНАТЕЛЬНО `--dry-run` — печатает, сколько записей и байт ушло бы; `--execute` — решение Владельца |
-| `app:ingestion:ozon-performance:daily-load --window=month-to-date` | `25 7 * * *` | Планирование Ozon Performance ingestion с начала месяца до вчерашнего дня; HTTP-загрузка выполняется `ingest_fetch` worker'ом |
-| `app:marketplace-ads:ozon-search-promo:sync` | `30 8 * * *` | Оплата за заказ Ozon из загруженных отчётов по заказам — в рекламную статистику по SKU, месяц вчерашнего дня |
-| **Инфраструктура** | | |
-| `app:source-facts:pull` | `*/15 * * * *` | Забор пачек фактов из ozon-fetcher (`source-fact-envelope` v1) в `sf_*`, ack после commit; недоступен — WARNING; нарушение контракта списка — ERROR |
-| `app:source-facts:health-check` | `10 9 * * *` | Гейт приёма фактов: карантин или поток без применённых пачек > 36 ч — ERROR, exit 1 |
-| `app:marketplace-ozon:translate` | `5-59/15 * * * *` | Перевод начислений Ozon by-day из `sf_fact` в канон `mo_operation`; день — транзакция; сбой дня — ERROR в конце прогона |
-| `app:marketplace-ozon:translate --relink` | `57 6 * * *` | То же + повторный перевод дней с операциями без листинга (листинг появился после перевода) |
-| `app:marketplace-economics:refresh` | `10-59/15 * * * *` | Пересчёт витрины экономики SKU по дням, заменённым в каноне; день — транзакция; сбой дня — ERROR в конце прогона |
-| `app:marketplace-economics:refresh --recent=45` | `15 7 * * *` | То же + все дни с операциями за 45 суток (себестоимость и реклама легаси меняются без отметки в каноне) |
-| `app:marketplace-pl-projection:sync-template --all --execute` | `40 * * * *` | preset-правила «вид операции → статья ОПиУ» компаний с операциями канона — по шаблону платформы; custom не трогает; в ОПиУ не пишет |
-| `app:marketplace-economics:health-check` | `30 9 * * *` | Гейт витрины: Σ витрины дня ≠ Σ канона, заменённый день не пересчитан > 60 мин или нераспределённое за 7 дней > 1 % затрат — ERROR, exit 1 |
-| `app:marketplace-economics:weekly-report` | `0 9 * * 1` | Отчёт R3 «Неделя»: сводка и xlsx за прошлую неделю владельцу (почта) и в Telegram; `ECONOMICS_WEEKLY_REPORT_COMPANIES`; сбой компании — ERROR, exit 1 |
-| `app:marketplace-wb:translate` | `7-59/15 * * * *` | Перевод дневного отчёта WB из `sf_fact` в канон (все кабинеты); `--relink` — `58 6 * * *` |
-| `app:marketplace-wb:health-check` | `25 9 * * *` | Гейт переводчика WB — как у Ozon, только по включённым компаниям |
-| `app:marketplace-ozon:health-check` | `20 9 * * *` | Гейт переводчика Ozon: код без решения в карантине > 24 ч, непереведённый день, канон ≠ перевод за 45 дней или кабинет отстал больше D−2 — ERROR, exit 1 |
-| `app:service-gateway:coverage:refresh` | `*/10 * * * *` | Витрина покрытия ozon-fetcher из `GET /internal/coverage` (ServiceGateway); недоступен — WARNING, витрина прежняя; нарушение контракта — ERROR |
-| `app:ai-service:import-results` | `*/5 * * * *` | Импорт результатов ai-service курсором с ack (ServiceGateway → потребители, напр. Cash); выключено (нет адреса или токена) — exit 0; недоступен — WARNING; нарушение контракта — ERROR |
-| `app:cash:recover-payment-intake` | `*/5 * * * *` | Повторная отправка `CashTransactionsChanged` после подтверждения MCP-черновиков (сбой отправки после commit); сбой компании — ERROR, exit 1 |
-| `app:cash:ai-categorize --all-enabled` | `25 * * * *` | Компании allowlist ai-service с операциями за 90 дней: автоприменение по флагу компании, затем постановка ИИ-подсказок статей ДДС; сбой компании — ERROR, остальные идут дальше |
-| `app:storage:healthcheck` | `*/5 * * * *` | Синтетическая проверка объектного хранилища (write→read→delete); сбой → `error` → GlitchTip |
-| `app:billing:expiry-reminders` | `0 10 * * *` | Напоминания владельцам об окончании оплаты (7/3/1/0 дней, пробный — 3/0) → `async_sync`; отправленные пропускает, дубль отсекает handler (`billing_expiry_reminders`); сбой постановки — exit 1 + один `error`, повторный запуск безопасен |
-| `app:mailer:healthcheck` | `7 * * * *` | Проверка SMTP без отправки письма; сбой → `error` + exit 1 |
-| `app:directories:integrity-check` | `37 7 * * *` | Read-only гейт справочников: соседние статьи ОПиУ, ДДС и Баланса с одинаковым названием; exit 1 + один агрегированный `error`; деревья ОПиУ без кодов шаблона — справочный `info` |
-| `app:messenger:failed-queue-check` | `32 7 * * *` | Read-only гейт очереди `failed`: глубина и возраст; ERROR при возрасте ≥ 12 ч или глубине ≥ 10 |
-| `app:disk:healthcheck` | `34 7 * * *` | Read-only гейт диска хоста (каталог данных Docker через overlay): заполнение по inode и по байтам; ERROR + exit 1 при ≥ 85% |
-| `app:cash:integrity-check` | `43 7 * * *` | Read-only гейт ДДС: задания файлового импорта, потерянные дольше 24 ч, `allocated_amount` ≠ сумме живых документов ОПиУ, журналы импорта без времени завершения дольше 24 ч (предикаты команд ремонта); exit 1 + один агрегированный `error`; Redis недоступен — отдельный `error` |
-| `app:finance:verify-pl-register` | `44 7 * * *` | Read-only сверка регистра ОПиУ с документами по всем компаниям; расхождение — exit 1 + один агрегированный `error`, починка — `app:finance:recalc-pl-register` |
-| `bank-sync:alfa:certificates-check` | `50 7 * * *` | Read-only гейт без сети: сроки сертификатов канала Альфы — CA серверов банка (`config/bank_sync/alfa/ca-bundle.pem`) и клиентский из `ALFA_TLS_CERT_PATH` (пусто — «не настроен», exit 0). ≤ 30 дней — `warning`; ≤ 14 дней, истёк или файл не читается — exit 1 + один агрегированный `error`. Клиентский сертификат — по серийному номеру (в CN — ФИО); также сертификаты подписи `id_token` из `ALFA_{SANDBOX,PROD}_ID_SIGNING_CERT_PATH` (пусто — «не настроен») |
-| `bank-sync:alfa:consents-sync` | `52 7 * * *` | Сверка сроков согласий Alfa ID (раздел «BankSync → Cash»): Alfa ID не настроен или нет подключений — exit 0; истекающие, истёкшие (→ `revoked`), не найденные в банке или занятые — один агрегированный `warning` с ID подключений; отказ в токене приложения или канал не настроен — exit 1 + один `error`; банк недоступен — `warning` + exit 1, данные не тронуты |
-| heartbeat GlitchTip (`wget` на `$GLITCHTIP_SCHEDULER_HEARTBEAT_URL`) | `*/30 * * * *` | Сигнал живости scheduler'а; пропускается, если переменная не задана |
-
-The production PHP CLI image used by workers and the scheduler disables only
-the dynamic-load entry for `opcache.so`, which is not needed in this runtime
-and cannot resolve `zend_jit_status` on the current Alpine/musl build. The
-image build fails if the entry is not disabled or the startup warning remains.
-The production PHP-FPM image and its opcache configuration are unchanged.
-
-**Правила для новых cron-команд:**
-- Класс в `src/{Module}/Command/`, `final class`, `#[AsCommand]`
-- `LockableTrait` обязателен если команда может идти дольше интервала запуска
-- Нет `Request`/`Session`/`Security` — CLI-контекст, companyId из аргумента/итерации по БД
-- Per-item try/catch: сбой одной компании / одной записи не прерывает весь запуск
-- Exit code: `Command::SUCCESS` / `Command::FAILURE`
-
-**Отключённые WB-запуски и чем они заменены.** В `app.cron` этих строк больше нет —
-знание живёт здесь, чтобы расписание читалось как расписание, а не как архив.
-
-| Что отключено | Когда и почему | Чем закрыто сегодня |
-|---|---|---|
-| `app:marketplace:wb-daily-sync` (`0 3 * * *`) | После TASK-028-FIX. Команда сохранена для backward compatibility и диспатчит уже новое `SyncWbFinancialReportDayMessage` | `app:marketplace:wb-financial-reports:sync --mode=daily` в 03:10 |
-| `wb-financial-reports:sync --mode=refresh14` (`*/30 6-23 * * *`) | Дублировал работу оркестратора | `wb-financial-reports:orchestrate --refresh-days-back=14`, rolling refresh последних 14 дней |
-| `wb-financial-reports:sync --mode=missing` (`10 * * * *`) | Там же | Тот же оркестратор: режимы `daily/retry/missing/empty` |
-
-**Удалённые закомментированные cron-строки (legacy, не возвращать).**
-
-| Что удалено | Почему | Чем закрыто сегодня |
-|---|---|---|
-| `app:cash:auto-rules:enqueue` (`*/5 * * * *`) | Автоправила ДДС работают событийно (`CashTransactionAutoRulesListener` → `ApplyAutoRulesForTransaction`); команда требует `companyId`, а строка без аргумента неработоспособна; возврат cron породил бы дублирующую массовую работу | Событийный путь. Сама CLI-команда остаётся ручным инструментом (по компании), на неё ссылается страница «Авто-правило прим.» |
-| `app:money-account:snapshot` (`10 2 * * *`) | Команды не существует; ночной пересчёт остатков как обязательное задание не нужен | `AccountBalanceService::recalculateDailyRange` из записывающих путей и CLI `app:daily-balance:recalc` вручную |
-
-**Messenger: транспорты и воркеры** (источник — `config/packages/messenger.yaml`, `docker-compose*.yml`).
-
-| Транспорт | Воркер (`messenger:consume`) | Что идёт |
-|---|---|---|
-| `async_sync` | `async_sync` | Внешние HTTP: Ozon accrual/realization/catalog, inventory-загрузка, Cash-импорты, e-mail, MoySklad, задачи ai-service (`SubmitAiTaskMessage`), проверка платежей ЮKassa (`ApplyYooKassaPaymentMessage`) |
-| `async_pipeline` | `async_pipeline` | Локальная DB-обработка: Process*-сообщения Marketplace, Ads raw, нормализация inventory, auto-rules, ImportProducts |
-| `async_wb_finance` | `async_wb_finance` | `SyncWbFinancialReportDayMessage` (retry до 20 раз) |
-| `async_ads` | `async_ads` | Ozon Performance polling (`LoadOzonAdStatisticsRangeMessage`, `FetchOzonAdStatisticsMessage`, `RequestOzonAdBatchMessage`) |
-| `ingest_fetch`, `ingest_normalize` | отдельных воркеров нет: DSN общие с `async_sync` / `async_pipeline` | `RunSyncChunkMessage`, `NormalizeRawRecordMessage` |
-| `failed` | не потребляется; read-only гейт `app:messenger:failed-queue-check` | Исчерпавшие ретраи сообщения любого транспорта |
-
----
-
-## Чувствительные данные — шифрование
-
-Сервис: `App\Shared\Security\Service\SodiumFieldEncryptionService`
-
-**Что шифруется обязательно:** API-ключи маркетплейсов, OAuth client_secret, токены банков.
-
-```php
-// Шифрование перед сохранением (в Action или Entity-сеттере)
-$encrypted = $this->encryption->encrypt($plaintext);
-$connection->setApiKey($encrypted);
-
-// Расшифровка при использовании (в Infrastructure/Api-клиенте)
-$apiKey = $this->encryption->decrypt($connection->getApiKey());
-```
-
-**Правила:**
-- Шифровать в Action до `flush()`, не в Controller
-- Расшифровывать только в Infrastructure-слое (API-клиент), не в Controller / Facade
-- Не логировать plaintext — ни в DEBUG, ни в Sentry контексте
-- Ротация ключей — `app:security:rotate-keys` (dry-run по умолчанию, `--execute`,
-  `--module=<имя>`), порядок — `docs/maintenance/encryption-key-rotation.md`.
-  Команда собирает `SecretRotatorInterface` по тегу; ротатор живёт в модуле-владельце,
-  читает и пишет через DBAL с условием «значение не изменилось с момента чтения», не
-  коммитит — порция из 100 секретов = транзакция команды.
-  `app:marketplace:rotate-connection-keys` — устаревшая обёртка над
-  `--module=marketplace`
-
-**Как добавить зашифрованное поле в новую Entity:**
-1. Хранить как `string` в БД (не отдельный тип)
-2. Getter возвращает зашифрованную строку — расшифровка на стороне вызывающего
-3. Добавить в `ARCHITECTURE.md` в список чувствительных полей
-4. Реализовать `SecretRotatorInterface` в модуле (образец — `BankSyncSecretRotator`) и
-   добавить строку в таблицу тега `app.security.secret_rotator`: поле без ротатора
-   станет нечитаемым после удаления старого ключа
-
----
-
-## Changelog
-
-| Версия | Дата | Что изменилось |
-|---|---|---|
-| 2.299 | 2026-12-12 | Фильтры по статье — дерево с поиском: список автоправил (`CashTransactionAutoRuleRepository::paginateByCompany()` принимает список статей), «Документы ОПиУ» (`DocumentListDTO::$includeChildren`, `PLCategoryRepository::findSubtreeIds()`, пилюля `variant: pill`), «Операции ДДС» (React `CategoryTreePicker`, `parentId` в `categories` острова); группа — со вложенными (`includeChildren=1`) (`docs/tasks/dds-category-filters`) |
-| 2.298 | 2026-12-12 | Cash: выбор статьи ДДС в формах — только `CashflowCategoryTreeType` (виджет-дерево `_dds_tree_picker`): автоправило (`direction_field: operationType`), «Родитель» справочника (`picker.pick: any`), строки разбивки (дерево `CashflowCategoryTreeBuilder` одно на страницу); опция `picker` — параметры виджета; гейт `CashflowCategoryFieldGateTest` (исключение — `PaymentPlanType`); окно виджета fixed, вверх/вниз по месту (`assets/placement.js`). Спецификация — `docs/design-system/components/dds-tree-picker/README.md` (`docs/tasks/dds-category-picker`) |
-| 2.297 | 2026-12-12 | Cash: «Операции ДДС» — React-остров `cash-transactions` без перезагрузок; JSON API `/api/cash/transactions*` и `/api/cash/ai-suggestions/*`, CSRF `cash_api`; HTML-маршруты массового удаления, автоправила, «Создать на основании» и подсказок ИИ удалены (`docs/tasks/cash-transactions-react`) |
-| 2.296 | 2026-12-12 | Marketplace: ночные `ozon-financial-reports:sync` и `ozon-listing-catalog:sync` не ставят задачи подключениям Ozon с `authStatus = FAILED` (`ActiveOzonConnectionsQuery::executeSyncable()`) — отказ ключа больше не копится в failed-очереди по 3 сообщения за ночь |
-| 2.295 | 2026-12-12 | MarketplaceOzon: гейт сверки отчёта по заказам с оплатой за заказ не проверяет дни моложе D−2 — начисление приходит на D+2, вчерашний день давал ложный `error` каждое утро |
-| 2.294 | 2026-12-11 | Cash: проверка статей ДДС — колонка «Решение»: подсказки в один клик, отмена решения `UndoCashCategoryReviewVerdictAction`, без перезагрузки, фильтр «Нерешённые / Все»; смена статьи вынесена в `CashTransactionCategoryChanger` |
-| 2.293 | 2026-12-11 | Cash: ИИ-перепроверка статей месяца — `CashCategoryAiCheck` (`Version20261211130000`), `RequestCashCategoryAiCheckMessage`, `CashCategoryAiCheckGate`, `CashCategoryAiCheckResultConsumer` (`docs/tasks/cash-category-monthly-review`, Stage 3) |
-| 2.292 | 2026-12-11 | Cash: проверка статей ДДС — за календарный месяц (`CashCategoryReviewMonth`), вердикт на группу (`CashCategoryReviewGroup`), страницы по 50, `monthTotals()`, `correctedAmounts()`, баннер `overdueMonth()` вместо недельного (`docs/tasks/cash-category-monthly-review`, Stage 2) |
-| 2.291 | 2026-12-11 | Billing: функции тарифов — `TariffFeature`, `billing_tariffs.features` (`Version20261211120000`), страница `/admin/billing/tariffs`, `BillingFacadeInterface::hasFeature()` (`docs/tasks/cash-category-monthly-review`, Stage 1) |
-| 2.290 | 2026-12-10 | Cash: история контрагента в запросе ИИ-категоризации — `CashCategorizationQuery::findCounterpartyHistoryFor`, `CashCategorizationPayloadMapper::payload(..., $history)`; промпт `categorize_transactions/v5` текущий у сайта и сервиса (`RequestCashAiCategorizationAction::PROMPT_VERSION`), «нет ответа» на v4 переспрашивается один раз (`docs/tasks/cash-categorization-memory`, Stage 3) |
-| 2.289 | 2026-12-10 | ai-service: контракт `ai-task` v1.5.0 — необязательная история контрагента `categorize_payload.operations[].history` (`category_id`, `count`, `last_date`; статья вне справочника → задача `failed` с `invalid_payload`); промпт `categorize_transactions/v5` лежит файлом, текущим остаётся v4; `evals-compare --history --prompt vN` — замер новой версии до включения; сверка версии промпта с Symfony снова работает (тест искал Action по пути до переноса и молча пропускался) (`docs/tasks/cash-categorization-memory`, Stage 2) |
-| 2.288 | 2026-12-10 | Cash: примеры ИИ-категоризации — решения компании: принятая подсказка и статья, подтверждённая проверкой статей, входят, неподтверждённое автоприменение — нет; у того же контрагента решения человека раньше разнесённых автоправилом (`CashCategorizationQuery::findExamplesFor`, `HUMAN_DECISION`; `docs/tasks/cash-categorization-memory`, Stage 1) |
-| 2.287 | 2026-12-10 | Inventory: себестоимость и стоимость остатков в отчёте «Остатки» — `StockReportValuator`, `StockReportValuation`, `InventoryStockReportQuery::getQuantitiesBySku()` (`docs/tasks/inventory-stock-value`) |
-| 2.286 | 2026-12-09 | Cash: проверка статей ДДС — `CashCategoryReview`, `CashCategoryReviewItem`, `CashCategoryReviewSetting`, `CashCategoryReviewQuery`, экран «Проверка» и баннер на списке операций (`docs/tasks/cash-category-review`) |
-| 2.285 | 2026-12-09 | MarketplaceOzon: реклама из предоплаты по дням (`ozon.ads.expense`, `ozon.ads.campaigns`, `source-fact-envelope` v1.9.0), пополнение — `ads_settlement`; отчёт по заказам ≠ начислению — разница без SKU; оценка по заказанному; гейт сверки отчёта и устаревшей оценки; `RULES_VERSION` `ozon-by-day-6` |
-| 2.284 | 2026-12-08 | MarketplaceOzon: оплата за заказ (тип 54) — на заказанный SKU из отчётов Ozon по заказам (`ozon.ads.statistics.orders`, `source-fact-envelope` v1.8.0), без отчёта — оценка по выручке; `MarketplaceOperationsFacade::estimatedSums()`, колонка «По оценке» на экране качества; `RULES_VERSION` `ozon-by-day-5` |
-| 2.283 | 2026-12-08 | MarketplaceAds / Ingestion: оплата за заказ Ozon «все товары» — точно по SKU из отчёта Ozon по заказам вместо распределения по продажам; `IngestionFacade::getOzonAllSkuPromoSpend()` удалён, `getOzonSearchPromoOrders(…, $allSku)` (этап 7 `docs/tasks/ozon-cpo-orders`) |
-| 2.282 | 2026-12-08 | MarketplaceAnalytics: «Unit — Экономика» — «Выручка с СПП», «НДС», прибыль после НДС; `MarketplaceFacade::getRevenueWithSppByListing()`; `VatRatesByMonth` перенесён из `MarketplaceEconomics` в `Company/Facade` |
-| 2.281 | 2026-12-04 | MarketplaceOzon / легаси Ozon by-day: формат продажи с 01.12.2026 (`sale_amount` после СПП, `bonus` сверх него) — выручка до СПП из `seller_price` × qty, зачёт СПП и `bonus` в комиссию, `RULES_VERSION` `ozon-by-day-4`, `OzonByDaySaleBasis` |
-| 2.280 | 2026-12-01 | Cash: правка перевода между счетами на месте — `UpdateCashTransferAction`, `CashFacade::updateTransfer()`, `CashTransfer::amend()`/`getVersionToken()`, `CashTransferGuard` |
-| 2.279 | 2026-12-01 | MarketplaceSalesPlan: фильтр «SKU» вкладки «РнП» (`SalesPlanFactFilter::$skus`, `SalesPlanSkuOption`) — несколько SKU маркетплейса со всеми размерами; «Без листинга» при нём скрыт |
-| 2.278 | 2026-12-01 | Cron / GlitchTip: scheduler без `SENTRY_DSN` (PHP — `CRON_SENTRY_DSN`), supercronic больше не шлёт общую карточку упавших кронов; ненулевой exit без `error` отправляет `ConsoleExitCodeReporter` (карточка на команду) |
-| 2.277 | 2026-12-01 | Marketplace: `SyncWbFinancialReportDayHandler` при 401 завершает сообщение без `UnrecoverableMessageHandlingException` — один `error` вместо трёх событий GlitchTip и записи в очередь `failed` |
-| 2.276 | 2026-12-01 | Marketplace: финотчёт WB не ставит дни в очередь для подключений с `authStatus = FAILED` (`ActiveWbConnectionsQuery::executeSyncable()`), `SyncWbFinancialReportDayHandler` пропускает уже поставленные сообщения таких подключений без запроса к API |
-| 2.275 | 2026-12-01 | MarketplaceSalesPlan: «По месяцу-основе» в боковой панели «План» (`?edit=…&base=`, `SalesPlanBaseMonth`, `SalesPlanBaseSuggestion`) — только для одного листинга, без записи; «Сохранить дни» отказывает при изменённых продажах месяца (`wasQty`); Stage 7 |
-| 2.274 | 2026-11-30 | MarketplaceSalesPlan: шапки «РнП» и «План» как в «Экономике SKU»; боковая панель дней строки «План» (`?edit=`), `POST /marketplace/sales-plan/plan/days`, `SalesPlanFactFilter::$listingId` |
-| 2.273 | 2026-11-30 | MarketplaceOrders: перевод заказов Ozon принимает живую форму фактов — цену `{amount, currency}`, у FBS без `created_at` день заказа — день периода (`source-fact-envelope` v1.7.1) |
-| 2.272 | 2026-11-30 | MarketplaceSalesPlan: вкладка «РнП» — план и факт продаж по дню заказа (`SalesPlanFactBuilder`, `PlanFactCell`, `CohortMaturity`, `ListingMatcher`), виды «Динамика» и «Товары», выгрузка xlsx; Stage 5 |
-| 2.271 | 2026-11-30 | MarketplaceOrders: новый модуль — заказы Ozon и продажи WB по дню заказа из фактов (`mord_line`, `mord_day`, `Version20261130150000`), перевод `app:marketplace-orders:translate`, гейт `app:marketplace-orders:health-check`, `MarketplaceOrdersFacadeInterface::cohortRows()/coverage()/gaps()`; задача `marketplace-sales-plan`, Stage 4 |
-| 2.270 | 2026-11-30 | MarketplaceSalesPlan: экран «План-Факт» — вкладки «РнП» (заглушка) и «План», заполнение месяца, выгрузка и загрузка плана по дням; пункт меню; Stage 2 |
-| 2.269 | 2026-11-30 | MarketplaceSalesPlan: новый модуль — план продаж «листинг × день» (`msp_plan_day`, `Version20261130120000`), заполнение месяца с раскладкой по дням, импорт xlsx по дням с предпросмотром и отпечатком; задача `marketplace-sales-plan`, Stage 1 |
-| 2.268 | 2026-11-30 | `ozon-fetcher` публикует заказы `ozon.orders.fbo` и `ozon.orders.fbs` (контракт `source-fact-envelope` v1.7.0, запись — отправление: статус, дата создания, товары с ценой), `SourceFactsGatewayFacade` принимает оба ресурса; читателей в Symfony пока нет (задача `marketplace-sales-plan`, Stage 3) |
-| 2.267 | 2026-11-30 | «Экономика SKU» (R1): группировка «По тегам» `group=tag`; `SkuEconomicsCategoryGroup` → `SkuEconomicsGroup` (`id`), `SkuEconomicsReport::$groupBy`, `SkuEconomicsFilter::$byTag` |
-| 2.266 | 2026-11-30 | «Экономика SKU» (R1): колонки «Категория» и «Теги» на экране и в xlsx, фильтр нескольких категорий `category[]`, режим тегов `tags_mode=all`; `SkuEconomicsFilter::$categories` вместо `$category`, `$tagsMatchAll` |
-| 2.265 | 2026-11-29 | IDOR-гейты в живых модулях: `Loan`, `Finance` (документ, статья ОПиУ), `Company` (контрагент, шаблон доступа, приглашение), `Catalog` (импорт, список товаров), `Telegram` (касса и привязка в вебхуке) грузят сущность с компанией (`LoanRepository::findOneForCompany`, `PLCategoryRepository::findOneForCompany`, `CompanyRoleRepository::findEditableForCompany`/`findAssignableForCompanyById`/`findSystemRole`, `CompanyInviteRepository::findOneForCompany`); выборки по токену, пользователю и общим шаблонам — `@companyScopeExempt` с причиной; удалены неиспользуемые `PLDailyTotalRepository::maxUpdatedAtGlobal`, `ProductBarcodeRepository::findByProduct`, `CompanyInviteRepository::countByAccessRole`; `ServiceGateway` и `Telegram` под общим правилом закрытых слоёв; baseline −39 записей |
-| 2.264 | 2026-11-29 | MarketplaceOzon читает актуальный справочник Ozon из `MarketplaceRawFactsFacadeInterface::latestReferenceFacts`, `ozon-fetcher` публикует `ozon.finance.accrual-types`. Черновик обновляется по изменению названия, ответ применяется только к текущей задаче. |
-| 2.263 | 2026-11-29 | Модуль `SourceFacts` переименован в `MarketplaceRawFacts` (namespace, фасад `MarketplaceRawFactsFacadeInterface`, гейт `test_marketplace_raw_facts_knows_neither_channels_nor_accounting`); таблицы `sf_*`, команды `app:source-facts:*` и контракт `/internal/source-facts` не менялись |
-| 2.262 | 2026-11-29 | Таблица модулей: добавлены восемь модулей нового контура маркетплейсов; `MarketplaceEconomics`, `MarketplaceOzon`, `MarketplaceWb` — под общим правилом закрытых слоёв (`ModuleBoundaryRules::MODULES_WITH_FACADE`) |
-| 2.261 | 2026-11-28 | MoySklad: вкладка «Склады» — одна форма на таблицу (`moysklad_store_balance_links`, `SaveStoreBalanceLinksAction`, `SaveStoreBalanceLinkAction(expected)`), вкладки и подстановка уверенных предложений; удалены `moysklad_store_balance_link`, `moysklad_store_accept_suggestions`, `AcceptStoreAccountSuggestionsAction` |
-| 2.260 | 2026-11-27 | MoySklad: предложение счёта Баланса складу — правила `StoreAccountRulePolicy` и ИИ-задача `moysklad_store_account_suggest` (`moysklad_store_account_suggestions`, `Version20261127150000`), «Принять все уверенные», `SaveStoreBalanceLinkAction(onlyIfUnassigned)` |
-| 2.259 | 2026-11-27 | OneC: галочка «Загружать» — `onec_organization.export_allowed` (`SetOrganizationExportAction`, `Version20261127120000`), `export_allowed` в рукопожатии, обязательный `organization_guids` части (`onec_package.organization_guids`), путь сырья `onec/{connection}/{kind}/{yyyy}/{mm}/…` |
-| 2.258 | 2026-11-27 | OneC: подключение принадлежит компании (`company_id` из audit_log, `Version20261127090000`), `OneCConnectionRepository` вместо `ConnectionQuery`, доступ через модуль `finance`, привязка организации — `enabled` в пределах компании подключения; удалён `CompanyFacade::activeOwnedCompanyNames` |
-| 2.257 | 2026-11-26 | OneC: обязательный `snapshot_at` части (`Version20261126180000`), `settings.open_outside_period_months` в рукопожатии, правила открытых вне периода и разбора в контракте v1 |
-| 2.256 | 2026-11-26 | OneC: JSON Schema контракта обмена v1 `src/OneC/Contract/v1` с примерами, документ счёта со строками и `coverage`; `ContractV1Test` |
-| 2.255 | 2026-11-26 | OneC: приём частей пакета счетов `/api/onec/v1/packages`, сырьё в объектном хранилище, `onec_package` (`Version20261126120000`), карточка подключения, перевыпуск и отключение токена |
-| 2.254 | 2026-11-25 | Cash: консолидированный ДДС по неделям, месяцам, кварталам и годам, остатки, межпериодные пары, детализация по компаниям и XLSX |
-| 2.253 | 2026-11-25 | Marketplace: правила категорий листингов по категории площадки — `marketplace_listing_category_rules`, `category_key` в `marketplace_data` Ozon/WB, применение при загрузке каталога |
-| 2.252 | 2026-11-25 | Cash: сверка внутригрупповых операций, элиминация со знаком пар в ДДС и XLSX, ручные решения в пределах головной компании и актуальность счетов |
-| 2.251 | 2026-11-25 | MarketplaceEconomics: R1 по категориям листингов — фильтр `category`, режим `group=category`, xlsx с колонкой «Категория» |
-| 2.250 | 2026-11-25 | Marketplace: категории листингов в UI — вкладка «Категории», фильтр и колонка реестра, `POST /api/marketplace/listings/categories/assign` |
-| 2.249 | 2026-11-25 | Marketplace: категории листингов — `marketplace_listing_categories`, `marketplace_listings.category_id`/`category_source`, Actions назначения и справочника, `ListingCategoryFacadeInterface` |
-| 2.248 | 2026-11-25 | Balance: типовой справочник счетов — шаблоны версии 4 (28 счетов, статья `INV_FULFILLMENT`), `SyncStandardChartAction` вместо `EnsureBalanceAccountsAction` добирает недостающее по коду у всех компаний лениво; `BalanceFacade::ensureStandardChart()` |
-| 2.247 | 2026-11-24 | MoySklad: склады → счета Баланса — страница «Склады», ежедневная оценка по себестоимости (`ValueStoreStocksMessage`, cron 23:30 и requeue */15), установка остатка счёта от имени автора; `BalanceFacade`: `getPostingAccounts`, `getBookStatus`, `canPostFromSource`, `setAccountBalanceFromSource` |
-| 2.246 | 2026-11-24 | MoySklad: автомаппинг identity_package_v4 — комплектация спорна, если штуки указаны только с одной стороны или объём/вес с обеих сторон не совпадает |
-| 2.245 | 2026-11-24 | Миграция удаления ИИ-разбора: нет таблиц `telegram_payment_intake_session`, `cash_payment_intake_reply_receipt`, `ai_quality_monitor`, `ai_quality_run`, колонки `client_bindings.payment_intake_selected` и ИИ-колонок `cash_payment_intake_draft`; Telegram-черновики удалены. ai-service `0003`: нет `ai_eval_*` и строк `parse_payment_message` |
-| 2.244 | 2026-11-23 | Удалён код ИИ-разбора платежей: Telegram-доставка, сессии и транспорт `async_payment_intake`; ИИ-половина черновиков Cash (остались MCP); `AiTaskResultFacade`; ночной eval (`app:ai-service:quality:*`, eval-worker, `AI_SERVICE_EVAL_*`); задача `parse_payment_message` и контракты `ai-parse-payment-message`, `ai-eval-run`. Переотправку событий подтверждения ведёт `app:cash:recover-payment-intake` без аргументов. Таблицы удаляет отдельная миграция |
-| 2.243 | 2026-11-23 | Telegram: ИИ-разбор платежей отключён от бота — операции из текста только регулярками, кнопки `pi:` отвечают «разбор отключён», правка сообщения игнорируется; ночной eval выключен переменной репозитория `vars.AI_SERVICE_EVAL_ENABLED=false` (вне кода, применяется деплоем) |
-| 2.242 | 2026-11-23 | MarketplaceAnalytics: снимок дня (`SnapshotCalculationPolicy`) — себестоимость = цена × (продано − возвращено), как ОПиУ; день только с возвратами — отрицательная; API юнит-экономики и портфеля исправляются через сумму снимков, старые снимки — `app:marketplace-analytics:recalc-snapshots` |
-| 2.241 | 2026-11-23 | MarketplaceAnalytics: «Юнит-экономика» (`UnitExtendedQuery`) и карточки (`WidgetSummaryQuery`) вычитают себестоимость возвращённых единиц, как ОПиУ (`return_cost_price`); `ListingReturnAggregateDTO::costPriceTotal`; себестоимость единицы — по проданным |
-| 2.240 | 2026-11-23 | Marketplace/WB: шаблон затрат по умолчанию — `wb_loyalty_discount_compensation` → `OPEX_WH_COMPENSATION` («Компенсации МП», СМ3), как `ozon_compensation`; маппинги существующих компаний меняются в UI |
-| 2.239 | 2026-11-23 | Marketplace/WB: «Компенсация скидки по программе лояльности» — сторно (доход), как в финотчёте и каноне; MarketplaceOperations: баллы за отзывы и за чат, бонусы продавца — СМ2; MarketplaceWb: `wb:field:rebillLogisticCost` — `storage` (миграция `Version20261123150000`, подсказка экрана кодов), `SalesReportTranslator::RULES_VERSION` `wb-sales-report-4`; `RULES_VERSION` экономики `economics-6` — дни переводятся и пересчитываются сами |
-| 2.238 | 2026-11-23 | Finance: строка `marketplace_pl` — значение для отчёта (доход +, расход −) во всех расчётах: регистр, итог документа и итоги списков без модуля, расход/доход статьи за день может быть отрицательным (CHECK `chk_pl_daily_totals_amounts` снят, миграция `Version20261123120000` нормализует строки потока revenue); `createPLDocument` ставит знак строк revenue по природе статьи; `DocumentOperationRepository::marketplaceBucketSums()` удалён; разовая команда ремонта дерева ОПиУ из 2.89 удалена после применения |
-| 2.237 | 2026-11-23 | MarketplaceOperations/Economics: уровни по шаблону ОПиУ — хранение, упаковка партнёрами и материалы, утилизация → СМ3 (`overhead`, хранение без SKU по-прежнему по остатку); подписки и Premium → СМ2 (без SKU — по выручке своим видом); `RULES_VERSION` `economics-5`, refresh пересчитает дни сам |
-| 2.236 | 2026-11-22 | MarketplaceWb/Ozon: справочность в `canon_minor`/`total_minor` дня — по итоговому виду (сид или решение по коду), не только по виду компонента; удержание «WB Продвижение» (`ads_settlement` из сида) больше не даёт ложное расхождение гейта «канон ≠ перевод» по воскресеньям; `RULES_VERSION` `wb-sales-report-3` — дни WB переводятся заново |
-| 2.235 | 2026-11-21 | MarketplaceEconomics: логистика до покупателя без SKU разносится по отгруженным штукам (`sales_qty_share`), `RULES_VERSION` `economics-4`; режим «Не разносить» в R1/R2 исключает строки разнесения (затраты без SKU — в «Нераспределено»); пояснение метода в R1 |
-| 2.234 | 2026-11-21 | MarketplaceEconomics: прямые затраты и хранение без SKU разносятся на SKU на уровне СМ1 своим видом (раньше — в «Склад и прочие МП»): «Нераспределено» R1 больше не показывает −X в СМ1 и +X в общих; `RULES_VERSION` `economics-3`, refresh пересчитает дни сам |
-| 2.233 | 2026-11-21 | MarketplaceEconomics: R1 — «Выручка с СПП», «НДС к уплате», «Выручка без НДС», «СМ1, %», «СМ2, %», «СМ3, %», окно выбора колонок; СМ1–СМ3 за вычетом НДС (ставка из налогового профиля по месяцам, `VatRatesByMonth`) в R1, R2, xlsx и R3; удержание WB за рекламу больше не попадает в «СПП» |
-| 2.232 | 2026-11-21 | MoySklad: автомаппинг identity_package_v3 — правила `linked_barcode` (штрихкод связанного листинга другой площадки), `article_size`, `name_size` (только вручную), статус `BARCODE_CONFLICT`, приоритет уже связанной позиции; `MarketplaceFacade::getListingIdsByBarcodes` |
-| 2.231 | 2026-11-21 | MoySklad: отчёт диагностики маппинга пересчитывается сам — при открытии устаревшего отчёта, после пакета/отмены и cron `app:moysklad:mapping-diagnostics:refresh` (*/5); автообновление страницы, кнопка «Проверить заново» |
-| 2.230 | 2026-11-21 | MoySklad: пакетное принятие предложений маппинга (весь отчёт или отмеченные строки), отмена пакета, ежедневное автоприменение; удалён подбор по странице (preview/Redis pool `cache.moysklad_automatic_mapping`); `CompanyFacade::userHasModuleAccess` |
-| 2.229 | 2026-11-20 | Finance/Cash: сумма статьи в отчёте ДДС ведёт в «Транзакции ДДС» с фильтрами ячейки (двойной клик); фильтры списка `includeChildren`, `projectIds`, `centerIds` |
-| 2.228 | 2026-11-19 | Company: кнопка «Нормализовать названия» в списке контрагентов — предпросмотр и применение правил по активной компании (`RefreshCounterpartyDisplayNamesAction` с `companyId`) |
-| 2.227 | 2026-11-19 | Company: правила отображаемого названия контрагента v3 — ИНН с запятой перед названием, маскированное ФИО «Б. Имя Отчество» |
-| 2.226 | 2026-11-19 | Cash: после смены дерева ДДС (замена ядром, загрузка JSON, разовая команда) переоткрываются и показанные без решения подсказки ИИ, не только «нет ответа» |
-| 2.225 | 2026-11-19 | Cash: загрузка статей ДДС из JSON создаёт статью с `id` из файла, если такого нет ни у одной компании; `id` статьи другой компании — отказ |
-| 2.224 | 2026-11-19 | Cash: сохранение и удаление статьи ДДС под блокировкой дерева компании; форма перепроверяет по базе удаление статьи и родителя, цикл, глубину, код и вид деятельности; загрузка из JSON не меняет `operationType` системных статей и статей с `group_code` |
-| 2.223 | 2026-11-19 | Company: предпросмотр и копирование проектов между компаниями, миграция `Version20261119140000` |
-| 2.222 | 2026-11-19 | Cash: загрузка изменённого дерева статей ДДС из JSON с предпросмотром (`ImportCashflowCategoryTreeAction`, `CashflowCategoryImportPlanner`, `/cashflow-categories/import`), кнопки JSON на странице статей — дропдаун |
-| 2.221 | 2026-11-19 | Company: код и описание проектов, JSON v1, ревизия и блокировка записи справочника; миграция `Version20261119130000` |
-| 2.220 | 2026-11-19 | MarketplaceFunnel: поиск WB — факты `wb.analytics.search` (`WbSearchTranslator`), источник `search` в `mfn_row`, `mfn_day.source` в ключе (`Version20261119120000`), фильтр «Источник» на экране R9; ServiceGateway: `wb.analytics.search` — ежедневный ресурс покрытия и ресурс фактов `wb-fetcher`; задача `marketplace-funnel`, этап 3, часть 2 |
-| 2.219 | 2026-11-18 | Marketplace / ServiceGateway: ресурс поиска по карточкам WB `wb.analytics.search` в `WbConnectionsSnapshotBuilder::FINANCE_RESOURCE_TYPES`, строка «Поиск по карточкам» в покрытии; только сырьё, фактами не публикуется; задача `marketplace-funnel`, этап 3 |
-| 2.218 | 2026-11-18 | MarketplaceFunnel: экран R9 «Воронка продаж» `/marketplace/funnel` (товар × ступени, конверсии, xlsx), модуль в карте доступа `ModuleAccessMap`, пункт меню; задача `marketplace-funnel`, этап 6 |
-| 2.217 | 2026-11-18 | MarketplaceFunnel: новый модуль — таблица воронки продаж (`mfn_day`, `mfn_row`, `Version20261118120000`), `app:marketplace-funnel:translate` (`9-59/15`) и гейт `app:marketplace-funnel:health-check` (09:43); сервисы публикуют фактами `ozon.analytics.funnel` и `wb.analytics.funnel`; задача `marketplace-funnel`, этап 5 |
-| 2.216 | 2026-11-18 | Marketplace / ServiceGateway: ресурс воронки продаж WB `wb.analytics.funnel` в `WbConnectionsSnapshotBuilder::FINANCE_RESOURCE_TYPES`, строка «Воронка по карточкам» в покрытии; задача `marketplace-funnel`, этап 1 |
-| 2.215 | 2026-11-18 | Marketplace / ServiceGateway: ресурс воронки продаж `ozon.analytics.funnel` (`MarketplaceConnectionsSnapshotBuilder::FUNNEL_RESOURCE_TYPE`, список `ozon_fetcher.search_analytics_companies`), строка «Воронка по товарам» в покрытии; задача `marketplace-funnel`, этап 4 |
-| 2.214 | 2026-11-18 | Finance: переменные формул ОПиУ `VAT_RATE` / `TAX_RATE` (`PlFormulaVariables`); Company: `CompanyTaxProfile::$taxRatePercent`, `VatMode::ratePercentOn()` вместо `Cash\…\VatRates`; задача `pl-formula-tax-variables` |
-| 2.213 | 2026-11-17 | Cash: предпросмотр и подтверждение автоправил, исключения по назначению, кандидаты с задачей `cash_rule_phrase/v1` и статистика по версиям. |
-| 2.212 | 2026-11-18 | Cash: «нет ответа» ИИ переоткрывается при замене дерева ДДС ядром и командой `app:cash:ai-suggestions:reopen-no-answer`; задача `ai-no-answer-reopen` |
-| 2.211 | 2026-11-17 | Cash: консолидированный отчёт ДДС группы — `BuildCashflowGroupReport`, `CashflowGroupReportQuery`, xlsx; задача `cashflow-group-chart`, этап 4 |
-| 2.210 | 2026-11-17 | Cash: экран «Эталон группы» (план, «Применить», ручная привязка), `BindCashflowCategoryGroupCodeAction`, ночная строка `ДДС-группа` в `app:directories:integrity-check`; Company: `ConsolidationGroupFacadeInterface::headsOf()`; задача `cashflow-group-chart`, этап 3 |
-| 2.209 | 2026-11-17 | Cash: синхронизация дерева ДДС с эталоном группы — `SyncCashflowGroupChartAction`, `app:cash:group-chart:sync`, журнал `cashflow_group_chart_applications` (миграция `Version20261117180000`), задача `cashflow-group-chart`, этап 2 |
-| 2.208 | 2026-11-17 | Company: группа консолидации `company_consolidation_member` (миграция `Version20261117150000`), `ConsolidationGroupFacadeInterface`, `ConfigureConsolidationGroupAction`, блок «Консолидация» в настройках компании (задача `cashflow-group-chart`, этап 1b) |
-| 2.207 | 2026-11-17 | Cash: `cashflow_categories.group_code` (миграция `Version20261117120000`) — код консолидации; `core.yaml` v2 с кодами, защита удаления и переноса статьи с кодом, `app:cash:cashflow-core:apply` проставляет коды дереву ядра (задача `cashflow-group-chart`, этап 1) |
-| 2.206 | 2026-11-17 | Cash: `app:cash:cashflow-core:apply` — ядро ДДС для существующей компании вместо неиспользуемых статей (`ReplaceUnusedCashflowTreeWithCoreAction`, `CashCategorySuggestionRepository::findSuggestedForCategories()`), задача `cashflow-group-chart`, этап 0a |
-| 2.205 | 2026-11-16 | MarketplacePlProjection: экран «ОПиУ» повторяет дерево статей компании до СМ3 (`TreeCut`, граница по коду `CM3`), пустые строки на месте, статьи ниже — блок «Ниже СМ3» |
-| 2.204 | 2026-11-16 | MarketplacePlProjection: расчётные строки экрана «ОПиУ» — «Выручка с СПП» (продажи − СПП − соинвестирование) и себестоимость из витрины (`MarketplaceEconomicsFacadeInterface::costPrice()`); `plSums()` делит ключ по знаку суммы |
-| 2.203 | 2026-11-16 | MarketplacePlProjection (этап 3–4): проекция ОПиУ из канона при чтении (`ProjectionBuilder`, без хранимой таблицы), экран `/marketplace/economics/pl` — новый расчёт рядом с текущим; `MarketplaceOperationsFacadeInterface::plSums()`, `companyIds()`; `LegacyPlPreviewFacadeInterface`; cron `sync-template --all` |
-| 2.202 | 2026-11-16 | MarketplacePlProjection (этап 2): `MappingTemplate` v2 — 6 исключений Ozon по коду источника, шаблон равен базовому маппингу легаси; `TemplateLegacyParityTest` |
-| 2.201 | 2026-11-16 | MarketplacePlProjection (этап 1): новый модуль, `mpp_rule` — правила компании «вид канона / код источника → статья ОПиУ» с датой действия и происхождением `preset`/`custom`, `RuleResolver`, шаблон платформы `MappingTemplate` v1, `app:marketplace-pl-projection:sync-template`; в ОПиУ не пишет |
-| 2.200 | 2026-11-15 | MoySklad: автомаппинг25 листингов Ozon/WB в legacy UI, exact article/explicit size, immutable Redis preview, guarded per-row apply, CAS/replay и audit |
-| 2.199 | 2026-11-15 | MarketplaceWb: строка с артикулом без размера (возмещение логистики, реклама) остаётся на артикуле — по размерам по продажам дня (`wb_size_sales_share`), а не без SKU по всему кабинету; размеры без учёта кириллических двойников; `RULES_VERSION` `wb-sales-report-2` — все дни переводятся заново |
-| 2.198 | 2026-11-15 | ServiceGateway: ключ повтора задачи ИИ вне печатного ASCII или длиннее 200 символов уходит в сервис хешем `sha256:…` (заголовок `Idempotency-Key` искажал кириллицу — 422), `task_id` — от исходного ключа; MarketplaceOzon/MarketplaceWb: запрос черновика без ответа дольше часа повторяется |
-| 2.197 | 2026-11-15 | MarketplaceWb: черновики ИИ для кодов WB (этап 8.3b) — `RequestWbSourceTypeDraftsAction`, `WbSourceTypeDraftConsumer`, колонка черновика на экране кодов; ServiceGateway: результат ИИ получают все потребители его task_type |
-| 2.196 | 2026-11-15 | Отчёты нового контура по двум каналам (этап 8.5): фильтр канала в R1/R2, метка канала у SKU и в xlsx, строки каналов в R3; R10 сверяет WB со своим каналом — фасад `MarketplaceWbFacadeInterface::dayStates` |
-| 2.195 | 2026-11-15 | MoySklad: отдельные legacy-вкладки Ozon/Wildberries, выбор подключения, локальный поиск, ручное назначение/снятие связи и история; READ/WRITE, CSRF, CAS и bounded-пагинация |
-| 2.194 | 2026-11-15 | MoySklad: CAS/idempotent Action назначения и снятия связи, блокировки против гонок/импорта вариантов, bounded current/history и локальные подсказки |
-| 2.193 | 2026-11-15 | MoySklad: tenant-scoped ревизии связей листингов с product/variant, set/clear, requestId и snapshots; Catalog/Finance не меняются |
-| 2.192 | 2026-11-15 | Marketplace: постраничный DTO-контракт внешнего маппинга; ListingMetaDTO содержит isActive/marketplaceVariantId с общей нормализацией size через ListingMetaQuery |
-| 2.191 | 2026-11-15 | MarketplaceWb: переключатель `MARKETPLACE_WB_COMPANIES` снят — переводчик и гейт работают по всем кабинетам WB (решение Владельца 15.11) |
-| 2.190 | 2026-11-15 | MarketplaceWb: реклама WB из фактов `wb.ads.daily` (wb-fetcher, upd + fullstats) — `ads_cpc` по SKU, `mwb_day.ads_revision` (`Version20261115120000`); `wb.ads.daily` в снимке кабинетов WB и в белом списке фактов шлюза (этап 8.4) |
-| 2.189 | 2026-11-15 | MarketplaceWb: новый модуль — переводчик дневного отчёта WB в канон (`mwb_source_type`, `mwb_day`, `mwb_quarantine`, `Version20261115090000`), `app:marketplace-wb:translate` (`MARKETPLACE_WB_COMPANIES`) и гейт 09:25, экран `/admin/marketplace/wb-source-types`; `OperationKind::ADS_SETTLEMENT` (справочно); `findListingsByMarketplaceSkus` отдаёт `size` (этап 8.3) |
-| 2.188 | 2026-11-14 | Канал фактов WB (этап 8.1–8.2): wb-fetcher публикует `wb.finance.sales-report.daily` (запись = строка отчёта, ключ `wb:sales-report.daily:{rrdId}`, backfill загруженных дней при старте); `SourceFactsGatewayFacade` — клиенты по тегу `app.source_facts_client`, кабинеты Ozon ∪ WB |
-| 2.187 | 2026-11-14 | Сверки нового контура (этап 7): гейт Ozon — перевод = канон за 45 дней и отставание кабинета; гейт витрины — доля нераспределённого > 1 %; новый модуль `MarketplaceQuality` — экран R10 `/marketplace/economics/quality`; фасады чтения `MarketplaceOzonFacadeInterface::dayStates`, `MarketplaceEconomicsFacadeInterface::daySums`, `MarketplaceOperationsFacadeInterface::daySums`, `SourceFactsFacadeInterface::periods(…, ?companyId)` |
-| 2.186 | 2026-11-14 | Telegram PaymentIntake: company pilot allowlist, guards ввода/доставки/отзыва, профилированный worker и независимый scoped recovery; parse route single DeepSeek; финансовые правила и общие AI grants без изменений |
-| 2.185 | 2026-11-14 | MarketplaceEconomics: отчёт R3 «Неделя» — `app:marketplace-economics:weekly-report` (понедельник 09:00), журнал `me_weekly_report` (`Version20261114230000`), `ECONOMICS_WEEKLY_REPORT_COMPANIES`; Telegram: фасад `TelegramFacadeInterface::sendDocumentToCompany` (этап 6.5) |
-| 2.184 | 2026-11-14 | MarketplaceOperations: вид `mp_other_deductions` «Прочие удержания МП» (уровень «общие») — код Ozon 7 и разовые удержания без своего вида |
-| 2.183 | 2026-11-14 | MarketplaceOzon: комиссия — поле `commission` (нет — `sale_commission`), как в легаси; `ozon:unexplained` (10 начислений) обнуляется, `RULES_VERSION` `ozon-by-day-3` |
-| 2.182 | 2026-11-14 | MarketplaceOzon: оплата за заказ (тип 54) без SKU делится по проданным штукам SKU за день (`sales_qty_share`), `RULES_VERSION` `ozon-by-day-2` (этап 6.1b упрощённо) |
-| 2.181 | 2026-11-14 | MarketplaceEconomics: подписи R1/R2/xlsx по терминам проекта — СМ1 / СМ2 / СМ3 (шаблон ОПиУ `pl_templates/marketplace.json`), «Выручка − себестоимость», «Склад и прочие МП»; расчёт не менялся |
-| 2.180 | 2026-11-14 | MarketplaceOperations: вид `compensation` (компенсации маркетплейса, уровень «общие», +) — коды Ozon 10 и 25 можно подтвердить на экране кодов |
-| 2.179 | 2026-11-14 | MarketplaceEconomics: отчёт R2 «Динамика» `/marketplace/economics/dynamics` (+ xlsx), вкладки R1/R2; легаси не меняется (этап 6.4 `marketplace-profit-pipeline`) |
-| 2.178 | 2026-11-14 | MarketplaceOzon: CPC разносится по SKU из статистики Performance (`ozon.ads.statistics`, ozon-fetcher публикует фактами, `source-fact-envelope` v1.1.0), `moz_day.ads_revision` (`Version20261114180000`); день переводится заново при новой статистике (этап 6.1–6.2 `marketplace-profit-pipeline`) |
-| 2.177 | 2026-11-14 | MarketplaceEconomics: реклама разносится по долям статистики своего вида (клики / оплата за заказ), `RULES_VERSION` `economics-2`; refresh сам пересчитывает дни прежней версии правил; итог сверки 5.3 — `stages/stage-5.md` |
-| 2.176 | 2026-11-14 | MarketplaceEconomics: отчёт R1 «Экономика SKU» `/marketplace/economics` (+ xlsx) на новом слое, пункты меню в обоих интерфейсах; легаси `unit-extended` не меняется (этап 5.2 `marketplace-profit-pipeline`) |
-| 2.175 | 2026-11-14 | MarketplaceEconomics: новый модуль — витрина экономики SKU (`me_day_line`, `me_day`, `Version20261114120000`), `app:marketplace-economics:refresh` (`*/15`, `--recent=45` 07:15) и гейт `app:marketplace-economics:health-check` (09:30); MarketplaceOperations: чтение `dirtyDays` / `days` / `takeDay`; PHPat — витрина знает только фасады (задача `marketplace-profit-pipeline`, этап 5.1) |
-| 2.174 | 2026-11-14 | ServiceGateway: `AiTaskFacadeInterface::PLATFORM_COMPANY_ID` — задачи по общим данным без подключения компании к ИИ; черновик кода Ozon ставится от платформы (этап 4.3 `marketplace-profit-pipeline`) |
-| 2.173 | 2026-11-14 | MarketplaceOzon: черновик ИИ для нового кода (`marketplace_source_type_draft`, ai-task v1.3, `RequestOzonSourceTypeDraftsAction`, `OzonSourceTypeDraftConsumer`) и экран администратора `/admin/marketplace/ozon-source-types`; `OperationKind::label()` (этап 4.3 `marketplace-profit-pipeline`) |
-| 2.172 | 2026-11-14 | MarketplaceOzon: новый модуль — переводчик начислений Ozon by-day в канон (`moz_source_type`, `moz_day`, `moz_quarantine`, `Version20261114035239`), `app:marketplace-ozon:translate` (`*/15`, `--relink` 06:57) и гейт `app:marketplace-ozon:health-check` (09:20); SourceFacts: фасад чтения `SourceFactsFacadeInterface`, модуль в `MODULES_WITH_FACADE`; PHPat — переводчик знает только фасады (задача `marketplace-profit-pipeline`, этап 4) |
-| 2.171 | 2026-11-13 | MarketplaceOperations: новый модуль — канон операций маркетплейсов (`mo_operation`, `mo_dirty_window`, `Version20261113175117`), `MarketplaceOperationsFacadeInterface::replaceDay`, enum `OperationKind` / `CascadeLevel`; PHPat — канон не знает каналов (задача `marketplace-profit-pipeline`, этап 3) |
-| 2.170 | 2026-11-13 | SourceFacts: новый модуль — приём фактов из сервисов (`sf_batch`, `sf_period`, `sf_fact`, `Version20261113130402`), `app:source-facts:pull` (cron `*/15`) и гейт `app:source-facts:health-check` (09:10); ServiceGateway: `SourceFactsGatewayFacadeInterface`, клиент `source-fact-envelope` v1; ozon-fetcher публикует `ozon.finance.accrual-by-day`; PHPat — `SourceFacts` не знает каналов и учёта (задача `marketplace-profit-pipeline`, этап 2) |
-| 2.169 | 2026-11-13 | `Ingestion`, `Marketplace` (кроме листингов) и `MarketplaceAds` объявлены легаси — ADR 2026-11-13 |
-| 2.168 | 2026-11-12 | Inventory: поставки Ozon в пути — `StockStatus::InSupply`, `app:inventory:ozon-supplies-sync` (cron 05:50) из снимка `ozon.supplies` ozon-fetcher (`GET /internal/snapshots/latest`, контракт `service-snapshot` v1); отчёт «Остатки» — колонка «В поставке», поставки не входят в остаток (задача `docs/tasks/ozon-supplies-in-transit`) |
-| 2.167 | 2026-11-12 | MarketplaceAds: оплата за заказ Ozon «все товары» (ALL_SKU_PROMO) — расход кампании распределяется по её товарам пропорционально продажам, служебная кампания `all-sku-promo` в `AdSpendKind::PAY_PER_ORDER`; Ingestion грузит кампании ALL_SKU_PROMO и их товары, `IngestionFacade::getOzonAllSkuPromoSpend()` (этап 5 `docs/tasks/ozon-cpo-orders`) |
-| 2.166 | 2026-11-11 | MarketplaceAds: оплата за заказ Ozon по SKU — `app:marketplace-ads:ozon-search-promo:sync` (cron 08:30), служебная кампания `search-promo`, `AdSpendKind` в `MarketplaceAdsFacade` и порте предпросмотра; `IngestionFacade::getOzonSearchPromoOrders()`; предпросмотр ОПиУ — сверка по категориям Ozon (клики, оплата за заказ), выгрузка строк v1.3 `ads_kind`; Unit-экономика вычитает статистику оплаты за заказ из «Маркетинговых акций» без товара (этап 2 `docs/tasks/ozon-cpo-orders`) |
-| 2.165 | 2026-11-11 | Cash: правило размещения классов; `Query/`, `DTO/`, `EventSubscriber/` перенесены в `Infrastructure/Query/`, `Application/DTO/`, `EventListener/`; обороты по счетам и валовые обороты — `CashReportQuery` (этапы 2–3 `docs/tasks/cash-module-structure`) |
-| 2.164 | 2026-11-10 | Cash remediation: атомарные queued jobs, recovery CLI, JSON-контракт, контроллеры по действиям и backend-пагинация |
-| 2.163 | 2026-11-09 | MarketplaceAnalytics: карточки «Unit — Экономика» = «Итого» таблицы — реклама по статистике, группы как колонки таблицы, `adAccrued` справкой; учётная реклама исключена из строк товаров (`ListingCostAggregateQuery::executeByPeriod`); листинг только с рекламой — строка; `resolveWidgetGroup` удалён (issue #2940, этап 3) |
-| 2.162 | 2026-11-09 | Marketplace: предоплата рекламы Ozon (`ozon_marketing_services`, тип начисления `Marketing`) исключена из строки «Не распределено по товарам» — расход из неё уже в статистике (`AdStatisticsCostCategories::codes()`) |
-| 2.161 | 2026-11-09 | Marketplace/MarketplaceAnalytics: `MarketplaceFacade::getUnallocatedCostAggregates()`; Unit-экономика — строка «Не распределено по товарам» в таблице, `totals` и xlsx (issue #2940) |
-| 2.160 | 2026-11-08 | Finance: разовая `app:finance:pl-tree:upgrade-universal-v4` удалена — применена 08.11 к 5 компаниям «Базовый» (все на v4, 43 статьи) |
-| 2.159 | 2026-11-08 | Finance: универсальный шаблон ОПиУ v4 (расширение v3) — убрана «Сервисы и подписки (коммерческие)» (`OVERHEAD_SALES_SUBS`), добавлена «Штрафы, пени и разовые убытки» (`BELOW_EBITDA_OTHER_EXPENSE`) в «Расходы ниже EBITDA»; разовая `app:finance:pl-tree:upgrade-universal-v4 <companyId> [--execute]` приводит деревья v2–v3 к v4 (удалить после применения) |
-| 2.158 | 2026-11-08 | Finance: универсальный шаблон ОПиУ v3 — «Операционные расходы» → «Косвенные расходы», «Производственные» → «Помещения и производство», «Фото, видео, дизайн» (`OVERHEAD_SALES_CONTENT`) убрана (43 статьи; остаётся в расширении маркетплейса, оно добавляет 25); существующие компании не меняются |
-| 2.157 | 2026-11-08 | Cash: описание статьи ДДС уходит в ИИ-категоризацию (`CashCategorizationQuery::findLeafCategories`, `CashCategorizationPayloadMapper::category`), промпт `categorize_transactions/v4`; подсказка у поля описания в форме статьи (cashflow-core-template, Stage 3) |
-| 2.156 | 2026-11-08 | Cash: ядро статей ДДС новой компании — `ApplyCashflowCoreTemplateAction` по `CompanyCreatedEvent`, шаблон `config/cash/cashflow_templates/core.yaml` (30 статей с описаниями, без связей с ОПиУ); описания системных технических статей при создании; ai-service принимает необязательное `description` статьи (cashflow-core-template) |
-| 2.155 | 2026-11-06 | Settlement: independent Money documents, explicit Cash/Finance sources, manual M:N allocation, dated history/reversals, source guards, verify/rebuild and native UI; additive Version20261106183000 (counterparty-settlements, Stages 1–5) |
-| 2.155 | 2026-11-07 | Marketplace/MarketplaceAnalytics: `ListingMetaDTO` получил `?size` (`UNKNOWN` → `null`, `ListingMetaQuery`); отчёт «Оборачиваемость» показывает размер рядом с названием и колонкой «Размер» в xlsx — размеры WB одного артикула были неразличимы (проверка на проде 07.11) |
-| 2.154 | 2026-11-06 | MarketplaceAnalytics: отчёт «Оборачиваемость» перенесён во вкладки «Товары и остатки» после «Остатки» (решение Владельца): маршруты `/inventory/stock-turnover` и `/inventory/stock-turnover/export.xlsx` (`inventory_stock_turnover_*`), layout `inventory/layout.html.twig`; из вкладок аналитики маркетплейсов убран. Контроллеры и Query остаются в модуле |
-| 2.153 | 2026-11-06 | MarketplaceAnalytics: в отчёте «Оборачиваемость» термин «корзина» в UI и xlsx заменён на «Скорость продаж» (решение Владельца); код (`TurnoverBucket`, параметр `bucket`) без изменений |
-| 2.152 | 2026-11-06 | MarketplaceAnalytics: отчёт «Оборачиваемость» — где заморожены деньги: `TurnoverBucket`, `StockTurnoverPolicy`, `StockTurnoverQuery` (только через Facade), страница `/marketplace-analytics/stock-turnover` с фильтрами период/источник/схема/дата/корзина/теги, сводкой и баннером свежести, экспорт `export.xlsx`; `InventoryFacade::getStockQtyByListingOnReportDate()` получил параметр `scheme` (задача `stock-turnover-report`) |
-| 2.151 | 2026-11-06 | Inventory: таблица `/inventory/stocks` — количества целыми (`vf_number`), русские заголовки, итоги по странице и по фильтру (`InventoryStockReportQuery::getTotals()` → `StockReportTotals`), подписи `StockSnapshotMappingStatus::label()`, отрицательное «Доступно» подсвечено (задача `inventory-stocks-table-format`) |
-| 2.150 | 2026-11-06 | Inventory: отчёт `/inventory/stocks` — переключатель схемы FBO / FBS (`FulfillmentScheme`, параметр `scheme`, эффективная дата и разбивка внутри схемы, разбивка скрыта при одном типе); WB — фаза FBS в `SyncWbInventorySnapshotHandler` (склады продавца `/api/v3/warehouses`, остатки `/api/v3/stocks/{id}` по баркодам), `WbSellerWarehouseStocksRawNormalizer`, `LocationType::SellerWarehouse`, `MarketplaceFacade::getListingBarcodes()` (задача `inventory-stocks-fbs`) |
-| 2.149 | 2026-11-06 | Cash: правило переводов выключается, только когда у компании от 3 разнесённых в статьи операций с фразой перевода — одна случайная (у COMPSHOP одна из 106) больше не отправляет все переводы в ИИ (`CashCategorizationQuery::TRANSFER_LIKE`, задача `ai-routines`, этап 4) |
-| 2.148 | 2026-11-06 | Cash: immutable whole-file description plan, явный выбор, scoped chunk apply/audit/retry, защита description от 1С overwrite (`Version20261106120000`), Twig preview/result (cash-import-description-update) |
-| 2.147 | 2026-11-06 | Cash: «нет ответа» на прошлой версии промпта переспрашивается один раз (`RequestCashAiCategorizationAction::PROMPT_VERSION = categorize_transactions/v3`, `findCandidates(..., $promptVersion)`), сверка версии с ai-service — pytest `test_symfony_prompt_version.py` (задача `ai-routines`, этап 4) |
-| 2.146 | 2026-11-06 | ai-service/Cash: необязательное поле `examples` в `categorize_payload` (контракт `ai-task/v1`, категория примера — из справочника, иначе 422), промпт `categorize_transactions/v3` (правило 6 — примеры компании), `CashCategorizationQuery::findExamplesFor`, `CashCategorizationExample`; `evals-compare --examples` — примеры из других кейсов набора (задача `ai-routines`, этап 3) |
-| 2.145 | 2026-11-06 | Cash: переводы собственных средств не отправляются в ИИ, если компания такие операции в статьи не разносила (`CashCategorizationQuery::TRANSFER_LIKE`), счётчик `transferLikeSkipped` на странице «ИИ» кабинета, `CashFacade::getAiSuggestionStats(..., ?occurredFrom)` (задача `ai-routines`, этап 2) |
-| 2.144 | 2026-11-06 | ServiceGateway: учёт расходов ИИ `ai_usage`, журнал `ai_run`, лимиты `ai_company_access.monthly_limit_rub`/`lookback_days` (`Version20261106090000`–`110000`), гейт `app:ai-service:health-check`, страница `/admin/ai/companies/{id}`; cron `ai-categorize` идёт по всем подключённым компаниям, `CashAiCategorizationCompaniesQuery` удалён; `CashFacade::getAiSuggestionStats` (задача `ai-observability-budget`) |
-| 2.143 | 2026-11-05 | ServiceGateway: подключение компаний к ИИ из админки — `ai_company_access` (`Version20261105120000`, перенос Вумджой), `SetAiCompanyAccessAction`, переключатель «ИИ» в `/admin/users`; `AiTaskFacadeInterface::enabledCompanyIds/isServiceEnabled/grantedCompanyIds`; env `AI_SERVICE_COMPANY_ALLOWLIST` удалена (задача `ai-company-access`) |
-| 2.142 | 2026-11-05 | Company: удаление компании двухшаговое — `deletion_requested_at`/`deletion_requested_by` (`Version20261105090000`), `RequestCompanyDeletionAction`/`RestoreCompanyDeletionAction`, `CompanyDeletionRequestedEvent` (отключение подключений Marketplace, MoySklad, BankSync, привязок Telegram), закрыт API-доступ, помеченные компании вне активных; `CompanyFacade::getDeletionRequestedCompanyIds()` (задача `company-deletion`, этап 1) |
-| 2.141 | 2026-11-05 | Budget: план–факт — мультивыбор проектов (с дочерними) и ЦФО пилюлями (`BudgetPlanFactFilterResolver`, `buildFiltered`, `BudgetCellsQuery::fetchSlice`), ссылка в отчёт ОПиУ с теми же фильтрами; Finance: `getPlFactAmountsByMonthForSlice()` (задача `pl-budget`, этап 15) |
-| 2.140 | 2026-11-05 | Budget: план–факт по пакету DS — «Все показатели» колонками и строками, память вида в сессии, «Итого», подсветка > 10 %, п. п. у KPI, сворачивание групп, мобильная только с итогом (задача `pl-budget`, этап 14) |
-| 2.139 | 2026-11-05 | Budget: окно «Быстрое заполнение» в два шага вместо панели помощников (`BudgetFillDialog`, `fill-logic.ts`); статьи с правилом показываются неактивными; контракт `/fill` без изменений (задача `pl-budget`, этап 13) |
-| 2.138 | 2026-11-04 | Budget: шапка экрана варианта по пакету DS — переименование черновика (`RenameBudgetVersionAction`, `/name`), кнопка статуса с причиной, «⋯», баннеры, индикатор сохранения и «Помощники ▾» порталом острова, пилюли разреза; сетка по одному измерению (`resolveSlice`, `BudgetCellsQuery`), `?copy=` списка (задача `pl-budget`, этап 11) |
-| 2.137 | 2026-11-04 | Budget: экран «Варианты» по пакету DS (меню «⋯», карточки ≤ 760 px, пустой год), «Заполнить из факта» — `CreateBudgetVersionFromFactAction`, `method` формы создания; Finance: `hasPlFactInYear()` (задача `pl-budget`, этап 10) |
-| 2.136 | 2026-11-04 | Budget: правило «X % от строки-базы» (`budget_rules`, миграция `Version20261104150000`, `BudgetRule`, `BudgetRuleCalculator`, `SetBudgetRuleAction`/`RemoveBudgetRuleAction`, `/rules`, `/rules/delete`), источник `rule`, `BudgetLinesWriter::validate(…, versionId, …)` (задача `pl-budget`, этап 8) |
-| 2.135 | 2026-11-04 | Budget: флаг статьи ОПиУ «скрыта» (`isVisible`) не учитывается — сетка, план–факт, помощники и загрузка из Excel показывают и принимают строки как отчёт ОПиУ (шаблоны скрывали «Выручку» REV_TOTAL) (задача `pl-budget`) |
-| 2.134 | 2026-11-04 | Budget: выгрузка и загрузка плана в Excel (`/export`, `/import`, `BudgetPlanXlsxWriter`/`Reader`, `BudgetImportPlanner`, `ImportBudgetCellsAction`), кнопки «Excel» и «Загрузить из Excel» в острове `budget-grid` (props `exportUrl`, `importUrl`); `apiFetch` принимает FormData (задача `pl-budget`, этапы 6–7) |
-| 2.133 | 2026-11-04 | Budget: факт пары с системным ЦФО «Общий» включает строки без ЦФО (`BudgetPairResolver::isGeneralCenter`), ссылка на отчёт для неё скрыта; Finance: `getPlFactAmountsByMonth(..., includeUnassignedCenter)` (задача `pl-budget`, вариант A) |
-| 2.132 | 2026-11-04 | Budget: помощники заполнения плана (`/fill`, `BudgetFillPlanner`, `FillBudgetCellsAction`, `BudgetFillMath`), панель «Помощники» в острове `budget-grid`, prop `fillUrl` (задача `pl-budget`, этап 5) |
-| 2.131 | 2026-11-04 | Budget: вкладка «План–факт» (`budget_plan_fact`), колонки кварталов и «с начала года» (`BudgetPlanFactColumn`, `BudgetTreeCalculator::calculateColumns`), `BudgetPairResolver::options()` (задача `pl-budget`, этап 4) |
-| 2.130 | 2026-11-04 | Budget: план–факт (`/plan-fact`, `BudgetPlanFactBuilder`, `BudgetVariance`, порог 10%), «Итог года» в списке (`BudgetYearTotals`), `BudgetPairResolver`; Finance: `getPlFactAmountsByMonth()` (задача `pl-budget`, этап 3) |
-| 2.129 | 2026-11-04 | Budget: сетка ввода плана — React-остров `budget-grid`, `BudgetGridRow::$format`; фронт: `apiFetch` в `assets/api/client.ts` (задача `pl-budget`, этап 2) |
-| 2.128 | 2026-11-04 | Budget: страницы и JSON API (список, создание, смена статуса, экран варианта, сетка, сохранение ячеек), `BudgetExceptionListener`, доступ FINANCE; Finance: `calculatePlTree()`, `PLCategoryDTO::$flow`/`$isVisible` (задача `pl-budget`, этап 1) |
-| 2.127 | 2026-11-04 | Budget: новый модуль — `BudgetVersion`, `BudgetLine`, создание/копия варианта, смена статуса (утверждает владелец), сохранение ячеек; миграция `Version20261104090000`; `PLCategoryDTO::$type` (задача `pl-budget`, этап 0) |
-| 2.126 | 2026-11-03 | Схема БД: миграция `Version20261103150000` — потерянные внешние ключи, дубли индексов, комментарии DC2Type, `messenger_messages` по схеме транспорта, удалены неиспользуемые таблицы; гейт схемы без исключений (задача `doctrine-schema-sync`, этап 3) |
-| 2.125 | 2026-11-03 | Shared: синхронность схемы с миграциями — `SchemaExtension` модулей, `NormalizingSchemaManagerFactory`, гейт `SchemaInSyncWithMigrationsTest` (задача `doctrine-schema-sync`, этапы 1–2) |
-| 2.124 | 2026-11-03 | Marketplace: предпросмотр ОПиУ — переключатель колонок «Теги / Проекты» (`PlPreviewColumnMode`, `PlPreviewColumnKind::PROJECT/NO_PROJECT`), проект факта — правило, иначе подключение; выгрузка строками v1.1; `CompanyFacade::listProjectDirections()` (задача `marketplace-pl-preview-by-projects`) |
-| 2.123 | 2026-11-03 | MarketplaceAnalytics: ABC-анализ в расширенной юнит-экономике — `AbcClass`, `AbcClassificationPolicy`, поля `abcRevenue`/`abcProfit` (80/15/5, D — убыток) |
-| 2.122 | 2026-11-03 | Marketplace, Ingestion: отчёт WB о реализации читается до 204 / `[]`, неполная страница больше не конец дня (задача `wb-finance-symfony-pagination`) |
-| 2.121 | 2026-11-02 | Marketplace: `/internal/wb-finance/sales-reports/slot` и `…/rate-limited` — общая квота WB finance для wb-fetcher (контракт `wb-finance-quota` v1) вместо пропуска минут :10/:20; wb-fetcher читает отчёт до пустой страницы, страница 20 000 строк (задача wb-fetcher-finance, внешнее ревью этапа 5) |
-| 2.120 | 2026-11-02 | Прод: сервис `wb-fetcher` за `WB_FETCHER_ENABLED` (compose-профиль, БД `wb_fetcher`, S3 — ключи ozon-fetcher), scheduler — `WB_FETCHER_BASE_URL/_API_TOKEN`; `wb_fetcher.finance_companies: ['*']` (задача wb-fetcher-finance, этап 5) |
-| 2.119 | 2026-11-02 | ServiceGateway: покрытие нескольких сервисов — `ServiceCoverageHttpClient` на сервис (`WB_FETCHER_BASE_URL/_API_TOKEN`), команда обновления обходит все клиенты, страница `/admin/services/coverage` с вкладками Ozon \| Wildberries, недельные ячейки; прежний адрес — 301 (задача wb-fetcher-finance, этап 4) |
-| 2.118 | 2026-11-02 | ServiceGateway: `ServiceCoverageV1Parser` принимает недельный `period_key` `YYYY-Www` (контракт `service-coverage` v1.1.0, задача wb-fetcher-finance, этап 3) |
-| 2.117 | 2026-11-02 | Marketplace: `/internal/marketplace-connections?provider=wildberries` — `WbConnectionsSnapshotBuilder`, параметр `wb_fetcher.finance_companies` (задача wb-fetcher-finance, этап 1) |
-| 2.116 | 2026-11-02 | Billing: подтверждение сокращения оплаченного периода при назначении тарифа, `CancelScheduledTariffAction`, FK журнала оплат и попыток на `companies` — `RESTRICT` (`Version20261102170000`) |
-| 2.115 | 2026-11-02 | Billing: смена тарифа при действующем периоде — `PaymentPlanner`/`PaymentPlanResolver`, запланированный переход у подписки, перенесённый остаток и `superseded_by_payment_id` у оплаты, `BillingAccessDTO::nextTariffName/nextTariffFrom` (`Version20261102150000`) |
-| 2.114 | 2026-11-02 | Billing: онлайн-оплата ЮKassa — `BillingCheckout`, `StartCheckoutAction`, `ApplyYooKassaPaymentAction`, уведомление `/billing/yookassa/webhook`, cron `app:billing:yookassa-sync`, `PaymentSource::YOOKASSA` (`Version20261102120000`); без ключей выключено |
-| 2.113 | 2026-11-02 | Billing: режим «только чтение» после льготного периода — `ReadOnlyModeSubscriber`, `ReadOnlyRule`, флаг `BILLING_READ_ONLY_ENFORCED` (по умолчанию выключен) |
-| 2.112 | 2026-11-02 | Billing: страница клиента `/company/price` на справочнике, баннер `billing_notice()`, пробный период 14 дней на «Базе» по `CompanyCreatedEvent` и backfill, напоминания `app:billing:expiry-reminders` (`Version20261102100000`) |
-| 2.111 | 2026-11-01 | Billing: админка тарифа кабинета, `AssignTariffAction`, `BillingFacadeInterface::accessForCompanies()`; всем кабинетам — «Друг» (`Version20261101230000`); заглушка `/admin/billing` удалена |
-| 2.110 | 2026-11-01 | Billing: новый модуль — `Tariff`, `TariffPrice`, `CompanySubscription`, `BillingPayment`, `RegisterPaymentAction`, `BillingFacadeInterface::accessFor()` (`Version20261101210000`) |
-| 2.109 | 2026-11-01 | Billing: старый модуль `src/Billing/` и таблицы `billing_*` удалены (`Version20261101200000`), новый — `docs/tasks/billing` |
-| 2.108 | 2026-11-01 | Company: колонка `companies.tax_system` удалена миграцией `Version20261101180000` |
-| 2.107 | 2026-11-01 | Company: `Company::$taxSystem` и `CompanyTaxSystem` удалены (колонка `companies.tax_system` ещё в схеме, удаляется следующей миграцией) |
-| 2.106 | 2026-11-01 | Company: налоговый профиль с историей (`CompanyTaxProfile`, `TaxRegime`, `VatMode`, `CompanyTaxProfileFacadeInterface::taxProfileOn()`); `VatPolicy::decideForCash()` принимает `companyId` и читает профиль на дату операции; `Company.taxSystem` устарело |
-| 2.105 | 2026-11-01 | Cash: общая ставка НДС по дате операции (`VatRates`, 22% с 01.01.2026); `VatPolicy::decideForCash()` принимает дату операции |
-| 2.104 | 2026-11-01 | ai-service: промпт `categorize_transactions/v2` — справочник юрлиц маркетплейсов (Ozon — ООО «Интернет Решения», Wildberries — ООО «РВБ»/«Вайлдберриз», Яндекс Маркет, Мегамаркет — ООО «Маркетплейс»), поступление от них — выручка маркетплейса |
-| 2.103 | 2026-11-01 | ai-service: `evals-compare` печатает под таблицей разбивку ошибок каждой модели — частые пары «ожидали → ответ модели» по путям статей, доля от кейсов статьи, id кейсов |
-| 2.102 | 2026-10-31 | ai-service: `evals-import --redact` (обязательный; название и бренды компании → `[COMPANY]`), UUID в назначениях → `[ID]`; набор истории `evals/categorize_transactions/history/vumjoy` (219 кейсов, 21 статья) |
-| 2.101 | 2026-10-31 | ai-service: `extra_body` провайдера в `routes.yaml` (поля тела запроса OpenAI-совместимого адаптера, без `model`/`messages`/`max_tokens`/`temperature`); маршрут `categorize_transactions` — `deepseek/deepseek-flash` (`thinking` выключен) → `openai/gpt-4.1-mini`, цены в `prices.yaml` (G3, `docs/tasks/ai/gateway/g3.md`) |
-| 2.100 | 2026-10-31 | ai-service на проде (выключен): сервисы `ai-service`/`ai-service-worker` за профилем в `docker-compose.prod.yml`, шаг деплоя `[4c/5]` (`docker/ai-service/db-bootstrap.sql`, миграции), CI-гейты `services-python` и образ `ai-service`, env `AI_SERVICE_*` у PHP и scheduler, cron `app:ai-service:import-results` и `app:cash:ai-categorize --all-enabled`, GlitchTip сервиса; провайдеры OpenAI/DeepSeek/Kimi только через шлюз `ai.vashfindir.ru` (`AI_GATEWAY_TOKEN`, сторож `AI_SERVICE_LLM_GATEWAY_URL`, команды `gateway-check` и `llm-ping`, ключей провайдеров на app нет); runbook `docs/maintenance/ai-service-prod.md` |
-| 2.99 | 2026-10-31 | Шлюз: сайт `ai.vashfindir.ru` (`/openai/`, `/deepseek/`, `/kimi/`) — IP app + токен, ключи провайдеров из GitHub Secrets в `gateway-secrets.conf`, `limit_req`; IP-фильтр через `geo`; тесты поведения и установки в `deploy-gateway.yml` |
-| 2.98 | 2026-10-31 | Telegram: шлюз `tg-gateway/` перенесён в единый проект `gateway/` (сниппеты, JSON access log, `deploy-gateway.yml` с проверкой на PR и откатом всего набора); проверка TLS `api.telegram.org` для `/bot-api/` |
-| 2.97 | 2026-10-31 | Cash: предложения автоправил по ИИ-подсказкам — `CashCategorizationQuery::findRuleProposals()`, DTO `CashAiRuleProposal`, раздел «Предложения ИИ» на «Кандидатах правил» с переходом в предзаполненную форму правила. Миграций нет |
-| 2.96 | 2026-10-30 | Cash: автоприменение ИИ-подсказок статей ДДС — флаг `cash_ai_categorization_setting` (миграция `Version20261030220000`), `CashAiAutoApplyPolicy` (0.90 / 100 / 0.95), `AutoApplyCashCategorySuggestionsAction` в `app:cash:ai-categorize`, команда `app:cash:ai-auto-apply`, статус `auto_applied`, общий `CashCategorySuggestionApplier`, значок «ИИ» в списке операций |
-| 2.95 | 2026-10-30 | Cash: выгрузка золотого набора ИИ-категоризации `app:cash:ai-eval-export`, `CashCategorizationPayloadMapper` (общий с постановкой); ai-service: `evals-import` (обезличивание), `evals-compare` (модель × точность × стоимость × задержка) |
-| 2.94 | 2026-10-30 | Cash: ИИ-подсказки статей ДДС — `cash_category_suggestion` и `cash_categorization_task` (миграция `Version20261030180000`), `RequestCashAiCategorizationAction` и команды `app:cash:ai-categorize`, `app:cash:ai-categorize-stats`, потребитель `CashCategorizationResultConsumer`, «Принять» / «Отклонить» в списке операций; ServiceGateway: `AiTaskFacadeInterface::taskIdFor`; контракт `ai-task/v1` 1.1.0 |
-| 2.93 | 2026-10-30 | ServiceGateway: клиент ai-service — `AiTaskFacadeInterface`, `SubmitAiTaskMessage` (`async_sync`), `ImportAiResultsAction` с `AiTaskResultConsumerInterface`, команды `app:ai-service:echo` и `app:ai-service:import-results`, env `AI_SERVICE_*`; контракт `ai-task/v1`; каркас `services/ai-service` (этап 1 ТЗ ИИ). Миграций нет |
-| 2.92 | 2026-10-30 | Mcp: удалена неработающая заглушка MCP-сервера (`site/src/Mcp`, команда `app:mcp:serve`, `docs/mcp/`), префикс `App\Mcp\` в `ModuleAccessMap`, методы, нужные только ей: `CashFacade::listTransactions`, `listCashflowCategories`, `listAutoRules`, `upsertCashflowCategory`, `upsertAutoRule` с DTO `CashflowCategoryInput`, `AutoRuleInput`, `AutoRuleConditionInput`; `CashFacade::MAX_PER_PAGE`, `CashTransactionAutoRuleRepository::findByCompany`; `CompanyFacade::resolveIdByName` и `CompanyRepository::findIdsByExactName`. Миграций нет |
-| 2.91 | 2026-10-30 | Ai: удалён неработающий прототип модуля `Ai` (`CashflowAgent`, `LlmClient`, `/ai/suggestions`), env `LLM_API_URL`/`LLM_API_KEY`, методы `CashFacade`, нужные только агенту (`sum*IncludingDeleted`, `listPlannedPayments`), с DTO `CashCategoryTurnover`, `PlannedPaymentSummary`; миграция `Version20261030120000` удаляет пустые таблицы `ai_agent`, `ai_run`, `ai_suggestion`. ИИ — будущий `services/ai-service` (`docs/tasks/ai/`) |
-| 2.90 | 2026-10-30 | Marketplace: калькулятор `WbLoyaltyProgramFeeCalculator` (priority 98) — операция WB «Стоимость участия в программе лояльности», сумма из `cashbackCommissionChange` (`> 0` CHARGE, `< 0` STORNO); категория `wb_loyalty_program_fee` в `WbCostCategory`, правило по умолчанию → `PROMO_GIVEAWAYS` |
-| 2.89 | 2026-10-29 | Finance: одноразовая `app:finance:repair-pl-tree-19621cff` — дерево ОПиУ компании 19621cff к базовому шаблону маркетплейса (правила, операции с пересчётом регистра, структура); удаляется после применения |
-| 2.88 | 2026-10-29 | Finance: ссылки-выходы в диалоге запрета удаления статьи ОПиУ, фильтр удалённых документов по статье; общий диалог подтверждения — список выходов `data-confirm-links` |
-| 2.87 | 2026-10-29 | Finance: удаление используемой статьи ОПиУ — отказ с причиной вместо 500 (GlitchTip #451): `PLCategoryUsageQuery`, `PLCategoryUsage`, диалог-запрет в списке и карточке статьи |
-| 2.86 | 2026-10-29 | Finance: импорт ОПиУ из файла и компании по умолчанию только добавляет статьи, обновление совпавших — по отметке; предпросмотр показывает изменения по полям (`ImportPLCategoryTreeFieldChange`), применяется только показанный план (`ImportPLCategoryTreeResult::$fingerprint`, `PLImportPreviewOutdatedException`) |
-| 2.85 | 2026-10-29 | Telegram: шлюз `tg-gateway` перенесён на `109.73.204.179` — сайт системного nginx вместо Traefik + Docker (порты 80/443 у `mybots`), проверка TLS к app включена, `/bot-api/` без access log |
-| 2.84 | 2026-10-29 | Cash: удаление используемой статьи ДДС — отказ с причиной вместо 500 (GlitchTip #449): `CashflowCategoryUsageQuery`, `CashflowCategoryInUseException`; диалог подтверждения получил режим запрета `data-confirm-blocked` и ссылку-выход |
-| 2.83 | 2026-10-29 | Finance: один документ ОПиУ — один контрагент — правило в агрегате `Document` (`DocumentOperation::setCounterparty()` удалён, `inheritCounterparty()`), поле контрагента только в шапке формы, `CreatePLDocumentOperationCommand` без `counterpartyId`; миграция `Version20261029120000` выравнивает операции по шапке с бэкапом `document_counterparty_repair_backup` |
-| 2.82 | 2026-10-27 | BankSync: вход в песочницу Альфы (старт, callback, переподключение) — только `ROLE_ADMIN`, `BankEnvironmentNotAllowedException` → 403; обороты дня Альфы (`AlfaApiClient::getSummary()`, `AlfaStatementMapper::mapSummary()` → `AlfaStatementSummary`, без хранения); read-only проверка песочницы `bank-sync:alfa:sandbox-check` с обезличенными фикстурами; деплой передаёт `ALFA_TLS_*` и `ALFA_SANDBOX_*` из секретов и монтирует `shared/alfa` в `/app/var/secrets/alfa` только для чтения |
-| 2.81 | 2026-10-27 | BankSync: счета банка в подключении (`bank_sync_account`) и привязка к денежному счёту — выписка грузится только по привязке, подбор по номеру стал подсказкой формы; список счетов Альфы по open-banking v3.0 (`aisp-le/accounts`); страница «Счета банка»; Cash: `money_account.bank_api_source`, `CashFacade::getStatementImportAccount()`, `listStatementLinkCandidates()`, `mark/clearBankApiStatementSource()` вместо `findStatementImportAccount()` |
-| 2.80 | 2026-10-27 | BankSync: вход в Альфу через Alfa ID (OIDC) — пары приложения по среде `ALFA_{SANDBOX,PROD}_*`, `nonce` и проверка `id_token` (`IdTokenVerifier`), колонки `external_subject` и `consent_expires_at`; отзыв токена при удалении; 403 → `needs_reauth`; ночная сверка согласий `bank-sync:alfa:consents-sync` (07:52); форма статического токена только у банков, которые его поддерживают |
-| 2.79 | 2026-10-26 | Unit-экономика: остаток по себестоимости без проданных в периоде единиц с ценой оценивается по истории цен листинга на конец периода; `MarketplaceFacade::getCostPricesForListingsOnDate()` |
-| 2.79 | 2026-10-26 | BankSync: канал Альфы по mTLS — `bank_sync.alfa.http_client` с клиентским сертификатом из `ALFA_TLS_*` и CA Минцифры из репозитория, `BankChannelNotConfiguredException` без ретраев; гейт сроков сертификатов `bank-sync:alfa:certificates-check` (cron 07:50), проба канала `bank-sync:alfa:channel-probe` |
-| 2.78 | 2026-10-26 | BankSync: статус подключения (`active`/`needs_reauth`/`revoked`/`disabled`) вместо `is_active`; вход в банк по OAuth 2.0 + PKCE (`BankAuthorizationProviderInterface`, маршруты `bank_sync_oauth_start`/`bank_sync_oauth_callback`), тип учётных данных `oauth2`; обновление токена в `SyncBankConnectionHandler` под `BankConnectionTokenLock`; 401 и отказ обновления → `needs_reauth` без `error` |
-| 2.77 | 2026-10-26 | `Shared\Security`: общая ротация ключа шифрования `app:security:rotate-keys` с ротаторами Marketplace, MoySklad, BankSync (тег `app.security.secret_rotator`); `SecretRotationService::rotate()` проверяет новый шифротекст расшифровкой; `app:marketplace:rotate-connection-keys` — обёртка |
-| 2.76 | 2026-10-26 | BankSync: банковская интеграция вынесена из Cash — модуль `BankSync` (подключения с шифрованным токеном, адаптер Альфы с путём выписки `/api/jp/v1/…`, `SyncBankConnectionHandler`, `bank-sync:enqueue`); `CashFacade` — методы загрузки выписки, импорт дня пересчитывает остатки; таблицы `cash_bank_*` заменены `bank_sync_*`; правило границы Cash ↛ BankSync |
-| 2.75 | 2026-10-24 | Marketplace: возвраты и снимки акций, поставок, кластеров Ozon — всем кабинетам с ключом seller (`ozon_fetcher.returns_companies`, `ozon_fetcher.reference_companies`: `['*']`) |
-| 2.74 | 2026-10-24 | Marketplace / ServiceGateway: ресурсы `ozon.actions`, `ozon.supplies`, `ozon.clusters` (параметр `ozon_fetcher.reference_companies`), строки карты «Акции», «Поставки в пути», «Кластеры и склады» |
-| 2.73 | 2026-10-24 | Marketplace / ServiceGateway: ресурс возвратов `ozon.returns` (параметр `ozon_fetcher.returns_companies`), строка карты покрытия «Возвраты» |
-| 2.72 | 2026-10-24 | Marketplace: поисковая аналитика Ozon — всем кабинетам с остатками (`ozon_fetcher.search_analytics_companies: ['*']`) |
-| 2.71 | 2026-10-24 | Marketplace / ServiceGateway: ресурсы поисковой аналитики `ozon.analytics.queries`, `ozon.analytics.queries.details` (параметр `ozon_fetcher.search_analytics_companies`, только с `ozon.stocks`), строки карты «Поиск: сводка по товарам», «Поиск: запросы по товарам» |
-| 2.70 | 2026-10-24 | Marketplace: снимки цен и остатков по складам Ozon — всем кабинетам с ключом seller (`ozon_fetcher.snapshots_companies: ['*']`) |
-| 2.69 | 2026-10-24 | Marketplace / ServiceGateway: ресурсы `ozon.prices` и `ozon.stocks.warehouses` (параметр `ozon_fetcher.snapshots_companies`, остатки по складам — только с `ozon.stocks`), строки карты покрытия «Цены: снимок 05:00», «Остатки по складам: снимок 05:00» |
-| 2.68 | 2026-10-23 | Cash: ремонт `app:cash:close-open-import-logs` (журналы импорта без `finished_at`), гейт `app:cash:integrity-check` считает и их |
-| 2.67 | 2026-10-23 | Cash/Finance: ключ повтора в формах документа ОПиУ (создание, копия), планового платежа и движения по фонду; ночной гейт `app:cash:integrity-check` (07:43); `app:finance:verify-pl-register` пишет `error` и стоит в cron (07:44) |
-| 2.66 | 2026-10-23 | Cash: unique `payment_plan_match (plan_id)` и выбор плана под `FOR UPDATE`; импорты ДДС коммитятся точкой входа (`ImportBank1CStatementAction`, handler'ы), `ImportLogger` без `flush()`; команды ремонта `app:cash:close-lost-import-jobs`, `app:cash:recalculate-allocated-amounts`; ключ правил повтора записан, схема не строится |
-| 2.65 | 2026-10-22 | Finance: форма документа ОПиУ и `CreatePLDocumentAction` — документ и регистр одним commit (`CreateManualDocumentAction`, `UpdateManualDocumentAction` под блокировкой транзакции ДДС), `SavePLCategoryAction`, `PLSnapshotBuilder` без `flush()`, `DocumentRepository::save()` удалён; Cash: блокировка счёта в импорте 1С и банковском, повтор `uuid` в дне банковского импорта |
-| 2.64 | 2026-10-22 | Cash: файловый импорт — дедуп по количеству (хеш + номер документа), сериализация по счёту сессионной advisory-блокировкой, возобновление брошенного `processing`; ключ повтора формы ручной транзакции = ID |
-| 2.63 | 2026-10-22 | Finance/Cash: пересчёт регистра ОПиУ атомарен под `pg_advisory_xact_lock`, без `flush()`; документ из ДДС, удаление и восстановление документа — один commit с регистром под блокировкой строки транзакции ДДС; сброс кэша дашборда после commit (`FinanceFacade::invalidatePLRegisterCache()`); сверка читает месяц одним снимком |
-| 2.62 | 2026-10-22 | Finance: read-only сверка регистра ОПиУ `app:finance:verify-pl-register`, `PLRegisterUpdater::calculateRows()`, `PLRegisterRow`, `PLRegisterCompanyRangesQuery` |
-| 2.61 | 2026-10-22 | Marketplace / ServiceGateway: снят `ozon.stocks.week-close` и его строка карты покрытия (подсчёт «только воскресенья» убран) — конец недели — снимок понедельника, «неделя готова» в понедельник 06:00 |
-| 2.60 | 2026-10-22 | Marketplace: реклама Ozon (кампании, расход, дневная статистика) — всем кабинетам с ключом performance (`ozon_fetcher.ads_companies: ['*']`) |
-| 2.59 | 2026-10-22 | Marketplace: `ozon.ads.statistics` и новый `ozon.ads.statistics.tail` — только компаниям `ozon_fetcher.ads_reports_companies` (из тех, кому выдана реклама), не всем кабинетам с performance; ServiceGateway: строки «Реклама: отчёт по товарам», «Реклама: отчёт, хвост 14 дней» |
-| 2.58 | 2026-10-22 | Marketplace: снимки остатков Ozon — всем кабинетам с ключом seller (`ozon_fetcher.stocks_companies: ['*']`) |
-| 2.57 | 2026-10-22 | Marketplace: ресурсы рекламы `ozon.ads.campaigns` / `ozon.ads.expense` / `ozon.ads.daily` в снимке кабинетов (параметр `ozon_fetcher.ads_companies`, ключ performance); ServiceGateway: строки «Реклама: кампании», «Реклама: расход», «Реклама: статистика по дням» карты покрытия — только при задачах |
-| 2.56 | 2026-10-22 | Marketplace: ресурсы остатков `ozon.stocks` / `ozon.stocks.week-close` в снимке кабинетов (параметр `ozon_fetcher.stocks_companies`); ServiceGateway: строки «Остатки: снимок 05:00», «Остатки: отсечка недели» карты покрытия — только при задачах, у отсечки недели считаются только воскресенья |
-| 2.55 | 2026-10-22 | Marketplace: начисления по отправлениям Ozon — всем кабинетам с заказами (`ozon_fetcher.accrual_postings_companies: ['*']`) |
-| 2.54 | 2026-10-22 | Marketplace: каталог товаров Ozon — всем кабинетам с ключом seller (`ozon_fetcher.products_companies: ['*']`) |
-| 2.53 | 2026-10-21 | Marketplace: ресурсы каталога `ozon.products.list` / `ozon.products.info` в снимке кабинетов (параметр `ozon_fetcher.products_companies`); ServiceGateway: строки «Каталог: список товаров», «Каталог: подробности» карты покрытия — только при задачах |
-| 2.52 | 2026-10-21 | Marketplace: ресурс `ozon.finance.accrual-postings` в снимке кабинетов (параметр `ozon_fetcher.accrual_postings_companies`, только с заказами); ServiceGateway: строка «Начисления по отправлениям» карты покрытия |
-| 2.51 | 2026-10-21 | Ingestion: сняты инкрементальные стратегии и cron заказов Ozon (`ozon_orders_fbo`/`ozon_orders_fbs`) — методы списков отключены Ozon (#439, #442), отправления грузит `ozon-fetcher`; обновление статусов (`refresh-statuses`) остаётся |
-| 2.50 | 2026-10-21 | Marketplace: ресурсы отправлений Ozon — всем кабинетам с ключом seller (`ozon_fetcher.orders_companies: ['*']`) |
-| 2.49 | 2026-10-21 | Marketplace: в снимке кабинетов — ресурсы отправлений `ozon.orders.fbo` / `ozon.orders.fbs` по списку компаний `ozon_fetcher.orders_companies`; ServiceGateway: строки «Заказы FBO/FBS» карты покрытия — только при задачах, дни до первой задачи не пропуск |
-| 2.48 | 2026-10-21 | Finance: статьи маркетплейса в «Базовом» дереве — `ExtendPLTreeWithMarketplaceAction`, шаблон `universal_marketplace_extension.json`, `FinanceFacade::needsMarketplacePlExtension()`; Marketplace: подсказка на странице подключений |
-| 2.47 | 2026-10-21 | Finance: происхождение дерева ОПиУ (`PLTemplateApplication`, `pl_template_applications`), `ApplyDefaultPLTemplateAction`, запрет шаблона другого профиля (`PLTemplateProfileMismatchException`); Company: смена профиля в настройках, ночная проверка справочников `app:directories:integrity-check` (`DirectoryIntegrityCheckEvent`) |
-| 2.46 | 2026-10-21 | Finance: импорт ОПиУ не строит второе дерево (`PLTreeWouldDuplicateException`), шаблон пропускает статьи с похожими названиями (`PLCategoryNameSimilarity`, `ImportPLCategoryTreeResult::$similar`), экран «Сопоставить с шаблоном» и `BindPLCategoriesToTemplateAction`; Cash: счета по умолчанию — только компании без денежных счетов |
-| 2.45 | 2026-10-21 | Finance: в оба шаблона ОПиУ (`templateVersion` 2) добавлены «Амортизация» `BELOW_EBITDA_DEPRECIATION` и «Налог на прибыль» `BELOW_EBITDA_PROFIT_TAX` в «Расходах ниже EBITDA»; маркетплейсный — 72 статьи, универсальный — 44 |
-| 2.44 | 2026-10-20 | Finance, Balance: универсальные стартовые шаблоны профиля `UNIVERSAL` — `pl_templates/universal.json` (42 статьи, валовая прибыль/маржа, EBITDA, чистая прибыль), `templates/universal.yaml` (31 статья) |
-| 2.43 | 2026-10-20 | Finance, Balance: стартовые шаблоны по профилю бизнеса — реестры `finance.pl_templates`, `balance.structure_templates`, файлы `config/finance/pl_templates/`, `config/balance/templates/` (`UNIVERSAL` пока на маркетплейсных); `CompanyFacade::getBusinessProfile()`, `CompanyNotFoundException`; словарь кодов `TemplateRegistryTest` |
-| 2.42 | 2026-10-20 | Company: профиль бизнеса `BusinessProfile` (`MARKETPLACE`, `UNIVERSAL`) — колонка `companies.business_profile`, выбор при регистрации, в `/company/new` и в админке; `CompanyCreatedEvent` несёт профиль; `CompanyFacade::createOwnerAccount()` принимает профиль |
-| 2.41 | 2026-10-20 | Company: раздел «Онбординг компании»; `app:company:onboarding-backfill` и `CompanyOnboardingBackfillEvent` — дозаполнение кассы, дерева ОПиУ, структуры и счетов Баланса у существующих компаний |
-| 2.40 | 2026-10-20 | Balance: шаблон структуры версии 3 — `accounts` у конечных статей; базовые учётные счета новой компании (`ACC_MAIN_BANK`, `ACC_MAIN_REGISTER`) создаёт `EnsureBalanceAccountsAction` по `CompanyCreatedEvent` |
-| 2.39 | 2026-10-20 | Finance: базовое дерево ОПиУ новой компании — `EnsureDefaultPLTreeAction` по `CompanyCreatedEvent`, только компании без статей; `PLCategoryRepository::existsByCompanyId()` |
-| 2.38 | 2026-10-20 | Cash: денежные счета новой компании («Основной счет» BANK и касса «Основная» CASH, RUB) создаёт `EnsureDefaultMoneyAccountsAction` по `CompanyCreatedEvent`, а не Company; ID новой компании — UUID v7 |
-| 2.37 | 2026-10-20 | Marketplace: `app:marketplace:month-preliminary-rebuild` получила ручной режим — один этап одной компании за указанный месяц (предпросмотр / `--execute`) |
-| 2.36 | 2026-10-20 | Marketplace: удалены одноразовая `app:marketplace:repair-pl-mapping-19621cff` и `SaleMappingRetargetWriter` — применены на проде 20.10; `FinanceFacade::assignPlCategoryCode()` остаётся |
-| 2.35 | 2026-10-20 | Finance: `FinanceFacade::assignPlCategoryCode()`; Marketplace: одноразовая `app:marketplace:repair-pl-mapping-19621cff` (коды строк ОПиУ, перенос правил продаж WB с итоговых строк, правила возвратов), `SaleMappingRetargetWriter` |
-| 2.34 | 2026-10-20 | Marketplace: консольная команда `app:marketplace:sale-mapping:apply-default` — базовый маппинг продаж и возвратов по компании или по всем SELLER-подключениям |
-| 2.33 | 2026-10-20 | Marketplace: выгрузка предпросмотра ОПиУ строками для план-факта (`/marketplace/pl-preview/rows-xlsx`, `BuildPlPreviewRowsExportAction`, `PlPreviewRowsXlsxExporter`, формат 1.0); меню «Скачать xlsx» с двумя форматами |
-| 2.32 | 2026-10-20 | Company: удалена одноразовая команда `app:company:prune-spam-accounts` (`SpamAccountCandidatesQuery`, `SpamAccountPurger`) — 1326 спам-аккаунтов 14–15.01.2026 удалены на проде 20.10; ограничения названия компании и письмо без названия остаются |
-| 2.31 | 2026-10-20 | Company: `app:company:prune-spam-accounts` — удаление аккаунтов окна регистрации без данных (`SpamAccountCandidatesQuery`, `SpamAccountPurger`); название компании при регистрации — не длиннее 120 символов и без ссылок, письмо «Регистрация завершена» его не выводит |
-| 2.30 | 2026-10-19 | Marketplace: серверный поиск и фильтр по тегу в реестре листингов (`ListingsFilter`, `?q=`, `?tag=`); назначение тега по фильтру — `filter` в `POST /api/marketplace/listings/tags/assign`, `matched` в ответе, `filter_too_broad` |
-| 2.29 | 2026-10-19 | Marketplace: создание тега листингов без назначений — `CreateListingTagAction`, `POST /api/marketplace/listings/tags/create`, кнопка «Добавить» на странице управления тегами |
-| 2.28 | 2026-10-19 | Marketplace: калькулятор `WbReviewPointsWithheldCalculator` (priority 98) — операция WB «Сумма баллов, удержанных в рамках акции "Баллы за отзывы"», сумма из `cashbackAmount` (`> 0` CHARGE, `< 0` STORNO); категория `wb_review_points_withheld` в `WbCostCategory`, правило по умолчанию → `PROMO_GIVEAWAYS` («Раздачи / самовыкупы / отзывы»); GlitchTip #387 |
-| 2.27 | 2026-10-18 | Ingestion: `daily-maintenance` health-check — метрика `newOzonTypesAwaitingConfirmation` и WARNING, если тип справочника ждёт подтверждения в админке дольше 3 дней; ERROR, если дольше 14 дней (cron с `--quiet`) |
-| 2.26 | 2026-10-18 | Ingestion: `OzonAccrualTypesAdminFacadeInterface` — очередь новых типов Ozon, подтверждение, споры по группам, импорт отчёта из админки; группа маппинга — из закрытого списка `ingest_category_groups`; ручная правка маппинга в админке требует актора |
-| 2.25 | 2026-10-18 | Ingestion: группы Ozon из отчёта кабинета «Детализация начислений» — `ingest_ozon_accrual_type_groups`, команда `app:ingestion:ozon-accrual:import-details-xlsx`; подтверждённая группа сильнее группы каталога (кроме ручных маппингов) |
-| 2.24 | 2026-10-18 | Ingestion: закрытый список групп `ingest_category_groups` и правила подсказки группы `ingest_category_group_rules` (`OzonAccrualGroupSuggester`); статья из справочника получает группу при высокой уверенности правила |
-| 2.23 | 2026-10-18 | Ingestion: статья by-day для типа вне маппингов и каталога строится из справочника `ingest_ozon_accrual_types` (`OzonAccrualDictionaryCategoryFactory`), `known = false`, тип транзакции не меняется |
-| 2.22 | 2026-10-18 | Ingestion: справочник типов начислений Ozon в таблице `ingest_ozon_accrual_types` (`OzonAccrualType`, `SyncOzonAccrualTypesAction`, команда `app:ingestion:ozon-accrual:sync-types`), синхронизация после нормализации версии `accrual/types` |
-| 2.21 | 2026-10-18 | Ingestion: каталог `OzonAccrualCategory` без карты `typeIds` — статья by-day выбирается только по коду услуги; 29 LastMileCourier, 45 PickUpPointReturnAcceptance, SellerReturns, Placements, ItemPacking, TemporaryPlacement разобраны по `description` справочника Ozon, две новые статьи «Услуг FBO» |
-| 2.20 | 2026-10-18 | ServiceGateway: страница админки «Покрытие Сервис GO» (`/admin/services/ozon-fetcher/coverage`) по витрине покрытия |
-| 2.19 | 2026-10-18 | ServiceGateway: новый модуль — клиент `GET /internal/coverage` ozon-fetcher (контракт `service-coverage/v1`), витрина `service_coverage_snapshot` / `service_coverage_row`, cron `app:service-gateway:coverage:refresh` каждые 10 минут |
-| 2.18 | 2026-10-17 | Marketplace: `GET /internal/marketplace-connections` — активные Ozon-кабинеты и ключи для сервисов `services/` (`ActiveConnectionCredentialsQuery`, `MarketplaceConnectionsSnapshotBuilder`, DTO `Application/DTO/Internal`) |
-| 2.17 | 2026-10-17 | Shared: firewall `internal_api` для `/internal/*` (static token + IP-allowlist, `InternalAccessPolicy`), `GET /internal/ping`; `AuditContextProvider::getCompanyId()` — `null` для principal без пользователя |
-| 2.16 | 2026-10-17 | Finance: `calculatePlPreview(…, natureBaseColumn)` — колонки-доли берут знак статьи от итога и складываются в него |
-| 2.15 | 2026-10-17 | Marketplace: реклама Ozon (клики) и WB («Продвижение») в колонках тегов предпросмотра — из рекламной статистики, «Итого» — учёт |
-| 2.14 | 2026-10-17 | Marketplace: категории под рекламной статистикой и порт `PlPreviewAdSpendProviderInterface` (реализация в MarketplaceAds) |
-| 2.13 | 2026-10-17 | Marketplace: подпункт бокового меню «Предпросмотр ОПиУ» |
-| 2.12 | 2026-10-17 | Marketplace: выгрузка предпросмотра ОПиУ в xlsx (`/marketplace/pl-preview/xlsx`, `PlPreviewXlsxExporter`) |
-| 2.11 | 2026-10-17 | Marketplace: вкладка «Предпросмотр ОПиУ» (`/marketplace/pl-preview`, `PlPreviewController`, `PlPreviewFilter`) |
-| 2.10 | 2026-10-17 | Marketplace: `BuildMarketplacePlPreviewAction` — сборка предпросмотра ОПиУ по тегам (`MarketplacePlPreviewReport`, `PlPreviewColumnKind`, `MarketplacePlPreviewPeriodException`) |
-| 2.09 | 2026-10-17 | Marketplace: `PlPreviewCostCoverageQuery`, `PlPreviewSalesCoverageQuery` — «не размечено», «исключено» и сверка затрат предпросмотра ОПиУ |
-| 2.08 | 2026-10-17 | Marketplace: `PlPreviewFactsQuery` — суммы предпросмотра ОПиУ по статьям и листингам (раздел «Marketplace: предпросмотр ОПиУ по тегам») |
-| 2.07 | 2026-10-17 | Finance: `FinanceFacade::calculatePlPreview()` — дерево ОПиУ по колонкам без записи (`PlPreviewCalculator`, `InMemoryFactsProvider`, `PlReportCalculator::withFacts()`, DTO `PlPreview*`, enum `PlPreviewUnplacedReason`) |
-| 2.06 | 2026-10-17 | Marketplace: формулы сумм продаж и возвратов по `amount_source` вынесены в `MarketplacePlAmountSql` (этап 1 предпросмотра ОПиУ по тегам), поведение проведения не меняется |
-| 2.05 | 2026-10-16 | Finance: инвариант «справочники документа ОПиУ и операций — своей компании» (`DocumentForeignReferenceException`), перехват в создании документа из операции ДДС |
-| 2.04 | 2026-10-16 | Finance: вкладка «Операции» раздела «Документы ОПиУ» (`document_operation_index`, `DocumentOperationRepository::paginateForList()` и итог), фильтры «Статья» и «Сумма» на обеих вкладках, `DocumentListDTO::fromQuery()`, `DocumentPlContribution::forOperation()` |
-| 2.03 | 2026-10-14 | Shared `Money::multiplyByRatio()` — умножение на дробь с одним округлением (НДС «из суммы» в Cash, этап 3 плана Cash) |
-| 2.02 | 2026-10-11 | Marketplace: статья по образцу компании берётся и из правил другого маркетплейса, если у своего образцов нет (`DefaultCostMappingSiblingResolver::resolve()` по всем маркетплейсам, `CompanyCostPlTargetsQuery::fetch()` без фильтра маркетплейса); вывод `sync-default` и аудит-лог отмечают такие правила |
-| 2.01 | 2026-10-10 | Marketplace: ночной `sync-default` назначает статью по образцу компании, когда статьи шаблона у неё нет (`DefaultCostMappingSiblingResolver`, `CompanyCostPlTargetsQuery`); правило с ручной статьёй больше не считается `blocked` |
-| 2.00 | 2026-10-10 | Marketplace: ночной частичный базовый маппинг затрат в ОПиУ (`sync-default`, cron 04:35) и гейт затрат вне ОПиУ (`unmapped-check`, cron 06:50); условие «нет решения по ОПиУ» вынесено в `PreflightCostsQuery::WITHOUT_PL_DECISION` |
-| 1.99 | 2026-10-08 | Shared: гейт `app:disk:healthcheck` — заполнение диска хоста по inode и по байтам (19.09.2026 деплой падал на исчерпанных inode при свободных байтах) |
-| 1.98 | 2026-10-08 | Marketplace M1: диагностика производительности — `PerformanceRecorder`, канал `performance`, флаг `MARKETPLACE_PERF_DIAGNOSTICS`, отчёт `app:marketplace:perf-report`, `MessengerQueueSnapshotQuery`; `MessageCompanyId` вынесен из `SentryMessengerScopeSubscriber` |
-| 1.97 | 2026-10-06 | Ingestion: исчерпанный ретрай `ConnectorTransientException` закрывает job `FAILED` и не отправляет сообщение в `failed` (гейт `failed-queue-check` больше не краснеет от ночных 5xx WB) |
-| 1.96 | 2026-10-06 | Stage 1.6 (R-18 / R-23): раздел «Cron-задачи» приведён к `docker/cron/app.cron` (добавлены пропущенные задания, исправлены оркестратор `20 3-23 * * *` и несуществующий `marketplace:daily-sync`); таблица транспортов/воркеров; routing `SyncWbFinancialReportDayMessage` → `async_wb_finance`; удалены закомментированные legacy-строки `auto-rules:enqueue` и `money-account:snapshot` |
-| 1.95 | 2026-10-05 | Marketplace: ORM-метаданные unique-индексов sales/returns/costs/raw приведены к фактической схеме БД (R-12a) — `#[ORM\UniqueConstraint(options: ['where' => …])]` с предикатом в форме `pg_get_expr`; миграций нет; `UniqueIndexOrmParityTest`. `uniq_marketplace_srid` без `company_id` (R-12b) — решение «tenant-scoped», отдельная задача |
-| 1.94 | 2026-10-05 | Messenger: read-only гейт очереди `failed` (R-03) — `app:messenger:failed-queue-check` (cron 07:32), `FailedTransportQuery`, `FailedQueueHealthPolicy`, параметры `app.failed_queue.*` |
-| 1.93 | 2026-10-04 | Marketplace: гейт целостности закрытия месяца (R-04 / M-01) — `report_days_ready` в предпроверке, `MarketplacePeriodIntegrityChecker`, методы готовности в `FinancialReportSyncStatus`, инвариант после привязки в `CloseMonthStageAction` |
-| 1.92 | 2026-10-04 | Marketplace: автоматическое восстановление WB-дней, зависших в `raw_loaded/processing` (R-01) — `reclaimStaleProcessing()`, порог `PROCESSING_STUCK_RECLAIM_INTERVAL` = 6 ч, расширен счётчик due-retry оркестратора |
-| 1.91 | 2026-09-11 | Marketplace: услуги by-day разбираются `OzonAccrualServiceCategoryResolver` по каталогу `OzonCostCategory` — коды сведены с теми, на которых построен маппинг ОПиУ; имена справочника by-day живут в `accrualTypeNames` отдельным индексом от имён снятого v3 |
-| 1.90 | 2026-09-10 | Ingestion: запрет на создание операций ОПиУ закреплён двумя правилами PHPat (в обе стороны); удалён осиротевший `getTransactions`, надгробия `Pnl*Message` и транспорт `pnl_rebuild` |
-| 1.89 | 2026-09-10 | Marketplace: обработка Ozon accrual by-day — классификатор по формату, процессоры продаж, затрат и возвратов рядом с легаси; затраты разбирались через `OzonAccrualCategoryFacade` (заменён в 1.91) |
-| 1.88 | 2026-09-09 | Marketplace: `MarketplaceRawFormat` и выбор процессора по формату сырого документа — снятый Ozon v3 и accrual by-day сосуществуют под одним `document_type`; незнакомый `api_endpoint` падает громко |
-| 1.87 | 2026-09-09 | Ingestion: `OzonAccrualCategoryFacade` — разбор услуг Ozon accrual в категории затрат по имени из справочника; карта `typeIds` не используется как расходящаяся со справочником Ozon |
-| 1.86 | 2026-09-01 | Ingestion: уборщик зависших `SyncJob` — задача в `OPEN`/`RUNNING` без движения больше не блокирует ресурс навсегда |
-| 1.85 | 2026-09-01 | Marketplace: ручной запуск загрузки каталога Ozon из UI, журнал прогонов `MarketplaceJobLog` и взаимное исключение прогонов по подключению |
-| 1.84 | 2026-09-01 | Marketplace: загрузка каталога товаров Ozon в листинги — товары без продаж, наименование, дата создания на маркетплейсе; сопоставление по всему множеству `sources[].sku` |
-| 1.83 | 2026-09-01 | Marketplace/Ingestion: в `MarketplaceListing` добавлены `marketplaceCreatedAt` и `lastSeenAt`; `RawStorageFacade::storeAndGetIds()` отдаёт скалярные id вместо сущностей через границу модуля |
-| 1.82 | 2026-08-23 | MarketplaceAnalytics: добавлен facade-контракт пакетного пересчёта дневных снапшотов листингов для tenant-safe каскада после изменения себестоимости |
-| 1.81 | 2026-08-21 | Finance: ручное удаление операций ОПиУ переведено на company-scoped soft delete с отдельной вкладкой удалённых, восстановлением и пересчётом связанных ДДС/ОПиУ агрегатов |
-| 1.80 | 2026-08-20 | Finance: ДДС принимает tenant-safe мультифильтры Проекты/ЦФО при сохранении legacy UI, JSON и CSV contracts |
-| 1.79 | 2026-08-11 | Company: меню скрывает разделы недоступных модулей — модульные роли доступа закрыты по всем этапам |
-| 1.78 | 2026-08-11 | Company: write-гейты marketplace и статический инвариант покрытия мутирующих экшенов |
-| 1.77 | 2026-08-11 | Company: модульные роли доступа — Module/AccessLevel enum, fail-closed read-гейт, write-гейты finance/deals/catalog/admin, owner-only управление шаблонами, новый лендинг `/` |
-| 1.76 | 2026-08-10 | Cash/MCP: обычные root-категории ДДС, защищённые системные ветки и tri-state `parentId` для переноса в root |
-| 1.75 | 2026-08-09 | Cash: tenant-safe UI агрегата перевода, selector валюты ДДС и read-only verifier целостности |
-| 1.74 | 2026-08-09 | Cash: атомарный lifecycle пары перевода, защищённые generic mutations, currency-safe отчёт/дашборд/list/export |
-| 1.73 | 2026-08-09 | Cash: атомарный агрегат перевода, две технические ноги, точный effective FX rate и company-scoped idempotency |
-| 1.72 | 2026-08-09 | Cash: единый fiat-контракт RUB/USD/EUR/KZT, неизменяемая валюта счёта, company-scoped transaction writers, currency-safe imports и RUB-only PaymentPlan matching |
-| 1.71 | 2026-08-04 | Company: `CompanyFacade::listAccessibleCompaniesForUser()` и `userHasAccess()` — доступ и список компаний пользователя (owned + активный CompanyMember), для межкомпанийных операций (Finance: импорт дерева ОПиУ между своими компаниями) |
-| 1.70 | 2026-08-02 | Doc sync с кодом: legacy-зона (`src/Entity|Service|Repository|Controller`) отмечена пустой — сущности уже переехали в `Finance/Entity/` и `Company/Entity/`; `Catalog` перестал считаться полностью мигрированным (`Product` всё ещё на `Company $company`); в карту модулей добавлены `Mcp` и `Report` |
-| 1.69 | 2026-07-28 | MCP/Company: read-only `company_find_by_name` глобально разрешает точное название компании без учёта регистра в единственный ID; отсутствие и дубли возвращаются как ожидаемая ошибка |
-| 1.68 | 2026-07-24 | Infrastructure: production PHP CLI disables the broken Alpine/musl opcache dynamic load; production PHP-FPM remains unchanged |
-| 1.67 | 2026-07-24 | MarketplaceAds: one-shot WB catalog recovery from persisted unmapped nmId, bounded 429/5xx retry, and one aggregated normal-channel alert for unresolved review |
-| 1.66 | 2026-07-24 | MarketplaceAds: persisted `/upd` → `AdDocument` → `AdDocumentLine` reconciliation with intentional-unallocated and real-unmapped totals |
-| 1.65 | 2026-07-24 | MarketplaceAds: locked WB daily ad-spend command, idempotent company/connection/day raw upsert, 06:15 MSK cron, per-connection isolation and operational totals |
-| 1.64 | 2026-07-24 | MarketplaceAds: WB `/upd` actual expense распределяется по `fullstats` nmId-весам без float; raw `sourceKey` обеспечивает идемпотентность company/connection/day и сохраняет unallocated/unmapped суммы в totals |
-| 1.62 | 2026-07-18 | Finance: Stage 7.7.3 переключает новые `pl_daily_totals` записи на Project×ЦФО aggregation key с partial expression unique indexes и безопасным merge при удалении P&L категории |
-| 1.63 | 2026-07-18 | Finance: Stage 7.7.4 подключает P&L read-side к Project×ЦФО через optional `responsibilityCenterId` фильтр в preview/UI/JSON без перерасчёта истории |
-| 1.61 | 2026-07-18 | Cash/Company: Stage 7.6.4 подключает file/1C/bank import writers к system Project×ЦФО pair для новых транзакций без изменения overwrite/preview/batch semantics |
-| 1.60 | 2026-07-17 | Cash/Company: Stage 7.6.2 подключает core Cash create/update и `CashFacade` к валидируемому project × ЦФО contract; новые empty-pair транзакции получают системную пару |
-| 1.59 | 2026-07-17 | Cash/Company: Stage 7.9.3 добавляет общий атомарный planner project × ЦФО, active-pair snapshot, preview labels/breakdown и per-field audit provenance |
-| 1.58 | 2026-07-17 | Cash/Company: добавлены nullable scalar mapping ЦФО транзакции, read-контракт системной пары и невключённый в writers валидатор пар Stage 7.6.1 |
-| 1.57 | 2026-07-17 | Company: добавлен защищённый Twig-интерфейс `Справочники → ЦФО` с company isolation, CSRF и optimistic locking |
-| 1.56 | 2026-07-17 | Company: добавлены company-scoped Actions управления ЦФО и optimistic-lock настройка разрешённых проектов |
-| 1.55 | 2026-07-16 | Company: добавлены плоский справочник ЦФО, стабильные системные коды проекта/ЦФО, разрешённые пары и атомарный bootstrap новой компании |
-| 1.54 | 2026-07-13 | Marketplace/Inventory: WB Product Cards refresh дополнен карточками из корзины, которые сохраняются неактивными и участвуют в точном маппинге остатков по `chrtId` |
-| 1.53 | 2026-07-13 | Inventory: добавлен ручной WB orchestration с обязательным Product Cards refresh, async raw-загрузкой, безопасной offset-пагинацией и отдельным POST endpoint |
-| 1.53 | 2026-07-19 | Mcp: локальный stdio MCP-сервер `app:mcp:serve` (без внешних доступов); `CashFacade` расширен чтением транзакций и CRUD статей ДДС и автоправил, `CompanyFacade::findCounterpartyByIdAndCompany()` |
-| 1.52 | 2026-07-13 | Inventory: добавлена нормализация WB FBW raw-остатков по `chrtId + warehouseId`, точный variant-маппинг, отдельные статусы движения и выбор последней полной сессии по каждому источнику |
-| 1.51 | 2026-07-13 | Marketplace: добавлена атомарная синхронизация WB Product Cards → `MarketplaceListing.marketplaceVariantId` и barcodes |
-| 1.50 | 2026-07-13 | Marketplace: в `MarketplaceListing` добавлен generic `marketplaceVariantId` (`chrtId` для WB) и точный batch-контракт facade |
-| 1.49 | 2026-06-12 | Company: добавлен публичный контракт `CompanyFacade::createOwnerAccount()` для создания owner-аккаунта через фасад из Admin |
-| 1.48 | 2026-05-22 | Marketplace: зафиксирован контракт WB financial sync (entities статуса/ошибок, enum mode/status, message `SyncWbFinancialReportDayMessage` на `async_sync`, команда `app:marketplace:wb-financial-reports:sync`, pipeline, TZ `Europe/Moscow`, правило empty day и rate limit 1 request/min) |
-| 1.47 | 2026-05-11 | Inventory: задокументирован первый этап Ozon stock normalization — raw `/v4/product/info/stocks` → `StockSnapshot`, `reservedQuantity`, `StockSnapshotMappingStatus`, async normalization и UI `/inventory/stocks` |
-| 1.46 | 2026-05-11 | Cash/Telegram: добавлен публичный контракт `CashFacade::createTransaction()` и зафиксировано идемпотентное создание Telegram-транзакций через `importSource`/`externalId` |
-| 1.45 | 2026-05-10 | `MarketplaceFacade::getActiveOzonSellerConnections()` — безопасный публичный контракт без секретов |
-| 1.44 | 2026-04-28 | `MarketplaceFacade::resolveListingsToProducts()` — batch резолв listingId→productId для Inventory |
-| 1.43 | 2026-04-27 | revert: откат soft-mode в `CloseMonthStageAction`, preflight снова строгий |
-| 1.27 | 2026-04-23 | MarketplaceAds Task-11.9a: cron-driven pipeline включён, guard период > 62 дней → `DomainException` |
-| 1.26 | 2026-04-23 | MarketplaceAds Task-11.8: `AdScheduledBatchDownloadController` + `batchStats` в list API |
-| 1.25 | 2026-04-23 | MarketplaceAds Task-11.7: `AdJobFinalizerCommand`; `AdLoadJobStatus::PARTIAL_SUCCESS` |
-| 1.24 | 2026-04-23 | MarketplaceAds Task-11.6: `AdBatchPollerCommand`; `OzonReportExtensionDetector` |
-| 1.23 | 2026-04-23 | MarketplaceAds Task-11.5: `AdBatchSchedulerCommand`; FOR UPDATE SKIP LOCKED; 429 backoff |
-| 1.22 | 2026-04-23 | MarketplaceAds Task-11.3: `AdBatchPlanner`; BATCH_SIZE=10, SPACING=120s |
-| 1.21 | 2026-04-23 | MarketplaceAds Task-11.2 fix: IDOR-guard в `AdScheduledBatchRepository` |
-| 1.20 | 2026-04-23 | MarketplaceAds Task-11.2: Entity `AdScheduledBatch` + Repository |
-| 1.11 | 2026-04-19 | MarketplaceAds: `AdLoadJob`, `AdChunkProgress`, `LoadOzonAdStatisticsRangeMessage` |
-
----
-
-## ADR — Architecture Decision Records
-
-> Ключевые решения принятые в Projects-чатах. Дата · модуль · что решили · почему.
-
-| Дата | Область | Решение | Причина |
-|---|---|---|---|
-| 2026-11-14 | ai-service / technical eval | **Отменено 2026-11-23 (код удалён, 2.244).** Ночная проверка имеет отдельные ai_eval_run/ai_eval_budget/ai_eval_call и eval-worker того же image; ai-task/company usage не используются. Резерв до HTTP, settlement известной usage, неизвестный резерв сохраняется; caps30/day900/month MSK,164/job82/model. API вычисляет общий с worker fingerprint; terminal report immutable, lease expiry не повторяет оплаченные cases. | Согласованный владельцем технический контроль качества и расходов, без платёжных сумм/ПДн в state; бизнесочередь не блокируется. |
-| 2026-11-14 | ai-service / PaymentIntake | **Отменено 2026-11-23 (код удалён, 2.244).** Необязательный `TaskSpec.prepare_output(input, output, CheckContext)` после parse и до неизменных checks; результат повторно валидируется outputschema. PaymentIntake переводит неподтверждённые optionalполя в null/unknown+вопрос и явно исключает справочные итоги; критические ошибки денег/ID/privacy остаются отказом. Остальные задачи defaultNone. | Нельзя терять проверяемые кандидаты из-за неподтверждённого paid или принимать reference total как новый платёж; окончательный финансовый факт подтверждает человек вSymfony. |
-| 2026-03-28 | Infrastructure | Redis: БД0=сессии, `/messages`=Messenger, `prefix=symfony-locks`=Lock | Изоляция назначений, один инстанс |
-| 2026-03-28 | Infrastructure | Messenger worker: `--time-limit=3600`, `restart: always` | Утечки памяти при долгих воркерах |
-| 2026-04-23 | MarketplaceAds | Ozon batch: один POST на один `RequestOzonAdBatchMessage` | Ozon лимит «1 активная выгрузка на аккаунт», FIFO Redis сериализует |
-| 2026-04-23 | MarketplaceAds | `FOR UPDATE SKIP LOCKED` в `findNextPlanned()` | Защита от race condition при параллельных cron-тиках |
-| 2026-04-23 | MarketplaceAds | `pollOneReport()` вместо `/statistics/list` | Инцидент 23.04.2026: list возвращал total=0 при реальных OK отчётах |
-| 2026-04-27 | Marketplace | Откат soft-mode в `CloseMonthStageAction` | Preflight должен быть строгим; soft-режим создавал непредсказуемые результаты |
-| 2026-05-11 | Inventory | `present` хранится как `quantity`, `reserved` как `reservedQuantity`, без `StockStatus::Reserved` | `reserved` — количественная компонента текущего остатка, а не отдельное физическое состояние товара |
-| 2026-05-11 | Inventory | Нормализация raw snapshot запускается через `async_pipeline` после completed raw-загрузки | Raw-загрузка = внешний HTTP, нормализация = локальная DB-heavy обработка |
-| 2026-05-11 | Inventory | Маппинг Inventory → Marketplace идёт через MarketplaceFacade по `sourceSku` | Соблюдение границ модулей и запрет прямого импорта Marketplace repository/service |
-| 2026-09-28 | Marketplace | Preflight COSTS: нераспознанная затрата — категория вне каталога (`OzonCostCategory` / `WbCostCategory`, плюс легаси `ozon_other_service`); затраты без решения по ОПиУ блокируют. Блокируют только финальное закрытие (`PreflightMonthCloseCommand::$preliminary`); WB вне каталога — только без маппинга | Проверка искала лишь `ozon_other_service`, а by-day пишет `ozon_unknown_*`; затраты без маппинга молча выпадали из ОПиУ. Оперативный ОПиУ не должен замирать на новой услуге |
-| 2026-09-28 | Marketplace | Оперативное закрытие затрат Ozon берёт только распознанные коды (`OzonCostCategory::recognizedCodes()`); фильтр один на `UnprocessedCostsQuery` и `MarkProcessedQuery` — `PreliminaryCostFilter` | Раньше исключалась только `ozon_other_service`, а `ozon_unknown_*` из by-day попадали в оперативный ОПиУ; определение «нераспознанного» расходилось с preflight |
-| 2026-10-04 | Marketplace | Финальное закрытие месяца блокируется неполными днями WB-периода (`report_days_ready`), а после привязки строк — инвариантом «ничего подходящего не осталось» с откатом; оперативное закрытие — только предупреждение | R-04/M-01: месяц закрывался при `failed`/`conflict` днях и непривязанных строках; на проде июнь b57d7682 закрыт финально при дне в `conflict` |
-| 2026-10-30 | ai-service | ИИ-задачи — отдельный Python-сервис с общим pipeline `prepare → generate → parse → verify → decide → finalize`; вердикт решают проверки, высокий риск никогда не принимается автоматически | Модель не источник цифр: проверяемость и единый путь для всех задач |
-| 2026-10-30 | ai-service | LLM Gateway: провайдеры через адаптеры по семейству API (OpenAI-совместимый, Anthropic, YandexGPT), маршрут задачи в `routes.yaml`, режимы `single`/`fallback`, `vote` — этап 2 | Минимум 3 модели без зашитого провайдера; задачи SDK не импортируют |
-| 2026-10-31 | ai-service | Провайдеры моделей — только через свой шлюз `ai.vashfindir.ru`, сервис предъявляет токен шлюза; сторож `base_url` при старте | Ключи провайдеров не живут на app: компрометация app не раскрывает ключи, отзыв — смена токена (решение Владельца 31.10) |
-| 2026-10-30 | ServiceGateway | Обмен с ai-service — pull: Symfony ставит задачу (`Idempotency-Key`) и забирает результаты курсором с ack; сервис не пишет в Symfony | Сервис не знает о БД Symfony; повтор безопасен с обеих сторон |
-| 2026-10-30 | Cash | ИИ-категоризация ДДС — сначала только подсказки с решением человека; запись задачи (ключ, payload) и строки подсказок пишутся до постановки с предсказанным `task_id`, задача без ответа переотправляется тем же ключом и payload | Автоприменение — после периода подсказок (решение Владельца); падение между commit и dispatch или потерянное сообщение не теряют задачу, запоздалый ответ принимается |
-| 2026-11-13 | MarketplaceAds | `MarketplaceAds` — легаси на тех же условиях, что `Ingestion` и `Marketplace`: только исправления, без которых ломается прод, и удаление. Загрузка и разнесение рекламы переходят в переводчики каналов нового контура (`MarketplaceOzon`, `MarketplaceWb`, `docs/tasks/marketplace-profit-pipeline/DATA.md`); до перехода текущие cron и данные модуля работают без изменений | Разнесение рекламы зависит от канала (Ozon CPC, оплата за заказ, ALL_SKU_PROMO; WB `upd` + `fullstats`) и в новой схеме принадлежит переводчику канала (решение Владельца) |
-| 2026-11-13 | Marketplace, Ingestion | `Ingestion` и `Marketplace` — легаси: только исправления, без которых ломается прод, и удаление. Новых возможностей там нет, данные маркетплейсов для экономики, сверок и ОПиУ идут в новый контур (проектируется, `docs/tasks/marketplace-profit-pipeline`). Исключение — живая зона `Marketplace`: листинги (`MarketplaceListing`, `MarketplaceListingBarcode`, `MarketplaceListingTag`, их фасады) и себестоимость по датам (`MarketplaceInventoryCostPrice`): развиваются как прежде | Аудит 13.11 (`docs/tasks/marketplace-profit-pipeline/AUDIT.md`): оба модуля смешивают загрузку, хранение, классификацию и учёт; `Marketplace` — 555 файлов, 487 записей baseline, 119 из 273 коммитов с августа — исправления и ремонт (решение Владельца) |
-| 2026-10-30 | Cash | Автоприменение ИИ-подсказок — только по флагу компании и при открытых воротах (≥ 100 решений людей по уверенным подсказкам, точность ≥ 0.95); разбивка `auto`, статус `auto_applied`, исправление человеком считается ошибкой и закрывает ворота | Ошибочная статья тихо искажает ДДС и ОПиУ; автоприменение должно опираться на измеренную точность на данных компании и само выключаться при её падении |
-
-## Api — внешние Bearer-ключи и подготовленные права (api-management)
-
-`Api/Entity/ApiKey`: UUID v7, scalar companyId, publicIdentifier unique, SHA-256 secretHash (не сериализуется/не журналируется), name, createdBy, UTC createdAt/expiresAt/revokedAt/lastUsedAt; optimistic version. PostgreSQL timezone-aware timestamps сохраняют абсолютную границу90 суток при hydration в любой зоне.
-
-`CreateApiKeyAction(companyId,userId,name): CreatedApiKey`, `RenameApiKeyAction(companyId,userId,keyId,name): ApiKey`, `RevokeApiKeyAction(companyId,userId,keyId): ApiKey` сверяют фактического владельца через CompanyFacade внутри транзакции; Shared AuditLog пишется атомарно по allowlist. No-op не создаёт аудит. Отзыв не восстанавливается. DTO выдачи секрета запрещает PHP serialization; SECRET лишь в непосредственном no-store ответе.
-
-`AuthenticateApiKeyAction(token,publicCompanyId,ip): ApiPrincipal` — общий validator для UI и stateless firewall `/api/external/v1/`. Bootstrap `ApiKeyRepository::findOneByPublicIdentifier` — документированное company-scope исключение; проверяет secret/expiry/revoke и CompanyFacade resolution, затем все операции scoped. Principal несёт company/key, роль ROLE_EXTERNAL_API без пользовательской роли. Request context создаётся сервером и не принимает actor/channel/request ID клиента. `auth/check` требует ApiAccess(CONNECTION); отсутствие политики закрывает endpoint. Выбранные предметные scopes могут сохраняться, действующие пока пусты. 60/min/key, failed-auth20/min/IP; no-store + Problem Details. Старый ReportApiKey полностью независим.
-
-`Ingestion` session filter обслуживает только User; Shared AuditContext берёт API company из principal и не читает сессию. Подключение предметных модулей через Facade→общий Action и дальнейший аудит каналов — отдельная задача; [обязательный контракт](site/src/Api/readme.md).
-
-Public ID schema diff caveat: DBAL introspects `nextval()` as autoincrement/default-null, unlike the non-PK generated ORM mapping. The resulting `companies.public_id` schema difference is accepted and MUST NOT be applied. Keep its explicit mapping/DB default: removing it can generate DROP DEFAULT and break old inserts omitting public_id. See Version20260913090000 docblock.
-
-`ApiScopeCatalog`: explicit resources/actions/presets, all disconnected. `ApiScopePolicy::effectiveScopes(selected,enabled,connected)` даёт только известное пересечение. ApiKey хранит JSON selectedScopes/enabledResources с пустыми defaults. `SaveApiKeyPermissionsAction(companyId,userId,keyId,selectedScopes,enabledResources,expectedVersion): ApiKey` проверяет владельца и optimistic version под scoped row lock;409 требует перечитать, unknown scope/enable disconnected422, no-op без аудита. Отдельная миграция20260913090200; подключение модуля не включает ресурс старого ключа. Principal несёт preparedScopes/effectiveScopes, ApiAccessSubscriber требует известный effective scope либо auth.check; тестовые endpoints толькоenv=test.
-
-## MoySklad: подключение и проверка доступа
+| `mwb_source_type` | решение по коду WB: `kind` или `pending`, название, где встретился впервые (`ai_draft` — черновик ИИ) | `source_type` |
+| `mwb_day` | переведённый день: ревизия фактов отчёта и рекламы (`ads_revision`, 0 — без рекламы), версия правил, `total_minor` (Σ компонентов без справочных) = `canon_minor` + `quarantine_minor`, операции без листинга | `(company_id, connection_ref, operation_date)` |
+| `mwb_quarantine` | компоненты с кодом без решения: сумма, число строк, до 20 ссылок на факты | `(company_id, connection_ref, operation_date, source_type)` |
+
+- Правила строки — `SalesReportTranslator` (таблица в `stage-8.md`, 8.3): `wb:field:*` и `wb:calc:*` — вид
+  задаёт переводчик или `WbSourceTypeSeed`; `wb:deduction:{причина}` (без номера документа и месяца) и
+  `wb:payout:{операция}` — справочник или решение администратора. Знаки — как в источнике; итог строки без
+  справочных = `±forPay` + поля затрат. Справочно (`CascadeLevel::INFO`): `spp`, `ads_settlement`.
+- Листинг — `nmId` + `techSize` (`findListingsByMarketplaceSkus` отдаёт `size`; размеры сравниваются без
+  регистра и кириллических двойников латиницы); у `nmId` один листинг — он. Размера в строке нет (возмещение
+  логистики, реклама по nmId) — сумма остаётся на артикуле: по его размерам пропорционально проданным за день
+  штукам, без продаж — поровну (ключ `wb_size_sales_share`, у рекламы — `ads_statistics_share`). Известный
+  размер без листинга — операция без SKU (`unresolved`).
+- Реклама — `AdsDayTranslator`: кампания дня → `ads_cpc` = −Σ `expenses[].updSum`, по nmId пропорционально
+  Σ `statistics…nms[].sum` (наибольший остаток, ключ `ads_statistics_share`), нет весов — без SKU; nmId с
+  несколькими листингами — по размерам, как строка без размера. Код `wb:ads:campaign`. Удержание «WB Продвижение» в отчёте — справочное
+  (`ads_settlement`), иначе реклама дважды. Справочность итогов дня — по итоговому виду (сид, решение), не по виду компонента. Новая ревизия рекламы дня — день переводится заново.
+- `app:marketplace-wb:translate` (cron `7-59/15`, `--relink` 06:58) — точка входа и владелец транзакций:
+  день — одна транзакция, `TranslateWbDayAction` → `replaceDay` + карантин + `mwb_day`. Все кабинеты WB
+  с фактами, без переключателя.
+- Гейт `app:marketplace-wb:health-check` (cron 09:25 МСК): то же, что у Ozon (карантин > 24 ч, непереведённый
+  день, канон ≠ перевод за 45 дней, кабинет старше D−2), по всем кабинетам.
+- Решение — `/admin/marketplace/wb-source-types` (`ROLE_ADMIN`), `ConfirmWbSourceTypeAction` — один `UPDATE`
+  только для кода без решения. Черновик ИИ — `RequestWbSourceTypeDraftsAction` в конце прогона перевода
+  (задача `marketplace_source_type_draft`, канал `wb`, от компании платформы, ключ повтора — код; как у Ozon),
+  ответ — `WbSourceTypeDraftConsumer` → `mwb_source_type.ai_draft`; экран показывает черновик и выбирает его
+  вид заранее (вид из `WbSourceTypeSeed::SUGGESTED` важнее).
+- `MarketplaceWbFacadeInterface::dayStates(companyId, from, to): list<WbDayState>` — переведённые дни
+  (ревизия фактов отчёта, актуальность правил, `total` / `canon` / `quarantine`) для экрана R10. Только чтение.
+
+## Модуль Mcp
+
+### Пользовательский MCP (`src/Mcp`)
+
+- `/mcp` использует отдельный stateless firewall и OAuth Authorization Code с PKCE S256. Выдача согласия и отзыв подключений проходят в обычной сессии кабинета. Внешние вызовы используют только bearer-токен, выданный для канонического ресурса `/mcp`.
+- Пользователь выбирает одну собственную компанию при выдаче согласия. Запросы фильтруются актуальными финансовыми правами и статусом подписки. При `NONE` доступ закрыт. Разрешение на черновики выдаётся отдельно. Отзыв применяется к подключению, его access и refresh токенам.
+- MCP-каталог публикует `list_reference_items`, `list_cash_transactions` и `create_cash_draft` по схемам `site/contracts/mcp/v1`. Инструменты работают через DTO Cash и CashFacade. Сессии старой ревизии протокола и лимиты хранятся в Redis. Современная ревизия проверяет полномочия на каждом вызове.
+- Черновик связывает компанию, владельца, подключение и внешний ID. Подтверждение из раздела ДДС создаёт фактическую операцию с `importSource=mcp`. Повтор создания сверяется с исходными параметрами и возвращает прежний ID и текущий статус.
+- В аудит канала `mcp` передаются ID вызова, ID подключения, код результата и длительность. Настройка стенда и клиентов описана в [инструкции](docs/tasks/mcp-cash/oauth.md).
+
+## Модуль MoySklad
+
+### MoySklad: подключение и проверка доступа
 
 `ProductSnapshot` / `VariantSnapshot` и сущности каталога хранят `barcodes`:
 `null` — не загружено, `[]` — загружен пустой список; значения строковые,
@@ -7064,133 +6494,6 @@ source drift считаются временными ошибками. `SyncStoc
 `completed` снимок и считает его строки. Более новый `building` или `failed`
 снимок не скрывает предыдущий опубликованный.
 
-## Settlement: ядро взаиморасчётов
-
-`Settlement` хранит независимые основания расчётов по контрагентам. Проводимые
-ручные документы: OPENING/OBLIGATION; корректировка и отмена — отдельные записи.
-`SettlementDocument`, `SettlementItem`, `SettlementMovement`, `SettlementBook`,
-`SettlementAllocation`, `SettlementSourceLink` принадлежат компании через `string companyId`.
-Распределения связывают долговые и платёжные позиции M:N; source links защищают
-активные связи с ДДС/ОПиУ. Расчётные документы доступны в `/settlements/documents`.
-
-Все денежные поля — существующий `App\Shared\Domain\ValueObject\Money`,
-ORM Embeddable/MoneyAmountType; signed Money у движения, положительная сумма
-у документа/позиции. Остатки не редактируются отдельно.
-
-Actions ConfigureSettlementBook/CreateSettlementDocument/PostSettlementDocument/
-CorrectSettlementItem/ReverseSettlementDocument владеют `wrapInTransaction`.
-SettlementRepository и SettlementRegisterUpdater не вызывают flush/commit.
-Порядок блокировок: Company financialAccess(..., lock: true) FOR SHARE →
-SettlementBook FOR UPDATE → позиции по отсортированным ID; для первоначального
-создания книги — advisory lock settlement:companyId после company lock.
-Проведённые документы неизменяемы; повтор по requestId возвращает исходный результат,
-повтор отмены исходного документа с новым requestId возвращает существующую отмену.
-Коррекции/отмены проверяют неотрицательность всей последующей истории позиции.
-Порядок событий: effectiveDate, eventSequence; номер выдаётся из SettlementBook
-под FOR UPDATE, уникален по компании и сохраняется в SettlementDocument. UUID
-не используется для определения порядка разных финансовых событий.
-
-`CompanyFacade::getFinanceLockBefore(string $companyId): ?DateTimeImmutable`
-читает текущую границу через DBAL CompanyRepository, обходя кэш сущности Company;
-потребитель вызывает его под блокировкой company в транзакции мутации.
-
-### Settlement source contracts
-
-`CashFacade::getSettlementSourceForUpdate(string $companyId, string $transactionId): CashSettlementSource`
-requires an active caller transaction; company-scoped DBAL projection locks current Cash row and returns
-id/company/counterparty, Money amount, date, CashDirection, deleted/transfer flags, fingerprint.
-`FinanceFacade::getSettlementSourceForUpdate(string $companyId, string $documentId): FinanceSettlementSource`
-locks linked Cash before Finance header and returns header status/type/source, counterparty/date,
-sorted operation IDs/fingerprint and optional linked Cash ID. No P&L float total is read.
-Both methods perform no flush/commit; transaction belongs to the Settlement Action.
-
-RegisterCashSettlementAction includes payment once via active source link and preserves original
-Cash allocatedAmount. CreateSettlementFromFinanceAction creates a draft with explicitly supplied Money;
-PostSettlementDocumentAction rereads source/fingerprint before activating link and creating debt.
-Материальные изменения источников блокируются source-owned событиями
-CashSettlementSourceChanging / FinanceSettlementSourceChanging и подписчиком
-SettlementSourceMutationSubscriber. Источник блокируется до события; active source
-link исключает изменение суммы/даты/валюты/контрагента/направления/операций и удаление.
-Описание/комментарии разрешены. Все write paths и доказательства —
-docs/tasks/counterparty-settlements/source-write-paths.md.
-
-FinanceSettlementSourceQuery хранит единый canonical fingerprint для сохранённой
-и изменённой формы; header-only lock используется для удаления/restore без загрузки
-больших marketplace операций. Чужие source Entity не возвращаются через новый контракт.
-Физическое удаление пересчитывает день из перечитанного под блокировкой документа.
-
-ImportBank1CStatementAction владеет whole-file transaction и CashImportAccountLock:
-company FOR SHARE → session account lease → real overwrite target Cash IDs ASC; lease
-остаётся до внешнего commit/rollback. Сервис получает server-owned ownership flag,
-не освобождает чужую lease и отклоняет неподдерживаемого transactional caller.
-Новые существующие overwrite targets вне prelocked set отклоняются. После rollback
-журнал завершается отдельным scoped DBAL update, деньги пакета не сохраняются.
-
-SettlementSourceExceptionListener отображает SourceInUseException в HTTP422:
-JSON error.code=settlement_source_in_use для API/Accept JSON. SourceInUseException
-наследует DomainException: существующие HTML source controllers сохраняют форму
-или flash+redirect. Подтверждение импорта 1С ловит business DomainException и
-возвращает к сохранённому предпросмотру.
-
-### Settlement: погашения, отчёты и восстановление
-
-`SettlementFacadeInterface::report(companyId, SettlementReportFilter)` и `card(companyId,
-counterpartyId, filter)` возвращают readonly DTO с Money. Один SQL-снимок содержит
-страницу, полные totals и карточку; подписи включая архивные — пакетным
-`CounterpartyFacade::getLabelsByIds(companyId, ids)`. Период не раньше cutoff.
-
-`AllocateSettlementAction` принимает фактические доступные Money двух позиций,
-сериализует книгу и проверяет все последующие остатки отдельно по корзинам.
-ALLOCATION имеет собственную event identity; CLASSIFICATION переносит лишь
-свободный остаток; отмены добавляют датированное обратное событие.
-
-`app:settlement:verify <companyId>` независимо воспроизводит первичные факты;
-`app:settlement:rebuild <companyId>` — dry-run, запись только `--execute`.
-Maintenance Action: CompanyFacade::lockFinancialMaintenance (exclusive company),
-затем Cash в сортировке ID (включая ссылки Finance), Finance, книга.
-FinanceFacade::getSettlementSourceCashIds подготавливает общий порядок;
-optional prelockedCashIds не допускает позднее получение нового Cash вне порядка.
-Проверка и восстановление блокируют и сверяют активные источники: fingerprint,
-фактические Money/контрагента/направление/дату Cash и допустимость Finance.
-Полная сумма основания Finance остаётся независимой от суммы ОПиУ.
-Изменившийся fingerprint активного источника запрещает rebuild. Первичные
-документы, позиции и распределения не переписываются; восстанавливаются только
-движения и source links с активным документом и датой последней отмены.
-Производственный execute требует отдельного именованного одобрения владельца.
-
-`SettlementPostingPolicy::assertBaseDocument` задаёт общие сочетания вида,
-корзины и источника для создания, проведения и независимого воспроизведения.
-OPENING: ручной источник и четыре начальные корзины строго на cutoff;
-OBLIGATION: receivable/payable, ручной либо явный Finance;
-PAYMENT: только Cash и четыре платёжные корзины.
-`paymentBucket` использует фактическое направление Cash и явное подтверждение аванса.
-Воспроизведение проверяет даты/порядок событий, snapshot источника и согласованность
-позиций; ошибочные первичные факты отклоняет без изменения регистра.
-`SettlementMutationPolicy` использует существующий ClockInterface и московскую
-дату. Новая запись требует открытого периода; историческое воспроизведение
-допускает уже закрытый период, сохраняя cutoff и запрет будущих фактов.
-
-### Settlement HTTP/UI
-
-HTML раздел `/settlements`: сводка, карточка `/counterparties/{id}`, отдельные
-`/documents` и `/documents/{id}`. FINANCE_READ/WRITE через ModuleAccessMap и
-IsGranted (GET — READ, POST — inline WRITE до данных); company из ActiveCompanyService до данных; mutation Actions повторяют
-fresh authorization под блокировками. Setup CSRF intention включает companyId.
-Формы имеют requestId, проведение version/CSRF, суммы — SettlementAmountType
-(RUB, явная проверка2знаков до Money parser). Пустые обязательные значения
-отклоняются server constraints, false допустим для bool choices.
-
-PreviewSettlementSourceAction открывает короткую транзакцию для существующих
-locked Cash/Finance Facades и свежую проверку FINANCE_READ; не проводит ничего. Реальные mutations отдельными
-Actions снова проверяют источники. GET+POST страниц отмены/классификации только
-собирают explicit date/reason; ledger изменяется лишь Actions.
-
-SettlementUiQuery возвращает scoped own entities/readonly position DTO и QB
-документов под Pagerfanta; labels/reversals batch. Карточка ограничена страницей
-движений, формы имеют подписанный preview50позиций и полный scoped choice set.
-Doc detail показывает текущий свободный остаток и связь обеих сторон погашения.
-Все money HTML значения — точные строки через vf_money/vf_amount.
-
 ### MoySklad: identity/package mapping v2
 
 `AutomaticListingMappingPolicy` объединяет direct_article, parent_article_size,
@@ -7334,6 +6637,8 @@ Legacy pagination принимает optional pageParam (default page) для н
 diagnostic/main pagers. Версии назначений/подтверждений учитываются по всему
 подключению, чтобы изменение marketplace листинга не скрыло старую ревизию.
 
+## Модуль OneC
+
 ### OneC — подключение Бухгалтерии предприятия 3.0 и приём пакетов
 
 `OneCConnection` принадлежит компании: `string $companyId` (FK `companies ON DELETE CASCADE`), `createdByUserId` — автор только для аудита (`ON DELETE SET NULL`). Генерация токена и запись AuditLog составляют одну транзакцию; AuditLog всегда пишется с `companyId` подключения. Пара (компания, UUID базы) уникальна (`uniq_onec_company_base`). Рукопожатие блокирует строку подключения по хэшу токена, затем атомарно закрепляет базу и обновляет полный справочник `OneCOrganization`. Ключ организации — подключение и GUID. Организация относится к компании своего подключения, своей колонки компании нет; привязка — флаг `enabled`, к другой компании привязать нельзя. Исчезновение из снимка сохраняет флаг. Разрешение загружать счета организации — отдельный флаг `export_allowed` (галочка «Загружать» в карточке, `SetOrganizationExportAction` под `FINANCE_WRITE`: блокирует строку подключения `FOR UPDATE`, пишет AuditLog с компанией подключения); новая организация — `false`, рукопожатие флаг не меняет и отдаёт в `organizations[].export_allowed`. Ответ раскрывает имя только компании подключения (`CompanyFacade::findById`, компания в удалении — без имени). [Контракт обмена](docs/integrations/onec/api-contract.md).
@@ -7341,3 +6646,377 @@ diagnostic/main pagers. Версии назначений/подтвержден
 Приём части пакета (`POST /api/onec/v1/packages`, `ReceivePackageAction`): токен проверяется до разбора тела, `kind` — только `invoices`, `snapshot_at` обязателен (не позже сервера больше чем на сутки) и входит в сверяемую между частями оболочку, хранится в `onec_package.snapshot_at` (timestamptz, NULL у частей до него), `organization_guids` обязателен (непустой, без повторов, до 1000; хранится отсортированным в `onec_package.organization_guids`, NULL у частей до него), входит в оболочку, и у каждой организации подключения должен быть `export_allowed` (иначе 422; проверка до записи объекта и повторно под блокировкой подключения), база должна совпадать с закреплённой, статус `connected` (`error` → 422, `pending` → 409). Уже принятая часть отвечает без записи в хранилище: тот же SHA-256 исходных байтов → `duplicate:true`, другой → 409. Новая часть: тело через `ObjectStorageInterface` в `onec/{connection}/{kind}/{yyyy}/{mm}/{package_id}/{part}-{sha256}.json.gz` (месяц — `snapshot_at` в UTC; части, принятые до 27.11.2026, лежат по `onec/{connection}/{package_id}/…`, путь читается из строки) вне транзакции, затем в транзакции строка подключения `FOR NO KEY UPDATE` с повторной проверкой токена, статуса и базы, сверка оболочки с другими частями выгрузки, `INSERT … ON CONFLICT DO NOTHING` в `onec_package` (unique `connection_id, package_id, part`) и `last_success_at`. Части одного подключения сериализуются; `FOR SHARE` здесь давал взаимную блокировку с `UPDATE last_success_at`. Порядок: подключение → строка пакета. Перевыпуск токена и отключение (`ReissueTokenAction`, `DisableConnectionAction`) блокируют строку подключения `FOR UPDATE`, отключение заменяет хэш случайным, перевыпуск отключённого ставит `pending`. Чтения кабинета — `OneCConnectionRepository` (`listForCompany`, `getForCompany`, `lockForCompany`, `findRawPart`), всегда с компанией; контроллеры берут активную компанию до обращения к данным, чужое подключение → 404. Доступ — модуль `finance` (`ModuleAccessMap`: префикс `App\OneC\Controller\`): чтение — `FINANCE_READ`, создание, перевыпуск, отключение и «Загружать» — `FINANCE_WRITE`. Сырьё любой компании — только `Admin\DownloadPackagePartController` под `ROLE_ADMIN` через `findRawPartAnyCompany()` (`@companyScopeExempt`).
 
 Рукопожатие отдаёт `settings.open_outside_period_months` (`HandshakeAction::OPEN_OUTSIDE_PERIOD_MONTHS`). JSON Schema контракта — `src/OneC/Contract/v1/schema.json` с примерами; сервер её не исполняет, разбор — `HandshakeSnapshot` и `PackageEnvelope`. `ContractV1Test` проверяет, что примеры проходят схему и разбор сервера.
+
+## Модуль ServiceGateway
+
+### ServiceGateway: витрина покрытия сервисов
+
+Правило — `docs/architecture/service-gateway.md` (§2.6: экран читает витрину, не сервис).
+
+- Источник — `GET /internal/coverage` сервиса по контракту
+  `services/_contracts/service-coverage/v1`. Клиент `ServiceCoverageHttpClient`
+  — экземпляр на сервис в `config/services.yaml` (тег `app.service_coverage_client`):
+  `ozon-fetcher` — `OZON_FETCHER_BASE_URL` / `OZON_FETCHER_API_TOKEN`, `wb-fetcher` —
+  `WB_FETCHER_BASE_URL` / `WB_FETCHER_API_TOKEN`; токен направления «Symfony →
+  сервис» (не `INTERNAL_AUTH_TOKEN`), `timeout` 2 с, `max_duration` 5 с,
+  `X-Trace-Id`, `$.service` ответа = имя сервиса. Повторов внутри вызова нет —
+  повтор делает cron. Пустые адрес или токен — обновление сервиса выключено.
+  Вкладки страницы — реестр `CoverageServices` (имя → вкладка, env токена).
+- Разбор `ServiceCoverageV1Parser` строгий: лишний или недостающий ключ, тип,
+  формат (`period_key` — `YYYY-MM-DD`, `YYYY-MM`, ISO-неделя `YYYY-Www` или
+  `ref`), дубль строки → `ContractViolationException`. Транспорт, таймаут,
+  ответ не 200 → `ServiceUnavailableException`.
+- Витрина: `service_coverage_snapshot` (одна строка на сервис: `generated_at`,
+  `refreshed_at`, окно, `cabinets_total`) и `service_coverage_row`
+  (`service × resource_type × period_key` → `cabinets_expected` и шесть
+  счётчиков статусов, `last_success_at`; уникальный ключ по трём полям).
+  Данных компаний нет — методы Repository помечены `@companyScopeExempt`.
+- `RefreshServiceCoverageAction` вызывает сервис до транзакции и заменяет
+  снимок сервиса одной транзакцией (`wrapInTransaction`): сбой вызова или
+  контракта оставляет витрину прежней.
+- `app:service-gateway:coverage:refresh` обходит все клиенты, lock на сервис;
+  сбой одного сервиса не мешает остальным. На сервис: выключено → INFO;
+  недоступен → WARNING и exit 0 (ненулевой exit без `error` — ошибка в GlitchTip, `ConsoleExitCodeReporter`);
+  нарушение контракта → ERROR, итог команды — exit 1, остальные сервисы обновлены.
+- Страница «Покрытие Сервис GO» — `ServiceCoverageController`,
+  `admin_service_gateway_coverage` → `GET /admin/services/coverage?service=ozon-fetcher|wb-fetcher&month=YYYY-MM`,
+  вкладки Ozon | Wildberries (месяц сохраняется), без `service` — Ozon, неизвестный → 404;
+  `ROLE_ADMIN`, exempt в `ModuleAccessMap`. Месяцы — только M, M-1, M-2 (МСК), иначе redirect с flash
+  на тот же сервис. Прежний адрес `/admin/services/ozon-fetcher/coverage`
+  (`admin_service_gateway_ozon_fetcher_coverage`, `LegacyOzonFetcherCoverageController`) — 301 на вкладку Ozon.
+  Сетку строит `CoverageHeatmapBuilder` (без БД), обязательные строки — по сервису: дневные отчёты —
+  ячейка на день; недельные (`YYYY-Www`) — ячейка на ISO-неделю шириной в её дни внутри месяца
+  (`IsoWeeks`), «будущая», пока неделя не закончилась; месячные и справочник — одна ячейка на месяц;
+  цвета `ok`/`partial`/`err`/`empty`/`future` (`kit/components/coverage.css`); «устарело» — снимок старше 30 минут.
+- Чтение — `ServiceCoverageMonthQuery::fetch($service, 'YYYY-MM')`: снимок и
+  строки месяца (дни месяца, ключ месяца, ISO-недели, пересекающие месяц, `ref`) одним запросом —
+  согласованный снимок при параллельной замене.
+
+### ServiceGateway: ai-service
+
+ТЗ — `docs/tasks/ai/TZ_AI_service_VashFinDir.md`; сервис — `services/ai-service`
+(Python, постоянные API и business worker); контракт — `services/_contracts/ai-task/v1`.
+
+- Доступ — `AiServiceAccess`: `AI_SERVICE_BASE_URL`,
+  `AI_SERVICE_API_TOKEN` (направление «Symfony → сервис») — настройка подключения; любое
+  пустое значение — выключено для всех. Компания получает ИИ, только если подключена
+  администратором: строка в `ai_company_access` (unique `company_id`), переключатель «ИИ» у
+  кабинета в `/admin/users` → `POST /admin/ai/companies/{companyId}/access` →
+  `SetAiCompanyAccessAction` (одна инструкция SQL, повтор безопасен; коммитит сама).
+- `AiTaskFacadeInterface`: `isEnabledForCompany`, `enabledCompanyIds(list)` (сервис включён и
+  компания подключена, одним запросом), `connectedCompanyIds()` (охват cron
+  `ai-categorize --all-enabled` — все подключённые, в т. ч. без новых операций),
+  `isServiceEnabled`, `grantedCompanyIds(list)` (подключение без учёта выключателя — админка),
+  `budgetFor`, `companyOverview`, `exhaustedCompanyIds(list)`, `adminAccessForCompanies(list)` (состояния подключённых кабинетов и их
+  исчерпанные лимиты одним SQL-запросом),
+  `recordRun` (журнал; одна инструкция
+  SQL, коммитится сама).
+- Учёт расходов — `ai_usage`: строка на принятый результат (токены, модель, `cost_rub` по
+  `ai.prices` в `config/packages/ai_prices.yaml` — копия `services/ai-service/config/prices.yaml`,
+  сверка — pytest сервиса). Пишет `ImportAiResultsAction` в транзакции потребителя,
+  `ON CONFLICT (task_id) DO NOTHING`.
+- Лимиты — `ai_company_access.monthly_limit_rub` (по умолчанию 500 ₽) и `lookback_days` (7/30/90),
+  общий `ai.monthly_limit_rub` (5000 ₽); месяц — календарный МСК. `RequestCashAiCategorizationAction`
+  проверяет лимит перед запуском компании (`budget_exceeded`, перерасход — не больше одного запуска)
+  и не шлёт новые пачки, пока есть запросы без ответа (`awaiting_results`); стоимость — по
+  наибольшей цене среди моделей результата (токены в контракте — суммой);
+  переотправка задач без ответа лимитом не останавливается. Правка — `UpdateAiCompanyLimitsAction`.
+- Журнал запусков — `ai_run` (компания, итог, причина пропуска, класс исключения; 90 дней).
+  Гейт `app:ai-service:health-check` (cron :50): компания без запуска > 3 ч или ≥ 50 % `failed`
+  при ≥ 10 результатах за сутки — `error`; исчерпанный лимит — `warning`.
+- Админка: `/admin/ai/companies/{companyId}` (`Admin\AiCompanyPageController` — в Admin, чтобы не
+  дать цикл Cash ↔ ServiceGateway) — подключение, расход, запуски, подсказки за 7 дней
+  (`CashFacade::getAiSuggestionStats`), форма лимитов → `POST …/limits`.
+- Провайдеры моделей (OpenAI, DeepSeek, Kimi) — только через шлюз
+  `ai.vashfindir.ru` (`docs/tasks/ai/gateway/`): в `services/ai-service/config/routes.yaml`
+  `base_url` шлюза и один токен `AI_GATEWAY_TOKEN`, ключи провайдеров — только на
+  шлюзе. При заданном `AI_SERVICE_LLM_GATEWAY_URL` (прод-compose) провайдер мимо
+  шлюза не загружается — сервис не стартует. Связь: `gateway-check` (бесплатно,
+  в деплое при включённом сервисе), `llm-ping`.
+- `AiTaskFacadeInterface` (реализация `AiTaskFacade`):
+  `requestTask(companyId, taskType, payload, idempotencyKey, ?requestedByUserId): ?string` —
+  выводит `task_id` из компании, типа и ключа (UUIDv5: повтор — тот же `task_id`)
+  и диспатчит `SubmitAiTaskMessage`; null —
+  выключено для компании. Ничего не пишет и не коммитит; вызывать после commit
+  своей транзакции. `taskIdFor(companyId, taskType, idempotencyKey): string` —
+  тот же `task_id` без постановки: потребитель записывает его в своей транзакции
+  до `requestTask`. `isEnabledForCompany(companyId): bool`.
+- `AiTaskFacadeInterface::PLATFORM_COMPANY_ID` — компания платформы для задач по общим данным
+  (справочник кодов маркетплейсов): включена вместе с сервисом, без строки в `ai_company_access`;
+  расход в `ai_usage` под этим id входит только в общий лимит, бюджет клиентов не трогает.
+- `SubmitAiTaskMessage` → `async_sync`. `SubmitAiTaskHandler` — `POST /internal/tasks`
+  с `Idempotency-Key`: сервис недоступен → исключение без Recoverable-маркера
+  (повторы по `max_retries` транспорта, затем `failed`; Recoverable обходит
+  лимит), выключено для компании → сообщение снимается с WARNING, отказ
+  сервиса (`AiTaskRejectedException`, стабильный `code`) или нарушение
+  контракта → `Unrecoverable`.
+- Клиент `AiServiceClient`: `timeout` 3 с, `max_duration` 10 с, `X-Trace-Id`;
+  транспорт, 401, 408, 429, 5xx → `ServiceUnavailableException`; прочие коды →
+  `AiTaskRejectedException`. Разбор `AiTaskV1Parser` строгий, как у
+  `ServiceCoverageV1Parser`, но результат с нарушением откладывается
+  (`AiResultsPage::$invalid`), а не отвергает страницу; фикстуры парсера —
+  копии `examples` контракта (тест сервиса сверяет их побайтно).
+- Результаты: `ImportAiResultsAction` — pull `GET /internal/tasks?status=done`
+  страницами по 100 до конца очереди (курсор обязан расти); HTTP вне
+  транзакции → каждый результат в своей `wrapInTransaction` → `ack` страницы
+  после commit. Сбой ack — сервис отдаст результаты снова, потребители
+  идемпотентны по `taskId`. Без потребителя, сбой потребителя (EM
+  пересоздаётся через `ManagerRegistry::resetManager()`), нарушение контракта —
+  результат не подтверждается и остаётся в сервисе, не загораживая следующие;
+  по каждому виду — один агрегированный ERROR за прогон.
+- Потребитель — `AiTaskResultConsumerInterface` (тег
+  `app.service_gateway.ai_task_result_consumer`): `supports(taskType)`,
+  `consume(AiTaskResult)`; только `persist()`, транзакцией владеет импорт. Потребителей одного task_type
+  может быть несколько (`marketplace_source_type_draft` — переводчики Ozon и WB): вызываются все в одной
+  транзакции, каждый игнорирует чужие задачи; расход записывается один раз.
+  Вход `AiTaskResult` — DTO (`status` — `AiResultStatus`: `accepted`,
+  `needs_review`, `rejected`, `failed`; `checks` — `list<AiCheck>`; `output` —
+  массив по контракту задачи). Сейчас — `EchoAiTaskResultConsumer` (только лог)
+  и `Cash\Application\Service\CashCategorizationResultConsumer`
+  (`categorize_transactions`, см. «Cash: ИИ-подсказки статей ДДС»).
+- Команды: `app:ai-service:echo --company-id=` — диагностическая задача
+  `echo`; `app:ai-service:import-results` (lock) — один проход импорта.
+  Cron импорта не подключён (вывод в прод — отдельное одобрение).
+
+### ServiceGateway: канал фактов
+
+Контракт — `services/_contracts/source-fact-envelope/v1` (pull + ack). Клиент —
+`SourceFactsHttpClient`, по экземпляру на сервис с тегом `app.source_facts_client`
+(`services.yaml`): ozon-fetcher (`OZON_FETCHER_BASE_URL`/`_API_TOKEN`), wb-fetcher
+(`WB_FETCHER_BASE_URL`/`_API_TOKEN`). Клиент без базового URL в `sources()` не попадает.
+
+- `SourceFactsGatewayFacadeInterface`: `sources()` (сервис → публикуемые ресурсы:
+  `ozon.finance.accrual-by-day`, `ozon.finance.accrual-types`, `ozon.ads.statistics`, `ozon.ads.statistics.orders`, `ozon.ads.expense`, `ozon.ads.campaigns`, `ozon.analytics.funnel`, `ozon.orders.fbo`, `ozon.orders.fbs`, `wb.finance.sales-report.daily`,
+  `wb.ads.daily`, `wb.analytics.funnel`), `batches()`, `page()`, `ack()`. Данных не меняет и не коммитит.
+- Компанию пачки определяет фасад по `connection_ref` из активных подключений
+  (`getActiveOzonSellerConnections()` ∪ `getActiveWbSellerConnections()`); подключения нет — `companyId = null`.
+- Страница отдаётся телом ответа как есть (`SourceFactPage::body`), проверенным по контракту:
+  числа источника не проходят через `float` PHP. 404 и 502 страницы — `ContractViolationException`
+  (повтор бесполезен), остальные не-200 и транспорт — `ServiceUnavailableException`.
+
+## Модуль Settlement
+
+### Settlement: ядро взаиморасчётов
+
+`Settlement` хранит независимые основания расчётов по контрагентам. Проводимые
+ручные документы: OPENING/OBLIGATION; корректировка и отмена — отдельные записи.
+`SettlementDocument`, `SettlementItem`, `SettlementMovement`, `SettlementBook`,
+`SettlementAllocation`, `SettlementSourceLink` принадлежат компании через `string companyId`.
+Распределения связывают долговые и платёжные позиции M:N; source links защищают
+активные связи с ДДС/ОПиУ. Расчётные документы доступны в `/settlements/documents`.
+
+Все денежные поля — существующий `App\Shared\Domain\ValueObject\Money`,
+ORM Embeddable/MoneyAmountType; signed Money у движения, положительная сумма
+у документа/позиции. Остатки не редактируются отдельно.
+
+Actions ConfigureSettlementBook/CreateSettlementDocument/PostSettlementDocument/
+CorrectSettlementItem/ReverseSettlementDocument владеют `wrapInTransaction`.
+SettlementRepository и SettlementRegisterUpdater не вызывают flush/commit.
+Порядок блокировок: Company financialAccess(..., lock: true) FOR SHARE →
+SettlementBook FOR UPDATE → позиции по отсортированным ID; для первоначального
+создания книги — advisory lock settlement:companyId после company lock.
+Проведённые документы неизменяемы; повтор по requestId возвращает исходный результат,
+повтор отмены исходного документа с новым requestId возвращает существующую отмену.
+Коррекции/отмены проверяют неотрицательность всей последующей истории позиции.
+Порядок событий: effectiveDate, eventSequence; номер выдаётся из SettlementBook
+под FOR UPDATE, уникален по компании и сохраняется в SettlementDocument. UUID
+не используется для определения порядка разных финансовых событий.
+
+`CompanyFacade::getFinanceLockBefore(string $companyId): ?DateTimeImmutable`
+читает текущую границу через DBAL CompanyRepository, обходя кэш сущности Company;
+потребитель вызывает его под блокировкой company в транзакции мутации.
+
+#### Settlement source contracts
+
+`CashFacade::getSettlementSourceForUpdate(string $companyId, string $transactionId): CashSettlementSource`
+requires an active caller transaction; company-scoped DBAL projection locks current Cash row and returns
+id/company/counterparty, Money amount, date, CashDirection, deleted/transfer flags, fingerprint.
+`FinanceFacade::getSettlementSourceForUpdate(string $companyId, string $documentId): FinanceSettlementSource`
+locks linked Cash before Finance header and returns header status/type/source, counterparty/date,
+sorted operation IDs/fingerprint and optional linked Cash ID. No P&L float total is read.
+Both methods perform no flush/commit; transaction belongs to the Settlement Action.
+
+RegisterCashSettlementAction includes payment once via active source link and preserves original
+Cash allocatedAmount. CreateSettlementFromFinanceAction creates a draft with explicitly supplied Money;
+PostSettlementDocumentAction rereads source/fingerprint before activating link and creating debt.
+Материальные изменения источников блокируются source-owned событиями
+CashSettlementSourceChanging / FinanceSettlementSourceChanging и подписчиком
+SettlementSourceMutationSubscriber. Источник блокируется до события; active source
+link исключает изменение суммы/даты/валюты/контрагента/направления/операций и удаление.
+Описание/комментарии разрешены. Все write paths и доказательства —
+docs/tasks/counterparty-settlements/source-write-paths.md.
+
+FinanceSettlementSourceQuery хранит единый canonical fingerprint для сохранённой
+и изменённой формы; header-only lock используется для удаления/restore без загрузки
+больших marketplace операций. Чужие source Entity не возвращаются через новый контракт.
+Физическое удаление пересчитывает день из перечитанного под блокировкой документа.
+
+ImportBank1CStatementAction владеет whole-file transaction и CashImportAccountLock:
+company FOR SHARE → session account lease → real overwrite target Cash IDs ASC; lease
+остаётся до внешнего commit/rollback. Сервис получает server-owned ownership flag,
+не освобождает чужую lease и отклоняет неподдерживаемого transactional caller.
+Новые существующие overwrite targets вне prelocked set отклоняются. После rollback
+журнал завершается отдельным scoped DBAL update, деньги пакета не сохраняются.
+
+SettlementSourceExceptionListener отображает SourceInUseException в HTTP422:
+JSON error.code=settlement_source_in_use для API/Accept JSON. SourceInUseException
+наследует DomainException: существующие HTML source controllers сохраняют форму
+или flash+redirect. Подтверждение импорта 1С ловит business DomainException и
+возвращает к сохранённому предпросмотру.
+
+#### Settlement: погашения, отчёты и восстановление
+
+`SettlementFacadeInterface::report(companyId, SettlementReportFilter)` и `card(companyId,
+counterpartyId, filter)` возвращают readonly DTO с Money. Один SQL-снимок содержит
+страницу, полные totals и карточку; подписи включая архивные — пакетным
+`CounterpartyFacade::getLabelsByIds(companyId, ids)`. Период не раньше cutoff.
+
+`AllocateSettlementAction` принимает фактические доступные Money двух позиций,
+сериализует книгу и проверяет все последующие остатки отдельно по корзинам.
+ALLOCATION имеет собственную event identity; CLASSIFICATION переносит лишь
+свободный остаток; отмены добавляют датированное обратное событие.
+
+`app:settlement:verify <companyId>` независимо воспроизводит первичные факты;
+`app:settlement:rebuild <companyId>` — dry-run, запись только `--execute`.
+Maintenance Action: CompanyFacade::lockFinancialMaintenance (exclusive company),
+затем Cash в сортировке ID (включая ссылки Finance), Finance, книга.
+FinanceFacade::getSettlementSourceCashIds подготавливает общий порядок;
+optional prelockedCashIds не допускает позднее получение нового Cash вне порядка.
+Проверка и восстановление блокируют и сверяют активные источники: fingerprint,
+фактические Money/контрагента/направление/дату Cash и допустимость Finance.
+Полная сумма основания Finance остаётся независимой от суммы ОПиУ.
+Изменившийся fingerprint активного источника запрещает rebuild. Первичные
+документы, позиции и распределения не переписываются; восстанавливаются только
+движения и source links с активным документом и датой последней отмены.
+Производственный execute требует отдельного именованного одобрения владельца.
+
+`SettlementPostingPolicy::assertBaseDocument` задаёт общие сочетания вида,
+корзины и источника для создания, проведения и независимого воспроизведения.
+OPENING: ручной источник и четыре начальные корзины строго на cutoff;
+OBLIGATION: receivable/payable, ручной либо явный Finance;
+PAYMENT: только Cash и четыре платёжные корзины.
+`paymentBucket` использует фактическое направление Cash и явное подтверждение аванса.
+Воспроизведение проверяет даты/порядок событий, snapshot источника и согласованность
+позиций; ошибочные первичные факты отклоняет без изменения регистра.
+`SettlementMutationPolicy` использует существующий ClockInterface и московскую
+дату. Новая запись требует открытого периода; историческое воспроизведение
+допускает уже закрытый период, сохраняя cutoff и запрет будущих фактов.
+
+#### Settlement HTTP/UI
+
+HTML раздел `/settlements`: сводка, карточка `/counterparties/{id}`, отдельные
+`/documents` и `/documents/{id}`. FINANCE_READ/WRITE через ModuleAccessMap и
+IsGranted (GET — READ, POST — inline WRITE до данных); company из ActiveCompanyService до данных; mutation Actions повторяют
+fresh authorization под блокировками. Setup CSRF intention включает companyId.
+Формы имеют requestId, проведение version/CSRF, суммы — SettlementAmountType
+(RUB, явная проверка2знаков до Money parser). Пустые обязательные значения
+отклоняются server constraints, false допустим для bool choices.
+
+PreviewSettlementSourceAction открывает короткую транзакцию для существующих
+locked Cash/Finance Facades и свежую проверку FINANCE_READ; не проводит ничего. Реальные mutations отдельными
+Actions снова проверяют источники. GET+POST страниц отмены/классификации только
+собирают explicit date/reason; ledger изменяется лишь Actions.
+
+SettlementUiQuery возвращает scoped own entities/readonly position DTO и QB
+документов под Pagerfanta; labels/reversals batch. Карточка ограничена страницей
+движений, формы имеют подписанный preview50позиций и полный scoped choice set.
+Doc detail показывает текущий свободный остаток и связь обеих сторон погашения.
+Все money HTML значения — точные строки через vf_money/vf_amount.
+
+## Модуль Telegram
+
+### Telegram: фасад для других модулей
+
+`App\Telegram\Facade\TelegramFacadeInterface` (реализация `TelegramFacade`):
+
+- `sendDocumentToCompany(companyId, path, fileName, caption): array{sent, failed}` — файл (multipart
+  `sendDocument`, подпись ≤ 1024 символов) каждому пользователю с активной привязкой
+  `client_bindings` к компании у активного бота. Нет бота или привязок — `0/0`. HTTP вызывается вне
+  транзакций, данных не пишет; сбой одного получателя — `warning` и `failed`, остальным отправляется.
+  Потребитель — недельный отчёт `MarketplaceEconomics`.
+
+### Telegram → Cash: контракт интеграции
+
+#### Сообщение бота → ДДС
+
+ИИ в боте нет: текст операции разбирает `CreateTelegramCashTransactionAction`
+регулярками (сумма — первое число, направление — знак или слово) и сразу пишет
+в ДДС выбранной кассы (цепочка ниже). Кнопки `pi:` старых карточек отвечают
+«разбор отключён» и ничего не меняют; правка сообщения (`edited_message`)
+игнорируется. Право записи и выбор кассы — `TelegramBindingAction`.
+
+#### Черновики Cash (MCP)
+
+`cash_payment_intake_draft` хранит черновики платежей MCP: создание —
+`CashFacade::createMcpCashDraft`, чтение/подтверждение/отмена —
+`PaymentIntakeAction` (`listMcpDrafts`, `getMcpDraft`, `confirmMcp`, `cancelMcp`);
+другие источники черновиков недоступны. Подтверждение в одной транзакции пишет
+ДДС (`import_source=mcp`, `external_id = draftId/itemId`) и ставит
+`cash_event_pending`; `CashTransactionsChanged` отправляется после commit. Если
+отправка упала, cron `app:cash:recover-payment-intake` переотправляет событие
+по всем компаниям (порции по 100, платежи не меняет); сбой компании — ERROR,
+остальные идут дальше, exit 1.
+
+#### Legacy: одна операция из сообщения
+
+Telegram создаёт ДДС-транзакции только через цепочку:
+
+`TelegramWebhookController` → `CreateTelegramCashTransactionAction` → `CashFacade::createTransaction()`.
+
+**Telegram externalId:**
+- `telegram:{sha256(botId|chatId|messageId)}`
+- Технически: `externalId = 'telegram:' . hash('sha256', botId . '|' . chatId . '|' . messageId)`
+
+**Telegram rawData:**
+- `source = telegram`
+- `update_id`
+- `message_id`
+- `chat_id`
+- `from_id`
+- `message_date`
+- `text`
+- `bot_id_fallback`
+
+Если `chatId`/`messageId` отсутствуют:
+- `CashTransaction` не создаётся;
+- webhook отвечает `ok`;
+- пишется warning.
+
+**Webhook URL (конфигурация):**
+- Публичный URL вебхука задаётся через `.env` → `TELEGRAM_WEBHOOK_URL` (параметр `telegram.webhook_url`, bind `string $telegramWebhookUrl`).
+- Используется в `TelegramBotController::webhookSet()` (вызов `setWebhook`) и проверке статуса.
+- Прод-дефолт — шлюз `gateway/` (сайт `tg.vashfindir.ru`): `https://tg.vashfindir.ru/telegram/webhook`. Хардкод URL запрещён.
+- В проде значение передаётся через `docker-compose.prod.yml` (якорь `x-php-env`), а не через репозиторный `.env`.
+
+**Webhook secret_token (аутентификация):**
+- `TELEGRAM_WEBHOOK_SECRET` (параметр `telegram.webhook_secret`, bind `string $telegramWebhookSecret`).
+- При `setWebhook` передаётся как `secret_token`; Telegram шлёт его в заголовке `X-Telegram-Bot-Api-Secret-Token`.
+- `TelegramWebhookController` сверяет заголовок (`hash_equals`); несовпадение → HTTP 403, апдейт не обрабатывается.
+- Пустой секрет = проверка выключена (для совместимости при rollout). В проде задать случайным значением и переустановить вебхук.
+
+**Telegram Bot API base URL (исходящие вызовы):**
+- `TELEGRAM_API_BASE_URL` (параметр `telegram.api_base_url`, bind `string $telegramApiBaseUrl`), без завершающего слэша.
+- Используется во ВСЕХ исходящих вызовах: `sendMessage`/`editMessageText`/`getFile`/скачивание файла (`TelegramWebhookController`) и `setWebhook`/`getWebhookInfo` (`TelegramBotController`).
+- Дефолт `https://api.telegram.org`. В проде app-сервер не имеет прямого доступа к Telegram → значение `https://tg.vashfindir.ru/bot-api` (reverse-proxy на шлюзе `gateway/`, `location /bot-api/`, доступ по IP app-сервера).
+- Схема: вход — `tg.vashfindir.ru/telegram/webhook` → app; выход — app → `tg.vashfindir.ru/bot-api/` → `api.telegram.org`.
+- Шлюз — проект `gateway/` (`gateway/README.md`): системный nginx на хосте `109.73.204.179` (там же `mybots.vashfindir.ru`, его не трогать), сайт `gateway/nginx/sites/tg.vashfindir.ru.conf` (на хосте `sites-available/tg-gateway`), общие сниппеты `app-only.conf` (IP app — `conf.d/gateway-app.conf`, `geo` + `return 403`) и `upstream-tls.conf`, JSON access log `gateway_json`; сайт `ai.vashfindir.ru` — прокси к OpenAI/DeepSeek/Kimi для ai-service (только IP app + токен шлюза `AI_GATEWAY_TOKEN`, ключи провайдеров только на шлюзе в `/etc/nginx/gateway-secrets.conf`, `docs/tasks/ai/gateway/g1.md`); сертификат certbot (`certbot certonly --nginx`). Деплой — `.github/workflows/deploy-gateway.yml`: на PR `nginx -t` в контейнере, на master установка всего набора с бэкапом, `nginx -t`, reload и проверками, при провале — откат набора целиком; секреты `TG_SSH_PRIVATE_KEY`, `TG_SERVER_HOST`, `TG_SERVER_USER`. `/bot-api/` — только IP app, без access log (токен бота в URL).
+
+**Политика обработки ошибок вебхука:**
+- `TelegramWebhookController` ВСЕГДА отвечает HTTP 200 (иначе Telegram ретраит апдейт).
+- Ошибки не глушатся: непойманные исключения и сбои создания ДДС логируются через `LoggerInterface::error` (→ Sentry).
+- Доменные ошибки создания операции (`\DomainException`, напр. закрытый период; `CurrencyMismatchException`) показываются пользователю текстом в чат; прочие сбои → сообщение «Не удалось сохранить операцию, попробуйте позже».
+- Нулевая сумма (`0.00`) операцией не считается — пользователю возвращается подсказка формата.
+- **Ни одна ветка не завершается молча.** Дубль по `external_id` и неполная идентичность
+  сообщения тоже отвечают пользователю в чат: 200 без ответа неотличим снаружи от
+  мёртвого бота, и именно так выглядел инцидент 13.09.2026.
+- Логи вебхука идут в **отдельный канал Monolog `telegram`** (не в общий `app`). На проде
+  у канала свой stream-handler уровня `info`, потому что `main` — `fingers_crossed` с
+  `action_level: error`, и INFO из него до stderr не доходит. `ERROR` канала по-прежнему
+  попадает в Sentry/GlitchTip: sentry-хендлер не ограничен списком каналов
+  (инвариант `SentryChannelCoverageTest`).
+- Уровни сбоев Bot API: `403`/`429` — `WARNING` (проходят сами: бот заблокирован, flood
+  control); всё остальное, включая `400`, `401`, `5xx`, ответ без `ok:true` и ответ не от
+  Telegram (шлюз `gateway/`, прокси) — `ERROR`, потому что ответа не получит уже никто.
+- В логи канала не попадают: текст сообщения пользователя (суммы, контрагенты, назначения
+  платежей), токен привязки из `/start` и токен бота — он лежит в URL Bot API и вырезается
+  из текста исключений перед логированием.
