@@ -61,6 +61,11 @@ final class CreateDocumentFromTransactionAction
 
     private function create(CashTransaction $tx, bool $confirmed): CreateDocumentResult
     {
+        // Операцию могли удалить, пока было открыто подтверждение: проверка — после чтения под FOR UPDATE.
+        if ($tx->isDeleted()) {
+            throw new \DomainException('Операция удалена — документ ОПиУ по ней не создаётся.');
+        }
+
         if ($tx->isTransfer()) {
             throw new \DomainException('Для переводов нельзя создать документ ОПиУ.');
         }

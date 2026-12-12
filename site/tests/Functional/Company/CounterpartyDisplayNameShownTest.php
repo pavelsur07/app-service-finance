@@ -39,7 +39,7 @@ final class CounterpartyDisplayNameShownTest extends WebTestCaseBase
         self::assertSame('ООО «Ромашка»', $items[0]['displayName']);
     }
 
-    public function testOperationsPillAndChipShowDisplayName(): void
+    public function testOperationsFilterGetsDisplayName(): void
     {
         // Given
         $client = static::createClient();
@@ -52,11 +52,9 @@ final class CounterpartyDisplayNameShownTest extends WebTestCaseBase
 
         // Then
         self::assertResponseIsSuccessful();
-        self::assertStringContainsString('Контрагент: ООО «ИНТЕРНЕТ МАРКЕТИ…', $crawler->filter('#ops-pill-counterparty')->text());
-        self::assertStringContainsString('Контрагент: ООО «ИНТЕРНЕТ МАРКЕТИНГ»', $crawler->filter('.vf-ops-chip')->text());
-        /** @var list<array<string, mixed>> $initial */
-        $initial = json_decode((string) $crawler->filter('[data-picker-pill]')->attr('data-picker-initial'), true, flags: \JSON_THROW_ON_ERROR);
-        self::assertSame('ООО «ИНТЕРНЕТ МАРКЕТИНГ»', $initial[0]['displayName']);
+        // Пилюлю и «Применено» рисует остров по подписи выбранного контрагента из пропсов.
+        $props = json_decode((string) $crawler->filter('[data-island="cash-transactions"]')->attr('data-props'), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertSame(['id' => $id, 'label' => 'ООО «ИНТЕРНЕТ МАРКЕТИНГ»'], array_intersect_key($props['counterparties'][0], ['id' => 1, 'label' => 1]));
     }
 
     public function testEditFormNotesManualDisplayName(): void

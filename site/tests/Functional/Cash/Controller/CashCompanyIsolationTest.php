@@ -73,7 +73,6 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
         yield 'транзакция: create-pnl-document' => ['POST', '/finance/cash-transactions/%s/create-pnl-document', 'transaction'];
         yield 'транзакция: delete' => ['POST', '/finance/cash-transactions/%s/delete', 'transaction'];
         yield 'транзакция: restore' => ['POST', '/finance/cash-transactions/%s/restore', 'transaction'];
-        yield 'транзакция: create-from' => ['POST', '/finance/cash-transactions/%s/create-from', 'transaction'];
         yield 'план платежа: edit' => ['GET', '/finance/payment-calendar/%s/edit', 'plan'];
         yield 'план платежа: status' => ['POST', '/finance/payment-calendar/%s/status', 'plan'];
         yield 'план платежа: postpone' => ['POST', '/finance/payment-calendar/%s/postpone', 'plan'];
@@ -168,7 +167,7 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
 
     public function testCreateFromInvalidCsrfHasStableJsonError(): void
     {
-        $this->client->request('POST', sprintf('/finance/cash-transactions/%s/create-from', $this->own['transaction']), ['_token' => 'invalid']);
+        $this->client->request('POST', sprintf('/api/cash/transactions/%s/create-from', $this->own['transaction']), [], [], ['HTTP_X_CSRF_TOKEN' => 'invalid']);
         self::assertResponseStatusCodeSame(403);
         self::assertSame('cash_invalid_csrf', json_decode((string) $this->client->getResponse()->getContent(), true)['error']['code']);
         $logs = self::getContainer()->get(\Monolog\Handler\TestHandler::class);
@@ -177,7 +176,9 @@ final class CashCompanyIsolationTest extends WebTestCaseBase
 
     public function testForeignCreateFromAnswersJsonNotFound(): void
     {
-        $this->client->request('POST', sprintf('/finance/cash-transactions/%s/create-from', $this->foreign['transaction']));
+        $this->client->request('POST', sprintf('/api/cash/transactions/%s/create-from', $this->foreign['transaction']), [], [], [
+            'HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'cash_api'),
+        ]);
 
         self::assertResponseStatusCodeSame(404);
         self::assertSame(

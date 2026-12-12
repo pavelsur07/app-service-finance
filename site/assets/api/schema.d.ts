@@ -55,6 +55,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/transactions/{id}/auto-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Предпросмотр автоправила для операции */
+        get: operations["get_api_cash_transaction_auto_rule_preview"];
+        put?: never;
+        /** Применить автоправило к операции */
+        post: operations["post_api_cash_transaction_auto_rule_apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/ai-suggestions/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Принять подсказку статьи ИИ */
+        post: operations["post_api_cash_category_suggestion_accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/ai-suggestions/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отклонить подсказку статьи ИИ */
+        post: operations["post_api_cash_category_suggestion_dismiss"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/transactions/bulk-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Удалить выбранные операции ДДС */
+        post: operations["post_api_cash_transaction_bulk_delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/transactions/{id}/create-from": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Создать документ ОПиУ на основании операции */
+        post: operations["post_api_cash_transaction_create_from"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/transactions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить операцию ДДС */
+        delete: operations["delete_api_cash_transaction_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Список операций ДДС активной компании */
+        get: operations["get_api_cash_transaction_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health/live": {
         parameters: {
             query?: never;
@@ -337,6 +457,66 @@ export interface components {
         SelectActiveCompanyRequest: {
             targetCompanyId: string;
         };
+        CashAutoRuleApplyRequest: {
+            /**
+             * Format: uuid
+             * @description Правило из предпросмотра: применяется, только если оно всё ещё победитель
+             * @default
+             */
+            rule_id: string;
+        };
+        CashTransactionBulkDeleteRequest: {
+            /** @default [] */
+            ids: string[];
+        };
+        CashTransactionCreateFromRequest: {
+            /**
+             * @description Пользователь подтвердил создание без полного маппинга статей ОПиУ
+             * @default false
+             */
+            confirmed: boolean;
+        };
+        CashTransactionListRequest: {
+            /** @default null */
+            dateFrom: string | null;
+            /** @default null */
+            dateTo: string | null;
+            /** @default null */
+            accountId: string | null;
+            /** @default null */
+            categoryId: string | null;
+            /**
+             * `1` — со вложенными статьями; другое значение — без них (как у страницы и экспорта).
+             * @default null
+             */
+            includeChildren: string | null;
+            /** @default null */
+            counterpartyId: string | null;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            direction: "INFLOW" | "OUTFLOW" | "" | null;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            currency: "RUB" | "USD" | "EUR" | "KZT" | "" | null;
+            /** @default null */
+            amountMin: string | null;
+            /** @default null */
+            amountMax: string | null;
+            /** @default null */
+            q: string | null;
+            /** @default null */
+            projectIds: string | null;
+            /** @default null */
+            centerIds: string | null;
+            /** @default 1 */
+            page: number;
+            /** @default 20 */
+            limit: number;
+        };
         /** @description Тело запроса на создание маркетплейс-аналитики */
         CreateMarketplaceAnalyticsRequest: {
             /** @example Аналитика за Q1 2026 */
@@ -397,6 +577,99 @@ export interface components {
                 /** @enum {string} */
                 admin: "none" | "read" | "write";
             };
+        };
+        CashAutoRulePreviewResponse: {
+            /** @enum {string} */
+            status: "skipped" | "found" | "conflict" | "none";
+            /** @description Причина пропуска (status=skipped) */
+            message: string | null;
+            rule: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                operation_type: string;
+            } | null;
+            /** @description Поля, которые будут пропущены */
+            conflicts: {
+                field: string;
+                rules: string[];
+            }[];
+            pair_issue: {
+                title: string;
+                label: string;
+            } | null;
+            changes: {
+                label: string;
+                from: string;
+                to: string;
+            }[];
+            conflicting_rules: {
+                name: string;
+                priority: number;
+            }[];
+        };
+        CashTransactionRowResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            occurred_at: string;
+            /**
+             * @description Без знака, decimal-строка
+             * @example 85000.00
+             */
+            amount: string;
+            /** @example RUB */
+            currency: string;
+            /** @enum {string} */
+            direction: "INFLOW" | "OUTFLOW";
+            account: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            /** @description Статьи строк разбивки */
+            categories: string[];
+            splits_count: number;
+            project: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            counterparty: {
+                /** Format: uuid */
+                id: string;
+                /** @description Показываемое имя (displayName ?? name) */
+                name: string;
+            } | null;
+            description: string | null;
+            /**
+             * Format: uuid
+             * @description Операция — нога перевода
+             */
+            transfer_id: string | null;
+            /** @enum {string} */
+            pnl_status: "violated" | "done" | "available" | "unavailable";
+            /** @description null — пункт «Создать на основании» не показывается */
+            create_from: {
+                allowed: boolean;
+                reason: string | null;
+            } | null;
+            ai_suggestion: {
+                /** Format: uuid */
+                id: string;
+                category_name: string;
+                confidence_percent: number;
+                needs_review: boolean;
+            } | null;
+            /** @description Статья проставлена ИИ автоматически, % */
+            ai_auto_applied_confidence: number | null;
+        };
+        CashTransactionListResponse: {
+            items: components["schemas"]["CashTransactionRowResponse"][];
+            /** @description Число операций по фильтру */
+            total: number;
+            page: number;
+            limit: number;
         };
         SpaCsrfResponse: {
             tokens: {
@@ -677,6 +950,330 @@ export interface operations {
             };
             /** @description Нет сессии */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_transaction_auto_rule_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Что сделает правило */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashAutoRulePreviewResponse"];
+                };
+            };
+            /** @description Нет такой операции у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_transaction_auto_rule_apply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashAutoRuleApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description ok=false — правило не применено, message — почему */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        changed?: boolean;
+                        message?: string;
+                        rule_name?: string;
+                    };
+                };
+            };
+            /** @description Нет такой операции у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_category_suggestion_accept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Решение */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        outcome: "accepted" | "stale";
+                    };
+                };
+            };
+            /** @description Нет такой подсказки у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Подсказка уже обработана */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_category_suggestion_dismiss: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Отклонена */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой подсказки у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Подсказка уже обработана */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_transaction_bulk_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashTransactionBulkDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Удалено */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        deleted: number;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный список или правило удаления */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_transaction_create_from: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CashTransactionCreateFromRequest"];
+            };
+        };
+        responses: {
+            /** @description Один из трёх ответов */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        needs_confirmation?: boolean;
+                        warning_message?: string;
+                        redirect?: string;
+                        success?: boolean;
+                        flash?: string;
+                    };
+                };
+            };
+            /** @description Нет такой операции у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Документ создать нельзя: {error} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_api_cash_transaction_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Удалена (или уже была удалена) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой операции у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Перевод или закрытый период */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_transaction_list: {
+        parameters: {
+            query?: {
+                dateFrom?: string | null;
+                dateTo?: string | null;
+                accountId?: string | null;
+                categoryId?: string | null;
+                includeChildren?: string | null;
+                counterpartyId?: string | null;
+                direction?: "INFLOW" | "OUTFLOW" | "" | null;
+                currency?: "RUB" | "USD" | "EUR" | "KZT" | "" | null;
+                amountMin?: string | null;
+                amountMax?: string | null;
+                q?: string | null;
+                projectIds?: string | null;
+                centerIds?: string | null;
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница операций */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashTransactionListResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные фильтры: {error: {code: validation_failed, message, fields}} */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

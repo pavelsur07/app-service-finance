@@ -3284,10 +3284,10 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
   нет ответа по операции → `failed` (`missing_item`); операция уже со статьёй →
   `stale`; статья не активная конечная статья компании → `stale`; иначе
   `suggested`/`no_answer`. Только `persist()`, коммитит импорт.
-- Список операций (`CashTransactionIndexController`): у операции без статьи
+- Список операций (остров «Операции ДДС»): у операции без статьи
   со статусом `suggested` — «ИИ: статья · %» и «Принять» / «Отклонить»
-  (`POST /finance/cash-transactions/ai-suggestions/{id}/accept|dismiss`,
-  `FINANCE_WRITE`, CSRF `cash_category_suggestion_{id}`).
+  (`POST /api/cash/ai-suggestions/{id}/accept|dismiss`, `FINANCE_WRITE`,
+  заголовок `X-CSRF-Token` `cash_api`).
 - `AcceptCashCategorySuggestionAction` — в `wrapInTransaction`: подсказка
   `FOR UPDATE` (`refresh` с блокировкой, статус проверяется после захвата), затем
   операция `FOR UPDATE` — порядок «подсказка → операция»; уже со статьёй (в т. ч. закрытый период) или статья недоступна →
@@ -3502,8 +3502,34 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 - Контроллеры Cash — final `__invoke` с constructor injection; общий HTTP-контекст находится в `Cash\Http`, записи/оркестрация — в Actions. `SaveCashflowCategoryAction::createDraft()` и `SaveCashTransactionAutoRuleAction::createDraft()` выдают новые UUIDv7 без записи; существующие ID не преобразуются. `EnqueueCashAutoRulesAction` отправляет существующее `EnqueueAutoRulesForRange` за текущий год, сохраняя режим/инициатора и прежний transport.
 - `StartCashFileImportJobAction` проверяет компанию счёта и атомарно сохраняет журнал + queued job, в том числе без confirmation ID. Повтор confirmation возвращает прежнее задание. `DispatchCashFileImportJobAction` отправляет существующее сообщение; TransportException/Redis transport errors оставляют durable queued-намерение и пишет только IDs/класс ошибки. HTTP сохраняет committed_job_id до отправки; повтор подтверждения не создаёт второго job.
 - `app:cash:import:recover-delivery [companyId] [--execute]`: по умолчанию dry-run; queued старше 120 секунд; без компании — все подходящие компании. `CashImportDeliveryLock` берёт session advisory lease `cash_import_delivery` по компании до общего снимка очереди, занятые компании пропускаются. `CashFileImportDeliveryQuery` читает keyset-порции 100 с продвижением через пропущенные записи; Redis-проверка одна на запуск для всех кандидатов (два прохода, stream XRANGE по500, delayed ZSCAN COUNT500). Перед отправкой заново проверяются queued/возраст/failed. Сетевой I/O не держит row locks или новую DB-транзакцию. Очередь недоступна — FAILURE без объявления сообщений отсутствующими. processing/done/failed/lost-closed не перезапускаются; дубли безопасно принимает существующий Handler. Команда не включает расписание; production-периодичность/--execute требуют отдельного согласования. Восстановление потерянного processing вне гарантии.
-- `CashExceptionListener` обслуживает CashApiExceptionInterface на `/api/` и явно `cash_transaction_create_from` вне API. Формат `{error:{code,message}}`; `CashTransactionNotFoundException` —404, `CashInvalidCsrfException` —403, `CashDocumentOperationException`/multi-split —422; успех прежний. HTML-маршруты не перехватываются.
+- `CashExceptionListener` обслуживает CashApiExceptionInterface только на `/api/`. Формат `{error:{code,message}}`; `CashTransactionNotFoundException` —404, `CashInvalidCsrfException` —403, `CashDocumentOperationException`/multi-split —422; успех прежний. HTML-маршруты не перехватываются.
 - Списки счетов, фондов, файловых профилей и планов используют `CashListPagination` + Pagerfanta QueryAdapter: page=1, limit=50, максимум200; ошибочный параметр/недоступная страница —422. Repository listQuery/calendarQuery всегда scoped; сортировка заканчивается ID. `PaymentCalendarQuery` отдаёт query плана и полный forecast за период; form choices/иерархии/экспорт не обрезаются.
+
+### Cash: страница «Операции ДДС» и JSON API
+
+- `/finance/cash-transactions/` (`CashTransactionIndexController`, `FINANCE_READ`) — оболочка: Twig рисует только
+  `<div data-island="cash-transactions">`, Vite entry `cash_transactions_page`. Props: `csrfToken` (`cash_api`),
+  `canWrite`, `accounts`, `categories` (дерево с `level`), `currencies`, `counterparties` (применённый, даже архивный,
+  первым, затем первые 20 неархивных), `reviewOverdueLabel`. Неверный фильтр в адресе — flash и redirect без фильтров.
+- Остров держит фильтры, вкладки и страницу в адресе с прежними именами параметров (`dateFrom`, `dateTo`, `accountId`,
+  `categoryId`, `includeChildren`, `counterpartyId`, `direction`, `currency`, `amountMin`, `amountMax`, `q`,
+  `projectIds`, `centerIds`, `page`): ссылки из отчётов и экспорт работают без изменений, «Назад» — по `popstate`.
+  Меню и окна — состояние React, не Bootstrap JS (`shared/ui/useMenuKeys` перехватывает Esc и стрелки раньше Bootstrap).
+- JSON API (`Controller/Api/Transaction`, ошибки — `{error:{code,message,fields?}}` через `CashExceptionListener`):
+
+| Маршрут | Доступ | Ответ |
+|---|---|---|
+| `GET /api/cash/transactions` | `FINANCE_READ` | `{items, total, page, limit}`; фильтры как у страницы (`includeChildren` — только `1`), `limit` 1–200; ошибка фильтра — 422 `validation_failed` |
+| `DELETE /api/cash/transactions/{id}` | `FINANCE_WRITE` | 204; повтор по удалённой — 204 |
+| `POST /api/cash/transactions/bulk-delete` | `FINANCE_WRITE` | `{deleted}`; удалённая, закрытый период, источник взаиморасчёта — 422, ничего не удаляется |
+| `GET /api/cash/transactions/{id}/auto-rule` | `FINANCE_READ` | `CashAutoRulePreviewResponse`: `skipped/found/conflict/none`, изменения проекта и ЦФО |
+| `POST /api/cash/transactions/{id}/auto-rule` | `FINANCE_WRITE` | `{ok, changed, message?, rule_name?}` |
+| `POST /api/cash/transactions/{id}/create-from` | `FINANCE_WRITE` | `needs_confirmation` / `redirect` / `success` |
+| `POST /api/cash/ai-suggestions/{id}/accept`, `…/dismiss` | `FINANCE_WRITE` | `{outcome}` / 204 |
+
+- `CashApiCsrfListener`: небезопасный метод маршрута `api_cash_*` (по имени после роутера, не по сырому пути — `%63ash`
+  не обходит) без валидного `X-CSRF-Token` (`cash_api`) — 403
+  `cash_invalid_csrf`. Чужая операция — 404.
 
 ### Cash: размещение классов
 
@@ -6382,6 +6408,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.297 | 2026-12-12 | Cash: «Операции ДДС» — React-остров `cash-transactions` без перезагрузок; JSON API `/api/cash/transactions*` и `/api/cash/ai-suggestions/*`, CSRF `cash_api`; HTML-маршруты массового удаления, автоправила, «Создать на основании» и подсказок ИИ удалены (`docs/tasks/cash-transactions-react`) |
 | 2.296 | 2026-12-12 | Marketplace: ночные `ozon-financial-reports:sync` и `ozon-listing-catalog:sync` не ставят задачи подключениям Ozon с `authStatus = FAILED` (`ActiveOzonConnectionsQuery::executeSyncable()`) — отказ ключа больше не копится в failed-очереди по 3 сообщения за ночь |
 | 2.295 | 2026-12-12 | MarketplaceOzon: гейт сверки отчёта по заказам с оплатой за заказ не проверяет дни моложе D−2 — начисление приходит на D+2, вчерашний день давал ложный `error` каждое утро |
 | 2.294 | 2026-12-11 | Cash: проверка статей ДДС — колонка «Решение»: подсказки в один клик, отмена решения `UndoCashCategoryReviewVerdictAction`, без перезагрузки, фильтр «Нерешённые / Все»; смена статьи вынесена в `CashTransactionCategoryChanger` |

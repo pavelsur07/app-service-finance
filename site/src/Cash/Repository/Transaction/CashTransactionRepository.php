@@ -502,7 +502,14 @@ SQL,
         int $page,
         int $perPage,
     ): Pagerfanta {
-        $pager = new Pagerfanta(new QueryAdapter($this->createFilteredQueryBuilder($company, $filters)));
+        // Счёт, контрагент и проект показываются в каждой строке: to-one join не размножает
+        // строки, поэтому LIMIT страницы по-прежнему режет транзакции, а запросов по строке нет.
+        $qb = $this->createFilteredQueryBuilder($company, $filters)
+            ->addSelect('pageAccount', 'pageCounterparty', 'pageProject')
+            ->innerJoin('t.moneyAccount', 'pageAccount')
+            ->leftJoin('t.counterparty', 'pageCounterparty')
+            ->leftJoin('t.projectDirection', 'pageProject');
+        $pager = new Pagerfanta(new QueryAdapter($qb));
         $pager->setMaxPerPage($perPage);
         $pager->setAllowOutOfRangePages(true);
         $pager->setCurrentPage($page);
@@ -602,6 +609,33 @@ SQL,
     }
 
     /**
+     * Документы ОПиУ с операциями для уже загруженной страницы: остаток к распределению
+     * (`getRemainingMoney()`) читает их у каждой строки. Тот же приём, что warmSplits().
+     *
+     * @param list<CashTransaction> $transactions
+     */
+    public function warmDocuments(array $transactions): void
+    {
+        $ids = array_values(array_filter(array_map(
+            static fn (CashTransaction $transaction): ?string => $transaction->getId(),
+            $transactions,
+        )));
+
+        if ([] === $ids) {
+            return;
+        }
+
+        $this->createQueryBuilder('t')
+            ->addSelect('warmDocument', 'warmOperation')
+            ->leftJoin('t.documents', 'warmDocument')
+            ->leftJoin('warmDocument.operations', 'warmOperation')
+            ->where('t.id IN (:ids)')
+            ->setParameter('ids', $ids)
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
      * @param array<string, string|null> $filters
      */
     private function createFilteredQueryBuilder(Company $company, array $filters): QueryBuilder
@@ -610,7 +644,9 @@ SQL,
             ->andWhere('t.company = :company')
             ->andWhere('t.deletedAt IS NULL')
             ->setParameter('company', $company)
-            ->orderBy('t.occurredAt', \SortDirection::Descending);
+            ->orderBy('t.occurredAt', \SortDirection::Descending)
+            // Добивка по id: у операций одного дня порядок стабилен и страницы не пересекаются.
+            ->addOrderBy('t.id', \SortDirection::Descending);
 
         if ($filters['dateFrom'] ?? null) {
             $qb->andWhere('t.occurredAt >= :df')->setParameter('df', new \DateTimeImmutable($filters['dateFrom']));

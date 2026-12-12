@@ -235,10 +235,15 @@ final class CashTransactionAutoRuleCheckControllerTest extends WebTestCaseBase
         self::assertNull($reloaded->getProjectDirection());
         self::assertNull($reloaded->getResponsibilityCenterId());
 
-        $client->request('GET', sprintf('/cash-transaction-auto-rules/match/%s', $transaction->getId()));
+        // Окно «Автоправило» в списке операций — тот же план.
+        $client->request('GET', sprintf('/api/cash/transactions/%s/auto-rule', $transaction->getId()));
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('body', 'Проект: Не задано → Продажа компьютеров');
-        self::assertSelectorTextContains('body', 'ЦФО: Не задано → Краснодар');
+        $preview = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertSame('found', $preview['status']);
+        self::assertSame([
+            ['label' => 'Проект', 'from' => 'Не задано', 'to' => 'Продажа компьютеров'],
+            ['label' => 'ЦФО', 'from' => 'Не задано', 'to' => 'Краснодар'],
+        ], $preview['changes']);
 
         $handler = static::getContainer()->get(ApplyAutoRulesForTransactionHandler::class);
         $handler(new ApplyAutoRulesForTransaction((string) $transaction->getId(), (string) $company->getId(), new \DateTimeImmutable()));

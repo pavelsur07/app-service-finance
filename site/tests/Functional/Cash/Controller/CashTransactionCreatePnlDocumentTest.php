@@ -82,10 +82,7 @@ final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
         $this->em()->flush();
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $client->request('POST', '/finance/cash-transactions/'.$tx->getId().'/create-from', [
-            '_token' => $this->csrfToken($client, 'cash_transaction_create_from'),
-            'confirmed' => $confirmed ? 'true' : 'false',
-        ]);
+        $this->createFrom($client, $tx, $confirmed);
         self::assertResponseStatusCodeSame(422);
         self::assertSame('cash_transaction_multi_split', json_decode((string) $client->getResponse()->getContent(), true)['error']['code']);
         self::assertSame(0, $this->documentCount($tx));
@@ -101,7 +98,7 @@ final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
         $this->em()->flush();
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $client->request('POST', '/finance/cash-transactions/'.$tx->getId().'/create-from', ['_token' => $this->csrfToken($client, 'cash_transaction_create_from'), 'confirmed' => 'true']);
+        $this->createFrom($client, $tx, true);
         $response = json_decode((string) $client->getResponse()->getContent(), true);
         self::assertResponseStatusCodeSame($allowed ? 200 : 422);
         if ($allowed) {
@@ -110,6 +107,14 @@ final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
             self::assertSame('cash_document_operation_not_allowed', $response['error']['code']);
         }
         self::assertSame($allowed ? 1 : 0, $this->documentCount($tx));
+    }
+
+    private function createFrom(KernelBrowser $client, CashTransaction $tx, bool $confirmed): void
+    {
+        $client->request('POST', '/api/cash/transactions/'.$tx->getId().'/create-from', [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api'),
+        ], json_encode(['confirmed' => $confirmed], \JSON_THROW_ON_ERROR));
     }
 
     /** @return iterable<array{bool}> */

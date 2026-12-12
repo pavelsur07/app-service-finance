@@ -148,8 +148,9 @@ final class CashCategoryReviewControllerTest extends WebTestCaseBase
         $crawler = $client->request('GET', '/finance/cash-transactions/');
 
         self::assertResponseIsSuccessful();
-        // Напоминание — с 6-го числа.
-        self::assertCount((int) date('j') >= 6 ? 1 : 0, $crawler->filter('.vf-review-banner a[href="/finance/cash-transactions/review"]'));
+        // Напоминание — с 6-го числа; баннер рисует остров по пропсу.
+        $props = json_decode((string) $crawler->filter('[data-island="cash-transactions"]')->attr('data-props'), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertSame((int) date('j') >= 6, null !== $props['reviewOverdueLabel']);
     }
 
     public function testGroupIsCorrectedByOneVerdictAndScreenKeepsMonthAndPage(): void

@@ -117,14 +117,9 @@ final class CashTransactionDrilldownFilterTest extends WebTestCaseBase
         }
         $this->em()->flush();
 
-        $crawler = $this->client->request('GET', '/finance/cash-transactions/', [
-            'categoryId' => $parent->getId(),
-            'includeChildren' => '1',
-        ]);
-        self::assertResponseIsSuccessful();
-        self::assertCount(20, $crawler->filter('.js-cash-transaction-select'));
-        $nextHref = (string) $crawler->filter('.pagination a')->last()->attr('href');
-        self::assertStringContainsString('includeChildren=1', $nextHref);
+        $query = ['categoryId' => (string) $parent->getId(), 'includeChildren' => '1'];
+        self::assertCount(20, $this->items($query));
+        self::assertCount(1, $this->items($query + ['page' => '2']));
     }
 
     public function testForeignCategorySubtreeShowsNothing(): void
@@ -191,11 +186,22 @@ final class CashTransactionDrilldownFilterTest extends WebTestCaseBase
     /** @param array<string, string|null> $query */
     private function listText(array $query): string
     {
-        $crawler = $this->client->request('GET', '/finance/cash-transactions/', $query);
-        self::assertResponseIsSuccessful();
-        $body = $crawler->filter('table tbody');
+        return implode(' ', array_column($this->items($query), 'description'));
+    }
 
-        return $body->count() > 0 ? $body->text() : '';
+    /**
+     * Список страницы читает остров из API с теми же параметрами адреса.
+     *
+     * @param array<string, string|null> $query
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function items(array $query): array
+    {
+        $this->client->request('GET', '/api/cash/transactions', $query);
+        self::assertResponseIsSuccessful();
+
+        return json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['items'];
     }
 
     /**

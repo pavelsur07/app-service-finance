@@ -5,37 +5,40 @@ declare(strict_types=1);
 namespace App\Cash\Controller\Transaction;
 
 use App\Cash\Application\DTO\CashTransactionFilters;
-use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\FiatCurrency;
-use App\Cash\Infrastructure\Query\CashCategorizationQuery;
+use App\Cash\Infrastructure\Http\CashApiCsrfListener;
 use App\Cash\Infrastructure\Query\CashCategoryReviewQuery;
 use App\Cash\Repository\Accounts\MoneyAccountRepository;
 use App\Cash\Repository\Transaction\CashflowCategoryRepository;
-use App\Cash\Repository\Transaction\CashTransactionRepository;
-use App\Cash\Repository\Transfer\CashTransferRepository;
 use App\Company\Facade\CounterpartyFacade;
+use App\Company\Facade\DTO\CounterpartyChoiceDTO;
+use App\Company\Security\ModuleAccess;
 use App\Shared\Service\ActiveCompanyService;
 use Psr\Clock\ClockInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
+/**
+ * «Операции ДДС» — shell React-острова `cash-transactions` (assets/react/modules/cash/features/transactions-list):
+ * список, фильтры и действия остров берёт из /api/cash/*, страница отдаёт справочники и токен.
+ */
 #[IsGranted('ROLE_USER')]
 #[Route('/finance/cash-transactions')]
 final class CashTransactionIndexController extends AbstractController
 {
+    private const COUNTERPARTIES_BEFORE_SEARCH = 20;
+
     public function __construct(
         private readonly ActiveCompanyService $companyService,
-        private readonly CashTransactionRepository $txRepo,
-        private readonly \App\Cash\Http\CashTransactionPage $page,
-        private readonly CashTransferRepository $transferRepository,
         private readonly MoneyAccountRepository $accountRepo,
         private readonly CashflowCategoryRepository $categoryRepo,
         private readonly CounterpartyFacade $counterpartyFacade,
-        private readonly CashCategorizationQuery $categorizationQuery,
         private readonly CashCategoryReviewQuery $reviewQuery,
+        private readonly CsrfTokenManagerInterface $csrf,
         private readonly ClockInterface $clock,
     ) {
     }
@@ -44,6 +47,7 @@ final class CashTransactionIndexController extends AbstractController
     public function __invoke(Request $request): Response
     {
         $company = $this->companyService->getActiveCompany();
+        $companyId = (string) $company->getId();
         try {
             $filters = CashTransactionFilters::fromQuery($request->query->all());
         } catch (\InvalidArgumentException $exception) {
@@ -51,36 +55,42 @@ final class CashTransactionIndexController extends AbstractController
 
             return $this->redirectToRoute('cash_transaction_index');
         }
-        $page = max(1, (int) $request->query->get('page', 1));
-        $limit = 20;
-        $pager = $this->txRepo->paginateByCompanyWithFilters($company, $filters, $page, $limit);
-        /** @var list<CashTransaction> $transactions */
-        $transactions = array_values(iterator_to_array($pager->getCurrentPageResults()));
-        $this->txRepo->warmSplits($transactions);
-        $transactionIds = array_map(static fn (CashTransaction $transaction): string => (string) $transaction->getId(), $transactions);
-        $transferByTransactionId = $this->page->mapTransfersToLegIds($this->transferRepository->findByTransactionIdsAndCompanyId($transactionIds, (string) $company->getId()));
-        $accounts = $this->accountRepo->findBy(['company' => $company]);
-        $categories = $this->categoryRepo->findTreeByCompany($company);
-        // Неархивные по показанному названию плюс выбранный в фильтре (даже архивный):
-        // шаблону нужны только они — список и подпись выбранного.
-        $counterparties = $this->counterpartyFacade->getSelectable((string) $company->getId(), $filters['counterpartyId'] ?? null);
+        $selectedCounterpartyId = $filters['counterpartyId'] ?? null;
 
-        return $this->render('transaction/index.html.twig', [
-            'transactions' => $transactions,
-            'filters' => $filters,
-            'accounts' => $accounts,
-            'categories' => $categories,
-            'counterparties' => $counterparties,
-            'currencies' => FiatCurrency::cases(),
-            'pager' => $pager,
-            'transferByTransactionId' => $transferByTransactionId,
-            // ИИ-подсказки статей (режим подсказок): только у операций без статьи.
-            'aiSuggestionByTransactionId' => $this->categorizationQuery->shownSuggestions((string) $company->getId(), $transactionIds),
-            // Статья, проставленная автоприменением и не изменённая: значок «ИИ» с уверенностью.
-            'aiAutoAppliedByTransactionId' => $this->categorizationQuery->autoAppliedConfidence((string) $company->getId(), $transactionIds),
-            'hasStandaloneTransactions' => (bool) array_diff($transactionIds, array_keys($transferByTransactionId)),
+        return $this->render('transaction/index.html.twig', ['props' => [
+            'csrfToken' => $this->csrf->getToken(CashApiCsrfListener::TOKEN_ID)->getValue(),
+            'canWrite' => $this->isGranted(ModuleAccess::FINANCE_WRITE),
+            'accounts' => array_map(
+                static fn ($account): array => ['id' => (string) $account->getId(), 'name' => $account->getName()],
+                $this->accountRepo->findBy(['company' => $company]),
+            ),
+            'categories' => array_map(
+                static fn ($category): array => ['id' => (string) $category->getId(), 'name' => $category->getName(), 'level' => $category->getLevel()],
+                $this->categoryRepo->findTreeByCompany($company),
+            ),
+            'currencies' => FiatCurrency::values(),
+            'counterparties' => $this->counterpartiesBeforeSearch($companyId, \is_string($selectedCounterpartyId) ? $selectedCounterpartyId : null),
             // Напоминание о проверке статей за прошлый месяц (docs/tasks/cash-category-monthly-review).
-            'reviewOverdueMonth' => $this->reviewQuery->overdueMonth((string) $company->getId(), $this->clock->now()),
-        ]);
+            'reviewOverdueLabel' => $this->reviewQuery->overdueMonth($companyId, $this->clock->now())?->label(),
+        ]]);
+    }
+
+    /**
+     * Окно «Контрагент» до ввода: выбранный в фильтре (даже архивный — поиск архивных не отдаёт,
+     * а подпись и «снять» нужны) и первые 20 неархивных по показанному названию.
+     *
+     * @return list<array{id: string, label: string, hint: string}>
+     */
+    private function counterpartiesBeforeSearch(string $companyId, ?string $selectedId): array
+    {
+        $choices = $this->counterpartyFacade->getSelectable($companyId, $selectedId);
+        $selected = array_values(array_filter($choices, static fn (CounterpartyChoiceDTO $c): bool => $c->id === $selectedId));
+        $others = array_values(array_filter($choices, static fn (CounterpartyChoiceDTO $c): bool => !$c->isArchived && $c->id !== $selectedId));
+        usort($others, static fn (CounterpartyChoiceDTO $a, CounterpartyChoiceDTO $b): int => $a->shownName() <=> $b->shownName());
+
+        return array_map(
+            static fn (CounterpartyChoiceDTO $c): array => ['id' => $c->id, 'label' => $c->shownName(), 'hint' => $c->inn ?? ''],
+            [...$selected, ...\array_slice($others, 0, self::COUNTERPARTIES_BEFORE_SEARCH)],
+        );
     }
 }

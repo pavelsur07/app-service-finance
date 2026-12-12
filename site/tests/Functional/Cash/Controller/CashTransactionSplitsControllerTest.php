@@ -111,7 +111,7 @@ final class CashTransactionSplitsControllerTest extends WebTestCaseBase
         self::assertGreaterThan(2, $nextIndex, 'Счётчик по длине выдал бы занятый индекс.');
     }
 
-    public function testSplitEntryPointIsVisibleOnCardAndList(): void
+    public function testSplitEntryPointIsVisibleOnCard(): void
     {
         $client = static::createClient();
         [$company, $user, $transaction] = $this->fixtures();
@@ -131,13 +131,7 @@ final class CashTransactionSplitsControllerTest extends WebTestCaseBase
             'Вход в разбивку должен быть среди действий карточки.',
         );
 
-        $list = $client->request('GET', '/finance/cash-transactions/');
-        self::assertResponseIsSuccessful();
-        self::assertGreaterThan(
-            0,
-            $list->filter(sprintf('a[href="%s"]', $expectedHref))->count(),
-            'Из списка тоже должен быть вход: пользователь чаще всего именно там.',
-        );
+        // Вход из списка — ссылка «разбить» в строке острова (TransactionRow, ROUTES.splits).
     }
 
     public function testOtherCompanyTransactionIsNotReachable(): void
