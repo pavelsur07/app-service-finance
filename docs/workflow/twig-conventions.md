@@ -5,17 +5,16 @@
 > в CI — `.github/workflows/twig-lint.yml`. Задача, из которой выросли правила, —
 > `docs/tasks/twig-ui-systematization/plan.md`.
 
-## Три shell'а
+## Два shell'а
 
 | Shell | Кто наследует | Стили |
 |---|---|---|
-| `_layout/legacy.html.twig` (через `base.html.twig`) | легаси-страницы на Tabler, включая Баланс через `balance/layout` | Tabler CDN + `design-tokens.css` + `vf-custom-classes.css` + `legacy-app.css` |
-| `_layout/app.html.twig` | новый слой: Взаиморасчёты, API, Бюджет | кит `assets/styles/kit/` через `app.css` |
-| `admin/base.html.twig` | админка | кит + `admin_shell` |
+| `_layout/legacy.html.twig` (через `base.html.twig`) | все клиентские страницы на Tabler, включая Баланс, Взаиморасчёты, API, Бюджет и страницы с React-островами | Tabler CDN + `design-tokens.css` + `vf-custom-classes.css` + `legacy-app.css` |
+| `admin/base.html.twig` | админка | кит `assets/styles/kit/` через `app.css` + `admin_shell` |
 
 Новая страница в существующем модуле наследует layout модуля
 (`marketplace/layout`, `inventory/layout`, `balance/layout`, `settlement/layout`,
-`api/settings/layout`), а не `base.html.twig` напрямую: layout даёт вкладки,
+`api/settings/layout`, `moy_sklad/layout`), а не `base.html.twig` напрямую: layout даёт вкладки,
 flash и шапку раздела. Новый shell не создаётся.
 
 ## Файлы и имена
@@ -25,13 +24,13 @@ flash и шапку раздела. Новый shell не создаётся.
 - Партиалы одной крупной страницы — в её каталоге: `<module>/<page>/_<part>.html.twig`
   (`report/cashflow/_filters.html.twig`); макросы страницы — `<module>/<page>/_macros.html.twig`,
   импортируются в каждом партиале, где вызываются (include импорт не наследует).
-- Общие партиалы: легаси — `partials/_*.html.twig` (`@Partials/…`), новый слой —
-  `app/_ui/_*.html.twig`. Прежде чем писать свой — поискать там: пагинация,
+- Общие партиалы: клиентские страницы — `partials/_*.html.twig` (`@Partials/…`),
+  админка — `app/_ui/_*.html.twig`. Прежде чем писать свой — поискать там: пагинация,
   вкладки, диалог подтверждения, выбор из справочника, пресеты периода уже есть.
 - Партиал с параметрами подключается с `only`, параметры перечислены в
   комментарии в начале партиала (образец — `partials/_pagination.html.twig`).
-- Блоки страницы: `title`, `body` (легаси) или `content` (новый слой),
-  `stylesheets`, `javascripts`. Собственные блоки layout'а модуля именуются
+- Блоки страницы: `title`, `body`, `stylesheets`, `javascripts` (в админке —
+  `admin_styles`, `admin_scripts`). Собственные блоки layout'а модуля именуются
   `<module>_content`.
 - Переменные — camelCase, как свойства DTO из PHP (`currentPage`, `totalItems`);
   правило snake_case в twigcs отключено осознанно (`tests/Twigcs/Ruleset.php`).
@@ -46,7 +45,7 @@ flash и шапку раздела. Новый shell не создаётся.
 | `<style>` и `style="…"` со значениями | `assets/styles/pages/<page>.css`, токены `--vf-*` / semantic | DS: цвета и размеры только из токенов |
 | `{% set statusLabels = {…} %}` | `label()` Enum в PHP или поле DTO | один источник подписи, тесты в PHP |
 | `number_format`, `₽` литералом | `vf_money` / `vf_amount` / `vf_number` | лист DS-Money |
-| свой рендер `app.flashes` | `partials/_flash` (легаси), партиал shell'а нового слоя | один маппинг `label → variant` |
+| свой рендер `app.flashes` | `partials/_flash` (клиентские страницы), `admin/_toasts` (админка) | один маппинг `label → variant` |
 
 Исключения: `_layout/*`, `admin/base` (подключение бандлов), `notifications/email`
 (инлайн-стили обязательны для почты), Chart-острова до их переноса в `assets/pages`.
@@ -66,7 +65,8 @@ flash и шапку раздела. Новый shell не создаётся.
 
 ```bash
 make site-cs-twig                      # twigcs + lint:twig
-make site-test                          # шаблоны проверяют функциональные тесты (strict_variables только в test)
+# + функциональный тест затронутой страницы (strict_variables только в test);
+#   полный make site-test — один раз на handoff (AGENTS.md §6)
 ```
 
 В prod Twig не строгий: пропавшая переменная отрендерится пустотой молча.

@@ -258,6 +258,13 @@ $money->amountMinor(): int;  $money->currency(): string
 | `marketplace_ads.raw_data_parser` | Парсеры raw-данных рекламных отчётов (Ozon, WB) |
 | `app.security.secret_rotator` | Ротаторы секретов модулей для `app:security:rotate-keys`: `MarketplaceSecretRotator` (`api_key`), `MoySkladSecretRotator` (`access_token`, `refresh_token`), `BankSyncSecretRotator` (`credentials`) |
 | `marketplace_ads.platform_client` | API-клиенты рекламных площадок. `OzonAdClient` работает с Ozon Performance API (OAuth2, async-репорты, CSV). `WildberriesAdClient` читает текущие `/adv/v1/upd` и `/adv/v3/fullstats` с точным JSON-number boundary |
+| `app.marketplace.raw_processor` | Процессоры сырых документов маркетплейсов (`MarketplaceRawProcessorInterface`, реестр `MarketplaceRawProcessorRegistry`) |
+| `marketplace.row_classifier` | Классификаторы строк отчётов (`RowClassifierRegistry`: WB, Ozon by-day) |
+| `app.ingestion.connector`, `app.ingestion.mapper`, `app.ingestion.order_mapper`, `app.ingestion.incremental_strategy`, `app.ingestion.listing_resolver` | Расширения Ingestion: коннекторы источников, мапперы, стратегии инкремента, резолверы листингов (`config/services.yaml`) |
+| `bank_sync.provider`, `bank_sync.authorization_provider` | Банки модуля BankSync: `BankProviderInterface`, `BankAuthorizationProviderInterface` (атрибут `#[AutoconfigureTag]`) |
+| `app.service_gateway.ai_task_result_consumer` | Потребители результатов ИИ-задач в модулях-владельцах (`AiTaskResultConsumerInterface`) |
+| `app.service_coverage_client` | Клиенты покрытия сервисов для `ServiceCoverageRefreshCommand` (ozon-fetcher, wb-fetcher) |
+| `app.doctrine_schema_extension` | Объекты схемы вне маппинга Doctrine (частичные индексы и т. п.) — `Shared\Infrastructure\Doctrine\Schema\SchemaExtension` |
 
 ## Firewall и роли безопасности
 
@@ -473,27 +480,15 @@ GET  /api/public/{resource}?token=...  — публичный API
 
 ### Coverage
 
-| Статус | Эндпоинтов | Примечание |
-|---|---|---|
-| Документировано | 5 | Health (live, ready) + MarketplaceAnalytics (create, snapshots list, snapshot show) |
-| Ожидает документации | ~47 | См. план по модулям |
-| Исключено (debug/admin) | ~22 | Не публикуются в OpenAPI |
-
-### Задокументированные эндпоинты
-
-| Модуль | Эндпоинт | PR |
-|---|---|---|
-| Analytics | GET /api/health/live | PR-1 |
-| Analytics | GET /api/health/ready | PR-1 |
-| MarketplaceAnalytics | POST /api/marketplaceanalytics | PR-2 |
-| MarketplaceAnalytics | GET /api/marketplace-analytics/snapshots | PR-2 |
-| MarketplaceAnalytics | GET /api/marketplace-analytics/snapshots/{id} | PR-2 |
+Перечень эндпоинтов здесь не ведётся — он устаревает. Актуальный состав — сама спецификация:
+`/api/doc.json` или `bin/console nelmio:apidoc:dump`. Атрибуты `#[OA\*]` стоят у контроллеров
+модулей `Analytics`, `Api`, `Cash`, `Company`, `Ingestion`, `MarketplaceAnalytics`, `Shared`.
 
 ### Правила документирования
 
 - Атрибуты `#[OA\*]` ставятся над методом контроллера, логика метода не меняется
 - Debug- и admin-эндпоинты в OpenAPI не публикуются (см. `path_patterns` в `config/packages/nelmio_api_doc.yaml`)
-- Формат ошибок: целевой — `Problem` (RFC 7807), существующие legacy-форматы документируются как есть
+- Формат ошибок: новый код — `{ "error": { "code", "message" } }` (`site/src/CLAUDE.md`, «Обработка ошибок»); внешний Bearer-API модуля `Api` — `application/problem+json` (`ApiProblem`); существующие legacy-форматы документируются как есть
 - Request/Response DTO описываются `#[OA\Schema]` рядом с классом DTO
 - Паттерн документирования — см. `PATTERNS.md` раздел 19
 
@@ -5835,8 +5830,8 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   под `pg_advisory_xact_lock` `me:…`. Порядок блокировок — день канона раньше дня витрины.
 - Гейт `app:marketplace-economics:health-check` (cron 09:30 МСК): Σ витрины дня ≠ Σ канона или заменённый
   день не пересчитан дольше 60 мин — `error`, exit 1.
-- Отчёт R1 «Экономика SKU» — `GET /marketplace/economics` (`SkuEconomicsController`, новый слой
-  `_layout/app.html.twig`, серверный Twig; `?format=xlsx` — та же выборка файлом; доступ
+- Отчёт R1 «Экономика SKU» — `GET /marketplace/economics` (`SkuEconomicsController`,
+  серверный Twig в общем shell `base.html.twig`; `?format=xlsx` — та же выборка файлом; доступ
   `MARKETPLACE_READ`): период ≤ 366 дней (иначе 422), канал (`?channel=ozon|wildberries`, фильтр виден при двух
   каналах, метка канала у SKU и колонка «Канал» в xlsx), кабинет, теги, поиск, сортировка, «с разнесением /
   без», Pagerfanta ≤ 200. `SkuEconomicsReportBuilder` — свод `me_day_line` за период и прошлый период той же

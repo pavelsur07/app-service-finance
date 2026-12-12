@@ -1,7 +1,10 @@
 # Локальная приёмка
 
 Во время разработки запускать тесты изменяемого модуля и точечные линтеры.
-После исправлений ревью запустить один полный последовательный прогон:
+`make site-accept` — полные гейты handoff одной командой (`AGENTS.md` §5),
+один последовательный прогон до финального internal review. Integration и
+Functional он гоняет всегда; для XS/Small без интеграционных путей хватает
+`make site-stan site-cs-check site-cs-strict-types site-test-unit`.
 
 ```bash
 docker compose up -d --wait site-postgres site-redis

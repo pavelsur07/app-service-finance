@@ -25,17 +25,13 @@
 
 ## Бюджет времени
 
-Один раунд — примерно 10 минут. Ревью обёрнуто в `timeout 900`. Small-задача
-получает раунд на handoff только когда изменение затрагивает HIGH-LOCAL зону
-(миграция, auth, финансовая семантика, публичный endpoint, Messenger routing)
-или Владелец попросил явно; Large — один раунд на handoff. Повтор раунда нужен
-только после исправленного BLOCKER. Больше трёх раундов на одну точку ревью —
-STOP с отчётом, а не четвёртый раунд.
+Один раунд — примерно 10 минут, ревью обёрнуто в `timeout 900`. Когда раунд
+нужен и сколько их допустимо — `AGENTS.md` §7.2.
 
 ## Один раунд — одна команда
 
 ```bash
-site/bin/external-review.sh <base_commit> [--effort medium] [--context facts.md]
+site/bin/external-review.sh <base_commit> --effort medium [--context facts.md]
 ```
 
 Скрипт сам: выбирает ревьюера (из Claude Code — Codex, иначе — Claude), собирает
@@ -59,7 +55,8 @@ IMPORTANT с `file:line`, доказательством, влиянием и и
 ревьюер без шелла не добудет сам — структура схемы, объёмы данных, замеры с
 прода. Само ограничение фиксируется в Stage Report или handoff.
 
-`--effort medium` — по умолчанию для всех раундов.
+`--effort medium` передавать явно в каждом раунде (`AGENTS.md` §7.2): без флага
+скрипт берёт `high`.
 
 Незакоммиченные и новые файлы входят в дифф намеренно: иначе ревьюер не увидит
 работу, ещё не попавшую в коммит. Побочный эффект — в дифф попадают и
@@ -71,8 +68,12 @@ IMPORTANT с `file:line`, доказательством, влиянием и и
 
 ## Полный diff и отдельная сессия Codex
 
-Сначала сверить изменённые пути с allowlist wrapper. Для `apps/` и других
-непокрытых путей запускать reviewer напрямую с полным diff, заданием и
+Сначала сверить изменённые пути с allowlist wrapper. Он видит только
+`site/{src,tests,config,migrations,templates,assets,bin,tools}`,
+`services/ai-service` и контракты `services/_contracts/ai-*`. Для остального
+(`apps/`, `site/packages`, `services/ozon-fetcher`, `services/wb-fetcher`,
+`services/shared`, `docker/`, `.github/`, `gateway/`, корневые compose-файлы и
+`Makefile`) запускать reviewer напрямую с полным diff, заданием и
 чек-листом: `--context` не исправляет ранний выход wrapper на пустом diff.
 Формальный `REVIEW_GREEN` пустого diff не считается выполненным ревью.
 Если Claude отсутствует, не править wrapper ради обхода, особенно когда

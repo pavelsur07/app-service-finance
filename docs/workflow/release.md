@@ -4,6 +4,10 @@
 не разрешают запуск production. PR с миграцией требует отдельного разрешения
 на миграцию вместе с выпуском.
 
+Порядок для PR с миграцией: запрос по форме в конце файла → merge → push-прогон
+на master ожидаемо останавливается на проверке версий схемы → один dispatch
+`release` с SHA merge-коммита (команда ниже).
+
 Ручные действия `deploy`, `migrations`, `release` доступны только на master.
 `release_sha` обязателен: полный 40-символьный SHA, равный SHA запуска workflow.
 Не подставлять «последний master» в середине запуска. Пример после разрешения:
@@ -61,7 +65,8 @@ Backups: `/var/backups/app-service-finance/<sha>/<run>-<attempt>/`, umask 077,
 Неуспешные staging/config и backups сохраняются для диагностики; их ручная
 очистка/retention — follow-up, не расширять её на данные автоматически.
 
-До handoff:
+Только для задач, меняющих `deploy.yml`, `docker/release/`,
+`site/bin/release-bundle.py` или `docker-compose.prod.yml`, — до handoff:
 
 ```bash
 make test-release-pipeline test-deploy-workflow test-frontend-release test-frontend-auth-routing

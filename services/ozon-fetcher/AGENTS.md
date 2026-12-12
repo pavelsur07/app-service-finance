@@ -1,12 +1,14 @@
 # ozon-fetcher — правила сервиса
 
-Первый сервис монорепо `services/`: загрузка финансовых данных Ozon Seller API
-по всем активным кабинетам, хранение raw в S3 и журнала загрузок в своей БД;
+Первый сервис монорепо `services/`: загрузка данных Ozon по всем активным
+кабинетам — все ресурсы Seller API и Performance API (реклама,
+`internal/ozonperf`), перечень — README сервиса; хранение raw в S3 и журнала
+загрузок в своей БД;
 выдача фактов Symfony — pull-модель (`services/AGENTS.md` §3). План работ —
 `docs/tasks/ozon-fetcher-ingestion/plan.md`.
 
-Общие правила — `services/AGENTS.md` (обязателен, переопределяет этот файл при
-конфликте только ближайший: этот AGENTS.md специфичнее для этого каталога).
+Общие правила — `services/AGENTS.md` (обязателен); при конфликте выигрывает
+этот файл как ближайший к каталогу (корневой `AGENTS.md` §2).
 
 ## Стек
 
@@ -23,7 +25,7 @@
 (`marketplace-connections` v1), HTTP к Ozon API по нескольким кабинетам
 параллельно с лимитом на каждый кабинет, курсорную пагинацию, retry на 429 с
 backoff, запись raw в S3 без перезаписи, журнал загрузок и дозагрузку
-пропусков; позже — сборку envelope v1 и выдачу фактов по pull (ack).
+пропусков, сборку envelope v1 и выдачу фактов по pull с ack (`internal/facts`).
 
 Не делает (§1 `services/AGENTS.md`): не пишет в БД и очереди Symfony, не
 нормализует категории начислений (коды источника — как есть), не принимает
@@ -35,10 +37,9 @@ backoff, запись raw в S3 без перезаписи, журнал заг
 ## Хранение
 
 - Собственная БД `ozon_fetcher` (роль `svc_ozon_fetcher`) — только
-  техническое состояние, без сумм, ПДн, ключей. `00001`: `sync_job`,
-  `checkpoint`, `outbox_batch` (выдача фактов, позже); `00002_ingestion`:
-  `fetch_task`, `fetch_attempt`, `raw_object`, `connection_limit` (этап 7
-  плана). Миграции — `internal/ozonstore/migrations` (история сервиса; схема совпадает с ядром `shared/fetchkit/store`, проверяет `TestSchemaMatchesFetchkitCore`), прогон —
+  техническое состояние, без сумм, ПДн, ключей: журнал загрузок (`fetch_task`,
+  `fetch_attempt`, `raw_object`, `connection_limit`) и выдача фактов
+  (`outbox_batch`). Миграции — `internal/ozonstore/migrations` (история сервиса; схема совпадает с ядром `shared/fetchkit/store`, проверяет `TestSchemaMatchesFetchkitCore`), прогон —
   `make ozon-fetcher-migrate`. Дисциплина — `services/AGENTS.md` §9.
 - S3: бакет `vashfindir-services-raw` (Timeweb), raw immutable — новый объект
   на каждую загрузку, sha256 и размер в `raw_object`; ключи S3 —
