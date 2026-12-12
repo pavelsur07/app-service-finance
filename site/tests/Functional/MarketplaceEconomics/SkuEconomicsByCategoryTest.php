@@ -208,8 +208,7 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         // Ряды: пресеты периода и сегмент вида — в первом; диапазон дат и поиск — во втором; пилюли — в третьем.
         $rows = $plain->filter('[data-economics-filters] > .vf-card-bar__row');
         self::assertCount(3, $rows);
-        self::assertCount(1, $rows->eq(0)->filter('.vf-seg[aria-label="Период"]'));
-        self::assertCount(1, $rows->eq(0)->filter('.vf-seg[aria-label="Группировка"]'));
+        self::assertCount(1, $rows->eq(0)->filter('.vf-seg[aria-label="Период"] + .vf-seg[aria-label="Группировка"]'));
         self::assertCount(0, $rows->eq(0)->filter('.vf-ops-range, form[role="search"]'));
         self::assertCount(1, $rows->eq(1)->filter('.dropdown > .vf-ops-range'));
         self::assertCount(1, $rows->eq(1)->filter('.dropdown + form[role="search"]'));
