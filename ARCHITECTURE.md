@@ -385,7 +385,7 @@
 ### Finance: списки «Документы ОПиУ» и «Операции»
 
 - Вкладки раздела: `document_index` (`GET /documents/`, документы), `document_operation_index` (`GET /documents/operations`, `DocumentOperationIndexController`, одна строка — одна `DocumentOperation`), `document_deleted_index`. У роута операций `priority: 10`: у роутов документа `{id}` без требования формата, и `/documents/operations` иначе ушёл бы в `document_show`.
-- Фильтры обеих вкладок — один `DocumentListDTO::fromQuery()` с одними именами параметров (`q`, `dateFrom`, `dateTo`, `direction`, `type`, `status`, `number`, `counterparty`, `projectDirection`, `responsibilityCenter`, `category`, `amountFrom`, `amountTo`, `limit` 20/30/50); мусор в параметре = «фильтр не задан». Ссылки вкладок переносят фильтры друг другу.
+- Фильтры обеих вкладок — один `DocumentListDTO::fromQuery()` с одними именами параметров (`q`, `dateFrom`, `dateTo`, `direction`, `type`, `status`, `number`, `counterparty`, `projectDirection`, `responsibilityCenter`, `category`, `includeChildren` (статья со вложенными, `PLCategoryRepository::findSubtreeIds()` — только статьи компании), `amountFrom`, `amountTo`, `limit` 20/30/50); мусор в параметре = «фильтр не задан». Ссылки вкладок переносят фильтры друг другу.
 - Вкладка документов (`DocumentRepository::findByCompany()` / `summarizeByCompany()`): условия на операции — `EXISTS`, документ гидрируется со всеми операциями; направление, статья и сумма — условия на одну и ту же операцию.
 - Вкладка операций (`DocumentOperationRepository::paginateForList()` / `summarizeForList()` / `marketplaceBucketSums()` / `countByDocuments()`): компания — через join документа (`IDENTITY(d.company)`), удалённые документы не входят; проект, ЦФО и контрагент — значения операции, иначе документа (как в `PLRegisterUpdater`); направление — природа операции (flow статьи, у `NONE` — знак суммы). Fetch-join только связей «к одному»: `d.operations` не присоединяется.
 - Справочники обеих вкладок (статья, контрагент, проект, основание ДДС) присоединяются с условием `IDENTITY(x.company) = :companyId`: FK компанию не несут, испорченная ссылка на справочник чужой компании гидрируется пустой — чужое название не показывается, не ищется и не входит в итог (как в JSON-выгрузке; тест `testForeignReferenceNamesDoNotLeakOnEitherTab`).
@@ -3225,6 +3225,11 @@ dry-run; каждая компания — своя транзакция; ост
   шаблоне; дерево одно на страницу (`categoryTree` контроллера, `tree_source`).
 - `EntityType` статей ДДС в формах запрещён гейтом `CashflowCategoryFieldGateTest`;
   исключение — `PaymentPlanType` (платёжный календарь, отложено).
+- Фильтры по статье (список автоправил, «Документы ОПиУ», «Операции ДДС») — тот же виджет в
+  режиме «любой узел» с «Все статьи»; группа — `includeChildren=1`: статья и потомки
+  (автоправила — `paginateByCompany()` со списком статей, документы — `DocumentListDTO::$includeChildren`
+  и `PLCategoryRepository::findSubtreeIds()`, операции — `CashTransactionFilters`). Без флажка — точное
+  совпадение. React — `CategoryTreePicker`, строки дерева общие (`assets/dds_tree_rows.js`).
 
 ### Cash: ИИ-подсказки статей ДДС (`cash_category_suggestion`)
 
@@ -6423,6 +6428,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.299 | 2026-12-12 | Фильтры по статье — дерево с поиском: список автоправил (`CashTransactionAutoRuleRepository::paginateByCompany()` принимает список статей), «Документы ОПиУ» (`DocumentListDTO::$includeChildren`, `PLCategoryRepository::findSubtreeIds()`, пилюля `variant: pill`), «Операции ДДС» (React `CategoryTreePicker`, `parentId` в `categories` острова); группа — со вложенными (`includeChildren=1`) (`docs/tasks/dds-category-filters`) |
 | 2.298 | 2026-12-12 | Cash: выбор статьи ДДС в формах — только `CashflowCategoryTreeType` (виджет-дерево `_dds_tree_picker`): автоправило (`direction_field: operationType`), «Родитель» справочника (`picker.pick: any`), строки разбивки (дерево `CashflowCategoryTreeBuilder` одно на страницу); опция `picker` — параметры виджета; гейт `CashflowCategoryFieldGateTest` (исключение — `PaymentPlanType`); окно виджета fixed, вверх/вниз по месту (`assets/placement.js`). Спецификация — `docs/design-system/components/dds-tree-picker/README.md` (`docs/tasks/dds-category-picker`) |
 | 2.297 | 2026-12-12 | Cash: «Операции ДДС» — React-остров `cash-transactions` без перезагрузок; JSON API `/api/cash/transactions*` и `/api/cash/ai-suggestions/*`, CSRF `cash_api`; HTML-маршруты массового удаления, автоправила, «Создать на основании» и подсказок ИИ удалены (`docs/tasks/cash-transactions-react`) |
 | 2.296 | 2026-12-12 | Marketplace: ночные `ozon-financial-reports:sync` и `ozon-listing-catalog:sync` не ставят задачи подключениям Ozon с `authStatus = FAILED` (`ActiveOzonConnectionsQuery::executeSyncable()`) — отказ ключа больше не копится в failed-очереди по 3 сообщения за ночь |
