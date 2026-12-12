@@ -29,7 +29,8 @@ final readonly class CashTransactionListRequest
         public ?string $accountId = null,
         #[Assert\Uuid(strict: false)]
         public ?string $categoryId = null,
-        public ?bool $includeChildren = null,
+        /** `1` — со вложенными статьями; другое значение — без них (как у страницы и экспорта). */
+        public ?string $includeChildren = null,
         #[Assert\Uuid(strict: false)]
         public ?string $counterpartyId = null,
         #[Assert\Choice(['INFLOW', 'OUTFLOW', ''])]
@@ -75,7 +76,7 @@ final readonly class CashTransactionListRequest
             'dateTo' => $this->dateTo,
             'accountId' => $this->accountId,
             'categoryId' => $this->categoryId,
-            'includeChildren' => true === $this->includeChildren ? '1' : null,
+            'includeChildren' => '1' === $this->includeChildren ? '1' : null,
             'counterpartyId' => $this->counterpartyId,
             'direction' => $this->direction,
             'currency' => $this->currency,

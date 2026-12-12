@@ -166,6 +166,8 @@ final class CashTransactionListApiTest extends WebTestCaseBase
         self::assertSame([$id($b)], $ids('accountId=39102000-0000-4000-8000-000000000002'));
         self::assertSame([$id($c)], $ids('categoryId='.$parent->getId()));
         self::assertSame([$id($c), $id($a)], $ids('categoryId='.$parent->getId().'&includeChildren=1'));
+        // Контракт страницы и экспорта — только `1`: иначе список и XLS по одной ссылке разошлись бы.
+        self::assertSame([$id($c)], $ids('categoryId='.$parent->getId().'&includeChildren=true'));
         self::assertSame([$id($a)], $ids('counterpartyId='.$counterparty->getId()));
         self::assertSame([$id($b)], $ids('direction=INFLOW'));
         self::assertSame([$id($b)], $ids('currency=USD'));

@@ -485,8 +485,11 @@ export interface components {
             accountId: string | null;
             /** @default null */
             categoryId: string | null;
-            /** @default null */
-            includeChildren: boolean | null;
+            /**
+             * `1` — со вложенными статьями; другое значение — без них (как у страницы и экспорта).
+             * @default null
+             */
+            includeChildren: string | null;
             /** @default null */
             counterpartyId: string | null;
             /**
@@ -1228,7 +1231,7 @@ export interface operations {
                 dateTo?: string | null;
                 accountId?: string | null;
                 categoryId?: string | null;
-                includeChildren?: boolean | null;
+                includeChildren?: string | null;
                 counterpartyId?: string | null;
                 direction?: "INFLOW" | "OUTFLOW" | "" | null;
                 currency?: "RUB" | "USD" | "EUR" | "KZT" | "" | null;

@@ -166,7 +166,12 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
                 ))}
 
                 {items.length > 0 && (
-                    <div className={props.loading ? 'table-responsive opacity-50' : 'table-responsive'} aria-busy={props.loading}>
+                    <div
+                        className={props.loading ? 'table-responsive opacity-50' : 'table-responsive'}
+                        aria-busy={props.loading}
+                        // Пока грузятся новые строки, прежние недоступны ни мышью, ни с клавиатуры (`inert` нет в типах React 18).
+                        ref={(el) => el?.toggleAttribute('inert', props.loading)}
+                    >
                         <table className="table card-table table-vcenter vf-ops-table">
                             <thead className="sticky-top">
                                 <tr>

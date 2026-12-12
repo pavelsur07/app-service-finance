@@ -3519,7 +3519,7 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 
 | Маршрут | Доступ | Ответ |
 |---|---|---|
-| `GET /api/cash/transactions` | `FINANCE_READ` | `{items, total, page, limit}`; фильтры как у страницы, `limit` 1–200; ошибка фильтра — 422 `validation_failed` |
+| `GET /api/cash/transactions` | `FINANCE_READ` | `{items, total, page, limit}`; фильтры как у страницы (`includeChildren` — только `1`), `limit` 1–200; ошибка фильтра — 422 `validation_failed` |
 | `DELETE /api/cash/transactions/{id}` | `FINANCE_WRITE` | 204; повтор по удалённой — 204 |
 | `POST /api/cash/transactions/bulk-delete` | `FINANCE_WRITE` | `{deleted}`; удалённая, закрытый период, источник взаиморасчёта — 422, ничего не удаляется |
 | `GET /api/cash/transactions/{id}/auto-rule` | `FINANCE_READ` | `CashAutoRulePreviewResponse`: `skipped/found/conflict/none`, изменения проекта и ЦФО |
@@ -3527,7 +3527,8 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 | `POST /api/cash/transactions/{id}/create-from` | `FINANCE_WRITE` | `needs_confirmation` / `redirect` / `success` |
 | `POST /api/cash/ai-suggestions/{id}/accept`, `…/dismiss` | `FINANCE_WRITE` | `{outcome}` / 204 |
 
-- `CashApiCsrfListener`: небезопасный метод на `/api/cash/*` без валидного `X-CSRF-Token` (`cash_api`) — 403
+- `CashApiCsrfListener`: небезопасный метод маршрута `api_cash_*` (по имени после роутера, не по сырому пути — `%63ash`
+  не обходит) без валидного `X-CSRF-Token` (`cash_api`) — 403
   `cash_invalid_csrf`. Чужая операция — 404.
 
 ### Cash: размещение классов

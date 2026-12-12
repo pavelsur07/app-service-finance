@@ -51,16 +51,21 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         /** @var RouterInterface $router */
         $router = static::getContainer()->get('router');
         $checked = 0;
-        foreach ($router->getRouteCollection() as $route) {
+        foreach ($router->getRouteCollection()->all() as $name => $route) {
             $unsafe = array_intersect($route->getMethods(), ['POST', 'PUT', 'PATCH', 'DELETE']);
             if (!str_starts_with($route->getPath(), '/api/cash/') || [] === $unsafe) {
                 continue;
             }
+            // Слушатель узнаёт маршрут по имени: маршрут /api/cash/* с другим именем ушёл бы без проверки.
+            self::assertStringStartsWith('api_cash_', $name);
             $path = (string) preg_replace('/\{[^}]+\}/', (string) $tx->getId(), $route->getPath());
-            foreach ([null, 'чужой-токен'] as $token) {
-                $client->request(reset($unsafe), $path, server: null === $token ? [] : ['HTTP_X_CSRF_TOKEN' => $token]);
-                self::assertResponseStatusCodeSame(403, $path);
-                self::assertSame('cash_invalid_csrf', $this->decode($client)['error']['code'], $path);
+            // Роутер сопоставляет декодированный путь: `%63` = `c` ведёт в тот же контроллер.
+            foreach ([$path, str_replace('/api/cash/', '/api/%63ash/', $path)] as $url) {
+                foreach ([null, 'чужой-токен'] as $token) {
+                    $client->request(reset($unsafe), $url, server: null === $token ? [] : ['HTTP_X_CSRF_TOKEN' => $token]);
+                    self::assertResponseStatusCodeSame(403, $url);
+                    self::assertSame('cash_invalid_csrf', $this->decode($client)['error']['code'], $url);
+                }
             }
             ++$checked;
         }

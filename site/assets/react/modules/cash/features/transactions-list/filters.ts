@@ -111,7 +111,7 @@ export function appliedChips(f: Filters, refs: FilterRefs): AppliedChip[] {
         chips.push({ label: `Счёт: ${nameOf(refs.accounts, f.accountId)}`, keys: ['accountId'] });
     }
     if (f.categoryId) {
-        chips.push({ label: `Статья: ${nameOf(refs.categories, f.categoryId)}${f.includeChildren ? ' и вложенные' : ''}`, keys: ['categoryId', 'includeChildren'] });
+        chips.push({ label: `Статья: ${nameOf(refs.categories, f.categoryId)}${f.includeChildren === '1' ? ' и вложенные' : ''}`, keys: ['categoryId', 'includeChildren'] });
     }
     // Проекты и ЦФО приходят только переходом из отчёта ДДС — уже раскрытым списком.
     if (f.projectIds) {

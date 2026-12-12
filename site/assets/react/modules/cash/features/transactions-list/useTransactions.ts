@@ -74,12 +74,13 @@ export function useTransactions(): TransactionsState {
         setState(next);
     }, []);
 
-    // Страница за концом списка (удалили последние строки) — на последнюю непустую.
+    // Страница за концом списка (удалили последние строки) — на последнюю непустую. Один переход:
+    // пока новая страница грузится, `data` ещё прежняя, но номер уже в пределах — условие ложно.
     useEffect(() => {
-        if (data !== null && data.items.length === 0 && data.total > 0 && state.page > 1) {
+        if (!loading && data !== null && data.items.length === 0 && data.total > 0 && state.page > totalPages(data.total, data.limit)) {
             navigate({ filters: state.filters, page: totalPages(data.total, data.limit) }, true);
         }
-    }, [data, state, navigate]);
+    }, [data, loading, state, navigate]);
 
     return useMemo(() => ({
         ...state,
