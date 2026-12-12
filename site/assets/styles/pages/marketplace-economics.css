@@ -215,3 +215,12 @@
    уводит чекбокс за край меню. */
 .msp-sku-menu { min-width: 18rem; max-width: 26rem; max-height: 20rem; overflow-y: auto; }
 .msp-sku-menu .form-check.dropdown-item { padding-left: 2.75rem; white-space: normal; overflow-wrap: anywhere; }
+
+/* Строка фильтров (_filters.html.twig). TODO(ds): окно пилюли с флажками — листа DS нет;
+   строка списка — подпись флажка, режим совпадения тегов — под списком. */
+[data-economics-filters] label.dropdown-item {
+    cursor: pointer;
+}
+.me-pop-mode {
+    border-top: 1px solid var(--vf-border);
+}

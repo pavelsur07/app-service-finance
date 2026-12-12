@@ -1,19 +1,27 @@
-{# Макросы списков раздела «Документы ОПиУ»: склонение, пилюля фильтра, скрытые поля формы. #}
+{# Макросы списков раздела «Документы ОПиУ»: склонение, пилюля фильтра, скрытые поля формы.
+   Пилюлю и скрытые поля берут и другие строки фильтров (marketplace_economics/_filters). #}
 {% macro plural(n, one, few, many) %}{{ n % 10 == 1 and n % 100 != 11 ? one : (n % 10 in 2..4 and (n % 100 < 10 or n % 100 >= 20) ? few : many) }}{% endmacro %}
-{% macro pill(label, active, id) %}
+{# dialog — в окне форма (флажки, «Применить»): клик внутри окно не закрывает. #}
+{% macro pill(label, active, id, dialog=false) %}
     <button type="button"
             class="vf-ops-pill{{ active ? ' active' : '' }}"
             id="{{ id }}"
             data-bs-toggle="dropdown"
+            {% if dialog %}data-bs-auto-close="outside"{% endif %}
             data-bs-offset="0,6"
-            aria-haspopup="true"
+            aria-haspopup="{{ dialog ? 'dialog' : 'true' }}"
             aria-expanded="false">
         <span class="vf-ops-pill__label">{{ label }}</span>
         <i class="ti ti-chevron-down" aria-hidden="true"></i>
     </button>
 {% endmacro %}
+{# Список значений (tags[]) — по полю на значение; вложенные массивы из адреса пропускаются. #}
 {% macro hidden(params) %}
     {% for k, v in params %}
-        <input type="hidden" name="{{ k }}" value="{{ v }}">
+        {% if v is iterable %}
+            {% for item in v|filter(i => i is not iterable) %}<input type="hidden" name="{{ k }}[]" value="{{ item }}">{% endfor %}
+        {% else %}
+            <input type="hidden" name="{{ k }}" value="{{ v }}">
+        {% endif %}
     {% endfor %}
 {% endmacro %}

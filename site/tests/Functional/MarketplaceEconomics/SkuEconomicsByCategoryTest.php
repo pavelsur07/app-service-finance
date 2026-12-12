@@ -63,7 +63,7 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         self::assertCount(0, $groups->eq(2)->filter('a'));
         self::assertSame('Теги', trim($crawler->filter('[data-economics-table] thead th')->first()->text()));
         self::assertStringContainsString('входит в каждую свою группу', $this->text($crawler->filter('[data-economics-note]')));
-        self::assertCount(1, $crawler->filter('#me-group option[value="tag"][selected]'));
+        self::assertSame('По тегам', trim($crawler->filter('[data-economics-filters] .vf-seg[aria-label="Группировка"] a.active[aria-current="true"]')->text()));
 
         $byCategory = $client->request('GET', self::URL, self::PERIOD + ['group' => 'category']);
         self::assertStringNotContainsString('входит в каждую свою группу', $this->text($byCategory->filter('[data-economics-note]')));
@@ -118,10 +118,13 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertCount(3, $crawler->filter('[data-economics-table] tbody tr:not(.me-totals)'));
         self::assertSame('3 500,00', $this->totalsRow($crawler, 'Итого по выбранным')['revenue']);
-        self::assertCount(2, $crawler->filter('#me-category option[selected]'));
+        self::assertCount(2, $crawler->filter('[data-economics-filter="category"] input[name="category[]"][checked]'));
+        self::assertSame('Категории: 2', trim($crawler->filter('[data-economics-filter="category"] .vf-ops-pill.active')->text()));
 
         $crawler = $client->request('GET', self::URL, self::PERIOD + ['category' => 'none']);
         self::assertSame('500,00', $this->totalsRow($crawler, 'Итого по выбранным')['revenue']);
+        self::assertSame('Категория: Без категории', trim($crawler->filter('[data-economics-filter="category"] .vf-ops-pill.active')->text()));
+        self::assertSame(['none'], $crawler->filter('[data-economics-filter="category"] input[name="category[]"][checked]')->extract(['value']));
 
         $client->request('GET', self::URL, self::PERIOD + ['category' => ['not-a-uuid']]);
         self::assertResponseStatusCodeSame(422);
@@ -136,16 +139,76 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
 
         $any = $client->request('GET', self::URL, self::PERIOD + $tags);
         self::assertSame('1 500,00', $this->totalsRow($any, 'Итого по выбранным')['revenue']);
-        self::assertCount(1, $any->filter('#me-tags-mode option[value="any"][selected]'));
+        self::assertCount(1, $any->filter('[data-economics-filter="tags"] input[type="radio"][name="tags_mode"][value="any"][checked]'));
 
         $all = $client->request('GET', self::URL, self::PERIOD + $tags + ['tags_mode' => 'all']);
         self::assertSame('1 000,00', $this->totalsRow($all, 'Итого по выбранным')['revenue']);
         self::assertCount(1, $all->filter('[data-economics-table] tbody tr:not(.me-totals)'));
-        self::assertCount(1, $all->filter('#me-tags-mode option[value="all"][selected]'));
+        self::assertCount(1, $all->filter('[data-economics-filter="tags"] input[type="radio"][name="tags_mode"][value="all"][checked]'));
 
         // Чужой тег в фильтре ничего не открывает.
         $foreign = $client->request('GET', self::URL, self::PERIOD + ['tags' => [self::TAG_FOREIGN]]);
         self::assertSame('0,00', $this->totalsRow($foreign, 'Итого по выбранным')['revenue']);
+    }
+
+    public function testFilterBarPillsKeepOtherFiltersAndAppliedChipsResetThem(): void
+    {
+        $client = static::createClient();
+        [$owner, $dressesId] = $this->seed();
+        $this->login($client, $owner);
+        $params = self::PERIOD + ['channel' => 'ozon', 'category' => [$dressesId], 'tags' => [self::TAG_SUMMER, self::TAG_SALE], 'tags_mode' => 'all', 'q' => 'OZ', 'group' => 'category', 'alloc' => '0', 'sort' => 'revenue', 'page' => '1'];
+
+        $crawler = $client->request('GET', self::URL, $params);
+        self::assertResponseIsSuccessful();
+        $bar = $crawler->filter('.card > .vf-card-bar[data-economics-filters]');
+        self::assertCount(1, $bar);
+        // Выбор применяется сразу: ни select'ов, ни общей кнопки «Показать».
+        self::assertCount(0, $bar->filter('select'));
+        self::assertCount(0, $bar->filter('button:contains("Показать")'));
+
+        $pill = static fn (string $name): string => trim($bar->filter(sprintf('[data-economics-filter="%s"] .vf-ops-pill.active', $name))->text());
+        self::assertSame('Канал: Ozon', $pill('channel'));
+        self::assertSame('Категория: Платья', $pill('category'));
+        self::assertSame('Теги: все 2', $pill('tags'));
+
+        // Пункт пилюли меняет только свой параметр и сбрасывает страницу.
+        $wb = $bar->filter('[data-economics-filter="channel"] a.dropdown-item')->reduce(static fn (Crawler $a): bool => 'WB' === trim($a->text()));
+        self::assertEquals(['channel' => 'wildberries'] + array_diff_key($params, ['page' => true]), $this->query($wb));
+        self::assertSame('Ozon', trim($bar->filter('[data-economics-filter="channel"] a.dropdown-item[aria-current="true"]')->text()));
+
+        // Окно с флажками: отмеченные значения, остальные фильтры — скрытыми полями.
+        $category = $bar->filter('[data-economics-filter="category"] form');
+        self::assertSame([$dressesId], $category->filter('input[name="category[]"][checked]')->extract(['value']));
+        self::assertCount(1, $category->filter('input[type="hidden"][name="tags[]"][value="'.self::TAG_SUMMER.'"]'));
+        self::assertCount(0, $category->filter('input[type="hidden"][name^="category"]'));
+        self::assertCount(0, $category->filter('input[type="hidden"][name="page"]'));
+        $tags = $bar->filter('[data-economics-filter="tags"] form');
+        self::assertCount(2, $tags->filter('input[name="tags[]"][checked]'));
+        self::assertCount(1, $tags->filter('input[type="radio"][name="tags_mode"][value="all"][checked]'));
+
+        // Группировка и разнесение — вид отчёта, а не фильтр: в «Применено» их нет, «Сбросить всё» их сохраняет.
+        self::assertSame('По категориям', trim($bar->filter('.vf-seg[aria-label="Группировка"] a.active')->text()));
+        // Выключенный переключатель отправляет alloc=0 скрытым полем перед флажком и несёт остальные фильтры.
+        $alloc = $bar->filter('form[data-autosubmit]');
+        self::assertCount(1, $alloc->filter('input[type="hidden"][name="alloc"][value="0"] + label input[type="checkbox"][role="switch"][name="alloc"][value="1"]:not([checked])'));
+        self::assertCount(1, $alloc->filter('input[type="hidden"][name="q"][value="OZ"]'));
+        self::assertCount(0, $alloc->filter('input[type="hidden"][name="page"]'));
+        $applied = $crawler->filter('[data-economics-applied]');
+        self::assertSame(['Поиск: OZ', 'Канал: Ozon', 'Категория: Платья', 'Теги: все 2'], $applied->filter('.vf-chip')->each(fn (Crawler $c): string => $this->text($c)));
+        self::assertEquals(array_diff_key($params, ['q' => true, 'page' => true]), $this->query($applied->filter('.vf-chip a')->first()));
+        self::assertEquals(array_diff_key($params, ['tags' => true, 'tags_mode' => true, 'page' => true]), $this->query($applied->filter('.vf-chip a')->last()));
+        self::assertEquals(self::PERIOD + ['group' => 'category', 'alloc' => '0', 'sort' => 'revenue'], $this->query($applied->filter('a:contains("Сбросить всё")')));
+
+        // Без фильтров: пилюли не подсвечены, строки «Применено» нет, разнесение включено.
+        $plain = $client->request('GET', self::URL, self::PERIOD);
+        self::assertCount(1, $plain->filter('[data-economics-filter="connection"] .vf-ops-pill'));
+        self::assertCount(0, $plain->filter('[data-economics-filters] .vf-ops-pill.active'));
+        self::assertCount(0, $plain->filter('[data-economics-applied]'));
+        self::assertCount(1, $plain->filter('[data-economics-filters] input[role="switch"][name="alloc"][checked]'));
+
+        // Поиск «0» — тоже фильтр.
+        $zero = $client->request('GET', self::URL, self::PERIOD + ['q' => '0']);
+        self::assertSame(['Поиск: 0'], $zero->filter('[data-economics-applied] .vf-chip')->each(fn (Crawler $c): string => $this->text($c)));
     }
 
     public function testXlsxHasCategoryAndTagsAfterChannel(): void
@@ -402,6 +465,14 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
             'company_id' => self::COMPANY_ID, 'channel' => $channel, 'connection_ref' => 'cabinet-'.$channel, 'operation_date' => '2026-11-10', 'rules_version' => 'economics-1',
             'canon_minor' => 0, 'unallocated_minor' => 0, 'cost_price_minor' => 0, 'without_cost_price' => 0, 'line_count' => 0, 'currency' => 'RUB', 'refreshed_at' => '2026-11-14 10:00:00',
         ]);
+    }
+
+    /** @return array<array-key, mixed> параметры запроса ссылки */
+    private function query(Crawler $link): array
+    {
+        parse_str((string) parse_url((string) $link->attr('href'), \PHP_URL_QUERY), $query);
+
+        return $query;
     }
 
     private function login(KernelBrowser $client, User $owner): void

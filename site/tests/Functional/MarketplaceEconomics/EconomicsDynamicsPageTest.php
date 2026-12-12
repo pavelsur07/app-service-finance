@@ -13,6 +13,7 @@ use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CompanyTaxProfileBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Builders\Marketplace\MarketplaceListingBuilder;
+use App\Tests\Builders\Marketplace\MarketplaceListingTagBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Doctrine\DBAL\Connection;
 use Ramsey\Uuid\Uuid;
@@ -98,12 +99,12 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
 
         $crawler = $client->request('GET', '/marketplace/economics', $period);
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('select[name="channel"] option[value="wildberries"]');
+        self::assertSelectorExists('[data-economics-filter="channel"] a.dropdown-item[href*="channel=wildberries"]');
         self::assertCount(1, $crawler->filter('tbody tr:contains("NM-992") [data-channel="wildberries"]'), 'метка канала у SKU');
 
         $crawler = $client->request('GET', '/marketplace/economics', $period + ['channel' => 'wildberries']);
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('select[name="channel"] option[value="wildberries"][selected]');
+        self::assertSelectorTextContains('[data-economics-filter="channel"] a.dropdown-item[aria-current="true"]', 'WB');
         $rows = $crawler->filter('tbody tr')->each(static fn ($r): string => $r->text());
         self::assertSame([], array_values(array_filter($rows, static fn (string $r): bool => str_contains($r, 'SKU-992'))), 'Ozon отфильтрован');
         $skuTotal = $crawler->filter('tbody tr:contains("Итого")')->last()->text();
@@ -114,8 +115,13 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertMatchesRegularExpression('/2\s950,00/u', $crawler->filter('tbody tr')->last()->text(), 'итог R2 = R1 канала');
 
-        $client->request('GET', self::URL, $period + ['channel' => 'avito']);
+        $crawler = $client->request('GET', self::URL, $period + ['channel' => 'avito']);
         self::assertResponseStatusCodeSame(422);
+        // Строка фильтров остаётся и при ошибке: неверный канал снимается чипсом.
+        $chip = $crawler->filter('[data-economics-applied] .vf-chip');
+        self::assertSame('Канал: avito', trim($chip->text()));
+        parse_str((string) parse_url((string) $chip->filter('a')->attr('href'), \PHP_URL_QUERY), $withoutChannel);
+        self::assertEquals($period, $withoutChannel);
     }
 
     public function testVatTotalsMatchSkuReportForEveryStepAcrossMonthsWithDifferentRates(): void
@@ -181,15 +187,53 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('html[data-ui-mode="legacy"]');
         self::assertSelectorTextContains('nav[aria-label="Отчёт"] .nav-link.active[aria-current="page"]', 'Динамика');
-        self::assertSelectorExists('select.form-select[name="step"] option[value="month"][selected]');
-        self::assertSelectorExists('select[name="connection"] option[value="cabinet-2"][selected]');
-        self::assertSelectorExists('select[name="alloc"] option[value="0"][selected]');
+        // Строка фильтров — та же, что у «По SKU»: пресеты периода, пилюли, шаг сегментом.
+        self::assertSelectorExists('.card > .vf-card-bar[data-economics-filters]');
+        self::assertSelectorNotExists('[data-economics-filters] select');
+        self::assertSelectorExists('.vf-seg[aria-label="Период"] a');
+        self::assertSelectorTextContains('.vf-ops-range.active', '10.11.2026 — 18.11.2026');
+        self::assertSelectorTextContains('.vf-seg[aria-label="Шаг"] a.active[aria-current="true"]', 'По месяцам');
+        parse_str((string) parse_url((string) $crawler->filter('.vf-seg[aria-label="Шаг"] a')->first()->attr('href'), \PHP_URL_QUERY), $byDay);
+        self::assertEquals(['step' => 'day'] + array_diff_key($params, ['page' => true]), $byDay);
+        self::assertSelectorTextContains('[data-economics-filter="connection"] .vf-ops-pill.active', 'Кабинет: cabinet-2');
+        self::assertSelectorExists('[data-economics-filters] input[role="switch"][name="alloc"]:not([checked])');
+        self::assertSame(['Поиск: SKU-992', 'Кабинет: cabinet-2'], $crawler->filter('[data-economics-applied] .vf-chip')->each(static fn ($c): string => trim($c->text())));
         self::assertSelectorExists('input[name="q"][value="SKU-992"]');
         self::assertSelectorExists('input[name="to"][value="2026-11-18"]');
         $href = $crawler->filter('nav[aria-label="Отчёт"] a')->first()->attr('href');
         parse_str((string) parse_url((string) $href, \PHP_URL_QUERY), $query);
         self::assertSame(array_diff_key($params, array_flip(['step', 'page'])), $query);
         self::assertSame('/marketplace/economics/quality', $crawler->filter('nav[aria-label="Отчёт"] a')->last()->attr('href'));
+    }
+
+    public function testFilterBarShowsTagsWithoutModeAndKeepsSkuOnlyParams(): void
+    {
+        $client = static::createClient();
+        [$owner] = $this->seed();
+        $tag = MarketplaceListingTagBuilder::aTag()->forCompanyId(self::COMPANY_ID)->build();
+        $this->em()->persist($tag);
+        $this->em()->flush();
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+        $this->day('2026-11-10');
+        // category[] и tags_mode приходят с вкладки «По SKU»: «Динамика» их не применяет и не показывает, но и не теряет.
+        $params = ['from' => '2026-11-10', 'to' => '2026-11-18', 'tags' => [(string) $tag->getId()], 'tags_mode' => 'all', 'category' => ['none'], 'q' => 'SKU'];
+        $crawler = $client->request('GET', self::URL, $params);
+
+        self::assertResponseIsSuccessful();
+        $tags = $crawler->filter('[data-economics-filter="tags"]');
+        self::assertCount(1, $tags->filter('.vf-ops-pill.active'));
+        self::assertCount(1, $tags->filter('input[type="checkbox"][name="tags[]"][checked]'));
+        self::assertCount(0, $tags->filter('input[type="radio"][name="tags_mode"]'));
+        self::assertCount(1, $tags->filter('input[type="hidden"][name="tags_mode"][value="all"]'));
+        self::assertSelectorNotExists('[data-economics-filter="category"]');
+        self::assertSelectorNotExists('.vf-seg[aria-label="Группировка"]');
+        $chips = $crawler->filter('[data-economics-applied] .vf-chip')->each(static fn ($c): string => trim($c->text()));
+        self::assertCount(2, $chips);
+        self::assertSame('Поиск: SKU', $chips[0]);
+        self::assertStringStartsWith('Теги: ', $chips[1]);
+        parse_str((string) parse_url((string) $crawler->filter('[data-economics-applied] a:contains("Сбросить всё")')->attr('href'), \PHP_URL_QUERY), $reset);
+        self::assertEquals(array_diff_key($params, ['q' => true, 'tags' => true]), $reset);
     }
 
     /** @return array{0: User, 1: string} */

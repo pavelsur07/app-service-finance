@@ -16,13 +16,21 @@
 {% block content %}
     {% import _self as ui %}
     {% set params = app.request.query.all %}
-    {% set steps = {day: 'По дням', week: 'По неделям', month: 'По месяцам'} %}
+    {% set stepOptions = [{value: 'day', label: 'По дням'}, {value: 'week', label: 'По неделям'}, {value: 'month', label: 'По месяцам'}] %}
     {% set profit = allocated ? 'full' : 'md2' %}
     {% set profit_label = allocated ? 'СМ3' : 'СМ2' %}
 
     <div class="vf-page-head">
         <div class="vf-page-head__title"><h1>Экономика маркетплейсов</h1></div>
-        <a class="btn" href="{{ path('marketplace_analytics_unit_extended_index') }}">Открыть прежний отчёт</a>
+        <div class="btn-list d-print-none">
+            {% if report and report.hasData %}
+                <a class="btn" href="{{ path('marketplace_economics_dynamics', params|merge({format: 'xlsx'})) }}">
+                    <i class="ti ti-download me-1" aria-hidden="true"></i>
+                    Скачать xlsx
+                </a>
+            {% endif %}
+            <a class="btn" href="{{ path('marketplace_analytics_unit_extended_index') }}">Открыть прежний отчёт</a>
+        </div>
     </div>
     <div class="card mb-3">
         <div class="card-header">
@@ -36,73 +44,21 @@
             </nav>
         </div>
 
-        <form method="get" class="card-body row g-3 align-items-end">
-            <div class="col-12 col-sm-6 col-lg-auto">
-                <label class="form-label" for="md-from">С даты</label>
-                <input class="form-control" id="md-from" type="date" name="from" required value="{{ from }}">
-            </div>
-            <div class="col-12 col-sm-6 col-lg-auto">
-                <label class="form-label" for="md-to">По дату</label>
-                <input class="form-control" id="md-to" type="date" name="to" required value="{{ to }}">
-            </div>
-            <div class="col-12 col-sm-6 col-lg-auto">
-                <label class="form-label" for="md-step">Шаг</label>
-                <select class="form-select" id="md-step" name="step">
-                    {% for value, label in steps %}
-                        <option value="{{ value }}" {{ value == step ? 'selected' }}>{{ label }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            {% if report and report.channels|length > 1 %}
-                <div class="col-12 col-sm-6 col-lg-auto">
-                    <label class="form-label" for="md-channel">Канал</label>
-                    <select class="form-select" id="md-channel" name="channel">
-                        <option value="">Все каналы</option>
-                        {% for value in report.channels %}
-                            <option value="{{ value }}" {{ value == channel ? 'selected' }}>{{ constant('App\\MarketplaceEconomics\\Application\\DTO\\SkuEconomicsFilter::CHANNELS')[value] ?? value }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-            {% endif %}
-            {% if report and report.connections|length > 1 %}
-                <div class="col-12 col-sm-6 col-lg-auto">
-                    <label class="form-label" for="md-connection">Кабинет</label>
-                    <select class="form-select" id="md-connection" name="connection">
-                        <option value="">Все кабинеты</option>
-                        {% for ref in report.connections %}
-                            <option value="{{ ref }}" {{ ref == connection ? 'selected' }}>{{ ref }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-            {% endif %}
-            {% if allTags is not empty %}
-                <div class="col-12 col-sm-6 col-lg-auto">
-                    <label class="form-label" for="md-tags">Теги</label>
-                    <select class="form-select" id="md-tags" name="tags[]" multiple size="1">
-                        {% for tag in allTags %}
-                            <option value="{{ tag.id }}" {{ tag.id in tagIds ? 'selected' }}>{{ tag.name }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-            {% endif %}
-            <div class="col-12 col-sm-6 col-lg-auto">
-                <label class="form-label" for="md-q">Поиск</label>
-                <input class="form-control" id="md-q" type="search" name="q" value="{{ search }}" placeholder="SKU, артикул, название">
-            </div>
-            <div class="col-12 col-sm-6 col-lg-auto">
-                <label class="form-label" for="md-alloc">Затраты без товара</label>
-                <select class="form-select" id="md-alloc" name="alloc">
-                    <option value="1" {{ allocated ? 'selected' }}>Разнести на товары</option>
-                    <option value="0" {{ not allocated ? 'selected' }}>Не разносить</option>
-                </select>
-            </div>
-            <div class="col-12 col-lg-auto d-flex flex-wrap gap-2">
-                <button class="btn btn-primary">Показать</button>
-                {% if report and report.hasData %}
-                    <a class="btn" href="{{ path('marketplace_economics_dynamics', params|merge({format: 'xlsx'})) }}">Скачать xlsx</a>
-                {% endif %}
-            </div>
-        </form>
+        {% include 'marketplace_economics/_filters.html.twig' with {
+            route: 'marketplace_economics_dynamics',
+            params: params,
+            from: from,
+            to: to,
+            search: search,
+            channel: channel,
+            connection: connection,
+            channels: report ? report.channels : [],
+            connections: report ? report.connections : [],
+            tagIds: tagIds,
+            allTags: allTags,
+            allocated: allocated,
+            segment: {name: 'step', label: 'Шаг', value: step, options: stepOptions},
+        } only %}
     </div>
 
     {% if error %}

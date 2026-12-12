@@ -1,0 +1,246 @@
+{#
+  Строка фильтров «Экономики маркетплейсов» (вкладки «По SKU» и «Динамика») по образцу «Операций ДДС»
+  и «Документов ОПиУ»: поиск, период, сегмент вида, пилюли, переключатель разнесения, чипсы «Применено».
+  Каждый выбор — GET на route с прежними именами параметров; page и format при этом снимаются.
+  Группировка, шаг и разнесение — вид отчёта, а не фильтр: в «Применено» не попадают.
+  TODO(ds): окно пилюли с флажками (несколько значений) — листа DS нет, собрано из .vf-ops-pop__list.
+
+  Параметры:
+    route         маршрут вкладки; params — параметры запроса как есть (app.request.query.all)
+    from, to      период, Y-m-d; search — строка поиска
+    channel, connection    выбранные канал и кабинет ('' — все); channels, connections — варианты (пилюля — при двух и больше)
+    tagIds, allTags        выбранные теги и справочник; tagsMode — 'any' | 'all', без него выбора режима нет
+    categories, allCategories    выбранные категории (uuid | 'none') и справочник; без справочника пилюли нет
+    allocated     затраты без товара разнесены на товары
+    segment       {name, label, value, options: [{value, label}]} — сегмент вида; value '' снимает параметр
+#}
+{% import 'document/_list_macros.html.twig' as ui %}
+{% import _self as bar %}
+{% macro day(value) %}{{ value matches '/^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$/' ? value|date('d.m.Y') : (value ?: '…') }}{% endmacro %}
+
+{% set base = params|filter((v, k) => k not in ['page', 'format']) %}
+{% set categories = categories ?? [] %}
+{% set allCategories = allCategories ?? [] %}
+{% set tagsMode = tagsMode ?? null %}
+{% set segment = segment ?? null %}
+{% set tagKeys = tagsMode is null ? ['tags'] : ['tags', 'tags_mode'] %}
+{% set clipLen = 22 %}
+
+{# Подписи — строки, а не вывод макроса: макрос отдаёт экранированный Markup, после склейки он экранировался бы дважды. #}
+{% set channelLabels = constant('App\\MarketplaceEconomics\\Application\\DTO\\SkuEconomicsFilter::CHANNELS') %}
+{% set channelName = channelLabels[channel] ?? channel %}
+{% set connectionName = connection|length > clipLen ? connection|slice(0, clipLen - 1)|trim ~ '…' : connection %}
+{# Название — только у одного выбранного значения из справочника; чужой id и несколько значений — числом. #}
+{% set categoryNames = categories|map(id => id == 'none' ? 'Без категории' : allCategories|filter(c => c.id == id)|map(c => c.name)|first)|filter(v => v) %}
+{% set categoryName = categories|length == 1 and categoryNames|length == 1 ? categoryNames|first : '' %}
+{% set categoryName = categoryName|length > clipLen ? categoryName|slice(0, clipLen - 1)|trim ~ '…' : categoryName %}
+{% set categoryLabel = categories is empty ? '' : (categoryName ? 'Категория: ' ~ categoryName : 'Категории: ' ~ categories|length) %}
+{% set tagNames = allTags|filter(t => t.id in tagIds)|map(t => t.name) %}
+{% set tagName = tagIds|length == 1 and tagNames|length == 1 ? tagNames|first : '' %}
+{% set tagName = tagName|length > clipLen ? tagName|slice(0, clipLen - 1)|trim ~ '…' : tagName %}
+{% set tagsLabel = tagIds is empty ? '' : 'Теги: ' ~ (tagName ?: (tagsMode == 'all' ? 'все ' : '') ~ tagIds|length) %}
+{% set searchName = search|length > clipLen ? search|slice(0, clipLen - 1)|trim ~ '…' : search %}
+
+{% set periodParams = base|filter((v, k) => k not in ['from', 'to']) %}
+{% set presetsHtml %}{% include 'partials/_period_presets.html.twig' with {
+    route: route,
+    params: periodParams,
+    from_param: 'from',
+    to_param: 'to',
+    current_from: from,
+    current_to: to,
+    class: 'vf-seg',
+} only %}{% endset %}
+{% set rangeLabel %}{{ bar.day(from) }} — {{ bar.day(to) }}{% endset %}
+
+<div class="vf-card-bar d-print-none" data-economics-filters>
+    <div class="vf-card-bar__row">
+        <form method="get" action="{{ path(route) }}" class="vf-search" role="search">
+            {{ ui.hidden(base|filter((v, k) => k != 'q')) }}
+            <button type="submit" class="vf-search__submit" aria-label="Найти"><i class="ti ti-search" aria-hidden="true"></i></button>
+            <input type="search" name="q" value="{{ search }}" class="form-control" placeholder="SKU, артикул, название" aria-label="Поиск по SKU, артикулу и названию">
+        </form>
+
+        {% if segment %}
+            <div class="vf-card-bar__spacer"></div>
+            <div class="vf-seg" role="group" aria-label="{{ segment.label }}">
+                {% for option in segment.options %}
+                    <a href="{{ path(route, base|filter((v, k) => k != segment.name)|merge(option.value ? {(segment.name): option.value} : {})) }}"
+                       {% if option.value == segment.value %}class="active" aria-current="true"{% endif %}>{{ option.label }}</a>
+                {% endfor %}
+            </div>
+        {% endif %}
+    </div>
+
+    {# Период — пресеты DS и одно окно «Дата с / по», как в «Операциях ДДС». Свой ряд: рядом с поиском
+       шесть пресетов и диапазон не помещаются уже на 1440 (диапазон уезжал отдельной строкой), а сегмент
+       вида и переключатель не помещаются рядом с пилюлями — ряды заданы явно, а не переносом. #}
+    <div class="vf-card-bar__row">
+        {{ presetsHtml }}
+        <div class="dropdown">
+            <button type="button"
+                    class="btn vf-ops-range{{ 'aria-current="true"' not in (presetsHtml ~ '') ? ' active' : '' }}"
+                    id="me-period"
+                    data-bs-toggle="dropdown"
+                    data-bs-auto-close="outside"
+                    data-bs-offset="0,6"
+                    aria-haspopup="dialog"
+                    aria-expanded="false"
+                    aria-label="Выбрать период: {{ rangeLabel }}">
+                <i class="ti ti-calendar" aria-hidden="true"></i>
+                {{ rangeLabel }}
+            </button>
+            <div class="dropdown-menu vf-ops-pop vf-period-pop" role="dialog" aria-labelledby="me-period">
+                <form method="get" action="{{ path(route) }}">
+                    {{ ui.hidden(periodParams) }}
+                    <div class="vf-ops-pop__body vf-ops-pop__pair">
+                        <div>
+                            <label class="form-label" for="me-from">Дата с</label>
+                            <input class="form-control" id="me-from" type="date" name="from" required value="{{ from }}">
+                        </div>
+                        <div>
+                            <label class="form-label" for="me-to">Дата по</label>
+                            <input class="form-control" id="me-to" type="date" name="to" required value="{{ to }}">
+                        </div>
+                    </div>
+                    <div class="vf-ops-pop__footer">
+                        <button type="submit" class="btn btn-primary btn-sm">Применить</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="vf-card-bar__row">
+        {% if channels|length > 1 or connections|length > 1 or allCategories is not empty or allTags is not empty %}
+            <span class="vf-caps-label">Фильтры</span>
+        {% endif %}
+
+        {% if channels|length > 1 %}
+            <div class="dropdown" data-economics-filter="channel">
+                {{ ui.pill(channel ? 'Канал: ' ~ channelName : 'Канал', channel, 'me-pill-channel') }}
+                <div class="dropdown-menu vf-ops-pop vf-ops-pop--sm" aria-labelledby="me-pill-channel">
+                    <div class="vf-ops-pop__list">
+                        <a class="dropdown-item" href="{{ path(route, base|filter((v, k) => k != 'channel')) }}"{% if not channel %} aria-current="true"{% endif %}>Все каналы</a>
+                        {% for value in channels %}
+                            <a class="dropdown-item" href="{{ path(route, base|merge({channel: value})) }}"{% if value == channel %} aria-current="true"{% endif %}>{{ channelLabels[value] ?? value }}</a>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        {% endif %}
+
+        {% if connections|length > 1 %}
+            <div class="dropdown" data-economics-filter="connection">
+                {{ ui.pill(connection ? 'Кабинет: ' ~ connectionName : 'Кабинет', connection, 'me-pill-connection') }}
+                <div class="dropdown-menu vf-ops-pop vf-ops-pop--sm" aria-labelledby="me-pill-connection">
+                    <div class="vf-ops-pop__list">
+                        <a class="dropdown-item" href="{{ path(route, base|filter((v, k) => k != 'connection')) }}"{% if not connection %} aria-current="true"{% endif %}>Все кабинеты</a>
+                        {% for ref in connections %}
+                            <a class="dropdown-item" href="{{ path(route, base|merge({connection: ref})) }}"{% if ref == connection %} aria-current="true"{% endif %}>{{ ref }}</a>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        {% endif %}
+
+        {% if allCategories is not empty %}
+            <div class="dropdown" data-economics-filter="category">
+                {{ ui.pill(categoryLabel ?: 'Категория', categories is not empty, 'me-pill-category', true) }}
+                <div class="dropdown-menu vf-ops-pop vf-ops-pop--sm" role="dialog" aria-labelledby="me-pill-category">
+                    <form method="get" action="{{ path(route) }}">
+                        {{ ui.hidden(base|filter((v, k) => k != 'category')) }}
+                        <div class="vf-ops-pop__list">
+                            <label class="dropdown-item">
+                                <input class="form-check-input m-0" type="checkbox" name="category[]" value="none"{{ 'none' in categories ? ' checked' }}>
+                                Без категории
+                            </label>
+                            {% for item in allCategories %}
+                                <label class="dropdown-item">
+                                    <input class="form-check-input m-0" type="checkbox" name="category[]" value="{{ item.id }}"{{ item.id in categories ? ' checked' }}>
+                                    {{ item.name }}
+                                </label>
+                            {% endfor %}
+                        </div>
+                        <div class="vf-ops-pop__footer">
+                            {% if categories is not empty %}
+                                <a href="{{ path(route, base|filter((v, k) => k != 'category')) }}" class="btn btn-link">Сбросить</a>
+                            {% endif %}
+                            <button type="submit" class="btn btn-primary btn-sm">Применить</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        {% endif %}
+
+        {% if allTags is not empty %}
+            <div class="dropdown" data-economics-filter="tags">
+                {{ ui.pill(tagsLabel ?: 'Теги', tagIds is not empty, 'me-pill-tags', true) }}
+                <div class="dropdown-menu vf-ops-pop vf-ops-pop--sm" role="dialog" aria-labelledby="me-pill-tags">
+                    <form method="get" action="{{ path(route) }}">
+                        {{ ui.hidden(base|filter((v, k) => k not in tagKeys)) }}
+                        <div class="vf-ops-pop__list">
+                            {% for tag in allTags %}
+                                <label class="dropdown-item">
+                                    <input class="form-check-input m-0" type="checkbox" name="tags[]" value="{{ tag.id }}"{{ tag.id in tagIds ? ' checked' }}>
+                                    {{ tag.name }}
+                                </label>
+                            {% endfor %}
+                        </div>
+                        {% if tagsMode is not null %}
+                            <div class="vf-ops-pop__body me-pop-mode" role="radiogroup" aria-label="Совпадение тегов">
+                                <label class="form-check mb-0">
+                                    <input class="form-check-input" type="radio" name="tags_mode" value="any"{{ tagsMode != 'all' ? ' checked' }}>
+                                    <span class="form-check-label">Любой из выбранных</span>
+                                </label>
+                                <label class="form-check mb-0">
+                                    <input class="form-check-input" type="radio" name="tags_mode" value="all"{{ tagsMode == 'all' ? ' checked' }}>
+                                    <span class="form-check-label">Все выбранные сразу</span>
+                                </label>
+                            </div>
+                        {% endif %}
+                        <div class="vf-ops-pop__footer">
+                            {% if tagIds is not empty %}
+                                <a href="{{ path(route, base|filter((v, k) => k not in tagKeys)) }}" class="btn btn-link">Сбросить</a>
+                            {% endif %}
+                            <button type="submit" class="btn btn-primary btn-sm">Применить</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        {% endif %}
+
+        <div class="vf-card-bar__spacer"></div>
+
+        {# Разнесение применяется сразу (data-autosubmit); скрытое alloc=0 перед флажком — значение выключенного
+           переключателя. autocomplete="off": «Назад» не восстанавливает флажок в состоянии, которого у отчёта нет. #}
+        <form method="get" action="{{ path(route) }}" data-autosubmit autocomplete="off">
+            {{ ui.hidden(base|filter((v, k) => k != 'alloc')) }}
+            <input type="hidden" name="alloc" value="0">
+            <label class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" name="alloc" value="1"{{ allocated ? ' checked' }}>
+                <span class="form-check-label">Разнести затраты без товара</span>
+            </label>
+            <noscript><button type="submit" class="btn btn-sm">Применить</button></noscript>
+        </form>
+    </div>
+</div>
+
+{% set chips = [] %}
+{% if search != '' %}{% set chips = chips|merge([{label: 'Поиск: ' ~ searchName, drop: ['q']}]) %}{% endif %}
+{% if channel %}{% set chips = chips|merge([{label: 'Канал: ' ~ channelName, drop: ['channel']}]) %}{% endif %}
+{% if connection %}{% set chips = chips|merge([{label: 'Кабинет: ' ~ connectionName, drop: ['connection']}]) %}{% endif %}
+{% if categoryLabel %}{% set chips = chips|merge([{label: categoryLabel, drop: ['category']}]) %}{% endif %}
+{% if tagsLabel %}{% set chips = chips|merge([{label: tagsLabel, drop: tagKeys}]) %}{% endif %}
+{% if chips is not empty %}
+    {# «Сбросить всё» снимает ровно показанное чипсами: параметры другой вкладки (категории на «Динамике») остаются. #}
+    {% set applied = [] %}
+    {% for chip in chips %}{% set applied = applied|merge(chip.drop) %}{% endfor %}
+    <div class="vf-applied d-print-none" data-economics-applied>
+        <span class="vf-caps-label">Применено</span>
+        {% for chip in chips %}
+            <span class="vf-chip">{{ chip.label }}<a href="{{ path(route, base|filter((v, k) => k not in chip.drop)) }}" aria-label="Снять фильтр «{{ chip.label }}»"><i class="ti ti-x" aria-hidden="true"></i></a></span>
+        {% endfor %}
+        <a href="{{ path(route, base|filter((v, k) => k not in applied)) }}" class="small fw-medium">Сбросить всё</a>
+    </div>
+{% endif %}
