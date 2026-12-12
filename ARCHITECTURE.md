@@ -1452,7 +1452,7 @@ CSRF для repair привязан к active company: `ozon_pl_mapping_repair_<
 | `lastSyncAt` | `?DateTimeImmutable` | — |
 | `lastSuccessfulSyncAt` | `?DateTimeImmutable` | — |
 | `lastSyncError` | `?string` | Текст последней ошибки синхронизации; перезаписывается любой следующей ошибкой |
-| `authStatus` | `MarketplaceConnectionAuthStatus` | `OK` / `FAILED`. Ставит конвейер загрузки, а не Владелец: маркетплейс отзывает ключ молча. `FAILED` означает «ключ не принимается» и останавливает выборку крона: `ActiveSellerConnectionsQuery::executeSyncable()`, для финотчёта WB — `ActiveWbConnectionsQuery::executeSyncable()` (планировщик, `wb-financial-reports:orchestrate`, ночной sync); `execute()` отдаёт и `FAILED` — для диагностики |
+| `authStatus` | `MarketplaceConnectionAuthStatus` | `OK` / `FAILED`. Ставит конвейер загрузки, а не Владелец: маркетплейс отзывает ключ молча. `FAILED` означает «ключ не принимается» и останавливает выборку крона: `ActiveSellerConnectionsQuery::executeSyncable()`, для финотчёта WB — `ActiveWbConnectionsQuery::executeSyncable()` (планировщик, `wb-financial-reports:orchestrate`, ночной sync), для Ozon — `ActiveOzonConnectionsQuery::executeSyncable()` (ночные `ozon-financial-reports:sync` и `ozon-listing-catalog:sync`; ручной запуск по компании берёт подключение как есть); `execute()` отдаёт и `FAILED` — для диагностики |
 | `authFailedAt` | `?DateTimeImmutable` | Момент ПЕРВОГО отказа в текущей серии — дата, с которой данные перестали грузиться |
 | `authFailureCount` | `int` | Отказов аутентификации подряд; успех обнуляет. Порог перехода в `FAILED` — `RecordConnectionAuthResultAction::AUTH_FAILURE_THRESHOLD` (3) |
 | `settings` | `?array` | JSON с дополнительными настройками (напр. `project_direction_id`) |
@@ -6382,6 +6382,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.296 | 2026-12-12 | Marketplace: ночные `ozon-financial-reports:sync` и `ozon-listing-catalog:sync` не ставят задачи подключениям Ozon с `authStatus = FAILED` (`ActiveOzonConnectionsQuery::executeSyncable()`) — отказ ключа больше не копится в failed-очереди по 3 сообщения за ночь |
 | 2.295 | 2026-12-12 | MarketplaceOzon: гейт сверки отчёта по заказам с оплатой за заказ не проверяет дни моложе D−2 — начисление приходит на D+2, вчерашний день давал ложный `error` каждое утро |
 | 2.294 | 2026-12-11 | Cash: проверка статей ДДС — колонка «Решение»: подсказки в один клик, отмена решения `UndoCashCategoryReviewVerdictAction`, без перезагрузки, фильтр «Нерешённые / Все»; смена статьи вынесена в `CashTransactionCategoryChanger` |
 | 2.293 | 2026-12-11 | Cash: ИИ-перепроверка статей месяца — `CashCategoryAiCheck` (`Version20261211130000`), `RequestCashCategoryAiCheckMessage`, `CashCategoryAiCheckGate`, `CashCategoryAiCheckResultConsumer` (`docs/tasks/cash-category-monthly-review`, Stage 3) |

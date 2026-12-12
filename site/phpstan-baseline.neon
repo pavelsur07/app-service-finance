@@ -4729,12 +4729,6 @@ parameters:
 			path: src/Marketplace/Wildberries/Infrastructure/Normalizer/WbSalesReportRowNormalizer.php
 
 		-
-			message: '#^Method App\\Marketplace\\Ozon\\Infrastructure\\Query\\ActiveOzonConnectionsQuery\:\:execute\(\) should return array\<int, array\{id\: string, company_id\: string, client_id\: string\|null, finance_lock_before\: string\|null\}\> but returns list\<array\<string, mixed\>\>\.$#'
-			identifier: return.type
-			count: 1
-			path: src/Marketplace/Ozon/Infrastructure/Query/ActiveOzonConnectionsQuery.php
-
-		-
 			message: '#^Method App\\Marketplace\\Ozon\\Infrastructure\\Query\\ActiveOzonPerformanceConnectionsQuery\:\:execute\(\) should return list\<array\{id\: string, company_id\: string, client_id\: string\|null\}\> but returns list\<array\<string, mixed\>\>\.$#'
 			identifier: return.type
 			count: 1

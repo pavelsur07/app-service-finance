@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Marketplace\Ozon\Command;
 
-use App\Marketplace\Facade\MarketplaceFacade;
 use App\Marketplace\Message\SyncOzonListingCatalogMessage;
+use App\Marketplace\Ozon\Infrastructure\Query\ActiveOzonConnectionsQuery;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -33,7 +33,7 @@ final class OzonListingCatalogSyncCommand extends Command
     use LockableTrait;
 
     public function __construct(
-        private readonly MarketplaceFacade $marketplaceFacade,
+        private readonly ActiveOzonConnectionsQuery $connectionsQuery,
         private readonly MessageBusInterface $messageBus,
         private readonly LoggerInterface $logger,
     ) {
@@ -66,14 +66,18 @@ final class OzonListingCatalogSyncCommand extends Command
             $companyId = $input->getOption('company');
             $companyId = is_string($companyId) && '' !== trim($companyId) ? trim($companyId) : null;
 
-            $connections = $this->marketplaceFacade->getActiveOzonSellerConnections($companyId);
+            // Ночной прогон обходит подключения с отклонённым ключом: каждая задача по
+            // ним падала бы в failed-очередь. Ручной запуск по компании — как есть.
+            $connections = null === $companyId
+                ? $this->connectionsQuery->executeSyncable()
+                : $this->connectionsQuery->execute($companyId);
 
             $queuedCount = 0;
             $errorsCount = 0;
 
             foreach ($connections as $row) {
-                $rowCompanyId = trim($row['companyId']);
-                $connectionId = trim($row['connectionId']);
+                $rowCompanyId = trim($row['company_id']);
+                $connectionId = trim($row['id']);
 
                 if ('' === $rowCompanyId || '' === $connectionId) {
                     ++$errorsCount;
