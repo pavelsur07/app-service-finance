@@ -47,7 +47,7 @@ describe('amountLabel — копейки только если они есть',
 describe('appliedChips — «Применено», как в Twig', () => {
     const refs = {
         accounts: [{ id: 'a1', name: 'Сбер' }],
-        categories: [{ id: 'c1', name: 'Аренда', level: 1 }],
+        categories: [{ id: 'c1', name: 'Аренда', level: 1, parentId: null }],
         counterpartyName: (id: string) => (id === 'k1' ? 'ООО Ромашка' : null),
     };
 

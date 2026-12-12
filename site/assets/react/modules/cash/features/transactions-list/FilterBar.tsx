@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { FilterPill } from '@/react/shared/filters/FilterPill';
+import { CategoryTreePicker } from '@/react/shared/filters/CategoryTreePicker';
 import { ListPicker } from '@/react/shared/filters/ListPicker';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { navClick } from '@/react/shared/lib/navClick';
 import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
+import { treeFromFlat } from '@/dds_tree_rows.js';
 import { amountLabel, clip, moreCount, withFilter } from './filters';
 import type { CategoryRef, Filters, NamedRef } from './filters';
 import { searchCounterparties } from './transactions.api';
@@ -38,7 +40,7 @@ export function FilterBar(props: FilterBarProps): JSX.Element {
     const amount = amountLabel(filters.amountMin, filters.amountMax);
     const more = moreCount(filters);
     const accountItems = useMemo(() => props.accounts.map((a) => ({ id: a.id, label: a.name })), [props.accounts]);
-    const categoryItems = useMemo(() => props.categories.map((c) => ({ id: c.id, label: c.name, level: c.level })), [props.categories]);
+    const categoryTree = useMemo(() => treeFromFlat(props.categories), [props.categories]);
     const currencyItems = useMemo(() => props.currencies.map((c) => ({ id: c, label: c })), [props.currencies]);
 
     return (
@@ -86,12 +88,13 @@ export function FilterBar(props: FilterBarProps): JSX.Element {
 
                 <FilterPill label={category ? `Статья: ${clip(category.name)}` : 'Статья ДДС'} active={category !== undefined} dialogLabel="Фильтр по статье ДДС">
                     {(close) => (
-                        <ListPicker
-                            items={categoryItems}
+                        <CategoryTreePicker
+                            tree={categoryTree}
                             selectedId={filters.categoryId ?? ''}
                             allLabel="Все статьи"
-                            onSelect={(item) => { close(); set({ categoryId: item?.id ?? '', includeChildren: '' }); }}
-                            search={{ placeholder: 'Название статьи', ariaLabel: 'Найти статью по названию', emptyText: 'Ничего не нашли. Проверьте название.' }}
+                            placeholder="Название статьи"
+                            // Группа — со вложенными статьями (includeChildren), как в отчёте ДДС.
+                            onSelect={(picked) => { close(); set({ categoryId: picked?.id ?? '', includeChildren: picked?.group ? '1' : '' }); }}
                         />
                     )}
                 </FilterPill>
