@@ -203,7 +203,7 @@
             <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Закрыть"></button>
         </div>
         <div class="offcanvas-body">
-            <form method="get" class="d-flex flex-column gap-4">
+            <form method="get" class="d-flex flex-column gap-4" autocomplete="off">
                 {% if filters.q != '' %}
                     <input type="hidden" name="q" value="{{ filters.q }}">
                 {% endif %}
@@ -225,13 +225,21 @@
                         </select>
                     </div>
                     <div class="col-12">
-                        <label class="form-label" for="filter-category">Категория ДДС</label>
-                        <select id="filter-category" name="category" class="form-select">
-                            <option value="">Все категории</option>
-                            {% for category in categoryOptions %}
-                                <option value="{{ category.id }}" {{ filters.category == category.id ? 'selected' : '' }}>{{ category.label }}</option>
-                            {% endfor %}
-                        </select>
+                        <label class="form-label" for="filter-category">Статья ДДС</label>
+                        {% set categorySelect %}
+                            <select id="filter-category" name="category" class="form-select dds-picker__native">
+                                <option value="">Все статьи</option>
+                                {% for category in categories %}
+                                    <option value="{{ category.id }}" {{ filters.category == category.id ? 'selected' : '' }}>{{ category.name }}</option>
+                                {% endfor %}
+                            </select>
+                        {% endset %}
+                        {# Дерево с поиском, как в формах; группа — «включая вложенные» (docs/design-system/components/dds-tree-picker). #}
+                        {% include 'partials/_dds_tree_picker.html.twig' with {
+                            select: categorySelect, tree: categoryTree, pick: 'any', all_label: 'Все статьи',
+                            placeholder: 'Все статьи', empty_note: '', flow_labels: {in: '', out: ''},
+                            children_name: 'includeChildren', children_value: filters.includeChildren,
+                        } only %}
                     </div>
                     <div class="col-12">
                         <label class="form-label" for="filter-action">Действие</label>

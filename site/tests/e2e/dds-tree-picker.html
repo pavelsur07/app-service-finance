@@ -26,6 +26,13 @@
      data-tree='[{"id":"a","name":"Расходы","children":[{"id":"b","name":"Офис","children":[{"id":"c","name":"Аренда","flow":"both"}]},{"id":"d","name":"Связь","flow":"both"}]}]'>
   <select id="par" name="cat[parent]" class="dds-picker__native"><option value="">Корневая статья</option><option value="a">a</option><option value="b">b</option><option value="c">c</option><option value="d">d</option></select>
 </div>
+<label id="flt-label" for="flt">Фильтр</label>
+<div class="dds-picker dds-picker--pill" data-dds-picker id="pf" data-pick="any" data-variant="pill" data-all-label="Все статьи"
+     data-value-prefix="Статья: " data-placeholder="Статья ДДС" data-empty-note="" data-flow-labels='{"in":"","out":""}'
+     data-tree='[{"id":"a","name":"Расходы","children":[{"id":"b","name":"Офис","children":[{"id":"c","name":"Аренда","flow":"both"}]},{"id":"d","name":"Связь","flow":"both"}]}]'>
+  <select id="flt" name="category" class="dds-picker__native"><option value="">Все статьи</option><option value="a">a</option><option value="b">b</option><option value="c">c</option><option value="d">d</option></select>
+  <input type="hidden" name="includeChildren" value="1" data-dds-children disabled>
+</div>
 <script type="module">
   import { initDdsTreePickers } from '/assets/dds_tree_picker.js';
   window.__changes = 0;

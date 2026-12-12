@@ -8,6 +8,7 @@ use App\Company\Facade\CompanyFacade;
 use App\Company\Facade\CounterpartyFacade;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
 use App\Finance\Application\Service\DocumentPlContribution;
+use App\Finance\Application\Service\PLCategoryTreeBuilder;
 use App\Finance\DTO\DocumentListDTO;
 use App\Finance\Entity\DocumentOperation;
 use App\Finance\Infrastructure\Http\DocumentListState;
@@ -36,6 +37,7 @@ final class DocumentOperationIndexController extends AbstractController
         private readonly FinancialResponsibilityCenterFacade $responsibilityCenterFacade,
         private readonly PLCategoryRepository $categoryRepository,
         private readonly DocumentListState $listState,
+        private readonly PLCategoryTreeBuilder $treeBuilder,
         private readonly CounterpartyFacade $counterpartyFacade,
     ) {
     }
@@ -86,7 +88,8 @@ final class DocumentOperationIndexController extends AbstractController
             ),
             'projectDirections' => $this->companyFacade->listProjectDirectionEntities($companyId, true),
             'responsibilityCenters' => $this->responsibilityCenterFacade->getActiveChoices($companyId),
-            'categories' => $this->categoryRepository->findTreeByCompany($company),
+            'categories' => $categories = $this->categoryRepository->findTreeByCompany($company),
+            'categoryTree' => $this->treeBuilder->build($categories),
             'counterparties' => $this->counterpartyFacade->getSelectable($companyId, $filters->counterpartyId),
         ]);
     }

@@ -49,13 +49,15 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
     }
 
     /**
+     * @param list<CashflowCategory> $categories фильтр по статье (со вложенными); пустой — без фильтра
+     *
      * @return Pagerfanta<CashTransactionAutoRule>
      */
     public function paginateByCompany(
         Company $company,
         ?CashTransactionAutoRuleAction $action,
         ?CashTransactionAutoRuleOperationType $operationType,
-        ?CashflowCategory $category,
+        array $categories,
         ?string $search,
         ?bool $isActive,
         int $page,
@@ -65,7 +67,7 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
             $company,
             $action,
             $operationType,
-            $category,
+            $categories,
             $search,
             $isActive,
         )));
@@ -78,11 +80,12 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
         return $pager;
     }
 
+    /** @param list<CashflowCategory> $categories */
     private function createFilteredQueryBuilder(
         Company $company,
         ?CashTransactionAutoRuleAction $action = null,
         ?CashTransactionAutoRuleOperationType $operationType = null,
-        ?CashflowCategory $category = null,
+        array $categories = [],
         ?string $search = null,
         ?bool $isActive = null,
     ): QueryBuilder {
@@ -105,8 +108,8 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
                 ->setParameter('operationType', $operationType);
         }
 
-        if ($category) {
-            $qb->andWhere('r.cashflowCategory = :category')->setParameter('category', $category);
+        if ([] !== $categories) {
+            $qb->andWhere('r.cashflowCategory IN (:categories)')->setParameter('categories', $categories);
         }
 
         if (null !== $isActive) {

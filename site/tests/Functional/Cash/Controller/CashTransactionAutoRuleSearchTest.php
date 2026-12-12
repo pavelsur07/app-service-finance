@@ -157,6 +157,36 @@ final class CashTransactionAutoRuleSearchTest extends WebTestCaseBase
         );
     }
 
+    public function testCategoryFilterIsTreePickerAndGroupIncludesChildrenOnRequest(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->fixtures();
+        $marketing = $this->em()->getRepository(CashflowCategory::class)->findOneBy(['company' => $company]);
+        self::assertInstanceOf(CashflowCategory::class, $marketing);
+        $group = CashflowCategoryBuilder::aCashflowCategory()->withId('44444444-4444-4444-4444-444444444405')->withCompany($company)->withName('Расходы')->build();
+        $this->em()->persist($group);
+        $marketing->setParent($group);
+        $this->em()->flush();
+        $groupId = '44444444-4444-4444-4444-444444444405';
+
+        // Старая ссылка без флажка — точное совпадение: на саму группу правил нет.
+        self::assertSame([], $this->names($this->open($client, $user, $company, '?category='.$groupId)));
+
+        $crawler = $this->open($client, $user, $company, '?category='.$groupId.'&includeChildren=1');
+        self::assertSame([self::ADS_RULE, self::RENT_RULE], $this->names($crawler));
+
+        $picker = $crawler->filter('#auto-rule-filters-offcanvas [data-dds-picker]');
+        self::assertCount(1, $picker);
+        self::assertSame('any', $picker->attr('data-pick'));
+        self::assertSame('Все статьи', $picker->attr('data-all-label'));
+        self::assertSame($groupId, $picker->filter('select[name="category"] option[selected]')->attr('value'));
+        $children = $picker->filter('input[name="includeChildren"]');
+        self::assertSame('1', $children->attr('value'));
+        self::assertNull($children->attr('disabled'));
+        $tree = json_decode((string) $picker->attr('data-tree'), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame([['id' => $groupId, 'name' => 'Расходы', 'children' => [['id' => (string) $marketing->getId(), 'name' => 'Маркетинг', 'flow' => 'both']]]], $tree);
+    }
+
     public function testListIsPaginatedByFiftyRules(): void
     {
         $client = static::createClient();

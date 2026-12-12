@@ -101,6 +101,26 @@ class PLCategoryRepository extends ServiceEntityRepository
     }
 
     /**
+     * Статья и все её потомки — только статьи компании (чужой id даёт пустой список).
+     *
+     * @return list<string>
+     */
+    public function findSubtreeIds(string $companyId, string $categoryId): array
+    {
+        /** @var list<string> $ids */
+        $ids = $this->getEntityManager()->getConnection()->fetchFirstColumn(
+            'WITH RECURSIVE subtree AS (
+                SELECT id FROM pl_categories WHERE id = :id AND company_id = :company
+                UNION
+                SELECT c.id FROM pl_categories c JOIN subtree s ON c.parent_id = s.id WHERE c.company_id = :company
+            ) SELECT id FROM subtree',
+            ['id' => $categoryId, 'company' => $companyId],
+        );
+
+        return $ids;
+    }
+
+    /**
      * @return string[]
      */
     public function findCodesByCompany(Company $company): array

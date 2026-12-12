@@ -65,7 +65,7 @@ final class CashTransactionIndexController extends AbstractController
                 $this->accountRepo->findBy(['company' => $company]),
             ),
             'categories' => array_map(
-                static fn ($category): array => ['id' => (string) $category->getId(), 'name' => $category->getName(), 'level' => $category->getLevel()],
+                static fn ($category): array => ['id' => (string) $category->getId(), 'name' => $category->getName(), 'level' => $category->getLevel(), 'parentId' => $category->getParent()?->getId()],
                 $this->categoryRepo->findTreeByCompany($company),
             ),
             'currencies' => FiatCurrency::values(),

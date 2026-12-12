@@ -429,3 +429,47 @@
     transition: none;
   }
 }
+
+/* ---------- Вид «пилюля» (фильтр списка: data-variant="pill") — как .vf-ops-pill ---------- */
+.dds-picker--pill {
+  display: inline-block;
+}
+
+.dds-picker--pill .dds-field {
+  height: 32px;
+  max-width: 280px;
+  border-color: var(--vf-border-control);
+  border-radius: 16px;
+}
+
+.dds-picker--pill .dds-field__main {
+  gap: 6px;
+  padding: 0 12px;
+  border-radius: 16px;
+  font-size: var(--vf-size-sm);
+  font-weight: var(--vf-weight-medium);
+}
+
+.dds-picker--pill .dds-field__value,
+.dds-picker--pill .dds-field__value.is-empty {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
+  font-weight: var(--vf-weight-medium);
+  color: inherit;
+}
+
+.dds-picker--pill .dds-field.is-active {
+  border-color: var(--vf-primary);
+  background: var(--vf-primary-lt);
+}
+
+.dds-picker--pill .dds-field.is-active .dds-field__main {
+  color: var(--vf-primary);
+  font-weight: var(--vf-weight-semibold);
+}
+
+/* «Все статьи» — первая строка фильтра: отделена от дерева. */
+.dds-tree__all {
+  border-bottom: 1px solid var(--dds-border);
+}

@@ -6,7 +6,7 @@ namespace App\Cash\Controller\Transaction;
 
 use App\Cash\Application\DTO\CashAutoRuleQualityCounts;
 use App\Cash\Application\DTO\CashAutoRuleQualityPeriod;
-use App\Cash\Entity\Transaction\CashflowCategory;
+use App\Cash\Application\Service\Category\CashflowCategoryTreeBuilder;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashAutoRuleQualityMetric;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
@@ -38,6 +38,7 @@ final class CashAutoRuleIndexController extends AbstractController
         private readonly CashTransactionAutoRuleRepository $repo,
         private readonly \App\Cash\Http\CashAutoRulePage $page,
         private readonly FinancialResponsibilityCenterFacade $responsibilityCenterFacade,
+        private readonly CashflowCategoryTreeBuilder $treeBuilder,
     ) {
     }
 
@@ -61,6 +62,17 @@ final class CashAutoRuleIndexController extends AbstractController
                 }
             }
         }
+        // «Включая вложенные» (выбрана группа в дереве фильтра): статья и все её потомки.
+        $filterCategories = null === $categoryFilter ? [] : [$categoryFilter];
+        if ([] !== $filterCategories && '1' === $request->query->get('includeChildren')) {
+            for ($i = 0; $i < \count($filterCategories); ++$i) {
+                foreach ($categories as $category) {
+                    if ($category->getParent() === $filterCategories[$i] && !\in_array($category, $filterCategories, true)) {
+                        $filterCategories[] = $category;
+                    }
+                }
+            }
+        }
         // По умолчанию показываются только активные правила: отключённые — архив,
         // в рабочем списке они только шумят.
         $statusValue = (string) $request->query->get('status', self::STATUS_ACTIVE);
@@ -73,7 +85,7 @@ final class CashAutoRuleIndexController extends AbstractController
             default => null,
         };
         $searchValue = trim((string) $request->query->get('q', ''));
-        $pager = $this->repo->paginateByCompany($company, $actionFilter, $operationTypeFilter, $categoryFilter, '' === $searchValue ? null : $searchValue, $isActiveFilter, max(1, (int) $request->query->get('page', 1)), self::LIST_PER_PAGE);
+        $pager = $this->repo->paginateByCompany($company, $actionFilter, $operationTypeFilter, $filterCategories, '' === $searchValue ? null : $searchValue, $isActiveFilter, max(1, (int) $request->query->get('page', 1)), self::LIST_PER_PAGE);
         $items = iterator_to_array($pager->getCurrentPageResults());
         $period = CashAutoRuleQualityPeriod::fromStrings($request->query->getString('from'), $request->query->getString('to'));
         $ruleIds = array_map(static fn (CashTransactionAutoRule $rule): string => (string) $rule->getId(), $items);
@@ -92,7 +104,6 @@ final class CashAutoRuleIndexController extends AbstractController
             CashTransactionAutoRuleOperationType::INFLOW => 'Приток',
             CashTransactionAutoRuleOperationType::ANY => 'Любое',
         }], [CashTransactionAutoRuleOperationType::OUTFLOW, CashTransactionAutoRuleOperationType::INFLOW, CashTransactionAutoRuleOperationType::ANY]);
-        $categoryOptions = array_map(static fn (CashflowCategory $category) => ['id' => $category->getId(), 'label' => trim(str_repeat('—', $category->getLevel() - 1).' '.$category->getName())], $categories);
 
         return $this->render('cash_transaction_auto_rule/index.html.twig', [
             'items' => $items,
@@ -105,7 +116,7 @@ final class CashAutoRuleIndexController extends AbstractController
             'categories' => $categories,
             'actionOptions' => $actionOptions,
             'operationOptions' => $operationOptions,
-            'categoryOptions' => $categoryOptions,
+            'categoryTree' => $this->treeBuilder->build($categories),
             'statusOptions' => [
                 ['value' => self::STATUS_ACTIVE, 'label' => 'Активные'],
                 ['value' => self::STATUS_DISABLED, 'label' => 'Отключённые'],
@@ -113,7 +124,7 @@ final class CashAutoRuleIndexController extends AbstractController
             ],
             'responsibilityCenterLabels' => array_flip($this->page->getResponsibilityCenterChoices($this->responsibilityCenterFacade, $companyId)),
             'filters' => [
-                'category' => $categoryValue, 'action' => $actionValue, 'operationType' => $operationTypeValue,
+                'category' => $categoryValue, 'includeChildren' => $request->query->get('includeChildren'), 'action' => $actionValue, 'operationType' => $operationTypeValue,
                 'status' => $statusValue, 'q' => $searchValue, 'from' => $period->from->format('Y-m-d'), 'to' => $period->to->format('Y-m-d'),
             ],
         ]);

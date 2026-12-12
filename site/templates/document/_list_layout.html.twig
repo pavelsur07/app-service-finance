@@ -31,6 +31,7 @@
     number: filters.number,
     counterpartyId: filters.counterpartyId,
     category: filters.categoryId,
+    includeChildren: filters.categoryId and filters.includeChildren ? '1' : null,
     amountFrom: filters.amountFrom,
     amountTo: filters.amountTo,
     limit: limit != 20 ? limit : null,
@@ -47,7 +48,6 @@
 {% set projectName = project ? project.name : '' %}
 {% set centerName = center ? center.name : '' %}
 {% set category = filters.categoryId ? categories|filter(c => c.id == filters.categoryId)|first : null %}
-{% set categoryName = category ? category.name : '' %}
 {% set amountLabel = filters.amountFrom is not null and filters.amountTo is not null ? filters.amountFrom|vf_money ~ ' — ' ~ filters.amountTo|vf_money : (filters.amountFrom is not null ? 'от ' ~ filters.amountFrom|vf_money : (filters.amountTo is not null ? 'до ' ~ filters.amountTo|vf_money : '')) %}
 {% set moreCount = (filters.status ? 1 : 0) + (filters.number ? 1 : 0) %}
 {# Выбранный контрагент — из списка контроллера: туда он попадает и архивным. #}
@@ -201,20 +201,28 @@
                 </div>
             </div>
 
-            {# Статья — точное совпадение: операции заводятся и на родительские статьи (в форме они выбираются). #}
-            <div class="dropdown">
-                {{ ui.pill(category ? 'Статья: ' ~ (categoryName|length > clipLen ? categoryName|slice(0, clipLen - 1)|trim ~ '…' : categoryName) : 'Статья ОПиУ', filters.categoryId, 'doc-pill-category') }}
-                <div class="dropdown-menu vf-ops-pop vf-ops-pop--sm" aria-labelledby="doc-pill-category">
-                    <div class="vf-ops-pop__list">
-                        <a class="dropdown-item" href="{{ path(route, baseQuery|filter((v, k) => k not in ['category'])) }}"{% if not filters.categoryId %} aria-current="true"{% endif %}>Все статьи</a>
+            {# Статья — дерево с поиском, как в формах (docs/design-system/components/dds-tree-picker), вид «пилюля».
+               Группа — «включая вложенные» (includeChildren=1); старая ссылка без флажка — точное совпадение:
+               операции заводятся и на родительские статьи. Выбор отправляет форму (data-autosubmit). #}
+            {# autocomplete="off": «Назад» не восстанавливает select без скрытого includeChildren. #}
+            <form method="get" action="{{ path(route) }}" data-autosubmit autocomplete="off">
+                <label class="visually-hidden" for="doc-filter-category">Статья ОПиУ</label>
+                {{ ui.hidden(baseQuery|filter((v, k) => k not in ['category', 'includeChildren'])) }}
+                {% set categorySelect %}
+                    <select id="doc-filter-category" name="category" class="form-select dds-picker__native">
+                        <option value="">Все статьи</option>
                         {% for c in categories %}
-                            <a class="dropdown-item vf-ops-lvl-{{ min(c.level, 5) }}" href="{{ path(route, baseQuery|filter((v, k) => k not in ['category'])|merge({category: c.id})) }}"{% if filters.categoryId == c.id %} aria-current="true"{% endif %}>{{ c.name }}</a>
-                        {% else %}
-                            <div class="vf-ops-pop__empty">Статей нет</div>
+                            <option value="{{ c.id }}"{% if filters.categoryId == c.id %} selected{% endif %}>{{ c.name }}</option>
                         {% endfor %}
-                    </div>
-                </div>
-            </div>
+                    </select>
+                {% endset %}
+                {% include 'partials/_dds_tree_picker.html.twig' with {
+                    select: categorySelect, tree: categoryTree, pick: 'any', variant: 'pill', value_prefix: 'Статья: ',
+                    all_label: 'Все статьи', placeholder: 'Статья ОПиУ', empty_note: '', flow_labels: {in: '', out: ''},
+                    children_name: 'includeChildren', children_value: filters.includeChildren ? '1' : '',
+                } only %}
+                <noscript><button type="submit" class="btn btn-sm">Применить</button></noscript>
+            </form>
 
             {# Контрагент — как в «Операциях ДДС» (остров cash-transactions, FilterBar.tsx): окно выбора из справочника,
                до ввода — применённый (даже архивный) и первые 20 неархивных по алфавиту, дальше поиск.
@@ -295,7 +303,7 @@
         filters.type ? {label: 'Тип: ' ~ filters.type.shortLabel(), keys: ['type']} : null,
         filters.projectDirectionId ? {label: 'Проект: ' ~ (project ? project.name : 'не найден'), keys: ['projectDirection']} : null,
         filters.responsibilityCenterId ? {label: 'ЦФО: ' ~ (center ? center.name : (responsibilityCenterNames[filters.responsibilityCenterId] ?? 'не найден')), keys: ['responsibilityCenter']} : null,
-        filters.categoryId ? {label: 'Статья: ' ~ (category ? category.name : 'не найдена'), keys: ['category']} : null,
+        filters.categoryId ? {label: 'Статья: ' ~ (category ? category.name : 'не найдена') ~ (filters.includeChildren ? ' и вложенные' : ''), keys: ['category', 'includeChildren']} : null,
         filters.counterpartyId ? {label: 'Контрагент: ' ~ (filterCounterparty ? (filterCounterparty.displayName ?? filterCounterparty.name) : 'не найден'), keys: ['counterpartyId']} : null,
         amountLabel ? {label: 'Сумма: ' ~ amountLabel, keys: ['amountFrom', 'amountTo']} : null,
         filters.status ? {label: 'Статус: ' ~ filters.status.label(), keys: ['status']} : null,

@@ -15,6 +15,7 @@ use App\Finance\Application\CreateManualDocumentAction;
 use App\Finance\Application\RestoreDocumentAction;
 use App\Finance\Application\Service\DocumentPlContribution;
 use App\Finance\Application\Service\FinanceDocumentResponsibilityCenterNormalizer;
+use App\Finance\Application\Service\PLCategoryTreeBuilder;
 use App\Finance\Application\Service\PlNatureResolver;
 use App\Finance\Application\SoftDeleteDocumentAction;
 use App\Finance\Application\UpdateManualDocumentAction;
@@ -61,6 +62,7 @@ class DocumentController extends AbstractController
         PLCategoryRepository $categoryRepository,
         DocumentListState $listState,
         CounterpartyFacade $counterpartyFacade,
+        PLCategoryTreeBuilder $treeBuilder,
     ): Response {
         $company = $companyService->getActiveCompany();
         $companyId = (string) $company->getId();
@@ -101,7 +103,8 @@ class DocumentController extends AbstractController
             ),
             'projectDirections' => $companyFacade->listProjectDirectionEntities($companyId, true),
             'responsibilityCenters' => $responsibilityCenterFacade->getActiveChoices($companyId),
-            'categories' => $categoryRepository->findTreeByCompany($company),
+            'categories' => $categories = $categoryRepository->findTreeByCompany($company),
+            'categoryTree' => $treeBuilder->build($categories),
             // Пилюля «Контрагент»: неархивные плюс выбранный в фильтре (даже архивный) — как в ДДС.
             'counterparties' => $counterpartyFacade->getSelectable($companyId, $filters->counterpartyId),
         ]);
