@@ -205,6 +205,14 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         self::assertCount(0, $plain->filter('[data-economics-filters] .vf-ops-pill.active'));
         self::assertCount(0, $plain->filter('[data-economics-applied]'));
         self::assertCount(1, $plain->filter('[data-economics-filters] input[role="switch"][name="alloc"][checked]'));
+        // Ряды: пресеты периода и сегмент вида — в первом; диапазон дат и поиск — во втором; пилюли — в третьем.
+        $rows = $plain->filter('[data-economics-filters] > .vf-card-bar__row');
+        self::assertCount(3, $rows);
+        self::assertCount(1, $rows->eq(0)->filter('.vf-seg[aria-label="Период"] + .vf-seg[aria-label="Группировка"]'));
+        self::assertCount(0, $rows->eq(0)->filter('.vf-ops-range, form[role="search"]'));
+        self::assertCount(1, $rows->eq(1)->filter('.dropdown > .vf-ops-range'));
+        self::assertCount(1, $rows->eq(1)->filter('.dropdown + form[role="search"]'));
+        self::assertCount(4, $rows->eq(2)->filter('[data-economics-filter]'));
 
         // Поиск «0» — тоже фильтр.
         $zero = $client->request('GET', self::URL, self::PERIOD + ['q' => '0']);

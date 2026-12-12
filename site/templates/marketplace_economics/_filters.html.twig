@@ -1,6 +1,7 @@
 {#
   Строка фильтров «Экономики маркетплейсов» (вкладки «По SKU» и «Динамика») по образцу «Операций ДДС»
-  и «Документов ОПиУ»: поиск, период, сегмент вида, пилюли, переключатель разнесения, чипсы «Применено».
+  и «Документов ОПиУ»: пресеты периода и сегмент вида, диапазон дат и поиск, пилюли и переключатель
+  разнесения, чипсы «Применено».
   Каждый выбор — GET на route с прежними именами параметров; page и format при этом снимаются.
   Группировка, шаг и разнесение — вид отчёта, а не фильтр: в «Применено» не попадают.
   TODO(ds): окно пилюли с флажками (несколько значений) — листа DS нет, собрано из .vf-ops-pop__list.
@@ -54,16 +55,18 @@
 {% set rangeLabel %}{{ bar.day(from) }} — {{ bar.day(to) }}{% endset %}
 
 <div class="vf-card-bar d-print-none" data-economics-filters>
+    {# Ряды заданы явно, а не переносом. Первый — пресеты периода DS и сегмент вида: вместе с диапазоном дат
+       они на 1440 не помещаются (нужно ~1190px из 1119), поэтому окно «Дата с / по» — во втором ряду,
+       под пресетами, рядом с поиском. Сегмент вида — не в ряду пилюль: вместе с переключателем
+       разнесения там не помещается. #}
     <div class="vf-card-bar__row">
-        <form method="get" action="{{ path(route) }}" class="vf-search" role="search">
-            {{ ui.hidden(base|filter((v, k) => k != 'q')) }}
-            <button type="submit" class="vf-search__submit" aria-label="Найти"><i class="ti ti-search" aria-hidden="true"></i></button>
-            <input type="search" name="q" value="{{ search }}" class="form-control" placeholder="SKU, артикул, название" aria-label="Поиск по SKU, артикулу и названию">
-        </form>
+        {{ presetsHtml }}
 
+        {# ms-lg-auto вместо распорки: распорка добавляла второй зазор, и на 1280 шаг «Динамики» уезжал на новую
+           строку. Запас на 1280 — около 5px (954 из 959): с полосой прокрутки Windows сегмент переносится
+           на свою строку справа. #}
         {% if segment %}
-            <div class="vf-card-bar__spacer"></div>
-            <div class="vf-seg" role="group" aria-label="{{ segment.label }}">
+            <div class="vf-seg ms-lg-auto" role="group" aria-label="{{ segment.label }}">
                 {% for option in segment.options %}
                     <a href="{{ path(route, base|filter((v, k) => k != segment.name)|merge(option.value ? {(segment.name): option.value} : {})) }}"
                        {% if option.value == segment.value %}class="active" aria-current="true"{% endif %}>{{ option.label }}</a>
@@ -72,11 +75,7 @@
         {% endif %}
     </div>
 
-    {# Период — пресеты DS и одно окно «Дата с / по», как в «Операциях ДДС». Свой ряд: рядом с поиском
-       шесть пресетов и диапазон не помещаются уже на 1440 (диапазон уезжал отдельной строкой), а сегмент
-       вида и переключатель не помещаются рядом с пилюлями — ряды заданы явно, а не переносом. #}
     <div class="vf-card-bar__row">
-        {{ presetsHtml }}
         <div class="dropdown">
             <button type="button"
                     class="btn vf-ops-range{{ 'aria-current="true"' not in (presetsHtml ~ '') ? ' active' : '' }}"
@@ -109,6 +108,12 @@
                 </form>
             </div>
         </div>
+
+        <form method="get" action="{{ path(route) }}" class="vf-search" role="search">
+            {{ ui.hidden(base|filter((v, k) => k != 'q')) }}
+            <button type="submit" class="vf-search__submit" aria-label="Найти"><i class="ti ti-search" aria-hidden="true"></i></button>
+            <input type="search" name="q" value="{{ search }}" class="form-control" placeholder="SKU, артикул, название" aria-label="Поиск по SKU, артикулу и названию">
+        </form>
     </div>
 
     <div class="vf-card-bar__row">

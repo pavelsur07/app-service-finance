@@ -193,6 +193,10 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
         self::assertSelectorExists('.vf-seg[aria-label="Период"] a');
         self::assertSelectorTextContains('.vf-ops-range.active', '10.11.2026 — 18.11.2026');
         self::assertSelectorTextContains('.vf-seg[aria-label="Шаг"] a.active[aria-current="true"]', 'По месяцам');
+        // Пресеты периода и шаг — в одном ряду; диапазон дат и поиск — в следующем.
+        $rows = $crawler->filter('[data-economics-filters] > .vf-card-bar__row');
+        self::assertCount(1, $rows->eq(0)->filter('.vf-seg[aria-label="Период"] + .vf-seg[aria-label="Шаг"]'));
+        self::assertCount(1, $rows->eq(1)->filter('.dropdown + form[role="search"]'));
         parse_str((string) parse_url((string) $crawler->filter('.vf-seg[aria-label="Шаг"] a')->first()->attr('href'), \PHP_URL_QUERY), $byDay);
         self::assertEquals(['step' => 'day'] + array_diff_key($params, ['page' => true]), $byDay);
         self::assertSelectorTextContains('[data-economics-filter="connection"] .vf-ops-pill.active', 'Кабинет: cabinet-2');
