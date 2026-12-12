@@ -77,6 +77,25 @@ final class OzonFinancialReportsSyncCommandTest extends TestCase
         self::assertSame('c-1', $params['company_id']);
     }
 
+    /**
+     * Ночной прогон не ставит подключения, чей ключ Ozon уже отклонил: каждая
+     * такая задача падала в failed-очередь и копилась там по дню за ночь.
+     * Ручной прогон по компании — перезалив после замены ключа — не фильтруется.
+     */
+    public function testNightlyRunSkipsRejectedKeysButCompanyRunDoesNot(): void
+    {
+        $messages = [];
+        $params = [];
+        $sql = '';
+        $tester = new CommandTester($this->command([['company_id' => 'c-1', 'id' => 'conn-1']], $messages, $params, $sql));
+
+        $tester->execute(['--days-back' => '1']);
+        self::assertStringContainsString("auth_status <> 'failed'", $sql);
+
+        $tester->execute(['--days-back' => '1', '--company-id' => 'c-1']);
+        self::assertStringNotContainsString('auth_status', $sql);
+    }
+
     public function testUnknownCompanyIsFailureNotSilentSuccess(): void
     {
         $messages = [];
@@ -133,14 +152,15 @@ final class OzonFinancialReportsSyncCommandTest extends TestCase
      * @param list<object> $messages
      * @param array<string, mixed> $capturedParams
      */
-    private function command(array $connections, array &$messages, array &$capturedParams = []): OzonFinancialReportsSyncCommand
+    private function command(array $connections, array &$messages, array &$capturedParams = [], string &$capturedSql = ''): OzonFinancialReportsSyncCommand
     {
         // ActiveOzonConnectionsQuery объявлен final: собираем настоящий поверх
         // мока DBAL, как в соседних тестах, вместо подмены класса.
         $dbal = $this->createMock(Connection::class);
         $dbal->method('fetchAllAssociative')->willReturnCallback(
-            static function (string $sql, array $params = []) use ($connections, &$capturedParams): array {
+            static function (string $sql, array $params = []) use ($connections, &$capturedParams, &$capturedSql): array {
                 $capturedParams = $params;
+                $capturedSql = $sql;
 
                 return $connections;
             },

@@ -23,6 +23,27 @@ final class ActiveOzonConnectionsQuery
      */
     public function execute(?string $companyId = null): array
     {
+        return $this->fetch($companyId, false);
+    }
+
+    /**
+     * Подключения, по которым есть смысл ходить в Ozon API ночным прогоном: без
+     * `auth_status = failed`. Отклонённый ключ не оживёт от повтора, а каждая
+     * поставленная задача падала бы в failed-очередь. Подключение возвращается
+     * сюда, когда ключ обновлён (`registerAuthSuccess`).
+     *
+     * @return array<int, array{id: string, company_id: string, client_id: string|null, finance_lock_before: string|null}>
+     */
+    public function executeSyncable(?string $companyId = null): array
+    {
+        return $this->fetch($companyId, true);
+    }
+
+    /**
+     * @return array<int, array{id: string, company_id: string, client_id: string|null, finance_lock_before: string|null}>
+     */
+    private function fetch(?string $companyId, bool $syncableOnly): array
+    {
         $sql = 'SELECT mc.id, mc.company_id, mc.client_id, c.finance_lock_before
                 FROM marketplace_connections mc
                 INNER JOIN companies c ON c.id = mc.company_id
@@ -40,8 +61,15 @@ final class ActiveOzonConnectionsQuery
             $params['company_id'] = $companyId;
         }
 
+        if ($syncableOnly) {
+            $sql .= " AND mc.auth_status <> 'failed'";
+        }
+
         $sql .= ' ORDER BY mc.created_at ASC, mc.id ASC';
 
-        return $this->connection->fetchAllAssociative($sql, $params);
+        /** @var array<int, array{id: string, company_id: string, client_id: string|null, finance_lock_before: string|null}> $rows */
+        $rows = $this->connection->fetchAllAssociative($sql, $params);
+
+        return $rows;
     }
 }

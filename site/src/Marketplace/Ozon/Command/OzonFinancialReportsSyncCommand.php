@@ -100,7 +100,11 @@ final class OzonFinancialReportsSyncCommand extends Command
             }
         }
 
-        $connections = $this->connectionsQuery->execute($companyFilter);
+        // Ночной прогон обходит подключения с отклонённым ключом; ручной по компании —
+        // перезалив после замены ключа — берёт подключение как есть.
+        $connections = null === $companyFilter
+            ? $this->connectionsQuery->executeSyncable()
+            : $this->connectionsQuery->execute($companyFilter);
 
         if ([] === $connections) {
             // Запрошенный кабинет без активного подключения — это не «работы нет»,

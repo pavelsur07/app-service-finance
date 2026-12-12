@@ -8,9 +8,9 @@ use App\Company\Entity\Company;
 use App\Marketplace\Entity\MarketplaceConnection;
 use App\Marketplace\Enum\MarketplaceConnectionType;
 use App\Marketplace\Enum\MarketplaceType;
-use App\Marketplace\Facade\MarketplaceFacade;
 use App\Marketplace\Message\SyncOzonListingCatalogMessage;
 use App\Marketplace\Ozon\Command\OzonListingCatalogSyncCommand;
+use App\Marketplace\Ozon\Infrastructure\Query\ActiveOzonConnectionsQuery;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
@@ -78,6 +78,36 @@ final class OzonListingCatalogSyncCommandTest extends IntegrationTestCase
     }
 
     /**
+     * Ключ, который Ozon уже отклонил, не оживёт от повтора: ночной прогон ставил
+     * по задаче на подключение каждую ночь, и каждая уходила в failed-очередь.
+     */
+    public function testNightlyRunSkipsConnectionWithRejectedKey(): void
+    {
+        $company = $this->seedCompany(87);
+        $this->seedConnection($company, 87, MarketplaceType::OZON, MarketplaceConnectionType::SELLER, true);
+        $this->em->flush();
+        $this->rejectKey(87);
+
+        $tester = $this->makeTester();
+
+        self::assertSame(Command::SUCCESS, $tester->execute([]));
+        self::assertSame([], $this->dispatched());
+    }
+
+    /** Ручной запуск по компании — намерение оператора: его не отсеиваем. */
+    public function testCompanyOptionStillQueuesConnectionWithRejectedKey(): void
+    {
+        $company = $this->seedCompany(88);
+        $this->seedConnection($company, 88, MarketplaceType::OZON, MarketplaceConnectionType::SELLER, true);
+        $this->em->flush();
+        $this->rejectKey(88);
+
+        $this->makeTester()->execute(['--company' => (string) $company->getId()]);
+
+        self::assertCount(1, $this->dispatched());
+    }
+
+    /**
      * Ручной запуск «по запросу» для одной компании — вторая половина требования
      * Владельца «и то, и другое» наряду с кнопкой в UI.
      */
@@ -103,7 +133,7 @@ final class OzonListingCatalogSyncCommandTest extends IntegrationTestCase
      * исчезал бы бесследно — ровно тот класс тихой поломки, ради которого
      * задача и делается.
      *
-     * Фасад берётся настоящий, из контейнера: он final, а мок final-класса
+     * Query берётся настоящий, из контейнера: он final, а мок final-класса
      * добавил бы запись в phpstan-baseline, который разрешено только сокращать.
      */
     public function testDispatchFailureIsLoggedNotOnlyPrinted(): void
@@ -129,9 +159,9 @@ final class OzonListingCatalogSyncCommandTest extends IntegrationTestCase
                     && \RuntimeException::class === ($context['exception_class'] ?? null)),
             );
 
-        /** @var MarketplaceFacade $facade */
-        $facade = self::getContainer()->get(MarketplaceFacade::class);
-        $command = new OzonListingCatalogSyncCommand($facade, $failingBus, $logger);
+        /** @var ActiveOzonConnectionsQuery $query */
+        $query = self::getContainer()->get(ActiveOzonConnectionsQuery::class);
+        $command = new OzonListingCatalogSyncCommand($query, $failingBus, $logger);
 
         self::assertSame(Command::FAILURE, $command->run(new ArrayInput([]), new NullOutput()));
     }
@@ -153,6 +183,14 @@ final class OzonListingCatalogSyncCommandTest extends IntegrationTestCase
         }
 
         return $messages;
+    }
+
+    private function rejectKey(int $index): void
+    {
+        $this->em->getConnection()->executeStatement(
+            "UPDATE marketplace_connections SET auth_status = 'failed', auth_failure_count = 3 WHERE id = ?",
+            [$this->connectionId($index)],
+        );
     }
 
     private function connectionId(int $index): string
