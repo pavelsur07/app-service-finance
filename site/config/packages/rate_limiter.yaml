@@ -72,3 +72,7 @@ framework:
             policy: fixed_window
             limit: 120
             interval: '1 minute'
+        partner_email:
+            policy: fixed_window
+            limit: 5
+            interval: '10 minutes'

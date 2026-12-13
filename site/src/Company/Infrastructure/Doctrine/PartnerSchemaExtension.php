@@ -13,12 +13,24 @@ final readonly class PartnerSchemaExtension implements SchemaExtension
 {
     public function extend(Schema $schema): void
     {
+        $table = $schema->createTable('partner_challenge');
+        $table->addColumn('user_id', Types::GUID);
+        $table->addColumn('binding', Types::STRING, ['length' => 64]);
+        $table->addColumn('digest', Types::STRING, ['length' => 255]);
+        $table->addColumn('expires_at', Types::DATETIME_MUTABLE);
+        $table->addColumn('attempts', Types::INTEGER);
+        $table->addColumn('failures', Types::INTEGER);
+        $table->addColumn('window_start', Types::DATETIME_MUTABLE);
+        $table->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('user_id')->create());
+        $table->addForeignKeyConstraint('user', ['user_id'], ['id'], ['onDelete' => 'CASCADE']);
+
         $table = $schema->createTable('partner_invite');
         $table->addColumn('digest', Types::STRING, ['length' => 255]);
         $table->addColumn('partner_id', Types::GUID);
         $table->addColumn('email', Types::STRING, ['length' => 255]);
         $table->addColumn('kind', Types::STRING, ['length' => 255]);
         $table->addColumn('expires_at', Types::DATETIME_MUTABLE);
+        $table->addColumn('suggestion', Types::STRING, ['length' => 500, 'notnull' => false]);
         $table->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('digest')->create());
         $table->addIndex(['partner_id'], 'idx_partner_invite_partner_id');
         $table->addForeignKeyConstraint('owner_account', ['partner_id'], ['owner_id'], ['onDelete' => 'CASCADE']);
@@ -29,6 +41,7 @@ final readonly class PartnerSchemaExtension implements SchemaExtension
         $table->addColumn('partner_id', Types::GUID);
         $table->addColumn('suspended', Types::BOOLEAN);
         $table->addColumn('expires_at', Types::DATETIME_MUTABLE, ['notnull' => false]);
+        $table->addColumn('version', Types::INTEGER, ['default' => 1]);
         $table->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('client_id')->create());
         $table->addIndex(['partner_id'], 'idx_partner_contract_partner_id');
         $table->addForeignKeyConstraint('owner_account', ['client_id'], ['owner_id'], ['onDelete' => 'CASCADE']);

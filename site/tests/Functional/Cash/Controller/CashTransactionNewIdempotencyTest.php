@@ -20,6 +20,8 @@ use Ramsey\Uuid\Uuid;
  */
 final class CashTransactionNewIdempotencyTest extends WebTestCaseBase
 {
+    use \App\Tests\Functional\Company\PartnerBrowser;
+
     public function testSameFormSubmittedTwiceCreatesOneTransaction(): void
     {
         $this->submitTwice(false);
@@ -54,7 +56,7 @@ final class CashTransactionNewIdempotencyTest extends WebTestCaseBase
         $this->em()->flush();
 
         if ($delegated) {
-            $partner = UserBuilder::aUser()->withIndex(43)->build();
+            $partner = UserBuilder::aUser()->withIndex(43)->withId(Uuid::uuid7()->toString())->build();
             $own = CompanyBuilder::aCompany()->withIndex(43)->withOwner($partner)->build();
             $this->em()->persist($partner);
             $this->em()->persist($own);
@@ -67,46 +69,61 @@ final class CashTransactionNewIdempotencyTest extends WebTestCaseBase
             $scope = $db->fetchOne('SELECT id FROM partner_scope WHERE company_id=?', [$company->getId()]);
             $action->assign($actor, $scope, $actor, 'write');
             $client->loginUser($partner);
-            $client->request('GET', '/partners');
-            self::assertSelectorExists('a[href="/partners"]');
-            $client->submitForm('Открыть ДДС');
-            $crawler = $client->followRedirect();
+            $this->setClientSessionValue($client, 'partner_selection', [$actor, $company->getId(), $scope]);
+            $blocked = '/api/partners/cash/'.$company->getId().'/'.$scope;
+            foreach (['GET', 'POST'] as $method) {
+                $client->request($method, $blocked);
+                self::assertResponseStatusCodeSame(403);
+            }
+            $this->unlock($client);
+            $url = '/api'.$this->command($client, 'select', ['company' => $company->getId(), 'scope' => $scope])['url'];
+            $client->request('GET', $url);
+            self::assertResponseIsSuccessful();
+            $data = json_decode((string) $client->getResponse()->getContent(), true, 512, JSON_THROW_ON_ERROR);
+            $key = $data['form']['key'];
+            $headers = ['HTTP_X_CSRF_TOKEN' => $data['form']['csrf']];
+            $values = ['idempotencyKey' => $key, 'occurredAt' => '2026-08-09', 'moneyAccount' => (string) $account->getId(), 'direction' => '1', 'amount' => '1500.00', 'projectDirection' => (string) $project->getId(), 'responsibilityCenterId' => (string) $center->getId()];
+            $client->jsonRequest('POST', $url, $values);
+            self::assertResponseStatusCodeSame(403);
+            $client->jsonRequest('POST', $url, ['moneyAccount' => Uuid::uuid7()->toString()] + $values, $headers);
+            self::assertResponseStatusCodeSame(422);
+            for ($i = 0; $i < 2; ++$i) {
+                $client->jsonRequest('POST', $url, $values, $headers);
+                self::assertResponseIsSuccessful();
+            }
+            self::assertSame(1, $this->em()->getConnection()->fetchOne("SELECT COUNT(*) FROM partner_history WHERE event='cash_entry'"));
+            $this->em()->getConnection()->executeStatement("UPDATE companies SET finance_lock_before='2026-09-01' WHERE id=?", [$company->getId()]);
+            $values['idempotencyKey'] = Uuid::uuid7()->toString();
+            $client->jsonRequest('POST', $url, $values, $headers);
+            self::assertResponseStatusCodeSame(422);
+            self::assertTrue($this->em()->isOpen());
+            unset($values['idempotencyKey']);
+            $client->jsonRequest('POST', $url, $values, $headers);
+            self::assertResponseStatusCodeSame(422);
+            $client->request('POST', '/company/active', ['company_id' => $own->getId()]);
+            $client->jsonRequest('POST', $url, $values, $headers);
+            self::assertResponseStatusCodeSame(403);
         } else {
             $client->loginUser($user);
             $this->setClientSessionValue($client, 'active_company_id', $company->getId());
             $crawler = $client->request('GET', '/finance/cash-transactions/new');
-        }
-        self::assertResponseIsSuccessful();
-        $form = $crawler->selectButton('Сохранить')->form();
-        $key = (string) $form->getValues()['cash_transaction[idempotencyKey]'];
-        self::assertTrue(Uuid::isValid($key));
+            self::assertResponseIsSuccessful();
+            $form = $crawler->selectButton('Сохранить')->form();
+            $key = (string) $form->getValues()['cash_transaction[idempotencyKey]'];
+            self::assertTrue(Uuid::isValid($key));
 
-        $form['cash_transaction[occurredAt]'] = '2026-08-09';
-        $form['cash_transaction[moneyAccount]'] = (string) $account->getId();
-        $form['cash_transaction[direction]'] = '1'; // Отток
-        $form['cash_transaction[amount]'] = '1500.00';
-        $form['cash_transaction[projectDirection]'] = (string) $project->getId();
-        $form['cash_transaction[responsibilityCenterId]'] = (string) $center->getId();
-        $values = $form->getPhpValues();
+            $form['cash_transaction[occurredAt]'] = '2026-08-09';
+            $form['cash_transaction[moneyAccount]'] = (string) $account->getId();
+            $form['cash_transaction[direction]'] = '1'; // Отток
+            $form['cash_transaction[amount]'] = '1500.00';
+            $form['cash_transaction[projectDirection]'] = (string) $project->getId();
+            $form['cash_transaction[responsibilityCenterId]'] = (string) $center->getId();
+            $values = $form->getPhpValues();
 
-        $client->request($form->getMethod(), $form->getUri(), $values);
-        self::assertResponseRedirects();
-        $client->request($form->getMethod(), $form->getUri(), $values);
-        self::assertResponseRedirects();
-
-        if ($delegated) {
-            self::assertSame(1, $this->em()->getConnection()->fetchOne("SELECT COUNT(*) FROM partner_history WHERE event='cash_entry'"));
-            $this->em()->getConnection()->executeStatement("UPDATE companies SET finance_lock_before='2026-09-01' WHERE id=?", [$company->getId()]);
-            $values['cash_transaction']['idempotencyKey'] = Uuid::uuid7()->toString();
-            $client->request('POST', $form->getUri(), $values);
-            self::assertResponseStatusCodeSame(422);
-            self::assertTrue($this->em()->isOpen());
-            unset($values['cash_transaction']['idempotencyKey']);
-            $client->request('POST', $form->getUri(), $values);
-            self::assertResponseStatusCodeSame(422);
-            $client->request('POST', '/company/active', ['company_id' => $own->getId()]);
-            $client->request('POST', $form->getUri(), $values);
-            self::assertResponseStatusCodeSame(403);
+            $client->request($form->getMethod(), $form->getUri(), $values);
+            self::assertResponseRedirects();
+            $client->request($form->getMethod(), $form->getUri(), $values);
+            self::assertResponseRedirects();
         }
         $ids = $this->em()->getConnection()->fetchFirstColumn(
             'SELECT id FROM cash_transaction WHERE company_id = :company',

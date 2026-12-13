@@ -104,10 +104,15 @@ class CashTransactionType extends AbstractType
             $data = $event->getData();
             $form = $event->getForm();
             $account = $form->get('moneyAccount')->getData();
+            if (!$account instanceof MoneyAccount || null === $account->getId()) {
+                $form->addError(new \Symfony\Component\Form\FormError('Выберите счёт компании.'));
+
+                return;
+            }
 
             $data->companyId = $company->getId();
-            $data->moneyAccountId = $account?->getId();
-            $data->currency = $account?->getCurrency();
+            $data->moneyAccountId = $account->getId();
+            $data->currency = $account->getCurrency();
 
             $cat = $form->get('cashflowCategory')->getData();
             $projectDirection = $form->get('projectDirection')->getData();

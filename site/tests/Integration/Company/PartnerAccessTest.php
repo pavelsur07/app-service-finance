@@ -33,6 +33,10 @@ final class PartnerAccessTest extends WebTestCaseBase
         $access = new PartnerAccessFacade($db, true);
         $this->denied(fn () => $action->invite($partner, 'client', 'client@example.test'));
         $db->executeStatement('UPDATE owner_account SET outsourcer=true WHERE owner_id=?', [$partner]);
+        $declined = $action->invite($partner, 'client', (string) $users[2]->getEmail());
+        $this->denied(fn () => $action->decline($users[4], $declined));
+        $action->decline($users[2], $declined);
+        $this->denied(fn () => $action->accept($users[2], $declined, [$company => 'read']));
         $token = $action->invite($partner, 'client', (string) $users[2]->getEmail());
         $this->denied(fn () => $action->accept($users[4], $token, [$company => 'write']));
         $this->denied(fn () => $action->accept($users[2], $token, [(string) $companies[4]->getId() => 'write']));
@@ -77,6 +81,52 @@ final class PartnerAccessTest extends WebTestCaseBase
         $action->restrict($client, $next, 'none');
         self::assertSame(AccessLevel::NONE, $access->level($newPartner, $company, $next));
         self::assertSame(AccessLevel::NONE, $access->level($partner, $company, $grant));
+    }
+
+    public function testPortfolioIsolationAndAtomicChanges(): void
+    {
+        self::bootKernel();
+        $em = $this->em();
+        foreach (range(1, 5) as $i) {
+            $people[$i] = UserBuilder::aUser()->withIndex($i)->build();
+            $em->persist($people[$i]);
+            $ids[$i] = (string) $people[$i]->getId();
+        }
+        foreach ([1 => 1, 1, 2, 2, 2, 3, 3] as $i => $owner) {
+            $company = CompanyBuilder::aCompany()->withIndex($i)->withOwner($people[$owner])->withName('Фирма '.$i)->build();
+            $em->persist($company);
+            $companies[$i] = (string) $company->getId();
+        }
+        $em->flush();
+        $db = $em->getConnection();
+        $db->executeStatement('UPDATE owner_account SET outsourcer=true WHERE owner_id=?', [$ids[1]]);
+        $action = new PartnerAccessAction($db, new \App\Company\Service\InviteTokenService());
+        $query = new \App\Company\Application\Query\PartnerCabinetQuery($db);
+        foreach ([2, 3, 4, 5] as $i) {
+            $token = $action->invite($ids[1], $i < 4 ? 'client' : 'team', (string) $people[$i]->getEmail());
+            $action->accept($people[$i], $token, match ($i) {
+                2 => [$companies[3] => 'write', $companies[4] => 'read'],3 => [$companies[6] => 'write', $companies[7] => 'read'],default => [],
+            });
+        }
+        $changes = [];
+        foreach ($query($ids[1], true)['clients'] as $row) {
+            if ($row['company_id'] === $companies[7]) {
+                continue;
+            }
+            $changes[] = ['scope' => $row['id'], 'consent' => $row['consent_id'], 'version' => $row['version'], 'employee' => $ids[$row['client_id'] === $ids[2] ? 4 : 5], 'permission' => $row['permission']];
+        }
+        self::assertCount(3, $changes);
+        $this->denied(fn () => $action->batch($ids[1], [$changes[0], ['employee' => $ids[2]] + $changes[1]]));
+        self::assertSame(0, $db->fetchOne('SELECT count(*) FROM partner_assignment'));
+        $action->batch($ids[1], $changes);
+        self::assertSame(['Фирма 3', 'Фирма 4'], array_column($query($ids[4], true)['clients'], 'name'));
+        self::assertSame(['Фирма 6'], array_column($query($ids[5], true)['clients'], 'name'));
+        self::assertCount(3, $query($ids[2], false)['companies']);
+        self::assertSame([], $query($ids[4], true, 'Фирма 7')['clients']);
+        $contract = $query($ids[2], false)['contract'];
+        $action->change($ids[2], 'update', ['consent' => $contract['consent_id'], 'version' => $contract['version']], [$companies[3] => 'read'], null);
+        self::assertSame(['read'], array_column($query($ids[4], true)['clients'], 'assigned'));
+        self::assertSame(1, $query($ids[4], true)['stats']['companies']);
     }
 
     private function denied(callable $fn): void

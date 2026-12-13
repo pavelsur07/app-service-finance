@@ -12,9 +12,9 @@ use App\Cash\Infrastructure\Query\CashTransactionListQuery;
 use App\Company\Entity\User;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Service\ActiveCompanyService;
+use OpenApi\Attributes as OA;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
-use Symfony\Component\Form\FormError;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -23,7 +23,19 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[IsGranted('ROLE_USER')]
 final class PartnerCashController extends AbstractController
 {
-    #[Route('/partners/cash/{companyId}/{scopeId}', name: 'partner_cash', methods: ['GET', 'POST'])]
+    #[Route('/partners/cash/{companyId}/{scopeId}', name: 'partner_cash', methods: ['GET'])]
+    public function page(ActiveCompanyService $active): Response
+    {
+        $active->getActiveCompany();
+
+        return $this->render('transaction/partner.html.twig');
+    }
+
+    #[Route('/api/partners/cash/{companyId}/{scopeId}', name: 'partner_cash_api', methods: ['GET', 'POST'])]
+    #[OA\Get(summary: 'ДДС выбранной компании партнёра', responses: [new OA\Response(response: 200, description: 'Операции', content: new OA\JsonContent(ref: '#/components/schemas/PartnerCash'))])]
+    #[OA\Post(summary: 'Ввод ДДС', requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/PartnerCashInput')), responses: [
+        new OA\Response(response: 200, description: 'Сохранено', content: new OA\JsonContent(properties: [new OA\Property(property: 'saved', type: 'boolean')])),
+        new OA\Response(response: 422, description: 'Ошибка заполнения или периода', content: new OA\JsonContent(properties: [new OA\Property(property: 'error', type: 'object', properties: [new OA\Property(property: 'code', type: 'string'), new OA\Property(property: 'message', type: 'string')])]))])]
     public function __invoke(Request $request, string $scopeId, ActiveCompanyService $active, CashTransactionListQuery $list, AddPartnerTransactionAction $add): Response
     {
         $company = $active->getActiveCompany();
@@ -45,25 +57,45 @@ final class PartnerCashController extends AbstractController
                 'idempotency_key' => true,
                 'csrf_token_id' => 'partner_cash_'.$scopeId.'_'.$request->getSession()->get('partner_nonce'),
             ]);
-            $form->handleRequest($request);
-            if ($form->isSubmitted() && null === $form->get('idempotencyKey')->getData()) {
-                $form->addError(new FormError('Обновите форму перед сохранением.'));
-            }
-            if ($form->isSubmitted() && $form->isValid()) {
+            if ($request->isMethod('POST')) {
+                $token = $request->headers->get('X-CSRF-Token');
+                if (!$this->isCsrfTokenValid('partner_cash_'.$scopeId.'_'.$request->getSession()->get('partner_nonce'), $token)) {
+                    throw $this->createAccessDeniedException();
+                }
+                $input = $request->getPayload();
+                if (!Uuid::isValid($input->getString('idempotencyKey')) || !in_array($input->getString('direction'), ['0', '1'], true) || '' === $input->getString('occurredAt') || $input->has('currency')) {
+                    return $this->json(['error' => ['code' => 'validation_failed', 'message' => 'Проверьте реквизиты операции.']], 422);
+                }
+                $form->submit(['_token' => $token] + $input->all());
+                if (!$form->isValid()) {
+                    return $this->json(['error' => ['code' => 'validation_failed', 'message' => 'Проверьте реквизиты операции.']], 422);
+                }
                 try {
                     $add($dto, (string) $user->getId(), $scopeId);
 
-                    return $this->redirectToRoute('partner_cash', ['companyId' => $company->getId(), 'scopeId' => $scopeId]);
+                    return $this->json(['saved' => true]);
                 } catch (\DomainException $error) {
-                    $form->addError(new FormError($error->getMessage()));
+                    return $this->json(['error' => ['code' => 'operation_rejected', 'message' => $error->getMessage()]], 422);
                 }
             }
         }
+        $fields = null;
+        if ($form) {
+            $view = $form->createView();
+            $fields = ['csrf' => $view->children['_token']->vars['value'], 'key' => $view->children['idempotencyKey']->vars['value'], 'date' => $view->children['occurredAt']->vars['value']];
+            foreach (['direction', 'moneyAccount', 'cashflowCategory', 'projectDirection', 'responsibilityCenterId', 'counterpartyId'] as $name) {
+                $fields[$name] = [];
+                foreach ($view->children[$name]->vars['choices'] as $choice) {
+                    $fields[$name][] = ['value' => $choice->value, 'label' => $choice->label, 'disabled' => isset($choice->attr['disabled']), 'currency' => $choice->attr['data-currency'] ?? null];
+                }
+            }
+        }
+        $page = $list->page($company, new CashTransactionListRequest(page: max(1, min(100000, $request->query->getInt('page', 1)))))->toArray();
+        $items = [];
+        foreach ($page['items'] as $row) {
+            $items[] = ['date' => $row['occurred_at'], 'account' => $row['account']['name'], 'description' => $row['description'], 'amount' => $row['amount'], 'direction' => $row['direction'], 'currency' => $row['currency']];
+        }
 
-        return $this->render('transaction/partner.html.twig', [
-            'company' => $company,
-            'form' => $form?->createView(),
-            'result' => $list->page($company, new CashTransactionListRequest(page: max(1, min(100000, $request->query->getInt('page', 1)))))->toArray(),
-        ], new Response(status: $request->isMethod('POST') ? 422 : 200));
+        return $this->json(['company' => $company->getName(), 'client' => $company->getUser()?->getEmail(), 'form' => $fields, 'items' => $items, 'page' => $page['page'], 'more' => $page['page'] * $page['limit'] < $page['total']], headers: ['Cache-Control' => 'private, no-store']);
     }
 }
