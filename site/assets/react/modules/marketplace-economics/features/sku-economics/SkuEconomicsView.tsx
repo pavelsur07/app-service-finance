@@ -41,7 +41,16 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
     return (
         <>
             <div className="vf-page-head">
-                <div className="vf-page-head__title"><h1>Экономика SKU</h1></div>
+                <div className="vf-page-head__title">
+                    <nav aria-label="Путь">
+                        <ol className="breadcrumb">
+                            <li className="breadcrumb-item">Маркетплейсы</li>
+                            <li className="breadcrumb-item active" aria-current="page">Экономика SKU</li>
+                        </ol>
+                    </nav>
+                    <h1>Экономика SKU</h1>
+                    <p className="vf-page-head__lead">Прибыль по каждому товару на маркетплейсах: выручка, себестоимость, расходы площадки и реклама — от СМ1 до СМ3.</p>
+                </div>
                 <div className="btn-list d-print-none">
                     {report?.has_data && (
                         <a className="btn" href={props.exportHref}>
