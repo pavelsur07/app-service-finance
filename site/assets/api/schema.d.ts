@@ -394,6 +394,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/marketplace-economics/sku/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Экономика SKU файлом xlsx */
+        get: operations["get_api_marketplace_economics_sku_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace-economics/sku": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Экономика SKU активной компании за период */
+        get: operations["get_api_marketplace_economics_sku"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/external/v1/auth/check": {
         parameters: {
             query?: never;
@@ -521,6 +555,57 @@ export interface components {
         CreateMarketplaceAnalyticsRequest: {
             /** @example Аналитика за Q1 2026 */
             title: string;
+        };
+        SkuEconomicsRequest: {
+            /** @default null */
+            from: string | null;
+            /** @default null */
+            to: string | null;
+            /** @default  */
+            connection: string;
+            /** @default  */
+            channel: string;
+            /** @default [] */
+            tags: string[];
+            /**
+             * @default any
+             * @enum {string}
+             */
+            tags_mode: "any" | "all";
+            /** @default [] */
+            category: string[];
+            /** @default  */
+            q: string;
+            /**
+             * @default
+             * @enum {string}
+             */
+            group: "" | "category" | "tag";
+            /**
+             * `0` — без разнесения затрат без товара; иначе — с разнесением.
+             * @default 1
+             * @enum {string}
+             */
+            alloc: "0" | "1";
+            /**
+             * @default md2
+             * @enum {string}
+             */
+            sort: "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck";
+            /**
+             * @default desc
+             * @enum {string}
+             */
+            dir: "asc" | "desc";
+            /** @default 1 */
+            page: number;
+            /** @default 50 */
+            limit: number;
+            /**
+             * Компания, для которой открыта страница; пусто — не сверять.
+             * @default
+             */
+            company: string;
         };
         /** @description Метаданные пагинации для list-эндпоинтов */
         PaginationMeta: {
@@ -829,6 +914,153 @@ export interface components {
         SnapshotListResponse: {
             data: components["schemas"]["SnapshotResponse"][];
             meta: components["schemas"]["PaginationMeta"];
+        };
+        SkuEconomicsMetricsResponse: {
+            /** @description Продано, шт. */
+            sales_qty: number;
+            /** @description Возвращено, шт. */
+            returns_qty: number;
+            /**
+             * @description Выручка до СПП, ₽
+             * @example 3000.00
+             */
+            revenue: string;
+            /** @description Выручка с СПП, ₽ */
+            revenue_with_spp: string;
+            /** @description СПП и соинвестирование, ₽ */
+            spp: string;
+            /** @description НДС к уплате, ₽ */
+            vat: string;
+            /** @description Выручка без НДС, ₽ */
+            revenue_net: string;
+            /** @description Себестоимость, ₽ */
+            cost_price: string;
+            /** @description Выручка без НДС − себестоимость, ₽ */
+            gross: string;
+            /** @description Комиссия, ₽ */
+            commission: string;
+            /** @description Логистика туда, ₽ */
+            logistics_to: string;
+            /** @description Логистика обратно, ₽ */
+            logistics_back: string;
+            /** @description Эквайринг, ₽ */
+            acquiring: string;
+            /** @description Прочие затраты СМ1, ₽ */
+            other_md1: string;
+            /** @description СМ1, ₽ */
+            md1: string;
+            /**
+             * Format: float
+             * @description СМ1, % выручки
+             */
+            md1_pct: number | null;
+            /** @description Реклама, ₽ */
+            ads: string;
+            /**
+             * Format: float
+             * @description ДРР, %
+             */
+            drr: number | null;
+            /** @description СМ2, ₽ */
+            md2: string;
+            /**
+             * Format: float
+             * @description СМ2, % выручки
+             */
+            md2_pct: number | null;
+            /** @description Склад и прочие расходы МП, ₽ */
+            overhead: string;
+            /** @description СМ3, ₽ */
+            full: string;
+            /**
+             * Format: float
+             * @description СМ3, % выручки
+             */
+            full_pct: number | null;
+            /** @description Себестоимость единицы, ₽; нет проданных единиц — null */
+            cost_price_per_unit: string | null;
+            /** @description Логистика на единицу, ₽ */
+            logistics_per_unit: string | null;
+            /** @description Реклама на единицу, ₽ */
+            cac_per_unit: string | null;
+            /** @description Средний чек, ₽ */
+            average_check: string | null;
+        };
+        SkuEconomicsRowResponse: {
+            /** Format: uuid */
+            listing_id: string;
+            sku: string;
+            title: string | null;
+            /** @description Артикул продавца */
+            supplier_sku: string | null;
+            /**
+             * @description Канал листинга; листинг не найден — null
+             * @example ozon
+             */
+            channel: string | null;
+            /** @description Название категории листинга */
+            category: string | null;
+            /** @description Названия тегов листинга */
+            tags: string[];
+            /**
+             * @description ABC по обороту
+             * @enum {string}
+             */
+            abc_revenue: "A" | "B" | "C" | "D";
+            /**
+             * @description ABC по СМ3; без разнесения — null
+             * @enum {string|null}
+             */
+            abc_profit: "A" | "B" | "C" | "D" | null;
+            metrics: components["schemas"]["SkuEconomicsMetricsResponse"];
+        };
+        SkuEconomicsGroupResponse: {
+            /**
+             * Format: uuid
+             * @description id категории или тега; «Без категории» / «Без тегов» — null
+             */
+            id: string | null;
+            name: string;
+            /** @description Число листингов группы */
+            listings: number;
+            metrics: components["schemas"]["SkuEconomicsMetricsResponse"];
+        };
+        SkuEconomicsResponse: {
+            /** @description У компании есть кабинеты с витриной */
+            has_data: boolean;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** @description Дней в витрине за период */
+            days: number;
+            /** @description Дней с продажами без себестоимости */
+            days_without_cost_price: number;
+            /** @description Каналы с витриной */
+            channels: string[];
+            /** @description Кабинеты с витриной */
+            connections: string[];
+            /**
+             * @description Группировка строк; null — по SKU
+             * @enum {string|null}
+             */
+            group_by: "category" | "tag" | null;
+            /**
+             * Format: float
+             * @description Доля выручки строк с категорией, % — только по категориям
+             */
+            categorized_revenue_share: number | null;
+            /** @description Строки страницы; при группировке — пусто */
+            rows: components["schemas"]["SkuEconomicsRowResponse"][];
+            /** @description Группы целиком, без пагинации; по SKU — null */
+            groups: components["schemas"]["SkuEconomicsGroupResponse"][] | null;
+            /** @description Затраты без товара; при отборе листингов — null */
+            unallocated: components["schemas"]["SkuEconomicsMetricsResponse"] | null;
+            total: components["schemas"]["SkuEconomicsMetricsResponse"];
+            /** @description Число строк по фильтру; при группировке — 0 */
+            total_rows: number;
+            page: number;
+            limit: number;
         };
     };
     responses: never;
@@ -1918,6 +2150,134 @@ export interface operations {
                         message?: string;
                     };
                 };
+            };
+        };
+    };
+    get_api_marketplace_economics_sku_export: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                connection?: string;
+                channel?: string;
+                "tags[]"?: string[];
+                tags_mode?: "any" | "all";
+                "category[]"?: string[];
+                q?: string;
+                group?: "" | "category" | "tag";
+                alloc?: "0" | "1";
+                sort?: "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck";
+                dir?: "asc" | "desc";
+                page?: number;
+                limit?: number;
+                company?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Файл xlsx */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Маркетплейсы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные параметры: {error: {code, message, fields?}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_marketplace_economics_sku: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                connection?: string;
+                channel?: string;
+                "tags[]"?: string[];
+                tags_mode?: "any" | "all";
+                "category[]"?: string[];
+                q?: string;
+                group?: "" | "category" | "tag";
+                alloc?: "0" | "1";
+                sort?: "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck";
+                dir?: "asc" | "desc";
+                page?: number;
+                limit?: number;
+                company?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница строк или группы, итоги */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkuEconomicsResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Маркетплейсы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные параметры: {error: {code, message, fields?}}; code — validation_failed, invalid_report_filter или page_out_of_range */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

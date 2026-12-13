@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import type { FormEvent } from 'react';
 import { FilterPill } from '@/react/shared/filters/FilterPill';
 import { CategoryTreePicker } from '@/react/shared/filters/CategoryTreePicker';
 import { ListPicker } from '@/react/shared/filters/ListPicker';
+import { SearchBox } from '@/react/shared/filters/SearchBox';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { navClick } from '@/react/shared/lib/navClick';
 import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
@@ -46,7 +46,8 @@ export function FilterBar(props: FilterBarProps): JSX.Element {
     return (
         <div className="vf-ops-filterbar d-print-none">
             <div className="vf-ops-filterbar__row">
-                <SearchBox key={filters.q ?? ''} value={filters.q ?? ''} onSubmit={(q) => set({ q })} />
+                {/* Бэкенд ищет только по описанию (description LIKE). */}
+                <SearchBox key={filters.q ?? ''} value={filters.q ?? ''} placeholder="Описание операции" ariaLabel="Поиск по описанию" onSubmit={(q) => set({ q })} />
 
                 <PeriodFilter
                     from={filters.dateFrom ?? ''}
@@ -150,27 +151,6 @@ export function FilterBar(props: FilterBarProps): JSX.Element {
                 </button>
             </div>
         </div>
-    );
-}
-
-interface SearchBoxProps {
-    value: string;
-    onSubmit: (q: string) => void;
-}
-
-/** Бэкенд ищет только по описанию (description LIKE). */
-function SearchBox({ value, onSubmit }: SearchBoxProps): JSX.Element {
-    const [draft, setDraft] = useState(value);
-    const submit = (event: FormEvent<HTMLFormElement>): void => {
-        event.preventDefault();
-        onSubmit(draft.trim());
-    };
-
-    return (
-        <form className="vf-ops-search" role="search" onSubmit={submit}>
-            <button type="submit" className="vf-ops-search__submit" aria-label="Найти"><i className="ti ti-search" aria-hidden="true" /></button>
-            <input type="search" name="q" value={draft} onChange={(e) => setDraft(e.target.value)} className="form-control" placeholder="Описание операции" aria-label="Поиск по описанию" />
-        </form>
     );
 }
 

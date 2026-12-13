@@ -146,7 +146,4 @@ export function moreCount(f: Filters): number {
     return (f.amountMin || f.amountMax ? 1 : 0) + (f.currency ? 1 : 0);
 }
 
-/** Подпись пилюли: длиннее 22 знаков — 21 и многоточие. */
-export function clip(text: string): string {
-    return text.length > 22 ? `${text.slice(0, 21).trim()}…` : text;
-}
+export { clip } from '@/react/shared/format/clip';

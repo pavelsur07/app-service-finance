@@ -59,6 +59,15 @@
     min-width: var(--me-name-width);
     max-width: var(--me-name-width);
 }
+/* режим групп: одна колонка на месте SKU и наименования — у края, шириной в обе */
+.me-sku-table .me-sku-group {
+    --me-group-width: calc(var(--me-sku-width) + var(--me-name-width));
+
+    left: 0;
+    width: var(--me-group-width);
+    min-width: var(--me-group-width);
+    max-width: var(--me-group-width);
+}
 .me-sku-table :is(.me-sku-name, .me-sku-summary) {
     border-right: 1px solid var(--vf-border);
 }
@@ -163,12 +172,8 @@
 .me-columns {
     position: relative;
 }
-.me-columns > summary {
+.me-columns > .btn {
     position: relative;
-    list-style: none;
-}
-.me-columns > summary::-webkit-details-marker {
-    display: none;
 }
 /* Настройка колонок — шестерёнка в правом верхнем углу таблицы */
 .me-table-toolbar {
@@ -178,7 +183,7 @@
     border-bottom: var(--tblr-border-width) solid var(--tblr-border-color);
 }
 /* часть колонок скрыта — точка на шестерёнке */
-.me-columns--filtered > summary::after {
+.me-columns--filtered > .btn::after {
     content: "";
     position: absolute;
     top: .25rem;

@@ -84,16 +84,9 @@ final readonly class SkuEconomicsReportBuilder
             );
         }
 
-        $value = static fn (SkuMetrics $m): int => match ($filter->sort) {
-            'revenue' => $m->revenue,
-            'gross' => $m->gross(),
-            'md1' => $m->md1(),
-            'full' => $m->full(),
-            'ads' => -$m->ads,
-            'sales' => $m->salesQty,
-            default => $m->md2(),
-        };
-        usort($rows, static fn (SkuEconomicsRow $a, SkuEconomicsRow $b): int => ($filter->desc ? -1 : 1) * ($value($a->current) <=> $value($b->current)) ?: strcmp($a->listingId, $b->listingId));
+        $sort = $filter->sort;
+        $direction = $filter->desc ? -1 : 1;
+        usort($rows, static fn (SkuEconomicsRow $a, SkuEconomicsRow $b): int => self::compare(self::rowSortValue($sort, $a), self::rowSortValue($sort, $b), $direction) ?: strcmp($a->listingId, $b->listingId));
 
         $total = new SkuMetrics();
         $previousTotal = new SkuMetrics();
@@ -115,7 +108,7 @@ final readonly class SkuEconomicsReportBuilder
         $groups = null;
         $share = null;
         if ('category' === $groupBy) {
-            $groups = $this->groups($rows, static fn (SkuEconomicsRow $r): array => [$categoryOf[$r->listingId] ?? ''], $categoryNames, 'Без категории', $value, $filter->desc);
+            $groups = $this->groups($rows, static fn (SkuEconomicsRow $r): array => [$categoryOf[$r->listingId] ?? ''], $categoryNames, 'Без категории', $sort, $direction);
             $all = array_sum(array_map(static fn (SkuEconomicsRow $r): int => $r->current->revenue, $rows));
             $categorized = array_sum(array_map(static fn (SkuEconomicsGroup $g): int => null === $g->id ? 0 : $g->current->revenue, $groups));
             $share = 0 === $all ? null : round($categorized * 100 / $all, 1);
@@ -126,7 +119,7 @@ final readonly class SkuEconomicsReportBuilder
                     $tagNames[$tag->id] = $tag->name;
                 }
             }
-            $groups = $this->groups($rows, static fn (SkuEconomicsRow $r): array => array_map(static fn ($tag): string => $tag->id, $tagsOf[$r->listingId] ?? []) ?: [''], $tagNames, 'Без тегов', $value, $filter->desc);
+            $groups = $this->groups($rows, static fn (SkuEconomicsRow $r): array => array_map(static fn ($tag): string => $tag->id, $tagsOf[$r->listingId] ?? []) ?: [''], $tagNames, 'Без тегов', $sort, $direction);
         }
 
         return new SkuEconomicsReport(
@@ -139,17 +132,18 @@ final readonly class SkuEconomicsReportBuilder
 
     /**
      * Строки (уже отсортированные) раскладываются по группам: категория — одна на листинг, тегов — несколько,
-     * и листинг входит целиком в каждую свою группу. Группы сортируются по той же колонке, группа без ключа
-     * последней. Показатели группы — сумма строк, проценты считает SkuMetrics.
+     * и листинг входит целиком в каждую свою группу. Группы сортируются по той же колонке (по колонке
+     * листинга — по названию группы), группа без ключа последней. Показатели группы — сумма строк, проценты
+     * считает SkuMetrics.
      *
      * @param list<SkuEconomicsRow> $rows
      * @param callable(SkuEconomicsRow): list<string> $keysOf ключи групп строки, '' — без категории/тегов
      * @param array<string, string> $names ключ → название
-     * @param callable(SkuMetrics): int $value
+     * @param int $direction 1 — по возрастанию, −1 — по убыванию
      *
      * @return list<SkuEconomicsGroup>
      */
-    private function groups(array $rows, callable $keysOf, array $names, string $noneName, callable $value, bool $desc): array
+    private function groups(array $rows, callable $keysOf, array $names, string $noneName, string $sort, int $direction): array
     {
         /** @var array<string, array{current: SkuMetrics, previous: SkuMetrics, rows: list<SkuEconomicsRow>}> $buckets */
         $buckets = [];
@@ -173,10 +167,79 @@ final readonly class SkuEconomicsReportBuilder
                 $bucket['rows'],
             );
         }
+        $value = static fn (SkuEconomicsGroup $g): int|float|string|null => \in_array($sort, SkuEconomicsFilter::LISTING_SORTS, true)
+            ? mb_strtolower($g->name)
+            : self::metricSortValue($sort, $g->current);
         usort($groups, static fn (SkuEconomicsGroup $a, SkuEconomicsGroup $b): int => (null === $a->id) <=> (null === $b->id)
-            ?: ($desc ? -1 : 1) * ($value($a->current) <=> $value($b->current))
+            ?: self::compare($value($a), $value($b), $direction)
             ?: strcmp($a->name, $b->name));
 
         return $groups;
+    }
+
+    /** Пустое значение — в конце при любом направлении. */
+    private static function compare(int|float|string|null $a, int|float|string|null $b, int $direction): int
+    {
+        if (null === $a || null === $b) {
+            return (null === $a) <=> (null === $b);
+        }
+
+        // Текст — естественным порядком: `<=>` сравнивает числовые строки как числа, остальные — побайтно,
+        // и на смеси («451», «1984», «20 лет») порядок перестаёт быть порядком.
+        return $direction * (\is_string($a) && \is_string($b) ? strnatcmp($a, $b) : $a <=> $b);
+    }
+
+    /** Значение колонки листинга: текст без учёта регистра, пустой — как отсутствующий. */
+    private static function rowSortValue(string $sort, SkuEconomicsRow $row): int|float|string|null
+    {
+        $text = static fn (?string $value): ?string => null === $value || '' === $value ? null : mb_strtolower($value);
+
+        return match ($sort) {
+            'sku' => $text($row->sku),
+            // на экране — название, а без него артикул продавца
+            'title' => $text($row->title) ?? $text($row->supplierSku),
+            'category' => $text($row->category),
+            'tags' => $text(implode(', ', $row->tags)),
+            // A — лучший класс: «по убыванию» ставит его первым, как большее число
+            'abcRevenue' => -\ord($row->abcRevenue->value),
+            'abcProfit' => null === $row->abcProfit ? null : -\ord($row->abcProfit->value),
+            default => self::metricSortValue($sort, $row->current),
+        };
+    }
+
+    /**
+     * Значение показателя для сортировки. Затраты в каноне со знаком «−», поэтому идут по величине расхода:
+     * «по убыванию» — самый большой расход сверху. Неизвестная колонка — СМ2, порядок по умолчанию.
+     */
+    private static function metricSortValue(string $sort, SkuMetrics $m): int|float|null
+    {
+        return match ($sort) {
+            'sales' => $m->salesQty,
+            'revenue' => $m->revenue,
+            'revenueWithSpp' => $m->revenueWithSpp(),
+            'spp' => $m->spp,
+            'vat' => -$m->vat,
+            'revenueNet' => $m->revenueNet(),
+            'costPrice' => -$m->costPrice,
+            'gross' => $m->gross(),
+            'commission' => -$m->commission,
+            'logisticsTo' => -$m->logisticsTo,
+            'logisticsBack' => -$m->logisticsBack,
+            'acquiring' => -$m->acquiring,
+            'otherMd1' => -$m->otherMd1,
+            'md1' => $m->md1(),
+            'md1Pct' => $m->percentOfRevenue($m->md1()),
+            'ads' => -$m->ads,
+            'drr' => $m->drr(),
+            'md2Pct' => $m->percentOfRevenue($m->md2()),
+            'overhead' => -$m->overhead,
+            'full' => $m->full(),
+            'fullPct' => $m->percentOfRevenue($m->full()),
+            'costPricePerUnit' => $m->costPricePerUnit(),
+            'logisticsPerUnit' => $m->logisticsPerUnit(),
+            'cacPerUnit' => $m->cacPerUnit(),
+            'averageCheck' => $m->averageCheck(),
+            default => $m->md2(),
+        };
     }
 }
