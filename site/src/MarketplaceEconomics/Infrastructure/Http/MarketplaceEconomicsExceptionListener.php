@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Infrastructure\Http;
 
+use App\MarketplaceEconomics\Exception\ActiveCompanyChangedException;
 use App\MarketplaceEconomics\Exception\InvalidEconomicsPeriodException;
 use Pagerfanta\Exception\OutOfRangeCurrentPageException;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
@@ -14,7 +15,8 @@ use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Validator\Exception\ValidationFailedException;
 
 /**
- * Ошибки ввода `/api/marketplace-economics/*` → 422 `{error: {code, message, fields?}}`.
+ * Ошибки ввода `/api/marketplace-economics/*` → 422 `{error: {code, message, fields?}}`;
+ * смена активной компании после открытия страницы (`ActiveCompanyChangedException`) → 409 `company_changed`.
  * Тексты `InvalidEconomicsPeriodException` пользовательские: остров показывает их как есть.
  * Прочие исключения — инциденты: их логирует и отдаёт Symfony.
  */
@@ -33,6 +35,7 @@ final readonly class MarketplaceEconomicsExceptionListener implements EventSubsc
         }
         $exception = $event->getThrowable();
         $error = match (true) {
+            $exception instanceof ActiveCompanyChangedException => ['code' => 'company_changed', 'message' => $exception->getMessage()],
             $exception instanceof InvalidEconomicsPeriodException => ['code' => 'invalid_report_filter', 'message' => $exception->getMessage()],
             $exception instanceof OutOfRangeCurrentPageException => ['code' => 'page_out_of_range', 'message' => 'Запрошенная страница не существует.'],
             $exception instanceof HttpExceptionInterface && 422 === $exception->getStatusCode() => ['code' => 'validation_failed', 'message' => 'Проверьте параметры отчёта.'],
@@ -49,6 +52,6 @@ final readonly class MarketplaceEconomicsExceptionListener implements EventSubsc
             }
         }
 
-        $event->setResponse(new JsonResponse(['error' => $error], 422));
+        $event->setResponse(new JsonResponse(['error' => $error], $exception instanceof ActiveCompanyChangedException ? 409 : 422));
     }
 }

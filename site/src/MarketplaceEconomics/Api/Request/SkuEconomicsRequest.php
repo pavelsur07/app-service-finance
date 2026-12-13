@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\MarketplaceEconomics\Api\Request;
 
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsFilter;
+use App\MarketplaceEconomics\Exception\ActiveCompanyChangedException;
 use Symfony\Component\Serializer\Attribute\SerializedName;
 use Symfony\Component\Validator\Constraints as Assert;
 
@@ -53,7 +54,21 @@ final readonly class SkuEconomicsRequest
         public int $page = 1,
         #[Assert\Range(min: 1, max: 200)]
         public int $limit = 50,
+        /** Компания, для которой открыта страница; пусто — не сверять. */
+        #[Assert\Uuid(strict: false)]
+        public string $company = '',
     ) {
+    }
+
+    /**
+     * Остров шлёт компанию своей страницы. Если активную компанию сменили в другой вкладке, отчёт
+     * другой компании под прежней шапкой не отдаётся: 409, остров перезагружает страницу.
+     */
+    public function assertCompany(string $activeCompanyId): void
+    {
+        if ('' !== $this->company && $this->company !== $activeCompanyId) {
+            throw new ActiveCompanyChangedException();
+        }
     }
 
     /**

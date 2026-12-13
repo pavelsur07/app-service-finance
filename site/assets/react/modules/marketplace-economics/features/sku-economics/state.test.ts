@@ -51,11 +51,13 @@ describe('адреса запросов', () => {
     const period = { from: '2026-11-13', to: '2026-12-12' };
 
     it('API получает явный период и страницу', () => {
-        expect(apiSearch(state, period)).toBe('?from=2026-11-13&to=2026-12-12&q=a&sort=revenue&page=2&limit=100');
+        // компания страницы — только в запросах к API, в адрес страницы не попадает
+        expect(apiSearch(state, period, 'c-1')).toBe('?from=2026-11-13&to=2026-12-12&q=a&sort=revenue&page=2&limit=100&company=c-1');
+        expect(toSearch(state)).not.toContain('company');
     });
 
     it('xlsx — без страницы, «Динамика» — ещё и без сортировки и периода по умолчанию', () => {
-        expect(exportSearch(state, period)).toBe('?from=2026-11-13&to=2026-12-12&q=a&sort=revenue');
+        expect(exportSearch(state, period, 'c-1')).toBe('?from=2026-11-13&to=2026-12-12&q=a&sort=revenue&company=c-1');
         expect(dynamicsSearch(state)).toBe('?q=a');
     });
 });
@@ -83,6 +85,6 @@ describe('подписи фильтров', () => {
         expect(appliedChips(readState('?group=tag&alloc=0&sort=sku'), refs)).toEqual([]);
         // «0» — тоже запрос: условие и плашка не теряются
         expect(appliedChips(readState('?q=0'), refs).map((chip) => chip.label)).toEqual(['Поиск: 0']);
-        expect(apiSearch(readState('?q=0'), { from: '2026-11-01', to: '2026-11-30' })).toContain('q=0');
+        expect(apiSearch(readState('?q=0'), { from: '2026-11-01', to: '2026-11-30' }, 'c-1')).toContain('q=0');
     });
 });

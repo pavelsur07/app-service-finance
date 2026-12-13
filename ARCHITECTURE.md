@@ -5877,6 +5877,9 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   (`SkuEconomicsMetricsResponse`): суммы — рубли десятичной строкой со знаком канона, проценты — число или
   null; формул на фронте нет. Ошибки ввода — 422 `{error: {code, message, fields?}}`
   (`MarketplaceEconomicsExceptionListener`: `validation_failed`, `invalid_report_filter`, `page_out_of_range`).
+  Остров шлёт `company` — компанию своей страницы: если активную сменили в другой вкладке, оба адреса отвечают
+  409 `company_changed` (`ActiveCompanyChangedException`) вместо отчёта другой компании под прежней шапкой,
+  остров перезагружает страницу. Без `company` сверки нет.
 - Сортировка R1 — `SkuEconomicsFilter::SORTS`: id любой колонки отчёта (`sort`, `dir`). Затраты (в каноне со
   знаком «−») идут по величине расхода, текст — без учёта регистра естественным порядком (`strnatcmp`: числа
   внутри текста — по величине, порядок транзитивен), ABC — класс A первым «по убыванию», пустое

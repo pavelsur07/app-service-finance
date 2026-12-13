@@ -39,11 +39,13 @@ final class SkuEconomicsReportController extends AbstractController
     #[OA\Response(response: 200, description: 'Страница строк или группы, итоги', content: new OA\JsonContent(ref: new Model(type: SkuEconomicsResponse::class)))]
     #[OA\Response(response: 401, description: 'Нет входа')]
     #[OA\Response(response: 403, description: 'Нет доступа к модулю «Маркетплейсы»')]
+    #[OA\Response(response: 409, description: 'Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}}')]
     #[OA\Response(response: 422, description: 'Неверные параметры: {error: {code, message, fields?}}; code — validation_failed, invalid_report_filter или page_out_of_range')]
     public function __invoke(
         #[MapQueryString(validationFailedStatusCode: 422)] SkuEconomicsRequest $request = new SkuEconomicsRequest(),
     ): JsonResponse {
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
+        $request->assertCompany($companyId);
         $report = $this->reports->build($companyId, $request->filter($this->clock->now()->setTime(0, 0)));
 
         // По категориям и тегам — все группы разом: их немного, листинги — по ссылке группы.

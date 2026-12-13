@@ -110,14 +110,20 @@ export function toSearch(state: ReportState): string {
     return query === '' ? '' : `?${query}`;
 }
 
+/**
+ * Компания страницы — в каждый запрос к API: если активную сменили в другой вкладке,
+ * сервер ответит 409, а не отчётом другой компании под прежней шапкой.
+ */
+const forCompany = (search: string, companyId: string): string => `${search}${search === '' ? '?' : '&'}company=${encodeURIComponent(companyId)}`;
+
 /** Запрос к API: период всегда явный — тот, что показан в фильтре. */
-export function apiSearch(state: ReportState, period: Period): string {
-    return toSearch({ ...state, ...period });
+export function apiSearch(state: ReportState, period: Period, companyId: string): string {
+    return forCompany(toSearch({ ...state, ...period }), companyId);
 }
 
 /** xlsx — весь отбор, без страницы. */
-export function exportSearch(state: ReportState, period: Period): string {
-    return toSearch({ ...state, ...period, page: 1, limit: '' });
+export function exportSearch(state: ReportState, period: Period, companyId: string): string {
+    return forCompany(toSearch({ ...state, ...period, page: 1, limit: '' }), companyId);
 }
 
 /** «Динамика» берёт те же фильтры; сортировки и страниц у неё нет. */

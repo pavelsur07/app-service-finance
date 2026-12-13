@@ -197,7 +197,7 @@ final readonly class SkuEconomicsReportBuilder
         return match ($sort) {
             'sku' => $text($row->sku),
             // на экране — название, а без него артикул продавца
-            'title' => $text($row->title ?: $row->supplierSku),
+            'title' => $text($row->title) ?? $text($row->supplierSku),
             'category' => $text($row->category),
             'tags' => $text(implode(', ', $row->tags)),
             // A — лучший класс: «по убыванию» ставит его первым, как большее число

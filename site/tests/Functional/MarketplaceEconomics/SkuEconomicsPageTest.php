@@ -272,8 +272,9 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         [$owner] = $this->seed();
         $company = $this->em()->getReference(Company::class, self::COMPANY_ID);
         self::assertInstanceOf(Company::class, $company);
-        foreach ([['999', '451'], ['1e3', '1984'], ['x-7', '20 лет спустя']] as [$sku, $name]) {
-            $listing = MarketplaceListingBuilder::aListing()->forCompany($company)->withMarketplaceSku($sku)->withName($name)->build();
+        // «0» — название, а не его отсутствие: артикул продавца «яяя» в сортировку не идёт
+        foreach ([['999', '451'], ['1e3', '1984'], ['x-7', '20 лет спустя'], ['z-0', '0']] as [$sku, $name]) {
+            $listing = MarketplaceListingBuilder::aListing()->forCompany($company)->withMarketplaceSku($sku)->withName($name)->withSupplierSku('яяя')->build();
             $this->em()->persist($listing);
             $this->em()->flush();
             $this->line('2026-11-10', (string) $listing->getId(), 'sale', 'revenue', 100000, 1);
@@ -284,10 +285,37 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         $order = fn (string $sort, string $dir, string $field): array => array_column($this->api($client, ['from' => '2026-11-10', 'to' => '2026-11-10', 'sort' => $sort, 'dir' => $dir])['rows'], $field);
 
         // «1e3» — текст, а не тысяча
-        self::assertSame(['1e3', '999', 'x-7'], $order('sku', 'asc', 'sku'));
-        self::assertSame(['x-7', '999', '1e3'], $order('sku', 'desc', 'sku'));
-        self::assertSame(['20 лет спустя', '451', '1984'], $order('title', 'asc', 'title'));
-        self::assertSame(['1984', '451', '20 лет спустя'], $order('title', 'desc', 'title'));
+        self::assertSame(['1e3', '999', 'x-7', 'z-0'], $order('sku', 'asc', 'sku'));
+        self::assertSame(['z-0', 'x-7', '999', '1e3'], $order('sku', 'desc', 'sku'));
+        self::assertSame(['0', '20 лет спустя', '451', '1984'], $order('title', 'asc', 'title'));
+        self::assertSame(['1984', '451', '20 лет спустя', '0'], $order('title', 'desc', 'title'));
+    }
+
+    /**
+     * Страница открыта для одной компании, а в другой вкладке активной стала другая: остров шлёт компанию
+     * страницы, и отчёт другой компании под прежней шапкой не отдаётся — ни таблицей, ни файлом.
+     */
+    public function testApiRefusesReportWhenPageCompanyIsNoLongerActive(): void
+    {
+        $client = static::createClient();
+        [$owner, $dress] = $this->seed();
+        $this->line('2026-11-10', $dress, 'sale', 'revenue', 100000, 1);
+        $this->day('2026-11-10');
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+        $period = ['from' => '2026-11-10', 'to' => '2026-11-10'];
+
+        self::assertCount(1, $this->api($client, $period + ['company' => self::COMPANY_ID])['rows']);
+        $client->request('GET', self::API_URL.'/export', $period + ['company' => self::COMPANY_ID]);
+        self::assertResponseIsSuccessful();
+        foreach ([self::API_URL, self::API_URL.'/export'] as $url) {
+            $client->request('GET', $url, $period + ['company' => '11111111-1111-1111-1111-00000000ffff']);
+            self::assertResponseStatusCodeSame(409, $url);
+            $error = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR)['error'];
+            self::assertSame('company_changed', $error['code']);
+            self::assertNotSame('', $error['message']);
+        }
+        self::assertSame('validation_failed', $this->api($client, $period + ['company' => 'not-a-uuid'], 422)['error']['code']);
     }
 
     /**

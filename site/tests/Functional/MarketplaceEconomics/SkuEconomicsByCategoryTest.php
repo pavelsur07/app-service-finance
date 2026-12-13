@@ -52,6 +52,8 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         $props = json_decode((string) $crawler->filter('[data-island="marketplace-economics-sku"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
 
+        // компания страницы — остров шлёт её в API, чтобы не показать отчёт другой компании под этой шапкой
+        self::assertSame(self::COMPANY_ID, $props['companyId']);
         // справочники — только своей компании: чужие категория и тег в пилюли не попадают
         self::assertSame([['id' => $dressesId, 'name' => 'Платья']], $props['categories']);
         self::assertEqualsCanonicalizing([['id' => self::TAG_SUMMER, 'name' => 'Лето'], ['id' => self::TAG_SALE, 'name' => 'Акция']], $props['tags']);

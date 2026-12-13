@@ -15,7 +15,7 @@ export function SkuEconomicsWidget(props: SkuEconomicsPageProps): JSX.Element {
             {...economics}
             routes={props.routes}
             refs={refs}
-            exportHref={`${props.routes.export}${exportSearch(economics.state, economics.period)}`}
+            exportHref={`${props.routes.export}${exportSearch(economics.state, economics.period, props.companyId)}`}
             dynamicsHref={`${props.routes.dynamics}${dynamicsSearch(economics.state)}`}
         />
     );

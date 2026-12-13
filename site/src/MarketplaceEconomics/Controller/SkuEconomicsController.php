@@ -51,6 +51,7 @@ final class SkuEconomicsController extends AbstractController
         $period = SkuEconomicsRequest::defaultPeriod($this->clock->now()->setTime(0, 0));
 
         return $this->render('marketplace_economics/sku.html.twig', ['props' => [
+            'companyId' => $companyId,
             'defaultFrom' => $period['from'],
             'defaultTo' => $period['to'],
             'categories' => array_map(static fn ($category): array => ['id' => $category->id, 'name' => $category->name], $this->categories->list($companyId)),

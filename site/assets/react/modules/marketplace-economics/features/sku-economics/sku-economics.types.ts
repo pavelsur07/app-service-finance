@@ -27,6 +27,8 @@ export interface SkuEconomicsRoutes {
 /** Пропсы острова `marketplace-economics-sku` из `templates/marketplace_economics/sku.html.twig`. */
 export interface SkuEconomicsPageProps {
     /** Период, когда в адресе его нет (Y-m-d): 30 дней по вчера, считает сервер. */
+    /** Компания, для которой открыта страница: уходит в запросы к API. */
+    companyId: string;
     defaultFrom: string;
     defaultTo: string;
     /** Справочники листингов компании; пустой — пилюли и группировки нет. */

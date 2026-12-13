@@ -34,11 +34,13 @@ final class SkuEconomicsExportController extends AbstractController
     #[OA\Response(response: 200, description: 'Файл xlsx', content: new OA\MediaType(mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', schema: new OA\Schema(type: 'string', format: 'binary')))]
     #[OA\Response(response: 401, description: 'Нет входа')]
     #[OA\Response(response: 403, description: 'Нет доступа к модулю «Маркетплейсы»')]
+    #[OA\Response(response: 409, description: 'Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}}')]
     #[OA\Response(response: 422, description: 'Неверные параметры: {error: {code, message, fields?}}')]
     public function __invoke(
         #[MapQueryString(validationFailedStatusCode: 422)] SkuEconomicsRequest $request = new SkuEconomicsRequest(),
     ): BinaryFileResponse {
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
+        $request->assertCompany($companyId);
         $filter = $request->filter($this->clock->now()->setTime(0, 0));
 
         return $this->exporter->response($this->reports->build($companyId, $filter), $filter->allocated);

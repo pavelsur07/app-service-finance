@@ -601,6 +601,11 @@ export interface components {
             page: number;
             /** @default 50 */
             limit: number;
+            /**
+             * Компания, для которой открыта страница; пусто — не сверять.
+             * @default
+             */
+            company: string;
         };
         /** @description Метаданные пагинации для list-эндпоинтов */
         PaginationMeta: {
@@ -2165,6 +2170,7 @@ export interface operations {
                 dir?: "asc" | "desc";
                 page?: number;
                 limit?: number;
+                company?: string;
             };
             header?: never;
             path?: never;
@@ -2190,6 +2196,13 @@ export interface operations {
             };
             /** @description Нет доступа к модулю «Маркетплейсы» */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2221,6 +2234,7 @@ export interface operations {
                 dir?: "asc" | "desc";
                 page?: number;
                 limit?: number;
+                company?: string;
             };
             header?: never;
             path?: never;
@@ -2246,6 +2260,13 @@ export interface operations {
             };
             /** @description Нет доступа к модулю «Маркетплейсы» */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

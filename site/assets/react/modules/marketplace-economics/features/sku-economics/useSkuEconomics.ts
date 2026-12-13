@@ -46,7 +46,7 @@ export interface SkuEconomicsState {
  * Отчёт «Экономика SKU»: состояние в адресе, данные — с API. Ответ устаревшего запроса
  * отбрасывается; страница за концом списка — на первую.
  */
-export function useSkuEconomics({ defaultFrom, defaultTo, routes }: SkuEconomicsPageProps): SkuEconomicsState {
+export function useSkuEconomics({ companyId, defaultFrom, defaultTo, routes }: SkuEconomicsPageProps): SkuEconomicsState {
     const { state, navigate, hrefFor } = useUrlState(readState, toSearch);
     const [loaded, setLoaded] = useState<{ report: SkuReport; allocated: boolean } | null>(null);
     const [loading, setLoading] = useState(true);
@@ -54,7 +54,7 @@ export function useSkuEconomics({ defaultFrom, defaultTo, routes }: SkuEconomics
     const [reloadKey, setReloadKey] = useState(0);
     const [hidden, setHidden] = useState(readHidden);
     const period: Period = { from: state.from || defaultFrom, to: state.to || defaultTo };
-    const query = apiSearch(state, period);
+    const query = apiSearch(state, period, companyId);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -67,6 +67,13 @@ export function useSkuEconomics({ defaultFrom, defaultTo, routes }: SkuEconomics
             },
             (e: unknown) => {
                 if (controller.signal.aborted) {
+                    return;
+                }
+                // Активную компанию сменили в другой вкладке: страница перечитывается целиком — шапка,
+                // справочники и отчёт снова одной компании.
+                if (e instanceof ApiError && e.code === 'company_changed') {
+                    window.location.reload();
+
                     return;
                 }
                 if (e instanceof ApiError && e.code === 'page_out_of_range' && state.page > 1) {
