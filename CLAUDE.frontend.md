@@ -12,18 +12,19 @@ Fast Path / Small / Large, STOP-список §3.4, политика ревью 
 ## Текущее состояние против целевого
 
 Документ описывает целевую архитектуру. Часть её ещё не существует. Ниже —
-факт на 2026-12-12, проверенный по репозиторию. Не выдавать целевое за
+факт на 2026-12-13, проверенный по репозиторию. Не выдавать целевое за
 существующее и не ссылаться в коде на то, чего нет.
 
 | Целевое | Факт |
 |---|---|
-| `assets/react/modules/<module>/features/*` | три — `modules/budget/features/budget-grid/`, `modules/cash/features/transactions-list/` («Операции ДДС»), `modules/marketplace-analytics/features/unit-extended/` («Unit — Экономика»); остальной React в `assets/react/_legacy/`, 68 файлов |
-| `assets/react/entrypoints/` | `budget_grid_page.tsx`, `cash_transactions_page.tsx`, `unit_extended_page.tsx`; остальные entry указывают прямо на файлы `_legacy/`. CSS Modules острова подключаются в шаблоне `vite_entry_link_tags('<entry>')` в блоке `stylesheets` — без него стили не придут |
+| `assets/react/modules/<module>/features/*` | четыре — `modules/budget/features/budget-grid/`, `modules/cash/features/transactions-list/` («Операции ДДС»), `modules/marketplace-analytics/features/unit-extended/` («Unit — Экономика»), `modules/marketplace-economics/features/sku-economics/` («Экономика SKU», вкладка «По SKU»); остальной React в `assets/react/_legacy/`, 68 файлов |
+| `assets/react/entrypoints/` | `budget_grid_page.tsx`, `cash_transactions_page.tsx`, `unit_extended_page.tsx`, `marketplace_economics_sku_page.tsx`; остальные entry указывают прямо на файлы `_legacy/`. CSS Modules острова подключаются в шаблоне `vite_entry_link_tags('<entry>')` в блоке `stylesheets` — без него стили не придут |
 | `mountIsland`, `AppProviders`, `ErrorBoundary` | первые два не реализованы; `ErrorBoundary` — `shared/ui/ErrorBoundary.tsx` |
 | `apiFetch` в `assets/api/client.ts` | есть: JSON, `X-CSRF-Token`, ошибка `{error:{code,message}}` → `ApiError`, 401 → вход; `signal` — отмена (`AbortError` как есть) |
 | `templates/_macros/ui-kit.html.twig` | нет |
 | React-обёртки кита | одна: `assets/react/ui-kit/Button/`; островами не используется — в легаси-shell CSS кита нет |
-| `assets/react/shared/` | `lib/` — `cn.ts`, `navClick.ts`; `ui/` — `ErrorBoundary`, `Amount`, `DropdownMenu`, `Modal`, `Pagination`, `IndeterminateCheckbox`, хуки `useDialog`, `useMenuKeys`, `usePopover`; `format/` — `number.ts` (`formatMoney`/`formatQty`, легаси `utils.ts` реэкспортирует), `amount.ts`, `plural.ts`; `period/` — фильтр периода по DS (`PeriodFilter`: пресеты + окно «Дата с / по»); `filters/` — пилюли фильтров: `FilterPill`, `ListPicker`, `CategoryTreePicker`, `AppliedFilters`. Перед новым компонентом искать здесь |
+| `assets/react/shared/` | `lib/` — `cn.ts`, `navClick.ts`, `useUrlState.ts` (состояние экрана в адресе: чтение, переход без перезагрузки, «Назад», `hrefFor` для настоящих ссылок); `ui/` — `ErrorBoundary`, `Amount`, `DropdownMenu`, `Modal`, `Pagination`, `IndeterminateCheckbox`, `SortLink` и `sort.ts` (сортировка кликом по шапке: `nextSort`, `ariaSort`), хуки `useDialog`, `useMenuKeys`, `usePopover`; `format/` — `number.ts` (`formatMoney`/`formatQty`, легаси `utils.ts` реэкспортирует), `amount.ts`, `plural.ts`, `clip.ts`; `period/` — фильтр периода по DS (`PeriodFilter`: пресеты + окно «Дата с / по»; `layout` — расставить пресеты и диапазон по своим строкам); `filters/` — пилюли фильтров: `FilterPill`, `ListPicker`, `CheckListPicker` (несколько значений флажками с «Применить»), `CategoryTreePicker`, `AppliedFilters`, `SearchBox`. Перед новым компонентом искать здесь |
+| Широкая таблица-отчёт | `assets/sticky_table.js` — `stickyTable(card)`: закреплённая шапка и нижняя полоса прокрутки для Twig и островов; возвращает `destroy()`. В острове шапку пересоздавать при смене колонок (образец — `sku-economics/useStickyTable.ts`) |
 
 Не установлены и потому не применяются: TanStack Query, React Hook Form, Zod,
 `clsx`, тесты компонентов (jsdom, Testing Library). Установка любой из них —

@@ -56,12 +56,24 @@ final readonly class SkuEconomicsRequest
     ) {
     }
 
-    /** Период по умолчанию — последние 30 дней по вчера, как у страницы до острова. */
+    /**
+     * Период, когда в запросе его нет: последние 30 дней по вчера. Его же страница отдаёт острову,
+     * чтобы фильтр показывал тот период, который запрошен.
+     *
+     * @return array{from: string, to: string} Y-m-d
+     */
+    public static function defaultPeriod(\DateTimeImmutable $today): array
+    {
+        return ['from' => $today->modify('-30 days')->format('Y-m-d'), 'to' => $today->modify('-1 day')->format('Y-m-d')];
+    }
+
     public function filter(\DateTimeImmutable $today): SkuEconomicsFilter
     {
+        $default = self::defaultPeriod($today);
+
         return new SkuEconomicsFilter(
-            new \DateTimeImmutable(($this->from ?: $today->modify('-30 days')->format('Y-m-d')).' 00:00:00'),
-            new \DateTimeImmutable(($this->to ?: $today->modify('-1 day')->format('Y-m-d')).' 00:00:00'),
+            new \DateTimeImmutable(($this->from ?: $default['from']).' 00:00:00'),
+            new \DateTimeImmutable(($this->to ?: $default['to']).' 00:00:00'),
             '' === $this->connection ? null : $this->connection,
             array_values(array_filter($this->tags, static fn (string $id): bool => '' !== $id)),
             trim($this->q),

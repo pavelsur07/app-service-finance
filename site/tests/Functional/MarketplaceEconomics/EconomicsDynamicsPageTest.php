@@ -17,6 +17,7 @@ use App\Tests\Builders\Marketplace\MarketplaceListingTagBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Doctrine\DBAL\Connection;
 use Ramsey\Uuid\Uuid;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class EconomicsDynamicsPageTest extends WebTestCaseBase
 {
@@ -97,19 +98,16 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
         $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
         $period = ['from' => '2026-11-10', 'to' => '2026-11-11'];
 
-        $crawler = $client->request('GET', '/marketplace/economics', $period);
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('[data-economics-filter="channel"] a.dropdown-item[href*="channel=wildberries"]');
-        self::assertCount(1, $crawler->filter('tbody tr:contains("NM-992") [data-channel="wildberries"]'), 'метка канала у SKU');
+        // R1 — с API острова: оба канала в вариантах фильтра, у SKU — свой канал
+        $r1 = $this->skuReport($client, $period);
+        self::assertEqualsCanonicalizing(['ozon', 'wildberries'], $r1['channels']);
+        self::assertSame('wildberries', array_column($r1['rows'], 'channel', 'sku')['NM-992'], 'метка канала у SKU');
+        self::assertCount(2, $r1['rows']);
 
-        $crawler = $client->request('GET', '/marketplace/economics', $period + ['channel' => 'wildberries']);
-        self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-economics-filter="channel"] a.dropdown-item[aria-current="true"]', 'WB');
-        $rows = $crawler->filter('tbody tr')->each(static fn ($r): string => $r->text());
-        self::assertSame([], array_values(array_filter($rows, static fn (string $r): bool => str_contains($r, 'SKU-992'))), 'Ozon отфильтрован');
-        $skuTotal = $crawler->filter('tbody tr:contains("Итого")')->last()->text();
+        $r1 = $this->skuReport($client, $period + ['channel' => 'wildberries']);
+        self::assertSame(['NM-992'], array_column($r1['rows'], 'sku'), 'Ozon отфильтрован');
         // WB: 3000 выручки − 50 подписки = 2950 полная
-        self::assertMatchesRegularExpression('/2\s950,00/u', $skuTotal);
+        self::assertSame('2950.00', $r1['total']['full']);
 
         $crawler = $client->request('GET', self::URL, $period + ['channel' => 'wildberries', 'step' => 'week']);
         self::assertResponseIsSuccessful();
@@ -148,18 +146,16 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
         $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
         $period = ['from' => '2026-11-30', 'to' => '2026-12-02'];
 
-        // $merged — ячеек итога, объединённых colspan (в R1 «Итого» занимает SKU и наименование)
-        $vat = static function ($crawler, int $merged = 0): string {
-            // R1 — двухуровневая шапка: полное название в title нижней ячейки, группы не считаются
-            $headers = $crawler->filter('thead th:not(.me-col-group)')->each(static fn ($th): string => $th->attr('title') ?? $th->text());
-            $cell = $crawler->filter('tr.me-totals')->last()->filter('td')->eq((int) array_search('НДС к уплате, ₽', $headers, true) - $merged);
+        $vat = static function ($crawler): string {
+            $headers = $crawler->filter('thead th')->each(static fn ($th): string => $th->attr('title') ?? $th->text());
+            $cell = $crawler->filter('tr.me-totals')->last()->filter('td')->eq((int) array_search('НДС к уплате, ₽', $headers, true));
 
             return str_replace(["\u{a0}", '−'], [' ', '-'], $cell->text());
         };
         foreach (['day', 'week', 'month'] as $step) {
             self::assertSame('-5,00', $vat($client->request('GET', self::URL, $period + ['step' => $step])), $step);
         }
-        self::assertSame('-5,00', $vat($client->request('GET', '/marketplace/economics', $period), 1), 'R1');
+        self::assertSame('-5.00', $this->skuReport($client, $period)['total']['vat'], 'R1');
     }
 
     public function testRejectsBadDate(): void
@@ -238,6 +234,21 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
         self::assertStringStartsWith('Теги: ', $chips[1]);
         parse_str((string) parse_url((string) $crawler->filter('[data-economics-applied] a:contains("Сбросить всё")')->attr('href'), \PHP_URL_QUERY), $reset);
         self::assertEquals(array_diff_key($params, ['q' => true, 'tags' => true]), $reset);
+    }
+
+    /**
+     * Отчёт R1 «По SKU» — с API острова.
+     *
+     * @param array<string, mixed> $query
+     *
+     * @return array<string, mixed>
+     */
+    private function skuReport(KernelBrowser $client, array $query): array
+    {
+        $client->request('GET', '/api/marketplace-economics/sku', $query);
+        self::assertResponseIsSuccessful();
+
+        return json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
     }
 
     /** @return array{0: User, 1: string} */

@@ -5830,12 +5830,17 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   под `pg_advisory_xact_lock` `me:…`. Порядок блокировок — день канона раньше дня витрины.
 - Гейт `app:marketplace-economics:health-check` (cron 09:30 МСК): Σ витрины дня ≠ Σ канона или заменённый
   день не пересчитан дольше 60 мин — `error`, exit 1.
-- Отчёт R1 «Экономика SKU» — `GET /marketplace/economics` (`SkuEconomicsController`,
-  серверный Twig в общем shell `base.html.twig`; `?format=xlsx` — та же выборка файлом; доступ
-  `MARKETPLACE_READ`): период ≤ 366 дней (иначе 422), канал (`?channel=ozon|wildberries`, фильтр виден при двух
-  каналах, метка канала у SKU и колонка «Канал» в xlsx), кабинет, теги, поиск, сортировка, «с разнесением /
-  без», Pagerfanta ≤ 200. `SkuEconomicsReportBuilder` — свод `me_day_line` за период и прошлый период той же
-  длины (`SkuEconomicsQuery`), уровни — `SkuMetrics`. Без фильтра итог = кабинет (SKU + нераспределённое);
+- Отчёт R1 «Экономика SKU» — `GET /marketplace/economics` (`SkuEconomicsController`, доступ
+  `MARKETPLACE_READ`): shell React-острова `marketplace-economics-sku` в общем `base.html.twig`
+  (`assets/react/modules/marketplace-economics/features/sku-economics/`). Контроллер отчёт не строит и фильтры
+  адреса не разбирает: отдаёт острову props — период по умолчанию (`SkuEconomicsRequest::defaultPeriod()`),
+  категории и теги компании, названия каналов, адреса API и соседних экранов; данные остров берёт из API R1
+  (ниже), состояние держит в адресе под теми же именами параметров, умолчания в адрес не пишет.
+  `?format=xlsx` на адресе страницы — редирект на API экспорта с теми же параметрами. Отбор: период ≤ 366 дней
+  (иначе 422), канал (`?channel=ozon|wildberries`, фильтр виден при двух каналах, метка канала у SKU и колонка
+  «Канал» в xlsx), кабинет, теги, поиск, сортировка кликом по шапке, «с разнесением / без», Pagerfanta ≤ 200.
+  `SkuEconomicsReportBuilder` — свод `me_day_line` за период и прошлый период той же длины
+  (`SkuEconomicsQuery`), уровни — `SkuMetrics`. Без фильтра итог = кабинет (SKU + нераспределённое);
   с тегами, категорией или поиском — Σ строк. Нет витрины — пустое состояние со ссылкой на легаси-экран.
 - Категории и теги листингов в R1 (модуль Marketplace, при чтении через
   `ListingCategoryFacadeInterface::categoriesForListings()` и `ListingTagFacade::tagsForListings()` — по одному
@@ -5858,8 +5863,9 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   «без НДС» — 0. Уровни с НДС общие для R1, R2, xlsx (с ДРР) и R3 (в письме — «СМ — за вычетом НДС»).
 - Классы ABC строк SKU считаются по выручке до СПП с учётом возвратов и по СМ3 за период, после отбора кабинета, канала, тегов и категории, до поиска и пагинации. Без разнесения доступен только класс оборота.
 - Колонки R1: обязательные — SKU, наименование, продано, выручка, СМ1, СМ2, СМ3 (с разнесением) и % итогового
-  уровня; остальные скрываются окном «Колонки» (`data-economics-columns`), скрытые хранятся в `localStorage`
-  браузера (`marketplace-economics:hidden-columns`) и применяются только к необязательным колонкам текущего
+  уровня; остальные скрываются окном «Колонки» (в острове — `ColumnPicker`, набор колонок — `columns.ts`, id
+  колонки = id сортировки API), скрытые хранятся в `localStorage` браузера
+  (`marketplace-economics:hidden-columns`) и применяются только к необязательным колонкам текущего
   вида (с разнесением / без), новые колонки видны по умолчанию; xlsx — все колонки.
 - API отчёта R1 — `GET /api/marketplace-economics/sku` (`Controller\Api\SkuEconomicsReportController`) и
   `GET /api/marketplace-economics/sku/export` (`SkuEconomicsExportController`, xlsx). Вход у обоих один —

@@ -21,11 +21,11 @@ use Doctrine\DBAL\Connection;
 use OpenSpout\Reader\XLSX\Reader;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
-use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
- * Режим «По категориям»: Ozon и WB одной категории — одна строка, проценты из сумм,
+ * Категории и теги листингов в отчёте: группы, фильтры, колонки строки, xlsx и справочники для острова.
+ * «По категориям»: Ozon и WB одной категории — одна строка, проценты из сумм,
  * Σ категорий + «Без категории» + «Нераспределено» = итог кабинета.
  *
  * Данные: «Платья» — Ozon (выручка 1 000, комиссия 100) и WB (2 000, 300);
@@ -42,35 +42,36 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
     private const TAG_SALE = '11111111-1111-1111-1111-0000000007a2';
     private const TAG_FOREIGN = '11111111-1111-1111-1111-0000000007a3';
 
-    public function testGroupsByTagCountListingInEachOwnTagAndTotalWithoutRepeats(): void
+    public function testShellGivesIslandOwnDictionariesPeriodAndRoutes(): void
     {
         $client = static::createClient();
-        [$owner] = $this->seed();
+        [$owner, $dressesId] = $this->seed();
         $this->login($client, $owner);
-        $skuTotal = $this->totalsRow($client->request('GET', self::URL, self::PERIOD), 'Итого');
 
         $crawler = $client->request('GET', self::URL, self::PERIOD + ['group' => 'tag']);
         self::assertResponseIsSuccessful();
-        $groups = $crawler->filter('[data-economics-table] tbody tr[data-tag-group]');
-        self::assertSame(['Лето', 'Акция', 'Без тегов'], $groups->each(static fn (Crawler $r): string => trim($r->filter('td')->eq(0)->filter('a, strong')->text())));
-        // OZ-1 (1 000) — и в «Лете», и в «Акции»; итог считает его один раз.
-        self::assertSame(['1 500,00', '1 000,00', '2 000,00'], $groups->each(fn (Crawler $r): string => $this->cell($r, 'revenue')));
-        self::assertSame($skuTotal, $this->totalsRow($crawler, 'Итого'));
-        self::assertCount(0, $crawler->filter('[data-economics-table] tbody tr:not(.me-totals):not([data-tag-group])'));
+        $props = json_decode((string) $crawler->filter('[data-island="marketplace-economics-sku"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
 
-        $summerLink = urldecode((string) $groups->eq(0)->filter('a')->attr('href'));
-        self::assertStringContainsString('tags[0]='.self::TAG_SUMMER, $summerLink);
-        self::assertStringNotContainsString('group=', $summerLink);
-        self::assertCount(0, $groups->eq(2)->filter('a'));
-        self::assertSame('Теги', trim($crawler->filter('[data-economics-table] thead th')->first()->text()));
-        self::assertStringContainsString('входит в каждую свою группу', $this->text($crawler->filter('[data-economics-note]')));
-        self::assertSame('По тегам', trim($crawler->filter('[data-economics-filters] .vf-seg[aria-label="Группировка"] a.active[aria-current="true"]')->text()));
-
-        $byCategory = $client->request('GET', self::URL, self::PERIOD + ['group' => 'category']);
-        self::assertStringNotContainsString('входит в каждую свою группу', $this->text($byCategory->filter('[data-economics-note]')));
+        // справочники — только своей компании: чужие категория и тег в пилюли не попадают
+        self::assertSame([['id' => $dressesId, 'name' => 'Платья']], $props['categories']);
+        self::assertEqualsCanonicalizing([['id' => self::TAG_SUMMER, 'name' => 'Лето'], ['id' => self::TAG_SALE, 'name' => 'Акция']], $props['tags']);
+        self::assertStringNotContainsString('Чуж', (string) $client->getResponse()->getContent());
+        // период по умолчанию считает сервер — тот же, что у API без `from` и `to`
+        $today = new \DateTimeImmutable('today');
+        self::assertSame([$today->modify('-30 days')->format('Y-m-d'), $today->modify('-1 day')->format('Y-m-d')], [$props['defaultFrom'], $props['defaultTo']]);
+        self::assertSame(['ozon' => 'Ozon', 'wildberries' => 'WB'], $props['channelLabels']);
+        self::assertSame([
+            'api' => self::API_URL,
+            'export' => self::API_URL.'/export',
+            'dynamics' => '/marketplace/economics/dynamics',
+            'plProjection' => '/marketplace/economics/pl',
+            'quality' => '/marketplace/economics/quality',
+            'legacyReport' => '/marketplace-analytics/unit-extended',
+            'listings' => '/marketplace/listings',
+        ], $props['routes']);
     }
 
-    public function testApiGroupsFiltersAndListingColumnsMatchPage(): void
+    public function testGroupsFiltersAndListingColumns(): void
     {
         $client = static::createClient();
         [$owner, $dressesId] = $this->seed();
@@ -117,6 +118,10 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         $selected = $this->api($client, self::PERIOD + ['category' => [$dressesId, 'none']]);
         self::assertSame([3, '3500.00', null], [$selected['total_rows'], $selected['total']['revenue'], $selected['unallocated']]);
         self::assertSame('500.00', $this->api($client, self::PERIOD + ['category' => ['none']])['total']['revenue']);
+        $dresses = $this->api($client, self::PERIOD + ['category' => [$dressesId]]);
+        self::assertSame([2, '3000.00'], [$dresses['total_rows'], $dresses['total']['revenue']]);
+        $withoutCategory = $this->api($client, self::PERIOD + ['category' => ['none'], 'group' => 'category']);
+        self::assertSame([['Без категории'], '500.00'], [$names($withoutCategory), $withoutCategory['total']['revenue']]);
         self::assertSame('invalid_report_filter', $this->api($client, self::PERIOD + ['category' => ['not-a-uuid']], 422)['error']['code']);
         $tags = ['tags' => [self::TAG_SUMMER, self::TAG_SALE]];
         self::assertSame('1500.00', $this->api($client, self::PERIOD + $tags)['total']['revenue']);
@@ -161,133 +166,6 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         self::assertEqualsWithDelta(3500.0, $last[$revenue] ?? null, 0.001);
     }
 
-    public function testRowsShowCategoryAndTagsColumns(): void
-    {
-        $client = static::createClient();
-        [$owner] = $this->seed();
-        $this->login($client, $owner);
-
-        $crawler = $client->request('GET', self::URL, self::PERIOD);
-        self::assertResponseIsSuccessful();
-        self::assertSame('Листинг', trim($crawler->filter('th.me-col-group[data-columns="category tags"]')->text()));
-        self::assertSame(['Платья', 'Акция, Лето'], [$this->cell($this->skuRow($crawler, 'OZ-1'), 'category'), $this->cell($this->skuRow($crawler, 'OZ-1'), 'tags')]);
-        self::assertSame(['Платья', ''], [$this->cell($this->skuRow($crawler, 'WB-1'), 'category'), $this->cell($this->skuRow($crawler, 'WB-1'), 'tags')]);
-        self::assertSame(['', 'Лето'], [$this->cell($this->skuRow($crawler, 'OZ-2'), 'category'), $this->cell($this->skuRow($crawler, 'OZ-2'), 'tags')]);
-        self::assertSame(['', ''], [$this->totalsRow($crawler, 'Итого')['category'], $this->totalsRow($crawler, 'Итого')['tags']]);
-        self::assertCount(1, $crawler->filter('[data-economics-columns] input[value="tags"]:not([disabled])'));
-    }
-
-    public function testSeveralCategoriesLegacyScalarAndUnknownCategory(): void
-    {
-        $client = static::createClient();
-        [$owner, $dressesId] = $this->seed();
-        $this->login($client, $owner);
-
-        $crawler = $client->request('GET', self::URL, self::PERIOD + ['category' => [$dressesId, 'none']]);
-        self::assertResponseIsSuccessful();
-        self::assertCount(3, $crawler->filter('[data-economics-table] tbody tr:not(.me-totals)'));
-        self::assertSame('3 500,00', $this->totalsRow($crawler, 'Итого по выбранным')['revenue']);
-        self::assertCount(2, $crawler->filter('[data-economics-filter="category"] input[name="category[]"][checked]'));
-        self::assertSame('Категории: 2', trim($crawler->filter('[data-economics-filter="category"] .vf-ops-pill.active')->text()));
-
-        $crawler = $client->request('GET', self::URL, self::PERIOD + ['category' => 'none']);
-        self::assertSame('500,00', $this->totalsRow($crawler, 'Итого по выбранным')['revenue']);
-        self::assertSame('Категория: Без категории', trim($crawler->filter('[data-economics-filter="category"] .vf-ops-pill.active')->text()));
-        self::assertSame(['none'], $crawler->filter('[data-economics-filter="category"] input[name="category[]"][checked]')->extract(['value']));
-
-        $client->request('GET', self::URL, self::PERIOD + ['category' => ['not-a-uuid']]);
-        self::assertResponseStatusCodeSame(422);
-    }
-
-    public function testTagsModeAnyOrAll(): void
-    {
-        $client = static::createClient();
-        [$owner] = $this->seed();
-        $this->login($client, $owner);
-        $tags = ['tags' => [self::TAG_SUMMER, self::TAG_SALE]];
-
-        $any = $client->request('GET', self::URL, self::PERIOD + $tags);
-        self::assertSame('1 500,00', $this->totalsRow($any, 'Итого по выбранным')['revenue']);
-        self::assertCount(1, $any->filter('[data-economics-filter="tags"] input[type="radio"][name="tags_mode"][value="any"][checked]'));
-
-        $all = $client->request('GET', self::URL, self::PERIOD + $tags + ['tags_mode' => 'all']);
-        self::assertSame('1 000,00', $this->totalsRow($all, 'Итого по выбранным')['revenue']);
-        self::assertCount(1, $all->filter('[data-economics-table] tbody tr:not(.me-totals)'));
-        self::assertCount(1, $all->filter('[data-economics-filter="tags"] input[type="radio"][name="tags_mode"][value="all"][checked]'));
-
-        // Чужой тег в фильтре ничего не открывает.
-        $foreign = $client->request('GET', self::URL, self::PERIOD + ['tags' => [self::TAG_FOREIGN]]);
-        self::assertSame('0,00', $this->totalsRow($foreign, 'Итого по выбранным')['revenue']);
-    }
-
-    public function testFilterBarPillsKeepOtherFiltersAndAppliedChipsResetThem(): void
-    {
-        $client = static::createClient();
-        [$owner, $dressesId] = $this->seed();
-        $this->login($client, $owner);
-        $params = self::PERIOD + ['channel' => 'ozon', 'category' => [$dressesId], 'tags' => [self::TAG_SUMMER, self::TAG_SALE], 'tags_mode' => 'all', 'q' => 'OZ', 'group' => 'category', 'alloc' => '0', 'sort' => 'revenue', 'page' => '1'];
-
-        $crawler = $client->request('GET', self::URL, $params);
-        self::assertResponseIsSuccessful();
-        $bar = $crawler->filter('.card > .vf-card-bar[data-economics-filters]');
-        self::assertCount(1, $bar);
-        // Выбор применяется сразу: ни select'ов, ни общей кнопки «Показать».
-        self::assertCount(0, $bar->filter('select'));
-        self::assertCount(0, $bar->filter('button:contains("Показать")'));
-
-        $pill = static fn (string $name): string => trim($bar->filter(sprintf('[data-economics-filter="%s"] .vf-ops-pill.active', $name))->text());
-        self::assertSame('Канал: Ozon', $pill('channel'));
-        self::assertSame('Категория: Платья', $pill('category'));
-        self::assertSame('Теги: все 2', $pill('tags'));
-
-        // Пункт пилюли меняет только свой параметр и сбрасывает страницу.
-        $wb = $bar->filter('[data-economics-filter="channel"] a.dropdown-item')->reduce(static fn (Crawler $a): bool => 'WB' === trim($a->text()));
-        self::assertEquals(['channel' => 'wildberries'] + array_diff_key($params, ['page' => true]), $this->query($wb));
-        self::assertSame('Ozon', trim($bar->filter('[data-economics-filter="channel"] a.dropdown-item[aria-current="true"]')->text()));
-
-        // Окно с флажками: отмеченные значения, остальные фильтры — скрытыми полями.
-        $category = $bar->filter('[data-economics-filter="category"] form');
-        self::assertSame([$dressesId], $category->filter('input[name="category[]"][checked]')->extract(['value']));
-        self::assertCount(1, $category->filter('input[type="hidden"][name="tags[]"][value="'.self::TAG_SUMMER.'"]'));
-        self::assertCount(0, $category->filter('input[type="hidden"][name^="category"]'));
-        self::assertCount(0, $category->filter('input[type="hidden"][name="page"]'));
-        $tags = $bar->filter('[data-economics-filter="tags"] form');
-        self::assertCount(2, $tags->filter('input[name="tags[]"][checked]'));
-        self::assertCount(1, $tags->filter('input[type="radio"][name="tags_mode"][value="all"][checked]'));
-
-        // Группировка и разнесение — вид отчёта, а не фильтр: в «Применено» их нет, «Сбросить всё» их сохраняет.
-        self::assertSame('По категориям', trim($bar->filter('.vf-seg[aria-label="Группировка"] a.active')->text()));
-        // Выключенный переключатель отправляет alloc=0 скрытым полем перед флажком и несёт остальные фильтры.
-        $alloc = $bar->filter('form[data-autosubmit]');
-        self::assertCount(1, $alloc->filter('input[type="hidden"][name="alloc"][value="0"] + label input[type="checkbox"][role="switch"][name="alloc"][value="1"]:not([checked])'));
-        self::assertCount(1, $alloc->filter('input[type="hidden"][name="q"][value="OZ"]'));
-        self::assertCount(0, $alloc->filter('input[type="hidden"][name="page"]'));
-        $applied = $crawler->filter('[data-economics-applied]');
-        self::assertSame(['Поиск: OZ', 'Канал: Ozon', 'Категория: Платья', 'Теги: все 2'], $applied->filter('.vf-chip')->each(fn (Crawler $c): string => $this->text($c)));
-        self::assertEquals(array_diff_key($params, ['q' => true, 'page' => true]), $this->query($applied->filter('.vf-chip a')->first()));
-        self::assertEquals(array_diff_key($params, ['tags' => true, 'tags_mode' => true, 'page' => true]), $this->query($applied->filter('.vf-chip a')->last()));
-        self::assertEquals(self::PERIOD + ['group' => 'category', 'alloc' => '0', 'sort' => 'revenue'], $this->query($applied->filter('a:contains("Сбросить всё")')));
-
-        // Без фильтров: пилюли не подсвечены, строки «Применено» нет, разнесение включено.
-        $plain = $client->request('GET', self::URL, self::PERIOD);
-        self::assertCount(1, $plain->filter('[data-economics-filter="connection"] .vf-ops-pill'));
-        self::assertCount(0, $plain->filter('[data-economics-filters] .vf-ops-pill.active'));
-        self::assertCount(0, $plain->filter('[data-economics-applied]'));
-        self::assertCount(1, $plain->filter('[data-economics-filters] input[role="switch"][name="alloc"][checked]'));
-        // Ряды: пресеты периода и сегмент вида — в первом; диапазон дат и поиск — во втором; пилюли — в третьем.
-        $rows = $plain->filter('[data-economics-filters] > .vf-card-bar__row');
-        self::assertCount(3, $rows);
-        self::assertCount(1, $rows->eq(0)->filter('.vf-seg[aria-label="Период"] + .vf-seg[aria-label="Группировка"]'));
-        self::assertCount(0, $rows->eq(0)->filter('.vf-ops-range, form[role="search"]'));
-        self::assertCount(1, $rows->eq(1)->filter('.dropdown > .vf-ops-range'));
-        self::assertCount(1, $rows->eq(1)->filter('.dropdown + form[role="search"]'));
-        self::assertCount(4, $rows->eq(2)->filter('[data-economics-filter]'));
-
-        // Поиск «0» — тоже фильтр.
-        $zero = $client->request('GET', self::URL, self::PERIOD + ['q' => '0']);
-        self::assertSame(['Поиск: 0'], $zero->filter('[data-economics-applied] .vf-chip')->each(fn (Crawler $c): string => $this->text($c)));
-    }
-
     public function testXlsxHasCategoryAndTagsAfterChannel(): void
     {
         static::createClient();
@@ -301,51 +179,6 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         self::assertSame(['SKU', 'Название', 'ABC оборот', 'Канал', 'Категория', 'Теги'], \array_slice($rows[1], 0, 6));
         self::assertSame(['OZ-1', 'Платье Ozon', 'A', 'Ozon', 'Платья', 'Акция, Лето'], \array_slice($rows[2], 0, 6));
         self::assertSame(['Итого', '', '', '', '', ''], \array_slice($rows[3], 0, 6));
-    }
-
-    public function testGroupsByCategoryAndTotalsMatchSkuMode(): void
-    {
-        $client = static::createClient();
-        [$owner, $dressesId] = $this->seed();
-        $this->login($client, $owner);
-
-        $bySku = $client->request('GET', self::URL, self::PERIOD);
-        self::assertResponseIsSuccessful();
-        $skuTotal = $this->totalsRow($bySku, 'Итого');
-
-        $crawler = $client->request('GET', self::URL, self::PERIOD + ['group' => 'category']);
-        self::assertResponseIsSuccessful();
-
-        $groups = $crawler->filter('[data-economics-table] tbody tr[data-category-group]');
-        self::assertSame(['Платья', 'Без категории'], $groups->each(static fn (Crawler $r): string => trim($r->filter('td')->eq(0)->filter('a')->text())));
-        self::assertSame('3 000,00', $this->cell($groups->eq(0), 'revenue'));
-        self::assertSame('500,00', $this->cell($groups->eq(1), 'revenue'));
-        // СМ1 % группы = (3 000 − 400) / 3 000, а не среднее 90 % и 85 %
-        self::assertSame('86,7 %', $this->cell($groups->eq(0), 'md1Pct'));
-        self::assertStringContainsString(
-            'category='.$dressesId,
-            (string) $groups->eq(0)->filter('a')->attr('href'),
-        );
-
-        self::assertSame('-50,00', $this->totalsRow($crawler, 'Нераспределено')['full']);
-        self::assertSame($skuTotal, $this->totalsRow($crawler, 'Итого'));
-        self::assertSame('3 050,00', $skuTotal['full']);
-        self::assertStringContainsString('Доля выручки с категорией: 85,7 %', $this->text($crawler->filter('[data-economics-note]')));
-    }
-
-    public function testCategoryFilterNarrowsRowsAndTotal(): void
-    {
-        $client = static::createClient();
-        [$owner, $dressesId] = $this->seed();
-        $this->login($client, $owner);
-
-        $crawler = $client->request('GET', self::URL, self::PERIOD + ['category' => $dressesId]);
-        self::assertCount(2, $crawler->filter('[data-economics-table] tbody tr:not(.me-totals)'));
-        self::assertSame('3 000,00', $this->totalsRow($crawler, 'Итого по выбранным')['revenue']);
-
-        $crawler = $client->request('GET', self::URL, self::PERIOD + ['category' => 'none', 'group' => 'category']);
-        self::assertSame(['Без категории'], $crawler->filter('tr[data-category-group]')->each(static fn (Crawler $r): string => trim($r->filter('td')->eq(0)->filter('a')->text())));
-        self::assertSame('500,00', $this->totalsRow($crawler, 'Итого по выбранным')['revenue']);
     }
 
     public function testAbcClassesUseSelectedListingsBeforeSearchAndOnlyAllocatedFullProfit(): void
@@ -388,23 +221,19 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         $this->line('wildberries', $wbId, 'ads_cpc', 'md2', -1800);
         $this->login($client, $owner);
 
-        $columns = ['costPricePerUnit', 'logisticsPerUnit', 'cacPerUnit', 'averageCheck'];
-        $byCategory = $client->request('GET', self::URL, self::PERIOD + ['group' => 'category']);
-        self::assertSame('—', $this->cell($byCategory->filter('tr[data-category-group]')->first(), 'abcRevenue'));
-        $group = $byCategory->filter(sprintf('tr[data-category-group="%s"]', $category));
-        self::assertSame(['60,00', '15,00', '9,00', '1 000,00'], array_map(fn (string $col): string => $this->cell($group, $col), $columns));
+        $perUnit = static fn (array $metrics): array => [$metrics['cost_price_per_unit'], $metrics['logistics_per_unit'], $metrics['cac_per_unit'], $metrics['average_check']];
+        $byCategory = $this->api($client, self::PERIOD + ['group' => 'category']);
+        self::assertSame([$category, null], array_column($byCategory['groups'], 'id'));
+        self::assertSame(['60.00', '15.00', '9.00', '1000.00'], $perUnit($byCategory['groups'][0]['metrics']));
+        self::assertSame('833.33', $byCategory['total']['average_check']);
 
-        self::assertSame('833,33', $this->totalsRow($byCategory, 'Итого')['averageCheck']);
+        // SKU с возвратом на всю продажу: проданных единиц нет — значений на единицу нет; без разнесения — только класс оборота
+        $returned = array_values(array_filter($this->api($client, self::PERIOD + ['alloc' => '0'])['rows'], static fn (array $row): bool => 'OZ-1' === $row['sku']));
+        self::assertCount(1, $returned);
+        self::assertSame(['C', null], [$returned[0]['abc_revenue'], $returned[0]['abc_profit']]);
+        self::assertSame([null, null, null, null], $perUnit($returned[0]['metrics']));
 
-        $bySku = $client->request('GET', self::URL, self::PERIOD + ['alloc' => '0']);
-        $header = $bySku->filter('th[data-column="cacPerUnit"] + th[data-column="averageCheck"]');
-        self::assertSame('Ср. чек', $header->text());
-        $returned = $bySku->filter('tbody tr')->reduce(static fn (Crawler $row): bool => str_contains($row->text(), 'OZ-1'));
-        self::assertSame('C', $this->cell($returned, 'abcRevenue'));
-        self::assertCount(0, $bySku->filter('[data-column="abcProfit"]'));
-        self::assertSame(['—', '—', '—', '—'], array_map(fn (string $col): string => $this->cell($returned, $col), $columns));
-
-        $client->request('GET', self::URL, self::PERIOD + ['group' => 'category', 'format' => 'xlsx']);
+        $client->request('GET', self::API_URL.'/export', self::PERIOD + ['group' => 'category']);
         self::assertResponseIsSuccessful();
         self::assertInstanceOf(BinaryFileResponse::class, $client->getResponse());
 
@@ -557,50 +386,9 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         return json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
     }
 
-    /** @return array<array-key, mixed> параметры запроса ссылки */
-    private function query(Crawler $link): array
-    {
-        parse_str((string) parse_url((string) $link->attr('href'), \PHP_URL_QUERY), $query);
-
-        return $query;
-    }
-
     private function login(KernelBrowser $client, User $owner): void
     {
         $client->loginUser($owner);
         $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
-    }
-
-    /**
-     * @return array<string, string> column id → значение строки итогов
-     */
-    private function totalsRow(Crawler $crawler, string $label): array
-    {
-        $row = $crawler->filter('tr.me-totals')->reduce(static fn (Crawler $r): bool => trim($r->filter('td')->first()->text()) === $label);
-        self::assertCount(1, $row, $label);
-        $values = [];
-        $row->filter('td[data-column]')->each(function (Crawler $td) use (&$values): void {
-            $values[(string) $td->attr('data-column')] = $this->text($td);
-        });
-
-        return $values;
-    }
-
-    private function skuRow(Crawler $crawler, string $sku): Crawler
-    {
-        $row = $crawler->filter('[data-economics-table] tbody tr:not(.me-totals)')->reduce(static fn (Crawler $r): bool => str_contains($r->filter('td')->first()->text(), $sku));
-        self::assertCount(1, $row, $sku);
-
-        return $row;
-    }
-
-    private function cell(Crawler $row, string $column): string
-    {
-        return $this->text($row->filter(sprintf('td[data-column="%s"]', $column)));
-    }
-
-    private function text(Crawler $node): string
-    {
-        return trim(str_replace(["\u{a0}", "\u{202f}", '−'], [' ', ' ', '-'], $node->text()));
     }
 }

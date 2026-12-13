@@ -81,5 +81,8 @@ describe('подписи фильтров', () => {
         expect(chips.map((chip) => chip.label)).toEqual(['Поиск: носк', 'Канал: WB', 'Кабинет: shop', 'Категория: Носки', 'Теги: Новинки']);
         expect(chips[4]?.clear).toEqual({ tags: [], tagsAll: false });
         expect(appliedChips(readState('?group=tag&alloc=0&sort=sku'), refs)).toEqual([]);
+        // «0» — тоже запрос: условие и плашка не теряются
+        expect(appliedChips(readState('?q=0'), refs).map((chip) => chip.label)).toEqual(['Поиск: 0']);
+        expect(apiSearch(readState('?q=0'), { from: '2026-11-01', to: '2026-11-30' })).toContain('q=0');
     });
 });
