@@ -1,0 +1,174 @@
+import { AppliedFilters } from '@/react/shared/filters/AppliedFilters';
+import { navClick } from '@/react/shared/lib/navClick';
+import { Pagination } from '@/react/shared/ui/Pagination';
+import { SkuFilterBar } from './SkuFilterBar';
+import { SkuTable } from './SkuTable';
+import { num, pct } from './format';
+import { appliedChips, readState } from './state';
+import type { FilterRefs } from './state';
+import type { SkuEconomicsRoutes, SkuReport } from './sku-economics.types';
+import type { SkuEconomicsState } from './useSkuEconomics';
+
+export interface SkuEconomicsViewProps extends SkuEconomicsState {
+    routes: SkuEconomicsRoutes;
+    refs: FilterRefs;
+    /** xlsx с текущим отбором. */
+    exportHref: string;
+    /** Вкладка «Динамика» с теми же фильтрами. */
+    dynamicsHref: string;
+}
+
+/** Страница «Экономика SKU», вкладка «По SKU»: шапка, вкладки, фильтры, пояснения, таблица. */
+export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
+    const { state, report, routes, change, hrefWith } = props;
+    const chips = appliedChips(state, props.refs);
+    const clearAll = chips.reduce((patch, chip) => ({ ...patch, ...chip.clear }), {});
+    const blank = readState('');
+    const tabs = [
+        { label: 'По SKU', href: hrefWith({}), active: true },
+        { label: 'Динамика', href: props.dynamicsHref, active: false },
+        { label: 'ОПиУ', href: routes.plProjection, active: false },
+        { label: 'Качество данных', href: routes.quality, active: false },
+    ];
+
+    return (
+        <>
+            <div className="vf-page-head">
+                <div className="vf-page-head__title"><h1>Экономика SKU</h1></div>
+                <div className="btn-list d-print-none">
+                    {report?.has_data && (
+                        <a className="btn" href={props.exportHref}>
+                            <i className="ti ti-download me-1" aria-hidden="true" />
+                            Скачать xlsx
+                        </a>
+                    )}
+                    <a className="btn" href={routes.legacyReport}>Открыть прежний отчёт</a>
+                </div>
+            </div>
+
+            <div className="card mb-3">
+                <div className="card-header">
+                    <nav aria-label="Отчёт">
+                        <ul className="nav nav-tabs card-header-tabs">
+                            {tabs.map((tab) => (
+                                <li key={tab.label} className="nav-item">
+                                    <a className={tab.active ? 'nav-link active' : 'nav-link'} href={tab.href} aria-current={tab.active ? 'page' : undefined}>{tab.label}</a>
+                                </li>
+                            ))}
+                        </ul>
+                    </nav>
+                </div>
+                <SkuFilterBar
+                    state={state}
+                    period={props.period}
+                    refs={props.refs}
+                    channels={report?.channels ?? []}
+                    connections={report?.connections ?? []}
+                    onChange={change}
+                    hrefWith={hrefWith}
+                />
+                <AppliedFilters
+                    items={chips.map((chip) => ({ label: chip.label, href: hrefWith(chip.clear), onRemove: () => change(chip.clear) }))}
+                    resetHref={hrefWith(clearAll)}
+                    onResetAll={() => change(clearAll)}
+                />
+            </div>
+
+            {props.error !== null && (
+                <div className="alert alert-danger mb-3 d-flex align-items-center justify-content-between gap-2" role="alert">
+                    <span>{props.error}</span>
+                    {props.invalidFilters
+                        ? <a href={hrefWith(blank)} className="btn btn-sm" onClick={navClick(() => change(blank))}>Сбросить фильтры</a>
+                        : <button type="button" className="btn btn-sm" onClick={props.reload}>Повторить</button>}
+                </div>
+            )}
+
+            {report === null && props.error === null && <div className="vf-ops-empty" role="status">Загрузка…</div>}
+
+            {report !== null && !report.has_data && (
+                <div className="alert alert-info mb-3" role="status">
+                    <div className="d-block">
+                        <p className="mb-0">
+                            Кабинеты компании ещё не переведены на новый контур данных. Пока пользуйтесь{' '}
+                            <a href={routes.legacyReport}>прежним отчётом</a>.
+                        </p>
+                    </div>
+                </div>
+            )}
+
+            {report !== null && report.has_data && (
+                // Пока грузится новый отбор, прежняя таблица приглушена и недоступна.
+                <div className={props.loading ? 'opacity-50' : undefined} aria-busy={props.loading} ref={(el) => el?.toggleAttribute('inert', props.loading)}>
+                    <Notes report={report} allocated={props.allocated} listingsHref={routes.listings} />
+                    <SkuTable
+                        report={report}
+                        allocated={props.allocated}
+                        state={state}
+                        hidden={props.hidden}
+                        channelLabels={props.refs.channelLabels}
+                        onChange={change}
+                        hrefWith={hrefWith}
+                        onToggleColumn={props.toggleColumn}
+                    />
+                    {report.groups === null && report.total_rows > 0 && (
+                        <div className="card card-body mt-3">
+                            <Pagination page={report.page} perPage={report.limit} total={report.total_rows} hrefFor={props.hrefForPage} onPage={props.setPage} />
+                        </div>
+                    )}
+                </div>
+            )}
+        </>
+    );
+}
+
+interface NotesProps {
+    report: SkuReport;
+    allocated: boolean;
+    listingsHref: string;
+}
+
+/** Пояснения над таблицей: как разнесены затраты без товара и что входит в цифры. */
+function Notes({ report, allocated, listingsHref }: NotesProps): JSX.Element {
+    return (
+        <div className="mb-3">
+            {allocated ? (
+                <p className="small mb-1">
+                    <strong>Затраты без товара разнесены на товары.</strong>{' '}
+                    Маркетплейс списал их с кабинета без указания товара, поэтому отчёт делит их так:
+                    drop-off и последняя миля — по проданным штукам; хранение — по остаткам на дату;
+                    прочие затраты СМ1 (эквайринг, комиссия без товара) — по выручке;
+                    реклама — по рекламной статистике товара; подписки, штрафы и прочие расходы кабинета — по выручке,
+                    в колонке «Склад и пр. МП». В строке «Нераспределено» — то, что разделить не на что (дни без продаж).
+                </p>
+            ) : (
+                <p className="small mb-1">
+                    <strong>Затраты без товара не разнесены.</strong>{' '}
+                    У товаров — только свои затраты, которые маркетплейс указал по товару.
+                    Затраты без товара (drop-off, хранение, реклама без товара, подписки) — в строке «Нераспределено»;
+                    итог кабинета тот же, что и при разнесении.
+                </p>
+            )}
+            <p className="text-secondary small mb-0">
+                Суммы в ₽. Расходы на единицу рассчитаны по количеству продаж за вычетом возвратов.
+                Дней в витрине: {num(report.days)}.{' '}
+                {report.days_without_cost_price > 0 && <>Дней с продажами без себестоимости: {num(report.days_without_cost_price)} — себестоимость там 0.{' '}</>}
+                НДС к уплате — с выручки с СПП по налоговому профилю компании на каждый месяц; уровни СМ — без НДС, проценты — от выручки до СПП.
+                Реклама по SKU — по долям прежнего отчёта рекламы; за последние 2 дня — предварительно.
+            </p>
+            {report.group_by === 'tag' && (
+                <p className="text-secondary small mb-0">
+                    По тегам листингов: листинг с несколькими тегами входит в каждую свою группу целиком,
+                    поэтому сумма групп может быть больше итога. «Итого» — каждый листинг один раз.
+                    Назначить теги — в <a href={listingsHref}>реестре листингов</a>.
+                </p>
+            )}
+            {report.group_by === 'category' && (
+                <p className="text-secondary small mb-0">
+                    По категориям листингов: у листинга одна категория, поэтому суммы категорий складываются в итог.
+                    Доля выручки с категорией: {pct(report.categorized_revenue_share)}.
+                    Назначить категории — в <a href={`${listingsHref}?category=none`}>реестре листингов</a>.
+                </p>
+            )}
+        </div>
+    );
+}

@@ -1,0 +1,182 @@
+import { clip } from '@/react/shared/format/clip';
+import type { SortDir } from '@/react/shared/ui/sort';
+import { DEFAULT_SORT, isSortId } from './columns';
+import type { SortId } from './columns';
+import type { NamedRef } from './sku-economics.types';
+
+export type GroupBy = '' | 'category' | 'tag';
+
+/** Состояние отчёта = параметры адреса страницы; имена — как у API и прежней Twig-страницы. */
+export interface ReportState {
+    /** Пусто — период по умолчанию. */
+    from: string;
+    to: string;
+    q: string;
+    channel: string;
+    connection: string;
+    /** id категорий и/или `none` — без категории. */
+    category: string[];
+    tags: string[];
+    /** Листинг несёт все выбранные теги сразу (`tags_mode=all`). */
+    tagsAll: boolean;
+    group: GroupBy;
+    /** Затраты без товара разнесены на товары; `alloc=0` — нет. */
+    alloc: boolean;
+    sort: SortId;
+    dir: SortDir;
+    page: number;
+    /** Строк на странице; пусто — 50. */
+    limit: string;
+}
+
+export interface Period {
+    from: string;
+    to: string;
+}
+
+/** `name[]=`, `name[0]=` (ссылки Twig) и скаляр `name=` (старые ссылки) — список без пустых и повторов. */
+function list(params: URLSearchParams, name: string): string[] {
+    const key = new RegExp(`^${name}(\\[\\d*\\])?$`);
+    const values: string[] = [];
+    params.forEach((value, param) => {
+        if (key.test(param) && value !== '' && !values.includes(value)) {
+            values.push(value);
+        }
+    });
+
+    return values;
+}
+
+/** Неизвестные сортировка и группировка — по умолчанию, как на прежней странице. */
+export function readState(search: string): ReportState {
+    const params = new URLSearchParams(search);
+    const text = (key: string): string => params.get(key)?.trim() ?? '';
+    const sort = params.get('sort');
+    const group = params.get('group');
+    const page = Number.parseInt(params.get('page') ?? '', 10);
+
+    return {
+        from: text('from'),
+        to: text('to'),
+        q: text('q'),
+        channel: text('channel'),
+        connection: text('connection'),
+        category: list(params, 'category'),
+        tags: list(params, 'tags'),
+        tagsAll: params.get('tags_mode') === 'all',
+        group: group === 'category' || group === 'tag' ? group : '',
+        alloc: params.get('alloc') !== '0',
+        sort: isSortId(sort) ? sort : DEFAULT_SORT,
+        dir: params.get('dir') === 'asc' ? 'asc' : 'desc',
+        page: Number.isFinite(page) && page > 0 ? page : 1,
+        limit: text('limit'),
+    };
+}
+
+/** Строка запроса (`?…` или пусто): значения по умолчанию в адрес не пишутся. */
+export function toSearch(state: ReportState): string {
+    const params = new URLSearchParams();
+    const set = (key: string, value: string): void => {
+        if (value !== '') {
+            params.set(key, value);
+        }
+    };
+    set('from', state.from);
+    set('to', state.to);
+    set('q', state.q);
+    set('channel', state.channel);
+    set('connection', state.connection);
+    state.category.forEach((id) => params.append('category[]', id));
+    state.tags.forEach((id) => params.append('tags[]', id));
+    if (state.tagsAll && state.tags.length > 0) {
+        params.set('tags_mode', 'all');
+    }
+    set('group', state.group);
+    if (!state.alloc) {
+        params.set('alloc', '0');
+    }
+    if (state.sort !== DEFAULT_SORT) {
+        params.set('sort', state.sort);
+    }
+    if (state.dir === 'asc') {
+        params.set('dir', 'asc');
+    }
+    if (state.page > 1) {
+        params.set('page', String(state.page));
+    }
+    set('limit', state.limit);
+    const query = params.toString();
+
+    return query === '' ? '' : `?${query}`;
+}
+
+/** Запрос к API: период всегда явный — тот, что показан в фильтре. */
+export function apiSearch(state: ReportState, period: Period): string {
+    return toSearch({ ...state, ...period });
+}
+
+/** xlsx — весь отбор, без страницы. */
+export function exportSearch(state: ReportState, period: Period): string {
+    return toSearch({ ...state, ...period, page: 1, limit: '' });
+}
+
+/** «Динамика» берёт те же фильтры; сортировки и страниц у неё нет. */
+export function dynamicsSearch(state: ReportState): string {
+    return toSearch({ ...state, sort: DEFAULT_SORT, dir: 'desc', page: 1, limit: '' });
+}
+
+export interface FilterRefs {
+    categories: readonly NamedRef[];
+    tags: readonly NamedRef[];
+    channelLabels: Readonly<Record<string, string>>;
+}
+
+/** Подпись пилюли и чипса: название — у одного значения из справочника, иначе число. */
+export function categoryLabel(state: ReportState, categories: readonly NamedRef[]): string {
+    if (state.category.length === 0) {
+        return '';
+    }
+    const id = state.category[0];
+    const name = state.category.length > 1 ? undefined : id === 'none' ? 'Без категории' : categories.find((item) => item.id === id)?.name;
+
+    return name ? `Категория: ${clip(name)}` : `Категории: ${state.category.length}`;
+}
+
+export function tagsLabel(state: ReportState, tags: readonly NamedRef[]): string {
+    if (state.tags.length === 0) {
+        return '';
+    }
+    const name = state.tags.length > 1 ? undefined : tags.find((item) => item.id === state.tags[0])?.name;
+
+    return `Теги: ${name ? clip(name) : `${state.tagsAll ? 'все ' : ''}${state.tags.length}`}`;
+}
+
+export interface Chip {
+    label: string;
+    /** Что вернуть в состояние, чтобы снять фильтр. */
+    clear: Partial<ReportState>;
+}
+
+/** «Применено»: группировка и разнесение — вид отчёта, а не фильтр, сюда не попадают. */
+export function appliedChips(state: ReportState, refs: FilterRefs): Chip[] {
+    const chips: Chip[] = [];
+    if (state.q !== '') {
+        chips.push({ label: `Поиск: ${clip(state.q)}`, clear: { q: '' } });
+    }
+    if (state.channel !== '') {
+        chips.push({ label: `Канал: ${refs.channelLabels[state.channel] ?? state.channel}`, clear: { channel: '' } });
+    }
+    if (state.connection !== '') {
+        chips.push({ label: `Кабинет: ${clip(state.connection)}`, clear: { connection: '' } });
+    }
+    const category = categoryLabel(state, refs.categories);
+    if (category !== '') {
+        chips.push({ label: category, clear: { category: [] } });
+    }
+    const tags = tagsLabel(state, refs.tags);
+    if (tags !== '') {
+        chips.push({ label: tags, clear: { tags: [], tagsAll: false } });
+    }
+
+    return chips;
+}
