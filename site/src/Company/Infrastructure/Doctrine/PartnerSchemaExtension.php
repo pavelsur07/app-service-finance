@@ -24,6 +24,7 @@ final readonly class PartnerSchemaExtension implements SchemaExtension
         $table->addForeignKeyConstraint('owner_account', ['partner_id'], ['owner_id'], ['onDelete' => 'CASCADE']);
 
         $table = $schema->createTable('partner_contract');
+        $table->addColumn('consent_id', Types::GUID);
         $table->addColumn('client_id', Types::GUID);
         $table->addColumn('partner_id', Types::GUID);
         $table->addColumn('suspended', Types::BOOLEAN);

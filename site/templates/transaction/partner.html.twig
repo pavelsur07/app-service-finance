@@ -2,7 +2,7 @@
 {% block title %}ДДС · {{ company.name }}{% endblock %}
 {% block content %}
 <a href="{{ path('partner_cabinet') }}">← Клиенты</a>
-<h1 class="my-3">{{ company.name }} · Движение денег</h1>
+<h1 class="my-3 text-break">{{ company.user.email }} · {{ company.name }} · Движение денег</h1>
 {% if form %}
     <details class="card card-body mb-3" {% if form.vars.submitted %}open{% endif %}>
         <summary class="h3">Добавить операцию</summary>
@@ -24,7 +24,7 @@
         <thead><tr><th>Дата</th><th>Счёт</th><th>Описание</th><th class="text-end">Сумма</th></tr></thead>
         <tbody>
         {% for row in result.items %}
-            <tr><td>{{ row.occurred_at }}</td><td>{{ row.account.name }}</td><td>{{ row.description }}</td><td class="text-end text-nowrap">{{ row.direction == 'OUTFLOW' ? '−' : '+' }}{{ row.amount }} {{ row.currency }}</td></tr>
+            <tr><td>{{ row.occurred_at }}</td><td>{{ row.account.name }}</td><td>{{ row.description }}</td><td class="text-end text-nowrap">{{ row.amount|vf_amount(2, signed: true, currency: row.currency, negate: row.direction == 'OUTFLOW') }}</td></tr>
         {% else %}<tr><td colspan="4" class="text-secondary">Операций пока нет</td></tr>{% endfor %}
         </tbody>
     </table>

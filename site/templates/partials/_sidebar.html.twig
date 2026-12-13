@@ -293,6 +293,14 @@
             </li>
             {% endif %}
 
+            {% if partnerAccessEnabled %}
+                <li class="nav-item">
+                    <a class="nav-link {{ current_route == 'partner_cabinet' ? 'active' : '' }}" href="{{ path('partner_cabinet') }}">
+                        <span class="nav-link-icon"><i class="ti ti-users"></i></span>
+                        <span class="nav-link-title">Клиенты и доступы</span>
+                    </a>
+                </li>
+            {% endif %}
             {# Компания и доступы — модуль admin. #}
             {% if is_granted('module.admin.read') %}
             {% set company_users_active = current_route starts with 'company_users_' or current_route starts with 'company_member_' or current_route starts with 'company_invite_' %}
@@ -305,9 +313,6 @@
                 {% set company_show = (company_active or current_route starts with 'company_' or current_route starts with 'settings_report_api_key_' or current_route starts with 'settings_api_' or company_users_active) ? 'show' : '' %}
                 <div class="dropdown-menu {{ company_show }}">
                     <div class="dropdown-menu-column">
-                        {% if partnerAccessEnabled %}
-                            <a class="dropdown-item {{ current_route == 'partner_cabinet' ? 'active' : '' }}" href="{{ path('partner_cabinet') }}">Клиенты и доступы</a>
-                        {% endif %}
                         {% set company_profile_active = current_route in ['company_index', 'company_new', 'company_show', 'company_edit'] %}
                         <a class="dropdown-item {{ company_profile_active ? 'active' : '' }}" href="{{ path('company_index') }}">
                             <span>Профиль компании</span>

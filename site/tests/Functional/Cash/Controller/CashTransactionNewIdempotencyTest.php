@@ -95,6 +95,10 @@ final class CashTransactionNewIdempotencyTest extends WebTestCaseBase
         self::assertResponseRedirects();
 
         if ($delegated) {
+            self::assertSame(1, $this->em()->getConnection()->fetchOne("SELECT COUNT(*) FROM partner_history WHERE event='cash_entry'"));
+            unset($values['cash_transaction']['idempotencyKey']);
+            $client->request('POST', $form->getUri(), $values);
+            self::assertResponseStatusCodeSame(422);
             $client->request('POST', '/company/active', ['company_id' => $own->getId()]);
             $client->request('POST', $form->getUri(), $values);
             self::assertResponseStatusCodeSame(403);

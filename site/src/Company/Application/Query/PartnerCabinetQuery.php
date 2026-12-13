@@ -49,7 +49,7 @@ final readonly class PartnerCabinetQuery
             'assignments' => $assignments,
             'team' => $manager ? $this->db->fetchAllKeyValue('SELECT id,email FROM "user" WHERE id=? OR id IN (SELECT user_id FROM account_member WHERE account_id=?) ORDER BY email', [$id, $id]) : [],
             'companies' => $this->db->fetchAllKeyValue('SELECT id,name FROM companies WHERE account_id=? AND deletion_requested_at IS NULL ORDER BY name', [$id]),
-            'contract' => $this->db->fetchAssociative('SELECT u.email,c.suspended,c.expires_at FROM partner_contract c JOIN "user" u ON u.id=c.partner_id WHERE client_id=?', [$id]),
+            'contract' => $this->db->fetchAssociative('SELECT c.consent_id,u.email,c.suspended,c.expires_at FROM partner_contract c JOIN "user" u ON u.id=c.partner_id WHERE client_id=?', [$id]),
             'scopes' => $this->db->fetchAllAssociative('SELECT s.id,co.name,s.permission,string_agg(u.email, ? ORDER BY u.email) AS employees FROM partner_scope s JOIN companies co ON co.id=s.company_id LEFT JOIN partner_assignment a ON a.scope_id=s.id LEFT JOIN "user" u ON u.id=a.employee_id WHERE s.client_id=? GROUP BY s.id,co.name', [', ', $id]),
             'history' => $this->db->fetchAllAssociative('SELECT h.event,h.recorded_at,u.email AS actor,e.email AS employee,co.name FROM partner_history h LEFT JOIN "user" u ON u.id=h.actor_id LEFT JOIN "user" e ON e.id=h.employee_id LEFT JOIN companies co ON co.id=h.company_id AND co.account_id=h.client_id WHERE h.client_id=? OR h.partner_id=? ORDER BY h.id DESC LIMIT 50', [$id, $id]),
         ];

@@ -46,6 +46,9 @@ final class PartnerCashController extends AbstractController
                 'csrf_token_id' => 'partner_cash_'.$scopeId.'_'.$request->getSession()->get('partner_nonce'),
             ]);
             $form->handleRequest($request);
+            if ($form->isSubmitted() && null === $form->get('idempotencyKey')->getData()) {
+                $form->addError(new FormError('Обновите форму перед сохранением.'));
+            }
             if ($form->isSubmitted() && $form->isValid()) {
                 try {
                     $add($dto, (string) $user->getId(), $scopeId);

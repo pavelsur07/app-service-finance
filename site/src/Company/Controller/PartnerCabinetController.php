@@ -104,7 +104,11 @@ final class PartnerCabinetController extends AbstractController
 
                 return $this->redirectToRoute('partner_cash', ['companyId' => $company, 'scopeId' => $scope]);
             default:
-                $action->revoke($id, $operation);
+                $consent = $input->getString('consent');
+                if (!Uuid::isValid($consent)) {
+                    throw $this->createAccessDeniedException();
+                }
+                $action->revoke($id, $operation, $consent);
         }
 
         return $this->redirectToRoute('partner_cabinet');

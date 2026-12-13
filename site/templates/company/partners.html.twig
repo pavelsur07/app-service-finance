@@ -123,9 +123,10 @@
         {% endfor %}
         <div class="d-flex flex-wrap gap-2 mt-3">
             {{ ui.form(contract.suspended ? 'resume' : 'pause') }}
+                <input type="hidden" name="consent" value="{{ contract.consent_id }}">
                 <button class="btn">{{ contract.suspended ? 'Возобновить доступ' : 'Приостановить доступ' }}</button>
             </form>
-            {{ ui.form('revoke') }}<button class="btn btn-danger">Отозвать весь доступ</button></form>
+            {{ ui.form('revoke') }}<input type="hidden" name="consent" value="{{ contract.consent_id }}"><button class="btn btn-danger">Отозвать весь доступ</button></form>
         </div>
     </section>
 {% endif %}

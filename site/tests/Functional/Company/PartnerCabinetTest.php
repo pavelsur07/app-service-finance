@@ -49,7 +49,7 @@ final class PartnerCabinetTest extends WebTestCaseBase
         self::assertStringContainsString('Только чтение', $page->text());
         $browser->request('POST', $url);
         self::assertResponseStatusCodeSame(403);
-        self::getContainer()->get(\App\Company\Application\PartnerAccessAction::class)->revoke((string) $owner->getId());
+        self::getContainer()->get(\App\Company\Application\PartnerAccessAction::class)->revoke((string) $owner->getId(), 'revoke', $db->fetchOne('SELECT consent_id FROM partner_contract'));
         $browser->request('GET', $url);
         self::assertResponseStatusCodeSame(403);
     }

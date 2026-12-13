@@ -16,6 +16,7 @@ final readonly class AddPartnerTransactionAction
 {
     public function __construct(
         private PartnerAccessFacadeInterface $access,
+        private \App\Cash\Repository\Transaction\CashTransactionRepository $transactions,
         private AddCashTransactionAction $create,
         private EntityManagerInterface $em,
         private EventDispatcherInterface $events,
@@ -27,6 +28,9 @@ final readonly class AddPartnerTransactionAction
         $this->em->wrapInTransaction(function () use ($dto, $actor, $scope): void {
             if (AccessLevel::WRITE !== $this->access->level($actor, $dto->companyId, $scope, true)) {
                 throw new AccessDeniedException();
+            }
+            if (null !== $dto->idempotencyKey && null !== $this->transactions->findOneByIdAndCompanyId($dto->idempotencyKey, $dto->companyId)) {
+                return;
             }
             $this->create->createInCurrentTransaction($dto);
             $this->access->recordEntry($actor, $dto->companyId, $scope);

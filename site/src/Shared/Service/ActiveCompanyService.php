@@ -51,6 +51,8 @@ class ActiveCompanyService implements ResetInterface
         }
         $level = $this->partners->level((string) $user->getId(), $company, $scope);
         if (AccessLevel::NONE === $level) {
+            $request->getSession()->remove('partner_selection');
+            $request->getSession()->remove('partner_nonce');
             throw new AccessDeniedException();
         }
 
