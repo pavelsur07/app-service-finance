@@ -16,6 +16,8 @@ final readonly class AccountSchemaExtension implements SchemaExtension
         $account = $schema->createTable('owner_account');
         $account->addColumn('owner_id', Types::GUID);
         $account->addColumn('outsourcer', Types::BOOLEAN, ['default' => false]);
+        $account->addColumn('display_name', Types::STRING, ['length' => 120, 'notnull' => false]);
+        $account->addColumn('version', Types::INTEGER, ['default' => 1]);
         $account->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('owner_id')->create());
         $account->addForeignKeyConstraint('user', ['owner_id'], ['id'], ['onDelete' => 'CASCADE']);
 

@@ -62,6 +62,7 @@ final readonly class PartnerSchemaExtension implements SchemaExtension
         $table->addColumn('company_id', Types::GUID, ['notnull' => false]);
         $table->addColumn('employee_id', Types::GUID, ['notnull' => false]);
         $table->addColumn('event', Types::STRING, ['length' => 255]);
+        $table->addColumn('reason', Types::STRING, ['length' => 500, 'notnull' => false]);
         $table->addColumn('recorded_at', Types::DATETIME_MUTABLE);
         $table->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create());
         $table->addIndex(['partner_id'], 'idx_partner_history_partner_id');

@@ -25,7 +25,7 @@ final readonly class CsrfController
     public function __invoke(Request $request, SpaContext $context, CsrfTokenManagerInterface $csrf): JsonResponse
     {
         $tokens = [];
-        $purposes = 'account' === $context->realm($request) ? ['login', 'logout', 'company_select'] : ['login', 'logout', 'user_role', 'ai_access', 'account_create'];
+        $purposes = 'account' === $context->realm($request) ? ['login', 'logout', 'company_select'] : ['login', 'logout', 'user_role', 'ai_access', 'account_create', 'account_manage'];
         foreach ($purposes as $purpose) {
             $tokens[$purpose] = $csrf->getToken($context->tokenId($request, $purpose))->getValue();
         }

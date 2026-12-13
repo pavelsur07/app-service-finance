@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.306 | 2026-12-13 | Company и Admin — реестр аккаунтов, версия, аудит и подтверждённая привязка |
 | 2.305 | 2026-12-13 | MarketplaceEconomics: вкладка «По SKU» отчёта «Экономика SKU» — React-остров `marketplace-economics-sku` без перезагрузок; JSON API `GET /api/marketplace-economics/sku` и `/sku/export` (`SkuEconomicsRequest` → `SkuEconomicsResponse`, 422 через `MarketplaceEconomicsExceptionListener`), `company` в запросе ≠ активная компания → 409 `company_changed`, `SkuEconomicsController` — shell с props, `?format=xlsx` страницы — редирект на API экспорта; сортировка по любой колонке (`SkuEconomicsFilter::SORTS`, текст — естественным порядком) на экране, в группах и в xlsx. Общие части фронта: `sticky_table.js`, `SortLink`/`sort.ts`, `CheckListPicker`, `SearchBox`, `clip`, `useUrlState`, `PeriodFilter.layout` |
 | 2.304 | 2026-12-13 | Пилот Company и Cash — отдельный выбор компании партнёра и операции ДДС |
 | 2.303 | 2026-12-13 | Company — согласие на обслуживание, назначения и отзыв доступа к ДДС |
