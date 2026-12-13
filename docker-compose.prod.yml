@@ -36,7 +36,6 @@ x-php-env: &php-env
     ALFA_SANDBOX_CLIENT_ID: ${ALFA_SANDBOX_CLIENT_ID:-}
     ALFA_SANDBOX_CLIENT_SECRET: ${ALFA_SANDBOX_CLIENT_SECRET:-}
     ALFA_SANDBOX_ID_SIGNING_CERT_PATH: ${ALFA_SANDBOX_ID_SIGNING_CERT_PATH:-}
-    HEALTH_CHECK_TOKEN: ${HEALTH_CHECK_TOKEN}
     APP_MAIL_FROM: "Ваш Финдир <support@vashfindir.ru>"
     APP_MAIL_REPLY_TO: "support@vashfindir.ru"
     FEATURE_FUNDS_AND_WIDGET: ${FEATURE_FUNDS_AND_WIDGET:-1}
@@ -61,10 +60,6 @@ x-php-env: &php-env
     # Доступ компаний — админка (/admin/users, ai_company_access); результаты забирает cron.
     AI_SERVICE_BASE_URL: http://ai-service:8080
     AI_SERVICE_API_TOKEN: ${AI_SERVICE_API_TOKEN:-}
-    # Публичный URL вебхука Telegram — точка приёма апдейтов (шлюз tg-gateway)
-    TELEGRAM_WEBHOOK_URL: ${TELEGRAM_WEBHOOK_URL:-https://tg.vashfindir.ru/telegram/webhook}
-    # Секрет вебхука: задать случайным значением в host-env и переустановить webhook (пусто = проверка выключена)
-    TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
     # Базовый URL Telegram Bot API через шлюз tg-gateway (app-сервер не имеет прямого доступа к api.telegram.org)
     TELEGRAM_API_BASE_URL: ${TELEGRAM_API_BASE_URL:-https://tg.vashfindir.ru/bot-api}
     # ─── Объектное хранилище файлов (timeweb S3) ───────────────────────────
@@ -270,6 +265,11 @@ services:
         environment:
             <<: *php-env
             PARTNER_ACCESS_ENABLED: ${PARTNER_ACCESS_ENABLED:-1}
+            HEALTH_CHECK_TOKEN: ${HEALTH_CHECK_TOKEN}
+            # Публичный URL вебхука Telegram — точка приёма апдейтов (шлюз tg-gateway)
+            TELEGRAM_WEBHOOK_URL: ${TELEGRAM_WEBHOOK_URL:-https://tg.vashfindir.ru/telegram/webhook}
+            # Секрет вебхука: задать случайным значением в host-env и переустановить webhook (пусто = проверка выключена)
+            TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
             MCP_OAUTH_ORIGIN: ${MCP_OAUTH_ORIGIN:-}
             MCP_OAUTH_CLIENTS: ${MCP_OAUTH_CLIENTS:-}
             MCP_OAUTH_PRIVATE_KEY: ${MCP_OAUTH_PRIVATE_KEY:-}
