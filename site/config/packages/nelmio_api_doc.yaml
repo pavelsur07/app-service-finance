@@ -27,712 +27,6 @@ nelmio_api_doc:
                     name: PHPSESSID
                     description: 'Session cookie, устанавливается после логина через /login'
             schemas:
-                PartnerScope:
-                    type: object
-                    required:
-                    - id
-                    - company_id
-                    - name
-                    - client
-                    - client_id
-                    - permission
-                    - assigned
-                    - suspended
-                    - partner_id
-                    - expires_at
-                    - expired
-                    - expiring
-                    - manageable
-                    - vacant
-                    properties:
-                        id:
-                            type: string
-                        company_id:
-                            type: string
-                        name:
-                            type: string
-                        client:
-                            type: string
-                        client_id:
-                            type: string
-                        permission:
-                            type: string
-                        assigned:
-                            type: string
-                            nullable: true
-                        suspended:
-                            type: boolean
-                        partner_id:
-                            type: string
-                        expires_at:
-                            type: string
-                            nullable: true
-                        expired:
-                            type: boolean
-                        expiring:
-                            type: boolean
-                        manageable:
-                            type: boolean
-                        vacant:
-                            type: boolean
-                        consent_id:
-                            type: string
-                        version:
-                            type: integer
-                PartnerEvent:
-                    type: object
-                    required:
-                    - event
-                    - actor
-                    - employee
-                    - recorded_at
-                    - name
-                    - client_id
-                    properties:
-                        event:
-                            type: string
-                        actor:
-                            type: string
-                            nullable: true
-                        employee:
-                            type: string
-                            nullable: true
-                        recorded_at:
-                            type: string
-                        name:
-                            type: string
-                            nullable: true
-                        client_id:
-                            type: string
-                            nullable: true
-                PartnerInvite:
-                    type: object
-                    required:
-                    - digest
-                    - email
-                    - kind
-                    - suggestion
-                    - expired
-                    - expires_at
-                    properties:
-                        digest:
-                            type: string
-                        email:
-                            type: string
-                        kind:
-                            type: string
-                        suggestion:
-                            type: string
-                            nullable: true
-                        expired:
-                            type: boolean
-                        expires_at:
-                            type: string
-                PartnerGrant:
-                    type: object
-                    required:
-                    - company_id
-                    - permission
-                    - employees
-                    - name
-                    - id
-                    properties:
-                        company_id:
-                            type: string
-                        permission:
-                            type: string
-                        employees:
-                            type: string
-                            nullable: true
-                        name:
-                            type: string
-                        id:
-                            type: string
-                PartnerContract:
-                    type: object
-                    required:
-                    - email
-                    - version
-                    - consent_id
-                    - suspended
-                    - expired
-                    - until
-                    properties:
-                        email:
-                            type: string
-                        version:
-                            type: integer
-                        consent_id:
-                            type: string
-                        suspended:
-                            type: boolean
-                        expired:
-                            type: boolean
-                        until:
-                            type: string
-                            nullable: true
-                PartnerOverview:
-                    type: object
-                    required:
-                    - actor
-                    - csrf
-                    - locked
-                    - manager
-                    - more
-                    - page
-                    - clients
-                    - events
-                    - history
-                    - scopes
-                    - contract
-                    - invites
-                    - companies
-                    - team
-                    - assignments
-                    - stats
-                    properties:
-                        actor:
-                            type: string
-                        csrf:
-                            type: string
-                        locked:
-                            type: boolean
-                        manager:
-                            type: boolean
-                        more:
-                            type: boolean
-                        page:
-                            type: integer
-                        clients:
-                            type: array
-                            items:
-                                $ref: '#/components/schemas/PartnerScope'
-                        events:
-                            type: array
-                            items:
-                                $ref: '#/components/schemas/PartnerEvent'
-                        history:
-                            type: array
-                            items:
-                                $ref: '#/components/schemas/PartnerEvent'
-                        scopes:
-                            type: array
-                            items:
-                                $ref: '#/components/schemas/PartnerGrant'
-                        contract:
-                            type: object
-                            nullable: true
-                            allOf:
-                            -   $ref: '#/components/schemas/PartnerContract'
-                        invites:
-                            type: array
-                            items:
-                                $ref: '#/components/schemas/PartnerInvite'
-                        companies:
-                            type: object
-                            additionalProperties:
-                                type: string
-                        team:
-                            type: object
-                            additionalProperties:
-                                type: string
-                        assignments:
-                            type: object
-                            additionalProperties:
-                                type: object
-                                additionalProperties:
-                                    type: string
-                        stats:
-                            type: object
-                            required:
-                            - clients
-                            - companies
-                            - vacant
-                            - expiring
-                            properties:
-                                clients:
-                                    type: integer
-                                companies:
-                                    type: integer
-                                vacant:
-                                    type: integer
-                                expiring:
-                                    type: integer
-                PartnerAssignment:
-                    type: object
-                    required:
-                    - scope
-                    - employee
-                    - permission
-                    - version
-                    - consent
-                    properties:
-                        scope:
-                            type: string
-                        employee:
-                            type: string
-                        permission:
-                            type: string
-                        version:
-                            type: integer
-                        consent:
-                            type: string
-                PartnerCommandCode:
-                    type: object
-                    required:
-                    - operation
-                    properties:
-                        operation:
-                            type: string
-                            enum:
-                            - code
-                PartnerCommandVerify:
-                    type: object
-                    required:
-                    - operation
-                    - code
-                    properties:
-                        operation:
-                            type: string
-                            enum:
-                            - verify
-                        code:
-                            type: string
-                PartnerCommandPreview:
-                    type: object
-                    required:
-                    - operation
-                    - token
-                    properties:
-                        operation:
-                            type: string
-                            enum:
-                            - preview
-                        token:
-                            type: string
-                PartnerCommandDecline:
-                    type: object
-                    required:
-                    - operation
-                    - token
-                    properties:
-                        operation:
-                            type: string
-                            enum:
-                            - decline
-                        token:
-                            type: string
-                PartnerCommandAccept:
-                    type: object
-                    required:
-                    - operation
-                    - token
-                    - permissions
-                    - until
-                    properties:
-                        operation:
-                            type: string
-                            enum:
-                            - accept
-                        token:
-                            type: string
-                        permissions:
-                            type: object
-                            additionalProperties:
-                                type: string
-                        until:
-                            type: string
-                PartnerCommandInvite:
-                    type: object
-                    required:
-                    - operation
-                    - email
-                    - kind
-                    - send
-                    - suggestion
-                    properties:
-                        operation:
-                            type: string
-                            enum:
-                            - invite
-                        email:
-                            type: string
-                        kind:
-                            type: string
-                        send:
-                            type: boolean
-                        suggestion:
-                            type: string
-                PartnerCommandCancel:
-                    type: object
-                    required:
-                    - operation
-                    - digest
-                    properties:
-                        operation:
-                            type: string
-                            enum:
-                            - cancel
-                        digest:
-                            type: string
-                PartnerCommandAssign:
-                    type: object
-                    required:
-                    - operation
-                    - changes
-                    properties:
-                        operation:
-                            type: string
-                            enum:
-                            - assign
-                        changes:
-                            type: array
-                            items:
-                                $ref: '#/components/schemas/PartnerAssignment'
-                PartnerCommandDismiss:
-                    type: object
-                    required:
-                    - operation
-                    - employee
-                    properties:
-                        operation:
-                            type: string
-                            enum:
-                            - dismiss
-                        employee:
-                            type: string
-                PartnerCommandSelect:
-                    type: object
-                    required:
-                    - operation
-                    - scope
-                    - company
-                    properties:
-                        operation:
-                            type: string
-                            enum:
-                            - select
-                        scope:
-                            type: string
-                        company:
-                            type: string
-                PartnerCommandUpdate:
-                    type: object
-                    required:
-                    - operation
-                    - consent
-                    - version
-                    - permissions
-                    - until
-                    properties:
-                        operation:
-                            type: string
-                            enum:
-                            - update
-                        consent:
-                            type: string
-                        version:
-                            type: integer
-                        permissions:
-                            type: object
-                            additionalProperties:
-                                type: string
-                        until:
-                            type: string
-                PartnerCommandPause:
-                    type: object
-                    required:
-                    - operation
-                    - consent
-                    - version
-                    properties:
-                        operation:
-                            type: string
-                            enum:
-                            - pause
-                        consent:
-                            type: string
-                        version:
-                            type: integer
-                PartnerCommandResume:
-                    type: object
-                    required:
-                    - operation
-                    - consent
-                    - version
-                    properties:
-                        operation:
-                            type: string
-                            enum:
-                            - resume
-                        consent:
-                            type: string
-                        version:
-                            type: integer
-                PartnerCommandRevoke:
-                    type: object
-                    required:
-                    - operation
-                    - consent
-                    - version
-                    properties:
-                        operation:
-                            type: string
-                            enum:
-                            - revoke
-                        consent:
-                            type: string
-                        version:
-                            type: integer
-                PartnerCommandTerminate:
-                    type: object
-                    required:
-                    - operation
-                    - consent
-                    - version
-                    properties:
-                        operation:
-                            type: string
-                            enum:
-                            - terminate
-                        consent:
-                            type: string
-                        version:
-                            type: integer
-                PartnerCommandRequest:
-                    type: object
-                    required:
-                    - operation
-                    - consent
-                    - version
-                    properties:
-                        operation:
-                            type: string
-                            enum:
-                            - request
-                        consent:
-                            type: string
-                        version:
-                            type: integer
-                PartnerCommand:
-                    oneOf:
-                    -   $ref: '#/components/schemas/PartnerCommandCode'
-                    -   $ref: '#/components/schemas/PartnerCommandVerify'
-                    -   $ref: '#/components/schemas/PartnerCommandPreview'
-                    -   $ref: '#/components/schemas/PartnerCommandDecline'
-                    -   $ref: '#/components/schemas/PartnerCommandAccept'
-                    -   $ref: '#/components/schemas/PartnerCommandInvite'
-                    -   $ref: '#/components/schemas/PartnerCommandCancel'
-                    -   $ref: '#/components/schemas/PartnerCommandAssign'
-                    -   $ref: '#/components/schemas/PartnerCommandDismiss'
-                    -   $ref: '#/components/schemas/PartnerCommandSelect'
-                    -   $ref: '#/components/schemas/PartnerCommandUpdate'
-                    -   $ref: '#/components/schemas/PartnerCommandPause'
-                    -   $ref: '#/components/schemas/PartnerCommandResume'
-                    -   $ref: '#/components/schemas/PartnerCommandRevoke'
-                    -   $ref: '#/components/schemas/PartnerCommandTerminate'
-                    -   $ref: '#/components/schemas/PartnerCommandRequest'
-                    discriminator:
-                        propertyName: operation
-                        mapping:
-                            code: '#/components/schemas/PartnerCommandCode'
-                            verify: '#/components/schemas/PartnerCommandVerify'
-                            preview: '#/components/schemas/PartnerCommandPreview'
-                            decline: '#/components/schemas/PartnerCommandDecline'
-                            accept: '#/components/schemas/PartnerCommandAccept'
-                            invite: '#/components/schemas/PartnerCommandInvite'
-                            cancel: '#/components/schemas/PartnerCommandCancel'
-                            assign: '#/components/schemas/PartnerCommandAssign'
-                            dismiss: '#/components/schemas/PartnerCommandDismiss'
-                            select: '#/components/schemas/PartnerCommandSelect'
-                            update: '#/components/schemas/PartnerCommandUpdate'
-                            pause: '#/components/schemas/PartnerCommandPause'
-                            resume: '#/components/schemas/PartnerCommandResume'
-                            revoke: '#/components/schemas/PartnerCommandRevoke'
-                            terminate: '#/components/schemas/PartnerCommandTerminate'
-                            request: '#/components/schemas/PartnerCommandRequest'
-                PartnerResult:
-                    oneOf:
-                    -   type: object
-                        required:
-                        - ok
-                        properties:
-                            ok:
-                                type: boolean
-                    -   type: object
-                        required:
-                        - url
-                        properties:
-                            url:
-                                type: string
-                    -   type: object
-                        required:
-                        - token
-                        - sent
-                        properties:
-                            token:
-                                type: string
-                            sent:
-                                type: boolean
-                    -   type: object
-                        required:
-                        - email
-                        - kind
-                        - suggestion
-                        - expires_at
-                        properties:
-                            email:
-                                type: string
-                            kind:
-                                type: string
-                            suggestion:
-                                type: string
-                                nullable: true
-                            expires_at:
-                                type: string
-                PartnerChoice:
-                    type: object
-                    required:
-                    - label
-                    - value
-                    - disabled
-                    - currency
-                    - flow
-                    properties:
-                        flow:
-                            type: string
-                            enum: ['in', 'out', 'both']
-                        label:
-                            type: string
-                        value:
-                            type: string
-                        disabled:
-                            type: boolean
-                        currency:
-                            type: string
-                            nullable: true
-                PartnerCashForm:
-                    type: object
-                    required:
-                    - csrf
-                    - key
-                    - date
-                    - moneyAccount
-                    - direction
-                    - cashflowCategory
-                    - projectDirection
-                    - responsibilityCenterId
-                    - counterpartyId
-                    properties:
-                        csrf:
-                            type: string
-                        key:
-                            type: string
-                        date:
-                            type: string
-                        moneyAccount:
-                            type: array
-                            items:
-                                $ref: '#/components/schemas/PartnerChoice'
-                        direction:
-                            type: array
-                            items:
-                                $ref: '#/components/schemas/PartnerChoice'
-                        cashflowCategory:
-                            type: array
-                            items:
-                                $ref: '#/components/schemas/PartnerChoice'
-                        projectDirection:
-                            type: array
-                            items:
-                                $ref: '#/components/schemas/PartnerChoice'
-                        responsibilityCenterId:
-                            type: array
-                            items:
-                                $ref: '#/components/schemas/PartnerChoice'
-                        counterpartyId:
-                            type: array
-                            items:
-                                $ref: '#/components/schemas/PartnerChoice'
-                PartnerEntry:
-                    type: object
-                    required:
-                    - date
-                    - account
-                    - description
-                    - amount
-                    - direction
-                    - currency
-                    properties:
-                        date:
-                            type: string
-                        account:
-                            type: string
-                        description:
-                            type: string
-                            nullable: true
-                        amount:
-                            type: string
-                        direction:
-                            type: string
-                        currency:
-                            type: string
-                PartnerCash:
-                    type: object
-                    required:
-                    - company
-                    - client
-                    - form
-                    - items
-                    - page
-                    - more
-                    properties:
-                        company:
-                            type: string
-                        client:
-                            type: string
-                        form:
-                            type: object
-                            nullable: true
-                            allOf:
-                            -   $ref: '#/components/schemas/PartnerCashForm'
-                        items:
-                            type: array
-                            items:
-                                $ref: '#/components/schemas/PartnerEntry'
-                        page:
-                            type: integer
-                        more:
-                            type: boolean
-                PartnerCashInput:
-                    type: object
-                    required:
-                    - idempotencyKey
-                    - occurredAt
-                    - moneyAccount
-                    - direction
-                    - amount
-                    properties:
-                        idempotencyKey:
-                            type: string
-                        occurredAt:
-                            type: string
-                        moneyAccount:
-                            type: string
-                        direction:
-                            type: string
-                        amount:
-                            type: string
-                        description:
-                            type: string
-                        cashflowCategory:
-                            type: string
-                        projectDirection:
-                            type: string
-                        responsibilityCenterId:
-                            type: string
-                        counterpartyId:
-                            type: string
                 Problem:
                     type: object
                     description: |
@@ -779,6 +73,719 @@ nelmio_api_doc:
               description: 'Экономика SKU на новом контуре: отчёт R1 для React-острова и его xlsx'
     areas:
         default:
+            documentation:
+                components:
+                    schemas:
+                        PartnerScope:
+                            type: object
+                            required:
+                            - id
+                            - company_id
+                            - name
+                            - client
+                            - client_id
+                            - permission
+                            - assigned
+                            - suspended
+                            - partner_id
+                            - expires_at
+                            - expired
+                            - expiring
+                            - until
+                            - manageable
+                            - vacant
+                            properties:
+                                id:
+                                    type: string
+                                company_id:
+                                    type: string
+                                name:
+                                    type: string
+                                client:
+                                    type: string
+                                client_id:
+                                    type: string
+                                permission:
+                                    type: string
+                                assigned:
+                                    type: string
+                                    nullable: true
+                                suspended:
+                                    type: boolean
+                                partner_id:
+                                    type: string
+                                expires_at:
+                                    type: string
+                                    nullable: true
+                                expired:
+                                    type: boolean
+                                until:
+                                    type: string
+                                    nullable: true
+                                expiring:
+                                    type: boolean
+                                manageable:
+                                    type: boolean
+                                vacant:
+                                    type: boolean
+                                consent_id:
+                                    type: string
+                                version:
+                                    type: integer
+                        PartnerEvent:
+                            type: object
+                            required:
+                            - event
+                            - actor
+                            - employee
+                            - recorded_at
+                            - name
+                            - client_id
+                            properties:
+                                event:
+                                    type: string
+                                actor:
+                                    type: string
+                                    nullable: true
+                                employee:
+                                    type: string
+                                    nullable: true
+                                recorded_at:
+                                    type: string
+                                name:
+                                    type: string
+                                    nullable: true
+                                client_id:
+                                    type: string
+                                    nullable: true
+                        PartnerInvite:
+                            type: object
+                            required:
+                            - digest
+                            - email
+                            - kind
+                            - suggestion
+                            - expired
+                            - expires_at
+                            properties:
+                                digest:
+                                    type: string
+                                email:
+                                    type: string
+                                kind:
+                                    type: string
+                                suggestion:
+                                    type: string
+                                    nullable: true
+                                expired:
+                                    type: boolean
+                                expires_at:
+                                    type: string
+                        PartnerGrant:
+                            type: object
+                            required:
+                            - company_id
+                            - permission
+                            - employees
+                            - name
+                            - id
+                            properties:
+                                company_id:
+                                    type: string
+                                permission:
+                                    type: string
+                                employees:
+                                    type: string
+                                    nullable: true
+                                name:
+                                    type: string
+                                id:
+                                    type: string
+                        PartnerContract:
+                            type: object
+                            required:
+                            - email
+                            - version
+                            - consent_id
+                            - suspended
+                            - expired
+                            - until
+                            properties:
+                                email:
+                                    type: string
+                                version:
+                                    type: integer
+                                consent_id:
+                                    type: string
+                                suspended:
+                                    type: boolean
+                                expired:
+                                    type: boolean
+                                until:
+                                    type: string
+                                    nullable: true
+                        PartnerOverview:
+                            type: object
+                            required:
+                            - actor
+                            - csrf
+                            - locked
+                            - manager
+                            - more
+                            - page
+                            - clients
+                            - events
+                            - history
+                            - scopes
+                            - contract
+                            - invites
+                            - companies
+                            - team
+                            - assignments
+                            - stats
+                            properties:
+                                actor:
+                                    type: string
+                                csrf:
+                                    type: string
+                                locked:
+                                    type: boolean
+                                manager:
+                                    type: boolean
+                                more:
+                                    type: boolean
+                                page:
+                                    type: integer
+                                clients:
+                                    type: array
+                                    items:
+                                        $ref: '#/components/schemas/PartnerScope'
+                                events:
+                                    type: array
+                                    items:
+                                        $ref: '#/components/schemas/PartnerEvent'
+                                history:
+                                    type: array
+                                    items:
+                                        $ref: '#/components/schemas/PartnerEvent'
+                                scopes:
+                                    type: array
+                                    items:
+                                        $ref: '#/components/schemas/PartnerGrant'
+                                contract:
+                                    type: object
+                                    nullable: true
+                                    allOf:
+                                    -   $ref: '#/components/schemas/PartnerContract'
+                                invites:
+                                    type: array
+                                    items:
+                                        $ref: '#/components/schemas/PartnerInvite'
+                                companies:
+                                    type: object
+                                    additionalProperties:
+                                        type: string
+                                team:
+                                    type: object
+                                    additionalProperties:
+                                        type: string
+                                assignments:
+                                    type: object
+                                    additionalProperties:
+                                        type: object
+                                        additionalProperties:
+                                            type: string
+                                stats:
+                                    type: object
+                                    required:
+                                    - clients
+                                    - companies
+                                    - vacant
+                                    - expiring
+                                    properties:
+                                        clients:
+                                            type: integer
+                                        companies:
+                                            type: integer
+                                        vacant:
+                                            type: integer
+                                        expiring:
+                                            type: integer
+                        PartnerAssignment:
+                            type: object
+                            required:
+                            - scope
+                            - employee
+                            - permission
+                            - version
+                            - consent
+                            properties:
+                                scope:
+                                    type: string
+                                employee:
+                                    type: string
+                                permission:
+                                    type: string
+                                version:
+                                    type: integer
+                                consent:
+                                    type: string
+                        PartnerCommandCode:
+                            type: object
+                            required:
+                            - operation
+                            properties:
+                                operation:
+                                    type: string
+                                    enum:
+                                    - code
+                        PartnerCommandVerify:
+                            type: object
+                            required:
+                            - operation
+                            - code
+                            properties:
+                                operation:
+                                    type: string
+                                    enum:
+                                    - verify
+                                code:
+                                    type: string
+                        PartnerCommandPreview:
+                            type: object
+                            required:
+                            - operation
+                            - token
+                            properties:
+                                operation:
+                                    type: string
+                                    enum:
+                                    - preview
+                                token:
+                                    type: string
+                        PartnerCommandDecline:
+                            type: object
+                            required:
+                            - operation
+                            - token
+                            properties:
+                                operation:
+                                    type: string
+                                    enum:
+                                    - decline
+                                token:
+                                    type: string
+                        PartnerCommandAccept:
+                            type: object
+                            required:
+                            - operation
+                            - token
+                            - permissions
+                            - until
+                            properties:
+                                operation:
+                                    type: string
+                                    enum:
+                                    - accept
+                                token:
+                                    type: string
+                                permissions:
+                                    type: object
+                                    additionalProperties:
+                                        type: string
+                                until:
+                                    type: string
+                        PartnerCommandInvite:
+                            type: object
+                            required:
+                            - operation
+                            - email
+                            - kind
+                            - send
+                            - suggestion
+                            properties:
+                                operation:
+                                    type: string
+                                    enum:
+                                    - invite
+                                email:
+                                    type: string
+                                kind:
+                                    type: string
+                                send:
+                                    type: boolean
+                                suggestion:
+                                    type: string
+                        PartnerCommandCancel:
+                            type: object
+                            required:
+                            - operation
+                            - digest
+                            properties:
+                                operation:
+                                    type: string
+                                    enum:
+                                    - cancel
+                                digest:
+                                    type: string
+                        PartnerCommandAssign:
+                            type: object
+                            required:
+                            - operation
+                            - changes
+                            properties:
+                                operation:
+                                    type: string
+                                    enum:
+                                    - assign
+                                changes:
+                                    type: array
+                                    items:
+                                        $ref: '#/components/schemas/PartnerAssignment'
+                        PartnerCommandDismiss:
+                            type: object
+                            required:
+                            - operation
+                            - employee
+                            properties:
+                                operation:
+                                    type: string
+                                    enum:
+                                    - dismiss
+                                employee:
+                                    type: string
+                        PartnerCommandSelect:
+                            type: object
+                            required:
+                            - operation
+                            - scope
+                            - company
+                            properties:
+                                operation:
+                                    type: string
+                                    enum:
+                                    - select
+                                scope:
+                                    type: string
+                                company:
+                                    type: string
+                        PartnerCommandUpdate:
+                            type: object
+                            required:
+                            - operation
+                            - consent
+                            - version
+                            - permissions
+                            - until
+                            properties:
+                                operation:
+                                    type: string
+                                    enum:
+                                    - update
+                                consent:
+                                    type: string
+                                version:
+                                    type: integer
+                                permissions:
+                                    type: object
+                                    additionalProperties:
+                                        type: string
+                                until:
+                                    type: string
+                        PartnerCommandPause:
+                            type: object
+                            required:
+                            - operation
+                            - consent
+                            - version
+                            properties:
+                                operation:
+                                    type: string
+                                    enum:
+                                    - pause
+                                consent:
+                                    type: string
+                                version:
+                                    type: integer
+                        PartnerCommandResume:
+                            type: object
+                            required:
+                            - operation
+                            - consent
+                            - version
+                            properties:
+                                operation:
+                                    type: string
+                                    enum:
+                                    - resume
+                                consent:
+                                    type: string
+                                version:
+                                    type: integer
+                        PartnerCommandRevoke:
+                            type: object
+                            required:
+                            - operation
+                            - consent
+                            - version
+                            properties:
+                                operation:
+                                    type: string
+                                    enum:
+                                    - revoke
+                                consent:
+                                    type: string
+                                version:
+                                    type: integer
+                        PartnerCommandTerminate:
+                            type: object
+                            required:
+                            - operation
+                            - consent
+                            - version
+                            properties:
+                                operation:
+                                    type: string
+                                    enum:
+                                    - terminate
+                                consent:
+                                    type: string
+                                version:
+                                    type: integer
+                        PartnerCommandRequest:
+                            type: object
+                            required:
+                            - operation
+                            - consent
+                            - version
+                            properties:
+                                operation:
+                                    type: string
+                                    enum:
+                                    - request
+                                consent:
+                                    type: string
+                                version:
+                                    type: integer
+                        PartnerCommand:
+                            oneOf:
+                            -   $ref: '#/components/schemas/PartnerCommandCode'
+                            -   $ref: '#/components/schemas/PartnerCommandVerify'
+                            -   $ref: '#/components/schemas/PartnerCommandPreview'
+                            -   $ref: '#/components/schemas/PartnerCommandDecline'
+                            -   $ref: '#/components/schemas/PartnerCommandAccept'
+                            -   $ref: '#/components/schemas/PartnerCommandInvite'
+                            -   $ref: '#/components/schemas/PartnerCommandCancel'
+                            -   $ref: '#/components/schemas/PartnerCommandAssign'
+                            -   $ref: '#/components/schemas/PartnerCommandDismiss'
+                            -   $ref: '#/components/schemas/PartnerCommandSelect'
+                            -   $ref: '#/components/schemas/PartnerCommandUpdate'
+                            -   $ref: '#/components/schemas/PartnerCommandPause'
+                            -   $ref: '#/components/schemas/PartnerCommandResume'
+                            -   $ref: '#/components/schemas/PartnerCommandRevoke'
+                            -   $ref: '#/components/schemas/PartnerCommandTerminate'
+                            -   $ref: '#/components/schemas/PartnerCommandRequest'
+                            discriminator:
+                                propertyName: operation
+                                mapping:
+                                    code: '#/components/schemas/PartnerCommandCode'
+                                    verify: '#/components/schemas/PartnerCommandVerify'
+                                    preview: '#/components/schemas/PartnerCommandPreview'
+                                    decline: '#/components/schemas/PartnerCommandDecline'
+                                    accept: '#/components/schemas/PartnerCommandAccept'
+                                    invite: '#/components/schemas/PartnerCommandInvite'
+                                    cancel: '#/components/schemas/PartnerCommandCancel'
+                                    assign: '#/components/schemas/PartnerCommandAssign'
+                                    dismiss: '#/components/schemas/PartnerCommandDismiss'
+                                    select: '#/components/schemas/PartnerCommandSelect'
+                                    update: '#/components/schemas/PartnerCommandUpdate'
+                                    pause: '#/components/schemas/PartnerCommandPause'
+                                    resume: '#/components/schemas/PartnerCommandResume'
+                                    revoke: '#/components/schemas/PartnerCommandRevoke'
+                                    terminate: '#/components/schemas/PartnerCommandTerminate'
+                                    request: '#/components/schemas/PartnerCommandRequest'
+                        PartnerResult:
+                            oneOf:
+                            -   type: object
+                                required:
+                                - ok
+                                properties:
+                                    ok:
+                                        type: boolean
+                            -   type: object
+                                required:
+                                - url
+                                properties:
+                                    url:
+                                        type: string
+                            -   type: object
+                                required:
+                                - token
+                                - sent
+                                properties:
+                                    token:
+                                        type: string
+                                    sent:
+                                        type: boolean
+                            -   type: object
+                                required:
+                                - email
+                                - kind
+                                - suggestion
+                                - expires_at
+                                properties:
+                                    email:
+                                        type: string
+                                    kind:
+                                        type: string
+                                    suggestion:
+                                        type: string
+                                        nullable: true
+                                    expires_at:
+                                        type: string
+                        PartnerChoice:
+                            type: object
+                            required:
+                            - label
+                            - value
+                            - disabled
+                            - currency
+                            - flow
+                            properties:
+                                flow:
+                                    type: string
+                                    enum: ['in', 'out', 'both']
+                                label:
+                                    type: string
+                                value:
+                                    type: string
+                                disabled:
+                                    type: boolean
+                                currency:
+                                    type: string
+                                    nullable: true
+                        PartnerCashForm:
+                            type: object
+                            required:
+                            - csrf
+                            - key
+                            - date
+                            - moneyAccount
+                            - direction
+                            - cashflowCategory
+                            - projectDirection
+                            - responsibilityCenterId
+                            - counterpartyId
+                            properties:
+                                csrf:
+                                    type: string
+                                key:
+                                    type: string
+                                date:
+                                    type: string
+                                moneyAccount:
+                                    type: array
+                                    items:
+                                        $ref: '#/components/schemas/PartnerChoice'
+                                direction:
+                                    type: array
+                                    items:
+                                        $ref: '#/components/schemas/PartnerChoice'
+                                cashflowCategory:
+                                    type: array
+                                    items:
+                                        $ref: '#/components/schemas/PartnerChoice'
+                                projectDirection:
+                                    type: array
+                                    items:
+                                        $ref: '#/components/schemas/PartnerChoice'
+                                responsibilityCenterId:
+                                    type: array
+                                    items:
+                                        $ref: '#/components/schemas/PartnerChoice'
+                                counterpartyId:
+                                    type: array
+                                    items:
+                                        $ref: '#/components/schemas/PartnerChoice'
+                        PartnerEntry:
+                            type: object
+                            required:
+                            - date
+                            - account
+                            - description
+                            - amount
+                            - direction
+                            - currency
+                            properties:
+                                date:
+                                    type: string
+                                account:
+                                    type: string
+                                description:
+                                    type: string
+                                    nullable: true
+                                amount:
+                                    type: string
+                                direction:
+                                    type: string
+                                currency:
+                                    type: string
+                        PartnerCash:
+                            type: object
+                            required:
+                            - company
+                            - client
+                            - form
+                            - items
+                            - page
+                            - more
+                            properties:
+                                company:
+                                    type: string
+                                client:
+                                    type: string
+                                form:
+                                    type: object
+                                    nullable: true
+                                    allOf:
+                                    -   $ref: '#/components/schemas/PartnerCashForm'
+                                items:
+                                    type: array
+                                    items:
+                                        $ref: '#/components/schemas/PartnerEntry'
+                                page:
+                                    type: integer
+                                more:
+                                    type: boolean
+                        PartnerCashInput:
+                            type: object
+                            required:
+                            - idempotencyKey
+                            - occurredAt
+                            - moneyAccount
+                            - direction
+                            - amount
+                            properties:
+                                idempotencyKey:
+                                    type: string
+                                occurredAt:
+                                    type: string
+                                moneyAccount:
+                                    type: string
+                                direction:
+                                    type: string
+                                amount:
+                                    type: string
+                                description:
+                                    type: string
+                                cashflowCategory:
+                                    type: string
+                                projectDirection:
+                                    type: string
+                                responsibilityCenterId:
+                                    type: string
+                                counterpartyId:
+                                    type: string
             path_patterns:
                 - ^/api(?!/doc$|/doc\.json$|/admin/v1/)
             disable_default_routes: true

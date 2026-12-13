@@ -53,6 +53,7 @@ final class PartnerCabinetTest extends WebTestCaseBase
         $data = $this->cabinet($browser);
         self::assertStringNotContainsString('Закрытая', json_encode($data, \JSON_UNESCAPED_UNICODE | \JSON_THROW_ON_ERROR));
         $row = $data['clients'][0];
+        self::assertSame('2099-12-20', $row['until']);
         $change = ['scope' => $row['id'], 'employee' => $partner->getId(), 'permission' => 'read', 'consent' => $row['consent_id'], 'version' => $row['version']];
         $this->command($browser, 'assign', ['changes' => [$change]]);
         $browser->jsonRequest('POST', '/api/partners/assign', ['operation' => 'assign', 'changes' => [$change]], ['HTTP_X_CSRF_TOKEN' => $data['csrf']]);
@@ -82,6 +83,8 @@ final class PartnerCabinetTest extends WebTestCaseBase
         self::assertTrue($em->getConnection()->fetchOne('SELECT outsourcer FROM owner_account WHERE owner_id=?', [$owner->getId()]));
         self::assertSame(1, $em->getConnection()->fetchOne("SELECT COUNT(*) FROM partner_history WHERE event='admin_enable'"));
         $browser->loginUser($owner);
+        $browser->request('POST', '/partners/invite');
+        self::assertResponseStatusCodeSame(403);
         $browser->request('POST', '/api/partners/invite');
         self::assertResponseStatusCodeSame(403);
         $browser->request('GET', '/partners/cash/'.$company->getId().'/'.$owner->getId());
@@ -138,5 +141,45 @@ final class PartnerCabinetTest extends WebTestCaseBase
         $csrf = $this->cabinet($browser)['csrf'];
         $browser->jsonRequest('POST', '/api/partners/code', ['operation' => 'code'], ['HTTP_X_CSRF_TOKEN' => $csrf]);
         self::assertResponseStatusCodeSame(429);
+    }
+
+    public function testSqlCountDoesNotGrowWithClientPage(): void
+    {
+        $browser = self::createClient();
+        $em = $this->em();
+        $partner = UserBuilder::aUser()->withId(\Ramsey\Uuid\Uuid::uuid7()->toString())->build();
+        $em->persist($partner);
+        $em->persist(CompanyBuilder::aCompany()->withOwner($partner)->build());
+        $em->flush();
+        $db = $em->getConnection();
+        $id = (string) $partner->getId();
+        $db->executeStatement('UPDATE owner_account SET outsourcer=true WHERE owner_id=?', [$id]);
+        $browser->loginUser($partner);
+        $this->unlock($browser);
+        $em = $this->em();
+        $db = $em->getConnection();
+        $measure = function (string $search, int $count) use ($browser): int {
+            $browser->enableProfiler();
+            $browser->request('GET', '/api/partners?q='.$search);
+            self::assertResponseIsSuccessful();
+            $data = json_decode((string) $browser->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+            self::assertCount($count, $data['clients']);
+            $profile = $browser->getProfile();
+            self::assertInstanceOf(\Symfony\Component\HttpKernel\Profiler\Profile::class, $profile);
+            $collector = $profile->getCollector('db');
+            self::assertInstanceOf(\Symfony\Bridge\Doctrine\DataCollector\DoctrineDataCollector::class, $collector);
+
+            return $collector->getQueryCount();
+        };
+        $action = new \App\Company\Application\PartnerAccessAction($db, new \App\Company\Service\InviteTokenService());
+        foreach (range(101, 150) as $index) {
+            $owner = UserBuilder::aUser()->withIndex($index)->build();
+            $company = CompanyBuilder::aCompany()->withIndex($index)->withOwner($owner)->withName('portfolio-'.$index)->build();
+            $em->persist($owner);
+            $em->persist($company);
+            $em->flush();
+            $action->accept($owner, $action->invite($id, 'client', (string) $owner->getEmail()), [(string) $company->getId() => 'read']);
+        }
+        self::assertSame($measure('portfolio-101', 1), $measure('portfolio-',50));
     }
 }

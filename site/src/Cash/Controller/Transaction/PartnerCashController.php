@@ -26,10 +26,20 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[IsGranted('ROLE_USER')]
 final class PartnerCashController extends AbstractController
 {
-    #[Route('/partners/cash/{companyId}/{scopeId}', name: 'partner_cash', methods: ['GET'])]
-    public function page(ActiveCompanyService $active): Response
+    #[Route('/partners/cash/{companyId}/{scopeId}', name: 'partner_cash', methods: ['GET', 'POST'])]
+    public function page(ActiveCompanyService $active, Request $request, string $scopeId): Response
     {
-        $active->getActiveCompany();
+        $company = $active->getActiveCompany();
+        if ($request->isMethod('POST')) {
+            $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_WRITE);
+            $token = $request->request->all('cash_transaction')['_token'] ?? null;
+            if (!is_string($token) || !$this->isCsrfTokenValid('partner_cash_'.$scopeId.'_'.$request->getSession()->get('partner_nonce'), $token)) {
+                throw $this->createAccessDeniedException();
+            }
+            $this->addFlash('warning', 'Форма обновлена. Операция не сохранена. Проверьте данные и повторите ввод.');
+
+            return $this->redirectToRoute('partner_cash', ['companyId' => $company->getId(), 'scopeId' => $scopeId], 303);
+        }
 
         return $this->render('transaction/partner.html.twig');
     }
@@ -39,7 +49,7 @@ final class PartnerCashController extends AbstractController
     #[OA\Post(summary: 'Ввод ДДС', requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/PartnerCashInput')), responses: [
         new OA\Response(response: 200, description: 'Сохранено', content: new OA\JsonContent(properties: [new OA\Property(property: 'saved', type: 'boolean')])),
         new OA\Response(response: 422, description: 'Ошибка заполнения или периода', content: new OA\JsonContent(properties: [new OA\Property(property: 'error', type: 'object', properties: [new OA\Property(property: 'code', type: 'string'), new OA\Property(property: 'message', type: 'string')])]))])]
-    public function __invoke(Request $request, string $scopeId, ActiveCompanyService $active, CashTransactionListQuery $list, AddPartnerTransactionAction $add): Response
+    public function __invoke(Request $request, string $scopeId, ActiveCompanyService $active, CashTransactionListQuery $list, AddPartnerTransactionAction $add, \App\Company\Facade\PartnerAccessFacade $partners): Response
     {
         $company = $active->getActiveCompany();
         $user = $this->getUser();
@@ -108,6 +118,6 @@ final class PartnerCashController extends AbstractController
             $items[] = ['date' => $row['occurred_at'], 'account' => $row['account']['name'], 'description' => $row['description'], 'amount' => $row['amount'], 'direction' => $row['direction'], 'currency' => $row['currency']];
         }
 
-        return $this->json(['company' => $company->getName(), 'client' => $company->getUser()?->getEmail(), 'form' => $fields, 'items' => $items, 'page' => $page['page'], 'more' => $page['page'] * $page['limit'] < $page['total']], headers: ['Cache-Control' => 'private, no-store']);
+        return $this->json(['company' => $company->getName(), 'client' => $partners->clientName((string) $company->getId()), 'form' => $fields, 'items' => $items, 'page' => $page['page'], 'more' => $page['page'] * $page['limit'] < $page['total']], headers: ['Cache-Control' => 'private, no-store']);
     }
 }

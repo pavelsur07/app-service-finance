@@ -40,7 +40,7 @@ export interface Detail {
     email: string;
     companies: number;
     suspended: boolean;
-    expires_at: string | null;
+    until: string | null;
   }[];
   partner: string | null;
   history: {

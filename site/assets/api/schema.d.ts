@@ -501,6 +501,39 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description RFC 7807 Problem Details.
+         *     Целевой формат ошибок для нового API.
+         *     Существующие эндпоинты могут возвращать legacy-форматы — см. описание конкретного ответа.
+         */
+        Problem: {
+            /**
+             * Format: uri
+             * @description URI идентификатор типа ошибки
+             * @example about:blank
+             */
+            type?: string;
+            /**
+             * @description Краткое человекочитаемое описание ошибки
+             * @example Validation Failed
+             */
+            title: string;
+            /**
+             * @description HTTP status code
+             * @example 422
+             */
+            status: number;
+            /**
+             * @description Детальное описание конкретного случая
+             * @example Поле title обязательно
+             */
+            detail?: string;
+            /**
+             * @description URI запроса, в котором произошла ошибка
+             * @example /api/marketplaceanalytics
+             */
+            instance?: string;
+        };
         PartnerScope: {
             id: string;
             company_id: string;
@@ -513,6 +546,7 @@ export interface components {
             partner_id: string;
             expires_at: string | null;
             expired: boolean;
+            until: string | null;
             expiring: boolean;
             manageable: boolean;
             vacant: boolean;
@@ -793,39 +827,6 @@ export interface components {
             projectDirection?: string;
             responsibilityCenterId?: string;
             counterpartyId?: string;
-        };
-        /**
-         * @description RFC 7807 Problem Details.
-         *     Целевой формат ошибок для нового API.
-         *     Существующие эндпоинты могут возвращать legacy-форматы — см. описание конкретного ответа.
-         */
-        Problem: {
-            /**
-             * Format: uri
-             * @description URI идентификатор типа ошибки
-             * @example about:blank
-             */
-            type?: string;
-            /**
-             * @description Краткое человекочитаемое описание ошибки
-             * @example Validation Failed
-             */
-            title: string;
-            /**
-             * @description HTTP status code
-             * @example 422
-             */
-            status: number;
-            /**
-             * @description Детальное описание конкретного случая
-             * @example Поле title обязательно
-             */
-            detail?: string;
-            /**
-             * @description URI запроса, в котором произошла ошибка
-             * @example /api/marketplaceanalytics
-             */
-            instance?: string;
         };
         AccessibleCompaniesRequest: {
             /** @default 1 */

@@ -103,7 +103,7 @@ export function Portfolio({ data, run }: PortfolioProps) {
                     <strong>{r.name}</strong>
                     <div className="text-secondary">
                         {r.client} · {status(r)} · {levels[r.permission]}{' '}
-                        {r.expires_at && '· до ' + r.expires_at.slice(0, 10)}
+                        {r.until && '· по ' + r.until}
                     </div>
                 </div>
                 {canOpen ? (

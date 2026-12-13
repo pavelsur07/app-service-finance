@@ -25,6 +25,7 @@ export function PartnerCash() {
         apiFetch<Cash>(url, { signal: request.signal })
             .then((data) => {
                 if (!request.signal.aborted) {
+                    fail('');
                     set(data);
                     choose(data.form?.direction[0]?.value ?? '');
                 }

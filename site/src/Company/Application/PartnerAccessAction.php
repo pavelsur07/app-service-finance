@@ -214,10 +214,10 @@ final readonly class PartnerAccessAction
                 return;
             }
             $this->require(!$row['expired'] && $permissions && (!$until || $until > new \DateTimeImmutable()));
-            $old = $this->db->fetchAllKeyValue('SELECT company_id,id FROM partner_scope WHERE client_id=? FOR UPDATE', [$client]);
+            $old = $this->db->fetchAllAssociativeIndexed('SELECT company_id,id,permission FROM partner_scope WHERE client_id=? FOR UPDATE', [$client]);
             foreach ($old as $company => $scope) {
                 if (!isset($permissions[$company])) {
-                    $this->restrict($actor, $scope, 'none');
+                    $this->restrict($actor, $scope['id'], 'none');
                 }
             }
             foreach ($permissions as $company => $level) {
@@ -225,13 +225,17 @@ final readonly class PartnerAccessAction
                 $this->require((bool) $this->db->fetchOne('SELECT id FROM companies WHERE id=? AND user_id=? AND account_id=? AND deletion_requested_at IS NULL FOR SHARE', [$company, $actor, $actor]));
                 if (!isset($old[$company])) {
                     $this->db->insert('partner_scope', ['id' => Uuid::uuid7()->toString(), 'client_id' => $actor, 'company_id' => $company, 'permission' => $level]);
+                } elseif ($level === $old[$company]['permission']) {
+                    continue;
                 } elseif ('read' === $level) {
-                    $this->restrict($actor, $old[$company], 'read');
+                    $this->restrict($actor, $old[$company]['id'], 'read');
+                    continue;
                 } else {
-                    $this->db->update('partner_scope', ['permission' => 'write'], ['id' => $old[$company]]);
+                    $this->db->update('partner_scope', ['permission' => 'write'], ['id' => $old[$company]['id']]);
                 }
                 $this->log($actor, $partner, 'allow_'.$level, $client, $company);
             }
+            $this->log($actor, $partner, 'consent_update', $client);
             $this->db->executeStatement('UPDATE partner_contract SET version=version+1,consent_id=?,expires_at=CAST(? AS timestamptz) WHERE client_id=?', [Uuid::uuid7()->toString(), $until?->format(\DATE_ATOM), $actor]);
         });
     }

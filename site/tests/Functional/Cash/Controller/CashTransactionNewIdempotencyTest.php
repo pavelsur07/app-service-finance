@@ -80,6 +80,8 @@ final class CashTransactionNewIdempotencyTest extends WebTestCaseBase
             $client->request('GET', $url);
             self::assertResponseIsSuccessful();
             $data = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+            $client->request('POST', substr($url, 4), ['cash_transaction' => ['_token' => $data['form']['csrf']]]);
+            self::assertResponseRedirects(substr($url, 4), 303);
             $key = $data['form']['key'];
             $headers = ['HTTP_X_CSRF_TOKEN' => $data['form']['csrf']];
             $values = ['idempotencyKey' => $key, 'occurredAt' => '2026-08-09', 'moneyAccount' => (string) $account->getId(), 'direction' => '1', 'amount' => '1500.00', 'projectDirection' => (string) $project->getId(), 'responsibilityCenterId' => (string) $center->getId()];

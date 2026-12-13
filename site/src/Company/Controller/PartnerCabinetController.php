@@ -48,6 +48,23 @@ final class PartnerCabinetController extends AbstractController
         return $this->render('company/partners.html.twig');
     }
 
+    // Old forms have no contract version. Never replay a stale write.
+    #[Route('/partners/{operation}', name: 'partner_previous_form', requirements: ['operation' => 'invite|preview|accept|select|assign|dismiss|restrict|pause|resume|revoke'], methods: ['POST'])]
+    public function previous(Request $request, string $operation): Response
+    {
+        $this->actor();
+        $tokenId = 'partner_'.$operation;
+        if ('accept' === $operation) {
+            $tokenId .= hash('sha256', (string) $request->getSession()->get('partner_pending'));
+        }
+        if (!$this->isCsrfTokenValid($tokenId, $request->request->getString('_token'))) {
+            throw $this->createAccessDeniedException();
+        }
+        $this->addFlash('warning', 'Форма обновлена. Данные не сохранены. Проверьте права и подтвердите действие заново.');
+
+        return $this->redirectToRoute('partner_cabinet', ['view' => in_array($operation, ['invite', 'select', 'assign', 'dismiss'], true) ? 'overview' : 'owner'], 303);
+    }
+
     #[Route('/api/partners', name: 'partner_data', methods: ['GET'])]
     #[OA\Get(summary: 'Обзор, клиенты, компании, команда, согласия и журнал')]
     #[OA\Response(response: 200, description: 'Доступные компании и права', content: new OA\JsonContent(ref: '#/components/schemas/PartnerOverview'))]

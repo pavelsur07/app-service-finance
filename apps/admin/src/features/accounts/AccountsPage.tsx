@@ -432,7 +432,7 @@ function Controls({
                       c.email,
                       c.companies,
                       c.suspended && 'Пауза',
-                      c.expires_at && formatDate(c.expires_at.slice(0, 10)),
+                      c.until && 'по ' + formatDate(c.until),
                     ]
                       .filter((v) => v !== false && v !== null)
                       .join(' · '),

@@ -36,6 +36,7 @@ final readonly class PartnerCabinetQuery
                     SELECT s.id,s.company_id,co.name,coalesce(o.display_name,u.email) AS client,c.client_id,
                         CASE WHEN c.partner_id=:id THEN s.permission ELSE a.permission END AS permission,
                         a.permission AS assigned,c.suspended,c.partner_id,c.expires_at,c.consent_id,c.version,
+                        (((c.expires_at AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'Europe/Moscow')::date-1)::text AS until,
                         coalesce(c.expires_at<=clock_timestamp(),false) AS expired,
                         coalesce(c.expires_at>now() AND c.expires_at<=now()+interval '7 days',false) AS expiring,
                         c.partner_id=:id AS manageable,

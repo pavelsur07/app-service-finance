@@ -34,7 +34,7 @@ final class ChangeAccountController extends AbstractController
             if (true !== ($input['confirm'] ?? null) || !is_string($snapshot) || !is_int($count) || $count < 1) {
                 throw new UnprocessableEntityHttpException();
             }
-            if ($request->getSession()->remove('link_preview') !== $snapshot || null === ($changed = $accounts->link($count, $snapshot))) {
+            if ($request->getSession()->remove('link_preview') !== $snapshot || null === ($changed = $accounts->link($count, $snapshot, (string) $actor->getId()))) {
                 throw new SpaHttpException(409, 'preview_changed', 'Состав компаний изменился. Повторите проверку.');
             }
 

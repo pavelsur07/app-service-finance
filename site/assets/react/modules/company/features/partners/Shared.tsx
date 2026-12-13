@@ -82,6 +82,9 @@ export function Confirm({ title, children, run, disabled = false }: ConfirmProps
     );
 }
 const names: Record<string, string> = {
+    consent_update: 'Согласие изменено',
+    admin_link: 'Компании привязаны',
+    system_link: 'Компании привязаны',
     decline: 'Отказ от приглашения',
     request: 'Запрошено расширение доступа',
     terminate: 'Обслуживание прекращено',

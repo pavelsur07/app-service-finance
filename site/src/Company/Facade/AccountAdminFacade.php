@@ -24,8 +24,8 @@ final readonly class AccountAdminFacade
         return $this->link->report();
     }
 
-    public function link(int $count, string $snapshot): ?int
+    public function link(int $count, string $snapshot, string $actor): ?int
     {
-        return ($this->link)($count, $snapshot);
+        return ($this->link)($count, $snapshot, $actor);
     }
 }
