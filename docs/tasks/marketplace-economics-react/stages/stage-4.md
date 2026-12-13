@@ -18,7 +18,7 @@
 - Исправлен дефект, который был и на Twig-странице: в режиме «По категориям / По тегам» первая колонка
   стояла со сдвигом 240 px и наезжала на соседние. Теперь одна ячейка у края шириной в SKU + наименование.
 - Документы: `ARCHITECTURE.md` (R1 — остров, окно «Колонки»), `CLAUDE.frontend.md` (таблица «факт»),
-  `docs/architecture/changelog.md` 2.301.
+  `docs/architecture/changelog.md` 2.305.
 
 #### Files changed
 - `site/src/MarketplaceEconomics/Controller/SkuEconomicsController.php` — modified (рамка)

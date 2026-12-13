@@ -293,6 +293,14 @@
             </li>
             {% endif %}
 
+            {% if partnerAccessEnabled %}
+                <li class="nav-item">
+                    <a class="nav-link {{ current_route == 'partner_cabinet' ? 'active' : '' }}" href="{{ path('partner_cabinet') }}">
+                        <span class="nav-link-icon"><i class="ti ti-users"></i></span>
+                        <span class="nav-link-title">Клиенты и доступы</span>
+                    </a>
+                </li>
+            {% endif %}
             {# Компания и доступы — модуль admin. #}
             {% if is_granted('module.admin.read') %}
             {% set company_users_active = current_route starts with 'company_users_' or current_route starts with 'company_member_' or current_route starts with 'company_invite_' %}

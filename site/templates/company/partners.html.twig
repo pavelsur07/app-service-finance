@@ -1,0 +1,166 @@
+{% extends 'base.html.twig' %}
+{% block title %}Клиенты и доступы{% endblock %}
+{% macro form(operation, token=null) %}
+    <form method="post" class="d-flex gap-2 flex-wrap align-items-end" action="{{ path('partner_manage', {operation: operation}) }}">
+        <input type="hidden" name="_token" value="{{ csrf_token(token ?? ('partner_' ~ operation)) }}">
+{% endmacro %}
+{% import _self as ui %}
+{% block content %}
+<div class="vf-page-head">
+    <h1>Клиенты и доступы</h1>
+    <a class="btn" href="{{ path('company_index') }}">Мои компании</a>
+</div>
+{% if invite %}
+    <section class="alert alert-info d-block">
+        <h2>Приглашение готово</h2>
+        <p>Передайте код адресату лично. Код действует 7 дней и отображается один раз.</p>
+        <code id="invite-code" class="text-break">{{ invite }}</code>
+        <p class="mt-2 mb-0">Адресату нужно войти или зарегистрироваться с указанной почтой, затем открыть {{ url('partner_cabinet') }} и проверить код.</p>
+    </section>
+{% endif %}
+{% if manager %}
+    <section class="card card-body mb-3">
+        <h2>Пригласить в кабинет</h2>
+        {{ ui.form('invite') }}
+            <label>Кого пригласить<select name="kind" class="form-select"><option value="client">Клиента</option><option value="team">Сотрудника</option></select></label>
+            <label class="flex-fill">Электронная почта<input type="email" name="email" class="form-control" required></label>
+            <button class="btn btn-primary">Создать приглашение</button>
+        </form>
+    </section>
+{% endif %}
+{% if manager or clients or search %}
+    <section class="card card-body mb-3">
+        <div class="d-flex flex-wrap gap-2 justify-content-between mb-3">
+            <h2>Клиенты</h2>
+            <form class="input-group w-auto" method="get">
+                <input class="form-control" name="q" value="{{ search }}" aria-label="Поиск по клиентам" placeholder="Компания или почта">
+                <button class="btn">Найти</button>
+            </form>
+        </div>
+        {% set previous = null %}
+        {% for row in clients %}
+            {% if previous != row.client %}<h3 class="mt-3 text-break">{{ row.client }}</h3>{% endif %}
+            {% set previous = row.client %}
+            <div class="border-top py-3">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <strong>{{ row.name }}</strong>
+                    {% if row.suspended or row.expired %}
+                        <span class="badge bg-yellow-lt">{{ row.expired ? 'Срок истёк' : 'Приостановлено' }}</span>
+                    {% else %}
+                        {% if row.assigned %}
+                            <span class="badge bg-green-lt">{{ row.assigned == 'write' ? 'Чтение и ввод' : 'Чтение' }}</span>
+                            {{ ui.form('select') }}
+                                <input type="hidden" name="scope" value="{{ row.id }}">
+                                <input type="hidden" name="company" value="{{ row.company_id }}">
+                                <button class="btn btn-primary btn-sm">Открыть ДДС</button>
+                            </form>
+                        {% endif %}
+                        {% if row.partner_id == app.user.id %}
+                            <span class="text-secondary">Разрешено клиентом — {{ row.permission == 'read' ? 'чтение' : 'чтение и ввод' }}</span>
+                        {% endif %}
+                    {% endif %}
+                </div>
+                {% if row.partner_id == app.user.id and not row.suspended and not row.expired %}
+                    <div class="my-2 text-break">
+                        {% for person, level in assignments[row.id] ?? [] %}
+                            <span class="me-2">{{ team[person] ?? 'Сотрудник' }} · {{ level == 'read' ? 'чтение' : 'чтение и ввод' }}</span>
+                        {% else %}Исполнители не назначены{% endfor %}
+                    </div>
+                    {{ ui.form('assign') }}
+                        <input type="hidden" name="scope" value="{{ row.id }}">
+                        <label>Исполнитель<select class="form-select" name="employee">
+                            {% for id, email in team %}<option value="{{ id }}">{{ email }}</option>{% endfor %}
+                        </select></label>
+                        <label>Права<select class="form-select" name="permission">
+                            <option value="read">Чтение</option>
+                            {% if row.permission == 'write' %}<option value="write">Чтение и ввод</option>{% endif %}
+                            <option value="none">Снять назначение</option>
+                        </select></label>
+                        <button class="btn">Назначить</button>
+                    </form>
+                {% endif %}
+            </div>
+        {% else %}
+            <p class="text-secondary">Нет доступных компаний по этому запросу.</p>
+        {% endfor %}
+        <div class="btn-list">
+            {% if page > 1 %}<a class="btn" href="{{ path('partner_cabinet', {q: search, page: page - 1}) }}">Назад</a>{% endif %}
+            {% if more %}<a class="btn" href="{{ path('partner_cabinet', {q: search, page: page + 1}) }}">Далее</a>{% endif %}
+        </div>
+    </section>
+{% endif %}
+{% if manager %}
+    <section class="card card-body mb-3">
+        <h2>Моя команда</h2>
+        {% for id, email in team %}
+            <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
+                {{ email }}
+                {% if id == app.user.id %} · Руководитель
+                {% else %}
+                    {{ ui.form('dismiss') }}
+                        <input type="hidden" name="employee" value="{{ id }}">
+                        <button class="btn btn-sm btn-outline-danger">Исключить из команды</button>
+                    </form>
+                {% endif %}
+            </div>
+        {% endfor %}
+    </section>
+{% endif %}
+{% if contract %}
+    <section class="card card-body mb-3">
+        <h2>Мой аутсорсер · {{ contract.email }}</h2>
+        <p>{{ contract.suspended ? 'Приостановлено' : 'Доступ к ДДС' }} · {{ contract.expires_at ? 'по ' ~ contract.expires_at|date_modify('-1 day')|date('d.m.Y') ~ ' включительно' : 'Без ограничения срока' }}</p>
+        {% for scope in scopes %}
+            <div class="py-2 border-top">
+                <strong>{{ scope.name }}</strong> · {{ scope.permission == 'write' ? 'Чтение и ввод' : 'Чтение' }}
+                <p>{{ scope.employees ?: 'Пока нет исполнителей' }}</p>
+                {{ ui.form('restrict') }}
+                    <input type="hidden" name="scope" value="{{ scope.id }}">
+                    {% if scope.permission == 'write' %}<button class="btn btn-sm" name="permission" value="read">Оставить чтение</button>{% endif %}
+                    <button class="btn btn-sm btn-outline-danger" name="permission" value="none">Закрыть компанию</button>
+                </form>
+            </div>
+        {% endfor %}
+        <div class="d-flex flex-wrap gap-2 mt-3">
+            {{ ui.form(contract.suspended ? 'resume' : 'pause') }}
+                <input type="hidden" name="consent" value="{{ contract.consent_id }}">
+                <button class="btn">{{ contract.suspended ? 'Возобновить доступ' : 'Приостановить доступ' }}</button>
+            </form>
+            {{ ui.form('revoke') }}<input type="hidden" name="consent" value="{{ contract.consent_id }}"><button class="btn btn-danger">Отозвать весь доступ</button></form>
+        </div>
+    </section>
+{% endif %}
+<section class="card card-body mb-3">
+    <h2>Входящее приглашение</h2>
+    {{ ui.form('preview') }}
+        <label class="flex-fill">Одноразовый код<input name="token" autocomplete="off" class="form-control" required></label>
+        <button class="btn">Проверить код</button>
+    </form>
+    {% if preview %}
+        <h3 class="mt-3">{{ preview.kind == 'team' ? 'Вступление в команду' : 'Предоставление доступа' }} · {{ preview.email }}</h3>
+        {% if preview.kind == 'client' %}<p>Руководитель сможет менять исполнителей в пределах выбранных прав ДДС. Новые компании останутся закрыты.</p>{% endif %}
+        {{ ui.form('accept', consent) }}
+            {% if preview.kind == 'client' %}
+                {% for id, name in companies %}
+                    <label>{{ name }}<select class="form-select" name="permissions[{{ id }}]">
+                        <option value="none">Нет доступа</option>
+                        <option value="read">Чтение</option>
+                        <option value="write">Чтение и ввод</option>
+                    </select></label>
+                {% else %}<a href="{{ path('company_new') }}">Создайте компанию</a>{% endfor %}
+                <label>По дату включительно, необязательно<input class="form-control" type="date" name="until"></label>
+            {% endif %}
+            <button class="btn btn-primary">Подтвердить доступ</button>
+        </form>
+    {% endif %}
+</section>
+{% if history %}
+    <section class="card card-body">
+        <h2>Последние действия</h2>
+        {% set labels = {admin_enable: 'Кабинет включён', admin_suspend: 'Кабинет приостановлен', expire: 'Срок доступа истёк', join: 'Вступление в команду', invite_client: 'Приглашение клиента', invite_team: 'Приглашение сотрудника', allow_read: 'Разрешено чтение', allow_write: 'Разрешён ввод', assign_read: 'Назначено чтение', assign_write: 'Назначен ввод', assign_none: 'Снято назначение', limit_read: 'Оставлено чтение', limit_none: 'Закрыт доступ', pause: 'Приостановка', resume: 'Возобновление', revoke: 'Отзыв', dismiss: 'Исключение', cash_entry: 'Ввод операции ДДС'} %}
+        {% for item in history %}
+            <div class="border-top py-2 text-break">{{ item.recorded_at }} · {{ item.event starts with 'admin_' ? 'Администратор' : item.actor }} · {{ labels[item.event] ?? item.event }} {{ item.name }} {{ item.employee }}</div>
+        {% endfor %}
+    </section>
+{% endif %}
+{% endblock %}

@@ -42,6 +42,7 @@ final class SelectActiveCompanyController extends AbstractController
         if (!$companies->userHasAccess($input->targetCompanyId, (string) $user->getId())) {
             throw $this->createNotFoundException();
         }
+        $request->getSession()->remove('partner_selection');
         $request->getSession()->set('active_company_id', $input->targetCompanyId);
 
         return $this->json($query()->toArray());

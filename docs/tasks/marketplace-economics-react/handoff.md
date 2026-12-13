@@ -17,7 +17,7 @@
 - 57 файлов: `site/src/MarketplaceEconomics/{Api,Controller,Infrastructure/Http,Application}`,
   `site/assets/react/modules/marketplace-economics/features/sku-economics/*`, `site/assets/react/shared/*`,
   `site/assets/sticky_table.js`, `site/templates/marketplace_economics/*`, тесты
-  `site/tests/Functional/MarketplaceEconomics/*`, `ARCHITECTURE.md`, `CLAUDE.frontend.md`, changelog 2.301.
+  `site/tests/Functional/MarketplaceEconomics/*`, `ARCHITECTURE.md`, `CLAUDE.frontend.md`, changelog 2.305.
 
 ## Migrations
 - нет

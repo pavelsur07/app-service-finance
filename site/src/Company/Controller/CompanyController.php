@@ -75,6 +75,7 @@ class CompanyController extends AbstractController
             throw $this->createNotFoundException();
         }
 
+        $request->getSession()->remove('partner_selection');
         $request->getSession()->set('active_company_id', $company->getId());
 
         if ('company_edit' === ($request->request->all()['returnTo'] ?? null)) {
