@@ -492,3 +492,80 @@ test('a forbidden list keeps the cached drawer hidden after a failed history rel
   expect(document.querySelector('dialog')).toBeNull();
   expect(document.body.textContent).toContain('Нет доступа');
 });
+
+test('opens the registry from its URL and limits link preview to viewing', async () => {
+  server.use(
+    http.get(`${api}/accounts`, () =>
+      HttpResponse.json({
+        rows: [
+          {
+            id: 'a',
+            email: 'owner@example.test',
+            status: 'partner',
+            companies: 2,
+            managed: 3,
+            clients: 1,
+            employees: 2,
+          },
+        ],
+        summary: { total: 1, matches: 1 },
+      }),
+    ),
+    http.get(`${api}/accounts/links`, () =>
+      HttpResponse.json({
+        missing: 1,
+        creating: 1,
+        invalid: 0,
+        preview: [],
+        canEdit: false,
+      }),
+    ),
+  );
+  await mount('/accounts?tab=partner');
+  await visible('owner@example.test');
+  await click('Проверить привязки');
+  await visible('Только просмотр');
+  expect(document.body.textContent).not.toContain('Начать привязку');
+});
+
+test('requires two clicks after preview and refreshes a stale snapshot', async () => {
+  let writes = 0;
+  server.use(
+    http.get(`${api}/accounts`, () =>
+      HttpResponse.json({ rows: [], summary: { total: 0, matches: 0 } }),
+    ),
+    http.get(`${api}/accounts/links`, () =>
+      HttpResponse.json({
+        missing: 1,
+        creating: 1,
+        invalid: 0,
+        preview: [],
+        canEdit: true,
+        snapshot: 'version',
+      }),
+    ),
+    http.get(`${api}/auth/csrf`, () =>
+      HttpResponse.json({ tokens: { ...tokens, account_manage: 'manage' } }),
+    ),
+    http.put(`${api}/accounts/links`, async ({ request }) => {
+      expect(await request.json()).toEqual({
+        count: 1,
+        confirm: true,
+        snapshot: 'version',
+      });
+      writes++;
+      return HttpResponse.json(
+        { error: { code: 'preview_changed', message: 'Изменение' } },
+        { status: 409 },
+      );
+    }),
+  );
+  await mount('/accounts?id=links');
+  await visible('Начать привязку');
+  await click('Начать привязку');
+  expect(writes).toBe(0);
+  await click('Подтвердить привязку всех компаний (1)');
+  await visible('Проверьте и подтвердите заново');
+  await visible('Начать привязку');
+  expect(writes).toBe(1);
+});

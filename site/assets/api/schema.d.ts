@@ -55,6 +55,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/partners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Обзор, клиенты, компании, команда, согласия и журнал */
+        get: operations["get_partner_data"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partners/{operation}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Подтверждение входа, приглашения, назначения, согласие и выбор компании */
+        post: operations["post_partner_manage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/transactions/{id}/auto-rule": {
         parameters: {
             query?: never;
@@ -169,6 +203,24 @@ export interface paths {
         get: operations["get_api_cash_transaction_list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partners/cash/{companyId}/{scopeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ДДС выбранной компании партнёра */
+        get: operations["get_partner_cash_api"];
+        put?: never;
+        /** Ввод ДДС */
+        post: operations["post_partner_cash_api"];
         delete?: never;
         options?: never;
         head?: never;
@@ -481,6 +533,300 @@ export interface components {
              * @example /api/marketplaceanalytics
              */
             instance?: string;
+        };
+        PartnerScope: {
+            id: string;
+            company_id: string;
+            name: string;
+            client: string;
+            client_id: string;
+            permission: string;
+            assigned: string | null;
+            suspended: boolean;
+            partner_id: string;
+            expires_at: string | null;
+            expired: boolean;
+            until: string | null;
+            expiring: boolean;
+            manageable: boolean;
+            vacant: boolean;
+            consent_id?: string;
+            version?: number;
+        };
+        PartnerEvent: {
+            event: string;
+            actor: string | null;
+            employee: string | null;
+            recorded_at: string;
+            name: string | null;
+            client_id: string | null;
+        };
+        PartnerInvite: {
+            digest: string;
+            email: string;
+            kind: string;
+            suggestion: string | null;
+            expired: boolean;
+            expires_at: string;
+        };
+        PartnerGrant: {
+            company_id: string;
+            permission: string;
+            employees: string | null;
+            name: string;
+            id: string;
+        };
+        PartnerContract: {
+            email: string;
+            version: number;
+            consent_id: string;
+            suspended: boolean;
+            expired: boolean;
+            until: string | null;
+        };
+        PartnerOverview: {
+            actor: string;
+            csrf: string;
+            locked: boolean;
+            manager: boolean;
+            more: boolean;
+            page: number;
+            clients: components["schemas"]["PartnerScope"][];
+            events: components["schemas"]["PartnerEvent"][];
+            history: components["schemas"]["PartnerEvent"][];
+            scopes: components["schemas"]["PartnerGrant"][];
+            contract: components["schemas"]["PartnerContract"] | null;
+            invites: components["schemas"]["PartnerInvite"][];
+            companies: {
+                [key: string]: string;
+            };
+            team: {
+                [key: string]: string;
+            };
+            assignments: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
+            stats: {
+                clients: number;
+                companies: number;
+                vacant: number;
+                expiring: number;
+            };
+        };
+        PartnerAssignment: {
+            scope: string;
+            employee: string;
+            permission: string;
+            version: number;
+            consent: string;
+        };
+        PartnerCommandCode: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "code";
+        };
+        PartnerCommandVerify: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "verify";
+            code: string;
+        };
+        PartnerCommandPreview: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "preview";
+            token: string;
+        };
+        PartnerCommandDecline: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "decline";
+            token: string;
+        };
+        PartnerCommandAccept: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "accept";
+            token: string;
+            permissions: {
+                [key: string]: string;
+            };
+            until: string;
+        };
+        PartnerCommandInvite: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "invite";
+            email: string;
+            kind: string;
+            send: boolean;
+            suggestion: string;
+        };
+        PartnerCommandCancel: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "cancel";
+            digest: string;
+        };
+        PartnerCommandAssign: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "assign";
+            changes: components["schemas"]["PartnerAssignment"][];
+        };
+        PartnerCommandDismiss: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "dismiss";
+            employee: string;
+        };
+        PartnerCommandSelect: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "select";
+            scope: string;
+            company: string;
+        };
+        PartnerCommandUpdate: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "update";
+            consent: string;
+            version: number;
+            permissions: {
+                [key: string]: string;
+            };
+            until: string;
+        };
+        PartnerCommandPause: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "pause";
+            consent: string;
+            version: number;
+        };
+        PartnerCommandResume: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "resume";
+            consent: string;
+            version: number;
+        };
+        PartnerCommandRevoke: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "revoke";
+            consent: string;
+            version: number;
+        };
+        PartnerCommandTerminate: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "terminate";
+            consent: string;
+            version: number;
+        };
+        PartnerCommandRequest: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "request";
+            consent: string;
+            version: number;
+        };
+        PartnerCommand: components["schemas"]["PartnerCommandCode"] | components["schemas"]["PartnerCommandVerify"] | components["schemas"]["PartnerCommandPreview"] | components["schemas"]["PartnerCommandDecline"] | components["schemas"]["PartnerCommandAccept"] | components["schemas"]["PartnerCommandInvite"] | components["schemas"]["PartnerCommandCancel"] | components["schemas"]["PartnerCommandAssign"] | components["schemas"]["PartnerCommandDismiss"] | components["schemas"]["PartnerCommandSelect"] | components["schemas"]["PartnerCommandUpdate"] | components["schemas"]["PartnerCommandPause"] | components["schemas"]["PartnerCommandResume"] | components["schemas"]["PartnerCommandRevoke"] | components["schemas"]["PartnerCommandTerminate"] | components["schemas"]["PartnerCommandRequest"];
+        PartnerResult: {
+            ok: boolean;
+        } | {
+            url: string;
+        } | {
+            token: string;
+            sent: boolean;
+        } | {
+            email: string;
+            kind: string;
+            suggestion: string | null;
+            expires_at: string;
+        };
+        PartnerChoice: {
+            /** @enum {string} */
+            flow: "in" | "out" | "both";
+            label: string;
+            value: string;
+            disabled: boolean;
+            currency: string | null;
+        };
+        PartnerCashForm: {
+            csrf: string;
+            key: string;
+            date: string;
+            moneyAccount: components["schemas"]["PartnerChoice"][];
+            direction: components["schemas"]["PartnerChoice"][];
+            cashflowCategory: components["schemas"]["PartnerChoice"][];
+            projectDirection: components["schemas"]["PartnerChoice"][];
+            responsibilityCenterId: components["schemas"]["PartnerChoice"][];
+            counterpartyId: components["schemas"]["PartnerChoice"][];
+        };
+        PartnerEntry: {
+            date: string;
+            account: string;
+            description: string | null;
+            amount: string;
+            direction: string;
+            currency: string;
+        };
+        PartnerCash: {
+            company: string;
+            client: string;
+            form: components["schemas"]["PartnerCashForm"] | null;
+            items: components["schemas"]["PartnerEntry"][];
+            page: number;
+            more: boolean;
+        };
+        PartnerCashInput: {
+            idempotencyKey: string;
+            occurredAt: string;
+            moneyAccount: string;
+            direction: string;
+            amount: string;
+            description?: string;
+            cashflowCategory?: string;
+            projectDirection?: string;
+            responsibilityCenterId?: string;
+            counterpartyId?: string;
         };
         AccessibleCompaniesRequest: {
             /** @default 1 */
@@ -1189,6 +1535,59 @@ export interface operations {
             };
         };
     };
+    get_partner_data: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Доступные компании и права */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerOverview"];
+                };
+            };
+        };
+    };
+    post_partner_manage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation: "code" | "verify" | "invite" | "cancel" | "preview" | "decline" | "accept" | "assign" | "dismiss" | "select" | "pause" | "resume" | "revoke" | "update" | "terminate" | "request";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerCommand"];
+            };
+        };
+        responses: {
+            /** @description Результат операции */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerResult"];
+                };
+            };
+            /** @description Версия договора изменилась */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_api_cash_transaction_auto_rule_preview: {
         parameters: {
             query?: never;
@@ -1510,6 +1909,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    get_partner_cash_api: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                companyId: string;
+                scopeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Операции */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerCash"];
+                };
+            };
+        };
+    };
+    post_partner_cash_api: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                companyId: string;
+                scopeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerCashInput"];
+            };
+        };
+        responses: {
+            /** @description Сохранено */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        saved?: boolean;
+                    };
+                };
+            };
+            /** @description Ошибка заполнения или периода */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error?: {
+                            code?: string;
+                            message?: string;
+                        };
+                    };
+                };
             };
         };
     };

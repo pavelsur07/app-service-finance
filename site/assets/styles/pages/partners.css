@@ -1,0 +1,35 @@
+.partners {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.partners .card {
+    min-width: 0;
+}
+.partner-unlock {
+    max-width: 32rem;
+}
+.partner-matrix select {
+    min-width: 12rem;
+}
+@media (max-width: 767.98px) {
+    .partner-matrix thead {
+        display: none;
+    }
+    .partner-matrix tbody,
+    .partner-matrix tr,
+    .partner-matrix td,
+    .partner-matrix th {
+        display: block;
+        width: 100%;
+    }
+    .partner-matrix th {
+        margin-top: 1rem;
+        white-space: normal;
+    }
+    .partner-matrix td {
+        padding-inline: 0;
+    }
+    .partners .card-body {
+        padding: 1rem;
+    }
+}

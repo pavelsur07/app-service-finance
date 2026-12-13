@@ -40,13 +40,13 @@ class ActiveCompanyService implements ResetInterface
     public function partnerLevel(): ?AccessLevel
     {
         $request = $this->requestStack->getCurrentRequest();
-        if ('partner_cash' !== $request?->attributes->get('_route')) {
+        if (!\in_array($request?->attributes->get('_route'), ['partner_cash', 'partner_cash_api'], true)) {
             return null;
         }
         $user = $this->security->getUser();
         $company = $request->attributes->getString('companyId');
         $scope = $request->attributes->getString('scopeId');
-        if (!$user instanceof User || [$user->getId(), $company, $scope] !== $request->getSession()->get('partner_selection')) {
+        if (!$user instanceof User || !\App\Company\Security\PartnerSession::valid($user, $request->getSession()) || [$user->getId(), $company, $scope] !== $request->getSession()->get('partner_selection')) {
             throw new AccessDeniedException();
         }
         $level = $this->partners->level((string) $user->getId(), $company, $scope);

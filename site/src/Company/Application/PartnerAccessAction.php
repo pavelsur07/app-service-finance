@@ -17,15 +17,15 @@ final readonly class PartnerAccessAction
     {
     }
 
-    public function invite(string $partner, string $kind, string $email): string
+    public function invite(string $partner, string $kind, string $email, ?string $suggestion = null): string
     {
-        return $this->db->transactional(function () use ($partner, $kind, $email): string {
+        return $this->db->transactional(function () use ($partner, $kind, $email, $suggestion): string {
             $this->lockPartner($partner);
             $address = mb_strtolower(trim($email));
             $this->require(\in_array($kind, ['client', 'team'], true) && false !== filter_var($address, \FILTER_VALIDATE_EMAIL));
             $token = $this->tokens->generatePlainToken();
             $this->db->executeStatement('DELETE FROM partner_invite WHERE partner_id=? AND email=? AND kind=?', [$partner, $address, $kind]);
-            $this->db->executeStatement("INSERT INTO partner_invite VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP + INTERVAL '7 days')", [$this->tokens->hashToken($token), $partner, $address, $kind]);
+            $this->db->executeStatement("INSERT INTO partner_invite VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP + INTERVAL '7 days', ?)", [$this->tokens->hashToken($token), $partner, $address, $kind, $suggestion]);
             $this->log($partner, $partner, 'invite_'.$kind);
 
             return $token;
@@ -104,6 +104,7 @@ final readonly class PartnerAccessAction
         $this->db->transactional(function () use ($partner, $employee): void {
             $this->lockPartner($partner);
             $this->require(1 === $this->db->delete('account_member', ['account_id' => $partner, 'user_id' => $employee]));
+            $this->db->executeStatement('UPDATE partner_contract c SET version=version+1 WHERE partner_id=? AND EXISTS(SELECT 1 FROM partner_scope s JOIN partner_assignment a ON a.scope_id=s.id WHERE s.client_id=c.client_id AND a.employee_id=?)', [$partner, $employee]);
             $this->db->executeStatement('DELETE FROM partner_assignment a USING partner_scope s, partner_contract c WHERE a.scope_id=s.id AND s.client_id=c.client_id AND c.partner_id=? AND a.employee_id=?', [$partner, $employee]);
             $this->db->executeStatement('DELETE FROM partner_invite WHERE partner_id=? AND kind=\'team\' AND email=(SELECT lower(email) FROM "user" WHERE id=?)', [$partner, $employee]);
             $this->log($partner, $partner, 'dismiss', employee: $employee);
@@ -122,6 +123,120 @@ final readonly class PartnerAccessAction
                 $this->db->executeStatement('UPDATE partner_contract SET suspended=? WHERE client_id=?', [(int) ('pause' === $operation), $client]);
             }
             $this->log($client, $partner, $operation, $client);
+        });
+    }
+
+    public function decline(User $actor, string $token): void
+    {
+        $this->db->transactional(function () use ($actor, $token): void {
+            $partner = $this->db->fetchOne('DELETE FROM partner_invite WHERE digest=? AND email=? AND expires_at>clock_timestamp() RETURNING partner_id', [$this->tokens->hashToken($token), User::normalizeEmail((string) $actor->getEmail())]);
+            $this->require(false !== $partner);
+            $this->log((string) $actor->getId(), $partner, 'decline');
+        });
+    }
+
+    public function cancel(string $partner, string $digest): void
+    {
+        $this->db->transactional(function () use ($partner, $digest): void {
+            $this->lockPartner($partner);
+            $this->require(1 === $this->db->delete('partner_invite', ['partner_id' => $partner, 'digest' => $digest]));
+            $this->log($partner, $partner, 'cancel');
+        });
+    }
+
+    /** @param array<string,mixed> $input
+     * @return array<string,mixed> */
+    private function current(array $input, string $actor, bool $manager): array
+    {
+        $consent = $input['consent'] ?? null;
+        $this->require(is_string($consent) && Uuid::isValid($consent));
+        $column = $manager ? 'partner_id' : 'client_id';
+        $row = $this->db->fetchAssociative("SELECT *,coalesce(expires_at<=clock_timestamp(),false) AS expired FROM partner_contract WHERE consent_id=? AND $column=? FOR UPDATE", [$consent, $actor]);
+        $this->require(false !== $row);
+        if (($input['version'] ?? null) !== $row['version']) {
+            throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException();
+        }
+
+        return $row;
+    }
+
+    /** @param array<mixed> $changes */
+    public function batch(string $partner, array $changes): void
+    {
+        $this->db->transactional(function () use ($partner, $changes): void {
+            $this->lockPartner($partner);
+            $this->require([] !== $changes && count($changes) <= 500);
+            $seen = [];
+            foreach ($changes as $change) {
+                $this->require(is_array($change));
+                $row = $this->current($change, $partner, true);
+                $scope = $change['scope'] ?? null;
+                $employee = $change['employee'] ?? null;
+                $level = $change['permission'] ?? null;
+                $this->require(is_string($scope) && Uuid::isValid($scope) && is_string($employee) && Uuid::isValid($employee) && is_string($level));
+                $this->require((bool) $this->db->fetchOne('SELECT 1 FROM partner_scope s JOIN companies co ON co.id=s.company_id AND co.account_id=s.client_id AND co.user_id=s.client_id AND co.deletion_requested_at IS NULL WHERE s.id=? AND s.client_id=? FOR SHARE OF co', [$scope, $row['client_id']]));
+                $this->assign($partner, $scope, $employee, $level);
+                $seen[$row['client_id']] = true;
+            }
+            foreach (array_keys($seen) as $id) {
+                $this->db->executeStatement('UPDATE partner_contract SET version=version+1 WHERE client_id=?', [$id]);
+            }
+        });
+    }
+
+    /** @param array<string,mixed> $input
+     * @param array<string,string> $permissions */
+    public function change(string $actor, string $operation, array $input, array $permissions, ?\DateTimeImmutable $until): void
+    {
+        $this->db->transactional(function () use ($actor, $operation, $input, $permissions, $until): void {
+            $manager = in_array($operation, ['terminate', 'request'], true);
+            if ($manager) {
+                $this->lockPartner($actor);
+            }
+            $row = $this->current($input, $actor, $manager);
+            $client = $row['client_id'];
+            $partner = $row['partner_id'];
+            if ('terminate' === $operation) {
+                $this->db->delete('partner_contract', ['client_id' => $client]);
+                $this->log($actor, $partner, 'terminate', $client);
+
+                return;
+            }
+            if ('request' === $operation) {
+                $this->log($actor, $partner, 'request', $client);
+
+                return;
+            }
+            if ('update' !== $operation) {
+                $this->revoke($actor, $operation, $row['consent_id']);
+                $this->db->executeStatement('UPDATE partner_contract SET version=version+1 WHERE client_id=?', [$actor]);
+
+                return;
+            }
+            $this->require(!$row['expired'] && $permissions && (!$until || $until > new \DateTimeImmutable()));
+            $old = $this->db->fetchAllAssociativeIndexed('SELECT company_id,id,permission FROM partner_scope WHERE client_id=? FOR UPDATE', [$client]);
+            foreach ($old as $company => $scope) {
+                if (!isset($permissions[$company])) {
+                    $this->restrict($actor, $scope['id'], 'none');
+                }
+            }
+            foreach ($permissions as $company => $level) {
+                $this->require(Uuid::isValid((string) $company) && in_array($level, ['read', 'write'], true));
+                $this->require((bool) $this->db->fetchOne('SELECT id FROM companies WHERE id=? AND user_id=? AND account_id=? AND deletion_requested_at IS NULL FOR SHARE', [$company, $actor, $actor]));
+                if (!isset($old[$company])) {
+                    $this->db->insert('partner_scope', ['id' => Uuid::uuid7()->toString(), 'client_id' => $actor, 'company_id' => $company, 'permission' => $level]);
+                } elseif ($level === $old[$company]['permission']) {
+                    continue;
+                } elseif ('read' === $level) {
+                    $this->restrict($actor, $old[$company]['id'], 'read');
+                    continue;
+                } else {
+                    $this->db->update('partner_scope', ['permission' => 'write'], ['id' => $old[$company]['id']]);
+                }
+                $this->log($actor, $partner, 'allow_'.$level, $client, $company);
+            }
+            $this->log($actor, $partner, 'consent_update', $client);
+            $this->db->executeStatement('UPDATE partner_contract SET version=version+1,consent_id=?,expires_at=CAST(? AS timestamptz) WHERE client_id=?', [Uuid::uuid7()->toString(), $until?->format(\DATE_ATOM), $actor]);
         });
     }
 

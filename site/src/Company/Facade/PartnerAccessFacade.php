@@ -15,6 +15,16 @@ final readonly class PartnerAccessFacade implements PartnerAccessFacadeInterface
     ) {
     }
 
+    public function clientName(string $companyId): string
+    {
+        $label = $this->db->fetchOne('SELECT coalesce(a.display_name,u.email) FROM companies c JOIN owner_account a ON a.owner_id=c.account_id JOIN "user" u ON u.id=a.owner_id WHERE c.id=? AND c.user_id=a.owner_id', [$companyId]);
+        if (!$label) {
+            throw new \Symfony\Component\Security\Core\Exception\AccessDeniedException();
+        }
+
+        return $label;
+    }
+
     public function recordEntry(string $actor, string $companyId, string $scope): void
     {
         $this->db->executeStatement('INSERT INTO partner_history (id,actor_id,partner_id,client_id,company_id,event,recorded_at) SELECT ?,?,c.partner_id,c.client_id,s.company_id,?,CURRENT_TIMESTAMP FROM partner_scope s JOIN partner_contract c USING(client_id) WHERE s.id=? AND s.company_id=?', [\Ramsey\Uuid\Uuid::uuid7()->toString(), $actor, 'cash_entry', $scope, $companyId]);

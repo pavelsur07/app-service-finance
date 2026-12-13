@@ -1,36 +1,15 @@
 {% extends 'base.html.twig' %}
-{% block title %}ДДС · {{ company.name }}{% endblock %}
+{% block title %}ДДС клиента{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('partner_cash') }}
+{% endblock %}
+{% block javascripts %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('partner_cash') }}
+{% endblock %}
+
 {% block content %}
-<a href="{{ path('partner_cabinet') }}">← Клиенты</a>
-<h1 class="my-3 text-break">{{ company.user.email }} · {{ company.name }} · Движение денег</h1>
-{% if form %}
-    <details class="card card-body mb-3" {% if form.vars.submitted %}open{% endif %}>
-        <summary class="h3">Добавить операцию</summary>
-        <div class="dds-op" data-dds-op data-dds-op-new>
-            {{ form_start(form, {attr: {id: 'dds-op-form', class: 'dds-op__form', 'data-dds-op-form': ''}}) }}
-            {{ form_errors(form) }}
-            {{ form_widget(form._token) }}
-            {{ form_widget(form.idempotencyKey) }}
-            {{ include('transaction/_dds_op_fields.html.twig', {currency: form.moneyAccount.vars.choices[0].attr['data-currency'] ?? 'RUB', disabled: false}) }}
-            <button class="btn btn-primary mt-3" data-dds-op-save>Сохранить</button>
-            {{ form_end(form, {render_rest: false}) }}
-        </div>
-    </details>
-{% else %}
-    <p class="text-secondary">Только чтение</p>
-{% endif %}
-<div class="card table-responsive">
-    <table class="table table-vcenter">
-        <thead><tr><th>Дата</th><th>Счёт</th><th>Описание</th><th class="text-end">Сумма</th></tr></thead>
-        <tbody>
-        {% for row in result.items %}
-            <tr><td>{{ row.occurred_at }}</td><td>{{ row.account.name }}</td><td>{{ row.description }}</td><td class="text-end text-nowrap">{{ row.amount|vf_amount(2, signed: true, currency: row.currency, negate: row.direction == 'OUTFLOW') }}</td></tr>
-        {% else %}<tr><td colspan="4" class="text-secondary">Операций пока нет</td></tr>{% endfor %}
-        </tbody>
-    </table>
-</div>
-<div class="btn-list mt-3">
-    {% if result.page > 1 %}<a class="btn" href="?page={{ result.page - 1 }}">Назад</a>{% endif %}
-    {% if result.page * result.limit < result.total %}<a class="btn" href="?page={{ result.page + 1 }}">Далее</a>{% endif %}
-</div>
+    <div data-island="partner-cash"></div>
 {% endblock %}
