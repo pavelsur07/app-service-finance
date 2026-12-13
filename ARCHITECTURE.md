@@ -2056,6 +2056,10 @@ DTO `MoneyAccountSummary`, `MoneyAccountDailyBalanceRow`, `CashStatementLine`, `
 
 ## Модуль Company
 
+### Аккаунты владельцев
+
+DBAL-таблица `owner_account` имеет общий первичный ключ с владельцем. Флаг `outsourcer` по умолчанию выключен и независим от тарифа. Триггер `company_link_account` в транзакции INSERT компании или изменения user_id создаёт запись владельца и заполняет `companies.account_id`. Для прежних компаний допустим NULL. `account_member` хранит сотрудников без прямых прав на компании.
+
 ### `CompanyFacade` (`src/Company/Facade/CompanyFacade.php`)
 
 ```php
