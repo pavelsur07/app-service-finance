@@ -30,6 +30,19 @@ const data = {
   stats: { clients: 2, companies: 2, vacant: 0, expiring: 0 },
   clients: [scope('Альфа', 1), scope('Альфа', 2)],
   invites: [],
+  proposals: [
+    {
+      id: 'waiting',
+      email: 'new@example.test',
+      readers: 1,
+      writers: 0,
+      until: null,
+      expires_at: '2027-01-15',
+    },
+  ],
+  inbox: [],
+  outgoing: null,
+  verified: true,
   events: [],
   history: [],
   contract: {
@@ -50,6 +63,10 @@ const data = {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       page.setDefaultTimeout(5500);
       const errors = [];
+      let connect = false,
+        incoming = false,
+        outgoing = null,
+        last;
       let writes = 0,
         locked = false,
         conflict = false,
@@ -120,12 +137,38 @@ const data = {
               ],
             },
           });
+        if (
+          [
+            '/api/partners/propose',
+            '/api/partners/invite',
+            '/api/partners/approve',
+            '/api/partners/acceptInbox',
+          ].includes(path)
+        ) {
+          last = r.request().postDataJSON();
+          if (last.operation === 'propose')
+            outgoing = { ...data.proposals[0], email: last.email };
+          return r.fulfill({ json: { ok: true, sent: true } });
+        }
         if (path === '/api/partners')
           return r.fulfill({
             json: {
               ...data,
               locked,
-              contract: { ...data.contract, version: conflict ? 2 : 1 },
+              outgoing,
+              inbox: incoming
+                ? [
+                    {
+                      email: 'sender@example.test',
+                      kind: 'client',
+                      digest: 'abc',
+                      expires_at: '2027-01-15',
+                    },
+                  ]
+                : [],
+              contract: connect
+                ? null
+                : { ...data.contract, version: conflict ? 2 : 1 },
             },
           });
         if (path === '/api/partners/preview')
@@ -168,6 +211,18 @@ const data = {
         });
       }
       await goto('?view=clients');
+      await page.getByText('Заявки от клиентов').waitFor();
+      await shot('requests');
+      await page.getByText('Добавить клиента', { exact: true }).click();
+      await page.getByLabel('Email клиента').fill('client@example.test');
+      await page.getByText('Отправить приглашение', { exact: true }).click();
+      await page.getByRole('status').waitFor();
+      assert.equal(last.kind, 'client');
+      assert.equal(last.send, true);
+      await page.getByText('Принять клиента', { exact: true }).click();
+      await page.getByRole('dialog').getByText('Подтвердить', { exact: true }).click();
+      await page.getByRole('dialog').waitFor({ state: 'hidden' });
+      assert.equal(last.id, 'waiting');
       await page.locator('summary').first().click();
       await page.getByText('Карточка клиента').first().click();
       await page.getByRole('dialog').waitFor();
@@ -220,16 +275,38 @@ const data = {
         await shot('owner');
         await page.getByLabel('Магазин', { exact: true }).selectOption('write');
         await page.getByText('Изменить согласие').click();
-        await page.getByRole('dialog').getByText('Подтвердить').click();
+        await page.getByRole('dialog').getByText('Подтвердить', { exact: true }).click();
         await page.getByRole('alert').waitFor();
         await page.waitForFunction(
           () =>
             document.querySelector('[aria-label="Магазин"]')?.value === 'none',
         );
         assert.equal(conflict, true);
+        connect = true;
+        await goto('?view=owner');
+        await page.getByText('Подключить аутсорсера', { exact: true }).click();
+        await page.getByLabel('Email аутсорсера').fill('bureau@example.test');
+        await page
+          .getByLabel('Своя фирма', { exact: true })
+          .selectOption('read');
+        assert.equal(await page.getByText(/user@example.test/).count(), 0);
+        await shot('propose');
+        await page.getByText('Отправить заявку', { exact: true }).click();
+        await page.getByRole('dialog').getByText('Подтвердить', { exact: true }).click();
+        await page.getByText('Отменить заявку', { exact: true }).waitFor();
+        assert.equal(last.email, 'bureau@example.test');
+        assert.equal(last.permissions.own, 'read');
+        assert.equal(last.permissions.two, 'none');
+        incoming = true;
+        outgoing = null;
         await goto('#invite=' + 'a'.repeat(64));
-        await page.getByText('Проверить код').click();
-        await page.getByText(/У вас уже есть/).waitFor();
+        await page.getByText('Выбрать компании', { exact: true }).click();
+        await page.getByLabel('Магазин', { exact: true }).selectOption('write');
+        await page.getByText('Подтвердить доступ', { exact: true }).click();
+        await page.getByRole('dialog').getByText('Подтвердить', { exact: true }).click();
+        await page.getByRole('dialog').waitFor({ state: 'hidden' });
+        assert.equal(last.operation, 'acceptInbox');
+        assert.equal(last.digest, 'abc');
         assert.equal(new URL(page.url()).hash, '');
       }
       assert.deepEqual(errors, []);

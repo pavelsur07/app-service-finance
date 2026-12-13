@@ -82,6 +82,10 @@ export function Confirm({ title, children, run, disabled = false }: ConfirmProps
     );
 }
 const names: Record<string, string> = {
+    propose: 'Заявка на подключение',
+    approve: 'Заявка принята',
+    reject: 'Заявка отклонена',
+    withdraw: 'Заявка отменена',
     consent_update: 'Согласие изменено',
     admin_link: 'Компании привязаны',
     system_link: 'Компании привязаны',

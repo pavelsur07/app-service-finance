@@ -12,13 +12,18 @@ function Unlock({ run }: UnlockProps) {
     return (
         <div className="mx-auto py-4 partner-unlock">
             <h2>Подтвердите вход</h2>
-            <p>Код придёт на почту вашего профиля. Он действует пять минут. После пяти ошибок запросите новый.</p>
+            <p>
+                Код придёт на почту вашего профиля. Он действует пять минут. После пяти ошибок запросите
+                новый.
+            </p>
             {sent && (
                 <form
                     className="d-flex gap-2 mb-3"
                     onSubmit={(e) => {
                         e.preventDefault();
-                        void run('verify', { code: new FormData(e.currentTarget).get('code') }).catch(() => {});
+                        void run('verify', { code: new FormData(e.currentTarget).get('code') }).catch(
+                            () => {},
+                        );
                     }}
                 >
                     <input
@@ -44,12 +49,14 @@ function Unlock({ run }: UnlockProps) {
             >
                 {sent ? 'Отправить повторно' : 'Получить код'}
             </button>
-            <p className="text-secondary mt-3">Если вы забыли пароль, обратитесь в поддержку для сброса пароля.</p>
+            <p className="text-secondary mt-3">
+                Если вы забыли пароль, обратитесь в поддержку для сброса пароля.
+            </p>
         </div>
     );
 }
 export function CabinetPage() {
-    const [token] = useState(() => invitationToken(location.hash));
+    const [fromLink] = useState(() => Boolean(invitationToken(location.hash)));
     const [data, set] = useState<Cabinet | null>(null);
     const [error, fail] = useState('');
     const [notice, notify] = useState('');
@@ -86,12 +93,17 @@ export function CabinetPage() {
                 body: { operation, ...body },
             });
             if (!['preview', 'code', 'select'].includes(operation)) {
+                const messages: Record<string, string> = {
+                    verify: 'Вход подтверждён',
+                    approve: 'Клиент подключён. Назначьте себя или сотрудника в разделе «Моя команда».',
+                    acceptInbox: 'Приглашение принято',
+                    invite: 'Приглашение отправлено. Ожидаем ответа.',
+                    propose: 'Заявка отправлена. Доступ пока закрыт.',
+                };
                 notify(
-                    'sent' in result && body.send && !result.sent
-                        ? 'Письмо не отправлено. Передайте ссылку вручную.'
-                        : operation === 'verify'
-                          ? 'Вход подтверждён'
-                          : 'Изменения сохранены',
+                    'sent' in result && (body.send || operation === 'propose') && !result.sent
+                        ? 'Сохранено в кабинете получателя. Уведомление на почту отправить не удалось.'
+                        : (messages[operation] ?? 'Изменения сохранены'),
                 );
                 reload();
             }
@@ -109,8 +121,8 @@ export function CabinetPage() {
                       ? 'Данные изменились. Проверьте актуальные права и повторите действие.'
                       : operation === 'verify'
                         ? 'Код неверен или истёк.'
-                        : operation === 'preview'
-                          ? 'Приглашение недействительно или предназначено другому адресу.'
+                        : operation === 'propose' && code === 403
+                          ? 'Не удалось создать заявку. Проверьте email руководителя, статус аутсорсера и выбранные компании.'
                           : code === 403
                             ? 'Недостаточно прав или доступ изменился.'
                             : 'Действие не выполнено. Проверьте данные и повторите попытку.',
@@ -122,20 +134,23 @@ export function CabinetPage() {
         }
     };
     const mode = new URLSearchParams(location.search).get('view');
-    const partner = data && (data.manager || data.locked || data.clients.length > 0 || data.stats.clients > 0);
-    const owner = token || mode === 'owner' || (!partner && !mode);
+    const partner =
+        data && (data.manager || data.locked || data.clients.length > 0 || data.stats.clients > 0);
+    const owner = fromLink || mode === 'owner' || !partner;
     return (
         <section className="partners">
             <div className="d-flex align-items-center flex-wrap gap-3 mb-4">
-                <h1 className="m-0 me-auto">Клиенты и доступы</h1>
-                {partner && (
-                    <a href="?view=overview" className={'btn ' + (!owner ? 'btn-primary' : '')}>
+                <h1 className="m-0 me-auto">{owner ? 'Мой аутсорсер' : 'Аутсорсинг'}</h1>
+                {partner && owner && (
+                    <a href="?view=clients" className="btn">
                         Клиенты
                     </a>
                 )}
-                <a href="?view=owner" className={'btn ' + (owner ? 'btn-primary' : '')}>
-                    Мой аутсорсер
-                </a>
+                {!owner && (
+                    <a href="?view=owner" className="btn">
+                        Мой аутсорсер
+                    </a>
+                )}
             </div>
             {error && (
                 <div role="alert" className="alert alert-danger">
@@ -159,7 +174,20 @@ export function CabinetPage() {
             {data ? (
                 <fieldset className="card card-body" disabled={busy}>
                     {owner ? (
-                        <Owner data={data} token={token} run={run} />
+                        <>
+                            {!data.verified && (
+                                <>
+                                    <p>
+                                        Подтвердите почту, чтобы увидеть приглашения или подключить аутсорсера
+                                        по email.
+                                    </p>
+                                    <Unlock run={run} />
+                                </>
+                            )}
+                            {(data.verified || data.contract) && (
+                                <Owner data={data} fromLink={fromLink} run={run} />
+                            )}
+                        </>
                     ) : data.locked ? (
                         <Unlock run={run} />
                     ) : (
