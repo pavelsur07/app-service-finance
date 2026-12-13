@@ -95,7 +95,7 @@ final class PartnerConcurrencyTest extends WebTestCaseBase
             $run();
             self::fail('Ожидалась блокировка строки');
         } catch (DriverException $error) {
-            self::assertSame('55P03',$error->getSQLState());
+            self::assertSame('55P03', $error->getSQLState());
         }
     }
 }

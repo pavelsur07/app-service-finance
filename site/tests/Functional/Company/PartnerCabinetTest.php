@@ -180,6 +180,6 @@ final class PartnerCabinetTest extends WebTestCaseBase
             $em->flush();
             $action->accept($owner, $action->invite($id, 'client', (string) $owner->getEmail()), [(string) $company->getId() => 'read']);
         }
-        self::assertSame($measure('portfolio-101', 1), $measure('portfolio-',50));
+        self::assertSame($measure('portfolio-101', 1), $measure('portfolio-', 50));
     }
 }
