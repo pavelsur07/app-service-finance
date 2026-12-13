@@ -20,7 +20,7 @@ final class Version20261213080000 extends AbstractMigration
         $this->addSql(<<<'SQL'
             CREATE FUNCTION company_link_owner_account() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
-                INSERT INTO owner_account(owner_id) VALUES (NEW.user_id) ON CONFLICT DO NOTHING;
+                INSERT INTO owner_account(owner_id) SELECT NEW.user_id ON CONFLICT DO NOTHING;
                 NEW.account_id := NEW.user_id;
                 RETURN NEW;
             END

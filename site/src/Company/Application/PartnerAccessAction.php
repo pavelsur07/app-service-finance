@@ -55,7 +55,7 @@ final readonly class PartnerAccessAction
             $this->require([] !== $permissions && (null === $until || $until > new \DateTimeImmutable()));
             $this->require((bool) $this->db->fetchOne('SELECT owner_id FROM owner_account WHERE owner_id=? FOR UPDATE', [$id]));
             $this->db->executeStatement('DELETE FROM partner_contract WHERE client_id=? AND expires_at<=clock_timestamp()', [$id]);
-            $this->require(1 === $this->db->executeStatement('INSERT INTO partner_contract (consent_id,client_id,partner_id,suspended,expires_at) VALUES (?, ?, ?, FALSE, CAST(? AS timestamptz)) ON CONFLICT DO NOTHING', [Uuid::uuid7()->toString(), $id, $partner, $until?->format(DATE_ATOM)]));
+            $this->require(1 === $this->db->executeStatement('INSERT INTO partner_contract (consent_id,client_id,partner_id,suspended,expires_at) VALUES (?, ?, ?, FALSE, CAST(? AS timestamptz)) ON CONFLICT DO NOTHING', [Uuid::uuid7()->toString(), $id, $partner, $until?->format(\DATE_ATOM)]));
             foreach ($permissions as $company => $permission) {
                 $this->require(Uuid::isValid((string) $company) && \in_array($permission, ['read', 'write'], true));
                 $this->require((bool) $this->db->fetchOne('SELECT id FROM companies WHERE id=? AND account_id=? AND user_id=? AND deletion_requested_at IS NULL FOR UPDATE', [$company, $id, $id]));
