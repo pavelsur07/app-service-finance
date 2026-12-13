@@ -21,7 +21,7 @@
     {% set profit_label = allocated ? 'СМ3' : 'СМ2' %}
 
     <div class="vf-page-head">
-        <div class="vf-page-head__title"><h1>Экономика маркетплейсов</h1></div>
+        {% include 'marketplace_economics/_head.html.twig' only %}
         <div class="btn-list d-print-none">
             {% if report and report.hasData %}
                 <a class="btn" href="{{ path('marketplace_economics_dynamics', params|merge({format: 'xlsx'})) }}">

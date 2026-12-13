@@ -41,6 +41,7 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
     return (
         <>
             <div className="vf-page-head">
+                {/* Тот же заголовок у Twig-вкладок: templates/marketplace_economics/_head.html.twig */}
                 <div className="vf-page-head__title">
                     <nav aria-label="Путь">
                         <ol className="breadcrumb">
