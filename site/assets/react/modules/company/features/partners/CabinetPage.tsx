@@ -1,3 +1,5 @@
+import { Owner } from './Owner';
+import { invitationToken } from './owner';
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch, ApiError } from '@/api/client';
 import { Portfolio } from './Portfolio';
@@ -47,6 +49,7 @@ function Unlock({ run }: UnlockProps) {
     );
 }
 export function CabinetPage() {
+    const [token] = useState(() => invitationToken(location.hash));
     const [data, set] = useState<Cabinet | null>(null);
     const [error, fail] = useState('');
     const [notice, notify] = useState('');
@@ -55,6 +58,7 @@ export function CabinetPage() {
     const pending = useRef(false);
     const reload = () => bump((n) => n + 1);
     useEffect(() => {
+        if (location.hash.startsWith('#invite=')) history.replaceState(null, '', '?view=owner');
         const controller = new AbortController();
         const { signal } = controller;
         apiFetch<Cabinet>('/api/partners' + location.search, { signal })
@@ -117,10 +121,21 @@ export function CabinetPage() {
             working(false);
         }
     };
+    const mode = new URLSearchParams(location.search).get('view');
+    const partner = data && (data.manager || data.locked || data.clients.length > 0 || data.stats.clients > 0);
+    const owner = token || mode === 'owner' || (!partner && !mode);
     return (
         <section className="partners">
             <div className="d-flex align-items-center flex-wrap gap-3 mb-4">
                 <h1 className="m-0 me-auto">Клиенты и доступы</h1>
+                {partner && (
+                    <a href="?view=overview" className={'btn ' + (!owner ? 'btn-primary' : '')}>
+                        Клиенты
+                    </a>
+                )}
+                <a href="?view=owner" className={'btn ' + (owner ? 'btn-primary' : '')}>
+                    Мой аутсорсер
+                </a>
             </div>
             {error && (
                 <div role="alert" className="alert alert-danger">
@@ -143,7 +158,13 @@ export function CabinetPage() {
             )}
             {data ? (
                 <fieldset className="card card-body" disabled={busy}>
-                    {data.locked ? <Unlock run={run} /> : <Portfolio data={data} run={run} />}
+                    {owner ? (
+                        <Owner data={data} token={token} run={run} />
+                    ) : data.locked ? (
+                        <Unlock run={run} />
+                    ) : (
+                        <Portfolio data={data} run={run} />
+                    )}
                 </fieldset>
             ) : (
                 !error && <p role="status">Загрузка…</p>

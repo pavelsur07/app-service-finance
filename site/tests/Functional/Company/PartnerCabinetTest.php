@@ -28,6 +28,10 @@ final class PartnerCabinetTest extends WebTestCaseBase
         $db = $em->getConnection();
         $db->executeStatement('UPDATE owner_account SET outsourcer=true WHERE owner_id=?', [$partner->getId()]);
         $browser->loginUser($partner);
+        $browser->request('GET', '/partners?view=owner');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('[data-island="partners"]');
+        self::assertSelectorNotExists('form[action^="/partners/"]');
         $locked = $this->cabinet($browser);
         self::assertTrue($locked['locked']);
         self::assertEmpty($locked['clients']);
@@ -56,6 +60,7 @@ final class PartnerCabinetTest extends WebTestCaseBase
         $url = $this->command($browser, 'select', ['company' => $client->getId(), 'scope' => $row['id']])['url'];
         $browser->request('GET', $url);
         self::assertResponseIsSuccessful();
+        self::assertSelectorExists('[data-island="partner-cash"]');
         $browser->request('POST', '/api'.$url);
         self::assertResponseStatusCodeSame(403);
         self::getContainer()->get(\App\Company\Application\PartnerAccessAction::class)->revoke((string) $owner->getId(), 'revoke', $contract['consent_id']);

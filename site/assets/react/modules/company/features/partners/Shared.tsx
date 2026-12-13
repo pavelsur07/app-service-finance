@@ -82,6 +82,7 @@ export function Confirm({ title, children, run, disabled = false }: ConfirmProps
     );
 }
 const names: Record<string, string> = {
+    decline: 'Отказ от приглашения',
     request: 'Запрошено расширение доступа',
     terminate: 'Обслуживание прекращено',
     invite_client: 'Приглашение клиента',

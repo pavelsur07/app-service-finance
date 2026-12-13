@@ -300,6 +300,12 @@
                         <span class="nav-link-title">Клиенты и доступы</span>
                     </a>
                 </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{{ path('partner_cabinet', {view: 'owner'}) }}">
+                        <span class="nav-link-icon"><i class="ti ti-briefcase"></i></span>
+                        <span class="nav-link-title">Мой аутсорсер</span>
+                    </a>
+                </li>
             {% endif %}
             {# Компания и доступы — модуль admin. #}
             {% if is_granted('module.admin.read') %}
