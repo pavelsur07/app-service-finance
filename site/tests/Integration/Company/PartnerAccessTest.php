@@ -127,6 +127,13 @@ final class PartnerAccessTest extends WebTestCaseBase
         $action->change($ids[2], 'update', ['consent' => $contract['consent_id'], 'version' => $contract['version']], [$companies[3] => 'read'], null);
         self::assertSame(['read'], array_column($query($ids[4], true)['clients'], 'assigned'));
         self::assertSame(1, $query($ids[4], true)['stats']['companies']);
+        $db->update('companies', ['name' => 'Скрытое новое название'], ['id' => $companies[4]]);
+        $manage = new \App\Company\Application\ManageAccountAction($db);
+        $manage($ids[1], 'rename', $ids[5], 1, 'Партнёр', 'Причина');
+        $events = $query($ids[1], true)['events'];
+        self::assertNotContains('Скрытое новое название', array_column($events, 'name'));
+        self::assertNull($events[0]['actor']);
+        self::assertContains('Скрытое новое название', array_column($query($ids[2], false)['history'], 'name'));
     }
 
     private function denied(callable $fn): void

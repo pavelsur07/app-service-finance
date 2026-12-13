@@ -14,6 +14,7 @@ const fields = {
 };
 export function PartnerCash() {
     const [page, set] = useState<Cash | null>(null);
+    const [direction, choose] = useState('');
     const [revision, bump] = useState(0);
     const [error, fail] = useState('');
     const [busy, lock] = useState(false);
@@ -23,7 +24,10 @@ export function PartnerCash() {
         const request = new AbortController();
         apiFetch<Cash>(url, { signal: request.signal })
             .then((data) => {
-                if (!request.signal.aborted) set(data);
+                if (!request.signal.aborted) {
+                    set(data);
+                    choose(data.form?.direction[0]?.value ?? '');
+                }
             })
             .catch(() => {
                 if (!request.signal.aborted) {
@@ -47,6 +51,7 @@ export function PartnerCash() {
         };
     }, [url, revision]);
     const form = page?.form;
+    const flow = form?.direction.find((c) => c.value === direction)?.flow ?? form?.direction[0]?.flow;
     async function submit(input: FormData) {
         if (!form || pending.current) return;
         pending.current = true;
@@ -113,17 +118,32 @@ export function PartnerCash() {
                                         <label key={k} className="col-md-4">
                                             {fields[k]}
                                             <select
+                                                key={k === 'cashflowCategory' ? flow : k}
+                                                onChange={
+                                                    k === 'direction' ? (e) => choose(e.target.value) : undefined
+                                                }
                                                 name={k}
                                                 className="form-select"
                                                 required={k === 'moneyAccount' || k === 'direction'}
                                             >
                                                 {k !== 'direction' && <option value="">Не выбрано</option>}
-                                                {form[k].map((c) => (
-                                                    <option key={c.value} value={c.value} disabled={c.disabled}>
-                                                        {c.label}
-                                                        {c.currency ? ' · ' + c.currency : ''}
-                                                    </option>
-                                                ))}
+                                                {form[k]
+                                                    .filter(
+                                                        (c) =>
+                                                            k !== 'cashflowCategory' ||
+                                                            c.flow === 'both' ||
+                                                            c.flow === flow,
+                                                    )
+                                                    .map((c) => (
+                                                        <option
+                                                            key={c.value}
+                                                            value={c.value}
+                                                            disabled={c.disabled}
+                                                        >
+                                                            {c.label}
+                                                            {c.currency ? ' · ' + c.currency : ''}
+                                                        </option>
+                                                    ))}
                                             </select>
                                         </label>
                                     ))}

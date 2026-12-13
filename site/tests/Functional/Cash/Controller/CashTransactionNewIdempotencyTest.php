@@ -83,6 +83,10 @@ final class CashTransactionNewIdempotencyTest extends WebTestCaseBase
             $key = $data['form']['key'];
             $headers = ['HTTP_X_CSRF_TOKEN' => $data['form']['csrf']];
             $values = ['idempotencyKey' => $key, 'occurredAt' => '2026-08-09', 'moneyAccount' => (string) $account->getId(), 'direction' => '1', 'amount' => '1500.00', 'projectDirection' => (string) $project->getId(), 'responsibilityCenterId' => (string) $center->getId()];
+            $income = array_values(array_filter($data['form']['cashflowCategory'], static fn (array $item) => ($item['flow'] ?? null) === 'in' && !$item['disabled']));
+            self::assertNotEmpty($income);
+            $client->jsonRequest('POST', $url, ['cashflowCategory' => $income[0]['value']] + $values, $headers);
+            self::assertResponseStatusCodeSame(422);
             $client->jsonRequest('POST', $url, $values);
             self::assertResponseStatusCodeSame(403);
             $client->jsonRequest('POST', $url, ['moneyAccount' => Uuid::uuid7()->toString()] + $values, $headers);

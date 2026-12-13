@@ -1,3 +1,4 @@
+import { apiFetch } from '@/api/client';
 import { useEffect, useState } from 'react';
 import { groupClients, levels, visibleIds, type Cabinet, type Command, type Scope } from './model';
 import { Modal } from '@/react/shared/ui/Modal';
@@ -51,6 +52,24 @@ function Own({ items }: OwnProps) {
 interface PortfolioProps {
     data: Cabinet;
     run: Command;
+}
+function ClientHistory({ id }: { id: string }) {
+    const [rows, set] = useState<Cabinet['events'] | null>(null);
+    const [failed, fail] = useState(false);
+    useEffect(() => {
+        const controller = new AbortController();
+        const { signal } = controller;
+        apiFetch<Cabinet>('/api/partners?client=' + encodeURIComponent(id), { signal })
+            .then((d) => {
+                if (!signal.aborted) set(d.events);
+            })
+            .catch(() => {
+                if (!signal.aborted) fail(true);
+            });
+        return () => controller.abort();
+    }, [id]);
+    if (failed) return <p role="alert">История недоступна</p>;
+    return rows ? <History rows={rows} /> : <p role="status">Загрузка…</p>;
 }
 export function Portfolio({ data, run }: PortfolioProps) {
     const params = new URLSearchParams(location.search);
@@ -111,7 +130,10 @@ export function Portfolio({ data, run }: PortfolioProps) {
                                         if ('url' in result) {
                                             save(
                                                 key + '.recent',
-                                                [r.id, ...recent.filter((id) => id !== r.id)].slice(0, 8),
+                                                [r.id, ...load(key + '.recent').filter((id) => id !== r.id)].slice(
+                                                    0,
+                                                    8,
+                                                ),
                                             );
                                             location.assign(result.url);
                                         }
@@ -324,7 +346,7 @@ export function Portfolio({ data, run }: PortfolioProps) {
                                     .join(', ') || 'Нет назначений'}
                             </p>
                         ))}
-                    {detail === 'История' && <History rows={data.events.filter((h) => h.client_id === card)} />}
+                    {detail === 'История' && <ClientHistory key={card} id={card} />}
                     {detail === 'Доступы' && (
                         <div className="vstack gap-2">
                             {chosen.map((r) => (

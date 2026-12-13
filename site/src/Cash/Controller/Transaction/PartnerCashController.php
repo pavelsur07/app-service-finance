@@ -7,6 +7,9 @@ namespace App\Cash\Controller\Transaction;
 use App\Cash\Api\Request\CashTransactionListRequest;
 use App\Cash\Application\AddPartnerTransactionAction;
 use App\Cash\Application\DTO\CashTransactionDTO;
+use App\Cash\Application\Service\Category\CashflowCategoryTreeBuilder;
+use App\Cash\Entity\Transaction\CashflowCategory;
+use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Form\Transaction\CashTransactionType;
 use App\Cash\Infrastructure\Query\CashTransactionListQuery;
 use App\Company\Entity\User;
@@ -70,6 +73,10 @@ final class PartnerCashController extends AbstractController
                 if (!$form->isValid()) {
                     return $this->json(['error' => ['code' => 'validation_failed', 'message' => 'Проверьте реквизиты операции.']], 422);
                 }
+                $category = $form->get('cashflowCategory')->getData();
+                if ($category instanceof CashflowCategory && !in_array(CashflowCategoryTreeBuilder::flow($category), ['both', CashDirection::INFLOW === $dto->direction ? 'in' : 'out'], true)) {
+                    return $this->json(['error' => ['code' => 'category_direction', 'message' => 'Статья не подходит для направления операции.']], 422);
+                }
                 try {
                     $add($dto, (string) $user->getId(), $scopeId);
 
@@ -86,7 +93,12 @@ final class PartnerCashController extends AbstractController
             foreach (['direction', 'moneyAccount', 'cashflowCategory', 'projectDirection', 'responsibilityCenterId', 'counterpartyId'] as $name) {
                 $fields[$name] = [];
                 foreach ($view->children[$name]->vars['choices'] as $choice) {
-                    $fields[$name][] = ['value' => $choice->value, 'label' => $choice->label, 'disabled' => isset($choice->attr['disabled']), 'currency' => $choice->attr['data-currency'] ?? null];
+                    $flow = match (true) {
+                        $choice->data instanceof CashflowCategory => CashflowCategoryTreeBuilder::flow($choice->data),
+                        $choice->data instanceof CashDirection => CashDirection::INFLOW === $choice->data ? 'in' : 'out',
+                        default => 'both',
+                    };
+                    $fields[$name][] = ['flow' => $flow, 'value' => $choice->value, 'label' => $choice->label, 'disabled' => isset($choice->attr['disabled']), 'currency' => $choice->attr['data-currency'] ?? null];
                 }
             }
         }

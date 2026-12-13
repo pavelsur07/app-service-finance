@@ -24,7 +24,7 @@ final readonly class PartnerCabinetQuery
     }
 
     /** @return array<string,mixed> */
-    public function __invoke(string $id, bool $verified, string $search = '', int $page = 1, string $filter = '', string $employee = ''): array
+    public function __invoke(string $id, bool $verified, string $search = '', int $page = 1, string $filter = '', string $employee = '', string $client = ''): array
     {
         $locked = !$verified && $this->participant($id);
         $manager = $verified && $this->db->fetchOne('SELECT outsourcer FROM owner_account WHERE owner_id=?', [$id]);
@@ -85,10 +85,28 @@ final readonly class PartnerCabinetQuery
             }
         }
         $history = <<<'SQL'
-            SELECT h.event,h.recorded_at,u.email AS actor,e.email AS employee,co.name,h.client_id
+            SELECT h.event,h.recorded_at,CASE WHEN left(h.event,6)='admin_' THEN NULL ELSE u.email END AS actor,
+                e.email AS employee,co.name,h.client_id
             FROM partner_history h LEFT JOIN "user" u ON u.id=h.actor_id LEFT JOIN "user" e ON e.id=h.employee_id
             LEFT JOIN companies co ON co.id=h.company_id AND co.account_id=h.client_id
             SQL;
+
+        $events = [];
+        if ($manager) {
+            $sql = $history.<<<'SQL'
+
+                AND co.user_id=h.client_id AND co.deletion_requested_at IS NULL
+                AND EXISTS (SELECT 1 FROM partner_scope s JOIN partner_contract k USING(client_id)
+                    WHERE s.company_id=h.company_id AND s.client_id=h.client_id AND k.partner_id=h.partner_id)
+                WHERE h.partner_id=?
+                SQL;
+            $params = [$id];
+            if (\Ramsey\Uuid\Uuid::isValid($client)) {
+                $sql .= ' AND h.client_id=?';
+                $params[] = $client;
+            }
+            $events = $this->db->fetchAllAssociative($sql.' ORDER BY h.id DESC LIMIT 50', $params);
+        }
 
         return [
             'actor' => $id, 'locked' => $locked, 'manager' => $manager, 'stats' => $stats, 'page' => $page, 'more' => $more,
@@ -99,7 +117,7 @@ final readonly class PartnerCabinetQuery
             'contract' => $this->db->fetchAssociative('SELECT c.consent_id,c.version,u.email,c.suspended,c.expires_at,coalesce(c.expires_at<=now(),false) AS expired,(((c.expires_at AT TIME ZONE current_setting(\'TimeZone\')) AT TIME ZONE \'Europe/Moscow\')::date-1)::text AS until FROM partner_contract c JOIN "user" u ON u.id=c.partner_id WHERE client_id=?', [$id]) ?: null,
             'scopes' => $this->db->fetchAllAssociative('SELECT s.id,s.company_id,co.name,s.permission,string_agg(u.email, ? ORDER BY u.email) AS employees FROM partner_scope s JOIN companies co ON co.id=s.company_id AND co.account_id=s.client_id AND co.user_id=s.client_id AND co.deletion_requested_at IS NULL LEFT JOIN partner_assignment a ON a.scope_id=s.id LEFT JOIN "user" u ON u.id=a.employee_id WHERE s.client_id=? GROUP BY s.id,co.name', [', ', $id]),
             'history' => $this->db->fetchAllAssociative($history.' WHERE h.client_id=? ORDER BY h.id DESC LIMIT 50', [$id]),
-            'events' => $manager ? $this->db->fetchAllAssociative($history.' WHERE h.partner_id=? ORDER BY h.id DESC LIMIT 50', [$id]) : [],
+            'events' => $events,
         ];
     }
 }

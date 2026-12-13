@@ -748,6 +748,8 @@ export interface components {
             expires_at: string;
         };
         PartnerChoice: {
+            /** @enum {string} */
+            flow: "in" | "out" | "both";
             label: string;
             value: string;
             disabled: boolean;

@@ -55,7 +55,7 @@ final class PartnerCabinetController extends AbstractController
     {
         $actor = $this->actor();
         $q = $request->query;
-        $data = ($this->query)((string) $actor->getId(), PartnerSession::valid($actor, $request->getSession()), mb_substr(trim($q->getString('q')), 0, 100), max(1, min(100000, $q->getInt('page', 1))), $q->getString('filter'), $q->getString('employee'));
+        $data = ($this->query)((string) $actor->getId(), PartnerSession::valid($actor, $request->getSession()), mb_substr(trim($q->getString('q')), 0, 100), max(1, min(100000, $q->getInt('page', 1))), $q->getString('filter'), $q->getString('employee'), $q->getString('client'));
 
         foreach (['assignments', 'companies', 'team'] as $key) {
             $data[$key] = (object) $data[$key];

@@ -54,7 +54,7 @@ final readonly class CashflowCategoryTreeBuilder
 
     /**
      * @param array<string, CashflowCategory> $byId
-     * @param array<string, list<string>> $childIds
+     * @param array<string, list<string>>     $childIds
      *
      * @return TreeNode
      */
@@ -73,7 +73,7 @@ final readonly class CashflowCategoryTreeBuilder
     }
 
     /** @return 'in'|'out'|'both' */
-    private static function flow(CashflowCategory $category): string
+    public static function flow(CashflowCategory $category): string
     {
         for ($node = $category; null !== $node; $node = $node->getParent()) {
             $flow = self::declaredFlow($node->getSystemCode(), $node->getOperationType());
