@@ -222,6 +222,7 @@ final class CashflowReportBuilderTest extends TestCase
         $facade = $this->facade([$category], [[$this->row($category, '100.00', 'USD')]], [
             new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'EUR', '0.00'),
             new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'USD', '0.00'),
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'KZT', '7.00'),
             new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'RUB', '1000.00'),
         ]);
 
@@ -232,10 +233,34 @@ final class CashflowReportBuilderTest extends TestCase
             new \DateTimeImmutable('2026-01-10'),
         ));
 
-        // USD — по движению за период, RUB — по входящему остатку; EUR пуст.
-        self::assertSame(['RUB', 'USD'], $payload['visibleCurrencies']);
+        // USD — по движению за период, KZT и RUB — по входящему остатку; EUR пуст. Рубли первыми, остальные по коду.
+        self::assertSame(['RUB', 'KZT', 'USD'], $payload['visibleCurrencies']);
         // Выгрузка и API читают openings: там все валюты, как раньше.
-        self::assertSame(['EUR', 'USD', 'RUB'], array_keys($payload['openings']));
+        self::assertSame(['EUR', 'USD', 'KZT', 'RUB'], array_keys($payload['openings']));
+    }
+
+    public function testVisibleCurrenciesFollowCompanyOperationsNotReportFilters(): void
+    {
+        $company = $this->company('cashflow-visible-filtered@example.com');
+        $category = $this->category('Operations');
+        $centerId = '11111111-1111-4111-8111-111111111111';
+        // Под фильтром ЦФО операций нет; у компании — доллары со статьёй и евро без статьи.
+        $withoutCategory = new CashflowReportRow(null, null, null, null, CashDirection::INFLOW, null, 'EUR', new \DateTimeImmutable('2026-01-10 12:00:00'));
+        $facade = $this->facade([$category], [[], [$this->row($category, '100.00', 'USD'), $withoutCategory]], [
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'RUB', '1000.00'),
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'USD', '0.00'),
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'EUR', '0.00'),
+        ]);
+
+        $payload = $this->builder($facade, $this->projectRepository(never: true))->build(new CashflowReportParams(
+            $company,
+            'day',
+            new \DateTimeImmutable('2026-01-10'),
+            new \DateTimeImmutable('2026-01-10'),
+            $centerId,
+        ));
+
+        self::assertSame(['RUB', 'EUR', 'USD'], $payload['visibleCurrencies']);
     }
 
     public function testVisibleCurrenciesFallBackToAllWhenEveryCurrencyIsEmpty(): void

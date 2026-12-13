@@ -1,8 +1,9 @@
 {#
   Таблицы ДДС по валютам из visibleCurrencies: сальдо на начало, статьи, раздел
   «Переводы и конвертации» (корни технического потока, всегда последним), сальдо на конец.
-  Шапка с валютой и пояснение — только когда валют больше одной: у отчёта в одной валюте
-  шапка карточки убрана намеренно (#2349).
+  Шапка с валютой — когда таблиц несколько или единственная таблица не в рублях (суммы в ячейках
+  валюту не показывают); у рублёвого отчёта в одной валюте шапка карточки убрана намеренно (#2349).
+  Пояснение о нескольких валютах — только когда таблиц больше одной.
   Параметры: visibleCurrencies, openings, closings, periods, periodCount, categories, categoryTotals,
   drilldown (база ссылки в «Транзакции ДДС», null — без ссылок), date_from.
 #}
@@ -10,6 +11,7 @@
 {% set technical = constant('App\\Cash\\Enum\\Transaction\\CashflowFlowKind::TECHNICAL') %}
 {% set drill = {base: drilldown, periods: periods, from: date_from} %}
 {% set multiCurrency = visibleCurrencies|length > 1 %}
+{% set showCaption = multiCurrency or visibleCurrencies|first != constant('App\\Cash\\Enum\\FiatCurrency::RUB').value %}
 {% if multiCurrency %}
     <div class="alert alert-info" data-cashflow-currencies-note>
         Учёт ведётся в нескольких валютах: отчёт построен по каждой отдельно, суммы в разных валютах не складываются. Конвертация видна в разделе «Переводы и конвертации» — выбытием в одной валюте и поступлением в другой.
@@ -17,7 +19,7 @@
 {% endif %}
 {% for currency in visibleCurrencies %}
     <div class="card mb-4" data-cashflow-currency="{{ currency }}">
-        {% if multiCurrency %}
+        {% if showCaption %}
             <div class="card-header">
                 <h3 class="card-title">Движение денежных средств: {{ currency }}</h3>
             </div>

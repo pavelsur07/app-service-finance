@@ -95,6 +95,21 @@ final class CashflowReportCurrencyTablesTest extends WebTestCaseBase
         self::assertCount(0, $crawler->filter('[data-cashflow-currency] .card-header'));
     }
 
+    public function testSingleForeignCurrencyTableKeepsItsCaption(): void
+    {
+        // Рублёвый счёт пуст: остаётся одна таблица, и без подписи доллары читались бы как рубли.
+        $this->account('RUB');
+        $this->tx($this->account('USD'), $this->sales, CashDirection::INFLOW, '5.00');
+        $this->em()->flush();
+
+        $crawler = $this->report();
+
+        $cards = $crawler->filter('[data-cashflow-currency]');
+        self::assertSame(['USD'], $cards->each(static fn (Crawler $card): string => (string) $card->attr('data-cashflow-currency')));
+        self::assertStringContainsString('USD', $cards->filter('.card-title')->text());
+        self::assertCount(0, $crawler->filter('[data-cashflow-currencies-note]'));
+    }
+
     private function report(): Crawler
     {
         $crawler = $this->client->request('GET', '/finance/reports/cashflow', ['from' => '2026-01-01', 'to' => '2026-01-31', 'group' => 'month']);
