@@ -43,7 +43,11 @@ final readonly class PartnerAccessAction
                 throw new AccessDeniedException();
             }
             $partner = $invite['partner_id'];
-            $this->lockPartner($partner);
+            if ('team' === $invite['kind']) {
+                $this->lockPartner($partner);
+            } else {
+                $this->lockParties($id, $partner);
+            }
             $this->require(1 === $this->db->executeStatement('DELETE FROM partner_invite WHERE digest=? AND expires_at>clock_timestamp()', [$digest]));
             if ('team' === $invite['kind']) {
                 $this->require([] === $permissions);
@@ -52,20 +56,87 @@ final readonly class PartnerAccessAction
 
                 return;
             }
-            $this->require([] !== $permissions && (null === $until || $until > new \DateTimeImmutable()));
-            $this->require((bool) $this->db->fetchOne('SELECT owner_id FROM owner_account WHERE owner_id=? FOR UPDATE', [$id]));
-            $previous = $this->db->fetchOne('DELETE FROM partner_contract WHERE client_id=? AND expires_at<=clock_timestamp() RETURNING partner_id', [$id]);
-            if (false !== $previous) {
-                $this->log($id, $previous, 'expire', $id);
-            }
-            $this->require(1 === $this->db->executeStatement('INSERT INTO partner_contract (consent_id,client_id,partner_id,suspended,expires_at) VALUES (?, ?, ?, FALSE, CAST(? AS timestamptz)) ON CONFLICT DO NOTHING', [Uuid::uuid7()->toString(), $id, $partner, $until?->format(\DATE_ATOM)]));
-            foreach ($permissions as $company => $permission) {
-                $this->require(Uuid::isValid((string) $company) && \in_array($permission, ['read', 'write'], true));
-                $this->require((bool) $this->db->fetchOne('SELECT id FROM companies WHERE id=? AND account_id=? AND user_id=? AND deletion_requested_at IS NULL FOR SHARE', [$company, $id, $id]));
-                $this->db->insert('partner_scope', ['id' => Uuid::uuid7()->toString(), 'client_id' => $id, 'company_id' => $company, 'permission' => $permission]);
-                $this->log($id, $partner, 'allow_'.$permission, $id, $company);
-            }
+            $this->connect($id, $partner, $permissions, $until);
         });
+    }
+
+    /** @param array<string,string> $permissions */
+    public function propose(string $client, string $address, array $permissions, ?\DateTimeImmutable $until): void
+    {
+        $this->db->transactional(function () use ($client, $address, $permissions, $until): void {
+            $email = User::normalizeEmail(trim($address));
+            $partner = $this->db->fetchOne('SELECT id FROM "user" WHERE email=?', [$email]);
+            $this->require(is_string($partner));
+            $this->lockParties($client, $partner);
+            $this->validatePermissions($client, $permissions, $until);
+            $this->require(!$this->db->fetchOne('SELECT 1 FROM partner_contract WHERE client_id=? AND (expires_at IS NULL OR expires_at>clock_timestamp())', [$client]));
+            $this->db->executeStatement('DELETE FROM partner_proposal WHERE client_id=? AND expires_at<=clock_timestamp()', [$client]);
+            $created = $this->db->executeStatement(<<<'SQL'
+                INSERT INTO partner_proposal (id,client_id,partner_id,client_email,partner_email,permissions,valid_until,expires_at)
+                SELECT ?,c.id,p.id,c.email,p.email,?,CAST(? AS timestamptz),least(clock_timestamp()+interval '7 days',CAST(? AS timestamptz))
+                FROM "user" c CROSS JOIN "user" p WHERE c.id=? AND p.id=? AND p.email=?
+                ON CONFLICT (client_id) DO NOTHING
+                SQL, [Uuid::uuid7()->toString(), json_encode($permissions, \JSON_THROW_ON_ERROR), $until?->format(\DATE_ATOM), $until?->format(\DATE_ATOM), $client, $partner, $email]);
+            $this->require(1 === $created);
+            $this->log($client, $partner, 'propose', $client);
+        });
+    }
+
+    public function decide(string $actor, string $id, string $decision): void
+    {
+        $this->require(Uuid::isValid($id) && in_array($decision, ['approve', 'reject', 'withdraw'], true));
+        $this->db->transactional(function () use ($actor, $id, $decision): void {
+            $row = $this->db->fetchAssociative('SELECT * FROM partner_proposal WHERE id=?', [$id]);
+            $this->require(false !== $row);
+            $partner = $row['partner_id'];
+            $client = $row['client_id'];
+            $this->require($actor === ('withdraw' === $decision ? $client : $partner));
+            if ('withdraw' !== $decision) {
+                $this->lockParties($client, $partner);
+            }
+            $this->require(1 === $this->db->executeStatement('DELETE FROM partner_proposal WHERE id=? AND expires_at>clock_timestamp()', [$id]));
+            if ('approve' === $decision) {
+                $this->require(2 === count($this->db->fetchFirstColumn('SELECT id FROM "user" WHERE (id=? AND email=?) OR (id=? AND email=?) ORDER BY id FOR SHARE', [$partner, $row['partner_email'], $client, $row['client_email']])));
+                $this->connect($client, $partner, json_decode($row['permissions'], true, 512, \JSON_THROW_ON_ERROR), $row['valid_until'] ? new \DateTimeImmutable($row['valid_until']) : null);
+            }
+            $this->log($actor, $partner, $decision, $client);
+        });
+    }
+
+    private function lockParties(string $client, string $partner): void
+    {
+        $accounts = $this->db->fetchAllKeyValue('SELECT owner_id,outsourcer FROM owner_account WHERE owner_id IN (?,?) ORDER BY owner_id FOR UPDATE', [$client, $partner]);
+        $this->require(2 === count($accounts) && $accounts[$partner]);
+    }
+
+    /** @param array<string,string> $permissions */
+    private function validatePermissions(string $client, array $permissions, ?\DateTimeImmutable $until): void
+    {
+        $this->require([] !== $permissions && (!$until || $until > new \DateTimeImmutable()));
+        foreach ($permissions as $company => $permission) {
+            $this->require(Uuid::isValid((string) $company) && in_array($permission, ['read', 'write'], true));
+        }
+        $owned = $this->db->fetchFirstColumn('SELECT id FROM companies WHERE id IN (?) AND account_id=? AND user_id=? AND deletion_requested_at IS NULL ORDER BY id FOR SHARE', [array_keys($permissions), $client, $client], [\Doctrine\DBAL\ArrayParameterType::STRING]);
+        $this->require(count($owned) === count($permissions));
+    }
+
+    /** @param array<string,string> $permissions */
+    private function connect(string $id, string $partner, array $permissions, ?\DateTimeImmutable $until): void
+    {
+        $this->validatePermissions($id, $permissions, $until);
+        $this->db->delete('partner_proposal', ['client_id' => $id]);
+        $this->db->executeStatement(<<<'SQL'
+            DELETE FROM partner_invite WHERE partner_id=? AND kind='client' AND email=(SELECT email FROM "user" WHERE id=?)
+            SQL, [$partner, $id]);
+        $previous = $this->db->fetchOne('DELETE FROM partner_contract WHERE client_id=? AND expires_at<=clock_timestamp() RETURNING partner_id', [$id]);
+        if (false !== $previous) {
+            $this->log($id, $previous, 'expire', $id);
+        }
+        $this->require(1 === $this->db->executeStatement('INSERT INTO partner_contract (consent_id,client_id,partner_id,suspended,expires_at) VALUES (?, ?, ?, FALSE, CAST(? AS timestamptz)) ON CONFLICT DO NOTHING', [Uuid::uuid7()->toString(), $id, $partner, $until?->format(\DATE_ATOM)]));
+        foreach ($permissions as $company => $permission) {
+            $this->db->insert('partner_scope', ['id' => Uuid::uuid7()->toString(), 'client_id' => $id, 'company_id' => $company, 'permission' => $permission]);
+            $this->log($id, $partner, 'allow_'.$permission, $id, $company);
+        }
     }
 
     public function assign(string $partner, string $scope, string $employee, string $permission): void

@@ -34,6 +34,21 @@ final readonly class PartnerSchemaExtension implements SchemaExtension
         $table->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('digest')->create());
         $table->addIndex(['partner_id'], 'idx_partner_invite_partner_id');
         $table->addForeignKeyConstraint('owner_account', ['partner_id'], ['owner_id'], ['onDelete' => 'CASCADE']);
+        $table->addIndex(['email', 'expires_at'], 'idx_partner_invite_email');
+
+        $table = $schema->createTable('partner_proposal');
+        $table->addColumn('id', Types::GUID);
+        foreach (['client', 'partner'] as $side) {
+            $table->addColumn($side.'_id', Types::GUID);
+            $table->addColumn($side.'_email', Types::STRING, ['length' => 255]);
+            $table->addForeignKeyConstraint('owner_account', [$side.'_id'], ['owner_id'], ['onDelete' => 'CASCADE']);
+        }
+        $table->addColumn('permissions', Types::JSON);
+        $table->addColumn('valid_until', Types::DATETIMETZ_MUTABLE, ['notnull' => false]);
+        $table->addColumn('expires_at', Types::DATETIMETZ_MUTABLE);
+        $table->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create());
+        $table->addUniqueIndex(['client_id'], 'idx_proposal_client');
+        $table->addIndex(['partner_id', 'expires_at'], 'idx_proposal_partner');
 
         $table = $schema->createTable('partner_contract');
         $table->addColumn('consent_id', Types::GUID);
