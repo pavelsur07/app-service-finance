@@ -39,7 +39,10 @@ const sessionItems: readonly SidebarItem[] = [
     id: 'clients',
     label: 'Клиенты',
     icon: <IconUserCircle />,
-    children: [{ id: 'users', label: 'Пользователи', href: '/users' }],
+    children: [
+      { id: 'users', label: 'Пользователи', href: '/users' },
+      { id: 'accounts', label: 'Аккаунты', href: '/accounts' },
+    ],
   },
 ];
 
@@ -66,7 +69,9 @@ function Layout({
         ? 'О приложении'
         : pathname === '/login'
           ? 'Вход'
-          : 'Не найдено';
+          : pathname === '/accounts'
+            ? 'Аккаунты'
+            : 'Не найдено';
   return (
     <AppShell
       {...sidebar}
@@ -91,7 +96,9 @@ function Layout({
                 ? 'about'
                 : pathname === '/users'
                   ? 'users'
-                  : undefined
+                  : pathname === '/accounts'
+                    ? 'accounts'
+                    : undefined
           }
           label="Административный интерфейс"
           user={user}

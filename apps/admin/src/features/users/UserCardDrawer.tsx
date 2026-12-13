@@ -217,6 +217,9 @@ export function UserCardDrawer({
           </section>
           <section>
             <h3 className="mb-2 text-xs font-bold tracking-caps text-fg-tertiary uppercase">
+              {user.cabinets.some((c) => c.owner) && (
+                <Link href={'/accounts?id=' + user.id}>Аккаунт владельца</Link>
+              )}
               Кабинеты · {user.cabinets.length}
             </h3>
             {user.cabinets.length === 0 ? (

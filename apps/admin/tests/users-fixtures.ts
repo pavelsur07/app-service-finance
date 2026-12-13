@@ -66,4 +66,5 @@ export const tokens = {
   user_role: 'role-token',
   ai_access: 'ai-token',
   account_create: 'account-token',
+  account_manage: 'manage',
 };

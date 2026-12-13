@@ -1,3 +1,4 @@
+import { AccountsPage } from '../features/accounts/AccountsPage';
 import { BrowserRouter, Route, Routes } from 'react-router';
 import { ErrorBoundary } from '@vashfindir/ds';
 import { UsersPage } from '../features/users/UsersPage';
@@ -20,6 +21,7 @@ export function App() {
               <Route element={<RequireSession />}>
                 <Route path="/" element={<HomePage />} />
                 <Route path="/users" element={<UsersPage />} />
+                <Route path="/accounts" element={<AccountsPage />} />
               </Route>
             </Route>
           </Route>
