@@ -79,7 +79,7 @@ final class CashTransactionNewIdempotencyTest extends WebTestCaseBase
             $url = '/api'.$this->command($client, 'select', ['company' => $company->getId(), 'scope' => $scope])['url'];
             $client->request('GET', $url);
             self::assertResponseIsSuccessful();
-            $data = json_decode((string) $client->getResponse()->getContent(), true, 512, JSON_THROW_ON_ERROR);
+            $data = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
             $key = $data['form']['key'];
             $headers = ['HTTP_X_CSRF_TOKEN' => $data['form']['csrf']];
             $values = ['idempotencyKey' => $key, 'occurredAt' => '2026-08-09', 'moneyAccount' => (string) $account->getId(), 'direction' => '1', 'amount' => '1500.00', 'projectDirection' => (string) $project->getId(), 'responsibilityCenterId' => (string) $center->getId()];

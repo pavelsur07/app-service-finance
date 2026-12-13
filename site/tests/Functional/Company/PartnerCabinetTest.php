@@ -51,7 +51,7 @@ final class PartnerCabinetTest extends WebTestCaseBase
         self::assertTrue($this->cabinet($browser)['locked']);
         $this->unlock($browser);
         $data = $this->cabinet($browser);
-        self::assertStringNotContainsString('Закрытая', json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        self::assertStringNotContainsString('Закрытая', json_encode($data, \JSON_UNESCAPED_UNICODE | \JSON_THROW_ON_ERROR));
         $row = $data['clients'][0];
         $change = ['scope' => $row['id'], 'employee' => $partner->getId(), 'permission' => 'read', 'consent' => $row['consent_id'], 'version' => $row['version']];
         $this->command($browser, 'assign', ['changes' => [$change]]);

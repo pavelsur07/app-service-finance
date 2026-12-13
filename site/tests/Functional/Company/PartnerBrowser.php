@@ -14,7 +14,7 @@ trait PartnerBrowser
         $browser->request('GET', '/api/partners');
         self::assertResponseIsSuccessful();
 
-        return json_decode((string) $browser->getResponse()->getContent(), true, 512, JSON_THROW_ON_ERROR);
+        return json_decode((string) $browser->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
     }
 
     /** @param array<string,mixed> $input
@@ -25,7 +25,7 @@ trait PartnerBrowser
         $browser->jsonRequest('POST', '/api/partners/'.$op, ['operation' => $op] + $input, ['HTTP_X_CSRF_TOKEN' => $token]);
         self::assertResponseIsSuccessful();
 
-        return json_decode((string) $browser->getResponse()->getContent(), true, 512, JSON_THROW_ON_ERROR);
+        return json_decode((string) $browser->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
     }
 
     private function unlock(KernelBrowser $browser): void

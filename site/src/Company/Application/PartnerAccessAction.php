@@ -232,7 +232,7 @@ final readonly class PartnerAccessAction
                 }
                 $this->log($actor, $partner, 'allow_'.$level, $client, $company);
             }
-            $this->db->executeStatement('UPDATE partner_contract SET version=version+1,consent_id=?,expires_at=CAST(? AS timestamptz) WHERE client_id=?', [Uuid::uuid7()->toString(), $until?->format(DATE_ATOM), $actor]);
+            $this->db->executeStatement('UPDATE partner_contract SET version=version+1,consent_id=?,expires_at=CAST(? AS timestamptz) WHERE client_id=?', [Uuid::uuid7()->toString(), $until?->format(\DATE_ATOM), $actor]);
         });
     }
 

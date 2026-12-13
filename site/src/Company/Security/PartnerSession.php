@@ -42,7 +42,7 @@ final readonly class PartnerSession
                 failures=CASE WHEN partner_challenge.window_start<=now()-interval '1 hour' THEN 0 ELSE partner_challenge.failures END,
                 window_start=CASE WHEN partner_challenge.window_start<=now()-interval '1 hour' THEN now() ELSE partner_challenge.window_start END
             WHERE partner_challenge.failures<10 OR partner_challenge.window_start<=now()-interval '1 hour'
-            SQL, [$id, self::identity($user, $session), password_hash($code, PASSWORD_DEFAULT)]);
+            SQL, [$id, self::identity($user, $session), password_hash($code, \PASSWORD_DEFAULT)]);
         if (!$ok) {
             throw new TooManyRequestsHttpException(3600);
         }
