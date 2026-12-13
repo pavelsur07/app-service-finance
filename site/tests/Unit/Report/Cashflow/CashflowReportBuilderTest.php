@@ -215,6 +215,47 @@ final class CashflowReportBuilderTest extends TestCase
         self::assertSame('6.00', $payload['dashboardReconciliation']['net']);
     }
 
+    public function testVisibleCurrenciesSkipEmptyCurrencyAndPutRubFirst(): void
+    {
+        $company = $this->company('cashflow-visible-currencies@example.com');
+        $category = $this->category('Operations');
+        $facade = $this->facade([$category], [[$this->row($category, '100.00', 'USD')]], [
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'EUR', '0.00'),
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'USD', '0.00'),
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'RUB', '1000.00'),
+        ]);
+
+        $payload = $this->builder($facade, $this->projectRepository(never: true))->build(new CashflowReportParams(
+            $company,
+            'day',
+            new \DateTimeImmutable('2026-01-10'),
+            new \DateTimeImmutable('2026-01-10'),
+        ));
+
+        // USD — по движению за период, RUB — по входящему остатку; EUR пуст.
+        self::assertSame(['RUB', 'USD'], $payload['visibleCurrencies']);
+        // Выгрузка и API читают openings: там все валюты, как раньше.
+        self::assertSame(['EUR', 'USD', 'RUB'], array_keys($payload['openings']));
+    }
+
+    public function testVisibleCurrenciesFallBackToAllWhenEveryCurrencyIsEmpty(): void
+    {
+        $company = $this->company('cashflow-empty-currencies@example.com');
+        $facade = $this->facade([], [[]], [
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'USD', '0.00'),
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'RUB', '0.00'),
+        ]);
+
+        $payload = $this->builder($facade, $this->projectRepository(never: true))->build(new CashflowReportParams(
+            $company,
+            'day',
+            new \DateTimeImmutable('2026-01-10'),
+            new \DateTimeImmutable('2026-01-10'),
+        ));
+
+        self::assertSame(['RUB', 'USD'], $payload['visibleCurrencies']);
+    }
+
     /**
      * @param list<CashflowCategoryNode> $categories
      * @param list<list<CashflowReportRow>> $rowsPerCall по вызову listCashflowReportRows

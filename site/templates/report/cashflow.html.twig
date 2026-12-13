@@ -166,6 +166,7 @@
 {% set periodCount = periods|length %}
 
 {% include 'report/cashflow/_table.html.twig' with {
+    visibleCurrencies: visibleCurrencies,
     openings: openings,
     closings: closings,
     periods: periods,

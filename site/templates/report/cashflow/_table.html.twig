@@ -1,11 +1,27 @@
 {#
-  Основная таблица ДДС по каждой валюте: сальдо на начало, статьи, сальдо на конец.
-  Параметры: openings, closings, periods, periodCount, categories, categoryTotals,
+  Таблицы ДДС по валютам из visibleCurrencies: сальдо на начало, статьи, раздел
+  «Переводы и конвертации» (корни технического потока, всегда последним), сальдо на конец.
+  Шапка с валютой и пояснение — только когда валют больше одной: у отчёта в одной валюте
+  шапка карточки убрана намеренно (#2349).
+  Параметры: visibleCurrencies, openings, closings, periods, periodCount, categories, categoryTotals,
   drilldown (база ссылки в «Транзакции ДДС», null — без ссылок), date_from.
 #}
 {% import 'report/cashflow/_macros.html.twig' as macros %}
-{% for currency, values in openings %}
-    <div class="card mb-4">
+{% set technical = constant('App\\Cash\\Enum\\Transaction\\CashflowFlowKind::TECHNICAL') %}
+{% set drill = {base: drilldown, periods: periods, from: date_from} %}
+{% set multiCurrency = visibleCurrencies|length > 1 %}
+{% if multiCurrency %}
+    <div class="alert alert-info" data-cashflow-currencies-note>
+        Учёт ведётся в нескольких валютах: отчёт построен по каждой отдельно, суммы в разных валютах не складываются. Конвертация видна в разделе «Переводы и конвертации» — выбытием в одной валюте и поступлением в другой.
+    </div>
+{% endif %}
+{% for currency in visibleCurrencies %}
+    <div class="card mb-4" data-cashflow-currency="{{ currency }}">
+        {% if multiCurrency %}
+            <div class="card-header">
+                <h3 class="card-title">Движение денежных средств: {{ currency }}</h3>
+            </div>
+        {% endif %}
         <div class="table-responsive">
             <table class="table table-bordered cf-table" data-cashflow-report style="min-width: calc(var(--cf-col-name) + {{ periodCount }} * var(--cf-col-period));">
                 <colgroup>
@@ -27,8 +43,17 @@
                             <td class="text-end">{{ macros.format_amount(openings[currency][i])|raw }}</td>
                         {% endfor %}
                     </tr>
-                    {% for cat in categories %}
-                        {{ macros.render_category(cat, categoryTotals, currency, periodCount, '', {base: drilldown, periods: periods, from: date_from}) }}
+                    {% for cat in categories|filter(cat => cat.flowKind != technical) %}
+                        {{ macros.render_category(cat, categoryTotals, currency, periodCount, '', drill) }}
+                    {% endfor %}
+                    {% for cat in categories|filter(cat => cat.flowKind == technical) %}
+                        {% if loop.first %}
+                            <tr class="fw-bold" data-cf-transfers>
+                                <td>Переводы и конвертации</td>
+                                {% for p in periods %}<td></td>{% endfor %}
+                            </tr>
+                        {% endif %}
+                        {{ macros.render_category(cat, categoryTotals, currency, periodCount, '', drill) }}
                     {% endfor %}
                     <tr class="fw-bold">
                         <td>Сальдо на конец</td>
