@@ -305,6 +305,9 @@
                 {% set company_show = (company_active or current_route starts with 'company_' or current_route starts with 'settings_report_api_key_' or current_route starts with 'settings_api_' or company_users_active) ? 'show' : '' %}
                 <div class="dropdown-menu {{ company_show }}">
                     <div class="dropdown-menu-column">
+                        {% if partnerAccessEnabled %}
+                            <a class="dropdown-item {{ current_route == 'partner_cabinet' ? 'active' : '' }}" href="{{ path('partner_cabinet') }}">Клиенты и доступы</a>
+                        {% endif %}
                         {% set company_profile_active = current_route in ['company_index', 'company_new', 'company_show', 'company_edit'] %}
                         <a class="dropdown-item {{ company_profile_active ? 'active' : '' }}" href="{{ path('company_index') }}">
                             <span>Профиль компании</span>

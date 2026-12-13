@@ -22,6 +22,16 @@ final class CashTransactionNewIdempotencyTest extends WebTestCaseBase
 {
     public function testSameFormSubmittedTwiceCreatesOneTransaction(): void
     {
+        $this->submitTwice(false);
+    }
+
+    public function testPartnerWriteAndStaleSelection(): void
+    {
+        $this->submitTwice(true);
+    }
+
+    private function submitTwice(bool $delegated): void
+    {
         $client = static::createClient();
         $suffix = substr(Uuid::uuid4()->toString(), 0, 8);
         $user = UserBuilder::aUser()->withId(Uuid::uuid4()->toString())->withEmail('cash-new-'.$suffix.'@example.test')->build();
@@ -43,10 +53,29 @@ final class CashTransactionNewIdempotencyTest extends WebTestCaseBase
         self::getContainer()->get(CashflowSystemCategoryService::class)->ensureStructure($company);
         $this->em()->flush();
 
-        $client->loginUser($user);
-        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-
-        $crawler = $client->request('GET', '/finance/cash-transactions/new');
+        if ($delegated) {
+            $partner = UserBuilder::aUser()->withIndex(43)->build();
+            $own = CompanyBuilder::aCompany()->withIndex(43)->withOwner($partner)->build();
+            $this->em()->persist($partner);
+            $this->em()->persist($own);
+            $this->em()->flush();
+            $db = $this->em()->getConnection();
+            $actor = (string) $partner->getId();
+            $db->executeStatement('UPDATE owner_account SET outsourcer=true WHERE owner_id=?', [$actor]);
+            $action = self::getContainer()->get(\App\Company\Application\PartnerAccessAction::class);
+            $action->accept($user, $action->invite($actor, 'client', (string) $user->getEmail()), [(string) $company->getId() => 'write']);
+            $scope = $db->fetchOne('SELECT id FROM partner_scope WHERE company_id=?', [$company->getId()]);
+            $action->assign($actor, $scope, $actor, 'write');
+            $client->loginUser($partner);
+            $client->request('GET', '/partners');
+            self::assertSelectorExists('a[href="/partners"]');
+            $client->submitForm('Открыть ДДС');
+            $crawler = $client->followRedirect();
+        } else {
+            $client->loginUser($user);
+            $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+            $crawler = $client->request('GET', '/finance/cash-transactions/new');
+        }
         self::assertResponseIsSuccessful();
         $form = $crawler->selectButton('Сохранить')->form();
         $key = (string) $form->getValues()['cash_transaction[idempotencyKey]'];
@@ -65,6 +94,11 @@ final class CashTransactionNewIdempotencyTest extends WebTestCaseBase
         $client->request($form->getMethod(), $form->getUri(), $values);
         self::assertResponseRedirects();
 
+        if ($delegated) {
+            $client->request('POST', '/company/active', ['company_id' => $own->getId()]);
+            $client->request('POST', $form->getUri(), $values);
+            self::assertResponseStatusCodeSame(403);
+        }
         $ids = $this->em()->getConnection()->fetchFirstColumn(
             'SELECT id FROM cash_transaction WHERE company_id = :company',
             ['company' => $company->getId()],
