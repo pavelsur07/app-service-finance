@@ -147,12 +147,14 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         self::assertSame([$today->modify('-30 days')->format('Y-m-d'), $today->modify('-1 day')->format('Y-m-d')], [$json['from'], $json['to']]);
     }
 
-    public function testApiRequiresLoginAndCompany(): void
+    public function testApiRequiresLogin(): void
     {
         $client = static::createClient();
-        $client->request('GET', self::API_URL);
+        foreach ([self::API_URL, self::API_URL.'/export'] as $url) {
+            $client->request('GET', $url);
 
-        self::assertNotSame(200, $client->getResponse()->getStatusCode());
+            self::assertResponseRedirects('/login', 302, $url);
+        }
     }
 
     public function testPageIsIslandShellAndApiTakesPageParameters(): void
@@ -258,6 +260,34 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         // прежние значения сортировки работают как раньше
         self::assertSame(['SKU-B', 'SKU-991', 'SKU-C'], $order('md2', 'desc'));
         self::assertSame(['SKU-B', 'SKU-991', 'SKU-C'], $order('sales', 'desc'));
+    }
+
+    /**
+     * Регресс: `<=>` сравнивал числовые строки как числа, остальные — побайтно. На смеси («451» < «1984» как
+     * числа, «1984» < «20 лет…» и «20 лет…» < «451» как строки) порядок зависел от порядка строк из БД.
+     */
+    public function testTextSortIsNaturalOrderForNumericLookingValues(): void
+    {
+        $client = static::createClient();
+        [$owner] = $this->seed();
+        $company = $this->em()->getReference(Company::class, self::COMPANY_ID);
+        self::assertInstanceOf(Company::class, $company);
+        foreach ([['999', '451'], ['1e3', '1984'], ['x-7', '20 лет спустя']] as [$sku, $name]) {
+            $listing = MarketplaceListingBuilder::aListing()->forCompany($company)->withMarketplaceSku($sku)->withName($name)->build();
+            $this->em()->persist($listing);
+            $this->em()->flush();
+            $this->line('2026-11-10', (string) $listing->getId(), 'sale', 'revenue', 100000, 1);
+        }
+        $this->day('2026-11-10');
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+        $order = fn (string $sort, string $dir, string $field): array => array_column($this->api($client, ['from' => '2026-11-10', 'to' => '2026-11-10', 'sort' => $sort, 'dir' => $dir])['rows'], $field);
+
+        // «1e3» — текст, а не тысяча
+        self::assertSame(['1e3', '999', 'x-7'], $order('sku', 'asc', 'sku'));
+        self::assertSame(['x-7', '999', '1e3'], $order('sku', 'desc', 'sku'));
+        self::assertSame(['20 лет спустя', '451', '1984'], $order('title', 'asc', 'title'));
+        self::assertSame(['1984', '451', '20 лет спустя'], $order('title', 'desc', 'title'));
     }
 
     /**

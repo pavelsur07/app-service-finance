@@ -78,7 +78,7 @@ export function useSkuEconomics({ defaultFrom, defaultTo, routes }: SkuEconomics
                 setLoaded(null);
                 const invalidFilters = e instanceof ApiError && e.status === 422;
                 setError({
-                    text: e instanceof ApiError ? [e.message, ...Object.values(e.fields ?? {})].join(' ') : 'Не удалось загрузить отчёт.',
+                    text: e instanceof ApiError ? e.message : 'Не удалось загрузить отчёт.',
                     invalidFilters,
                 });
                 setLoading(false);

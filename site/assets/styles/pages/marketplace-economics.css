@@ -59,8 +59,8 @@
     min-width: var(--me-name-width);
     max-width: var(--me-name-width);
 }
-/* режим групп: одна ячейка на месте SKU и наименования — у края, шириной в обе */
-.me-sku-table .me-sku-name[colspan] {
+/* режим групп: одна колонка на месте SKU и наименования — у края, шириной в обе */
+.me-sku-table .me-sku-group {
     --me-group-width: calc(var(--me-sku-width) + var(--me-name-width));
 
     left: 0;

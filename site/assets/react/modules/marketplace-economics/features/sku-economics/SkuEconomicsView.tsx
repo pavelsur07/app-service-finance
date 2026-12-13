@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { AppliedFilters } from '@/react/shared/filters/AppliedFilters';
 import { navClick } from '@/react/shared/lib/navClick';
 import { Pagination } from '@/react/shared/ui/Pagination';
@@ -24,6 +25,12 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
     const chips = appliedChips(state, props.refs);
     const clearAll = chips.reduce((patch, chip) => ({ ...patch, ...chip.clear }), {});
     const blank = readState('');
+    const tableTop = useRef<HTMLDivElement | null>(null);
+    // Новая страница — с начала таблицы, как после перезагрузки.
+    const toPage = (page: number): void => {
+        props.setPage(page);
+        tableTop.current?.scrollIntoView({ block: 'start' });
+    };
     const tabs = [
         { label: 'По SKU', href: hrefWith({}), active: true },
         { label: 'Динамика', href: props.dynamicsHref, active: false },
@@ -79,7 +86,7 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
                     <span>{props.error}</span>
                     {props.invalidFilters
                         ? <a href={hrefWith(blank)} className="btn btn-sm" onClick={navClick(() => change(blank))}>Сбросить фильтры</a>
-                        : <button type="button" className="btn btn-sm" onClick={props.reload}>Повторить</button>}
+                        : <button type="button" className="btn btn-sm" disabled={props.loading} onClick={props.reload}>Повторить</button>}
                 </div>
             )}
 
@@ -98,7 +105,14 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
 
             {report !== null && report.has_data && (
                 // Пока грузится новый отбор, прежняя таблица приглушена и недоступна.
-                <div className={props.loading ? 'opacity-50' : undefined} aria-busy={props.loading} ref={(el) => el?.toggleAttribute('inert', props.loading)}>
+                <div
+                    className={props.loading ? 'opacity-50' : undefined}
+                    aria-busy={props.loading}
+                    ref={(el) => {
+                        tableTop.current = el;
+                        el?.toggleAttribute('inert', props.loading);
+                    }}
+                >
                     <Notes report={report} allocated={props.allocated} listingsHref={routes.listings} />
                     <SkuTable
                         report={report}
@@ -112,7 +126,7 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
                     />
                     {report.groups === null && report.total_rows > 0 && (
                         <div className="card card-body mt-3">
-                            <Pagination page={report.page} perPage={report.limit} total={report.total_rows} hrefFor={props.hrefForPage} onPage={props.setPage} />
+                            <Pagination page={report.page} perPage={report.limit} total={report.total_rows} hrefFor={props.hrefForPage} onPage={toPage} />
                         </div>
                     )}
                 </div>

@@ -25,7 +25,10 @@ export function useUrlState<T>(read: (search: string) => T, toSearch: (state: T)
 
     const hrefFor = useCallback((next: T): string => `${window.location.pathname}${toSearch(next)}`, [toSearch]);
     const navigate = useCallback((next: T, replace = false): void => {
-        window.history[replace ? 'replaceState' : 'pushState'](null, '', hrefFor(next));
+        const href = hrefFor(next);
+        // Тот же адрес (повторный клик по активному пресету) — без новой записи: «Назад» не топчется на месте.
+        const same = href === `${window.location.pathname}${window.location.search}`;
+        window.history[replace || same ? 'replaceState' : 'pushState'](null, '', href);
         setState(next);
     }, [hrefFor]);
 

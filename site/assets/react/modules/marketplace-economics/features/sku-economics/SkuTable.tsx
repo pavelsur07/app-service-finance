@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { cn } from '@/react/shared/lib/cn';
 import { navClick } from '@/react/shared/lib/navClick';
@@ -41,6 +42,8 @@ export function SkuTable({ report, allocated, state, hidden, channelLabels, onCh
     const columns = columnsFor(allocated);
     const visible = visibleColumns(columns, hidden);
     const groups = report.groups;
+    // Колонок перед показателями: у групп одна, у листингов — SKU и наименование.
+    const lead = groups !== null ? 1 : 2;
     const cardRef = useStickyTable([hrefWith({}), report.group_by ?? '', visible.map((column) => column.id).join(' ')].join('|'));
     const sortHeader = (id: SortId, label: string): JSX.Element => {
         const next = nextSort(state, id, firstDir(id));
@@ -65,7 +68,7 @@ export function SkuTable({ report, allocated, state, hidden, channelLabels, onCh
                         <tr>
                             {groups !== null ? (
                                 // Группы по колонкам листинга сервер сортирует по названию.
-                                <th className="me-sku-name" scope="col" rowSpan={2} colSpan={2} aria-sort={ariaSort(state, 'title')}>
+                                <th className="me-sku-name me-sku-group" scope="col" rowSpan={2} aria-sort={ariaSort(state, 'title')}>
                                     {sortHeader('title', report.group_by === 'tag' ? 'Теги' : 'Категория')}
                                 </th>
                             ) : (
@@ -96,7 +99,7 @@ export function SkuTable({ report, allocated, state, hidden, channelLabels, onCh
                     <tbody>
                         {(groups ?? []).map((group) => (
                             <tr key={group.id ?? 'none'}>
-                                <td className="me-sku-name fw-semibold" colSpan={2}>
+                                <td className="me-sku-name me-sku-group fw-semibold">
                                     {report.group_by === 'tag' && group.id === null ? (
                                         <strong>{group.name}</strong>
                                     ) : (
@@ -130,14 +133,14 @@ export function SkuTable({ report, allocated, state, hidden, channelLabels, onCh
                         ))}
                         {report.rows.length === 0 && (groups === null || groups.length === 0) && (
                             <tr>
-                                <td className="text-secondary py-5" colSpan={visible.length + 2}>
+                                <td className="text-secondary py-5" colSpan={visible.length + lead}>
                                     <span className="me-sku-empty d-inline-block">Нет продаж и затрат по SKU за период.</span>
                                 </td>
                             </tr>
                         )}
                         {totals.map(([label, metrics]) => (
                             <tr key={label} className="me-totals">
-                                <td className="me-sku-summary fw-semibold" colSpan={2}>{label}</td>
+                                <td className="me-sku-summary fw-semibold" colSpan={lead}>{label}</td>
                                 <Cells metrics={metrics} columns={visible} showReturns={false} />
                             </tr>
                         ))}
@@ -154,17 +157,23 @@ interface SkuValueProps {
 
 /** Длинное значение обрезано; клик раскрывает его целиком, полный текст — и в подсказке. */
 function SkuValue({ value }: SkuValueProps): JSX.Element | null {
+    const ref = useRef<HTMLSpanElement>(null);
+    const [truncated, setTruncated] = useState(false);
+    // Раскрытие — только обрезанному значению: иначе каждая ячейка — лишняя остановка Tab.
+    // Мерим после каждого рендера (метка канала и набор колонок меняют место под текст); раскрытое не трогаем.
+    // ponytail: поворот экрана через границу 575px без нового рендера не перемеряется — ResizeObserver, если понадобится.
+    useLayoutEffect(() => {
+        const el = ref.current;
+        if (el !== null && el.closest('details')?.open !== true) {
+            setTruncated(el.scrollWidth > el.clientWidth);
+        }
+    });
     if (value === '') {
         return null;
     }
+    const text = <span ref={ref} className="me-sku-value text-truncate" title={value}>{value}</span>;
 
-    // ponytail: раскрывается любое значение, а не только обрезанное (Twig-страница мерила ширину);
-    // мерить — если лишние остановки Tab на коротких значениях начнут мешать.
-    return (
-        <details>
-            <summary><span className="me-sku-value text-truncate" title={value}>{value}</span></summary>
-        </details>
-    );
+    return truncated ? <details><summary>{text}</summary></details> : text;
 }
 
 interface CellsProps {
