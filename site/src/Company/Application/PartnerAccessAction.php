@@ -23,6 +23,7 @@ final readonly class PartnerAccessAction
             $this->lockPartner($partner);
             $address = mb_strtolower(trim($email));
             $this->require(\in_array($kind, ['client', 'team'], true) && false !== filter_var($address, \FILTER_VALIDATE_EMAIL));
+            $this->require(!$this->db->fetchOne('SELECT 1 FROM "user" WHERE id=? AND email=?', [$partner, $address]));
             $token = $this->tokens->generatePlainToken();
             $this->db->executeStatement('DELETE FROM partner_invite WHERE partner_id=? AND email=? AND kind=?', [$partner, $address, $kind]);
             $this->db->executeStatement("INSERT INTO partner_invite VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP + INTERVAL '7 days', ?)", [$this->tokens->hashToken($token), $partner, $address, $kind, $suggestion]);
@@ -35,9 +36,14 @@ final readonly class PartnerAccessAction
     /** @param array<string,string> $permissions */
     public function accept(User $actor, string $token, array $permissions, ?\DateTimeImmutable $until = null): void
     {
-        $this->db->transactional(function () use ($actor, $token, $permissions, $until): void {
+        $this->acceptInbox($actor, $this->tokens->hashToken($token), $permissions, $until);
+    }
+
+    /** @param array<string,string> $permissions */
+    public function acceptInbox(User $actor, string $digest, array $permissions, ?\DateTimeImmutable $until): void
+    {
+        $this->db->transactional(function () use ($actor, $digest, $permissions, $until): void {
             $id = (string) $actor->getId();
-            $digest = $this->tokens->hashToken($token);
             $invite = $this->db->fetchAssociative('SELECT partner_id, kind FROM partner_invite WHERE digest=? AND email=? AND expires_at>clock_timestamp()', [$digest, mb_strtolower((string) $actor->getEmail())]);
             if (!$invite || $invite['partner_id'] === $id) {
                 throw new AccessDeniedException();
@@ -199,8 +205,13 @@ final readonly class PartnerAccessAction
 
     public function decline(User $actor, string $token): void
     {
-        $this->db->transactional(function () use ($actor, $token): void {
-            $partner = $this->db->fetchOne('DELETE FROM partner_invite WHERE digest=? AND email=? AND expires_at>clock_timestamp() RETURNING partner_id', [$this->tokens->hashToken($token), User::normalizeEmail((string) $actor->getEmail())]);
+        $this->declineInbox($actor, $this->tokens->hashToken($token));
+    }
+
+    public function declineInbox(User $actor, string $digest): void
+    {
+        $this->db->transactional(function () use ($actor, $digest): void {
+            $partner = $this->db->fetchOne('DELETE FROM partner_invite WHERE digest=? AND email=? AND expires_at>clock_timestamp() RETURNING partner_id', [$digest, User::normalizeEmail((string) $actor->getEmail())]);
             $this->require(false !== $partner);
             $this->log((string) $actor->getId(), $partner, 'decline');
         });

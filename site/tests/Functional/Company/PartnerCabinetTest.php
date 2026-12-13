@@ -12,6 +12,55 @@ final class PartnerCabinetTest extends WebTestCaseBase
 {
     use PartnerBrowser;
 
+    public function testInboxAndProposalRequireVerifiedRecipientAndExplicitConsent(): void
+    {
+        $browser = self::createClient();
+        $em = $this->em();
+        foreach ([1, 2, 3] as $i) {
+            $users[$i] = UserBuilder::aUser()->withIndex($i)->withId(\Ramsey\Uuid\Uuid::uuid7()->toString())->build();
+            $em->persist($users[$i]);
+            $companies[$i] = CompanyBuilder::aCompany()->withIndex($i)->withOwner($users[$i])->build();
+            $em->persist($companies[$i]);
+        }
+        $em->flush();
+        $db = $em->getConnection();
+        $partner = (string) $users[1]->getId();
+        $db->executeStatement('UPDATE owner_account SET outsourcer=true WHERE owner_id=?', [$partner]);
+        $action = self::getContainer()->get(\App\Company\Application\PartnerAccessAction::class);
+        $action->invite($partner, 'client', (string) $users[2]->getEmail());
+        $browser->loginUser($users[2]);
+        $data = $this->cabinet($browser);
+        self::assertSame([], $data['inbox']);
+        $proposal = ['email' => $users[1]->getEmail(), 'permissions' => [$companies[2]->getId() => 'read'], 'until' => '2099-12-20'];
+        $browser->jsonRequest('POST', '/api/partners/propose', ['operation' => 'propose'] + $proposal, ['HTTP_X_CSRF_TOKEN' => $data['csrf']]);
+        self::assertResponseStatusCodeSame(403);
+        $this->unlock($browser);
+        $invite = $this->cabinet($browser)['inbox'][0];
+        self::assertSame($users[1]->getEmail(), $invite['email']);
+        $this->command($browser, 'declineInbox', ['digest' => $invite['digest']]);
+        self::assertTrue($this->command($browser, 'propose', $proposal)['sent']);
+        $data = $this->cabinet($browser);
+        self::assertNull($data['contract']);
+        $id = $data['outgoing']['id'];
+        $browser->getCookieJar()->clear();
+        $browser->loginUser($users[1]);
+        self::assertSame([], $this->cabinet($browser)['proposals']);
+        $this->unlock($browser);
+        $row = $this->cabinet($browser)['proposals'][0];
+        self::assertSame($id, $row['id']);
+        self::assertSame('2099-12-20', $row['until']);
+        $this->command($browser, 'approve', ['id' => $id, 'permissions' => [$companies[2]->getId() => 'write']]);
+        self::assertSame('read', $this->cabinet($browser)['clients'][0]['permission']);
+        $this->command($browser, 'invite', ['kind' => 'client', 'email' => $users[3]->getEmail()]);
+        $browser->getCookieJar()->clear();
+        $browser->loginUser($users[3]);
+        $this->unlock($browser);
+        $invite = $this->cabinet($browser)['inbox'][0];
+        $this->command($browser, 'acceptInbox', ['digest' => $invite['digest'], 'permissions' => [$companies[3]->getId() => 'write']]);
+        self::assertSame('write', $this->cabinet($browser)['scopes'][0]['permission']);
+        self::assertSame([], $this->cabinet($browser)['inbox']);
+    }
+
     public function testOwnerApprovesCompanyAndCanRevokeExistingSession(): void
     {
         $browser = self::createClient();

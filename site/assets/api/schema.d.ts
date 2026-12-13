@@ -584,6 +584,15 @@ export interface components {
             expired: boolean;
             until: string | null;
         };
+        PartnerProposal: {
+            /** Format: uuid */
+            id: string;
+            email: string;
+            expires_at: string;
+            until: string | null;
+            readers: number;
+            writers: number;
+        };
         PartnerOverview: {
             actor: string;
             csrf: string;
@@ -596,6 +605,10 @@ export interface components {
             history: components["schemas"]["PartnerEvent"][];
             scopes: components["schemas"]["PartnerGrant"][];
             contract: components["schemas"]["PartnerContract"] | null;
+            verified: boolean;
+            inbox: components["schemas"]["PartnerInvite"][];
+            proposals: components["schemas"]["PartnerProposal"][];
+            outgoing: components["schemas"]["PartnerProposal"] | null;
             invites: components["schemas"]["PartnerInvite"][];
             companies: {
                 [key: string]: string;
@@ -767,9 +780,66 @@ export interface components {
             consent: string;
             version: number;
         };
-        PartnerCommand: components["schemas"]["PartnerCommandCode"] | components["schemas"]["PartnerCommandVerify"] | components["schemas"]["PartnerCommandPreview"] | components["schemas"]["PartnerCommandDecline"] | components["schemas"]["PartnerCommandAccept"] | components["schemas"]["PartnerCommandInvite"] | components["schemas"]["PartnerCommandCancel"] | components["schemas"]["PartnerCommandAssign"] | components["schemas"]["PartnerCommandDismiss"] | components["schemas"]["PartnerCommandSelect"] | components["schemas"]["PartnerCommandUpdate"] | components["schemas"]["PartnerCommandPause"] | components["schemas"]["PartnerCommandResume"] | components["schemas"]["PartnerCommandRevoke"] | components["schemas"]["PartnerCommandTerminate"] | components["schemas"]["PartnerCommandRequest"];
+        PartnerCommandAcceptInbox: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "acceptInbox";
+            digest: string;
+            permissions: {
+                [key: string]: "none" | "read" | "write";
+            };
+            until: string;
+        };
+        PartnerCommandDeclineInbox: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "declineInbox";
+            digest: string;
+        };
+        PartnerCommandPropose: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "propose";
+            email: string;
+            permissions: {
+                [key: string]: "none" | "read" | "write";
+            };
+            until: string;
+        };
+        PartnerCommandWithdraw: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "withdraw";
+            id: string;
+        };
+        PartnerCommandApprove: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "approve";
+            id: string;
+        };
+        PartnerCommandReject: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "reject";
+            id: string;
+        };
+        PartnerCommand: components["schemas"]["PartnerCommandAcceptInbox"] | components["schemas"]["PartnerCommandDeclineInbox"] | components["schemas"]["PartnerCommandPropose"] | components["schemas"]["PartnerCommandWithdraw"] | components["schemas"]["PartnerCommandApprove"] | components["schemas"]["PartnerCommandReject"] | components["schemas"]["PartnerCommandCode"] | components["schemas"]["PartnerCommandVerify"] | components["schemas"]["PartnerCommandPreview"] | components["schemas"]["PartnerCommandDecline"] | components["schemas"]["PartnerCommandAccept"] | components["schemas"]["PartnerCommandInvite"] | components["schemas"]["PartnerCommandCancel"] | components["schemas"]["PartnerCommandAssign"] | components["schemas"]["PartnerCommandDismiss"] | components["schemas"]["PartnerCommandSelect"] | components["schemas"]["PartnerCommandUpdate"] | components["schemas"]["PartnerCommandPause"] | components["schemas"]["PartnerCommandResume"] | components["schemas"]["PartnerCommandRevoke"] | components["schemas"]["PartnerCommandTerminate"] | components["schemas"]["PartnerCommandRequest"];
         PartnerResult: {
             ok: boolean;
+            sent?: boolean;
         } | {
             url: string;
         } | {

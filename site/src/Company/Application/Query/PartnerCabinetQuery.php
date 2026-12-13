@@ -109,7 +109,40 @@ final readonly class PartnerCabinetQuery
             $events = $this->db->fetchAllAssociative($sql.' ORDER BY h.id DESC LIMIT 50', $params);
         }
 
+        $inbox = $verified ? $this->db->fetchAllAssociative(<<<'SQL'
+            SELECT i.digest,p.email,i.kind,i.suggestion,i.expires_at,false AS expired
+            FROM partner_invite i JOIN "user" p ON p.id=i.partner_id
+            JOIN owner_account o ON o.owner_id=p.id AND o.outsourcer
+            WHERE i.email=(SELECT email FROM "user" WHERE id=?) AND p.id<>? AND i.expires_at>now()
+            ORDER BY i.expires_at DESC
+            SQL, [$id, $id]) : [];
+        $outgoing = null;
+        $proposals = [];
+        if ($verified) {
+            $pending = $this->db->fetchAllAssociative(<<<'SQL'
+                SELECT r.id,r.client_id,r.client_email,r.partner_email,r.expires_at,
+                    ((r.valid_until AT TIME ZONE 'Europe/Moscow')::date-1)::text AS until,
+                    (SELECT count(*) FROM json_each_text(r.permissions) WHERE value='read') AS readers,
+                    (SELECT count(*) FROM json_each_text(r.permissions) WHERE value='write') AS writers
+                FROM partner_proposal r JOIN "user" c ON c.id=r.client_id JOIN "user" p ON p.id=r.partner_id
+                WHERE r.expires_at>now() AND (r.client_id=? OR
+                    (r.partner_id=? AND p.email=r.partner_email AND c.email=r.client_email))
+                ORDER BY r.expires_at
+                SQL, [$id, $manager ? $id : null]);
+            foreach ($pending as $item) {
+                $own = $item['client_id'] === $id;
+                $item['email'] = $own ? $item['partner_email'] : $item['client_email'];
+                unset($item['client_id'], $item['partner_email'], $item['client_email']);
+                if ($own) {
+                    $outgoing = $item;
+                } else {
+                    $proposals[] = $item;
+                }
+            }
+        }
+
         return [
+            'verified' => $verified, 'inbox' => $inbox, 'outgoing' => $outgoing, 'proposals' => $proposals,
             'actor' => $id, 'locked' => $locked, 'manager' => $manager, 'stats' => $stats, 'page' => $page, 'more' => $more,
             'clients' => $rows, 'assignments' => $assignments,
             'team' => $manager ? $this->db->fetchAllKeyValue('SELECT id,email FROM "user" WHERE id=? OR id IN (SELECT user_id FROM account_member WHERE account_id=?) ORDER BY email', [$id, $id]) : [],
