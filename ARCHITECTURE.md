@@ -2056,6 +2056,16 @@ DTO `MoneyAccountSummary`, `MoneyAccountDailyBalanceRow`, `CashStatementLine`, `
 
 ## Модуль Company
 
+### Аккаунты владельцев
+
+Пилот `PARTNER_ACCESS_ENABLED` по умолчанию закрыт. Администратор управляет типом аккаунта через `app:company:outsourcer <owner-uuid> enable|suspend`. Страница `/partners` привязана к пользователю. Только маршрут `partner_cash` заменяет контекст на явное назначение из сессии, не меняя active_company_id. `PartnerAccessFacadeInterface::recordEntry` пишет аудит в транзакции вызывающего после повторной проверки прав. Экспорт, обычные API и консолидация не получают делегированных прав.
+
+Партнёрский доступ к ДДС. `PartnerAccessFacadeInterface::level(userId, companyId, scopeId, lock)` возвращает AccessLevel по явному назначению в пределах согласия. lock требует открытой транзакции. `PartnerAccessAction` управляет приглашениями на 7 дней, членством, договором (один на клиента), компаниями, назначениями и журналом. При отзыве удаляются договор и зависимые права, журнал остаётся. Прямое членство отдельно.
+
+Команда `app:company:link-accounts` считает компании без связи. `--execute --expected-count=N` сверяет замер и заполняет только отсутствующие связи порциями по 100, включая помеченные к удалению. Для повторного запуска нужен новый замер.
+
+DBAL-таблица `owner_account` имеет общий первичный ключ с владельцем. Флаг `outsourcer` по умолчанию выключен и независим от тарифа. Триггер `company_link_account` в транзакции INSERT компании или изменения user_id создаёт запись владельца и заполняет `companies.account_id`. Для прежних компаний допустим NULL. `account_member` хранит сотрудников без прямых прав на компании.
+
 ### `CompanyFacade` (`src/Company/Facade/CompanyFacade.php`)
 
 ```php

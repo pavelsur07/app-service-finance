@@ -23,10 +23,15 @@
     {% endblock %}
 </head>
 <body class="layout-fluid layout-fluid-vertical{% block body_class %}{% endblock %}">
+    {% set partnerCash = app.request.attributes.get('_route') == 'partner_cash' %}
     <div class="page">
         <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="light">
             <div class="container-fluid">
-                {% include '@Partials/_sidebar.html.twig' %}
+                {% if partnerCash %}
+                    <a class="navbar-brand" href="{{ path('partner_cabinet') }}">Клиенты и доступы</a>
+                {% else %}
+                    {% include '@Partials/_sidebar.html.twig' %}
+                {% endif %}
             </div>
         </aside>
 
@@ -34,7 +39,11 @@
             <header class="navbar navbar-expand-md d-none d-lg-flex d-print-none">
                 <div class="container-fluid">
                     <h1 class="navbar-brand">Сервис</h1>
-                    {% include '@Partials/_active_company_widget.html.twig' %}
+                    {% if partnerCash %}
+                        <span class="fw-semibold">Компания клиента · {{ company.name }}</span>
+                    {% else %}
+                        {% include '@Partials/_active_company_widget.html.twig' %}
+                    {% endif %}
                 </div>
             </header>
 
@@ -43,7 +52,9 @@
                     <div class="content-max mx-auto">
                         {% block breadcrumbs %}{% endblock %}
                         {{ include('@Partials/_flash.html.twig') }}
-                        {% include 'billing/_partials/expiry_notice.html.twig' with {variant: 'legacy'} only %}
+                        {% if not partnerCash %}
+                            {% include 'billing/_partials/expiry_notice.html.twig' with {variant: 'legacy'} only %}
+                        {% endif %}
                         {% block content %}{% block body %}{% endblock %}{% endblock %}
                     </div>
                 </div>

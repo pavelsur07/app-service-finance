@@ -86,6 +86,7 @@ final class RegistrationController extends AbstractController
 
                 $companyId = $invite->getCompany()->getId();
                 $inviteManager->acceptInvite($inviteToken, $user);
+                $request->getSession()->remove('partner_selection');
                 $request->getSession()->set('active_company_id', $companyId);
             } else {
                 /** @var BusinessProfile $businessProfile */

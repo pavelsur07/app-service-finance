@@ -52,6 +52,7 @@ class InviteController extends AbstractController
         $companyId = $invite->getCompany()->getId();
 
         $inviteManager->acceptInvite($token, $user);
+        $request->getSession()->remove('partner_selection');
         $request->getSession()->set('active_company_id', $companyId);
 
         return $this->redirectToRoute('app_home_index');

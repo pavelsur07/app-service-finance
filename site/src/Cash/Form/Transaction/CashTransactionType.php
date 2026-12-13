@@ -89,9 +89,9 @@ class CashTransactionType extends AbstractType
             ->add('counterpartyId', CounterpartyPickerType::class, [
                 'company_id' => (string) $company->getId(),
                 'keep_id' => $currentCounterpartyId,
-                'search_url' => '/api/counterparties/search',
+                'search_url' => $options['local_choices'] ? null : '/api/counterparties/search',
                 // Окно как у пилюли «Контрагент» (docs/design-system/components/entity-picker.md).
-                'browse' => true,
+                'browse' => !$options['local_choices'],
             ])
             ->add('description', TextareaType::class, ['required' => false]);
 
@@ -151,6 +151,7 @@ class CashTransactionType extends AbstractType
             'data_class' => CashTransactionDTO::class,
             // Только форма создания: ключ повтора = ID будущей транзакции.
             'idempotency_key' => false,
+            'local_choices' => false,
         ]);
         $resolver->setAllowedTypes('idempotency_key', 'bool');
         // company обязателен: виджет контрагента требует валидный company_id,

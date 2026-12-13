@@ -5,6 +5,10 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.304 | 2026-12-13 | Пилот Company и Cash — отдельный выбор компании партнёра и операции ДДС |
+| 2.303 | 2026-12-13 | Company — согласие на обслуживание, назначения и отзыв доступа к ДДС |
+| 2.302 | 2026-12-13 | Company — повторяемый перенос прежних компаний в аккаунты |
+| 2.301 | 2026-12-13 | Company — аккаунт владельца и команда, совместимая привязка новых компаний |
 | 2.300 | 2026-12-12 | Документация: `ARCHITECTURE.md` пересобран по модулям (сквозные разделы, затем `## Модуль <Имя>`), журнал изменений вынесен в этот файл; описание сверено с кодом — модули `Api` и `Settlement`, Enum `POLL`/`LOADING`/`PARTIAL_SUCCESS`, шесть cron-команд, Redis, пять методов Facade (`docs/tasks/rules-architecture-revision`) |
 | 2.299 | 2026-12-12 | Фильтры по статье — дерево с поиском: список автоправил (`CashTransactionAutoRuleRepository::paginateByCompany()` принимает список статей), «Документы ОПиУ» (`DocumentListDTO::$includeChildren`, `PLCategoryRepository::findSubtreeIds()`, пилюля `variant: pill`), «Операции ДДС» (React `CategoryTreePicker`, `parentId` в `categories` острова); группа — со вложенными (`includeChildren=1`) (`docs/tasks/dds-category-filters`) |
 | 2.298 | 2026-12-12 | Cash: выбор статьи ДДС в формах — только `CashflowCategoryTreeType` (виджет-дерево `_dds_tree_picker`): автоправило (`direction_field: operationType`), «Родитель» справочника (`picker.pick: any`), строки разбивки (дерево `CashflowCategoryTreeBuilder` одно на страницу); опция `picker` — параметры виджета; гейт `CashflowCategoryFieldGateTest` (исключение — `PaymentPlanType`); окно виджета fixed, вверх/вниз по месту (`assets/placement.js`). Спецификация — `docs/design-system/components/dds-tree-picker/README.md` (`docs/tasks/dds-category-picker`) |
