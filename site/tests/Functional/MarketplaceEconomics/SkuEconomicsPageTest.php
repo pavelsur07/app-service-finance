@@ -184,6 +184,31 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         self::assertSame(['2026-11-10', '2026-11-18', 1], [$json['from'], $json['to'], $json['limit']]);
     }
 
+    public function testSectionTabsShareHeadAndHighlightOwnMenuItem(): void
+    {
+        $client = static::createClient();
+        [$owner] = $this->seed();
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+
+        foreach (['', '/dynamics', '/pl', '/quality'] as $tab) {
+            $client->request('GET', self::URL.$tab);
+            self::assertResponseIsSuccessful($tab);
+            self::assertSelectorCount(1, 'aside .dropdown-item.active', $tab);
+            self::assertSelectorTextSame('aside .dropdown-item.active', 'Экономика SKU (новая)', $tab);
+            if ('' === $tab) {
+                continue; // шапку «По SKU» рисует остров — SkuEconomicsView.tsx
+            }
+            self::assertSelectorTextSame('.vf-page-head .breadcrumb-item.active[aria-current="page"]', 'Экономика SKU', $tab);
+            self::assertSelectorTextSame('.vf-page-head h1', 'Экономика SKU', $tab);
+            self::assertSelectorTextContains('.vf-page-head__lead', 'Прибыль по каждому товару', $tab);
+        }
+
+        $client->request('GET', '/marketplace');
+        self::assertSelectorCount(1, 'aside .dropdown-item.active');
+        self::assertSelectorTextSame('aside .dropdown-item.active', 'Начисления');
+    }
+
     public function testSortingPaginationAndCompanyIsolation(): void
     {
         $client = static::createClient();
