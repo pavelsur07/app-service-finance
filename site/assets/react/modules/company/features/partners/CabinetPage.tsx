@@ -1,0 +1,153 @@
+import { useEffect, useRef, useState } from 'react';
+import { apiFetch, ApiError } from '@/api/client';
+import { Portfolio } from './Portfolio';
+import type { Cabinet, Command, Result } from './model';
+interface UnlockProps {
+    run: Command;
+}
+function Unlock({ run }: UnlockProps) {
+    const [sent, set] = useState(false);
+    return (
+        <div className="mx-auto py-4 partner-unlock">
+            <h2>Подтвердите вход</h2>
+            <p>Код придёт на почту вашего профиля. Он действует пять минут. После пяти ошибок запросите новый.</p>
+            {sent && (
+                <form
+                    className="d-flex gap-2 mb-3"
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        void run('verify', { code: new FormData(e.currentTarget).get('code') }).catch(() => {});
+                    }}
+                >
+                    <input
+                        autoComplete="one-time-code"
+                        name="code"
+                        aria-label="Код из письма"
+                        className="form-control"
+                        inputMode="numeric"
+                        pattern="[0-9]{6}"
+                        required
+                        maxLength={6}
+                    />
+                    <button className="btn btn-primary">Войти</button>
+                </form>
+            )}
+            <button
+                className="btn"
+                onClick={() =>
+                    void run('code')
+                        .then(() => set(true))
+                        .catch(() => {})
+                }
+            >
+                {sent ? 'Отправить повторно' : 'Получить код'}
+            </button>
+            <p className="text-secondary mt-3">Если вы забыли пароль, обратитесь в поддержку для сброса пароля.</p>
+        </div>
+    );
+}
+export function CabinetPage() {
+    const [data, set] = useState<Cabinet | null>(null);
+    const [error, fail] = useState('');
+    const [notice, notify] = useState('');
+    const [revision, bump] = useState(0);
+    const [busy, working] = useState(false);
+    const pending = useRef(false);
+    const reload = () => bump((n) => n + 1);
+    useEffect(() => {
+        const controller = new AbortController();
+        const { signal } = controller;
+        apiFetch<Cabinet>('/api/partners' + location.search, { signal })
+            .then((value) => {
+                if (!signal.aborted) set(value);
+            })
+            .catch(() => {
+                if (!signal.aborted) {
+                    set(null);
+                    fail('Кабинет недоступен. Проверьте вход и права доступа.');
+                }
+            });
+        return () => controller.abort();
+    }, [revision]);
+    const run: Command = async (operation, body = {}) => {
+        if (!data || pending.current) throw Error('Запрос уже выполняется');
+        pending.current = true;
+        working(true);
+        fail('');
+        notify('');
+        try {
+            const result = await apiFetch<Result>('/api/partners/' + operation, {
+                method: 'POST',
+                csrfToken: data.csrf,
+                body: { operation, ...body },
+            });
+            if (!['preview', 'code', 'select'].includes(operation)) {
+                notify(
+                    'sent' in result && body.send && !result.sent
+                        ? 'Письмо не отправлено. Передайте ссылку вручную.'
+                        : operation === 'verify'
+                          ? 'Вход подтверждён'
+                          : 'Изменения сохранены',
+                );
+                reload();
+            }
+            return result;
+        } catch (e) {
+            const code = e instanceof ApiError ? e.status : 0;
+            if (code === 409 || (code === 403 && !['verify', 'preview'].includes(operation))) {
+                set(null);
+                reload();
+            }
+            fail(
+                code === 429
+                    ? 'Слишком много попыток. Попробуйте позже.'
+                    : code === 409
+                      ? 'Данные изменились. Проверьте актуальные права и повторите действие.'
+                      : operation === 'verify'
+                        ? 'Код неверен или истёк.'
+                        : operation === 'preview'
+                          ? 'Приглашение недействительно или предназначено другому адресу.'
+                          : code === 403
+                            ? 'Недостаточно прав или доступ изменился.'
+                            : 'Действие не выполнено. Проверьте данные и повторите попытку.',
+            );
+            throw e;
+        } finally {
+            pending.current = false;
+            working(false);
+        }
+    };
+    return (
+        <section className="partners">
+            <div className="d-flex align-items-center flex-wrap gap-3 mb-4">
+                <h1 className="m-0 me-auto">Клиенты и доступы</h1>
+            </div>
+            {error && (
+                <div role="alert" className="alert alert-danger">
+                    {error}{' '}
+                    <button
+                        className="btn btn-sm"
+                        onClick={() => {
+                            fail('');
+                            reload();
+                        }}
+                    >
+                        Обновить
+                    </button>
+                </div>
+            )}
+            {notice && (
+                <p role="status" className="alert alert-info">
+                    {notice}
+                </p>
+            )}
+            {data ? (
+                <fieldset className="card card-body" disabled={busy}>
+                    {data.locked ? <Unlock run={run} /> : <Portfolio data={data} run={run} />}
+                </fieldset>
+            ) : (
+                !error && <p role="status">Загрузка…</p>
+            )}
+        </section>
+    );
+}

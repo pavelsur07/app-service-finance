@@ -1,5 +1,15 @@
 {% extends 'base.html.twig' %}
-{% block title %}Клиенты и доступы{% endblock %}
+{% block title %}ДДС клиента{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('partner_cash') }}
+{% endblock %}
+{% block javascripts %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('partner_cash') }}
+{% endblock %}
+
 {% block content %}
     <div data-island="partner-cash"></div>
 {% endblock %}
