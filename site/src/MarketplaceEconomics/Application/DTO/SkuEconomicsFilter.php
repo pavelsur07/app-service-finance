@@ -10,7 +10,16 @@ use Ramsey\Uuid\Uuid;
 final readonly class SkuEconomicsFilter
 {
     public const MAX_DAYS = 366;
-    public const SORTS = ['revenue', 'gross', 'md1', 'md2', 'full', 'ads', 'sales'];
+    /** Колонки отчёта R1 (id колонки на экране): сортировка — по любой из них. */
+    public const SORTS = [
+        'sku', 'title', 'category', 'tags', 'abcRevenue', 'abcProfit',
+        'sales', 'revenue', 'revenueWithSpp', 'spp', 'vat', 'revenueNet', 'costPrice', 'gross',
+        'commission', 'logisticsTo', 'logisticsBack', 'acquiring', 'otherMd1', 'md1', 'md1Pct',
+        'ads', 'drr', 'md2', 'md2Pct', 'overhead', 'full', 'fullPct',
+        'costPricePerUnit', 'logisticsPerUnit', 'cacPerUnit', 'averageCheck',
+    ];
+    /** Колонки листинга: у группы (категория, тег) их нет — группы идут по названию. */
+    public const LISTING_SORTS = ['sku', 'title', 'category', 'tags', 'abcRevenue', 'abcProfit'];
     /** Каналы канона (`MarketplaceType::value`) и их подписи в отчётах. */
     public const CHANNELS = ['ozon' => 'Ozon', 'wildberries' => 'WB'];
     /** Значение фильтра категории «листинги без категории». */

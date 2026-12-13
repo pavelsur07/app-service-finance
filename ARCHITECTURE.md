@@ -5861,6 +5861,20 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   уровня; остальные скрываются окном «Колонки» (`data-economics-columns`), скрытые хранятся в `localStorage`
   браузера (`marketplace-economics:hidden-columns`) и применяются только к необязательным колонкам текущего
   вида (с разнесением / без), новые колонки видны по умолчанию; xlsx — все колонки.
+- API отчёта R1 — `GET /api/marketplace-economics/sku` (`Controller\Api\SkuEconomicsReportController`) и
+  `GET /api/marketplace-economics/sku/export` (`SkuEconomicsExportController`, xlsx). Вход у обоих один —
+  `Api\Request\SkuEconomicsRequest` (`MapQueryString`; имена как в адресе страницы: `from`, `to`, `q`, `channel`,
+  `connection`, `category[]`, `tags[]`, `tags_mode`, `group`, `alloc`, `sort`, `dir`, `page`, `limit`; период по
+  умолчанию — 30 дней по вчера), поэтому таблица и файл читают один набор. Выход —
+  `Api\Response\SkuEconomicsResponse` (snake_case): строки страницы (Pagerfanta ≤ 200) либо группы целиком,
+  «Нераспределено», «Итого», кабинеты, каналы, дни витрины. Показатели — готовые значения `SkuMetrics`
+  (`SkuEconomicsMetricsResponse`): суммы — рубли десятичной строкой со знаком канона, проценты — число или
+  null; формул на фронте нет. Ошибки ввода — 422 `{error: {code, message, fields?}}`
+  (`MarketplaceEconomicsExceptionListener`: `validation_failed`, `invalid_report_filter`, `page_out_of_range`).
+- Сортировка R1 — `SkuEconomicsFilter::SORTS`: id любой колонки отчёта (`sort`, `dir`). Затраты (в каноне со
+  знаком «−») идут по величине расхода, текст — без учёта регистра, ABC — класс A первым «по убыванию», пустое
+  значение — в конце при любом направлении, равные — по id листинга. Группы — по той же колонке, по колонке
+  листинга — по названию; группа без категории / тегов последней. xlsx — в том же порядке.
 - Отчёт R2 «Динамика» — `GET /marketplace/economics/dynamics` (`EconomicsDynamicsController`, вкладка рядом с
   R1, те же фильтры + шаг день / неделя / месяц, `?format=xlsx`): `EconomicsDynamicsReportBuilder` —
   `SkuEconomicsQuery::byStep` (`date_trunc`, неделя с понедельника), все шаги периода (пустые — нули, края

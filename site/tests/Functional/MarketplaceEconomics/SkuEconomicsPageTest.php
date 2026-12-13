@@ -17,10 +17,12 @@ use App\Tests\Builders\Marketplace\MarketplaceListingTagBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Doctrine\DBAL\Connection;
 use Ramsey\Uuid\Uuid;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class SkuEconomicsPageTest extends WebTestCaseBase
 {
     private const URL = '/marketplace/economics';
+    private const API_URL = '/api/marketplace-economics/sku';
     private const COMPANY_ID = '11111111-1111-1111-1111-000000000991';
 
     public function testShowsSkuLevelsUnallocatedAndCabinetTotal(): void
@@ -87,11 +89,34 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         self::assertCount(0, $crawler->filter('[data-economics-table] tbody td[data-column] p'));
         self::assertStringNotContainsString('Сравнение с', (string) $client->getResponse()->getContent());
 
+        // API острова — те же числа
+        $json = $this->api($client, ['from' => '2026-11-10', 'to' => '2026-11-18']);
+        self::assertTrue($json['has_data']);
+        self::assertSame([['cabinet-1'], ['ozon'], null, null], [$json['connections'], $json['channels'], $json['group_by'], $json['groups']]);
+        self::assertSame(['2026-11-10', '2026-11-18', 1], [$json['from'], $json['to'], $json['days']]);
+        self::assertSame([1, 1, 50], [$json['total_rows'], $json['page'], $json['limit']]);
+        self::assertCount(1, $json['rows']);
+        $apiRow = $json['rows'][0];
+        self::assertSame(['SKU-991', 'Платье', 'ozon', null, [], 'A', 'A'], [$apiRow['sku'], $apiRow['title'], $apiRow['channel'], $apiRow['category'], $apiRow['tags'], $apiRow['abc_revenue'], $apiRow['abc_profit']]);
+        self::assertSame([3, 0, '3000.00', '-900.00', '2100.00', '-450.00', '1650.00', '-150.00', '1500.00', '-50.00', '1450.00'], array_map(
+            static fn (string $key): int|string => $apiRow['metrics'][$key],
+            ['sales_qty', 'returns_qty', 'revenue', 'cost_price', 'gross', 'commission', 'md1', 'ads', 'md2', 'overhead', 'full'],
+        ));
+        self::assertEquals([55.0, 5.0, 50.0, 48.3], [$apiRow['metrics']['md1_pct'], $apiRow['metrics']['drr'], $apiRow['metrics']['md2_pct'], $apiRow['metrics']['full_pct']]);
+        self::assertSame(['300.00', '0.00', '50.00', '1000.00'], [$apiRow['metrics']['cost_price_per_unit'], $apiRow['metrics']['logistics_per_unit'], $apiRow['metrics']['cac_per_unit'], $apiRow['metrics']['average_check']]);
+        self::assertSame(['-30.00', '1420.00'], [$json['unallocated']['full'], $json['total']['full']]);
+        self::assertNull($json['unallocated']['average_check'], 'нет проданных единиц — значения на единицу нет');
+        self::assertNull($this->api($client, ['from' => '2026-11-10', 'to' => '2026-11-18', 'alloc' => '0'])['rows'][0]['abc_profit'], 'без разнесения класса по СМ3 нет');
+
         $withoutAllocation = $client->request('GET', self::URL, ['from' => '2026-11-10', 'to' => '2026-11-18', 'alloc' => '0']);
         self::assertStringNotContainsString('СМ3', (string) $client->getResponse()->getContent());
         self::assertCount(0, $withoutAllocation->filter('[data-economics-table] tbody td[data-column="md2"] p'));
 
         $client->request('GET', self::URL, ['from' => '2026-11-10', 'to' => '2026-11-18', 'format' => 'xlsx']);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('spreadsheetml', (string) $client->getResponse()->headers->get('Content-Type'));
+
+        $client->request('GET', self::API_URL.'/export', ['from' => '2026-11-10', 'to' => '2026-11-18']);
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('spreadsheetml', (string) $client->getResponse()->headers->get('Content-Type'));
     }
@@ -130,6 +155,9 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         self::assertSame('300,00', $cell('spp'), 'удержание за рекламу — не СПП');
         // СМ1 = 3 300 без себестоимости и затрат; СМ1 % = 3 300 / 3 400
         self::assertSame('97,1 %', str_replace("\u{a0}", ' ', $cell('md1Pct')));
+
+        $metrics = $this->api($client, ['from' => '2026-10-31', 'to' => '2026-11-01'])['rows'][0]['metrics'];
+        self::assertSame(['3100.00', '-100.00', '3300.00', '300.00', 97.1], [$metrics['revenue_with_spp'], $metrics['vat'], $metrics['revenue_net'], $metrics['spp'], $metrics['md1_pct']]);
 
         // окно колонок: обязательные заблокированы, остальные включены
         $picker = $crawler->filter('[data-economics-table] [data-economics-columns]');
@@ -175,6 +203,11 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         // СМ2 «Нераспределено» = −10 drop-off; подписка (общие) в этом режиме не показывается колонкой
         self::assertMatchesRegularExpression('/-10,00/', $money($crawler, 'tr.me-totals:nth-last-child(2)', 'md2'));
         self::assertStringContainsString('только свои затраты', $crawler->filter('[data-economics-note]')->text());
+
+        $json = $this->api($client, $period);
+        self::assertSame(['-10.00', '0.00', '-10.00'], [$json['rows'][0]['metrics']['logistics_to'], $json['unallocated']['logistics_to'], $json['total']['logistics_to']]);
+        $json = $this->api($client, $period + ['alloc' => '0']);
+        self::assertSame(['0.00', '-10.00', '-10.00', '-10.00'], [$json['rows'][0]['metrics']['logistics_to'], $json['unallocated']['logistics_to'], $json['total']['logistics_to'], $json['unallocated']['md2']]);
     }
 
     public function testRejectsTooLongPeriodAndShowsEmptyStateWithoutData(): void
@@ -191,6 +224,32 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         $client->request('GET', self::URL, ['from' => '2026-11-01', 'to' => '2026-11-10']);
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('ещё не переведены на новый контур', (string) $client->getResponse()->getContent());
+
+        $error = $this->api($client, ['from' => '2025-01-01', 'to' => '2026-01-02'], 422)['error'];
+        self::assertSame('invalid_report_filter', $error['code']);
+        self::assertStringContainsString('не больше 366 дней', $error['message']);
+        self::assertSame('invalid_report_filter', $this->api($client, ['channel' => 'amazon'], 422)['error']['code']);
+        $error = $this->api($client, ['from' => '10.11.2026', 'limit' => '201', 'sort' => 'unknown', 'tags' => ['not-a-uuid'], 'tags_mode' => 'some'], 422)['error'];
+        self::assertSame('validation_failed', $error['code']);
+        self::assertEqualsCanonicalizing(['from', 'limit', 'sort', 'tags[0]', 'tagsMode'], array_keys($error['fields']));
+        // старая ссылка со скаляром `category=` — забота острова: API принимает только список
+        self::assertSame('validation_failed', $this->api($client, ['category' => 'none'], 422)['error']['code']);
+
+        $json = $this->api($client, ['from' => '2026-11-01', 'to' => '2026-11-10']);
+        self::assertFalse($json['has_data']);
+        self::assertSame([[], 0], [$json['rows'], $json['total_rows']]);
+        // период по умолчанию — последние 30 дней по вчера
+        $today = new \DateTimeImmutable('today');
+        $json = $this->api($client, []);
+        self::assertSame([$today->modify('-30 days')->format('Y-m-d'), $today->modify('-1 day')->format('Y-m-d')], [$json['from'], $json['to']]);
+    }
+
+    public function testApiRequiresLoginAndCompany(): void
+    {
+        $client = static::createClient();
+        $client->request('GET', self::API_URL);
+
+        self::assertNotSame(200, $client->getResponse()->getStatusCode());
     }
 
     public function testLegacyShellPreservesFiltersAndTabQuery(): void
@@ -301,6 +360,78 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('SKU-SECOND', $crawler->filter('tbody tr')->first()->text(), 'desc, первая страница');
         self::assertStringNotContainsString('foreign-cabinet', $crawler->filter('[data-economics-table]')->text());
+
+        $json = $this->api($client, $params);
+        self::assertSame(['SKU-SECOND', '', $sellerArticle], [$json['rows'][0]['sku'], $json['rows'][0]['title'], $json['rows'][0]['supplier_sku']]);
+        self::assertSame([2, 2, 1, '3000.00'], [$json['total_rows'], $json['page'], $json['limit'], $json['total']['revenue']]);
+        self::assertCount(1, $json['rows']);
+        self::assertSame(['cabinet-1'], $json['connections']);
+        self::assertStringNotContainsString('foreign-cabinet', (string) $client->getResponse()->getContent());
+        self::assertSame('SKU-SECOND', $this->api($client, ['dir' => 'desc', 'page' => '1'] + $params)['rows'][0]['sku']);
+        self::assertSame('page_out_of_range', $this->api($client, ['page' => '3'] + $params, 422)['error']['code']);
+    }
+
+    public function testSortsByAnyColumnCostsByExpenseAndEmptyValuesLast(): void
+    {
+        $client = static::createClient();
+        [$owner, $dress] = $this->seed();
+        $company = $this->em()->getReference(Company::class, self::COMPANY_ID);
+        self::assertInstanceOf(Company::class, $company);
+        $trousers = MarketplaceListingBuilder::aListing()->forCompany($company)->withMarketplaceSku('SKU-B')->withName('Брюки')->build();
+        $belt = MarketplaceListingBuilder::aListing()->forCompany($company)->withMarketplaceSku('SKU-C')->withName('аксессуар')->build();
+        $this->em()->persist($trousers);
+        $this->em()->persist($belt);
+        $this->em()->flush();
+        // «Платье»: 1 шт., чек 1 000, комиссия 300 (СМ1 70 %); «Брюки»: 4 шт., чек 500, комиссия 100 (95 %);
+        // «аксессуар»: без продаж, только комиссия 50 — процентов и значений на единицу нет.
+        $this->line('2026-11-10', $dress, 'sale', 'revenue', 100000, 1);
+        $this->line('2026-11-10', $dress, 'commission', 'md1', -30000);
+        $this->line('2026-11-10', (string) $trousers->getId(), 'sale', 'revenue', 200000, 4);
+        $this->line('2026-11-10', (string) $trousers->getId(), 'commission', 'md1', -10000);
+        $this->line('2026-11-10', (string) $belt->getId(), 'commission', 'md1', -5000);
+        $this->day('2026-11-10');
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+        $order = fn (string $sort, string $dir): array => array_column($this->api($client, ['from' => '2026-11-10', 'to' => '2026-11-10', 'sort' => $sort, 'dir' => $dir])['rows'], 'sku');
+
+        // затраты хранятся со знаком «−»: «по убыванию» — самый большой расход сверху, как у «Рекламы»
+        self::assertSame(['SKU-991', 'SKU-B', 'SKU-C'], $order('commission', 'desc'));
+        self::assertSame(['SKU-C', 'SKU-B', 'SKU-991'], $order('commission', 'asc'));
+        // нет значения — в конце при любом направлении
+        self::assertSame(['SKU-991', 'SKU-B', 'SKU-C'], $order('averageCheck', 'desc'));
+        self::assertSame(['SKU-B', 'SKU-991', 'SKU-C'], $order('averageCheck', 'asc'));
+        self::assertSame(['SKU-B', 'SKU-991', 'SKU-C'], $order('md1Pct', 'desc'));
+        self::assertSame(['SKU-991', 'SKU-B', 'SKU-C'], $order('md1Pct', 'asc'));
+        // текст — без учёта регистра
+        self::assertSame(['SKU-C', 'SKU-B', 'SKU-991'], $order('title', 'asc'));
+        self::assertSame(['SKU-991', 'SKU-B', 'SKU-C'], $order('title', 'desc'));
+        self::assertSame(['SKU-991', 'SKU-B', 'SKU-C'], $order('sku', 'asc'));
+        // ABC: «по убыванию» — лучший класс сверху
+        $classes = array_column($this->api($client, ['from' => '2026-11-10', 'to' => '2026-11-10', 'sort' => 'abcRevenue', 'dir' => 'desc'])['rows'], 'abc_revenue');
+        $sorted = $classes;
+        sort($sorted);
+        self::assertSame($sorted, $classes);
+        self::assertSame('A', $classes[0]);
+        // прежние значения сортировки работают как раньше
+        self::assertSame(['SKU-B', 'SKU-991', 'SKU-C'], $order('md2', 'desc'));
+        self::assertSame(['SKU-B', 'SKU-991', 'SKU-C'], $order('sales', 'desc'));
+
+        // страница принимает те же колонки
+        $crawler = $client->request('GET', self::URL, ['from' => '2026-11-10', 'to' => '2026-11-10', 'sort' => 'commission', 'dir' => 'desc']);
+        self::assertSame('SKU-991', $crawler->filter('[data-economics-table] tbody tr')->first()->filter('td')->eq(0)->text());
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     *
+     * @return array<string, mixed>
+     */
+    private function api(KernelBrowser $client, array $query, int $status = 200): array
+    {
+        $client->request('GET', self::API_URL, $query);
+        self::assertResponseStatusCodeSame($status);
+
+        return json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
     }
 
     /** @return array{0: User, 1: string} */

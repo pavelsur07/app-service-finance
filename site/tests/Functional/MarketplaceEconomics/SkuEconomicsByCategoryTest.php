@@ -34,6 +34,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 final class SkuEconomicsByCategoryTest extends WebTestCaseBase
 {
     private const URL = '/marketplace/economics';
+    private const API_URL = '/api/marketplace-economics/sku';
     private const COMPANY_ID = '11111111-1111-1111-1111-000000000c01';
     private const OTHER_COMPANY_ID = '11111111-1111-1111-1111-000000000c02';
     private const PERIOD = ['from' => '2026-11-10', 'to' => '2026-11-11'];
@@ -67,6 +68,74 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
 
         $byCategory = $client->request('GET', self::URL, self::PERIOD + ['group' => 'category']);
         self::assertStringNotContainsString('входит в каждую свою группу', $this->text($byCategory->filter('[data-economics-note]')));
+    }
+
+    public function testApiGroupsFiltersAndListingColumnsMatchPage(): void
+    {
+        $client = static::createClient();
+        [$owner, $dressesId] = $this->seed();
+        $this->login($client, $owner);
+        $names = static fn (array $json): array => array_column($json['groups'], 'name');
+        $skus = static fn (array $json): array => array_column($json['rows'], 'sku');
+
+        // по SKU: категория, теги и канал — в строке; чужой тег листинга не виден
+        $bySku = $this->api($client, self::PERIOD + ['sort' => 'tags', 'dir' => 'asc']);
+        self::assertEqualsCanonicalizing(['ozon', 'wildberries'], $bySku['channels']);
+        self::assertSame(['OZ-1', 'OZ-2', 'WB-1'], $skus($bySku), 'листинг без тегов — в конце');
+        self::assertSame([['Платья', ['Акция', 'Лето'], 'ozon'], [null, ['Лето'], 'ozon'], ['Платья', [], 'wildberries']], array_map(
+            static fn (array $row): array => [$row['category'], $row['tags'], $row['channel']],
+            $bySku['rows'],
+        ));
+        self::assertSame(['-50.00', '3050.00', '3500.00'], [$bySku['unallocated']['full'], $bySku['total']['full'], $bySku['total']['revenue']]);
+        self::assertSame('OZ-2', $skus($this->api($client, self::PERIOD + ['sort' => 'category', 'dir' => 'desc']))[2], 'без категории — в конце при любом направлении');
+
+        // по тегам: листинг входит в каждую свою группу, итог считает его один раз
+        $byTag = $this->api($client, self::PERIOD + ['group' => 'tag']);
+        self::assertSame(['tag', [], 0], [$byTag['group_by'], $byTag['rows'], $byTag['total_rows']]);
+        self::assertSame(['Лето', 'Акция', 'Без тегов'], $names($byTag));
+        self::assertSame([self::TAG_SUMMER, self::TAG_SALE, null], array_column($byTag['groups'], 'id'));
+        self::assertSame([2, 1, 1], array_column($byTag['groups'], 'listings'));
+        self::assertSame(['1500.00', '1000.00', '2000.00'], array_map(static fn (array $g): string => $g['metrics']['revenue'], $byTag['groups']));
+        self::assertSame($bySku['total'], $byTag['total']);
+        self::assertNull($byTag['categorized_revenue_share']);
+        // группы — по той же колонке; по колонке листинга — по названию; «Без тегов» последней
+        self::assertSame(['Акция', 'Лето', 'Без тегов'], $names($this->api($client, self::PERIOD + ['group' => 'tag', 'sort' => 'revenue', 'dir' => 'asc'])));
+        self::assertSame(['Лето', 'Акция', 'Без тегов'], $names($this->api($client, self::PERIOD + ['group' => 'tag', 'sort' => 'title', 'dir' => 'desc'])));
+        self::assertSame(['Акция', 'Лето', 'Без тегов'], $names($this->api($client, self::PERIOD + ['group' => 'tag', 'sort' => 'sku', 'dir' => 'asc'])));
+        // страница группы не имеет: номер страницы не действует
+        self::assertSame(1, $this->api($client, self::PERIOD + ['group' => 'tag', 'page' => '7'])['page']);
+
+        // по категориям: проценты из сумм, Σ групп + «Нераспределено» = итог
+        $byCategory = $this->api($client, self::PERIOD + ['group' => 'category']);
+        self::assertSame(['Платья', 'Без категории'], $names($byCategory));
+        self::assertSame([$dressesId, null], array_column($byCategory['groups'], 'id'));
+        self::assertSame(['3000.00', '500.00'], array_map(static fn (array $g): string => $g['metrics']['revenue'], $byCategory['groups']));
+        self::assertEquals([86.7, 85.7], [$byCategory['groups'][0]['metrics']['md1_pct'], $byCategory['categorized_revenue_share']]);
+        self::assertSame(['-50.00', $bySku['total']], [$byCategory['unallocated']['full'], $byCategory['total']]);
+
+        // фильтр категорий и тегов: итог — Σ выбранных строк, «Нераспределено» нет
+        $selected = $this->api($client, self::PERIOD + ['category' => [$dressesId, 'none']]);
+        self::assertSame([3, '3500.00', null], [$selected['total_rows'], $selected['total']['revenue'], $selected['unallocated']]);
+        self::assertSame('500.00', $this->api($client, self::PERIOD + ['category' => ['none']])['total']['revenue']);
+        self::assertSame('invalid_report_filter', $this->api($client, self::PERIOD + ['category' => ['not-a-uuid']], 422)['error']['code']);
+        $tags = ['tags' => [self::TAG_SUMMER, self::TAG_SALE]];
+        self::assertSame('1500.00', $this->api($client, self::PERIOD + $tags)['total']['revenue']);
+        $all = $this->api($client, self::PERIOD + $tags + ['tags_mode' => 'all']);
+        self::assertSame([['OZ-1'], '1000.00'], [$skus($all), $all['total']['revenue']]);
+        $foreign = $this->api($client, self::PERIOD + ['tags' => [self::TAG_FOREIGN]]);
+        self::assertSame([[], '0.00'], [$foreign['rows'], $foreign['total']['revenue']], 'чужой тег ничего не открывает');
+        self::assertSame(['OZ-2'], $skus($this->api($client, self::PERIOD + ['q' => 'носк'])));
+        // пустые значения списков — «без фильтра», как после «Сбросить»
+        self::assertSame(3, $this->api($client, self::PERIOD + ['tags' => [''], 'category' => ['']])['total_rows']);
+
+        // xlsx — по тем же параметрам
+        $client->request('GET', self::API_URL.'/export', self::PERIOD + ['q' => 'OZ-1', 'alloc' => '0']);
+        self::assertResponseIsSuccessful();
+        // файл удаляется после отправки — читаем отправленное содержимое
+        $path = (string) tempnam(sys_get_temp_dir(), 'me-api-');
+        file_put_contents($path, (string) $client->getInternalResponse()->getContent());
+        $rows = $this->readXlsx($path);
+        self::assertSame(['OZ-1', 'Платье Ozon', 'A', 'Ozon', 'Платья', 'Акция, Лето'], \array_slice($rows[2], 0, 6));
     }
 
     public function testXlsxByTagListsEachListingOnce(): void
@@ -473,6 +542,19 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
             'company_id' => self::COMPANY_ID, 'channel' => $channel, 'connection_ref' => 'cabinet-'.$channel, 'operation_date' => '2026-11-10', 'rules_version' => 'economics-1',
             'canon_minor' => 0, 'unallocated_minor' => 0, 'cost_price_minor' => 0, 'without_cost_price' => 0, 'line_count' => 0, 'currency' => 'RUB', 'refreshed_at' => '2026-11-14 10:00:00',
         ]);
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     *
+     * @return array<string, mixed>
+     */
+    private function api(KernelBrowser $client, array $query, int $status = 200): array
+    {
+        $client->request('GET', self::API_URL, $query);
+        self::assertResponseStatusCodeSame($status);
+
+        return json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
     }
 
     /** @return array<array-key, mixed> параметры запроса ссылки */
