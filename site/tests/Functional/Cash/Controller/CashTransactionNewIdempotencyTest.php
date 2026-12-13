@@ -96,6 +96,11 @@ final class CashTransactionNewIdempotencyTest extends WebTestCaseBase
 
         if ($delegated) {
             self::assertSame(1, $this->em()->getConnection()->fetchOne("SELECT COUNT(*) FROM partner_history WHERE event='cash_entry'"));
+            $this->em()->getConnection()->executeStatement("UPDATE companies SET finance_lock_before='2026-09-01' WHERE id=?", [$company->getId()]);
+            $values['cash_transaction']['idempotencyKey'] = Uuid::uuid7()->toString();
+            $client->request('POST', $form->getUri(), $values);
+            self::assertResponseStatusCodeSame(422);
+            self::assertTrue($this->em()->isOpen());
             unset($values['cash_transaction']['idempotencyKey']);
             $client->request('POST', $form->getUri(), $values);
             self::assertResponseStatusCodeSame(422);

@@ -40,7 +40,7 @@ final readonly class PartnerAccessFacade implements PartnerAccessFacadeInterface
               AND co.deletion_requested_at IS NULL AND NOT c.suspended
               AND (c.expires_at IS NULL OR c.expires_at>clock_timestamp())
               AND (a.employee_id=p.owner_id OR EXISTS (SELECT 1 FROM account_member m WHERE m.account_id=p.owner_id AND m.user_id=a.employee_id))
-            SQL.($lock ? ' FOR UPDATE OF p, c, s, a, co' : ''), [$userId, $companyId, $scopeId]);
+            SQL.($lock ? ' FOR UPDATE OF a FOR SHARE OF p, c, s, co' : ''), [$userId, $companyId, $scopeId]);
         if (!$row) {
             return AccessLevel::NONE;
         }

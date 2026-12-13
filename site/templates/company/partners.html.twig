@@ -109,7 +109,7 @@
 {% if contract %}
     <section class="card card-body mb-3">
         <h2>Мой аутсорсер · {{ contract.email }}</h2>
-        <p>{{ contract.suspended ? 'Приостановлено' : 'Доступ к ДДС' }} · {{ contract.expires_at ? 'До ' ~ contract.expires_at : 'Без ограничения срока' }}</p>
+        <p>{{ contract.suspended ? 'Приостановлено' : 'Доступ к ДДС' }} · {{ contract.expires_at ? 'по ' ~ contract.expires_at|date_modify('-1 day')|date('d.m.Y') ~ ' включительно' : 'Без ограничения срока' }}</p>
         {% for scope in scopes %}
             <div class="py-2 border-top">
                 <strong>{{ scope.name }}</strong> · {{ scope.permission == 'write' ? 'Чтение и ввод' : 'Чтение' }}
@@ -157,9 +157,9 @@
 {% if history %}
     <section class="card card-body">
         <h2>Последние действия</h2>
-        {% set labels = {join: 'Вступление в команду', invite_client: 'Приглашение клиента', invite_team: 'Приглашение сотрудника', allow_read: 'Разрешено чтение', allow_write: 'Разрешён ввод', assign_read: 'Назначено чтение', assign_write: 'Назначен ввод', assign_none: 'Снято назначение', limit_read: 'Оставлено чтение', limit_none: 'Закрыт доступ', pause: 'Приостановка', resume: 'Возобновление', revoke: 'Отзыв', dismiss: 'Исключение', cash_entry: 'Ввод операции ДДС'} %}
+        {% set labels = {admin_enable: 'Кабинет включён', admin_suspend: 'Кабинет приостановлен', expire: 'Срок доступа истёк', join: 'Вступление в команду', invite_client: 'Приглашение клиента', invite_team: 'Приглашение сотрудника', allow_read: 'Разрешено чтение', allow_write: 'Разрешён ввод', assign_read: 'Назначено чтение', assign_write: 'Назначен ввод', assign_none: 'Снято назначение', limit_read: 'Оставлено чтение', limit_none: 'Закрыт доступ', pause: 'Приостановка', resume: 'Возобновление', revoke: 'Отзыв', dismiss: 'Исключение', cash_entry: 'Ввод операции ДДС'} %}
         {% for item in history %}
-            <div class="border-top py-2 text-break">{{ item.recorded_at }} · {{ item.actor }} · {{ labels[item.event] ?? item.event }} {{ item.name }} {{ item.employee }}</div>
+            <div class="border-top py-2 text-break">{{ item.recorded_at }} · {{ item.event starts with 'admin_' ? 'Администратор' : item.actor }} · {{ labels[item.event] ?? item.event }} {{ item.name }} {{ item.employee }}</div>
         {% endfor %}
     </section>
 {% endif %}

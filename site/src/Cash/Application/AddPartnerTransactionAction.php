@@ -25,7 +25,7 @@ final readonly class AddPartnerTransactionAction
 
     public function __invoke(CashTransactionDTO $dto, string $actor, string $scope): void
     {
-        $this->em->wrapInTransaction(function () use ($dto, $actor, $scope): void {
+        $this->em->getConnection()->transactional(function () use ($dto, $actor, $scope): void {
             if (AccessLevel::WRITE !== $this->access->level($actor, $dto->companyId, $scope, true)) {
                 throw new AccessDeniedException();
             }
@@ -33,6 +33,7 @@ final readonly class AddPartnerTransactionAction
                 return;
             }
             $this->create->createInCurrentTransaction($dto);
+            $this->em->flush();
             $this->access->recordEntry($actor, $dto->companyId, $scope);
         });
         $this->events->dispatch(new CashTransactionsChanged($dto->companyId));

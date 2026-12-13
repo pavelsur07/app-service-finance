@@ -70,6 +70,10 @@ final class PartnerAccessTest extends WebTestCaseBase
         $action->assign($newPartner, $next, $newPartner, 'write');
         $action->restrict($client, $next, 'read');
         self::assertSame(AccessLevel::READ, $access->level($newPartner, $company, $next));
+        $db->executeStatement("UPDATE partner_contract SET expires_at=now()-INTERVAL '1 day'");
+        $action->accept($users[2], $action->invite($partner, 'client', (string) $users[2]->getEmail()), [$company => 'read']);
+        self::assertSame(1, $db->fetchOne("SELECT COUNT(*) FROM partner_history WHERE event='expire'"));
+        $next = $db->fetchOne('SELECT id FROM partner_scope');
         $action->restrict($client, $next, 'none');
         self::assertSame(AccessLevel::NONE, $access->level($newPartner, $company, $next));
         self::assertSame(AccessLevel::NONE, $access->level($partner, $company, $grant));

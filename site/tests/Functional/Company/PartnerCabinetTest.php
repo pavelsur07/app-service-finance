@@ -34,8 +34,9 @@ final class PartnerCabinetTest extends WebTestCaseBase
         $browser->request('GET', '/partners');
         $browser->submitForm('Проверить код', ['token' => $token]);
         $browser->followRedirect();
-        $browser->submitForm('Подтвердить доступ', ['permissions['.$client->getId().']' => 'read']);
+        $browser->submitForm('Подтвердить доступ', ['permissions['.$client->getId().']' => 'read', 'until' => '2099-12-20']);
         self::assertResponseRedirects('/partners');
+        self::assertStringContainsString('по 20.12.2099 включительно', $browser->followRedirect()->text());
         $browser->loginUser($partner);
         $page = $browser->request('GET', '/partners');
         self::assertStringNotContainsString('Закрытая', $page->text());
@@ -66,6 +67,7 @@ final class PartnerCabinetTest extends WebTestCaseBase
         $command = new \Symfony\Component\Console\Tester\CommandTester((new \Symfony\Bundle\FrameworkBundle\Console\Application(self::getContainer()->get('kernel')))->find('app:company:outsourcer'));
         self::assertSame(0, $command->execute(['owner' => $owner->getId(), 'mode' => 'enable']));
         self::assertTrue($em->getConnection()->fetchOne('SELECT outsourcer FROM owner_account WHERE owner_id=?', [$owner->getId()]));
+        self::assertSame(1, $em->getConnection()->fetchOne("SELECT COUNT(*) FROM partner_history WHERE event='admin_enable'"));
         $browser->loginUser($owner);
         $browser->request('POST', '/partners/invite');
         self::assertResponseStatusCodeSame(403);
