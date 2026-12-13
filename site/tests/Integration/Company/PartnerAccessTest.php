@@ -30,7 +30,7 @@ final class PartnerAccessTest extends WebTestCaseBase
         $company = (string) $companies[2]->getId();
         $employee = (string) $users[3]->getId();
         $action = new PartnerAccessAction($db, new \App\Company\Service\InviteTokenService());
-        $access = new PartnerAccessFacade($db);
+        $access = new PartnerAccessFacade($db, true);
         $this->denied(fn () => $action->invite($partner, 'client', 'client@example.test'));
         $db->executeStatement('UPDATE owner_account SET outsourcer=true WHERE owner_id=?', [$partner]);
         $token = $action->invite($partner, 'client', (string) $users[2]->getEmail());
@@ -49,6 +49,7 @@ final class PartnerAccessTest extends WebTestCaseBase
         self::assertSame(AccessLevel::READ, $access->level($employee, $company, $grant));
         self::assertSame(AccessLevel::NONE, $access->level($partner, $company, $grant));
         self::assertSame(AccessLevel::NONE, $access->level($employee, (string) $companies[4]->getId(), $grant));
+        self::assertSame(AccessLevel::NONE, (new PartnerAccessFacade($db, false))->level($employee, $company, $grant));
         $action->dismiss($partner, $employee);
         self::assertSame(AccessLevel::NONE, $access->level($employee, $company, $grant));
         $action->assign($partner, $grant, $partner, 'read');

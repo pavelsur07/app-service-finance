@@ -7,12 +7,15 @@ namespace App\Shared\Service;
 use App\Company\Entity\Company;
 use App\Company\Entity\CompanyMember;
 use App\Company\Entity\User;
+use App\Company\Facade\PartnerAccessFacadeInterface;
 use App\Company\Infrastructure\Repository\CompanyRepository;
 use App\Company\Repository\CompanyMemberRepository;
+use App\Company\Security\AccessLevel;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\Exception\SessionNotFoundException;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Contracts\Service\ResetInterface;
 
 class ActiveCompanyService implements ResetInterface
@@ -30,7 +33,28 @@ class ActiveCompanyService implements ResetInterface
         private CompanyRepository $companyRepository,
         private CompanyMemberRepository $companyMemberRepository,
         private Security $security,
+        private PartnerAccessFacadeInterface $partners,
     ) {
+    }
+
+    public function partnerLevel(): ?AccessLevel
+    {
+        $request = $this->requestStack->getCurrentRequest();
+        if ('partner_cash' !== $request?->attributes->get('_route')) {
+            return null;
+        }
+        $user = $this->security->getUser();
+        $company = $request->attributes->getString('companyId');
+        $scope = $request->attributes->getString('scopeId');
+        if (!$user instanceof User || [$user->getId(), $company, $scope] !== $request->getSession()->get('partner_selection')) {
+            throw new AccessDeniedException();
+        }
+        $level = $this->partners->level((string) $user->getId(), $company, $scope);
+        if (AccessLevel::NONE === $level) {
+            throw new AccessDeniedException();
+        }
+
+        return $level;
     }
 
     public function getActiveCompany(): Company
@@ -41,6 +65,14 @@ class ActiveCompanyService implements ResetInterface
 
         if (null === $user) {
             throw new NotFoundHttpException();
+        }
+
+        if (null !== $this->partnerLevel()) {
+            $target = $this->requestStack->getCurrentRequest()?->attributes->getString('companyId');
+
+            $company = $this->companyRepository->find($target);
+
+            return $company instanceof Company && !$company->isDeletionRequested() ? $company : throw new AccessDeniedException();
         }
 
         // Мемоизация на запрос с ключом (пользователь, active_company_id из сессии):

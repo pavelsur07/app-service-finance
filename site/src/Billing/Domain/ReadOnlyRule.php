@@ -38,6 +38,7 @@ final readonly class ReadOnlyRule
         'app_profile_password',
         'app_ui_mode_switch',
         'company_set_active',
+        'partner_manage',
         'company_new',
         'company_delete',
         'company_restore',

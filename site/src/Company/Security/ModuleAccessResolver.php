@@ -89,6 +89,11 @@ final class ModuleAccessResolver implements ResetInterface
             return [];
         }
 
+        $partner = $this->activeCompanyService->partnerLevel();
+        if (null !== $partner) {
+            return [Module::FINANCE->value => $partner];
+        }
+
         $companyId = (string) $company->getId();
         if (null !== $this->levels && $this->levelsUser === $user && $this->levelsCompanyId === $companyId) {
             return $this->levels;

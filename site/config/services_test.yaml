@@ -1,3 +1,6 @@
+parameters:
+    env(PARTNER_ACCESS_ENABLED): '1'
+
 services:
     App\MoySklad\Infrastructure\Lock\MoySkladCatalogLock:
         public: true

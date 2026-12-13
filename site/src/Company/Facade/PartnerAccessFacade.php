@@ -9,13 +9,23 @@ use Doctrine\DBAL\Connection;
 
 final readonly class PartnerAccessFacade implements PartnerAccessFacadeInterface
 {
-    public function __construct(private Connection $db)
+    public function __construct(private Connection $db,
+        #[\Symfony\Component\DependencyInjection\Attribute\Autowire('%env(bool:PARTNER_ACCESS_ENABLED)%')]
+        public bool $enabled,
+    ) {
+    }
+
+    public function recordEntry(string $actor, string $companyId, string $scope): void
     {
+        $this->db->executeStatement('INSERT INTO partner_history (id,actor_id,partner_id,client_id,company_id,event,recorded_at) SELECT ?,?,c.partner_id,c.client_id,s.company_id,?,CURRENT_TIMESTAMP FROM partner_scope s JOIN partner_contract c USING(client_id) WHERE s.id=? AND s.company_id=?', [\Ramsey\Uuid\Uuid::uuid7()->toString(), $actor, 'cash_entry', $scope, $companyId]);
     }
 
     /** @phpstan-impure */
     public function level(string $userId, string $companyId, string $scopeId, bool $lock = false): AccessLevel
     {
+        if (!$this->enabled) {
+            return AccessLevel::NONE;
+        }
         if ($lock && !$this->db->isTransactionActive()) {
             throw new \LogicException('Для блокировки нужна транзакция.');
         }

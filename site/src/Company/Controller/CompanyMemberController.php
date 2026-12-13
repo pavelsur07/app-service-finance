@@ -435,6 +435,7 @@ class CompanyMemberController extends AbstractController
         }
 
         $this->assertCompanyMemberAccess($company, $memberRepository);
+        $request->getSession()->remove('partner_selection');
         $request->getSession()->set('active_company_id', $company->getId());
 
         return $company;
