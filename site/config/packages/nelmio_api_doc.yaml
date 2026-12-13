@@ -248,6 +248,7 @@ nelmio_api_doc:
                             - history
                             - scopes
                             - contract
+                            - participant
                             - inbox
                             - verified
                             - proposals
@@ -291,6 +292,7 @@ nelmio_api_doc:
                                     nullable: true
                                     allOf:
                                     -   $ref: '#/components/schemas/PartnerContract'
+                                participant: { type: boolean }
                                 verified: { type: boolean }
                                 inbox:
                                     type: array

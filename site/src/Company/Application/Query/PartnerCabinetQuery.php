@@ -26,7 +26,8 @@ final readonly class PartnerCabinetQuery
     /** @return array<string,mixed> */
     public function __invoke(string $id, bool $verified, string $search = '', int $page = 1, string $filter = '', string $employee = '', string $client = ''): array
     {
-        $locked = !$verified && $this->participant($id);
+        $participant = $this->participant($id);
+        $locked = !$verified && $participant;
         $manager = $verified && $this->db->fetchOne('SELECT outsourcer FROM owner_account WHERE owner_id=?', [$id]);
         $rows = [];
         $stats = ['clients' => 0, 'companies' => 0, 'expiring' => 0, 'vacant' => 0];
@@ -142,7 +143,7 @@ final readonly class PartnerCabinetQuery
         }
 
         return [
-            'verified' => $verified, 'inbox' => $inbox, 'outgoing' => $outgoing, 'proposals' => $proposals,
+            'participant' => $participant, 'verified' => $verified, 'inbox' => $inbox, 'outgoing' => $outgoing, 'proposals' => $proposals,
             'actor' => $id, 'locked' => $locked, 'manager' => $manager, 'stats' => $stats, 'page' => $page, 'more' => $more,
             'clients' => $rows, 'assignments' => $assignments,
             'team' => $manager ? $this->db->fetchAllKeyValue('SELECT id,email FROM "user" WHERE id=? OR id IN (SELECT user_id FROM account_member WHERE account_id=?) ORDER BY email', [$id, $id]) : [],

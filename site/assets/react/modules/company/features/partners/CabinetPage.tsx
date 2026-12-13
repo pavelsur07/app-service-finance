@@ -56,10 +56,22 @@ function Unlock({ run }: UnlockProps) {
     );
 }
 export function CabinetPage() {
-    const [fromLink] = useState(() => Boolean(invitationToken(location.hash)));
+    const [token] = useState(() => invitationToken(location.hash));
+    const [linked, highlight] = useState<string>(() => history.state?.partnerInvite ?? '');
+    useEffect(() => {
+        if (history.state?.partnerRefresh) history.replaceState(null, '');
+        if (!token) return;
+        void crypto.subtle
+            .digest('SHA-256', new TextEncoder().encode(token))
+            .then((hash) =>
+                highlight(
+                    Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join(''),
+                ),
+            );
+    }, [token]);
     const [data, set] = useState<Cabinet | null>(null);
     const [error, fail] = useState('');
-    const [notice, notify] = useState('');
+    const [notice, notify] = useState<string>(() => history.state?.partnerRefresh ?? '');
     const [revision, bump] = useState(0);
     const [busy, working] = useState(false);
     const pending = useRef(false);
@@ -100,6 +112,18 @@ export function CabinetPage() {
                     invite: 'Приглашение отправлено. Ожидаем ответа.',
                     propose: 'Заявка отправлена. Доступ пока закрыт.',
                 };
+                if (['verify', 'assign', 'dismiss', 'terminate'].includes(operation)) {
+                    history.replaceState(
+                        {
+                            partnerInvite: linked,
+                            partnerRefresh: messages[operation] ?? 'Изменения сохранены',
+                        },
+                        '',
+                    );
+                    location.reload();
+                    return result;
+                }
+                if (['acceptInbox', 'declineInbox'].includes(operation)) highlight('');
                 notify(
                     'sent' in result && (body.send || operation === 'propose') && !result.sent
                         ? 'Сохранено в кабинете получателя. Уведомление на почту отправить не удалось.'
@@ -134,9 +158,8 @@ export function CabinetPage() {
         }
     };
     const mode = new URLSearchParams(location.search).get('view');
-    const partner =
-        data && (data.manager || data.locked || data.clients.length > 0 || data.stats.clients > 0);
-    const owner = fromLink || mode === 'owner' || !partner;
+    const partner = data?.participant;
+    const owner = Boolean(token) || mode === 'owner' || !partner;
     return (
         <section className="partners">
             <div className="d-flex align-items-center flex-wrap gap-3 mb-4">
@@ -185,7 +208,7 @@ export function CabinetPage() {
                                 </>
                             )}
                             {(data.verified || data.contract) && (
-                                <Owner data={data} fromLink={fromLink} run={run} />
+                                <Owner data={data} linked={linked} run={run} />
                             )}
                         </>
                     ) : data.locked ? (

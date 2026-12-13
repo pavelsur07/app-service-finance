@@ -294,14 +294,17 @@
             {% endif %}
 
             {% if partnerAccessEnabled %}
+                {% set ownerView = current_route == 'partner_cabinet' and (not partnerNav or app.request.query.get('view') == 'owner') %}
+                {% if partnerNav %}
+                    <li class="nav-item">
+                        <a class="nav-link {{ current_route == 'partner_cabinet' and not ownerView ? 'active' : '' }}" href="{{ path('partner_cabinet', {view: 'clients'}) }}">
+                            <span class="nav-link-icon"><i class="ti ti-users"></i></span>
+                            <span class="nav-link-title">Аутсорсинг</span>
+                        </a>
+                    </li>
+                {% endif %}
                 <li class="nav-item">
-                    <a class="nav-link {{ current_route == 'partner_cabinet' ? 'active' : '' }}" href="{{ path('partner_cabinet') }}">
-                        <span class="nav-link-icon"><i class="ti ti-users"></i></span>
-                        <span class="nav-link-title">Клиенты и доступы</span>
-                    </a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link" href="{{ path('partner_cabinet', {view: 'owner'}) }}">
+                    <a class="nav-link {{ ownerView ? 'active' : '' }}" href="{{ path('partner_cabinet', {view: 'owner'}) }}">
                         <span class="nav-link-icon"><i class="ti ti-briefcase"></i></span>
                         <span class="nav-link-title">Мой аутсорсер</span>
                     </a>

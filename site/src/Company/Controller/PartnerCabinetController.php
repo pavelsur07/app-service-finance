@@ -83,7 +83,7 @@ final class PartnerCabinetController extends AbstractController
 
     #[Route('/api/partners/{operation}', name: 'partner_manage', methods: ['POST'])]
     #[OA\Post(summary: 'Подтверждение входа, приглашения, назначения, согласие и выбор компании')]
-    #[OA\Parameter(name: 'operation', in: 'path', required: true, schema: new OA\Schema(type: 'string', enum: ['code', 'verify', 'invite', 'cancel', 'preview', 'decline', 'accept', 'assign', 'dismiss', 'select', 'pause', 'resume', 'revoke', 'update', 'terminate', 'request']))]
+    #[OA\Parameter(name: 'operation', in: 'path', required: true, schema: new OA\Schema(type: 'string', enum: ['code', 'verify', 'invite', 'cancel', 'preview', 'decline', 'accept', 'acceptInbox', 'declineInbox', 'propose', 'withdraw', 'approve', 'reject', 'assign', 'dismiss', 'select', 'pause', 'resume', 'revoke', 'update', 'terminate', 'request']))]
     #[OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/PartnerCommand'))]
     #[OA\Response(response: 200, description: 'Результат операции', content: new OA\JsonContent(ref: '#/components/schemas/PartnerResult'))]
     #[OA\Response(response: 409, description: 'Версия договора изменилась')]

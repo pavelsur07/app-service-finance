@@ -45,6 +45,7 @@ export default defineConfig({
                 budget_grid_page: "./assets/react/entrypoints/budget_grid_page.tsx",
                 cash_transactions_page: "./assets/react/entrypoints/cash_transactions_page.tsx",
                 partners: "./assets/react/entrypoints/partners.tsx",
+                partner_switcher: "./assets/react/entrypoints/partner_switcher.tsx",
                 partner_cash: "./assets/react/entrypoints/partner_cash.tsx",
                 marketplace_economics_sku_page: "./assets/react/entrypoints/marketplace_economics_sku_page.tsx",
             },

@@ -605,6 +605,7 @@ export interface components {
             history: components["schemas"]["PartnerEvent"][];
             scopes: components["schemas"]["PartnerGrant"][];
             contract: components["schemas"]["PartnerContract"] | null;
+            participant: boolean;
             verified: boolean;
             inbox: components["schemas"]["PartnerInvite"][];
             proposals: components["schemas"]["PartnerProposal"][];
@@ -1630,7 +1631,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                operation: "code" | "verify" | "invite" | "cancel" | "preview" | "decline" | "accept" | "assign" | "dismiss" | "select" | "pause" | "resume" | "revoke" | "update" | "terminate" | "request";
+                operation: "code" | "verify" | "invite" | "cancel" | "preview" | "decline" | "accept" | "acceptInbox" | "declineInbox" | "propose" | "withdraw" | "approve" | "reject" | "assign" | "dismiss" | "select" | "pause" | "resume" | "revoke" | "update" | "terminate" | "request";
             };
             cookie?: never;
         };

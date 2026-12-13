@@ -5,7 +5,7 @@ import { initialPermissions } from './owner';
 interface OwnerProps {
     data: Cabinet;
     run: Command;
-    fromLink?: boolean;
+    linked?: string;
 }
 interface ConsentProps extends OwnerProps {
     invite?: Cabinet['inbox'][number];
@@ -141,7 +141,7 @@ function Consent({ data, run, propose, invite }: ConsentProps) {
         </div>
     );
 }
-export function Owner({ data, run, fromLink }: OwnerProps) {
+export function Owner({ data, run, linked }: OwnerProps) {
     const [opened, open] = useState('');
     const pending = data.outgoing;
     const c = data.contract;
@@ -194,8 +194,8 @@ export function Owner({ data, run, fromLink }: OwnerProps) {
                 <div className="card card-body gap-2">
                     <h3 className="text-break">{pending.email} · Ожидает подтверждения</h3>
                     <p>
-                        Компаний с правом чтения — {pending.readers}, с правом ввода — {pending.writers}. Доступ{' '}
-                        {pending.until ? 'по ' + pending.until : 'до отзыва'}.
+                        Компаний с правом чтения — {pending.readers}, с правом ввода — {pending.writers}.
+                        Доступ {pending.until ? 'по ' + pending.until : 'до отзыва'}.
                     </p>
                     <p>Заявка действует до {pending.expires_at}. Доступ пока закрыт.</p>
                     <Confirm title="Отменить заявку" run={() => run('withdraw', { id: pending.id })}>
@@ -203,12 +203,13 @@ export function Owner({ data, run, fromLink }: OwnerProps) {
                     </Confirm>
                 </div>
             )}
-            {fromLink && !data.inbox.length && !active && (
+            {linked && data.verified && !data.inbox.some((i) => i.digest === linked) && (
                 <p role="status">Приглашение не найдено. Проверьте адрес входа и срок приглашения.</p>
             )}
             {data.inbox.length > 0 && <h3>Входящие приглашения</h3>}
             {data.inbox.map((invite) => (
                 <div key={invite.digest} className="card card-body gap-3">
+                    {invite.digest === linked && <strong>Приглашение по ссылке</strong>}
                     <div className="text-break">
                         <strong>{invite.email}</strong>{' '}
                         {invite.kind === 'team' ? 'приглашает вас в команду' : 'предлагает обслуживание'}

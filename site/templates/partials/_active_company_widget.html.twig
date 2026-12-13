@@ -1,5 +1,11 @@
 {% if app.user %}
     {% set activeCompanyId = app.session.get('active_company_id') %}
+    {% if partnerNav and partnerNav.clients %}
+        {{ vite_entry_script_tags('partner_switcher') }}
+        <div data-island="partner-switcher" class="flex-fill mw-100"
+             data-clients="{{ partnerNav.clients|json_encode|e('html_attr') }}"
+             data-csrf="{{ csrf_token('partner_manage') }}">
+    {% endif %}
     <form data-autosubmit action="{{ path('company_set_active') }}" method="post" class="ms-3">
         {% if app.request.attributes.get('_route') == 'company_edit' %}
             <input type="hidden" name="returnTo" value="company_edit">
@@ -10,4 +16,7 @@
             {% endfor %}
         </select>
     </form>
+    {% if partnerNav and partnerNav.clients %}
+        </div>
+    {% endif %}
 {% endif %}

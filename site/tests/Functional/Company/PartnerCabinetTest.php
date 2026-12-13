@@ -80,6 +80,8 @@ final class PartnerCabinetTest extends WebTestCaseBase
         $browser->request('GET', '/partners?view=owner');
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('[data-island="partners"]');
+        self::assertSelectorTextContains('aside', 'Аутсорсинг');
+        self::assertSelectorNotExists('[data-island="partner-switcher"]');
         self::assertSelectorNotExists('form[action^="/partners/"]');
         $locked = $this->cabinet($browser);
         self::assertTrue($locked['locked']);
@@ -104,16 +106,26 @@ final class PartnerCabinetTest extends WebTestCaseBase
         $row = $data['clients'][0];
         self::assertSame('2099-12-20', $row['until']);
         $change = ['scope' => $row['id'], 'employee' => $partner->getId(), 'permission' => 'read', 'consent' => $row['consent_id'], 'version' => $row['version']];
+        $browser->request('GET', '/partners');
+        self::assertSelectorNotExists('[data-island="partner-switcher"]');
         $this->command($browser, 'assign', ['changes' => [$change]]);
+        $page = $browser->request('GET', '/partners');
+        $list = $page->filter('[data-island="partner-switcher"]')->attr('data-clients');
+        self::assertNotNull($list);
+        self::assertSame([$client->getId()], array_column(json_decode($list, true, 512, \JSON_THROW_ON_ERROR), 'company'));
+        $before = $browser->getRequest()->getSession()->get('active_company_id');
         $browser->jsonRequest('POST', '/api/partners/assign', ['operation' => 'assign', 'changes' => [$change]], ['HTTP_X_CSRF_TOKEN' => $data['csrf']]);
         self::assertResponseStatusCodeSame(409);
         $url = $this->command($browser, 'select', ['company' => $client->getId(), 'scope' => $row['id']])['url'];
         $browser->request('GET', $url);
         self::assertResponseIsSuccessful();
+        self::assertSame($before, $browser->getRequest()->getSession()->get('active_company_id'));
         self::assertSelectorExists('[data-island="partner-cash"]');
         $browser->request('POST', '/api'.$url);
         self::assertResponseStatusCodeSame(403);
         self::getContainer()->get(\App\Company\Application\PartnerAccessAction::class)->revoke((string) $owner->getId(), 'revoke', $contract['consent_id']);
+        $browser->request('GET', '/partners');
+        self::assertSelectorNotExists('[data-island="partner-switcher"]');
         $browser->request('GET', $url);
         self::assertResponseStatusCodeSame(403);
     }

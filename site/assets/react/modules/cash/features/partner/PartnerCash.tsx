@@ -91,6 +91,7 @@ export function PartnerCash() {
                 !error && <p role="status">Загрузка…</p>
             ) : (
                 <>
+                    <span className="badge bg-blue-lt ms-2">Компания клиента</span>
                     <h1 className="mt-3">
                         {page.client} · {page.company}
                     </h1>
