@@ -78,6 +78,17 @@ for worker in $workers; do
     fi
 done
 
+fpm_block=$(awk '/^    site-php-fpm:$/ { inside = 1; next } inside && /^    [a-z0-9_-]+:/ { exit } inside { print }' "$compose")
+if ! grep -Fqx '            PARTNER_ACCESS_ENABLED: ${PARTNER_ACCESS_ENABLED:-1}' <<<"$fpm_block"; then
+    fail "PHP-FPM должен включать кабинет партнёра с возможностью отключения"
+fi
+
+for key in HEALTH_CHECK_TOKEN TELEGRAM_WEBHOOK_URL TELEGRAM_WEBHOOK_SECRET; do
+    if ! grep -Eq "^[[:space:]]+$key:" <<<"$fpm_block" || [[ $(grep -Ec "^[[:space:]]+$key:" "$compose") != 1 ]]; then
+        fail "$key должен передаваться только PHP-FPM"
+    fi
+done
+
 # Окружение scheduler: строки от «    scheduler:» до следующего сервиса того же отступа.
 scheduler_block=$(awk '/^    scheduler:[[:space:]]*$/ { inside = 1; next } inside && /^    [a-z0-9_-]+:[[:space:]]*$/ { exit } inside { print }' "$compose")
 if [[ -z $scheduler_block ]]; then
