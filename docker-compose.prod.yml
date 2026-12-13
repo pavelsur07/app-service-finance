@@ -269,6 +269,7 @@ services:
         logging: *default-logging
         environment:
             <<: *php-env
+            PARTNER_ACCESS_ENABLED: ${PARTNER_ACCESS_ENABLED:-1}
             MCP_OAUTH_ORIGIN: ${MCP_OAUTH_ORIGIN:-}
             MCP_OAUTH_CLIENTS: ${MCP_OAUTH_CLIENTS:-}
             MCP_OAUTH_PRIVATE_KEY: ${MCP_OAUTH_PRIVATE_KEY:-}
