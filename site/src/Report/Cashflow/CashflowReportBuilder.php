@@ -111,7 +111,10 @@ final class CashflowReportBuilder
         }
 
         $companyTotals = [];
+        $movedCurrencies = [];
         foreach ($companyRows as $row) {
+            // Операция без статьи в итоги не входит, но валюта с ней не пустая.
+            $movedCurrencies[$row['currency']] = true;
             $catId = $row['category'];
             if (!$catId || (!$params->isDashboardReconciliation() && !isset($categoryMap[$catId]))) {
                 continue;
@@ -166,7 +169,7 @@ final class CashflowReportBuilder
 
         $openings = [];
         $closings = [];
-        $currencies = array_unique(array_merge(array_keys($openingByCurrency), array_keys($companyTotals)));
+        $currencies = array_values(array_unique(array_merge(array_keys($openingByCurrency), array_keys($companyTotals))));
         foreach ($currencies as $currency) {
             $opening = $openingByCurrency[$currency] ?? 0.0;
             $openings[$currency] = [];
@@ -210,12 +213,39 @@ final class CashflowReportBuilder
             'categoryTotals' => $categoryMap,
             'openings' => $openings,
             'closings' => $closings,
+            'visibleCurrencies' => $this->visibleCurrencies($currencies, $openingByCurrency, $movedCurrencies),
             'tree' => $tree,
             'categoryTree' => $categoryTree,
             'projectCenterMatrix' => $this->buildProjectCenterMatrix($rows, $periods),
             'dashboardReconciliation' => $dashboardReconciliation,
             'drilldown' => $drilldown,
         ];
+    }
+
+    /**
+     * Валюты, которым страница отчёта рисует таблицу: с входящим остатком или операциями
+     * компании за период (фильтры Проекты/ЦФО не влияют), рубли первыми, остальные по коду.
+     * Пусты все — все, как раньше. Выгрузка и API читают `openings` и от списка не зависят.
+     *
+     * Остаток сравнивается с нулём точно, без порога в копейку: крипто-кошелёк с остатком
+     * меньше 0,005 скрывать нельзя, а лишняя нулевая таблица — прежнее поведение.
+     *
+     * @param list<string> $currencies
+     * @param array<string, float> $openingByCurrency
+     * @param array<string, true> $movedCurrencies
+     *
+     * @return list<string>
+     */
+    private function visibleCurrencies(array $currencies, array $openingByCurrency, array $movedCurrencies): array
+    {
+        $visible = array_values(array_filter(
+            $currencies,
+            static fn (string $currency): bool => isset($movedCurrencies[$currency]) || 0.0 !== ($openingByCurrency[$currency] ?? 0.0),
+        ));
+        $visible = [] === $visible ? $currencies : $visible;
+        usort($visible, static fn (string $a, string $b): int => [FiatCurrency::RUB->value !== $a, $a] <=> [FiatCurrency::RUB->value !== $b, $b]);
+
+        return $visible;
     }
 
     /**
