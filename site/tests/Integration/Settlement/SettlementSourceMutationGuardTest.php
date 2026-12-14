@@ -264,7 +264,7 @@ final class SettlementSourceMutationGuardTest extends IntegrationTestCase
         $this->em->persist($center);
         $this->em->persist(new \App\Company\Entity\FinancialResponsibilityCenterProject($this->companyId, $project, $center));
         $this->em->flush();
-        $service = new \App\Cash\Service\Import\ClientBank1CImportService($container->get(\App\Cash\Application\Service\CashSettlementSourceLifecycle::class), $active, new \App\Company\Domain\Service\CounterpartyNameNormalizer(), $container->get(\App\Company\Facade\CounterpartyFacade::class), $container->get(\App\Cash\Repository\Transaction\CashTransactionRepository::class), $container->get(\App\Cash\Service\Import\ImportLogger::class), $this->em, $container->get(\App\Cash\Service\Accounts\AccountBalanceService::class), $container->get(\App\Cash\Application\Service\CashTransactionResponsibilityCenterResolver::class), $container->get(\App\Cash\Infrastructure\Lock\CashImportAccountLock::class));
+        $service = new \App\Cash\Service\Import\ClientBank1CImportService($container->get(\App\Cash\Application\Service\CashSettlementSourceLifecycle::class), $active, new \App\Company\Domain\Service\CounterpartyNameNormalizer(), $container->get(\App\Company\Facade\CounterpartyFacade::class), $container->get(\App\Cash\Repository\Transaction\CashTransactionRepository::class), $container->get(\App\Cash\Service\Import\ImportLogger::class), $this->em, $container->get(\App\Cash\Service\Accounts\AccountBalanceService::class), $container->get(\App\Cash\Application\Service\CashTransactionResponsibilityCenterResolver::class), $container->get(\App\Cash\Infrastructure\Lock\CashImportAccountLock::class), new \App\Cash\Domain\Policy\CardPurchasePayeePolicy());
 
         return $service;
     }

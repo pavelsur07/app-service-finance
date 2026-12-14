@@ -122,6 +122,7 @@ final class CashFileImportServiceTest extends TestCase
             $accountBalanceService,
             new \App\Cash\Infrastructure\Import\File\CashFileStorage($objectStorage, new TemporaryLocalFile($objectStorage), new LegacyXlsConverter(new TemporaryFileFactory(), \dirname(__DIR__, 6))),
             $this->createResolver($projectId, $centerId),
+            new \App\Cash\Domain\Policy\CardPurchasePayeePolicy(),
         );
 
         $job = new CashFileImportJob(
@@ -180,6 +181,7 @@ final class CashFileImportServiceTest extends TestCase
             $this->createMock(AccountBalanceService::class),
             new \App\Cash\Infrastructure\Import\File\CashFileStorage($objectStorage, new TemporaryLocalFile($objectStorage), new LegacyXlsConverter(new TemporaryFileFactory(), \dirname(__DIR__, 6))),
             $this->createResolver(Uuid::uuid4()->toString(), Uuid::uuid4()->toString()),
+            new \App\Cash\Domain\Policy\CardPurchasePayeePolicy(),
         );
 
         $this->expectException(\DomainException::class);

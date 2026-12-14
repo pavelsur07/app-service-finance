@@ -98,6 +98,8 @@
                                     <span class="badge bg-success">Найден</span>
                                 {% elseif row.counterpartyStatus == 'WILL_CREATE' %}
                                     <span class="badge bg-warning text-dark">Будет создан</span>
+                                {% elseif row.counterpartyStatus == 'CARD_PAYMENT' %}
+                                    <span class="badge bg-info text-dark">Оплата картой — без контрагента</span>
                                 {% else %}
                                     <span class="badge bg-secondary">Неизвестно</span>
                                 {% endif %}
