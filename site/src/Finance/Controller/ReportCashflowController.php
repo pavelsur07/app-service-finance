@@ -70,6 +70,7 @@ class ReportCashflowController extends AbstractController
             $projectDirections,
             $responsibilityCenters,
             allowDashboardReconciliation: true,
+            allowRubView: true,
         );
         $payload = $this->builder->build($params);
         $legacyResponsibilityCenterFilter = null === $params->responsibilityCenterIds

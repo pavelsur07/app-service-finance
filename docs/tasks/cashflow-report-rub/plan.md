@@ -82,7 +82,7 @@ exit-коды и уровни логов (ненулевой exit без `error`
 ## Stage 2: расчёт отчёта в рублях
 
 Risk: HIGH-LOCAL (финансовые формулы, правила 1–8)
-stage_base_commit: <записать перед первым Work item>
+stage_base_commit: fc3c10933
 
 Definition of Done:
 - `CashflowReportBuilder::build()` с видом `rub` отдаёт одну валюту `RUB`: статьи, сальдо, строку
@@ -93,9 +93,9 @@ Definition of Done:
 - нет курса — вид `currencies` и предупреждение (правило 7).
 
 Work items:
-- 2.1 `Report\Cashflow\CashflowReportView` (enum `rub` / `currencies`), параметр запроса `view`
-  в `CashflowReportRequestMapper` (имя `currency` занято сверкой с дашбордом), поле в
-  `CashflowReportParams`; режим сверки с дашбордом — всегда `currencies`.
+- 2.1 `CashflowReportParams::$inRub` (bool вместо enum из первого варианта плана: значений два),
+  параметр запроса `view` в `CashflowReportRequestMapper` (имя `currency` занято сверкой с
+  дашбордом), только для страницы отчёта; режим сверки с дашбордом — всегда по валютам.
 - 2.2 `CashflowReportRow::$transactionId`; `CashFacade::listRubValuedTransferLegs(companyId, from, to)`
   — иностранные ноги неудалённых кросс-валютных переводов с рублёвой суммой парной ноги.
 - 2.3 `Report\Cashflow\CashflowRubValuation` — чистая политика правил 3–4, unit-тесты на все ветки.
@@ -116,11 +116,12 @@ Reviewer focus: знаки и округление; тождества пери�
 ## Stage 3: страница отчёта
 
 Risk: MEDIUM (Twig на существующих паттернах)
-stage_base_commit: <записать перед первым Work item>
+stage_base_commit: <коммит Stage 2>
 
 Definition of Done:
 - у компании с иностранной валютой есть переключатель «В рублях / По валютам», состояние
-  сохраняется в фильтрах, сбросе и ссылке выгрузки; у компании только с рублями страница прежняя;
+  сохраняется в фильтрах и сбросе (JSON-выгрузка всегда в исходных валютах — правило 8); у
+  компании только с рублями страница прежняя;
 - вид «в рублях»: одна таблица, строка «Курсовая разница» перед сальдо на конец, пояснение о курсе,
   блок «Остатки по счетам», предупреждения контроля видны текстом на странице, не в подсказке;
 - откат по правилу 7 показывает причину (валюта и дата).

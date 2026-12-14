@@ -64,7 +64,7 @@ final class CashflowReportBuilderTest extends TestCase
             $this->row($category, '50.00', 'RUB', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Сервисные услуги', '22222222-2222-4222-8222-222222222222'),
         ];
         $facade = $this->facade([$category], [$filtered, $companyRows], [
-            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'RUB', '1000.00'),
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'RUB', '1000.00', 'Счёт'),
         ]);
 
         $payload = $this->builder($facade, $this->projectRepository(never: true))->build(new CashflowReportParams(
@@ -220,10 +220,10 @@ final class CashflowReportBuilderTest extends TestCase
         $company = $this->company('cashflow-visible-currencies@example.com');
         $category = $this->category('Operations');
         $facade = $this->facade([$category], [[$this->row($category, '100.00', 'USD')]], [
-            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'EUR', '0.00'),
-            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'USD', '0.00'),
-            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'KZT', '7.00'),
-            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'RUB', '1000.00'),
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'EUR', '0.00', 'Счёт'),
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'USD', '0.00', 'Счёт'),
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'KZT', '7.00', 'Счёт'),
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'RUB', '1000.00', 'Счёт'),
         ]);
 
         $payload = $this->builder($facade, $this->projectRepository(never: true))->build(new CashflowReportParams(
@@ -245,11 +245,11 @@ final class CashflowReportBuilderTest extends TestCase
         $category = $this->category('Operations');
         $centerId = '11111111-1111-4111-8111-111111111111';
         // Под фильтром ЦФО операций нет; у компании — доллары со статьёй и евро без статьи.
-        $withoutCategory = new CashflowReportRow(null, null, null, null, CashDirection::INFLOW, null, 'EUR', new \DateTimeImmutable('2026-01-10 12:00:00'));
+        $withoutCategory = new CashflowReportRow(null, null, null, null, CashDirection::INFLOW, null, 'EUR', new \DateTimeImmutable('2026-01-10 12:00:00'), Uuid::uuid4()->toString());
         $facade = $this->facade([$category], [[], [$this->row($category, '100.00', 'USD'), $withoutCategory]], [
-            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'RUB', '1000.00'),
-            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'USD', '0.00'),
-            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'EUR', '0.00'),
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'RUB', '1000.00', 'Счёт'),
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'USD', '0.00', 'Счёт'),
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'EUR', '0.00', 'Счёт'),
         ]);
 
         $payload = $this->builder($facade, $this->projectRepository(never: true))->build(new CashflowReportParams(
@@ -267,8 +267,8 @@ final class CashflowReportBuilderTest extends TestCase
     {
         $company = $this->company('cashflow-empty-currencies@example.com');
         $facade = $this->facade([], [[]], [
-            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'USD', '0.00'),
-            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'RUB', '0.00'),
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'USD', '0.00', 'Счёт'),
+            new MoneyAccountOpeningBalance(Uuid::uuid4()->toString(), 'RUB', '0.00', 'Счёт'),
         ]);
 
         $payload = $this->builder($facade, $this->projectRepository(never: true))->build(new CashflowReportParams(
@@ -347,6 +347,6 @@ final class CashflowReportBuilderTest extends TestCase
         ?string $projectName = null,
         ?string $centerId = null,
     ): CashflowReportRow {
-        return new CashflowReportRow($category->id, $projectId, $projectName, $centerId, CashDirection::INFLOW, $amount, $currency, new \DateTimeImmutable('2026-01-10 12:00:00'));
+        return new CashflowReportRow($category->id, $projectId, $projectName, $centerId, CashDirection::INFLOW, $amount, $currency, new \DateTimeImmutable('2026-01-10 12:00:00'), Uuid::uuid4()->toString());
     }
 }

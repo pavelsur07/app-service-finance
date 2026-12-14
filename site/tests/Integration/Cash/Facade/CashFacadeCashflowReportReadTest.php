@@ -13,6 +13,7 @@ use App\Cash\Entity\Accounts\MoneyAccountDailyBalance;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionSplit;
+use App\Cash\Entity\Transfer\CashTransfer;
 use App\Cash\Enum\Accounts\MoneyAccountType;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashflowFlowKind;
@@ -79,7 +80,7 @@ final class CashFacadeCashflowReportReadTest extends IntegrationTestCase
         $center = new FinancialResponsibilityCenter((string) $this->company->getId(), 'SALES', 'Продажи');
         $this->em->persist($center);
         $centerId = (string) $center->getId();
-        $this->tx($this->rub, CashDirection::OUTFLOW, '30.00', '2026-03-03', $op)->setResponsibilityCenterId($centerId);
+        $rent = $this->tx($this->rub, CashDirection::OUTFLOW, '30.00', '2026-03-03', $op)->setResponsibilityCenterId($centerId);
         $this->tx($this->rub, CashDirection::INFLOW, '20.00', '2026-03-04', $tech);
         $this->tx($this->rub, CashDirection::INFLOW, '7.00', '2026-03-04', $op)->setIsTransfer(true);
         $this->tx($usd, CashDirection::INFLOW, '5.00', '2026-03-05', $op);
@@ -108,7 +109,36 @@ final class CashFacadeCashflowReportReadTest extends IntegrationTestCase
         self::assertSame([], $amounts(new CashflowReportRowFilter(projectDirectionIds: [Uuid::uuid4()->toString()])));
 
         $row = $this->facade->listCashflowReportRows($id, new \DateTimeImmutable('2026-03-03'), new \DateTimeImmutable('2026-03-03'), new CashflowReportRowFilter())[0];
-        self::assertEquals(new CashflowReportRow((string) $op->getId(), null, null, $centerId, CashDirection::OUTFLOW, '30.00', 'RUB', new \DateTimeImmutable('2026-03-03')), $row);
+        self::assertEquals(new CashflowReportRow((string) $op->getId(), null, null, $centerId, CashDirection::OUTFLOW, '30.00', 'RUB', new \DateTimeImmutable('2026-03-03'), (string) $rent->getId()), $row);
+    }
+
+    public function testRubValuedTransferLegsAreForeignLegsOfLiveCrossCurrencyTransfersOfThePeriod(): void
+    {
+        $usd = $this->account($this->company, 'Доллары', 'USD', '2026-01-01', '0.00');
+        $rub2 = $this->account($this->company, 'Касса', 'RUB', '2026-01-01', '0.00');
+        [, $bought] = $this->transfer($this->rub, '9500.00', $usd, '100.00', '2026-03-05');
+        [$sold] = $this->transfer($usd, '50.00', $this->rub, '4600.00', '2026-03-31');
+        // Не подходят: одна валюта, удалённый перевод, другой период, чужая компания.
+        $this->transfer($this->rub, '700.00', $rub2, '700.00', '2026-03-06');
+        $this->transfer($this->rub, '8000.00', $usd, '90.00', '2026-03-07', deleted: true);
+        $this->transfer($this->rub, '8100.00', $usd, '91.00', '2026-04-01');
+        $this->transfer(
+            $this->account($this->foreign, 'Чужие рубли', 'RUB', '2026-01-01', '0.00'),
+            '8200.00',
+            $this->account($this->foreign, 'Чужие доллары', 'USD', '2026-01-01', '0.00'),
+            '92.00',
+            '2026-03-08',
+        );
+        $this->em->flush();
+        $this->em->clear();
+
+        $legs = $this->facade->listRubValuedTransferLegs((string) $this->company->getId(), new \DateTimeImmutable('2026-03-01'), new \DateTimeImmutable('2026-03-31'));
+
+        $byTransaction = [];
+        foreach ($legs as $leg) {
+            $byTransaction[$leg->transactionId] = $leg->amount.' USD = '.$leg->rubAmount.' RUB';
+        }
+        self::assertEquals([$bought->getId() => '100.00 USD = 9500.00 RUB', $sold->getId() => '50.00 USD = 4600.00 RUB'], $byTransaction);
     }
 
     public function testReportOpeningBalancesFollowRegisterThenAccount(): void
@@ -140,7 +170,7 @@ final class CashFacadeCashflowReportReadTest extends IntegrationTestCase
         self::assertCount(5, $all);
 
         self::assertEquals(
-            [new MoneyAccountOpeningBalance((string) $none->getId(), 'USD', '3.00')],
+            [new MoneyAccountOpeningBalance((string) $none->getId(), 'USD', '3.00', 'А-пусто')],
             $this->facade->getReportOpeningBalances($id, $date, 'USD'),
         );
         self::assertSame(
@@ -209,6 +239,31 @@ final class CashFacadeCashflowReportReadTest extends IntegrationTestCase
         $this->em->persist($tx);
 
         return $tx;
+    }
+
+    /**
+     * @return array{CashTransaction, CashTransaction} списание и зачисление
+     */
+    private function transfer(MoneyAccount $from, string $fromAmount, MoneyAccount $to, string $toAmount, string $date, bool $deleted = false): array
+    {
+        // Время дня есть у обеих ног: границу периода запрос берёт до конца суток.
+        $source = $this->tx($from, CashDirection::OUTFLOW, $fromAmount, $date.' 18:30:00')->setIsTransfer(true);
+        $target = $this->tx($to, CashDirection::INFLOW, $toAmount, $date.' 18:30:00')->setIsTransfer(true);
+        $crossCurrency = $from->getCurrency() !== $to->getCurrency();
+        $transfer = new CashTransfer(
+            Uuid::uuid4()->toString(),
+            $from->getCompany(),
+            $source,
+            $target,
+            Uuid::uuid4()->toString(),
+            ...($crossCurrency ? ['0.0105', $from->getCurrency(), $to->getCurrency(), $source->getOccurredAt(), CashTransfer::RATE_SOURCE_MANUAL_EFFECTIVE] : []),
+        );
+        if ($deleted) {
+            $transfer->markDeleted(null, 'test');
+        }
+        $this->em->persist($transfer);
+
+        return [$source, $target];
     }
 
     private function balance(MoneyAccount $account, string $date, string $opening, string $closing): void

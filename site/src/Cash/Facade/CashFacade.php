@@ -25,6 +25,7 @@ use App\Cash\Application\DTO\MoneyAccountOpeningBalance;
 use App\Cash\Application\DTO\MoneyAccountSummary;
 use App\Cash\Application\DTO\PaymentIntake\CreateMcpCashDraft;
 use App\Cash\Application\DTO\PaymentIntake\McpCashDraftResult;
+use App\Cash\Application\DTO\RubValuedTransferLeg;
 use App\Cash\Application\DTO\StatementImportAccount;
 use App\Cash\Application\DTO\StatementImportSummary;
 use App\Cash\Application\DTO\StatementLinkCandidate;
@@ -722,6 +723,19 @@ final readonly class CashFacade
             : $this->moneyAccountRepository->findBy(['company' => $company]);
 
         return $this->reportQuery->listOpeningBalancesAtDate([$companyId], $date, array_values($accounts));
+    }
+
+    /**
+     * Иностранные ноги кросс-валютных переводов периода с рублёвой суммой парной ноги —
+     * фактический курс сделки для пересчёта отчёта ДДС в рубли.
+     *
+     * @return list<RubValuedTransferLeg>
+     */
+    public function listRubValuedTransferLegs(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): array
+    {
+        $this->requireCompany($companyId);
+
+        return $this->reportQuery->listRubValuedTransferLegs($companyId, $from, $to);
     }
 
     /**

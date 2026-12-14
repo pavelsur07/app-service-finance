@@ -53,6 +53,38 @@ final class CashflowReportRequestMapperTest extends TestCase
         self::assertNull($params->responsibilityCenterId);
     }
 
+    public function testRubViewIsTheDefaultOnlyWhereItIsAllowed(): void
+    {
+        $mapper = new CashflowReportRequestMapper(
+            $this->createMock(FinancialResponsibilityCenterFacade::class),
+            $this->unusedProjectRepository(),
+        );
+        $company = $this->createCompany();
+
+        self::assertTrue($mapper->fromRequest(new Request(), $company, allowRubView: true)->inRub);
+        self::assertTrue($mapper->fromRequest(new Request(['view' => 'rub']), $company, allowRubView: true)->inRub);
+        self::assertFalse($mapper->fromRequest(new Request(['view' => 'currencies']), $company, allowRubView: true)->inRub);
+        // JSON-выгрузка и публичное API остаются в исходных валютах, что бы ни пришло в запросе.
+        self::assertFalse($mapper->fromRequest(new Request(), $company)->inRub);
+        self::assertFalse($mapper->fromRequest(new Request(['view' => 'rub']), $company)->inRub);
+    }
+
+    public function testDashboardReconciliationIsNeverInRubles(): void
+    {
+        $params = (new CashflowReportRequestMapper(
+            $this->createMock(FinancialResponsibilityCenterFacade::class),
+            $this->unusedProjectRepository(),
+        ))->fromRequest(
+            new Request(['reconcile' => 'dashboard', 'activity' => 'all', 'currency' => 'USD']),
+            $this->createCompany(),
+            allowDashboardReconciliation: true,
+            allowRubView: true,
+        );
+
+        self::assertTrue($params->isDashboardReconciliation());
+        self::assertFalse($params->inRub);
+    }
+
     public function testIgnoresDashboardReconciliationUnlessExplicitlyAllowed(): void
     {
         $params = (new CashflowReportRequestMapper(
