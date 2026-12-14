@@ -54,13 +54,7 @@ class CashTransactionAutoRuleType extends AbstractType
                     CashTransactionAutoRuleOperationType::INFLOW,
                     CashTransactionAutoRuleOperationType::ANY,
                 ],
-                'choice_label' => static function (CashTransactionAutoRuleOperationType $choice) {
-                    return match ($choice) {
-                        CashTransactionAutoRuleOperationType::OUTFLOW => 'Отток',
-                        CashTransactionAutoRuleOperationType::INFLOW => 'Приток',
-                        CashTransactionAutoRuleOperationType::ANY => 'Любое',
-                    };
-                },
+                'choice_label' => static fn (CashTransactionAutoRuleOperationType $choice): string => $choice->label(),
             ])
             // Пустой вариант — чтобы новое правило не получало первую статью молча. Пусто —
             // ошибка формы (NotNull), а не 500: setCashflowCategory() не принимает null.

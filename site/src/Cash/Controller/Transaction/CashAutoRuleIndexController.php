@@ -88,6 +88,7 @@ final class CashAutoRuleIndexController extends AbstractController
         $searchValue = trim((string) $request->query->get('q', ''));
         $pager = $this->repo->paginateByCompany($company, $actionFilter, $operationTypeFilter, $filterCategories, '' === $searchValue ? null : $searchValue, $isActiveFilter, max(1, (int) $request->query->get('page', 1)), self::LIST_PER_PAGE);
         $items = iterator_to_array($pager->getCurrentPageResults());
+        $this->repo->loadListDetails($company, $items);
         $period = CashAutoRuleQualityPeriod::fromStrings($request->query->getString('from'), $request->query->getString('to'));
         $ruleIds = array_map(static fn (CashTransactionAutoRule $rule): string => (string) $rule->getId(), $items);
         $counts = $this->quality->summarize($companyId, array_values($ruleIds), $period);
@@ -102,11 +103,7 @@ final class CashAutoRuleIndexController extends AbstractController
             CashTransactionAutoRuleAction::FILL => 'Безопасно заполнить пустые поля',
             CashTransactionAutoRuleAction::UPDATE => 'Безопасно заполнить пустые поля (legacy UPDATE)',
         }], CashTransactionAutoRuleAction::cases());
-        $operationOptions = array_map(static fn (CashTransactionAutoRuleOperationType $type) => ['value' => $type->value, 'label' => match ($type) {
-            CashTransactionAutoRuleOperationType::OUTFLOW => 'Отток',
-            CashTransactionAutoRuleOperationType::INFLOW => 'Приток',
-            CashTransactionAutoRuleOperationType::ANY => 'Любое',
-        }], [CashTransactionAutoRuleOperationType::OUTFLOW, CashTransactionAutoRuleOperationType::INFLOW, CashTransactionAutoRuleOperationType::ANY]);
+        $operationOptions = array_map(static fn (CashTransactionAutoRuleOperationType $type) => ['value' => $type->value, 'label' => $type->label()], [CashTransactionAutoRuleOperationType::OUTFLOW, CashTransactionAutoRuleOperationType::INFLOW, CashTransactionAutoRuleOperationType::ANY]);
 
         return $this->render('cash_transaction_auto_rule/index.html.twig', [
             'items' => $items,

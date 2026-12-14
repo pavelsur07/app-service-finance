@@ -18,4 +18,14 @@ enum CashAutoRuleQualityMetric: string
             self::CONFLICTS => 'Конфликты по статье',
         };
     }
+
+    /** Заголовок узкой колонки списка правил; полная подпись — label(). */
+    public function shortLabel(): string
+    {
+        return match ($this) {
+            self::ASSIGNED => 'Назначено',
+            self::CORRECTED => 'Исправлено',
+            self::CONFLICTS => 'Конфликты',
+        };
+    }
 }
