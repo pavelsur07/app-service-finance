@@ -64,7 +64,7 @@ final class CashFileImportService
      * Строки пишутся пачками: после каждой вызывается $commitBatch точки входа (Handler), сервис
      * сам не коммитит.
      *
-     * @param \Closure(): void          $commitBatch
+     * @param \Closure(): void $commitBatch
      * @param array<int, InputRow>|null $allowedRows
      */
     public function import(CashFileImportJob $job, \Closure $commitBatch, ?array $allowedRows = null): void
@@ -73,7 +73,7 @@ final class CashFileImportService
     }
 
     /**
-     * @param \Closure(): void          $commitBatch
+     * @param \Closure(): void $commitBatch
      * @param array<int, InputRow>|null $allowedRows
      */
     private function importRows(CashFileImportJob $job, \Closure $commitBatch, ?array $allowedRows): void
@@ -112,7 +112,7 @@ final class CashFileImportService
     }
 
     /**
-     * @param \Closure(): void          $commitBatch
+     * @param \Closure(): void $commitBatch
      * @param array<int, InputRow>|null $allowedRows
      */
     private function readAndPersist(string $filePath, CashFileImportJob $job, \Closure $commitBatch, ?array $allowedRows): void

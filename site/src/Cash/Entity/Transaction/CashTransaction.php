@@ -23,6 +23,7 @@ use Webmozart\Assert\Assert;
 
 /**
  * @phpstan-import-type CardEvidence from CardPurchasePayeePolicy
+ *
  * @phpstan-type CardSnapshot array{merchant: ?string, mcc: ?string, terminalId: ?string, kind: 'PURCHASE'|'REFUND', merchantKey: ?string}
  */
 #[ORM\Entity(repositoryClass: CashTransactionRepository::class)]

@@ -229,7 +229,7 @@ final readonly class CashAutoRulePreviewBuilder
 
     /**
      * @param iterable<CashTransaction> $transactions
-     * @param array<string, string>     $candidates   Proposed active candidates for this merchant spelling
+     * @param array<string, string> $candidates Proposed active candidates for this merchant spelling
      *
      * @return array{summary: array{scanned: int}, impact: CashAutoRulePreviewImpact}
      */

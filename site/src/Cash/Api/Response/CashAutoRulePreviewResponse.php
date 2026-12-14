@@ -101,7 +101,7 @@ final readonly class CashAutoRulePreviewResponse
 
     /**
      * @param array<string, mixed>|null $assignment
-     * @param array<string, mixed>      $preview    результат `CashTransactionAutoRuleService::previewTransaction()`
+     * @param array<string, mixed> $preview результат `CashTransactionAutoRuleService::previewTransaction()`
      */
     public static function fromPreview(array $preview, ?string $confirmation = null, ?array $assignment = null): self
     {
