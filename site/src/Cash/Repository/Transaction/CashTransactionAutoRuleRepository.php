@@ -82,7 +82,7 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
 
     /**
      * Догружает одним запросом всё, что строка списка показывает: условия с их контрагентом и счётом,
-     * статью, контрагента и проект правила. Сущности страницы уже в identity map — запрос
+     * статью (с вложенными), контрагента и проект правила. Сущности страницы уже в identity map — запрос
      * инициализирует их связи, без запроса на каждое правило.
      *
      * @param array<CashTransactionAutoRule> $rules
@@ -93,11 +93,13 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
             return;
         }
         $this->createQueryBuilder('r')
-            ->select('r', 'condition', 'conditionCounterparty', 'conditionAccount', 'category', 'counterparty', 'project')
+            ->select('r', 'condition', 'conditionCounterparty', 'conditionAccount', 'category', 'categoryChildren', 'counterparty', 'project')
             ->leftJoin('r.conditions', 'condition')
             ->leftJoin('condition.counterparty', 'conditionCounterparty')
             ->leftJoin('condition.moneyAccount', 'conditionAccount')
             ->leftJoin('r.cashflowCategory', 'category')
+            // Предупреждение о статье с вложенными (CashTransactionAutoRuleTargetValidator::categoryIssue) читает её детей.
+            ->leftJoin('category.children', 'categoryChildren')
             ->leftJoin('r.counterparty', 'counterparty')
             ->leftJoin('r.projectDirection', 'project')
             ->andWhere('r.company = :company')
@@ -123,6 +125,8 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
         // created_at хранится с точностью до секунды, поэтому у правил одной секунды
         // порядок доопределяется по id.
         $qb = $this->createQueryBuilder('r')
+            ->leftJoin('r.conditions', 'conditions')
+            ->addSelect('conditions')
             ->andWhere('r.company = :company')
             ->setParameter('company', $company)
             ->orderBy('r.createdAt', \SortDirection::Ascending)

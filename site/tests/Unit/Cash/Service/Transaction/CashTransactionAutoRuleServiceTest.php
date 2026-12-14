@@ -19,7 +19,9 @@ use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Enum\Transaction\CashTransactionAutoRulePairIssue;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleSkipReason;
+use App\Cash\Infrastructure\Query\CashCategoryReviewQuery;
 use App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository;
+use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Company\Application\DTO\FinancialResponsibilityCenterDTO;
 use App\Company\Application\DTO\FinancialResponsibilityCenterProjectDTO;
 use App\Company\Entity\Company;
@@ -31,6 +33,7 @@ use App\Tests\Builders\Cash\CashTransactionBuilder;
 use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CounterpartyBuilder;
+use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Ramsey\Uuid\Uuid;
@@ -246,11 +249,13 @@ final class CashTransactionAutoRuleServiceTest extends TestCase
             ->build();
         $service = $this->createService(rules: [$this->createRule($company, $unallocated)]);
 
-        self::assertNull($service->applyMatch(
+        $plan = $service->applyMatch(
             $transaction,
             mode: CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED,
             provenance: new CashTransactionAutoRuleProvenance(['cashflowCategory' => true]),
-        ));
+        );
+        self::assertNotNull($plan?->categoryIssue);
+        self::assertFalse($plan->hasChanges());
         self::assertSame($assignedCategory, $transaction->getCashflowCategory());
     }
 
@@ -1157,10 +1162,10 @@ final class CashTransactionAutoRuleServiceTest extends TestCase
         FinancialResponsibilityCenterFacade $facade,
     ): CashTransactionAutoRuleService {
         $matcher = new CashAutoRuleMatcher();
-        $planner = new CashAutoRuleApplicationPlanner($facade);
+        $planner = new CashAutoRuleApplicationPlanner($facade, new CashCategoryReviewQuery($this->createStub(Connection::class)));
         $previewBuilder = new CashAutoRulePreviewBuilder($repository, $facade, $matcher, $planner);
 
-        return new CashTransactionAutoRuleService($repository, $matcher, $planner, $previewBuilder);
+        return new CashTransactionAutoRuleService($repository, $matcher, $planner, $previewBuilder, $this->createStub(CashTransactionRepository::class));
     }
 
     private function createRule(

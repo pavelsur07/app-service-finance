@@ -9,6 +9,7 @@ use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
 use App\Cash\Repository\Transaction\CashTransactionAutoRuleConditionRepository;
 use App\Company\Entity\Counterparty;
+use App\Util\StringNormalizer;
 use Doctrine\ORM\Mapping as ORM;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\Validator\Constraints as AssertConstraint;
@@ -171,6 +172,30 @@ class CashTransactionAutoRuleCondition
         return $this;
     }
 
+    /** Ключ учитывает только операнды, которые читает matcher. Незаполненные поля проверяет validate(). */
+    public function comparisonKey(): ?string
+    {
+        if (!isset($this->field, $this->operator)) {
+            return null;
+        }
+        $value = trim((string) $this->value);
+        $to = CashTransactionAutoRuleConditionOperator::BETWEEN === $this->operator ? trim((string) $this->valueTo) : '';
+        $operand = match ($this->field) {
+            CashTransactionAutoRuleConditionField::MONEY_ACCOUNT => $this->moneyAccount?->getId(),
+            CashTransactionAutoRuleConditionField::COUNTERPARTY => $this->counterparty?->getId(),
+            CashTransactionAutoRuleConditionField::DESCRIPTION,
+            CashTransactionAutoRuleConditionField::COUNTERPARTY_NAME => StringNormalizer::normalize($value),
+            CashTransactionAutoRuleConditionField::DOCUMENT_TYPE => mb_strtolower($value, 'UTF-8'),
+            CashTransactionAutoRuleConditionField::AMOUNT => self::normalizeAmount($value),
+            default => $value,
+        };
+        if (CashTransactionAutoRuleConditionField::AMOUNT === $this->field && '' !== $to) {
+            $to = self::normalizeAmount($to);
+        }
+
+        return null === $operand || '' === $operand ? null : json_encode([$this->field, $this->operator, $operand, $to], \JSON_THROW_ON_ERROR);
+    }
+
     #[AssertConstraint\Callback]
     public function validate(ExecutionContextInterface $context): void
     {
@@ -284,7 +309,7 @@ class CashTransactionAutoRuleCondition
                 ->addViolation();
         }
 
-        if (CashTransactionAutoRuleConditionField::AMOUNT === $this->field && !$this->isValidAmount($value)) {
+        if (CashTransactionAutoRuleConditionField::AMOUNT === $this->field && null === self::normalizeAmount($value)) {
             $context->buildViolation('Укажите сумму в формате 1000,00.')
                 ->atPath('value')
                 ->addViolation();
@@ -345,11 +370,13 @@ class CashTransactionAutoRuleCondition
         }
 
         if (CashTransactionAutoRuleConditionField::AMOUNT === $this->field) {
-            if (!$this->isValidAmount($valueTo)) {
+            $from = self::normalizeAmount($value);
+            $to = self::normalizeAmount($valueTo);
+            if (null === $to) {
                 $context->buildViolation('Укажите сумму в формате 1000,00.')
                     ->atPath('valueTo')
                     ->addViolation();
-            } elseif ($this->isValidAmount($value) && bccomp($this->normalizeAmount($value), $this->normalizeAmount($valueTo), 2) > 0) {
+            } elseif (null !== $from && bccomp($from, $to, 2) > 0) {
                 $context->buildViolation('Начало диапазона не может быть больше окончания.')
                     ->atPath('valueTo')
                     ->addViolation();
@@ -364,13 +391,13 @@ class CashTransactionAutoRuleCondition
         return false !== $date && $date->format('Y-m-d') === $value;
     }
 
-    private function isValidAmount(string $value): bool
+    public static function normalizeAmount(string $value): ?string
     {
-        return 1 === preg_match('/^-?\d+(?:[.,]\d{1,2})?$/D', $value);
-    }
+        $value = trim($value);
+        if (1 !== preg_match('/^-?(?:\d+|\d{1,3}(?:[ \x{00a0}\x{202f}]\d{3})+)(?:[.,]\d{1,2})?$/uD', $value)) {
+            return null;
+        }
 
-    private function normalizeAmount(string $value): string
-    {
-        return str_replace(',', '.', $value);
+        return bcadd(str_replace([',', ' ', "\u{00a0}", "\u{202f}"], ['.', '', '', ''], $value), '0', 2);
     }
 }

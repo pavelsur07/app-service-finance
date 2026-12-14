@@ -236,7 +236,10 @@ final class CashTransactionAutoRuleSearchTest extends WebTestCaseBase
         self::assertInstanceOf(CashflowCategory::class, $category);
         for ($i = 0; $i < 5; ++$i) {
             $counterparty = CounterpartyBuilder::aCounterparty()->withId(Uuid::uuid4()->toString())->withCompany($company)->withName('Продавец '.$i)->build();
-            $rule = $this->rule($company, $category, 'Ещё правило '.$i, Uuid::uuid4()->toString());
+            // У каждого правила своя статья: предупреждение о статье читает её вложенные.
+            $ownCategory = CashflowCategoryBuilder::aCashflowCategory()->withId(Uuid::uuid4()->toString())->withCompany($company)->withName('Статья '.$i)->build();
+            $this->em()->persist($ownCategory);
+            $rule = $this->rule($company, $ownCategory, 'Ещё правило '.$i, Uuid::uuid4()->toString());
             $rule->setCounterparty($counterparty);
             $rule->addCondition(new CashTransactionAutoRuleCondition(
                 field: CashTransactionAutoRuleConditionField::DESCRIPTION,

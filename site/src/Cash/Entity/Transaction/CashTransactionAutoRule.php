@@ -428,6 +428,34 @@ class CashTransactionAutoRule
         return $conditions;
     }
 
+    /** @return list<CashTransactionAutoRuleCondition> */
+    public function duplicateConditions(): array
+    {
+        $seen = [];
+        $duplicates = [];
+        foreach ($this->conditions as $condition) {
+            $key = $condition->comparisonKey();
+            if (null !== $key) {
+                if (isset($seen[$key])) {
+                    $duplicates[] = $condition;
+                }
+                $seen[$key] = true;
+            }
+        }
+
+        return $duplicates;
+    }
+
+    #[AssertConstraint\Callback]
+    public function validateUniqueConditions(ExecutionContextInterface $context): void
+    {
+        if ([] !== $this->duplicateConditions()) {
+            $context->buildViolation('Условие повторяется. Оставьте одну строку и проверьте результат.')
+                ->atPath('conditions')
+                ->addViolation();
+        }
+    }
+
     #[AssertConstraint\Callback]
     public function validateCompanyScope(ExecutionContextInterface $context): void
     {

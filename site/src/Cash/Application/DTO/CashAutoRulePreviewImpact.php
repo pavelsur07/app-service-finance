@@ -47,6 +47,9 @@ final class CashAutoRulePreviewImpact
             return;
         }
 
+        if (null !== $afterPlan?->categoryIssue) {
+            $this->record('categoryIssue', $transaction, $afterPlan->categoryIssue);
+        }
         $oldCategory = isset($beforePlan->changes['cashflowCategory']) ? $beforePlan->cashflowCategory : $transaction->getCashflowCategory();
         $newCategory = isset($afterPlan->changes['cashflowCategory']) ? $afterPlan->cashflowCategory : $transaction->getCashflowCategory();
         if (!$this->hasCategory($oldCategory) && $this->hasCategory($newCategory)) {

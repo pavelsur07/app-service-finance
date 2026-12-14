@@ -289,6 +289,18 @@ final class CashCategoryReviewTest extends IntegrationTestCase
         self::assertSame(Source::NONE, $row->source);
     }
 
+    public function testReturningToSameCategoryDoesNotReactivateOldConfirmation(): void
+    {
+        $tx = $this->tx($this->revenue);
+        $this->verdict($tx);
+        $id = (string) $this->revenue->getId();
+        self::assertTrue($this->query->hasCurrentVerdict($this->companyId(), $tx, $id));
+        self::assertFalse($this->query->hasCurrentVerdict(Uuid::uuid7()->toString(), $tx, $id));
+        $this->categorize($tx, $this->phone);
+        $this->categorize($tx, $this->revenue);
+        self::assertFalse($this->query->hasCurrentVerdict($this->companyId(), $tx, $id));
+    }
+
     public function testUndoOfConfirmationKeepsCategory(): void
     {
         $tx = $this->tx($this->revenue);
@@ -297,6 +309,7 @@ final class CashCategoryReviewTest extends IntegrationTestCase
 
         $this->undo($tx);
 
+        self::assertFalse($this->query->hasCurrentVerdict($this->companyId(), $tx, (string) $this->revenue->getId()));
         self::assertNull($this->rowsById()[$tx]->verdict);
         self::assertSame($this->revenue->getId(), $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$tx]));
     }

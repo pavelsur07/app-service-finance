@@ -89,6 +89,12 @@
                                         {%- if item.operationType.value == 'ANY' %}Без условий{% endif -%}
                                     {%- endfor -%}
                                 </div>
+                                {% if categoryIssues[item.id] %}
+                                    <div class="text-warning small auto-rule-table__wrap">{{ categoryIssues[item.id] }}</div>
+                                {% endif %}
+                                {% if item.duplicateConditions is not empty %}
+                                    <div class="text-warning small auto-rule-table__wrap">Повторяются условия. Проверьте влияние повторов на приоритет.</div>
+                                {% endif %}
                                 {% if not item.active %}
                                     <span class="badge bg-secondary-lt mt-1">Выключено</span>
                                 {% endif %}

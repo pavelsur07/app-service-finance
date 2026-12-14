@@ -26,6 +26,7 @@ final readonly class CashTransactionAutoRuleApplicationPlan
         public array $rulesByField = [],
         public ?string $responsibilityCenterId = null,
         public ?CashTransactionAutoRulePairIssue $pairIssue = null,
+        public ?string $categoryIssue = null,
     ) {
     }
 

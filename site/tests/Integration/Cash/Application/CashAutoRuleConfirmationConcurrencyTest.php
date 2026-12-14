@@ -19,6 +19,31 @@ use Ramsey\Uuid\Uuid;
 
 final class CashAutoRuleConfirmationConcurrencyTest extends PostgresResetTestCase
 {
+    public function testDisableAfterLoadingCategoryRequiresAnotherPreview(): void
+    {
+        $actor = UserBuilder::aUser()->build();
+        $company = CompanyBuilder::aCompany()->withOwner($actor)->build();
+        $category = CashflowCategoryBuilder::aCashflowCategory()->withCompany($company)->build();
+        $save = self::getContainer()->get(SaveCashTransactionAutoRuleAction::class);
+        $draft = $save->createDraft($company, $actor->getId());
+        $draft->setName('Аренда')->setCashflowCategory($category);
+        $draft->addCondition(new CashTransactionAutoRuleCondition(
+            field: CashTransactionAutoRuleConditionField::DESCRIPTION,
+            operator: CashTransactionAutoRuleConditionOperator::CONTAINS,
+            value: 'аренда',
+        ));
+        foreach ([$actor, $company, $category] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $actorId = (string) $actor->getId();
+        $token = self::getContainer()->get(CashAutoRuleConfirmation::class)->issue($draft, $actorId, 0, []);
+        $this->connection->executeStatement("UPDATE cashflow_categories SET status = 'disabled' WHERE id = ?", [$category->getId()]);
+
+        $this->expectException(\DomainException::class);
+        $save($draft, null, $actorId, $token);
+    }
+
     public function testConcurrentInsertAndReactivationWaitUntilConfirmationCommits(): void
     {
         $actor = UserBuilder::aUser()->build();

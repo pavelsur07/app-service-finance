@@ -6,6 +6,7 @@ namespace App\Cash\Controller\Transaction;
 
 use App\Cash\Application\DTO\CashAutoRuleQualityCounts;
 use App\Cash\Application\DTO\CashAutoRuleQualityPeriod;
+use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleTargetValidator;
 use App\Cash\Application\Service\Category\CashflowCategoryTreeBuilder;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashAutoRuleQualityMetric;
@@ -91,7 +92,9 @@ final class CashAutoRuleIndexController extends AbstractController
         $period = CashAutoRuleQualityPeriod::fromStrings($request->query->getString('from'), $request->query->getString('to'));
         $ruleIds = array_map(static fn (CashTransactionAutoRule $rule): string => (string) $rule->getId(), $items);
         $counts = $this->quality->summarize($companyId, array_values($ruleIds), $period);
+        $categoryIssues = [];
         foreach ($items as $item) {
+            $categoryIssues[$item->getId()] = CashTransactionAutoRuleTargetValidator::categoryIssue($item);
             $counts[$item->getId()][$item->getRevision()] ??= new CashAutoRuleQualityCounts();
             krsort($counts[$item->getId()]);
         }
@@ -104,6 +107,7 @@ final class CashAutoRuleIndexController extends AbstractController
 
         return $this->render('cash_transaction_auto_rule/index.html.twig', [
             'items' => $items,
+            'categoryIssues' => $categoryIssues,
             'qualityCounts' => $counts,
             'qualityPeriod' => $period,
             'qualityMetrics' => CashAutoRuleQualityMetric::cases(),

@@ -12,6 +12,7 @@ use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleSkipReason;
 use App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository;
 use App\Company\Application\DTO\FinancialResponsibilityCenterProjectDTO;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
@@ -27,9 +28,9 @@ final readonly class CashAutoRulePreviewBuilder
     }
 
     /** @return array<string, mixed> */
-    public function forTransaction(CashTransaction $transaction): array
+    public function forTransaction(CashTransaction $transaction, ?CashTransactionAutoRuleSkipReason $skipReason = null): array
     {
-        $skipReason = $this->matcher->getSkipReason($transaction);
+        $skipReason ??= $this->matcher->getSkipReason($transaction);
         $match = null === $skipReason ? $this->matcher->match($transaction, array_values($this->ruleRepo->findActiveByCompany($transaction->getCompany()))) : null;
         $hasPairConflict = null !== $match && $this->planner->hasPairConflict($match);
         $plan = null !== $match && ($match->hasWinners() || $hasPairConflict) ? $this->planner->create($match, $transaction) : null;
@@ -47,6 +48,14 @@ final readonly class CashAutoRulePreviewBuilder
         iterable $transactions,
         int $limit,
     ): CashTransactionAutoRulePreviewResult {
+        // Старые дубли влияют на ранг до подтверждения. Сравниваем с копией без повторов.
+        if ([] !== $rule->duplicateConditions()) {
+            $rule = $rule->editableDraft();
+            foreach ($rule->duplicateConditions() as $duplicate) {
+                $rule->removeCondition($duplicate);
+            }
+        }
+
         $rows = [];
         $summary = [
             'scanned' => 0,

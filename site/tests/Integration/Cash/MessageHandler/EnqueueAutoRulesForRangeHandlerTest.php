@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Cash\MessageHandler;
 
+use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleService;
+use App\Cash\Entity\Transfer\CashTransfer;
+use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleApplyMode;
 use App\Cash\Message\ApplyAutoRulesForTransaction;
 use App\Cash\Message\EnqueueAutoRulesForRange;
@@ -53,6 +56,16 @@ final class EnqueueAutoRulesForRangeHandlerTest extends IntegrationTestCase
         $deleted->setOccurredAt(new \DateTimeImmutable('2024-01-16'));
         $deleted->markDeleted(null);
 
+        $other = MoneyAccountBuilder::aMoneyAccount()->withIndex(2)->withId(Uuid::uuid7()->toString())->forCompany($company)->build();
+        $builder = CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($account)->asTransfer();
+        $source = $builder->build();
+        $target = $builder->withId(Uuid::uuid7()->toString())->withMoneyAccount($other)->withDirection(CashDirection::INFLOW)->build();
+        $transfer = new CashTransfer(Uuid::uuid7()->toString(), $company, $source, $target, 'transfer');
+        $boundary->setIsTransfer(true); // Самостоятельная операция с флагом.
+        $open->setDescription('Комиссия за перевод');
+        foreach ([$other, $source, $target, $transfer] as $entity) {
+            $this->em->persist($entity);
+        }
         $this->em->persist($user);
         $this->em->persist($company);
         $this->em->persist($account);
@@ -61,6 +74,13 @@ final class EnqueueAutoRulesForRangeHandlerTest extends IntegrationTestCase
         $this->em->persist($open);
         $this->em->persist($deleted);
         $this->em->flush();
+
+        $rules = self::getContainer()->get(CashTransactionAutoRuleService::class);
+        self::assertNull($rules->getSkipReason($boundary));
+        foreach ([$source, $target] as $leg) {
+            self::assertSame('SKIPPED_TRANSFER_LEG', $rules->getSkipReason($leg)?->value);
+            self::assertSame('SKIPPED_TRANSFER_LEG', $rules->previewTransaction($leg)['skipReason']?->value);
+        }
 
         $dispatched = [];
         $bus = $this->createMock(MessageBusInterface::class);

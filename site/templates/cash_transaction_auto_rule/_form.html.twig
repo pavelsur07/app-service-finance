@@ -16,6 +16,7 @@
                 </div>
                 <div class="col-md-6">
                     {{ form_row(form.operationType) }}
+                    <p class="form-hint">Для сторно выберите «Приток» или «Отток» по направлению операции, затем «Показать все» в списке статей. При выборе «Любое» действует направление статьи.</p>
                 </div>
             </div>
             <div class="row">
@@ -68,6 +69,11 @@
             {% do form.conditions.setRendered %}
             <p class="text-muted">Проверка охватывает последние шесть месяцев. Для обработки прошлых операций в списке правил есть отдельное действие.</p>
             {% if preview %}
+                {% if oppositeDirection|default(false) %}
+                    <div class="alert alert-warning" role="alert">
+                        Направление правила противоположно направлению статьи. Проверьте, что условия выделяют только нужные возвраты или сторно.
+                    </div>
+                {% endif %}
                 {% include 'cash_transaction_auto_rule/_rule_impact.html.twig' with {preview: preview, periodLabel: 'за последние шесть месяцев'} only %}
                 <input type="hidden" name="confirmation" value="{{ confirmation }}">
                 <input type="hidden" name="draftId" value="{{ draftId }}">

@@ -30,6 +30,7 @@ use App\Tests\Builders\Cash\CashTransactionBuilder;
 use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CompanyMemberBuilder;
+use App\Tests\Builders\Company\CounterpartyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -221,6 +222,36 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         $this->call($client, 'POST', '/api/cash/ai-suggestions/'.$foreign->getId().'/accept');
         self::assertResponseStatusCodeSame(404);
         self::assertSame('cash_category_suggestion_not_found', $this->decode($client)['error']['code']);
+    }
+
+    public function testApplyReportsSkippedCategoryWithAndWithoutOtherChanges(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9220);
+        $category = $this->category($company, 9220);
+        $party = CounterpartyBuilder::aCounterparty()->withCompany($company)->build();
+        $rule = new CashTransactionAutoRule('59220000-0000-4000-8000-0000000000aa', $company, 'HOSTKEY', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY, $category, $party);
+        $rule->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::DESCRIPTION, operator: CashTransactionAutoRuleConditionOperator::CONTAINS, value: 'HOSTKEY'));
+        $this->em()->persist($party);
+        $this->em()->persist($rule);
+        $tx = $this->tx($company, $account, 1, direction: CashDirection::INFLOW)->setDescription('Сторно HOSTKEY')->setAmount('1990.00');
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        $url = '/api/cash/transactions/'.$tx->getId().'/auto-rule';
+        $client->request('GET', $url);
+        $message = $this->decode($client)['message'];
+        self::assertIsString($message);
+        foreach ([true, false] as $changed) {
+            $this->call($client, 'POST', $url, ['rule_id' => $rule->getId()]);
+            self::assertResponseIsSuccessful();
+            $result = $this->decode($client);
+            self::assertTrue($result['ok']);
+            self::assertSame($changed, $result['changed']);
+            self::assertSame($message, $result['message'] ?? null);
+            $this->em()->clear();
+            self::assertNull($this->reload($tx)->getCashflowCategory());
+            self::assertSame($party->getId(), $this->reload($tx)->getCounterparty()?->getId());
+        }
     }
 
     public function testAutoRulePreviewAndApply(): void

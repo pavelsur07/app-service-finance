@@ -200,13 +200,17 @@ final readonly class CashAutoRuleMatcher
         string $value,
         string $valueTo,
     ): bool {
-        $value = str_replace(',', '.', trim($value));
-        $valueTo = str_replace(',', '.', trim($valueTo));
+        $value = CashTransactionAutoRuleCondition::normalizeAmount($value);
+        $valueTo = CashTransactionAutoRuleCondition::normalizeAmount($valueTo);
+        if (null === $value) {
+            return false;
+        }
+
         $comparedToValue = \bccomp($amount, $value, 2);
 
         return match ($operator) {
             CashTransactionAutoRuleConditionOperator::BETWEEN => $comparedToValue >= 0
-                && \bccomp($amount, $valueTo, 2) <= 0,
+                && null !== $valueTo && \bccomp($amount, $valueTo, 2) <= 0,
             CashTransactionAutoRuleConditionOperator::GREATER_THAN => $comparedToValue > 0,
             CashTransactionAutoRuleConditionOperator::LESS_THAN => $comparedToValue < 0,
             default => 0 === $comparedToValue,

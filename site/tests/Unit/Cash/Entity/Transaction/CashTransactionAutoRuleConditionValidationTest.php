@@ -34,6 +34,19 @@ final class CashTransactionAutoRuleConditionValidationTest extends TestCase
             ->getValidator();
     }
 
+    public function testGroupedAmountAndDuplicateConditions(): void
+    {
+        $company = CompanyBuilder::aCompany()->build();
+        $rule = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'HOSTKEY', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::OUTFLOW, CashflowCategoryBuilder::aCashflowCategory()->withCompany($company)->build());
+        $amount = new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::AMOUNT, operator: CashTransactionAutoRuleConditionOperator::EQUAL, value: '1 990,00');
+        $rule->addCondition($amount);
+        self::assertCount(0, $this->validator->validate($rule));
+        $rule->addCondition((clone $amount)->setValue('1990.0'));
+        self::assertContains('conditions', $this->paths($this->validator->validate($rule)));
+        $amount->setValue('19 90,00');
+        self::assertContains('value', $this->paths($this->validator->validate($amount)));
+    }
+
     public function testAcceptsLocalizedAmountRange(): void
     {
         $condition = new CashTransactionAutoRuleCondition(

@@ -19,7 +19,7 @@ use OpenApi\Attributes as OA;
     required: ['status', 'message', 'rule', 'conflicts', 'pair_issue', 'changes', 'conflicting_rules'],
     properties: [
         new OA\Property(property: 'status', type: 'string', enum: ['skipped', 'found', 'conflict', 'none']),
-        new OA\Property(property: 'message', description: 'Причина пропуска (status=skipped)', type: 'string', nullable: true),
+        new OA\Property(property: 'message', description: 'Причина пропуска операции (skipped) или статьи ДДС (found)', type: 'string', nullable: true),
         new OA\Property(property: 'rule', required: ['id', 'name', 'operation_type'], properties: [
             new OA\Property(property: 'id', type: 'string', format: 'uuid'),
             new OA\Property(property: 'name', type: 'string'),
@@ -107,7 +107,7 @@ final readonly class CashAutoRulePreviewResponse
 
         return new self([
             'status' => $status,
-            'message' => $skipReason?->label(),
+            'message' => $skipReason?->label() ?? $plan?->categoryIssue,
             'rule' => null === $rule ? null : ['id' => (string) $rule->getId(), 'name' => $rule->getName(), 'operation_type' => $rule->getOperationType()->value],
             'conflicts' => 'found' === $status ? $conflicts : [],
             'pair_issue' => null === $plan?->pairIssue ? null : ['title' => $plan->pairIssue->value, 'label' => $plan->pairIssue->label()],

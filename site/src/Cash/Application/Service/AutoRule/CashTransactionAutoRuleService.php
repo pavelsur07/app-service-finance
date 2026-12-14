@@ -13,6 +13,7 @@ use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleApplyMode;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleSkipReason;
 use App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository;
+use App\Cash\Repository\Transaction\CashTransactionRepository;
 
 class CashTransactionAutoRuleService
 {
@@ -21,13 +22,14 @@ class CashTransactionAutoRuleService
         private readonly CashAutoRuleMatcher $matcher,
         private readonly CashAutoRuleApplicationPlanner $planner,
         private readonly CashAutoRulePreviewBuilder $previewBuilder,
+        private readonly CashTransactionRepository $transactions,
     ) {
     }
 
     /** @return array<string, mixed> */
     public function previewTransaction(CashTransaction $transaction): array
     {
-        return $this->previewBuilder->forTransaction($transaction);
+        return $this->previewBuilder->forTransaction($transaction, $this->getSkipReason($transaction));
     }
 
     public function match(CashTransaction $t): CashTransactionAutoRuleMatchResult
@@ -87,7 +89,7 @@ class CashTransactionAutoRuleService
 
         $plan = $this->createApplicationPlan($resolvedMatch, $transaction, mode: $mode, provenance: $provenance);
         if (!$plan->hasChanges()) {
-            return null;
+            return null === $plan->categoryIssue ? null : $plan;
         }
 
         $this->applyPlan($plan, $transaction);
@@ -127,6 +129,14 @@ class CashTransactionAutoRuleService
 
     public function getSkipReason(CashTransaction $transaction): ?CashTransactionAutoRuleSkipReason
     {
-        return $this->matcher->getSkipReason($transaction);
+        $reason = $this->matcher->getSkipReason($transaction);
+        if (null === $reason && $transaction->isTransfer() && $this->transactions->hasAnyTransferAggregateByIdsAndCompanyId(
+            [(string) $transaction->getId()],
+            (string) $transaction->getCompany()->getId(),
+        )) {
+            return CashTransactionAutoRuleSkipReason::TRANSFER_LEG;
+        }
+
+        return $reason;
     }
 }
