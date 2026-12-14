@@ -34,9 +34,9 @@ final class CashMerchantAliases implements ResetInterface
         if ($refresh) {
             $this->companySnapshots[$companyId] = $this->load($companyId, forShare: true);
         }
-        $map = $this->snapshot($companyId);
+        $idsByName = array_map(array_keys(...), $this->snapshot($companyId));
 
-        return [] === $map ? null : hash('sha256', json_encode($map, \JSON_THROW_ON_ERROR));
+        return [] === $idsByName ? null : hash('sha256', json_encode($idsByName, \JSON_THROW_ON_ERROR));
     }
 
     public function reset(): void

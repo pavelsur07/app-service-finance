@@ -67,7 +67,15 @@ final class CashMerchantAliasTest extends IntegrationTestCase
         self::assertSame($rule, $matcher->match($transaction, [$rule])->winners['cashflowCategory']);
         self::assertNull($transaction->getCounterparty());
 
+        $fingerprint = $aliases->fingerprint($companyId);
+        $first->setManualDisplayName('Хостинг для отчёта');
+        $this->em->flush();
+        $aliases->reset();
+        self::assertSame('Хостинг для отчёта', $aliases->candidates($companyId, 'HOSTKEY')[(string) $first->getId()]);
+        self::assertSame($fingerprint, $aliases->fingerprint($companyId));
+
         $changeAlias($companyId, 'Hostkey', (string) $second->getId(), true);
+        self::assertNotSame($fingerprint, $aliases->fingerprint($companyId));
         self::assertCount(2, $aliases->candidates($companyId, 'HOSTKEY'));
         self::assertSame('ambiguous', $matcher->merchantEvidence($transaction)['recognition'] ?? null);
         self::assertFalse($matcher->matches($rule, $transaction));

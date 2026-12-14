@@ -1,7 +1,7 @@
 ## Current checkpoint
 
 **Phase:** handoff
-**Status:** checking
+**Status:** done
 **Stage base commit:** `69525a24bdf905308ab7e205fcc9be5c596e9d77`
 
 ### Completed
@@ -27,4 +27,4 @@
 
 ### Exact next action
 
-- Повторить полный make site-accept на финальном коде, пройти внешнее ревью, оформить handoff и перевести PR #3238 в Ready.
+- Закончить выпуск по отдельному разрешению владельца `run the migration and deploy #3238`. Техническая приёмка и ревью закрыты. Доказательства в [handoff.md](handoff.md).
