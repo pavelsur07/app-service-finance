@@ -616,6 +616,7 @@ GET  /api/public/{resource}?token=...  — публичный API
 | `app:service-gateway:coverage:refresh` | `*/10 * * * *` | Витрина покрытия ozon-fetcher из `GET /internal/coverage` (ServiceGateway); недоступен — WARNING, витрина прежняя; нарушение контракта — ERROR |
 | `app:ai-service:import-results` | `*/5 * * * *` | Импорт результатов ai-service курсором с ack (ServiceGateway → потребители, напр. Cash); выключено (нет адреса или токена) — exit 0; недоступен — WARNING; нарушение контракта — ERROR |
 | `app:cash:recover-payment-intake` | `*/5 * * * *` | Повторная отправка `CashTransactionsChanged` после подтверждения MCP-черновиков (сбой отправки после commit); сбой компании — ERROR, exit 1 |
+| `app:cash:fx-rates:sync` | `17 */6 * * *` | Курсы ЦБ РФ (USD, EUR, KZT) в `fx_rate`: хвост с последнего сохранённого дня, первый запуск — история с 01.01.2020; ЦБ недоступен — WARNING и exit 0; ответ не читается, курсов нет вовсе или последний старше 14 дней — один ERROR и exit 1 |
 | `app:cash:ai-categorize --all-enabled` | `25 * * * *` | Все подключённые к ИИ компании, в том числе без новых операций (запись в журнале запусков нужна гейту «тишины»): автоприменение по флагу компании, затем постановка ИИ-подсказок статей ДДС; сбой компании — ERROR, остальные идут дальше |
 | `app:ai-service:health-check` | `50 * * * *` | Гейт «тишины» ИИ (`docs/workflow/health-gates.md`): компания без запуска > 3 ч или половина результатов `failed` — ERROR, exit 1 |
 | `app:storage:healthcheck` | `*/5 * * * *` | Синтетическая проверка объектного хранилища (write→read→delete); сбой → `error` → GlitchTip |
@@ -1367,6 +1368,26 @@ Facade нет: план читает только сам модуль; Facade п
   matcher рассматривает только RUB-транзакции. Существующие сохранённые связи
   остаются читаемыми независимо от валюты для обратной совместимости.
 
+### Cash: курсы ЦБ РФ (`fx_rate`)
+
+- `fx_rate (currency, rate_date, rate)` — официальный курс ЦБ РФ: рублей за единицу валюты на дату,
+  на которую курс установлен; первичный ключ `(currency, rate_date)`. Справочник общий для всех
+  компаний, данных компаний в нём нет. Сущности нет: запись и чтение — `Infrastructure\Query\FxRateStore`
+  (DBAL), таблица описана в `CashSchemaExtension`.
+- Валюты — `CbrRateClient::CODES` (`USD`, `EUR`, `KZT`). Валюта без кода ЦБ (криптокошелёк) курса не имеет.
+- В таблице только дни, на которые ЦБ устанавливал курс. «Курс на дату» — последний установленный
+  не позже неё (`FxRateTable::rateOn()`); раньше первого курса в таблице — `null`, у `RUB` всегда `1`.
+- Загрузка — `app:cash:fx-rates:sync` → `Application\Fx\SyncFxRatesAction`: по валюте запрос
+  `XML_dynamic.asp` (адрес — `CBR_RATES_URL`, умолчание в `config/services.yaml`) с последнего
+  сохранённого дня по завтра (курс на завтра ЦБ устанавливает сегодня после обеда), первый раз — с `SyncFxRatesAction::HISTORY_START` (01.01.2020).
+  HTTP вне транзакции; запись — один `INSERT … ON CONFLICT DO UPDATE` на валюту, поэтому повтор и
+  одновременный запуск строк не плодят. Из ответа берётся `VunitRate` — курс за единицу (у тенге
+  `Value` — за 100); запись другой валюты или с датой вне запрошенного диапазона — нарушение контракта.
+- Итог запуска: ЦБ недоступен — `warning`, exit 0 (повтор по расписанию); ответ не читается, курсов
+  валюты нет вовсе или последний старше 14 дней (новогодние каникулы — до 12 дней без курса) — один
+  агрегированный `error` `FX rates sync needs attention.` и exit 1. Устаревшие курсы чинит следующая
+  удачная загрузка, нечитаемый ответ — правка клиента.
+
 ### Cash: ставка НДС операции ДДС
 
 - `Cash\Service\Vat\VatPolicy::decideForCash(string $companyId, CashDirection,
@@ -1965,6 +1986,8 @@ listCashflowReportRows(string $companyId, \DateTimeImmutable $from, \DateTimeImm
 // Входящий остаток каждого счёта на начало дня: строка регистра за день, иначе последняя
 // до него (не раньше открытия счёта), иначе входящий остаток счёта. С $currency — счета валюты по названию
 getReportOpeningBalances(string $companyId, \DateTimeImmutable $date, ?string $currency = null): list<MoneyAccountOpeningBalance>
+// Курсы ЦБ РФ, действующие в периоде (рублей за единицу валюты): установленные в нём и последний до его начала. Справочник общий, компании нет
+getFxRateTable(list<string> $currencies, \DateTimeImmutable $from, \DateTimeImmutable $to): FxRateTable
 getGroupReportOpeningBalances(non-empty-list<string> $companyIds, \DateTimeImmutable $date, string $currency): list<MoneyAccountOpeningBalance>
 
 // Подсказки статей ИИ компании, запрошенные с момента: по статусам и решения людей (страница «ИИ» кабинета в админке).

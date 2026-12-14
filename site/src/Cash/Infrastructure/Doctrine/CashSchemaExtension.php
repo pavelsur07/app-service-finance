@@ -10,7 +10,7 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\DBAL\Types\Types;
 
 /**
- * ДДС: ключи на компанию, транзакцию и ЦФО у сущностей со строковыми ссылками.
+ * ДДС: ключи на компанию, транзакцию и ЦФО у сущностей со строковыми ссылками, таблицы под DBAL.
  *
  * Объекты существуют в БД (миграции), но не выводятся из атрибутов сущностей; без этого описания
  * diff схемы предлагает их удалить. Устройство — {@see SchemaExtension}.
@@ -32,6 +32,13 @@ final readonly class CashSchemaExtension implements SchemaExtension
         $conflicts->addColumn('observed_at', Types::DATETIME_IMMUTABLE);
         $conflicts->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('company_id', 'rule_id', 'revision', 'transaction_id')->create());
         $conflicts->addIndex(['company_id', 'rule_id', 'observed_at'], 'idx_cash_rule_conflict_period');
+
+        // Курсы ЦБ РФ: пишутся и читаются только через DBAL (FxRateStore), сущности нет.
+        $fxRate = $schema->createTable('fx_rate');
+        $fxRate->addColumn('currency', Types::STRING, ['length' => 3]);
+        $fxRate->addColumn('rate_date', Types::DATE_IMMUTABLE);
+        $fxRate->addColumn('rate', Types::DECIMAL, ['precision' => 18, 'scale' => 8]);
+        $fxRate->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('currency', 'rate_date')->create());
 
         $schema->getTable('cash_category_suggestion')->addForeignKeyConstraint('cash_transaction', ['transaction_id'], ['id'], ['onDelete' => 'CASCADE'], 'fk_cash_category_suggestion_transaction');
         $schema->getTable('cash_category_suggestion')->addForeignKeyConstraint('companies', ['company_id'], ['id'], ['onDelete' => 'CASCADE'], 'fk_cash_category_suggestion_company');
