@@ -106,7 +106,7 @@ final class CashTransactionAutoRulesListenerTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function matcherInputs(): iterable
     {
-        foreach (['description', 'currency', 'importSource', 'isTransfer', 'docType'] as $field) {
+        foreach (['description', 'currency', 'importSource', 'isTransfer', 'docType', 'cardPayment'] as $field) {
             yield $field => [$field];
         }
     }

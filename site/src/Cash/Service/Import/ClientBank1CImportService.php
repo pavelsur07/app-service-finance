@@ -355,8 +355,8 @@ class ClientBank1CImportService
     }
 
     /**
-     * @param array<int, mixed> $preview
-     * @param \Closure(): void $commit
+     * @param array<int, mixed>    $preview
+     * @param \Closure(): void     $commit
      * @param array<string, mixed> $context
      *
      * @return array<string, mixed>
@@ -596,6 +596,10 @@ class ClientBank1CImportService
                     $transaction->setCounterparty($counterparty);
                 }
             }
+
+            $transaction->setCardPayment($transaction->isTransfer()
+                ? null
+                : $this->cardPurchasePayeePolicy->extract($purpose, $transaction->getDirection()));
 
             if ($isPreview || !$shouldFlush) {
                 continue;

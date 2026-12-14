@@ -393,6 +393,11 @@ class CashTransactionAutoRule
         };
     }
 
+    public function hasCardSignals(): bool
+    {
+        return $this->conditions->exists(static fn ($key, CashTransactionAutoRuleCondition $condition): bool => $condition->isCardSignal());
+    }
+
     public function getComparisonVersion(): CashTransactionAutoRuleComparisonVersion
     {
         return $this->comparisonVersion;
@@ -553,6 +558,12 @@ class CashTransactionAutoRule
     #[AssertConstraint\Callback]
     public function validateConditionGroups(ExecutionContextInterface $context): void
     {
+        if (CashTransactionAutoRuleOperationType::ANY === $this->operationType && $this->hasCardSignals()) {
+            $context->buildViolation('Для карточных признаков выберите направление операции.')
+                ->atPath('operationType')
+                ->addViolation();
+        }
+
         $blocked = [];
         $required = [];
         $alternatives = [];

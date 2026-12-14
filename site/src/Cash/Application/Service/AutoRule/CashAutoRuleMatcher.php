@@ -14,14 +14,22 @@ use App\Cash\Enum\Transaction\CashTransactionAutoRuleComparisonVersion;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleSkipReason;
 use App\Company\Entity\Company;
 use App\Util\StringNormalizer;
 
 final readonly class CashAutoRuleMatcher
 {
-    /** @param list<CashTransactionAutoRule> $rules */
-    public function match(CashTransaction $transaction, array $rules): CashTransactionAutoRuleMatchResult
+    public function __construct(private ?CashMerchantAliases $merchantAliases = null)
+    {
+    }
+
+    /**
+     * @param list<CashTransactionAutoRule> $rules
+     * @param array<string, string>|null    $merchantCandidates Candidate IDs and labels for the transaction's observed spelling
+     */
+    public function match(CashTransaction $transaction, array $rules, ?array $merchantCandidates = null): CashTransactionAutoRuleMatchResult
     {
         if (null !== $this->getSkipReason($transaction)) {
             return new CashTransactionAutoRuleMatchResult(null);
@@ -29,7 +37,7 @@ final readonly class CashAutoRuleMatcher
 
         $matchingRules = array_values(array_filter(
             $rules,
-            fn (CashTransactionAutoRule $rule): bool => $this->matches($rule, $transaction),
+            fn (CashTransactionAutoRule $rule): bool => $this->matches($rule, $transaction, merchantCandidates: $merchantCandidates),
         ));
 
         if ([] === $matchingRules) {
@@ -89,17 +97,28 @@ final readonly class CashAutoRuleMatcher
             $matchingRules,
             $winners,
             $conflicts,
+            array_any($matchingRules, static fn (CashTransactionAutoRule $rule): bool => $rule->hasCardSignals())
+                ? $this->resolveMerchantCounterparty($transaction, $merchantCandidates)
+                : null,
         );
     }
 
-    public function matches(CashTransactionAutoRule $rule, CashTransaction $transaction, bool $ignorePurposeExclusions = false): bool
-    {
+    /** @param array<string, string>|null $merchantCandidates */
+    public function matches(
+        CashTransactionAutoRule $rule,
+        CashTransaction $transaction,
+        bool $ignorePurposeExclusions = false,
+        ?array $merchantCandidates = null,
+    ): bool {
         if (!$this->belongsToSameCompany($rule->getCompany(), $transaction->getCompany())
             || !$this->hasConsistentCompanyScope($rule)) {
             return false;
         }
 
         $operationType = $rule->getOperationType();
+        if (CashTransactionAutoRuleOperationType::ANY === $operationType && $rule->hasCardSignals()) {
+            return false;
+        }
         if ('INFLOW' === $operationType->value && CashDirection::INFLOW !== $transaction->getDirection()) {
             return false;
         }
@@ -119,6 +138,7 @@ final readonly class CashAutoRuleMatcher
                 $transaction,
                 CashTransactionAutoRuleComparisonVersion::NORMALIZED === $rule->getComparisonVersion(),
                 $ignorePurposeExclusions,
+                $merchantCandidates,
             );
             if (CashTransactionAutoRuleConditionGroup::ALTERNATIVE === $group) {
                 $hasAlternative = true;
@@ -131,12 +151,17 @@ final readonly class CashAutoRuleMatcher
         return !$hasAlternative || $matchedAlternative;
     }
 
+    /** @param array<string, string>|null $merchantCandidates */
     private function conditionMatches(
         CashTransactionAutoRuleCondition $condition,
         CashTransaction $transaction,
         bool $normalized,
         bool $ignorePurposeExclusions,
+        ?array $merchantCandidates,
     ): bool {
+        if ($condition->isCardSignal()) {
+            return $normalized && $this->cardConditionMatches($condition, $transaction, $ignorePurposeExclusions, $merchantCandidates);
+        }
         if ($normalized && $condition->getField()->isText()) {
             $text = CashTransactionAutoRuleConditionField::DESCRIPTION === $condition->getField()
                 ? $transaction->getDescription()
@@ -186,7 +211,93 @@ final readonly class CashAutoRuleMatcher
                 === $this->normalizedExactText($value),
             CashTransactionAutoRuleConditionField::MONEY_ACCOUNT => $transaction->getMoneyAccount()->getId()
                 === $condition->getMoneyAccount()?->getId(),
+            default => false,
         };
+    }
+
+    /** @param array<string, string>|null $merchantCandidates */
+    private function cardConditionMatches(
+        CashTransactionAutoRuleCondition $condition,
+        CashTransaction $transaction,
+        bool $ignoreExclusions,
+        ?array $merchantCandidates,
+    ): bool {
+        $card = $transaction->getCardPayment();
+        if (null === $card || $transaction->isTransfer()
+            || ('REFUND' === $card['kind']) !== (CashDirection::INFLOW === $transaction->getDirection())) {
+            return false;
+        }
+
+        $value = trim((string) $condition->getValue());
+
+        return match ($condition->getField()) {
+            CashTransactionAutoRuleConditionField::MERCHANT_NAME => CashAutoRuleText::matches($card['merchant'], $condition->getOperator(), $condition->getValue(), $ignoreExclusions),
+            CashTransactionAutoRuleConditionField::MERCHANT_COUNTERPARTY => null !== $condition->getCounterparty()
+                && $condition->getCounterparty()->getId() === $this->resolveMerchantCounterparty($transaction, $merchantCandidates),
+            CashTransactionAutoRuleConditionField::MERCHANT_MCC => $card['mcc'] === $value,
+            CashTransactionAutoRuleConditionField::MERCHANT_TERMINAL => $card['terminalId'] === $value,
+            CashTransactionAutoRuleConditionField::CARD_OPERATION => $card['kind'] === $value,
+            default => false,
+        };
+    }
+
+    /**
+     * @return array{merchant: ?string, mcc: ?string, terminal_id: ?string, kind: string, recognition: string, counterparty_id: ?string, counterparty_label: ?string, candidates: int}|null
+     */
+    public function merchantEvidence(CashTransaction $transaction): ?array
+    {
+        $card = $transaction->getCardPayment();
+        if (null === $card) {
+            return null;
+        }
+
+        $counterparty = $transaction->getCounterparty();
+        $candidates = null === $counterparty ? $this->merchantCandidates($transaction, $card['merchant']) : [];
+        $id = $this->resolveMerchantCounterparty($transaction, $candidates);
+        $label = $counterparty?->getDisplayName();
+        if (null === $label || '' === $label) {
+            $label = $counterparty?->getName();
+        }
+
+        return [
+            'merchant' => $card['merchant'],
+            'mcc' => $card['mcc'],
+            'terminal_id' => $card['terminalId'],
+            'kind' => $card['kind'],
+            'recognition' => match (true) {
+                null !== $id && null !== $counterparty => 'explicit',
+                null !== $id => 'linked',
+                count($candidates) > 1 => 'ambiguous',
+                default => 'unresolved',
+            },
+            'counterparty_id' => $id,
+            'counterparty_label' => null === $id ? null : ($label ?? $candidates[$id]),
+            'candidates' => count($candidates),
+        ];
+    }
+
+    /** @return array<string, string> */
+    private function merchantCandidates(CashTransaction $transaction, ?string $merchant): array
+    {
+        return null === $merchant
+            ? []
+            : $this->merchantAliases?->candidates((string) $transaction->getCompany()->getId(), $merchant) ?? [];
+    }
+
+    /** @param array<string, string>|null $candidates */
+    private function resolveMerchantCounterparty(CashTransaction $transaction, ?array $candidates): ?string
+    {
+        $card = $transaction->getCardPayment();
+        if (null === $card) {
+            return null;
+        }
+        $counterparty = $transaction->getCounterparty();
+        if (null !== $counterparty) {
+            return $this->belongsToSameCompany($transaction->getCompany(), $counterparty->getCompany()) ? $counterparty->getId() : null;
+        }
+        $candidates ??= $this->merchantCandidates($transaction, $card['merchant']);
+
+        return 1 === count($candidates) ? array_key_first($candidates) : null;
     }
 
     private function purposeMatches(

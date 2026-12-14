@@ -212,7 +212,8 @@ class CashTransactionAutoRuleCondition
         $to = CashTransactionAutoRuleConditionOperator::BETWEEN === $this->operator ? trim((string) $this->valueTo) : '';
         $operand = match ($this->field) {
             CashTransactionAutoRuleConditionField::MONEY_ACCOUNT => $this->moneyAccount?->getId(),
-            CashTransactionAutoRuleConditionField::COUNTERPARTY => $this->counterparty?->getId(),
+            CashTransactionAutoRuleConditionField::COUNTERPARTY,
+            CashTransactionAutoRuleConditionField::MERCHANT_COUNTERPARTY => $this->counterparty?->getId(),
             CashTransactionAutoRuleConditionField::DESCRIPTION,
             CashTransactionAutoRuleConditionField::COUNTERPARTY_NAME => StringNormalizer::normalize($value),
             CashTransactionAutoRuleConditionField::DOCUMENT_TYPE => mb_strtolower($value, 'UTF-8'),
@@ -224,6 +225,11 @@ class CashTransactionAutoRuleCondition
         }
 
         return null === $operand || '' === $operand ? null : json_encode([$this->field, $operator, $operand, $to], \JSON_THROW_ON_ERROR);
+    }
+
+    public function isCardSignal(): bool
+    {
+        return isset($this->field) && $this->field->isCardSignal();
     }
 
     private function usesNormalizedComparison(): bool
@@ -276,7 +282,7 @@ class CashTransactionAutoRuleCondition
             return;
         }
 
-        if (CashTransactionAutoRuleConditionField::COUNTERPARTY === $this->field) {
+        if (in_array($this->field, [CashTransactionAutoRuleConditionField::COUNTERPARTY, CashTransactionAutoRuleConditionField::MERCHANT_COUNTERPARTY], true)) {
             if (null === $this->counterparty) {
                 $context->buildViolation('Выберите контрагента.')
                     ->atPath('counterparty')
@@ -353,6 +359,18 @@ class CashTransactionAutoRuleCondition
         if (CashTransactionAutoRuleConditionField::DOCUMENT_TYPE === $this->field
             && mb_strlen($value) > 64) {
             $context->buildViolation('Тип документа не может быть длиннее 64 символов.')
+                ->atPath('value')
+                ->addViolation();
+        }
+
+        $cardValuePattern = match ($this->field) {
+            CashTransactionAutoRuleConditionField::MERCHANT_MCC => '/^[0-9]{4}$/D',
+            CashTransactionAutoRuleConditionField::MERCHANT_TERMINAL => '/^[0-9]{1,32}$/D',
+            CashTransactionAutoRuleConditionField::CARD_OPERATION => '/^(PURCHASE|REFUND)$/D',
+            default => null,
+        };
+        if (null !== $cardValuePattern && 1 !== preg_match($cardValuePattern, $value)) {
+            $context->buildViolation('Укажите четырёхзначный MCC, номер терминала или вид PURCHASE либо REFUND для выбранного поля.')
                 ->atPath('value')
                 ->addViolation();
         }

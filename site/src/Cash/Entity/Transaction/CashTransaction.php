@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Cash\Entity\Transaction;
 
+use App\Cash\Domain\Policy\CardPurchasePayeePolicy;
+use App\Cash\Domain\Policy\CashAutoRuleText;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
@@ -19,6 +21,10 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Webmozart\Assert\Assert;
 
+/**
+ * @phpstan-import-type CardEvidence from CardPurchasePayeePolicy
+ * @phpstan-type CardSnapshot array{merchant: ?string, mcc: ?string, terminalId: ?string, kind: 'PURCHASE'|'REFUND', merchantKey: ?string}
+ */
 #[ORM\Entity(repositoryClass: CashTransactionRepository::class)]
 #[ORM\Table(name: 'cash_transaction')]
 #[ORM\Index(name: 'idx_company_account_occurred', columns: ['company_id', 'money_account_id', 'occurred_at'])]
@@ -110,6 +116,10 @@ class CashTransaction
 
     #[ORM\Column(type: 'json')]
     private array $rawData = [];
+
+    /** @var CardSnapshot|null */
+    #[ORM\Column(type: Types::JSONB, nullable: true)]
+    private ?array $cardPayment = null;
 
     #[ORM\Column(type: 'decimal', precision: 18, scale: 2)]
     private string $allocatedAmount = '0';
@@ -594,6 +604,30 @@ class CashTransaction
     public function setIsTransfer(bool $isTransfer): self
     {
         $this->isTransfer = $isTransfer;
+
+        return $this;
+    }
+
+    /** @return CardSnapshot|null */
+    public function getCardPayment(): ?array
+    {
+        return $this->cardPayment;
+    }
+
+    /** @param CardEvidence|null $evidence */
+    public function setCardPayment(?array $evidence): self
+    {
+        $key = CashAutoRuleText::normalize($evidence['merchant'] ?? null);
+        $new = null === $evidence ? null : ['merchantKey' => '' === $key ? null : $key] + $evidence;
+        $current = $this->cardPayment;
+        // PostgreSQL хранит порядок ключей JSONB независимо от порядка их записи.
+        if (null !== $current && null !== $new) {
+            ksort($current);
+            ksort($new);
+        }
+        if ($current !== $new) {
+            $this->cardPayment = $new;
+        }
 
         return $this;
     }

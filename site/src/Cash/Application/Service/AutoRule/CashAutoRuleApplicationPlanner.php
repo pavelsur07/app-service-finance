@@ -99,6 +99,7 @@ final readonly class CashAutoRuleApplicationPlanner
             responsibilityCenterId: $pairPlan['responsibilityCenterId'],
             pairIssue: $pairPlan['issue'],
             categoryIssue: $categoryIssue,
+            merchantCounterpartyId: $match->merchantCounterpartyId,
         );
     }
 

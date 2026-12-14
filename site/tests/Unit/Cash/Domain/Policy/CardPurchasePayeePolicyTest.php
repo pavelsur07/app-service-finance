@@ -5,12 +5,54 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Cash\Domain\Policy;
 
 use App\Cash\Domain\Policy\CardPurchasePayeePolicy;
+use App\Cash\Enum\Transaction\CashDirection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class CardPurchasePayeePolicyTest extends TestCase
 {
     private const ALFA = 'Расчеты через ТУ 3311797433117974\RU\Innopolis\TIMEWEB CLOUD по чеку 22.11.26,28N84S по карте 220015++++++5947. MCC7372';
+
+    /** @param array{merchant: ?string, mcc: ?string, terminalId: ?string, kind: string}|null $expected */
+    #[DataProvider('cardEvidence')]
+    public function testExtractsOnlySupportedEvidence(?string $purpose, CashDirection $direction, ?array $expected): void
+    {
+        self::assertSame($expected, (new CardPurchasePayeePolicy())->extract($purpose, $direction));
+    }
+
+    /** @return iterable<string, array{?string, CashDirection, ?array{merchant: ?string, mcc: ?string, terminalId: ?string, kind: string}}> */
+    public static function cardEvidence(): iterable
+    {
+        yield 'alfa purchase with terminal and MCC' => [self::ALFA, CashDirection::OUTFLOW, [
+            'merchant' => 'TIMEWEB CLOUD', 'mcc' => '7372', 'terminalId' => '3311797433117974', 'kind' => 'PURCHASE',
+        ]];
+        yield 'alfa purchase with missing MCC and terminal' => ['Расчёты через ТУ RU\MOSKVA\REG RU по чеку 25.11.26 по карте 220015++++++5947', CashDirection::OUTFLOW, [
+            'merchant' => 'REG RU', 'mcc' => null, 'terminalId' => null, 'kind' => 'PURCHASE',
+        ]];
+        yield 'alfa inflow does not prove a refund' => [self::ALFA, CashDirection::INFLOW, null];
+        yield 'tbank refund with a full descriptor' => [
+            'Возврат операции оплаты по карте номер 2200...5448 DNS 8142 Krasnodar RUS. Договор 5012345678',
+            CashDirection::INFLOW,
+            ['merchant' => 'DNS 8142 Krasnodar', 'mcc' => null, 'terminalId' => null, 'kind' => 'REFUND'],
+        ];
+        yield 'tbank without a descriptor delimiter' => [
+            'Отражение операции оплаты по карте номер 2200...5448 DNS',
+            CashDirection::OUTFLOW,
+            ['merchant' => null, 'mcc' => null, 'terminalId' => null, 'kind' => 'PURCHASE'],
+        ];
+        yield 'sber without a reliable merchant boundary' => [
+            'Покупка PURCHASE_CB в ТУ Сбербанка LS AVTODOR MOSCOW RUS по карте MIR 220220B521C40875 за 2026-11-26.',
+            CashDirection::OUTFLOW,
+            ['merchant' => null, 'mcc' => null, 'terminalId' => null, 'kind' => 'PURCHASE'],
+        ];
+        yield 'tochka quoted merchant' => [
+            'Покупка товара(Терминал:"STAMBUL SHAURMA",UL.MEChNIKOVA, D.150,ROSTOV-NA-DON,RU,дата операции:16/11/2026 15:20',
+            CashDirection::OUTFLOW,
+            ['merchant' => 'STAMBUL SHAURMA', 'mcc' => null, 'terminalId' => null, 'kind' => 'PURCHASE'],
+        ];
+        yield 'fee mentioning card payment' => ['Комиссия за проведение операции оплаты по карте номер 2200...5448', CashDirection::OUTFLOW, null];
+        yield 'missing purpose' => [null, CashDirection::OUTFLOW, null];
+    }
 
     #[DataProvider('cardPurchases')]
     public function testBankNamedAsPayeeOfCardPurchaseIsStandIn(string $purpose, string $payeeName): void

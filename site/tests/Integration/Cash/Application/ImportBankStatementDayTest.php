@@ -69,6 +69,28 @@ final class ImportBankStatementDayTest extends IntegrationTestCase
         self::assertNotNull($rows[0]['responsibility_center_id']);
     }
 
+    public function testAlfaImportKeepsCardEvidenceWithoutCreatingCounterparty(): void
+    {
+        $day = $this->day([new BankStatementLineInput(
+            'card-1',
+            false,
+            '1990.00',
+            'RUB',
+            new \DateTimeImmutable('today 09:00'),
+            'Расчеты через ТУ RU\MOSKVA\HOSTKEY по чеку 25.11.26 по карте 220015++++++5947. MCC7372',
+        )]);
+
+        $this->importDay($this->accountId(), self::SOURCE, $day);
+        self::assertSame(1, $this->importDay($this->accountId(), self::SOURCE, $day)->skippedDuplicates);
+        $row = $this->em->getConnection()->fetchAssociative(
+            'SELECT card_payment, counterparty_id FROM cash_transaction WHERE company_id = :companyId AND external_id = :externalId',
+            ['companyId' => $this->companyId(), 'externalId' => 'card-1'],
+        );
+        self::assertIsArray($row);
+        self::assertSame('HOSTKEY', json_decode((string) $row['card_payment'], true, flags: \JSON_THROW_ON_ERROR)['merchant']);
+        self::assertNull($row['counterparty_id']);
+    }
+
     public function testDuplicateWithinDayIsStoredOnce(): void
     {
         $result = $this->importDay($this->accountId(), self::SOURCE, $this->day([

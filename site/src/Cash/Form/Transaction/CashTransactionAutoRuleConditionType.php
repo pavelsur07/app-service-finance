@@ -23,6 +23,10 @@ class CashTransactionAutoRuleConditionType extends AbstractType
         $builder
             ->add('field', EnumType::class, [
                 'class' => CashTransactionAutoRuleConditionField::class,
+                'choices' => array_values(array_filter(
+                    CashTransactionAutoRuleConditionField::cases(),
+                    static fn (CashTransactionAutoRuleConditionField $field): bool => !$field->isCardSignal(),
+                )),
                 'label' => 'Поле операции',
                 'row_attr' => ['class' => 'condition-field-row'],
                 'choice_label' => static function (CashTransactionAutoRuleConditionField $choice) {
@@ -38,6 +42,7 @@ class CashTransactionAutoRuleConditionType extends AbstractType
                         CashTransactionAutoRuleConditionField::IS_TRANSFER => 'Внутренний перевод',
                         CashTransactionAutoRuleConditionField::DOCUMENT_TYPE => 'Тип документа (точное совпадение)',
                         CashTransactionAutoRuleConditionField::MONEY_ACCOUNT => 'Денежный счёт (точное совпадение)',
+                        default => $choice->label(),
                     };
                 },
             ])
