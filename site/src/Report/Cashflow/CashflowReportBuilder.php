@@ -7,6 +7,7 @@ namespace App\Report\Cashflow;
 use App\Cash\Application\DTO\CashflowCategoryNode;
 use App\Cash\Application\DTO\CashflowReportRow;
 use App\Cash\Application\DTO\CashflowReportRowFilter;
+use App\Cash\Application\DTO\MoneyAccountOpeningBalance;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Enum\FiatCurrency;
 use App\Cash\Enum\Transaction\CashDirection;
@@ -15,12 +16,15 @@ use App\Cash\Facade\CashFacade;
 use App\Company\Entity\Company;
 use App\Company\Entity\ProjectDirection;
 use App\Company\Repository\ProjectDirectionRepository;
+use App\Report\Exception\FxRateMissingException;
 use App\Shared\Service\ReportPeriodCalendar;
 
 final class CashflowReportBuilder
 {
     private const NO_PROJECT_KEY = '__no_project__';
     private const NO_RESPONSIBILITY_CENTER_KEY = '__no_responsibility_center__';
+    /** Знаков после запятой в остатках по валютам до пересчёта в рубли. */
+    private const NATIVE_SCALE = 8;
 
     public function __construct(
         private CashFacade $cashFacade,
@@ -28,7 +32,13 @@ final class CashflowReportBuilder
     ) {
     }
 
-    /** Возвращает payload в том же формате, что и раньше */
+    /**
+     * Возвращает payload в том же формате, что и раньше. К нему добавлены:
+     * `rubSwitch` — у компании есть иностранная валюта, отчёт можно смотреть в рублях;
+     * `rub` — отчёт пересчитан в рубли (`visibleCurrencies`, `openings`, `closings` и итоги статей
+     * тогда только в `RUB`): курсовая разница по периодам, остатки счетов на конец и контроль;
+     * `rubUnavailable` — пересчёт запрошен, но курса нет: валюта и дата, вид остался «по валютам».
+     */
     public function build(CashflowReportParams $params): array
     {
         $company = $params->company;
@@ -88,6 +98,28 @@ final class CashflowReportBuilder
             ));
         } else {
             $companyRows = $rows;
+        }
+
+        $accountOpenings = $this->cashFacade->getReportOpeningBalances(
+            $companyId,
+            $from,
+            $params->isDashboardReconciliation() ? $params->dashboardCurrency?->value : null,
+        );
+
+        // Сверка с дашбордом идёт в одной валюте — пересчитывать нечего.
+        $foreignCurrencies = $params->isDashboardReconciliation() ? [] : $this->foreignCurrencies($accountOpenings, $companyRows);
+        $rub = null;
+        $rubUnavailable = null;
+        if ($params->inRub && [] !== $foreignCurrencies) {
+            try {
+                $rub = $this->inRubles($companyId, $from, $to, $periods, $foreignCurrencies, $filtersActive ? $rows : null, $companyRows, $accountOpenings, $categoryMap);
+                // Статьи и матрица Проект×ЦФО считаются ниже из пересчитанных строк; остатки по
+                // валютам — по-прежнему из исходных `$companyRows`, в рублях их заменяет `$rub`.
+                $rows = $rub['rows'];
+            } catch (FxRateMissingException $e) {
+                // Курса нет — отчёт остаётся по валютам: подставлять курс нельзя.
+                $rubUnavailable = ['currency' => $e->currency, 'date' => $e->date];
+            }
         }
 
         foreach ($rows as $row) {
@@ -155,11 +187,6 @@ final class CashflowReportBuilder
 
         $categoryTree = $this->buildCategoryTree($categories);
 
-        $accountOpenings = $this->cashFacade->getReportOpeningBalances(
-            $companyId,
-            $from,
-            $params->isDashboardReconciliation() ? $params->dashboardCurrency?->value : null,
-        );
         $openingByCurrency = [];
         foreach ($accountOpenings as $accountOpening) {
             $opening = (float) $accountOpening->openingBalance;
@@ -181,6 +208,13 @@ final class CashflowReportBuilder
                 $current += $net;
                 $closings[$currency][$i] = $current;
             }
+        }
+
+        $visibleCurrencies = $this->visibleCurrencies($currencies, $openingByCurrency, $movedCurrencies);
+        if (null !== $rub) {
+            $openings = [FiatCurrency::RUB->value => $rub['openings']];
+            $closings = [FiatCurrency::RUB->value => $rub['closings']];
+            $visibleCurrencies = [FiatCurrency::RUB->value];
         }
 
         $tree = $this->buildCategoryTotalsTree($categories, $categoryMap);
@@ -213,7 +247,14 @@ final class CashflowReportBuilder
             'categoryTotals' => $categoryMap,
             'openings' => $openings,
             'closings' => $closings,
-            'visibleCurrencies' => $this->visibleCurrencies($currencies, $openingByCurrency, $movedCurrencies),
+            'visibleCurrencies' => $visibleCurrencies,
+            'rubSwitch' => [] !== $foreignCurrencies,
+            'rub' => null === $rub ? null : [
+                'fxDifference' => $rub['fxDifference'],
+                'accounts' => $rub['accounts'],
+                'control' => $rub['control'],
+            ],
+            'rubUnavailable' => $rubUnavailable,
             'tree' => $tree,
             'categoryTree' => $categoryTree,
             'projectCenterMatrix' => $this->buildProjectCenterMatrix($rows, $periods),
@@ -246,6 +287,172 @@ final class CashflowReportBuilder
         usort($visible, static fn (string $a, string $b): int => [FiatCurrency::RUB->value !== $a, $a] <=> [FiatCurrency::RUB->value !== $b, $b]);
 
         return $visible;
+    }
+
+    /**
+     * Иностранные валюты отчёта: счёт с ненулевым входящим остатком или операция периода.
+     *
+     * @param list<MoneyAccountOpeningBalance> $accountOpenings
+     * @param list<array<string, mixed>> $companyRows
+     *
+     * @return list<string>
+     */
+    private function foreignCurrencies(array $accountOpenings, array $companyRows): array
+    {
+        $currencies = [];
+        foreach ($accountOpenings as $accountOpening) {
+            if (0 !== bccomp($accountOpening->openingBalance, '0', self::NATIVE_SCALE)) {
+                $currencies[$accountOpening->currency] = true;
+            }
+        }
+        foreach ($companyRows as $row) {
+            $currencies[(string) $row['currency']] = true;
+        }
+        unset($currencies[FiatCurrency::RUB->value]);
+        $currencies = array_keys($currencies);
+        sort($currencies);
+
+        return $currencies;
+    }
+
+    /**
+     * Отчёт в рублях по курсу ЦБ РФ; правила пересчёта — `CashflowRubValuation`.
+     *
+     * Сальдо периода — остатки по валютам (входящие остатки счетов плюс те же операции, что и в
+     * виде «по валютам»), оценённые по курсу: на начало — на день перед периодом, на конец — на
+     * его последний день. Поэтому сальдо на конец периода равно сальдо на начало следующего, а
+     * курсовая разница = конец − начало − потоки периода в рублях. Сальдо и разница считаются
+     * по компании: фильтры Проекты/ЦФО сужают только статьи (`$filteredRows`).
+     *
+     * @param list<array{label: string, start: \DateTimeImmutable, end: \DateTimeImmutable}> $periods
+     * @param non-empty-list<string> $foreignCurrencies
+     * @param list<array<string, mixed>>|null $filteredRows строки под фильтрами; null — фильтров нет
+     * @param list<array<string, mixed>> $companyRows
+     * @param list<MoneyAccountOpeningBalance> $accountOpenings
+     * @param array<string, array{entity: CashflowCategoryNode, totals: array<string, array<int, float>>}> $categoryMap
+     *
+     * @return array{
+     *     rows: list<array<string, mixed>>,
+     *     openings: list<float>,
+     *     closings: list<float>,
+     *     fxDifference: list<float>,
+     *     accounts: list<array{name: string, currency: string, balance: string, rate: string, rateDate: ?string, rub: string}>,
+     *     control: array{transfersNet: string, closing: string, accountsTotal: string, discrepancy: string}
+     * }
+     *
+     * @throws FxRateMissingException
+     */
+    private function inRubles(
+        string $companyId,
+        \DateTimeImmutable $from,
+        \DateTimeImmutable $to,
+        array $periods,
+        array $foreignCurrencies,
+        ?array $filteredRows,
+        array $companyRows,
+        array $accountOpenings,
+        array $categoryMap,
+    ): array {
+        $valuation = new CashflowRubValuation(
+            // Со дня перед началом: по его курсу оценивается входящий остаток.
+            $this->cashFacade->getFxRateTable($foreignCurrencies, $from->modify('-1 day'), $to),
+            $this->cashFacade->listRubValuedTransferLegs($companyId, $from, $to),
+        );
+        $inRubles = static fn (array $row): array => [
+            ...$row,
+            'amount' => null === $row['amount'] ? null : $valuation->flow((string) $row['transaction_id'], (string) $row['amount'], (string) $row['currency'], $row['occurredAt']),
+            'currency' => FiatCurrency::RUB->value,
+        ];
+        $rubCompanyRows = array_map($inRubles, $companyRows);
+
+        $flows = array_fill(0, \count($periods), '0.00');
+        $transfersNet = '0.00';
+        $nativeNet = [];
+        foreach ($companyRows as $index => $row) {
+            // Тот же охват, что у остатков вида «по валютам»: операция со статьёй компании.
+            $categoryId = $row['category'];
+            $period = $this->findPeriodIndex($periods, $row['occurredAt']);
+            if (!$categoryId || !isset($categoryMap[$categoryId]) || null === $period) {
+                continue;
+            }
+
+            $currency = (string) $row['currency'];
+            $nativeNet[$currency][$period] = bcadd($nativeNet[$currency][$period] ?? '0', $this->signedDecimal($row), self::NATIVE_SCALE);
+            $rubAmount = $this->signedDecimal($rubCompanyRows[$index]);
+            $flows[$period] = bcadd($flows[$period], $rubAmount, 2);
+            if (CashflowFlowKind::TECHNICAL === $categoryMap[$categoryId]['entity']->flowKind) {
+                $transfersNet = bcadd($transfersNet, $rubAmount, 2);
+            }
+        }
+
+        $balances = [];
+        foreach ($accountOpenings as $accountOpening) {
+            $balances[$accountOpening->currency] = bcadd($balances[$accountOpening->currency] ?? '0', $accountOpening->openingBalance, self::NATIVE_SCALE);
+        }
+        $openings = [];
+        $closings = [];
+        $fxDifference = [];
+        $closing = '0.00';
+        foreach ($periods as $index => $period) {
+            // Первый период открывается с начала отчёта, а не календарного периода.
+            $opening = $this->rubTotal($valuation, $balances, (0 === $index ? $from : $period['start'])->modify('-1 day'));
+            foreach ($nativeNet as $currency => $netByPeriod) {
+                $balances[$currency] = bcadd($balances[$currency] ?? '0', $netByPeriod[$index] ?? '0', self::NATIVE_SCALE);
+            }
+            $closing = $this->rubTotal($valuation, $balances, $period['end']);
+            $openings[] = (float) $opening;
+            $closings[] = (float) $closing;
+            $fxDifference[] = (float) bcsub(bcsub($closing, $opening, 2), $flows[$index], 2);
+        }
+
+        $accounts = [];
+        $accountBalances = [];
+        foreach ($this->cashFacade->getReportOpeningBalances($companyId, $to->modify('+1 day')) as $account) {
+            if (0 === bccomp($account->openingBalance, '0', self::NATIVE_SCALE)) {
+                continue;
+            }
+            $accountBalances[$account->currency] = bcadd($accountBalances[$account->currency] ?? '0', $account->openingBalance, self::NATIVE_SCALE);
+            $accounts[] = [
+                'name' => $account->accountName,
+                'currency' => $account->currency,
+                'balance' => $account->openingBalance,
+                'rate' => $valuation->rate($account->currency, $to),
+                'rateDate' => $valuation->rateDate($account->currency, $to),
+                'rub' => $valuation->onDate($account->openingBalance, $account->currency, $to),
+            ];
+        }
+        // Итог — по валютам, как сальдо: сумма округлённых эквивалентов счетов разошлась бы с ним на копейки.
+        $accountsTotal = $this->rubTotal($valuation, $accountBalances, $to);
+        usort($accounts, static fn (array $a, array $b): int => [FiatCurrency::RUB->value !== $a['currency'], $a['currency'], $a['name']] <=> [FiatCurrency::RUB->value !== $b['currency'], $b['currency'], $b['name']]);
+
+        return [
+            'rows' => null === $filteredRows ? $rubCompanyRows : array_map($inRubles, $filteredRows),
+            'openings' => $openings,
+            'closings' => $closings,
+            'fxDifference' => $fxDifference,
+            'accounts' => $accounts,
+            'control' => [
+                // Переводы и конвертации в сумме дают ноль; остаток — пары без перевода.
+                'transfersNet' => $transfersNet,
+                'closing' => $closing,
+                // Расчётное сальдо расходится с остатками счетов, когда есть операции без статьи.
+                'accountsTotal' => $accountsTotal,
+                'discrepancy' => bcsub($closing, $accountsTotal, 2),
+            ],
+        ];
+    }
+
+    /**
+     * @param array<string, string> $balances остаток по валюте
+     */
+    private function rubTotal(CashflowRubValuation $valuation, array $balances, \DateTimeImmutable $date): string
+    {
+        $total = '0.00';
+        foreach ($balances as $currency => $balance) {
+            $total = bcadd($total, $valuation->onDate($balance, $currency, $date), 2);
+        }
+
+        return $total;
     }
 
     /**
@@ -313,6 +520,7 @@ final class CashflowReportBuilder
             'amount' => $row->amount,
             'currency' => $row->currency,
             'occurredAt' => $row->occurredAt,
+            'transaction_id' => $row->transactionId,
         ], $this->cashFacade->listCashflowReportRows($companyId, $from, $to, $filter));
     }
 
@@ -455,6 +663,18 @@ final class CashflowReportBuilder
         return $direction === CashDirection::OUTFLOW->value
             ? -abs((float) $row['amount'])
             : abs((float) $row['amount']);
+    }
+
+    /**
+     * Сумма строки со знаком направления — decimal string для точных итогов в рублях.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function signedDecimal(array $row): string
+    {
+        $amount = ltrim((string) $row['amount'], '-');
+
+        return CashDirection::OUTFLOW === $row['direction'] ? '-'.$amount : $amount;
     }
 
     /**

@@ -4,17 +4,24 @@
   Шапка с валютой — когда таблиц несколько или единственная таблица не в рублях (суммы в ячейках
   валюту не показывают); у рублёвого отчёта в одной валюте шапка карточки убрана намеренно (#2349).
   Пояснение о нескольких валютах — только когда таблиц больше одной.
+  Вид «в рублях» (rub не null): таблица одна, в рублях; перед сальдо на конец — строка «Курсовая
+  разница», ссылки ячеек ведут в операции всех валют.
   Параметры: visibleCurrencies, openings, closings, periods, periodCount, categories, categoryTotals,
-  drilldown (база ссылки в «Транзакции ДДС», null — без ссылок), date_from.
+  drilldown (база ссылки в «Транзакции ДДС», null — без ссылок), date_from, rub (null — вид «по валютам»).
 #}
 {% import 'report/cashflow/_macros.html.twig' as macros %}
 {% set technical = constant('App\\Cash\\Enum\\Transaction\\CashflowFlowKind::TECHNICAL') %}
-{% set drill = {base: drilldown, periods: periods, from: date_from} %}
+{% set drill = {base: drilldown, periods: periods, from: date_from, allCurrencies: rub is not null} %}
 {% set multiCurrency = visibleCurrencies|length > 1 %}
 {% set showCaption = multiCurrency or visibleCurrencies|first != constant('App\\Cash\\Enum\\FiatCurrency::RUB').value %}
 {% if multiCurrency %}
     <div class="alert alert-info" data-cashflow-currencies-note>
         Учёт ведётся в нескольких валютах: отчёт построен по каждой отдельно, суммы в разных валютах не складываются. Конвертация видна в разделе «Переводы и конвертации» — выбытием в одной валюте и поступлением в другой.
+    </div>
+{% endif %}
+{% if rub is not null %}
+    <div class="alert alert-info" data-cashflow-rub-note>
+        Отчёт в рублях по курсу ЦБ РФ: операции в валюте пересчитаны по курсу на дату операции, остатки — по курсу на дату остатка. Переводы между своими счетами в разных валютах учтены по курсу сделки, разница с курсом ЦБ — в строке «Курсовая разница».
     </div>
 {% endif %}
 {% for currency in visibleCurrencies %}
@@ -57,6 +64,14 @@
                         {% endif %}
                         {{ macros.render_category(cat, categoryTotals, currency, periodCount, '', drill) }}
                     {% endfor %}
+                    {% if rub is not null %}
+                        <tr data-cf-fx-difference>
+                            <td>Курсовая разница</td>
+                            {% for i in 0..periodCount - 1 %}
+                                <td class="text-end">{{ macros.format_amount(rub.fxDifference[i])|raw }}</td>
+                            {% endfor %}
+                        </tr>
+                    {% endif %}
                     <tr class="fw-bold">
                         <td>Сальдо на конец</td>
                         {% for i in 0..periodCount - 1 %}

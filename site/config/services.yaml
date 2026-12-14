@@ -9,6 +9,8 @@ parameters:
     # Конкретные нижние границы назначаются после проверки релизов на реальных базах.
     onec.minimum_config_version: ''
     onec.minimum_processor_version: ''
+    # Официальные курсы ЦБ РФ за период (App\Cash\Infrastructure\Cbr\CbrRateClient).
+    env(CBR_RATES_URL): 'https://www.cbr.ru/scripts/XML_dynamic.asp'
     env(SPA_ACCOUNT_HOST): 'account.vashfindir.ru'
     env(SPA_ADMIN_HOST): 'admin.vashfindir.ru'
     env(SPA_LEGACY_APP_ORIGIN): 'https://app.vashfindir.ru'
@@ -620,6 +622,16 @@ services:
     App\Marketplace\Ozon\Infrastructure\Api\OzonRealizationFetcher:
         arguments:
             $reportFileClient: '@marketplace.ozon.report_file_client'
+
+    # Курсы ЦБ РФ: отдельный клиент, чтобы тесты подменяли его и не ходили в сеть (services_test.yaml).
+    cash.cbr.http_client:
+        class: Symfony\Contracts\HttpClient\HttpClientInterface
+        factory: ['Symfony\Component\HttpClient\HttpClient', 'create']
+
+    App\Cash\Infrastructure\Cbr\CbrRateClient:
+        arguments:
+            $httpClient: '@cash.cbr.http_client'
+            $url: '%env(CBR_RATES_URL)%'
 
     # ЮKassa: отдельный клиент без профайлера — Basic-ключ магазина не попадает в профиль запроса.
     billing.yookassa.http_client:

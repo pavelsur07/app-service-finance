@@ -19,11 +19,13 @@ use App\Cash\Application\DTO\CreateCashTransactionCommand;
 use App\Cash\Application\DTO\CreateCashTransactionResult;
 use App\Cash\Application\DTO\CreateCashTransferCommand;
 use App\Cash\Application\DTO\CreateCashTransferResult;
+use App\Cash\Application\DTO\FxRateTable;
 use App\Cash\Application\DTO\MoneyAccountDailyBalanceRow;
 use App\Cash\Application\DTO\MoneyAccountOpeningBalance;
 use App\Cash\Application\DTO\MoneyAccountSummary;
 use App\Cash\Application\DTO\PaymentIntake\CreateMcpCashDraft;
 use App\Cash\Application\DTO\PaymentIntake\McpCashDraftResult;
+use App\Cash\Application\DTO\RubValuedTransferLeg;
 use App\Cash\Application\DTO\StatementImportAccount;
 use App\Cash\Application\DTO\StatementImportSummary;
 use App\Cash\Application\DTO\StatementLinkCandidate;
@@ -49,6 +51,7 @@ use App\Cash\Infrastructure\Query\CashCategorizationQuery;
 use App\Cash\Infrastructure\Query\CashDashboardQuery;
 use App\Cash\Infrastructure\Query\CashReportQuery;
 use App\Cash\Infrastructure\Query\ExternalCashReadQuery;
+use App\Cash\Infrastructure\Query\FxRateStore;
 use App\Cash\Repository\Accounts\MoneyAccountRepository;
 use App\Cash\Repository\Accounts\MoneyFundMovementRepository;
 use App\Cash\Repository\Import\ImportLogRepository;
@@ -85,6 +88,7 @@ final readonly class CashFacade
         private CashCategorizationQuery $categorizationQuery,
         private ExternalCashReadQuery $externalRead,
         private \App\Cash\Application\PaymentIntake\PaymentIntakeAction $paymentIntake,
+        private FxRateStore $fxRateStore,
     ) {
     }
 
@@ -719,6 +723,30 @@ final readonly class CashFacade
             : $this->moneyAccountRepository->findBy(['company' => $company]);
 
         return $this->reportQuery->listOpeningBalancesAtDate([$companyId], $date, array_values($accounts));
+    }
+
+    /**
+     * Иностранные ноги кросс-валютных переводов периода с рублёвой суммой парной ноги —
+     * фактический курс сделки для пересчёта отчёта ДДС в рубли.
+     *
+     * @return list<RubValuedTransferLeg>
+     */
+    public function listRubValuedTransferLegs(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): array
+    {
+        $this->requireCompany($companyId);
+
+        return $this->reportQuery->listRubValuedTransferLegs($companyId, $from, $to);
+    }
+
+    /**
+     * Курсы ЦБ РФ (рублей за единицу валюты), действующие в периоде, — для пересчёта отчётов в рубли.
+     * Справочник общий для всех компаний, поэтому компания не передаётся.
+     *
+     * @param list<string> $currencies
+     */
+    public function getFxRateTable(array $currencies, \DateTimeImmutable $from, \DateTimeImmutable $to): FxRateTable
+    {
+        return $this->fxRateStore->ratesInForce($currencies, $from, $to);
     }
 
     /**

@@ -21,6 +21,7 @@ final readonly class CashflowReportRow
         public ?string $amount,
         public string $currency,
         public \DateTimeImmutable $occurredAt,
+        public string $transactionId,
     ) {
     }
 }

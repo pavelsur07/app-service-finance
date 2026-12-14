@@ -17,6 +17,7 @@ final class CashflowReportRequestMapper
 {
     private const DASHBOARD_RECONCILIATION = 'dashboard';
     private const DASHBOARD_ACTIVITIES = ['operating', 'financing', 'investing', 'all'];
+    private const VIEW_CURRENCIES = 'currencies';
 
     public function __construct(
         private readonly FinancialResponsibilityCenterFacade $responsibilityCenters,
@@ -34,6 +35,7 @@ final class CashflowReportRequestMapper
         ?array $projectDirections = null,
         ?array $responsibilityCenters = null,
         bool $allowDashboardReconciliation = false,
+        bool $allowRubView = false,
     ): CashflowReportParams {
         $group = $request->query->get('group', 'month');
         $fromParam = $request->query->get('from');
@@ -124,6 +126,8 @@ final class CashflowReportRequestMapper
             $projectDirectionIds,
             $responsibilityCenterIds,
             $availableProjectDirections,
+            // Вид по умолчанию — в рублях; имя `currency` занято сверкой с дашбордом.
+            inRub: $allowRubView && self::VIEW_CURRENCIES !== $request->query->get('view'),
         );
     }
 

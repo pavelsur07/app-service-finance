@@ -1,0 +1,67 @@
+{#
+  Вид «в рублях»: остатки счетов на конец отчёта в валюте счёта и в рублях, ниже — контроль отчёта.
+  Предупреждения контроля — текстом на странице: расхождение нельзя прятать в подсказку.
+  Курс показан с датой, которой ЦБ его установил: устаревший курс (загрузка стоит) виден на странице.
+  Параметры: rub (accounts, control — `CashflowReportBuilder::build()`), date_to.
+#}
+<div class="card mb-4" data-cashflow-accounts>
+    <div class="card-header">
+        <h3 class="card-title">Остатки по счетам на {{ date_to|date('d.m.Y') }}</h3>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-vcenter card-table">
+            <thead>
+                <tr>
+                    <th>Счёт</th>
+                    <th>Валюта</th>
+                    <th class="text-end">Остаток в валюте счёта</th>
+                    <th class="text-end">Курс ЦБ РФ</th>
+                    <th class="text-end">В рублях</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for account in rub.accounts %}
+                    <tr>
+                        <td>{{ account.name }}</td>
+                        <td>{{ account.currency }}</td>
+                        <td class="text-end">{{ account.balance|vf_amount(2, null, false, account.currency) }}</td>
+                        <td class="text-end">
+                            {{ account.rate|replace({'.': ','}) }}
+                            {% if account.rateDate is not null %}
+                                <div class="text-secondary small">от {{ account.rateDate|date('d.m.Y') }}</div>
+                            {% endif %}
+                        </td>
+                        <td class="text-end">{{ account.rub|vf_amount }}</td>
+                    </tr>
+                {% else %}
+                    <tr>
+                        <td colspan="5" class="text-secondary">На счетах нет остатков</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+            <tfoot>
+                <tr class="fw-bold">
+                    <td colspan="4">Итого</td>
+                    <td class="text-end" data-cashflow-accounts-total>{{ rub.control.accountsTotal|vf_amount }}</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+    <div class="card-body">
+        {% if rub.control.discrepancy != 0 %}
+            <div class="alert alert-warning" data-cashflow-control-discrepancy>
+                Сальдо на конец по отчёту — {{ rub.control.closing|vf_money(2, 'RUB') }}, остатки счетов — {{ rub.control.accountsTotal|vf_money(2, 'RUB') }}: расхождение {{ rub.control.discrepancy|vf_money(2, 'RUB') }}. Обычно это операции без статьи ДДС: в строки отчёта они не входят, а остаток счёта меняют.
+            </div>
+        {% endif %}
+        {% if rub.control.transfersNet != 0 %}
+            <div class="alert alert-warning" data-cashflow-control-transfers>
+                Переводы и конвертации не сошлись в ноль: остаток {{ rub.control.transfersNet|vf_money(2, 'RUB') }}. Так бывает, когда перевод между своими счетами заведён двумя обычными операциями с технической статьёй, а не переводом: в рубли они пересчитаны по курсу ЦБ, а не по курсу сделки.
+            </div>
+        {% endif %}
+        {% if rub.control.discrepancy == 0 and rub.control.transfersNet == 0 %}
+            <div class="text-secondary" data-cashflow-control-ok>
+                Контроль: сальдо на конец совпадает с остатками счетов, переводы и конвертации в сумме дают ноль.
+            </div>
+        {% endif %}
+    </div>
+</div>

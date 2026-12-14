@@ -9,10 +9,13 @@ use App\Cash\Application\DTO\CashflowReportRowFilter;
 use App\Cash\Application\DTO\CashStatementLine;
 use App\Cash\Application\DTO\MoneyAccountDailyBalanceRow;
 use App\Cash\Application\DTO\MoneyAccountOpeningBalance;
+use App\Cash\Application\DTO\RubValuedTransferLeg;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Accounts\MoneyAccountDailyBalance;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
+use App\Cash\Entity\Transfer\CashTransfer;
+use App\Cash\Enum\FiatCurrency;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashflowFlowKind;
 use Doctrine\ORM\EntityManagerInterface;
@@ -196,6 +199,7 @@ final readonly class CashReportQuery
                 'split.amount',
                 't.currency',
                 't.occurredAt',
+                't.id AS transaction_id',
             )
             // LEFT JOIN, а не INNER: транзакция без категории строк не имеет и в отчёт
             // не попадает по проверке категории в отчёте — ровно как раньше по пустой колонке.
@@ -247,7 +251,7 @@ final readonly class CashReportQuery
                 ->setParameter('responsibilityCenterId', $filter->responsibilityCenterId);
         }
 
-        /** @var list<array{category: string|null, project_id: string|null, project_name: string|null, responsibility_center_id: string|null, direction: CashDirection|string, amount: string|null, currency: string, occurredAt: \DateTimeImmutable}> $rows */
+        /** @var list<array{category: string|null, project_id: string|null, project_name: string|null, responsibility_center_id: string|null, direction: CashDirection|string, amount: string|null, currency: string, occurredAt: \DateTimeImmutable, transaction_id: string}> $rows */
         $rows = $qb->getQuery()->getArrayResult();
 
         return array_map(static fn (array $row): CashflowReportRow => new CashflowReportRow(
@@ -259,7 +263,50 @@ final readonly class CashReportQuery
             $row['amount'],
             $row['currency'],
             $row['occurredAt'],
+            $row['transaction_id'],
         ), $rows);
+    }
+
+    /**
+     * Иностранные ноги неудалённых кросс-валютных переводов периода с рублёвой суммой парной
+     * ноги. Перевод между валютами возможен только с рублём (`FiatCurrency::canTransferTo`),
+     * дата у ног одна (инвариант `CashTransfer`), поэтому период проверяется по списанию.
+     *
+     * @return list<RubValuedTransferLeg>
+     */
+    public function listRubValuedTransferLegs(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): array
+    {
+        Assert::uuid($companyId);
+
+        /** @var list<array{source_id: string, source_amount: string, source_currency: string, target_id: string, target_amount: string}> $rows */
+        $rows = $this->em->createQueryBuilder()
+            ->select(
+                'source.id AS source_id',
+                'source.amount AS source_amount',
+                'source.currency AS source_currency',
+                'target.id AS target_id',
+                'target.amount AS target_amount',
+            )
+            ->from(CashTransfer::class, 'transfer')
+            ->innerJoin('transfer.sourceTransaction', 'source')
+            ->innerJoin('transfer.targetTransaction', 'target')
+            ->where('transfer.company = :company')
+            ->andWhere('transfer.deletedAt IS NULL')
+            ->andWhere('source.deletedAt IS NULL')
+            ->andWhere('target.deletedAt IS NULL')
+            ->andWhere('source.occurredAt BETWEEN :from AND :to')
+            ->andWhere('source.currency <> target.currency')
+            ->andWhere('source.currency = :rub OR target.currency = :rub')
+            ->setParameter('company', $companyId)
+            ->setParameter('from', $from->setTime(0, 0))
+            ->setParameter('to', $to->setTime(23, 59, 59))
+            ->setParameter('rub', FiatCurrency::RUB->value)
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_map(static fn (array $row): RubValuedTransferLeg => FiatCurrency::RUB->value === $row['source_currency']
+            ? new RubValuedTransferLeg($row['target_id'], $row['target_amount'], $row['source_amount'])
+            : new RubValuedTransferLeg($row['source_id'], $row['source_amount'], $row['target_amount']), $rows);
     }
 
     /**
@@ -319,7 +366,7 @@ final readonly class CashReportQuery
                 $row->getDate()->format('Y-m-d') === $date->format('Y-m-d') => $row->getOpeningBalance(),
                 default => $row->getClosingBalance(),
             };
-            $result[] = new MoneyAccountOpeningBalance($accountId, $account->getCurrency(), $opening);
+            $result[] = new MoneyAccountOpeningBalance($accountId, $account->getCurrency(), $opening, $account->getName());
         }
 
         return $result;

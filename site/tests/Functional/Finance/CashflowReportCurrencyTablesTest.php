@@ -112,7 +112,8 @@ final class CashflowReportCurrencyTablesTest extends WebTestCaseBase
 
     private function report(): Crawler
     {
-        $crawler = $this->client->request('GET', '/finance/reports/cashflow', ['from' => '2026-01-01', 'to' => '2026-01-31', 'group' => 'month']);
+        // Вид «по валютам» задан явно: по умолчанию отчёт компании с иностранной валютой — в рублях.
+        $crawler = $this->client->request('GET', '/finance/reports/cashflow', ['from' => '2026-01-01', 'to' => '2026-01-31', 'group' => 'month', 'view' => 'currencies']);
         self::assertResponseIsSuccessful();
 
         return $crawler;

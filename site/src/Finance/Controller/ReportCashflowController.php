@@ -70,6 +70,7 @@ class ReportCashflowController extends AbstractController
             $projectDirections,
             $responsibilityCenters,
             allowDashboardReconciliation: true,
+            allowRubView: true,
         );
         $payload = $this->builder->build($params);
         $legacyResponsibilityCenterFilter = null === $params->responsibilityCenterIds
@@ -86,6 +87,8 @@ class ReportCashflowController extends AbstractController
             'selectedResponsibilityCenterIds' => $selectedResponsibilityCenterIds,
             'selectedResponsibilityCenterId' => $params->responsibilityCenterId,
             'legacyResponsibilityCenterFilter' => $legacyResponsibilityCenterFilter,
+            // Выбранный вид: остаётся «в рублях» и тогда, когда отчёт откатился к валютам из-за курса.
+            'rubRequested' => $params->inRub,
         ]);
     }
 }

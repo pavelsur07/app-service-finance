@@ -3,13 +3,18 @@
   Параметры: date_from, date_to, group, dashboard_reconciliation_active, dashboard_reconciliation,
   project_filter_tracked, project_filter_active, selectedProjectDirectionIds, projectDirections,
   responsibility_center_filter_tracked, responsibility_center_filter_active, selectedResponsibilityCenterIds,
-  selectedResponsibilityCenterId, responsibilityCenters, legacy_responsibility_center_filter, filters_active, reset_state.
+  selectedResponsibilityCenterId, responsibilityCenters, legacy_responsibility_center_filter, filters_active, reset_state,
+  rubSwitch (у компании есть иностранная валюта — показать переключатель «В рублях / По валютам»), rubRequested (выбранный вид).
 #}
 <div class="card pl-preview-controls-card mb-3">
     <form id="cashflow-filter-form" data-report-filters class="card-body" method="get">
         <input type="hidden" name="from" value="{{ date_from|date('Y-m-d') }}" data-pl-exact-from>
         <input type="hidden" name="to" value="{{ date_to|date('Y-m-d') }}" data-pl-exact-to>
         <input type="hidden" name="group" value="{{ group }}" data-pl-group>
+        {# Выбор «по валютам» едет и через период без валюты, где переключателя нет. #}
+        {% if rubSwitch or (not rubRequested and not dashboard_reconciliation_active) %}
+            <input type="hidden" name="view" value="{{ rubRequested ? 'rub' : 'currencies' }}" data-pl-view>
+        {% endif %}
         {% if dashboard_reconciliation_active %}
             <input type="hidden" name="reconcile" value="{{ dashboard_reconciliation.mode }}">
             <input type="hidden" name="activity" value="{{ dashboard_reconciliation.activity }}">
@@ -116,6 +121,26 @@
                     >Год</button>
                 </div>
             </div>
+
+            {% if rubSwitch %}
+                <div class="pl-preview-control-group">
+                    <span class="pl-preview-control-label">Валюта отчёта</span>
+                    <div class="pl-preview-segmented" role="group" aria-label="Валюта отчёта">
+                        <button
+                            class="{{ rubRequested ? 'is-active' }}"
+                            type="button"
+                            data-pl-set="view"
+                            data-pl-value="rub"
+                        >В рублях</button>
+                        <button
+                            class="{{ not rubRequested ? 'is-active' }}"
+                            type="button"
+                            data-pl-set="view"
+                            data-pl-value="currencies"
+                        >По валютам</button>
+                    </div>
+                </div>
+            {% endif %}
         </div>
 
         {% if not dashboard_reconciliation_active %}

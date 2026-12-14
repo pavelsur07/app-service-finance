@@ -117,6 +117,11 @@ services:
         alias: App\Billing\Facade\BillingFacade
         public: true
 
+    # Курсы ЦБ РФ в тестах — без сети: тест задаёт ответы через setResponseFactory().
+    cash.cbr.http_client:
+        class: Symfony\Component\HttpClient\MockHttpClient
+        public: true
+
     # ЮKassa в тестах — без сети: тест задаёт ответы через setResponseFactory() в формате API v3.
     billing.yookassa.http_client:
         class: Symfony\Component\HttpClient\MockHttpClient

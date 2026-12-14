@@ -27,6 +27,8 @@ final class CashflowReportParams
         public readonly ?array $availableProjectDirections = null,
         public readonly ?string $dashboardActivity = null,
         public readonly ?FiatCurrency $dashboardCurrency = null,
+        /** Вид «в рублях по курсу ЦБ РФ»; `false` — по валютам, как в JSON-выгрузке и публичном API. */
+        public readonly bool $inRub = false,
     ) {
     }
 

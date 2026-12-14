@@ -13,6 +13,7 @@ final readonly class MoneyAccountOpeningBalance
         public string $accountId,
         public string $currency,
         public string $openingBalance,
+        public string $accountName,
     ) {
     }
 }
