@@ -1312,7 +1312,7 @@ Facade нет: план читает только сам модуль; Facade п
 
 ### Cash transaction auto-rule governance
 
-- Назначать можно активную несистемную статью без дочерних. Для ANY действует направление статьи или ближайшего предка из `CashflowCategoryTreeBuilder::flow()`. Явный INFLOW или OUTFLOW ограничивает саму операцию и допускает обратное направление статьи для сторно. При недоступной цели пропускается только статья без подстановки следующего правила. Остальные поля планируются независимо.
+- Назначать можно активную несистемную статью без дочерних. Для ANY действует направление статьи или ближайшего предка из `CashflowCategoryTreeBuilder::flow()`. Явный INFLOW или OUTFLOW ограничивает саму операцию и допускает обратное направление статьи для сторно. При недоступной цели пропускается только статья без подстановки следующего правила. Остальные поля планируются независимо. В подтверждение входит унаследованное направление цели. При сохранении статья повторно проверяется после блокировки и обновления дерева.
 - Вердикт по текущему назначению защищает статью от `replace_auto_assigned` до отмены или следующей смены статьи, включая подтверждение решения ИИ. Источник разбивки при подтверждении не меняется. Обе связанные операции CashTransfer исключаются из диапазона и защищены при прямом вызове. Сам по себе isTransfer не означает принадлежности к агрегату.
 - При изменении currency, importSource, docType и isTransfer listener также ставит проверку в очередь. Условия суммы допускают группы тысяч через пробел. Семантические дубли условий запрещены при сохранении. Для старого правила проверка моделирует удаление повторов на копии, до подтверждения действует прежняя специфичность.
 
@@ -1830,7 +1830,7 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 | `DELETE /api/cash/transactions/{id}` | `FINANCE_WRITE` | 204; повтор по удалённой — 204 |
 | `POST /api/cash/transactions/bulk-delete` | `FINANCE_WRITE` | `{deleted}`; удалённая, закрытый период, источник взаиморасчёта — 422, ничего не удаляется |
 | `GET /api/cash/transactions/{id}/auto-rule` | `FINANCE_READ` | `CashAutoRulePreviewResponse`: `skipped/found/conflict/none`, изменения проекта и ЦФО, message содержит также причину пропуска статьи при found |
-| `POST /api/cash/transactions/{id}/auto-rule` | `FINANCE_WRITE` | `{ok, changed, message?, rule_name?}` |
+| `POST /api/cash/transactions/{id}/auto-rule` | `FINANCE_WRITE` | `{ok, changed, message?, rule_name?}`, message также поясняет пропуск статьи при ok=true |
 | `POST /api/cash/transactions/{id}/create-from` | `FINANCE_WRITE` | `needs_confirmation` / `redirect` / `success` |
 | `POST /api/cash/ai-suggestions/{id}/accept`, `…/dismiss` | `FINANCE_WRITE` | `{outcome}` / 204 |
 

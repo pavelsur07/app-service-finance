@@ -249,11 +249,13 @@ final class CashTransactionAutoRuleServiceTest extends TestCase
             ->build();
         $service = $this->createService(rules: [$this->createRule($company, $unallocated)]);
 
-        self::assertNull($service->applyMatch(
+        $plan = $service->applyMatch(
             $transaction,
             mode: CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED,
             provenance: new CashTransactionAutoRuleProvenance(['cashflowCategory' => true]),
-        ));
+        );
+        self::assertNotNull($plan?->categoryIssue);
+        self::assertFalse($plan->hasChanges());
         self::assertSame($assignedCategory, $transaction->getCashflowCategory());
     }
 

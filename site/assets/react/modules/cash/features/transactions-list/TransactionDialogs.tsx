@@ -112,6 +112,7 @@ export function AutoRuleDialog({ transactionId, api, onChanged, onClose }: AutoR
         body = result.ok ? (
             <>
                 <div className="alert alert-success mb-2" role="status">Применено: {result.changed ? 'да' : 'без изменений'}</div>
+                {result.message && <div className="alert alert-warning">Статья пропущена. {result.message}</div>}
                 <div>Правило: <strong>{result.rule_name ?? ''}</strong></div>
             </>
         ) : (

@@ -102,6 +102,7 @@ final class ApplyAutoRuleToTransactionAction
                 'changed' => $changed,
                 'ruleName' => $rule->getName(),
                 'action' => $rule->getAction()->value,
+                ...($applicationPlan?->categoryIssue ? ['message' => $applicationPlan->categoryIssue] : []),
             ];
         });
     }

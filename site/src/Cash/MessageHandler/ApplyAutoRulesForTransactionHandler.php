@@ -119,7 +119,8 @@ final class ApplyAutoRulesForTransactionHandler
             $ruleName = $rule->getName();
         }
 
-        if (null === $transaction->getCashflowCategory()) {
+        $assignedUnallocated = null === $transaction->getCashflowCategory();
+        if ($assignedUnallocated) {
             $unallocatedCategory = $this->cashflowSystemCategoryService->getOrCreateUnallocated($transaction->getCompany());
             $transaction->setCashflowCategory($unallocatedCategory);
             $changed = true;
@@ -144,7 +145,7 @@ final class ApplyAutoRulesForTransactionHandler
                     $this->splitSynchronizer->sync($transaction, CashTransactionSplitSource::AUTO);
                     $this->entityManager->flush();
                 },
-                $applicationPlan,
+                $applicationPlan?->hasChanges() ? $applicationPlan : null,
             );
         }
 
@@ -154,6 +155,8 @@ final class ApplyAutoRulesForTransactionHandler
             'correlationId' => $correlationId,
             'messageCreatedAt' => $message->createdAt->format(\DATE_ATOM),
             'changed' => $changed,
+            'categoryIssue' => $applicationPlan?->categoryIssue,
+            'assignedUnallocated' => $assignedUnallocated,
             'conflict' => $match->hasConflict(),
             'ruleId' => $ruleId,
             'ruleName' => $ruleName,

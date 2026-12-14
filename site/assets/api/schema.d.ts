@@ -1703,7 +1703,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description ok=false — правило не применено, message — почему */
+            /** @description message поясняет отказ или пропуск статьи при частичном применении */
             200: {
                 headers: {
                     [name: string]: unknown;

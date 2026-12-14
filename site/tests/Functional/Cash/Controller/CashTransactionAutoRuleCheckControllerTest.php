@@ -24,7 +24,9 @@ use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
+use Doctrine\Bundle\DoctrineBundle\DataCollector\DoctrineDataCollector;
 use Ramsey\Uuid\Uuid;
+use Symfony\Component\HttpKernel\Profiler\Profile;
 
 final class CashTransactionAutoRuleCheckControllerTest extends WebTestCaseBase
 {
@@ -109,6 +111,8 @@ final class CashTransactionAutoRuleCheckControllerTest extends WebTestCaseBase
 
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $this->em()->clear();
+        $client->enableProfiler();
         $client->request('GET', sprintf(
             '/cash-transaction-auto-rules/%s/check?dateFrom=%s&dateTo=%s&limit=10',
             $rule->getId(),
@@ -117,6 +121,12 @@ final class CashTransactionAutoRuleCheckControllerTest extends WebTestCaseBase
         ));
 
         self::assertResponseIsSuccessful();
+        $profile = $client->getProfile();
+        self::assertInstanceOf(Profile::class, $profile);
+        $collector = $profile->getCollector('db');
+        self::assertInstanceOf(DoctrineDataCollector::class, $collector);
+        $queries = array_merge(...array_values($collector->getQueries()));
+        self::assertDoesNotMatchRegularExpression('/FROM "cashflow_categories" \w+ WHERE \w+\.parent_id =/i', implode("\n", array_column($queries, 'sql')));
         self::assertSelectorExists('.auto-rule-preview-summary[data-scanned="12"][data-matched="11"][data-would-change="11"][data-conflicts="0"]');
         self::assertSelectorCount(10, '.auto-rule-preview-plan');
         self::assertSelectorTextContains('.auto-rule-preview-plan', 'Статья: Не задано → Аренда');

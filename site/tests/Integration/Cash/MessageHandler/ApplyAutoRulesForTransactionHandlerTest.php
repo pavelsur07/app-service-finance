@@ -519,6 +519,12 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
                 $oldCategory->getId(), $oldCategory->getId(), false, (string) $user->getId(), new \DateTimeImmutable('+2 minutes'),
             );
             $this->em->persist($item);
+            // Первая синхронизация разбивки после правки описания не меняет статью.
+            $this->em->persist(new AuditLog(
+                (string) $company->getId(), CashTransaction::class, (string) $transaction->getId(), AuditLogAction::UPDATE,
+                ['splits' => [[], [['category' => $oldCategory->getId(), 'amount' => $transaction->getAmount()]]]],
+                createdAt: new \DateTimeImmutable('+3 minutes'),
+            ));
             $this->em->flush();
             $handler(new ApplyAutoRulesForTransaction(
                 (string) $transaction->getId(), (string) $company->getId(), new \DateTimeImmutable(),

@@ -72,6 +72,9 @@ final class CashAutoRuleApplicationPlannerTest extends TestCase
         $match = (new CashAutoRuleMatcher())->match($tx, [$fallback, $rule]);
         $category->setStatus(CashflowCategoryStatus::DISABLED);
         self::assertFalse($planner->create($match, $tx)->hasChanges());
+        $tx->setCashflowCategory($other);
+        self::assertNull($planner->create($match, $tx)->categoryIssue, 'При ручной статье SAFE не пытается менять категорию.');
+        $tx->setCashflowCategory(null);
         $category->setStatus(CashflowCategoryStatus::ACTIVE);
         $other->setParent($category);
         self::assertFalse($planner->create($match, $tx)->hasChanges());

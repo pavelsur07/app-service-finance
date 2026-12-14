@@ -46,10 +46,9 @@ class CashflowCategoryRepository extends ServiceEntityRepository
      *
      * @return CashflowCategory[]
      */
-    public function findTreeByCompany(Company $company): array
+    public function findTreeByCompany(Company $company, bool $refresh = false): array
     {
-        /** @var CashflowCategory[] $categories */
-        $categories = $this->createQueryBuilder('c')
+        $query = $this->createQueryBuilder('c')
             ->leftJoin('c.children', 'ch')
             ->addSelect('ch')
             ->andWhere('c.company = :company')
@@ -58,8 +57,12 @@ class CashflowCategoryRepository extends ServiceEntityRepository
             ->addOrderBy('c.id', \SortDirection::Ascending)
             ->addOrderBy('ch.sort', \SortDirection::Ascending)
             ->addOrderBy('ch.id', \SortDirection::Ascending)
-            ->getQuery()
-            ->getResult();
+            ->getQuery();
+        if ($refresh) {
+            $query->setHint(Query::HINT_REFRESH, true);
+        }
+        /** @var CashflowCategory[] $categories */
+        $categories = $query->getResult();
 
         $result = [];
         foreach ($categories as $category) {

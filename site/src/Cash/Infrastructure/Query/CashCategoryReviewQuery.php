@@ -75,8 +75,11 @@ final readonly class CashCategoryReviewQuery
                             AND a.entity_id = CAST(:tx AS text) AND a.created_at > i.decided_at
                             AND (a.diff::jsonb -> 'cashflowCategory' IS NOT NULL
                               OR a.diff::jsonb #> '{changes,cashflowCategory}' IS NOT NULL
-                              OR jsonb_path_query_array(a.diff::jsonb, '$.splits[0][*].category')
-                                <> jsonb_path_query_array(a.diff::jsonb, '$.splits[1][*].category'))
+                              -- Первая строка разбивки может просто зеркалить уже подтверждённую статью.
+                              OR (jsonb_path_query_array(a.diff::jsonb, '$.splits[0][*].category')
+                                    <> jsonb_path_query_array(a.diff::jsonb, '$.splits[1][*].category')
+                                  AND NOT (a.diff::jsonb #> '{splits,0}' = '[]'::jsonb
+                                    AND jsonb_path_query_array(a.diff::jsonb, '$.splits[1][*].category') = jsonb_build_array(CAST(:category AS text)))))
                       )
                 )
                 SQL,

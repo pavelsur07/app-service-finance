@@ -41,14 +41,13 @@ final readonly class CashAutoRuleApplicationPlanner
         $projectDirection = $projectRule?->getProjectDirection();
         $counterparty = $counterpartyRule?->getCounterparty();
 
-        $categoryIssue = null === $categoryRule ? null : CashTransactionAutoRuleTargetValidator::categoryIssue($categoryRule, $transaction->getDirection());
         $currentCategory = $transaction->getCashflowCategory();
         $isCategoryEmpty = null === $currentCategory || in_array(
             $currentCategory->getCode(),
             [CashflowCategory::CODE_UNALLOCATED, CashflowCategory::SYSTEM_UNALLOCATED],
             true,
         );
-        $categoryWouldChange = null === $categoryIssue && null !== $category
+        $categoryWouldChange = null !== $category
             && $currentCategory?->getId() !== $category->getId();
         $canReplaceCategory = $categoryWouldChange && null !== $currentCategory && !$isCategoryEmpty
             && CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED === $mode
@@ -58,7 +57,11 @@ final readonly class CashAutoRuleApplicationPlanner
                 (string) $transaction->getId(),
                 (string) $currentCategory->getId(),
             );
-        if ($categoryWouldChange && ($isCategoryEmpty || $canReplaceCategory)) {
+        $shouldAssign = $categoryWouldChange && ($isCategoryEmpty || $canReplaceCategory);
+        $categoryIssue = $shouldAssign
+            ? CashTransactionAutoRuleTargetValidator::categoryIssue($categoryRule, $transaction->getDirection())
+            : null;
+        if ($shouldAssign && null === $categoryIssue) {
             $changes['cashflowCategory'] = [
                 'before' => $currentCategory?->getId(),
                 'after' => $category->getId(),

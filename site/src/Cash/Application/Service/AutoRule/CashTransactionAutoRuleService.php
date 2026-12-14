@@ -89,7 +89,7 @@ class CashTransactionAutoRuleService
 
         $plan = $this->createApplicationPlan($resolvedMatch, $transaction, mode: $mode, provenance: $provenance);
         if (!$plan->hasChanges()) {
-            return null;
+            return null === $plan->categoryIssue ? null : $plan;
         }
 
         $this->applyPlan($plan, $transaction);
