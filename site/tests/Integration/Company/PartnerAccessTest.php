@@ -14,6 +14,50 @@ use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 
 final class PartnerAccessTest extends WebTestCaseBase
 {
+    public function testProposalIsNotAccessAndRequiresTheSamePartiesAndCompanies(): void
+    {
+        self::bootKernel();
+        $em = $this->em();
+        foreach ([1, 2, 3] as $i) {
+            $users[$i] = UserBuilder::aUser()->withIndex($i)->build();
+            $em->persist($users[$i]);
+            $companies[$i] = CompanyBuilder::aCompany()->withIndex($i)->withOwner($users[$i])->build();
+            $em->persist($companies[$i]);
+        }
+        $em->flush();
+        $db = $em->getConnection();
+        $action = self::getContainer()->get(PartnerAccessAction::class);
+        $partner = (string) $users[1]->getId();
+        $email = (string) $users[1]->getEmail();
+        $client = (string) $users[2]->getId();
+        $company = (string) $companies[2]->getId();
+        $rights = [$company => 'read'];
+        $this->denied(fn () => $action->propose($client, $email, $rights, null));
+        $db->executeStatement('UPDATE owner_account SET outsourcer=true WHERE owner_id<>?', [$client]);
+        $this->denied(fn () => $action->propose($client, $email, [(string) $companies[3]->getId() => 'write'], null));
+        $this->denied(fn () => $action->propose($client, $email, $rights, new \DateTimeImmutable('yesterday')));
+        $action->propose($client, strtoupper($email), $rights, null);
+        $id = $db->fetchOne('SELECT id FROM partner_proposal');
+        self::assertSame(0, $db->fetchOne('SELECT count(*) FROM partner_contract'));
+        $this->denied(fn () => $action->decide((string) $users[3]->getId(), $id, 'approve'));
+        $this->denied(fn () => $action->decide($client, $id, 'approve'));
+        $db->executeStatement('UPDATE companies SET account_id=NULL WHERE id=?', [$company]);
+        $this->denied(fn () => $action->decide($partner, $id, 'approve'));
+        $db->executeStatement('UPDATE companies SET account_id=user_id WHERE id=?', [$company]);
+        $action->decide($client, $id, 'withdraw');
+        $this->denied(fn () => $action->decide($partner, $id, 'approve'));
+        $action->propose($client, $email, $rights, null);
+        $id = $db->fetchOne('SELECT id FROM partner_proposal');
+        $action->decide($partner, $id, 'reject');
+        self::assertSame(0, $db->fetchOne('SELECT count(*) FROM partner_contract'));
+        $action->propose($client, $email, $rights, null);
+        $id = $db->fetchOne('SELECT id FROM partner_proposal');
+        $action->decide($partner, $id, 'approve');
+        self::assertSame('read', $db->fetchOne('SELECT permission FROM partner_scope'));
+        $this->denied(fn () => $action->decide($partner, $id, 'approve'));
+        $this->denied(fn () => $action->propose($client, $email, $rights, null));
+    }
+
     public function testDelegationIsExplicitAndRevocable(): void
     {
         self::bootKernel();

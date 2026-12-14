@@ -5,95 +5,133 @@ interface InvitationsProps {
     data: Cabinet;
     run: Command;
 }
+export function AddContact({ run, team = false }: { run: Command; team?: boolean }) {
+    const [opened, open] = useState(false);
+    const [email, setEmail] = useState('');
+    const [suggestion, setSuggestion] = useState('');
+    const title = team ? 'Пригласить сотрудника' : 'Добавить клиента';
+    if (!opened)
+        return (
+            <button className="btn btn-primary" onClick={() => open(true)}>
+                {title}
+            </button>
+        );
+    return (
+        <form
+            className="card card-body mb-3 gap-3"
+            onSubmit={(event) => {
+                event.preventDefault();
+                void run('invite', {
+                    email: email.trim(),
+                    kind: team ? 'team' : 'client',
+                    send: true,
+                    suggestion,
+                })
+                    .then(() => {
+                        open(false);
+                        setEmail('');
+                        setSuggestion('');
+                    })
+                    .catch(() => {});
+            }}
+        >
+            <label>
+                {team ? 'Email сотрудника' : 'Email клиента'}
+                <input
+                    className="form-control mt-1"
+                    autoFocus
+                    required
+                    maxLength={180}
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                />
+            </label>
+            <div className="text-secondary">
+                {team
+                    ? 'Сотрудник увидит только назначенные ему компании.'
+                    : 'Укажите почту владельца. Он сам выберет компании, права и срок в разделе «Мой аутсорсер».'}{' '}
+                Приглашение появится в кабинете и придёт на почту. Срок действия — семь дней.
+            </div>
+            <details>
+                <summary>Добавить сообщение</summary>
+                <textarea
+                    className="form-control mt-2"
+                    aria-label="Сообщение"
+                    maxLength={500}
+                    value={suggestion}
+                    onChange={(e) => setSuggestion(e.target.value)}
+                />
+            </details>
+            <div className="btn-list">
+                <button className="btn btn-primary" type="submit">
+                    Отправить приглашение
+                </button>
+                <button className="btn" type="button" onClick={() => open(false)}>
+                    Отмена
+                </button>
+            </div>
+        </form>
+    );
+}
+
+export function Requests({ data, run }: InvitationsProps) {
+    if (!data.proposals.length) return null;
+    return (
+        <div className="vstack gap-2 mb-3">
+            <h3>Заявки от клиентов</h3>
+            {data.proposals.map((item) => (
+                <div key={item.id} className="card card-body gap-2">
+                    <strong className="text-break">{item.email}</strong>
+                    <div>
+                        Компаний с правом чтения — {item.readers}, с правом ввода — {item.writers}. Доступ{' '}
+                        {item.until ? 'по ' + item.until : 'до отзыва'}.
+                    </div>
+                    <div className="btn-list">
+                        <Confirm title="Принять клиента" run={() => run('approve', { id: item.id })}>
+                            Принять заявку от {item.email}? После подключения назначьте исполнителя.
+                        </Confirm>
+                        <Confirm title="Отклонить" run={() => run('reject', { id: item.id })}>
+                            Отклонить заявку от {item.email}?
+                        </Confirm>
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
+}
+
 export function Invitations({ data, run }: InvitationsProps) {
-    const [link, setLink] = useState('');
-    const [sending, set] = useState(false);
-    async function invite(input: Record<string, unknown>) {
-        set(true);
-        setLink('');
-        try {
-            const result = await run('invite', input);
-            if ('token' in result) setLink(location.origin + '/partners#invite=' + result.token);
-        } catch {
-        } finally {
-            set(false);
-        }
-    }
     return (
         <div className="vstack gap-3">
             <h2>Приглашения</h2>
-            <form
-                className="row g-2 align-items-end"
-                onSubmit={(e) => {
-                    e.preventDefault();
-                    const form = new FormData(e.currentTarget);
-                    void invite({
-                        email: form.get('email'),
-                        kind: form.get('kind'),
-                        suggestion: form.get('suggestion'),
-                        send: form.has('send'),
-                    });
-                }}
-            >
-                <label className="col-md-3">
-                    Кого пригласить
-                    <select name="kind" className="form-select">
-                        <option value="client">Собственник клиента</option>
-                        <option value="team">Сотрудник</option>
-                    </select>
-                </label>
-                <label className="col-md-4">
-                    Почта
-                    <input required type="email" name="email" className="form-control" />
-                </label>
-                <label className="col-md-5">
-                    Пожелания по правам и ответственному
-                    <input className="form-control" name="suggestion" maxLength={500} />
-                </label>
-                <label className="col-auto">
-                    <input type="checkbox" className="form-check-input me-2" name="send" />
-                    Отправить на почту
-                </label>
-                <div className="col-auto">
-                    <button disabled={sending} className="btn btn-primary">
-                        Создать приглашение
-                    </button>
-                </div>
-            </form>
-            <p className="text-secondary">
-                Ссылка действует семь дней. Повторная выдача отменяет старую ссылку. Пожелания сами по себе не дают
-                доступа.
-            </p>
-            {link && (
-                <label>
-                    Ссылка для адресата
-                    <input readOnly onFocus={(e) => e.target.select()} className="form-control" value={link} />
-                </label>
-            )}
-            {!data.invites.length && <p>Ожидающих приглашений нет</p>}
+            <AddContact run={run} />
+            <AddContact run={run} team />
+            <Requests data={data} run={run} />
+            <h3>Отправленные приглашения</h3>
+            {!data.invites.length && <p>Пока нет приглашений</p>}
             {data.invites.map((i) => (
                 <div key={i.digest} className="d-flex flex-wrap gap-2 align-items-center border-top pt-3">
-                    <div className="me-auto">
-                        {i.email} · {i.kind === 'client' ? 'Клиент' : 'Команда'}
+                    <div className="me-auto text-break">
+                        {i.email} · {i.kind === 'client' ? 'Клиент' : 'Сотрудник'}
                         <div className="text-secondary">
-                            {i.expired ? 'Истекло' : 'Ожидает ответа'} · {i.expires_at}
+                            {i.expired ? 'Истекло' : 'Ожидает подтверждения'} · {i.expires_at}
                         </div>
                     </div>
                     <Confirm
-                        title="Перевыпустить"
+                        title="Отправить повторно"
                         run={() =>
-                            invite({ kind: i.kind, email: i.email, suggestion: i.suggestion ?? '', send: false })
+                            run('invite', {
+                                kind: i.kind,
+                                email: i.email,
+                                suggestion: i.suggestion ?? '',
+                                send: true,
+                            })
                         }
                     >
-                        Прежняя ссылка для {i.email} перестанет действовать.
+                        Прежнее приглашение перестанет действовать.
                     </Confirm>
-                    <Confirm
-                        title="Отменить"
-                        run={() => {
-                            setLink('');
-                            return run('cancel', { digest: i.digest });
-                        }}
-                    >
+                    <Confirm title="Отменить" run={() => run('cancel', { digest: i.digest })}>
                         Закрыть приглашение для {i.email}?
                     </Confirm>
                 </div>
@@ -101,6 +139,7 @@ export function Invitations({ data, run }: InvitationsProps) {
         </div>
     );
 }
+
 interface TeamProps {
     data: Cabinet;
     run: Command;
@@ -128,7 +167,8 @@ export function Team({ data, run }: TeamProps) {
     }
     return (
         <div className="vstack gap-3">
-            <h2>Команда</h2>
+            <h2>Моя команда</h2>
+            <AddContact run={run} team />
             {members.map(([id, email]) => (
                 <div className="d-flex align-items-center justify-content-between gap-2 flex-wrap" key={id}>
                     {email}
@@ -192,7 +232,9 @@ export function Team({ data, run }: TeamProps) {
                                         <Level
                                             label={r.name + ' · ' + email}
                                             max={r.permission}
-                                            value={draft[r.id]?.[id] ?? data.assignments[r.id]?.[id] ?? 'none'}
+                                            value={
+                                                draft[r.id]?.[id] ?? data.assignments[r.id]?.[id] ?? 'none'
+                                            }
                                             onChange={(value) =>
                                                 set({ ...draft, [r.id]: { ...draft[r.id], [id]: value } })
                                             }
@@ -212,8 +254,9 @@ export function Team({ data, run }: TeamProps) {
             >
                 {pending.map((c) => (
                     <p key={c.employee + c.scope}>
-                        {rows.find((r) => r.id === c.scope)?.client} · {rows.find((r) => r.id === c.scope)?.name} ·{' '}
-                        {data.team[c.employee]} → {levels[c.permission]}
+                        {rows.find((r) => r.id === c.scope)?.client} ·{' '}
+                        {rows.find((r) => r.id === c.scope)?.name} · {data.team[c.employee]} →{' '}
+                        {levels[c.permission]}
                     </p>
                 ))}
             </Confirm>

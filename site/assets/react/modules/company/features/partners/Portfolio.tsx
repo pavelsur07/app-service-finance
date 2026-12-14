@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { groupClients, levels, visibleIds, type Cabinet, type Command, type Scope } from './model';
 import { Modal } from '@/react/shared/ui/Modal';
 import { Confirm, History } from './Shared';
-import { Invitations, Team } from './Team';
+import { AddContact, Invitations, Requests, Team } from './Team';
 
 const status = (row: Scope) =>
     row.expired
@@ -73,7 +73,7 @@ function ClientHistory({ id }: { id: string }) {
 }
 export function Portfolio({ data, run }: PortfolioProps) {
     const params = new URLSearchParams(location.search);
-    const screen = params.get('view') ?? 'overview';
+    const screen = params.get('view') ?? 'clients';
     const groups = groupClients(data.clients);
     const [card, open] = useState('');
     const [picker, pick] = useState(false);
@@ -102,8 +102,7 @@ export function Portfolio({ data, run }: PortfolioProps) {
                 <div className="me-auto">
                     <strong>{r.name}</strong>
                     <div className="text-secondary">
-                        {r.client} · {status(r)} · {levels[r.permission]}{' '}
-                        {r.until && '· по ' + r.until}
+                        {r.client} · {status(r)} · {levels[r.permission]} {r.until && '· по ' + r.until}
                     </div>
                 </div>
                 {canOpen ? (
@@ -130,10 +129,10 @@ export function Portfolio({ data, run }: PortfolioProps) {
                                         if ('url' in result) {
                                             save(
                                                 key + '.recent',
-                                                [r.id, ...load(key + '.recent').filter((id) => id !== r.id)].slice(
-                                                    0,
-                                                    8,
-                                                ),
+                                                [
+                                                    r.id,
+                                                    ...load(key + '.recent').filter((id) => id !== r.id),
+                                                ].slice(0, 8),
                                             );
                                             location.assign(result.url);
                                         }
@@ -152,12 +151,15 @@ export function Portfolio({ data, run }: PortfolioProps) {
     }
     const tabs = [
         ['overview', 'Обзор'],
-        ['clients', 'Клиенты'],
+        ['clients', 'Мои клиенты'],
         ['companies', 'Компании'],
         ...(data.manager
             ? [
-                  ['team', 'Команда'],
-                  ['invites', 'Приглашения'],
+                  ['team', 'Моя команда'],
+                  [
+                      'invites',
+                      'Приглашения' + (data.proposals.length ? ' (' + data.proposals.length + ')' : ''),
+                  ],
               ]
             : []),
         ['own', 'Мой бизнес'],
@@ -194,6 +196,19 @@ export function Portfolio({ data, run }: PortfolioProps) {
                     Сменить компанию · Ctrl + K
                 </button>
             </div>
+            {screen === 'clients' && data.manager && (
+                <div className="vstack gap-3 mb-4">
+                    <AddContact run={run} />
+                    <Requests data={data} run={run} />
+                    {data.invites
+                        .filter((i) => i.kind === 'client' && !i.expired)
+                        .map((i) => (
+                            <a className="card card-body text-break" key={i.digest} href="?view=invites">
+                                {i.email} · Ожидает подтверждения
+                            </a>
+                        ))}
+                </div>
+            )}
             {screen === 'overview' && (
                 <>
                     <div className="row g-3 mb-4">
@@ -248,7 +263,11 @@ export function Portfolio({ data, run }: PortfolioProps) {
                                     active: 'Активные',
                                     expiring: 'Истекают',
                                     ...(data.manager
-                                        ? { vacant: 'Без исполнителя', expired: 'Истекли', suspended: 'Пауза' }
+                                        ? {
+                                              vacant: 'Без исполнителя',
+                                              expired: 'Истекли',
+                                              suspended: 'Пауза',
+                                          }
                                         : {}),
                                 }).map(([id, title]) => (
                                     <option key={id} value={id}>
@@ -278,12 +297,31 @@ export function Portfolio({ data, run }: PortfolioProps) {
                             <button className="btn">Найти</button>
                         </div>
                     </form>
-                    {!groups.size && <p>Нет доступных компаний по этим условиям</p>}
+                    {!groups.size && (
+                        <p>
+                            {data.stats.clients
+                                ? 'Нет доступных компаний по этим условиям'
+                                : 'После подключения здесь появятся компании клиентов.'}
+                        </p>
+                    )}
                     {screen === 'clients'
                         ? [...groups].map(([id, rows]) => (
                               <details key={id} className="card card-body mb-2">
                                   <summary className="fw-bold">
-                                      {rows[0].client} · {rows.length}
+                                      {rows[0].client} · Компаний — {rows.length} · {status(rows[0])}
+                                      <span className="d-block text-secondary fw-normal text-break">
+                                          {[
+                                              ...new Set(
+                                                  rows.flatMap((r) =>
+                                                      Object.keys(data.assignments[r.id] ?? {}).map(
+                                                          (id) => data.team[id],
+                                                      ),
+                                                  ),
+                                              ),
+                                          ]
+                                              .filter(Boolean)
+                                              .join(', ')}
+                                      </span>
                                   </summary>
                                   <button
                                       className="btn my-2"
@@ -357,7 +395,9 @@ export function Portfolio({ data, run }: PortfolioProps) {
                             {(['request', 'terminate'] as const).map((op) => (
                                 <Confirm
                                     key={op}
-                                    title={op === 'request' ? 'Запросить расширение' : 'Прекратить обслуживание'}
+                                    title={
+                                        op === 'request' ? 'Запросить расширение' : 'Прекратить обслуживание'
+                                    }
                                     run={() =>
                                         run(op, { consent: chosen[0].consent_id, version: chosen[0].version })
                                     }
@@ -382,7 +422,9 @@ export function Portfolio({ data, run }: PortfolioProps) {
                     <Own items={own.filter(([, name]) => match(name))} />
                     <h3 className="mt-4">Клиенты</h3>
                     {data.clients
-                        .filter((r) => r.assigned && !r.suspended && !r.expired && match(r.client + ' ' + r.name))
+                        .filter(
+                            (r) => r.assigned && !r.suspended && !r.expired && match(r.client + ' ' + r.name),
+                        )
                         .sort((a, b) => Number(favorites.includes(b.id)) - Number(favorites.includes(a.id)))
                         .map(row)}
                     <a href="?view=companies">Все доступные компании</a>
