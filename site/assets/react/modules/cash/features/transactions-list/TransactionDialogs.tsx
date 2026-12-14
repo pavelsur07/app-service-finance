@@ -153,6 +153,7 @@ function AutoRulePreviewBody({ preview }: AutoRulePreviewBodyProps): JSX.Element
         case 'found':
             return (
                 <>
+                    {preview.message && <div className="alert alert-warning">Статья пропущена. {preview.message}</div>}
                     {preview.conflicts.length > 0 && (
                         <div className="alert alert-warning">
                             <div className="fw-bold">Конфликтующие поля будут пропущены</div>

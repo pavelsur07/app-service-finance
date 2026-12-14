@@ -1083,7 +1083,7 @@ export interface components {
         CashAutoRulePreviewResponse: {
             /** @enum {string} */
             status: "skipped" | "found" | "conflict" | "none";
-            /** @description Причина пропуска (status=skipped) */
+            /** @description Причина пропуска операции (skipped) или статьи ДДС (found) */
             message: string | null;
             rule: {
                 /** Format: uuid */

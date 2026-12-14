@@ -77,6 +77,12 @@
                         <tr{% if not item.active %} class="text-muted"{% endif %}>
                             <td>
                                 <div>{{ item.name }}</div>
+                                {% if categoryIssues[item.id] %}
+                                    <div class="text-warning small">{{ categoryIssues[item.id] }}</div>
+                                {% endif %}
+                                {% if item.duplicateConditions is not empty %}
+                                    <div class="text-warning small">Повторяются условия. Проверьте влияние повторов на приоритет.</div>
+                                {% endif %}
                                 <small class="text-muted">{{ titleParts|join(' + ') }}</small>
                             </td>
                             {% for metric in qualityMetrics %}

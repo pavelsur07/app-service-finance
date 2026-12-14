@@ -9,7 +9,9 @@ use App\Cash\Application\DTO\CashTransactionAutoRulePreviewResult;
 use App\Cash\Application\Service\AutoRule\CashAutoRuleConfirmation;
 use App\Cash\Application\Service\AutoRule\CashAutoRulePreviewBuilder;
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleTargetValidator;
+use App\Cash\Application\Service\Category\CashflowCategoryTreeBuilder;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Company\Application\DTO\FinancialResponsibilityCenterDTO;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
@@ -31,7 +33,7 @@ final readonly class CashAutoRulePage
     /**
      * @param FormInterface<CashTransactionAutoRule> $form
      *
-     * @return array{saved: bool, preview: ?CashTransactionAutoRulePreviewResult, confirmation: ?string}
+     * @return array{saved: bool, preview: ?CashTransactionAutoRulePreviewResult, confirmation: ?string, oppositeDirection?: bool}
      */
     public function processForm(
         FormInterface $form,
@@ -68,7 +70,15 @@ final readonly class CashAutoRulePage
         $transactions = $this->transactions->iterateForAutoRulePreview($draft->getCompany(), $today->modify('-6 months'), $today);
         $preview = $this->previewBuilder->forRule($draft, $transactions, 200);
 
+        $category = $draft->getCashflowCategory();
+        $flow = null === $category ? 'both' : CashflowCategoryTreeBuilder::flow($category);
+
         return [
+            'oppositeDirection' => match ($draft->getOperationType()) {
+                CashTransactionAutoRuleOperationType::INFLOW => 'out' === $flow,
+                CashTransactionAutoRuleOperationType::OUTFLOW => 'in' === $flow,
+                CashTransactionAutoRuleOperationType::ANY => false,
+            },
             'saved' => false,
             'preview' => $preview,
             'confirmation' => $this->confirmation->issue($draft, $actorId, $original?->getRevision() ?? 0, $preview->activeVersions),
