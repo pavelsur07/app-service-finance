@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Cash\Application\Service\AutoRule;
 
 use App\Cash\Application\DTO\CashTransactionAutoRuleMatchResult;
+use App\Cash\Domain\Policy\CashAutoRuleText;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
 use App\Cash\Enum\Transaction\CashDirection;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleComparisonVersion;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleSkipReason;
 use App\Company\Entity\Company;
@@ -104,56 +107,86 @@ final readonly class CashAutoRuleMatcher
             return false;
         }
 
+        $hasAlternative = false;
+        $matchedAlternative = false;
         foreach ($rule->getConditions() as $condition) {
-            $operator = $condition->getOperator();
-            $value = (string) ($condition->getValue() ?? '');
-            $valueTo = (string) ($condition->getValueTo() ?? '');
-            $exactValue = trim($value);
-
-            $matches = match ($condition->getField()) {
-                CashTransactionAutoRuleConditionField::COUNTERPARTY => null !== $condition->getCounterparty()
-                    && $transaction->getCounterparty()?->getId() === $condition->getCounterparty()->getId(),
-                CashTransactionAutoRuleConditionField::COUNTERPARTY_NAME => StringNormalizer::contains(
-                    $transaction->getCounterparty()?->getName() ?? '',
-                    $value,
-                ),
-                CashTransactionAutoRuleConditionField::INN => preg_replace('/\D+/', '', (string) ($transaction->getCounterparty()?->getInn() ?? ''))
-                    === preg_replace('/\D+/', '', $value),
-                CashTransactionAutoRuleConditionField::DATE => $this->dateMatches(
-                    $transaction->getOccurredAt(),
-                    $operator,
-                    $value,
-                    $valueTo,
-                ),
-                CashTransactionAutoRuleConditionField::AMOUNT => $this->amountMatches(
-                    $transaction->getAmount(),
-                    $operator,
-                    $value,
-                    $valueTo,
-                ),
-                CashTransactionAutoRuleConditionField::DESCRIPTION => $this->purposeMatches(
-                    $transaction->getDescription(),
-                    $value,
-                    $operator,
-                    $ignorePurposeExclusions,
-                ),
-                CashTransactionAutoRuleConditionField::CURRENCY => $transaction->getCurrency() === $exactValue,
-                CashTransactionAutoRuleConditionField::IMPORT_SOURCE => CashTransactionAutoRuleCondition::MISSING_IMPORT_SOURCE_VALUE === $exactValue
-                    ? null === $transaction->getImportSource()
-                    : $transaction->getImportSource() === $exactValue,
-                CashTransactionAutoRuleConditionField::IS_TRANSFER => $transaction->isTransfer() === ('true' === $exactValue),
-                CashTransactionAutoRuleConditionField::DOCUMENT_TYPE => $this->normalizedExactText($transaction->getDocType())
-                    === $this->normalizedExactText($value),
-                CashTransactionAutoRuleConditionField::MONEY_ACCOUNT => $transaction->getMoneyAccount()->getId()
-                    === $condition->getMoneyAccount()?->getId(),
-            };
-
-            if (!$matches) {
+            $group = $condition->getGroup();
+            if (CashTransactionAutoRuleConditionGroup::EXCLUSION === $group && $ignorePurposeExclusions) {
+                continue;
+            }
+            $matches = $this->conditionMatches(
+                $condition,
+                $transaction,
+                CashTransactionAutoRuleComparisonVersion::NORMALIZED === $rule->getComparisonVersion(),
+                $ignorePurposeExclusions,
+            );
+            if (CashTransactionAutoRuleConditionGroup::ALTERNATIVE === $group) {
+                $hasAlternative = true;
+                $matchedAlternative = $matchedAlternative || $matches;
+            } elseif ($matches !== (CashTransactionAutoRuleConditionGroup::REQUIRED === $group)) {
                 return false;
             }
         }
 
-        return true;
+        return !$hasAlternative || $matchedAlternative;
+    }
+
+    private function conditionMatches(
+        CashTransactionAutoRuleCondition $condition,
+        CashTransaction $transaction,
+        bool $normalized,
+        bool $ignorePurposeExclusions,
+    ): bool {
+        if ($normalized && $condition->getField()->isText()) {
+            $text = CashTransactionAutoRuleConditionField::DESCRIPTION === $condition->getField()
+                ? $transaction->getDescription()
+                : $transaction->getCounterparty()?->getName();
+
+            return CashAutoRuleText::matches($text, $condition->getOperator(), $condition->getValue(), $ignorePurposeExclusions);
+        }
+
+        $operator = $condition->getOperator();
+        $value = (string) ($condition->getValue() ?? '');
+        $valueTo = (string) ($condition->getValueTo() ?? '');
+        $exactValue = trim($value);
+
+        return match ($condition->getField()) {
+            CashTransactionAutoRuleConditionField::COUNTERPARTY => null !== $condition->getCounterparty()
+                && $transaction->getCounterparty()?->getId() === $condition->getCounterparty()->getId(),
+            CashTransactionAutoRuleConditionField::COUNTERPARTY_NAME => StringNormalizer::contains(
+                $transaction->getCounterparty()?->getName() ?? '',
+                $value,
+            ),
+            CashTransactionAutoRuleConditionField::INN => preg_replace('/\D+/', '', (string) ($transaction->getCounterparty()?->getInn() ?? ''))
+                === preg_replace('/\D+/', '', $value),
+            CashTransactionAutoRuleConditionField::DATE => $this->dateMatches(
+                $transaction->getOccurredAt(),
+                $operator,
+                $value,
+                $valueTo,
+            ),
+            CashTransactionAutoRuleConditionField::AMOUNT => $this->amountMatches(
+                $transaction->getAmount(),
+                $operator,
+                $value,
+                $valueTo,
+            ),
+            CashTransactionAutoRuleConditionField::DESCRIPTION => $this->purposeMatches(
+                $transaction->getDescription(),
+                $value,
+                $operator,
+                $ignorePurposeExclusions,
+            ),
+            CashTransactionAutoRuleConditionField::CURRENCY => $transaction->getCurrency() === $exactValue,
+            CashTransactionAutoRuleConditionField::IMPORT_SOURCE => CashTransactionAutoRuleCondition::MISSING_IMPORT_SOURCE_VALUE === $exactValue
+                ? null === $transaction->getImportSource()
+                : $transaction->getImportSource() === $exactValue,
+            CashTransactionAutoRuleConditionField::IS_TRANSFER => $transaction->isTransfer() === ('true' === $exactValue),
+            CashTransactionAutoRuleConditionField::DOCUMENT_TYPE => $this->normalizedExactText($transaction->getDocType())
+                === $this->normalizedExactText($value),
+            CashTransactionAutoRuleConditionField::MONEY_ACCOUNT => $transaction->getMoneyAccount()->getId()
+                === $condition->getMoneyAccount()?->getId(),
+        };
     }
 
     private function purposeMatches(
@@ -238,6 +271,10 @@ final readonly class CashAutoRuleMatcher
         foreach ($rule->getConditions() as $condition) {
             if (null !== $condition->getCounterparty()
                 && !$this->belongsToSameCompany($company, $condition->getCounterparty()->getCompany())) {
+                return false;
+            }
+            if (null !== $condition->getMoneyAccount()
+                && !$this->belongsToSameCompany($company, $condition->getMoneyAccount()->getCompany())) {
                 return false;
             }
         }

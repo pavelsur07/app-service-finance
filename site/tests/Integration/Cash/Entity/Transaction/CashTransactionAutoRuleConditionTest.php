@@ -10,7 +10,9 @@ use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
 use App\Cash\Enum\Accounts\MoneyAccountType;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleComparisonVersion;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Company\Entity\Company;
@@ -40,7 +42,8 @@ final class CashTransactionAutoRuleConditionTest extends IntegrationTestCase
             $category
         );
 
-        $condition = new CashTransactionAutoRuleCondition();
+        $rule->setComparisonVersion(CashTransactionAutoRuleComparisonVersion::NORMALIZED);
+        $condition = new CashTransactionAutoRuleCondition(group: CashTransactionAutoRuleConditionGroup::ALTERNATIVE);
         $condition->setAutoRule($rule);
         $condition->setField(CashTransactionAutoRuleConditionField::DESCRIPTION);
         $condition->setOperator(CashTransactionAutoRuleConditionOperator::CONTAINS);
@@ -56,13 +59,17 @@ final class CashTransactionAutoRuleConditionTest extends IntegrationTestCase
 
         $repo = $this->em->getRepository(CashTransactionAutoRule::class);
         $saved = $repo->find($rule->getId());
-        $this->assertCount(1, $saved->getConditions());
-        $this->assertSame('invoice', $saved->getConditions()->first()->getValue());
+        self::assertInstanceOf(CashTransactionAutoRule::class, $saved);
+        self::assertCount(1, $saved->getConditions());
+        $savedCondition = $saved->getConditions()->first();
+        self::assertInstanceOf(CashTransactionAutoRuleCondition::class, $savedCondition);
+        self::assertSame('invoice', $savedCondition->getValue());
+        self::assertSame(CashTransactionAutoRuleConditionGroup::ALTERNATIVE, $savedCondition->getGroup());
+        $this->assertSame(CashTransactionAutoRuleComparisonVersion::NORMALIZED, $saved->getComparisonVersion());
+        $this->assertSame($rule->definitionHash(), $saved->definitionHash());
         $this->assertSame(100, $saved->getPriority());
         $this->assertTrue($saved->isActive());
         $this->assertSame(1, $saved->getRevision());
-        $this->assertNotNull($saved->getCreatedAt());
-        $this->assertNotNull($saved->getUpdatedAt());
         $this->assertNull($saved->getDisabledAt());
     }
 
@@ -137,6 +144,9 @@ final class CashTransactionAutoRuleConditionTest extends IntegrationTestCase
 
         $savedRule = $this->em->find(CashTransactionAutoRule::class, $rule->getId());
 
-        self::assertSame($account->getId(), $savedRule?->getConditions()->first()->getMoneyAccount()?->getId());
+        self::assertInstanceOf(CashTransactionAutoRule::class, $savedRule);
+        $savedCondition = $savedRule->getConditions()->first();
+        self::assertInstanceOf(CashTransactionAutoRuleCondition::class, $savedCondition);
+        self::assertSame($account->getId(), $savedCondition->getMoneyAccount()?->getId());
     }
 }

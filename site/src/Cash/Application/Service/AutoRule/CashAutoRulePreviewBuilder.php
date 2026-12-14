@@ -11,7 +11,7 @@ use App\Cash\Application\DTO\CashTransactionAutoRulePreviewResult;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
-use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleSkipReason;
 use App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository;
 use App\Company\Application\DTO\FinancialResponsibilityCenterProjectDTO;
@@ -91,7 +91,10 @@ final readonly class CashAutoRulePreviewBuilder
         }
         ksort($activeVersions);
         $impact = new CashAutoRulePreviewImpact();
-        $hasExclusions = $rule->getConditions()->exists(static fn ($key, CashTransactionAutoRuleCondition $condition): bool => CashTransactionAutoRuleConditionOperator::NOT_CONTAINS === $condition->getOperator());
+        $hasExclusions = $rule->getConditions()->exists(
+            static fn ($key, CashTransactionAutoRuleCondition $condition): bool => CashTransactionAutoRuleConditionGroup::EXCLUSION === $condition->getGroup()
+                || $condition->getOperator()->isNegativeText(),
+        );
         $needsPairSnapshot = $this->planner->requiresPairSnapshot($activeRules) || $this->planner->requiresPairSnapshot([$rule]);
         $activePairs = $needsPairSnapshot
             ? $this->responsibilityCenterFacade->getActivePairs($companyId)

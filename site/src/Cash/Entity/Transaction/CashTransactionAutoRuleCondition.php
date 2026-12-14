@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Cash\Entity\Transaction;
 
+use App\Cash\Domain\Policy\CashAutoRuleText;
 use App\Cash\Entity\Accounts\MoneyAccount;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleComparisonVersion;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
 use App\Cash\Repository\Transaction\CashTransactionAutoRuleConditionRepository;
 use App\Company\Entity\Counterparty;
@@ -38,6 +41,9 @@ class CashTransactionAutoRuleCondition
     #[ORM\Column(enumType: CashTransactionAutoRuleConditionOperator::class)]
     private CashTransactionAutoRuleConditionOperator $operator;
 
+    #[ORM\Column(name: 'condition_group', length: 16, enumType: CashTransactionAutoRuleConditionGroup::class, options: ['default' => 'REQUIRED'])]
+    private CashTransactionAutoRuleConditionGroup $group;
+
     #[ORM\ManyToOne(targetEntity: Counterparty::class)]
     private ?Counterparty $counterparty = null;
 
@@ -60,6 +66,7 @@ class CashTransactionAutoRuleCondition
         ?string $valueTo = null,
         ?Counterparty $counterparty = null,
         ?MoneyAccount $moneyAccount = null,
+        CashTransactionAutoRuleConditionGroup $group = CashTransactionAutoRuleConditionGroup::REQUIRED,
     ) {
         $id = $id ?? Uuid::uuid4()->toString();
         Assert::uuid($id);
@@ -75,6 +82,7 @@ class CashTransactionAutoRuleCondition
         $this->valueTo = $valueTo;
         $this->counterparty = $counterparty;
         $this->moneyAccount = $moneyAccount;
+        $this->group = $group;
     }
 
     public function __clone()
@@ -120,6 +128,18 @@ class CashTransactionAutoRuleCondition
     public function setOperator(CashTransactionAutoRuleConditionOperator $operator): self
     {
         $this->operator = $operator;
+
+        return $this;
+    }
+
+    public function getGroup(): CashTransactionAutoRuleConditionGroup
+    {
+        return $this->group;
+    }
+
+    public function setGroup(CashTransactionAutoRuleConditionGroup $group): self
+    {
+        $this->group = $group;
 
         return $this;
     }
@@ -173,11 +193,21 @@ class CashTransactionAutoRuleCondition
     }
 
     /** Ключ учитывает только операнды, которые читает matcher. Незаполненные поля проверяет validate(). */
-    public function comparisonKey(): ?string
+    public function comparisonKey(?CashTransactionAutoRuleConditionOperator $operator = null): ?string
     {
         if (!isset($this->field, $this->operator)) {
             return null;
         }
+        $operator ??= $this->operator;
+        if ($operator->isValueless()) {
+            return json_encode([$this->field, $operator], \JSON_THROW_ON_ERROR);
+        }
+        if ($this->field->isText() && $this->usesNormalizedComparison()) {
+            $operands = CashAutoRuleText::operands($operator, $this->value);
+
+            return [] === $operands ? null : json_encode([$this->field, $operator, $operands], \JSON_THROW_ON_ERROR);
+        }
+
         $value = trim((string) $this->value);
         $to = CashTransactionAutoRuleConditionOperator::BETWEEN === $this->operator ? trim((string) $this->valueTo) : '';
         $operand = match ($this->field) {
@@ -193,7 +223,12 @@ class CashTransactionAutoRuleCondition
             $to = self::normalizeAmount($to);
         }
 
-        return null === $operand || '' === $operand ? null : json_encode([$this->field, $this->operator, $operand, $to], \JSON_THROW_ON_ERROR);
+        return null === $operand || '' === $operand ? null : json_encode([$this->field, $operator, $operand, $to], \JSON_THROW_ON_ERROR);
+    }
+
+    private function usesNormalizedComparison(): bool
+    {
+        return CashTransactionAutoRuleComparisonVersion::NORMALIZED === $this->autoRule?->getComparisonVersion();
     }
 
     #[AssertConstraint\Callback]
@@ -233,33 +268,7 @@ class CashTransactionAutoRuleCondition
                 ->addViolation();
         }
 
-        $allowedOperators = match ($this->field) {
-            CashTransactionAutoRuleConditionField::COUNTERPARTY => [CashTransactionAutoRuleConditionOperator::EQUAL],
-            CashTransactionAutoRuleConditionField::COUNTERPARTY_NAME,
-            CashTransactionAutoRuleConditionField::INN => [CashTransactionAutoRuleConditionOperator::CONTAINS],
-            CashTransactionAutoRuleConditionField::DESCRIPTION => [
-                CashTransactionAutoRuleConditionOperator::CONTAINS,
-                CashTransactionAutoRuleConditionOperator::NOT_CONTAINS,
-                CashTransactionAutoRuleConditionOperator::EQUAL,
-            ],
-            CashTransactionAutoRuleConditionField::CURRENCY,
-            CashTransactionAutoRuleConditionField::IMPORT_SOURCE,
-            CashTransactionAutoRuleConditionField::IS_TRANSFER,
-            CashTransactionAutoRuleConditionField::DOCUMENT_TYPE => [CashTransactionAutoRuleConditionOperator::EQUAL],
-            CashTransactionAutoRuleConditionField::MONEY_ACCOUNT => [CashTransactionAutoRuleConditionOperator::EQUAL],
-            CashTransactionAutoRuleConditionField::DATE => [
-                CashTransactionAutoRuleConditionOperator::EQUAL,
-                CashTransactionAutoRuleConditionOperator::BETWEEN,
-            ],
-            CashTransactionAutoRuleConditionField::AMOUNT => [
-                CashTransactionAutoRuleConditionOperator::EQUAL,
-                CashTransactionAutoRuleConditionOperator::GREATER_THAN,
-                CashTransactionAutoRuleConditionOperator::LESS_THAN,
-                CashTransactionAutoRuleConditionOperator::BETWEEN,
-            ],
-        };
-
-        if (!in_array($this->operator, $allowedOperators, true)) {
+        if (!in_array($this->operator, $this->field->operators($this->usesNormalizedComparison()), true)) {
             $context->buildViolation('Выбранный оператор недоступен для этого поля.')
                 ->atPath('operator')
                 ->addViolation();
@@ -287,8 +296,12 @@ class CashTransactionAutoRuleCondition
             return;
         }
 
+        if ($this->operator->isValueless()) {
+            return;
+        }
+
         $value = trim((string) $this->value);
-        if ('' === $value) {
+        if ('' === $value || ($this->field->isText() && $this->usesNormalizedComparison() && [] === CashAutoRuleText::operands($this->operator, $value))) {
             $context->buildViolation('Укажите значение условия.')
                 ->atPath('value')
                 ->addViolation();

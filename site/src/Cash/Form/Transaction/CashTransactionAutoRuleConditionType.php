@@ -43,6 +43,13 @@ class CashTransactionAutoRuleConditionType extends AbstractType
             ])
             ->add('operator', EnumType::class, [
                 'class' => CashTransactionAutoRuleConditionOperator::class,
+                'choices' => array_values(array_filter(
+                    CashTransactionAutoRuleConditionOperator::cases(),
+                    static fn (CashTransactionAutoRuleConditionOperator $operator): bool => array_any(
+                        CashTransactionAutoRuleConditionField::cases(),
+                        static fn (CashTransactionAutoRuleConditionField $field): bool => in_array($operator, $field->operators(false), true),
+                    ),
+                )),
                 'label' => 'Оператор',
                 'row_attr' => ['class' => 'condition-operator-row'],
                 'choice_label' => static function (CashTransactionAutoRuleConditionOperator $choice) {
@@ -53,6 +60,7 @@ class CashTransactionAutoRuleConditionType extends AbstractType
                         CashTransactionAutoRuleConditionOperator::BETWEEN => 'Между',
                         CashTransactionAutoRuleConditionOperator::NOT_CONTAINS => 'Не содержит',
                         CashTransactionAutoRuleConditionOperator::CONTAINS => 'Содержит',
+                        default => mb_ucfirst($choice->label()),
                     };
                 },
             ])

@@ -7,7 +7,9 @@ namespace App\Tests\Unit\Cash\Entity\Transaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleComparisonVersion;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Company\Entity\ProjectDirection;
@@ -45,6 +47,44 @@ final class CashTransactionAutoRuleConditionValidationTest extends TestCase
         self::assertContains('conditions', $this->paths($this->validator->validate($rule)));
         $amount->setValue('19 90,00');
         self::assertContains('value', $this->paths($this->validator->validate($amount)));
+    }
+
+    public function testAllowsAlternativeWhenOnlyOneOptionIsExcluded(): void
+    {
+        $company = CompanyBuilder::aCompany()->build();
+        $rule = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'Реклама', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::OUTFLOW, CashflowCategoryBuilder::aCashflowCategory()->withCompany($company)->build());
+        $rule->setComparisonVersion(CashTransactionAutoRuleComparisonVersion::NORMALIZED);
+        $direct = new CashTransactionAutoRuleCondition(
+            field: CashTransactionAutoRuleConditionField::DESCRIPTION,
+            operator: CashTransactionAutoRuleConditionOperator::CONTAINS,
+            value: 'Директ',
+            group: CashTransactionAutoRuleConditionGroup::ALTERNATIVE,
+        );
+        $advertising = (clone $direct)->setValue('реклама');
+        $rule->addCondition($direct)->addCondition($advertising)
+            ->addCondition((clone $direct)->setValue('«ДИРЕКТ»')->setGroup(CashTransactionAutoRuleConditionGroup::EXCLUSION));
+        self::assertCount(0, $this->validator->validate($rule));
+
+        $duplicate = (clone $direct)->setValue('ДИРЕКТ');
+        $rule->addCondition($duplicate);
+        self::assertCount(1, $rule->duplicateConditions());
+        $rule->removeCondition($duplicate)->removeCondition($advertising);
+        self::assertContains('conditions', $this->paths($this->validator->validate($rule)));
+    }
+
+    public function testRejectsWhitespaceOnlyPhraseList(): void
+    {
+        $company = CompanyBuilder::aCompany()->build();
+        $rule = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'Реклама', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::OUTFLOW);
+        $rule->setComparisonVersion(CashTransactionAutoRuleComparisonVersion::NORMALIZED);
+        $condition = new CashTransactionAutoRuleCondition(
+            field: CashTransactionAutoRuleConditionField::DESCRIPTION,
+            operator: CashTransactionAutoRuleConditionOperator::ANY_PHRASE,
+            value: "\u{00A0}\n",
+        );
+        $rule->addCondition($condition);
+
+        self::assertSame(['value'], $this->paths($this->validator->validate($condition)));
     }
 
     public function testAcceptsLocalizedAmountRange(): void
