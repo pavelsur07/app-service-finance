@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Application\DTO;
 
 use App\Cash\Entity\Transaction\CashflowCategory;
+use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleApplyMode;
 use App\Cash\Enum\Transaction\CashTransactionAutoRulePairIssue;
@@ -35,7 +36,28 @@ final readonly class CashTransactionAutoRuleApplicationPlan
         return [] !== $this->changes;
     }
 
-    /** @return array{correlationId: string, mode: string, autoRules: array<string, array{id: ?string, revision: int}>, changes: array<string, array{before: ?string, after: ?string}>} */
+    public function fingerprint(CashTransaction $transaction): string
+    {
+        $rules = array_map(
+            static fn (CashTransactionAutoRule $rule): array => [$rule->getId(), $rule->getRevision(), $rule->definitionHash()],
+            $this->rulesByField,
+        );
+        $changes = $this->changes;
+        ksort($rules);
+        ksort($changes);
+
+        return hash('sha256', json_encode([
+            $transaction->getId(), $transaction->getAmount(), $transaction->getCurrency(),
+            $transaction->getOccurredAt()->format('Y-m-d'), $transaction->getDirection()->value,
+            $transaction->getMoneyAccount()->getId(), $transaction->getDescription(),
+            $transaction->getDocType(), $transaction->getImportSource(), $transaction->isTransfer(),
+            $transaction->getCashflowCategory()?->getId(), $transaction->getCounterparty()?->getId(),
+            $transaction->getProjectDirection()?->getId(), $transaction->getResponsibilityCenterId(),
+            $changes, $rules, $this->categoryIssue, $this->pairIssue?->value,
+        ], \JSON_THROW_ON_ERROR));
+    }
+
+    /** @return array<string, mixed> */
     public function auditDiff(
         string $correlationId,
         CashTransactionAutoRuleApplyMode $mode = CashTransactionAutoRuleApplyMode::SAFE,
@@ -58,6 +80,7 @@ final readonly class CashTransactionAutoRuleApplicationPlan
                 $rulesByField,
             ),
             'changes' => $this->changes,
+            'autoRuleDefinitions' => array_map(static fn (CashTransactionAutoRule $rule): array => $rule->explanation(), $rulesByField),
         ];
     }
 }

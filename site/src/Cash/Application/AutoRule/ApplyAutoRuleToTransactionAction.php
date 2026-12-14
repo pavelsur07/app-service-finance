@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Application\AutoRule;
 
 use App\Cash\Application\Service\AutoRule\AutoRuleDispatchGuard;
+use App\Cash\Application\Service\AutoRule\CashAutoRuleConfirmation;
 use App\Cash\Application\Service\AutoRule\CashAutoRuleConflictRecorder;
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleService;
 use App\Cash\Application\Service\Transaction\CashTransactionSplitSynchronizer;
@@ -34,15 +35,16 @@ final class ApplyAutoRuleToTransactionAction
         private readonly AuditContextProvider $auditContextProvider,
         private readonly CashTransactionSplitSynchronizer $splitSynchronizer,
         private readonly CashAutoRuleConflictRecorder $conflictRecorder,
+        private readonly CashAutoRuleConfirmation $confirmation,
     ) {
     }
 
     /**
      * @return array<string, bool|string>|null тело JSON-ответа; null — транзакции нет у компании
      */
-    public function __invoke(string $companyId, string $transactionId, string $requestedRuleId): ?array
+    public function __invoke(string $companyId, string $transactionId, string $requestedRuleId, ?string $token = null): ?array
     {
-        return $this->entityManager->wrapInTransaction(function () use ($companyId, $transactionId, $requestedRuleId): ?array {
+        return $this->entityManager->wrapInTransaction(function () use ($companyId, $transactionId, $requestedRuleId, $token): ?array {
             $t = $this->transactions->findOneByIdAndCompanyIdForUpdate($transactionId, $companyId);
             if (!$t instanceof CashTransaction) {
                 // До этапа 5.1 здесь бросался 404 внутри транзакции: ORM откатывал её и
@@ -62,6 +64,18 @@ final class ApplyAutoRuleToTransactionAction
             }
 
             $match = $this->autoRuleService->match($t);
+            $approvedPlan = null;
+            if (null !== $token) {
+                $actorId = $this->auditContextProvider->getActorUserId();
+                if ($match->hasWinners() && null !== $actorId) {
+                    $approvedPlan = $this->autoRuleService->createApplicationPlan($match, $t);
+                }
+                if (null === $approvedPlan
+                    || !hash_equals($this->confirmation->issueApplication($t, $actorId, $match, $approvedPlan), $token)) {
+                    return ['ok' => false, 'changed' => false, 'stale' => true, 'message' => 'Операция или правила изменились. Проверьте заново.'];
+                }
+            }
+
             $this->conflictRecorder->record($t, $match);
             if (!$match->hasWinners() && $match->hasConflict()) {
                 return [
@@ -77,7 +91,12 @@ final class ApplyAutoRuleToTransactionAction
                 return ['ok' => false, 'message' => 'Подходящее правило не найдено'];
             }
 
-            $applicationPlan = $this->autoRuleService->applyRule($rule, $t, $match);
+            $applicationPlan = $approvedPlan;
+            if (null === $approvedPlan) {
+                $applicationPlan = $this->autoRuleService->applyRule($rule, $t, $match);
+            } else {
+                $this->autoRuleService->applyPlan($approvedPlan, $t);
+            }
             $changed = $applicationPlan?->hasChanges() ?? false;
             if ($changed) {
                 $this->entityManager->persist(new AuditLog(

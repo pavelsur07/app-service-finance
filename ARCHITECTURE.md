@@ -1830,8 +1830,8 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 | `GET /api/cash/transactions` | `FINANCE_READ` | `{items, total, page, limit}`; фильтры как у страницы (`includeChildren` — только `1`), `limit` 1–200; ошибка фильтра — 422 `validation_failed` |
 | `DELETE /api/cash/transactions/{id}` | `FINANCE_WRITE` | 204; повтор по удалённой — 204 |
 | `POST /api/cash/transactions/bulk-delete` | `FINANCE_WRITE` | `{deleted}`; удалённая, закрытый период, источник взаиморасчёта — 422, ничего не удаляется |
-| `GET /api/cash/transactions/{id}/auto-rule` | `FINANCE_READ` | `CashAutoRulePreviewResponse`: `skipped/found/conflict/none`, изменения проекта и ЦФО, message содержит также причину пропуска статьи при found |
-| `POST /api/cash/transactions/{id}/auto-rule` | `FINANCE_WRITE` | `{ok, changed, message?, rule_name?}`, message также поясняет пропуск статьи при ok=true |
+| `GET /api/cash/transactions/{id}/auto-rule` | `FINANCE_READ` | `CashAutoRulePreviewResponse`: `skipped/found/conflict/none`, план по всем полям, совпавшие правила, история назначения и подпись для применения непустого плана |
+| `POST /api/cash/transactions/{id}/auto-rule` | `FINANCE_WRITE` | `{ok, changed, message?, rule_name?, stale?}`. Требуется confirmation из GET. План повторно вычисляется под блокировкой операции |
 | `POST /api/cash/transactions/{id}/create-from` | `FINANCE_WRITE` | `needs_confirmation` / `redirect` / `success` |
 | `POST /api/cash/ai-suggestions/{id}/accept`, `…/dismiss` | `FINANCE_WRITE` | `{outcome}` / 204 |
 

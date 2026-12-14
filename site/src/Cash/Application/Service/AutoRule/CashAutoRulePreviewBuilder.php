@@ -39,7 +39,7 @@ final readonly class CashAutoRulePreviewBuilder
             $labels[$center->id] = $center->name;
         }
 
-        return ['transaction' => $transaction, 'rule' => $match?->rule, 'conflictingRules' => $match->conflictingRules ?? [], 'conflicts' => $match->conflicts ?? [], 'skipReason' => $skipReason, 'plan' => $plan, 'responsibilityCenterLabels' => $labels];
+        return ['transaction' => $transaction, 'rule' => $match?->rule, 'match' => $match, 'conflictingRules' => $match->conflictingRules ?? [], 'conflicts' => $match->conflicts ?? [], 'skipReason' => $skipReason, 'plan' => $plan, 'responsibilityCenterLabels' => $labels];
     }
 
     /** @param iterable<CashTransaction> $transactions */

@@ -915,6 +915,11 @@ export interface components {
              * @default
              */
             rule_id: string;
+            /**
+             * @description Подтверждение проверенного плана
+             * @default
+             */
+            confirmation: string;
         };
         CashTransactionBulkDeleteRequest: {
             /** @default [] */
@@ -1080,6 +1085,21 @@ export interface components {
                 admin: "none" | "read" | "write";
             };
         };
+        CashAutoRuleExplanation: {
+            /** Format: uuid */
+            id: string | null;
+            revision: number;
+            name: string;
+            operation_type: string;
+            priority: number;
+            specificity: number;
+            conditions: {
+                field: string;
+                operator: string;
+                value: string | null;
+                value_to: string | null;
+            }[];
+        };
         CashAutoRulePreviewResponse: {
             /** @enum {string} */
             status: "skipped" | "found" | "conflict" | "none";
@@ -1101,10 +1121,40 @@ export interface components {
                 label: string;
             } | null;
             changes: {
+                field: string;
+                from_id: string | null;
+                to_id: string | null;
+                /** Format: uuid */
+                rule_id: string | null;
+                revision: number;
                 label: string;
                 from: string;
                 to: string;
             }[];
+            fields: {
+                field: string;
+                label: string;
+                /** @enum {string} */
+                status: "change" | "unchanged" | "skipped" | "conflict";
+                reason: string | null;
+                rule_id: string | null;
+                other_rule_ids: string[];
+                conflicting_rule_ids: string[];
+            }[];
+            assignment: {
+                /** @enum {string} */
+                source: "rule" | "ai" | "manual";
+                /** Format: uuid */
+                actor_id: string | null;
+                /** Format: date-time */
+                assigned_at: string;
+                /** Format: uuid */
+                rule_id: string | null;
+                revision: number | null;
+                definition: components["schemas"]["CashAutoRuleExplanation"] | null;
+            } | null;
+            confirmation: string | null;
+            matching_rules: components["schemas"]["CashAutoRuleExplanation"][];
             conflicting_rules: {
                 name: string;
                 priority: number;
@@ -1712,6 +1762,7 @@ export interface operations {
                     "application/json": {
                         ok: boolean;
                         changed?: boolean;
+                        stale?: boolean;
                         message?: string;
                         rule_name?: string;
                     };

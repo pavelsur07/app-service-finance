@@ -376,6 +376,46 @@ class CashTransactionAutoRule
         return $draft;
     }
 
+    public function targetId(string $field): ?string
+    {
+        return match ($field) {
+            'cashflowCategory' => $this->cashflowCategory?->getId(),
+            'projectDirection' => $this->projectDirection?->getId(),
+            'responsibilityCenterId' => $this->responsibilityCenterId,
+            'counterparty' => $this->counterparty?->getId(),
+            default => null,
+        };
+    }
+
+    public function specificity(): int
+    {
+        return $this->conditions->count() + (CashTransactionAutoRuleOperationType::ANY === $this->operationType ? 0 : 1);
+    }
+
+    /** @return array{id: ?string, revision: int, name: string, operation_type: string, priority: int, specificity: int, conditions: list<array{field: string, operator: string, value: ?string, value_to: ?string}>} */
+    public function explanation(): array
+    {
+        $conditions = [];
+        foreach ($this->conditions as $condition) {
+            $conditions[] = [
+                'field' => $condition->getField()->value,
+                'operator' => $condition->getOperator()->value,
+                'value' => $condition->getCounterparty()?->getName() ?? $condition->getMoneyAccount()?->getName() ?? $condition->getValue(),
+                'value_to' => $condition->getValueTo(),
+            ];
+        }
+
+        return [
+            'id' => $this->getId(),
+            'revision' => $this->getRevision(),
+            'name' => $this->getName(),
+            'operation_type' => $this->operationType->value,
+            'priority' => $this->priority,
+            'specificity' => $this->specificity(),
+            'conditions' => $conditions,
+        ];
+    }
+
     public function definitionHash(): string
     {
         return hash('sha256', json_encode([

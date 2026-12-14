@@ -70,6 +70,7 @@ type AutoRuleState =
 /** «Автоправило» одной операции: предпросмотр `CashAutoRulePreviewResponse` и применение. */
 export function AutoRuleDialog({ transactionId, api, onChanged, onClose }: AutoRuleDialogProps): JSX.Element {
     const [state, setState] = useState<AutoRuleState>({ step: 'loading' });
+    const [checks, setChecks] = useState(0);
 
     useEffect(() => {
         let alive = true;
@@ -81,11 +82,12 @@ export function AutoRuleDialog({ transactionId, api, onChanged, onClose }: AutoR
         return () => {
             alive = false;
         };
-    }, [api, transactionId]);
+    }, [api, transactionId, checks]);
 
     const apply = (ruleId: string, preview: AutoRulePreview): void => {
+        if (!preview.confirmation) return;
         setState({ step: 'preview', preview, applying: true });
-        api.applyAutoRule(transactionId, ruleId).then(
+        api.applyAutoRule(transactionId, ruleId, preview.confirmation).then(
             (result) => {
                 setState({ step: 'applied', result });
                 if (result.ok && result.changed) {
@@ -119,11 +121,22 @@ export function AutoRuleDialog({ transactionId, api, onChanged, onClose }: AutoR
             <div className="alert alert-warning mb-0" role="status">{result.message ?? 'Не найдено'}</div>
         );
         footer = <button type="button" className={result.ok ? 'btn btn-primary' : 'btn btn-secondary'} onClick={onClose} data-autofocus>Закрыть</button>;
+        if (result.stale) {
+            footer = (
+                <>
+                    <button type="button" className="btn btn-primary" onClick={() => {
+                        setState({ step: 'loading' });
+                        setChecks((value) => value + 1);
+                    }} data-autofocus>Проверить заново</button>
+                    {closeButton}
+                </>
+            );
+        }
     } else {
         const { preview } = state;
         body = <AutoRulePreviewBody preview={preview} />;
         const rule = preview.status === 'found' ? preview.rule : null;
-        if (rule !== null) {
+        if (rule !== null && preview.confirmation) {
             footer = (
                 <>
                     <button type="button" className="btn btn-primary" disabled={busy} onClick={() => apply(rule.id, preview)}>Применить</button>

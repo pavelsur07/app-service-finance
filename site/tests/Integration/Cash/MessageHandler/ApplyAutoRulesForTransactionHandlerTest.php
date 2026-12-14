@@ -304,7 +304,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
                     'after' => $targetCategory->getId(),
                 ],
             ],
-        ], $applicationAuditLog->getDiff());
+        ], array_diff_key($applicationAuditLog->getDiff() ?? [], ['autoRuleDefinitions' => true]));
     }
 
     public function testConflictAndIncompletePairDoNotApplyProjectAlone(): void
@@ -451,7 +451,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
                 'projectDirection' => ['before' => null, 'after' => $project->getId()],
                 'responsibilityCenterId' => ['before' => null, 'after' => $center->getId()],
             ],
-        ], $applicationAudits[0]->getDiff());
+        ], array_diff_key($applicationAudits[0]->getDiff() ?? [], ['autoRuleDefinitions' => true]));
     }
 
     /** @return iterable<string, array{string, bool}> */

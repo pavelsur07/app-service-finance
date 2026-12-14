@@ -108,7 +108,7 @@ class CashTransactionAutoRuleService
         return $this->planner->create($match, $t, $activePairs, $mode, $provenance);
     }
 
-    private function applyPlan(CashTransactionAutoRuleApplicationPlan $plan, CashTransaction $transaction): void
+    public function applyPlan(CashTransactionAutoRuleApplicationPlan $plan, CashTransaction $transaction): void
     {
         if (array_key_exists('cashflowCategory', $plan->changes)) {
             $transaction->setCashflowCategory($plan->cashflowCategory);

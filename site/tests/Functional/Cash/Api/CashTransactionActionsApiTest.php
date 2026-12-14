@@ -224,7 +224,7 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         self::assertSame('cash_category_suggestion_not_found', $this->decode($client)['error']['code']);
     }
 
-    public function testApplyReportsSkippedCategoryWithAndWithoutOtherChanges(): void
+    public function testApplyReportsSkippedCategoryAndDoesNotConfirmEmptyPlan(): void
     {
         $client = static::createClient();
         [$owner, $company, $account] = $this->seedCompany(9220);
@@ -239,19 +239,95 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         $this->login($client, $owner, $company);
         $url = '/api/cash/transactions/'.$tx->getId().'/auto-rule';
         $client->request('GET', $url);
-        $message = $this->decode($client)['message'];
-        self::assertIsString($message);
-        foreach ([true, false] as $changed) {
-            $this->call($client, 'POST', $url, ['rule_id' => $rule->getId()]);
-            self::assertResponseIsSuccessful();
-            $result = $this->decode($client);
-            self::assertTrue($result['ok']);
-            self::assertSame($changed, $result['changed']);
-            self::assertSame($message, $result['message'] ?? null);
-            $this->em()->clear();
-            self::assertNull($this->reload($tx)->getCashflowCategory());
-            self::assertSame($party->getId(), $this->reload($tx)->getCounterparty()?->getId());
+        $preview = $this->decode($client);
+        self::assertIsString($preview['message']);
+        $this->call($client, 'POST', $url, ['rule_id' => $rule->getId(), 'confirmation' => $preview['confirmation']]);
+        self::assertResponseIsSuccessful();
+        $result = $this->decode($client);
+        self::assertTrue($result['ok']);
+        self::assertTrue($result['changed']);
+        self::assertSame($preview['message'], $result['message']);
+        $this->em()->clear();
+        self::assertNull($this->reload($tx)->getCashflowCategory());
+        self::assertSame($party->getId(), $this->reload($tx)->getCounterparty()?->getId());
+
+        $client->request('GET', $url);
+        self::assertNull($this->decode($client)['confirmation']);
+    }
+
+    public function testAutoRulePreviewExplainsBothWinnersAndRejectsChangedSecondWinner(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9221);
+        $category = $this->category($company, 9221);
+        $party = CounterpartyBuilder::aCounterparty()->withCompany($company)->build();
+        $newParty = CounterpartyBuilder::aCounterparty()->withIndex(2)->withId('59221000-0000-4000-8000-000000000022')->withCompany($company)->build();
+        $categoryRule = new CashTransactionAutoRule('59221000-0000-4000-8000-0000000000aa', $company, 'Услуги хостинга', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::OUTFLOW, $category);
+        $partyRule = new CashTransactionAutoRule('59221000-0000-4000-8000-0000000000bb', $company, 'HOSTKEY', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::OUTFLOW, $category, $party);
+        foreach ([$categoryRule, $partyRule] as $rule) {
+            $rule->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::DESCRIPTION, operator: CashTransactionAutoRuleConditionOperator::CONTAINS, value: 'HOSTKEY'));
+            $rule->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::AMOUNT, operator: CashTransactionAutoRuleConditionOperator::EQUAL, value: '1 990,00'));
+            $this->em()->persist($rule);
         }
+        foreach ([$party, $newParty] as $counterparty) {
+            $this->em()->persist($counterparty);
+        }
+        $tx = $this->tx($company, $account, 1)->setDescription('HOSTKEY')->setAmount('1990.00');
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+
+        $url = '/api/cash/transactions/'.$tx->getId().'/auto-rule';
+        $client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        $preview = $this->decode($client);
+        self::assertSame(['cashflowCategory', 'counterparty'], array_column($preview['changes'], 'field'));
+        self::assertSame([$categoryRule->getId(), $partyRule->getId()], array_column($preview['changes'], 'rule_id'));
+        self::assertSame([1, 1], array_column($preview['changes'], 'revision'));
+        self::assertSame([$category->getId(), $party->getId()], array_column($preview['changes'], 'to_id'));
+        self::assertSame(['DESCRIPTION', 'AMOUNT'], array_column($preview['matching_rules'][0]['conditions'], 'field'));
+        self::assertSame(3, $preview['matching_rules'][0]['specificity']);
+        $fields = array_column($preview['fields'], null, 'field');
+        self::assertSame('change', $fields['cashflowCategory']['status']);
+        self::assertSame([$partyRule->getId()], $fields['cashflowCategory']['other_rule_ids']);
+        self::assertSame($partyRule->getId(), $fields['counterparty']['rule_id']);
+
+        self::assertIsString($preview['confirmation']);
+
+        // Меняется второе правило. Первое правило по-прежнему выигрывает для статьи.
+        $this->em()->getConnection()->executeStatement(
+            'UPDATE cash_transaction_auto_rule SET counterparty_id = ?, revision = revision + 1 WHERE id = ?',
+            [$newParty->getId(), $partyRule->getId()],
+        );
+        $this->call($client, 'POST', $url, ['rule_id' => $categoryRule->getId(), 'confirmation' => $preview['confirmation']]);
+        self::assertResponseIsSuccessful();
+        self::assertTrue($this->decode($client)['stale']);
+        $this->em()->clear();
+        self::assertNull($this->reload($tx)->getCashflowCategory());
+        self::assertNull($this->reload($tx)->getCounterparty());
+
+        $client->request('GET', $url);
+        $confirmation = $this->decode($client)['confirmation'];
+        $this->call($client, 'POST', $url, ['rule_id' => $categoryRule->getId(), 'confirmation' => $confirmation]);
+        self::assertTrue($this->decode($client)['changed']);
+        $this->call($client, 'POST', $url, ['rule_id' => $categoryRule->getId(), 'confirmation' => $confirmation]);
+        self::assertFalse($this->decode($client)['changed']);
+        self::assertTrue($this->decode($client)['stale']);
+        $this->em()->clear();
+        self::assertSame($category->getId(), $this->reload($tx)->getCashflowCategory()?->getId());
+        self::assertSame($newParty->getId(), $this->reload($tx)->getCounterparty()?->getId());
+        $this->em()->getConnection()->executeStatement(
+            'UPDATE cash_transaction_auto_rule SET name = ?, revision = revision + 1 WHERE id = ?',
+            ['Другое название', $categoryRule->getId()],
+        );
+        $client->request('GET', $url);
+        $history = $this->decode($client)['assignment'] ?? null;
+        self::assertIsArray($history);
+        self::assertSame('rule', $history['source']);
+        self::assertSame($owner->getId(), $history['actor_id']);
+        self::assertSame($categoryRule->getId(), $history['rule_id']);
+        self::assertSame(1, $history['revision']);
+        self::assertSame('Услуги хостинга', $history['definition']['name']);
+        self::assertNull($this->decode($client)['confirmation']);
     }
 
     public function testAutoRulePreviewAndApply(): void
@@ -280,7 +356,7 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         self::assertSame(['id' => '59209000-0000-4000-8000-0000000000aa', 'name' => 'Правило аренды', 'operation_type' => 'ANY'], $preview['rule']);
         self::assertSame([], $preview['conflicts']);
 
-        $this->call($client, 'POST', '/api/cash/transactions/'.$matching->getId().'/auto-rule', ['rule_id' => '59209000-0000-4000-8000-0000000000aa']);
+        $this->call($client, 'POST', '/api/cash/transactions/'.$matching->getId().'/auto-rule', ['rule_id' => '59209000-0000-4000-8000-0000000000aa', 'confirmation' => $preview['confirmation']]);
         self::assertResponseIsSuccessful();
         $result = $this->decode($client);
         self::assertTrue($result['ok']);

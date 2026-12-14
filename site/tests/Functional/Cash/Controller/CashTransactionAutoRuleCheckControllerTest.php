@@ -253,7 +253,8 @@ final class CashTransactionAutoRuleCheckControllerTest extends WebTestCaseBase
         self::assertSame([
             ['label' => 'Проект', 'from' => 'Не задано', 'to' => 'Продажа компьютеров'],
             ['label' => 'ЦФО', 'from' => 'Не задано', 'to' => 'Краснодар'],
-        ], $preview['changes']);
+        ], array_map(static fn (array $change): array => array_intersect_key($change, array_flip(['label', 'from', 'to'])), $preview['changes']));
+        self::assertSame(['projectDirection', 'responsibilityCenterId'], array_column($preview['changes'], 'field'));
 
         $handler = static::getContainer()->get(ApplyAutoRulesForTransactionHandler::class);
         $handler(new ApplyAutoRulesForTransaction((string) $transaction->getId(), (string) $company->getId(), new \DateTimeImmutable()));

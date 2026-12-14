@@ -60,6 +60,45 @@ final readonly class CashCategoryReviewQuery
     {
     }
 
+    /**
+     * История последнего назначения колонки. Разбивка на несколько статей не имеет одной статьи для объяснения.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function latestAssignment(string $companyId, string $transactionId, string $categoryId): ?array
+    {
+        $row = $this->connection->fetchAssociative(
+            <<<'SQL'
+                SELECT a.actor_user_id, a.created_at, a.diff FROM audit_log a
+                WHERE a.company_id = :company AND a.entity_class = :class AND a.entity_id = :tx
+                  AND (a.action = 'CREATE' OR jsonb_exists(a.diff::jsonb, 'cashflowCategory')
+                      OR a.diff::jsonb #> '{changes,cashflowCategory}' IS NOT NULL)
+                ORDER BY a.created_at DESC, a.id DESC LIMIT 1
+                SQL,
+            ['company' => $companyId, 'tx' => $transactionId, 'class' => CashTransaction::class],
+        );
+        if (false === $row || null === $row['diff']) {
+            return null;
+        }
+        $diff = json_decode((string) $row['diff'], true, flags: \JSON_THROW_ON_ERROR);
+        $field = $diff['cashflowCategory'] ?? null;
+        $after = $diff['changes']['cashflowCategory']['after'] ?? (\is_array($field) ? ($field['after'] ?? $field[1] ?? null) : $field);
+        if ($categoryId !== $after) {
+            return null;
+        }
+        $rule = $diff['autoRules']['cashflowCategory'] ?? null;
+        $ai = isset($diff['aiSuggestion']['cashflowCategory']['id']);
+
+        return [
+            'source' => null !== $rule ? 'rule' : ($ai ? 'ai' : 'manual'),
+            'actor_id' => $row['actor_user_id'],
+            'assigned_at' => (new \DateTimeImmutable((string) $row['created_at']))->format(\DATE_ATOM),
+            'rule_id' => $rule['id'] ?? null,
+            'revision' => $rule['revision'] ?? null,
+            'definition' => $diff['autoRuleDefinitions']['cashflowCategory'] ?? null,
+        ];
+    }
+
     /** Подтверждение защищает текущее назначение, в том числе после закрытия проверки месяца. */
     public function hasCurrentVerdict(string $companyId, string $transactionId, string $categoryId): bool
     {
