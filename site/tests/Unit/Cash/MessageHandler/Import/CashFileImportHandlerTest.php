@@ -252,6 +252,7 @@ final class CashFileImportHandlerTest extends TestCase
             (new \ReflectionClass(AccountBalanceService::class))->newInstanceWithoutConstructor(),
             new \App\Cash\Infrastructure\Import\File\CashFileStorage($objectStorage, new TemporaryLocalFile($objectStorage), new LegacyXlsConverter(new TemporaryFileFactory(), \dirname(__DIR__, 5))),
             new CashTransactionResponsibilityCenterResolver($facade),
+            new \App\Cash\Domain\Policy\CardPurchasePayeePolicy(),
         );
     }
 }

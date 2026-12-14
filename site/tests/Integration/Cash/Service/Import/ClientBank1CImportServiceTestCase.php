@@ -91,6 +91,7 @@ abstract class ClientBank1CImportServiceTestCase extends IntegrationTestCase
             $this->accountBalanceService,
             self::getContainer()->get(CashTransactionResponsibilityCenterResolver::class),
             self::getContainer()->get(CashImportAccountLock::class),
+            new \App\Cash\Domain\Policy\CardPurchasePayeePolicy(),
         );
     }
 

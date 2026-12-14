@@ -105,6 +105,7 @@ final class ClientBank1CImportServiceSoftDeleteTest extends IntegrationTestCase
             $this->accountBalanceService,
             self::getContainer()->get(CashTransactionResponsibilityCenterResolver::class),
             self::getContainer()->get(CashImportAccountLock::class),
+            new \App\Cash\Domain\Policy\CardPurchasePayeePolicy(),
         );
     }
 

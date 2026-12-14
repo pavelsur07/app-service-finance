@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Application\Service\Import\File;
 
+use App\Cash\Domain\Policy\CardPurchasePayeePolicy;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Infrastructure\Import\File\CashFileStorage;
@@ -28,6 +29,7 @@ final readonly class CashFileDescriptionPlan
         private CashTransactionRepository $transactions,
         private ObjectStorageInterface $storage,
         private \App\Company\Domain\Service\CounterpartyNameNormalizer $counterpartyNames,
+        private CardPurchasePayeePolicy $cardPurchasePayeePolicy,
     ) {
     }
 
@@ -63,7 +65,11 @@ final readonly class CashFileDescriptionPlan
         $matchingRows = $rows;
         $matchingCandidates = array_values($snapshots);
         foreach ($matchingRows as &$matchingRow) {
-            $matchingRow['counterparty'] = $this->counterpartyKey($matchingRow['counterparty']);
+            // Оплата картой: банк из колонки контрагентом операции не становится (импорт его не ставит),
+            // поэтому с назначенным операции продавцом он не сравнивается.
+            $matchingRow['counterparty'] = $this->cardPurchasePayeePolicy->isBankStandIn($matchingRow['description'], $matchingRow['counterparty'])
+                ? null
+                : $this->counterpartyKey($matchingRow['counterparty']);
         }
         unset($matchingRow);
         foreach ($matchingCandidates as &$matchingCandidate) {

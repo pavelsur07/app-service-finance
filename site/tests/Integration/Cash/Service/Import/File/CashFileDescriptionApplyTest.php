@@ -131,6 +131,7 @@ final class CashFileDescriptionApplyTest extends CashFileImportTestCase
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionRepository::class),
             self::getContainer()->get(ObjectStorageInterface::class),
             new \App\Company\Domain\Service\CounterpartyNameNormalizer(),
+            new \App\Cash\Domain\Policy\CardPurchasePayeePolicy(),
         );
         $job = $this->queueCsvImport([$this->row('Новая операция')]);
         $plan = self::getContainer()->get(\App\Cash\Infrastructure\Import\File\CashFileStorage::class)->withJobFile($job, fn (string $path): array => $plans->build($path, $job->getMoneyAccount(), $job->getMapping(), $job->getFileHash(), null));

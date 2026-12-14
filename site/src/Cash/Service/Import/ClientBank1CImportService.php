@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Service\Import;
 
 use App\Cash\Application\Service\CashTransactionResponsibilityCenterResolver;
+use App\Cash\Domain\Policy\CardPurchasePayeePolicy;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Import\ImportLog;
 use App\Cash\Entity\Transaction\CashTransaction;
@@ -44,6 +45,7 @@ class ClientBank1CImportService
         private readonly AccountBalanceService $accountBalanceService,
         private readonly CashTransactionResponsibilityCenterResolver $responsibilityCenterResolver,
         private readonly CashImportAccountLock $accountLock,
+        private readonly CardPurchasePayeePolicy $cardPurchasePayeePolicy,
         #[Autowire(service: 'monolog.logger.import.bank1c')]
         private ?LoggerInterface $logger = null,
     ) {
@@ -257,8 +259,17 @@ class ClientBank1CImportService
                 default => $this->normalizeInn($receiverInn) ?? $this->normalizeInn($payerInn),
             };
 
+            $counterpartyName = match ($direction) {
+                'outflow' => $receiverName,
+                'inflow' => $payerName,
+                'self-transfer' => null,
+                default => $receiverName ?? $payerName,
+            };
+
             $counterpartyStatus = 'WILL_CREATE';
-            if (null !== $counterpartyInn && isset($existingInns[$counterpartyInn])) {
+            if ($this->cardPurchasePayeePolicy->isBankStandIn($purpose, $counterpartyName)) {
+                $counterpartyStatus = 'CARD_PAYMENT';
+            } elseif (null !== $counterpartyInn && isset($existingInns[$counterpartyInn])) {
                 $counterpartyStatus = 'FOUND';
             }
 
@@ -436,6 +447,11 @@ class ClientBank1CImportService
                     'error' => 'direction_not_resolved',
                 ]);
                 continue;
+            }
+
+            $statementParty = $this->statementParty($row, $direction);
+            if (null !== $statementParty && [] !== array_filter($statementParty)) {
+                $rawData['statementParty'] = $statementParty;
             }
 
             $occurredAt = $this->resolveOccurredAt($row, $direction);
@@ -748,19 +764,16 @@ class ClientBank1CImportService
      */
     private function getOrCreateCounterpartyFromRow(array $row, CashDirection $direction, Company $company): ?Counterparty
     {
-        if ('self-transfer' === $this->getStringValue($row['direction'] ?? null)) {
+        $party = $this->statementParty($row, $direction);
+        $name = $party['name'] ?? null;
+        $inn = $party['inn'] ?? null;
+
+        if (null === $inn || null === $name) {
             return null;
         }
 
-        if (CashDirection::OUTFLOW === $direction) {
-            $name = $this->getStringValue($row['receiverName'] ?? null);
-            $inn = $this->normalizeInn($this->getStringValue($row['receiverInn'] ?? null));
-        } else {
-            $name = $this->getStringValue($row['payerName'] ?? null);
-            $inn = $this->normalizeInn($this->getStringValue($row['payerInn'] ?? null));
-        }
-
-        if (null === $inn || null === $name) {
+        // Оплата картой: в выписке получатель — банк, контрагента заполняют правила или человек.
+        if ($this->cardPurchasePayeePolicy->isBankStandIn($this->getStringValue($row['purpose'] ?? null), $name)) {
             return null;
         }
 
@@ -778,6 +791,30 @@ class ClientBank1CImportService
             $this->counterpartyNameNormalizer->normalize($name),
             $this->determineCounterpartyType($inn),
         );
+    }
+
+    /**
+     * Противоположная сторона операции, как она названа в выписке.
+     *
+     * @param array<string, mixed> $row
+     *
+     * @return array{name: ?string, inn: ?string, accountClass: ?string}|null null — перевод между своими счетами
+     */
+    private function statementParty(array $row, CashDirection $direction): ?array
+    {
+        if ('self-transfer' === $this->getStringValue($row['direction'] ?? null)) {
+            return null;
+        }
+
+        $side = CashDirection::OUTFLOW === $direction ? 'receiver' : 'payer';
+        $account = (string) preg_replace('/\D+/', '', (string) $this->getStringValue($row[$side.'Account'] ?? null));
+
+        return [
+            'name' => $this->getStringValue($row[$side.'Name'] ?? null),
+            'inn' => $this->normalizeInn($this->getStringValue($row[$side.'Inn'] ?? null)),
+            // Номер счёта не сохраняем: достаточно балансового счёта (30232 — расчёты по картам).
+            'accountClass' => strlen($account) >= 5 ? substr($account, 0, 5) : null,
+        ];
     }
 
     private function determineCounterpartyType(string $inn): CounterpartyType

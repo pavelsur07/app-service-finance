@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Application\Service\Import\File;
 
 use App\Cash\Application\Service\CashTransactionResponsibilityCenterResolver;
+use App\Cash\Domain\Policy\CardPurchasePayeePolicy;
 use App\Cash\Entity\Import\CashFileImportJob;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\FiatCurrency;
@@ -55,6 +56,7 @@ final class CashFileImportService
         private readonly AccountBalanceService $accountBalanceService,
         private readonly CashFileStorage $storage,
         private readonly CashTransactionResponsibilityCenterResolver $responsibilityCenterResolver,
+        private readonly CardPurchasePayeePolicy $cardPurchasePayeePolicy,
     ) {
     }
 
@@ -226,7 +228,8 @@ final class CashFileImportService
                     // и счетами, а uniq_cashflow_import валил на нём весь импорт.
                     // Дубли файла ловит isAlreadyImported() по dedupeHash и doc_number.
 
-                    if (null !== $counterpartyName) {
+                    // Оплата картой: в колонке контрагента банк, контрагента заполняют правила или человек.
+                    if (null !== $counterpartyName && !$this->cardPurchasePayeePolicy->isBankStandIn($description, $counterpartyName)) {
                         $counterparty = $this->getOrCreateCounterparty($companyId, $counterpartyName, $company);
                         $transaction->setCounterparty($counterparty);
                     } else {
