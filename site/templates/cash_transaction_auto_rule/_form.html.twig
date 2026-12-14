@@ -40,7 +40,10 @@
                 data-auto-rule-conditions-prototype-value="{{ include('cash_transaction_auto_rule/_condition_row.html.twig', {condition: form.conditions.vars.prototype})|e('html_attr') }}"
             >
                 <legend class="form-label">Условия</legend>
-                <p class="text-muted small">Операция должна одновременно соответствовать всем условиям.</p>
+                <div class="row">
+                    <div class="col-md-6">{{ form_row(form.comparisonVersion) }}</div>
+                </div>
+                <p class="text-muted small">Должны совпасть все обязательные условия и хотя бы одна альтернатива, если она задана. Любое совпавшее исключение пропускает операцию.</p>
                 {{ form_errors(form.conditions) }}
 
                 {# Метки один раз шапкой: в повторяющихся строках подпись у каждого поля
@@ -48,6 +51,7 @@
                    показываются (d-md-none в партиале). #}
                 <div class="row g-2 d-none d-md-flex text-muted small condition-head">
                     <div class="col-md-auto condition-ordinal-head">&nbsp;</div>
+                    <div class="col-md-2">Группа</div>
                     <div class="col-md-3">Поле операции</div>
                     <div class="col-md-2">Оператор</div>
                     <div class="col-md">Значение</div>
@@ -64,6 +68,7 @@
                     class="btn btn-sm btn-secondary mt-2"
                     data-action="auto-rule-conditions#add"
                 >+ Добавить условие</button>
+                <div class="small text-secondary mt-2 text-break" data-auto-rule-conditions-target="summary"></div>
                 <span class="sr-only" aria-live="polite" data-auto-rule-conditions-target="status"></span>
             </fieldset>
             {% do form.conditions.setRendered %}

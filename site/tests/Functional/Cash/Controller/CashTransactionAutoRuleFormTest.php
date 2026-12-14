@@ -78,6 +78,9 @@ final class CashTransactionAutoRuleFormTest extends WebTestCaseBase
         // Ячейки строки: поле операции, оператор, полиморфное значение, удаление.
         $firstRow = $crawler->filter('[data-auto-rule-condition]')->first();
         self::assertCount(1, $firstRow->filter('.condition-field-row'));
+        self::assertCount(1, $firstRow->filter('.condition-group-row select'));
+        self::assertSame('1', $crawler->filter('select[name="cash_transaction_auto_rule[comparisonVersion]"] option[selected]')->attr('value'));
+        self::assertSelectorExists('[data-auto-rule-conditions-target="summary"]');
         self::assertCount(1, $firstRow->filter('.condition-operator-cell .condition-operator-row'));
         self::assertCount(1, $firstRow->filter('.condition-value-cell .condition-value-row'));
         self::assertCount(1, $firstRow->filter('.condition-value-cell .condition-value-to-row'));
@@ -95,6 +98,48 @@ final class CashTransactionAutoRuleFormTest extends WebTestCaseBase
         self::assertStringContainsString('condition-row', $prototype);
         self::assertStringContainsString('condition-value-cell', $prototype);
         self::assertStringContainsString('data-remove-condition', $prototype);
+    }
+
+    public function testGroupedRuleCanBeCheckedAndConfirmed(): void
+    {
+        $client = static::createClient();
+        $user = UserBuilder::aUser()->withIndex(1)->asCompanyOwner()->build();
+        $company = CompanyBuilder::aCompany()->withIndex(1)->withOwner($user)->build();
+        $category = CashflowCategoryBuilder::aCashflowCategory()->withCompany($company)->withName('Реклама')->build();
+
+        foreach ([$user, $company, $category] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+
+        $url = '/cash-transaction-auto-rules/new';
+        $page = $client->request('GET', $url);
+        self::assertSame('2', $page->filter('select[name="cash_transaction_auto_rule[comparisonVersion]"] option[selected]')->attr('value'));
+        $form = $page->selectButton('Проверить')->form()->getPhpValues();
+        $form['cash_transaction_auto_rule']['name'] = 'Группы рекламы';
+        $form['cash_transaction_auto_rule']['cashflowCategory'] = $category->getId();
+        $form['cash_transaction_auto_rule']['comparisonVersion'] = '2';
+        $form['cash_transaction_auto_rule']['operationType'] = 'OUTFLOW';
+        $form['cash_transaction_auto_rule']['conditions'] = [
+            ['group' => 'REQUIRED', 'field' => 'DESCRIPTION', 'operator' => 'CONTAINS', 'value' => 'Яндекс'],
+            ['group' => 'ALTERNATIVE', 'field' => 'DESCRIPTION', 'operator' => 'ANY_PHRASE', 'value' => "Директ\nРеклама"],
+            ['group' => 'EXCLUSION', 'field' => 'DESCRIPTION', 'operator' => 'CONTAINS', 'value' => 'возврат'],
+        ];
+
+        $preview = $client->request('POST', $url, $form);
+        self::assertResponseIsSuccessful();
+        $confirmation = $preview->selectButton('Подтвердить и включить')->form()->getPhpValues();
+        $client->request('POST', $url, $confirmation);
+        self::assertResponseRedirects('/cash-transaction-auto-rules/');
+
+        $saved = $this->em()->getRepository(CashTransactionAutoRule::class)->findOneBy(['name' => 'Группы рекламы', 'company' => $company]);
+        self::assertInstanceOf(CashTransactionAutoRule::class, $saved);
+        self::assertSame(2, $saved->getComparisonVersion()->value);
+        $groups = $saved->getConditions()->map(static fn (CashTransactionAutoRuleCondition $condition): string => $condition->getGroup()->value)->toArray();
+        self::assertEqualsCanonicalizing(['REQUIRED', 'ALTERNATIVE', 'EXCLUSION'], $groups);
+        self::assertContains("Директ\nРеклама", $saved->getConditions()->map(static fn (CashTransactionAutoRuleCondition $condition): ?string => $condition->getValue())->toArray());
     }
 
     /**

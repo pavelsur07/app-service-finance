@@ -7,6 +7,7 @@ namespace App\Cash\Form\Transaction;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
 use App\Company\Form\Type\CounterpartyPickerType;
 use Symfony\Bridge\Doctrine\Form\Type\EntityType;
@@ -21,19 +22,26 @@ class CashTransactionAutoRuleConditionType extends AbstractType
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
         $builder
+            ->add('group', EnumType::class, [
+                'class' => CashTransactionAutoRuleConditionGroup::class,
+                'label' => 'Группа',
+                'empty_data' => CashTransactionAutoRuleConditionGroup::REQUIRED->value,
+                'choice_label' => static fn (CashTransactionAutoRuleConditionGroup $group): string => $group->label(),
+                'row_attr' => ['class' => 'condition-group-row'],
+            ])
             ->add('field', EnumType::class, [
                 'class' => CashTransactionAutoRuleConditionField::class,
-                'choices' => array_values(array_filter(
-                    CashTransactionAutoRuleConditionField::cases(),
-                    static fn (CashTransactionAutoRuleConditionField $field): bool => !$field->isCardSignal(),
-                )),
+                'choice_attr' => static fn (CashTransactionAutoRuleConditionField $field): array => [
+                    'data-legacy-operators' => implode(',', array_map(static fn (CashTransactionAutoRuleConditionOperator $operator): string => $operator->value, $field->operators(false))),
+                    'data-normalized-operators' => implode(',', array_map(static fn (CashTransactionAutoRuleConditionOperator $operator): string => $operator->value, $field->operators(true))),
+                ],
                 'label' => 'Поле операции',
                 'row_attr' => ['class' => 'condition-field-row'],
                 'choice_label' => static function (CashTransactionAutoRuleConditionField $choice) {
                     return match ($choice) {
                         CashTransactionAutoRuleConditionField::COUNTERPARTY => 'Контрагент (точное совпадение)',
-                        CashTransactionAutoRuleConditionField::COUNTERPARTY_NAME => 'Название контрагента содержит',
-                        CashTransactionAutoRuleConditionField::INN => 'ИНН контрагента',
+                        CashTransactionAutoRuleConditionField::COUNTERPARTY_NAME => 'Название контрагента',
+                        CashTransactionAutoRuleConditionField::INN => 'ИНН контрагента (точно)',
                         CashTransactionAutoRuleConditionField::DATE => 'Дата операции',
                         CashTransactionAutoRuleConditionField::AMOUNT => 'Сумма',
                         CashTransactionAutoRuleConditionField::DESCRIPTION => 'Назначение платежа',
@@ -48,13 +56,10 @@ class CashTransactionAutoRuleConditionType extends AbstractType
             ])
             ->add('operator', EnumType::class, [
                 'class' => CashTransactionAutoRuleConditionOperator::class,
-                'choices' => array_values(array_filter(
-                    CashTransactionAutoRuleConditionOperator::cases(),
-                    static fn (CashTransactionAutoRuleConditionOperator $operator): bool => array_any(
-                        CashTransactionAutoRuleConditionField::cases(),
-                        static fn (CashTransactionAutoRuleConditionField $field): bool => in_array($operator, $field->operators(false), true),
-                    ),
-                )),
+                'choice_attr' => static fn (CashTransactionAutoRuleConditionOperator $operator): array => [
+                    'data-valueless' => $operator->isValueless() ? '1' : '0',
+                    'data-phrase-list' => in_array($operator, [CashTransactionAutoRuleConditionOperator::ANY_PHRASE, CashTransactionAutoRuleConditionOperator::NONE_PHRASES], true) ? '1' : '0',
+                ],
                 'label' => 'Оператор',
                 'row_attr' => ['class' => 'condition-operator-row'],
                 'choice_label' => static function (CashTransactionAutoRuleConditionOperator $choice) {
@@ -91,6 +96,7 @@ class CashTransactionAutoRuleConditionType extends AbstractType
             ->add('value', TextType::class, [
                 'required' => false,
                 'label' => 'Значение',
+                'attr' => ['maxlength' => 255],
                 'row_attr' => ['class' => 'condition-value-row flex-fill'],
             ])
             ->add('valueTo', TextType::class, [

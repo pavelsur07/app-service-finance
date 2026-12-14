@@ -1,0 +1,82 @@
+{% extends 'base.html.twig' %}
+{% block title %}Продавцы в выписках{% endblock %}
+
+{% block body %}
+    {% embed 'partials/_page_header.html.twig' with {title: 'Продавцы в выписках'} %}
+        {% block actions %}
+            <a href="{{ path('cash_transaction_auto_rule_index') }}" class="btn btn-outline-secondary">Автоправила ДДС</a>
+        {% endblock %}
+    {% endembed %}
+
+    {% set canWrite = is_granted('module.finance.write') %}
+    <div class="container-xl mt-3" data-merchant-aliases>
+        {% if canWrite %}
+            <div class="card mb-3">
+                <div class="card-body">
+                    <p class="text-secondary">Привязка помогает автоправилам определить продавца при расчёте. Она применяется к операциям без явного контрагента.</p>
+                    {{ form_start(form) }}
+                    {{ form_errors(form) }}
+                    <div class="row">
+                        <div class="col-md-6">{{ form_row(form.merchant) }}</div>
+                        <div class="col-md-6">{{ form_row(form.counterparty) }}</div>
+                    </div>
+                    <div class="btn-list">
+                        <button type="submit" class="btn btn-outline-primary" name="intent" value="preview">Проверить влияние</button>
+                        <button type="submit" class="btn btn-primary" name="intent" value="link">Привязать</button>
+                    </div>
+                    {{ form_end(form) }}
+                </div>
+            </div>
+        {% endif %}
+
+        {% if preview %}
+            <div data-merchant-impact>
+                {% if candidateCount > 1 %}
+                    <div class="alert alert-warning">У названия несколько действующих привязок. Автоправила по распознанному продавцу пропустят такие операции.</div>
+                {% endif %}
+                {{ include('cash_transaction_auto_rule/_rule_impact.html.twig', {preview: preview, periodLabel: 'с этим названием в выборке', comparisonLabel: 'Сравнение расчёта до и после изменения привязки. В выборке до 50 совпадений среди последних 2 000 операций за шесть месяцев.'}, with_context=false) }}
+            </div>
+        {% endif %}
+
+        {% if rows is empty %}
+            <p class="text-secondary">Привязок пока нет.</p>
+        {% else %}
+            <div class="card mb-3">
+                <div class="table-responsive">
+                    <table class="table table-vcenter card-table">
+                        <thead><tr><th>Название в выписке</th><th>Контрагент</th><th>Распознавание</th>{% if canWrite %}<th>Действия</th>{% endif %}</tr></thead>
+                        <tbody>
+                        {% for row in rows %}
+                            {% set active = activeCounts[row.normalized_name] %}
+                            <tr>
+                                <td class="text-break">{{ row.display_name }}</td>
+                                <td class="text-break">{{ labels[row.counterparty_id]|default('Контрагент недоступен') }}</td>
+                                <td>
+                                    {% if active > 1 %}<span class="text-warning">Неоднозначно</span>
+                                    {% elseif active == 1 %}Одна действующая привязка
+                                    {% else %}Нет действующих привязок
+                                    {% endif %}
+                                </td>
+                                {% if canWrite %}
+                                    <td>
+                                        <form method="post" action="{{ path('cash_merchant_aliases') }}" data-merchant-unlink class="btn-list">
+                                            <input type="hidden" name="_token" value="{{ csrf_token('cash_merchant_alias_unlink') }}">
+                                            <input type="hidden" name="merchant" value="{{ row.display_name }}">
+                                            <input type="hidden" name="counterparty" value="{{ row.counterparty_id }}">
+                                            <button type="submit" name="unlinkIntent" value="preview" class="btn btn-sm btn-outline-secondary">Проверить снятие</button>
+                                            <button type="submit" name="unlinkIntent" value="unlink" class="btn btn-sm btn-outline-danger">Снять привязку</button>
+                                        </form>
+                                    </td>
+                                {% endif %}
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="card-footer">
+                    {{ include('partials/_pagination.html.twig', {pager: pager}) }}
+                </div>
+            </div>
+        {% endif %}
+    </div>
+{% endblock %}

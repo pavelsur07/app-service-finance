@@ -159,6 +159,25 @@ final class CashAutoRuleMatcherTest extends TestCase
         self::assertSame($purpose, $transaction->getDescription());
     }
 
+    public function testMissingCounterpartyDoesNotSatisfyNegativeText(): void
+    {
+        $company = CompanyBuilder::aCompany()->build();
+        $rule = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'Услуги', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::OUTFLOW);
+        $rule->setComparisonVersion(CashTransactionAutoRuleComparisonVersion::NORMALIZED);
+        $condition = new CashTransactionAutoRuleCondition(
+            field: CashTransactionAutoRuleConditionField::COUNTERPARTY_NAME,
+            operator: CashTransactionAutoRuleConditionOperator::NONE_PHRASES,
+            value: 'банк',
+        );
+        $rule->addCondition($condition);
+        $transaction = CashTransactionBuilder::aCashTransaction()->forCompany($company)->withDirection(CashDirection::OUTFLOW)->build();
+        $matcher = new CashAutoRuleMatcher();
+
+        self::assertFalse($matcher->matches($rule, $transaction));
+        $condition->setOperator(CashTransactionAutoRuleConditionOperator::EMPTY);
+        self::assertTrue($matcher->matches($rule, $transaction));
+    }
+
     public function testSnapshotOrderDoesNotChangeWinnersOrFieldConflicts(): void
     {
         $company = CompanyBuilder::aCompany()->build();

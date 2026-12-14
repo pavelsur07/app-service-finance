@@ -23,6 +23,7 @@
                            aria-label="Поиск правил">
                     <button type="submit" class="btn btn-outline-secondary ms-2">Найти</button>
                 </form>
+                <a href="{{ path('cash_merchant_aliases') }}" class="btn btn-outline-secondary">Продавцы в выписках</a>
                 <a href="{{ path('cash_transaction_auto_rule_candidates') }}" class="btn btn-outline-primary">
                     Кандидаты правил
                 </a>
@@ -70,7 +71,9 @@
                                 <div class="small text-secondary auto-rule-table__wrap">
                                     {%- if item.operationType.value != 'ANY' %}<span class="badge bg-secondary-lt me-1">{{ item.operationType.label }}</span>{% endif -%}
                                     {%- for condition in item.conditions -%}
-                                        {%- if condition.field.value == 'COUNTERPARTY' -%}
+                                        {%- if condition.operator.valueless -%}
+                                            {%- set value = '' -%}
+                                        {%- elseif condition.field.value in ['COUNTERPARTY', 'MERCHANT_COUNTERPARTY'] -%}
                                             {%- set value = condition.counterparty ? condition.counterparty.name : '—' -%}
                                         {%- elseif condition.field.value == 'MONEY_ACCOUNT' -%}
                                             {%- set value = condition.moneyAccount ? condition.moneyAccount.name : '—' -%}
@@ -84,7 +87,7 @@
                                         {%- else -%}
                                             {%- set value = '«' ~ condition.value ~ '»' -%}
                                         {%- endif -%}
-                                        {{ loop.first ? '' : ' · ' }}{{ condition.field.label }} {{ condition.operator.label }} {{ value }}
+                                        {{ loop.first ? '' : ' · ' }}{% if condition.group.value != 'REQUIRED' %}{{ condition.group.label }}. {% endif %}{{ condition.field.label }} {{ condition.field.value == 'INN' ? '=' : condition.operator.label }} {{ value }}
                                     {%- else -%}
                                         {%- if item.operationType.value == 'ANY' %}Без условий{% endif -%}
                                     {%- endfor -%}

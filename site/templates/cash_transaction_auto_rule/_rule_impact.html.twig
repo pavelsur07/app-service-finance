@@ -23,14 +23,14 @@
 <div class="card mb-3">
   <div class="card-header"><h3 class="card-title">Что изменится после подтверждения</h3></div>
   <div class="card-body">
-    <p>Сравнение действующих правил с предложенной редакцией. Операций {{ periodLabel|default('за выбранный период') }} — {{ preview.summary.scanned }}. Раскройте число, чтобы посмотреть примеры.</p>
+    <p>{{ comparisonLabel|default('Сравнение действующих правил с предложенной редакцией.') }} Операций {{ periodLabel|default('за выбранный период') }} — {{ preview.summary.scanned }}. Раскройте число, чтобы посмотреть примеры.</p>
     <dl class="row mb-0">
       {% set outcomes = {
         newCategory: 'Впервые получат статью',
         categoryIssue: 'Статья недоступна или не подходит по направлению',
         matched: 'Подходят под предложенные условия',
         oldOnly: 'Перестанут подходить под правило',
-        excluded: 'Исключены условием «не содержит»',
+        excluded: 'Исключены условиями',
         SKIPPED_LOCKED_PERIOD: 'Пропущены из-за закрытого периода',
         SKIPPED_MANUAL_SPLIT: 'Пропущены из-за ручной разбивки'
       } %}

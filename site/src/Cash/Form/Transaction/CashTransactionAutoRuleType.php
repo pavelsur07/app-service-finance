@@ -7,6 +7,7 @@ namespace App\Cash\Form\Transaction;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleComparisonVersion;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Company\Entity\ProjectDirection;
 use App\Company\Form\Type\CounterpartyPickerType;
@@ -25,7 +26,22 @@ class CashTransactionAutoRuleType extends AbstractType
 {
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
+        $rule = $builder->getData();
+        $version = $rule instanceof CashTransactionAutoRule ? $rule->getComparisonVersion() : CashTransactionAutoRuleComparisonVersion::LEGACY;
         $builder
+            ->add('comparisonVersion', EnumType::class, [
+                'class' => CashTransactionAutoRuleComparisonVersion::class,
+                'label' => 'Сравнение текста',
+                'empty_data' => (string) $version->value,
+                'choice_label' => static fn (CashTransactionAutoRuleComparisonVersion $version): string => match ($version) {
+                    CashTransactionAutoRuleComparisonVersion::LEGACY => 'Прежнее (версия 1)',
+                    CashTransactionAutoRuleComparisonVersion::NORMALIZED => 'С нормализацией (версия 2)',
+                },
+                'attr' => [
+                    'data-auto-rule-conditions-target' => 'version',
+                    'data-action' => 'change->auto-rule-conditions#refresh',
+                ],
+            ])
             ->add('name', TextType::class, [
                 'label' => 'Название автоправила',
                 // Без явного empty_data пустое поле приходит как null, а setName()

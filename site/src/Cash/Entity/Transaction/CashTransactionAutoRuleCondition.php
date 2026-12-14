@@ -52,9 +52,11 @@ class CashTransactionAutoRuleCondition
     private ?MoneyAccount $moneyAccount = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[AssertConstraint\Length(max: 255, maxMessage: 'Условие может содержать до 255 символов.')]
     private ?string $value = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[AssertConstraint\Length(max: 255)]
     private ?string $valueTo = null;
 
     public function __construct(

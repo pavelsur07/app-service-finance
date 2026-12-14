@@ -8,6 +8,7 @@ use App\Cash\Application\Service\AutoRule\CashAutoRuleConfirmation;
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleTargetValidator;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleComparisonVersion;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Repository\Transaction\CashflowCategoryRepository;
 use App\Company\Entity\Company;
@@ -30,10 +31,10 @@ final readonly class SaveCashTransactionAutoRuleAction
 
     public function createDraft(Company $company, ?string $actorUserId, ?string $id = null): CashTransactionAutoRule
     {
-        return new CashTransactionAutoRule(
+        return (new CashTransactionAutoRule(
             $id ?? Uuid::uuid7()->toString(), $company, '', CashTransactionAutoRuleAction::FILL,
             CashTransactionAutoRuleOperationType::ANY, createdByUserId: $actorUserId,
-        );
+        ))->setComparisonVersion(CashTransactionAutoRuleComparisonVersion::NORMALIZED);
     }
 
     public function __invoke(CashTransactionAutoRule $draft, ?CashTransactionAutoRule $original, string $actorId, string $token): void
