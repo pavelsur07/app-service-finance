@@ -62,6 +62,22 @@ final class CashAutoRuleRunTest extends PostgresResetTestCase
         $this->em->flush();
         $selected = new CashAutoRuleRunFilter($from, $to, CashTransactionAutoRuleApplyMode::SAFE, [(string) $account->getId()], [(string) $rival->getId()]);
         $preview = self::getContainer()->get(PreviewCashAutoRuleRunAction::class);
+        $foreign = CompanyBuilder::aCompany()->withIndex(2)->withOwner($owner)->build();
+        $foreignAccount = MoneyAccountBuilder::aMoneyAccount()->withId(Uuid::uuid7()->toString())->forCompany($foreign)->build();
+        $foreignCategory = CashflowCategoryBuilder::aCashflowCategory()->withId(Uuid::uuid7()->toString())->withCompany($foreign)->build();
+        $foreignRule = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $foreign, 'Чужое правило', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY, $foreignCategory);
+        foreach ([$foreign, $foreignAccount, $foreignCategory, $foreignRule] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        foreach ([[[(string) $foreignAccount->getId()], []], [[], [(string) $foreignRule->getId()]]] as [$accounts, $rules]) {
+            try {
+                $preview($company, $actorId, new CashAutoRuleRunFilter($from, $to, CashTransactionAutoRuleApplyMode::SAFE, $accounts, $rules));
+                self::fail('Счета и правила вне компании не могут быть выбраны.');
+            } catch (\DomainException $error) {
+                self::assertStringContainsString('вашей компании', $error->getMessage());
+            }
+        }
         $selectedId = $preview($company, $actorId, $selected);
         $store = self::getContainer()->get(CashAutoRuleRunStore::class);
         self::assertSame([], $store->totals($companyId, $selectedId));
@@ -169,6 +185,12 @@ final class CashAutoRuleRunTest extends PostgresResetTestCase
         $replace = $preview($company, $actorId, new CashAutoRuleRunFilter($date, $date, CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED));
         self::assertSame(['protected' => 1, 'replace_ai' => 1, 'replace_rule' => 2], $store->reasons($companyId, $replace));
         self::assertSame(['RUB', 'USD'], array_column($store->totals($companyId, $replace), 'currency'));
+        $byReason = array_column($store->totalsByReason($companyId, $replace), null, 'reason');
+        self::assertSame('USD', $byReason['replace_ai']['currency']);
+        self::assertSame('RUB', $byReason['replace_rule']['currency']);
+        self::assertSame('EUR', $byReason['protected']['currency']);
+        self::assertSame('2000.00', $byReason['replace_rule']['amount']);
+
         $enqueue = self::getContainer()->get(EnqueueCashAutoRulesAction::class);
         try {
             $enqueue->confirm($companyId, $actorId, $replace, false);
@@ -244,6 +266,41 @@ final class CashAutoRuleRunTest extends PostgresResetTestCase
         self::assertTrue($store->find($companyId, $id)['dispatch_failed'] ?? false);
         $subscriber->onMessageFailed(new \Symfony\Component\Messenger\Event\WorkerMessageFailedEvent($item, 'async_pipeline', $exception));
         self::assertSame(['failed' => 1], $store->counts($companyId, $id));
+    }
+
+    public function testConfirmedPartialApplicationRecordsObservedCategoryConflict(): void
+    {
+        $owner = UserBuilder::aUser()->build();
+        $company = CompanyBuilder::aCompany()->withOwner($owner)->build();
+        $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($company)->build();
+        $builder = CashflowCategoryBuilder::aCashflowCategory()->withCompany($company);
+        $first = $builder->withIndex(1)->build();
+        $second = $builder->withIndex(2)->build();
+        $party = \App\Tests\Builders\Company\CounterpartyBuilder::aCounterparty()->withCompany($company)->build();
+        $left = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'Первое', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY, $first, $party);
+        $right = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'Второе', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY, $second);
+        $date = new \DateTimeImmutable('2026-03-01');
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($account)->withOccurredAt($date)->build();
+        foreach ([$owner, $company, $account, $first, $second, $party, $left, $right, $tx] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $id = (string) $tx->getId();
+        $companyId = (string) $company->getId();
+        $actorId = (string) $owner->getId();
+
+        $preview = self::getContainer()->get(PreviewCashAutoRuleRunAction::class);
+        $run = $preview($company, $actorId, new CashAutoRuleRunFilter($date, $date, CashTransactionAutoRuleApplyMode::SAFE));
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM cash_auto_rule_category_conflict WHERE company_id = ?', [$companyId]));
+        self::getContainer()->get(EnqueueCashAutoRulesAction::class)->confirm($companyId, $actorId, $run, false);
+        $worker = self::getContainer()->get(ApplyAutoRulesForTransactionHandler::class);
+        $worker->applyRunItem(new ApplyCashAutoRuleRunItem($companyId, $run, $id));
+        $worker->applyRunItem(new ApplyCashAutoRuleRunItem($companyId, $run, $id));
+        self::assertSame(2, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM cash_auto_rule_category_conflict WHERE company_id = ? AND transaction_id = ?', [$companyId, $id]));
+        $applied = $this->em->find(CashTransaction::class, $id);
+        self::assertInstanceOf(CashTransaction::class, $applied);
+        self::assertSame($party->getId(), $applied->getCounterparty()?->getId());
+        self::assertNull($applied->getCashflowCategory());
     }
 
     private function pipeline(): InMemoryTransport

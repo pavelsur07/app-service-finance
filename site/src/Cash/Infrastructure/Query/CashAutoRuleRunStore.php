@@ -132,6 +132,20 @@ final readonly class CashAutoRuleRunStore
         return $rows;
     }
 
+    /** @return list<array{reason: string, currency: string, direction: string, count: int, amount: string}> */
+    public function totalsByReason(string $companyId, string $runId): array
+    {
+        /** @var list<array{reason: string, currency: string, direction: string, count: int, amount: string}> $rows */
+        $rows = $this->db->fetchAllAssociative(
+            "SELECT reason, currency, direction, COUNT(*) AS count, SUM(amount)::text AS amount
+             FROM cash_auto_rule_run_item i CROSS JOIN LATERAL json_array_elements_text(i.details->'reasons') AS r(reason)
+             WHERE i.company_id = ? AND i.run_id = ? GROUP BY reason, currency, direction ORDER BY reason, currency, direction",
+            [$companyId, $runId],
+        );
+
+        return $rows;
+    }
+
     /** @return array<string, int> */
     public function reasons(string $companyId, string $runId): array
     {

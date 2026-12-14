@@ -1093,10 +1093,19 @@ export interface components {
             operation_type: string;
             priority: number;
             specificity: number;
+            action: string;
+            targets: {
+                field: string;
+                /** Format: uuid */
+                id: string;
+                label: string | null;
+            }[];
             conditions: {
                 field: string;
                 operator: string;
                 value: string | null;
+                /** Format: uuid */
+                ref_id: string | null;
                 value_to: string | null;
             }[];
         };
@@ -1138,6 +1147,8 @@ export interface components {
                 status: "change" | "unchanged" | "skipped" | "conflict";
                 reason: string | null;
                 rule_id: string | null;
+                from: string;
+                from_id: string | null;
                 other_rule_ids: string[];
                 conflicting_rule_ids: string[];
             }[];

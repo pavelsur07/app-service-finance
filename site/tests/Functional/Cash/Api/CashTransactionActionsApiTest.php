@@ -290,8 +290,21 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         self::assertSame('change', $fields['cashflowCategory']['status']);
         self::assertSame([$partyRule->getId()], $fields['cashflowCategory']['other_rule_ids']);
         self::assertSame($partyRule->getId(), $fields['counterparty']['rule_id']);
+        self::assertSame('Не задано', $fields['cashflowCategory']['from']);
+        self::assertSame([['field' => 'cashflowCategory', 'id' => $category->getId(), 'label' => $category->getName()]], $preview['matching_rules'][0]['targets']);
 
         self::assertIsString($preview['confirmation']);
+        $colleague = UserBuilder::aUser()->withIndex(9223)->withRoles(['ROLE_COMPANY_USER'])->build();
+        $role = new CompanyRole('59221000-0000-4000-8000-000000000033', 'Финансист', ['finance' => 'write'], $company);
+        foreach ([$colleague, $role, CompanyMemberBuilder::aMember()->withCompany($company)->withUser($colleague)->withAccessRole($role)->build()] as $row) {
+            $this->em()->persist($row);
+        }
+        $this->em()->flush();
+        $this->login($client, $colleague, $company);
+        $this->call($client, 'POST', $url, ['rule_id' => $categoryRule->getId(), 'confirmation' => $preview['confirmation']]);
+        self::assertResponseIsSuccessful();
+        self::assertTrue($this->decode($client)['stale']);
+        $this->login($client, $owner, $company);
 
         // Меняется второе правило. Первое правило по-прежнему выигрывает для статьи.
         $this->em()->getConnection()->executeStatement(
@@ -327,7 +340,31 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         self::assertSame($categoryRule->getId(), $history['rule_id']);
         self::assertSame(1, $history['revision']);
         self::assertSame('Услуги хостинга', $history['definition']['name']);
+        self::assertSame($category->getId(), $history['definition']['targets'][0]['id']);
         self::assertNull($this->decode($client)['confirmation']);
+    }
+
+    public function testApplyReturnsStaleWhenOperationIsDeletedAfterPreview(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9222);
+        $category = $this->category($company, 9222);
+        $rule = new CashTransactionAutoRule('59222000-0000-4000-8000-0000000000aa', $company, 'HOSTKEY', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::OUTFLOW, $category);
+        $this->em()->persist($rule);
+        $tx = $this->tx($company, $account, 1);
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        $url = '/api/cash/transactions/'.$tx->getId().'/auto-rule';
+        $client->request('GET', $url);
+        $token = $this->decode($client)['confirmation'];
+        self::assertIsString($token);
+        $this->em()->getConnection()->executeStatement('UPDATE cash_transaction SET deleted_at = NOW() WHERE id = ?', [$tx->getId()]);
+
+        $this->call($client, 'POST', $url, ['rule_id' => $rule->getId(), 'confirmation' => $token]);
+        self::assertResponseIsSuccessful();
+        $result = $this->decode($client);
+        self::assertTrue($result['stale'] ?? false);
+        self::assertFalse($result['changed']);
     }
 
     public function testAutoRulePreviewAndApply(): void

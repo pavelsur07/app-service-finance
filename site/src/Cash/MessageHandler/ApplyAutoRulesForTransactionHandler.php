@@ -217,10 +217,12 @@ final class ApplyAutoRulesForTransactionHandler
         $rules = array_values($this->rules->findActiveByCompany($transaction->getCompany()));
         $result = $this->runPlanner->calculate($transaction, $rules, $mode, ruleIds: $ruleIds);
         $plan = $result['plan'] ?? null;
-        if (null === $plan || !$plan->hasChanges() || !hash_equals($fingerprint, $result['fingerprint'] ?? '')) {
+        $match = $result['match'] ?? null;
+        if (null === $plan || null === $match || !$plan->hasChanges() || !hash_equals($fingerprint, $result['fingerprint'] ?? '')) {
             return 'stale';
         }
 
+        $this->conflictRecorder->record($transaction, $match);
         $this->autoRuleService->applyPlan($plan, $transaction);
         $this->entityManager->persist(new AuditLog(
             (string) $transaction->getCompany()->getId(), CashTransaction::class, (string) $transaction->getId(), AuditLogAction::UPDATE,

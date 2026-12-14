@@ -60,6 +60,7 @@ final class ApplyAutoRuleToTransactionAction
                     'changed' => false,
                     'reason' => $skipReason->value,
                     'message' => $skipReason->label(),
+                    ...(null !== $token ? ['stale' => true] : []),
                 ];
             }
 

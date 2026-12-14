@@ -45,12 +45,14 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'from', type: 'string'),
             new OA\Property(property: 'to', type: 'string'),
         ], type: 'object')),
-        new OA\Property(property: 'fields', type: 'array', items: new OA\Items(required: ['field', 'label', 'status', 'reason', 'rule_id', 'other_rule_ids', 'conflicting_rule_ids'], properties: [
+        new OA\Property(property: 'fields', type: 'array', items: new OA\Items(required: ['field', 'label', 'status', 'reason', 'rule_id', 'other_rule_ids', 'conflicting_rule_ids', 'from', 'from_id'], properties: [
             new OA\Property(property: 'field', type: 'string'),
             new OA\Property(property: 'label', type: 'string'),
             new OA\Property(property: 'status', type: 'string', enum: ['change', 'unchanged', 'skipped', 'conflict']),
             new OA\Property(property: 'reason', type: 'string', nullable: true),
             new OA\Property(property: 'rule_id', type: 'string', nullable: true),
+            new OA\Property(property: 'from', type: 'string'),
+            new OA\Property(property: 'from_id', type: 'string', nullable: true),
             new OA\Property(property: 'other_rule_ids', type: 'array', items: new OA\Items(type: 'string')),
             new OA\Property(property: 'conflicting_rule_ids', type: 'array', items: new OA\Items(type: 'string')),
         ], type: 'object')),
@@ -149,7 +151,7 @@ final readonly class CashAutoRulePreviewResponse
             'status' => $status,
             'confirmation' => $confirmation,
             'assignment' => $assignment,
-            'fields' => null === $match ? [] : self::fieldResults($match, $plan),
+            'fields' => null === $match ? [] : self::fieldResults($transaction, $match, $plan, $centers),
             'matching_rules' => array_map(static fn (CashTransactionAutoRule $rule): array => $rule->explanation(), $match->matchingRules ?? []),
             'message' => $skipReason?->label() ?? $plan?->categoryIssue,
             'rule' => null === $rule ? null : ['id' => (string) $rule->getId(), 'name' => $rule->getName(), 'operation_type' => $rule->getOperationType()->value],
@@ -162,8 +164,12 @@ final readonly class CashAutoRulePreviewResponse
         ]);
     }
 
-    /** @return list<array<string, mixed>> */
-    private static function fieldResults(CashTransactionAutoRuleMatchResult $match, ?CashTransactionAutoRuleApplicationPlan $plan): array
+    /**
+     * @param array<string, string> $centers
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function fieldResults(CashTransaction $transaction, CashTransactionAutoRuleMatchResult $match, ?CashTransactionAutoRuleApplicationPlan $plan, array $centers): array
     {
         $fields = [];
         foreach (self::FIELD_LABELS as $field => $label) {
@@ -179,6 +185,13 @@ final readonly class CashAutoRulePreviewResponse
                 continue;
             }
 
+            $centerId = $transaction->getResponsibilityCenterId();
+            [$fromId, $from] = match ($field) {
+                'cashflowCategory' => [$transaction->getCashflowCategory()?->getId(), $transaction->getCashflowCategory()?->getName()],
+                'projectDirection' => [$transaction->getProjectDirection()?->getId(), $transaction->getProjectDirection()?->getName()],
+                'responsibilityCenterId' => [$centerId, $centers[$centerId ?? ''] ?? $centerId],
+                'counterparty' => [$transaction->getCounterparty()?->getId(), $transaction->getCounterparty()?->getName()],
+            };
             $changed = isset($plan->changes[$field]);
             $issue = match ($field) {
                 'cashflowCategory' => $plan?->categoryIssue,
@@ -194,6 +207,8 @@ final readonly class CashAutoRulePreviewResponse
                     null !== $issue => 'skipped',
                     default => 'unchanged',
                 },
+                'from' => $from ?? 'Не задано',
+                'from_id' => $fromId,
                 'reason' => match (true) {
                     [] !== $conflicts => 'Совпали правила с одинаковым рангом и разными целями.',
                     $changed => null,

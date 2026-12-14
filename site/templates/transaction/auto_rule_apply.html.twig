@@ -16,7 +16,7 @@
             {% if run %}
                 {% include 'transaction/auto_rule_apply/_result.html.twig' with {
                     run: run, runId: run_id, canConfirm: can_confirm, items: items,
-                    totals: totals, counts: counts, reasons: reasons, dispatchFailed: dispatch_failed
+                    totals: totals, counts: counts, reasons: reasons, totalsByReason: totals_by_reason, dispatchFailed: dispatch_failed
                 } only %}
             {% elseif can_preview %}
                 {% include 'transaction/auto_rule_apply/_filters.html.twig' with {filter: filter, accounts: accounts, rules: rules} only %}

@@ -67,6 +67,7 @@ final class CashAutoRuleApplyPageController extends AbstractController
             'counts' => $counts,
             'dispatch_failed' => ($run['dispatch_failed'] ?? false) && ($counts['pending'] ?? 0) > 0,
             'reasons' => null === $run ? [] : $this->runs->reasons($companyId, $runId),
+            'totals_by_reason' => null === $run ? [] : $this->runs->totalsByReason($companyId, $runId),
             'recent_runs' => $this->runs->recent($companyId),
         ]);
     }

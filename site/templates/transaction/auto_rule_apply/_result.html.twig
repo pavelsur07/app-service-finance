@@ -1,6 +1,7 @@
 {% set reasonLabels = {
     first_assignment: 'Впервые получат статью',
     fill_analytics: 'Получат проект или ЦФО',
+    first_counterparty: 'Получат контрагента',
     replace_rule: 'Замена назначения автоправила',
     replace_ai: 'Замена назначения ИИ',
     replace_automatic: 'Замена автоматического назначения с неоднозначным источником',
@@ -80,6 +81,25 @@
             {% endfor %}
         </ul>
         <p class="text-secondary">У одной операции может быть несколько причин.</p>
+        <details class="mb-3">
+            <summary>Суммы по причинам</summary>
+            <div class="table-responsive mt-2">
+                <table class="table table-sm">
+                    <thead><tr><th>Причина</th><th>Валюта</th><th>Направление</th><th class="text-end">Операции</th><th class="text-end">Сумма операций</th></tr></thead>
+                    <tbody>
+                        {% for row in totalsByReason %}
+                            <tr>
+                                <td>{{ reasonLabels[row.reason]|default(row.reason) }}</td>
+                                <td>{{ row.currency }}</td>
+                                <td>{{ row.direction == 'INFLOW' ? 'Приток' : 'Отток' }}</td>
+                                <td class="text-end">{{ row.count|vf_number }}</td>
+                                <td class="text-end">{{ row.amount|vf_money }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </details>
     {% endif %}
 
     {% if canConfirm and pending > 0 %}

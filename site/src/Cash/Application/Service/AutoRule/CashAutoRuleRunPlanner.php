@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Cash\Application\Service\AutoRule;
 
 use App\Cash\Application\DTO\CashTransactionAutoRuleApplicationPlan;
+use App\Cash\Application\DTO\CashTransactionAutoRuleMatchResult;
 use App\Cash\Application\DTO\CashTransactionAutoRuleProvenance;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleApplyMode;
+use App\Cash\Enum\Transaction\CashTransactionAutoRulePairIssue;
 use App\Company\Application\DTO\FinancialResponsibilityCenterProjectDTO;
 
 final readonly class CashAutoRuleRunPlanner
@@ -26,7 +28,7 @@ final readonly class CashAutoRuleRunPlanner
      * @param list<FinancialResponsibilityCenterProjectDTO>|null $pairs
      * @param list<string> $ruleIds
      *
-     * @return array{plan: ?CashTransactionAutoRuleApplicationPlan, details: array<string, mixed>, fingerprint: ?string}|null
+     * @return array{plan: ?CashTransactionAutoRuleApplicationPlan, match: ?CashTransactionAutoRuleMatchResult, details: array<string, mixed>, fingerprint: ?string}|null
      */
     public function calculate(
         CashTransaction $transaction,
@@ -39,7 +41,7 @@ final readonly class CashAutoRuleRunPlanner
     ): ?array {
         $skip = $this->matcher->getSkipReason($transaction);
         if (null !== $skip) {
-            return ['plan' => null, 'fingerprint' => null, 'details' => ['reasons' => [$skip->value], 'changes' => []]];
+            return ['plan' => null, 'match' => null, 'fingerprint' => null, 'details' => ['reasons' => [$skip->value], 'changes' => []]];
         }
         $match = $this->matcher->match($transaction, $rules);
         if (!$match->hasWinners() && !$match->hasConflict()) {
@@ -54,7 +56,7 @@ final readonly class CashAutoRuleRunPlanner
         if ($match->hasConflict()) {
             $reasons[] = 'conflict';
         }
-        if (null !== $plan?->categoryIssue || null !== $plan?->pairIssue) {
+        if (null !== $plan?->categoryIssue || \in_array($plan?->pairIssue, [CashTransactionAutoRulePairIssue::UNAVAILABLE, CashTransactionAutoRulePairIssue::INCOMPLETE], true)) {
             $reasons[] = 'unavailable';
         }
         $current = $transaction->getCashflowCategory();
@@ -99,6 +101,9 @@ final readonly class CashAutoRuleRunPlanner
                 ? 'replace_rule'
                 : 'fill_analytics';
         }
+        if (isset($plan->changes['counterparty'])) {
+            $reasons[] = 'first_counterparty';
+        }
         $reasons = array_values(array_unique($reasons));
 
         $changes = [];
@@ -127,10 +132,17 @@ final readonly class CashAutoRuleRunPlanner
                 ];
             }
         }
-        $fingerprint = $plan?->hasChanges() ? hash('sha256', $plan->fingerprint($transaction).implode('|', $reasons)) : null;
+        $conflicts = array_map(
+            static fn (CashTransactionAutoRule $rule): array => [$rule->getId(), $rule->getRevision(), $rule->definitionHash()],
+            $match->conflicts['cashflowCategory'] ?? [],
+        );
+        $fingerprint = $plan?->hasChanges()
+            ? hash('sha256', $plan->fingerprint($transaction).json_encode([$reasons, $conflicts], \JSON_THROW_ON_ERROR))
+            : null;
 
         return [
             'plan' => $plan,
+            'match' => $match,
             'fingerprint' => $fingerprint,
             'details' => [
                 'reasons' => $reasons,

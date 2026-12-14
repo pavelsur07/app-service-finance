@@ -63,6 +63,12 @@ export function AutoRuleExplanation({ preview }: AutoRuleExplanationProps): JSX.
     const assignment = preview.assignment;
     const when = assignment === null ? null : new Date(assignment.assigned_at);
     const ruleLabel = (id: string | null): string => rules.get(id)?.name ?? id ?? 'Правило недоступно';
+    const candidate = (id: string | null, field: string): JSX.Element => {
+        const rule = rules.get(id);
+        const target = rule?.targets.find((item) => item.field === field);
+
+        return <>{ruleLabel(id)}{rule && <> · версия {rule.revision}</>}{target && <> → {target.label ?? target.id}</>}</>;
+    };
     const orderLabel = (winner: string | null, other: string): string => {
         const first = rules.get(winner);
         const second = rules.get(other);
@@ -101,11 +107,12 @@ export function AutoRuleExplanation({ preview }: AutoRuleExplanationProps): JSX.
                         <section key={field.field} className="mt-2 text-break">
                             <h4 className="mb-1">{field.label}</h4>
                             {field.reason && <div>{field.reason}</div>}
-                            {field.rule_id !== null && <div>Победитель · {ruleLabel(field.rule_id)}</div>}
+                            <div>Текущее значение · {field.from}</div>
+                            {field.rule_id !== null && <div>Победитель · {candidate(field.rule_id, field.field)}</div>}
                             {field.other_rule_ids.map((id) => (
-                                <div key={id} className="text-secondary">{ruleLabel(id)}{orderLabel(field.rule_id, id)}</div>
+                                <div key={id} className="text-secondary">{candidate(id, field.field)}{orderLabel(field.rule_id, id)}</div>
                             ))}
-                            {field.conflicting_rule_ids.length > 0 && <div>Конфликт · {field.conflicting_rule_ids.map(ruleLabel).join(', ')}</div>}
+                            {field.conflicting_rule_ids.map((id) => <div key={id}>Конфликт · {candidate(id, field.field)}</div>)}
                         </section>
                     ))}
                     {preview.matching_rules.map((rule) => (
