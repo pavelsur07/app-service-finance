@@ -116,7 +116,7 @@ Reviewer focus: знаки и округление; тождества пери�
 ## Stage 3: страница отчёта
 
 Risk: MEDIUM (Twig на существующих паттернах)
-stage_base_commit: <коммит Stage 2>
+stage_base_commit: d386ae2cd
 
 Definition of Done:
 - у компании с иностранной валютой есть переключатель «В рублях / По валютам», состояние

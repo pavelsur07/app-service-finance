@@ -35,6 +35,9 @@
 {% set responsibility_center_filter_active = not dashboard_reconciliation_active and selectedResponsibilityCenterIds is not null %}
 {% set filters_active = project_filter_active or responsibility_center_filter_active %}
 {% set legacy_responsibility_center_filter = legacyResponsibilityCenterFilter|default(false) %}
+{# Вид «в рублях»: rubSwitch — у компании есть иностранная валюта; rubRequested — выбранный вид (сохраняется и когда курса нет). #}
+{% set rub_switch = rubSwitch|default(false) %}
+{% set rub_requested = rubRequested|default(false) %}
 
 {% set reset_state = {
     'from': date_from|date('Y-m-d'),
@@ -52,6 +55,9 @@
         'responsibilityCenterFiltersPresent': 1,
         'responsibilityCenterIds': available_responsibility_center_ids
     }) %}
+{% endif %}
+{% if rub_switch and not rub_requested %}
+    {% set reset_state = reset_state|merge({'view': 'currencies'}) %}
 {% endif %}
 
 {% set export_state = {
@@ -144,8 +150,16 @@
     responsibilityCenters: responsibilityCenters|default([]),
     legacy_responsibility_center_filter: legacy_responsibility_center_filter,
     filters_active: filters_active,
-    reset_state: reset_state
+    reset_state: reset_state,
+    rubSwitch: rub_switch,
+    rubRequested: rub_requested
 } only %}
+
+{% if rubUnavailable|default(null) is not null %}
+    <div class="alert alert-warning" data-cashflow-rub-unavailable>
+        Отчёт в рублях не построен: нет курса ЦБ РФ для {{ rubUnavailable.currency }} на {{ rubUnavailable.date|date('d.m.Y') }}. Показан отчёт по валютам — курс не подставляется.
+    </div>
+{% endif %}
 
 {% if dashboard_reconciliation_active %}
     {% include 'report/cashflow/_reconciliation.html.twig' with {
@@ -160,6 +174,7 @@
 {% if filters_active %}
     <div class="alert alert-info">
         Фильтры Проекты и ЦФО применяются к операциям и строкам ДДС. Сальдо на начало и конец остаётся общим по компании, так как остатки по счетам не ведутся в этих разрезах.
+        {% if rub|default(null) is not null %}Курсовая разница тоже считается по компании в целом.{% endif %}
     </div>
 {% endif %}
 
@@ -174,8 +189,13 @@
     categories: categories,
     categoryTotals: categoryTotals,
     drilldown: drilldown ?? null,
-    date_from: date_from
+    date_from: date_from,
+    rub: rub|default(null)
 } only %}
+
+{% if rub|default(null) is not null %}
+    {% include 'report/cashflow/_balances.html.twig' with {rub: rub, date_to: date_to} only %}
+{% endif %}
 
 {% include 'report/cashflow/_projects.html.twig' with {
     projectCenterMatrix: projectCenterMatrix|default(null),

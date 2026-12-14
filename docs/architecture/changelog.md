@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.312 | 2026-12-14 | Finance: страница отчёта ДДС в рублях — переключатель «В рублях / По валютам» (`view`), строка «Курсовая разница», блок «Остатки по счетам» с контролем (`_balances.html.twig`), причина отката при отсутствии курса; ссылка ячейки в виде «в рублях» без `currency` |
 | 2.311 | 2026-12-14 | Finance и Cash: отчёт ДДС в рублях по курсу ЦБ РФ — `CashflowReportParams::$inRub` (страница отчёта, по умолчанию; `view=currencies` — по валютам), `CashflowRubValuation`, ключи payload `rubSwitch`/`rub`/`rubUnavailable`, `CashFacade::listRubValuedTransferLegs()`, `CashflowReportRow::$transactionId`, `MoneyAccountOpeningBalance::$accountName` |
 | 2.310 | 2026-12-14 | Cash: курсы ЦБ РФ — таблица `fx_rate` (DBAL, `FxRateStore`), загрузка `app:cash:fx-rates:sync` (cron `17 */6 * * *`), `CashFacade::getFxRateTable()` и `FxRateTable::rateOn()` для пересчёта отчётов в рубли |
 | 2.309 | 2026-12-13 | Finance: отчёт ДДС в нескольких валютах — таблицы только по валютам с остатком или движением (`visibleCurrencies`, RUB первой), шапка с валютой при нескольких валютах, технические статьи последним разделом «Переводы и конвертации» |

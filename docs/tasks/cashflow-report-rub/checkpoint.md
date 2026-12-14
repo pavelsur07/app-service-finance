@@ -1,29 +1,28 @@
 ## Current checkpoint
 
-**Phase:** Stage 3 / Work item 3.1
-**Status:** implementing
-**Stage base commit:** коммит Stage 2 (`git log --oneline -3`; записан в `plan.md`)
+**Phase:** Handoff
+**Status:** reviewing
+**Stage base commit:** база задачи `4929862df46baf9eadde01b46643f6b5a88a1300`
 
 ### Completed
 - Phase 0: бриф и решения Владельца — `TASK.md`; план из трёх Stage — `plan.md`.
 - Stage 1 (курсы ЦБ в базе и их загрузка) — DONE, `stages/stage-1.md`, коммит `fc3c10933`.
-- Stage 2 (расчёт отчёта в рублях) — DONE, `stages/stage-2.md`.
+- Stage 2 (расчёт отчёта в рублях) — DONE, `stages/stage-2.md`, коммит `d386ae2cd`.
+- Stage 3 (страница отчёта) — DONE, `stages/stage-3.md`.
 
 ### Checks and baseline
 - Baseline — первая строка `plan.md`.
-- Stage 2: `tests/Unit/Report tests/Integration/Cash tests/Functional/Finance` — OK (898 tests);
-  PHPStan по `src/Report src/Cash` и тестам — No errors; CS — чисто.
+- Stage 3: `tests/Functional/Finance` — OK (205 tests); twigcs и lint:twig — чисто.
 
 ### Review status
-- internal: Stage 2 — iteration 1, open: none
-- external: Stage 2 — round 1, result: fixed without re-run (IMPORTANT 1, исправлена)
+- internal: Stage 1–3 — open: none; итоговое ревью в свежей сессии — впереди
+- external: Stage 1 и Stage 2 — по раунду, fixed without re-run; раунд на handoff — впереди
 
 ### Exact next action
-- Stage 3: шаблоны `templates/report/cashflow.html.twig`, `cashflow/_filters`, `_table`, `_macros`,
-  новый `_balances`; контроллер передаёт `rubRequested`; функциональный тест
-  `tests/Functional/Finance/CashflowReportRubViewTest.php`; twigcs + lint:twig; скриншоты обоих видов.
+- Полные гейты по одному (`unit`, `cs`, `strict`, `stan`, полный набор тестов), итоговое внутреннее
+  ревью субагентом, внешнее ревью `site/bin/external-review.sh 4929862df --effort medium`,
+  `handoff.md`, push ветки и PR, запрос Владельцу по `docs/workflow/release.md` (миграция + cron).
 
 ### Files to inspect first on resume
-- `docs/tasks/cashflow-report-rub/plan.md` — Stage 3
-- `site/templates/report/cashflow/_table.html.twig`, `_balances.html.twig`
-- `site/tests/Functional/Finance/CashflowReportRubViewTest.php`
+- `docs/tasks/cashflow-report-rub/stages/stage-3.md`
+- `docs/workflow/release.md` — шаблон запроса для PR с миграцией
