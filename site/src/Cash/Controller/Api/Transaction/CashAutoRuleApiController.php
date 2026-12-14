@@ -14,6 +14,7 @@ use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleService;
 use App\Cash\Exception\CashTransactionNotFoundException;
 use App\Cash\Infrastructure\Query\CashCategoryReviewQuery;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
+use App\Company\Facade\CompanyFacade;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Audit\AuditContextProvider;
 use App\Shared\Service\ActiveCompanyService;
@@ -41,6 +42,7 @@ final class CashAutoRuleApiController extends AbstractController
         private readonly CashAutoRuleConfirmation $confirmation,
         private readonly AuditContextProvider $auditContextProvider,
         private readonly CashCategoryReviewQuery $categoryReviews,
+        private readonly CompanyFacade $companies,
     ) {
     }
 
@@ -67,6 +69,12 @@ final class CashAutoRuleApiController extends AbstractController
         $assignment = null === $categoryId || $tx->getSplits()->count() > 1
             ? null
             : $this->categoryReviews->latestAssignment($companyId, $id, $categoryId);
+
+        if (null !== $assignment) {
+            $assignmentActor = $assignment['actor_id'] ?? null;
+            $members = \is_string($assignmentActor) ? array_column($this->companies->listMembers($companyId), 'label', 'id') : [];
+            $assignment['actor_label'] = \is_string($assignmentActor) ? ($members[$assignmentActor] ?? null) : null;
+        }
 
         return $this->json(CashAutoRulePreviewResponse::fromPreview($preview, $confirmation, $assignment)->toArray());
     }

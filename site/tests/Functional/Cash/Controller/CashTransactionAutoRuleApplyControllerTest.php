@@ -4,106 +4,101 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Cash\Controller;
 
-use App\Cash\Enum\Transaction\CashTransactionAutoRuleApplyMode;
-use App\Cash\Message\EnqueueAutoRulesForRange;
+use App\Cash\Entity\Transaction\CashTransaction;
+use App\Cash\Entity\Transaction\CashTransactionAutoRule;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
+use App\Cash\Message\EnqueueCashAutoRuleRun;
+use App\Tests\Builders\Cash\CashflowCategoryBuilder;
+use App\Tests\Builders\Cash\CashTransactionBuilder;
+use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
+use Ramsey\Uuid\Uuid;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
+#[\DAMA\DoctrineTestBundle\PHPUnit\SkipDatabaseRollback]
 final class CashTransactionAutoRuleApplyControllerTest extends WebTestCaseBase
 {
-    public function testLaunchUsesCurrentCalendarYear(): void
+    protected function tearDown(): void
+    {
+        (new \App\Tests\Support\Db\DbReset())->reset($this->em());
+        parent::tearDown();
+    }
+
+    private const PAGE = '/finance/cash-transactions/auto-rule-apply';
+
+    public function testFormPreviewsBeforeEnqueueingTheShownRun(): void
     {
         $client = static::createClient();
-
         $owner = UserBuilder::aUser()->withEmail('auto-rule-apply@example.test')->build();
         $company = CompanyBuilder::aCompany()->withOwner($owner)->build();
-
-        $this->em()->persist($owner);
-        $this->em()->persist($company);
+        $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($company)->build();
+        $category = CashflowCategoryBuilder::aCashflowCategory()->withCompany($company)->build();
+        $rule = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'HOSTKEY', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY, $category);
+        $today = new \DateTimeImmutable('today');
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($account)->withOccurredAt($today)->withAmount('1990.00')->build()->setDescription('HOSTKEY');
+        foreach ([$owner, $company, $account, $category, $rule, $tx] as $entity) {
+            $this->em()->persist($entity);
+        }
         $this->em()->flush();
-
         $client->loginUser($owner);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
 
-        $today = new \DateTimeImmutable('today');
-        $yearStart = $today->setDate((int) $today->format('Y'), 1, 1);
-
-        $crawler = $client->request('GET', '/finance/cash-transactions/auto-rule-apply');
-
+        $crawler = $client->request('GET', self::PAGE);
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('.card-body', 'с начала текущего года');
-        self::assertSelectorTextContains('.alert-info', sprintf(
-            'Период запуска: %s — %s.',
-            $yearStart->format('d.m.Y'),
-            $today->format('d.m.Y'),
-        ));
-
-        $client->submit($crawler->selectButton('Запустить')->form());
-
-        self::assertResponseRedirects('/finance/cash-transactions/auto-rule-apply');
-
+        self::assertInputValueSame('from', $today->format('Y').'-01-01');
+        self::assertInputValueSame('to', $today->format('Y-m-d'));
+        self::assertSelectorNotExists('form[data-rule-run-confirm]');
+        $client->submit($crawler->selectButton('Рассчитать')->form());
+        self::assertResponseRedirects();
+        $previewPath = (string) $client->getResponse()->headers->get('Location');
+        self::assertStringStartsWith(self::PAGE.'?run=', $previewPath);
         /** @var InMemoryTransport $transport */
         $transport = $client->getContainer()->get('messenger.transport.async_pipeline');
-        self::assertCount(1, $transport->getSent());
+        self::assertSame([], $transport->getSent());
+        $crawler = $client->followRedirect();
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('[data-rule-run-results]', 'HOSTKEY');
+        self::assertSelectorExists('[data-rule-run-results] a[href$="/'.$tx->getId().'"]');
+        self::assertSelectorTextContains('[data-rule-run-results]', "1\u{00a0}990,00");
+        $this->em()->clear();
+        self::assertNull($this->em()->find(CashTransaction::class, $tx->getId())?->getCashflowCategory());
 
-        $message = $transport->getSent()[0]->getMessage();
-        self::assertInstanceOf(EnqueueAutoRulesForRange::class, $message);
+        $form = $crawler->selectButton('Подтвердить запуск')->form();
+        $client->click($crawler->selectLink('Изменить выборку')->link());
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('form[data-rule-run-preview]');
+        self::assertSelectorNotExists('form[data-rule-run-confirm]');
+        self::assertInputValueSame('to', $today->format('Y-m-d'));
+
+        $client->submit($form);
+        self::assertResponseRedirects($previewPath);
+        /** @var InMemoryTransport $queue */
+        $queue = $client->getContainer()->get('messenger.transport.async_pipeline');
+        self::assertCount(1, $queue->getSent());
+        $message = $queue->getSent()[0]->getMessage();
+        self::assertInstanceOf(EnqueueCashAutoRuleRun::class, $message);
         self::assertSame($company->getId(), $message->companyId);
-        self::assertEquals($yearStart, $message->from);
-        self::assertEquals($today, $message->to);
-        self::assertSame(CashTransactionAutoRuleApplyMode::SAFE, $message->mode);
-        self::assertSame($owner->getId(), $message->initiatedByUserId);
+        $client->followRedirect();
+        self::assertSelectorTextContains('[data-rule-run-results]', 'В очереди');
     }
 
-    public function testUnsafeModeRequiresConfirmation(): void
-    {
-        [$client, $crawler] = $this->openApplyPage('unsafe-no-confirm@example.test');
-
-        $client->submit($crawler->selectButton('Запустить')->form([
-            'mode' => CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED->value,
-        ]));
-
-        self::assertResponseRedirects('/finance/cash-transactions/auto-rule-apply');
-        /** @var InMemoryTransport $transport */
-        $transport = $client->getContainer()->get('messenger.transport.async_pipeline');
-        self::assertCount(0, $transport->getSent());
-    }
-
-    public function testUnsafeModeIsDispatchedWithActor(): void
-    {
-        [$client, $crawler, $owner] = $this->openApplyPage('unsafe-confirmed@example.test');
-
-        $client->submit($crawler->selectButton('Запустить')->form([
-            'mode' => CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED->value,
-            'confirm_replace' => '1',
-        ]));
-
-        self::assertResponseRedirects('/finance/cash-transactions/auto-rule-apply');
-        /** @var InMemoryTransport $transport */
-        $transport = $client->getContainer()->get('messenger.transport.async_pipeline');
-        self::assertCount(1, $transport->getSent());
-        $message = $transport->getSent()[0]->getMessage();
-        self::assertInstanceOf(EnqueueAutoRulesForRange::class, $message);
-        self::assertSame(CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED, $message->mode);
-        self::assertSame($owner->getId(), $message->initiatedByUserId);
-    }
-
-    /** @return array{\Symfony\Bundle\FrameworkBundle\KernelBrowser, \Symfony\Component\DomCrawler\Crawler, \App\Company\Entity\User} */
-    private function openApplyPage(string $email): array
+    public function testDirectPostRequiresRunPreview(): void
     {
         $client = static::createClient();
-
-        $owner = UserBuilder::aUser()->withEmail($email)->build();
+        $owner = UserBuilder::aUser()->build();
         $company = CompanyBuilder::aCompany()->withOwner($owner)->build();
         $this->em()->persist($owner);
         $this->em()->persist($company);
         $this->em()->flush();
-
         $client->loginUser($owner);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-
-        return [$client, $client->request('GET', '/finance/cash-transactions/auto-rule-apply'), $owner];
+        $client->request('POST', self::PAGE, ['mode' => 'safe']);
+        self::assertResponseStatusCodeSame(403);
+        /** @var InMemoryTransport $transport */
+        $transport = $client->getContainer()->get('messenger.transport.async_pipeline');
+        self::assertSame([], $transport->getSent());
     }
 }

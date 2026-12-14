@@ -1,0 +1,42 @@
+<form method="post" action="{{ path('cash_transaction_auto_rule_run_preview') }}" data-rule-run-preview>
+    <input type="hidden" name="_token" value="{{ csrf_token('cash_auto_rule_run_preview') }}">
+    <div class="row g-3">
+        <div class="col-sm-6">
+            <label class="form-label" for="rule-run-from">С даты</label>
+            <input id="rule-run-from" class="form-control" type="date" name="from" value="{{ filter.from }}" required>
+        </div>
+        <div class="col-sm-6">
+            <label class="form-label" for="rule-run-to">По дату включительно</label>
+            <input id="rule-run-to" class="form-control" type="date" name="to" value="{{ filter.to }}" required>
+        </div>
+        <div class="col-md-6">
+            <label class="form-label" for="rule-run-accounts">Счета</label>
+            <select id="rule-run-accounts" class="form-select" name="accounts[]" multiple size="4" aria-describedby="rule-run-accounts-help">
+                {% for account in accounts %}
+                    <option value="{{ account.id }}"{% if account.id in filter.accounts %} selected{% endif %}>{{ account.name }} · {{ account.currency }}</option>
+                {% endfor %}
+            </select>
+            <div id="rule-run-accounts-help" class="form-hint">Пустой выбор включает все счета.</div>
+        </div>
+        <div class="col-md-6">
+            <label class="form-label" for="rule-run-rules">Правила</label>
+            <select id="rule-run-rules" class="form-select" name="rules[]" multiple size="4" aria-describedby="rule-run-rules-help">
+                {% for rule in rules %}
+                    <option value="{{ rule.id }}"{% if rule.id in filter.rules %} selected{% endif %}>{{ rule.name }}</option>
+                {% endfor %}
+            </select>
+            <div id="rule-run-rules-help" class="form-hint">Победители определяются среди всех активных правил. При выборе применяются только выбранные победители.</div>
+        </div>
+        <div class="col-12">
+            <label class="form-label" for="rule-run-mode">Режим</label>
+            <select id="rule-run-mode" class="form-select" name="mode">
+                <option value="safe"{% if filter.mode == 'safe' %} selected{% endif %}>Заполнить пустые и системные значения</option>
+                <option value="replace_auto_assigned"{% if filter.mode == 'replace_auto_assigned' %} selected{% endif %}>Заменить автоматические назначения</option>
+            </select>
+            <div class="form-hint">Режим замены включает назначения правил и ИИ. Подтверждённые финансистом статьи защищены.</div>
+        </div>
+        <div class="col-12">
+            <button type="submit" class="btn btn-primary">Рассчитать</button>
+        </div>
+    </div>
+</form>

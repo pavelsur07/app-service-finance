@@ -54,9 +54,10 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'other_rule_ids', type: 'array', items: new OA\Items(type: 'string')),
             new OA\Property(property: 'conflicting_rule_ids', type: 'array', items: new OA\Items(type: 'string')),
         ], type: 'object')),
-        new OA\Property(property: 'assignment', required: ['source', 'actor_id', 'assigned_at', 'rule_id', 'revision', 'definition'], properties: [
+        new OA\Property(property: 'assignment', required: ['source', 'actor_id', 'actor_label', 'assigned_at', 'rule_id', 'revision', 'definition'], properties: [
             new OA\Property(property: 'source', type: 'string', enum: ['rule', 'ai', 'manual']),
             new OA\Property(property: 'actor_id', type: 'string', format: 'uuid', nullable: true),
+            new OA\Property(property: 'actor_label', type: 'string', nullable: true),
             new OA\Property(property: 'assigned_at', type: 'string', format: 'date-time'),
             new OA\Property(property: 'rule_id', type: 'string', format: 'uuid', nullable: true),
             new OA\Property(property: 'revision', type: 'integer', nullable: true),

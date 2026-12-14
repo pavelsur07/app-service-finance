@@ -40,6 +40,11 @@ final class CashAutoRuleApplyPageController extends AbstractController
         $today = new \DateTimeImmutable('today');
         $from = $today->setDate((int) $today->format('Y'), 1, 1);
         $runId = $request->query->getString('run');
+        $edit = false;
+        if ('' === $runId && $request->query->has('edit')) {
+            $runId = $request->query->getString('edit');
+            $edit = true;
+        }
         $run = '' !== $runId && Uuid::isValid($runId) ? $this->runs->find($companyId, $runId) : null;
         if ('' !== $runId && (null === $run || (null === $run['confirmed_at'] && $run['actor_id'] !== $actorId))) {
             throw $this->createNotFoundException();
@@ -53,7 +58,9 @@ final class CashAutoRuleApplyPageController extends AbstractController
             'accounts' => $this->accounts->findByFilters($company, null, null, null, null, ['name' => \SortDirection::Ascending]),
             'rules' => $this->rules->findActiveByCompany($company),
             'run_id' => $runId,
-            'run' => $run,
+            'run' => $edit ? null : $run,
+            'filter' => $run['filters'] ?? ['from' => $from->format('Y-m-d'), 'to' => $today->format('Y-m-d'), 'mode' => 'safe', 'accounts' => [], 'rules' => []],
+            'can_preview' => $this->isGranted(ModuleAccess::FINANCE_WRITE),
             'can_confirm' => null !== $run && $actorId === $run['actor_id'] && $this->isGranted(ModuleAccess::FINANCE_WRITE),
             'items' => null === $run ? null : $this->runs->page($companyId, $runId, $request->query->getInt('page', 1)),
             'totals' => null === $run ? [] : $this->runs->totals($companyId, $runId),

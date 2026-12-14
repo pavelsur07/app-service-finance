@@ -1146,6 +1146,7 @@ export interface components {
                 source: "rule" | "ai" | "manual";
                 /** Format: uuid */
                 actor_id: string | null;
+                actor_label: string | null;
                 /** Format: date-time */
                 assigned_at: string;
                 /** Format: uuid */

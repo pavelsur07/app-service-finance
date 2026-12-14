@@ -235,12 +235,6 @@ parameters:
 			path: src/Cash/Application/Transaction/SaveCashTransactionSplitsAction.php
 
 		-
-			message: '#^Parameter \#1 \$audits of method App\\Cash\\Application\\Service\\AutoRule\\CashTransactionAutoRuleProvenanceResolver\:\:latestChangeIsAutoAssigned\(\) expects list\<App\\Shared\\Entity\\AuditLog\>, list\<object\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Cash/Application/Service/AutoRule/CashTransactionAutoRuleProvenanceResolver.php
-
-		-
 			message: '#^Comparison operation "\>" between int\<1, max\> and 0 is always true\.$#'
 			identifier: greater.alwaysTrue
 			count: 1

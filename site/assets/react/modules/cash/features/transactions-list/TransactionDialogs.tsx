@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ApiError } from '@/api/client';
 import { Modal } from '@/react/shared/ui/Modal';
 import { useDialog } from '@/react/shared/ui/useDialog';
+import { AutoRuleExplanation } from './AutoRuleExplanation';
 import { AmountFields } from './FilterBar';
 import type { Filters } from './filters';
 import type { CashApi } from './transactions.api';
@@ -134,7 +135,7 @@ export function AutoRuleDialog({ transactionId, api, onChanged, onClose }: AutoR
         }
     } else {
         const { preview } = state;
-        body = <AutoRulePreviewBody preview={preview} />;
+        body = <AutoRuleExplanation preview={preview} />;
         const rule = preview.status === 'found' ? preview.rule : null;
         if (rule !== null && preview.confirmation) {
             footer = (
@@ -147,62 +148,6 @@ export function AutoRuleDialog({ transactionId, api, onChanged, onClose }: AutoR
     }
 
     return <Modal title="Автоправило" onClose={onClose} busy={busy} scrollable footer={footer}>{body}</Modal>;
-}
-
-interface AutoRulePreviewBodyProps {
-    preview: AutoRulePreview;
-}
-
-function AutoRulePreviewBody({ preview }: AutoRulePreviewBodyProps): JSX.Element {
-    const pairIssue = preview.pair_issue !== null && (
-        <div className="alert alert-warning">
-            <div className="fw-bold">{preview.pair_issue.title}</div>
-            <div>{preview.pair_issue.label}</div>
-        </div>
-    );
-
-    switch (preview.status) {
-        case 'skipped':
-            return <div className="alert alert-warning mb-0">{preview.message}</div>;
-        case 'found':
-            return (
-                <>
-                    {preview.message && <div className="alert alert-warning">Статья пропущена. {preview.message}</div>}
-                    {preview.conflicts.length > 0 && (
-                        <div className="alert alert-warning">
-                            <div className="fw-bold">Конфликтующие поля будут пропущены</div>
-                            <ul className="mb-0 mt-2">
-                                {preview.conflicts.map((c) => <li key={c.field}>{c.field}: {c.rules.join(', ')}</li>)}
-                            </ul>
-                        </div>
-                    )}
-                    {pairIssue}
-                    <div className="mb-2">
-                        <div className="h3">Найдено автоправило</div>
-                        <div className="text-secondary">«{preview.rule?.name}» (безопасное заполнение, {preview.rule?.operation_type})</div>
-                    </div>
-                    {preview.changes.length > 0 && (
-                        <div className="mb-3">
-                            {preview.changes.map((c) => <div key={c.label}><strong>{c.label}:</strong> {c.from} → {c.to}</div>)}
-                        </div>
-                    )}
-                </>
-            );
-        case 'conflict':
-            return (
-                <>
-                    {pairIssue}
-                    <div className="alert alert-danger mb-0">
-                        <div className="fw-bold">Все найденные поля конфликтуют и не будут изменены</div>
-                        <ul className="mb-0 mt-2">
-                            {preview.conflicting_rules.map((r) => <li key={r.name}>{r.name} — приоритет {r.priority}</li>)}
-                        </ul>
-                    </div>
-                </>
-            );
-        default:
-            return <div className="h3 mb-0">Подходящих автоправил не найдено</div>;
-    }
 }
 
 export interface MoreFiltersPanelProps {

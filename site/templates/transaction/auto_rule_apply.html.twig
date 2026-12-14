@@ -1,73 +1,39 @@
 {% extends 'base.html.twig' %}
-{% block title %}Авто-правило прим.{% endblock %}
+
+{% block title %}Пересчёт автоправил ДДС{% endblock %}
 
 {% block content %}
-<div class="d-flex align-items-center gap-2 flex-wrap mb-3">
-    <h2 class="page-title mb-0">Авто-правило прим.</h2>
-    <div class="ms-auto d-print-none">
-        <a class="btn btn-outline-secondary" href="{{ path('cash_transaction_index') }}">
-            <i class="ti ti-arrow-left me-1"></i>
-            К операциям ДДС
-        </a>
+    <div class="d-flex align-items-center gap-2 flex-wrap mb-3">
+        <h2 class="page-title mb-0">Пересчёт автоправил ДДС</h2>
+        <a class="btn btn-outline-secondary ms-auto" href="{{ path('cash_transaction_index') }}">К операциям ДДС</a>
     </div>
-</div>
 
-<div class="card">
-    <div class="card-header card-head">
-        {% include 'transaction/_tabs.html.twig' with {active: 'auto_rule'} only %}
-    </div>
-    <div class="card-body">
-        <p class="mb-3">
-            Запуск ставит в очередь применение автоправил ДДС (аналог команды
-            <code>app:cash:auto-rules:enqueue</code>) по всем счетам активной компании
-            с начала текущего года.
-        </p>
-
-        <div class="alert alert-info mb-4" role="alert">
-            Период запуска: <strong>{{ from|date('d.m.Y') }}</strong> — <strong>{{ to|date('d.m.Y') }}</strong>.
+    <div class="card">
+        <div class="card-header card-head">
+            {% include 'transaction/_tabs.html.twig' with {active: 'auto_rule'} only %}
         </div>
-
-        <form method="post" action="{{ path('cash_transaction_auto_rule_apply_enqueue') }}">
-            <input type="hidden" name="_token" value="{{ csrf_token('cash_transaction_auto_rule_apply_enqueue') }}">
-
-            <fieldset class="mb-4">
-                <legend class="h3 mb-3">Режим применения</legend>
-
-                <label class="form-check mb-3">
-                    <input class="form-check-input" type="radio" name="mode" value="safe" checked>
-                    <span class="form-check-label">
-                        <strong>Безопасный</strong><br>
-                        Заполнить только пустые и системные значения. Текущее поведение.
-                    </span>
-                </label>
-
-                <label class="form-check mb-3">
-                    <input class="form-check-input" type="radio" name="mode" value="replace_auto_assigned">
-                    <span class="form-check-label">
-                        <strong>Небезопасный</strong><br>
-                        Заменить категорию и пару проект–ЦФО, только если их последнее изменение выполнено автоправилом.
-                    </span>
-                </label>
-
-                <div class="alert alert-danger mb-3" role="alert">
-                    Ручные и неизвестные значения не заменяются. Если пользователь изменил проект или ЦФО,
-                    вся пара защищается. Предпросмотр правил показывает только безопасное заполнение и не отражает
-                    замены небезопасного режима.
-                </div>
-
-                <label class="form-check">
-                    <input class="form-check-input" type="checkbox" name="confirm_replace" value="1">
-                    <span class="form-check-label">
-                        Подтверждаю небезопасную замену значений, ранее назначенных автоправилами.
-                    </span>
-                </label>
-            </fieldset>
-
-            <button type="submit" class="btn btn-primary">
-                <i class="ti ti-settings-automation me-1"></i>
-                Запустить
-            </button>
-        </form>
+        <div class="card-body">
+            {% if run %}
+                {% include 'transaction/auto_rule_apply/_result.html.twig' with {
+                    run: run, runId: run_id, canConfirm: can_confirm, items: items,
+                    totals: totals, counts: counts, reasons: reasons, dispatchFailed: dispatch_failed
+                } only %}
+            {% elseif can_preview %}
+                {% include 'transaction/auto_rule_apply/_filters.html.twig' with {filter: filter, accounts: accounts, rules: rules} only %}
+            {% endif %}
+        </div>
     </div>
-</div>
+
+    {% if recent_runs is not empty %}
+        <section class="card mt-3">
+            <div class="card-body">
+                <h3 class="card-title">Последние запуски</h3>
+                <ul class="list-unstyled mb-0">
+                    {% for recent in recent_runs %}
+                        <li><a href="{{ path('cash_transaction_auto_rule_apply_page', {run: recent.id}) }}">{{ recent.confirmed_at|date('d.m.Y H:i:s') }}</a></li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </section>
+    {% endif %}
 {% endblock %}

@@ -102,6 +102,7 @@ final readonly class CashAutoRuleRunPlanner
         $reasons = array_values(array_unique($reasons));
 
         $changes = [];
+        $centerNames = array_column($pairs ?? [], 'responsibilityCenterName', 'responsibilityCenterId');
         if (null !== $plan) {
             foreach ($plan->changes as $field => $change) {
                 $winner = $plan->rulesByField[$field];
@@ -109,12 +110,14 @@ final readonly class CashAutoRuleRunPlanner
                     'before' => match ($field) {
                         'cashflowCategory' => $current?->getName(),
                         'projectDirection' => $transaction->getProjectDirection()?->getName(),
+                        'responsibilityCenterId' => $centerNames[$change['before'] ?? ''] ?? $change['before'],
                         'counterparty' => $transaction->getCounterparty()?->getName(),
                         default => $change['before'],
                     },
                     'after' => match ($field) {
                         'cashflowCategory' => $plan->cashflowCategory?->getName(),
                         'projectDirection' => $plan->projectDirection?->getName(),
+                        'responsibilityCenterId' => $centerNames[$change['after'] ?? ''] ?? $change['after'],
                         'counterparty' => $plan->counterparty?->getName(),
                         default => $change['after'],
                     },
