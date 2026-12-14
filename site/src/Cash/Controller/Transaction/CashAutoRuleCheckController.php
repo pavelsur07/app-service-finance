@@ -6,6 +6,7 @@ namespace App\Cash\Controller\Transaction;
 
 use App\Cash\Application\DTO\CashTransactionAutoRulePreviewFilter;
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleService;
+use App\Cash\Repository\Transaction\CashflowCategoryRepository;
 use App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Shared\Service\ActiveCompanyService;
@@ -24,6 +25,7 @@ final class CashAutoRuleCheckController extends AbstractController
         private readonly CashTransactionAutoRuleRepository $ruleRepo,
         private readonly CashTransactionAutoRuleService $autoRuleService,
         private readonly CashTransactionRepository $txRepo,
+        private readonly CashflowCategoryRepository $categories,
     ) {
     }
 
@@ -44,6 +46,8 @@ final class CashAutoRuleCheckController extends AbstractController
         } catch (\InvalidArgumentException $exception) {
             return $this->render('cash_transaction_auto_rule/check.html.twig', ['rule' => $rule, 'previewRows' => [], 'limit' => 200, 'dateFrom' => $dateFrom, 'dateTo' => $dateTo, 'filterError' => $exception->getMessage(), 'preview' => null], new Response(status: Response::HTTP_BAD_REQUEST));
         }
+        // Загружаем родителей и детей для проверки всех победителей одним запросом.
+        $this->categories->findTreeByCompany($company);
         $preview = $this->autoRuleService->previewRule($rule, $this->txRepo->iterateForAutoRulePreview($company, $filter->dateFrom, $filter->dateTo), $filter->limit);
 
         return $this->render('cash_transaction_auto_rule/check.html.twig', ['rule' => $rule, 'previewRows' => $preview->rows, 'preview' => $preview, 'limit' => $filter->limit, 'dateFrom' => $filter->dateFrom->format('Y-m-d'), 'dateTo' => $filter->dateTo->format('Y-m-d'), 'filterError' => null]);

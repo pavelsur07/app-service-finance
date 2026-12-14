@@ -8,10 +8,13 @@ use App\Cash\Application\AutoRule\SaveCashTransactionAutoRuleAction;
 use App\Cash\Application\Service\AutoRule\CashAutoRuleConfirmation;
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleTargetValidator;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
+use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
+use App\Cash\Repository\Transaction\CashflowCategoryRepository;
 use App\Company\Entity\ProjectDirection;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
+use App\Tests\Builders\Cash\CashflowCategoryBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -80,6 +83,19 @@ final class SaveCashTransactionAutoRuleActionTest extends TestCase
         ($this->action($entityManager))($rule, null, self::ACTOR_ID, $this->signedToken($rule));
     }
 
+    public function testApprovalExpiresWhenInheritedDirectionChanges(): void
+    {
+        $rule = $this->rule();
+        $rule->setOperationType(CashTransactionAutoRuleOperationType::INFLOW);
+        $builder = CashflowCategoryBuilder::aCashflowCategory()->withCompany($rule->getCompany());
+        $parent = $builder->withIndex(1)->build()->setOperationType(PaymentPlanType::INFLOW);
+        $rule->setCashflowCategory($builder->withIndex(2)->build()->setParent($parent));
+        $token = $this->signedToken($rule);
+        $parent->setOperationType(PaymentPlanType::OUTFLOW);
+        $this->expectException(\DomainException::class);
+        (new CashAutoRuleConfirmation('test'))->verify($rule, self::ACTOR_ID, true, $token);
+    }
+
     public function testApprovalCannotBeUsedByAnotherEmployee(): void
     {
         $rule = $this->rule();
@@ -116,6 +132,6 @@ final class SaveCashTransactionAutoRuleActionTest extends TestCase
             $this->createMock(FinancialResponsibilityCenterFacade::class),
         );
 
-        return new SaveCashTransactionAutoRuleAction($entityManager, $validator, new CashAutoRuleConfirmation('test'), $targetValidator);
+        return new SaveCashTransactionAutoRuleAction($entityManager, $validator, new CashAutoRuleConfirmation('test'), $targetValidator, $this->createStub(CashflowCategoryRepository::class));
     }
 }

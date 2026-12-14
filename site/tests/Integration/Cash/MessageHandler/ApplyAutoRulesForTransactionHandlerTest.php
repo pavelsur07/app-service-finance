@@ -13,9 +13,12 @@ use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleService;
 use App\Cash\Application\Service\Category\CashflowSystemCategoryService;
 use App\Cash\Application\Service\Transaction\CashTransactionSplitSynchronizer;
 use App\Cash\Entity\Accounts\MoneyAccount;
+use App\Cash\Entity\Review\CashCategoryReviewItem;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
+use App\Cash\Enum\Review\CashCategoryReviewItemKind;
+use App\Cash\Enum\Review\CashCategorySource;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleApplyMode;
@@ -35,6 +38,7 @@ use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Ramsey\Uuid\Uuid;
@@ -450,7 +454,16 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
         ], $applicationAudits[0]->getDiff());
     }
 
-    public function testUnsafeModeReplacesAutoAssignedCategoryAndKeepsActorInAudit(): void
+    /** @return iterable<string, array{string, bool}> */
+    public static function assignments(): iterable
+    {
+        yield 'rule' => ['autoRules', false];
+        yield 'confirmed rule' => ['autoRules', true];
+        yield 'confirmed AI' => ['aiSuggestion', true];
+    }
+
+    #[DataProvider('assignments')]
+    public function testUnsafeModeReplacesAutoAssignedCategoryAndKeepsActorInAudit(string $source, bool $confirmed): void
     {
         $user = UserBuilder::aUser()->withIndex(1)->build();
         $company = CompanyBuilder::aCompany()->withIndex(1)->withOwner($user)->build();
@@ -477,7 +490,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             (string) $transaction->getId(),
             AuditLogAction::UPDATE,
             [
-                'autoRules' => [
+                $source => [
                     'cashflowCategory' => ['id' => Uuid::uuid4()->toString(), 'revision' => 1],
                 ],
                 'changes' => [
@@ -499,6 +512,32 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             new NullLogger(),
             self::getContainer()->get(CashAutoRuleConflictRecorder::class),
         );
+        if ($confirmed) {
+            $item = new CashCategoryReviewItem(
+                (string) $company->getId(), (string) $transaction->getId(), CashCategoryReviewItemKind::SAMPLE, [],
+                'autoRules' === $source ? CashCategorySource::RULE : CashCategorySource::AI_AUTO,
+                $oldCategory->getId(), $oldCategory->getId(), false, (string) $user->getId(), new \DateTimeImmutable('+2 minutes'),
+            );
+            $this->em->persist($item);
+            // Первая синхронизация разбивки после правки описания не меняет статью.
+            $this->em->persist(new AuditLog(
+                (string) $company->getId(), CashTransaction::class, (string) $transaction->getId(), AuditLogAction::UPDATE,
+                ['splits' => [[], [['category' => $oldCategory->getId(), 'amount' => $transaction->getAmount()]]]],
+                createdAt: new \DateTimeImmutable('+3 minutes'),
+            ));
+            $this->em->flush();
+            $handler(new ApplyAutoRulesForTransaction(
+                (string) $transaction->getId(), (string) $company->getId(), new \DateTimeImmutable(),
+                mode: CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED, initiatedByUserId: (string) $user->getId(),
+            ));
+            $current = $this->em->find(CashTransaction::class, $transaction->getId());
+            self::assertSame($oldCategory->getId(), $current?->getCashflowCategory()?->getId());
+            $confirmation = $this->em->find(CashCategoryReviewItem::class, $item->getId());
+            self::assertNotNull($confirmation);
+            $this->em->remove($confirmation);
+            $this->em->flush();
+            $this->em->clear();
+        }
         $handler(new ApplyAutoRulesForTransaction(
             (string) $transaction->getId(),
             (string) $company->getId(),

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Application\Service\AutoRule;
 
+use App\Cash\Application\Service\Category\CashflowCategoryTreeBuilder;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
@@ -45,8 +46,9 @@ final readonly class CashAutoRuleConfirmation
     private function signature(CashTransactionAutoRule $draft, string $actorId, string $snapshot): string
     {
         return hash_hmac('sha256', implode('|', [
-            'cash-rule-approval-v1', $draft->getCompany()->getId(), $actorId, $draft->getId(),
+            'cash-rule-approval-v2', $draft->getCompany()->getId(), $actorId, $draft->getId(),
             $draft->definitionHash(), $snapshot,
+            null === $draft->getCashflowCategory() ? '' : CashflowCategoryTreeBuilder::flow($draft->getCashflowCategory()),
         ]), $this->secret);
     }
 }

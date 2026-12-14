@@ -51,7 +51,7 @@ final class CashAutoRuleApiController extends AbstractController
 
     #[OA\Post(summary: 'Применить автоправило к операции', tags: ['Cash'])]
     #[OA\RequestBody(required: true, content: new OA\JsonContent(ref: new Model(type: CashAutoRuleApplyRequest::class)))]
-    #[OA\Response(response: 200, description: 'ok=false — правило не применено, message — почему', content: new OA\JsonContent(required: ['ok'], properties: [
+    #[OA\Response(response: 200, description: 'message поясняет отказ или пропуск статьи при частичном применении', content: new OA\JsonContent(required: ['ok'], properties: [
         new OA\Property(property: 'ok', type: 'boolean'),
         new OA\Property(property: 'changed', type: 'boolean'),
         new OA\Property(property: 'message', type: 'string'),

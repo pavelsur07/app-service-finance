@@ -12,6 +12,7 @@ use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleApplyMode;
 use App\Cash\Enum\Transaction\CashTransactionAutoRulePairIssue;
+use App\Cash\Infrastructure\Query\CashCategoryReviewQuery;
 use App\Company\Application\DTO\FinancialResponsibilityCenterProjectDTO;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
 
@@ -19,6 +20,7 @@ final readonly class CashAutoRuleApplicationPlanner
 {
     public function __construct(
         private FinancialResponsibilityCenterFacade $responsibilityCenterFacade,
+        private CashCategoryReviewQuery $reviews,
     ) {
     }
 
@@ -45,16 +47,21 @@ final readonly class CashAutoRuleApplicationPlanner
             [CashflowCategory::CODE_UNALLOCATED, CashflowCategory::SYSTEM_UNALLOCATED],
             true,
         );
-        $canReplaceCategory = CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED === $mode
-            && true === $provenance?->isAutoAssigned('cashflowCategory');
-        $targetIsUnallocated = in_array(
-            $category?->getCode(),
-            [CashflowCategory::CODE_UNALLOCATED, CashflowCategory::SYSTEM_UNALLOCATED],
-            true,
-        );
-        if (null !== $categoryRule && null !== $category
-            && $currentCategory?->getId() !== $category->getId()
-            && ($isCategoryEmpty || ($canReplaceCategory && !$targetIsUnallocated))) {
+        $categoryWouldChange = null !== $category
+            && $currentCategory?->getId() !== $category->getId();
+        $canReplaceCategory = $categoryWouldChange && null !== $currentCategory && !$isCategoryEmpty
+            && CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED === $mode
+            && true === $provenance?->isAutoAssigned('cashflowCategory')
+            && !$this->reviews->hasCurrentVerdict(
+                (string) $transaction->getCompany()->getId(),
+                (string) $transaction->getId(),
+                (string) $currentCategory->getId(),
+            );
+        $shouldAssign = $categoryWouldChange && ($isCategoryEmpty || $canReplaceCategory);
+        $categoryIssue = $shouldAssign
+            ? CashTransactionAutoRuleTargetValidator::categoryIssue($categoryRule, $transaction->getDirection())
+            : null;
+        if ($shouldAssign && null === $categoryIssue) {
             $changes['cashflowCategory'] = [
                 'before' => $currentCategory?->getId(),
                 'after' => $category->getId(),
@@ -90,6 +97,7 @@ final readonly class CashAutoRuleApplicationPlanner
             rulesByField: $rulesByField,
             responsibilityCenterId: $pairPlan['responsibilityCenterId'],
             pairIssue: $pairPlan['issue'],
+            categoryIssue: $categoryIssue,
         );
     }
 

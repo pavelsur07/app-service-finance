@@ -9,6 +9,7 @@ use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleTargetValidator
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
+use App\Cash\Repository\Transaction\CashflowCategoryRepository;
 use App\Company\Entity\Company;
 use App\Shared\Entity\AuditLog;
 use App\Shared\Enum\AuditLogAction;
@@ -23,6 +24,7 @@ final readonly class SaveCashTransactionAutoRuleAction
         private ValidatorInterface $validator,
         private CashAutoRuleConfirmation $confirmation,
         private CashTransactionAutoRuleTargetValidator $targetValidator,
+        private CashflowCategoryRepository $categories,
     ) {
     }
 
@@ -45,6 +47,10 @@ final readonly class SaveCashTransactionAutoRuleAction
             $companyId, $original?->getProjectDirection()?->getId(), $original?->getResponsibilityCenterId(),
             $draft->getProjectDirection()?->getId(), $draft->getResponsibilityCenterId(),
         );
+        $issue = CashTransactionAutoRuleTargetValidator::categoryIssue($draft);
+        if (null !== $issue) {
+            throw new \DomainException($issue);
+        }
         $violations = $this->validator->validate($draft);
         if (count($violations) > 0) {
             $messages = [];
@@ -54,7 +60,8 @@ final readonly class SaveCashTransactionAutoRuleAction
             throw new \DomainException(implode('; ', $messages));
         }
 
-        $confirmed = $this->entityManager->wrapInTransaction(function () use ($draft, $original, $actorId, $companyId, $ruleId, $receipt, $expectedRevision, $expectedVersions): bool {
+        $confirmed = $this->entityManager->wrapInTransaction(function () use ($draft, $original, $actorId, $companyId, $ruleId, $receipt, $token, $expectedRevision, $expectedVersions): bool {
+            $this->categories->lockTree($companyId);
             $db = $this->entityManager->getConnection();
             // FOR UPDATE компании блокирует вставки правил через FK; блокировки всех её
             // правил охватывают также включение неактивных, удаление и служебный CLI.
@@ -84,6 +91,17 @@ final readonly class SaveCashTransactionAutoRuleAction
                 return false;
             }
 
+            // Форма могла прочитать статью до изменения дерева в другой вкладке.
+            $category = $draft->getCashflowCategory();
+            if (null !== $category) {
+                $tree = $this->categories->findTreeByCompany($draft->getCompany(), refresh: true);
+                if (!in_array($category, $tree, true)
+                    || null !== CashTransactionAutoRuleTargetValidator::categoryIssue($draft)
+                    || !hash_equals($token, $this->confirmation->issue($draft, $actorId, $expectedRevision, $active))) {
+                    return false;
+                }
+            }
+
             if (null === $original) {
                 $this->entityManager->persist($draft);
             } else {
@@ -97,7 +115,7 @@ final readonly class SaveCashTransactionAutoRuleAction
             return true;
         });
         if (!$confirmed) {
-            throw new \DomainException('Набор или версия правил изменились. Повторите проверку.');
+            throw new \DomainException('Набор или версия правил изменились либо статья ДДС больше не подходит. Повторите проверку.');
         }
     }
 }

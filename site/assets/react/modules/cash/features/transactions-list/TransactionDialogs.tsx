@@ -112,6 +112,7 @@ export function AutoRuleDialog({ transactionId, api, onChanged, onClose }: AutoR
         body = result.ok ? (
             <>
                 <div className="alert alert-success mb-2" role="status">Применено: {result.changed ? 'да' : 'без изменений'}</div>
+                {result.message && <div className="alert alert-warning">Статья пропущена. {result.message}</div>}
                 <div>Правило: <strong>{result.rule_name ?? ''}</strong></div>
             </>
         ) : (
@@ -153,6 +154,7 @@ function AutoRulePreviewBody({ preview }: AutoRulePreviewBodyProps): JSX.Element
         case 'found':
             return (
                 <>
+                    {preview.message && <div className="alert alert-warning">Статья пропущена. {preview.message}</div>}
                     {preview.conflicts.length > 0 && (
                         <div className="alert alert-warning">
                             <div className="fw-bold">Конфликтующие поля будут пропущены</div>

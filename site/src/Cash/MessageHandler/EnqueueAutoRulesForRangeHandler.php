@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\MessageHandler;
 
 use App\Cash\Entity\Transaction\CashTransaction;
+use App\Cash\Entity\Transfer\CashTransfer;
 use App\Cash\Message\ApplyAutoRulesForTransaction;
 use App\Cash\Message\EnqueueAutoRulesForRange;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
@@ -39,6 +40,7 @@ final class EnqueueAutoRulesForRangeHandler
         $qb = $this->transactionRepository->createQueryBuilder('t')
             ->where('t.company = :company')
             ->andWhere('t.deletedAt IS NULL')
+            ->andWhere('NOT EXISTS (SELECT tr.id FROM '.CashTransfer::class.' tr WHERE tr.company = :company AND (tr.sourceTransaction = t OR tr.targetTransaction = t))')
             ->setParameter('company', $company)
             ->orderBy('t.occurredAt', \SortDirection::Ascending);
 

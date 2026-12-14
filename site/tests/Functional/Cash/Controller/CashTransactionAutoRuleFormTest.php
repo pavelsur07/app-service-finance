@@ -181,11 +181,15 @@ final class CashTransactionAutoRuleFormTest extends WebTestCaseBase
         self::assertSame('disabled', $picker->filter(sprintf('option[value="%s"]', $group->getId()))->attr('disabled'));
         // Пустой вариант есть: новое правило не получает статью молча, выбор пустого — ошибка формы.
         self::assertSame('Выберите статью', trim($picker->filter('option[value=""]')->text()));
+        self::assertSelectorTextContains('form[name="cash_transaction_auto_rule"]', 'Для сторно');
 
         $crawler = $client->submit($crawler->selectButton('Проверить')->form(), [
             'cash_transaction_auto_rule[cashflowCategory]' => (string) $bank->getId(),
+            'cash_transaction_auto_rule[operationType]' => CashTransactionAutoRuleOperationType::INFLOW->value,
         ]);
         self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('form[name="cash_transaction_auto_rule"]', 'Направление правила противоположно направлению статьи');
+        self::assertSelectorExists('button[value="confirm"]');
         self::assertSame((string) $bank->getId(), $crawler->filter('select[name="cash_transaction_auto_rule[cashflowCategory]"] option[selected]')->attr('value'));
     }
 
@@ -226,7 +230,35 @@ final class CashTransactionAutoRuleFormTest extends WebTestCaseBase
 
         $crawler = $client->submit($crawler->selectButton('Проверить')->form());
         self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('form[name="cash_transaction_auto_rule"]', 'Выберите статью ДДС без вложенных статей');
+        self::assertSelectorNotExists('button[value="confirm"]');
         self::assertSame((string) $group->getId(), $crawler->filter('select[name="cash_transaction_auto_rule[cashflowCategory]"] option[selected]')->attr('value'));
+    }
+
+    public function testLegacyDuplicatesAreVisibleAndCannotBeConfirmed(): void
+    {
+        $client = static::createClient();
+        $user = UserBuilder::aUser()->asCompanyOwner()->build();
+        $company = CompanyBuilder::aCompany()->withOwner($user)->build();
+        $category = CashflowCategoryBuilder::aCashflowCategory()->withCompany($company)->build();
+        $rule = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'HOSTKEY', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY, $category);
+        foreach (['HOSTKEY', 'hostkey'] as $value) {
+            $rule->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::DESCRIPTION, operator: CashTransactionAutoRuleConditionOperator::CONTAINS, value: $value));
+        }
+        foreach ([$user, $company, $category, $rule] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $client->request('GET', '/cash-transaction-auto-rules/');
+        self::assertSelectorTextContains('.auto-rule-list', 'Повторяются условия');
+        $client->request('GET', sprintf('/cash-transaction-auto-rules/%s/check', $rule->getId()));
+        self::assertSelectorTextContains('.alert-warning', 'без повторяющихся условий');
+        $crawler = $client->request('GET', sprintf('/cash-transaction-auto-rules/%s/edit', $rule->getId()));
+        $client->submit($crawler->selectButton('Проверить')->form());
+        self::assertSelectorTextContains('form[name="cash_transaction_auto_rule"]', 'Условие повторяется');
+        self::assertSelectorNotExists('button[value="confirm"]');
     }
 
     public function testEmptyCategoryIsValidationErrorNotServerError(): void
