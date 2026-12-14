@@ -24,14 +24,14 @@ final class CounterpartyFacade
     /** @param list<string> $ids
      * @return array<string,string>
      */
-    public function getLabelsByIds(string $companyId, array $ids, bool $activeOnly = false): array
+    public function getLabelsByIds(string $companyId, array $ids, bool $activeOnly = false, bool $forShare = false): array
     {
         if (!Uuid::isValid($companyId)) {
             return [];
         }
         $ids = array_values(array_filter($ids, static fn (string $id): bool => Uuid::isValid($id)));
 
-        return $this->repository->getLabelsByIds($companyId, $ids, $activeOnly);
+        return $this->repository->getLabelsByIds($companyId, $ids, $activeOnly, $forShare);
     }
 
     public function __construct(

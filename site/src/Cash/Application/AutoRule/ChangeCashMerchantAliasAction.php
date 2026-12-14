@@ -29,17 +29,21 @@ final readonly class ChangeCashMerchantAliasAction
             throw new \DomainException('Укажите вариант названия до 160 символов и контрагента.');
         }
 
-        if ($link) {
-            $this->connection->transactional(function () use ($companyId, $counterpartyId, $key, $label): void {
-                $counterparty = $this->counterparties->findEntityByIdAndCompany($counterpartyId, $companyId, forUpdate: true);
-                if (null === $counterparty || $counterparty->isArchived()) {
-                    throw new \DomainException('Выберите действующего контрагента этой компании.');
-                }
-                $this->repository->link($companyId, $key, $label, $counterpartyId);
-            });
-        } else {
-            $this->repository->unlink($companyId, $key, $counterpartyId);
-        }
+        $this->connection->transactional(function () use ($companyId, $counterpartyId, $key, $label, $link): void {
+            // Та же блокировка компании, что при подтверждении автоправила.
+            $this->connection->fetchOne('SELECT id FROM companies WHERE id = ? FOR UPDATE', [$companyId]);
+            if (!$link) {
+                $this->repository->unlink($companyId, $key, $counterpartyId);
+
+                return;
+            }
+
+            $counterparty = $this->counterparties->findEntityByIdAndCompany($counterpartyId, $companyId, forUpdate: true);
+            if (null === $counterparty || $counterparty->isArchived()) {
+                throw new \DomainException('Выберите действующего контрагента этой компании.');
+            }
+            $this->repository->link($companyId, $key, $label, $counterpartyId);
+        });
 
         $this->aliases->reset();
     }

@@ -412,14 +412,27 @@ class CashTransactionAutoRule
 
     public function specificity(): int
     {
-        $required = 0;
-        $alternative = false;
+        $required = [];
+        $alternatives = [];
         foreach ($this->conditions as $condition) {
-            $required += (int) (CashTransactionAutoRuleConditionGroup::REQUIRED === $condition->getGroup());
-            $alternative = $alternative || CashTransactionAutoRuleConditionGroup::ALTERNATIVE === $condition->getGroup();
+            if (CashTransactionAutoRuleConditionGroup::REQUIRED === $condition->getGroup()) {
+                $required[] = $condition;
+            } elseif (CashTransactionAutoRuleConditionGroup::ALTERNATIVE === $condition->getGroup()) {
+                $alternatives[] = $condition;
+            }
         }
 
-        return $required + (int) $alternative + (int) (CashTransactionAutoRuleOperationType::ANY !== $this->operationType);
+        $addsAlternative = [] !== $alternatives;
+        if ($addsAlternative && [] !== $required) {
+            // Обязательная строка гарантирует совпадение альтернатив, если повторяется в них.
+            $requiredKeys = array_filter(array_map(static fn (CashTransactionAutoRuleCondition $condition): ?string => $condition->comparisonKey(), $required));
+            $addsAlternative = !array_any(
+                $alternatives,
+                static fn (CashTransactionAutoRuleCondition $condition): bool => in_array($condition->comparisonKey(), $requiredKeys, true),
+            );
+        }
+
+        return count($required) + (int) $addsAlternative + (int) (CashTransactionAutoRuleOperationType::ANY !== $this->operationType);
     }
 
     /** @return array{id: ?string, revision: int, name: string, operation_type: string, priority: int, specificity: int, action: string, comparison_version: int, targets: list<array{field: string, id: string, label: ?string}>, conditions: list<array{field: string, group: string, operator: string, value: ?string, value_to: ?string, ref_id: ?string}>} */

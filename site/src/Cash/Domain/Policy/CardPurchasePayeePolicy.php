@@ -21,7 +21,7 @@ final readonly class CardPurchasePayeePolicy
         '/расч[её]ты\s+через\s+ту\s.*по\s+карте/isu', // Альфа
         '/(?:отражение|возврат)\s+операции\s+оплаты\s+по\s+карте/isu', // ТБанк: оплата и возврат
         '/покупка\s.*\sв\s+ту\s.*по\s+карте/isu', // Сбер
-        '/покупка\s+товара\s*\(терминал/isu', // Точка
+        '/покупка\s+товара\s*\(\s*терминал/isu', // Точка
     ];
 
     // «банк» только концом слова (с падежным окончанием): «Сбербанк», «Банка ВТБ», но не «Банкет».
@@ -41,7 +41,7 @@ REGEX;
         }
 
         if (CashDirection::OUTFLOW === $direction && 1 === preg_match(self::ALFA_PAYMENT, $purpose, $alfa)) {
-            preg_match('/(?:^|[\s.])MCC\s*:?\s*(\d{4})(?!\d)/iu', $alfa['tail'], $mcc);
+            preg_match('/(?:^|[\s.])MCC\s*:?\s*(\d{4})\b/iu', $alfa['tail'], $mcc);
 
             return $this->evidence('PURCHASE', $alfa['merchant'], $mcc[1] ?? null, $alfa['terminal'] ?: null);
         }
@@ -50,12 +50,12 @@ REGEX;
             return null;
         }
 
-        if (1 === preg_match('/^\s*(?<type>отражение|возврат)\s+операции\s+оплаты\s+по\s+карте\b(?<tail>.*)$/isuD', $purpose, $tbank)) {
+        if (1 === preg_match('/^\s*(?<type>отражение|возврат)\s+операции\s+оплаты\s+по\s+карте\s+номер\s+[0-9]{4}[.+*Xx]{3,18}[0-9]{4}(?=\s|$)(?<tail>.*)$/isuD', $purpose, $tbank)) {
             $refund = 'возврат' === mb_strtolower($tbank['type'], 'UTF-8');
             if ($refund !== (CashDirection::INFLOW === $direction)) {
                 return null;
             }
-            preg_match('/^\s*номер\s+[\d.+*Xx]{6,32}\s+(.{1,160}?)\s+RUS\.\s+Договор\b/iu', $tbank['tail'], $descriptor);
+            preg_match('/^\s+(.{1,160}?)\s+RUS\.\s+Договор\b/iu', $tbank['tail'], $descriptor);
 
             return $this->evidence($refund ? 'REFUND' : 'PURCHASE', $descriptor[1] ?? null);
         }

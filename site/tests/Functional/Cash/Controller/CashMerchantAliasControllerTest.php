@@ -46,6 +46,10 @@ final class CashMerchantAliasControllerTest extends WebTestCaseBase
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
 
+        $edit = $client->request('GET', '/cash-transaction-auto-rules/'.$rule->getId().'/edit');
+        $rulePreview = $client->submit($edit->selectButton('Проверить')->form());
+        $staleRuleConfirmation = $rulePreview->selectButton('Подтвердить и включить')->form();
+
         $url = '/cash-transaction-auto-rules/merchant-aliases';
         $page = $client->request('GET', $url.'?transaction='.$transaction->getId());
         self::assertResponseIsSuccessful();
@@ -64,6 +68,11 @@ final class CashMerchantAliasControllerTest extends WebTestCaseBase
         $linked = $client->followRedirect();
         self::assertSelectorTextContains('[data-merchant-aliases]', 'HOSTKEY');
 
+        $client->submit($staleRuleConfirmation);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('body', 'Повторите проверку.');
+        $linked = $client->request('GET', $url);
+
         $checkedRemoval = $client->submit($linked->selectButton('Проверить снятие')->form());
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('[data-merchant-impact]', 'Хостинг по продавцу');
@@ -76,7 +85,8 @@ final class CashMerchantAliasControllerTest extends WebTestCaseBase
             'counterparty' => $merchant->getId(),
         ]);
         self::assertResponseStatusCodeSame(403);
-        $linked = $client->request('GET', $url);
+        $linked = $client->request('GET', $url.'?page=20');
+        self::assertResponseIsSuccessful();
         $client->submit($linked->selectButton('Снять привязку')->form());
         self::assertResponseRedirects($url);
         $client->followRedirect();

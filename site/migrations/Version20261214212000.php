@@ -21,6 +21,7 @@ final class Version20261214212000 extends AbstractMigration
 
     public function down(Schema $schema): void
     {
+        $this->connection->executeStatement('LOCK TABLE cash_transaction IN ACCESS EXCLUSIVE MODE');
         $this->abortIf(
             false !== $this->connection->fetchOne('SELECT 1 FROM cash_transaction WHERE card_payment IS NOT NULL LIMIT 1'),
             'Cash card evidence has already been imported.',

@@ -24,9 +24,19 @@ final class CashMerchantAliases implements ResetInterface
     public function candidates(string $companyId, string $merchant): array
     {
         $key = CashAutoRuleText::normalize($merchant);
-        $this->companySnapshots[$companyId] ??= $this->load($companyId);
 
-        return $this->companySnapshots[$companyId][$key] ?? [];
+        return $this->snapshot($companyId)[$key] ?? [];
+    }
+
+    /** При refresh вызывающий удерживает блокировку компании в транзакции. */
+    public function fingerprint(string $companyId, bool $refresh = false): ?string
+    {
+        if ($refresh) {
+            $this->companySnapshots[$companyId] = $this->load($companyId, forShare: true);
+        }
+        $map = $this->snapshot($companyId);
+
+        return [] === $map ? null : hash('sha256', json_encode($map, \JSON_THROW_ON_ERROR));
     }
 
     public function reset(): void
@@ -35,10 +45,16 @@ final class CashMerchantAliases implements ResetInterface
     }
 
     /** @return array<string, array<string, string>> */
-    private function load(string $companyId): array
+    private function snapshot(string $companyId): array
+    {
+        return $this->companySnapshots[$companyId] ??= $this->load($companyId);
+    }
+
+    /** @return array<string, array<string, string>> */
+    private function load(string $companyId, bool $forShare = false): array
     {
         $rows = $this->repository->listForCompany($companyId);
-        $labels = $this->counterparties->getLabelsByIds($companyId, array_values(array_unique(array_column($rows, 'counterparty_id'))), activeOnly: true);
+        $labels = $this->counterparties->getLabelsByIds($companyId, array_values(array_unique(array_column($rows, 'counterparty_id'))), activeOnly: true, forShare: $forShare);
         $map = [];
         foreach ($rows as $row) {
             $id = $row['counterparty_id'];

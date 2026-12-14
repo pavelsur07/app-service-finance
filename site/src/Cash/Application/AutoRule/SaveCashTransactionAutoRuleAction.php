@@ -39,7 +39,7 @@ final readonly class SaveCashTransactionAutoRuleAction
 
     public function __invoke(CashTransactionAutoRule $draft, ?CashTransactionAutoRule $original, string $actorId, string $token): void
     {
-        [$expectedRevision, $expectedVersions] = $this->confirmation->verify($draft, $actorId, null === $original, $token);
+        [$expectedRevision, $expectedSnapshot] = $this->confirmation->verify($draft, $actorId, null === $original, $token);
         $companyId = (string) $draft->getCompany()->getId();
         $ruleId = (string) $draft->getId();
         $receipt = hash('sha256', $token);
@@ -61,7 +61,7 @@ final readonly class SaveCashTransactionAutoRuleAction
             throw new \DomainException(implode('; ', $messages));
         }
 
-        $confirmed = $this->entityManager->wrapInTransaction(function () use ($draft, $original, $actorId, $companyId, $ruleId, $receipt, $token, $expectedRevision, $expectedVersions): bool {
+        $confirmed = $this->entityManager->wrapInTransaction(function () use ($draft, $original, $actorId, $companyId, $ruleId, $receipt, $token, $expectedRevision, $expectedSnapshot): bool {
             $this->categories->lockTree($companyId);
             $db = $this->entityManager->getConnection();
             // FOR UPDATE компании блокирует вставки правил через FK; блокировки всех её
@@ -88,7 +88,7 @@ final readonly class SaveCashTransactionAutoRuleAction
                     $active[(string) $row['id']] = (int) $row['active_revision'];
                 }
             }
-            if ($revision !== $expectedRevision || $expectedVersions !== CashAutoRuleConfirmation::versionsHash($active)) {
+            if ($revision !== $expectedRevision || $expectedSnapshot !== $this->confirmation->snapshotHash($companyId, $active, refreshMerchantAliases: true)) {
                 return false;
             }
 
@@ -116,7 +116,7 @@ final readonly class SaveCashTransactionAutoRuleAction
             return true;
         });
         if (!$confirmed) {
-            throw new \DomainException('Набор или версия правил изменились либо статья ДДС больше не подходит. Повторите проверку.');
+            throw new \DomainException('Набор или версия правил изменились, привязки продавцов обновились либо статья ДДС больше не подходит. Повторите проверку.');
         }
     }
 }

@@ -22,6 +22,7 @@ final class Version20261214204000 extends AbstractMigration
 
     public function down(Schema $schema): void
     {
+        $this->connection->executeStatement('LOCK TABLE cash_transaction_auto_rule, cash_transaction_auto_rule_condition IN ACCESS EXCLUSIVE MODE');
         $this->abortIf(
             false !== $this->connection->fetchOne(
                 "SELECT 1 FROM cash_transaction_auto_rule WHERE comparison_version <> 1

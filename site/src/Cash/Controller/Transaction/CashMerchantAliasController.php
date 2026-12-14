@@ -132,8 +132,9 @@ final class CashMerchantAliasController extends AbstractController
         }
 
         $pager = new Pagerfanta(new ArrayAdapter($this->repository->listForCompany($companyId)));
-        $pager->setMaxPerPage(25);
-        $pager->setCurrentPage($request->query->getInt('page', 1));
+        $pager->setNormalizeOutOfRangePages(true)
+            ->setMaxPerPage(25)
+            ->setCurrentPage(max(1, $request->query->getInt('page', 1)));
         $rows = iterator_to_array($pager, false);
         $labels = $this->counterparties->getLabelsByIds($companyId, array_column($rows, 'counterparty_id'));
         $activeCounts = [];

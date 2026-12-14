@@ -95,6 +95,31 @@ final class CashAutoRuleMatcherTest extends TestCase
         self::assertSame($rule->specificity(), $singleAlternative->specificity());
     }
 
+    public function testRequiredConditionRepeatedAsAnAlternativeDoesNotBreakATie(): void
+    {
+        $company = CompanyBuilder::aCompany()->build();
+        $firstCategory = CashflowCategoryBuilder::aCashflowCategory()->withId(Uuid::uuid7()->toString())->withCompany($company)->build();
+        $secondCategory = CashflowCategoryBuilder::aCashflowCategory()->withId(Uuid::uuid7()->toString())->withCompany($company)->build();
+        $first = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'Первое', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::OUTFLOW, $firstCategory);
+        $second = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'Второе', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::OUTFLOW, $secondCategory);
+        $required = new CashTransactionAutoRuleCondition(
+            field: CashTransactionAutoRuleConditionField::DESCRIPTION,
+            operator: CashTransactionAutoRuleConditionOperator::CONTAINS,
+            value: 'Яндекс',
+        );
+        $first->addCondition($required)
+            ->addCondition((clone $required)->setGroup(CashTransactionAutoRuleConditionGroup::ALTERNATIVE))
+            ->addCondition((clone $required)->setGroup(CashTransactionAutoRuleConditionGroup::ALTERNATIVE)->setValue('Директ'));
+        $second->addCondition(clone $required);
+        $transaction = CashTransactionBuilder::aCashTransaction()->forCompany($company)->withDirection(CashDirection::OUTFLOW)->build();
+        $transaction->setDescription('Яндекс Директ');
+
+        $match = (new CashAutoRuleMatcher())->match($transaction, [$first, $second]);
+
+        self::assertArrayNotHasKey('cashflowCategory', $match->winners);
+        self::assertCount(2, $match->conflicts['cashflowCategory']);
+    }
+
     public function testApprovedDraftKeepsGroupAndComparisonVersion(): void
     {
         $company = CompanyBuilder::aCompany()->build();

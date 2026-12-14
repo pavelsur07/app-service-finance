@@ -30,6 +30,7 @@ final class Version20261214213000 extends AbstractMigration
 
     public function down(Schema $schema): void
     {
+        $this->connection->executeStatement('LOCK TABLE cash_merchant_alias IN ACCESS EXCLUSIVE MODE');
         $this->abortIf(
             false !== $this->connection->fetchOne('SELECT 1 FROM cash_merchant_alias LIMIT 1'),
             'Cash merchant links have already been configured.',

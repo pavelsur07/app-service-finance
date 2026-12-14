@@ -13,6 +13,15 @@ final class CardPurchasePayeePolicyTest extends TestCase
 {
     private const ALFA = 'Расчеты через ТУ 3311797433117974\RU\Innopolis\TIMEWEB CLOUD по чеку 22.11.26,28N84S по карте 220015++++++5947. MCC7372';
 
+    public function testTochkaCardEvidenceAndBankStandInUseTheSameSpacing(): void
+    {
+        $purpose = 'Покупка товара ( Терминал: "STAMBUL SHAURMA", RU, дата операции:16/11/2026 15:20';
+        $policy = new CardPurchasePayeePolicy();
+
+        self::assertSame('STAMBUL SHAURMA', $policy->extract($purpose, CashDirection::OUTFLOW)['merchant'] ?? null);
+        self::assertTrue($policy->isBankStandIn($purpose, 'ООО «Банк Точка»'));
+    }
+
     /** @param array{merchant: ?string, mcc: ?string, terminalId: ?string, kind: string}|null $expected */
     #[DataProvider('cardEvidence')]
     public function testExtractsOnlySupportedEvidence(?string $purpose, CashDirection $direction, ?array $expected): void
@@ -30,6 +39,19 @@ final class CardPurchasePayeePolicyTest extends TestCase
             'merchant' => 'REG RU', 'mcc' => null, 'terminalId' => null, 'kind' => 'PURCHASE',
         ]];
         yield 'alfa inflow does not prove a refund' => [self::ALFA, CashDirection::INFLOW, null];
+        yield 'alfa does not capture an MCC prefix of a longer token' => [self::ALFA.'A', CashDirection::OUTFLOW, [
+            'merchant' => 'TIMEWEB CLOUD', 'mcc' => null, 'terminalId' => '3311797433117974', 'kind' => 'PURCHASE',
+        ]];
+        yield 'tbank card label without a mask is not evidence' => [
+            'Отражение операции оплаты по карте отклонено',
+            CashDirection::OUTFLOW,
+            null,
+        ];
+        yield 'tbank does not accept a prefix of a mask token' => [
+            'Возврат операции оплаты по карте номер 2200...5448A DNS 8142 Krasnodar RUS. Договор 5012345678',
+            CashDirection::INFLOW,
+            null,
+        ];
         yield 'tbank refund with a full descriptor' => [
             'Возврат операции оплаты по карте номер 2200...5448 DNS 8142 Krasnodar RUS. Договор 5012345678',
             CashDirection::INFLOW,
