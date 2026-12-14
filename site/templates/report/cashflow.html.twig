@@ -56,7 +56,7 @@
         'responsibilityCenterIds': available_responsibility_center_ids
     }) %}
 {% endif %}
-{% if rub_switch and not rub_requested %}
+{% if not rub_requested and not dashboard_reconciliation_active %}
     {% set reset_state = reset_state|merge({'view': 'currencies'}) %}
 {% endif %}
 

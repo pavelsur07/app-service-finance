@@ -1,6 +1,7 @@
 {#
   Вид «в рублях»: остатки счетов на конец отчёта в валюте счёта и в рублях, ниже — контроль отчёта.
   Предупреждения контроля — текстом на странице: расхождение нельзя прятать в подсказку.
+  Курс показан с датой, которой ЦБ его установил: устаревший курс (загрузка стоит) виден на странице.
   Параметры: rub (accounts, control — `CashflowReportBuilder::build()`), date_to.
 #}
 <div class="card mb-4" data-cashflow-accounts>
@@ -24,7 +25,12 @@
                         <td>{{ account.name }}</td>
                         <td>{{ account.currency }}</td>
                         <td class="text-end">{{ account.balance|vf_amount(2, null, false, account.currency) }}</td>
-                        <td class="text-end">{{ account.rate|replace({'.': ','}) }}</td>
+                        <td class="text-end">
+                            {{ account.rate|replace({'.': ','}) }}
+                            {% if account.rateDate is not null %}
+                                <div class="text-secondary small">от {{ account.rateDate|date('d.m.Y') }}</div>
+                            {% endif %}
+                        </td>
                         <td class="text-end">{{ account.rub|vf_amount }}</td>
                     </tr>
                 {% else %}

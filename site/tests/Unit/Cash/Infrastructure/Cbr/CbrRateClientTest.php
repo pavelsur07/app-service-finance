@@ -42,6 +42,18 @@ final class CbrRateClientTest extends TestCase
         self::assertSame(['date_req1' => '01/12/2026', 'date_req2' => '13/12/2026', 'VAL_NM_RQ' => 'R01335'], $query);
     }
 
+    public function testRepeatedRecordWithTheSameRateIsNotAViolation(): void
+    {
+        $http = new MockHttpClient(new MockResponse(CbrXml::valCurs('R01235', [
+            ['01.12.2026', '1', '82,3692', '82,3692'],
+            ['01.12.2026', '1', '82,3692', '82,36920'],
+        ])));
+
+        $rates = $this->client($http)->fetch('USD', new \DateTimeImmutable('2026-12-01'), new \DateTimeImmutable('2026-12-13'));
+
+        self::assertSame(['2026-12-01'], array_keys($rates));
+    }
+
     public function testRangeWithoutBusinessDaysIsEmpty(): void
     {
         $http = new MockHttpClient(new MockResponse(CbrXml::valCurs('R01235', [])));
@@ -65,6 +77,25 @@ final class CbrRateClientTest extends TestCase
         $this->client($http)->fetch('USD', new \DateTimeImmutable('2026-12-01'), new \DateTimeImmutable('2026-12-13'));
     }
 
+    /** Заглушка «технические работы» или пустое тело при 200 — тот же временный сбой, что и 503: повтор по расписанию. */
+    #[DataProvider('notXmlBodies')]
+    public function testAnswerThatIsNotXmlIsUnavailable(string $body): void
+    {
+        $http = new MockHttpClient(new MockResponse($body));
+
+        $this->expectException(CbrUnavailableException::class);
+        $this->client($http)->fetch('USD', new \DateTimeImmutable('2026-12-01'), new \DateTimeImmutable('2026-12-13'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function notXmlBodies(): iterable
+    {
+        yield 'заглушка HTML' => ['<html><body>Technical works'];
+        yield 'пустой ответ' => [''];
+    }
+
     #[DataProvider('unreadableBodies')]
     public function testUnreadableAnswerIsAContractViolation(string $body): void
     {
@@ -79,8 +110,6 @@ final class CbrRateClientTest extends TestCase
      */
     public static function unreadableBodies(): iterable
     {
-        yield 'не XML' => ['<html><body>Technical works'];
-        yield 'пустой ответ' => [''];
         yield 'другой документ' => ['<?xml version="1.0" encoding="windows-1251"?><Error>Bad request</Error>'];
         yield 'курс другой валюты' => [CbrXml::valCurs('R01239', [['01.12.2026', '1', '96,1000', '96,1']])];
         yield 'запись без курса за единицу' => ['<?xml version="1.0" encoding="windows-1251"?><ValCurs ID="R01235"><Record Date="01.12.2026" Id="R01235"><Nominal>1</Nominal><Value>82,3692</Value></Record></ValCurs>'];
@@ -90,6 +119,10 @@ final class CbrRateClientTest extends TestCase
         yield 'запись раньше запрошенного диапазона' => [CbrXml::valCurs('R01235', [['30.11.2026', '1', '82,3692', '82,3692']])];
         yield 'запись другой валюты' => ['<?xml version="1.0" encoding="windows-1251"?><ValCurs ID="R01235"><Record Date="01.12.2026" Id="R01239"><Nominal>1</Nominal><Value>96,1000</Value><VunitRate>96,1</VunitRate></Record></ValCurs>'];
         yield 'несуществующая дата' => [CbrXml::valCurs('R01235', [['31.02.2026', '1', '82,3692', '82,3692']])];
+        // Колонка курса — numeric(18,8): такой курс оборвал бы запись всех валют либо округлился молча.
+        yield 'курс не помещается в колонку' => [CbrXml::valCurs('R01235', [['01.12.2026', '1', '10000000000', '10000000000']])];
+        yield 'курс точнее восьми знаков' => [CbrXml::valCurs('R01235', [['01.12.2026', '1', '82,3692', '82,369200001']])];
+        yield 'два разных курса на одну дату' => [CbrXml::valCurs('R01235', [['01.12.2026', '1', '82,3692', '82,3692'], ['01.12.2026', '1', '82,4000', '82,4']])];
     }
 
     private function client(MockHttpClient $http): CbrRateClient

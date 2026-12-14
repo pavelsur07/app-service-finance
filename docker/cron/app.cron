@@ -411,8 +411,8 @@
 */5 * * * * cd /app && php bin/console app:cash:recover-payment-intake --no-interaction --quiet >> /proc/1/fd/1 2>> /proc/1/fd/2
 25 * * * * cd /app && php bin/console app:cash:ai-categorize --all-enabled --no-interaction --quiet >> /proc/1/fd/1 2>> /proc/1/fd/2
 # Курсы ЦБ РФ (USD, EUR, KZT) для отчёта ДДС в рублях: четыре раза в сутки догружается хвост с последнего сохранённого дня
-# (первый запуск — история с 01.01.2020). ЦБ недоступен — WARNING и exit 0, повтор — следующий запуск;
-# ответ не читается, курсов нет вовсе или последний курс старше 14 дней — один ERROR (GlitchTip) и exit 1.
+# (первый запуск — история с 01.01.2020). ЦБ недоступен (в том числе заглушка вместо XML) — WARNING и exit 0,
+# повтор — следующий запуск; XML не по контракту, курсов нет вовсе или последний курс старше 14 дней — один ERROR (GlitchTip) и exit 1.
 17 */6 * * * cd /app && php bin/console app:cash:fx-rates:sync --no-interaction --quiet >> /proc/1/fd/1 2>> /proc/1/fd/2
 # Гейт «тишины» ИИ (docs/workflow/health-gates.md): компания без запуска > 3 ч или половина результатов failed — ERROR и exit 1.
 50 * * * * cd /app && php bin/console app:ai-service:health-check --no-interaction >> /proc/1/fd/1 2>> /proc/1/fd/2

@@ -67,7 +67,19 @@ final readonly class CbrRateClient
             throw CbrUnavailableException::status($status);
         }
 
-        $rates = $this->parse($body, $code, $from->format('Y-m-d'), $to->format('Y-m-d'));
+        $previous = libxml_use_internal_errors(true);
+        $xml = simplexml_load_string($body, options: \LIBXML_NONET);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        if (false === $xml) {
+            // Заглушка «технические работы» или пустое тело при 200 — тот же временный сбой, что и 503;
+            // затянувшийся поймает проверка устаревания курсов.
+            $this->logger->warning('CBR rates request failed.', $context + ['reason' => 'not_xml']);
+
+            throw CbrUnavailableException::notXml();
+        }
+
+        $rates = $this->parse($xml, $code, $from->format('Y-m-d'), $to->format('Y-m-d'));
         $this->logger->info('CBR rates fetched.', $context + ['rates' => \count($rates)]);
 
         return $rates;
@@ -76,16 +88,13 @@ final readonly class CbrRateClient
     /**
      * Запись чужой валюты или с датой вне запрошенного диапазона — нарушение контракта: курс с датой
      * из будущего остановил бы догрузку (она идёт с последнего сохранённого дня) и скрыл устаревание.
+     * Два разных курса на одну дату — тоже: какой из них верный, по ответу не определить.
      *
      * @return array<string, string>
      */
-    private function parse(string $body, string $code, string $from, string $to): array
+    private function parse(\SimpleXMLElement $xml, string $code, string $from, string $to): array
     {
-        $previous = libxml_use_internal_errors(true);
-        $xml = simplexml_load_string($body, options: \LIBXML_NONET);
-        libxml_clear_errors();
-        libxml_use_internal_errors($previous);
-        if (false === $xml || 'ValCurs' !== $xml->getName() || $code !== (string) $xml['ID']) {
+        if ('ValCurs' !== $xml->getName() || $code !== (string) $xml['ID']) {
             throw CbrContractViolationException::at('ValCurs');
         }
 
@@ -98,7 +107,9 @@ final readonly class CbrRateClient
             $day = false === $date ? '' : $date->format('Y-m-d');
             if (false === $date || $date->format('d.m.Y') !== $rawDate || $day < $from || $day > $to
                 || $code !== (string) $record['Id']
-                || 1 !== preg_match('/^\d+(\.\d+)?$/', $rate) || 1 !== bccomp($rate, '0', 8)
+                // Границы колонки fx_rate.rate — numeric(18,8): длиннее — запись упала бы, точнее — округлилась бы молча.
+                || 1 !== preg_match('/^\d{1,10}(\.\d{1,8})?$/', $rate) || 1 !== bccomp($rate, '0', 8)
+                || (isset($rates[$day]) && 0 !== bccomp($rates[$day], $rate, 8))
             ) {
                 throw CbrContractViolationException::at('Record');
             }

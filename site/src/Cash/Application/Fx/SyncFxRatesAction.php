@@ -31,7 +31,7 @@ final readonly class SyncFxRatesAction
     }
 
     /**
-     * @return bool `false` — нужен человек: ответ ЦБ не читается, курсов валюты нет вовсе или они устарели
+     * @return bool `false` — нужен человек: ответ ЦБ не по контракту, курсов валюты нет вовсе или они устарели
      */
     public function __invoke(\DateTimeImmutable $today): bool
     {
@@ -68,7 +68,7 @@ final readonly class SyncFxRatesAction
 
         if ([] !== $unreadable || [] !== $stale) {
             // Один агрегированный error со стабильным текстом: чинится само следующей удачной
-            // загрузкой (устаревшие курсы) либо правкой клиента (ответ не читается).
+            // загрузкой (устаревшие курсы) либо правкой клиента (ответ не по контракту).
             $this->logger->error('FX rates sync needs attention.', ['unreadable' => $unreadable, 'stale' => $stale]);
 
             return false;

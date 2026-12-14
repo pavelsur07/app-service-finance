@@ -84,12 +84,26 @@ final class FxRatesSyncTest extends IntegrationTestCase
         // Курс доллара свежий: провал — именно из-за нечитаемого ответа, а не из-за устаревших курсов.
         $this->connection->insert('fx_rate', ['currency' => 'USD', 'rate_date' => '2026-12-12', 'rate' => '80']);
         $this->cbrAnswers([
-            'R01235' => '<html><body>Technical works',
+            'R01235' => '<?xml version="1.0" encoding="windows-1251"?><Error>Bad request</Error>',
             'R01239' => [['12.12.2026', '1', '96,1000', '96,1']],
             'R01335' => [['12.12.2026', '100', '18,1333', '0,181333']],
         ]);
 
         self::assertFalse($this->sync());
+        self::assertSame(['EUR 2026-12-12 96.10000000', 'KZT 2026-12-12 0.18133300', 'USD 2026-12-12 80.00000000'], $this->storedRates());
+    }
+
+    public function testMaintenancePageInsteadOfXmlIsNotAFailureWhileRatesAreFresh(): void
+    {
+        $this->connection->insert('fx_rate', ['currency' => 'USD', 'rate_date' => '2026-12-12', 'rate' => '80']);
+        $this->cbrAnswers([
+            'R01235' => '<html><body>Technical works',
+            'R01239' => [['12.12.2026', '1', '96,1000', '96,1']],
+            'R01335' => [['12.12.2026', '100', '18,1333', '0,181333']],
+        ]);
+
+        // Заглушка пройдёт сама: повтор — следующий запуск, затянувшуюся поймает проверка устаревания.
+        self::assertTrue($this->sync());
         self::assertSame(['EUR 2026-12-12 96.10000000', 'KZT 2026-12-12 0.18133300', 'USD 2026-12-12 80.00000000'], $this->storedRates());
     }
 

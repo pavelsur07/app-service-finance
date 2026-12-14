@@ -336,7 +336,7 @@ final class CashflowReportBuilder
      *     openings: list<float>,
      *     closings: list<float>,
      *     fxDifference: list<float>,
-     *     accounts: list<array{name: string, currency: string, balance: string, rate: string, rub: string}>,
+     *     accounts: list<array{name: string, currency: string, balance: string, rate: string, rateDate: ?string, rub: string}>,
      *     control: array{transfersNet: string, closing: string, accountsTotal: string, discrepancy: string}
      * }
      *
@@ -417,6 +417,7 @@ final class CashflowReportBuilder
                 'currency' => $account->currency,
                 'balance' => $account->openingBalance,
                 'rate' => $valuation->rate($account->currency, $to),
+                'rateDate' => $valuation->rateDate($account->currency, $to),
                 'rub' => $valuation->onDate($account->openingBalance, $account->currency, $to),
             ];
         }

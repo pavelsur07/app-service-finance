@@ -73,4 +73,10 @@ final readonly class CashflowRubValuation
 
         return str_contains($rate, '.') ? rtrim(rtrim($rate, '0'), '.') : $rate;
     }
+
+    /** День (`Y-m-d`), которым ЦБ установил курс, действующий на дату; у рубля — `null`. */
+    public function rateDate(string $currency, \DateTimeImmutable $date): ?string
+    {
+        return $this->rates->rateDateOn($currency, $date);
+    }
 }

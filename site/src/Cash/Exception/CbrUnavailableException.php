@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace App\Cash\Exception;
 
 /**
- * ЦБ РФ не ответил или ответил не 200. Ожидаемый сбой: загрузка курсов повторится по расписанию.
+ * ЦБ РФ не ответил, ответил не 200 или не XML (заглушка «технические работы»). Ожидаемый сбой:
+ * загрузка курсов повторится по расписанию.
  */
 final class CbrUnavailableException extends \RuntimeException
 {
@@ -17,5 +18,10 @@ final class CbrUnavailableException extends \RuntimeException
     public static function status(int $status): self
     {
         return new self(sprintf('CBR responded with HTTP %d', $status));
+    }
+
+    public static function notXml(): self
+    {
+        return new self('CBR answer is not XML');
     }
 }

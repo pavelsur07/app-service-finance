@@ -11,7 +11,8 @@
         <input type="hidden" name="from" value="{{ date_from|date('Y-m-d') }}" data-pl-exact-from>
         <input type="hidden" name="to" value="{{ date_to|date('Y-m-d') }}" data-pl-exact-to>
         <input type="hidden" name="group" value="{{ group }}" data-pl-group>
-        {% if rubSwitch %}
+        {# Выбор «по валютам» едет и через период без валюты, где переключателя нет. #}
+        {% if rubSwitch or (not rubRequested and not dashboard_reconciliation_active) %}
             <input type="hidden" name="view" value="{{ rubRequested ? 'rub' : 'currencies' }}" data-pl-view>
         {% endif %}
         {% if dashboard_reconciliation_active %}

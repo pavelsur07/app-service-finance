@@ -33,4 +33,15 @@ final class FxRateTableTest extends TestCase
     {
         self::assertSame('1', (new FxRateTable([]))->rateOn('RUB', new \DateTimeImmutable('2026-12-04')));
     }
+
+    public function testRateDateOnIsTheDayTheRateInForceWasSet(): void
+    {
+        $table = new FxRateTable(['USD' => ['2026-12-04' => '82.83800000', '2026-12-05' => '83.37820000']]);
+
+        self::assertSame('2026-12-05', $table->rateDateOn('USD', new \DateTimeImmutable('2026-12-07')));
+        // Загрузка курсов стоит — отчёт на 31.12 всё ещё считается по курсу от 05.12, и это видно по дате.
+        self::assertSame('2026-12-05', $table->rateDateOn('USD', new \DateTimeImmutable('2026-12-31')));
+        self::assertNull($table->rateDateOn('USD', new \DateTimeImmutable('2026-12-03')));
+        self::assertNull($table->rateDateOn('RUB', new \DateTimeImmutable('2026-12-07')));
+    }
 }

@@ -89,6 +89,9 @@ final class CashflowRubValuationTest extends TestCase
         $stored = new CashflowRubValuation(new FxRateTable(['USD' => ['2026-12-11' => '85.00000000'], 'KZT' => ['2026-12-11' => '0.17750500']]), []);
         self::assertSame('85', $stored->rate('USD', new \DateTimeImmutable('2026-12-11')));
         self::assertSame('0.177505', $stored->rate('KZT', new \DateTimeImmutable('2026-12-11')));
+        // Дата, которой установлен действующий курс: в понедельник 14.12 действует субботний курс от 12.12.
+        self::assertSame('2026-12-12', $this->valuation()->rateDate('USD', new \DateTimeImmutable('2026-12-14')));
+        self::assertNull($this->valuation()->rateDate('RUB', new \DateTimeImmutable('2026-12-14')));
     }
 
     private function valuation(): CashflowRubValuation

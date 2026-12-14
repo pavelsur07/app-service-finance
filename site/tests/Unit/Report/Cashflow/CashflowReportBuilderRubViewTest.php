@@ -86,8 +86,8 @@ final class CashflowReportBuilderRubViewTest extends TestCase
         self::assertSame([[['USD'], '2025-12-31', '2026-02-28']], $this->askedRates);
         // Счёт с нулевым остатком в блок не попадает.
         self::assertSame([
-            ['name' => 'Расчётный', 'currency' => 'RUB', 'balance' => '800.00', 'rate' => '1', 'rub' => '800.00'],
-            ['name' => 'Карта', 'currency' => 'USD', 'balance' => '60.00', 'rate' => '90', 'rub' => '5400.00'],
+            ['name' => 'Расчётный', 'currency' => 'RUB', 'balance' => '800.00', 'rate' => '1', 'rateDate' => null, 'rub' => '800.00'],
+            ['name' => 'Карта', 'currency' => 'USD', 'balance' => '60.00', 'rate' => '90', 'rateDate' => '2026-02-20', 'rub' => '5400.00'],
         ], $payload['rub']['accounts']);
         self::assertSame(
             ['transfersNet' => '0.00', 'closing' => '6200.00', 'accountsTotal' => '6200.00', 'discrepancy' => '0.00'],

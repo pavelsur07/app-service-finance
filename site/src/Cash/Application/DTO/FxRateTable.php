@@ -28,17 +28,27 @@ final readonly class FxRateTable
         if (FiatCurrency::RUB->value === $currency) {
             return '1';
         }
+        $rateDate = $this->rateDateOn($currency, $date);
 
+        return null === $rateDate ? null : $this->rates[$currency][$rateDate];
+    }
+
+    /**
+     * День (`Y-m-d`), которым установлен курс, действующий на дату: по нему видно, что курс устарел.
+     * `null` — курса нет; рублю курс не устанавливается.
+     */
+    public function rateDateOn(string $currency, \DateTimeImmutable $date): ?string
+    {
         $day = $date->format('Y-m-d');
-        $rate = null;
+        $inForce = null;
         // ponytail: линейный проход по курсам периода (сотни строк); двоичный поиск — если отчёт по дням за годы станет медленным.
-        foreach ($this->rates[$currency] ?? [] as $rateDate => $value) {
+        foreach (array_keys($this->rates[$currency] ?? []) as $rateDate) {
             if ($rateDate > $day) {
                 break;
             }
-            $rate = $value;
+            $inForce = $rateDate;
         }
 
-        return $rate;
+        return $inForce;
     }
 }

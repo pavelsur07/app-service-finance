@@ -88,7 +88,8 @@ final class CashflowReportRubViewTest extends WebTestCaseBase
         $accounts = $crawler->filter('[data-cashflow-accounts] tbody tr')->each(fn (Crawler $row): array => $row->filter('td')->each(fn (Crawler $cell): string => $this->compact($cell->text())));
         self::assertSame([
             ['Расчётный', 'RUB', '800,00', '1', '800,00'],
-            ['Карта', 'USD', '110,00$', '85', '9350,00'],
+            // У курса видна дата: если загрузка курсов встанет, устаревший курс не останется незамеченным.
+            ['Карта', 'USD', '110,00$', '85от31.01.2026', '9350,00'],
         ], $accounts);
         self::assertSame('10150,00', $this->compact($crawler->filter('[data-cashflow-accounts-total]')->text()));
         self::assertCount(1, $crawler->filter('[data-cashflow-control-ok]'));
@@ -144,6 +145,33 @@ final class CashflowReportRubViewTest extends WebTestCaseBase
         self::assertStringContainsString('100,00', $this->compact($crawler->filter('[data-cashflow-control-transfers]')->text()));
         self::assertCount(1, $crawler->filter('[data-cashflow-control-discrepancy]'));
         self::assertCount(0, $crawler->filter('[data-cashflow-control-ok]'));
+    }
+
+    public function testChosenCurrenciesViewSurvivesAPeriodWithoutForeignCurrencyAndTheFilterReset(): void
+    {
+        $this->usd->setOpeningBalance('0.00');
+        $this->tx($this->rub, $this->sales, CashDirection::INFLOW, '500.00');
+        $this->em()->flush();
+
+        // В периоде нет валюты — переключателя нет, но выбор «по валютам» едет дальше: в форме и в сбросе фильтров.
+        $crawler = $this->report(['view' => 'currencies', 'projectFiltersPresent' => '1']);
+
+        self::assertCount(0, $crawler->filter('[data-pl-set="view"]'));
+        self::assertSame('currencies', $crawler->filter('#cashflow-filter-form input[name="view"]')->attr('value'));
+        self::assertStringContainsString('view=currencies', (string) $crawler->filter('a.pl-preview-reset')->attr('href'));
+    }
+
+    public function testFilterResetKeepsTheChosenViewAndTheDefaultOneNeedsNoParameter(): void
+    {
+        $this->usdRates();
+        $this->tx($this->usd, $this->sales, CashDirection::INFLOW, '10.00');
+        $this->em()->flush();
+
+        $byCurrencies = $this->report(['view' => 'currencies', 'projectFiltersPresent' => '1']);
+        self::assertStringContainsString('view=currencies', (string) $byCurrencies->filter('a.pl-preview-reset')->attr('href'));
+
+        $inRubles = $this->report(['projectFiltersPresent' => '1']);
+        self::assertStringNotContainsString('view=', (string) $inRubles->filter('a.pl-preview-reset')->attr('href'));
     }
 
     public function testRubleOnlyCompanyPageHasNoSwitchAndNoRubleBlocks(): void
