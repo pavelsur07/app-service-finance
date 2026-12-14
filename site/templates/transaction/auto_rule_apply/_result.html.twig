@@ -1,0 +1,150 @@
+{% set reasonLabels = {
+    first_assignment: 'Впервые получат статью',
+    fill_analytics: 'Получат проект или ЦФО',
+    first_counterparty: 'Получат контрагента',
+    replace_rule: 'Замена назначения автоправила',
+    replace_ai: 'Замена назначения ИИ',
+    replace_automatic: 'Замена автоматического назначения с неоднозначным источником',
+    protected: 'Текущее назначение защищено',
+    conflict: 'Конфликт правил',
+    unavailable: 'Недоступная цель',
+    other_winner: 'Победило правило вне выбранных',
+    SKIPPED_LOCKED_PERIOD: 'Закрытый период',
+    SKIPPED_MANUAL_SPLIT: 'Ручная разбивка на несколько статей',
+    SKIPPED_DELETED: 'Удалённая операция',
+    SKIPPED_TRANSFER_LEG: 'Перевод между счетами'
+} %}
+{% set statusLabels = {
+    applied: 'Применено',
+    pending: 'В очереди',
+    no_change: 'Без изменений',
+    stale: 'Изменилось после проверки',
+    failed: 'Ошибка обработки',
+    missing: 'Операция недоступна'
+} %}
+{% set fieldLabels = {cashflowCategory: 'Статья ДДС', counterparty: 'Контрагент', projectDirection: 'Проект', responsibilityCenterId: 'ЦФО'} %}
+{% set replacing = run.filters.mode == 'replace_auto_assigned' %}
+{% set pending = counts.pending|default(0) %}
+
+<section data-rule-run-results>
+    <div class="d-flex flex-wrap gap-2 align-items-start justify-content-between mb-3">
+        <div>
+            <h3 class="mb-1">{{ run.confirmed_at ? 'Результаты запуска' : 'Предпросмотр' }}</h3>
+            <p class="text-secondary mb-0">{{ run.filters.from|date('d.m.Y') }} — {{ run.filters.to|date('d.m.Y') }} · {{ replacing ? 'Замена автоматических назначений' : 'Безопасное заполнение' }}</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            {% if run.confirmed_at and pending > 0 %}
+                <a class="btn btn-outline-secondary" href="{{ path('cash_transaction_auto_rule_apply_page', {run: runId}) }}">Обновить итог</a>
+            {% endif %}
+            <a class="btn btn-outline-secondary" href="{{ path('cash_transaction_auto_rule_apply_page', {edit: runId}) }}">Изменить выборку</a>
+        </div>
+    </div>
+
+    {% if run.confirmed_at %}
+        <h4>Фактические итоги</h4>
+        <ul class="list-inline mb-3">
+            {% for status, count in counts %}
+                <li class="list-inline-item">{{ statusLabels[status]|default(status) }} — {{ count|vf_number }}</li>
+            {% endfor %}
+        </ul>
+        {% if dispatchFailed %}
+            <p class="alert alert-warning">Часть операций ожидает отправки. Повторная отправка продолжит текущий запуск.</p>
+        {% endif %}
+    {% endif %}
+
+    {% if totals is not empty %}
+        <h4>Изменения по валютам и направлениям</h4>
+        <div class="table-responsive mb-3">
+            <table class="table table-sm">
+                <thead><tr><th>Валюта</th><th>Направление</th><th class="text-end">Операции</th><th class="text-end">Сумма операций</th></tr></thead>
+                <tbody>
+                    {% for row in totals %}
+                        <tr>
+                            <td>{{ row.currency }}</td>
+                            <td>{{ row.direction == 'INFLOW' ? 'Приток' : 'Отток' }}</td>
+                            <td class="text-end">{{ row.count|vf_number }}</td>
+                            <td class="text-end">{{ row.amount|vf_money }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% elseif not run.confirmed_at %}
+        <p class="alert alert-info">В этой выборке нет изменений для применения.</p>
+    {% endif %}
+
+    {% if reasons is not empty %}
+        <h4>Почему изменятся или сохранятся значения</h4>
+        <ul class="list-inline mb-2">
+            {% for reason, count in reasons %}
+                <li class="list-inline-item">{{ reasonLabels[reason]|default(reason) }} — {{ count|vf_number }}</li>
+            {% endfor %}
+        </ul>
+        <p class="text-secondary">У одной операции может быть несколько причин.</p>
+        <details class="mb-3">
+            <summary>Суммы по причинам</summary>
+            <div class="table-responsive mt-2">
+                <table class="table table-sm">
+                    <thead><tr><th>Причина</th><th>Валюта</th><th>Направление</th><th class="text-end">Операции</th><th class="text-end">Сумма операций</th></tr></thead>
+                    <tbody>
+                        {% for row in totalsByReason %}
+                            <tr>
+                                <td>{{ reasonLabels[row.reason]|default(row.reason) }}</td>
+                                <td>{{ row.currency }}</td>
+                                <td>{{ row.direction == 'INFLOW' ? 'Приток' : 'Отток' }}</td>
+                                <td class="text-end">{{ row.count|vf_number }}</td>
+                                <td class="text-end">{{ row.amount|vf_money }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    {% endif %}
+
+    {% if canConfirm and pending > 0 %}
+        <form method="post" action="{{ path('cash_transaction_auto_rule_apply_enqueue') }}" class="mb-3" data-rule-run-confirm>
+            <input type="hidden" name="run" value="{{ runId }}">
+            <input type="hidden" name="_token" value="{{ csrf_token('cash_auto_rule_run_' ~ runId) }}">
+            {% if replacing and not run.confirmed_at %}
+                <label class="form-check mb-3">
+                    <input type="checkbox" class="form-check-input" name="confirm_replace" value="1" required>
+                    <span class="form-check-label">Подтверждаю замену назначений автоправил и ИИ в показанных операциях.</span>
+                </label>
+            {% endif %}
+            <button type="submit" class="btn {{ run.confirmed_at ? 'btn-outline-secondary' : 'btn-primary' }}">
+                {{ run.confirmed_at ? 'Повторить отправку ожидающих' : 'Подтвердить запуск' }}
+            </button>
+        </form>
+    {% endif %}
+
+    {% if items and items.nbResults > 0 %}
+        <h4>Операции</h4>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr><th>Дата операции</th><th class="text-end">Сумма</th><th>План и причины</th><th>Результат</th></tr></thead>
+                <tbody>
+                    {% for item in items.currentPageResults %}
+                        <tr>
+                            <td><a href="{{ path('cash_transaction_show', {id: item.transaction_id}) }}">{{ item.occurred_at|date('d.m.Y') }}</a></td>
+                            <td class="text-end text-nowrap">{{ item.amount|vf_money(2, item.currency) }}</td>
+                            <td>
+                                {% for field, change in item.details.changes %}
+                                    <div>{{ fieldLabels[field]|default(field) }} · {{ change.before ?? 'Не задано' }} → {{ change.after ?? 'Не задано' }}</div>
+                                    <div class="text-secondary small lh-base text-break">{{ change.rule }} · версия {{ change.revision }}</div>
+                                {% endfor %}
+                                {% if item.details.category_issue|default(null) %}<div>{{ item.details.category_issue }}</div>{% endif %}
+                                {% if item.details.pair_issue|default(null) %}<div>{{ item.details.pair_issue }}</div>{% endif %}
+                                {% for reason in item.details.reasons %}
+                                    <div class="small text-secondary">{{ reasonLabels[reason]|default(reason) }}</div>
+                                {% endfor %}
+                            </td>
+                            <td>{{ not run.confirmed_at and item.fingerprint ? 'К применению' : statusLabels[item.status]|default(item.status) }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% include 'partials/_pagination.html.twig' with {pager: items} only %}
+    {% endif %}
+</section>

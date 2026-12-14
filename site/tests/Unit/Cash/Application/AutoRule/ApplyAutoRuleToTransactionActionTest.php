@@ -8,6 +8,7 @@ use App\Cash\Application\AutoRule\ApplyAutoRuleToTransactionAction;
 use App\Cash\Application\DTO\CashTransactionAutoRuleApplicationPlan;
 use App\Cash\Application\DTO\CashTransactionAutoRuleMatchResult;
 use App\Cash\Application\Service\AutoRule\AutoRuleDispatchGuard;
+use App\Cash\Application\Service\AutoRule\CashAutoRuleConfirmation;
 use App\Cash\Application\Service\AutoRule\CashAutoRuleConflictRecorder;
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleProvenanceResolver;
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleService;
@@ -272,6 +273,7 @@ final class ApplyAutoRuleToTransactionActionTest extends TestCase
             $auditContextProvider,
             new CashTransactionSplitSynchronizer($entityManager, $auditContextProvider, new AutoRuleDispatchGuard(), new CashTransactionAutoRuleProvenanceResolver($this->createMock(AuditLogRepository::class), new NullLogger())),
             new CashAutoRuleConflictRecorder($this->createStub(Connection::class)),
+            new CashAutoRuleConfirmation('test'),
         );
     }
 }

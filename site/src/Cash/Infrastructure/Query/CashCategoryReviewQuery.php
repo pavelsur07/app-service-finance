@@ -60,31 +60,94 @@ final readonly class CashCategoryReviewQuery
     {
     }
 
+    /**
+     * История последнего назначения колонки. Разбивка на несколько статей не имеет одной статьи для объяснения.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function latestAssignment(string $companyId, string $transactionId, string $categoryId): ?array
+    {
+        $row = $this->connection->fetchAssociative(
+            <<<'SQL'
+                SELECT a.actor_user_id, a.created_at, a.diff FROM audit_log a
+                WHERE a.company_id = :company AND a.entity_class = :class AND a.entity_id = :tx
+                  AND (a.action = 'CREATE' OR jsonb_exists(a.diff::jsonb, 'cashflowCategory')
+                      OR a.diff::jsonb #> '{changes,cashflowCategory}' IS NOT NULL
+                      OR (a.diff::jsonb #>> '{splits,1,0,source}' = 'manual'
+                          AND jsonb_typeof(a.diff::jsonb #> '{splits,1}') = 'array'
+                          AND a.diff::jsonb #> '{splits,1,1}' IS NULL
+                          AND (a.diff::jsonb #>> '{splits,0,0,source}' IS DISTINCT FROM 'manual'
+                              OR a.diff::jsonb #>> '{splits,0,0,category}' IS DISTINCT FROM a.diff::jsonb #>> '{splits,1,0,category}'
+                              OR a.diff::jsonb #> '{splits,0,1}' IS NOT NULL)))
+                ORDER BY a.created_at DESC, a.id DESC LIMIT 1
+                SQL,
+            ['company' => $companyId, 'tx' => $transactionId, 'class' => CashTransaction::class],
+        );
+        if (false === $row || null === $row['diff']) {
+            return null;
+        }
+        $diff = json_decode((string) $row['diff'], true, flags: \JSON_THROW_ON_ERROR);
+        $field = $diff['cashflowCategory'] ?? null;
+        $after = $diff['changes']['cashflowCategory']['after'] ?? (\is_array($field) ? ($field['after'] ?? $field[1] ?? null) : $field) ?? $diff['splits'][1][0]['category'] ?? null;
+        if ($categoryId !== $after) {
+            return null;
+        }
+        $rule = $diff['autoRules']['cashflowCategory'] ?? null;
+        $ai = isset($diff['aiSuggestion']['cashflowCategory']['id']);
+
+        return [
+            'source' => null !== $rule ? 'rule' : ($ai ? 'ai' : 'manual'),
+            'actor_id' => $row['actor_user_id'],
+            'assigned_at' => (new \DateTimeImmutable((string) $row['created_at']))->format(\DATE_ATOM),
+            'rule_id' => $rule['id'] ?? null,
+            'revision' => $rule['revision'] ?? null,
+            'definition' => $diff['autoRuleDefinitions']['cashflowCategory'] ?? null,
+        ];
+    }
+
     /** Подтверждение защищает текущее назначение, в том числе после закрытия проверки месяца. */
     public function hasCurrentVerdict(string $companyId, string $transactionId, string $categoryId): bool
     {
-        return (bool) $this->connection->fetchOne(
+        return isset($this->currentVerdicts($companyId, [$transactionId => $categoryId])[$transactionId]);
+    }
+
+    /**
+     * @param array<string, string> $categoriesByTransaction
+     *
+     * @return array<string, true>
+     */
+    public function currentVerdicts(string $companyId, array $categoriesByTransaction): array
+    {
+        if ([] === $categoriesByTransaction) {
+            return [];
+        }
+
+        $ids = $this->connection->fetchFirstColumn(
             <<<'SQL'
-                SELECT EXISTS (
+                SELECT x.tx
+                FROM json_each_text(CAST(:categories AS json)) AS x(tx, category)
+                WHERE EXISTS (
                     SELECT 1 FROM cash_category_review_item i
-                    WHERE i.company_id = :company AND i.transaction_id = :tx
-                      AND i.category_after_id = :category
+                    WHERE i.company_id = :company AND i.transaction_id = CAST(x.tx AS uuid)
+                      AND i.category_after_id = CAST(x.category AS uuid)
                       AND NOT EXISTS (
                           SELECT 1 FROM audit_log a
                           WHERE a.company_id = :company AND a.entity_class = :class
-                            AND a.entity_id = CAST(:tx AS text) AND a.created_at > i.decided_at
+                            AND a.entity_id = x.tx AND a.created_at > i.decided_at
                             AND (a.diff::jsonb -> 'cashflowCategory' IS NOT NULL
                               OR a.diff::jsonb #> '{changes,cashflowCategory}' IS NOT NULL
-                              -- Первая строка разбивки может просто зеркалить уже подтверждённую статью.
+                              -- При первом зеркалировании подтверждённая статья сохраняется.
                               OR (jsonb_path_query_array(a.diff::jsonb, '$.splits[0][*].category')
                                     <> jsonb_path_query_array(a.diff::jsonb, '$.splits[1][*].category')
                                   AND NOT (a.diff::jsonb #> '{splits,0}' = '[]'::jsonb
-                                    AND jsonb_path_query_array(a.diff::jsonb, '$.splits[1][*].category') = jsonb_build_array(CAST(:category AS text)))))
+                                    AND jsonb_path_query_array(a.diff::jsonb, '$.splits[1][*].category') = jsonb_build_array(x.category))))
                       )
                 )
                 SQL,
-            ['company' => $companyId, 'tx' => $transactionId, 'category' => $categoryId, 'class' => CashTransaction::class],
+            ['company' => $companyId, 'categories' => json_encode($categoriesByTransaction, \JSON_THROW_ON_ERROR), 'class' => CashTransaction::class],
         );
+
+        return array_fill_keys(array_map('strval', $ids), true);
     }
 
     public function isClosed(string $companyId, CashCategoryReviewMonth $month): bool

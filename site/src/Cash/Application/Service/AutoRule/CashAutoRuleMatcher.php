@@ -11,7 +11,6 @@ use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
-use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleSkipReason;
 use App\Company\Entity\Company;
 use App\Util\StringNormalizer;
@@ -36,7 +35,7 @@ final readonly class CashAutoRuleMatcher
 
         usort($matchingRules, function (CashTransactionAutoRule $left, CashTransactionAutoRule $right): int {
             return $right->getPriority() <=> $left->getPriority()
-                ?: $this->getSpecificity($right) <=> $this->getSpecificity($left)
+                ?: $right->specificity() <=> $left->specificity()
                 ?: strcmp((string) $left->getId(), (string) $right->getId());
         });
 
@@ -45,21 +44,21 @@ final readonly class CashAutoRuleMatcher
         foreach (['cashflowCategory', 'projectDirection', 'responsibilityCenterId', 'counterparty'] as $field) {
             $candidates = array_values(array_filter(
                 $matchingRules,
-                fn (CashTransactionAutoRule $rule): bool => null !== $this->getTargetId($rule, $field),
+                fn (CashTransactionAutoRule $rule): bool => null !== $rule->targetId($field),
             ));
             if ([] === $candidates) {
                 continue;
             }
 
             $topRule = $candidates[0];
-            $topSpecificity = $this->getSpecificity($topRule);
+            $topSpecificity = $topRule->specificity();
             $contenders = array_values(array_filter(
                 $candidates,
                 fn (CashTransactionAutoRule $rule): bool => $rule->getPriority() === $topRule->getPriority()
-                    && $this->getSpecificity($rule) === $topSpecificity,
+                    && $rule->specificity() === $topSpecificity,
             ));
             $targetIds = array_unique(array_map(
-                fn (CashTransactionAutoRule $rule): ?string => $this->getTargetId($rule, $field),
+                fn (CashTransactionAutoRule $rule): ?string => $rule->targetId($field),
                 $contenders,
             ));
 
@@ -214,23 +213,6 @@ final readonly class CashAutoRuleMatcher
             CashTransactionAutoRuleConditionOperator::GREATER_THAN => $comparedToValue > 0,
             CashTransactionAutoRuleConditionOperator::LESS_THAN => $comparedToValue < 0,
             default => 0 === $comparedToValue,
-        };
-    }
-
-    private function getSpecificity(CashTransactionAutoRule $rule): int
-    {
-        return $rule->getConditions()->count()
-            + (CashTransactionAutoRuleOperationType::ANY === $rule->getOperationType() ? 0 : 1);
-    }
-
-    /** @param 'cashflowCategory'|'projectDirection'|'responsibilityCenterId'|'counterparty' $field */
-    private function getTargetId(CashTransactionAutoRule $rule, string $field): ?string
-    {
-        return match ($field) {
-            'cashflowCategory' => $rule->getCashflowCategory()?->getId(),
-            'projectDirection' => $rule->getProjectDirection()?->getId(),
-            'responsibilityCenterId' => $rule->getResponsibilityCenterId(),
-            'counterparty' => $rule->getCounterparty()?->getId(),
         };
     }
 

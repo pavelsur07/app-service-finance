@@ -1,4 +1,4 @@
-import type { components } from '@/api/schema';
+import type { components, operations } from '@/api/schema';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import type { CategoryRef, NamedRef } from './filters';
 
@@ -6,12 +6,7 @@ export type TransactionRow = components['schemas']['CashTransactionRowResponse']
 export type TransactionPage = components['schemas']['CashTransactionListResponse'];
 export type AutoRulePreview = components['schemas']['CashAutoRulePreviewResponse'];
 
-export interface AutoRuleApplyResult {
-    ok: boolean;
-    changed?: boolean;
-    message?: string;
-    rule_name?: string;
-}
+export type AutoRuleApplyResult = operations['post_api_cash_transaction_auto_rule_apply']['responses'][200]['content']['application/json'];
 
 export interface CreateFromResult {
     needs_confirmation?: boolean;

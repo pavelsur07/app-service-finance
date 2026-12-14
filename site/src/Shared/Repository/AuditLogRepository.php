@@ -18,6 +18,42 @@ class AuditLogRepository extends ServiceEntityRepository
     }
 
     /**
+     * @param list<string> $entityIds
+     *
+     * @return array<string, list<array{second: string, diff: ?array<string, mixed>}>>
+     */
+    public function latestChangesForEntities(string $companyId, string $entityClass, array $entityIds, int $limit): array
+    {
+        $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative(
+            <<<'SQL'
+                SELECT ids.id, floor(extract(epoch FROM a.created_at))::text AS second, a.diff
+                FROM json_array_elements_text(CAST(:ids AS json)) AS ids(id)
+                CROSS JOIN LATERAL (
+                    SELECT created_at, diff FROM audit_log
+                    WHERE company_id = :company AND entity_class = :class AND entity_id = ids.id
+                    ORDER BY created_at DESC LIMIT :limit
+                ) a
+                ORDER BY ids.id, a.created_at DESC
+                SQL,
+            [
+                'ids' => json_encode($entityIds, \JSON_THROW_ON_ERROR),
+                'company' => $companyId,
+                'class' => $entityClass,
+                'limit' => $limit,
+            ],
+            ['limit' => \Doctrine\DBAL\ParameterType::INTEGER],
+        );
+        $grouped = [];
+        foreach ($rows as $row) {
+            /** @var ?array<string, mixed> $diff */
+            $diff = null === $row['diff'] ? null : json_decode((string) $row['diff'], true, flags: \JSON_THROW_ON_ERROR);
+            $grouped[(string) $row['id']][] = ['second' => (string) $row['second'], 'diff' => $diff];
+        }
+
+        return $grouped;
+    }
+
+    /**
      * @return Pagerfanta<AuditLog>
      */
     public function paginateForEntityClass(string $companyId, string $entityClass, int $page, int $perPage): Pagerfanta

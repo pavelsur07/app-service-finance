@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Cash\Application\Service\AutoRule;
 
+use App\Cash\Application\DTO\CashTransactionAutoRuleApplicationPlan;
+use App\Cash\Application\DTO\CashTransactionAutoRuleMatchResult;
 use App\Cash\Application\Service\Category\CashflowCategoryTreeBuilder;
+use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
@@ -12,6 +15,19 @@ final readonly class CashAutoRuleConfirmation
 {
     public function __construct(#[Autowire('%kernel.secret%')] private string $secret)
     {
+    }
+
+    public function issueApplication(CashTransaction $transaction, string $actorId, CashTransactionAutoRuleMatchResult $match, CashTransactionAutoRuleApplicationPlan $plan): string
+    {
+        $matching = array_map(
+            static fn (CashTransactionAutoRule $rule): array => [$rule->getId(), $rule->getRevision(), $rule->definitionHash()],
+            $match->matchingRules,
+        );
+
+        return hash_hmac('sha256', json_encode([
+            'cash-rule-application-v1',
+            $transaction->getCompany()->getId(), $actorId, $matching, $plan->fingerprint($transaction),
+        ], \JSON_THROW_ON_ERROR), $this->secret);
     }
 
     /** @param array<string, int> $activeVersions */

@@ -77,6 +77,9 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(CashTransactionAutoRuleProvenanceResolver::class),
             $logger,
             self::getContainer()->get(CashAutoRuleConflictRecorder::class),
+            self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
+            self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
+            self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
         );
 
         $handler(new ApplyAutoRulesForTransaction(
@@ -120,6 +123,9 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(CashTransactionAutoRuleProvenanceResolver::class),
             new NullLogger(),
             self::getContainer()->get(CashAutoRuleConflictRecorder::class),
+            self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
+            self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
+            self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
         );
 
         $handler(new ApplyAutoRulesForTransaction(
@@ -164,6 +170,9 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(CashTransactionAutoRuleProvenanceResolver::class),
             new NullLogger(),
             self::getContainer()->get(CashAutoRuleConflictRecorder::class),
+            self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
+            self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
+            self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
         );
 
         $quality = self::getContainer()->get(CashAutoRuleQualityQuery::class);
@@ -264,6 +273,9 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(CashTransactionAutoRuleProvenanceResolver::class),
             $logger,
             self::getContainer()->get(CashAutoRuleConflictRecorder::class),
+            self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
+            self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
+            self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
         );
         $correlationId = Uuid::uuid7()->toString();
 
@@ -304,7 +316,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
                     'after' => $targetCategory->getId(),
                 ],
             ],
-        ], $applicationAuditLog->getDiff());
+        ], array_diff_key($applicationAuditLog->getDiff() ?? [], ['autoRuleDefinitions' => true]));
     }
 
     public function testConflictAndIncompletePairDoNotApplyProjectAlone(): void
@@ -357,6 +369,9 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(CashTransactionAutoRuleProvenanceResolver::class),
             new NullLogger(),
             self::getContainer()->get(CashAutoRuleConflictRecorder::class),
+            self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
+            self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
+            self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
         );
 
         $handler(new ApplyAutoRulesForTransaction(
@@ -418,6 +433,9 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(CashTransactionAutoRuleProvenanceResolver::class),
             new NullLogger(),
             self::getContainer()->get(CashAutoRuleConflictRecorder::class),
+            self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
+            self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
+            self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
         );
         $correlationId = Uuid::uuid7()->toString();
 
@@ -451,7 +469,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
                 'projectDirection' => ['before' => null, 'after' => $project->getId()],
                 'responsibilityCenterId' => ['before' => null, 'after' => $center->getId()],
             ],
-        ], $applicationAudits[0]->getDiff());
+        ], array_diff_key($applicationAudits[0]->getDiff() ?? [], ['autoRuleDefinitions' => true]));
     }
 
     /** @return iterable<string, array{string, bool}> */
@@ -511,6 +529,9 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(CashTransactionAutoRuleProvenanceResolver::class),
             new NullLogger(),
             self::getContainer()->get(CashAutoRuleConflictRecorder::class),
+            self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
+            self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
+            self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
         );
         if ($confirmed) {
             $item = new CashCategoryReviewItem(
@@ -616,6 +637,9 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(CashTransactionAutoRuleProvenanceResolver::class),
             new NullLogger(),
             self::getContainer()->get(CashAutoRuleConflictRecorder::class),
+            self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
+            self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
+            self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
         );
         $handler(new ApplyAutoRulesForTransaction(
             (string) $transaction->getId(),

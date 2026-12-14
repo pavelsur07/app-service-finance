@@ -32,6 +32,42 @@ use Ramsey\Uuid\Uuid;
 
 final class CashAutoRuleApplicationPlannerTest extends TestCase
 {
+    public function testRunCountsAutomaticAnalyticsAndKeepsPairTogetherWithRuleFilter(): void
+    {
+        $company = CompanyBuilder::aCompany()->build();
+        $category = CashflowCategoryBuilder::aCashflowCategory()->withCompany($company)->build();
+        $before = new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Первый проект');
+        $after = new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Другой проект');
+        $beforeCenter = Uuid::uuid7()->toString();
+        $afterCenter = Uuid::uuid7()->toString();
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($company)->withCashflowCategory($category)->build()
+            ->setProjectDirection($before)->setResponsibilityCenterId($beforeCenter);
+        $projectRule = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'Проект', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY, $category);
+        $projectRule->setProjectDirection($after);
+        $centerRule = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'ЦФО', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY, $category);
+        $centerRule->setResponsibilityCenterId($afterCenter);
+        $resolver = new \App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleProvenanceResolver(
+            $this->createStub(\App\Shared\Repository\AuditLogRepository::class), new \Psr\Log\NullLogger(),
+        );
+        $run = new \App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner(
+            new CashAutoRuleMatcher(),
+            new CashAutoRuleApplicationPlanner($this->createStub(FinancialResponsibilityCenterFacade::class), new CashCategoryReviewQuery($this->createStub(Connection::class))),
+            $resolver,
+        );
+        $pairs = [new \App\Company\Application\DTO\FinancialResponsibilityCenterProjectDTO((string) $after->getId(), $afterCenter)];
+        $source = new CashTransactionAutoRuleProvenance(['projectDirection' => true, 'responsibilityCenterId' => true]);
+        $mode = CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED;
+        $rules = [$projectRule, $centerRule];
+        $replacement = $run->calculate($tx, $rules, $mode, $pairs, source: $source);
+
+        self::assertSame(['replace_rule'], $replacement['details']['reasons'] ?? null);
+        self::assertSame(['projectDirection', 'responsibilityCenterId'], array_keys($replacement['plan']->changes ?? []));
+        $filtered = $run->calculate($tx, $rules, $mode, $pairs, [(string) $projectRule->getId()], $source);
+        self::assertSame(['other_winner'], $filtered['details']['reasons'] ?? null);
+        self::assertSame([], $filtered['plan']->changes ?? null);
+        self::assertNull($filtered['fingerprint'] ?? null);
+    }
+
     public function testOnlyExplicitDirectionAllowsReversalAgainstInheritedFlow(): void
     {
         $company = CompanyBuilder::aCompany()->build();

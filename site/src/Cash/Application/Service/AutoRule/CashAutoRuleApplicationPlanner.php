@@ -31,6 +31,7 @@ final readonly class CashAutoRuleApplicationPlanner
         ?array $activePairs = null,
         CashTransactionAutoRuleApplyMode $mode = CashTransactionAutoRuleApplyMode::SAFE,
         ?CashTransactionAutoRuleProvenance $provenance = null,
+        ?bool $categoryConfirmed = null,
     ): CashTransactionAutoRuleApplicationPlan {
         $changes = [];
         $rulesByField = [];
@@ -52,11 +53,11 @@ final readonly class CashAutoRuleApplicationPlanner
         $canReplaceCategory = $categoryWouldChange && null !== $currentCategory && !$isCategoryEmpty
             && CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED === $mode
             && true === $provenance?->isAutoAssigned('cashflowCategory')
-            && !$this->reviews->hasCurrentVerdict(
+            && !($categoryConfirmed ?? $this->reviews->hasCurrentVerdict(
                 (string) $transaction->getCompany()->getId(),
                 (string) $transaction->getId(),
                 (string) $currentCategory->getId(),
-            );
+            ));
         $shouldAssign = $categoryWouldChange && ($isCategoryEmpty || $canReplaceCategory);
         $categoryIssue = $shouldAssign
             ? CashTransactionAutoRuleTargetValidator::categoryIssue($categoryRule, $transaction->getDirection())

@@ -1111,6 +1111,7 @@ final class CashTransactionAutoRuleServiceTest extends TestCase
                 ],
             ],
             'changes' => $plan->changes,
+            'autoRuleDefinitions' => ['cashflowCategory' => $rule->explanation()],
         ], $plan->auditDiff($correlationId));
     }
 

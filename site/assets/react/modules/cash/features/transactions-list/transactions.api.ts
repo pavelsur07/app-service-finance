@@ -57,7 +57,7 @@ export function cashApi(csrfToken: string) {
         acceptSuggestion: (id: string): Promise<{ outcome: 'accepted' | 'stale' }> => post(`/ai-suggestions/${id}/accept`),
         dismissSuggestion: (id: string): Promise<void> => post(`/ai-suggestions/${id}/dismiss`),
         autoRulePreview: (id: string): Promise<AutoRulePreview> => apiFetch<AutoRulePreview>(`${API_CASH}/transactions/${id}/auto-rule`),
-        applyAutoRule: (id: string, ruleId: string): Promise<AutoRuleApplyResult> => post(`/transactions/${id}/auto-rule`, { rule_id: ruleId }),
+        applyAutoRule: (id: string, ruleId: string, confirmation: string): Promise<AutoRuleApplyResult> => post(`/transactions/${id}/auto-rule`, { rule_id: ruleId, confirmation }),
         createFrom: (id: string, confirmed: boolean): Promise<CreateFromResult> => post(`/transactions/${id}/create-from`, { confirmed }),
     };
 }

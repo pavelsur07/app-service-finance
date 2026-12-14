@@ -227,11 +227,16 @@ class CashTransactionRepository extends ServiceEntityRepository
         );
     }
 
-    /** @return iterable<CashTransaction> */
+    /**
+     * @param list<string> $accountIds
+     *
+     * @return iterable<CashTransaction>
+     */
     public function iterateForAutoRulePreview(
         Company $company,
         \DateTimeImmutable $from,
         \DateTimeImmutable $to,
+        array $accountIds = [],
     ): iterable {
         $em = $this->getEntityManager();
         // Предпросмотр читает всю историю периода. Своя identity map позволяет освобождать
@@ -239,13 +244,21 @@ class CashTransactionRepository extends ServiceEntityRepository
         $reader = new EntityManager($em->getConnection(), $em->getConfiguration());
         $params = ['company' => $company->getId(), 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d')];
         $cursor = '';
+        $accountFilter = '';
+        $types = [];
+        if ([] !== $accountIds) {
+            $accountFilter = ' AND money_account_id IN (:accounts)';
+            $params['accounts'] = $accountIds;
+            $types['accounts'] = ArrayParameterType::STRING;
+        }
         do {
             $page = $reader->getConnection()->fetchAllAssociative(
                 'SELECT occurred_at, id FROM cash_transaction WHERE company_id = :company AND deleted_at IS NULL
                  AND NOT EXISTS (SELECT 1 FROM cash_transfer tr WHERE tr.company_id = :company
                      AND cash_transaction.id IN (tr.source_transaction_id, tr.target_transaction_id))
-                 AND occurred_at BETWEEN :from AND :to '.$cursor.' ORDER BY occurred_at DESC, id DESC LIMIT 100',
+                 AND occurred_at BETWEEN :from AND :to '.$accountFilter.' '.$cursor.' ORDER BY occurred_at DESC, id DESC LIMIT 100',
                 $params,
+                $types,
             );
             if ([] === $page) {
                 return;
