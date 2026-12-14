@@ -172,13 +172,15 @@ final class DashboardSnapshotControllerTest extends WebTestCaseBase
         $company = CompanyBuilder::aCompany()->withOwner($user)->build();
         $rubAccount = new MoneyAccount(Uuid::uuid4()->toString(), $company, MoneyAccountType::BANK, 'RUB account', 'RUB');
         $usdAccount = new MoneyAccount(Uuid::uuid4()->toString(), $company, MoneyAccountType::BANK, 'USD account', 'USD');
-        $today = new \DateTimeImmutable('today');
+        $date = '2026-01-15';
+        $occurredAt = new \DateTimeImmutable($date, new \DateTimeZone('UTC'));
+        $period = http_build_query(['from' => $date, 'to' => $date]);
 
         $transactions = [
-            new CashTransaction(Uuid::uuid4()->toString(), $company, $rubAccount, CashDirection::INFLOW, '100.00', 'RUB', $today),
-            new CashTransaction(Uuid::uuid4()->toString(), $company, $rubAccount, CashDirection::OUTFLOW, '20.00', 'RUB', $today),
-            new CashTransaction(Uuid::uuid4()->toString(), $company, $usdAccount, CashDirection::INFLOW, '7.00', 'USD', $today),
-            new CashTransaction(Uuid::uuid4()->toString(), $company, $usdAccount, CashDirection::OUTFLOW, '2.00', 'USD', $today),
+            new CashTransaction(Uuid::uuid4()->toString(), $company, $rubAccount, CashDirection::INFLOW, '100.00', 'RUB', $occurredAt),
+            new CashTransaction(Uuid::uuid4()->toString(), $company, $rubAccount, CashDirection::OUTFLOW, '20.00', 'RUB', $occurredAt),
+            new CashTransaction(Uuid::uuid4()->toString(), $company, $usdAccount, CashDirection::INFLOW, '7.00', 'USD', $occurredAt),
+            new CashTransaction(Uuid::uuid4()->toString(), $company, $usdAccount, CashDirection::OUTFLOW, '2.00', 'USD', $occurredAt),
         ];
 
         $em->persist($user);
@@ -193,11 +195,11 @@ final class DashboardSnapshotControllerTest extends WebTestCaseBase
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
 
-        $client->request('GET', '/api/dashboard/v1/snapshot?preset=day');
+        $client->request('GET', '/api/dashboard/v1/snapshot?'.$period);
         self::assertResponseIsSuccessful();
         $rub = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
 
-        $client->request('GET', '/api/dashboard/v1/snapshot?preset=day&currency=USD');
+        $client->request('GET', '/api/dashboard/v1/snapshot?'.$period.'&currency=USD');
         self::assertResponseIsSuccessful();
         $usd = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
 
