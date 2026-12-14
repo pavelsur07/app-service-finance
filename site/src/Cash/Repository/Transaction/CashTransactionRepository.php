@@ -160,6 +160,28 @@ class CashTransactionRepository extends ServiceEntityRepository
     }
 
     /**
+     * Активные операции компании с заполненным контрагентом: только поля для отбора, без сущностей.
+     *
+     * @return list<array{id: string, occurredAt: \DateTimeImmutable, amount: string, description: ?string, counterpartyName: string}>
+     */
+    public function findActiveWithCounterparty(string $companyId): array
+    {
+        /** @var list<array{id: string, occurredAt: \DateTimeImmutable, amount: string, description: ?string, counterpartyName: string}> $rows */
+        $rows = $this->createQueryBuilder('t')
+            ->select('t.id AS id', 't.occurredAt AS occurredAt', 't.amount AS amount', 't.description AS description', 'party.name AS counterpartyName')
+            ->innerJoin('t.counterparty', 'party')
+            ->andWhere('IDENTITY(t.company) = :companyId')
+            ->andWhere('t.deletedAt IS NULL')
+            ->setParameter('companyId', $companyId)
+            ->orderBy('t.occurredAt', \SortDirection::Ascending)
+            ->addOrderBy('t.id', \SortDirection::Ascending)
+            ->getQuery()
+            ->getArrayResult();
+
+        return $rows;
+    }
+
+    /**
      * @param list<string> $ids
      *
      * @return list<CashTransaction>
