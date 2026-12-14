@@ -53,8 +53,9 @@ Work items:
 - 1.3 `Cash\Infrastructure\Query\FxRateStore` (DBAL): upsert одним оператором
   `ON CONFLICT (currency, rate_date) DO UPDATE`, последние даты по валютам, курсы, действующие в периоде.
 - 1.4 `Cash\Application\Fx\SyncFxRatesAction` (HTTP вне транзакции, запись — один оператор на валюту)
-  и команда `app:cash:fx-rates:sync`: ЦБ недоступен — `warning`, exit 0; ответ не читается или
-  последний курс валюты старше 14 дней — один `error`, exit 1.
+  и команда `app:cash:fx-rates:sync`: ЦБ недоступен (нет ответа, не 200, заглушка вместо XML — уточнено на
+  итоговом ревью) — `warning`, exit 0; XML не по контракту, курсов нет вовсе или последний курс
+  валюты старше 14 дней — один `error`, exit 1.
 - 1.5 `Application\DTO\FxRateTable` (`rateOn(currency, date): ?string`) и
   `CashFacade::getFxRateTable(list<string> $currencies, from, to)`.
 - 1.6 Cron `17 */6 * * *` в `docker/cron/app.cron`; `ARCHITECTURE.md` (Cron-задачи, Cash),
