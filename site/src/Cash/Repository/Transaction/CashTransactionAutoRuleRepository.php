@@ -80,6 +80,35 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
         return $pager;
     }
 
+    /**
+     * Догружает одним запросом всё, что строка списка показывает: условия с их контрагентом и счётом,
+     * статью, контрагента и проект правила. Сущности страницы уже в identity map — запрос
+     * инициализирует их связи, без запроса на каждое правило.
+     *
+     * @param array<CashTransactionAutoRule> $rules
+     */
+    public function loadListDetails(Company $company, array $rules): void
+    {
+        if ([] === $rules) {
+            return;
+        }
+        $this->createQueryBuilder('r')
+            ->select('r', 'condition', 'conditionCounterparty', 'conditionAccount', 'category', 'counterparty', 'project')
+            ->leftJoin('r.conditions', 'condition')
+            ->leftJoin('condition.counterparty', 'conditionCounterparty')
+            ->leftJoin('condition.moneyAccount', 'conditionAccount')
+            ->leftJoin('r.cashflowCategory', 'category')
+            ->leftJoin('r.counterparty', 'counterparty')
+            ->leftJoin('r.projectDirection', 'project')
+            ->andWhere('r.company = :company')
+            ->andWhere('r IN (:rules)')
+            ->setParameter('company', $company)
+            ->setParameter('rules', $rules)
+            ->addOrderBy('condition.id', \SortDirection::Ascending) // постоянный порядок условий в строке
+            ->getQuery()
+            ->getResult();
+    }
+
     /** @param list<CashflowCategory> $categories */
     private function createFilteredQueryBuilder(
         Company $company,

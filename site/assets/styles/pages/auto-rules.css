@@ -4,3 +4,54 @@
 .auto-rule-list .card-body {
     overflow: visible;
 }
+
+/* Список правил: таблица в ширину карточки, колонки фиксированы, текст переносится внутри.
+   Прокрутки нет (overflow: visible выше), поэтому раздвигать таблицу ничему нельзя. */
+.auto-rule-table {
+    table-layout: fixed;
+    width: 100%;
+}
+
+/* Ширины в процентах: их сумма меньше 100% на любом экране, и fixed-раскладка не растянет
+   таблицу за карточку. «Назначает» без ширины — берёт остаток (~24%). */
+.auto-rule-table__rule {
+    width: 30%;
+}
+
+.auto-rule-table__num {
+    width: 10.5%;
+    text-align: end;
+}
+
+.auto-rule-table th.auto-rule-table__num,
+.auto-rule-table td.auto-rule-table__num {
+    padding-inline: 0.75rem;
+}
+
+/* Числовые заголовки без капса: иначе «Исправлено» не помещается уже на 1280px.
+   На узком экране заголовок не налезает на соседний — обрезается, полная подпись в title. */
+.auto-rule-table th.auto-rule-table__num {
+    text-transform: none;
+    letter-spacing: normal;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.auto-rule-table__menu {
+    width: 4%;
+}
+
+.auto-rule-table__wrap {
+    overflow-wrap: anywhere;
+}
+
+/* Длинное юрназвание контрагента — не больше двух строк, полное — в title. */
+.auto-rule-table__clamp {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}

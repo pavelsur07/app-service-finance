@@ -44,10 +44,6 @@ final readonly class CashTransactionAutoRuleCandidate
 
     public function operationTypeLabel(): string
     {
-        return match ($this->operationType) {
-            CashTransactionAutoRuleOperationType::INFLOW => 'Приток',
-            CashTransactionAutoRuleOperationType::OUTFLOW => 'Отток',
-            CashTransactionAutoRuleOperationType::ANY => 'Любое',
-        };
+        return $this->operationType->label();
     }
 }

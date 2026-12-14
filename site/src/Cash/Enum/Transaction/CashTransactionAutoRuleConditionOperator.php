@@ -12,4 +12,17 @@ enum CashTransactionAutoRuleConditionOperator: string
     case BETWEEN = 'BETWEEN';
     case NOT_CONTAINS = 'NOT_CONTAINS';
     case CONTAINS = 'CONTAINS';
+
+    /** Оператор в тексте условия; у BETWEEN значения выводятся через «от … до …». */
+    public function label(): string
+    {
+        return match ($this) {
+            self::EQUAL => '=',
+            self::GREATER_THAN => '>',
+            self::LESS_THAN => '<',
+            self::BETWEEN => 'от',
+            self::NOT_CONTAINS => 'не содержит',
+            self::CONTAINS => 'содержит',
+        };
+    }
 }

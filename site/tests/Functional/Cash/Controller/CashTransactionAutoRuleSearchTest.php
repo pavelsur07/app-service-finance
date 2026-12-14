@@ -23,9 +23,11 @@ use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CounterpartyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
+use Doctrine\Bundle\DoctrineBundle\DataCollector\DoctrineDataCollector;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Component\DomCrawler\Crawler;
+use Symfony\Component\HttpKernel\Profiler\Profile;
 
 /**
  * Поиск, фильтр по статусу и пагинация списка автоправил.
@@ -187,6 +189,75 @@ final class CashTransactionAutoRuleSearchTest extends WebTestCaseBase
         self::assertSame([['id' => $groupId, 'name' => 'Расходы', 'children' => [['id' => (string) $marketing->getId(), 'name' => 'Маркетинг', 'flow' => 'both']]]], $tree);
     }
 
+    public function testRowReadsAsConditionsAndAssignment(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->fixtures();
+        $rule = $this->em()->find(CashTransactionAutoRule::class, '66666666-6666-6666-6666-666666666601');
+        self::assertInstanceOf(CashTransactionAutoRule::class, $rule);
+        $rule->setOperationType(CashTransactionAutoRuleOperationType::OUTFLOW);
+        $rule->addCondition(new CashTransactionAutoRuleCondition(
+            field: CashTransactionAutoRuleConditionField::DATE,
+            operator: CashTransactionAutoRuleConditionOperator::BETWEEN,
+            value: '2026-01-01',
+            valueTo: '2026-01-31',
+        ));
+        $this->em()->flush();
+
+        $crawler = $this->open($client, $user, $company, '');
+
+        // Колонки — правило, назначение, три показателя качества, приоритет, меню: страница помещается в экран.
+        self::assertSame(['Правило', 'Назначает', 'Назначено', 'Исправлено', 'Конфликты', 'Приоритет', ''], array_map('trim', $crawler->filter('thead th')->extract(['_text'])));
+        $row = $crawler->filter('tbody tr')->first();
+        $rule = (string) preg_replace('/\s+/u', ' ', $row->filter('td')->eq(0)->text());
+        self::assertStringContainsString('Отток', $rule);
+        self::assertStringContainsString('Назначение содержит «Яндекс Директ»', $rule);
+        self::assertStringContainsString('Название контрагента содержит «яндекс»', $rule);
+        self::assertStringContainsString('Дата от 01.01.2026 до 31.01.2026', $rule);
+        $assignment = $row->filter('td')->eq(1);
+        self::assertStringContainsString('Маркетинг', $assignment->text());
+        self::assertSame('ООО Ромашка', $assignment->filter('[title]')->attr('title'), 'Длинное название обрезается вёрсткой, полное — в подсказке.');
+        self::assertStringNotContainsString('Безопасное заполнение', $crawler->filter('tbody')->text());
+    }
+
+    public function testQueryCountDoesNotGrowWithRules(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->fixtures();
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $this->countQueries($client); // первый запрос собирает и INSERT-ы фикстур — не замер
+        $before = $this->countQueries($client);
+
+        // Запрос клиента отсоединил фикстуры — компания нужна управляемой.
+        $company = $this->em()->find(Company::class, $company->getId());
+        self::assertInstanceOf(Company::class, $company);
+        $category = $this->em()->getRepository(CashflowCategory::class)->findOneBy(['company' => $company]);
+        self::assertInstanceOf(CashflowCategory::class, $category);
+        for ($i = 0; $i < 5; ++$i) {
+            $counterparty = CounterpartyBuilder::aCounterparty()->withId(Uuid::uuid4()->toString())->withCompany($company)->withName('Продавец '.$i)->build();
+            $rule = $this->rule($company, $category, 'Ещё правило '.$i, Uuid::uuid4()->toString());
+            $rule->setCounterparty($counterparty);
+            $rule->addCondition(new CashTransactionAutoRuleCondition(
+                field: CashTransactionAutoRuleConditionField::DESCRIPTION,
+                operator: CashTransactionAutoRuleConditionOperator::CONTAINS,
+                value: 'продавец '.$i,
+            ));
+            // Условие с контрагентом: его название показывается в строке и тоже грузится пачкой.
+            $rule->addCondition(new CashTransactionAutoRuleCondition(
+                field: CashTransactionAutoRuleConditionField::COUNTERPARTY,
+                operator: CashTransactionAutoRuleConditionOperator::EQUAL,
+                counterparty: $counterparty,
+            ));
+            $this->em()->persist($counterparty);
+            $this->em()->persist($rule);
+        }
+        $this->em()->flush();
+        $this->em()->clear();
+
+        self::assertSame($before, $this->countQueries($client), 'Условия и назначения строк грузятся пачкой, без запроса на правило.');
+    }
+
     public function testListIsPaginatedByFiftyRules(): void
     {
         $client = static::createClient();
@@ -215,6 +286,19 @@ final class CashTransactionAutoRuleSearchTest extends WebTestCaseBase
         self::assertCount(50, $this->names($this->open($client, $user, $company, '?page=abc')));
     }
 
+    private function countQueries(KernelBrowser $client): int
+    {
+        $client->enableProfiler();
+        $client->request('GET', '/cash-transaction-auto-rules/');
+        self::assertResponseIsSuccessful();
+        $profile = $client->getProfile();
+        self::assertInstanceOf(Profile::class, $profile);
+        $collector = $profile->getCollector('db');
+        self::assertInstanceOf(DoctrineDataCollector::class, $collector);
+
+        return $collector->getQueryCount();
+    }
+
     private function open(KernelBrowser $client, User $user, Company $company, string $query): Crawler
     {
         $client->loginUser($user);
@@ -231,7 +315,7 @@ final class CashTransactionAutoRuleSearchTest extends WebTestCaseBase
     {
         return array_values(array_map(
             static fn (string $text): string => trim($text),
-            $crawler->filter('tbody tr td:first-child div')->extract(['_text']),
+            $crawler->filter('tbody tr td:first-child .auto-rule-table__name')->extract(['_text']),
         ));
     }
 

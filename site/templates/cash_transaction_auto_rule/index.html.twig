@@ -47,40 +47,71 @@
             {% endif %}
         </p>
         <div class="card auto-rule-list">
-            <div class="card-body table-responsive">
-                <table class="table">
+            <div class="card-body p-0">
+                {# Фиксированная раскладка: длинные названия переносятся внутри колонки,
+                   а не раздвигают таблицу за край экрана (у .card-body overflow: visible ради меню). #}
+                <table class="table table-vcenter card-table auto-rule-table">
                     <thead>
                         <tr>
-                            <th>Название</th>
+                            <th class="auto-rule-table__rule">Правило</th>
+                            <th class="auto-rule-table__assign">Назначает</th>
                             {% for metric in qualityMetrics %}
-                                <th>{{ metric.label }}</th>
+                                <th class="auto-rule-table__num" title="{{ metric.label }}">{{ metric.shortLabel }}</th>
                             {% endfor %}
-                            <th>Приоритет</th>
-                            <th>Статус</th>
-                            <th>Действие</th>
-                            <th>Тип операции</th>
-                            <th>Направление / проект</th>
-                            <th>ЦФО</th>
-                            <th>Контрагент</th>
-                            <th></th>
+                            <th class="auto-rule-table__num" title="Приоритет">Приоритет</th>
+                            <th class="auto-rule-table__menu"></th>
                         </tr>
                     </thead>
                     <tbody>
                     {% for item in items %}
-                        {% set titleParts = [] %}
-                        {% if item.cashflowCategory %}
-                            {% set titleParts = titleParts|merge([item.cashflowCategory.name]) %}
-                        {% endif %}
-                        {% if item.counterparty %}
-                            {% set titleParts = titleParts|merge([item.counterparty.name]) %}
-                        {% endif %}
                         <tr{% if not item.active %} class="text-muted"{% endif %}>
                             <td>
-                                <div>{{ item.name }}</div>
-                                <small class="text-muted">{{ titleParts|join(' + ') }}</small>
+                                <div class="fw-semibold auto-rule-table__wrap auto-rule-table__name">{{ item.name }}</div>
+                                <div class="small text-secondary auto-rule-table__wrap">
+                                    {%- if item.operationType.value != 'ANY' %}<span class="badge bg-secondary-lt me-1">{{ item.operationType.label }}</span>{% endif -%}
+                                    {%- for condition in item.conditions -%}
+                                        {%- if condition.field.value == 'COUNTERPARTY' -%}
+                                            {%- set value = condition.counterparty ? condition.counterparty.name : '—' -%}
+                                        {%- elseif condition.field.value == 'MONEY_ACCOUNT' -%}
+                                            {%- set value = condition.moneyAccount ? condition.moneyAccount.name : '—' -%}
+                                        {%- elseif condition.field.value == 'IS_TRANSFER' -%}
+                                            {%- set value = condition.value == 'true' ? 'да' : 'нет' -%}
+                                        {%- elseif condition.field.value in ['DATE', 'AMOUNT'] -%}
+                                            {#- Даты хранятся как Y-m-d; показываем по-русски, а не распознанное — как есть, без 500 на кривом значении. -#}
+                                            {%- set from = condition.field.value == 'DATE' and condition.value matches '/^\\d{4}-\\d{2}-\\d{2}$/' ? condition.value|date('d.m.Y') : condition.value -%}
+                                            {%- set to = condition.field.value == 'DATE' and condition.valueTo is not null and condition.valueTo matches '/^\\d{4}-\\d{2}-\\d{2}$/' ? condition.valueTo|date('d.m.Y') : condition.valueTo -%}
+                                            {%- set value = condition.operator.value == 'BETWEEN' ? from ~ ' до ' ~ to : from -%}
+                                        {%- else -%}
+                                            {%- set value = '«' ~ condition.value ~ '»' -%}
+                                        {%- endif -%}
+                                        {{ loop.first ? '' : ' · ' }}{{ condition.field.label }} {{ condition.operator.label }} {{ value }}
+                                    {%- else -%}
+                                        {%- if item.operationType.value == 'ANY' %}Без условий{% endif -%}
+                                    {%- endfor -%}
+                                </div>
+                                {% if not item.active %}
+                                    <span class="badge bg-secondary-lt mt-1">Выключено</span>
+                                {% endif %}
+                                {% if item.action.value == 'UPDATE' %}
+                                    <span class="badge bg-warning-lt mt-1">legacy UPDATE</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <div class="auto-rule-table__wrap">{{ item.cashflowCategory ? item.cashflowCategory.name : '—' }}</div>
+                                {% if item.counterparty %}
+                                    <div class="small auto-rule-table__clamp" title="{{ item.counterparty.name }}">
+                                        <i class="ti ti-building-store me-1"></i>{{ item.counterparty.name }}
+                                    </div>
+                                {% endif %}
+                                {% set centerLabel = responsibilityCenterLabels[item.responsibilityCenterId]|default(item.responsibilityCenterId ? 'ЦФО недоступен или архивирован' : '') %}
+                                {% if item.projectDirection or centerLabel %}
+                                    <div class="small text-secondary auto-rule-table__wrap">
+                                        {{ item.projectDirection ? 'Проект: ' ~ item.projectDirection.name : '' }}{{ item.projectDirection and centerLabel ? ' · ' : '' }}{{ centerLabel ? 'ЦФО: ' ~ centerLabel : '' }}
+                                    </div>
+                                {% endif %}
                             </td>
                             {% for metric in qualityMetrics %}
-                                <td>
+                                <td class="text-end u-tnum auto-rule-table__num">
                                     {% for revision, counts in qualityCounts[item.id] %}
                                         <div class="text-nowrap">
                                             <a href="{{ path('cash_transaction_auto_rule_quality', {id: item.id, revision: revision, metric: metric.value, from: filters.from, to: filters.to}) }}"
@@ -90,25 +121,7 @@
                                     {% endfor %}
                                 </td>
                             {% endfor %}
-                            <td>{{ item.priority }}</td>
-                            <td>
-                                {% if item.active %}
-                                    <span class="badge bg-success-lt">Активно</span>
-                                {% else %}
-                                    <span class="badge bg-secondary-lt">Выключено</span>
-                                {% endif %}
-                            </td>
-                            <td>
-                                Безопасное заполнение{% if item.action.value == 'UPDATE' %} (legacy UPDATE){% endif %}
-                            </td>
-                            <td>{{ item.operationType.name }}</td>
-                            <td>{{ item.projectDirection ? item.projectDirection.name : '' }}</td>
-                            <td>{{ responsibilityCenterLabels[item.responsibilityCenterId]|default(item.responsibilityCenterId ? 'Недоступен или архивирован' : '') }}</td>
-                            <td>
-                                {% if item.counterparty %}
-                                    {{ item.counterparty.name|length > 30 ? item.counterparty.name|slice(0, 30) ~ '…' : item.counterparty.name }}
-                                {% endif %}
-                            </td>
+                            <td class="text-end u-tnum auto-rule-table__num">{{ item.priority }}</td>
                             <td class="text-end">
                                 <div class="dropdown position-static {{ loop.last ? 'dropup' : '' }}">
                                     <button class="btn btn-link p-0 text-muted" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Действия">
@@ -175,7 +188,7 @@
                         {# «Правил ещё нет» и «под фильтры ничего не подошло» — разные
                            состояния: одинаковый текст толкает завести дубль правила. #}
                         <tr>
-                            <td colspan="12" class="text-center text-muted">
+                            <td colspan="{{ 4 + qualityMetrics|length }}" class="text-center text-muted">
                                 {% if hasAnyRule %}
                                     По заданным условиям ничего не найдено.
                                     {# Именно «показать все», а не «сбросить»: сброс вернёт
