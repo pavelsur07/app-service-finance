@@ -18,7 +18,7 @@ final class EnqueueCashAutoRulesActionTest extends TestCase
         $bus = $this->createMock(MessageBusInterface::class);
         $today = new \DateTimeImmutable('today');
         $bus->expects(self::once())->method('dispatch')->with(self::callback(static fn (EnqueueAutoRulesForRange $message): bool => 'company' === $message->companyId && 'actor' === $message->initiatedByUserId && CashTransactionAutoRuleApplyMode::SAFE === $message->mode && $today == $message->to && $today->format('Y').'-01-01' === $message->from?->format('Y-m-d')))->willReturnCallback(static fn (object $message): Envelope => new Envelope($message));
-        $period = (new EnqueueCashAutoRulesAction($bus))('company', CashTransactionAutoRuleApplyMode::SAFE, 'actor');
+        $period = (new EnqueueCashAutoRulesAction($bus, $this->createStub(\Doctrine\DBAL\Connection::class), new \App\Cash\Infrastructure\Query\CashAutoRuleRunStore($this->createStub(\Doctrine\DBAL\Connection::class))))('company', CashTransactionAutoRuleApplyMode::SAFE, 'actor');
         self::assertEquals($today, $period['to']);
     }
 
@@ -27,6 +27,6 @@ final class EnqueueCashAutoRulesActionTest extends TestCase
         $bus = $this->createMock(MessageBusInterface::class);
         $bus->expects(self::never())->method('dispatch');
         $this->expectException(\DomainException::class);
-        (new EnqueueCashAutoRulesAction($bus))('company', CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED, null);
+        (new EnqueueCashAutoRulesAction($bus, $this->createStub(\Doctrine\DBAL\Connection::class), new \App\Cash\Infrastructure\Query\CashAutoRuleRunStore($this->createStub(\Doctrine\DBAL\Connection::class))))('company', CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED, null);
     }
 }

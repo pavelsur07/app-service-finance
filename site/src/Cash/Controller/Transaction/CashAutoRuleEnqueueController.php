@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Cash\Controller\Transaction;
 
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleApplyMode;
+use App\Cash\Exception\CashAutoRuleRunException;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Audit\AuditContextProvider;
 use App\Shared\Service\ActiveCompanyService;
+use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -30,6 +32,22 @@ final class CashAutoRuleEnqueueController extends AbstractController
     public function __invoke(Request $request): RedirectResponse
     {
         $company = $this->companyService->getActiveCompany();
+        $runId = $request->request->getString('run');
+        if ('' !== $runId) {
+            $actorId = $this->auditContextProvider->getActorUserId();
+            if (!Uuid::isValid($runId) || null === $actorId || !$this->isCsrfTokenValid('cash_auto_rule_run_'.$runId, $request->request->getString('_token'))) {
+                throw $this->createAccessDeniedException();
+            }
+            try {
+                $this->enqueueRules->confirm((string) $company->getId(), $actorId, $runId, '1' === $request->request->getString('confirm_replace'));
+                $this->addFlash('success', 'Запуск подтверждён.');
+            } catch (CashAutoRuleRunException $error) {
+                $this->addFlash('danger', $error->getMessage());
+            }
+
+            return $this->redirectToRoute('cash_transaction_auto_rule_apply_page', ['run' => $runId]);
+        }
+
         if (!$this->isCsrfTokenValid('cash_transaction_auto_rule_apply_enqueue', (string) $request->request->get('_token'))) {
             $this->addFlash('danger', 'Неверный CSRF токен.');
 

@@ -36,6 +36,28 @@ final readonly class CashTransactionAutoRuleApplicationPlan
         return [] !== $this->changes;
     }
 
+    /** @param list<string> $ruleIds */
+    public function restrictToRules(array $ruleIds): self
+    {
+        if ([] === $ruleIds) {
+            return $this;
+        }
+
+        $winners = array_filter(
+            $this->rulesByField,
+            static fn (CashTransactionAutoRule $rule): bool => in_array((string) $rule->getId(), $ruleIds, true),
+        );
+        if (isset($this->changes['projectDirection'], $this->changes['responsibilityCenterId'])
+            && !isset($winners['projectDirection'], $winners['responsibilityCenterId'])) {
+            unset($winners['projectDirection'], $winners['responsibilityCenterId']);
+        }
+
+        return new self(
+            $this->rule, array_intersect_key($this->changes, $winners), $this->cashflowCategory,
+            $this->projectDirection, $this->counterparty, $winners, $this->responsibilityCenterId, $this->pairIssue, $this->categoryIssue,
+        );
+    }
+
     public function fingerprint(CashTransaction $transaction): string
     {
         $rules = array_map(

@@ -6,14 +6,19 @@ namespace App\Cash\MessageHandler;
 
 use App\Cash\Application\Service\AutoRule\AutoRuleDispatchGuard;
 use App\Cash\Application\Service\AutoRule\CashAutoRuleConflictRecorder;
+use App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner;
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleProvenanceResolver;
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleService;
 use App\Cash\Application\Service\Category\CashflowSystemCategoryService;
 use App\Cash\Application\Service\Transaction\CashTransactionSplitSynchronizer;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleApplyMode;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
+use App\Cash\Infrastructure\Query\CashAutoRuleRunStore;
 use App\Cash\Message\ApplyAutoRulesForTransaction;
+use App\Cash\Message\ApplyCashAutoRuleRunItem;
+use App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Shared\Entity\AuditLog;
 use App\Shared\Enum\AuditLogAction;
@@ -35,6 +40,9 @@ final class ApplyAutoRulesForTransactionHandler
         private readonly CashTransactionAutoRuleProvenanceResolver $provenanceResolver,
         private readonly LoggerInterface $logger,
         private readonly CashAutoRuleConflictRecorder $conflictRecorder,
+        private readonly CashAutoRuleRunStore $runs,
+        private readonly CashAutoRuleRunPlanner $runPlanner,
+        private readonly CashTransactionAutoRuleRepository $rules,
     ) {
     }
 
@@ -165,5 +173,64 @@ final class ApplyAutoRulesForTransactionHandler
         ]);
 
         $this->entityManager->clear();
+    }
+
+    #[AsMessageHandler]
+    public function applyRunItem(ApplyCashAutoRuleRunItem $message): void
+    {
+        $context = ['companyId' => $message->companyId, 'runId' => $message->runId, 'transactionId' => $message->transactionId];
+        $this->logger->info('Cash auto rule run item started', $context);
+        $status = $this->entityManager->wrapInTransaction(function () use ($message): ?string {
+            $run = $this->runs->find($message->companyId, $message->runId);
+            if (null === $run || null === $run['confirmed_at']) {
+                return null;
+            }
+            $fingerprint = $this->runs->lockPendingFingerprint($message->companyId, $message->runId, $message->transactionId);
+            if (null === $fingerprint) {
+                return null;
+            }
+            $transaction = $this->transactionRepository->findOneByIdAndCompanyIdForUpdate($message->transactionId, $message->companyId);
+            $status = null === $transaction ? 'missing' : $this->handleConfirmed(
+                $transaction, $message->runId, $fingerprint,
+                CashTransactionAutoRuleApplyMode::from($run['filters']['mode']), $run['filters']['rules'], $run['actor_id'],
+            );
+            $this->runs->finishItem($message->companyId, $message->runId, $message->transactionId, $status);
+            $this->entityManager->clear();
+
+            return $status;
+        });
+        $this->logger->info('Cash auto rule run item finished', $context + ['status' => $status]);
+    }
+
+    /** @param list<string> $ruleIds */
+    private function handleConfirmed(
+        CashTransaction $transaction,
+        string $runId,
+        string $fingerprint,
+        CashTransactionAutoRuleApplyMode $mode,
+        array $ruleIds,
+        string $actorId,
+    ): string {
+        if (null !== $this->autoRuleService->getSkipReason($transaction)) {
+            return 'stale';
+        }
+        $rules = array_values($this->rules->findActiveByCompany($transaction->getCompany()));
+        $result = $this->runPlanner->calculate($transaction, $rules, $mode, ruleIds: $ruleIds);
+        $plan = $result['plan'] ?? null;
+        if (null === $plan || !$plan->hasChanges() || !hash_equals($fingerprint, $result['fingerprint'] ?? '')) {
+            return 'stale';
+        }
+
+        $this->autoRuleService->applyPlan($plan, $transaction);
+        $this->entityManager->persist(new AuditLog(
+            (string) $transaction->getCompany()->getId(), CashTransaction::class, (string) $transaction->getId(), AuditLogAction::UPDATE,
+            $plan->auditDiff($runId, $mode), $actorId,
+        ));
+        $this->dispatchGuard->suppress(function () use ($transaction): void {
+            $this->splitSynchronizer->sync($transaction, CashTransactionSplitSource::AUTO);
+            $this->entityManager->flush();
+        }, $plan);
+
+        return 'applied';
     }
 }

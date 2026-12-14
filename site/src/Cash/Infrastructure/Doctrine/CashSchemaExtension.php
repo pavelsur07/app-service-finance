@@ -19,6 +19,33 @@ final readonly class CashSchemaExtension implements SchemaExtension
 {
     public function extend(Schema $schema): void
     {
+        $run = $schema->createTable('cash_auto_rule_run');
+        $run->addColumn('company_id', Types::GUID);
+        $run->addColumn('id', Types::GUID);
+        $run->addColumn('actor_id', Types::GUID);
+        $run->addColumn('filters', Types::JSON);
+        $run->addColumn('created_at', Types::DATETIME_IMMUTABLE);
+        $run->addColumn('confirmed_at', Types::DATETIME_IMMUTABLE, ['notnull' => false]);
+        $run->addColumn('dispatch_failed', Types::BOOLEAN, ['default' => false]);
+        $run->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('company_id', 'id')->create());
+        $run->addForeignKeyConstraint('companies', ['company_id'], ['id'], ['onDelete' => 'CASCADE']);
+
+        $item = $schema->createTable('cash_auto_rule_run_item');
+        $item->addColumn('company_id', Types::GUID);
+        $item->addColumn('run_id', Types::GUID);
+        $item->addColumn('transaction_id', Types::GUID);
+        $item->addColumn('occurred_at', Types::DATE_IMMUTABLE);
+        $item->addColumn('currency', Types::STRING, ['length' => 3]);
+        $item->addColumn('direction', Types::STRING, ['length' => 7]);
+        $item->addColumn('amount', Types::DECIMAL, ['precision' => 18, 'scale' => 2]);
+        $item->addColumn('fingerprint', Types::STRING, ['length' => 64, 'notnull' => false]);
+        $item->addColumn('details', Types::JSON);
+        $item->addColumn('status', Types::STRING, ['length' => 16]);
+        $item->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('company_id', 'run_id', 'transaction_id')->create());
+        $item->addForeignKeyConstraint('cash_auto_rule_run', ['company_id', 'run_id'], ['company_id', 'id'], ['onDelete' => 'CASCADE'], 'fk_cash_auto_rule_run_item');
+        $item->addIndex(['company_id', 'run_id', 'status', 'transaction_id'], 'idx_cash_auto_rule_run_pending');
+        $item->addIndex(['company_id', 'run_id', 'occurred_at', 'transaction_id'], 'idx_cash_auto_rule_run_page');
+
         $observation = $schema->createTable('cash_auto_rule_observation');
         $observation->addColumn('company_id', Types::GUID);
         $observation->addColumn('started_at', Types::DATETIME_IMMUTABLE);
