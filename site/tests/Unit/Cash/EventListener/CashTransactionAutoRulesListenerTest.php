@@ -14,6 +14,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\PostPersistEventArgs;
 use Doctrine\ORM\Event\PostUpdateEventArgs;
 use Doctrine\ORM\UnitOfWork;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\Lock\LockFactory;
@@ -102,10 +103,19 @@ final class CashTransactionAutoRulesListenerTest extends TestCase
         self::assertSame(10000, $dispatched[0][1][0]->getDelay());
     }
 
-    public function testPostUpdateEnqueuesRangeForMatcherInputChange(): void
+    /** @return iterable<string, array{string}> */
+    public static function matcherInputs(): iterable
+    {
+        foreach (['description', 'currency', 'importSource', 'isTransfer', 'docType'] as $field) {
+            yield $field => [$field];
+        }
+    }
+
+    #[DataProvider('matcherInputs')]
+    public function testPostUpdateEnqueuesRangeForMatcherInputChange(string $field): void
     {
         $transaction = CashTransactionBuilder::aCashTransaction()->build();
-        $args = $this->createPostUpdateArgs($transaction, ['description' => ['old', 'new']]);
+        $args = $this->createPostUpdateArgs($transaction, [$field => ['old', 'new']]);
 
         $lock = $this->createMock(SharedLockInterface::class);
         $lock->method('acquire')->willReturn(true);

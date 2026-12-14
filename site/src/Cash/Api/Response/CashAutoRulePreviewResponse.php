@@ -107,7 +107,7 @@ final readonly class CashAutoRulePreviewResponse
 
         return new self([
             'status' => $status,
-            'message' => $skipReason?->label(),
+            'message' => $skipReason?->label() ?? $plan?->categoryIssue,
             'rule' => null === $rule ? null : ['id' => (string) $rule->getId(), 'name' => $rule->getName(), 'operation_type' => $rule->getOperationType()->value],
             'conflicts' => 'found' === $status ? $conflicts : [],
             'pair_issue' => null === $plan?->pairIssue ? null : ['title' => $plan->pairIssue->value, 'label' => $plan->pairIssue->label()],

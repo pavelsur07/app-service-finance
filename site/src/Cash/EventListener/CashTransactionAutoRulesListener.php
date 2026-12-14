@@ -30,6 +30,10 @@ final class CashTransactionAutoRulesListener
         'amount',
         'occurredAt',
         'description',
+        'currency',
+        'importSource',
+        'docType',
+        'isTransfer',
     ];
 
     public function __construct(

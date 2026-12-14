@@ -94,6 +94,8 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
         // created_at хранится с точностью до секунды, поэтому у правил одной секунды
         // порядок доопределяется по id.
         $qb = $this->createQueryBuilder('r')
+            ->leftJoin('r.conditions', 'conditions')
+            ->addSelect('conditions')
             ->andWhere('r.company = :company')
             ->setParameter('company', $company)
             ->orderBy('r.createdAt', \SortDirection::Ascending)

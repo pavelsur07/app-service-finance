@@ -60,6 +60,30 @@ final readonly class CashCategoryReviewQuery
     {
     }
 
+    /** Подтверждение защищает текущее назначение, в том числе после закрытия проверки месяца. */
+    public function hasCurrentVerdict(string $companyId, string $transactionId, string $categoryId): bool
+    {
+        return (bool) $this->connection->fetchOne(
+            <<<'SQL'
+                SELECT EXISTS (
+                    SELECT 1 FROM cash_category_review_item i
+                    WHERE i.company_id = :company AND i.transaction_id = :tx
+                      AND i.category_after_id = :category
+                      AND NOT EXISTS (
+                          SELECT 1 FROM audit_log a
+                          WHERE a.company_id = :company AND a.entity_class = :class
+                            AND a.entity_id = CAST(:tx AS text) AND a.created_at > i.decided_at
+                            AND (a.diff::jsonb -> 'cashflowCategory' IS NOT NULL
+                              OR a.diff::jsonb #> '{changes,cashflowCategory}' IS NOT NULL
+                              OR jsonb_path_query_array(a.diff::jsonb, '$.splits[0][*].category')
+                                <> jsonb_path_query_array(a.diff::jsonb, '$.splits[1][*].category'))
+                      )
+                )
+                SQL,
+            ['company' => $companyId, 'tx' => $transactionId, 'category' => $categoryId, 'class' => CashTransaction::class],
+        );
+    }
+
     public function isClosed(string $companyId, CashCategoryReviewMonth $month): bool
     {
         Assert::uuid($companyId);

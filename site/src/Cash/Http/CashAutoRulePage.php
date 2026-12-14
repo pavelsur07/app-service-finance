@@ -44,6 +44,12 @@ final readonly class CashAutoRulePage
         if (!$form->isSubmitted() || !$form->isValid()) {
             return $result;
         }
+        $issue = CashTransactionAutoRuleTargetValidator::categoryIssue($draft);
+        if (null !== $issue) {
+            $form->get('cashflowCategory')->addError(new FormError($issue));
+
+            return $result;
+        }
         if (null === $actorId) {
             throw new AccessDeniedException();
         }

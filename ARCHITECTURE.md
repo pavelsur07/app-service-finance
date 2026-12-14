@@ -1312,6 +1312,10 @@ Facade нет: план читает только сам модуль; Facade п
 
 ### Cash transaction auto-rule governance
 
+- Назначать можно активную несистемную статью без дочерних. Для ANY действует направление статьи или ближайшего предка из `CashflowCategoryTreeBuilder::flow()`. Явный INFLOW или OUTFLOW ограничивает саму операцию и допускает обратное направление статьи для сторно. При недоступной цели пропускается только статья без подстановки следующего правила. Остальные поля планируются независимо.
+- Вердикт по текущему назначению защищает статью от `replace_auto_assigned` до отмены или следующей смены статьи, включая подтверждение решения ИИ. Источник разбивки при подтверждении не меняется. Обе связанные операции CashTransfer исключаются из диапазона и защищены при прямом вызове. Сам по себе isTransfer не означает принадлежности к агрегату.
+- При изменении currency, importSource, docType и isTransfer listener также ставит проверку в очередь. Условия суммы допускают группы тысяч через пробел. Семантические дубли условий запрещены при сохранении. Для старого правила проверка моделирует удаление повторов на копии, до подтверждения действует прежняя специфичность.
+
 - `CashTransactionAutoRule` is company-owned and has an immutable company, a Doctrine-managed optimistic-lock `revision`, lifecycle timestamps, and nullable user IDs for create/update/disable actors.
 - Создание, изменение и повторное включение проходят через предпросмотр и подтверждение с правом записи финансов. Форма сравнивает действующий набор с предложенным на одних и тех же операциях. До подтверждения обработчик использует прежние правила. Подпись связывает компанию, пользователя, UUID правила, условия, назначаемые поля, приоритет и версии. При сохранении сервер сверяет снимок под блокировкой, повтор определяет по записи аудита. Отключение и удаление остаются отдельными действиями.
 - Условие назначения платежа поддерживает `CONTAINS`, `NOT_CONTAINS` и `EQUAL`; регистр и е/ё нормализуются одинаково. Пустое назначение не удовлетворяет ни одному из трёх операторов.
@@ -1825,7 +1829,7 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 | `GET /api/cash/transactions` | `FINANCE_READ` | `{items, total, page, limit}`; фильтры как у страницы (`includeChildren` — только `1`), `limit` 1–200; ошибка фильтра — 422 `validation_failed` |
 | `DELETE /api/cash/transactions/{id}` | `FINANCE_WRITE` | 204; повтор по удалённой — 204 |
 | `POST /api/cash/transactions/bulk-delete` | `FINANCE_WRITE` | `{deleted}`; удалённая, закрытый период, источник взаиморасчёта — 422, ничего не удаляется |
-| `GET /api/cash/transactions/{id}/auto-rule` | `FINANCE_READ` | `CashAutoRulePreviewResponse`: `skipped/found/conflict/none`, изменения проекта и ЦФО |
+| `GET /api/cash/transactions/{id}/auto-rule` | `FINANCE_READ` | `CashAutoRulePreviewResponse`: `skipped/found/conflict/none`, изменения проекта и ЦФО, message содержит также причину пропуска статьи при found |
 | `POST /api/cash/transactions/{id}/auto-rule` | `FINANCE_WRITE` | `{ok, changed, message?, rule_name?}` |
 | `POST /api/cash/transactions/{id}/create-from` | `FINANCE_WRITE` | `needs_confirmation` / `redirect` / `success` |
 | `POST /api/cash/ai-suggestions/{id}/accept`, `…/dismiss` | `FINANCE_WRITE` | `{outcome}` / 204 |

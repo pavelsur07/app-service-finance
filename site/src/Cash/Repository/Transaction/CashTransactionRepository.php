@@ -220,6 +220,8 @@ class CashTransactionRepository extends ServiceEntityRepository
         do {
             $page = $reader->getConnection()->fetchAllAssociative(
                 'SELECT occurred_at, id FROM cash_transaction WHERE company_id = :company AND deleted_at IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM cash_transfer tr WHERE tr.company_id = :company
+                     AND cash_transaction.id IN (tr.source_transaction_id, tr.target_transaction_id))
                  AND occurred_at BETWEEN :from AND :to '.$cursor.' ORDER BY occurred_at DESC, id DESC LIMIT 100',
                 $params,
             );

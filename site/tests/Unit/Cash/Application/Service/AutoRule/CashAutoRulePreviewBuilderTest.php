@@ -15,6 +15,7 @@ use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
+use App\Cash\Infrastructure\Query\CashCategoryReviewQuery;
 use App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository;
 use App\Company\Application\DTO\FinancialResponsibilityCenterProjectDTO;
 use App\Company\Entity\ProjectDirection;
@@ -22,11 +23,33 @@ use App\Company\Facade\FinancialResponsibilityCenterFacade;
 use App\Tests\Builders\Cash\CashflowCategoryBuilder;
 use App\Tests\Builders\Cash\CashTransactionBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
+use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\TestCase;
 use Ramsey\Uuid\Uuid;
 
 final class CashAutoRulePreviewBuilderTest extends TestCase
 {
+    public function testPreviewShowsEffectOfRemovingDuplicatesWithoutChangingExistingRule(): void
+    {
+        $company = CompanyBuilder::aCompany()->build();
+        $category = CashflowCategoryBuilder::aCashflowCategory()->withCompany($company);
+        $rule = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'HOSTKEY', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY, $category->withIndex(1)->build());
+        $other = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'Другое', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY, $category->withIndex(2)->build());
+        foreach ([[$rule, 'HOSTKEY'], [$rule, 'hostkey'], [$other, 'HOSTKEY']] as [$target, $text]) {
+            $target->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::DESCRIPTION, operator: CashTransactionAutoRuleConditionOperator::CONTAINS, value: $text));
+        }
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($company)->build()->setDescription('HOSTKEY');
+        $repository = $this->createMock(CashTransactionAutoRuleRepository::class);
+        $repository->method('findActiveByCompany')->willReturn([$rule, $other]);
+        $facade = $this->createMock(FinancialResponsibilityCenterFacade::class);
+        $matcher = new CashAutoRuleMatcher();
+        $builder = new CashAutoRulePreviewBuilder($repository, $facade, $matcher, new CashAutoRuleApplicationPlanner($facade, new CashCategoryReviewQuery($this->createStub(Connection::class))));
+        $preview = $builder->forRule($rule, [$tx], 10);
+        self::assertSame(1, $preview->summary['conflicts']);
+        self::assertCount(2, $rule->getConditions());
+        self::assertSame($rule, $matcher->match($tx, [$rule, $other])->rule);
+    }
+
     public function testDisabledRuleContributesToPreviewWithoutMutatingTheRuleOrTransaction(): void
     {
         $company = CompanyBuilder::aCompany()->build();
@@ -37,7 +60,7 @@ final class CashAutoRulePreviewBuilderTest extends TestCase
         $repository = $this->createMock(CashTransactionAutoRuleRepository::class);
         $repository->method('findActiveByCompany')->willReturn([]);
         $facade = $this->createMock(FinancialResponsibilityCenterFacade::class);
-        $builder = new CashAutoRulePreviewBuilder($repository, $facade, new CashAutoRuleMatcher(), new CashAutoRuleApplicationPlanner($facade));
+        $builder = new CashAutoRulePreviewBuilder($repository, $facade, new CashAutoRuleMatcher(), new CashAutoRuleApplicationPlanner($facade, new CashCategoryReviewQuery($this->createStub(Connection::class))));
 
         $preview = $builder->forRule($rule, [$transaction], 10);
 
@@ -66,7 +89,7 @@ final class CashAutoRulePreviewBuilderTest extends TestCase
         $repository = $this->createMock(CashTransactionAutoRuleRepository::class);
         $repository->method('findActiveByCompany')->willReturn([$old, $other]);
         $facade = $this->createMock(FinancialResponsibilityCenterFacade::class);
-        $builder = new CashAutoRulePreviewBuilder($repository, $facade, new CashAutoRuleMatcher(), new CashAutoRuleApplicationPlanner($facade));
+        $builder = new CashAutoRulePreviewBuilder($repository, $facade, new CashAutoRuleMatcher(), new CashAutoRuleApplicationPlanner($facade, new CashCategoryReviewQuery($this->createStub(Connection::class))));
 
         $result = $builder->forRule($draft, $transactions, 1);
         $metrics = $result->impact->metrics;
@@ -83,7 +106,7 @@ final class CashAutoRulePreviewBuilderTest extends TestCase
 
         $repository = $this->createMock(CashTransactionAutoRuleRepository::class);
         $repository->method('findActiveByCompany')->willReturn([$other]);
-        $newRulePreview = (new CashAutoRulePreviewBuilder($repository, $facade, new CashAutoRuleMatcher(), new CashAutoRuleApplicationPlanner($facade)))
+        $newRulePreview = (new CashAutoRulePreviewBuilder($repository, $facade, new CashAutoRuleMatcher(), new CashAutoRuleApplicationPlanner($facade, new CashCategoryReviewQuery($this->createStub(Connection::class)))))
             ->forRule($old, [$transactions[0]], 1);
         self::assertSame(1, $newRulePreview->impact->metrics['conflictAdded.cashflowCategory']['count']);
         self::assertArrayNotHasKey('conflictAdded.projectDirection', $newRulePreview->impact->metrics);
@@ -106,7 +129,7 @@ final class CashAutoRulePreviewBuilderTest extends TestCase
             new CashTransactionSplit($split, $secondCategory, '70.00', CashTransactionSplitSource::MANUAL),
         ]);
         $facade = $this->createMock(FinancialResponsibilityCenterFacade::class);
-        $builder = new CashAutoRulePreviewBuilder($this->createMock(CashTransactionAutoRuleRepository::class), $facade, new CashAutoRuleMatcher(), new CashAutoRuleApplicationPlanner($facade));
+        $builder = new CashAutoRulePreviewBuilder($this->createMock(CashTransactionAutoRuleRepository::class), $facade, new CashAutoRuleMatcher(), new CashAutoRuleApplicationPlanner($facade, new CashCategoryReviewQuery($this->createStub(Connection::class))));
 
         $result = $builder->forRule($rule, [$locked, $split], 1);
 
@@ -136,7 +159,7 @@ final class CashAutoRulePreviewBuilderTest extends TestCase
         $facade->expects(self::once())->method('getActivePairs')->with($company->getId())->willReturn($pairs);
         $facade->expects(self::never())->method('getActiveChoices');
         $matcher = new CashAutoRuleMatcher();
-        $planner = new CashAutoRuleApplicationPlanner($facade);
+        $planner = new CashAutoRuleApplicationPlanner($facade, new CashCategoryReviewQuery($this->createStub(Connection::class)));
         $preview = new CashAutoRulePreviewBuilder($repository, $facade, $matcher, $planner);
         $stream = static function () use ($transactions): \Generator { yield from $transactions; };
 
@@ -162,7 +185,7 @@ final class CashAutoRulePreviewBuilderTest extends TestCase
         $facade = $this->createMock(FinancialResponsibilityCenterFacade::class);
         $facade->expects(self::never())->method('getActivePairs');
         $facade->expects(self::once())->method('getActiveChoices')->willReturn([]);
-        $builder = new CashAutoRulePreviewBuilder($repository, $facade, new CashAutoRuleMatcher(), new CashAutoRuleApplicationPlanner($facade));
+        $builder = new CashAutoRulePreviewBuilder($repository, $facade, new CashAutoRuleMatcher(), new CashAutoRuleApplicationPlanner($facade, new CashCategoryReviewQuery($this->createStub(Connection::class))));
 
         $preview = $builder->forTransaction($transaction);
 

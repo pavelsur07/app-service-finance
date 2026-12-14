@@ -45,6 +45,10 @@ final readonly class SaveCashTransactionAutoRuleAction
             $companyId, $original?->getProjectDirection()?->getId(), $original?->getResponsibilityCenterId(),
             $draft->getProjectDirection()?->getId(), $draft->getResponsibilityCenterId(),
         );
+        $issue = CashTransactionAutoRuleTargetValidator::categoryIssue($draft);
+        if (null !== $issue) {
+            throw new \DomainException($issue);
+        }
         $violations = $this->validator->validate($draft);
         if (count($violations) > 0) {
             $messages = [];
