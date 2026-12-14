@@ -46,7 +46,7 @@ final readonly class PartnerSession
         if (!$ok) {
             throw new TooManyRequestsHttpException(3600);
         }
-        $this->send((string) $user->getEmail(), 'Вход в кабинет аутсорсера', 'Код входа '.$code.'. Действует 5 минут. Никому его не сообщайте.');
+        $this->send((string) $user->getEmail(), 'Подтверждение входа в Ваш Финдир', 'Код входа '.$code.'. Действует 5 минут. Никому его не сообщайте.');
     }
 
     public function verify(User $user, SessionInterface $session, string $code): void

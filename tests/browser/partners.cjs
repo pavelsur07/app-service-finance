@@ -1,5 +1,9 @@
 const { chromium } = require('/workspace/apps/admin/node_modules/playwright');
 const fs = require('fs');
+const digest = require('node:crypto')
+  .createHash('sha256')
+  .update('a'.repeat(64))
+  .digest('hex');
 const { strict: assert } = require('node:assert');
 const entries = JSON.parse(
   fs.readFileSync('/build/.vite/entrypoints.json'),
@@ -20,6 +24,7 @@ const scope = (name, i) => ({
 const data = {
   actor: 'manager',
   manager: true,
+  participant: true,
   locked: false,
   csrf: 'test',
   page: 1,
@@ -30,6 +35,19 @@ const data = {
   stats: { clients: 2, companies: 2, vacant: 0, expiring: 0 },
   clients: [scope('Альфа', 1), scope('Альфа', 2)],
   invites: [],
+  proposals: [
+    {
+      id: 'waiting',
+      email: 'new@example.test',
+      readers: 1,
+      writers: 0,
+      until: null,
+      expires_at: '2027-01-15',
+    },
+  ],
+  inbox: [],
+  outgoing: null,
+  verified: true,
   events: [],
   history: [],
   contract: {
@@ -50,6 +68,10 @@ const data = {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       page.setDefaultTimeout(5500);
       const errors = [];
+      let connect = false,
+        incoming = false,
+        outgoing = null,
+        last;
       let writes = 0,
         locked = false,
         conflict = false,
@@ -120,22 +142,60 @@ const data = {
               ],
             },
           });
+        if (
+          [
+            '/api/partners/propose',
+            '/api/partners/invite',
+            '/api/partners/approve',
+            '/api/partners/acceptInbox',
+          ].includes(path)
+        ) {
+          last = r.request().postDataJSON();
+          if (last.operation === 'propose')
+            outgoing = { ...data.proposals[0], email: last.email };
+          return r.fulfill({ json: { ok: true, sent: true } });
+        }
         if (path === '/api/partners')
           return r.fulfill({
             json: {
               ...data,
               locked,
-              contract: { ...data.contract, version: conflict ? 2 : 1 },
+              outgoing,
+              inbox: incoming
+                ? [
+                    {
+                      email: 'sender@example.test',
+                      kind: 'client',
+                      digest,
+                      expires_at: '2027-01-15',
+                    },
+                  ]
+                : [],
+              contract: connect
+                ? null
+                : { ...data.contract, version: conflict ? 2 : 1 },
             },
           });
-        if (path === '/api/partners/preview')
+        if (path === '/api/partners/select') {
+          last = r.request().postDataJSON();
           return r.fulfill({
-            json: {
-              kind: 'client',
-              email: 'team@example.test',
-              expires_at: '2027-03-10',
-            },
+            json: { url: '/partners/cash/' + id + '/' + id },
           });
+        }
+        if (path === '/partners/switch') {
+          return r.fulfill({
+            contentType: 'text/html',
+            body:
+              `<html lang="ru"><meta charset="UTF-8"><div data-island="partner-switcher" data-csrf="test"
+            data-clients='[{"scope":"grant","company":"client","name":"Альфа","client":"Клиент 1"}]'>
+            <form action="/own"><select><option value="own">Своя</option><option value="two">Магазин</option></select></form></div>` +
+              entries.partner_switcher.js
+                .map(
+                  (src) => '<script type="module" src="' + src + '"></script>',
+                )
+                .join(''),
+          });
+        }
         if (!path.startsWith('/partners')) return r.abort();
         const cash = path.includes('/cash/');
         const entry = entries[cash ? 'partner_cash' : 'partners'];
@@ -168,6 +228,21 @@ const data = {
         });
       }
       await goto('?view=clients');
+      await page.getByText('Заявки от клиентов').waitFor();
+      await shot('requests');
+      await page.getByText('Добавить клиента', { exact: true }).click();
+      await page.getByLabel('Email клиента').fill('client@example.test');
+      await page.getByText('Отправить приглашение', { exact: true }).click();
+      await page.getByRole('status').waitFor();
+      assert.equal(last.kind, 'client');
+      assert.equal(last.send, true);
+      await page.getByText('Принять клиента', { exact: true }).click();
+      await page
+        .getByRole('dialog')
+        .getByText('Подтвердить', { exact: true })
+        .click();
+      await page.getByRole('dialog').waitFor({ state: 'hidden' });
+      assert.equal(last.id, 'waiting');
       await page.locator('summary').first().click();
       await page.getByText('Карточка клиента').first().click();
       await page.getByRole('dialog').waitFor();
@@ -177,7 +252,17 @@ const data = {
       await goto('?view=team');
       await page.getByText('Подготовить передачу').waitFor();
       await shot('team');
-      await goto('/cash/' + id + '/' + id);
+      await goto('/switch');
+      const picker = page.getByLabel('Переключить компанию');
+      await picker.waitFor();
+      assert.equal(await picker.locator('optgroup').count(), 2);
+      await picker.selectOption('grant');
+      await page.getByText('Компания клиента', { exact: true }).waitFor();
+      assert.deepEqual(last, {
+        operation: 'select',
+        company: 'client',
+        scope: 'grant',
+      });
       await page.getByText('Оплата').waitFor();
       await shot('cash');
       writeAccess = true;
@@ -207,7 +292,10 @@ const data = {
       await page.getByText('Получить код').click();
       await page.getByText('Отправить повторно').click();
       await page.getByLabel('Код из письма').fill('123456');
-      await page.getByText('Войти', { exact: true }).click();
+      await Promise.all([
+        page.waitForEvent('load'),
+        page.getByText('Войти', { exact: true }).click(),
+      ]);
       await page.getByText('Недавние компании').waitFor();
       {
         await goto('?view=owner');
@@ -220,16 +308,50 @@ const data = {
         await shot('owner');
         await page.getByLabel('Магазин', { exact: true }).selectOption('write');
         await page.getByText('Изменить согласие').click();
-        await page.getByRole('dialog').getByText('Подтвердить').click();
+        await page
+          .getByRole('dialog')
+          .getByText('Подтвердить', { exact: true })
+          .click();
         await page.getByRole('alert').waitFor();
         await page.waitForFunction(
           () =>
             document.querySelector('[aria-label="Магазин"]')?.value === 'none',
         );
         assert.equal(conflict, true);
+        connect = true;
+        await goto('?view=owner');
+        await page.getByText('Подключить аутсорсера', { exact: true }).click();
+        await page.getByLabel('Email аутсорсера').fill('bureau@example.test');
+        await page
+          .getByLabel('Своя фирма', { exact: true })
+          .selectOption('read');
+        assert.equal(await page.getByText(/user@example.test/).count(), 0);
+        await shot('propose');
+        await page.getByText('Отправить заявку', { exact: true }).click();
+        await page
+          .getByRole('dialog')
+          .getByText('Подтвердить', { exact: true })
+          .click();
+        await page.getByText('Отменить заявку', { exact: true }).waitFor();
+        assert.equal(last.email, 'bureau@example.test');
+        assert.equal(last.permissions.own, 'read');
+        assert.equal(last.permissions.two, 'none');
+        incoming = true;
+        outgoing = null;
+        await goto('#invite=' + 'b'.repeat(64));
+        await page.getByText(/Приглашение не найдено/).waitFor();
         await goto('#invite=' + 'a'.repeat(64));
-        await page.getByText('Проверить код').click();
-        await page.getByText(/У вас уже есть/).waitFor();
+        await page.getByText('Приглашение по ссылке').waitFor();
+        await page.getByText('Выбрать компании', { exact: true }).click();
+        await page.getByLabel('Магазин', { exact: true }).selectOption('write');
+        await page.getByText('Подтвердить доступ', { exact: true }).click();
+        await page
+          .getByRole('dialog')
+          .getByText('Подтвердить', { exact: true })
+          .click();
+        await page.getByRole('dialog').waitFor({ state: 'hidden' });
+        assert.equal(last.operation, 'acceptInbox');
+        assert.equal(last.digest, digest);
         assert.equal(new URL(page.url()).hash, '');
       }
       assert.deepEqual(errors, []);

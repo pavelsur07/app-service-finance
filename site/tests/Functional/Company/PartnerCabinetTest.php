@@ -12,6 +12,55 @@ final class PartnerCabinetTest extends WebTestCaseBase
 {
     use PartnerBrowser;
 
+    public function testInboxAndProposalRequireVerifiedRecipientAndExplicitConsent(): void
+    {
+        $browser = self::createClient();
+        $em = $this->em();
+        foreach ([1, 2, 3] as $i) {
+            $users[$i] = UserBuilder::aUser()->withIndex($i)->withId(\Ramsey\Uuid\Uuid::uuid7()->toString())->build();
+            $em->persist($users[$i]);
+            $companies[$i] = CompanyBuilder::aCompany()->withIndex($i)->withOwner($users[$i])->build();
+            $em->persist($companies[$i]);
+        }
+        $em->flush();
+        $db = $em->getConnection();
+        $partner = (string) $users[1]->getId();
+        $db->executeStatement('UPDATE owner_account SET outsourcer=true WHERE owner_id=?', [$partner]);
+        $action = self::getContainer()->get(\App\Company\Application\PartnerAccessAction::class);
+        $action->invite($partner, 'client', (string) $users[2]->getEmail());
+        $browser->loginUser($users[2]);
+        $data = $this->cabinet($browser);
+        self::assertSame([], $data['inbox']);
+        $proposal = ['email' => $users[1]->getEmail(), 'permissions' => [$companies[2]->getId() => 'read'], 'until' => '2099-12-20'];
+        $browser->jsonRequest('POST', '/api/partners/propose', ['operation' => 'propose'] + $proposal, ['HTTP_X_CSRF_TOKEN' => $data['csrf']]);
+        self::assertResponseStatusCodeSame(403);
+        $this->unlock($browser);
+        $invite = $this->cabinet($browser)['inbox'][0];
+        self::assertSame($users[1]->getEmail(), $invite['email']);
+        $this->command($browser, 'declineInbox', ['digest' => $invite['digest']]);
+        self::assertTrue($this->command($browser, 'propose', $proposal)['sent']);
+        $data = $this->cabinet($browser);
+        self::assertNull($data['contract']);
+        $id = $data['outgoing']['id'];
+        $browser->getCookieJar()->clear();
+        $browser->loginUser($users[1]);
+        self::assertSame([], $this->cabinet($browser)['proposals']);
+        $this->unlock($browser);
+        $row = $this->cabinet($browser)['proposals'][0];
+        self::assertSame($id, $row['id']);
+        self::assertSame('2099-12-20', $row['until']);
+        $this->command($browser, 'approve', ['id' => $id, 'permissions' => [$companies[2]->getId() => 'write']]);
+        self::assertSame('read', $this->cabinet($browser)['clients'][0]['permission']);
+        $this->command($browser, 'invite', ['kind' => 'client', 'email' => $users[3]->getEmail()]);
+        $browser->getCookieJar()->clear();
+        $browser->loginUser($users[3]);
+        $this->unlock($browser);
+        $invite = $this->cabinet($browser)['inbox'][0];
+        $this->command($browser, 'acceptInbox', ['digest' => $invite['digest'], 'permissions' => [$companies[3]->getId() => 'write']]);
+        self::assertSame('write', $this->cabinet($browser)['scopes'][0]['permission']);
+        self::assertSame([], $this->cabinet($browser)['inbox']);
+    }
+
     public function testOwnerApprovesCompanyAndCanRevokeExistingSession(): void
     {
         $browser = self::createClient();
@@ -31,6 +80,8 @@ final class PartnerCabinetTest extends WebTestCaseBase
         $browser->request('GET', '/partners?view=owner');
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('[data-island="partners"]');
+        self::assertSelectorTextContains('aside', 'Аутсорсинг');
+        self::assertSelectorNotExists('[data-island="partner-switcher"]');
         self::assertSelectorNotExists('form[action^="/partners/"]');
         $locked = $this->cabinet($browser);
         self::assertTrue($locked['locked']);
@@ -55,16 +106,26 @@ final class PartnerCabinetTest extends WebTestCaseBase
         $row = $data['clients'][0];
         self::assertSame('2099-12-20', $row['until']);
         $change = ['scope' => $row['id'], 'employee' => $partner->getId(), 'permission' => 'read', 'consent' => $row['consent_id'], 'version' => $row['version']];
+        $browser->request('GET', '/partners');
+        self::assertSelectorNotExists('[data-island="partner-switcher"]');
         $this->command($browser, 'assign', ['changes' => [$change]]);
+        $page = $browser->request('GET', '/partners');
+        $list = $page->filter('[data-island="partner-switcher"]')->attr('data-clients');
+        self::assertNotNull($list);
+        self::assertSame([$client->getId()], array_column(json_decode($list, true, 512, \JSON_THROW_ON_ERROR), 'company'));
+        $before = $browser->getRequest()->getSession()->get('active_company_id');
         $browser->jsonRequest('POST', '/api/partners/assign', ['operation' => 'assign', 'changes' => [$change]], ['HTTP_X_CSRF_TOKEN' => $data['csrf']]);
         self::assertResponseStatusCodeSame(409);
         $url = $this->command($browser, 'select', ['company' => $client->getId(), 'scope' => $row['id']])['url'];
         $browser->request('GET', $url);
         self::assertResponseIsSuccessful();
+        self::assertSame($before, $browser->getRequest()->getSession()->get('active_company_id'));
         self::assertSelectorExists('[data-island="partner-cash"]');
         $browser->request('POST', '/api'.$url);
         self::assertResponseStatusCodeSame(403);
         self::getContainer()->get(\App\Company\Application\PartnerAccessAction::class)->revoke((string) $owner->getId(), 'revoke', $contract['consent_id']);
+        $browser->request('GET', '/partners');
+        self::assertSelectorNotExists('[data-island="partner-switcher"]');
         $browser->request('GET', $url);
         self::assertResponseStatusCodeSame(403);
     }

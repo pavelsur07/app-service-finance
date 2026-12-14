@@ -83,7 +83,7 @@ final class PartnerCabinetController extends AbstractController
 
     #[Route('/api/partners/{operation}', name: 'partner_manage', methods: ['POST'])]
     #[OA\Post(summary: 'Подтверждение входа, приглашения, назначения, согласие и выбор компании')]
-    #[OA\Parameter(name: 'operation', in: 'path', required: true, schema: new OA\Schema(type: 'string', enum: ['code', 'verify', 'invite', 'cancel', 'preview', 'decline', 'accept', 'assign', 'dismiss', 'select', 'pause', 'resume', 'revoke', 'update', 'terminate', 'request']))]
+    #[OA\Parameter(name: 'operation', in: 'path', required: true, schema: new OA\Schema(type: 'string', enum: ['code', 'verify', 'invite', 'cancel', 'preview', 'decline', 'accept', 'acceptInbox', 'declineInbox', 'propose', 'withdraw', 'approve', 'reject', 'assign', 'dismiss', 'select', 'pause', 'resume', 'revoke', 'update', 'terminate', 'request']))]
     #[OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/PartnerCommand'))]
     #[OA\Response(response: 200, description: 'Результат операции', content: new OA\JsonContent(ref: '#/components/schemas/PartnerResult'))]
     #[OA\Response(response: 409, description: 'Версия договора изменилась')]
@@ -100,7 +100,9 @@ final class PartnerCabinetController extends AbstractController
             throw new UnprocessableEntityHttpException();
         }
         $owner = in_array($operation, ['accept', 'preview', 'decline', 'pause', 'resume', 'revoke', 'update'], true);
-        if (!$owner && (!$this->query->participant($id) || (!in_array($operation, ['code', 'verify'], true) && !PartnerSession::valid($user, $session)))) {
+        $verifiedOwner = in_array($operation, ['acceptInbox', 'declineInbox', 'propose', 'withdraw'], true);
+        if (!$owner && !in_array($operation, ['code', 'verify'], true)
+            && (!PartnerSession::valid($user, $session) || (!$verifiedOwner && !$this->query->participant($id)))) {
             throw $this->createAccessDeniedException();
         }
         $result = ['ok' => true];
@@ -124,14 +126,16 @@ final class PartnerCabinetController extends AbstractController
                 $token = $action->invite($id, $input->getString('kind'), $email, '' === $suggestion ? null : $suggestion);
                 $result = ['token' => $token, 'sent' => false];
                 if ($send) {
-                    try {
-                        $link = $this->generateUrl('partner_cabinet', [], \Symfony\Component\Routing\Generator\UrlGeneratorInterface::ABSOLUTE_URL).'#invite='.$token;
-                        $factor->send($email, 'Приглашение в Ваш Финдир', 'Войдите или зарегистрируйтесь с этим адресом и откройте ссылку повторно. Приглашение действует семь дней. Код '.$token, $link);
-                        $result['sent'] = true;
-                    } catch (\Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException) {
-                        // Ссылка остаётся доступной для передачи вручную.
-                    }
+                    $result['sent'] = $this->notify($factor, $email, 'Приглашение в Ваш Финдир', 'Войдите или зарегистрируйтесь с этим адресом. Приглашение доступно в разделе «Мой аутсорсер» семь дней.', 'owner');
                 }
+                break;
+            case 'approve':
+            case 'reject':
+            case 'withdraw':
+                $action->decide($id, $input->getString('id'), $operation);
+                break;
+            case 'declineInbox':
+                $action->declineInbox($user, $input->getString('digest'));
                 break;
             case 'cancel':
                 $action->cancel($id, $input->getString('digest'));
@@ -142,6 +146,8 @@ final class PartnerCabinetController extends AbstractController
             case 'preview':
                 $result = $this->query->preview(trim($input->getString('token')), (string) $user->getEmail()) ?: throw $this->createAccessDeniedException();
                 break;
+            case 'propose':
+            case 'acceptInbox':
             case 'accept':
             case 'update':
                 $permissions = [];
@@ -159,7 +165,17 @@ final class PartnerCabinetController extends AbstractController
                     throw new UnprocessableEntityHttpException();
                 }
                 $until = $until?->modify('+1 day');
-                if ('accept' === $operation) {
+                if ('propose' === $operation) {
+                    $email = User::normalizeEmail(trim($input->getString('email')));
+                    if (strlen($email) > 180 || !filter_var($email, \FILTER_VALIDATE_EMAIL)) {
+                        throw new UnprocessableEntityHttpException();
+                    }
+                    $factor->reserve('propose:'.$id);
+                    $action->propose($id, $email, $permissions, $until);
+                    $result['sent'] = $this->notify($factor, $email, 'Новая заявка клиента', 'Откройте «Мои клиенты», чтобы принять или отклонить заявку.', 'clients');
+                } elseif ('acceptInbox' === $operation) {
+                    $action->acceptInbox($user, $input->getString('digest'), $permissions, $until);
+                } elseif ('accept' === $operation) {
                     $action->accept($user, trim($input->getString('token')), $permissions, $until);
                 } else {
                     $action->change($id, $operation, $input->all(), $permissions, $until);
@@ -192,5 +208,18 @@ final class PartnerCabinetController extends AbstractController
         }
 
         return $this->json($result, headers: ['Cache-Control' => 'private, no-store']);
+    }
+
+    private function notify(PartnerSession $factor, string $email, string $title, string $message, string $view): bool
+    {
+        try {
+            $factor->reserve('notice:'.hash('sha256', User::normalizeEmail($email)));
+            $link = $this->generateUrl('partner_cabinet', ['view' => $view], \Symfony\Component\Routing\Generator\UrlGeneratorInterface::ABSOLUTE_URL);
+            $factor->send($email, $title, $message, $link);
+
+            return true;
+        } catch (\Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException|\Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException) {
+            return false;
+        }
     }
 }

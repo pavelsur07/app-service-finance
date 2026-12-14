@@ -224,6 +224,16 @@ nelmio_api_doc:
                                 until:
                                     type: string
                                     nullable: true
+                        PartnerProposal:
+                            type: object
+                            required: [id, email, expires_at, until, readers, writers]
+                            properties:
+                                id: { type: string, format: uuid }
+                                email: { type: string }
+                                expires_at: { type: string }
+                                until: { type: string, nullable: true }
+                                readers: { type: integer }
+                                writers: { type: integer }
                         PartnerOverview:
                             type: object
                             required:
@@ -238,6 +248,11 @@ nelmio_api_doc:
                             - history
                             - scopes
                             - contract
+                            - participant
+                            - inbox
+                            - verified
+                            - proposals
+                            - outgoing
                             - invites
                             - companies
                             - team
@@ -277,6 +292,21 @@ nelmio_api_doc:
                                     nullable: true
                                     allOf:
                                     -   $ref: '#/components/schemas/PartnerContract'
+                                participant: { type: boolean }
+                                verified: { type: boolean }
+                                inbox:
+                                    type: array
+                                    items:
+                                        $ref: '#/components/schemas/PartnerInvite'
+                                proposals:
+                                    type: array
+                                    items:
+                                        $ref: '#/components/schemas/PartnerProposal'
+                                outgoing:
+                                    type: object
+                                    nullable: true
+                                    allOf:
+                                    -   $ref: '#/components/schemas/PartnerProposal'
                                 invites:
                                     type: array
                                     items:
@@ -567,8 +597,58 @@ nelmio_api_doc:
                                     type: string
                                 version:
                                     type: integer
+                        PartnerCommandAcceptInbox:
+                            type: object
+                            required: [operation, digest, permissions, until]
+                            properties:
+                                operation: { type: string, enum: [acceptInbox] }
+                                digest: { type: string }
+                                permissions:
+                                    type: object
+                                    additionalProperties: { type: string, enum: [none, read, write] }
+                                until: { type: string }
+                        PartnerCommandDeclineInbox:
+                            type: object
+                            required: [operation, digest]
+                            properties:
+                                operation: { type: string, enum: [declineInbox] }
+                                digest: { type: string }
+                        PartnerCommandPropose:
+                            type: object
+                            required: [operation, email, permissions, until]
+                            properties:
+                                operation: { type: string, enum: [propose] }
+                                email: { type: string }
+                                permissions:
+                                    type: object
+                                    additionalProperties: { type: string, enum: [none, read, write] }
+                                until: { type: string }
+                        PartnerCommandWithdraw:
+                            type: object
+                            required: [operation, id]
+                            properties:
+                                operation: { type: string, enum: [withdraw] }
+                                id: { type: string }
+                        PartnerCommandApprove:
+                            type: object
+                            required: [operation, id]
+                            properties:
+                                operation: { type: string, enum: [approve] }
+                                id: { type: string }
+                        PartnerCommandReject:
+                            type: object
+                            required: [operation, id]
+                            properties:
+                                operation: { type: string, enum: [reject] }
+                                id: { type: string }
                         PartnerCommand:
                             oneOf:
+                            -   $ref: '#/components/schemas/PartnerCommandAcceptInbox'
+                            -   $ref: '#/components/schemas/PartnerCommandDeclineInbox'
+                            -   $ref: '#/components/schemas/PartnerCommandPropose'
+                            -   $ref: '#/components/schemas/PartnerCommandWithdraw'
+                            -   $ref: '#/components/schemas/PartnerCommandApprove'
+                            -   $ref: '#/components/schemas/PartnerCommandReject'
                             -   $ref: '#/components/schemas/PartnerCommandCode'
                             -   $ref: '#/components/schemas/PartnerCommandVerify'
                             -   $ref: '#/components/schemas/PartnerCommandPreview'
@@ -588,6 +668,12 @@ nelmio_api_doc:
                             discriminator:
                                 propertyName: operation
                                 mapping:
+                                    acceptInbox: '#/components/schemas/PartnerCommandAcceptInbox'
+                                    declineInbox: '#/components/schemas/PartnerCommandDeclineInbox'
+                                    propose: '#/components/schemas/PartnerCommandPropose'
+                                    withdraw: '#/components/schemas/PartnerCommandWithdraw'
+                                    approve: '#/components/schemas/PartnerCommandApprove'
+                                    reject: '#/components/schemas/PartnerCommandReject'
                                     code: '#/components/schemas/PartnerCommandCode'
                                     verify: '#/components/schemas/PartnerCommandVerify'
                                     preview: '#/components/schemas/PartnerCommandPreview'
@@ -612,6 +698,7 @@ nelmio_api_doc:
                                 properties:
                                     ok:
                                         type: boolean
+                                    sent: { type: boolean }
                             -   type: object
                                 required:
                                 - url

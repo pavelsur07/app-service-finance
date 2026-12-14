@@ -34,9 +34,10 @@ final class PartnerConcurrencyTest extends WebTestCaseBase
                 $db->executeStatement('SET search_path TO '.$schema);
                 $db->executeStatement("SET lock_timeout='150ms'");
             }
-            foreach (['owner_account', 'partner_history', 'partner_contract', 'partner_scope', 'partner_assignment', 'account_member'] as $table) {
+            foreach (['partner_proposal', 'partner_invite', 'owner_account', 'partner_history', 'partner_contract', 'partner_scope', 'partner_assignment', 'account_member'] as $table) {
                 $first->executeStatement("CREATE TABLE $table (LIKE public.$table INCLUDING DEFAULTS INCLUDING INDEXES)");
             }
+            $first->executeStatement('ALTER TABLE partner_scope ADD FOREIGN KEY (client_id) REFERENCES partner_contract (client_id) ON DELETE CASCADE');
             $first->executeStatement('CREATE TABLE companies(id UUID PRIMARY KEY,user_id UUID,account_id UUID,deletion_requested_at TIMESTAMP)');
             $first->executeStatement('CREATE TABLE "user"(id UUID PRIMARY KEY,email TEXT)');
             $partner = Uuid::uuid7()->toString();
@@ -77,6 +78,16 @@ final class PartnerConcurrencyTest extends WebTestCaseBase
             $first->commit();
             $owner->revoke($client, 'revoke', $consent);
             self::assertSame(AccessLevel::NONE, $access->level($partner, $company, $scope));
+            $first->insert('"user"', ['id' => $partner, 'email' => 'partner@example.test']);
+            $first->insert('"user"', ['id' => $client, 'email' => 'client@example.test']);
+            $owner->propose($client, 'partner@example.test', [$company => 'read'], null);
+            $proposal = $first->fetchOne('SELECT id FROM partner_proposal');
+            $first->beginTransaction();
+            $manager->decide($partner, $proposal, 'approve');
+            $this->blocked(fn () => $owner->decide($client, $proposal, 'withdraw'));
+            $first->commit();
+            self::assertSame(1, $second->fetchOne('SELECT count(*) FROM partner_contract'));
+            self::assertSame(0, $second->fetchOne('SELECT count(*) FROM partner_proposal'));
         } finally {
             foreach ([$first, $second] as $connection) {
                 if ($connection->isTransactionActive()) {

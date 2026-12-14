@@ -24,11 +24,12 @@
 </head>
 <body class="layout-fluid layout-fluid-vertical{% block body_class %}{% endblock %}">
     {% set partnerCash = app.request.attributes.get('_route') == 'partner_cash' %}
+    {% set partnerNav = partnerAccessEnabled and not partnerCash and app.user ? partner_navigation() : null %}
     <div class="page">
         <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="light">
             <div class="container-fluid">
                 {% if partnerCash %}
-                    <a class="navbar-brand" href="{{ path('partner_cabinet') }}">Клиенты и доступы</a>
+                    <a class="navbar-brand" href="{{ path('partner_cabinet') }}">Аутсорсинг</a>
                 {% else %}
                     {% include '@Partials/_sidebar.html.twig' %}
                 {% endif %}
@@ -36,7 +37,7 @@
         </aside>
 
         <div class="page-wrapper">
-            <header class="navbar navbar-expand-md d-none d-lg-flex d-print-none">
+            <header class="navbar navbar-expand-md {{ partnerNav and partnerNav.clients ? '' : 'd-none d-lg-flex' }} d-print-none">
                 <div class="container-fluid">
                     <h1 class="navbar-brand">Сервис</h1>
                     {% if partnerCash %}
