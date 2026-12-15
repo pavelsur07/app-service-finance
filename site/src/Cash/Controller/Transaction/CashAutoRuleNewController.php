@@ -71,6 +71,7 @@ final class CashAutoRuleNewController extends AbstractController
         }
         $fromTransactionId = trim((string) $request->query->get('fromTransaction', ''));
         if ('' !== $fromTransactionId) {
+            $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_READ);
             $sourceTransaction = Uuid::isValid($fromTransactionId) ? $this->txRepo->findOneByIdAndCompanyId($fromTransactionId, $companyId) : null;
             if (null === $sourceTransaction) {
                 throw $this->createNotFoundException('Операция не найдена.');

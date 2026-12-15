@@ -58,7 +58,7 @@ final class CashAutoRuleEditController extends AbstractController
             $rule->setMode(CashTransactionAutoRuleMode::AUTOMATIC, $actorId);
         }
         $search = $request->query->getString('exclusion');
-        if ('' !== $search && $request->isMethod('GET')) {
+        if ('' !== $search) {
             $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_READ);
             if (!$this->candidateDraft->addExclusion($rule, $search)) {
                 throw $this->createNotFoundException('Предложение для этой редакции уже недоступно.');
@@ -69,7 +69,7 @@ final class CashAutoRuleEditController extends AbstractController
         $projectDirections = $this->companyFacade->listProjectDirectionEntities((string) $company->getId(), treeOrder: false);
         $currentProjectDirectionId = $rule->getProjectDirection()?->getId();
         $currentResponsibilityCenterId = $rule->getResponsibilityCenterId();
-        $form = $this->createForm(CashTransactionAutoRuleType::class, $rule, ['categories' => $categories, 'company_id' => $companyId, 'moneyAccounts' => $moneyAccounts, 'projectDirections' => $projectDirections, 'responsibilityCenterChoices' => $this->page->getResponsibilityCenterChoices($this->responsibilityCenterFacade, $companyId, $currentResponsibilityCenterId)]);
+        $form = $this->createForm(CashTransactionAutoRuleType::class, $rule, ['action' => '' === $search ? '' : $this->generateUrl('cash_transaction_auto_rule_edit', ['id' => $id, 'exclusion' => $search]), 'categories' => $categories, 'company_id' => $companyId, 'moneyAccounts' => $moneyAccounts, 'projectDirections' => $projectDirections, 'responsibilityCenterChoices' => $this->page->getResponsibilityCenterChoices($this->responsibilityCenterFacade, $companyId, $currentResponsibilityCenterId)]);
         $form->handleRequest($request);
         $this->page->validatePairTarget($form, $this->targetValidator, $companyId, $currentProjectDirectionId, $currentResponsibilityCenterId, $rule);
         $result = $this->page->processForm($form, $request, $rule, $original, $actorId);

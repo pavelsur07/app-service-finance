@@ -7,6 +7,7 @@ namespace App\Cash\Application\Service\AutoRule;
 use App\Cash\Application\AutoRule\RequestCashRulePhraseAction;
 use App\Cash\Application\DTO\CashRulePhraseExample;
 use App\Cash\Application\DTO\CashRulePhraseWindow;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator as Operator;
 use App\Cash\Infrastructure\Query\CashTransactionAutoRuleCandidateQuery;
 use App\ServiceGateway\Application\DTO\AiTaskResult;
 use App\ServiceGateway\Enum\AiResultStatus;
@@ -42,6 +43,7 @@ final readonly class CashRulePhraseResultConsumer implements AiTaskResultConsume
                     $encoded,
                     $result->companyId.'/'.$search['counterparty_id'].'/'.$search['category_id'],
                     $this->targetExamples($result->companyId, $search),
+                    null === $search['training_from'] ? Operator::CONTAINS : Operator::ANY_PHRASE,
                 );
                 $status = null === $phrase ? 'failed' : 'ready';
             }

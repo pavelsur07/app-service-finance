@@ -25,7 +25,7 @@ final readonly class CashRulePhraseText
     }
 
     /** @param iterable<CashRulePhraseExample> $history */
-    public function decode(string $encoded, string $scope, iterable $history): ?string
+    public function decode(string $encoded, string $scope, iterable $history, Operator $operator = Operator::ANY_PHRASE): ?string
     {
         $words = explode(' ', $encoded);
         if (\count($words) > 8 || '' === $encoded || \in_array('#', $words, true)) {
@@ -38,7 +38,7 @@ final readonly class CashRulePhraseText
             }
             $dictionary = array_column($tokens, 1, 0);
             $phrase = implode(' ', array_map(static fn (string $word): string => $dictionary[$word], $words));
-            if (mb_strlen($phrase) <= 255 && CashAutoRuleText::matches($row->description, Operator::ANY_PHRASE, $phrase)) {
+            if (mb_strlen($phrase) <= 255 && CashAutoRuleText::matches($row->description, $operator, $phrase)) {
                 return $phrase;
             }
         }

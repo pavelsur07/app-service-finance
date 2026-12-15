@@ -269,7 +269,11 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         $company = CompanyBuilder::aCompany()->withIndex(1)->withOwner($owner)->build();
         $role = new \App\Company\Entity\CompanyRole(Uuid::uuid7()->toString(), 'Без доступа к финансам', []);
         $membership = \App\Tests\Builders\Company\CompanyMemberBuilder::aMember()->withCompany($company)->withUser($member)->withAccessRole($role)->build();
-        foreach ([$owner, $member, $company, $role, $membership] as $entity) {
+        $account = $this->account($company, 1, 'Основной');
+        $category = CashflowCategoryBuilder::aCashflowCategory()->withIndex(1)->withCompany($company)->build();
+        $transaction = $this->transactions($company, $account, [$category], 'bank', new \DateTimeImmutable('today'))[0];
+        $transaction->setDescription('Платёж с ограниченным доступом');
+        foreach ([$owner, $member, $company, $role, $membership, $account, $category, $transaction] as $entity) {
             $this->em()->persist($entity);
         }
         $this->em()->flush();
@@ -277,6 +281,8 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
 
         $client->request('GET', '/cash-transaction-auto-rules/new?candidate='.Uuid::uuid7()->toString());
+        self::assertResponseStatusCodeSame(403);
+        $client->request('GET', '/cash-transaction-auto-rules/new?fromTransaction='.$transaction->getId());
         self::assertResponseStatusCodeSame(403);
     }
 
@@ -817,12 +823,16 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('select[name$="[group]"] option[value="EXCLUSION"][selected]');
         self::assertSelectorExists('input[value="доставка"]');
-        $client->submit($page->selectButton('Проверить')->form());
+        $staleForm = $page->selectButton('Проверить')->form();
+        self::assertStringContainsString('?exclusion=', $staleForm->getUri());
+        $client->submit($staleForm);
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('button[name="intent"][value="confirm"]');
         self::assertCount(1, $rule->getConditions());
         $db->executeStatement('UPDATE cash_transaction_auto_rule SET revision = revision + 1 WHERE company_id = ? AND id = ?', [$companyId, $rule->getId()]);
         $this->em()->clear();
+        $client->submit($staleForm);
+        self::assertResponseStatusCodeSame(404);
         $client->request('GET', $edit->getUri());
         self::assertResponseStatusCodeSame(404);
     }
@@ -839,8 +849,8 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
             $this->em()->persist($entity);
         }
         $today = new \DateTimeImmutable('today');
-        $operations = $this->transactions($company, $account, [$category, $category], 'bank', $today);
-        foreach (['Оплата  услуг', 'Оплата услуг'] as $i => $description) {
+        $operations = $this->transactions($company, $account, array_fill(0, 4, $category), 'bank', $today);
+        foreach (['Оплата  услуг', 'Оплата услуг', 'Доставка-123', 'Доставка-456'] as $i => $description) {
             $operations[$i]->setCounterparty($party)->setDescription($description);
             $this->em()->persist($operations[$i]);
             $this->em()->persist($this->manualCategoryAudit($operations[$i], $user, $today));
@@ -861,6 +871,20 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         $client->click($page->selectLink('Подготовить правило по фразе')->link());
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('select[name$="[operator]"] option[value="CONTAINS"][selected]');
+
+        $pending = Uuid::uuid7()->toString();
+        $db = $this->em()->getConnection();
+        $db->insert('cash_rule_phrase_search', [
+            'task_id' => $pending, 'company_id' => $company->getId(), 'counterparty_id' => $party->getId(),
+            'direction' => $operations[0]->getDirection()->value, 'category_id' => $category->getId(),
+            'status' => 'pending', 'attempt' => 1,
+            'request_key' => hash('sha256', $pending), 'requested_at' => $today->format('Y-m-d H:i:s'),
+        ]);
+        static::getContainer()->get(CashRulePhraseResultConsumer::class)->consume(new AiTaskResult(
+            $pending, 'cash_rule_phrase', (string) $company->getId(), AiResultStatus::NEEDS_REVIEW,
+            ['phrase' => 'доставка'], [], null, $pending, [], 'cash_rule_phrase/v1', 0, 0, null, $today,
+        ));
+        self::assertSame('ready', $db->fetchOne('SELECT status FROM cash_rule_phrase_search WHERE task_id = ?', [$pending]));
     }
 
     public function testExportHistoryLimitsBothGroupsAndKeepsFullLocalHistory(): void
