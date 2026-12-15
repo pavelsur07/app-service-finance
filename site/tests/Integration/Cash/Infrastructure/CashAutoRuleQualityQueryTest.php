@@ -8,11 +8,13 @@ use App\Cash\Application\DTO\CashAutoRuleQualityPeriod;
 use App\Cash\Entity\Review\CashCategoryReviewItem;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
+use App\Cash\Entity\Transaction\CashTransactionSplit;
 use App\Cash\Enum\Review\CashCategoryReviewItemKind;
 use App\Cash\Enum\Review\CashCategorySource;
 use App\Cash\Enum\Transaction\CashAutoRuleCoverageMetric;
 use App\Cash\Enum\Transaction\CashAutoRuleQualityMetric;
 use App\Cash\Enum\Transaction\CashDirection;
+use App\Cash\Enum\Transaction\CashTransactionSplitSource;
 use App\Cash\Infrastructure\Query\CashAutoRuleQualityQuery;
 use App\Shared\Entity\AuditLog;
 use App\Shared\Enum\AuditLogAction;
@@ -205,7 +207,9 @@ final class CashAutoRuleQualityQueryTest extends IntegrationTestCase
         $covered = $builder->withId(Uuid::uuid7()->toString())->withOccurredAt($day)->withAmount('1990.00')->build()->setCashflowCategory($category);
         $empty = $builder->withId(Uuid::uuid7()->toString())->withOccurredAt($day)->withAmount('10.00')->build();
         $outside = $builder->withId(Uuid::uuid7()->toString())->withOccurredAt($day->modify('-1 month'))->withAmount('20.00')->build();
-        foreach ([$user, $company, $account, $category, $covered, $empty, $outside] as $entity) {
+        $imported = $builder->withId(Uuid::uuid7()->toString())->withOccurredAt($day)->withAmount('30.00')->build()->setCashflowCategory($category);
+        $imported->replaceSplits([new CashTransactionSplit($imported, $category, '30.00', CashTransactionSplitSource::IMPORT)]);
+        foreach ([$user, $company, $account, $category, $covered, $empty, $outside, $imported] as $entity) {
             $this->em->persist($entity);
         }
         $companyId = (string) $company->getId();
@@ -229,9 +233,10 @@ final class CashAutoRuleQualityQueryTest extends IntegrationTestCase
         $period = CashAutoRuleQualityPeriod::fromStrings('2026-11-01', '2026-11-04');
         $query = self::getContainer()->get(CashAutoRuleQualityQuery::class);
         $row = $query->coverage($companyId, $period)[0];
-        self::assertSame(2, $row->eligible);
+        self::assertSame(3, $row->eligible);
         self::assertSame(1, $row->covered);
-        self::assertSame('2000.00', $row->eligibleAmount);
+        self::assertSame('2030.00', $row->eligibleAmount);
+        self::assertSame(0, $row->unattributed);
         self::assertSame('1990.00', $row->coveredAmount);
         self::assertSame(2, $row->observed);
         self::assertSame(1, $row->noMatch);

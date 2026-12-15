@@ -101,7 +101,7 @@ final class CashAutoRuleIndexController extends AbstractController
             krsort($counts[$item->getId()]);
             $currentCounts = $counts[$item->getId()][$item->getRevision()];
             if ($item->isActive() && $completeObservation && $item->getUpdatedAt() <= $period->from && 0 === $currentCounts->matched) {
-                $usage[$item->getId()] = 'Нет совпадений за наблюдаемый период';
+                $usage[$item->getId()] = 'Нет совпадений среди обработанных операций';
             } elseif ($item->isActive() && $currentCounts->matched > 0 && 0 === $currentCounts->assigned) {
                 $usage[$item->getId()] = 'Есть совпадения без назначений';
             }

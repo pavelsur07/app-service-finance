@@ -106,7 +106,8 @@ final readonly class CashAutoRuleQualityQuery
     private const OPERATION_FACTS = <<<'SQL'
         WITH eligible_operations AS (
             SELECT tx.id, tx.occurred_at, tx.description, tx.amount, tx.currency, tx.direction,
-                   tx.cashflow_category_id, split.source AS split_source, TRUE AS eligible
+                   tx.cashflow_category_id, coalesce(split.source IN ('manual', 'import'), false) AS known_nonautomatic,
+                   TRUE AS eligible
             FROM cash_transaction tx
             JOIN companies company ON company.id = tx.company_id
             LEFT JOIN LATERAL (
@@ -126,7 +127,7 @@ final readonly class CashAutoRuleQualityQuery
             SELECT tx.id, tx.occurred_at, tx.description, tx.amount, tx.currency, tx.direction, tx.eligible,
                    coalesce(assignment.covered, false) AS covered,
                    tx.cashflow_category_id IS NOT NULL AND category.id IS NOT NULL
-                       AND tx.split_source IS DISTINCT FROM 'manual'
+                       AND NOT tx.known_nonautomatic
                        AND (assignment.ambiguous OR NOT assignment.present) AS unattributed,
                    FALSE AS observed, FALSE AS no_match, FALSE AS category_conflict
             FROM eligible_operations tx
@@ -140,7 +141,7 @@ final readonly class CashAutoRuleQualityQuery
                     SELECT h.diff #> '{autoRules,cashflowCategory,id}' IS NOT NULL
                            AND h.diff #>> '{changes,cashflowCategory,after}' = category.id::text AS rule_assignment
                     FROM audit_log h
-                    WHERE category.id IS NOT NULL AND tx.split_source IS DISTINCT FROM 'manual'
+                    WHERE category.id IS NOT NULL AND NOT tx.known_nonautomatic
                       AND h.entity_class = :class AND h.entity_id = tx.id::text AND h.company_id = :company
                       AND (h.diff #> '{changes,cashflowCategory}' IS NOT NULL OR h.diff -> 'cashflowCategory' IS NOT NULL
                            OR (jsonb_path_query_array(h.diff::jsonb, '$.splits[0][*].category')
