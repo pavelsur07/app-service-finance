@@ -14,6 +14,7 @@ use App\Cash\Application\DTO\CashCategorizationOperation;
 use App\Cash\Application\DTO\CashCategorizationStats;
 use App\Cash\Application\DTO\CashCategorySuggestionView;
 use App\Cash\Entity\Transaction\CashflowCategory;
+use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashflowCategoryStatus;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
@@ -76,11 +77,9 @@ final readonly class CashCategorizationQuery
      */
     private const HUMAN_DECISION = <<<'SQL'
         (EXISTS (SELECT 1 FROM cash_transaction_split human
-                 WHERE human.cash_transaction_id = tx.id AND human.source = 'manual')
-         OR EXISTS (SELECT 1 FROM cash_category_review_item reviewed
-                    WHERE reviewed.company_id = :companyId AND reviewed.transaction_id = tx.id
-                      AND reviewed.category_after_id = tx.cashflow_category_id))
-        SQL;
+                 WHERE human.cash_transaction_id = tx.id AND human.source = 'manual') OR
+        SQL
+        .' '.CashCategoryReviewQuery::CURRENT_VERDICT.')';
 
     /** Порог предложения автоправила по ИИ-подсказкам: операций со статьёй человека. */
     public const RULE_PROPOSAL_MIN_CONFIRMED = 3;
@@ -274,6 +273,7 @@ final readonly class CashCategorizationQuery
              LIMIT :limit',
             [
                 'companyId' => $companyId,
+                'cashTransactionClass' => CashTransaction::class,
                 'ids' => $transactionIds,
                 'excludeIds' => [...$excludeIds, ...$transactionIds],
                 'occurredFrom' => $occurredFrom->format('Y-m-d'),
@@ -355,6 +355,7 @@ final readonly class CashCategorizationQuery
              ORDER BY batch.id, ranked.position',
             [
                 'companyId' => $companyId,
+                'cashTransactionClass' => CashTransaction::class,
                 'ids' => $transactionIds,
                 'excludeIds' => [...$excludeIds, ...$transactionIds],
                 'categoryIds' => $categoryIds,
@@ -504,10 +505,7 @@ final readonly class CashCategorizationQuery
                               AND tx.cashflow_category_id IS NOT NULL
                               AND category.system_code IS DISTINCT FROM :unallocated
                               AND category.system_code IS DISTINCT FROM :legacyUnallocated
-                              AND EXISTS (
-                                  SELECT 1 FROM cash_transaction_split split
-                                  WHERE split.cash_transaction_id = tx.id AND split.source = :manual
-                              )
+                              AND '.self::HUMAN_DECISION.'
                              THEN tx.cashflow_category_id END AS human_category,
                         (s.status = \'suggested\' AND '.self::UNCATEGORIZED.') AS pending
                  FROM cash_category_suggestion s
@@ -553,10 +551,10 @@ final readonly class CashCategorizationQuery
              LIMIT :limit',
             [
                 'companyId' => $companyId,
+                'cashTransactionClass' => CashTransaction::class,
                 'unallocated' => CashflowCategory::CODE_UNALLOCATED,
                 'legacyUnallocated' => CashflowCategory::SYSTEM_UNALLOCATED,
                 'unallocatedCodes' => [CashflowCategory::CODE_UNALLOCATED, CashflowCategory::SYSTEM_UNALLOCATED],
-                'manual' => CashTransactionSplitSource::MANUAL->value,
                 'active' => CashflowCategoryStatus::ACTIVE->value,
                 'counterpartyField' => CashTransactionAutoRuleConditionField::COUNTERPARTY->value,
                 'minConfirmed' => $minConfirmed,

@@ -7,8 +7,11 @@ namespace App\Cash\Application\Service\AutoRule;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleComparisonVersion;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField as Field;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup as Group;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator as Operator;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleMode;
 use App\Cash\Infrastructure\Query\CashRulePhraseQuery;
 use App\Cash\Infrastructure\Query\CashTransactionAutoRuleCandidateQuery;
 use App\Cash\Repository\Accounts\MoneyAccountRepository;
@@ -19,6 +22,7 @@ final readonly class CashRuleCandidateDraft
 {
     public function __construct(
         private CashTransactionAutoRuleCandidateQuery $history,
+        private CashRuleHistoryCandidates $extendedHistory,
         private CashRulePhraseQuery $phrases,
         private MoneyAccountRepository $accounts,
         private CompanyFacade $companies,
@@ -35,12 +39,9 @@ final readonly class CashRuleCandidateDraft
         } else {
             $to = new \DateTimeImmutable('today');
             $from = $to->modify('-'.CashTransactionAutoRuleCandidateQuery::PERIOD_DAYS.' days');
-            foreach ($this->history->findForCompany($companyId, $from, $to) as $item) {
-                if ($item->key() === $key) {
-                    $candidate = $item;
-                    break;
-                }
-            }
+            $matchesKey = static fn ($item): bool => $item->key() === $key;
+            $candidate = array_find($this->history->findForCompany($companyId, $from, $to), $matchesKey)
+                ?? array_find($this->extendedHistory->report($companyId, $to)->candidates, $matchesKey);
         }
         if (null === $candidate) {
             return false;
@@ -60,6 +61,17 @@ final readonly class CashRuleCandidateDraft
                     value: null === $counterparty && null === $account ? $candidate->value : null,
                     counterparty: $counterparty, moneyAccount: $account,
                 ));
+                if (null !== $candidate->evidence || [] !== $candidate->conditions) {
+                    $rule->setMode(CashTransactionAutoRuleMode::DISABLED);
+                    $rule->setComparisonVersion(CashTransactionAutoRuleComparisonVersion::NORMALIZED);
+                }
+                foreach ($candidate->conditions as $condition) {
+                    $rule->addCondition(new CashTransactionAutoRuleCondition(
+                        field: $condition['field'], operator: $condition['operator'],
+                        value: $condition['value'], valueTo: $condition['valueTo'] ?? null,
+                        group: $condition['group'] ?? Group::REQUIRED,
+                    ));
+                }
                 if (null !== $candidate->phrase) {
                     $rule->addCondition(new CashTransactionAutoRuleCondition(field: Field::DESCRIPTION, operator: Operator::CONTAINS, value: $candidate->phrase));
                 }

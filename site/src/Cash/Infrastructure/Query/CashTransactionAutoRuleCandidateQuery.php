@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Infrastructure\Query;
 
+use App\Cash\Application\DTO\CashRuleLearningOperation;
 use App\Cash\Application\DTO\CashRulePhraseExample;
 use App\Cash\Application\DTO\CashRulePhraseTarget;
 use App\Cash\Application\DTO\CashTransactionAutoRuleCandidate;
@@ -33,7 +34,7 @@ final readonly class CashTransactionAutoRuleCandidateQuery
                     tx.currency,
                     tx.import_source,
                     tx.doc_type,
-                    tx.is_transfer,
+                    tx.is_transfer, tx.amount, tx.card_payment,
                     counterparty.name AS counterparty_name,
                     counterparty.is_archived AS counterparty_is_archived,
                     money_account.name AS money_account_name
@@ -42,7 +43,7 @@ final readonly class CashTransactionAutoRuleCandidateQuery
                 -- одну, и транзакция, разнесённая по нескольким статьям, чистой выборкой
                 -- быть не может. HAVING отсекает мультиразбивку, INNER — транзакции без строк.
                 INNER JOIN LATERAL (
-                    SELECT (min(s.cashflow_category_id::text))::uuid AS cashflow_category_id, bool_and(s.source = 'manual') AS is_manual
+                    SELECT (min(s.cashflow_category_id::text))::uuid AS cashflow_category_id
                     FROM cash_transaction_split s
                     WHERE s.cash_transaction_id = tx.id
                     HAVING count(*) = 1
@@ -54,7 +55,8 @@ final readonly class CashTransactionAutoRuleCandidateQuery
                     ON category.id = split.cashflow_category_id
                     AND category.company_id = :companyId
                     AND category.status = 'active'
-                    AND category.system_code IS DISTINCT FROM 'CF_UNALLOC'
+                    AND category.is_system = false
+                    AND NOT EXISTS (SELECT 1 FROM cashflow_categories child WHERE child.company_id = :companyId AND child.parent_id = category.id)
                 LEFT JOIN counterparty
                     ON counterparty.id = tx.counterparty_id
                     AND counterparty.company_id = :companyId
@@ -68,7 +70,8 @@ final readonly class CashTransactionAutoRuleCandidateQuery
                             OR (latest_audit.diff::jsonb #>> '{splits,1,0,category}' = split.cashflow_category_id::text
                                 AND latest_audit.diff::jsonb #>> '{splits,1,0,source}' = 'manual')
                         ) IS TRUE
-                        AND NOT jsonb_exists(COALESCE(latest_audit.diff::jsonb, '{}'::jsonb), 'autoRules')
+                        AND latest_audit.diff::jsonb #> '{autoRules,cashflowCategory}' IS NULL
+                        AND latest_audit.diff::jsonb #> '{aiSuggestion,cashflowCategory}' IS NULL
                     ) AS manually_confirmed
                     FROM (
                         SELECT audit.actor_user_id, audit.diff, audit.action
@@ -79,7 +82,7 @@ final readonly class CashTransactionAutoRuleCandidateQuery
                           AND (
                               jsonb_exists(audit.diff::jsonb, 'cashflowCategory')
                               OR audit.diff::jsonb #> '{changes,cashflowCategory}' IS NOT NULL
-                              OR (CAST(:includeSplitEvents AS boolean) AND (
+                              OR (
                                   audit.action = 'CREATE'
                                   OR (jsonb_exists(audit.diff::jsonb, 'splits') AND (
                                       jsonb_path_query_array(audit.diff::jsonb, '$.splits[0][*].category')
@@ -87,15 +90,21 @@ final readonly class CashTransactionAutoRuleCandidateQuery
                                       OR jsonb_path_query_array(audit.diff::jsonb, '$.splits[0][*].source')
                                         <> jsonb_path_query_array(audit.diff::jsonb, '$.splits[1][*].source')
                                   ))
-                              ))
+                              )
                           )
                         -- CREATE не содержит diff и служит подтверждением только до первой смены статьи.
-                        ORDER BY (CAST(:includeSplitEvents AS boolean) AND audit.action = 'CREATE'), audit.created_at DESC
+                        ORDER BY (audit.action = 'CREATE'), audit.created_at DESC
                         FETCH FIRST 1 ROW WITH TIES
                     ) latest_audit
-                ) latest_category_audit ON latest_category_audit.manually_confirmed = true
+                ) latest_category_audit ON TRUE
                 WHERE tx.company_id = :companyId
-                  AND (NOT CAST(:includeSplitEvents AS boolean) OR split.is_manual)
+                  AND split.cashflow_category_id = tx.cashflow_category_id
+                  AND (latest_category_audit.manually_confirmed OR
+            SQL
+        .' '.CashCategoryReviewQuery::CURRENT_VERDICT.<<<'SQL'
+                  )
+                  AND NOT EXISTS (SELECT 1 FROM cash_transfer tr WHERE tr.company_id = :companyId
+                      AND tx.id IN (tr.source_transaction_id, tr.target_transaction_id))
                   AND tx.deleted_at IS NULL
                   AND tx.occurred_at >= :from
                   AND tx.occurred_at <= :to
@@ -199,7 +208,7 @@ final readonly class CashTransactionAutoRuleCandidateQuery
             $sql,
             [
                 'companyId' => $companyId,
-                'entityClass' => CashTransaction::class, 'includeSplitEvents' => 'false',
+                'entityClass' => CashTransaction::class, 'cashTransactionClass' => CashTransaction::class,
                 'from' => $from,
                 'to' => $to,
                 'minSamples' => self::MIN_SAMPLES,
@@ -229,6 +238,28 @@ final readonly class CashTransactionAutoRuleCandidateQuery
             ),
             $rows,
         );
+    }
+
+    /** @return list<CashRuleLearningOperation> */
+    public function learningHistory(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, int $limit): array
+    {
+        $rows = $this->connection->fetchAllAssociative(self::CONFIRMED.<<<'SQL'
+            SELECT id, occurred_at, cashflow_category_id, category_name, direction,
+                   CASE WHEN counterparty_is_archived = false THEN counterparty_id END AS party,
+                   counterparty_name, money_account_id, money_account_name, description, amount, currency, doc_type,
+                   CASE WHEN is_transfer = false AND (
+                       (direction = 'INFLOW' AND card_payment::jsonb ->> 'kind' = 'REFUND')
+                       OR (direction = 'OUTFLOW' AND card_payment::jsonb ->> 'kind' = 'PURCHASE')
+                   ) THEN card_payment::jsonb ->> 'merchant' END AS merchant
+            FROM confirmed_transactions
+            ORDER BY occurred_at, id
+            LIMIT :limit
+            SQL, [
+            'companyId' => $companyId, 'entityClass' => CashTransaction::class, 'cashTransactionClass' => CashTransaction::class,
+            'from' => $from, 'to' => $to, 'limit' => $limit,
+        ], ['from' => Types::DATE_IMMUTABLE, 'to' => Types::DATE_IMMUTABLE, 'limit' => Types::INTEGER]);
+
+        return array_map(static fn (array $row): CashRuleLearningOperation => new CashRuleLearningOperation($row), $rows);
     }
 
     /** @return list<CashRulePhraseTarget> */
@@ -289,7 +320,7 @@ final readonly class CashTransactionAutoRuleCandidateQuery
         $today = new \DateTimeImmutable('today');
 
         return [
-            'companyId' => $companyId, 'entityClass' => CashTransaction::class, 'includeSplitEvents' => 'true',
+            'companyId' => $companyId, 'entityClass' => CashTransaction::class, 'cashTransactionClass' => CashTransaction::class,
             'from' => $today->modify('-'.min($lookbackDays, self::PERIOD_DAYS).' days')->format('Y-m-d'), 'to' => $today->format('Y-m-d'),
         ];
     }
