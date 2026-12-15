@@ -15,6 +15,7 @@ final readonly class ApplyAutoRulesForTransaction
         public ?string $correlationId = null,
         public CashTransactionAutoRuleApplyMode $mode = CashTransactionAutoRuleApplyMode::SAFE,
         public ?string $initiatedByUserId = null,
+        public ?string $producerTransactionId = null,
     ) {
     }
 
@@ -26,5 +27,6 @@ final readonly class ApplyAutoRulesForTransaction
         $this->correlationId = $data['correlationId'] ?? null;
         $this->mode = $data['mode'] ?? CashTransactionAutoRuleApplyMode::SAFE;
         $this->initiatedByUserId = $data['initiatedByUserId'] ?? null;
+        $this->producerTransactionId = $data['producerTransactionId'] ?? null;
     }
 }

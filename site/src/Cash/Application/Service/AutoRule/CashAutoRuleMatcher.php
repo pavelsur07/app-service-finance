@@ -28,7 +28,7 @@ final readonly class CashAutoRuleMatcher
 
     /**
      * @param list<CashTransactionAutoRule> $rules
-     * @param array<string, string>|null    $merchantCandidates Candidate IDs and labels for the transaction's observed spelling
+     * @param array<string, string>|null $merchantCandidates Candidate IDs and labels for the transaction's observed spelling
      */
     public function match(CashTransaction $transaction, array $rules, ?array $merchantCandidates = null, bool $compareRanking = false): CashTransactionAutoRuleMatchResult
     {
@@ -125,7 +125,7 @@ final readonly class CashAutoRuleMatcher
 
     /**
      * @param array<string, string>|null $merchantCandidates
-     * @param array<string, string>      $texts
+     * @param array<string, string> $texts
      */
     private function ruleMatches(
         CashTransactionAutoRule $rule,
@@ -178,7 +178,7 @@ final readonly class CashAutoRuleMatcher
 
     /**
      * @param array<string, string>|null $merchantCandidates
-     * @param array<string, string>      $texts
+     * @param array<string, string> $texts
      */
     private function conditionMatches(
         CashTransactionAutoRuleCondition $condition,
@@ -249,7 +249,7 @@ final readonly class CashAutoRuleMatcher
 
     /**
      * @param array<string, string>|null $merchantCandidates
-     * @param array<string, string>      $texts
+     * @param array<string, string> $texts
      */
     private function cardConditionMatches(
         CashTransactionAutoRuleCondition $condition,

@@ -10,6 +10,7 @@ use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Message\ApplyAutoRulesForTransaction;
 use App\Cash\Message\EnqueueAutoRulesForRange;
 use Doctrine\Bundle\DoctrineBundle\Attribute\AsDoctrineListener;
+use Doctrine\DBAL\Connection;
 use Doctrine\ORM\Event\PostPersistEventArgs;
 use Doctrine\ORM\Event\PostUpdateEventArgs;
 use Doctrine\ORM\Events;
@@ -19,6 +20,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 
+#[AsDoctrineListener(event: Events::onFlush)]
 #[AsDoctrineListener(event: Events::postPersist)]
 #[AsDoctrineListener(event: Events::postUpdate)]
 final class CashTransactionAutoRulesListener
@@ -37,6 +39,8 @@ final class CashTransactionAutoRulesListener
         'isTransfer',
     ];
 
+    private ?string $producerTransactionId = null;
+
     public function __construct(
         private readonly MessageBusInterface $bus,
         private readonly DebouncedRangeEnqueuer $debouncer,
@@ -44,6 +48,11 @@ final class CashTransactionAutoRulesListener
         #[Autowire(service: 'monolog.logger.autorules')]
         private readonly ?LoggerInterface $logger = null,
     ) {
+    }
+
+    public function onFlush(): void
+    {
+        $this->producerTransactionId = null;
     }
 
     public function postUpdate(PostUpdateEventArgs $args): void
@@ -58,7 +67,7 @@ final class CashTransactionAutoRulesListener
             return;
         }
 
-        $this->enqueue($entity);
+        $this->enqueue($entity, $args->getObjectManager()->getConnection());
     }
 
     public function postPersist(PostPersistEventArgs $args): void
@@ -68,11 +77,15 @@ final class CashTransactionAutoRulesListener
             return;
         }
 
-        $this->enqueue($entity);
+        $this->enqueue($entity, $args->getObjectManager()->getConnection());
     }
 
-    private function enqueue(CashTransaction $entity): void
+    private function enqueue(CashTransaction $entity, Connection $connection): void
     {
+        // Doctrine calls postPersist and postUpdate inside the database transaction.
+        $producerTransactionId = $connection->isTransactionActive()
+            ? $this->producerTransactionId ??= (string) $connection->fetchOne('SELECT pg_current_xact_id()::text')
+            : null;
         $companyId = (string) $entity->getCompany()->getId();
         $moneyAccountId = (string) $entity->getMoneyAccount()->getId();
         $occurredAt = $entity->getOccurredAt();
@@ -83,7 +96,10 @@ final class CashTransactionAutoRulesListener
         if ($this->debouncer->shouldEnqueueCompanyDay($companyId, $dayStart, $moneyAccountId)) {
             $accountIds = [$moneyAccountId];
             $this->bus->dispatch(
-                new EnqueueAutoRulesForRange($companyId, $dayStart, $dayEnd, $accountIds, $correlationId),
+                new EnqueueAutoRulesForRange(
+                    $companyId, $dayStart, $dayEnd, $accountIds, $correlationId,
+                    producerTransactionId: $producerTransactionId,
+                ),
                 [new DelayStamp(10000)]
             );
             $this->logger?->info('[AutoRules] enqueued', [
@@ -94,7 +110,10 @@ final class CashTransactionAutoRulesListener
             ]);
         } else {
             $this->bus->dispatch(
-                new ApplyAutoRulesForTransaction((string) $entity->getId(), $companyId, new \DateTimeImmutable(), $correlationId),
+                new ApplyAutoRulesForTransaction(
+                    (string) $entity->getId(), $companyId, new \DateTimeImmutable(), $correlationId,
+                    producerTransactionId: $producerTransactionId,
+                ),
                 [new DelayStamp(10000)]
             );
             $this->logger?->debug('[AutoRules] enqueued_transaction_fallback', [

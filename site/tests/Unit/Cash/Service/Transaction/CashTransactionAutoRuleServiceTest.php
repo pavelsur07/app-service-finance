@@ -12,6 +12,7 @@ use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleService;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
+use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleApplyMode;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
@@ -322,7 +323,7 @@ final class CashTransactionAutoRuleServiceTest extends TestCase
             ->build();
         $secondRule = $this->createRule($company, $secondCategory, '22222222-2222-2222-2222-222222222222');
         $repository = $this->createMock(CashTransactionAutoRuleRepository::class);
-        $repository->method('findActiveByCompany')->with($company)->willReturn([$firstRule, $secondRule]);
+        $repository->method('findActiveForDirection')->with($company->getId(), CashDirection::OUTFLOW)->willReturn([$firstRule, $secondRule]);
 
         $result = $this->createService($repository)->match($transaction);
 
@@ -342,7 +343,7 @@ final class CashTransactionAutoRuleServiceTest extends TestCase
             '22222222-2222-2222-2222-222222222222',
         );
         $repository = $this->createMock(CashTransactionAutoRuleRepository::class);
-        $repository->method('findActiveByCompany')->with($company)->willReturn([$firstRule, $secondRule]);
+        $repository->method('findActiveForDirection')->with($company->getId(), CashDirection::OUTFLOW)->willReturn([$firstRule, $secondRule]);
 
         $result = $this->createService($repository)->match($transaction);
 
@@ -361,7 +362,7 @@ final class CashTransactionAutoRuleServiceTest extends TestCase
             ->build();
         $lowerPriorityRule = $this->createRule($company, $lowerCategory)->setPriority(100);
         $repository = $this->createMock(CashTransactionAutoRuleRepository::class);
-        $repository->method('findActiveByCompany')->with($company)->willReturn([$winner, $lowerPriorityRule]);
+        $repository->method('findActiveForDirection')->with($company->getId(), CashDirection::OUTFLOW)->willReturn([$winner, $lowerPriorityRule]);
 
         $result = $this->createService($repository)->match($transaction);
 
@@ -843,6 +844,7 @@ final class CashTransactionAutoRuleServiceTest extends TestCase
         ));
         $repository = $this->createMock(CashTransactionAutoRuleRepository::class);
         $repository->method('findActiveByCompany')->with($company)->willReturn([$rule]);
+        $repository->method('findActiveForDirection')->with($company->getId(), CashDirection::OUTFLOW)->willReturn([$rule]);
         $service = $this->createService($repository);
 
         $preview = $service->previewRule($rule, [$otherTransaction, $matchingTransaction], 10);
@@ -876,7 +878,7 @@ final class CashTransactionAutoRuleServiceTest extends TestCase
             valueTo: '101,00',
         ));
         $repository = $this->createMock(CashTransactionAutoRuleRepository::class);
-        $repository->method('findActiveByCompany')->with($company)->willReturn([$rule]);
+        $repository->method('findActiveForDirection')->with($company->getId(), CashDirection::OUTFLOW)->willReturn([$rule]);
 
         $match = $this->createService($repository)->match($transaction);
 
@@ -967,6 +969,7 @@ final class CashTransactionAutoRuleServiceTest extends TestCase
         $rule = $this->createRule($company)->setIsActive(false);
         $repository = $this->createMock(CashTransactionAutoRuleRepository::class);
         $repository->method('findActiveByCompany')->with($company)->willReturn([]);
+        $repository->method('findActiveForDirection')->with($company->getId(), CashDirection::OUTFLOW)->willReturn([]);
         $service = $this->createService($repository);
 
         $preview = $service->previewRule($rule, [$transaction], 10);
@@ -1150,6 +1153,7 @@ final class CashTransactionAutoRuleServiceTest extends TestCase
         if (null === $repository) {
             $repository = $this->createMock(CashTransactionAutoRuleRepository::class);
             $repository->method('findActiveByCompany')->willReturn($rules);
+            $repository->method('findActiveForDirection')->willReturn($rules);
         }
 
         $facade = $this->createMock(FinancialResponsibilityCenterFacade::class);

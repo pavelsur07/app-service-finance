@@ -10,6 +10,7 @@ use App\Cash\EventListener\CashTransactionAutoRulesListener;
 use App\Cash\Message\ApplyAutoRulesForTransaction;
 use App\Cash\Message\EnqueueAutoRulesForRange;
 use App\Tests\Builders\Cash\CashTransactionBuilder;
+use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\PostPersistEventArgs;
 use Doctrine\ORM\Event\PostUpdateEventArgs;
@@ -30,6 +31,10 @@ final class CashTransactionAutoRulesListenerTest extends TestCase
         $transaction = CashTransactionBuilder::aCashTransaction()->build();
         $secondTransaction = CashTransactionBuilder::aCashTransaction()->build();
         $entityManager = $this->createMock(EntityManagerInterface::class);
+        $connection = $this->createMock(Connection::class);
+        $connection->method('isTransactionActive')->willReturn(true);
+        $connection->expects(self::exactly(2))->method('fetchOne')->willReturnOnConsecutiveCalls('12345', '12346');
+        $entityManager->method('getConnection')->willReturn($connection);
 
         $lock = $this->createMock(SharedLockInterface::class);
         $lock->method('acquire')->willReturn(true);
@@ -50,7 +55,11 @@ final class CashTransactionAutoRulesListenerTest extends TestCase
         $subscriber->postPersist(new PostPersistEventArgs($transaction, $entityManager));
         $subscriber->postPersist(new PostPersistEventArgs($secondTransaction, $entityManager));
 
-        self::assertCount(2, $dispatched);
+        $subscriber->onFlush();
+        $subscriber->postPersist(new PostPersistEventArgs($secondTransaction, $entityManager));
+
+        self::assertCount(3, $dispatched);
+        self::assertSame(['12345', '12345', '12346'], array_column(array_column($dispatched, 0), 'producerTransactionId'));
         self::assertInstanceOf(EnqueueAutoRulesForRange::class, $dispatched[0][0]);
         self::assertInstanceOf(DelayStamp::class, $dispatched[0][1][0]);
         self::assertSame(10000, $dispatched[0][1][0]->getDelay());

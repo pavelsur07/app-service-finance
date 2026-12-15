@@ -24,6 +24,7 @@ use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleApplyMode;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleSkipReason;
+use App\Cash\Infrastructure\Doctrine\CashAutoRuleCommitBarrier;
 use App\Cash\Infrastructure\Query\CashAutoRuleQualityQuery;
 use App\Cash\Message\ApplyAutoRulesForTransaction;
 use App\Cash\MessageHandler\ApplyAutoRulesForTransactionHandler;
@@ -80,6 +81,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
+            new CashAutoRuleCommitBarrier(),
         );
 
         $handler(new ApplyAutoRulesForTransaction(
@@ -126,6 +128,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
+            new CashAutoRuleCommitBarrier(),
         );
 
         $handler(new ApplyAutoRulesForTransaction(
@@ -173,6 +176,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
+            new CashAutoRuleCommitBarrier(),
         );
 
         $quality = self::getContainer()->get(CashAutoRuleQualityQuery::class);
@@ -276,6 +280,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
+            new CashAutoRuleCommitBarrier(),
         );
         $correlationId = Uuid::uuid7()->toString();
 
@@ -372,6 +377,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
+            new CashAutoRuleCommitBarrier(),
         );
 
         $handler(new ApplyAutoRulesForTransaction(
@@ -436,6 +442,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
+            new CashAutoRuleCommitBarrier(),
         );
         $correlationId = Uuid::uuid7()->toString();
 
@@ -532,6 +539,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
+            new CashAutoRuleCommitBarrier(),
         );
         if ($confirmed) {
             $item = new CashCategoryReviewItem(
@@ -640,6 +648,7 @@ final class ApplyAutoRulesForTransactionHandlerTest extends IntegrationTestCase
             self::getContainer()->get(\App\Cash\Infrastructure\Query\CashAutoRuleRunStore::class),
             self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashAutoRuleRunPlanner::class),
             self::getContainer()->get(\App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository::class),
+            new CashAutoRuleCommitBarrier(),
         );
         $handler(new ApplyAutoRulesForTransaction(
             (string) $transaction->getId(),

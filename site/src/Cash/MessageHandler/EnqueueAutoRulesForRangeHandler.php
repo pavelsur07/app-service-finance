@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Cash\MessageHandler;
 
-use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transfer\CashTransfer;
+use App\Cash\Infrastructure\Doctrine\CashAutoRuleCommitBarrier;
 use App\Cash\Message\ApplyAutoRulesForTransaction;
 use App\Cash\Message\EnqueueAutoRulesForRange;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
@@ -20,24 +20,28 @@ use Symfony\Component\Messenger\MessageBusInterface;
 #[AsMessageHandler]
 final class EnqueueAutoRulesForRangeHandler
 {
-    private const BATCH_SIZE = 500;
-
     public function __construct(
         private readonly MessageBusInterface $bus,
         private readonly CashTransactionRepository $transactionRepository,
         private readonly EntityManagerInterface $entityManager,
         private readonly LoggerInterface $logger,
+        private readonly CashAutoRuleCommitBarrier $commitBarrier,
     ) {
     }
 
     public function __invoke(EnqueueAutoRulesForRange $message): void
     {
+        if (!$this->commitBarrier->canProcess($this->entityManager->getConnection(), $message->producerTransactionId)) {
+            return;
+        }
+
         $startTime = microtime(true);
         $correlationId = $message->correlationId ?? Uuid::uuid7()->toString();
 
         $company = $this->entityManager->getReference(Company::class, $message->companyId);
 
         $qb = $this->transactionRepository->createQueryBuilder('t')
+            ->select('t.id AS transactionId')
             ->where('t.company = :company')
             ->andWhere('t.deletedAt IS NULL')
             ->andWhere('NOT EXISTS (SELECT tr.id FROM '.CashTransfer::class.' tr WHERE tr.company = :company AND (tr.sourceTransaction = t OR tr.targetTransaction = t))')
@@ -69,21 +73,10 @@ final class EnqueueAutoRulesForRangeHandler
                 ->setParameter('accounts', $message->moneyAccountIds);
         }
 
-        $query = $qb->getQuery();
-        $query->setHint(Query::HINT_READ_ONLY, true);
-
-        $selected = 0;
         $enqueued = 0;
-
-        foreach ($query->toIterable() as $transaction) {
-            ++$selected;
-
-            if (!$transaction instanceof CashTransaction) {
-                continue;
-            }
-
+        foreach ($qb->getQuery()->toIterable([], Query::HYDRATE_SCALAR) as $row) {
             $this->bus->dispatch(new ApplyAutoRulesForTransaction(
-                (string) $transaction->getId(),
+                (string) $row['transactionId'],
                 $message->companyId,
                 new \DateTimeImmutable(),
                 $correlationId,
@@ -92,16 +85,12 @@ final class EnqueueAutoRulesForRangeHandler
             ));
 
             ++$enqueued;
-
-            if (0 === $selected % self::BATCH_SIZE) {
-                $this->entityManager->clear();
-            }
         }
 
         $this->logger->info('Cash auto rules enqueue completed', [
             'companyId' => $message->companyId,
             'correlationId' => $correlationId,
-            'selected' => $selected,
+            'selected' => $enqueued,
             'enqueued' => $enqueued,
             'from' => $message->from?->format(\DATE_ATOM),
             'to' => $message->to?->format(\DATE_ATOM),

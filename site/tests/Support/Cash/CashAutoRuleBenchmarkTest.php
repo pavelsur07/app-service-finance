@@ -18,6 +18,7 @@ use App\Cash\Enum\Transaction\CashTransactionAutoRuleComparisonVersion as Versio
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField as Field;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator as Operator;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType as Direction;
+use App\Cash\Infrastructure\Doctrine\CashAutoRuleCommitBarrier;
 use App\Cash\Message\ApplyAutoRulesForTransaction;
 use App\Cash\Message\EnqueueAutoRulesForRange;
 use App\Cash\MessageHandler\ApplyAutoRulesForTransactionHandler;
@@ -155,7 +156,7 @@ final class CashAutoRuleBenchmarkTest extends PostgresResetTestCase
 
             return new Envelope($message);
         });
-        $range = new EnqueueAutoRulesForRangeHandler($bus, self::getContainer()->get(CashTransactionRepository::class), $this->em, new NullLogger());
+        $range = new EnqueueAutoRulesForRangeHandler($bus, self::getContainer()->get(CashTransactionRepository::class), $this->em, new NullLogger(), new CashAutoRuleCommitBarrier());
         $enqueueStats = [];
         foreach ($companyIds as $companyId) {
             $queries->reset();
