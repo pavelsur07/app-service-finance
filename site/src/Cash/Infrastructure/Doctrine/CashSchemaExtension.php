@@ -73,6 +73,19 @@ final readonly class CashSchemaExtension implements SchemaExtension
         $observation->addColumn('started_at', Types::DATETIME_IMMUTABLE);
         $observation->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('company_id')->create());
 
+        $evaluation = $schema->createTable('cash_auto_rule_evaluation');
+        $evaluation->addColumn('company_id', Types::GUID);
+        $evaluation->addColumn('transaction_id', Types::GUID);
+        $evaluation->addColumn('observed_on', Types::DATE_IMMUTABLE);
+        $evaluation->addColumn('matched_rules', Types::JSONB);
+        $evaluation->addColumn('no_category_match', Types::BOOLEAN);
+        $evaluation->addColumn('category_conflict', Types::BOOLEAN);
+        $evaluation->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('company_id', 'transaction_id', 'observed_on')->create());
+        $evaluation->addForeignKeyConstraint('companies', ['company_id'], ['id'], ['onDelete' => 'CASCADE'], 'cash_auto_rule_evaluation_company_id_fkey');
+        $evaluation->addForeignKeyConstraint('cash_transaction', ['transaction_id'], ['id'], ['onDelete' => 'CASCADE'], 'cash_auto_rule_evaluation_transaction_id_fkey');
+        $evaluation->addIndex(['company_id', 'observed_on', 'transaction_id'], 'idx_cash_rule_evaluation_period');
+        $evaluation->addIndex(['transaction_id'], 'idx_cash_rule_evaluation_transaction');
+
         $conflicts = $schema->createTable('cash_auto_rule_category_conflict');
         $conflicts->addColumn('company_id', Types::GUID);
         $conflicts->addColumn('rule_id', Types::GUID);

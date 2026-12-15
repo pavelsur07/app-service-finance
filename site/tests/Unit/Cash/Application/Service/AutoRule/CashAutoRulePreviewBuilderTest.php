@@ -61,16 +61,23 @@ final class CashAutoRulePreviewBuilderTest extends TestCase
         $current->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::DESCRIPTION, operator: CashTransactionAutoRuleConditionOperator::CONTAINS, value: 'HOSTKEY'));
         $current->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::CURRENCY, operator: CashTransactionAutoRuleConditionOperator::EQUAL, value: 'RUB'));
         $transaction = CashTransactionBuilder::aCashTransaction()->forCompany($company)->build()->setDescription('HOSTKEY');
+        $transaction->setCashflowCategory($draft->getCashflowCategory());
         $repository = $this->createMock(CashTransactionAutoRuleRepository::class);
         $repository->method('findActiveByCompany')->willReturn([$current]);
         $facade = $this->createMock(FinancialResponsibilityCenterFacade::class);
-        $builder = new CashAutoRulePreviewBuilder($repository, $facade, new CashAutoRuleMatcher(), new CashAutoRuleApplicationPlanner($facade, new CashCategoryReviewQuery($this->createStub(Connection::class))));
+        $connection = $this->createStub(Connection::class);
+        $connection->method('fetchFirstColumn')->willReturn([(string) $transaction->getId()]);
+        $reviews = new CashCategoryReviewQuery($connection);
+        $builder = new CashAutoRulePreviewBuilder($repository, $facade, new CashAutoRuleMatcher(), new CashAutoRuleApplicationPlanner($facade, $reviews), $reviews);
 
         $preview = $builder->forRule($draft, [$transaction], 10);
         self::assertSame($current, $preview->rows[0]['match']->rule);
         self::assertSame(1, $preview->diagnostics->eligible);
         self::assertSame(1, $preview->diagnostics->overlaps[(string) $current->getId()]['count']);
         self::assertSame(1, $preview->impact->metrics['ranking_changed']['count']);
+        self::assertSame(1, $preview->impact->metrics['ranking_reviewed']['count']);
+        self::assertSame(1, $preview->impact->metrics['ranking_reviewed_candidate']['count']);
+        self::assertArrayNotHasKey('ranking_reviewed_current', $preview->impact->metrics);
 
         $equivalent = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'Эквивалент', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY);
         $equivalent->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::DESCRIPTION, operator: CashTransactionAutoRuleConditionOperator::EQUAL, value: 'hostkey'));

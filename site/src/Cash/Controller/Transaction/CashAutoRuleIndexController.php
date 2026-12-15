@@ -110,7 +110,7 @@ final class CashAutoRuleIndexController extends AbstractController
             'categoryIssues' => $categoryIssues,
             'qualityCounts' => $counts,
             'qualityPeriod' => $period,
-            'qualityMetrics' => CashAutoRuleQualityMetric::cases(),
+            'qualityMetrics' => [CashAutoRuleQualityMetric::ASSIGNED, CashAutoRuleQualityMetric::CORRECTED, CashAutoRuleQualityMetric::CONFLICTS],
             'observedSince' => $this->quality->observedSince($companyId),
             'pager' => $pager,
             'hasAnyRule' => $hasAnyRule,

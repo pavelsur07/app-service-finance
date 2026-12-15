@@ -11,7 +11,11 @@
     <div class="container-xl mt-3">
         <h2>{{ metric.label }}</h2>
         <p>Период {{ period.from|date('d.m.Y') }} — {{ period.to|date('d.m.Y') }}.
-            {% if metric.value == 'conflicts' and observedSince is null %}
+            {% if metric.value == 'matched' and observedSince is null %}
+                Учёт совпадений начнётся при первой обработке операции.
+            {% elseif metric.value == 'matched' and period.from < observedSince %}
+                Совпадения учитываются с {{ observedSince|date('d.m.Y') }}.
+            {% elseif metric.value == 'conflicts' and observedSince is null %}
                 Учёт конфликтов начнётся при первой обработке операции.
             {% elseif observedSince and period.from < observedSince %}
                 Конфликты учитываются с {{ observedSince|date('d.m.Y') }}.

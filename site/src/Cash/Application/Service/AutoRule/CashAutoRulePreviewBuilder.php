@@ -15,6 +15,7 @@ use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleSkipReason;
+use App\Cash\Infrastructure\Query\CashCategoryReviewQuery;
 use App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository;
 use App\Company\Application\DTO\FinancialResponsibilityCenterProjectDTO;
 use App\Company\Entity\Company;
@@ -27,6 +28,7 @@ final readonly class CashAutoRulePreviewBuilder
         private FinancialResponsibilityCenterFacade $responsibilityCenterFacade,
         private CashAutoRuleMatcher $matcher,
         private CashAutoRuleApplicationPlanner $planner,
+        private ?CashCategoryReviewQuery $categoryReviews = null,
     ) {
     }
 
@@ -94,6 +96,7 @@ final readonly class CashAutoRulePreviewBuilder
         }
         ksort($activeVersions);
         $impact = new CashAutoRulePreviewImpact();
+        $rankReview = [];
         $suggestionRules = $this->ruleRepo->findSuggestionsByCompany($rule->getCompany());
         $diagnostics = new CashAutoRuleDiagnostics($rule, [...$activeRules, ...$suggestionRules]);
         $hasExclusions = $rule->getConditions()->exists(
@@ -134,6 +137,23 @@ final readonly class CashAutoRulePreviewBuilder
             if (null === $skipReason && count($match->matchingRules) > 1) {
                 $ranked = $this->matcher->match($transaction, $match->matchingRules, compareRanking: true);
                 $this->recordRankingComparison($impact, $transaction, $match, $ranked);
+                $categoryId = $transaction->getCashflowCategory()?->getId();
+                if (null !== $categoryId && null !== $this->categoryReviews) {
+                    $current = $this->rankingTargetCategory($transaction, $match);
+                    $candidate = $this->rankingTargetCategory($transaction, $ranked);
+                    if ($current !== $candidate) {
+                        $rankReview[(string) $transaction->getId()] = [
+                            'transaction' => $transaction,
+                            'category' => $categoryId,
+                            'current' => $current,
+                            'candidate' => $candidate,
+                        ];
+                    }
+                    if (100 === count($rankReview)) {
+                        $this->recordReviewedRanking($impact, $companyId, $rankReview);
+                        $rankReview = [];
+                    }
+                }
             }
             $oldPlan = $this->applicationPlan($before, $transaction, $activePairs);
             $plan = $this->applicationPlan($match, $transaction, $activePairs);
@@ -223,6 +243,7 @@ final readonly class CashAutoRulePreviewBuilder
             ];
         }
 
+        $this->recordReviewedRanking($impact, $companyId, $rankReview);
         krsort($byMonth, \SORT_STRING);
         ksort($byCurrency, \SORT_STRING);
         uasort($byCategory, static fn (array $left, array $right): int => strnatcmp(mb_strtolower($left['label']), mb_strtolower($right['label'])));
@@ -252,6 +273,7 @@ final readonly class CashAutoRulePreviewBuilder
         CashTransactionAutoRuleMatchResult $candidate,
     ): void {
         $differences = [];
+        $changedConflict = false;
         foreach (CashAutoRulePreviewImpact::FIELDS as $field => $label) {
             if (($current->winners[$field] ?? null) === ($candidate->winners[$field] ?? null)
                 && ($current->conflicts[$field] ?? []) === ($candidate->conflicts[$field] ?? [])) {
@@ -260,11 +282,47 @@ final readonly class CashAutoRulePreviewBuilder
             $before = ($current->winners[$field] ?? null)?->getName() ?? 'конфликт';
             $after = ($candidate->winners[$field] ?? null)?->getName() ?? 'конфликт';
             $differences[] = $label.' — '.$before.' → '.$after;
+            $changedConflict = $changedConflict || isset($current->conflicts[$field]) || isset($candidate->conflicts[$field]);
         }
         if ([] !== $differences) {
             $impact->record('ranking_changed', $transaction, implode(', ', $differences));
-            if ($current->hasConflict() !== $candidate->hasConflict()) {
+            if ($changedConflict) {
                 $impact->record('ranking_conflict_changed', $transaction, implode(', ', $differences));
+            }
+        }
+    }
+
+    private function rankingTargetCategory(CashTransaction $transaction, CashTransactionAutoRuleMatchResult $match): ?string
+    {
+        $rule = $match->winners['cashflowCategory'] ?? null;
+
+        return null !== $rule && null === CashTransactionAutoRuleTargetValidator::categoryIssue($rule, $transaction->getDirection())
+            ? $rule->getCashflowCategory()?->getId()
+            : null;
+    }
+
+    /** @param array<string, array{transaction: CashTransaction, category: string, current: ?string, candidate: ?string}> $cases */
+    private function recordReviewedRanking(CashAutoRulePreviewImpact $impact, string $companyId, array $cases): void
+    {
+        if ([] === $cases || null === $this->categoryReviews) {
+            return;
+        }
+
+        $categories = [];
+        foreach ($cases as $id => $case) {
+            $categories[$id] = $case['category'];
+        }
+        foreach (array_keys($this->categoryReviews->currentVerdicts($companyId, $categories)) as $id) {
+            if (!isset($cases[$id])) {
+                continue;
+            }
+            $case = $cases[$id];
+            $impact->record('ranking_reviewed', $case['transaction']);
+            if ($case['current'] === $case['category']) {
+                $impact->record('ranking_reviewed_current', $case['transaction']);
+            }
+            if ($case['candidate'] === $case['category']) {
+                $impact->record('ranking_reviewed_candidate', $case['transaction']);
             }
         }
     }

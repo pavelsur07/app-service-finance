@@ -297,6 +297,16 @@ final class CashAutoRuleRunTest extends PostgresResetTestCase
         $worker->applyRunItem(new ApplyCashAutoRuleRunItem($companyId, $run, $id));
         $worker->applyRunItem(new ApplyCashAutoRuleRunItem($companyId, $run, $id));
         self::assertSame(2, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM cash_auto_rule_category_conflict WHERE company_id = ? AND transaction_id = ?', [$companyId, $id]));
+        $evaluation = $this->connection->fetchAllAssociative(
+            'SELECT matched_rules, no_category_match, category_conflict FROM cash_auto_rule_evaluation WHERE company_id = ? AND transaction_id = ?',
+            [$companyId, $id],
+        );
+        self::assertCount(1, $evaluation);
+        self::assertFalse((bool) $evaluation[0]['no_category_match']);
+        self::assertTrue((bool) $evaluation[0]['category_conflict']);
+        $matches = json_decode((string) $evaluation[0]['matched_rules'], true, flags: \JSON_THROW_ON_ERROR);
+        self::assertArrayHasKey($left->getId().':1', $matches);
+        self::assertArrayHasKey($right->getId().':1', $matches);
         $applied = $this->em->find(CashTransaction::class, $id);
         self::assertInstanceOf(CashTransaction::class, $applied);
         self::assertSame($party->getId(), $applied->getCounterparty()?->getId());
