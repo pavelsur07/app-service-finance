@@ -46,12 +46,15 @@ final class CashAutoRuleSuggestionTest extends PostgresResetTestCase
         $shown = $suggestions->forTransaction($transaction, $actorId);
         self::assertCount(1, $shown);
         self::assertSame($rule, $shown[0]->rule);
+        $acceptedCategoryId = $shown[0]->category->getId();
         self::assertNull($transaction->getCashflowCategory());
 
         foreach ([1, 2] as $attempt) {
             self::assertSame(Outcome::ACCEPTED, $decide($companyId, $transactionId, $ruleId, $rule->getRevision(), $actorId, $shown[0]->token, true)->outcome, (string) $attempt);
         }
-        self::assertSame($rule->getCashflowCategory(), $transaction->getCashflowCategory());
+        $assigned = $this->em->find(CashTransaction::class, $transactionId);
+        self::assertInstanceOf(CashTransaction::class, $assigned);
+        self::assertSame($acceptedCategoryId, $assigned->getCashflowCategory()?->getId());
         $split = $transaction->getSplits()->first();
         self::assertInstanceOf(CashTransactionSplit::class, $split);
         self::assertSame(CashTransactionSplitSource::MANUAL, $split->getSource());
@@ -61,7 +64,6 @@ final class CashAutoRuleSuggestionTest extends PostgresResetTestCase
             [$companyId, $transactionId],
         ));
 
-        $acceptedCategoryId = $rule->getCashflowCategory()?->getId();
         $worker = self::getContainer()->get(ApplyAutoRulesForTransactionHandler::class);
         $worker(new ApplyAutoRulesForTransaction(
             $transactionId, $companyId, new \DateTimeImmutable(),
