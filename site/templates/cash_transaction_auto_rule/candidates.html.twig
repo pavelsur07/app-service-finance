@@ -101,7 +101,7 @@
         {% if phraseReview %}
             <div id="phrase-review" class="card card-body">
                 <h4>Совпадения на подтверждённых платежах</h4>
-                {% for group, examples in phraseReview.examples %}
+                {% for group, examples in phraseReview.examples|filter((examples, group) => group in ['target', 'other']) %}
                     <p>{{ group == 'target' ? 'Выбрана предлагаемая статья' : 'Человек выбрал другую статью' }} — {{ group == 'target' ? phraseReview.matches : phraseReview.other }}</p>
                     {% if examples %}
                         <ul>

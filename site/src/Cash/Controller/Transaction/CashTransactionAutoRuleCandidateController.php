@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Controller\Transaction;
 
+use App\Cash\Application\DTO\CashRulePhraseWindow;
 use App\Cash\Infrastructure\Query\CashCategorizationQuery;
 use App\Cash\Infrastructure\Query\CashRulePhraseQuery;
 use App\Cash\Infrastructure\Query\CashTransactionAutoRuleCandidateQuery;
@@ -50,7 +51,7 @@ final class CashTransactionAutoRuleCandidateController extends AbstractControlle
         return $this->render('cash_transaction_auto_rule/candidates.html.twig', [
             'companyId' => $companyId,
             'phraseAvailable' => $available,
-            'phraseTargets' => $available ? $this->candidateQuery->phraseTargets($companyId, $budget->lookbackDays) : [],
+            'phraseTargets' => $available ? $this->candidateQuery->phraseTargets($companyId, CashRulePhraseWindow::forBudget($today, min($budget->lookbackDays, CashTransactionAutoRuleCandidateQuery::PERIOD_DAYS))) : [],
             'phraseSearches' => $this->phrases->searches($companyId),
             'phraseReview' => $review, 'selectedSearch' => $task,
             'candidates' => $this->candidateQuery->findForCompany($companyId, $from, $today),

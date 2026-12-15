@@ -7,6 +7,7 @@ namespace App\Cash\Infrastructure\Query;
 use App\Cash\Application\DTO\CashRuleLearningOperation;
 use App\Cash\Application\DTO\CashRulePhraseExample;
 use App\Cash\Application\DTO\CashRulePhraseTarget;
+use App\Cash\Application\DTO\CashRulePhraseWindow;
 use App\Cash\Application\DTO\CashTransactionAutoRuleCandidate;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
@@ -263,7 +264,7 @@ final readonly class CashTransactionAutoRuleCandidateQuery
     }
 
     /** @return list<CashRulePhraseTarget> */
-    public function phraseTargets(string $companyId, int $lookbackDays): array
+    public function phraseTargets(string $companyId, CashRulePhraseWindow $window): array
     {
         $rows = $this->connection->fetchAllAssociative(self::CONFIRMED.<<<'SQL'
             SELECT counterparty_id, counterparty_name, direction, cashflow_category_id AS category_id, category_name
@@ -273,7 +274,7 @@ final readonly class CashTransactionAutoRuleCandidateQuery
             HAVING count(*) >= 2
             ORDER BY count(*) DESC, counterparty_name, category_name, direction, counterparty_id, cashflow_category_id
             LIMIT 100
-            SQL, $this->periodParameters($companyId, $lookbackDays));
+            SQL, $this->periodParameters($companyId, self::PERIOD_DAYS, $window->trainingFrom, $window->trainingTo()));
 
         return array_map(CashRulePhraseTarget::fromRow(...), $rows);
     }
@@ -290,16 +291,19 @@ final readonly class CashTransactionAutoRuleCandidateQuery
         string $direction,
         int $lookbackDays = self::PERIOD_DAYS,
         ?string $sampleForCategory = null,
+        ?string $from = null,
+        ?string $to = null,
+        bool $includeBlank = false,
     ): iterable {
         $sql = self::CONFIRMED.<<<'SQL'
             , phrase_history AS NOT MATERIALIZED (
                 SELECT id, occurred_at, description, cashflow_category_id AS category_id, category_name
                 FROM confirmed_transactions
                 WHERE counterparty_id = :counterparty AND counterparty_is_archived = false
-                  AND direction = :direction AND nullif(trim(description), '') IS NOT NULL
+                  AND direction = :direction AND (CAST(:includeBlank AS boolean) OR nullif(trim(description), '') IS NOT NULL)
             )
             SQL;
-        $parameters = $this->periodParameters($companyId, $lookbackDays) + ['counterparty' => $counterpartyId, 'direction' => $direction];
+        $parameters = $this->periodParameters($companyId, $lookbackDays, $from, $to) + ['counterparty' => $counterpartyId, 'direction' => $direction, 'includeBlank' => $includeBlank ? 'true' : 'false'];
         $select = ' SELECT id, occurred_at, description, category_id, category_name FROM phrase_history';
         if (null === $sampleForCategory) {
             $sql .= $select;
@@ -315,13 +319,14 @@ final readonly class CashTransactionAutoRuleCandidateQuery
     }
 
     /** @return array<string, string> */
-    private function periodParameters(string $companyId, int $lookbackDays): array
+    private function periodParameters(string $companyId, int $lookbackDays, ?string $from, ?string $to): array
     {
         $today = new \DateTimeImmutable('today');
 
         return [
             'companyId' => $companyId, 'entityClass' => CashTransaction::class, 'cashTransactionClass' => CashTransaction::class,
-            'from' => $today->modify('-'.min($lookbackDays, self::PERIOD_DAYS).' days')->format('Y-m-d'), 'to' => $today->format('Y-m-d'),
+            'from' => $from ?? $today->modify('-'.min($lookbackDays, self::PERIOD_DAYS).' days')->format('Y-m-d'),
+            'to' => $to ?? $today->format('Y-m-d'),
         ];
     }
 }

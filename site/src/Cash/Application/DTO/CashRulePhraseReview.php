@@ -12,6 +12,10 @@ final readonly class CashRulePhraseReview
         public int $matches,
         public int $other,
         public array $examples,
+        public ?CashRuleCandidateEvidence $evidence,
+        public bool $exclusion,
+        public int $excludedTarget,
+        public int $excludedOther,
     ) {
     }
 }

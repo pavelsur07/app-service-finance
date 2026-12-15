@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Cash\Application\Service\AutoRule;
 
 use App\Cash\Application\AutoRule\RequestCashRulePhraseAction;
+use App\Cash\Application\DTO\CashRulePhraseExample;
+use App\Cash\Application\DTO\CashRulePhraseWindow;
 use App\Cash\Infrastructure\Query\CashTransactionAutoRuleCandidateQuery;
 use App\ServiceGateway\Application\DTO\AiTaskResult;
 use App\ServiceGateway\Enum\AiResultStatus;
@@ -24,7 +26,7 @@ final readonly class CashRulePhraseResultConsumer implements AiTaskResultConsume
 
     public function consume(AiTaskResult $result): void
     {
-        $search = $this->db->fetchAssociative("SELECT counterparty_id, category_id, direction FROM cash_rule_phrase_search WHERE company_id = ? AND task_id = ? AND status IN ('sending', 'pending', 'retryable')", [$result->companyId, $result->taskId]);
+        $search = $this->db->fetchAssociative("SELECT counterparty_id, category_id, direction, training_from, checking_from, checking_to, is_exclusion FROM cash_rule_phrase_search WHERE company_id = ? AND task_id = ? AND status IN ('sending', 'pending', 'retryable')", [$result->companyId, $result->taskId]);
         if (false === $search) {
             return;
         }
@@ -39,11 +41,29 @@ final readonly class CashRulePhraseResultConsumer implements AiTaskResultConsume
                 $phrase = $this->text->decode(
                     $encoded,
                     $result->companyId.'/'.$search['counterparty_id'].'/'.$search['category_id'],
-                    $this->history->phraseHistory($result->companyId, $search['counterparty_id'], $search['direction']),
+                    $this->targetExamples($result->companyId, $search),
                 );
                 $status = null === $phrase ? 'failed' : 'ready';
             }
         }
         $this->db->executeStatement("UPDATE cash_rule_phrase_search SET status = ?, phrase = ? WHERE company_id = ? AND task_id = ? AND status IN ('sending', 'pending', 'retryable')", [$status, $phrase, $result->companyId, $result->taskId]);
+    }
+
+    /** @param array<string, mixed> $search
+     * @return iterable<CashRulePhraseExample>
+     */
+    private function targetExamples(string $companyId, array $search): iterable
+    {
+        $window = CashRulePhraseWindow::fromRow($search);
+        $history = $this->history->phraseHistory(
+            $companyId, (string) $search['counterparty_id'], (string) $search['direction'],
+            sampleForCategory: null === $window ? null : (string) $search['category_id'],
+            from: $window?->trainingFrom, to: $window?->trainingTo(),
+        );
+        foreach ($history as $row) {
+            if (null === $window || ($row->categoryId === $search['category_id']) !== (bool) $search['is_exclusion']) {
+                yield $row;
+            }
+        }
     }
 }

@@ -30,7 +30,7 @@ final class CashAutoRulePhraseRequestController extends AbstractController
             throw $this->createNotFoundException();
         }
         try {
-            $status = $search((string) $company->getId(), (string) $actor->getActorUserId(), $parts[0], $parts[1], $parts[2]);
+            $status = $search((string) $company->getId(), (string) $actor->getActorUserId(), $parts[0], $parts[1], $parts[2], 'exclusion' === $request->request->getString('purpose'));
             $notice = match ($status) {
                 'ready' => 'Фраза уже найдена. Проверьте её на платежах.',
                 'insufficient' => 'По этим примерам устойчивой фразы не найдено.',

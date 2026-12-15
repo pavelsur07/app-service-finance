@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Application\AutoRule;
 
+use App\Cash\Application\DTO\CashRulePhraseWindow;
 use App\Cash\Application\Service\AutoRule\CashRulePhraseText;
 use App\Cash\Infrastructure\Query\CashTransactionAutoRuleCandidateQuery;
 use App\ServiceGateway\Facade\AiTaskFacadeInterface;
@@ -23,35 +24,38 @@ final readonly class RequestCashRulePhraseAction
     ) {
     }
 
-    public function __invoke(string $companyId, string $userId, string $counterparty, string $direction, string $category): string
+    public function __invoke(string $companyId, string $userId, string $counterparty, string $direction, string $category, bool $exclusion = false): string
     {
         $budget = $this->gateway->isEnabledForCompany($companyId) ? $this->gateway->budgetFor($companyId) : null;
         if (null === $budget || $budget->exceeded()) {
             throw new \DomainException('Поиск фраз недоступен по настройкам или бюджету компании.');
         }
         $scope = $companyId.'/'.$counterparty.'/'.$category;
+        $window = CashRulePhraseWindow::forBudget(new \DateTimeImmutable('today'), min($budget->lookbackDays, CashTransactionAutoRuleCandidateQuery::PERIOD_DAYS));
         $examples = [];
         $targetCount = 0;
-        foreach ($this->history->phraseHistory($companyId, $counterparty, $direction, $budget->lookbackDays, $category) as $row) {
+        $otherCount = 0;
+        foreach ($this->history->phraseHistory($companyId, $counterparty, $direction, sampleForCategory: $category, from: $window->trainingFrom, to: $window->trainingTo()) as $row) {
             $target = $category === $row->categoryId;
             $encoded = $this->text->encode($row->description, $scope);
             if ('' !== $encoded) {
-                $examples[] = ['text' => $encoded, 'target' => $target];
+                $examples[] = ['text' => $encoded, 'target' => $target !== $exclusion];
                 $targetCount += (int) $target;
+                $otherCount += (int) !$target;
             }
         }
-        if ($targetCount < 2) {
+        if ($targetCount < 2 || ($exclusion && $otherCount < 2)) {
             throw new \DomainException('Недостаточно подтверждённых операций с назначением.');
         }
         $payload = ['examples' => $examples];
-        $key = hash('sha256', json_encode(['v1', $scope, $direction, $payload], \JSON_THROW_ON_ERROR));
-        [$task, $attempt, $status, $claimedAt] = $this->db->transactional(function () use ($companyId, $counterparty, $direction, $category, $key): array {
+        $key = hash('sha256', json_encode(['verified-v1', $scope, $direction, $exclusion, $payload], \JSON_THROW_ON_ERROR));
+        [$task, $attempt, $status, $claimedAt] = $this->db->transactional(function () use ($companyId, $counterparty, $direction, $category, $key, $window, $exclusion): array {
             $first = $this->gateway->taskIdFor($companyId, self::TASK, $key.':1');
             $insertedAt = $this->db->fetchOne(<<<'SQL'
-                INSERT INTO cash_rule_phrase_search (task_id, company_id, counterparty_id, direction, category_id, request_key, attempt, status, requested_at)
-                VALUES (?, ?, ?, ?, ?, ?, 1, 'sending', CURRENT_TIMESTAMP)
+                INSERT INTO cash_rule_phrase_search (task_id, company_id, counterparty_id, direction, category_id, request_key, attempt, status, requested_at, training_from, checking_from, checking_to, is_exclusion)
+                VALUES (?, ?, ?, ?, ?, ?, 1, 'sending', CURRENT_TIMESTAMP, ?, ?, ?, ?)
                 ON CONFLICT (company_id, request_key) DO NOTHING RETURNING requested_at
-                SQL, [$first, $companyId, $counterparty, $direction, $category, $key]);
+                SQL, [$first, $companyId, $counterparty, $direction, $category, $key, $window->trainingFrom, $window->checkingFrom, $window->checkingTo, $exclusion ? 'true' : 'false']);
             if (false !== $insertedAt) {
                 return [$first, 1, 'sending', $insertedAt];
             }

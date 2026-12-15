@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 namespace App\Cash\Infrastructure\Query;
 
+use App\Cash\Application\DTO\CashRuleCandidateEvidence;
+use App\Cash\Application\DTO\CashRulePhraseExample;
 use App\Cash\Application\DTO\CashRulePhraseReview;
 use App\Cash\Application\DTO\CashRulePhraseTarget;
+use App\Cash\Application\DTO\CashRulePhraseWindow;
 use App\Cash\Application\DTO\CashTransactionAutoRuleCandidate;
-use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
+use App\Cash\Domain\Policy\CashAutoRuleText;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField as Field;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup as Group;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator as Operator;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Util\StringNormalizer;
 use Doctrine\DBAL\Connection;
@@ -18,10 +24,13 @@ final readonly class CashRulePhraseQuery
         SELECT search.task_id, search.counterparty_id, party.name AS counterparty_name, search.direction,
                search.category_id, category.name AS category_name,
                CASE WHEN search.status IN ('pending', 'sending') AND search.requested_at < CURRENT_TIMESTAMP - INTERVAL '1 hour'
-                    THEN 'delayed' ELSE search.status END AS status, search.phrase
+                    THEN 'delayed' ELSE search.status END AS status, search.phrase, search.training_from, search.checking_from, search.checking_to, search.is_exclusion
         FROM cash_rule_phrase_search search
         JOIN counterparty party ON party.id = search.counterparty_id AND party.company_id = search.company_id AND NOT party.is_archived
         JOIN cashflow_categories category ON category.id = search.category_id AND category.company_id = search.company_id AND category.status = 'active'
+             AND category.is_system = false AND NOT EXISTS (
+                 SELECT 1 FROM cashflow_categories child WHERE child.company_id = search.company_id AND child.parent_id = category.id
+             )
         WHERE search.company_id = :company
         SQL;
 
@@ -43,24 +52,66 @@ final readonly class CashRulePhraseQuery
         if (false === $search || 'ready' !== $search['status'] || !\is_string($search['phrase'])) {
             return null;
         }
-        $counts = ['target' => 0, 'other' => 0];
-        $examples = ['target' => [], 'other' => []];
-        foreach ($this->history->phraseHistory($companyId, $search['counterparty_id'], $search['direction']) as $operation) {
-            if (!StringNormalizer::contains($operation->description, $search['phrase'])) {
+        $window = CashRulePhraseWindow::fromRow($search);
+        $category = (string) $search['category_id'];
+        $phrase = $search['phrase'];
+        $exclusion = (bool) $search['is_exclusion'];
+        $party = (string) $search['counterparty_id'];
+        $direction = (string) $search['direction'];
+        $history = $this->history->phraseHistory($companyId, $party, $direction, from: $window?->checkingFrom, to: $window?->checkingTo, includeBlank: $exclusion);
+        $matches = $this->measure($history, $category, $phrase, $window, $exclusion);
+        $training = null === $window ? $matches : $this->measure(
+            $this->history->phraseHistory($companyId, $party, $direction, from: $window->trainingFrom, to: $window->trainingTo(), includeBlank: $exclusion),
+            $category, $phrase, $window, $exclusion,
+        );
+        $evidence = null === $window ? null : new CashRuleCandidateEvidence(
+            $exclusion ? 'Исключение по фразе из других статей' : 'Фраза из назначений целевой статьи',
+            $window->trainingFrom, $window->checkingFrom, $window->checkingTo,
+            $matches['target'] + $matches['other'], $matches['other'],
+            array_map(static fn (CashRulePhraseExample $op): array => ['id' => $op->id, 'date' => $op->occurredAt, 'category' => $op->categoryName], $matches['examples']['other']),
+        );
+        $candidate = null;
+        if ($training['target'] >= 2 && (!$exclusion || $training['excludedOther'] >= 2)) {
+            $candidate = new CashTransactionAutoRuleCandidate(
+                Field::COUNTERPARTY, $party, (string) $search['counterparty_name'],
+                CashTransactionAutoRuleOperationType::from($direction), $category, (string) $search['category_name'],
+                $training['target'], 0,
+                phrase: null === $window ? $phrase : null,
+                conditions: null === $window ? [] : [[
+                    'field' => Field::DESCRIPTION, 'operator' => Operator::ANY_PHRASE, 'value' => $phrase,
+                    'group' => $exclusion ? Group::EXCLUSION : Group::REQUIRED,
+                ]],
+                evidence: $evidence,
+            );
+        }
+
+        return new CashRulePhraseReview($candidate, $matches['target'], $matches['other'], $matches['examples'], $evidence, $exclusion, $matches['excludedTarget'], $matches['excludedOther']);
+    }
+
+    /**
+     * @param iterable<CashRulePhraseExample> $history
+     *
+     * @return array{target: int, other: int, excludedTarget: int, excludedOther: int, examples: array{target: list<CashRulePhraseExample>, other: list<CashRulePhraseExample>, excludedTarget: list<CashRulePhraseExample>, excludedOther: list<CashRulePhraseExample>}}
+     */
+    private function measure(iterable $history, string $category, string $phrase, ?CashRulePhraseWindow $window, bool $exclusion): array
+    {
+        $counts = ['target' => 0, 'other' => 0, 'excludedTarget' => 0, 'excludedOther' => 0];
+        $examples = ['target' => [], 'other' => [], 'excludedTarget' => [], 'excludedOther' => []];
+        foreach ($history as $operation) {
+            $phraseMatches = null === $window
+                ? StringNormalizer::contains($operation->description, $phrase)
+                : CashAutoRuleText::matches($operation->description, Operator::ANY_PHRASE, $phrase);
+            if (!$exclusion && !$phraseMatches) {
                 continue;
             }
-            $group = $operation->categoryId === $search['category_id'] ? 'target' : 'other';
+            $target = $operation->categoryId === $category;
+            $group = $exclusion && $phraseMatches ? ($target ? 'excludedTarget' : 'excludedOther') : ($target ? 'target' : 'other');
             ++$counts[$group];
-            if (\count($examples[$group]) < 10) {
+            if (\count($examples[$group]) < 5) {
                 $examples[$group][] = $operation;
             }
         }
-        $candidate = $counts['target'] < 2 ? null : new CashTransactionAutoRuleCandidate(
-            CashTransactionAutoRuleConditionField::COUNTERPARTY, $search['counterparty_id'], $search['counterparty_name'],
-            CashTransactionAutoRuleOperationType::from($search['direction']), $search['category_id'], $search['category_name'],
-            $counts['target'], 0, phrase: $search['phrase'],
-        );
 
-        return new CashRulePhraseReview($candidate, $counts['target'], $counts['other'], $examples);
+        return $counts + ['examples' => $examples];
     }
 }

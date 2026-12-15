@@ -381,13 +381,19 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
             $this->em()->persist($entity);
         }
         $today = new \DateTimeImmutable('today');
-        $ops = $this->transactions($company, $account, [$target, $target, $other, $other], 'bank', $today);
+        $ops = $this->transactions($company, $account, [$target, $target, $other, $other], 'bank', $today->modify('-2 days'));
         $ops[3]->setOccurredAt($today->modify('-7 days'));
         $descriptions = ['Лицензии по счёту №123 Фамилия', 'Лицензии по счёту №124', 'Лицензии и внедрение', 'Внедрение'];
         foreach ($ops as $i => $op) {
             $op->setCounterparty($party)->setDescription($descriptions[$i]);
             $this->em()->persist($op);
             $this->em()->persist($this->manualCategoryAudit($op, $user, $today));
+        }
+        $later = $this->transactions($company, $account, [$target, $target, $other, $other], 'bank', $today, sameDay: true);
+        foreach (['Лицензии аренда', 'Оплата лицензии', 'Лицензии и внедрение', 'Услуги'] as $i => $description) {
+            $later[$i]->setCounterparty($party)->setDescription($description);
+            $this->em()->persist($later[$i]);
+            $this->em()->persist($this->manualCategoryAudit($later[$i], $user, $today));
         }
         // Пять платежей за пределами окна выгрузки составляют обычный исторический кандидат.
         $old = $this->transactions($company, $account, array_fill(0, 5, $historic), 'historic-source', $today->modify('-40 days'));
@@ -429,6 +435,7 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
             self::assertStringNotContainsString('поставщик', $text);
             self::assertStringContainsString('лицензии', $text);
             self::assertStringNotContainsString('обслуживание', $text);
+            self::assertStringNotContainsString('аренда', $text);
 
             $requests->keys[] = $key;
             if (1 === $requests->sent()) {
@@ -510,6 +517,72 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('input[value="лицензии"]');
         self::assertSelectorExists('select[name$="[field]"] option[value="COUNTERPARTY"][selected]');
+    }
+
+    public function testPhraseExclusionUsesOtherTrainingArticlesAndChecksBothTypesOfError(): void
+    {
+        static::createClient();
+        $user = UserBuilder::aUser()->withIndex(1)->asCompanyOwner()->build();
+        $company = CompanyBuilder::aCompany()->withIndex(1)->withOwner($user)->build();
+        $target = CashflowCategoryBuilder::aCashflowCategory()->withIndex(1)->withCompany($company)->build();
+        $other = CashflowCategoryBuilder::aCashflowCategory()->withIndex(2)->withCompany($company)->build();
+        $account = $this->account($company, 1, 'Основной');
+        $party = CounterpartyBuilder::aCounterparty()->withCompany($company)->build();
+        foreach ([$user, $company, $target, $other, $account, $party] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $today = new \DateTimeImmutable('today');
+        $categories = [$target, $target, $other, $other];
+        $training = $this->transactions($company, $account, $categories, 'bank', $today->modify('-12 days'));
+        $checking = $this->transactions($company, $account, $categories, 'bank', $today, sameDay: true);
+        foreach (['Аренда сервера', 'Оплата аренды', 'Доставка товара', 'Доставка по договору', 'Аренда', 'Аренда и доставка', '', 'Доставка'] as $i => $description) {
+            $operation = [...$training, ...$checking][$i];
+            $operation->setCounterparty($party)->setDescription($description);
+            $this->em()->persist($operation);
+            $this->em()->persist($this->manualCategoryAudit($operation, $user, $today));
+        }
+        $this->em()->flush();
+
+        $companyId = (string) $company->getId();
+        $tasks = [Uuid::uuid7()->toString(), Uuid::uuid7()->toString()];
+        $gateway = $this->createMock(AiTaskFacadeInterface::class);
+        $gateway->method('isEnabledForCompany')->willReturn(true);
+        $gateway->method('budgetFor')->willReturn(new AiCompanyBudget(100, 0, 1000, 10, 30));
+        $gateway->method('taskIdFor')->willReturnCallback(static fn ($companyId, $type, $key) => $tasks[str_ends_with($key, ':2') ? 1 : 0]);
+        $gateway->expects(self::exactly(2))->method('requestTask')->willReturnCallback(static function ($companyId, $type, $payload, $key) use ($tasks): string {
+            self::assertCount(4, $payload['examples']);
+            foreach ($payload['examples'] as $example) {
+                self::assertSame(str_contains($example['text'], 'доставка'), $example['target']);
+            }
+
+            return $tasks[str_ends_with($key, ':2') ? 1 : 0];
+        });
+        static::getContainer()->set(AiTaskFacadeInterface::class, $gateway);
+        $search = static::getContainer()->get(RequestCashRulePhraseAction::class);
+        $params = [$companyId, (string) $user->getId(), (string) $party->getId(), $training[0]->getDirection()->value, (string) $target->getId(), true];
+        self::assertSame('pending', $search(...$params));
+        $consumer = static::getContainer()->get(CashRulePhraseResultConsumer::class);
+        $result = static fn (string $task, string $company, string $phrase): AiTaskResult => new AiTaskResult(
+            $task, 'cash_rule_phrase', $company, AiResultStatus::NEEDS_REVIEW, ['phrase' => $phrase], [], null, $task, [], 'cash_rule_phrase/v1', 0, 0, null, $today,
+        );
+        $db = $this->em()->getConnection();
+        $consumer->consume($result($tasks[0], Uuid::uuid7()->toString(), 'доставка'));
+        self::assertSame('pending', $db->fetchOne('SELECT status FROM cash_rule_phrase_search WHERE company_id = ?', [$companyId]));
+        $consumer->consume($result($tasks[0], $companyId, 'аренда'));
+        self::assertSame('failed', $db->fetchOne('SELECT status FROM cash_rule_phrase_search WHERE company_id = ?', [$companyId]));
+        self::assertSame('pending', $search(...$params));
+        $consumer->consume($result($tasks[1], $companyId, 'доставка'));
+
+        $review = static::getContainer()->get(\App\Cash\Infrastructure\Query\CashRulePhraseQuery::class)->review($companyId, $tasks[1]);
+        self::assertNotNull($review);
+        self::assertTrue($review->exclusion);
+        self::assertSame(1, $review->excludedTarget);
+        self::assertSame(1, $review->excludedOther);
+        self::assertSame(1, $review->matches);
+        self::assertSame(1, $review->other);
+        self::assertSame($checking[2]->getId(), $review->examples['other'][0]->id);
+        self::assertNotNull($review->candidate);
+        self::assertSame(\App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup::EXCLUSION, $review->candidate->conditions[0]['group'] ?? null);
     }
 
     public function testExportHistoryLimitsBothGroupsAndKeepsFullLocalHistory(): void
