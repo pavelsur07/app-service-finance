@@ -31,19 +31,22 @@ use Doctrine\Common\EventManager;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\Events;
+use PHPUnit\Framework\Attributes\TestWith;
 use Psr\Log\NullLogger;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
-use Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 
 final class CashAutoRuleDeliveryTest extends PostgresResetTestCase
 {
-    public function testRangeAndFallbackSeeLateCommitsAndIgnoreRollback(): void
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testRangeAndFallbackSeeLateCommitsAndIgnoreRollback(bool $rollbackSavepoint): void
     {
         $owner = UserBuilder::aUser()->withIndex(1)->build();
         $company = CompanyBuilder::aCompany()->withIndex(1)->withOwner($owner)->build();
@@ -78,7 +81,15 @@ final class CashAutoRuleDeliveryTest extends PostgresResetTestCase
             new CashTransactionAutoRulesListener($noticesBus, new DebouncedRangeEnqueuer(new LockFactory(new InMemoryStore())), new AutoRuleDispatchGuard()),
         );
         $writer = new EntityManager($producer, $this->em->getConfiguration(), $events);
-        $range = new EnqueueAutoRulesForRangeHandler($childrenBus, self::getContainer()->get(CashTransactionRepository::class), $this->em, new NullLogger(), new CashAutoRuleCommitBarrier());
+        $range = new EnqueueAutoRulesForRangeHandler(
+            $childrenBus,
+            self::getContainer()->get(CashTransactionRepository::class),
+            $this->em,
+            new NullLogger(),
+            self::getContainer()->get(CashAutoRuleCommitBarrier::class),
+        );
+        $deferred = self::getContainer()->get('messenger.transport.async_pipeline');
+        self::assertInstanceOf(InMemoryTransport::class, $deferred);
         $apply = self::getContainer()->get(ApplyAutoRulesForTransactionHandler::class);
         $writerCompany = $writer->getReference(Company::class, $company->getId());
         $writerAccount = $writer->getReference(MoneyAccount::class, $account->getId());
@@ -98,7 +109,8 @@ final class CashAutoRuleDeliveryTest extends PostgresResetTestCase
             self::assertCount(1, $messages);
             $rangeNotice = $messages[0];
             self::assertInstanceOf(EnqueueAutoRulesForRange::class, $rangeNotice);
-            $this->assertDelayed(fn () => $range($rangeNotice));
+            $range($rangeNotice);
+            self::assertDeferred($deferred, $rangeNotice);
             self::assertSame([], self::messages($children));
 
             $producer->commit();
@@ -116,7 +128,8 @@ final class CashAutoRuleDeliveryTest extends PostgresResetTestCase
             self::assertSame([$first->getId()], array_column($firstBatch, 'transactionId'));
             self::assertInstanceOf(ApplyAutoRulesForTransaction::class, $firstBatch[0]);
             $apply($firstBatch[0]);
-            $this->assertDelayed(fn () => $apply($fallbackNotice));
+            $apply($fallbackNotice);
+            self::assertDeferred($deferred, $fallbackNotice);
             $late->setDescription('Оплата HOSTKEY');
             $writer->flush();
             $producer->commit();
@@ -139,6 +152,9 @@ final class CashAutoRuleDeliveryTest extends PostgresResetTestCase
             ));
 
             $producer->beginTransaction();
+            if ($rollbackSavepoint) {
+                $producer->beginTransaction();
+            }
             $aborted = $builder->withId(Uuid::uuid7()->toString())->build()->setDescription('HOSTKEY')->setOccurredAt($late->getOccurredAt()->modify('+1 day'));
             $writer->persist($aborted);
             $writer->flush();
@@ -147,8 +163,24 @@ final class CashAutoRuleDeliveryTest extends PostgresResetTestCase
             $abortedNotice = $messages[3];
             self::assertInstanceOf(EnqueueAutoRulesForRange::class, $abortedNotice);
             $producer->rollBack();
+            if ($rollbackSavepoint) {
+                $producer->commit();
+            }
             $range($abortedNotice);
             self::assertCount(3, self::messages($children));
+
+            $retry = $builder->withId(Uuid::uuid7()->toString())->build()
+                ->setDescription('HOSTKEY')->setOccurredAt($aborted->getOccurredAt());
+            $writer->persist($retry);
+            $writer->flush();
+            $messages = self::messages($notices);
+            self::assertCount(5, $messages);
+            self::assertInstanceOf(ApplyAutoRulesForTransaction::class, $messages[4]);
+            $apply($messages[4]);
+            self::assertSame([$category->getId(), null], [
+                $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$retry->getId()]),
+                $this->connection->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$existing->getId()]),
+            ]);
         } finally {
             $producer->close();
         }
@@ -174,13 +206,12 @@ final class CashAutoRuleDeliveryTest extends PostgresResetTestCase
         return array_values(array_map(static fn (Envelope $envelope): object => $envelope->getMessage(), $transport->getSent()));
     }
 
-    private function assertDelayed(callable $deliver): void
+    private static function assertDeferred(InMemoryTransport $transport, object $message): void
     {
-        try {
-            $deliver();
-            self::fail('Delivery must retry while the producer transaction is open.');
-        } catch (RecoverableMessageHandlingException $exception) {
-            self::assertGreaterThan(0, $exception->getRetryDelay());
-        }
+        $sent = $transport->getSent();
+        $last = end($sent);
+        self::assertInstanceOf(Envelope::class, $last);
+        self::assertEquals($message, $last->getMessage());
+        self::assertSame(10000, $last->last(DelayStamp::class)?->getDelay());
     }
 }

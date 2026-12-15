@@ -4,25 +4,50 @@ declare(strict_types=1);
 
 namespace App\Cash\Infrastructure\Doctrine;
 
+use App\Cash\Message\ApplyAutoRulesForTransaction;
+use App\Cash\Message\EnqueueAutoRulesForRange;
 use Doctrine\DBAL\Connection;
-use Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
 
 final readonly class CashAutoRuleCommitBarrier
 {
     private const RETRY_DELAY_MS = 10000;
 
-    public function canProcess(Connection $connection, ?string $producerTransactionId): bool
+    public function __construct(private MessageBusInterface $bus)
     {
-        if (null === $producerTransactionId) {
+    }
+
+    public function canProcess(Connection $connection, ApplyAutoRulesForTransaction|EnqueueAutoRulesForRange $message): bool
+    {
+        if (null === $message->producerTransactionId) {
             return true;
         }
 
-        $status = $connection->fetchOne('SELECT pg_xact_status(CAST(? AS xid8))', [$producerTransactionId]);
+        $status = $connection->fetchOne('SELECT pg_xact_status(CAST(? AS xid8))', [$message->producerTransactionId]);
         if ('in progress' === $status) {
-            throw new RecoverableMessageHandlingException('Waiting for the Cash auto rule producer transaction to commit.', retryDelay: self::RETRY_DELAY_MS);
+            // Waiting for the source commit consumes no processing retries.
+            $this->bus->dispatch($message, [new DelayStamp(self::RETRY_DELAY_MS)]);
+
+            return false;
         }
 
-        // PostgreSQL may discard the status of an old, finished transaction.
+        if (null === $status && $message instanceof EnqueueAutoRulesForRange) {
+            // An expired XID cannot authorize a range. Preserve the originating operation's delivery.
+            if (null !== $message->producerCashTransactionId) {
+                $this->bus->dispatch(new ApplyAutoRulesForTransaction(
+                    $message->producerCashTransactionId,
+                    $message->companyId,
+                    new \DateTimeImmutable(),
+                    $message->correlationId,
+                    $message->mode,
+                    $message->initiatedByUserId,
+                ));
+            }
+
+            return false;
+        }
+
         return 'aborted' !== $status;
     }
 }

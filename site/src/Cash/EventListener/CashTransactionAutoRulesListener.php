@@ -82,11 +82,11 @@ final class CashTransactionAutoRulesListener
 
     private function enqueue(CashTransaction $entity, Connection $connection): void
     {
-        // Doctrine calls postPersist and postUpdate inside the database transaction.
-        $producerTransactionId = $connection->isTransactionActive()
-            ? $this->producerTransactionId ??= (string) $connection->fetchOne('SELECT pg_current_xact_id()::text')
-            : null;
         $companyId = (string) $entity->getCompany()->getId();
+        $transactionId = (string) $entity->getId();
+        $producerTransactionId = $connection->isTransactionActive()
+            ? $this->producerTransactionId ??= $this->findWritingTransaction($connection, $companyId, $transactionId)
+            : null;
         $moneyAccountId = (string) $entity->getMoneyAccount()->getId();
         $occurredAt = $entity->getOccurredAt();
         $dayStart = $occurredAt->setTime(0, 0, 0);
@@ -99,6 +99,7 @@ final class CashTransactionAutoRulesListener
                 new EnqueueAutoRulesForRange(
                     $companyId, $dayStart, $dayEnd, $accountIds, $correlationId,
                     producerTransactionId: $producerTransactionId,
+                    producerCashTransactionId: $transactionId,
                 ),
                 [new DelayStamp(10000)]
             );
@@ -111,7 +112,7 @@ final class CashTransactionAutoRulesListener
         } else {
             $this->bus->dispatch(
                 new ApplyAutoRulesForTransaction(
-                    (string) $entity->getId(), $companyId, new \DateTimeImmutable(), $correlationId,
+                    $transactionId, $companyId, new \DateTimeImmutable(), $correlationId,
                     producerTransactionId: $producerTransactionId,
                 ),
                 [new DelayStamp(10000)]
@@ -121,8 +122,29 @@ final class CashTransactionAutoRulesListener
                 'correlationId' => $correlationId,
                 'day' => $dayStart->format('Y-m-d'),
                 'moneyAccountId' => $moneyAccountId,
-                'transactionId' => $entity->getId(),
+                'transactionId' => $transactionId,
             ]);
         }
+    }
+
+    private function findWritingTransaction(Connection $connection, string $companyId, string $transactionId): string
+    {
+        // xmin identifies the writing savepoint. Reconstruct the full XID from the top-level XID's epoch.
+        $xid = $connection->fetchOne(
+            <<<'SQL'
+                SELECT (top_xid + mod(row_xid + 4294967296 - mod(top_xid, 4294967296), 4294967296))::text
+                FROM (
+                    SELECT pg_current_xact_id()::text::numeric AS top_xid, xmin::text::numeric AS row_xid
+                    FROM cash_transaction
+                    WHERE id = :id AND company_id = :company
+                ) AS writing_transaction
+                SQL,
+            ['id' => $transactionId, 'company' => $companyId],
+        );
+        if (!is_string($xid)) {
+            throw new \LogicException('The writing transaction for the Cash auto rule event was not found.');
+        }
+
+        return $xid;
     }
 }

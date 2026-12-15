@@ -19,10 +19,17 @@ use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
+use Doctrine\DBAL\DriverManager;
 use Psr\Log\NullLogger;
 use Ramsey\Uuid\Uuid;
+use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
+use Symfony\Component\Messenger\EventListener\SendFailedMessageForRetryListener;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Retry\MultiplierRetryStrategy;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
 final class EnqueueAutoRulesForRangeHandlerTest extends IntegrationTestCase
@@ -102,7 +109,7 @@ final class EnqueueAutoRulesForRangeHandlerTest extends IntegrationTestCase
             self::getContainer()->get(CashTransactionRepository::class),
             $this->em,
             new NullLogger(),
-            new CashAutoRuleCommitBarrier(),
+            self::getContainer()->get(CashAutoRuleCommitBarrier::class),
         );
 
         $handler(new EnqueueAutoRulesForRange(
@@ -140,9 +147,11 @@ final class EnqueueAutoRulesForRangeHandlerTest extends IntegrationTestCase
         $first->setOccurredAt(new \DateTimeImmutable('2024-01-15'));
         $second = CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($account)->build();
         $second->setOccurredAt(new \DateTimeImmutable('2024-01-16'));
+        $outside = CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($account)->build();
+        $outside->setOccurredAt(new \DateTimeImmutable('2024-01-17'));
         $other = CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($otherAccount)->build();
         $foreign = CashTransactionBuilder::aCashTransaction()->forCompany($otherCompany)->withMoneyAccount($foreignAccount)->build();
-        foreach ([$owner, $company, $otherCompany, $account, $otherAccount, $foreignAccount, $first, $second, $other, $foreign] as $entity) {
+        foreach ([$owner, $company, $otherCompany, $account, $otherAccount, $foreignAccount, $first, $second, $outside, $other, $foreign] as $entity) {
             $this->em->persist($entity);
         }
         $this->em->flush();
@@ -158,23 +167,66 @@ final class EnqueueAutoRulesForRangeHandlerTest extends IntegrationTestCase
 
             return $transport->send(new Envelope($message));
         });
-        $handler = new EnqueueAutoRulesForRangeHandler($bus, self::getContainer()->get(CashTransactionRepository::class), $this->em, new NullLogger(), new CashAutoRuleCommitBarrier());
+        $deferred = new InMemoryTransport();
+        $deferredBus = $this->createStub(MessageBusInterface::class);
+        $deferredBus->method('dispatch')->willReturnCallback(
+            static fn (object $message, array $stamps): Envelope => $deferred->send(Envelope::wrap($message, $stamps)),
+        );
+        $handler = new EnqueueAutoRulesForRangeHandler(
+            $bus,
+            self::getContainer()->get(CashTransactionRepository::class),
+            $this->em,
+            new NullLogger(),
+            new CashAutoRuleCommitBarrier($deferredBus),
+        );
+        $producer = DriverManager::getConnection($this->connection->getParams());
+        $producer->beginTransaction();
         $correlationId = Uuid::uuid7()->toString();
         $message = new EnqueueAutoRulesForRange(
             (string) $company->getId(),
-            moneyAccountIds: [(string) $account->getId()],
+            from: new \DateTimeImmutable('2024-01-15'),
+            to: new \DateTimeImmutable('2024-01-16'),
+            moneyAccountIds: [(string) $account->getId(), (string) $foreignAccount->getId()],
             correlationId: $correlationId,
             mode: CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED,
             initiatedByUserId: (string) $owner->getId(),
+            producerTransactionId: (string) $producer->fetchOne('SELECT pg_current_xact_id()::text'),
         );
+
+        $last = new Envelope($message);
+        try {
+            for ($i = 0; $i < 4; ++$i) {
+                $handler($message);
+                $last = array_slice($deferred->getSent(), -1)[0];
+                self::assertSame(10000, $last->last(DelayStamp::class)?->getDelay());
+                self::assertNull($last->last(RedeliveryStamp::class));
+                $message = $last->getMessage();
+                self::assertInstanceOf(EnqueueAutoRulesForRange::class, $message);
+            }
+            self::assertSame([], $transport->get());
+            $producer->commit();
+        } finally {
+            $producer->close();
+        }
 
         try {
             $handler($message);
             self::fail('A failed child dispatch must fail the range delivery.');
         } catch (\RuntimeException $exception) {
             self::assertSame('Transport unavailable', $exception->getMessage());
+            $failed = new WorkerMessageFailedEvent($last, 'async_pipeline', $exception);
+            $retry = new SendFailedMessageForRetryListener(
+                new ServiceLocator(['async_pipeline' => static fn (): InMemoryTransport => $deferred]),
+                new ServiceLocator(['async_pipeline' => static fn (): MultiplierRetryStrategy => new MultiplierRetryStrategy(maxRetries: 3)]),
+            );
+            $retry->onMessageFailed($failed);
+            self::assertTrue($failed->willRetry());
         }
 
+        $retried = array_slice($deferred->getSent(), -1)[0];
+        self::assertSame(1, RedeliveryStamp::getRetryCountFromEnvelope($retried));
+        $message = $retried->getMessage();
+        self::assertInstanceOf(EnqueueAutoRulesForRange::class, $message);
         $handler($message);
         $dispatched = array_map(static fn (Envelope $envelope): object => $envelope->getMessage(), $transport->getSent());
         self::assertSame([$first->getId(), $first->getId(), $second->getId()], array_column($dispatched, 'transactionId'));
@@ -182,5 +234,40 @@ final class EnqueueAutoRulesForRangeHandlerTest extends IntegrationTestCase
         self::assertSame(array_fill(0, 3, $correlationId), array_column($dispatched, 'correlationId'));
         self::assertSame(array_fill(0, 3, CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED), array_column($dispatched, 'mode'));
         self::assertSame(array_fill(0, 3, $owner->getId()), array_column($dispatched, 'initiatedByUserId'));
+    }
+
+    public function testExpiredProducerStatusDispatchesOnlyTheOriginatingOperation(): void
+    {
+        $transport = new InMemoryTransport();
+        $bus = $this->createStub(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback(static fn (object $message): Envelope => $transport->send(Envelope::wrap($message)));
+        $handler = new EnqueueAutoRulesForRangeHandler(
+            $bus,
+            self::getContainer()->get(CashTransactionRepository::class),
+            $this->em,
+            new NullLogger(),
+            new CashAutoRuleCommitBarrier($bus),
+        );
+        $companyId = Uuid::uuid7()->toString();
+        $actorId = Uuid::uuid7()->toString();
+        $operationId = Uuid::uuid7()->toString();
+        $correlationId = Uuid::uuid7()->toString();
+        $handler(new EnqueueAutoRulesForRange(
+            $companyId,
+            correlationId: $correlationId,
+            mode: CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED,
+            initiatedByUserId: $actorId,
+            producerTransactionId: '3',
+            producerCashTransactionId: $operationId,
+        ));
+        $sent = $transport->getSent();
+        self::assertCount(1, $sent);
+        $child = $sent[0]->getMessage();
+        self::assertInstanceOf(ApplyAutoRulesForTransaction::class, $child);
+        self::assertSame($operationId, $child->transactionId);
+        self::assertSame($companyId, $child->companyId);
+        self::assertSame($correlationId, $child->correlationId);
+        self::assertSame(CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED, $child->mode);
+        self::assertSame($actorId, $child->initiatedByUserId);
     }
 }

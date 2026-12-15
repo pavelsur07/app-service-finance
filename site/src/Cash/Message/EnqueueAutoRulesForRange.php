@@ -20,6 +20,7 @@ final readonly class EnqueueAutoRulesForRange
         public CashTransactionAutoRuleApplyMode $mode = CashTransactionAutoRuleApplyMode::SAFE,
         public ?string $initiatedByUserId = null,
         public ?string $producerTransactionId = null,
+        public ?string $producerCashTransactionId = null,
     ) {
     }
 
@@ -33,5 +34,6 @@ final readonly class EnqueueAutoRulesForRange
         $this->mode = $data['mode'] ?? CashTransactionAutoRuleApplyMode::SAFE;
         $this->initiatedByUserId = $data['initiatedByUserId'] ?? null;
         $this->producerTransactionId = $data['producerTransactionId'] ?? null;
+        $this->producerCashTransactionId = $data['producerCashTransactionId'] ?? null;
     }
 }

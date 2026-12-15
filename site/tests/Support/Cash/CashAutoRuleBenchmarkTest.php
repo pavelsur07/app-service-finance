@@ -58,12 +58,12 @@ final class CashAutoRuleBenchmarkTest extends PostgresResetTestCase
     {
         $matcher = self::getContainer()->get(CashAutoRuleMatcher::class);
         $planner = self::getContainer()->get(CashAutoRuleApplicationPlanner::class);
-        $companyIds = [];
+        $actors = [];
         $micro = [];
         foreach ([Version::LEGACY, Version::NORMALIZED] as $variant => $version) {
             $owner = UserBuilder::aUser()->withIndex($variant + 500)->build();
             $company = CompanyBuilder::aCompany()->withIndex($variant + 500)->withOwner($owner)->build();
-            $companyIds[] = (string) $company->getId();
+            $actors[(string) $company->getId()] = (string) $owner->getId();
             $categories = [];
             $accounts = [];
             $rules = [];
@@ -156,14 +156,19 @@ final class CashAutoRuleBenchmarkTest extends PostgresResetTestCase
 
             return new Envelope($message);
         });
-        $range = new EnqueueAutoRulesForRangeHandler($bus, self::getContainer()->get(CashTransactionRepository::class), $this->em, new NullLogger(), new CashAutoRuleCommitBarrier());
+        $arguments = [$bus, self::getContainer()->get(CashTransactionRepository::class), $this->em, new NullLogger()];
+        // The same benchmark also runs in the baseline checkout.
+        if (class_exists(CashAutoRuleCommitBarrier::class)) {
+            $arguments[] = new CashAutoRuleCommitBarrier($bus);
+        }
+        $range = (new \ReflectionClass(EnqueueAutoRulesForRangeHandler::class))->newInstanceArgs($arguments);
         $enqueueStats = [];
-        foreach ($companyIds as $companyId) {
+        foreach ($actors as $companyId => $actorId) {
             $queries->reset();
             memory_reset_peak_usage();
             $memory = memory_get_usage();
             $start = hrtime(true);
-            $range(new EnqueueAutoRulesForRange($companyId, correlationId: self::identifier('range/'.$companyId)));
+            $range(new EnqueueAutoRulesForRange($companyId, correlationId: self::identifier('range/'.$companyId), initiatedByUserId: $actorId));
             $enqueueStats[] = [
                 'ms' => round((hrtime(true) - $start) / 1e6, 2),
                 'peak_extra_bytes' => memory_get_peak_usage() - $memory,
@@ -263,15 +268,26 @@ final class CashAutoRuleBenchmarkTest extends PostgresResetTestCase
         $data = $this->connection->fetchAllAssociative(<<<'SQL'
             SELECT tx.id, tx.amount, tx.currency, tx.direction, tx.cashflow_category_id, tx.project_direction_id,
                    tx.responsibility_center_id, tx.counterparty_id, ev.matched_rules, ev.category_conflict,
-                   ev.no_category_match, audit.assignments, splits.items
+                   ev.no_category_match, audit.assignments, conflicts.rules, splits.items
             FROM cash_transaction tx
-            LEFT JOIN cash_auto_rule_evaluation ev ON ev.transaction_id = tx.id AND ev.company_id = tx.company_id
             LEFT JOIN (
-                SELECT a.company_id, a.entity_id, jsonb_agg(jsonb_build_array(a.diff::jsonb -> 'autoRules', a.diff::jsonb -> 'changes') ORDER BY a.created_at) AS assignments
+                SELECT DISTINCT ON (company_id, transaction_id) company_id, transaction_id, matched_rules, category_conflict, no_category_match
+                FROM cash_auto_rule_evaluation
+                ORDER BY company_id, transaction_id, observed_on DESC
+            ) ev ON ev.transaction_id = tx.id AND ev.company_id = tx.company_id
+            LEFT JOIN (
+                SELECT a.company_id, a.entity_id,
+                       jsonb_agg(jsonb_build_array(a.actor_user_id, a.diff::jsonb -> 'correlationId', a.diff::jsonb -> 'mode',
+                                                   a.diff::jsonb -> 'autoRules', a.diff::jsonb -> 'changes') ORDER BY a.created_at) AS assignments
                 FROM audit_log a
                 WHERE a.diff::jsonb -> 'autoRules' IS NOT NULL
                 GROUP BY a.company_id, a.entity_id
             ) audit ON audit.company_id = tx.company_id AND audit.entity_id = tx.id::text
+            LEFT JOIN (
+                SELECT company_id, transaction_id, jsonb_agg(jsonb_build_array(rule_id, revision) ORDER BY rule_id, revision) AS rules
+                FROM cash_auto_rule_category_conflict
+                GROUP BY company_id, transaction_id
+            ) conflicts ON conflicts.company_id = tx.company_id AND conflicts.transaction_id = tx.id
             LEFT JOIN (
                 SELECT cash_transaction_id, jsonb_agg(jsonb_build_array(cashflow_category_id, amount, source) ORDER BY cashflow_category_id) AS items
                 FROM cash_transaction_split

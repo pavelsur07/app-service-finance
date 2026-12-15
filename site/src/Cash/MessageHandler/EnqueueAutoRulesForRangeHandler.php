@@ -31,7 +31,7 @@ final class EnqueueAutoRulesForRangeHandler
 
     public function __invoke(EnqueueAutoRulesForRange $message): void
     {
-        if (!$this->commitBarrier->canProcess($this->entityManager->getConnection(), $message->producerTransactionId)) {
+        if (!$this->commitBarrier->canProcess($this->entityManager->getConnection(), $message)) {
             return;
         }
 
