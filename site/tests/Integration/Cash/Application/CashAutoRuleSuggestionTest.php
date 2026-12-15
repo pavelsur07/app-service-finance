@@ -14,11 +14,14 @@ use App\Cash\Entity\Transaction\CashTransactionSplit;
 use App\Cash\Enum\Transaction\CashCategorySuggestionDecisionOutcome as Outcome;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleApplyMode;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleMode;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
+use App\Cash\Message\ApplyAutoRulesForTransaction;
+use App\Cash\MessageHandler\ApplyAutoRulesForTransactionHandler;
 use App\Tests\Builders\Cash\CashflowCategoryBuilder;
 use App\Tests\Builders\Cash\CashTransactionBuilder;
 use App\Tests\Builders\Cash\MoneyAccountBuilder;
@@ -46,7 +49,7 @@ final class CashAutoRuleSuggestionTest extends PostgresResetTestCase
         self::assertNull($transaction->getCashflowCategory());
 
         foreach ([1, 2] as $attempt) {
-            self::assertSame(Outcome::ACCEPTED, $decide($companyId, $transactionId, $ruleId, $rule->getRevision(), $actorId, $shown[0]->token, true), (string) $attempt);
+            self::assertSame(Outcome::ACCEPTED, $decide($companyId, $transactionId, $ruleId, $rule->getRevision(), $actorId, $shown[0]->token, true)->outcome, (string) $attempt);
         }
         self::assertSame($rule->getCashflowCategory(), $transaction->getCashflowCategory());
         $split = $transaction->getSplits()->first();
@@ -57,6 +60,14 @@ final class CashAutoRuleSuggestionTest extends PostgresResetTestCase
             'SELECT count(*) FROM cash_auto_rule_suggestion_decision WHERE company_id = ? AND transaction_id = ?',
             [$companyId, $transactionId],
         ));
+
+        $acceptedCategoryId = $rule->getCashflowCategory()?->getId();
+        $worker = self::getContainer()->get(ApplyAutoRulesForTransactionHandler::class);
+        $worker(new ApplyAutoRulesForTransaction(
+            $transactionId, $companyId, new \DateTimeImmutable(),
+            mode: CashTransactionAutoRuleApplyMode::REPLACE_AUTO_ASSIGNED, initiatedByUserId: $actorId,
+        ));
+        self::assertSame($acceptedCategoryId, $this->em->find(CashTransaction::class, $transactionId)?->getCashflowCategory()?->getId());
     }
 
     public function testChangedOperationInvalidatesDecisionAndDismissalIsScopedToRevision(): void
@@ -71,9 +82,11 @@ final class CashAutoRuleSuggestionTest extends PostgresResetTestCase
         $transaction->setAmount('2000.00');
         $this->em->flush();
 
-        self::assertSame(Outcome::STALE, $decide($companyId, $transactionId, $ruleId, $rule->getRevision(), $actorId, $shown[0]->token, true));
+        $stale = $decide($companyId, $transactionId, $ruleId, $rule->getRevision(), $actorId, $shown[0]->token, true);
+        self::assertSame(Outcome::STALE, $stale->outcome);
+        self::assertStringContainsString('Данные операции', (string) $stale->message);
         $fresh = $suggestions->forTransaction($transaction, $actorId);
-        self::assertSame(Outcome::DISMISSED, $decide($companyId, $transactionId, $ruleId, $rule->getRevision(), $actorId, $fresh[0]->token, false));
+        self::assertSame(Outcome::DISMISSED, $decide($companyId, $transactionId, $ruleId, $rule->getRevision(), $actorId, $fresh[0]->token, false)->outcome);
         self::assertSame([], $suggestions->forTransaction($transaction, $actorId));
         self::assertNull($transaction->getCashflowCategory());
 
@@ -92,11 +105,11 @@ final class CashAutoRuleSuggestionTest extends PostgresResetTestCase
         $suggestions = self::getContainer()->get(CashAutoRuleSuggestions::class);
         $decide = self::getContainer()->get(DecideCashAutoRuleSuggestionAction::class);
         $shown = $suggestions->forTransaction($transaction, $actorId);
-        self::assertSame(Outcome::STALE, $decide(Uuid::uuid7()->toString(), $transactionId, $ruleId, $rule->getRevision(), $actorId, $shown[0]->token, true));
+        self::assertSame(Outcome::STALE, $decide(Uuid::uuid7()->toString(), $transactionId, $ruleId, $rule->getRevision(), $actorId, $shown[0]->token, true)->outcome);
 
         $company->setFinanceLockBefore($transaction->getOccurredAt()->modify('+1 day'));
         $this->em->flush();
-        self::assertSame(Outcome::STALE, $decide($companyId, $transactionId, $ruleId, $rule->getRevision(), $actorId, $shown[0]->token, true));
+        self::assertSame(Outcome::STALE, $decide($companyId, $transactionId, $ruleId, $rule->getRevision(), $actorId, $shown[0]->token, true)->outcome);
         self::assertNull($transaction->getCashflowCategory());
         self::assertSame(0, (int) $this->em->getConnection()->fetchOne(
             'SELECT count(*) FROM cash_auto_rule_suggestion_decision WHERE company_id = ? AND transaction_id = ?',

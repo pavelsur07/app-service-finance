@@ -1,0 +1,94 @@
+{% extends 'base.html.twig' %}
+{% block title %}Качество автоправил ДДС{% endblock %}
+
+{% block body %}
+    {% set dates = {from: period.from|date('Y-m-d'), to: period.to|date('Y-m-d')} %}
+    {% embed 'partials/_page_header.html.twig' with {title: 'Качество автоправил ДДС'} %}
+        {% block actions %}
+            <a class="btn btn-outline-secondary" href="{{ path('cash_transaction_auto_rule_index', dates) }}">К правилам</a>
+        {% endblock %}
+    {% endembed %}
+
+    <div class="container-xl mt-3">
+        <form class="row g-2 align-items-end mb-4" method="get" aria-label="Период отчёта">
+            <div class="col-sm-auto">
+                <label class="form-label" for="quality-from">С</label>
+                <input class="form-control" id="quality-from" type="date" name="from" value="{{ dates.from }}">
+            </div>
+            <div class="col-sm-auto">
+                <label class="form-label" for="quality-to">По</label>
+                <input class="form-control" id="quality-to" type="date" name="to" value="{{ dates.to }}">
+            </div>
+            <div class="col-sm-auto">
+                <button class="btn btn-primary" type="submit">Показать</button>
+            </div>
+        </form>
+
+        <section class="mb-4" aria-labelledby="coverage-title">
+            <h2 id="coverage-title">Покрытие по дате платежа</h2>
+            <div class="card table-responsive">
+                <table class="table table-vcenter mb-0">
+                    <thead>
+                        <tr>
+                            <th scope="col">Валюта и направление</th>
+                            <th scope="col" class="text-end">Допустимые операции</th>
+                            <th scope="col" class="text-end">Статья от автоправила</th>
+                            <th scope="col" class="text-end">Доля операций</th>
+                            <th scope="col" class="text-end">Доля суммы</th>
+                            <th scope="col" class="text-end">Источник неясен</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in coverage %}
+                            {% if row.eligible > 0 %}
+                                {% set scope = dates|merge({currency: row.currency, direction: row.direction.value}) %}
+                                <tr>
+                                    <th scope="row">{{ row.currency }} · {{ row.directionLabel }}</th>
+                                    <td class="text-end">
+                                        <a href="{{ path('cash_transaction_auto_rule_coverage_operations', scope|merge({metric: 'eligible'})) }}">{{ row.eligible|vf_number(0) }}</a>
+                                        <div class="text-secondary">{{ row.eligibleAmount|vf_money(vf_currency_digits(row.currency), row.currency) }}</div>
+                                    </td>
+                                    <td class="text-end">
+                                        <a href="{{ path('cash_transaction_auto_rule_coverage_operations', scope|merge({metric: 'covered'})) }}">{{ row.covered|vf_number(0) }}</a>
+                                        <div class="text-secondary">{{ row.coveredAmount|vf_money(vf_currency_digits(row.currency), row.currency) }}</div>
+                                    </td>
+                                    <td class="text-end">{{ row.countRate|vf_number(1) }} %</td>
+                                    <td class="text-end">{{ row.amountRate is null ? '—' : row.amountRate|vf_number(1) ~ ' %' }}</td>
+                                    <td class="text-end">
+                                        <a href="{{ path('cash_transaction_auto_rule_coverage_operations', scope|merge({metric: 'unattributed'})) }}">{{ row.unattributed|vf_number(0) }}</a>
+                                    </td>
+                                </tr>
+                            {% endif %}
+                        {% endfor %}
+                        {% if not coverage|filter(row => row.eligible > 0) %}
+                            <tr><td colspan="6" class="text-secondary">За этот период нет допустимых операций.</td></tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section aria-labelledby="evaluation-title">
+            <h2 id="evaluation-title">Расчёты за период</h2>
+            {% if observedSince is null or observed == 0 %}
+                <p class="text-secondary">За этот период нет данных о расчётах.</p>
+            {% else %}
+                <p class="text-secondary">Последний расчёт каждой операции за выбранный период. Наблюдение с {{ observedSince|date('d.m.Y') }}.</p>
+                <ul class="list-group">
+                    <li class="list-group-item">
+                        <a href="{{ path('cash_transaction_auto_rule_coverage_operations', dates|merge({metric: 'observed'})) }}">Операции в наблюдении</a>
+                        <strong class="float-end">{{ observed|vf_number(0) }}</strong>
+                    </li>
+                    <li class="list-group-item">
+                        <a href="{{ path('cash_transaction_auto_rule_coverage_operations', dates|merge({metric: 'no_match'})) }}">Без подходящего правила статьи</a>
+                        <strong class="float-end">{{ noMatch|vf_number(0) }}</strong>
+                    </li>
+                    <li class="list-group-item">
+                        <a href="{{ path('cash_transaction_auto_rule_coverage_operations', dates|merge({metric: 'category_conflict'})) }}">С конфликтом статьи</a>
+                        <strong class="float-end">{{ categoryConflict|vf_number(0) }}</strong>
+                    </li>
+                </ul>
+            {% endif %}
+        </section>
+    </div>
+{% endblock %}

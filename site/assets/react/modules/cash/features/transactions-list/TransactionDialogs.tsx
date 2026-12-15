@@ -1,13 +1,14 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ApiError } from '@/api/client';
 import { Modal } from '@/react/shared/ui/Modal';
 import { useDialog } from '@/react/shared/ui/useDialog';
 import { AutoRuleExplanation } from './AutoRuleExplanation';
+import { TransactionCategorySuggestions } from './TransactionCategorySuggestions';
 import { AmountFields } from './FilterBar';
 import type { Filters } from './filters';
 import type { CashApi } from './transactions.api';
-import type { AutoRuleApplyResult, AutoRulePreview } from './transactions.types';
+import type { AutoRuleApplyResult, AutoRulePreview, AutoRuleSuggestion, AutoRuleSuggestionDecisionResult, Notice, TransactionRow } from './transactions.types';
 
 const message = (e: unknown, fallback: string): string => (e instanceof ApiError && e.status !== 0 ? e.message : fallback);
 
@@ -55,6 +56,8 @@ export function ConfirmDialog({ title, text, confirmLabel, confirmClass, onConfi
 
 export interface AutoRuleDialogProps {
     transactionId: string;
+    aiSuggestion: TransactionRow['ai_suggestion'];
+    canWrite: boolean;
     api: CashApi;
     /** Правило применено и что-то поменяло — перечитать список. */
     onChanged: () => void;
@@ -69,9 +72,17 @@ type AutoRuleState =
     | { step: 'apply-failed'; text: string };
 
 /** «Автоправило» одной операции: предпросмотр `CashAutoRulePreviewResponse` и применение. */
-export function AutoRuleDialog({ transactionId, api, onChanged, onClose }: AutoRuleDialogProps): JSX.Element {
+export function AutoRuleDialog({ transactionId, aiSuggestion, canWrite, api, onChanged, onClose }: AutoRuleDialogProps): JSX.Element {
     const [state, setState] = useState<AutoRuleState>({ step: 'loading' });
     const [checks, setChecks] = useState(0);
+    const [notice, setNotice] = useState<Notice | null>(null);
+    const [hideAi, setHideAi] = useState(false);
+    const requestInFlight = useRef(false);
+
+    const recheck = (): void => {
+        setState({ step: 'loading' });
+        setChecks((value) => value + 1);
+    };
 
     useEffect(() => {
         let alive = true;
@@ -86,7 +97,9 @@ export function AutoRuleDialog({ transactionId, api, onChanged, onClose }: AutoR
     }, [api, transactionId, checks]);
 
     const apply = (ruleId: string, preview: AutoRulePreview): void => {
-        if (!preview.confirmation) return;
+        if (!preview.confirmation || requestInFlight.current) return;
+        requestInFlight.current = true;
+        setNotice(null);
         setState({ step: 'preview', preview, applying: true });
         api.applyAutoRule(transactionId, ruleId, preview.confirmation).then(
             (result) => {
@@ -96,7 +109,53 @@ export function AutoRuleDialog({ transactionId, api, onChanged, onClose }: AutoR
                 }
             },
             (e: unknown) => setState({ step: 'apply-failed', text: message(e, 'Не удалось обработать запрос. Попробуйте ещё раз.') }),
-        );
+        ).finally(() => {
+            requestInFlight.current = false;
+        });
+    };
+
+    const decide = (
+        preview: AutoRulePreview,
+        request: () => Promise<AutoRuleSuggestionDecisionResult>,
+        fromAi = false,
+    ): void => {
+        if (requestInFlight.current) return;
+        requestInFlight.current = true;
+        setNotice(null);
+        setState({ step: 'preview', preview, applying: true });
+        request().then(({ outcome, message: detail }) => {
+            if (fromAi || outcome === 'accepted') setHideAi(true);
+            setNotice({
+                variant: outcome === 'stale' ? 'warning' : 'success',
+                text: detail ?? {
+                    accepted: 'Статья ДДС назначена.',
+                    dismissed: 'Предложение отклонено.',
+                    stale: 'Предложение устарело. Операция, правило или статья изменились.',
+                }[outcome],
+            });
+            onChanged();
+            recheck();
+        }, (e: unknown) => {
+            setState({ step: 'preview', preview, applying: false });
+            setNotice({ variant: 'danger', text: message(e, 'Не удалось сохранить решение. Попробуйте ещё раз.') });
+        }).finally(() => {
+            requestInFlight.current = false;
+        });
+    };
+
+    const decideRule = (preview: AutoRulePreview, suggestion: AutoRuleSuggestion, accept: boolean): void => {
+        const confirmation = suggestion.confirmation;
+        if (!confirmation) return;
+        decide(preview, () => api.decideRuleSuggestion(transactionId, suggestion.rule_id, {
+            revision: suggestion.revision, confirmation, accept,
+        }));
+    };
+
+    const decideAi = (preview: AutoRulePreview, accept: boolean): void => {
+        if (!aiSuggestion) return;
+        decide(preview, () => accept
+            ? api.acceptSuggestion(aiSuggestion.id)
+            : api.dismissSuggestion(aiSuggestion.id).then(() => ({ outcome: 'dismissed' })), true);
     };
 
     const busy = state.step === 'preview' && state.applying;
@@ -125,17 +184,26 @@ export function AutoRuleDialog({ transactionId, api, onChanged, onClose }: AutoR
         if (result.stale) {
             footer = (
                 <>
-                    <button type="button" className="btn btn-primary" onClick={() => {
-                        setState({ step: 'loading' });
-                        setChecks((value) => value + 1);
-                    }} data-autofocus>Проверить заново</button>
+                    <button type="button" className="btn btn-primary" onClick={recheck} data-autofocus>Проверить заново</button>
                     {closeButton}
                 </>
             );
         }
     } else {
         const { preview } = state;
-        body = <AutoRuleExplanation preview={preview} transactionId={transactionId} />;
+        body = (
+            <>
+                <TransactionCategorySuggestions
+                    suggestions={preview.suggestions ?? []}
+                    ai={hideAi ? null : aiSuggestion}
+                    canWrite={canWrite}
+                    busy={busy}
+                    onRuleDecision={(suggestion, accept) => decideRule(preview, suggestion, accept)}
+                    onAiDecision={(accept) => decideAi(preview, accept)}
+                />
+                <AutoRuleExplanation preview={preview} transactionId={transactionId} />
+            </>
+        );
         const rule = preview.status === 'found' ? preview.rule : null;
         if (rule !== null && preview.confirmation) {
             footer = (
@@ -147,7 +215,12 @@ export function AutoRuleDialog({ transactionId, api, onChanged, onClose }: AutoR
         }
     }
 
-    return <Modal title="Автоправило" onClose={onClose} busy={busy} scrollable footer={footer}>{body}</Modal>;
+    return (
+        <Modal title="Автоправило" onClose={onClose} busy={busy} scrollable footer={footer}>
+            {notice && <div className={`alert alert-${notice.variant}`} role={notice.variant === 'danger' ? 'alert' : 'status'}>{notice.text}</div>}
+            {body}
+        </Modal>
+    );
 }
 
 export interface MoreFiltersPanelProps {

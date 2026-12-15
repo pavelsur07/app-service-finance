@@ -11,11 +11,13 @@ use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleMode;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Tests\Builders\Cash\CashflowCategoryBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
+use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Uuid\Uuid;
 
 /**
@@ -100,7 +102,9 @@ final class CashTransactionAutoRuleFormTest extends WebTestCaseBase
         self::assertStringContainsString('data-remove-condition', $prototype);
     }
 
-    public function testGroupedRuleCanBeCheckedAndConfirmed(): void
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testGroupedRuleCanBeCheckedAndConfirmed(bool $suggest): void
     {
         $client = static::createClient();
         $user = UserBuilder::aUser()->withIndex(1)->asCompanyOwner()->build();
@@ -119,6 +123,10 @@ final class CashTransactionAutoRuleFormTest extends WebTestCaseBase
         self::assertSame('2', $page->filter('select[name="cash_transaction_auto_rule[comparisonVersion]"] option[selected]')->attr('value'));
         $form = $page->selectButton('Проверить')->form()->getPhpValues();
         $form['cash_transaction_auto_rule']['name'] = 'Группы рекламы';
+        if ($suggest) {
+            $form['cash_transaction_auto_rule']['mode'] = 'suggest';
+        }
+        self::assertSelectorNotExists('select[name="cash_transaction_auto_rule[action]"] option[value="UPDATE"]');
         $form['cash_transaction_auto_rule']['cashflowCategory'] = $category->getId();
         $form['cash_transaction_auto_rule']['comparisonVersion'] = '2';
         $form['cash_transaction_auto_rule']['operationType'] = 'OUTFLOW';
@@ -130,16 +138,21 @@ final class CashTransactionAutoRuleFormTest extends WebTestCaseBase
 
         $preview = $client->request('POST', $url, $form);
         self::assertResponseIsSuccessful();
-        $confirmation = $preview->selectButton('Подтвердить и включить')->form()->getPhpValues();
+        $confirmation = $preview->selectButton($suggest ? 'Подтвердить и сохранить' : 'Подтвердить и включить')->form()->getPhpValues();
         $client->request('POST', $url, $confirmation);
         self::assertResponseRedirects('/cash-transaction-auto-rules/');
 
         $saved = $this->em()->getRepository(CashTransactionAutoRule::class)->findOneBy(['name' => 'Группы рекламы', 'company' => $company]);
         self::assertInstanceOf(CashTransactionAutoRule::class, $saved);
+        self::assertSame($suggest ? CashTransactionAutoRuleMode::SUGGEST : CashTransactionAutoRuleMode::AUTOMATIC, $saved->getMode());
         self::assertSame(2, $saved->getComparisonVersion()->value);
         $groups = $saved->getConditions()->map(static fn (CashTransactionAutoRuleCondition $condition): string => $condition->getGroup()->value)->toArray();
         self::assertEqualsCanonicalizing(['REQUIRED', 'ALTERNATIVE', 'EXCLUSION'], $groups);
         self::assertContains("Директ\nРеклама", $saved->getConditions()->map(static fn (CashTransactionAutoRuleCondition $condition): ?string => $condition->getValue())->toArray());
+        if ($suggest) {
+            $client->followRedirect();
+            self::assertSelectorTextContains('.auto-rule-list', 'Предлагать статью');
+        }
     }
 
     /**

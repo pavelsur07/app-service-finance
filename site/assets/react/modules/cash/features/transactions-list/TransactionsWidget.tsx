@@ -13,7 +13,7 @@ import { useTransactions } from './useTransactions';
 type Dialog =
     | { kind: 'delete'; row: TransactionRow }
     | { kind: 'bulkDelete'; ids: string[] }
-    | { kind: 'autoRule'; id: string }
+    | { kind: 'autoRule'; row: TransactionRow }
     | { kind: 'createFrom'; id: string; warning: string }
     | { kind: 'moreFilters' };
 
@@ -100,7 +100,7 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
                 }), 'не удалось выполнить запрос.');
                 break;
             case 'autoRule':
-                setDialog({ kind: 'autoRule', id: row.id });
+                setDialog({ kind: 'autoRule', row });
                 break;
             case 'delete':
                 setDialog({ kind: 'delete', row });
@@ -204,7 +204,7 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
                     onClose={closeDialog}
                 />
             )}
-            {dialog?.kind === 'autoRule' && <AutoRuleDialog transactionId={dialog.id} api={api} onChanged={list.reload} onClose={closeDialog} />}
+            {dialog?.kind === 'autoRule' && <AutoRuleDialog transactionId={dialog.row.id} aiSuggestion={dialog.row.ai_suggestion} canWrite={props.canWrite} api={api} onChanged={list.reload} onClose={closeDialog} />}
             {dialog?.kind === 'moreFilters' && (
                 <MoreFiltersPanel
                     filters={list.filters}

@@ -12,7 +12,12 @@
             {{ form_row(form.priority) }}
             <div class="row">
                 <div class="col-md-6">
-                    {{ form_row(form.action) }}
+                    {{ form_row(form.mode) }}
+                    {% if form.action.vars.choices|length > 1 %}
+                        {{ form_row(form.action) }}
+                    {% else %}
+                        <div class="d-none">{{ form_widget(form.action) }}</div>
+                    {% endif %}
                 </div>
                 <div class="col-md-6">
                     {{ form_row(form.operationType) }}
@@ -80,13 +85,14 @@
                     </div>
                 {% endif %}
                 {% include 'cash_transaction_auto_rule/_rule_impact.html.twig' with {preview: preview, periodLabel: 'за последние шесть месяцев'} only %}
+                {% include 'cash_transaction_auto_rule/_rule_diagnostics.html.twig' with {preview: preview} only %}
                 <input type="hidden" name="confirmation" value="{{ confirmation }}">
                 <input type="hidden" name="draftId" value="{{ draftId }}">
             {% endif %}
             <div class="btn-list mt-3">
                 <button type="submit" class="btn btn-outline-primary" name="intent" value="preview">Проверить</button>
                 {% if preview %}
-                    <button type="submit" class="btn btn-primary" name="intent" value="confirm">Подтвердить и включить</button>
+                    <button type="submit" class="btn btn-primary" name="intent" value="confirm">{{ form.mode.vars.value == 'automatic' ? 'Подтвердить и включить' : 'Подтвердить и сохранить' }}</button>
                 {% endif %}
                 <a class="btn btn-secondary" href="{{ path('cash_transaction_auto_rule_index') }}">Отмена</a>
             </div>

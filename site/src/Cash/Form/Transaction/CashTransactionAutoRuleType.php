@@ -8,6 +8,7 @@ use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleComparisonVersion;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleMode;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Company\Entity\ProjectDirection;
 use App\Company\Form\Type\CounterpartyPickerType;
@@ -28,7 +29,16 @@ class CashTransactionAutoRuleType extends AbstractType
     {
         $rule = $builder->getData();
         $version = $rule instanceof CashTransactionAutoRule ? $rule->getComparisonVersion() : CashTransactionAutoRuleComparisonVersion::LEGACY;
+        $mode = $rule instanceof CashTransactionAutoRule ? $rule->getMode() : CashTransactionAutoRuleMode::AUTOMATIC;
+        $action = $rule instanceof CashTransactionAutoRule ? $rule->getAction() : CashTransactionAutoRuleAction::FILL;
         $builder
+            ->add('mode', EnumType::class, [
+                'class' => CashTransactionAutoRuleMode::class,
+                'label' => 'Режим правила',
+                'empty_data' => $mode->value,
+                'choice_label' => static fn (CashTransactionAutoRuleMode $choice): string => $choice->label(),
+                'help' => 'Для широких условий начните с предложений. В этом режиме финансист подтверждает только статью ДДС.',
+            ])
             ->add('comparisonVersion', EnumType::class, [
                 'class' => CashTransactionAutoRuleComparisonVersion::class,
                 'label' => 'Сравнение текста',
@@ -54,6 +64,8 @@ class CashTransactionAutoRuleType extends AbstractType
             ])
             ->add('action', EnumType::class, [
                 'class' => CashTransactionAutoRuleAction::class,
+                'choices' => CashTransactionAutoRuleAction::UPDATE === $action ? CashTransactionAutoRuleAction::cases() : [CashTransactionAutoRuleAction::FILL],
+                'empty_data' => $action->value,
                 'label' => 'Действие с операцией ДДС',
                 'choice_label' => static function (CashTransactionAutoRuleAction $choice) {
                     return match ($choice) {

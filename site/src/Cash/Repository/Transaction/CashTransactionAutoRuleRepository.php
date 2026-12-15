@@ -145,8 +145,10 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
             $qb->andWhere('r.cashflowCategory IN (:categories)')->setParameter('categories', $categories);
         }
 
-        if (null !== $isActive) {
-            $qb->andWhere('r.isActive = :isActive')->setParameter('isActive', $isActive);
+        if (true === $isActive) {
+            $qb->andWhere('r.isActive = true OR r.suggestionOnly = true');
+        } elseif (false === $isActive) {
+            $qb->andWhere('r.isActive = false AND r.suggestionOnly = false');
         }
 
         $search = null === $search ? '' : trim($search);

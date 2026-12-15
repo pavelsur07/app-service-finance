@@ -93,10 +93,18 @@ final class CashAutoRuleIndexController extends AbstractController
         $ruleIds = array_map(static fn (CashTransactionAutoRule $rule): string => (string) $rule->getId(), $items);
         $counts = $this->quality->summarize($companyId, array_values($ruleIds), $period);
         $categoryIssues = [];
+        $usage = [];
+        $completeObservation = [] !== $items && $this->quality->hasCompleteEvaluationWindow($companyId, $period);
         foreach ($items as $item) {
             $categoryIssues[$item->getId()] = CashTransactionAutoRuleTargetValidator::categoryIssue($item);
             $counts[$item->getId()][$item->getRevision()] ??= new CashAutoRuleQualityCounts();
             krsort($counts[$item->getId()]);
+            $currentCounts = $counts[$item->getId()][$item->getRevision()];
+            if ($item->isActive() && $completeObservation && $item->getUpdatedAt() <= $period->from && 0 === $currentCounts->matched) {
+                $usage[$item->getId()] = 'Нет совпадений за наблюдаемый период';
+            } elseif ($item->isActive() && $currentCounts->matched > 0 && 0 === $currentCounts->assigned) {
+                $usage[$item->getId()] = 'Есть совпадения без назначений';
+            }
         }
         $hasAnyRule = $this->repo->countByCompany($company) > 0;
         $actionOptions = array_map(static fn (CashTransactionAutoRuleAction $action) => ['value' => $action->value, 'label' => match ($action) {
@@ -109,6 +117,7 @@ final class CashAutoRuleIndexController extends AbstractController
             'items' => $items,
             'categoryIssues' => $categoryIssues,
             'qualityCounts' => $counts,
+            'ruleUsage' => $usage,
             'qualityPeriod' => $period,
             'qualityMetrics' => [CashAutoRuleQualityMetric::ASSIGNED, CashAutoRuleQualityMetric::CORRECTED, CashAutoRuleQualityMetric::CONFLICTS],
             'observedSince' => $this->quality->observedSince($companyId),

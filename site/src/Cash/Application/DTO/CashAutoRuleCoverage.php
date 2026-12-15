@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Application\DTO;
 
 use App\Cash\Enum\Transaction\CashDirection;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 
 final readonly class CashAutoRuleCoverage
 {
@@ -20,6 +21,11 @@ final readonly class CashAutoRuleCoverage
         public string $eligibleAmount,
         public string $coveredAmount,
     ) {
+    }
+
+    public function directionLabel(): string
+    {
+        return CashTransactionAutoRuleOperationType::from($this->direction->value)->label();
     }
 
     public function countRate(): ?float

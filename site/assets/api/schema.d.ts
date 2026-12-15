@@ -1863,6 +1863,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {string} */
                         outcome: "accepted" | "dismissed" | "stale";
+                        message?: string | null;
                     };
                 };
             };

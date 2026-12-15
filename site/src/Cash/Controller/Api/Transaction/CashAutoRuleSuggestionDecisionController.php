@@ -31,7 +31,10 @@ final class CashAutoRuleSuggestionDecisionController extends AbstractController
 
     #[OA\Post(summary: 'Принять или отклонить предложение автоправила', tags: ['Cash'])]
     #[OA\RequestBody(required: true, content: new OA\JsonContent(ref: new Model(type: CashAutoRuleSuggestionDecisionRequest::class)))]
-    #[OA\Response(response: 200, description: 'Результат решения', content: new OA\JsonContent(required: ['outcome'], properties: [new OA\Property(property: 'outcome', type: 'string', enum: ['accepted', 'dismissed', 'stale'])]))]
+    #[OA\Response(response: 200, description: 'Результат решения', content: new OA\JsonContent(required: ['outcome'], properties: [
+        new OA\Property(property: 'outcome', type: 'string', enum: ['accepted', 'dismissed', 'stale']),
+        new OA\Property(property: 'message', type: 'string', nullable: true),
+    ]))]
     #[Route('/api/cash/transactions/{id}/auto-rule/suggestions/{ruleId}', name: 'api_cash_auto_rule_suggestion_decide', requirements: ['id' => Requirement::UUID, 'ruleId' => Requirement::UUID], methods: ['POST'])]
     public function __invoke(string $id, string $ruleId, #[MapRequestPayload(validationFailedStatusCode: 422)] CashAutoRuleSuggestionDecisionRequest $request): JsonResponse
     {
@@ -39,6 +42,6 @@ final class CashAutoRuleSuggestionDecisionController extends AbstractController
         $actorId = $this->audit->getActorUserId() ?? throw $this->createAccessDeniedException();
         $result = ($this->decide)($companyId, $id, $ruleId, $request->revision, $actorId, $request->confirmation, $request->accept);
 
-        return $this->json(['outcome' => $result->value]);
+        return $this->json(['outcome' => $result->outcome->value, 'message' => $result->message]);
     }
 }

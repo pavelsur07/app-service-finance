@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Cash\Controller\Transaction;
 
+use App\Cash\Application\DTO\CashAutoRuleQualityCounts;
 use App\Cash\Application\DTO\CashAutoRuleQualityPeriod;
 use App\Cash\Enum\Transaction\CashAutoRuleQualityMetric;
 use App\Cash\Infrastructure\Query\CashAutoRuleQualityQuery;
 use App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository;
+use App\Company\Security\ModuleAccess;
 use App\Shared\Service\ActiveCompanyService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -16,6 +18,7 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[IsGranted('ROLE_USER')]
+#[IsGranted(ModuleAccess::FINANCE_READ)]
 final class CashAutoRuleQualityController extends AbstractController
 {
     public function __construct(
@@ -37,6 +40,8 @@ final class CashAutoRuleQualityController extends AbstractController
 
         return $this->render('cash_transaction_auto_rule/quality.html.twig', [
             'rule' => $rule, 'revision' => $revision, 'metric' => $metric, 'period' => $period,
+            'metrics' => CashAutoRuleQualityMetric::cases(),
+            'counts' => $this->quality->summarize($companyId, [$id], $period)[$id][$revision] ?? new CashAutoRuleQualityCounts(),
             'observedSince' => match ($metric) {
                 CashAutoRuleQualityMetric::CONFLICTS => $this->quality->observedSince($companyId),
                 CashAutoRuleQualityMetric::MATCHED => $this->quality->evaluationObservedSince($companyId),

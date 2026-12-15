@@ -116,7 +116,7 @@ export function AutoRuleExplanation({ preview, transactionId }: AutoRuleExplanat
             )}
             {preview.changes.length === 0 && (
                 <p className={preview.status === 'conflict' ? 'text-danger' : 'text-secondary'}>
-                    {preview.status === 'none' ? 'Подходящих автоправил нет.' : 'Изменений к применению нет.'}
+                    {preview.status === 'none' ? 'Подходящих правил для автоматического применения нет.' : 'Изменений к применению нет.'}
                 </p>
             )}
             {preview.changes.length > 0 && (

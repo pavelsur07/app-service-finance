@@ -87,6 +87,27 @@ final class CashTransactionAutoRuleSearchTest extends WebTestCaseBase
         self::assertResponseStatusCodeSame(404);
     }
 
+    public function testCompanyQualityLinksToOperationsWithSamePaymentFilters(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->fixtures();
+        $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($company)->build();
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($account)->withOccurredAt(new \DateTimeImmutable('2026-01-15'))->build()->setDescription('Операция из отчёта');
+        $this->em()->persist($account);
+        $this->em()->persist($tx);
+        $this->em()->flush();
+        $this->open($client, $user, $company, '?from=2026-01-01&to=2026-01-31');
+        $client->clickLink('Качество');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('#coverage-title', 'Покрытие по дате платежа');
+        self::assertSelectorTextContains('#evaluation-title', 'Расчёты за период');
+        $link = $client->getCrawler()->filter('a[href*="/quality/operations/eligible"]')->link();
+        $client->click($link);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('tbody', 'Операция из отчёта');
+        self::assertSelectorExists('a[href*="from=2026-01-01"]');
+    }
+
     public function testSearchMatchesConditionValue(): void
     {
         $client = static::createClient();

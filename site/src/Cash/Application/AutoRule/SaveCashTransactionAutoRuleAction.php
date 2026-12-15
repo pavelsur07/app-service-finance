@@ -104,7 +104,7 @@ final readonly class SaveCashTransactionAutoRuleAction
             }
 
             if (null === $original) {
-                $this->entityManager->persist($draft);
+                $this->entityManager->persist($draft->recordUpdate($actorId));
             } else {
                 $original->approveDraft($draft, $actorId);
             }

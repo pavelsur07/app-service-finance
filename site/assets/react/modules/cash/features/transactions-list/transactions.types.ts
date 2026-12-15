@@ -5,6 +5,9 @@ import type { CategoryRef, NamedRef } from './filters';
 export type TransactionRow = components['schemas']['CashTransactionRowResponse'];
 export type TransactionPage = components['schemas']['CashTransactionListResponse'];
 export type AutoRulePreview = components['schemas']['CashAutoRulePreviewResponse'];
+export type AutoRuleSuggestion = AutoRulePreview['suggestions'][number];
+export type AutoRuleSuggestionDecision = components['schemas']['CashAutoRuleSuggestionDecisionRequest'];
+export type AutoRuleSuggestionDecisionResult = operations['post_api_cash_auto_rule_suggestion_decide']['responses'][200]['content']['application/json'];
 
 export type AutoRuleApplyResult = operations['post_api_cash_transaction_auto_rule_apply']['responses'][200]['content']['application/json'];
 
