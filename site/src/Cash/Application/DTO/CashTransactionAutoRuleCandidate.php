@@ -36,12 +36,28 @@ final readonly class CashTransactionAutoRuleCandidate
 
     public function key(): string
     {
-        $definition = [$this->field, $this->value, $this->operationType, $this->categoryId];
-        if (null !== $this->evidence) {
+        return self::definitionKey($this->field, $this->value, $this->operationType, $this->categoryId, $this->phrase, $this->conditions, null !== $this->evidence);
+    }
+
+    /** @param list<CandidateCondition> $conditions */
+    public static function definitionKey(
+        CashTransactionAutoRuleConditionField $field,
+        string $value,
+        CashTransactionAutoRuleOperationType $direction,
+        string $categoryId,
+        ?string $phrase,
+        array $conditions,
+        bool $verified,
+    ): string {
+        $definition = [$field, $value, $direction, $categoryId];
+        if ($verified) {
             $definition[] = 'verified';
         }
-        if (null !== $this->phrase || [] !== $this->conditions) {
-            $definition[] = [$this->phrase, $this->conditions];
+        if (null !== $phrase || [] !== $conditions) {
+            $definition[] = [$phrase, array_map(static fn (array $condition): array => [
+                $condition['field'], $condition['operator'], $condition['value'],
+                $condition['valueTo'] ?? null, $condition['group'] ?? Group::REQUIRED,
+            ], $conditions)];
         }
 
         return hash('sha256', json_encode($definition, \JSON_THROW_ON_ERROR));

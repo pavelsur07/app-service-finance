@@ -4,17 +4,42 @@ declare(strict_types=1);
 
 namespace App\Cash\Application\DTO;
 
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField as Field;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup as Group;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator as Operator;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 
+/** @phpstan-import-type CandidateCondition from CashTransactionAutoRuleCandidate */
 final readonly class CashRulePhraseTarget
 {
     /** @param array<string, mixed> $row */
     public static function fromRow(array $row): self
     {
+        $companyParty = (string) $row['counterparty_id'];
+        $direction = CashTransactionAutoRuleOperationType::from((string) $row['direction']);
+        $category = (string) $row['category_id'];
+        $phrase = $row['phrase'] ?? null;
+        $status = $row['status'] ?? null;
+        $exclusion = (bool) ($row['is_exclusion'] ?? false);
+        $verified = isset($row['training_from']);
+
         return new self(
-            (string) $row['counterparty_id'], (string) $row['counterparty_name'], CashTransactionAutoRuleOperationType::from((string) $row['direction']),
-            (string) $row['category_id'], (string) $row['category_name'], $row['task_id'] ?? null, $row['status'] ?? null, $row['phrase'] ?? null,
+            $companyParty, (string) $row['counterparty_name'], $direction, $category, (string) $row['category_name'],
+            $row['task_id'] ?? null, $status, $phrase, $exclusion,
+            'ready' === $status && \is_string($phrase) ? CashTransactionAutoRuleCandidate::definitionKey(
+                Field::COUNTERPARTY, $companyParty, $direction, $category, $verified ? null : $phrase,
+                $verified ? self::ruleConditions($phrase, $exclusion) : [], $verified,
+            ) : null,
         );
+    }
+
+    /** @return list<CandidateCondition> */
+    public static function ruleConditions(string $phrase, bool $exclusion): array
+    {
+        return [[
+            'field' => Field::DESCRIPTION, 'operator' => Operator::ANY_PHRASE, 'value' => $phrase,
+            'group' => $exclusion ? Group::EXCLUSION : Group::REQUIRED,
+        ]];
     }
 
     private function __construct(
@@ -26,6 +51,8 @@ final readonly class CashRulePhraseTarget
         public ?string $taskId,
         public ?string $status,
         public ?string $phrase,
+        public bool $exclusion,
+        public ?string $candidateKey,
     ) {
     }
 }

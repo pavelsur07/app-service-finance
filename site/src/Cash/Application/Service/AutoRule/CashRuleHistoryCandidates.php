@@ -22,12 +22,14 @@ final readonly class CashRuleHistoryCandidates
 {
     public const CHECKING_DAYS = 30;
     public const HISTORY_LIMIT = 5000;
+    private const DISCOVERY_PHRASE_LIMIT = 12;
 
     public function __construct(private History $history)
     {
     }
 
-    public function report(string $companyId, \DateTimeImmutable $today): CashRuleHistoryReport
+    /** @param array<string, true> $dismissed */
+    public function report(string $companyId, \DateTimeImmutable $today, array $dismissed = []): CashRuleHistoryReport
     {
         $checkingFrom = $today->modify('-'.(self::CHECKING_DAYS - 1).' days');
         $trainingFrom = $checkingFrom->modify('-'.History::PERIOD_DAYS.' days');
@@ -37,11 +39,25 @@ final readonly class CashRuleHistoryCandidates
         }
 
         $trainingDate = $checkingFrom->format('Y-m-d');
+        // Find recurring signals before allocating a group for each one. The second pass
+        // checks candidate phrases across the whole purpose in both windows.
+        $support = [];
+        foreach ($operations as $operation) {
+            if ($operation->date >= $trainingDate) {
+                break;
+            }
+            foreach ($this->signals($operation, self::DISCOVERY_PHRASE_LIMIT) as $key => $signal) {
+                $support[$key] = ($support[$key] ?? 0) + 1;
+            }
+        }
+        $stableSignals = array_filter($support, static fn (int $count): bool => $count >= History::MIN_SAMPLES);
+        unset($support);
+
         $groups = [];
         foreach ($operations as $operation) {
             $training = $operation->date < $trainingDate;
             foreach ($this->signals($operation) as $key => $signal) {
-                if ($training || isset($groups[$key])) {
+                if (isset($stableSignals[$key])) {
                     $groups[$key] ??= ['signal' => $signal, 'training' => [], 'checking' => []];
                     $groups[$key][$training ? 'training' : 'checking'][] = $operation;
                 }
@@ -90,16 +106,19 @@ final readonly class CashRuleHistoryCandidates
                     $monthly ? 'Ежемесячные платежи контрагенту' : $signal['reason'],
                     $trainingFrom->format('Y-m-d'), $trainingDate, $today->format('Y-m-d'), \count($group['checking']), \count($mistakes),
                     array_map(static fn (CashRuleLearningOperation $op): array => ['id' => $op->id, 'date' => $op->date, 'category' => $op->category], \array_slice(array_values($mistakes), 0, 5)),
+                    array_count_values(array_column($mistakes, 'category')),
                 ),
             );
         }
         usort($candidates, static fn (CashTransactionAutoRuleCandidate $a, CashTransactionAutoRuleCandidate $b): int => $b->sampleCount <=> $a->sampleCount ?: $a->key() <=> $b->key());
 
-        return new CashRuleHistoryReport(\array_slice($candidates, 0, History::MAX_CANDIDATES));
+        $visible = array_values(array_filter($candidates, static fn (CashTransactionAutoRuleCandidate $candidate): bool => !isset($dismissed[$candidate->key()])));
+
+        return new CashRuleHistoryReport(\array_slice($visible, 0, History::MAX_CANDIDATES), truncated: \count($visible) > History::MAX_CANDIDATES);
     }
 
     /** @return iterable<string, Signal> */
-    private function signals(CashRuleLearningOperation $operation): iterable
+    private function signals(CashRuleLearningOperation $operation, ?int $phraseLimit = null): iterable
     {
         $direction = $operation->direction->value;
         $account = $direction.'/account/'.$operation->account;
@@ -130,7 +149,7 @@ final readonly class CashRuleHistoryCandidates
                 'conditions' => [], 'reason' => 'Продавец по карточным операциям', 'parent' => null,
             ];
         }
-        foreach ($this->phrases($operation->description) as $phrase) {
+        foreach ($this->phrases($operation->description, $phraseLimit) as $phrase) {
             $condition = ['field' => Field::DESCRIPTION, 'operator' => Operator::ANY_PHRASE, 'value' => $phrase];
             if ('' !== $operation->party) {
                 yield $party.'/phrase/'.$phrase => array_replace($partySignal, ['conditions' => [$condition], 'reason' => 'Фраза в назначении контрагента', 'parent' => $party]);
@@ -145,7 +164,7 @@ final readonly class CashRuleHistoryCandidates
     }
 
     /** @return list<string> */
-    private function phrases(string $description): array
+    private function phrases(string $description, ?int $limit): array
     {
         $words = explode(' ', CashAutoRuleText::normalize($description));
         $phrases = [];
@@ -153,6 +172,9 @@ final readonly class CashRuleHistoryCandidates
             $phrase = $words[$i - 1].' '.$words[$i];
             if (mb_strlen($phrase) <= 60 && 1 === preg_match('/^\p{L}{2,} \p{L}{2,}$/u', $phrase)) {
                 $phrases[$phrase] = $phrase;
+                if (null !== $limit && \count($phrases) >= $limit) {
+                    break;
+                }
             }
         }
 

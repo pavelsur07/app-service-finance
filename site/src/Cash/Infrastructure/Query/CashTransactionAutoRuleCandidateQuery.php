@@ -23,6 +23,66 @@ final readonly class CashTransactionAutoRuleCandidateQuery
     public const MIN_DISTINCT_DATES = 3;
     public const MAX_CANDIDATES = 100;
 
+    /** Joins for the current transaction alias tx, scoped by :companyId and :cashTransactionClass. */
+    public const HUMAN_CATEGORY_JOINS = <<<'SQL'
+        -- Кандидат в правило обязан иметь ровно одну категорию: правило проставляет
+        -- одну, и транзакция, разнесённая по нескольким статьям, чистой выборкой
+        -- быть не может. Допускается только единственная строка с текущей статьёй.
+        LEFT JOIN LATERAL (
+            SELECT (min(s.cashflow_category_id::text))::uuid AS cashflow_category_id, bool_and(s.source = 'manual') AS is_manual
+            FROM cash_transaction_split s
+            WHERE s.cash_transaction_id = tx.id AND s.company_id = :companyId
+            HAVING count(*) = 1
+        ) split ON true
+        INNER JOIN LATERAL (
+            SELECT BOOL_AND(
+                latest_audit.actor_user_id IS NOT NULL
+                AND (
+                    COALESCE(
+                        latest_audit.diff::jsonb #>> '{changes,cashflowCategory,after}',
+                        latest_audit.diff::jsonb #>> '{changes,cashflowCategory,1}',
+                        latest_audit.diff::jsonb #>> '{cashflowCategory,after}',
+                        latest_audit.diff::jsonb #>> '{cashflowCategory,1}',
+                        latest_audit.diff::jsonb #>> '{cashflowCategory}'
+                    ) = split.cashflow_category_id::text
+                    OR (latest_audit.action = 'CREATE' AND split.is_manual)
+                    OR (latest_audit.diff::jsonb #>> '{splits,1,0,category}' = split.cashflow_category_id::text
+                        AND latest_audit.diff::jsonb #>> '{splits,1,0,source}' = 'manual')
+                ) IS TRUE
+                AND latest_audit.diff::jsonb #> '{autoRules,cashflowCategory}' IS NULL
+                AND latest_audit.diff::jsonb #> '{aiSuggestion,cashflowCategory}' IS NULL
+            ) AS manually_confirmed
+            FROM (
+                SELECT audit.actor_user_id, audit.diff, audit.action
+                FROM audit_log audit
+                WHERE audit.company_id = :companyId
+                  AND audit.entity_class = :cashTransactionClass
+                  AND audit.entity_id = tx.id::text
+                  AND (
+                      jsonb_exists(audit.diff::jsonb, 'cashflowCategory')
+                      OR audit.diff::jsonb #> '{changes,cashflowCategory}' IS NOT NULL
+                      OR (
+                          audit.action = 'CREATE'
+                          OR (jsonb_exists(audit.diff::jsonb, 'splits') AND (
+                              jsonb_path_query_array(audit.diff::jsonb, '$.splits[0][*].category')
+                                <> jsonb_path_query_array(audit.diff::jsonb, '$.splits[1][*].category')
+                              OR jsonb_path_query_array(audit.diff::jsonb, '$.splits[0][*].source')
+                                <> jsonb_path_query_array(audit.diff::jsonb, '$.splits[1][*].source')
+                          ))
+                      )
+                  )
+                -- CREATE не содержит diff и служит подтверждением только до первой смены статьи.
+                ORDER BY (audit.action = 'CREATE'), audit.created_at DESC
+                FETCH FIRST 1 ROW WITH TIES
+            ) latest_audit
+        ) latest_category_audit ON TRUE
+        SQL;
+
+    public const HUMAN_CATEGORY_DECISION = <<<'SQL'
+        split.cashflow_category_id = tx.cashflow_category_id AND (latest_category_audit.manually_confirmed OR
+        SQL
+        .' '.CashCategoryReviewQuery::CURRENT_VERDICT.')';
+
     private const CONFIRMED = <<<'SQL'
             WITH confirmed_transactions AS (
                 SELECT
@@ -40,15 +100,8 @@ final readonly class CashTransactionAutoRuleCandidateQuery
                     counterparty.is_archived AS counterparty_is_archived,
                     money_account.name AS money_account_name
                 FROM cash_transaction tx
-                -- Кандидат в правило обязан иметь ровно одну категорию: правило проставляет
-                -- одну, и транзакция, разнесённая по нескольким статьям, чистой выборкой
-                -- быть не может. HAVING отсекает мультиразбивку, INNER — транзакции без строк.
-                INNER JOIN LATERAL (
-                    SELECT (min(s.cashflow_category_id::text))::uuid AS cashflow_category_id
-                    FROM cash_transaction_split s
-                    WHERE s.cash_transaction_id = tx.id
-                    HAVING count(*) = 1
-                ) split ON true
+            SQL
+        .' '.self::HUMAN_CATEGORY_JOINS.' '.<<<'SQL'
                 INNER JOIN money_account
                     ON money_account.id = tx.money_account_id
                     AND money_account.company_id = :companyId
@@ -61,49 +114,9 @@ final readonly class CashTransactionAutoRuleCandidateQuery
                 LEFT JOIN counterparty
                     ON counterparty.id = tx.counterparty_id
                     AND counterparty.company_id = :companyId
-                INNER JOIN LATERAL (
-                    SELECT BOOL_AND(
-                        latest_audit.actor_user_id IS NOT NULL
-                        AND (
-                            jsonb_exists(latest_audit.diff::jsonb, 'cashflowCategory')
-                            OR latest_audit.diff::jsonb #> '{changes,cashflowCategory}' IS NOT NULL
-                            OR latest_audit.action = 'CREATE'
-                            OR (latest_audit.diff::jsonb #>> '{splits,1,0,category}' = split.cashflow_category_id::text
-                                AND latest_audit.diff::jsonb #>> '{splits,1,0,source}' = 'manual')
-                        ) IS TRUE
-                        AND latest_audit.diff::jsonb #> '{autoRules,cashflowCategory}' IS NULL
-                        AND latest_audit.diff::jsonb #> '{aiSuggestion,cashflowCategory}' IS NULL
-                    ) AS manually_confirmed
-                    FROM (
-                        SELECT audit.actor_user_id, audit.diff, audit.action
-                        FROM audit_log audit
-                        WHERE audit.company_id = :companyId
-                          AND audit.entity_class = :entityClass
-                          AND audit.entity_id = tx.id::text
-                          AND (
-                              jsonb_exists(audit.diff::jsonb, 'cashflowCategory')
-                              OR audit.diff::jsonb #> '{changes,cashflowCategory}' IS NOT NULL
-                              OR (
-                                  audit.action = 'CREATE'
-                                  OR (jsonb_exists(audit.diff::jsonb, 'splits') AND (
-                                      jsonb_path_query_array(audit.diff::jsonb, '$.splits[0][*].category')
-                                        <> jsonb_path_query_array(audit.diff::jsonb, '$.splits[1][*].category')
-                                      OR jsonb_path_query_array(audit.diff::jsonb, '$.splits[0][*].source')
-                                        <> jsonb_path_query_array(audit.diff::jsonb, '$.splits[1][*].source')
-                                  ))
-                              )
-                          )
-                        -- CREATE не содержит diff и служит подтверждением только до первой смены статьи.
-                        ORDER BY (audit.action = 'CREATE'), audit.created_at DESC
-                        FETCH FIRST 1 ROW WITH TIES
-                    ) latest_audit
-                ) latest_category_audit ON TRUE
-                WHERE tx.company_id = :companyId
-                  AND split.cashflow_category_id = tx.cashflow_category_id
-                  AND (latest_category_audit.manually_confirmed OR
+                WHERE tx.company_id = :companyId AND
             SQL
-        .' '.CashCategoryReviewQuery::CURRENT_VERDICT.<<<'SQL'
-                  )
+        .' '.self::HUMAN_CATEGORY_DECISION.' '.<<<'SQL'
                   AND NOT EXISTS (SELECT 1 FROM cash_transfer tr WHERE tr.company_id = :companyId
                       AND tx.id IN (tr.source_transaction_id, tr.target_transaction_id))
                   AND tx.deleted_at IS NULL
@@ -124,6 +137,8 @@ final readonly class CashTransactionAutoRuleCandidateQuery
         string $companyId,
         \DateTimeImmutable $from,
         \DateTimeImmutable $to,
+        int $limit = self::MAX_CANDIDATES,
+        int $offset = 0,
     ): array {
         Assert::uuid($companyId);
 
@@ -202,26 +217,26 @@ final readonly class CashTransactionAutoRuleCandidateQuery
                 AND category.company_id = :companyId
                 AND category.status = 'active'
             ORDER BY candidates.sample_count DESC, candidates.field, candidates.value, candidates.direction
-            LIMIT :maxCandidates
+            LIMIT :limit OFFSET :offset
             SQL;
 
         $rows = $this->connection->executeQuery(
             $sql,
             [
                 'companyId' => $companyId,
-                'entityClass' => CashTransaction::class, 'cashTransactionClass' => CashTransaction::class,
+                'cashTransactionClass' => CashTransaction::class,
                 'from' => $from,
                 'to' => $to,
                 'minSamples' => self::MIN_SAMPLES,
                 'minDistinctDates' => self::MIN_DISTINCT_DATES,
-                'maxCandidates' => self::MAX_CANDIDATES,
+                'limit' => $limit, 'offset' => $offset,
             ],
             [
                 'from' => Types::DATE_IMMUTABLE,
                 'to' => Types::DATE_IMMUTABLE,
                 'minSamples' => Types::INTEGER,
                 'minDistinctDates' => Types::INTEGER,
-                'maxCandidates' => Types::INTEGER,
+                'limit' => Types::INTEGER, 'offset' => Types::INTEGER,
             ],
         )->fetchAllAssociative();
 
@@ -256,7 +271,7 @@ final readonly class CashTransactionAutoRuleCandidateQuery
             ORDER BY occurred_at, id
             LIMIT :limit
             SQL, [
-            'companyId' => $companyId, 'entityClass' => CashTransaction::class, 'cashTransactionClass' => CashTransaction::class,
+            'companyId' => $companyId, 'cashTransactionClass' => CashTransaction::class,
             'from' => $from, 'to' => $to, 'limit' => $limit,
         ], ['from' => Types::DATE_IMMUTABLE, 'to' => Types::DATE_IMMUTABLE, 'limit' => Types::INTEGER]);
 
@@ -324,7 +339,7 @@ final readonly class CashTransactionAutoRuleCandidateQuery
         $today = new \DateTimeImmutable('today');
 
         return [
-            'companyId' => $companyId, 'entityClass' => CashTransaction::class, 'cashTransactionClass' => CashTransaction::class,
+            'companyId' => $companyId, 'cashTransactionClass' => CashTransaction::class,
             'from' => $from ?? $today->modify('-'.min($lookbackDays, self::PERIOD_DAYS).' days')->format('Y-m-d'),
             'to' => $to ?? $today->format('Y-m-d'),
         ];

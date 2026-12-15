@@ -22,6 +22,8 @@ use App\Cash\Enum\Transaction\CashTransactionSplitSource;
 use App\Cash\Infrastructure\Query\CashCategorizationQuery;
 use App\Company\Entity\Company;
 use App\Company\Entity\Counterparty;
+use App\Shared\Entity\AuditLog;
+use App\Shared\Enum\AuditLogAction;
 use App\Tests\Builders\Cash\CashTransactionBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CounterpartyBuilder;
@@ -143,6 +145,16 @@ final class CashAiRuleProposalQueryTest extends IntegrationTestCase
         self::assertSame(0, (int) $this->connection->fetchOne('SELECT count(*) FROM cash_transaction_split WHERE company_id = ? AND source = ?', [(string) $this->company->getId(), CashTransactionSplitSource::MANUAL->value]));
     }
 
+    public function testManualSplitWithNoDecisionDoesNotConfirmAutomaticSuggestion(): void
+    {
+        $landlord = $this->counterparty('Автоматическое назначение');
+        foreach ([1, 2, 3] as $_) {
+            $this->operation($landlord, 'auto_applied', $this->rent, $this->rent, humanDecision: false);
+        }
+
+        self::assertSame([], $this->proposals());
+    }
+
     public function testExistingRuleOrArchivedCounterpartyIsNotProposed(): void
     {
         $covered = $this->counterparty('С правилом');
@@ -199,6 +211,7 @@ final class CashAiRuleProposalQueryTest extends IntegrationTestCase
         ?CashflowCategory $human = null,
         CashTransactionSplitSource $source = CashTransactionSplitSource::MANUAL,
         ?Company $company = null,
+        bool $humanDecision = true,
     ): CashTransaction {
         $company ??= $this->company;
         $tx = CashTransactionBuilder::aCashTransaction()
@@ -215,6 +228,13 @@ final class CashAiRuleProposalQueryTest extends IntegrationTestCase
         if (null !== $human) {
             $tx->setCashflowCategory($human);
             self::getContainer()->get(CashTransactionSplitSynchronizer::class)->sync($tx, $source);
+            if ($humanDecision && CashTransactionSplitSource::MANUAL === $source) {
+                $this->em->persist(new AuditLog(
+                    (string) $company->getId(), CashTransaction::class, (string) $tx->getId(), AuditLogAction::UPDATE,
+                    ['splits' => [[], [['category' => $human->getId(), 'source' => 'manual', 'amount' => $tx->getAmount()]]]],
+                    $company->getUser()?->getId(), new \DateTimeImmutable('+1 second'),
+                ));
+            }
             $this->em->flush();
         }
         $this->connection->insert('cash_category_suggestion', [

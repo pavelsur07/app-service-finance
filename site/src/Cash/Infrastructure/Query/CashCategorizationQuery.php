@@ -483,8 +483,8 @@ final readonly class CashCategorizationQuery
     /**
      * Предложения автоправил «контрагент + направление → статья» по операциям с ИИ-подсказкой.
      *
-     * Статья человека — текущая статья операции с ручной разбивкой (источник разбивки
-     * меняется только вместе со статьёй); автоприменение без человека — не решение.
+     * Подтверждение текущей статьи доказывают аудит ручного решения или действующий вердикт.
+     * Группы строятся по самостоятельным операциям и активным несистемным листовым статьям.
      * Подтверждение — статья человека совпала с подсказкой; против — подсказка отклонена или
      * человек выбрал другую статью. Предложение — не меньше `$minConfirmed` подтверждённых
      * операций, все с одной статьёй, и ни одного решения против в группе. Контрагент в
@@ -492,11 +492,13 @@ final readonly class CashCategorizationQuery
      *
      * @return list<CashAiRuleProposal>
      */
-    public function findRuleProposals(string $companyId, int $minConfirmed = self::RULE_PROPOSAL_MIN_CONFIRMED, int $limit = 50): array
+    public function findRuleProposals(string $companyId, int $minConfirmed = self::RULE_PROPOSAL_MIN_CONFIRMED, int $limit = 50, int $offset = 0): array
     {
         Assert::uuid($companyId);
         Assert::range($minConfirmed, 1, 1000);
         Assert::range($limit, 1, 500);
+
+        Assert::greaterThanEq($offset, 0);
 
         $rows = $this->connection->fetchAllAssociative(
             'WITH d AS (
@@ -505,14 +507,17 @@ final readonly class CashCategorizationQuery
                               AND tx.cashflow_category_id IS NOT NULL
                               AND category.system_code IS DISTINCT FROM :unallocated
                               AND category.system_code IS DISTINCT FROM :legacyUnallocated
-                              AND '.self::HUMAN_DECISION.'
+                              AND '.CashTransactionAutoRuleCandidateQuery::HUMAN_CATEGORY_DECISION.'
                              THEN tx.cashflow_category_id END AS human_category,
                         (s.status = \'suggested\' AND '.self::UNCATEGORIZED.') AS pending
                  FROM cash_category_suggestion s
                  JOIN cash_transaction tx ON tx.id = s.transaction_id AND tx.company_id = :companyId
                  JOIN "companies" company ON company.id = tx.company_id
+                 '.CashTransactionAutoRuleCandidateQuery::HUMAN_CATEGORY_JOINS.'
                  LEFT JOIN "cashflow_categories" category ON category.id = tx.cashflow_category_id
                  WHERE s.company_id = :companyId AND tx.deleted_at IS NULL AND tx.counterparty_id IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM cash_transfer tr WHERE tr.company_id = :companyId
+                       AND tx.id IN (tr.source_transaction_id, tr.target_transaction_id))
              ), v AS (
                  SELECT d.*,
                         (d.human_category = d.category_id) AS confirmed,
@@ -540,6 +545,9 @@ final readonly class CashCategorizationQuery
                   AND counterparty.company_id = :companyId AND counterparty.is_archived = false
              JOIN "cashflow_categories" category ON category.id = g.category_id
                   AND category.company_id = :companyId AND category.status = :active
+                  AND NOT category.is_system AND NOT EXISTS (
+                     SELECT 1 FROM cashflow_categories child WHERE child.company_id = :companyId AND child.parent_id = category.id
+                  )
              WHERE NOT EXISTS (
                        SELECT 1
                        FROM cash_transaction_auto_rule rule
@@ -547,8 +555,8 @@ final readonly class CashCategorizationQuery
                        WHERE rule.company_id = :companyId AND rule.is_active
                          AND condition.field = :counterpartyField AND condition.counterparty_id = g.counterparty_id
                    )
-             ORDER BY g.confirmed DESC, counterparty.name, g.direction
-             LIMIT :limit',
+             ORDER BY g.confirmed DESC, counterparty.name, g.direction, g.counterparty_id
+             LIMIT :limit OFFSET :offset',
             [
                 'companyId' => $companyId,
                 'cashTransactionClass' => CashTransaction::class,
@@ -558,7 +566,7 @@ final readonly class CashCategorizationQuery
                 'active' => CashflowCategoryStatus::ACTIVE->value,
                 'counterpartyField' => CashTransactionAutoRuleConditionField::COUNTERPARTY->value,
                 'minConfirmed' => $minConfirmed,
-                'limit' => $limit,
+                'limit' => $limit, 'offset' => $offset,
             ],
             ['unallocatedCodes' => ArrayParameterType::STRING],
         );

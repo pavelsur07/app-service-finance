@@ -12,7 +12,6 @@ use App\Cash\Application\DTO\CashRulePhraseWindow;
 use App\Cash\Application\DTO\CashTransactionAutoRuleCandidate;
 use App\Cash\Domain\Policy\CashAutoRuleText;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField as Field;
-use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup as Group;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator as Operator;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Util\StringNormalizer;
@@ -69,6 +68,7 @@ final readonly class CashRulePhraseQuery
             $window->trainingFrom, $window->checkingFrom, $window->checkingTo,
             $matches['target'] + $matches['other'], $matches['other'],
             array_map(static fn (CashRulePhraseExample $op): array => ['id' => $op->id, 'date' => $op->occurredAt, 'category' => $op->categoryName], $matches['examples']['other']),
+            $matches['otherByCategory'],
         );
         $candidate = null;
         if ($training['target'] >= 2 && (!$exclusion || $training['excludedOther'] >= 2)) {
@@ -77,10 +77,7 @@ final readonly class CashRulePhraseQuery
                 CashTransactionAutoRuleOperationType::from($direction), $category, (string) $search['category_name'],
                 $training['target'], 0,
                 phrase: null === $window ? $phrase : null,
-                conditions: null === $window ? [] : [[
-                    'field' => Field::DESCRIPTION, 'operator' => Operator::ANY_PHRASE, 'value' => $phrase,
-                    'group' => $exclusion ? Group::EXCLUSION : Group::REQUIRED,
-                ]],
+                conditions: null === $window ? [] : CashRulePhraseTarget::ruleConditions($phrase, $exclusion),
                 evidence: $evidence,
             );
         }
@@ -91,10 +88,11 @@ final readonly class CashRulePhraseQuery
     /**
      * @param iterable<CashRulePhraseExample> $history
      *
-     * @return array{target: int, other: int, excludedTarget: int, excludedOther: int, examples: array{target: list<CashRulePhraseExample>, other: list<CashRulePhraseExample>, excludedTarget: list<CashRulePhraseExample>, excludedOther: list<CashRulePhraseExample>}}
+     * @return array{target: int, other: int, excludedTarget: int, excludedOther: int, otherByCategory: array<string, int>, examples: array{target: list<CashRulePhraseExample>, other: list<CashRulePhraseExample>, excludedTarget: list<CashRulePhraseExample>, excludedOther: list<CashRulePhraseExample>}}
      */
     private function measure(iterable $history, string $category, string $phrase, ?CashRulePhraseWindow $window, bool $exclusion): array
     {
+        $otherByCategory = [];
         $counts = ['target' => 0, 'other' => 0, 'excludedTarget' => 0, 'excludedOther' => 0];
         $examples = ['target' => [], 'other' => [], 'excludedTarget' => [], 'excludedOther' => []];
         foreach ($history as $operation) {
@@ -107,11 +105,14 @@ final readonly class CashRulePhraseQuery
             $target = $operation->categoryId === $category;
             $group = $exclusion && $phraseMatches ? ($target ? 'excludedTarget' : 'excludedOther') : ($target ? 'target' : 'other');
             ++$counts[$group];
+            if ('other' === $group) {
+                $otherByCategory[$operation->categoryName] = ($otherByCategory[$operation->categoryName] ?? 0) + 1;
+            }
             if (\count($examples[$group]) < 5) {
                 $examples[$group][] = $operation;
             }
         }
 
-        return $counts + ['examples' => $examples];
+        return $counts + ['examples' => $examples, 'otherByCategory' => $otherByCategory];
     }
 }

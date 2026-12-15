@@ -31,5 +31,13 @@ final readonly class CashRulePhraseSchemaExtension implements SchemaExtension
         $table->addUniqueIndex(['company_id', 'request_key'], 'uniq_cash_rule_phrase_request');
         $table->addForeignKeyConstraint('companies', ['company_id'], ['id'], ['onDelete' => 'CASCADE'], 'fk_cash_rule_phrase_company');
         $table->addIndex(['company_id', 'requested_at'], 'idx_cash_rule_phrase_company');
+
+        $dismissal = $schema->createTable('cash_rule_candidate_dismissal');
+        $dismissal->addColumn('company_id', Types::GUID);
+        $dismissal->addColumn('candidate_key', Types::STRING, ['length' => 64]);
+        $dismissal->addColumn('actor_user_id', Types::GUID);
+        $dismissal->addColumn('dismissed_at', Types::DATETIME_IMMUTABLE);
+        $dismissal->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('company_id', 'candidate_key')->create());
+        $dismissal->addForeignKeyConstraint('companies', ['company_id'], ['id'], ['onDelete' => 'CASCADE'], 'fk_cash_rule_candidate_dismissal_company');
     }
 }

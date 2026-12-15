@@ -9,6 +9,7 @@
     {% endembed %}
 
     <div class="container-xl mt-3">
+        <h3>Строгий поиск</h3>
         <div class="alert alert-info" role="status">
             Из кандидата можно подготовить черновик и проверить его на операциях компании.
             Показаны совпадения со статьёй, подтверждённой пользователем в
@@ -45,7 +46,10 @@
                             </td>
                             <td>
                                 {% if is_granted('module.finance.write') %}
-                                    <a href="{{ path('cash_transaction_auto_rule_new', {candidate: candidate.key}) }}" class="btn btn-sm btn-outline-primary">Подготовить правило</a>
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <a href="{{ path('cash_transaction_auto_rule_new', {candidate: candidate.key}) }}" class="btn btn-sm btn-outline-primary">Подготовить правило</a>
+                                        {% include 'cash_transaction_auto_rule/_candidate_dismiss.html.twig' with {companyId: companyId, candidateKey: candidate.key} only %}
+                                    </div>
                                 {% endif %}
                             </td>
                         </tr>
@@ -59,10 +63,59 @@
                     </tbody>
                 </table>
             </div>
-            {% if candidates|length == maxCandidates %}
+            {% if strictTruncated %}
                 <div class="card-footer text-muted">Показаны первые {{ maxCandidates }} кандидатов.</div>
             {% endif %}
         </div>
+
+        <section id="verified-candidates" class="mt-4" aria-labelledby="verified-candidates-heading">
+            <h3 id="verified-candidates-heading">Кандидаты с проверкой на отдельном периоде</h3>
+            <p class="text-muted">Точность рассчитана по совпавшим операциям с подтверждённой статьёй. Черновики открываются отключёнными.</p>
+            {% if verifiedLimit %}
+                <p class="text-muted">Расширенный поиск рассчитан на выборку до {{ verifiedLimit|number_format(0, ',', ' ') }} подтверждённых операций. Доступен строгий поиск выше.</p>
+            {% elseif verifiedCandidates %}
+                <div class="row g-3">
+                    {% for candidate in verifiedCandidates %}
+                        <article class="col-12 col-lg-6 verified-candidate">
+                            <div class="card h-100">
+                                <div class="card-body">
+                                    <h4 class="mb-1">{{ candidate.valueLabel }} → {{ candidate.categoryName }}</h4>
+                                    <p class="text-muted mb-2">{{ candidate.evidence.reason }} · {{ candidate.operationTypeLabel }}</p>
+                                    {% if candidate.conditions %}
+                                        <ul class="mb-2">
+                                            {% for condition in candidate.conditions %}
+                                                <li>{{ condition.field.label }} · {{ condition.value }}{% if condition.valueTo is defined %}–{{ condition.valueTo }}{% endif %}</li>
+                                            {% endfor %}
+                                        </ul>
+                                    {% endif %}
+                                    <p class="mb-2">{{ candidate.sampleCount }} операций на {{ candidate.distinctDateCount }} датах в периоде поиска</p>
+                                    {% include 'cash_transaction_auto_rule/_candidate_evidence.html.twig' with {evidence: candidate.evidence} only %}
+                                    {% if candidate.examples %}
+                                        <details class="mt-2">
+                                            <summary>Примеры из периода поиска</summary>
+                                            {% for example in candidate.examples %}
+                                                <a href="{{ path('cash_transaction_show', {id: example.id}) }}" class="me-2">{{ example.date|date('d.m.Y') }}</a>
+                                            {% endfor %}
+                                        </details>
+                                    {% endif %}
+                                </div>
+                                {% if is_granted('module.finance.write') %}
+                                    <div class="card-footer d-flex flex-wrap gap-2">
+                                        <a href="{{ path('cash_transaction_auto_rule_new', {candidate: candidate.key}) }}" class="btn btn-sm btn-outline-primary">{{ candidate.evidence.counterexamples ? 'Уточнить черновик' : 'Подготовить черновик' }}</a>
+                                        {% include 'cash_transaction_auto_rule/_candidate_dismiss.html.twig' with {companyId: companyId, candidateKey: candidate.key} only %}
+                                    </div>
+                                {% endif %}
+                            </div>
+                        </article>
+                    {% endfor %}
+                </div>
+                {% if verifiedTruncated %}
+                    <p class="text-muted mt-2">Показаны первые {{ maxCandidates }} кандидатов.</p>
+                {% endif %}
+            {% else %}
+                <p class="text-muted">За этот период подходящих кандидатов нет.</p>
+            {% endif %}
+        </section>
 
         <h3 class="mt-4 mb-2">Фразы в назначениях платежей</h3>
         {% if phraseAvailable and phraseTargets and is_granted('module.finance.write') %}
@@ -74,7 +127,10 @@
                         <option value="{{ target.counterpartyId }}/{{ target.direction.value }}/{{ target.categoryId }}">{{ target.counterpartyName }} · {{ target.direction.value == 'INFLOW' ? 'Приток' : 'Отток' }} · {{ target.categoryName }}</option>
                     {% endfor %}
                 </select>
-                <button type="submit" class="btn btn-outline-primary">Найти повторяющуюся фразу с ИИ</button>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="submit" class="btn btn-outline-primary">Найти повторяющуюся фразу с ИИ</button>
+                    <button type="submit" name="purpose" value="exclusion" class="btn btn-outline-secondary">Найти фразу для исключения</button>
+                </div>
             </form>
         {% elseif not phraseAvailable %}
             <p class="text-muted">Поиск фраз недоступен по настройкам или бюджету компании.</p>
@@ -85,8 +141,9 @@
             <ul class="list-group mb-3">
                 {% for search in phraseSearches %}
                     <li class="list-group-item">
-                        {{ search.counterpartyName }} · {{ search.categoryName }} ·
-                        {% if search.status == 'ready' %}
+                        {{ search.counterpartyName }} · {{ search.categoryName }} · {% if search.exclusion %}Исключение · {% endif %}
+                        {% if search.candidateKey and dismissedCandidates[search.candidateKey] is defined %}Отклонено
+                        {% elseif search.status == 'ready' %}
                             <a href="{{ path('cash_transaction_auto_rule_candidates', {search: search.taskId}) }}#phrase-review">Проверить «{{ search.phrase }}»</a>
                         {% elseif search.status == 'pending' %}В очереди
                         {% elseif search.status == 'sending' %}Отправляется
@@ -100,19 +157,42 @@
         {% endif %}
         {% if phraseReview %}
             <div id="phrase-review" class="card card-body">
-                <h4>Совпадения на подтверждённых платежах</h4>
-                {% for group, examples in phraseReview.examples|filter((examples, group) => group in ['target', 'other']) %}
-                    <p>{{ group == 'target' ? 'Выбрана предлагаемая статья' : 'Человек выбрал другую статью' }} — {{ group == 'target' ? phraseReview.matches : phraseReview.other }}</p>
-                    {% if examples %}
-                        <ul>
-                            {% for payment in examples %}
-                                <li><a href="{{ path('cash_transaction_show', {id: payment.id}) }}">{{ payment.occurredAt|date('d.m.Y') }}</a> · {{ payment.categoryName }} · {{ payment.description }}</li>
-                            {% endfor %}
-                        </ul>
+                <h4>{{ phraseReview.exclusion ? 'Проверка исключения' : 'Совпадения на подтверждённых платежах' }}</h4>
+                {% if phraseDismissed %}
+                    <p class="text-muted mb-0">Это предложение отклонено.</p>
+                {% else %}
+                    {% if phraseReview.evidence %}
+                        {% include 'cash_transaction_auto_rule/_candidate_evidence.html.twig' with {evidence: phraseReview.evidence} only %}
+                    {% else %}
+                        <p class="text-muted">Проверка по общей истории подтверждений.</p>
                     {% endif %}
-                {% endfor %}
-                {% if phraseReview.candidate and is_granted('module.finance.write') %}
-                    <a href="{{ path('cash_transaction_auto_rule_new', {candidate: selectedSearch}) }}" class="btn btn-sm btn-outline-primary">Подготовить правило по фразе</a>
+                    {% set resultLabels = {
+                        target: 'Выбрана предлагаемая статья',
+                        other: 'Человек выбрал другую статью',
+                        excludedTarget: 'Исключение отсечёт операцию целевой статьи',
+                        excludedOther: 'Исключение отсечёт операцию другой статьи'
+                    } %}
+                    {% set resultCounts = {target: phraseReview.matches, other: phraseReview.other, excludedTarget: phraseReview.excludedTarget, excludedOther: phraseReview.excludedOther} %}
+                    {% for group, examples in phraseReview.examples %}
+                        {% if phraseReview.exclusion or group in ['target', 'other'] %}
+                            <p class="mt-2 mb-1">{{ resultLabels[group] }} — {{ resultCounts[group] }}</p>
+                            {% if examples %}
+                                <ul>
+                                    {% for payment in examples %}
+                                        <li><a href="{{ path('cash_transaction_show', {id: payment.id}) }}">{{ payment.occurredAt|date('d.m.Y') }}</a> · {{ payment.categoryName }} · {{ payment.description }}</li>
+                                    {% endfor %}
+                                </ul>
+                            {% endif %}
+                        {% endif %}
+                    {% endfor %}
+                    {% if phraseReview.candidate and is_granted('module.finance.write') %}
+                        <div class="d-flex flex-wrap gap-2">
+                            <a href="{{ path('cash_transaction_auto_rule_new', {candidate: selectedSearch}) }}" class="btn btn-sm btn-outline-primary">{{ phraseReview.exclusion ? 'Уточнить правило с исключением' : 'Подготовить правило по фразе' }}</a>
+                            {% include 'cash_transaction_auto_rule/_candidate_dismiss.html.twig' with {companyId: companyId, candidateKey: phraseReview.candidate.key, search: selectedSearch} only %}
+                        </div>
+                    {% elseif not phraseReview.candidate %}
+                        <p class="text-muted mb-0">В исходной выборке осталось недостаточно подтверждений для черновика.</p>
+                    {% endif %}
                 {% endif %}
             </div>
         {% endif %}
@@ -146,8 +226,11 @@
                             <td>{{ proposal.pending }}</td>
                             <td class="text-end">
                                 {% if is_granted('module.finance.write') %}
-                                    <a class="btn btn-sm btn-primary"
-                                       href="{{ path('cash_transaction_auto_rule_new', {fromTransaction: proposal.sampleTransactionId}) }}">Создать правило</a>
+                                    <div class="d-flex flex-wrap justify-content-end gap-2">
+                                        <a class="btn btn-sm btn-primary"
+                                           href="{{ path('cash_transaction_auto_rule_new', {fromTransaction: proposal.sampleTransactionId}) }}">Создать правило</a>
+                                        {% include 'cash_transaction_auto_rule/_candidate_dismiss.html.twig' with {companyId: companyId, candidateKey: proposal.key} only %}
+                                    </div>
                                 {% endif %}
                             </td>
                         </tr>
@@ -161,6 +244,9 @@
                     </tbody>
                 </table>
             </div>
+            {% if aiTruncated %}
+                <div class="card-footer text-muted">Показаны первые {{ aiProposals|length }} кандидатов.</div>
+            {% endif %}
         </div>
     </div>
 {% endblock %}

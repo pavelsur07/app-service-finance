@@ -38,6 +38,7 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
     #[\PHPUnit\Framework\Attributes\TestWith([true])]
     public function testCompoundCandidateMeasuresLaterOperations(bool $equivalentParent): void
     {
+        $client = static::createClient();
         $user = UserBuilder::aUser()->withIndex(1)->asCompanyOwner()->build();
         $company = CompanyBuilder::aCompany()->withIndex(1)->withOwner($user)->build();
         $account = $this->account($company, 1, 'Основной счёт');
@@ -55,7 +56,8 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
             $categoryForOperation = \in_array($i, [5, 29], true) ? $other : $category;
             $operation = $this->transactions($company, $account, [$categoryForOperation], 'bank', $today->modify('-'.($i < 6 ? 35 + $i : $i).' days'))[0];
             $operation->setCounterparty($party);
-            $operation->setDescription(5 === $i ? 'Услуги связи' : 'Аренда сервера '.(100000 + $i));
+            $prefix = 29 === $i ? 'Платёж за услуги связи по договору и частично аванс за период июль август сентябрь ' : '';
+            $operation->setDescription(5 === $i ? 'Услуги связи' : $prefix.'Аренда сервера '.(100000 + $i));
             $this->em()->persist($operation);
             $this->em()->persist($this->manualCategoryAudit($operation, $user, $today));
         }
@@ -72,6 +74,38 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         self::assertSame(1, $candidate->evidence->counterexamples);
         self::assertSame(95.8, $candidate->evidence->accuracy());
         self::assertSame('Прочие услуги', $candidate->evidence->mistakes[0]['category']);
+
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $path = '/cash-transaction-auto-rules/candidates';
+        $page = $client->request('GET', $path);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('#verified-candidates', '23 из 24 с целевой статьёй (95,8%)');
+        self::assertSelectorTextContains('#verified-candidates', 'Прочие услуги');
+        self::assertSelectorExists('#verified-candidates a[href$="/'.$candidate->evidence->mistakes[0]['id'].'"]');
+        self::assertSelectorTextContains('body', 'Поиск фраз недоступен');
+        $draft = $page->selectLink('Уточнить черновик')->link();
+        $form = $page->filter('#verified-candidates')->selectButton('Отклонить')->form();
+        $values = $form->getPhpValues();
+
+        $client->click($draft);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('select[name$="[mode]"] option[value="disabled"][selected]');
+        self::assertSelectorExists('input[value="аренда сервера"]');
+        $client->request('POST', $path.'/dismiss', array_replace($values, ['_token' => 'invalid']));
+        self::assertResponseStatusCodeSame(403);
+        $client->request('POST', $path.'/dismiss', array_replace($values, ['key' => str_repeat('b', 64)]));
+        self::assertResponseStatusCodeSame(404);
+        $client->request('POST', $path.'/dismiss', $values);
+        self::assertResponseRedirects($path, 303);
+        $client->request('POST', $path.'/dismiss', $values);
+        self::assertResponseRedirects($path, 303);
+        $client->followRedirect();
+        self::assertSelectorNotExists('.verified-candidate');
+        self::assertSame(1, (int) $this->em()->getConnection()->fetchOne(
+            'SELECT count(*) FROM cash_rule_candidate_dismissal WHERE company_id = ? AND candidate_key = ?',
+            [$company->getId(), $candidate->key()],
+        ));
     }
 
     public function testMonthEndCandidateUsesItsOwnDisabledDraft(): void
@@ -111,6 +145,89 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         $client->request('GET', '/cash-transaction-auto-rules/new?candidate='.$verified[0]->key());
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('select[name$="[mode]"] option[value="disabled"][selected]');
+    }
+
+    /** @param list<string> $fields */
+    #[\PHPUnit\Framework\Attributes\TestWith(['amount', ['CURRENCY', 'AMOUNT']])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['merchant', []])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['document', ['DOCUMENT_TYPE', 'DESCRIPTION']])]
+    public function testHistoryFeaturesKeepTheirMatchingScope(string $signal, array $fields): void
+    {
+        $user = UserBuilder::aUser()->withIndex(1)->asCompanyOwner()->build();
+        $company = CompanyBuilder::aCompany()->withIndex(1)->withOwner($user)->build();
+        $account = $this->account($company, 1, 'Основной счёт');
+        $party = CounterpartyBuilder::aCounterparty()->withIndex(1)->withCompany($company)->build();
+        $target = CashflowCategoryBuilder::aCashflowCategory()->withIndex(1)->withCompany($company)->build();
+        $other = CashflowCategoryBuilder::aCashflowCategory()->withIndex(2)->withCompany($company)->build();
+        foreach ([$user, $company, $account, $party, $target, $other] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $today = new \DateTimeImmutable('today');
+        for ($i = 0; $i < 9; ++$i) {
+            $targetOperation = $i < 5 || 6 === $i;
+            $operation = $this->transactions($company, $account, [$targetOperation ? $target : $other], 'bank', $today->modify('-'.($i < 6 ? 35 + $i : $i).' days'))[0];
+            $operation->setDescription('Лицензии');
+            if ('amount' === $signal) {
+                $operation->setCounterparty($party)->setCurrency($targetOperation || 8 === $i ? 'RUB' : 'USD');
+                $amount = 8 === $i ? '2000.00' : '1999.99';
+                $operation->setAmount($amount);
+                $operation->replaceSplits([new CashTransactionSplit($operation, $targetOperation ? $target : $other, $amount, CashTransactionSplitSource::MANUAL)]);
+            } elseif ('merchant' === $signal) {
+                $operation->setDirection(8 === $i ? \App\Cash\Enum\Transaction\CashDirection::INFLOW : \App\Cash\Enum\Transaction\CashDirection::OUTFLOW);
+                $operation->setCardPayment(['merchant' => $targetOperation || 8 === $i ? 'HOSTKEY' : 'Другой', 'kind' => 8 === $i ? 'REFUND' : 'PURCHASE', 'mcc' => null, 'terminalId' => null]);
+            } else {
+                $operation->setDocType($targetOperation ? 'Платёжное поручение' : 'Списание');
+                $operation->setDescription('Оплата лицензии');
+            }
+            $this->em()->persist($operation);
+            $this->em()->persist($this->manualCategoryAudit($operation, $user, $today));
+        }
+        $this->em()->flush();
+        $candidates = self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashRuleHistoryCandidates::class)->report((string) $company->getId(), $today)->candidates;
+        self::assertCount(1, $candidates);
+        $candidate = $candidates[0];
+        self::assertSame($fields, array_map(static fn (array $condition): string => $condition['field']->value, $candidate->conditions));
+        self::assertNotNull($candidate->evidence);
+        self::assertSame(1, $candidate->evidence->matches);
+        self::assertSame(0, $candidate->evidence->counterexamples);
+    }
+
+    public function testDismissalRevealsNextStrictCandidateAndItsDraft(): void
+    {
+        $client = static::createClient();
+        $user = UserBuilder::aUser()->withIndex(1)->asCompanyOwner()->build();
+        $company = CompanyBuilder::aCompany()->withIndex(1)->withOwner($user)->build();
+        $category = CashflowCategoryBuilder::aCashflowCategory()->withIndex(1)->withCompany($company)->build();
+        foreach ([$user, $company, $category] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $today = new \DateTimeImmutable('today');
+        for ($i = 1; $i <= CashTransactionAutoRuleCandidateQuery::MAX_CANDIDATES + 1; ++$i) {
+            $account = $this->account($company, $i, 'Счёт '.$i);
+            $this->em()->persist($account);
+            foreach ($this->transactions($company, $account, array_fill(0, 5, $category), 'bank', $today) as $operation) {
+                $this->em()->persist($operation);
+                $this->em()->persist($this->manualCategoryAudit($operation, $user, $today));
+            }
+        }
+        $this->em()->flush();
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $page = $client->request('GET', '/cash-transaction-auto-rules/candidates');
+        $selectors = '.auto-rule-candidates .auto-rule-candidate a[href*="candidate="]';
+        $links = static fn ($page): array => $page->filter($selectors)->each(static fn ($link): string => $link->link()->getUri());
+        $oldLinks = $links($page);
+        self::assertCount(CashTransactionAutoRuleCandidateQuery::MAX_CANDIDATES, $oldLinks);
+        $client->submit($page->filter('.auto-rule-candidates')->selectButton('Отклонить')->first()->form());
+        self::assertResponseRedirects('/cash-transaction-auto-rules/candidates', 303);
+        $page = $client->followRedirect();
+        $newLinks = $links($page);
+        self::assertCount(CashTransactionAutoRuleCandidateQuery::MAX_CANDIDATES, $newLinks);
+        $revealed = array_values(array_diff($newLinks, $oldLinks));
+        self::assertCount(1, $revealed);
+        self::assertNotContains($oldLinks[0], $newLinks);
+        $client->request('GET', $revealed[0]);
+        self::assertResponseIsSuccessful();
     }
 
     public function testReportIsAuthenticatedCompanyScopedAndReadOnly(): void
@@ -332,6 +449,7 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         foreach ($transactions as $transaction) {
             $transaction->setCounterparty($landlord);
             $this->em()->persist($transaction);
+            $this->em()->persist($this->manualCategoryAudit($transaction, $user, new \DateTimeImmutable()));
         }
         $this->em()->flush();
         foreach ($transactions as $transaction) {
@@ -364,6 +482,11 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         $client->click($link);
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('input[value="ООО Арендодатель → Аренда офиса"]');
+        $page = $client->request('GET', '/cash-transaction-auto-rules/candidates');
+        $client->submit($page->filter('.auto-rule-ai-proposal')->selectButton('Отклонить')->form());
+        self::assertResponseRedirects('/cash-transaction-auto-rules/candidates', 303);
+        $client->followRedirect();
+        self::assertSelectorExists('.auto-rule-ai-proposals[data-proposal-count="0"]');
     }
 
     public function testPhraseSearchChecksCompanyBudgetAndValidatesOtherHumanCategoriesBeforePrefill(): void
@@ -517,6 +640,14 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('input[value="лицензии"]');
         self::assertSelectorExists('select[name$="[field]"] option[value="COUNTERPARTY"][selected]');
+        $page = $client->request('GET', $path.'?search='.$retryTask);
+        $client->submit($page->filter('#phrase-review')->selectButton('Отклонить')->form());
+        self::assertResponseRedirects($path, 303);
+        $page = $client->followRedirect();
+        self::assertSelectorTextContains('.list-group', 'Отклонено');
+        self::assertCount(0, $page->selectLink('Проверить «лицензии»'));
+        $client->request('GET', $path.'?search='.$retryTask);
+        self::assertSelectorTextContains('#phrase-review', 'Это предложение отклонено.');
     }
 
     public function testPhraseExclusionUsesOtherTrainingArticlesAndChecksBothTypesOfError(): void

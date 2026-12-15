@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Application\Service\AutoRule;
 
+use App\Cash\Application\DTO\CashTransactionAutoRuleCandidate;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
@@ -13,7 +14,6 @@ use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup as Group;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator as Operator;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleMode;
 use App\Cash\Infrastructure\Query\CashRulePhraseQuery;
-use App\Cash\Infrastructure\Query\CashTransactionAutoRuleCandidateQuery;
 use App\Cash\Repository\Accounts\MoneyAccountRepository;
 use App\Company\Facade\CompanyFacade;
 use Ramsey\Uuid\Uuid;
@@ -21,8 +21,7 @@ use Ramsey\Uuid\Uuid;
 final readonly class CashRuleCandidateDraft
 {
     public function __construct(
-        private CashTransactionAutoRuleCandidateQuery $history,
-        private CashRuleHistoryCandidates $extendedHistory,
+        private CashRuleCandidateCatalog $catalog,
         private CashRulePhraseQuery $phrases,
         private MoneyAccountRepository $accounts,
         private CompanyFacade $companies,
@@ -33,16 +32,7 @@ final readonly class CashRuleCandidateDraft
     public function fill(CashTransactionAutoRule $rule, string $key, array $categories): bool
     {
         $companyId = (string) $rule->getCompany()->getId();
-        $candidate = null;
-        if (Uuid::isValid($key)) {
-            $candidate = $this->phrases->review($companyId, $key)?->candidate;
-        } else {
-            $to = new \DateTimeImmutable('today');
-            $from = $to->modify('-'.CashTransactionAutoRuleCandidateQuery::PERIOD_DAYS.' days');
-            $matchesKey = static fn ($item): bool => $item->key() === $key;
-            $candidate = array_find($this->history->findForCompany($companyId, $from, $to), $matchesKey)
-                ?? array_find($this->extendedHistory->report($companyId, $to)->candidates, $matchesKey);
-        }
+        $candidate = $this->find($companyId, $key);
         if (null === $candidate) {
             return false;
         }
@@ -81,5 +71,17 @@ final readonly class CashRuleCandidateDraft
         }
 
         return false;
+    }
+
+    public function find(string $companyId, string $key): ?CashTransactionAutoRuleCandidate
+    {
+        if (Uuid::isValid($key)) {
+            return $this->phrases->review($companyId, $key)?->candidate;
+        }
+        if (1 !== preg_match('/^[0-9a-f]{64}$/D', $key)) {
+            return null;
+        }
+
+        return $this->catalog->find($companyId, $key);
     }
 }
