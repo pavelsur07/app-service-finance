@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Cash\Entity\Transaction;
 
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleComparisonVersion;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository;
 use App\Company\Entity\Company;
@@ -53,6 +56,9 @@ class CashTransactionAutoRule
     #[ORM\Version]
     #[ORM\Column(type: 'integer', options: ['default' => 1])]
     private int $revision = 1;
+
+    #[ORM\Column(type: 'smallint', enumType: CashTransactionAutoRuleComparisonVersion::class, options: ['default' => 1])]
+    private CashTransactionAutoRuleComparisonVersion $comparisonVersion = CashTransactionAutoRuleComparisonVersion::LEGACY;
 
     #[ORM\Column(type: 'datetime_immutable')]
     private \DateTimeImmutable $createdAt;
@@ -387,12 +393,49 @@ class CashTransactionAutoRule
         };
     }
 
-    public function specificity(): int
+    public function hasCardSignals(): bool
     {
-        return $this->conditions->count() + (CashTransactionAutoRuleOperationType::ANY === $this->operationType ? 0 : 1);
+        return $this->conditions->exists(static fn ($key, CashTransactionAutoRuleCondition $condition): bool => $condition->isCardSignal());
     }
 
-    /** @return array{id: ?string, revision: int, name: string, operation_type: string, priority: int, specificity: int, action: string, targets: list<array{field: string, id: string, label: ?string}>, conditions: list<array{field: string, operator: string, value: ?string, value_to: ?string, ref_id: ?string}>} */
+    public function getComparisonVersion(): CashTransactionAutoRuleComparisonVersion
+    {
+        return $this->comparisonVersion;
+    }
+
+    public function setComparisonVersion(CashTransactionAutoRuleComparisonVersion $version): self
+    {
+        $this->comparisonVersion = $version;
+
+        return $this;
+    }
+
+    public function specificity(): int
+    {
+        $required = [];
+        $alternatives = [];
+        foreach ($this->conditions as $condition) {
+            if (CashTransactionAutoRuleConditionGroup::REQUIRED === $condition->getGroup()) {
+                $required[] = $condition;
+            } elseif (CashTransactionAutoRuleConditionGroup::ALTERNATIVE === $condition->getGroup()) {
+                $alternatives[] = $condition;
+            }
+        }
+
+        $addsAlternative = [] !== $alternatives;
+        if ($addsAlternative && [] !== $required) {
+            // Обязательная строка гарантирует совпадение альтернатив, если повторяется в них.
+            $requiredKeys = array_filter(array_map(static fn (CashTransactionAutoRuleCondition $condition): ?string => $condition->comparisonKey(), $required));
+            $addsAlternative = !array_any(
+                $alternatives,
+                static fn (CashTransactionAutoRuleCondition $condition): bool => in_array($condition->comparisonKey(), $requiredKeys, true),
+            );
+        }
+
+        return count($required) + (int) $addsAlternative + (int) (CashTransactionAutoRuleOperationType::ANY !== $this->operationType);
+    }
+
+    /** @return array{id: ?string, revision: int, name: string, operation_type: string, priority: int, specificity: int, action: string, comparison_version: int, targets: list<array{field: string, id: string, label: ?string}>, conditions: list<array{field: string, group: string, operator: string, value: ?string, value_to: ?string, ref_id: ?string}>} */
     public function explanation(): array
     {
         $conditions = [];
@@ -400,6 +443,7 @@ class CashTransactionAutoRule
             $conditions[] = [
                 'field' => $condition->getField()->value,
                 'operator' => $condition->getOperator()->value,
+                'group' => $condition->getGroup()->value,
                 'value' => $condition->getCounterparty()?->getName() ?? $condition->getMoneyAccount()?->getName() ?? $condition->getValue(),
                 'value_to' => $condition->getValueTo(),
                 'ref_id' => $condition->getCounterparty()?->getId() ?? $condition->getMoneyAccount()?->getId(),
@@ -428,17 +472,23 @@ class CashTransactionAutoRule
             'operation_type' => $this->operationType->value,
             'priority' => $this->priority,
             'specificity' => $this->specificity(),
+            'comparison_version' => $this->comparisonVersion->value,
             'conditions' => $conditions,
         ];
     }
 
     public function definitionHash(): string
     {
-        return hash('sha256', json_encode([
+        $definition = [
             $this->name, $this->priority, $this->action->value, $this->operationType->value,
             $this->cashflowCategory?->getId(), $this->projectDirection?->getId(),
             $this->responsibilityCenterId, $this->counterparty?->getId(), $this->conditionDefinitions(),
-        ], \JSON_THROW_ON_ERROR));
+        ];
+        if (CashTransactionAutoRuleComparisonVersion::LEGACY !== $this->comparisonVersion) {
+            $definition[] = $this->comparisonVersion->value;
+        }
+
+        return hash('sha256', json_encode($definition, \JSON_THROW_ON_ERROR));
     }
 
     public function approveDraft(self $draft, string $actorUserId): void
@@ -450,6 +500,7 @@ class CashTransactionAutoRule
             $this->priority = $draft->priority;
             $this->action = $draft->action;
             $this->operationType = $draft->operationType;
+            $this->comparisonVersion = $draft->comparisonVersion;
             $this->cashflowCategory = $draft->cashflowCategory;
             $this->projectDirection = $draft->projectDirection;
             $this->responsibilityCenterId = $draft->responsibilityCenterId;
@@ -472,13 +523,17 @@ class CashTransactionAutoRule
     {
         $conditions = [];
         foreach ($this->conditions as $condition) {
-            $conditions[] = json_encode([
+            $definition = [
                 $condition->getField()->value, $condition->getOperator()->value,
                 $condition->getCounterparty()?->getId(), $condition->getMoneyAccount()?->getId(),
                 $condition->getValue(), $condition->getValueTo(),
-            ], \JSON_THROW_ON_ERROR);
+            ];
+            if (CashTransactionAutoRuleConditionGroup::REQUIRED !== $condition->getGroup()) {
+                $definition[] = $condition->getGroup()->value;
+            }
+            $conditions[] = json_encode($definition, \JSON_THROW_ON_ERROR);
         }
-        // Условия объединены через И; порядок строк в коллекции Doctrine не задан.
+        // Порядок условий внутри группы не влияет на её смысл.
         sort($conditions, \SORT_STRING);
 
         return $conditions;
@@ -492,6 +547,7 @@ class CashTransactionAutoRule
         foreach ($this->conditions as $condition) {
             $key = $condition->comparisonKey();
             if (null !== $key) {
+                $key = $condition->getGroup()->value.':'.$key;
                 if (isset($seen[$key])) {
                     $duplicates[] = $condition;
                 }
@@ -507,6 +563,60 @@ class CashTransactionAutoRule
     {
         if ([] !== $this->duplicateConditions()) {
             $context->buildViolation('Условие повторяется. Оставьте одну строку и проверьте результат.')
+                ->atPath('conditions')
+                ->addViolation();
+        }
+    }
+
+    #[AssertConstraint\Callback]
+    public function validateConditionGroups(ExecutionContextInterface $context): void
+    {
+        if (CashTransactionAutoRuleOperationType::ANY === $this->operationType && $this->hasCardSignals()) {
+            $context->buildViolation('Для карточных признаков выберите направление операции.')
+                ->atPath('operationType')
+                ->addViolation();
+        }
+
+        $blocked = [];
+        $required = [];
+        $alternatives = [];
+        foreach ($this->conditions as $condition) {
+            $key = $condition->comparisonKey();
+            if (null === $key) {
+                continue;
+            }
+
+            switch ($condition->getGroup()) {
+                case CashTransactionAutoRuleConditionGroup::REQUIRED:
+                    $required[$key] = true;
+                    $opposite = match ($condition->getOperator()) {
+                        CashTransactionAutoRuleConditionOperator::CONTAINS => CashTransactionAutoRuleConditionOperator::NOT_CONTAINS,
+                        CashTransactionAutoRuleConditionOperator::NOT_CONTAINS => CashTransactionAutoRuleConditionOperator::CONTAINS,
+                        CashTransactionAutoRuleConditionOperator::ANY_PHRASE => CashTransactionAutoRuleConditionOperator::NONE_PHRASES,
+                        CashTransactionAutoRuleConditionOperator::NONE_PHRASES => CashTransactionAutoRuleConditionOperator::ANY_PHRASE,
+                        CashTransactionAutoRuleConditionOperator::EMPTY => CashTransactionAutoRuleConditionOperator::NOT_EMPTY,
+                        CashTransactionAutoRuleConditionOperator::NOT_EMPTY => CashTransactionAutoRuleConditionOperator::EMPTY,
+                        default => null,
+                    };
+                    if (null !== $opposite) {
+                        $oppositeKey = $condition->comparisonKey($opposite);
+                        if (null !== $oppositeKey) {
+                            $blocked[$oppositeKey] = true;
+                        }
+                    }
+                    break;
+                case CashTransactionAutoRuleConditionGroup::ALTERNATIVE:
+                    $alternatives[$key] = true;
+                    break;
+                case CashTransactionAutoRuleConditionGroup::EXCLUSION:
+                    $blocked[$key] = true;
+                    break;
+            }
+        }
+
+        if ([] !== array_intersect_key($required, $blocked)
+            || ([] !== $alternatives && [] === array_diff_key($alternatives, $blocked))) {
+            $context->buildViolation('Условия противоречат друг другу. Правило не сможет сработать.')
                 ->atPath('conditions')
                 ->addViolation();
         }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Cash\Service\Import;
 
+use App\Cash\Domain\Policy\CardPurchasePayeePolicy;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
@@ -34,6 +35,8 @@ final class CardPurchasePayeeTest extends ClientBank1CImportServiceTestCase
         self::assertSame(1, $summary['created']);
         $transaction = $this->importedTransaction();
         self::assertNull($transaction->getCounterparty()?->getName());
+        self::assertSame('TIMEWEB CLOUD', $transaction->getCardPayment()['merchant'] ?? null);
+        self::assertSame('7372', $transaction->getCardPayment()['mcc'] ?? null);
         self::assertSame(0, $this->countCounterparties(self::BANK_INN));
         // Номер счёта получателя целиком не хранится — только балансовый счёт.
         self::assertSame(
@@ -108,6 +111,7 @@ final class CardPurchasePayeeTest extends ClientBank1CImportServiceTestCase
 
         self::assertNull($this->importedTransaction()->getCounterparty()?->getName());
         self::assertSame(0, $this->countCounterparties('7710140679'));
+        self::assertSame('REFUND', $this->importedTransaction()->getCardPayment()['kind'] ?? null);
     }
 
     public function testBankFeeKeepsBankCounterparty(): void
@@ -117,6 +121,7 @@ final class CardPurchasePayeeTest extends ClientBank1CImportServiceTestCase
         $this->service->import([$row], $this->account, false, fn () => $this->em->flush());
 
         self::assertSame(self::BANK_INN, $this->importedTransaction()->getCounterparty()?->getInn());
+        self::assertNull($this->importedTransaction()->getCardPayment());
     }
 
     public function testOverwriteKeepsManuallyAssignedMerchant(): void
@@ -133,7 +138,22 @@ final class CardPurchasePayeeTest extends ClientBank1CImportServiceTestCase
         $this->em->refresh($transaction);
 
         self::assertSame($merchant->getId(), $transaction->getCounterparty()?->getId());
+        self::assertSame('TIMEWEB CLOUD', $transaction->getCardPayment()['merchant'] ?? null);
         self::assertSame(0, $this->countCounterparties(self::BANK_INN));
+    }
+
+    public function testSameCardEvidenceCausesNoDoctrineUpdateAfterReload(): void
+    {
+        $this->service->import([$this->cardPurchaseRow()], $this->account, false, fn () => $this->em->flush());
+        $transaction = $this->importedTransaction();
+        $this->em->refresh($transaction);
+        $evidence = (new CardPurchasePayeePolicy())->extract(self::CARD_PURPOSE, $transaction->getDirection());
+        self::assertNotNull($evidence);
+
+        $transaction->setCardPayment($evidence);
+        $unitOfWork = $this->em->getUnitOfWork();
+        $unitOfWork->computeChangeSet($this->em->getClassMetadata(CashTransaction::class), $transaction);
+        self::assertArrayNotHasKey('cardPayment', $unitOfWork->getEntityChangeSet($transaction));
     }
 
     public function testPreviewMarksCardPurchaseInsteadOfCreatingBank(): void

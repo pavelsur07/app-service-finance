@@ -20,6 +20,7 @@ final readonly class CashTransactionAutoRuleMatchResult
         public array $matchingRules = [],
         public array $winners = [],
         public array $conflicts = [],
+        public ?string $merchantCounterpartyId = null,
     ) {
     }
 

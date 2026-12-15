@@ -28,6 +28,7 @@ final readonly class CashTransactionAutoRuleApplicationPlan
         public ?string $responsibilityCenterId = null,
         public ?CashTransactionAutoRulePairIssue $pairIssue = null,
         public ?string $categoryIssue = null,
+        public ?string $merchantCounterpartyId = null,
     ) {
     }
 
@@ -54,7 +55,7 @@ final readonly class CashTransactionAutoRuleApplicationPlan
 
         return new self(
             $this->rule, array_intersect_key($this->changes, $winners), $this->cashflowCategory,
-            $this->projectDirection, $this->counterparty, $winners, $this->responsibilityCenterId, $this->pairIssue, $this->categoryIssue,
+            $this->projectDirection, $this->counterparty, $winners, $this->responsibilityCenterId, $this->pairIssue, $this->categoryIssue, $this->merchantCounterpartyId,
         );
     }
 
@@ -68,7 +69,7 @@ final readonly class CashTransactionAutoRuleApplicationPlan
         ksort($rules);
         ksort($changes);
 
-        return hash('sha256', json_encode([
+        $context = [
             $transaction->getId(), $transaction->getAmount(), $transaction->getCurrency(),
             $transaction->getOccurredAt()->format('Y-m-d'), $transaction->getDirection()->value,
             $transaction->getMoneyAccount()->getId(), $transaction->getDescription(),
@@ -76,7 +77,14 @@ final readonly class CashTransactionAutoRuleApplicationPlan
             $transaction->getCashflowCategory()?->getId(), $transaction->getCounterparty()?->getId(),
             $transaction->getProjectDirection()?->getId(), $transaction->getResponsibilityCenterId(),
             $changes, $rules, $this->categoryIssue, $this->pairIssue?->value,
-        ], \JSON_THROW_ON_ERROR));
+        ];
+        $cardPayment = $transaction->getCardPayment();
+        if (null !== $cardPayment) {
+            ksort($cardPayment);
+            $context[] = [$cardPayment, $this->merchantCounterpartyId];
+        }
+
+        return hash('sha256', json_encode($context, \JSON_THROW_ON_ERROR));
     }
 
     /** @return array<string, mixed> */
@@ -102,6 +110,7 @@ final readonly class CashTransactionAutoRuleApplicationPlan
                 $rulesByField,
             ),
             'changes' => $this->changes,
+            ...null === $this->merchantCounterpartyId ? [] : ['merchantCounterpartyId' => $this->merchantCounterpartyId],
             'autoRuleDefinitions' => array_map(static fn (CashTransactionAutoRule $rule): array => $rule->explanation(), $rulesByField),
         ];
     }

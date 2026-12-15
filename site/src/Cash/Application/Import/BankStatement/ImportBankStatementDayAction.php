@@ -7,6 +7,7 @@ namespace App\Cash\Application\Import\BankStatement;
 use App\Cash\Application\DTO\BankStatementDayInput;
 use App\Cash\Application\DTO\BankStatementDayResult;
 use App\Cash\Application\Service\CashTransactionResponsibilityCenterResolver;
+use App\Cash\Domain\Policy\CardPurchasePayeePolicy;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Exception\StatementImportOutsideTransactionException;
@@ -36,6 +37,7 @@ final readonly class ImportBankStatementDayAction
         private CashTransactionResponsibilityCenterResolver $responsibilityCenterResolver,
         private AccountBalanceService $accountBalanceService,
         private LoggerInterface $logger,
+        private CardPurchasePayeePolicy $cardPurchasePayeePolicy,
     ) {
     }
 
@@ -95,6 +97,9 @@ final readonly class ImportBankStatementDayAction
                 ->setProjectDirection($project)
                 ->setResponsibilityCenterId($responsibility->responsibilityCenterId)
                 ->setDescription($line->description);
+            if ('alfa' === $source) {
+                $transaction->setCardPayment($this->cardPurchasePayeePolicy->extract($line->description, $transaction->getDirection(), alfaOnly: true));
+            }
             $this->entityManager->persist($transaction);
 
             ++$created;

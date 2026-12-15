@@ -8,13 +8,15 @@ use App\Cash\Application\DTO\CashAutoRulePreviewImpact;
 use App\Cash\Application\DTO\CashTransactionAutoRuleApplicationPlan;
 use App\Cash\Application\DTO\CashTransactionAutoRuleMatchResult;
 use App\Cash\Application\DTO\CashTransactionAutoRulePreviewResult;
+use App\Cash\Domain\Policy\CashAutoRuleText;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
-use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleSkipReason;
 use App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository;
 use App\Company\Application\DTO\FinancialResponsibilityCenterProjectDTO;
+use App\Company\Entity\Company;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
 
 final readonly class CashAutoRulePreviewBuilder
@@ -39,7 +41,7 @@ final readonly class CashAutoRulePreviewBuilder
             $labels[$center->id] = $center->name;
         }
 
-        return ['transaction' => $transaction, 'rule' => $match?->rule, 'match' => $match, 'conflictingRules' => $match->conflictingRules ?? [], 'conflicts' => $match->conflicts ?? [], 'skipReason' => $skipReason, 'plan' => $plan, 'responsibilityCenterLabels' => $labels];
+        return ['transaction' => $transaction, 'cardPayment' => $this->matcher->merchantEvidence($transaction), 'rule' => $match?->rule, 'match' => $match, 'conflictingRules' => $match->conflictingRules ?? [], 'conflicts' => $match->conflicts ?? [], 'skipReason' => $skipReason, 'plan' => $plan, 'responsibilityCenterLabels' => $labels];
     }
 
     /** @param iterable<CashTransaction> $transactions */
@@ -91,7 +93,10 @@ final readonly class CashAutoRulePreviewBuilder
         }
         ksort($activeVersions);
         $impact = new CashAutoRulePreviewImpact();
-        $hasExclusions = $rule->getConditions()->exists(static fn ($key, CashTransactionAutoRuleCondition $condition): bool => CashTransactionAutoRuleConditionOperator::NOT_CONTAINS === $condition->getOperator());
+        $hasExclusions = $rule->getConditions()->exists(
+            static fn ($key, CashTransactionAutoRuleCondition $condition): bool => CashTransactionAutoRuleConditionGroup::EXCLUSION === $condition->getGroup()
+                || $condition->getOperator()->isNegativeText(),
+        );
         $needsPairSnapshot = $this->planner->requiresPairSnapshot($activeRules) || $this->planner->requiresPairSnapshot([$rule]);
         $activePairs = $needsPairSnapshot
             ? $this->responsibilityCenterFacade->getActivePairs($companyId)
@@ -220,6 +225,49 @@ final readonly class CashAutoRulePreviewBuilder
             $activeVersions,
             $impact,
         );
+    }
+
+    /**
+     * @param iterable<CashTransaction> $transactions
+     * @param array<string, string> $candidates Proposed active candidates for this merchant spelling
+     *
+     * @return array{summary: array{scanned: int}, impact: CashAutoRulePreviewImpact}
+     */
+    public function forMerchantAlias(Company $company, iterable $transactions, string $merchant, array $candidates): array
+    {
+        $key = CashAutoRuleText::normalize($merchant);
+        $rules = array_values($this->ruleRepo->findActiveByCompany($company));
+        $pairs = $this->planner->requiresPairSnapshot($rules)
+            ? $this->responsibilityCenterFacade->getActivePairs((string) $company->getId())
+            : [];
+        $labels = $this->responsibilityCenterLabels($pairs);
+        $impact = new CashAutoRulePreviewImpact();
+        $scanned = 0;
+        $sampled = 0;
+
+        foreach ($transactions as $transaction) {
+            if (++$sampled > 2000) {
+                break;
+            }
+            if (($transaction->getCardPayment()['merchantKey'] ?? null) !== $key) {
+                continue;
+            }
+
+            ++$scanned;
+            $before = $this->matcher->match($transaction, $rules);
+            $after = $this->matcher->match($transaction, $rules, $candidates);
+            $impact->compare(
+                $transaction, $before, $after,
+                $this->applicationPlan($before, $transaction, $pairs),
+                $this->applicationPlan($after, $transaction, $pairs),
+                $this->matcher->getSkipReason($transaction), $labels,
+            );
+            if ($scanned >= 50) {
+                break;
+            }
+        }
+
+        return ['summary' => ['scanned' => $scanned], 'impact' => $impact];
     }
 
     /** @param list<FinancialResponsibilityCenterProjectDTO> $pairs */

@@ -1094,6 +1094,8 @@ export interface components {
             priority: number;
             specificity: number;
             action: string;
+            /** @enum {integer} */
+            comparison_version: 1 | 2;
             targets: {
                 field: string;
                 /** Format: uuid */
@@ -1103,6 +1105,8 @@ export interface components {
             conditions: {
                 field: string;
                 operator: string;
+                /** @enum {string} */
+                group?: "REQUIRED" | "ALTERNATIVE" | "EXCLUSION";
                 value: string | null;
                 /** Format: uuid */
                 ref_id: string | null;
@@ -1165,6 +1169,19 @@ export interface components {
                 revision: number | null;
                 definition: components["schemas"]["CashAutoRuleExplanation"] | null;
             } | null;
+            card_payment: {
+                merchant: string | null;
+                mcc: string | null;
+                terminal_id: string | null;
+                /** @enum {string} */
+                kind: "PURCHASE" | "REFUND";
+                /** @enum {string} */
+                recognition: "explicit" | "linked" | "ambiguous" | "unresolved";
+                /** Format: uuid */
+                counterparty_id: string | null;
+                counterparty_label: string | null;
+                candidates: number;
+            };
             confirmation: string | null;
             matching_rules: components["schemas"]["CashAutoRuleExplanation"][];
             conflicting_rules: {

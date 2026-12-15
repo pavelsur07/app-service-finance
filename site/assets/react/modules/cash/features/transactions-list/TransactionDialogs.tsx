@@ -135,7 +135,7 @@ export function AutoRuleDialog({ transactionId, api, onChanged, onClose }: AutoR
         }
     } else {
         const { preview } = state;
-        body = <AutoRuleExplanation preview={preview} />;
+        body = <AutoRuleExplanation preview={preview} transactionId={transactionId} />;
         const rule = preview.status === 'found' ? preview.rule : null;
         if (rule !== null && preview.confirmation) {
             footer = (

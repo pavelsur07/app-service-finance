@@ -377,6 +377,7 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         $this->em()->persist($rule);
         $matching = $this->tx($company, $account, 1);
         $matching->setDescription('Оплата аренды');
+        $matching->setCardPayment(['merchant' => 'HOSTKEY', 'mcc' => '7372', 'terminalId' => null, 'kind' => 'PURCHASE']);
         $other = $this->tx($company, $account, 2);
         $other->setDescription('Комиссия банка');
         $this->em()->flush();
@@ -390,6 +391,9 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         $preview = $this->decode($client);
         self::assertSame('found', $preview['status']);
+        self::assertSame('HOSTKEY', $preview['card_payment']['merchant']);
+        self::assertSame('7372', $preview['card_payment']['mcc']);
+        self::assertSame('unresolved', $preview['card_payment']['recognition']);
         self::assertSame(['id' => '59209000-0000-4000-8000-0000000000aa', 'name' => 'Правило аренды', 'operation_type' => 'ANY'], $preview['rule']);
         self::assertSame([], $preview['conflicts']);
 

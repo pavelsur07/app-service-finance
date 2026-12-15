@@ -15,6 +15,11 @@ const conditionLabels: Record<string, string> = {
     IMPORT_SOURCE: 'Источник импорта',
     IS_TRANSFER: 'Признак перевода',
     DOCUMENT_TYPE: 'Тип документа',
+    MERCHANT_NAME: 'Название продавца в выписке',
+    MERCHANT_COUNTERPARTY: 'Распознанный продавец',
+    MERCHANT_MCC: 'MCC',
+    MERCHANT_TERMINAL: 'Идентификатор терминала',
+    CARD_OPERATION: 'Вид карточной операции',
 };
 
 const operatorLabels: Record<string, string> = {
@@ -24,10 +29,20 @@ const operatorLabels: Record<string, string> = {
     BETWEEN: 'в диапазоне',
     GREATER_THAN: 'больше',
     LESS_THAN: 'меньше',
+    ANY_PHRASE: 'содержит любую фразу',
+    ALL_WORDS: 'содержит все слова',
+    NONE_PHRASES: 'не содержит ни одной фразы',
+    STARTS_WITH: 'начинается с',
+    ENDS_WITH: 'заканчивается на',
+    EMPTY: 'пусто',
+    NOT_EMPTY: 'заполнено',
 };
 
 const directions: Record<string, string> = { INFLOW: 'Приток', OUTFLOW: 'Отток', ANY: 'Любое' };
 const sources = { manual: 'Ручное назначение', ai: 'Назначение ИИ', rule: 'Назначение автоправилом' };
+
+const groupLabels = { REQUIRED: 'Обязательное', ALTERNATIVE: 'Альтернатива', EXCLUSION: 'Исключение' };
+const cardKinds = { PURCHASE: 'Покупка', REFUND: 'Возврат' };
 
 interface RuleDetailsProps {
     rule: Rule;
@@ -37,15 +52,16 @@ function RuleDetails({ rule }: RuleDetailsProps): JSX.Element {
     return (
         <div className="text-break">
             <div className="text-secondary">
-                {directions[rule.operation_type] ?? rule.operation_type} · приоритет {rule.priority} · специфичность {rule.specificity}
+                {directions[rule.operation_type] ?? rule.operation_type} · приоритет {rule.priority} · специфичность {rule.specificity} · сравнение текста {rule.comparison_version ?? 1}
             </div>
             {rule.conditions.length > 0 ? (
                 <ul className="mb-1">
                     {rule.conditions.map((condition, index) => (
                         <li key={index}>
+                            {condition.group && <strong>{groupLabels[condition.group]} · </strong>}
                             {conditionLabels[condition.field] ?? condition.field}{' '}
-                            {operatorLabels[condition.operator] ?? condition.operator}{' '}
-                            {condition.value}{condition.value_to !== null && ' — ' + condition.value_to}
+                            {condition.field === 'INN' ? 'равно' : (operatorLabels[condition.operator] ?? condition.operator)}{' '}
+                            {condition.value?.replaceAll('\n', ' · ')}{condition.value_to !== null && ' — ' + condition.value_to}
                         </li>
                     ))}
                 </ul>
@@ -56,9 +72,11 @@ function RuleDetails({ rule }: RuleDetailsProps): JSX.Element {
 
 interface AutoRuleExplanationProps {
     preview: AutoRulePreview;
+    transactionId: string;
 }
 
-export function AutoRuleExplanation({ preview }: AutoRuleExplanationProps): JSX.Element {
+export function AutoRuleExplanation({ preview, transactionId }: AutoRuleExplanationProps): JSX.Element {
+    const card = preview.card_payment;
     const rules = new Map(preview.matching_rules.map((rule) => [rule.id, rule]));
     const assignment = preview.assignment;
     const when = assignment === null ? null : new Date(assignment.assigned_at);
@@ -82,6 +100,20 @@ export function AutoRuleExplanation({ preview }: AutoRuleExplanationProps): JSX.
         <>
             {preview.message && <p className="alert alert-warning">{preview.status === 'found' && 'Статья пропущена. '}{preview.message}</p>}
             {preview.pair_issue && <p className="alert alert-warning">{preview.pair_issue.label}</p>}
+            {card && (
+                <section className="mb-3 text-break">
+                    <h3>Карточная операция</h3>
+                    <div>{cardKinds[card.kind]}{card.merchant && <> · {card.merchant}</>}</div>
+                    {(card.mcc || card.terminal_id) && (
+                        <div className="text-secondary">
+                            {[card.mcc && 'MCC ' + card.mcc, card.terminal_id && 'Терминал ' + card.terminal_id].filter(Boolean).join(' · ')}
+                        </div>
+                    )}
+                    {card.counterparty_label && <div>Контрагент · {card.counterparty_label}</div>}
+                    {card.recognition === 'ambiguous' && <p className="text-warning mb-1">Несколько действующих привязок названия продавца.</p>}
+                    {card.merchant && <a href={'/cash-transaction-auto-rules/merchant-aliases?transaction=' + encodeURIComponent(transactionId)}>Привязки названия</a>}
+                </section>
+            )}
             {preview.changes.length === 0 && (
                 <p className={preview.status === 'conflict' ? 'text-danger' : 'text-secondary'}>
                     {preview.status === 'none' ? 'Подходящих автоправил нет.' : 'Изменений к применению нет.'}

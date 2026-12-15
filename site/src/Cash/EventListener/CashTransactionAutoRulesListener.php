@@ -33,6 +33,7 @@ final class CashTransactionAutoRulesListener
         'currency',
         'importSource',
         'docType',
+        'cardPayment',
         'isTransfer',
     ];
 

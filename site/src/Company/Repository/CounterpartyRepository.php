@@ -21,12 +21,26 @@ class CounterpartyRepository extends ServiceEntityRepository
     /** @param list<string> $ids
      * @return array<string,string>
      */
-    public function getLabelsByIds(string $companyId, array $ids): array
+    public function getLabelsByIds(string $companyId, array $ids, bool $activeOnly = false, bool $forShare = false): array
     {
         if ([] === $ids) {
             return [];
         }
-        $rows = $this->createQueryBuilder('c')->select('c.id, COALESCE(c.displayName,c.name) AS label')->where('c.company=:company')->andWhere('c.id IN (:ids)')->setParameter('company', $companyId)->setParameter('ids', $ids)->getQuery()->getArrayResult();
+        $query = $this->createQueryBuilder('c')
+            ->select('c.id, COALESCE(c.displayName,c.name) AS label')
+            ->where('c.company = :company')
+            ->andWhere('c.id IN (:ids)')
+            ->setParameter('company', $companyId)
+            ->setParameter('ids', $ids);
+        if ($forShare) {
+            // Архивные строки тоже влияют на снимок: восстановление делает их кандидатами.
+            (clone $query)->select('c.id')->orderBy('c.id', \SortDirection::Ascending)
+                ->getQuery()->setLockMode(LockMode::PESSIMISTIC_READ)->getScalarResult();
+        }
+        if ($activeOnly) {
+            $query->andWhere('c.isArchived = false');
+        }
+        $rows = $query->getQuery()->getArrayResult();
 
         return array_column($rows, 'label', 'id');
     }

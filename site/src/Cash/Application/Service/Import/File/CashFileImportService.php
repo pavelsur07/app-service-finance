@@ -216,6 +216,7 @@ final class CashFileImportService
                     $transaction->setImportSource(self::IMPORT_SOURCE);
                     $transaction->setDocNumber($docNumber);
                     $transaction->setDescription($description);
+                    $transaction->setCardPayment($this->cardPurchasePayeePolicy->extract($description, $direction));
                     $transaction->setProjectDirection($systemProject);
                     $transaction->setResponsibilityCenterId($responsibilityPair->responsibilityCenterId);
                     $transaction->setBookedAt($occurredAt);

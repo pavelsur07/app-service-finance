@@ -37,6 +37,21 @@ final class CashFileImportCardPurchaseTest extends CashFileImportTestCase
         self::assertStringContainsStringIgnoringCase('ТБанк', (string) $names['1003.00'], 'комиссия банка остаётся на банке');
     }
 
+    public function testCardPurchaseEvidenceSurvivesARepeatedFile(): void
+    {
+        $rows = [['date' => '01.09.2026', 'amount' => '-1001,00', 'description' => self::CARD_PURPOSE, 'counterparty' => 'АО ТБанк']];
+        $this->handle((string) $this->queueCsvImport($rows)->getId());
+        $this->handle((string) $this->queueCsvImport($rows)->getId());
+
+        $transactions = $this->em->getRepository(CashTransaction::class)->findBy(['company' => $this->company]);
+        self::assertCount(1, $transactions);
+        $transaction = $transactions[0];
+        self::assertInstanceOf(CashTransaction::class, $transaction);
+        self::assertSame('PURCHASE', $transaction->getCardPayment()['kind'] ?? null);
+        self::assertSame('PYATEROCHKA 23550 Krasnodar', $transaction->getCardPayment()['merchant'] ?? null);
+        self::assertNull($transaction->getCounterparty());
+    }
+
     /**
      * Банк из колонки файла не сравнивается с продавцом, которого операции назначило правило или человек:
      * иначе каждая такая строка при повторной загрузке становится конфликтом «Отличается контрагент».

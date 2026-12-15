@@ -46,6 +46,16 @@ final readonly class CashSchemaExtension implements SchemaExtension
         $item->addIndex(['company_id', 'run_id', 'status', 'transaction_id'], 'idx_cash_auto_rule_run_pending');
         $item->addIndex(['company_id', 'run_id', 'occurred_at', 'transaction_id'], 'idx_cash_auto_rule_run_page');
 
+        $alias = $schema->createTable('cash_merchant_alias');
+        $alias->addColumn('company_id', Types::GUID);
+        $alias->addColumn('normalized_name', Types::STRING, ['length' => 160]);
+        $alias->addColumn('display_name', Types::STRING, ['length' => 160]);
+        $alias->addColumn('counterparty_id', Types::GUID);
+        $alias->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('company_id', 'normalized_name', 'counterparty_id')->create());
+        $alias->addForeignKeyConstraint('companies', ['company_id'], ['id'], ['onDelete' => 'CASCADE'], 'cash_merchant_alias_company_id_fkey');
+        $alias->addForeignKeyConstraint('counterparty', ['counterparty_id'], ['id'], ['onDelete' => 'CASCADE'], 'cash_merchant_alias_counterparty_id_fkey');
+        $alias->addIndex(['counterparty_id'], 'idx_cash_merchant_alias_counterparty');
+
         $observation = $schema->createTable('cash_auto_rule_observation');
         $observation->addColumn('company_id', Types::GUID);
         $observation->addColumn('started_at', Types::DATETIME_IMMUTABLE);

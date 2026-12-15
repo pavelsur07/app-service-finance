@@ -1,6 +1,6 @@
-{# Одно условие — одна строка: Поле операции / Оператор / Значение / удалить.
+{# Одно условие — одна строка: Группа / Поле операции / Оператор / Значение / удалить.
 
-   Партиал используется и в цикле существующих условий, и как прototype для JS,
+   Партиал используется и в цикле существующих условий, и как прототип для JS,
    поэтому добавленное условие выглядит так же, как загруженное с сервера.
 
    Классы condition-*-row обязательны: по ним контроллер auto-rule-conditions
@@ -13,6 +13,10 @@
     <div class="row g-2 align-items-end">
         <div class="col-12 col-md-auto d-flex align-items-center">
             <span class="badge bg-secondary-lt condition-ordinal" data-condition-title></span>
+        </div>
+
+        <div class="col-12 col-md-2">
+            {{ form_row(condition.group, {'label_attr': {'class': 'form-label d-md-none'}}) }}
         </div>
 
         <div class="col-12 col-md-3">

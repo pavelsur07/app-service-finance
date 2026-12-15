@@ -597,6 +597,10 @@ class ClientBank1CImportService
                 }
             }
 
+            $transaction->setCardPayment($transaction->isTransfer()
+                ? null
+                : $this->cardPurchasePayeePolicy->extract($purpose, $transaction->getDirection()));
+
             if ($isPreview || !$shouldFlush) {
                 continue;
             }

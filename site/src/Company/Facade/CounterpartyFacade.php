@@ -24,14 +24,14 @@ final class CounterpartyFacade
     /** @param list<string> $ids
      * @return array<string,string>
      */
-    public function getLabelsByIds(string $companyId, array $ids): array
+    public function getLabelsByIds(string $companyId, array $ids, bool $activeOnly = false, bool $forShare = false): array
     {
         if (!Uuid::isValid($companyId)) {
             return [];
         }
         $ids = array_values(array_filter($ids, static fn (string $id): bool => Uuid::isValid($id)));
 
-        return $this->repository->getLabelsByIds($companyId, $ids);
+        return $this->repository->getLabelsByIds($companyId, $ids, $activeOnly, $forShare);
     }
 
     public function __construct(
@@ -106,13 +106,13 @@ final class CounterpartyFacade
     /**
      * Контрагент строго в рамках компании — для форм, которым нужна сама сущность.
      */
-    public function findEntityByIdAndCompany(string $counterpartyId, string $companyId): ?Counterparty
+    public function findEntityByIdAndCompany(string $counterpartyId, string $companyId, bool $forUpdate = false): ?Counterparty
     {
         if (!Uuid::isValid($counterpartyId) || !Uuid::isValid($companyId)) {
             return null;
         }
 
-        return $this->repository->findOneByIdAndCompany($counterpartyId, $companyId);
+        return $this->repository->findOneByIdAndCompany($counterpartyId, $companyId, $forUpdate);
     }
 
     /**
