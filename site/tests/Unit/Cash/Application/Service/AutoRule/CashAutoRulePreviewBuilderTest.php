@@ -12,6 +12,7 @@ use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
 use App\Cash\Entity\Transaction\CashTransactionSplit;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
@@ -50,7 +51,47 @@ final class CashAutoRulePreviewBuilderTest extends TestCase
         self::assertSame($rule, $matcher->match($tx, [$rule, $other])->rule);
     }
 
-    public function testDisabledRuleContributesToPreviewWithoutMutatingTheRuleOrTransaction(): void
+    public function testDiagnosticsShowOverlapAndRankChangesOnlyInComparison(): void
+    {
+        $company = CompanyBuilder::aCompany()->build();
+        $category = CashflowCategoryBuilder::aCashflowCategory()->withCompany($company);
+        $draft = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'HOSTKEY exact', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY, $category->withId(Uuid::uuid7()->toString())->build());
+        $draft->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::DESCRIPTION, operator: CashTransactionAutoRuleConditionOperator::EQUAL, value: 'HOSTKEY'));
+        $current = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'HOSTKEY broad', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY, $category->withId(Uuid::uuid7()->toString())->build());
+        $current->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::DESCRIPTION, operator: CashTransactionAutoRuleConditionOperator::CONTAINS, value: 'HOSTKEY'));
+        $current->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::CURRENCY, operator: CashTransactionAutoRuleConditionOperator::EQUAL, value: 'RUB'));
+        $transaction = CashTransactionBuilder::aCashTransaction()->forCompany($company)->build()->setDescription('HOSTKEY');
+        $transaction->setCashflowCategory($draft->getCashflowCategory());
+        $repository = $this->createMock(CashTransactionAutoRuleRepository::class);
+        $repository->method('findActiveByCompany')->willReturn([$current]);
+        $facade = $this->createMock(FinancialResponsibilityCenterFacade::class);
+        $connection = $this->createStub(Connection::class);
+        $connection->method('fetchFirstColumn')->willReturn([(string) $transaction->getId()]);
+        $reviews = new CashCategoryReviewQuery($connection);
+        $builder = new CashAutoRulePreviewBuilder($repository, $facade, new CashAutoRuleMatcher(), new CashAutoRuleApplicationPlanner($facade, $reviews), $reviews);
+
+        $preview = $builder->forRule($draft, [$transaction], 10);
+        self::assertSame($current, $preview->rows[0]['match']->rule);
+        self::assertSame(1, $preview->diagnostics->eligible);
+        self::assertSame(1, $preview->diagnostics->overlaps[(string) $current->getId()]['count']);
+        self::assertSame(1, $preview->impact->metrics['ranking_changed']['count']);
+        self::assertSame(1, $preview->impact->metrics['ranking_reviewed']['count']);
+        self::assertSame(1, $preview->impact->metrics['ranking_reviewed_candidate']['count']);
+        self::assertArrayNotHasKey('ranking_reviewed_current', $preview->impact->metrics);
+
+        $equivalent = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'Эквивалент', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY);
+        $equivalent->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::DESCRIPTION, operator: CashTransactionAutoRuleConditionOperator::EQUAL, value: 'hostkey'));
+        self::assertSame($draft->matchingDefinitionHash(), $equivalent->matchingDefinitionHash());
+
+        $exclusion = new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::DESCRIPTION, operator: CashTransactionAutoRuleConditionOperator::EQUAL, value: 'HOSTKEY');
+        $exclusion->setGroup(CashTransactionAutoRuleConditionGroup::EXCLUSION);
+        $draft->addCondition($exclusion);
+        $preview = $builder->forRule($draft, [$transaction], 10);
+        self::assertContains('Назначение', $preview->diagnostics->contradictions);
+        self::assertSame(0, $preview->diagnostics->matched);
+    }
+
+    public function testDisabledRuleCanBeDiagnosedButDoesNotEnterAutomaticPreview(): void
     {
         $company = CompanyBuilder::aCompany()->build();
         $category = CashflowCategoryBuilder::aCashflowCategory()->withCompany($company)->build();
@@ -64,8 +105,9 @@ final class CashAutoRulePreviewBuilderTest extends TestCase
 
         $preview = $builder->forRule($rule, [$transaction], 10);
 
-        self::assertSame(1, $preview->summary['wouldChange']);
-        self::assertSame($rule, $preview->rows[0]['match']->winners['cashflowCategory']);
+        self::assertSame(1, $preview->summary['matched']);
+        self::assertSame(0, $preview->summary['wouldChange']);
+        self::assertNull($preview->rows[0]['match']->rule);
         self::assertFalse($rule->isActive());
         self::assertNull($transaction->getCashflowCategory());
     }

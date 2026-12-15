@@ -11,30 +11,34 @@
     <div class="container-xl mt-3">
         <h2>{{ metric.label }}</h2>
         <p>Период {{ period.from|date('d.m.Y') }} — {{ period.to|date('d.m.Y') }}.
-            {% if metric.value == 'conflicts' and observedSince is null %}
+            {% if metric.value == 'matched' and observedSince is null %}
+                Учёт совпадений начнётся при первой обработке операции.
+            {% elseif metric.value == 'matched' and period.from < observedSince %}
+                Совпадения учитываются с {{ observedSince|date('d.m.Y') }}.
+            {% elseif metric.value == 'conflicts' and observedSince is null %}
                 Учёт конфликтов начнётся при первой обработке операции.
             {% elseif observedSince and period.from < observedSince %}
                 Конфликты учитываются с {{ observedSince|date('d.m.Y') }}.
             {% endif %}
         </p>
-        <div class="card table-responsive">
-            <table class="table">
-                <thead><tr><th>Дата операции</th><th>Назначение платежа</th><th class="text-end">Сумма</th></tr></thead>
-                <tbody>
-                    {% for operation in pager.currentPageResults %}
-                        <tr>
-                            <td><a href="{{ path('cash_transaction_show', {id: operation.id}) }}">{{ operation.occurred_at|date('d.m.Y') }}</a></td>
-                            <td>{{ operation.description|default('—') }}</td>
-                            <td class="text-end">{{ operation.amount|vf_money(vf_currency_digits(operation.currency), operation.currency) }}</td>
-                        </tr>
-                    {% else %}
-                        <tr><td colspan="3">За этот период операций нет.</td></tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-            <div class="card-footer">
-                {% include 'partials/_pagination.html.twig' with {pager: pager, params: dates|merge({id: rule.id, revision: revision, metric: metric.value})} only %}
+        <ul class="list-inline mb-2">
+            {% for item in metrics %}
+                <li class="list-inline-item mb-1">
+                    <a href="{{ path('cash_transaction_auto_rule_quality', dates|merge({id: rule.id, revision: revision, metric: item.value})) }}"
+                       {% if item == metric %}aria-current="page"{% endif %}>{{ item.shortLabel }} · {{ attribute(counts, item.value)|vf_number(0) }}</a>
+                </li>
+            {% endfor %}
+        </ul>
+        <dl class="d-flex flex-wrap gap-3 mb-3">
+            <div>
+                <dt>Проверенная точность</dt>
+                <dd>{{ counts.verifiedAccuracy is null ? '—' : counts.verifiedAccuracy|vf_number(1) ~ ' %' }} · проверено {{ counts.checked|vf_number(0) }}</dd>
             </div>
-        </div>
+            <div>
+                <dt>Доля исправлений</dt>
+                <dd>{{ counts.correctionRate is null ? '—' : counts.correctionRate|vf_number(1) ~ ' %' }}</dd>
+            </div>
+        </dl>
+        {% include 'cash_transaction_auto_rule/_quality_operations.html.twig' with {pager: pager, params: dates|merge({id: rule.id, revision: revision, metric: metric.value})} only %}
     </div>
 {% endblock %}

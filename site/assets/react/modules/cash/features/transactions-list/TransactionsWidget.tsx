@@ -204,7 +204,7 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
                     onClose={closeDialog}
                 />
             )}
-            {dialog?.kind === 'autoRule' && <AutoRuleDialog transactionId={dialog.id} api={api} onChanged={list.reload} onClose={closeDialog} />}
+            {dialog?.kind === 'autoRule' && <AutoRuleDialog transactionId={dialog.id} canWrite={props.canWrite} api={api} onChanged={list.reload} onClose={closeDialog} />}
             {dialog?.kind === 'moreFilters' && (
                 <MoreFiltersPanel
                     filters={list.filters}

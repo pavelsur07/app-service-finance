@@ -1,6 +1,6 @@
 import { apiFetch } from '@/api/client';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
-import type { AutoRuleApplyResult, AutoRulePreview, CreateFromResult, TransactionPage } from './transactions.types';
+import type { AutoRuleApplyResult, AutoRulePreview, AutoRuleSuggestionDecision, AutoRuleSuggestionDecisionResult, CreateFromResult, TransactionPage } from './transactions.types';
 
 const API_CASH = '/api/cash';
 export const API_COUNTERPARTY_SEARCH = '/api/counterparties/search';
@@ -58,6 +58,9 @@ export function cashApi(csrfToken: string) {
         dismissSuggestion: (id: string): Promise<void> => post(`/ai-suggestions/${id}/dismiss`),
         autoRulePreview: (id: string): Promise<AutoRulePreview> => apiFetch<AutoRulePreview>(`${API_CASH}/transactions/${id}/auto-rule`),
         applyAutoRule: (id: string, ruleId: string, confirmation: string): Promise<AutoRuleApplyResult> => post(`/transactions/${id}/auto-rule`, { rule_id: ruleId, confirmation }),
+        decideRuleSuggestion: (id: string, ruleId: string, decision: AutoRuleSuggestionDecision): Promise<AutoRuleSuggestionDecisionResult> => post(
+            `/transactions/${id}/auto-rule/suggestions/${ruleId}`, decision,
+        ),
         createFrom: (id: string, confirmed: boolean): Promise<CreateFromResult> => post(`/transactions/${id}/create-from`, { confirmed }),
     };
 }

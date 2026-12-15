@@ -6,6 +6,7 @@ namespace App\Cash\Controller\Transaction;
 
 use App\Cash\Application\DTO\CashTransactionAutoRulePreviewFilter;
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleService;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleMode;
 use App\Cash\Repository\Transaction\CashflowCategoryRepository;
 use App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
@@ -48,7 +49,10 @@ final class CashAutoRuleCheckController extends AbstractController
         }
         // Загружаем родителей и детей для проверки всех победителей одним запросом.
         $this->categories->findTreeByCompany($company);
-        $preview = $this->autoRuleService->previewRule($rule, $this->txRepo->iterateForAutoRulePreview($company, $filter->dateFrom, $filter->dateTo), $filter->limit);
+        $candidate = CashTransactionAutoRuleMode::DISABLED === $rule->getMode()
+            ? $rule->editableDraft()->setMode(CashTransactionAutoRuleMode::AUTOMATIC)
+            : $rule;
+        $preview = $this->autoRuleService->previewRule($candidate, $this->txRepo->iterateForAutoRulePreview($company, $filter->dateFrom, $filter->dateTo), $filter->limit);
 
         return $this->render('cash_transaction_auto_rule/check.html.twig', ['rule' => $rule, 'previewRows' => $preview->rows, 'preview' => $preview, 'limit' => $filter->limit, 'dateFrom' => $filter->dateFrom->format('Y-m-d'), 'dateTo' => $filter->dateTo->format('Y-m-d'), 'filterError' => null]);
     }

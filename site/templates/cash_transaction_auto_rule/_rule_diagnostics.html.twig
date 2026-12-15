@@ -1,0 +1,67 @@
+<section class="card mb-3" aria-labelledby="rule-diagnostics-title">
+    <div class="card-body">
+        <h3 id="rule-diagnostics-title">Диагностика условий</h3>
+        {% set diagnostics = preview.diagnostics %}
+        {% if diagnostics.contradictions %}
+            <p class="text-danger">Несовместимые условия в полях {{ diagnostics.contradictions|join(', ') }}.</p>
+        {% endif %}
+        {% if diagnostics.equivalent %}
+            <p>Совпадающие определения</p>
+            <ul>
+                {% for peer in diagnostics.equivalent %}
+                    <li><a href="{{ path('cash_transaction_auto_rule_check', {id: peer.id}) }}">{{ peer.name }}</a></li>
+                {% endfor %}
+            </ul>
+        {% endif %}
+
+        {% if diagnostics.eligible == 0 %}
+            <p class="text-secondary mb-0">В выбранной выборке нет допустимых операций.</p>
+        {% elseif diagnostics.matched == 0 %}
+            <p class="text-secondary mb-0">За период совпадений нет среди {{ diagnostics.eligible|vf_number(0) }} допустимых операций.</p>
+        {% else %}
+            <p>Охват условий в выборке {{ diagnostics.matched|vf_number(0) }} из {{ diagnostics.eligible|vf_number(0) }} операций ({{ (100 * diagnostics.matched / diagnostics.eligible)|vf_number(1) }} %).</p>
+            {% if diagnostics.overlaps %}
+                <details>
+                    <summary>Пересечения с другими правилами</summary>
+                    <ul class="mt-2">
+                        {% for overlap in diagnostics.overlaps %}
+                            <li>
+                                <a href="{{ path('cash_transaction_auto_rule_check', {id: overlap.rule.id}) }}">{{ overlap.rule.name }}</a>
+                                · {{ overlap.count|vf_number(0) }} из {{ diagnostics.eligible|vf_number(0) }} ({{ (100 * overlap.count / diagnostics.eligible)|vf_number(1) }} %)
+                                <ul>
+                                    {% for operation in overlap.examples %}
+                                        <li><a href="{{ path('cash_transaction_show', {id: operation.id}) }}">{{ operation.occurredAt|date('d.m.Y') }} · {{ operation.description|default('Операция без назначения платежа') }}</a></li>
+                                    {% endfor %}
+                                </ul>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </details>
+            {% endif %}
+        {% endif %}
+
+        {% set ranking = preview.impact.metrics.ranking_changed|default(null) %}
+        {% if ranking %}
+            <details class="mt-3">
+                <summary>Проверка нового порядка выбора — {{ ranking.count|vf_number(0) }} операций с отличиями</summary>
+                <p class="text-secondary mt-2">Расчёт для сравнения. Используется действующий порядок выбора.</p>
+                {% set reviewed = preview.impact.metrics.ranking_reviewed.count|default(0) %}
+                {% if reviewed %}
+                    <p>При смене кандидата на статью совпадение с вердиктом финансиста.
+                        {{ preview.impact.metrics.ranking_reviewed_current.count|default(0)|vf_number(0) }} по действующему порядку и
+                        {{ preview.impact.metrics.ranking_reviewed_candidate.count|default(0)|vf_number(0) }} по новому.
+                        Проверено операций {{ reviewed|vf_number(0) }}.
+                    </p>
+                {% endif %}
+                {% if preview.impact.metrics.ranking_conflict_changed is defined %}
+                    <p>Состав конфликтов меняется в {{ preview.impact.metrics.ranking_conflict_changed.count|vf_number(0) }} операциях.</p>
+                {% endif %}
+                <ul>
+                    {% for example in ranking.examples %}
+                        <li><a href="{{ path('cash_transaction_show', {id: example.transaction.id}) }}">{{ example.transaction.occurredAt|date('d.m.Y') }}</a> · {{ example.detail }}</li>
+                    {% endfor %}
+                </ul>
+            </details>
+        {% endif %}
+    </div>
+</section>

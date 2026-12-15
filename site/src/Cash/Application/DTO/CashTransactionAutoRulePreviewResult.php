@@ -38,6 +38,7 @@ final readonly class CashTransactionAutoRulePreviewResult
         public array $responsibilityCenterLabels = [],
         public array $activeVersions = [],
         public CashAutoRulePreviewImpact $impact = new CashAutoRulePreviewImpact(),
+        public CashAutoRuleDiagnostics $diagnostics = new CashAutoRuleDiagnostics(),
     ) {
     }
 }

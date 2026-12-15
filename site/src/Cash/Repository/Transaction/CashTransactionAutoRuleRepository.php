@@ -145,8 +145,10 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
             $qb->andWhere('r.cashflowCategory IN (:categories)')->setParameter('categories', $categories);
         }
 
-        if (null !== $isActive) {
-            $qb->andWhere('r.isActive = :isActive')->setParameter('isActive', $isActive);
+        if (true === $isActive) {
+            $qb->andWhere('r.isActive = true OR r.suggestionOnly = true');
+        } elseif (false === $isActive) {
+            $qb->andWhere('r.isActive = false AND r.suggestionOnly = false');
         }
 
         $search = null === $search ? '' : trim($search);
@@ -179,9 +181,25 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
      */
     public function findActiveByCompany(Company $company): array
     {
+        return $this->rulesWithConditions($company)
+            ->andWhere('r.isActive = true')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /** @return list<CashTransactionAutoRule> */
+    public function findSuggestionsByCompany(Company $company): array
+    {
+        return $this->rulesWithConditions($company)
+            ->andWhere('r.suggestionOnly = true')
+            ->getQuery()
+            ->getResult();
+    }
+
+    private function rulesWithConditions(Company $company): QueryBuilder
+    {
         return $this->createQueryBuilder('r')
             ->andWhere('r.company = :company')
-            ->andWhere('r.isActive = true')
             ->setParameter('company', $company)
             ->leftJoin('r.conditions', 'conditions')
             ->leftJoin('conditions.counterparty', 'conditionCounterparty')
@@ -191,9 +209,7 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
             ->leftJoin('r.counterparty', 'counterparty')
             ->addSelect('conditions', 'conditionCounterparty', 'conditionAccount', 'cashflowCategory', 'projectDirection', 'counterparty')
             ->orderBy('r.priority', \SortDirection::Descending)
-            ->addOrderBy('r.id', \SortDirection::Ascending)
-            ->getQuery()
-            ->getResult();
+            ->addOrderBy('r.id', \SortDirection::Ascending);
     }
 
     /**

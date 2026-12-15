@@ -33,6 +33,7 @@ final class DeleteCashTransactionAutoRuleAction
                 'name' => $rule->getName(),
                 'priority' => $rule->getPriority(),
                 'isActive' => $rule->isActive(),
+                'mode' => $rule->getMode()->value,
                 'cashflowCategoryId' => $rule->getCashflowCategory()?->getId(),
                 'conditionCount' => $rule->getConditions()->count(),
             ],

@@ -9,8 +9,10 @@
   {% if rule.duplicateConditions is not empty %}
     <div class="alert alert-warning">Показан результат без повторяющихся условий. До подтверждения новой версии действует прежний порядок выбора правила.</div>
   {% endif %}
-  {% if not rule.active %}
+  {% if rule.mode.value == 'disabled' %}
     <div class="alert alert-warning">Правило выключено. Доступен только предпросмотр.</div>
+  {% elseif rule.mode.value == 'suggest' %}
+    <div class="alert alert-info">Правило предлагает статью. Назначение подтверждает финансист.</div>
   {% endif %}
   <div class="d-flex align-items-center mb-2">
     <h2 class="page-title">Совпадения по правилу: {{ rule.name }}</h2>
@@ -39,6 +41,7 @@
 
   {% if preview %}
     {% include 'cash_transaction_auto_rule/_rule_impact.html.twig' with {preview: preview} only %}
+    {% include 'cash_transaction_auto_rule/_rule_diagnostics.html.twig' with {preview: preview} only %}
     <div class="row row-cards mb-3 auto-rule-preview-summary"
          data-scanned="{{ preview.summary.scanned }}"
          data-matched="{{ preview.summary.matched }}"

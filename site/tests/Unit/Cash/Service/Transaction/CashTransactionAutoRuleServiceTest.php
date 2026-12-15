@@ -960,7 +960,7 @@ final class CashTransactionAutoRuleServiceTest extends TestCase
         self::assertNull($service->match($transaction)->rule);
     }
 
-    public function testPreviewCanSelectInactiveRuleWhileWorkerStillUsesActiveSet(): void
+    public function testPreviewAndWorkerExcludeDisabledRuleFromAutomaticCompetition(): void
     {
         $company = CompanyBuilder::aCompany()->build();
         $transaction = CashTransactionBuilder::aCashTransaction()->forCompany($company)->build();
@@ -973,8 +973,8 @@ final class CashTransactionAutoRuleServiceTest extends TestCase
 
         self::assertCount(1, $preview->rows);
         self::assertSame($transaction, $preview->rows[0]['transaction']);
-        self::assertSame($rule, $preview->rows[0]['match']->rule);
-        self::assertSame($rule->getCashflowCategory(), $preview->rows[0]['plan']?->cashflowCategory);
+        self::assertNull($preview->rows[0]['match']->rule);
+        self::assertNull($preview->rows[0]['plan']);
         self::assertNull($service->match($transaction)->rule);
     }
 

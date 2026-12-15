@@ -10,8 +10,10 @@ use App\Cash\Application\AutoRule\ApplyAutoRuleToTransactionAction;
 use App\Cash\Application\DTO\CashTransactionAutoRuleApplicationPlan;
 use App\Cash\Application\DTO\CashTransactionAutoRuleMatchResult;
 use App\Cash\Application\Service\AutoRule\CashAutoRuleConfirmation;
+use App\Cash\Application\Service\AutoRule\CashAutoRuleSuggestions;
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleService;
 use App\Cash\Exception\CashTransactionNotFoundException;
+use App\Cash\Infrastructure\Query\CashCategorizationQuery;
 use App\Cash\Infrastructure\Query\CashCategoryReviewQuery;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Company\Facade\CompanyFacade;
@@ -43,6 +45,8 @@ final class CashAutoRuleApiController extends AbstractController
         private readonly AuditContextProvider $auditContextProvider,
         private readonly CashCategoryReviewQuery $categoryReviews,
         private readonly CompanyFacade $companies,
+        private readonly CashAutoRuleSuggestions $suggestions,
+        private readonly CashCategorizationQuery $categorization,
     ) {
     }
 
@@ -76,7 +80,16 @@ final class CashAutoRuleApiController extends AbstractController
             $assignment['actor_label'] = \is_string($assignmentActor) ? ($members[$assignmentActor] ?? null) : null;
         }
 
-        return $this->json(CashAutoRulePreviewResponse::fromPreview($preview, $confirmation, $assignment)->toArray());
+        $suggestions = null === $actorId ? [] : $this->suggestions->forTransaction($tx, $actorId);
+
+        return $this->json(CashAutoRulePreviewResponse::fromPreview(
+            $preview,
+            $confirmation,
+            $assignment,
+            $suggestions,
+            $this->isGranted(ModuleAccess::FINANCE_WRITE),
+            $this->categorization->shownSuggestions($companyId, [$id])[$id] ?? null,
+        )->toArray());
     }
 
     #[OA\Post(summary: 'Применить автоправило к операции', tags: ['Cash'])]
