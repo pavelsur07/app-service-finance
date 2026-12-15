@@ -24,6 +24,11 @@ final readonly class CashAiRuleProposal
     ) {
     }
 
+    public function key(): string
+    {
+        return hash('sha256', json_encode(['ai-proposal', $this->counterpartyId, $this->direction, $this->categoryId], \JSON_THROW_ON_ERROR));
+    }
+
     public function directionLabel(): string
     {
         return CashDirection::INFLOW === $this->direction ? 'Поступление' : 'Списание';

@@ -1,0 +1,30 @@
+<div class="small">
+    <div>Поиск {{ evidence.trainingFrom|date('d.m.Y') }}–{{ evidence.trainingTo|date('d.m.Y') }}</div>
+    <div>Проверка {{ evidence.checkingFrom|date('d.m.Y') }}–{{ evidence.checkingTo|date('d.m.Y') }}</div>
+</div>
+{% if evidence.matches > 0 %}
+    <div class="mt-1">
+        {{ evidence.correct }} из {{ evidence.matches }} с целевой статьёй
+        <strong>({{ evidence.accuracy|number_format(1, ',', ' ') }}%)</strong>
+    </div>
+    {% if evidence.counterexamples %}
+        <details class="mt-1">
+            <summary>Операции с другой статьёй ({{ evidence.counterexamples }})</summary>
+            <ul class="list-unstyled mb-1">
+                {% for category, count in evidence.mistakesByCategory %}
+                    <li>{{ category }} · {{ count }}</li>
+                {% endfor %}
+            </ul>
+            <ul class="mb-1">
+                {% for example in evidence.mistakes %}
+                    <li><a href="{{ path('cash_transaction_show', {id: example.id}) }}">{{ example.date|date('d.m.Y') }}</a> · {{ example.category }}</li>
+                {% endfor %}
+            </ul>
+            {% if evidence.counterexamples > 1 %}
+                <p class="mb-1">Проверьте, поможет ли уточнение условия, отдельное правило или исключение.</p>
+            {% endif %}
+        </details>
+    {% endif %}
+{% else %}
+    <p class="text-muted mb-0">В проверочном периоде совпадений среди подтверждённых операций нет.</p>
+{% endif %}

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Controller\Transaction;
 
+use App\Cash\Application\Service\AutoRule\CashRuleCandidateDraft;
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleTargetValidator;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleMode;
 use App\Cash\Form\Transaction\CashTransactionAutoRuleType;
@@ -34,6 +35,7 @@ final class CashAutoRuleEditController extends AbstractController
         private readonly \App\Cash\Http\CashAutoRulePage $page,
         private readonly FinancialResponsibilityCenterFacade $responsibilityCenterFacade,
         private readonly CashTransactionAutoRuleTargetValidator $targetValidator,
+        private readonly CashRuleCandidateDraft $candidateDraft,
         private readonly AuditContextProvider $auditContextProvider,
     ) {
     }
@@ -55,12 +57,21 @@ final class CashAutoRuleEditController extends AbstractController
         if (CashTransactionAutoRuleMode::DISABLED === $rule->getMode()) {
             $rule->setMode(CashTransactionAutoRuleMode::AUTOMATIC, $actorId);
         }
+        $search = $request->query->getString('exclusion');
+        if ('' !== $search) {
+            $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_READ);
+            // Signed confirmation checks the revision and recognises already saved submissions.
+            $confirming = $request->isMethod('POST') && 'confirm' === $request->request->getString('intent');
+            if (!$confirming && !$this->candidateDraft->addExclusion($rule, $search)) {
+                throw $this->createNotFoundException('Предложение для этой редакции уже недоступно.');
+            }
+        }
         $categories = $this->categoryRepo->findTreeByCompany($company);
         $moneyAccounts = $this->moneyAccountRepo->findBy(['company' => $company], ['name' => 'ASC']);
         $projectDirections = $this->companyFacade->listProjectDirectionEntities((string) $company->getId(), treeOrder: false);
         $currentProjectDirectionId = $rule->getProjectDirection()?->getId();
         $currentResponsibilityCenterId = $rule->getResponsibilityCenterId();
-        $form = $this->createForm(CashTransactionAutoRuleType::class, $rule, ['categories' => $categories, 'company_id' => $companyId, 'moneyAccounts' => $moneyAccounts, 'projectDirections' => $projectDirections, 'responsibilityCenterChoices' => $this->page->getResponsibilityCenterChoices($this->responsibilityCenterFacade, $companyId, $currentResponsibilityCenterId)]);
+        $form = $this->createForm(CashTransactionAutoRuleType::class, $rule, ['action' => '' === $search ? '' : $this->generateUrl('cash_transaction_auto_rule_edit', ['id' => $id, 'exclusion' => $search]), 'categories' => $categories, 'company_id' => $companyId, 'moneyAccounts' => $moneyAccounts, 'projectDirections' => $projectDirections, 'responsibilityCenterChoices' => $this->page->getResponsibilityCenterChoices($this->responsibilityCenterFacade, $companyId, $currentResponsibilityCenterId)]);
         $form->handleRequest($request);
         $this->page->validatePairTarget($form, $this->targetValidator, $companyId, $currentProjectDirectionId, $currentResponsibilityCenterId, $rule);
         $result = $this->page->processForm($form, $request, $rule, $original, $actorId);

@@ -63,11 +63,15 @@ final class CashAutoRuleNewController extends AbstractController
         // именно тогда пользователь правит условие и смотрит на назначение платежа.
         $sourceTransaction = null;
         $candidateKey = $request->query->getString('candidate');
-        if ('' !== $candidateKey && $request->isMethod('GET') && !$this->candidateDraft->fill($rule, $candidateKey, $categories)) {
-            throw $this->createNotFoundException('Кандидат уже недоступен. Обновите список предложений.');
+        if ('' !== $candidateKey && $request->isMethod('GET')) {
+            $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_READ);
+            if (!$this->candidateDraft->fill($rule, $candidateKey, $categories)) {
+                throw $this->createNotFoundException('Кандидат уже недоступен. Обновите список предложений.');
+            }
         }
         $fromTransactionId = trim((string) $request->query->get('fromTransaction', ''));
         if ('' !== $fromTransactionId) {
+            $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_READ);
             $sourceTransaction = Uuid::isValid($fromTransactionId) ? $this->txRepo->findOneByIdAndCompanyId($fromTransactionId, $companyId) : null;
             if (null === $sourceTransaction) {
                 throw $this->createNotFoundException('Операция не найдена.');

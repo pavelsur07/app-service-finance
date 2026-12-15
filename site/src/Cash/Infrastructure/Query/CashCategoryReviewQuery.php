@@ -52,6 +52,27 @@ final readonly class CashCategoryReviewQuery
             OR a.diff::jsonb #> '{changes,cashflowCategory}' IS NOT NULL)
         SQL;
 
+    /** A current verdict, with tx.id, tx.cashflow_category_id and company-scoped audit. */
+    public const CURRENT_VERDICT = <<<'SQL'
+        EXISTS (
+            SELECT 1 FROM cash_category_review_item i
+            WHERE i.company_id = :companyId AND i.transaction_id = tx.id
+              AND i.category_after_id = tx.cashflow_category_id
+              AND NOT EXISTS (
+                  SELECT 1 FROM audit_log a
+                  WHERE a.company_id = :companyId AND a.entity_class = :cashTransactionClass
+                    AND a.entity_id = tx.id::text AND a.created_at > i.decided_at
+                    AND (a.diff::jsonb -> 'cashflowCategory' IS NOT NULL
+                      OR a.diff::jsonb #> '{changes,cashflowCategory}' IS NOT NULL
+                      -- При первом зеркалировании подтверждённая статья сохраняется.
+                      OR (jsonb_path_query_array(a.diff::jsonb, '$.splits[0][*].category')
+                            <> jsonb_path_query_array(a.diff::jsonb, '$.splits[1][*].category')
+                          AND NOT (a.diff::jsonb #> '{splits,0}' = '[]'::jsonb
+                            AND jsonb_path_query_array(a.diff::jsonb, '$.splits[1][*].category') = jsonb_build_array(tx.cashflow_category_id::text))))
+              )
+        )
+        SQL;
+
     /** Закрытая проверка месяца; недельные проверки до 12.2026 месяц не закрывают. */
     private const MONTHLY_REVIEW = "r.company_id = :companyId AND r.period_from = date_trunc('month', r.period_from)
         AND r.period_to = r.period_from + interval '1 month' - interval '1 second'";
@@ -126,25 +147,11 @@ final readonly class CashCategoryReviewQuery
             <<<'SQL'
                 SELECT x.tx
                 FROM json_each_text(CAST(:categories AS json)) AS x(tx, category)
-                WHERE EXISTS (
-                    SELECT 1 FROM cash_category_review_item i
-                    WHERE i.company_id = :company AND i.transaction_id = CAST(x.tx AS uuid)
-                      AND i.category_after_id = CAST(x.category AS uuid)
-                      AND NOT EXISTS (
-                          SELECT 1 FROM audit_log a
-                          WHERE a.company_id = :company AND a.entity_class = :class
-                            AND a.entity_id = x.tx AND a.created_at > i.decided_at
-                            AND (a.diff::jsonb -> 'cashflowCategory' IS NOT NULL
-                              OR a.diff::jsonb #> '{changes,cashflowCategory}' IS NOT NULL
-                              -- При первом зеркалировании подтверждённая статья сохраняется.
-                              OR (jsonb_path_query_array(a.diff::jsonb, '$.splits[0][*].category')
-                                    <> jsonb_path_query_array(a.diff::jsonb, '$.splits[1][*].category')
-                                  AND NOT (a.diff::jsonb #> '{splits,0}' = '[]'::jsonb
-                                    AND jsonb_path_query_array(a.diff::jsonb, '$.splits[1][*].category') = jsonb_build_array(x.category))))
-                      )
-                )
-                SQL,
-            ['company' => $companyId, 'categories' => json_encode($categoriesByTransaction, \JSON_THROW_ON_ERROR), 'class' => CashTransaction::class],
+                CROSS JOIN LATERAL (VALUES (CAST(x.tx AS uuid), CAST(x.category AS uuid))) tx(id, cashflow_category_id)
+                WHERE
+                SQL
+                .' '.self::CURRENT_VERDICT,
+            ['companyId' => $companyId, 'categories' => json_encode($categoriesByTransaction, \JSON_THROW_ON_ERROR), 'cashTransactionClass' => CashTransaction::class],
         );
 
         return array_fill_keys(array_map('strval', $ids), true);

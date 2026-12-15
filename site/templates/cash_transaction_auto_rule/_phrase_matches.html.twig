@@ -1,0 +1,18 @@
+{% set labels = {
+    target: 'Выбрана предлагаемая статья',
+    other: 'Человек выбрал другую статью',
+    excludedTarget: 'Исключение отсечёт операцию целевой статьи',
+    excludedOther: 'Исключение отсечёт операцию другой статьи'
+} %}
+{% for group, examples in matches.examples %}
+    {% if exclusion or group in ['target', 'other'] %}
+        <p class="mt-2 mb-1">{{ labels[group] }} — {{ matches[group] }}</p>
+        {% if examples %}
+            <ul>
+                {% for payment in examples %}
+                    <li><a href="{{ path('cash_transaction_show', {id: payment.id}) }}">{{ payment.occurredAt|date('d.m.Y') }}</a> · {{ payment.categoryName }} · {{ payment.description }}</li>
+                {% endfor %}
+            </ul>
+        {% endif %}
+    {% endif %}
+{% endfor %}

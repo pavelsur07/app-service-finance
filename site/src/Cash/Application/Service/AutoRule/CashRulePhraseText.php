@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Cash\Application\Service\AutoRule;
 
 use App\Cash\Application\DTO\CashRulePhraseExample;
+use App\Cash\Domain\Policy\CashAutoRuleText;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator as Operator;
 use App\Util\StringNormalizer;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
@@ -23,7 +25,7 @@ final readonly class CashRulePhraseText
     }
 
     /** @param iterable<CashRulePhraseExample> $history */
-    public function decode(string $encoded, string $scope, iterable $history): ?string
+    public function decode(string $encoded, string $scope, iterable $history, Operator $operator = Operator::ANY_PHRASE): ?string
     {
         $words = explode(' ', $encoded);
         if (\count($words) > 8 || '' === $encoded || \in_array('#', $words, true)) {
@@ -36,7 +38,7 @@ final readonly class CashRulePhraseText
             }
             $dictionary = array_column($tokens, 1, 0);
             $phrase = implode(' ', array_map(static fn (string $word): string => $dictionary[$word], $words));
-            if (mb_strlen($phrase) <= 255 && StringNormalizer::contains($row->description, $phrase)) {
+            if (mb_strlen($phrase) <= 255 && CashAutoRuleText::matches($row->description, $operator, $phrase)) {
                 return $phrase;
             }
         }

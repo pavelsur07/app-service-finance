@@ -25,7 +25,7 @@ final readonly class CashAutoRuleQualityQuery
      * У старых назначений с одинаковым временем порядок смен статей восстановить нельзя.
      * Такое соседство прерывает атрибуцию. Новые события записываются с микросекундами.
      */
-    private const FACTS = <<<'SQL'
+    private const ASSIGNMENTS = <<<'SQL'
         WITH assignments AS (
             SELECT a.id, a.entity_id::uuid AS transaction_id, a.created_at,
                    a.diff #>> '{autoRules,cashflowCategory,id}' AS rule_id,
@@ -80,7 +80,11 @@ final readonly class CashAutoRuleQualityQuery
                   AND (correction.changed_at IS NULL OR review.decided_at <= correction.changed_at)
             ) verdict ON TRUE
             GROUP BY a.rule_id, a.revision, a.transaction_id
-        ), observations AS (
+        )
+        SQL;
+
+    private const FACTS = self::ASSIGNMENTS.<<<'SQL'
+        , observations AS (
             SELECT rule_id, revision, transaction_id, TRUE AS assigned, corrected, FALSE AS conflicts,
                    confirmed AND NOT corrected AND NOT ambiguous AS confirmed,
                    ambiguous AND NOT corrected AS unknown, TRUE AS matched
@@ -205,6 +209,16 @@ final readonly class CashAutoRuleQualityQuery
         }
 
         return $result;
+    }
+
+    /** @return list<string> */
+    public function correctedTransactionIds(string $companyId, string $ruleId, int $revision, CashAutoRuleQualityPeriod $period): array
+    {
+        return array_map('strval', $this->connection->fetchFirstColumn(
+            self::ASSIGNMENTS.' SELECT transaction_id FROM applications WHERE revision = :revision AND corrected',
+            $this->parameters($companyId, [$ruleId], $period) + ['revision' => $revision],
+            ['rules' => ArrayParameterType::STRING],
+        ));
     }
 
     /** @return Pagerfanta<array{id: string, occurred_at: string, description: ?string, amount: string, currency: string}> */
