@@ -7,6 +7,7 @@ namespace App\Tests\Integration\Cash\Repository\Transaction;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
+use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
@@ -45,7 +46,7 @@ final class CashTransactionAutoRuleRepositoryTest extends IntegrationTestCase
             'High priority',
             200,
             $createdAt,
-        );
+        )->setOperationType(CashTransactionAutoRuleOperationType::INFLOW);
         $samePriority = $this->createRule(
             '33333333-3333-3333-3333-333333333304',
             $company,
@@ -53,7 +54,7 @@ final class CashTransactionAutoRuleRepositoryTest extends IntegrationTestCase
             'Same priority',
             200,
             $createdAt->modify('+2 seconds'),
-        );
+        )->setOperationType(CashTransactionAutoRuleOperationType::OUTFLOW);
         $inactive = $this->createRule(
             '33333333-3333-3333-3333-333333333303',
             $company,
@@ -79,6 +80,12 @@ final class CashTransactionAutoRuleRepositoryTest extends IntegrationTestCase
             ['High priority', 'Same priority', 'Low priority'],
             array_map(static fn (CashTransactionAutoRule $rule): string => $rule->getName(), $repository->findActiveByCompany($company)),
         );
+        foreach ([CashDirection::OUTFLOW, CashDirection::INFLOW] as $direction) {
+            self::assertSame(
+                [CashDirection::OUTFLOW === $direction ? 'Same priority' : 'High priority', 'Low priority'],
+                array_map(static fn (CashTransactionAutoRule $rule): string => $rule->getName(), $repository->findActiveForDirection((string) $company->getId(), $direction)),
+            );
+        }
         self::assertSame(
             $highPriority->getId(),
             $repository->findOneByIdAndCompanyId((string) $highPriority->getId(), (string) $company->getId())?->getId(),

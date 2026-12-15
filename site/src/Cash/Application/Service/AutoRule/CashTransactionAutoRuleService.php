@@ -38,7 +38,7 @@ class CashTransactionAutoRuleService
             return new CashTransactionAutoRuleMatchResult(null);
         }
 
-        return $this->matcher->match($t, array_values($this->ruleRepo->findActiveByCompany($t->getCompany())));
+        return $this->matcher->match($t, $this->ruleRepo->findActiveForDirection((string) $t->getCompany()->getId(), $t->getDirection()));
     }
 
     /** @param iterable<CashTransaction> $transactions */

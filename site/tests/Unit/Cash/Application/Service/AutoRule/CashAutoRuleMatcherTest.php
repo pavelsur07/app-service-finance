@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Cash\Application\Service\AutoRule;
 
 use App\Cash\Application\Service\AutoRule\CashAutoRuleMatcher;
+use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
 use App\Cash\Enum\Transaction\CashDirection;
@@ -17,8 +18,10 @@ use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Company\Entity\ProjectDirection;
 use App\Tests\Builders\Cash\CashflowCategoryBuilder;
 use App\Tests\Builders\Cash\CashTransactionBuilder;
+use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Ramsey\Uuid\Uuid;
 
@@ -52,6 +55,33 @@ final class CashAutoRuleMatcherTest extends TestCase
         $transaction->setDescription($purpose);
 
         self::assertSame($expected, (new CashAutoRuleMatcher())->matches($rule, $transaction));
+    }
+
+    #[TestWith([CashTransactionAutoRuleComparisonVersion::LEGACY])]
+    #[TestWith([CashTransactionAutoRuleComparisonVersion::NORMALIZED])]
+    public function testSharesPurposeWithinAnEvaluationAndReadsItAgainOnTheNextOne(CashTransactionAutoRuleComparisonVersion $version): void
+    {
+        $company = CompanyBuilder::aCompany()->build();
+        $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($company)->build();
+        $transaction = $this->getMockBuilder(CashTransaction::class)
+            ->setConstructorArgs([Uuid::uuid7()->toString(), $company, $account, CashDirection::OUTFLOW, '100.00', 'RUB', new \DateTimeImmutable()])
+            ->onlyMethods(['getDescription'])
+            ->getMock();
+        $transaction->expects(self::exactly(2))->method('getDescription')->willReturnOnConsecutiveCalls('Оплата аренды', 'Оплата услуг');
+        $rules = [];
+        foreach (['оплата', 'аренды'] as $term) {
+            $rule = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, $term, CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY);
+            $rule->setComparisonVersion($version);
+            $rule->addCondition(new CashTransactionAutoRuleCondition(
+                field: CashTransactionAutoRuleConditionField::DESCRIPTION,
+                operator: CashTransactionAutoRuleConditionOperator::CONTAINS,
+                value: $term,
+            ));
+            $rules[] = $rule;
+        }
+        $matcher = new CashAutoRuleMatcher();
+        self::assertCount(2, $matcher->match($transaction, $rules)->matchingRules);
+        self::assertSame([$rules[0]], $matcher->match($transaction, $rules)->matchingRules);
     }
 
     public function testRequiredAlternativeAndExclusionGroups(): void
