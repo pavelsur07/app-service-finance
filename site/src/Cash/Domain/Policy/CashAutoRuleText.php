@@ -34,7 +34,11 @@ final class CashAutoRuleText
 
     public static function matches(?string $text, Operator $operator, ?string $value, bool $ignoreNegative = false): bool
     {
-        $text = self::normalize($text);
+        return self::matchesNormalizedText(self::normalize($text), $operator, $value, $ignoreNegative);
+    }
+
+    public static function matchesNormalizedText(string $text, Operator $operator, ?string $value, bool $ignoreNegative = false): bool
+    {
         if ($operator->isValueless()) {
             return Operator::EMPTY === $operator ? '' === $text : '' !== $text;
         }

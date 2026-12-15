@@ -7,6 +7,7 @@ namespace App\Cash\Repository\Transaction;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
+use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Company\Entity\Company;
@@ -181,8 +182,19 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
      */
     public function findActiveByCompany(Company $company): array
     {
-        return $this->rulesWithConditions($company)
+        return $this->rulesWithConditions((string) $company->getId())
             ->andWhere('r.isActive = true')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /** @return list<CashTransactionAutoRule> */
+    public function findActiveForDirection(string $companyId, CashDirection $direction): array
+    {
+        return $this->rulesWithConditions($companyId)
+            ->andWhere('r.isActive = true')
+            ->andWhere('r.operationType IN (:matchingDirections)')
+            ->setParameter('matchingDirections', [CashTransactionAutoRuleOperationType::ANY->value, $direction->value])
             ->getQuery()
             ->getResult();
     }
@@ -190,17 +202,17 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
     /** @return list<CashTransactionAutoRule> */
     public function findSuggestionsByCompany(Company $company): array
     {
-        return $this->rulesWithConditions($company)
+        return $this->rulesWithConditions((string) $company->getId())
             ->andWhere('r.suggestionOnly = true')
             ->getQuery()
             ->getResult();
     }
 
-    private function rulesWithConditions(Company $company): QueryBuilder
+    private function rulesWithConditions(string $companyId): QueryBuilder
     {
         return $this->createQueryBuilder('r')
-            ->andWhere('r.company = :company')
-            ->setParameter('company', $company)
+            ->andWhere('r.company = :companyId')
+            ->setParameter('companyId', $companyId)
             ->leftJoin('r.conditions', 'conditions')
             ->leftJoin('conditions.counterparty', 'conditionCounterparty')
             ->leftJoin('conditions.moneyAccount', 'conditionAccount')

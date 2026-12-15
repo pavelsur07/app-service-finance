@@ -15,6 +15,7 @@ use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleApplyMode;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
+use App\Cash\Infrastructure\Doctrine\CashAutoRuleCommitBarrier;
 use App\Cash\Infrastructure\Query\CashAutoRuleRunStore;
 use App\Cash\Message\ApplyAutoRulesForTransaction;
 use App\Cash\Message\ApplyCashAutoRuleRunItem;
@@ -43,11 +44,16 @@ final class ApplyAutoRulesForTransactionHandler
         private readonly CashAutoRuleRunStore $runs,
         private readonly CashAutoRuleRunPlanner $runPlanner,
         private readonly CashTransactionAutoRuleRepository $rules,
+        private readonly CashAutoRuleCommitBarrier $commitBarrier,
     ) {
     }
 
     public function __invoke(ApplyAutoRulesForTransaction $message): void
     {
+        if (!$this->commitBarrier->canProcess($this->entityManager->getConnection(), $message)) {
+            return;
+        }
+
         $correlationId = $message->correlationId ?? Uuid::uuid7()->toString();
 
         // Блокировка транзакции держится от чтения до flush: параллельное ручное применение правила

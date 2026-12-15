@@ -36,10 +36,13 @@ final readonly class CashAutoRuleMatcher
             return new CashTransactionAutoRuleMatchResult(null);
         }
 
-        $matchingRules = array_values(array_filter(
-            $rules,
-            fn (CashTransactionAutoRule $rule): bool => $this->matches($rule, $transaction, merchantCandidates: $merchantCandidates),
-        ));
+        $texts = [];
+        $matchingRules = [];
+        foreach ($rules as $rule) {
+            if ($this->ruleMatches($rule, $transaction, false, $merchantCandidates, $texts)) {
+                $matchingRules[] = $rule;
+            }
+        }
 
         if ([] === $matchingRules) {
             return new CashTransactionAutoRuleMatchResult(null);
@@ -115,6 +118,22 @@ final readonly class CashAutoRuleMatcher
         bool $ignorePurposeExclusions = false,
         ?array $merchantCandidates = null,
     ): bool {
+        $texts = [];
+
+        return $this->ruleMatches($rule, $transaction, $ignorePurposeExclusions, $merchantCandidates, $texts);
+    }
+
+    /**
+     * @param array<string, string>|null $merchantCandidates
+     * @param array<string, string> $texts
+     */
+    private function ruleMatches(
+        CashTransactionAutoRule $rule,
+        CashTransaction $transaction,
+        bool $ignorePurposeExclusions,
+        ?array $merchantCandidates,
+        array &$texts,
+    ): bool {
         if (!$this->belongsToSameCompany($rule->getCompany(), $transaction->getCompany())
             || !$this->hasConsistentCompanyScope($rule)) {
             return false;
@@ -144,6 +163,7 @@ final readonly class CashAutoRuleMatcher
                 CashTransactionAutoRuleComparisonVersion::NORMALIZED === $rule->getComparisonVersion(),
                 $ignorePurposeExclusions,
                 $merchantCandidates,
+                $texts,
             );
             if (CashTransactionAutoRuleConditionGroup::ALTERNATIVE === $group) {
                 $hasAlternative = true;
@@ -156,23 +176,30 @@ final readonly class CashAutoRuleMatcher
         return !$hasAlternative || $matchedAlternative;
     }
 
-    /** @param array<string, string>|null $merchantCandidates */
+    /**
+     * @param array<string, string>|null $merchantCandidates
+     * @param array<string, string> $texts
+     */
     private function conditionMatches(
         CashTransactionAutoRuleCondition $condition,
         CashTransaction $transaction,
         bool $normalized,
         bool $ignorePurposeExclusions,
         ?array $merchantCandidates,
+        array &$texts,
     ): bool {
         if ($condition->isCardSignal()) {
-            return $normalized && $this->cardConditionMatches($condition, $transaction, $ignorePurposeExclusions, $merchantCandidates);
+            return $normalized && $this->cardConditionMatches($condition, $transaction, $ignorePurposeExclusions, $merchantCandidates, $texts);
         }
         if ($normalized && $condition->getField()->isText()) {
-            $text = CashTransactionAutoRuleConditionField::DESCRIPTION === $condition->getField()
-                ? $transaction->getDescription()
-                : $transaction->getCounterparty()?->getName();
+            $field = $condition->getField();
+            $text = $texts[$field->value] ??= CashAutoRuleText::normalize(
+                CashTransactionAutoRuleConditionField::DESCRIPTION === $field
+                    ? $transaction->getDescription()
+                    : $transaction->getCounterparty()?->getName(),
+            );
 
-            return CashAutoRuleText::matches($text, $condition->getOperator(), $condition->getValue(), $ignorePurposeExclusions);
+            return CashAutoRuleText::matchesNormalizedText($text, $condition->getOperator(), $condition->getValue(), $ignorePurposeExclusions);
         }
 
         $operator = $condition->getOperator();
@@ -202,7 +229,7 @@ final readonly class CashAutoRuleMatcher
                 $valueTo,
             ),
             CashTransactionAutoRuleConditionField::DESCRIPTION => $this->purposeMatches(
-                $transaction->getDescription(),
+                $texts['legacyDescription'] ??= StringNormalizer::normalize((string) $transaction->getDescription()),
                 $value,
                 $operator,
                 $ignorePurposeExclusions,
@@ -220,12 +247,16 @@ final readonly class CashAutoRuleMatcher
         };
     }
 
-    /** @param array<string, string>|null $merchantCandidates */
+    /**
+     * @param array<string, string>|null $merchantCandidates
+     * @param array<string, string> $texts
+     */
     private function cardConditionMatches(
         CashTransactionAutoRuleCondition $condition,
         CashTransaction $transaction,
         bool $ignoreExclusions,
         ?array $merchantCandidates,
+        array &$texts,
     ): bool {
         $card = $transaction->getCardPayment();
         if (null === $card || $transaction->isTransfer()
@@ -236,7 +267,10 @@ final readonly class CashAutoRuleMatcher
         $value = trim((string) $condition->getValue());
 
         return match ($condition->getField()) {
-            CashTransactionAutoRuleConditionField::MERCHANT_NAME => CashAutoRuleText::matches($card['merchant'], $condition->getOperator(), $condition->getValue(), $ignoreExclusions),
+            CashTransactionAutoRuleConditionField::MERCHANT_NAME => CashAutoRuleText::matchesNormalizedText(
+                $texts[CashTransactionAutoRuleConditionField::MERCHANT_NAME->value] ??= CashAutoRuleText::normalize($card['merchant']),
+                $condition->getOperator(), $condition->getValue(), $ignoreExclusions,
+            ),
             CashTransactionAutoRuleConditionField::MERCHANT_COUNTERPARTY => null !== $condition->getCounterparty()
                 && $condition->getCounterparty()->getId() === $this->resolveMerchantCounterparty($transaction, $merchantCandidates),
             CashTransactionAutoRuleConditionField::MERCHANT_MCC => $card['mcc'] === $value,
@@ -306,19 +340,19 @@ final readonly class CashAutoRuleMatcher
     }
 
     private function purposeMatches(
-        ?string $description,
+        string $normalizedDescription,
         string $value,
         CashTransactionAutoRuleConditionOperator $operator,
         bool $ignoreExclusions,
     ): bool {
-        if ('' === trim((string) $description) || '' === trim($value)) {
+        if ('' === trim($normalizedDescription) || '' === trim($value)) {
             return false;
         }
 
         return match ($operator) {
-            CashTransactionAutoRuleConditionOperator::CONTAINS => StringNormalizer::contains((string) $description, $value),
-            CashTransactionAutoRuleConditionOperator::NOT_CONTAINS => $ignoreExclusions || !StringNormalizer::contains((string) $description, $value),
-            CashTransactionAutoRuleConditionOperator::EQUAL => StringNormalizer::normalize(trim((string) $description)) === StringNormalizer::normalize(trim($value)),
+            CashTransactionAutoRuleConditionOperator::CONTAINS => false !== mb_strpos($normalizedDescription, StringNormalizer::normalize($value)),
+            CashTransactionAutoRuleConditionOperator::NOT_CONTAINS => $ignoreExclusions || false === mb_strpos($normalizedDescription, StringNormalizer::normalize($value)),
+            CashTransactionAutoRuleConditionOperator::EQUAL => trim($normalizedDescription) === StringNormalizer::normalize(trim($value)),
             default => false,
         };
     }
