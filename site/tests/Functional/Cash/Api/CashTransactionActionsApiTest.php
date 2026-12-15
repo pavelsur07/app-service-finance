@@ -377,6 +377,7 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         $rule->setMode(CashTransactionAutoRuleMode::SUGGEST);
         $rule->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::DESCRIPTION, operator: CashTransactionAutoRuleConditionOperator::CONTAINS, value: 'HOSTKEY'));
         $transaction = $this->tx($company, $account, 1)->setDescription('HOSTKEY');
+        $ai = $this->suggestion($company, $transaction, $category, 1);
         $reader = UserBuilder::aUser()->withIndex(9297)->withRoles(['ROLE_COMPANY_USER'])->build();
         $role = new CompanyRole('59217000-0000-4000-8000-0000000000bb', 'Только просмотр', ['finance' => 'read'], $company);
         foreach ([$rule, $reader, $role, CompanyMemberBuilder::aMember()->withCompany($company)->withUser($reader)->withAccessRole($role)->build()] as $entity) {
@@ -391,6 +392,7 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         $preview = $this->decode($client);
         self::assertSame('none', $preview['status']);
+        self::assertSame($ai->getId(), $preview['ai_suggestion']['id']);
         self::assertSame($category->getId(), $preview['suggestions'][0]['category_id']);
         self::assertNull($preview['suggestions'][0]['confirmation']);
         $this->call($client, 'POST', $decisionPath, ['revision' => 1, 'accept' => true, 'confirmation' => str_repeat('c', 64)]);
@@ -406,6 +408,9 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertSame('accepted', $this->decode($client)['outcome']);
         self::assertSame($category->getId(), $this->reload($transaction)->getCashflowCategory()?->getId());
+        $client->request('GET', $previewPath);
+        self::assertResponseIsSuccessful();
+        self::assertNull($this->decode($client)['ai_suggestion']);
     }
 
     public function testAutoRulePreviewAndApply(): void

@@ -46,15 +46,8 @@ final readonly class CashAutoRuleQualityQuery
         ), applications AS (
             SELECT a.rule_id, a.revision, a.transaction_id,
                    bool_or(correction.manual AND NOT correction.ambiguous) IS TRUE AS corrected,
-                   bool_or(correction.ambiguous) AS ambiguous,
-                   bool_or(EXISTS (
-                       SELECT 1 FROM cash_category_review_item review
-                       WHERE review.company_id = :company AND review.transaction_id = a.transaction_id
-                         AND review.source = 'rule' AND review.verdict = 'confirmed'
-                         AND review.category_after_id::text = a.category_id
-                         AND review.decided_at > a.created_at
-                         AND (correction.changed_at IS NULL OR review.decided_at < correction.changed_at)
-                   )) AS confirmed
+                   bool_or(correction.ambiguous OR coalesce(verdict.ambiguous, false)) AS ambiguous,
+                   bool_or(verdict.confirmed) IS TRUE AS confirmed
             FROM assignments a
             LEFT JOIN LATERAL (
                 SELECT bool_and(first_change.manual) AS manual, min(first_change.created_at) AS changed_at,
@@ -75,6 +68,17 @@ final readonly class CashAutoRuleQualityQuery
                     ORDER BY h.created_at FETCH FIRST 1 ROW WITH TIES
                 ) first_change
             ) correction ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT bool_or(review.decided_at = a.created_at OR review.decided_at = correction.changed_at) AS ambiguous,
+                       bool_or(review.decided_at > a.created_at
+                               AND (correction.changed_at IS NULL OR review.decided_at < correction.changed_at)) AS confirmed
+                FROM cash_category_review_item review
+                WHERE review.company_id = :company AND review.transaction_id = a.transaction_id
+                  AND review.source = 'rule' AND review.verdict = 'confirmed'
+                  AND review.category_after_id::text = a.category_id
+                  AND review.decided_at >= a.created_at
+                  AND (correction.changed_at IS NULL OR review.decided_at <= correction.changed_at)
+            ) verdict ON TRUE
             GROUP BY a.rule_id, a.revision, a.transaction_id
         ), observations AS (
             SELECT rule_id, revision, transaction_id, TRUE AS assigned, corrected, FALSE AS conflicts,
@@ -102,7 +106,7 @@ final readonly class CashAutoRuleQualityQuery
         )
         SQL;
 
-    /** Coverage uses the payment date. For match metrics use the most recent evaluation in the selected window. */
+    /** Coverage uses the payment date. Match metrics deduplicate all observed outcomes in the period. */
     private const OPERATION_FACTS = <<<'SQL'
         WITH eligible_operations AS (
             SELECT tx.id, tx.occurred_at, tx.description, tx.amount, tx.currency, tx.direction,
@@ -155,10 +159,11 @@ final readonly class CashAutoRuleQualityQuery
             SELECT tx.id, tx.occurred_at, tx.description, tx.amount, tx.currency, tx.direction,
                    FALSE, FALSE, FALSE, TRUE, evaluation.no_category_match, evaluation.category_conflict
             FROM (
-                SELECT DISTINCT ON (e.transaction_id) e.transaction_id, e.no_category_match, e.category_conflict
+                SELECT e.transaction_id, bool_or(e.no_category_match) AS no_category_match,
+                       bool_or(e.category_conflict) AS category_conflict
                 FROM cash_auto_rule_evaluation e
                 WHERE e.company_id = :company AND e.observed_on >= :start AND e.observed_on < :end
-                ORDER BY e.transaction_id, e.observed_on DESC
+                GROUP BY e.transaction_id
             ) evaluation
             JOIN cash_transaction tx ON tx.id = evaluation.transaction_id AND tx.company_id = :company
         )
@@ -309,9 +314,10 @@ final readonly class CashAutoRuleQualityQuery
             <<<'SQL'
                 SELECT EXISTS (
                     SELECT 1 FROM cash_auto_rule_evaluation WHERE company_id = :company AND observed_on < :start
-                ) AND EXISTS (
-                    SELECT 1 FROM cash_auto_rule_evaluation WHERE company_id = :company AND observed_on BETWEEN :start AND :end
-                )
+                ) AND (
+                    SELECT count(DISTINCT observed_on) FROM cash_auto_rule_evaluation
+                    WHERE company_id = :company AND observed_on BETWEEN :start AND :end
+                ) = CAST(:end AS date) - CAST(:start AS date) + 1
                 SQL,
             ['company' => $companyId, 'start' => $period->from->format('Y-m-d'), 'end' => $period->to->format('Y-m-d')],
         );

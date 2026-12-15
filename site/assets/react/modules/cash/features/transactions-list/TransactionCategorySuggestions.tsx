@@ -1,8 +1,8 @@
-import type { AutoRuleSuggestion, TransactionRow } from './transactions.types';
+import type { AutoRulePreview, AutoRuleSuggestion } from './transactions.types';
 
 interface TransactionCategorySuggestionsProps {
     suggestions: readonly AutoRuleSuggestion[];
-    ai: TransactionRow['ai_suggestion'];
+    ai: AutoRulePreview['ai_suggestion'];
     busy: boolean;
     canWrite: boolean;
     onRuleDecision: (suggestion: AutoRuleSuggestion, accept: boolean) => void;

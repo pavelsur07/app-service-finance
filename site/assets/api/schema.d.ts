@@ -1146,6 +1146,11 @@ export interface components {
                 category_name: string;
                 confirmation: string | null;
             }[];
+            ai_suggestion: {
+                /** Format: uuid */
+                id: string;
+                category_name: string;
+            } | null;
             /** @enum {string} */
             status: "skipped" | "found" | "conflict" | "none";
             /** @description Причина пропуска операции (skipped) или статьи ДДС (found) */

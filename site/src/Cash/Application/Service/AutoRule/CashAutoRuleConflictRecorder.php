@@ -39,10 +39,11 @@ final readonly class CashAutoRuleConflictRecorder
                     ) VALUES (:company, :tx, CURRENT_DATE, CAST(:matched AS jsonb), :noMatch, :categoryConflict)
                     ON CONFLICT (company_id, transaction_id, observed_on) DO UPDATE
                     SET matched_rules = saved.matched_rules || excluded.matched_rules,
-                        no_category_match = excluded.no_category_match, category_conflict = excluded.category_conflict
+                        no_category_match = saved.no_category_match OR excluded.no_category_match,
+                        category_conflict = saved.category_conflict OR excluded.category_conflict
                     WHERE NOT saved.matched_rules @> excluded.matched_rules
-                       OR (saved.no_category_match, saved.category_conflict)
-                          IS DISTINCT FROM (excluded.no_category_match, excluded.category_conflict)
+                       OR (excluded.no_category_match AND NOT saved.no_category_match)
+                       OR (excluded.category_conflict AND NOT saved.category_conflict)
                 )
                 INSERT INTO cash_auto_rule_category_conflict (company_id, rule_id, revision, transaction_id, observed_at)
                 SELECT :company, r.id, r.revision, :tx, CURRENT_TIMESTAMP

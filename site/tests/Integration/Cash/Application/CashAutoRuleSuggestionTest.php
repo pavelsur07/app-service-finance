@@ -119,6 +119,20 @@ final class CashAutoRuleSuggestionTest extends PostgresResetTestCase
         ));
     }
 
+    public function testLegacyUpdateKeepsSuggestionOutOfAutomaticRules(): void
+    {
+        [$transaction, $rule, $automatic] = $this->fixture();
+        $connection = $this->em->getConnection();
+        $connection->executeStatement(
+            'UPDATE cash_transaction_auto_rule SET is_active = TRUE, name = ? WHERE company_id = ? AND id = ?',
+            ['Правка прежней версией', $transaction->getCompany()->getId(), $rule->getId()],
+        );
+        $this->em->refresh($rule);
+        self::assertSame(CashTransactionAutoRuleMode::SUGGEST, $rule->getMode());
+        self::assertSame('Правка прежней версией', $rule->getName());
+        self::assertSame($automatic, self::getContainer()->get(CashTransactionAutoRuleService::class)->match($transaction)->rule);
+    }
+
     /** @return array{CashTransaction, CashTransactionAutoRule, CashTransactionAutoRule, string} */
     private function fixture(): array
     {

@@ -73,7 +73,7 @@
             {% if observedSince is null or observed == 0 %}
                 <p class="text-secondary">За этот период нет данных о расчётах.</p>
             {% else %}
-                <p class="text-secondary">Последний расчёт каждой операции за выбранный период. Наблюдение с {{ observedSince|date('d.m.Y') }}.</p>
+                <p class="text-secondary">Уникальные операции по каждому исходу за выбранный период. Наблюдение с {{ observedSince|date('d.m.Y') }}.</p>
                 <ul class="list-group">
                     <li class="list-group-item">
                         <a href="{{ path('cash_transaction_auto_rule_coverage_operations', dates|merge({metric: 'observed'})) }}">Операции в наблюдении</a>

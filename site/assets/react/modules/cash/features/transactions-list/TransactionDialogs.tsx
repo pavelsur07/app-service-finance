@@ -8,7 +8,7 @@ import { TransactionCategorySuggestions } from './TransactionCategorySuggestions
 import { AmountFields } from './FilterBar';
 import type { Filters } from './filters';
 import type { CashApi } from './transactions.api';
-import type { AutoRuleApplyResult, AutoRulePreview, AutoRuleSuggestion, AutoRuleSuggestionDecisionResult, Notice, TransactionRow } from './transactions.types';
+import type { AutoRuleApplyResult, AutoRulePreview, AutoRuleSuggestion, AutoRuleSuggestionDecisionResult, Notice } from './transactions.types';
 
 const message = (e: unknown, fallback: string): string => (e instanceof ApiError && e.status !== 0 ? e.message : fallback);
 
@@ -56,7 +56,6 @@ export function ConfirmDialog({ title, text, confirmLabel, confirmClass, onConfi
 
 export interface AutoRuleDialogProps {
     transactionId: string;
-    aiSuggestion: TransactionRow['ai_suggestion'];
     canWrite: boolean;
     api: CashApi;
     /** Правило применено и что-то поменяло — перечитать список. */
@@ -72,11 +71,10 @@ type AutoRuleState =
     | { step: 'apply-failed'; text: string };
 
 /** «Автоправило» одной операции: предпросмотр `CashAutoRulePreviewResponse` и применение. */
-export function AutoRuleDialog({ transactionId, aiSuggestion, canWrite, api, onChanged, onClose }: AutoRuleDialogProps): JSX.Element {
+export function AutoRuleDialog({ transactionId, canWrite, api, onChanged, onClose }: AutoRuleDialogProps): JSX.Element {
     const [state, setState] = useState<AutoRuleState>({ step: 'loading' });
     const [checks, setChecks] = useState(0);
     const [notice, setNotice] = useState<Notice | null>(null);
-    const [hideAi, setHideAi] = useState(false);
     const requestInFlight = useRef(false);
 
     const recheck = (): void => {
@@ -117,14 +115,12 @@ export function AutoRuleDialog({ transactionId, aiSuggestion, canWrite, api, onC
     const decide = (
         preview: AutoRulePreview,
         request: () => Promise<AutoRuleSuggestionDecisionResult>,
-        fromAi = false,
     ): void => {
         if (requestInFlight.current) return;
         requestInFlight.current = true;
         setNotice(null);
         setState({ step: 'preview', preview, applying: true });
         request().then(({ outcome, message: detail }) => {
-            if (fromAi || outcome === 'accepted') setHideAi(true);
             setNotice({
                 variant: outcome === 'stale' ? 'warning' : 'success',
                 text: detail ?? {
@@ -152,10 +148,11 @@ export function AutoRuleDialog({ transactionId, aiSuggestion, canWrite, api, onC
     };
 
     const decideAi = (preview: AutoRulePreview, accept: boolean): void => {
-        if (!aiSuggestion) return;
+        const ai = preview.ai_suggestion;
+        if (!ai) return;
         decide(preview, () => accept
-            ? api.acceptSuggestion(aiSuggestion.id)
-            : api.dismissSuggestion(aiSuggestion.id).then(() => ({ outcome: 'dismissed' })), true);
+            ? api.acceptSuggestion(ai.id)
+            : api.dismissSuggestion(ai.id).then(() => ({ outcome: 'dismissed' })));
     };
 
     const busy = state.step === 'preview' && state.applying;
@@ -195,7 +192,7 @@ export function AutoRuleDialog({ transactionId, aiSuggestion, canWrite, api, onC
             <>
                 <TransactionCategorySuggestions
                     suggestions={preview.suggestions ?? []}
-                    ai={hideAi ? null : aiSuggestion}
+                    ai={preview.ai_suggestion ?? null}
                     canWrite={canWrite}
                     busy={busy}
                     onRuleDecision={(suggestion, accept) => decideRule(preview, suggestion, accept)}

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Api\Response;
 
 use App\Cash\Application\DTO\CashAutoRuleSuggestion;
+use App\Cash\Application\DTO\CashCategorySuggestionView;
 use App\Cash\Application\DTO\CashTransactionAutoRuleApplicationPlan;
 use App\Cash\Application\DTO\CashTransactionAutoRuleMatchResult;
 use App\Cash\Entity\Transaction\CashTransaction;
@@ -19,7 +20,7 @@ use OpenApi\Attributes as OA;
  */
 #[OA\Schema(
     schema: 'CashAutoRulePreviewResponse',
-    required: ['status', 'message', 'rule', 'conflicts', 'pair_issue', 'changes', 'conflicting_rules', 'matching_rules', 'confirmation', 'assignment', 'fields', 'suggestions'],
+    required: ['status', 'message', 'rule', 'conflicts', 'pair_issue', 'changes', 'conflicting_rules', 'matching_rules', 'confirmation', 'assignment', 'fields', 'suggestions', 'ai_suggestion'],
     properties: [
         new OA\Property(property: 'suggestions', type: 'array', items: new OA\Items(
             required: ['rule_id', 'rule_name', 'revision', 'category_id', 'category_name', 'confirmation'],
@@ -33,6 +34,10 @@ use OpenApi\Attributes as OA;
             ],
             type: 'object',
         )),
+        new OA\Property(property: 'ai_suggestion', required: ['id', 'category_name'], properties: [
+            new OA\Property(property: 'id', type: 'string', format: 'uuid'),
+            new OA\Property(property: 'category_name', type: 'string'),
+        ], type: 'object', nullable: true),
         new OA\Property(property: 'status', type: 'string', enum: ['skipped', 'found', 'conflict', 'none']),
         new OA\Property(property: 'message', description: 'Причина пропуска операции (skipped) или статьи ДДС (found)', type: 'string', nullable: true),
         new OA\Property(property: 'rule', required: ['id', 'name', 'operation_type'], properties: [
@@ -123,6 +128,7 @@ final readonly class CashAutoRulePreviewResponse
         ?array $assignment = null,
         array $suggestions = [],
         bool $canDecide = false,
+        ?CashCategorySuggestionView $aiSuggestion = null,
     ): self {
         $transaction = $preview['transaction'] ?? null;
         if (!$transaction instanceof CashTransaction) {
@@ -177,6 +183,7 @@ final readonly class CashAutoRulePreviewResponse
         };
 
         return new self([
+            'ai_suggestion' => null === $aiSuggestion ? null : ['id' => $aiSuggestion->id, 'category_name' => $aiSuggestion->categoryName],
             'suggestions' => array_map(static fn (CashAutoRuleSuggestion $suggestion): array => [
                 'rule_id' => $suggestion->rule->getId(),
                 'rule_name' => $suggestion->rule->getName(),

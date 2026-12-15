@@ -146,7 +146,8 @@ final class CashAutoRuleQualityQueryTest extends IntegrationTestCase
                 'autoRules' => ['cashflowCategory' => ['id' => $ruleId, 'revision' => 1]],
                 'changes' => ['cashflowCategory' => ['before' => null, 'after' => $categoryId]],
             ];
-            $this->em->persist(new AuditLog($companyId, CashTransaction::class, $transactionId, AuditLogAction::UPDATE, $diff, createdAt: $assignmentAt));
+            $recordedAt = 6 === $index ? new \DateTimeImmutable('2026-11-02 12:00:00') : $assignmentAt;
+            $this->em->persist(new AuditLog($companyId, CashTransaction::class, $transactionId, AuditLogAction::UPDATE, $diff, createdAt: $recordedAt));
             if ($index < 3) {
                 $this->em->persist(new CashCategoryReviewItem(
                     $companyId, $transactionId, CashCategoryReviewItemKind::SAMPLE, [], CashCategorySource::RULE,
@@ -174,6 +175,11 @@ final class CashAutoRuleQualityQueryTest extends IntegrationTestCase
                         'changes' => ['cashflowCategory' => ['before' => $categoryId, 'after' => null]],
                     ], createdAt: $reviewAt,
                 ));
+            } elseif (6 === $index) {
+                $this->em->persist(new CashCategoryReviewItem(
+                    $companyId, $transactionId, CashCategoryReviewItemKind::SAMPLE, [], CashCategorySource::RULE,
+                    $categoryId, $categoryId, false, $userId, $recordedAt,
+                ));
             }
         }
         $this->em->flush();
@@ -183,7 +189,7 @@ final class CashAutoRuleQualityQueryTest extends IntegrationTestCase
         self::assertSame(10, $counts->assigned);
         self::assertSame(3, $counts->confirmed);
         self::assertSame(1, $counts->corrected);
-        self::assertSame(1, $counts->unknown);
+        self::assertSame(2, $counts->unknown);
         self::assertSame(75.0, $counts->verifiedAccuracy());
         self::assertSame(10.0, $counts->correctionRate());
         foreach ([CashAutoRuleQualityMetric::CONFIRMED, CashAutoRuleQualityMetric::CORRECTED, CashAutoRuleQualityMetric::UNKNOWN] as $metric) {
@@ -239,15 +245,16 @@ final class CashAutoRuleQualityQueryTest extends IntegrationTestCase
         self::assertSame(0, $row->unattributed);
         self::assertSame('1990.00', $row->coveredAmount);
         self::assertSame(2, $row->observed);
-        self::assertSame(1, $row->noMatch);
+        self::assertSame(2, $row->noMatch);
         self::assertSame(1, $row->categoryConflict);
         self::assertSame(1, $query->coverageOperations($companyId, $period, CashAutoRuleCoverageMetric::COVERED, 1, 'RUB', CashDirection::INFLOW)->getNbResults());
-        self::assertSame(1, $query->coverageOperations($companyId, $period, CashAutoRuleCoverageMetric::NO_MATCH, 1)->getNbResults());
+        self::assertSame(2, $query->coverageOperations($companyId, $period, CashAutoRuleCoverageMetric::NO_MATCH, 1)->getNbResults());
         self::assertSame(0, $query->coverageOperations($companyId, $period, CashAutoRuleCoverageMetric::COVERED, 1, 'USD')->getNbResults());
         self::assertSame(1, $query->summarize($companyId, [$ruleId], $period)[$ruleId][1]->matched);
         self::assertSame('2026-11-03', $query->evaluationObservedSince($companyId)?->format('Y-m-d'));
         self::assertFalse($query->hasCompleteEvaluationWindow($companyId, CashAutoRuleQualityPeriod::fromStrings('2026-11-03', '2026-11-04')));
         self::assertTrue($query->hasCompleteEvaluationWindow($companyId, CashAutoRuleQualityPeriod::fromStrings('2026-11-04', '2026-11-04')));
+        self::assertFalse($query->hasCompleteEvaluationWindow($companyId, CashAutoRuleQualityPeriod::fromStrings('2026-11-04', '2026-11-05')));
         self::assertFalse($query->hasCompleteEvaluationWindow($companyId, CashAutoRuleQualityPeriod::fromStrings('2026-11-04', (new \DateTimeImmutable('today'))->format('Y-m-d'))));
     }
 }

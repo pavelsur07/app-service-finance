@@ -7,6 +7,8 @@ namespace App\Tests\Integration\Cash\Application;
 use App\Cash\Application\AutoRule\EnqueueCashAutoRulesAction;
 use App\Cash\Application\AutoRule\PreviewCashAutoRuleRunAction;
 use App\Cash\Application\DTO\CashAutoRuleRunFilter;
+use App\Cash\Application\DTO\CashTransactionAutoRuleMatchResult;
+use App\Cash\Application\Service\AutoRule\CashAutoRuleConflictRecorder;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
@@ -311,6 +313,18 @@ final class CashAutoRuleRunTest extends PostgresResetTestCase
         self::assertInstanceOf(CashTransaction::class, $applied);
         self::assertSame($party->getId(), $applied->getCounterparty()?->getId());
         self::assertNull($applied->getCashflowCategory());
+
+        $recorder = self::getContainer()->get(CashAutoRuleConflictRecorder::class);
+        $this->connection->transactional(static function () use ($recorder, $applied): void {
+            $recorder->record($applied, new CashTransactionAutoRuleMatchResult(null));
+        });
+        $sameDay = $this->connection->fetchAllAssociative(
+            'SELECT no_category_match, category_conflict FROM cash_auto_rule_evaluation WHERE company_id = ? AND transaction_id = ?',
+            [$companyId, $id],
+        );
+        self::assertCount(1, $sameDay);
+        self::assertTrue((bool) $sameDay[0]['no_category_match']);
+        self::assertTrue((bool) $sameDay[0]['category_conflict']);
     }
 
     private function pipeline(): InMemoryTransport
