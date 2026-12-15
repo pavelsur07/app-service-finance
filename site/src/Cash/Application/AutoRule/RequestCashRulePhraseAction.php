@@ -40,7 +40,7 @@ final readonly class RequestCashRulePhraseAction
             $encoded = $this->text->encode($row->description, $scope);
             if ('' !== $encoded) {
                 $examples[] = ['text' => $encoded, 'target' => $target !== $exclusion];
-                $targetCount += (int) $target;
+                $targetCount += (int) ($target && $row->categoryAssignable);
                 $otherCount += (int) !$target;
             }
         }
@@ -75,6 +75,13 @@ final readonly class RequestCashRulePhraseAction
                 ++$attempt;
                 $task = $this->gateway->taskIdFor($companyId, self::TASK, $key.':'.$attempt);
             } elseif ('retryable' !== $status && !(\in_array($status, ['sending', 'pending'], true) && 1 === (int) $row['delayed'])) {
+                if ('ready' === $status) {
+                    $this->db->executeStatement(
+                        'UPDATE cash_rule_phrase_search SET checking_to = ? WHERE company_id = ? AND request_key = ? AND checking_to < ?',
+                        [$window->checkingTo, $companyId, $key, $window->checkingTo],
+                    );
+                }
+
                 return [$task, $attempt, $status, null];
             }
             $claimedAt = $this->db->fetchOne("UPDATE cash_rule_phrase_search SET task_id = ?, attempt = ?, status = 'sending', requested_at = CURRENT_TIMESTAMP WHERE company_id = ? AND request_key = ? RETURNING requested_at", [$task, $attempt, $companyId, $key]);

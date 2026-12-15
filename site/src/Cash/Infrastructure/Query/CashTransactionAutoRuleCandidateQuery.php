@@ -87,6 +87,9 @@ final readonly class CashTransactionAutoRuleCandidateQuery
             WITH confirmed_transactions AS (
                 SELECT
                     tx.id, tx.description, category.name AS category_name,
+                    (category.status = 'active' AND NOT category.is_system AND NOT EXISTS (
+                        SELECT 1 FROM cashflow_categories child WHERE child.company_id = :companyId AND child.parent_id = category.id
+                    )) AS category_assignable,
                     tx.direction,
                     tx.occurred_at,
                     split.cashflow_category_id,
@@ -108,9 +111,8 @@ final readonly class CashTransactionAutoRuleCandidateQuery
                 INNER JOIN cashflow_categories category
                     ON category.id = split.cashflow_category_id
                     AND category.company_id = :companyId
-                    AND category.status = 'active'
-                    AND category.is_system = false
-                    AND NOT EXISTS (SELECT 1 FROM cashflow_categories child WHERE child.company_id = :companyId AND child.parent_id = category.id)
+                    AND category.system_code IS DISTINCT FROM 'CF_UNALLOC'
+                    AND category.system_code IS DISTINCT FROM 'UNALLOCATED'
                 LEFT JOIN counterparty
                     ON counterparty.id = tx.counterparty_id
                     AND counterparty.company_id = :companyId
@@ -147,7 +149,7 @@ final readonly class CashTransactionAutoRuleCandidateQuery
                 SELECT
                     confirmed.id, confirmed.direction,
                     confirmed.occurred_at,
-                    confirmed.cashflow_category_id,
+                    confirmed.cashflow_category_id, confirmed.category_assignable,
                     signal.field,
                     signal.value,
                     signal.value_label
@@ -182,7 +184,7 @@ final readonly class CashTransactionAutoRuleCandidateQuery
                 ) AS signal(field, value, value_label)
                 WHERE signal.value IS NOT NULL AND signal.value <> ''
             ), ranked_samples AS (
-                SELECT id, occurred_at, field, value, value_label, direction, cashflow_category_id,
+                SELECT id, occurred_at, field, value, value_label, direction, cashflow_category_id, category_assignable,
                     row_number() OVER (PARTITION BY field, value, direction ORDER BY occurred_at DESC, id) AS example_rank
                 FROM samples
             ), candidates AS (
@@ -201,6 +203,7 @@ final readonly class CashTransactionAutoRuleCandidateQuery
                 HAVING COUNT(*) >= :minSamples
                    AND COUNT(DISTINCT samples.occurred_at) >= :minDistinctDates
                    AND COUNT(DISTINCT samples.cashflow_category_id) = 1
+                   AND BOOL_AND(samples.category_assignable)
             )
             SELECT
                 candidates.field,
@@ -260,7 +263,7 @@ final readonly class CashTransactionAutoRuleCandidateQuery
     public function learningHistory(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, int $limit): array
     {
         $rows = $this->connection->fetchAllAssociative(self::CONFIRMED.<<<'SQL'
-            SELECT id, occurred_at, cashflow_category_id, category_name, direction,
+            SELECT id, occurred_at, cashflow_category_id, category_name, category_assignable, direction,
                    CASE WHEN counterparty_is_archived = false THEN counterparty_id END AS party,
                    counterparty_name, money_account_id, money_account_name, description, amount, currency, doc_type,
                    CASE WHEN is_transfer = false AND (
@@ -284,7 +287,7 @@ final readonly class CashTransactionAutoRuleCandidateQuery
         $rows = $this->connection->fetchAllAssociative(self::CONFIRMED.<<<'SQL'
             SELECT counterparty_id, counterparty_name, direction, cashflow_category_id AS category_id, category_name
             FROM confirmed_transactions
-            WHERE counterparty_is_archived = false AND nullif(trim(description), '') IS NOT NULL
+            WHERE category_assignable AND counterparty_is_archived = false AND nullif(trim(description), '') IS NOT NULL
             GROUP BY counterparty_id, counterparty_name, direction, cashflow_category_id, category_name
             HAVING count(*) >= 2
             ORDER BY count(*) DESC, counterparty_name, category_name, direction, counterparty_id, cashflow_category_id
@@ -312,14 +315,14 @@ final readonly class CashTransactionAutoRuleCandidateQuery
     ): iterable {
         $sql = self::CONFIRMED.<<<'SQL'
             , phrase_history AS NOT MATERIALIZED (
-                SELECT id, occurred_at, description, cashflow_category_id AS category_id, category_name
+                SELECT id, occurred_at, description, cashflow_category_id AS category_id, category_name, category_assignable
                 FROM confirmed_transactions
                 WHERE counterparty_id = :counterparty AND counterparty_is_archived = false
                   AND direction = :direction AND (CAST(:includeBlank AS boolean) OR nullif(trim(description), '') IS NOT NULL)
             )
             SQL;
         $parameters = $this->periodParameters($companyId, $lookbackDays, $from, $to) + ['counterparty' => $counterpartyId, 'direction' => $direction, 'includeBlank' => $includeBlank ? 'true' : 'false'];
-        $select = ' SELECT id, occurred_at, description, category_id, category_name FROM phrase_history';
+        $select = ' SELECT id, occurred_at, description, category_id, category_name, category_assignable FROM phrase_history';
         if (null === $sampleForCategory) {
             $sql .= $select;
         } else {
@@ -329,7 +332,7 @@ final readonly class CashTransactionAutoRuleCandidateQuery
         }
         $rows = $this->connection->iterateAssociative($sql.' ORDER BY occurred_at DESC, id', $parameters);
         foreach ($rows as $row) {
-            yield new CashRulePhraseExample((string) $row['id'], (string) $row['occurred_at'], (string) $row['description'], (string) $row['category_id'], (string) $row['category_name']);
+            yield new CashRulePhraseExample((string) $row['id'], (string) $row['occurred_at'], (string) $row['description'], (string) $row['category_id'], (string) $row['category_name'], (bool) $row['category_assignable']);
         }
     }
 

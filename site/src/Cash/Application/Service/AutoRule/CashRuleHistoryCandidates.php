@@ -77,7 +77,7 @@ final readonly class CashRuleHistoryCandidates
             }
             $first = $samples[0];
             $dates = array_unique(array_column($samples, 'date'));
-            if (\count($dates) < History::MIN_DISTINCT_DATES || array_any($samples, static fn (CashRuleLearningOperation $op): bool => $op->categoryId !== $first->categoryId)) {
+            if (!$first->categoryAssignable || \count($dates) < History::MIN_DISTINCT_DATES || array_any($samples, static fn (CashRuleLearningOperation $op): bool => $op->categoryId !== $first->categoryId)) {
                 continue;
             }
 

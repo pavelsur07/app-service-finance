@@ -17,6 +17,7 @@ use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Util\StringNormalizer;
 use Doctrine\DBAL\Connection;
 
+/** @phpstan-import-type PhraseMatches from CashRulePhraseReview */
 final readonly class CashRulePhraseQuery
 {
     private const SEARCHES = <<<'SQL'
@@ -63,6 +64,12 @@ final readonly class CashRulePhraseQuery
             $this->history->phraseHistory($companyId, $party, $direction, from: $window->trainingFrom, to: $window->trainingTo(), includeBlank: $exclusion),
             $category, $phrase, $window, $exclusion,
         );
+        $priorFrom = null === $window ? null : (new \DateTimeImmutable($window->checkingFrom))
+            ->modify('-'.CashTransactionAutoRuleCandidateQuery::PERIOD_DAYS.' days')->format('Y-m-d');
+        $prior = null === $window ? null : $this->measure(
+            $this->history->phraseHistory($companyId, $party, $direction, from: $priorFrom, to: $window->trainingTo(), includeBlank: $exclusion),
+            $category, $phrase, $window, $exclusion,
+        );
         $evidence = null === $window ? null : new CashRuleCandidateEvidence(
             $exclusion ? 'Исключение по фразе из других статей' : 'Фраза из назначений целевой статьи',
             $window->trainingFrom, $window->checkingFrom, $window->checkingTo,
@@ -82,13 +89,13 @@ final readonly class CashRulePhraseQuery
             );
         }
 
-        return new CashRulePhraseReview($candidate, $matches['target'], $matches['other'], $matches['examples'], $evidence, $exclusion, $matches['excludedTarget'], $matches['excludedOther']);
+        return new CashRulePhraseReview($candidate, $matches, $prior, $priorFrom, $evidence, $exclusion);
     }
 
     /**
      * @param iterable<CashRulePhraseExample> $history
      *
-     * @return array{target: int, other: int, excludedTarget: int, excludedOther: int, otherByCategory: array<string, int>, examples: array{target: list<CashRulePhraseExample>, other: list<CashRulePhraseExample>, excludedTarget: list<CashRulePhraseExample>, excludedOther: list<CashRulePhraseExample>}}
+     * @return PhraseMatches
      */
     private function measure(iterable $history, string $category, string $phrase, ?CashRulePhraseWindow $window, bool $exclusion): array
     {

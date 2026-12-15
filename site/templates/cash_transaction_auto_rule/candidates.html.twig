@@ -166,25 +166,13 @@
                     {% else %}
                         <p class="text-muted">Проверка по общей истории подтверждений.</p>
                     {% endif %}
-                    {% set resultLabels = {
-                        target: 'Выбрана предлагаемая статья',
-                        other: 'Человек выбрал другую статью',
-                        excludedTarget: 'Исключение отсечёт операцию целевой статьи',
-                        excludedOther: 'Исключение отсечёт операцию другой статьи'
-                    } %}
-                    {% set resultCounts = {target: phraseReview.matches, other: phraseReview.other, excludedTarget: phraseReview.excludedTarget, excludedOther: phraseReview.excludedOther} %}
-                    {% for group, examples in phraseReview.examples %}
-                        {% if phraseReview.exclusion or group in ['target', 'other'] %}
-                            <p class="mt-2 mb-1">{{ resultLabels[group] }} — {{ resultCounts[group] }}</p>
-                            {% if examples %}
-                                <ul>
-                                    {% for payment in examples %}
-                                        <li><a href="{{ path('cash_transaction_show', {id: payment.id}) }}">{{ payment.occurredAt|date('d.m.Y') }}</a> · {{ payment.categoryName }} · {{ payment.description }}</li>
-                                    {% endfor %}
-                                </ul>
-                            {% endif %}
-                        {% endif %}
-                    {% endfor %}
+                    {% include 'cash_transaction_auto_rule/_phrase_matches.html.twig' with {matches: phraseReview.checking, exclusion: phraseReview.exclusion} only %}
+                    {% if phraseReview.prior %}
+                        <details id="phrase-history" class="mb-2" open>
+                            <summary>До проверочного периода ({{ phraseReview.priorFrom|date('d.m.Y') }}–{{ phraseReview.evidence.trainingTo|date('d.m.Y') }})</summary>
+                            {% include 'cash_transaction_auto_rule/_phrase_matches.html.twig' with {matches: phraseReview.prior, exclusion: phraseReview.exclusion} only %}
+                        </details>
+                    {% endif %}
                     {% if phraseReview.candidate and is_granted('module.finance.write') %}
                         <div class="d-flex flex-wrap gap-2">
                             <a href="{{ path('cash_transaction_auto_rule_new', {candidate: selectedSearch}) }}" class="btn btn-sm btn-outline-primary">{{ phraseReview.exclusion ? 'Уточнить правило с исключением' : 'Подготовить правило по фразе' }}</a>

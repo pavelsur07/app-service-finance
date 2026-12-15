@@ -90,11 +90,16 @@ final class CashTransactionServiceTest extends IntegrationTestCase
             $input->rows = [$row];
             $saveSplits($imported, $input);
             self::assertEqualsCanonicalizing([$manual->getId(), $imported->getId()], $ids(), 'Подтверждение импортированной статьи создаёт только split-аудит.');
+            $dto->cashflowCategoryId = $other->getId();
+            ($this->updateTransaction)($manual, $dto);
+            $this->em->flush();
+            $verified = iterator_to_array($history->phraseHistory($dto->companyId, $dto->counterpartyId, $dto->direction->value));
+            self::assertSame($other->getId(), array_column($verified, 'categoryId', 'id')[$manual->getId()] ?? null, 'Ручная правка должна учитываться по фактическому журналу.');
         } finally {
             $tokens->setToken(null);
             $requests->pop();
         }
-        $row->cashflowCategoryId = $other->getId();
+        $row->cashflowCategoryId = $category->getId();
         $saveSplits($manual, $input);
         self::assertSame([$imported->getId()], $ids(), 'Позднейшее изменение статьи системой отменяет исходное ручное подтверждение.');
     }

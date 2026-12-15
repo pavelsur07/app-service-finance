@@ -12,6 +12,7 @@ final readonly class CashRulePhraseExample
         public string $description,
         public string $categoryId,
         public string $categoryName,
+        public bool $categoryAssignable,
     ) {
     }
 }

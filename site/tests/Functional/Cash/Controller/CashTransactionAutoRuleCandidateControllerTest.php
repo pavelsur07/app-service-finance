@@ -120,7 +120,7 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
             $this->em()->persist($entity);
         }
         $today = new \DateTimeImmutable('today');
-        foreach ([2, 2, 3, 3, 4] as $offset) {
+        foreach ([3, 3, 4, 4, 5] as $offset) {
             $date = $today->modify('first day of this month')->modify('-'.$offset.' months')->modify('last day of this month');
             $operation = $this->transactions($company, $account, [$category], 'bank', $date)[0];
             $operation->setCounterparty($party);
@@ -228,6 +228,35 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         self::assertNotContains($oldLinks[0], $newLinks);
         $client->request('GET', $revealed[0]);
         self::assertResponseIsSuccessful();
+    }
+
+    public function testSystemArticleCountsAsCounterexampleToAnAssignableArticle(): void
+    {
+        $user = UserBuilder::aUser()->withIndex(1)->asCompanyOwner()->build();
+        $company = CompanyBuilder::aCompany()->withIndex(1)->withOwner($user)->build();
+        $account = $this->account($company, 1, 'Основной');
+        $party = CounterpartyBuilder::aCounterparty()->withCompany($company)->build();
+        $target = CashflowCategoryBuilder::aCashflowCategory()->withIndex(1)->withCompany($company)->build();
+        $technical = CashflowCategoryBuilder::aCashflowCategory()->withIndex(2)->withCompany($company)->build()
+            ->markAsSystem(CashflowCategory::CODE_TECHNICAL_OUT);
+        foreach ([$user, $company, $account, $party, $target, $technical] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $today = new \DateTimeImmutable('today');
+        $training = $this->transactions($company, $account, array_fill(0, 5, $target), 'bank', $today->modify('-40 days'));
+        $checking = $this->transactions($company, $account, [$technical], 'bank', $today);
+        foreach ([...$training, ...$checking] as $operation) {
+            $operation->setCounterparty($party)->setDescription('Аренда сервера');
+            $this->em()->persist($operation);
+            $this->em()->persist($this->manualCategoryAudit($operation, $user, $today));
+        }
+        $this->em()->flush();
+        $companyId = (string) $company->getId();
+        $strict = self::getContainer()->get(CashTransactionAutoRuleCandidateQuery::class)->findForCompany($companyId, $today->modify('-180 days'), $today);
+        self::assertSame([], $strict);
+        $verified = self::getContainer()->get(\App\Cash\Application\Service\AutoRule\CashRuleHistoryCandidates::class)->report($companyId, $today)->candidates;
+        self::assertCount(1, $verified);
+        self::assertSame(1, $verified[0]->evidence?->counterexamples);
     }
 
     public function testReportIsAuthenticatedCompanyScopedAndReadOnly(): void
@@ -525,6 +554,10 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
             $this->em()->persist($op);
             $this->em()->persist($this->manualCategoryAudit($op, $user, $today));
         }
+        $olderConflict = $this->transactions($company, $account, [$other], 'bank', $today->modify('-50 days'))[0];
+        $olderConflict->setCounterparty($party)->setDescription('Лицензии возврат старый');
+        $this->em()->persist($olderConflict);
+        $this->em()->persist($this->manualCategoryAudit($olderConflict, $user, $today));
         $this->em()->flush();
 
         $taskId = Uuid::uuid7()->toString();
@@ -629,6 +662,13 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
             ['phrase' => 'лицензии'], [], null, $taskId, [], 'cash_rule_phrase/v1', 0, 0, null, $today);
         $consumer->consume($result);
         $consumer->consume($result);
+        $yesterday = $today->modify('-1 day')->format('Y-m-d');
+        $db->executeStatement('UPDATE cash_rule_phrase_search SET checking_from = ?, checking_to = ? WHERE company_id = ?', [$yesterday, $yesterday, $company->getId()]);
+        $client->request('POST', $path.'/phrases', $values);
+        self::assertResponseRedirects();
+        self::assertSame(6, $requests->sent());
+        self::assertSame($today->format('Y-m-d'), $db->fetchOne('SELECT checking_to FROM cash_rule_phrase_search WHERE company_id = ?', [$company->getId()]));
+        self::assertSame($yesterday, $db->fetchOne('SELECT checking_from FROM cash_rule_phrase_search WHERE company_id = ?', [$company->getId()]));
         $client->request('GET', $path.'?search='.Uuid::uuid7()->toString());
         self::assertResponseStatusCodeSame(404);
         $page = $client->request('GET', $path.'?search='.$retryTask);
@@ -636,6 +676,8 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         self::assertSelectorTextContains('#phrase-review', 'Выбрана предлагаемая статья — 2');
         self::assertSelectorTextContains('#phrase-review', 'Человек выбрал другую статью — 1');
         self::assertSelectorTextContains('#phrase-review', 'Лицензии и внедрение');
+        self::assertSelectorTextContains('#phrase-history', 'Человек выбрал другую статью — 2');
+        self::assertSelectorTextContains('#phrase-history', 'Лицензии возврат старый');
         $client->click($page->selectLink('Подготовить правило по фразе')->link());
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('input[value="лицензии"]');
@@ -707,11 +749,11 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         $review = static::getContainer()->get(\App\Cash\Infrastructure\Query\CashRulePhraseQuery::class)->review($companyId, $tasks[1]);
         self::assertNotNull($review);
         self::assertTrue($review->exclusion);
-        self::assertSame(1, $review->excludedTarget);
-        self::assertSame(1, $review->excludedOther);
-        self::assertSame(1, $review->matches);
-        self::assertSame(1, $review->other);
-        self::assertSame($checking[2]->getId(), $review->examples['other'][0]->id);
+        self::assertSame(1, $review->checking['excludedTarget']);
+        self::assertSame(1, $review->checking['excludedOther']);
+        self::assertSame(1, $review->checking['target']);
+        self::assertSame(1, $review->checking['other']);
+        self::assertSame($checking[2]->getId(), $review->checking['examples']['other'][0]->id);
         self::assertNotNull($review->candidate);
         self::assertSame(\App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup::EXCLUSION, $review->candidate->conditions[0]['group'] ?? null);
     }

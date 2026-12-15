@@ -15,6 +15,7 @@ final readonly class CashRuleLearningOperation
         $this->date = (string) $row['occurred_at'];
         $this->categoryId = (string) $row['cashflow_category_id'];
         $this->category = (string) $row['category_name'];
+        $this->categoryAssignable = (bool) $row['category_assignable'];
         $this->direction = OperationType::from((string) $row['direction']);
         $this->party = (string) $row['party'];
         $this->partyName = (string) $row['counterparty_name'];
@@ -31,6 +32,7 @@ final readonly class CashRuleLearningOperation
     public string $date;
     public string $categoryId;
     public string $category;
+    public bool $categoryAssignable;
     public OperationType $direction;
     public string $party;
     public string $partyName;
