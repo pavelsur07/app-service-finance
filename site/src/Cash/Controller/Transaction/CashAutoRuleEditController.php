@@ -60,7 +60,9 @@ final class CashAutoRuleEditController extends AbstractController
         $search = $request->query->getString('exclusion');
         if ('' !== $search) {
             $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_READ);
-            if (!$this->candidateDraft->addExclusion($rule, $search)) {
+            // Signed confirmation checks the revision and recognises already saved submissions.
+            $confirming = $request->isMethod('POST') && 'confirm' === $request->request->getString('intent');
+            if (!$confirming && !$this->candidateDraft->addExclusion($rule, $search)) {
                 throw $this->createNotFoundException('Предложение для этой редакции уже недоступно.');
             }
         }

@@ -825,12 +825,20 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         self::assertSelectorExists('input[value="доставка"]');
         $staleForm = $page->selectButton('Проверить')->form();
         self::assertStringContainsString('?exclusion=', $staleForm->getUri());
-        $client->submit($staleForm);
+        $page = $client->submit($staleForm);
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('button[name="intent"][value="confirm"]');
         self::assertCount(1, $rule->getConditions());
-        $db->executeStatement('UPDATE cash_transaction_auto_rule SET revision = revision + 1 WHERE company_id = ? AND id = ?', [$companyId, $rule->getId()]);
-        $this->em()->clear();
+
+        $confirmation = $page->selectButton('Подтвердить и включить')->form();
+        $revision = $rule->getRevision();
+        $client->submit($confirmation);
+        self::assertResponseRedirects('/cash-transaction-auto-rules/');
+        $client->submit($confirmation);
+        self::assertResponseRedirects('/cash-transaction-auto-rules/');
+        self::assertSame($revision + 1, (int) $db->fetchOne(
+            'SELECT revision FROM cash_transaction_auto_rule WHERE company_id = ? AND id = ?', [$companyId, $rule->getId()],
+        ));
         $client->submit($staleForm);
         self::assertResponseStatusCodeSame(404);
         $client->request('GET', $edit->getUri());
