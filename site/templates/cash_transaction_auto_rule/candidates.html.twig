@@ -117,7 +117,17 @@
             {% endif %}
         </section>
 
-        <h3 class="mt-4 mb-2">Фразы в назначениях платежей</h3>
+        <h3 id="phrase-search" class="mt-4 mb-2">Фразы в назначениях платежей</h3>
+        {% if refinement and phraseAvailable and is_granted('module.finance.write') %}
+            <form method="post" action="{{ path('cash_transaction_auto_rule_phrase_request') }}" class="mb-3">
+                <input type="hidden" name="_token" value="{{ csrf_token('cash_rule_phrase_' ~ companyId) }}">
+                <input type="hidden" name="target" value="{{ refinement.counterpartyId }}/{{ refinement.direction.value }}/{{ refinement.categoryId }}">
+                <input type="hidden" name="rule" value="{{ refinement.ruleId }}">
+                <input type="hidden" name="revision" value="{{ refinement.ruleRevision }}">
+                <p class="mb-2">Исправления правила «{{ refinement.ruleName }}», версия {{ refinement.ruleRevision }}</p>
+                <button type="submit" name="purpose" value="exclusion" class="btn btn-outline-primary">Найти фразу для исключения</button>
+            </form>
+        {% endif %}
         {% if phraseAvailable and phraseTargets and is_granted('module.finance.write') %}
             <form method="post" action="{{ path('cash_transaction_auto_rule_phrase_request') }}" class="mb-3">
                 <input type="hidden" name="_token" value="{{ csrf_token('cash_rule_phrase_' ~ companyId) }}">
@@ -129,7 +139,6 @@
                 </select>
                 <div class="d-flex flex-wrap gap-2">
                     <button type="submit" class="btn btn-outline-primary">Найти повторяющуюся фразу с ИИ</button>
-                    <button type="submit" name="purpose" value="exclusion" class="btn btn-outline-secondary">Найти фразу для исключения</button>
                 </div>
             </form>
         {% elseif not phraseAvailable %}
@@ -175,9 +184,15 @@
                     {% endif %}
                     {% if phraseReview.candidate and is_granted('module.finance.write') %}
                         <div class="d-flex flex-wrap gap-2">
-                            <a href="{{ path('cash_transaction_auto_rule_new', {candidate: selectedSearch}) }}" class="btn btn-sm btn-outline-primary">{{ phraseReview.exclusion ? 'Уточнить правило с исключением' : 'Подготовить правило по фразе' }}</a>
+                            {% if phraseReview.candidate.sourceRuleId %}
+                                <a href="{{ path('cash_transaction_auto_rule_edit', {id: phraseReview.candidate.sourceRuleId, exclusion: selectedSearch}) }}" class="btn btn-sm btn-outline-primary">Уточнить правило с исключением</a>
+                            {% else %}
+                                <a href="{{ path('cash_transaction_auto_rule_new', {candidate: selectedSearch}) }}" class="btn btn-sm btn-outline-primary">Подготовить правило по фразе</a>
+                            {% endif %}
                             {% include 'cash_transaction_auto_rule/_candidate_dismiss.html.twig' with {companyId: companyId, candidateKey: phraseReview.candidate.key, search: selectedSearch} only %}
                         </div>
+                    {% elseif phraseReview.sourceRuleChanged %}
+                        <p class="text-muted mb-0">Редакция правила изменилась. Откройте исправления текущей редакции.</p>
                     {% elseif not phraseReview.candidate %}
                         <p class="text-muted mb-0">В исходной выборке осталось недостаточно подтверждений для черновика.</p>
                     {% endif %}

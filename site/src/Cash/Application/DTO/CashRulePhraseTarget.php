@@ -22,14 +22,17 @@ final readonly class CashRulePhraseTarget
         $status = $row['status'] ?? null;
         $exclusion = (bool) ($row['is_exclusion'] ?? false);
         $verified = isset($row['training_from']);
+        $ruleId = $row['rule_id'] ?? null;
+        $revision = isset($row['rule_revision']) ? (int) $row['rule_revision'] : null;
 
         return new self(
             $companyParty, (string) $row['counterparty_name'], $direction, $category, (string) $row['category_name'],
             $row['task_id'] ?? null, $status, $phrase, $exclusion,
             'ready' === $status && \is_string($phrase) ? CashTransactionAutoRuleCandidate::definitionKey(
                 Field::COUNTERPARTY, $companyParty, $direction, $category, $verified ? null : $phrase,
-                $verified ? self::ruleConditions($phrase, $exclusion) : [], $verified,
+                $verified ? self::ruleConditions($phrase, $exclusion) : [], $verified, $ruleId, $revision,
             ) : null,
+            $ruleId, $revision, $row['rule_name'] ?? null,
         );
     }
 
@@ -53,6 +56,9 @@ final readonly class CashRulePhraseTarget
         public ?string $phrase,
         public bool $exclusion,
         public ?string $candidateKey,
+        public ?string $ruleId,
+        public ?int $ruleRevision,
+        public ?string $ruleName,
     ) {
     }
 }

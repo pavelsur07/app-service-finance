@@ -12,6 +12,7 @@ use App\Cash\Application\DTO\CashTransactionAutoRuleCandidate;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Types\Types;
 use Webmozart\Assert\Assert;
@@ -301,6 +302,8 @@ final readonly class CashTransactionAutoRuleCandidateQuery
      * $sampleForCategory ограничивает выгрузку в ИИ 30 последними платежами в каждой группе.
      * Локальная проверка фразы охватывает всю подтверждённую историю за период.
      *
+     * @param list<string>|null $correctedNegatives
+     *
      * @return iterable<CashRulePhraseExample>
      */
     public function phraseHistory(
@@ -312,6 +315,7 @@ final readonly class CashTransactionAutoRuleCandidateQuery
         ?string $from = null,
         ?string $to = null,
         bool $includeBlank = false,
+        ?array $correctedNegatives = null,
     ): iterable {
         $sql = self::CONFIRMED.<<<'SQL'
             , phrase_history AS NOT MATERIALIZED (
@@ -323,14 +327,21 @@ final readonly class CashTransactionAutoRuleCandidateQuery
             SQL;
         $parameters = $this->periodParameters($companyId, $lookbackDays, $from, $to) + ['counterparty' => $counterpartyId, 'direction' => $direction, 'includeBlank' => $includeBlank ? 'true' : 'false'];
         $select = ' SELECT id, occurred_at, description, category_id, category_name, category_assignable FROM phrase_history';
+        $types = [];
         if (null === $sampleForCategory) {
             $sql .= $select;
         } else {
             $parameters['target'] = $sampleForCategory;
+            $negativeWhere = 'category_id <> :target';
+            if (null !== $correctedNegatives) {
+                $negativeWhere .= ' AND id IN (:corrections)';
+                $parameters['corrections'] = $correctedNegatives;
+                $types['corrections'] = ArrayParameterType::STRING;
+            }
             $sql .= ' ('.$select.' WHERE category_id = :target ORDER BY occurred_at DESC, id LIMIT 30)'
-                .' UNION ALL ('.$select.' WHERE category_id <> :target ORDER BY occurred_at DESC, id LIMIT 30)';
+                .' UNION ALL ('.$select.' WHERE '.$negativeWhere.' ORDER BY occurred_at DESC, id LIMIT 30)';
         }
-        $rows = $this->connection->iterateAssociative($sql.' ORDER BY occurred_at DESC, id', $parameters);
+        $rows = $this->connection->iterateAssociative($sql.' ORDER BY occurred_at DESC, id', $parameters, $types);
         foreach ($rows as $row) {
             yield new CashRulePhraseExample((string) $row['id'], (string) $row['occurred_at'], (string) $row['description'], (string) $row['category_id'], (string) $row['category_name'], (bool) $row['category_assignable']);
         }

@@ -27,6 +27,7 @@ final readonly class CashRulePhraseReview
         public ?string $priorFrom,
         public ?CashRuleCandidateEvidence $evidence,
         public bool $exclusion,
+        public bool $sourceRuleChanged,
     ) {
     }
 }

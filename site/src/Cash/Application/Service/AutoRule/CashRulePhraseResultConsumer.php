@@ -15,7 +15,7 @@ use Doctrine\DBAL\Connection;
 
 final readonly class CashRulePhraseResultConsumer implements AiTaskResultConsumerInterface
 {
-    public function __construct(private Connection $db, private CashRulePhraseText $text, private CashTransactionAutoRuleCandidateQuery $history)
+    public function __construct(private Connection $db, private CashRulePhraseText $text, private CashTransactionAutoRuleCandidateQuery $history, private CashRulePhraseRefinement $refinement)
     {
     }
 
@@ -26,7 +26,7 @@ final readonly class CashRulePhraseResultConsumer implements AiTaskResultConsume
 
     public function consume(AiTaskResult $result): void
     {
-        $search = $this->db->fetchAssociative("SELECT counterparty_id, category_id, direction, training_from, checking_from, checking_to, is_exclusion FROM cash_rule_phrase_search WHERE company_id = ? AND task_id = ? AND status IN ('sending', 'pending', 'retryable')", [$result->companyId, $result->taskId]);
+        $search = $this->db->fetchAssociative("SELECT counterparty_id, category_id, direction, training_from, checking_from, checking_to, is_exclusion, rule_id, rule_revision FROM cash_rule_phrase_search WHERE company_id = ? AND task_id = ? AND status IN ('sending', 'pending', 'retryable')", [$result->companyId, $result->taskId]);
         if (false === $search) {
             return;
         }
@@ -55,10 +55,13 @@ final readonly class CashRulePhraseResultConsumer implements AiTaskResultConsume
     private function targetExamples(string $companyId, array $search): iterable
     {
         $window = CashRulePhraseWindow::fromRow($search);
+        $corrections = null === $window || null === $search['rule_id'] ? null : $this->refinement->corrections(
+            $companyId, (string) $search['rule_id'], (int) $search['rule_revision'], $window,
+        );
         $history = $this->history->phraseHistory(
             $companyId, (string) $search['counterparty_id'], (string) $search['direction'],
             sampleForCategory: null === $window ? null : (string) $search['category_id'],
-            from: $window?->trainingFrom, to: $window?->trainingTo(),
+            from: $window?->trainingFrom, to: $window?->trainingTo(), correctedNegatives: $corrections,
         );
         foreach ($history as $row) {
             if (null === $window || ($row->categoryId === $search['category_id']) !== (bool) $search['is_exclusion']) {

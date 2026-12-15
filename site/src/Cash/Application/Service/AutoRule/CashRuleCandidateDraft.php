@@ -13,6 +13,7 @@ use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField as Field;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup as Group;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator as Operator;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleMode;
+use App\Cash\Infrastructure\Query\CashRuleCandidateDismissals;
 use App\Cash\Infrastructure\Query\CashRulePhraseQuery;
 use App\Cash\Repository\Accounts\MoneyAccountRepository;
 use App\Company\Facade\CompanyFacade;
@@ -23,6 +24,7 @@ final readonly class CashRuleCandidateDraft
     public function __construct(
         private CashRuleCandidateCatalog $catalog,
         private CashRulePhraseQuery $phrases,
+        private CashRuleCandidateDismissals $dismissals,
         private MoneyAccountRepository $accounts,
         private CompanyFacade $companies,
     ) {
@@ -33,7 +35,7 @@ final readonly class CashRuleCandidateDraft
     {
         $companyId = (string) $rule->getCompany()->getId();
         $candidate = $this->find($companyId, $key);
-        if (null === $candidate) {
+        if (null === $candidate || null !== $candidate->sourceRuleId) {
             return false;
         }
         foreach ($categories as $category) {
@@ -73,10 +75,28 @@ final readonly class CashRuleCandidateDraft
         return false;
     }
 
+    public function addExclusion(CashTransactionAutoRule $rule, string $searchId): bool
+    {
+        $candidate = Uuid::isValid($searchId) ? $this->find((string) $rule->getCompany()->getId(), $searchId) : null;
+        if (null === $candidate || $candidate->sourceRuleId !== $rule->getId() || $candidate->sourceRuleRevision !== $rule->getRevision()) {
+            return false;
+        }
+        foreach ($candidate->conditions as $condition) {
+            $rule->addCondition(new CashTransactionAutoRuleCondition(
+                field: $condition['field'], operator: $condition['operator'], value: $condition['value'],
+                group: $condition['group'] ?? Group::REQUIRED,
+            ));
+        }
+
+        return true;
+    }
+
     public function find(string $companyId, string $key): ?CashTransactionAutoRuleCandidate
     {
         if (Uuid::isValid($key)) {
-            return $this->phrases->review($companyId, $key)?->candidate;
+            $candidate = $this->phrases->review($companyId, $key)?->candidate;
+
+            return null !== $candidate && !$this->dismissals->has($companyId, $candidate->key()) ? $candidate : null;
         }
         if (1 !== preg_match('/^[0-9a-f]{64}$/D', $key)) {
             return null;

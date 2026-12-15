@@ -25,6 +25,8 @@ final readonly class CashRulePhraseSchemaExtension implements SchemaExtension
         foreach (['training_from', 'checking_from', 'checking_to'] as $date) {
             $table->addColumn($date, Types::DATE_IMMUTABLE, ['notnull' => false]);
         }
+        $table->addColumn('rule_id', Types::GUID, ['notnull' => false]);
+        $table->addColumn('rule_revision', Types::INTEGER, ['notnull' => false]);
         $table->addColumn('is_exclusion', Types::BOOLEAN, ['default' => false]);
         $table->addColumn('requested_at', Types::DATETIME_IMMUTABLE);
         $table->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('task_id')->create());

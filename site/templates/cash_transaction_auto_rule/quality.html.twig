@@ -5,6 +5,9 @@
     {% set dates = {from: period.from|date('Y-m-d'), to: period.to|date('Y-m-d')} %}
     {% embed 'partials/_page_header.html.twig' with {title: rule.name ~ ' · версия ' ~ revision} %}
         {% block actions %}
+            {% if canSearchExclusion and is_granted('module.finance.write') %}
+                <a class="btn btn-outline-primary" href="{{ path('cash_transaction_auto_rule_candidates', {rule: rule.id}) }}#phrase-search">Найти исключение для правила</a>
+            {% endif %}
             <a class="btn btn-outline-secondary" href="{{ path('cash_transaction_auto_rule_index', dates|merge({status: 'all'})) }}">К правилам</a>
         {% endblock %}
     {% endembed %}

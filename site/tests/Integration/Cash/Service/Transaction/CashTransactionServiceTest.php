@@ -76,6 +76,12 @@ final class CashTransactionServiceTest extends IntegrationTestCase
         self::assertNotNull($user);
         $tokens->setToken(new UsernamePasswordToken($user, 'main', ['ROLE_USER']));
         try {
+            $importedSplit->changeSource(CashTransactionSplitSource::AUTO);
+            $this->em->flush();
+            ($this->updateTransaction)($imported, $dto);
+            self::assertSame(CashTransactionSplitSource::AUTO, $importedSplit->getSource());
+            self::assertSame([], $ids(), 'Обычная правка сохраняет происхождение автоматической статьи.');
+
             $manual = ($this->addTransaction)($dto);
             $manualSplit = $manual->getSplits()->first();
             self::assertInstanceOf(CashTransactionSplit::class, $manualSplit);

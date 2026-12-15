@@ -31,12 +31,14 @@ final readonly class CashTransactionAutoRuleCandidate
         public ?string $phrase = null,
         public array $conditions = [],
         public ?CashRuleCandidateEvidence $evidence = null,
+        public ?string $sourceRuleId = null,
+        public ?int $sourceRuleRevision = null,
     ) {
     }
 
     public function key(): string
     {
-        return self::definitionKey($this->field, $this->value, $this->operationType, $this->categoryId, $this->phrase, $this->conditions, null !== $this->evidence);
+        return self::definitionKey($this->field, $this->value, $this->operationType, $this->categoryId, $this->phrase, $this->conditions, null !== $this->evidence, $this->sourceRuleId, $this->sourceRuleRevision);
     }
 
     /** @param list<CandidateCondition> $conditions */
@@ -48,8 +50,13 @@ final readonly class CashTransactionAutoRuleCandidate
         ?string $phrase,
         array $conditions,
         bool $verified,
+        ?string $sourceRuleId = null,
+        ?int $sourceRuleRevision = null,
     ): string {
         $definition = [$field, $value, $direction, $categoryId];
+        if (null !== $sourceRuleId) {
+            $definition[] = [$sourceRuleId, $sourceRuleRevision];
+        }
         if ($verified) {
             $definition[] = 'verified';
         }

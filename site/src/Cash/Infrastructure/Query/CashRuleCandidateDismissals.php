@@ -20,6 +20,13 @@ final readonly class CashRuleCandidateDismissals
         ), true);
     }
 
+    public function has(string $companyId, string $key): bool
+    {
+        return false !== $this->db->fetchOne(
+            'SELECT 1 FROM cash_rule_candidate_dismissal WHERE company_id = ? AND candidate_key = ?', [$companyId, $key],
+        );
+    }
+
     public function dismiss(string $companyId, string $key, string $actorUserId): void
     {
         $this->db->executeStatement(

@@ -64,15 +64,26 @@ final readonly class CashRuleHistoryCandidates
             }
         }
 
+        $simpler = [];
+        $redundant = [];
+        foreach ($groups as $key => $group) {
+            $parentKey = $group['signal']['parent'];
+            if (null !== $parentKey
+                && \count($groups[$parentKey]['training']) === \count($group['training'])
+                && \count($groups[$parentKey]['checking']) === \count($group['checking'])) {
+                $simpler[$parentKey] = true;
+                $redundant[$key] = true;
+            }
+        }
+
         // A shorter rule that covers the very same operations wins.
         uasort($groups, static fn (array $a, array $b): int => \count($a['signal']['conditions']) <=> \count($b['signal']['conditions']));
         $seen = [];
         $candidates = [];
-        $emitted = [];
         foreach ($groups as $key => $group) {
             $samples = $group['training'];
             $counts = \count($samples);
-            if ($counts < History::MIN_SAMPLES) {
+            if (isset($redundant[$key]) || $counts < History::MIN_SAMPLES) {
                 continue;
             }
             $first = $samples[0];
@@ -82,12 +93,8 @@ final readonly class CashRuleHistoryCandidates
             }
 
             $signal = $group['signal'];
-            $parent = null === $signal['parent'] ? null : $groups[$signal['parent']];
-            if (isset($emitted[$signal['parent']]) && null !== $parent && \count($parent['training']) === $counts && \count($parent['checking']) === \count($group['checking'])) {
-                continue;
-            }
             $monthly = [] === $signal['conditions'] && Field::COUNTERPARTY === $signal['field'] && self::monthly($dates);
-            if ('' === $signal['reason'] && !$monthly) {
+            if ('' === $signal['reason'] && !$monthly && !isset($simpler[$key])) {
                 continue;
             }
             $signature = hash('sha256', implode(',', array_column($samples, 'id')).'|'.implode(',', array_column($group['checking'], 'id')));
@@ -95,7 +102,6 @@ final readonly class CashRuleHistoryCandidates
                 continue;
             }
             $seen[$signature] = true;
-            $emitted[$key] = true;
             $mistakes = array_filter($group['checking'], static fn (CashRuleLearningOperation $op): bool => $op->categoryId !== $first->categoryId);
 
             $candidates[] = new CashTransactionAutoRuleCandidate(
@@ -103,7 +109,12 @@ final readonly class CashRuleHistoryCandidates
                 array_map(static fn (CashRuleLearningOperation $op): array => ['id' => $op->id, 'date' => $op->date], \array_slice(array_reverse($samples), 0, 5)),
                 conditions: $signal['conditions'],
                 evidence: new CashRuleCandidateEvidence(
-                    $monthly ? 'Ежемесячные платежи контрагенту' : $signal['reason'],
+                    match (true) {
+                        $monthly => 'Ежемесячные платежи контрагенту',
+                        isset($simpler[$key]) && Field::COUNTERPARTY === $signal['field'] => 'Совпадения по контрагенту',
+                        isset($simpler[$key]) => 'Совпадения по счёту',
+                        default => $signal['reason'],
+                    },
                     $trainingFrom->format('Y-m-d'), $trainingDate, $today->format('Y-m-d'), \count($group['checking']), \count($mistakes),
                     array_map(static fn (CashRuleLearningOperation $op): array => ['id' => $op->id, 'date' => $op->date, 'category' => $op->category], \array_slice(array_values($mistakes), 0, 5)),
                     array_count_values(array_column($mistakes, 'category')),

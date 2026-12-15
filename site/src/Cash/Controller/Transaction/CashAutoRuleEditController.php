@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Controller\Transaction;
 
+use App\Cash\Application\Service\AutoRule\CashRuleCandidateDraft;
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleTargetValidator;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleMode;
 use App\Cash\Form\Transaction\CashTransactionAutoRuleType;
@@ -34,6 +35,7 @@ final class CashAutoRuleEditController extends AbstractController
         private readonly \App\Cash\Http\CashAutoRulePage $page,
         private readonly FinancialResponsibilityCenterFacade $responsibilityCenterFacade,
         private readonly CashTransactionAutoRuleTargetValidator $targetValidator,
+        private readonly CashRuleCandidateDraft $candidateDraft,
         private readonly AuditContextProvider $auditContextProvider,
     ) {
     }
@@ -54,6 +56,13 @@ final class CashAutoRuleEditController extends AbstractController
         $actorId = $this->auditContextProvider->getActorUserId();
         if (CashTransactionAutoRuleMode::DISABLED === $rule->getMode()) {
             $rule->setMode(CashTransactionAutoRuleMode::AUTOMATIC, $actorId);
+        }
+        $search = $request->query->getString('exclusion');
+        if ('' !== $search && $request->isMethod('GET')) {
+            $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_READ);
+            if (!$this->candidateDraft->addExclusion($rule, $search)) {
+                throw $this->createNotFoundException('Предложение для этой редакции уже недоступно.');
+            }
         }
         $categories = $this->categoryRepo->findTreeByCompany($company);
         $moneyAccounts = $this->moneyAccountRepo->findBy(['company' => $company], ['name' => 'ASC']);

@@ -7,6 +7,7 @@ namespace App\Cash\Controller\Transaction;
 use App\Cash\Application\DTO\CashRulePhraseWindow;
 use App\Cash\Application\Service\AutoRule\CashRuleCandidateCatalog;
 use App\Cash\Application\Service\AutoRule\CashRuleHistoryCandidates;
+use App\Cash\Application\Service\AutoRule\CashRulePhraseRefinement;
 use App\Cash\Infrastructure\Query\CashCategorizationQuery;
 use App\Cash\Infrastructure\Query\CashRuleCandidateDismissals;
 use App\Cash\Infrastructure\Query\CashRulePhraseQuery;
@@ -37,6 +38,7 @@ final class CashTransactionAutoRuleCandidateController extends AbstractControlle
         private readonly CashRulePhraseQuery $phrases,
         private readonly CashRuleCandidateCatalog $catalog,
         private readonly CashRuleCandidateDismissals $dismissals,
+        private readonly CashRulePhraseRefinement $refinement,
     ) {
     }
 
@@ -54,6 +56,12 @@ final class CashTransactionAutoRuleCandidateController extends AbstractControlle
             throw $this->createNotFoundException();
         }
 
+        $source = $request->query->getString('rule');
+        $refinement = '' !== $source && Uuid::isValid($source) ? $this->refinement->resolve($companyId, $source) : null;
+        if ('' !== $source && null === $refinement) {
+            throw $this->createNotFoundException();
+        }
+
         $dismissed = $this->dismissals->keys($companyId);
         [$history, $historyTruncated] = $this->catalog->strict($companyId, $today, $dismissed);
         [$aiProposals, $aiTruncated] = $this->catalog->ai($companyId, $dismissed);
@@ -63,6 +71,7 @@ final class CashTransactionAutoRuleCandidateController extends AbstractControlle
         return $this->render('cash_transaction_auto_rule/candidates.html.twig', [
             'companyId' => $companyId,
             'phraseAvailable' => $available,
+            'refinement' => $refinement,
             'phraseTargets' => $available ? $this->candidateQuery->phraseTargets($companyId, CashRulePhraseWindow::forBudget($today, min($budget->lookbackDays, CashTransactionAutoRuleCandidateQuery::PERIOD_DAYS))) : [],
             'phraseSearches' => $this->phrases->searches($companyId),
             'dismissedCandidates' => $dismissed,
