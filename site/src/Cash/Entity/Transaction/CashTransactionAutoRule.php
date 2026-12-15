@@ -8,6 +8,7 @@ use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleComparisonVersion;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleMode;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository;
 use App\Company\Entity\Company;
@@ -52,6 +53,9 @@ class CashTransactionAutoRule
 
     #[ORM\Column(options: ['default' => true])]
     private bool $isActive = true;
+
+    #[ORM\Column(options: ['default' => false])]
+    private bool $suggestionOnly = false;
 
     #[ORM\Version]
     #[ORM\Column(type: 'integer', options: ['default' => 1])]
@@ -215,34 +219,49 @@ class CashTransactionAutoRule
         return $this;
     }
 
+    public function getMode(): CashTransactionAutoRuleMode
+    {
+        return match (true) {
+            $this->isActive => CashTransactionAutoRuleMode::AUTOMATIC,
+            $this->suggestionOnly => CashTransactionAutoRuleMode::SUGGEST,
+            default => CashTransactionAutoRuleMode::DISABLED,
+        };
+    }
+
+    public function setMode(CashTransactionAutoRuleMode $mode, ?string $actorUserId = null): self
+    {
+        if ($mode === $this->getMode()) {
+            return $this;
+        }
+
+        $this->assertActorUserId($actorUserId);
+        $now = new \DateTimeImmutable();
+        $disabled = CashTransactionAutoRuleMode::DISABLED === $mode;
+        $this->isActive = CashTransactionAutoRuleMode::AUTOMATIC === $mode;
+        $this->suggestionOnly = CashTransactionAutoRuleMode::SUGGEST === $mode;
+        $this->disabledAt = $disabled ? $now : null;
+        $this->disabledByUserId = $disabled ? $actorUserId : null;
+        $this->recordUpdate($actorUserId, $now);
+
+        return $this;
+    }
+
     public function enable(?string $actorUserId = null): bool
     {
         if ($this->isActive) {
             return false;
         }
-
-        $this->assertActorUserId($actorUserId);
-        $now = new \DateTimeImmutable();
-        $this->isActive = true;
-        $this->disabledAt = null;
-        $this->disabledByUserId = null;
-        $this->recordUpdate($actorUserId, $now);
+        $this->setMode(CashTransactionAutoRuleMode::AUTOMATIC, $actorUserId);
 
         return true;
     }
 
     public function disable(?string $actorUserId = null): bool
     {
-        if (!$this->isActive) {
+        if (CashTransactionAutoRuleMode::DISABLED === $this->getMode()) {
             return false;
         }
-
-        $this->assertActorUserId($actorUserId);
-        $now = new \DateTimeImmutable();
-        $this->isActive = false;
-        $this->disabledAt = $now;
-        $this->disabledByUserId = $actorUserId;
-        $this->recordUpdate($actorUserId, $now);
+        $this->setMode(CashTransactionAutoRuleMode::DISABLED, $actorUserId);
 
         return true;
     }
@@ -477,6 +496,27 @@ class CashTransactionAutoRule
         ];
     }
 
+    public function matchingDefinitionHash(): string
+    {
+        $keys = [];
+        foreach ($this->conditions as $condition) {
+            $key = $condition->comparisonKey();
+            if (null === $key) {
+                $keys = $this->conditionDefinitions();
+
+                break;
+            }
+            $keys[] = $condition->getGroup()->value.':'.$key;
+        }
+        sort($keys, \SORT_STRING);
+
+        return hash('sha256', json_encode([
+            $this->comparisonVersion->value,
+            $this->operationType->value,
+            array_values(array_unique($keys)),
+        ], \JSON_THROW_ON_ERROR));
+    }
+
     public function definitionHash(): string
     {
         $definition = [
@@ -486,6 +526,10 @@ class CashTransactionAutoRule
         ];
         if (CashTransactionAutoRuleComparisonVersion::LEGACY !== $this->comparisonVersion) {
             $definition[] = $this->comparisonVersion->value;
+        }
+
+        if (CashTransactionAutoRuleMode::AUTOMATIC !== $this->getMode()) {
+            $definition[] = $this->getMode()->value;
         }
 
         return hash('sha256', json_encode($definition, \JSON_THROW_ON_ERROR));
@@ -515,7 +559,7 @@ class CashTransactionAutoRule
             }
             $this->recordUpdate($actorUserId);
         }
-        $this->enable($actorUserId);
+        $this->setMode($draft->getMode(), $actorUserId);
     }
 
     /** @return list<string> */

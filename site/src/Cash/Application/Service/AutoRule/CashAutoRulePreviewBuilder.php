@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Application\Service\AutoRule;
 
+use App\Cash\Application\DTO\CashAutoRuleDiagnostics;
 use App\Cash\Application\DTO\CashAutoRulePreviewImpact;
 use App\Cash\Application\DTO\CashTransactionAutoRuleApplicationPlan;
 use App\Cash\Application\DTO\CashTransactionAutoRuleMatchResult;
@@ -80,7 +81,7 @@ final readonly class CashAutoRulePreviewBuilder
         $byResponsibilityCenter = [];
         $activeRules = array_values($this->ruleRepo->findActiveByCompany($rule->getCompany()));
         $companyId = (string) $rule->getCompany()->getId();
-        $proposedRules = [$rule];
+        $proposedRules = $rule->isActive() ? [$rule] : [];
         $currentRule = null;
         $activeVersions = [];
         foreach ($activeRules as $active) {
@@ -93,11 +94,13 @@ final readonly class CashAutoRulePreviewBuilder
         }
         ksort($activeVersions);
         $impact = new CashAutoRulePreviewImpact();
+        $suggestionRules = $this->ruleRepo->findSuggestionsByCompany($rule->getCompany());
+        $diagnostics = new CashAutoRuleDiagnostics($rule, [...$activeRules, ...$suggestionRules]);
         $hasExclusions = $rule->getConditions()->exists(
             static fn ($key, CashTransactionAutoRuleCondition $condition): bool => CashTransactionAutoRuleConditionGroup::EXCLUSION === $condition->getGroup()
                 || $condition->getOperator()->isNegativeText(),
         );
-        $needsPairSnapshot = $this->planner->requiresPairSnapshot($activeRules) || $this->planner->requiresPairSnapshot([$rule]);
+        $needsPairSnapshot = $this->planner->requiresPairSnapshot($activeRules) || $this->planner->requiresPairSnapshot($proposedRules);
         $activePairs = $needsPairSnapshot
             ? $this->responsibilityCenterFacade->getActivePairs($companyId)
             : [];
@@ -108,6 +111,10 @@ final readonly class CashAutoRulePreviewBuilder
         foreach ($transactions as $transaction) {
             ++$summary['scanned'];
             $matchesDraft = $this->matcher->matches($rule, $transaction);
+            $skipReason = $this->matcher->getSkipReason($transaction);
+            if (null === $skipReason) {
+                ++$diagnostics->eligible;
+            }
             if (!$matchesDraft && $hasExclusions && $this->matcher->matches($rule, $transaction, ignorePurposeExclusions: true)) {
                 $impact->record('excluded', $transaction);
             }
@@ -115,9 +122,19 @@ final readonly class CashAutoRulePreviewBuilder
                 continue;
             }
 
-            $skipReason = $this->matcher->getSkipReason($transaction);
             $before = $this->matcher->match($transaction, $activeRules);
             $match = $this->matcher->match($transaction, $proposedRules);
+            if (null === $skipReason && $matchesDraft) {
+                $overlappingSuggestions = array_filter(
+                    $suggestionRules,
+                    fn (CashTransactionAutoRule $suggestion): bool => $this->matcher->matches($suggestion, $transaction),
+                );
+                $diagnostics->record($transaction, $rule, [...$before->matchingRules, ...$overlappingSuggestions]);
+            }
+            if (null === $skipReason && count($match->matchingRules) > 1) {
+                $ranked = $this->matcher->match($transaction, $match->matchingRules, compareRanking: true);
+                $this->recordRankingComparison($impact, $transaction, $match, $ranked);
+            }
             $oldPlan = $this->applicationPlan($before, $transaction, $activePairs);
             $plan = $this->applicationPlan($match, $transaction, $activePairs);
             $impact->compare($transaction, $before, $match, $oldPlan, $plan, $skipReason, $responsibilityCenterLabels);
@@ -224,7 +241,32 @@ final readonly class CashAutoRulePreviewBuilder
             $responsibilityCenterLabels,
             $activeVersions,
             $impact,
+            $diagnostics,
         );
+    }
+
+    private function recordRankingComparison(
+        CashAutoRulePreviewImpact $impact,
+        CashTransaction $transaction,
+        CashTransactionAutoRuleMatchResult $current,
+        CashTransactionAutoRuleMatchResult $candidate,
+    ): void {
+        $differences = [];
+        foreach (CashAutoRulePreviewImpact::FIELDS as $field => $label) {
+            if (($current->winners[$field] ?? null) === ($candidate->winners[$field] ?? null)
+                && ($current->conflicts[$field] ?? []) === ($candidate->conflicts[$field] ?? [])) {
+                continue;
+            }
+            $before = ($current->winners[$field] ?? null)?->getName() ?? 'конфликт';
+            $after = ($candidate->winners[$field] ?? null)?->getName() ?? 'конфликт';
+            $differences[] = $label.' — '.$before.' → '.$after;
+        }
+        if ([] !== $differences) {
+            $impact->record('ranking_changed', $transaction, implode(', ', $differences));
+            if ($current->hasConflict() !== $candidate->hasConflict()) {
+                $impact->record('ranking_conflict_changed', $transaction, implode(', ', $differences));
+            }
+        }
     }
 
     /**

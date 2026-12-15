@@ -25,12 +25,15 @@ use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Doctrine\Bundle\DoctrineBundle\DataCollector\DoctrineDataCollector;
+use PHPUnit\Framework\Attributes\TestWith;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\HttpKernel\Profiler\Profile;
 
 final class CashTransactionAutoRuleCheckControllerTest extends WebTestCaseBase
 {
-    public function testPreviewIsCompanyScopedExactAndReadOnly(): void
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testPreviewIsCompanyScopedExactAndReadOnly(bool $disabled): void
     {
         $client = static::createClient();
 
@@ -53,6 +56,9 @@ final class CashTransactionAutoRuleCheckControllerTest extends WebTestCaseBase
             CashTransactionAutoRuleOperationType::ANY,
             $category,
         );
+        if ($disabled) {
+            $rule->disable();
+        }
         $rule->addCondition(new CashTransactionAutoRuleCondition(
             field: CashTransactionAutoRuleConditionField::DESCRIPTION,
             operator: CashTransactionAutoRuleConditionOperator::CONTAINS,
@@ -146,6 +152,7 @@ final class CashTransactionAutoRuleCheckControllerTest extends WebTestCaseBase
         $this->em()->clear();
         $reloadedTransaction = $this->em()->find(CashTransaction::class, $matchingTransaction->getId());
         self::assertNull($reloadedTransaction?->getCashflowCategory());
+        self::assertSame(!$disabled, $this->em()->find(CashTransactionAutoRule::class, $rule->getId())?->isActive());
     }
 
     public function testPreviewStreamsSeveralBatchesWithoutRetainingTransactionsInFormEntityManager(): void

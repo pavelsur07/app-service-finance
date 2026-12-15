@@ -56,6 +56,18 @@ final readonly class CashSchemaExtension implements SchemaExtension
         $alias->addForeignKeyConstraint('counterparty', ['counterparty_id'], ['id'], ['onDelete' => 'CASCADE'], 'cash_merchant_alias_counterparty_id_fkey');
         $alias->addIndex(['counterparty_id'], 'idx_cash_merchant_alias_counterparty');
 
+        $decisions = $schema->createTable('cash_auto_rule_suggestion_decision');
+        foreach (['company_id', 'transaction_id', 'rule_id', 'category_id', 'actor_user_id'] as $column) {
+            $decisions->addColumn($column, Types::GUID);
+        }
+        $decisions->addColumn('revision', Types::INTEGER);
+        $decisions->addColumn('outcome', Types::STRING, ['length' => 9]);
+        $decisions->addColumn('decided_at', Types::DATETIME_IMMUTABLE);
+        $decisions->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('company_id', 'transaction_id', 'rule_id', 'revision')->create());
+        $decisions->addForeignKeyConstraint('companies', ['company_id'], ['id'], ['onDelete' => 'CASCADE'], 'cash_auto_rule_suggestion_decision_company_id_fkey');
+        $decisions->addForeignKeyConstraint('cash_transaction', ['transaction_id'], ['id'], ['onDelete' => 'CASCADE'], 'cash_auto_rule_suggestion_decision_transaction_id_fkey');
+        $decisions->addIndex(['transaction_id'], 'idx_cash_rule_suggestion_transaction');
+
         $observation = $schema->createTable('cash_auto_rule_observation');
         $observation->addColumn('company_id', Types::GUID);
         $observation->addColumn('started_at', Types::DATETIME_IMMUTABLE);

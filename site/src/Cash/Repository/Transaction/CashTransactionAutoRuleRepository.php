@@ -179,9 +179,25 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
      */
     public function findActiveByCompany(Company $company): array
     {
+        return $this->rulesWithConditions($company)
+            ->andWhere('r.isActive = true')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /** @return list<CashTransactionAutoRule> */
+    public function findSuggestionsByCompany(Company $company): array
+    {
+        return $this->rulesWithConditions($company)
+            ->andWhere('r.suggestionOnly = true')
+            ->getQuery()
+            ->getResult();
+    }
+
+    private function rulesWithConditions(Company $company): QueryBuilder
+    {
         return $this->createQueryBuilder('r')
             ->andWhere('r.company = :company')
-            ->andWhere('r.isActive = true')
             ->setParameter('company', $company)
             ->leftJoin('r.conditions', 'conditions')
             ->leftJoin('conditions.counterparty', 'conditionCounterparty')
@@ -191,9 +207,7 @@ class CashTransactionAutoRuleRepository extends ServiceEntityRepository
             ->leftJoin('r.counterparty', 'counterparty')
             ->addSelect('conditions', 'conditionCounterparty', 'conditionAccount', 'cashflowCategory', 'projectDirection', 'counterparty')
             ->orderBy('r.priority', \SortDirection::Descending)
-            ->addOrderBy('r.id', \SortDirection::Ascending)
-            ->getQuery()
-            ->getResult();
+            ->addOrderBy('r.id', \SortDirection::Ascending);
     }
 
     /**

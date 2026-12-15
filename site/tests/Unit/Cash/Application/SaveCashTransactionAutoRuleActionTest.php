@@ -10,6 +10,7 @@ use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleTargetValidator
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleMode;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Repository\Transaction\CashflowCategoryRepository;
 use App\Company\Entity\ProjectDirection;
@@ -45,6 +46,21 @@ final class SaveCashTransactionAutoRuleActionTest extends TestCase
         ($this->action($entityManager))($rule, null, self::ACTOR_ID, $this->signedToken($rule));
         self::assertSame($rule, $persisted[0]);
         self::assertCount(2, $persisted);
+    }
+
+    public function testModeIsSignedAndOnlyAutomaticModeEntersTheLegacyAutomaticPool(): void
+    {
+        $rule = $this->rule();
+        $draft = $rule->editableDraft();
+        $token = (new CashAutoRuleConfirmation('test'))->issue($draft, self::ACTOR_ID, $rule->getRevision(), []);
+        $draft->setMode(CashTransactionAutoRuleMode::SUGGEST);
+
+        $rule->approveDraft($draft, self::ACTOR_ID);
+        self::assertSame(CashTransactionAutoRuleMode::SUGGEST, $rule->getMode());
+        self::assertFalse($rule->isActive());
+
+        $this->expectException(\DomainException::class);
+        (new CashAutoRuleConfirmation('test'))->verify($draft, self::ACTOR_ID, false, $token);
     }
 
     public function testRejectsInvalidRuleWithoutFlush(): void

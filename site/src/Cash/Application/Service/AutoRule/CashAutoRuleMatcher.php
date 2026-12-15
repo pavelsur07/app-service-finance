@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Application\Service\AutoRule;
 
 use App\Cash\Application\DTO\CashTransactionAutoRuleMatchResult;
+use App\Cash\Domain\Policy\CashAutoRuleComparisonRank;
 use App\Cash\Domain\Policy\CashAutoRuleText;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
@@ -29,7 +30,7 @@ final readonly class CashAutoRuleMatcher
      * @param list<CashTransactionAutoRule> $rules
      * @param array<string, string>|null $merchantCandidates Candidate IDs and labels for the transaction's observed spelling
      */
-    public function match(CashTransaction $transaction, array $rules, ?array $merchantCandidates = null): CashTransactionAutoRuleMatchResult
+    public function match(CashTransaction $transaction, array $rules, ?array $merchantCandidates = null, bool $compareRanking = false): CashTransactionAutoRuleMatchResult
     {
         if (null !== $this->getSkipReason($transaction)) {
             return new CashTransactionAutoRuleMatchResult(null);
@@ -44,9 +45,13 @@ final readonly class CashAutoRuleMatcher
             return new CashTransactionAutoRuleMatchResult(null);
         }
 
-        usort($matchingRules, function (CashTransactionAutoRule $left, CashTransactionAutoRule $right): int {
+        $rank = [];
+        foreach ($matchingRules as $rule) {
+            $rank[(string) $rule->getId()] = $compareRanking ? CashAutoRuleComparisonRank::forRule($rule) : [$rule->specificity()];
+        }
+        usort($matchingRules, static function (CashTransactionAutoRule $left, CashTransactionAutoRule $right) use ($rank): int {
             return $right->getPriority() <=> $left->getPriority()
-                ?: $right->specificity() <=> $left->specificity()
+                ?: $rank[(string) $right->getId()] <=> $rank[(string) $left->getId()]
                 ?: strcmp((string) $left->getId(), (string) $right->getId());
         });
 
@@ -62,11 +67,11 @@ final readonly class CashAutoRuleMatcher
             }
 
             $topRule = $candidates[0];
-            $topSpecificity = $topRule->specificity();
+            $topRank = $rank[(string) $topRule->getId()];
             $contenders = array_values(array_filter(
                 $candidates,
-                fn (CashTransactionAutoRule $rule): bool => $rule->getPriority() === $topRule->getPriority()
-                    && $rule->specificity() === $topSpecificity,
+                static fn (CashTransactionAutoRule $rule): bool => $rule->getPriority() === $topRule->getPriority()
+                    && $rank[(string) $rule->getId()] === $topRank,
             ));
             $targetIds = array_unique(array_map(
                 fn (CashTransactionAutoRule $rule): ?string => $rule->targetId($field),

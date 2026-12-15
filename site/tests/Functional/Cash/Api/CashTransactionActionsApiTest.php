@@ -18,6 +18,7 @@ use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleMode;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
 use App\Company\Entity\Company;
@@ -365,6 +366,46 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         $result = $this->decode($client);
         self::assertTrue($result['stale'] ?? false);
         self::assertFalse($result['changed']);
+    }
+
+    public function testRuleSuggestionDecisionRequiresWriteAccessAndValidPayload(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9217);
+        $category = $this->category($company, 9217);
+        $rule = new CashTransactionAutoRule('59217000-0000-4000-8000-0000000000aa', $company, 'HOSTKEY', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY, $category);
+        $rule->setMode(CashTransactionAutoRuleMode::SUGGEST);
+        $rule->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::DESCRIPTION, operator: CashTransactionAutoRuleConditionOperator::CONTAINS, value: 'HOSTKEY'));
+        $transaction = $this->tx($company, $account, 1)->setDescription('HOSTKEY');
+        $reader = UserBuilder::aUser()->withIndex(9297)->withRoles(['ROLE_COMPANY_USER'])->build();
+        $role = new CompanyRole('59217000-0000-4000-8000-0000000000bb', 'Только просмотр', ['finance' => 'read'], $company);
+        foreach ([$rule, $reader, $role, CompanyMemberBuilder::aMember()->withCompany($company)->withUser($reader)->withAccessRole($role)->build()] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $previewPath = '/api/cash/transactions/'.$transaction->getId().'/auto-rule';
+        $decisionPath = $previewPath.'/suggestions/'.$rule->getId();
+
+        $this->login($client, $reader, $company);
+        $client->request('GET', $previewPath);
+        self::assertResponseIsSuccessful();
+        $preview = $this->decode($client);
+        self::assertSame('none', $preview['status']);
+        self::assertSame($category->getId(), $preview['suggestions'][0]['category_id']);
+        self::assertNull($preview['suggestions'][0]['confirmation']);
+        $this->call($client, 'POST', $decisionPath, ['revision' => 1, 'accept' => true, 'confirmation' => str_repeat('c', 64)]);
+        self::assertResponseStatusCodeSame(403);
+
+        $this->login($client, $owner, $company);
+        $this->call($client, 'POST', $decisionPath, ['revision' => 1, 'accept' => true, 'confirmation' => 'invalid']);
+        self::assertResponseStatusCodeSame(422);
+        $client->request('GET', $previewPath);
+        self::assertResponseIsSuccessful();
+        $offered = $this->decode($client)['suggestions'][0];
+        $this->call($client, 'POST', $decisionPath, ['revision' => $offered['revision'], 'accept' => true, 'confirmation' => $offered['confirmation']]);
+        self::assertResponseIsSuccessful();
+        self::assertSame('accepted', $this->decode($client)['outcome']);
+        self::assertSame($category->getId(), $this->reload($transaction)->getCashflowCategory()?->getId());
     }
 
     public function testAutoRulePreviewAndApply(): void

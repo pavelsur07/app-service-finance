@@ -107,6 +107,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/transactions/{id}/auto-rule/suggestions/{ruleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Принять или отклонить предложение автоправила */
+        post: operations["post_api_cash_auto_rule_suggestion_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/ai-suggestions/{id}/accept": {
         parameters: {
             query?: never;
@@ -921,6 +938,11 @@ export interface components {
              */
             confirmation: string;
         };
+        CashAutoRuleSuggestionDecisionRequest: {
+            revision: number;
+            confirmation: string;
+            accept: boolean;
+        };
         CashTransactionBulkDeleteRequest: {
             /** @default [] */
             ids: string[];
@@ -1114,6 +1136,16 @@ export interface components {
             }[];
         };
         CashAutoRulePreviewResponse: {
+            suggestions: {
+                /** Format: uuid */
+                rule_id: string;
+                rule_name: string;
+                revision: number;
+                /** Format: uuid */
+                category_id: string;
+                category_name: string;
+                confirmation: string | null;
+            }[];
             /** @enum {string} */
             status: "skipped" | "found" | "conflict" | "none";
             /** @description Причина пропуска операции (skipped) или статьи ДДС (found) */
@@ -1803,6 +1835,36 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    post_api_cash_auto_rule_suggestion_decide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                ruleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashAutoRuleSuggestionDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Результат решения */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        outcome: "accepted" | "dismissed" | "stale";
+                    };
+                };
             };
         };
     };

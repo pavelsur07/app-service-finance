@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Controller\Transaction;
 
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleTargetValidator;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleMode;
 use App\Cash\Form\Transaction\CashTransactionAutoRuleType;
 use App\Cash\Repository\Accounts\MoneyAccountRepository;
 use App\Cash\Repository\Transaction\CashflowCategoryRepository;
@@ -51,6 +52,9 @@ final class CashAutoRuleEditController extends AbstractController
         }
         $rule = $original->editableDraft();
         $actorId = $this->auditContextProvider->getActorUserId();
+        if (CashTransactionAutoRuleMode::DISABLED === $rule->getMode()) {
+            $rule->setMode(CashTransactionAutoRuleMode::AUTOMATIC, $actorId);
+        }
         $categories = $this->categoryRepo->findTreeByCompany($company);
         $moneyAccounts = $this->moneyAccountRepo->findBy(['company' => $company], ['name' => 'ASC']);
         $projectDirections = $this->companyFacade->listProjectDirectionEntities((string) $company->getId(), treeOrder: false);
