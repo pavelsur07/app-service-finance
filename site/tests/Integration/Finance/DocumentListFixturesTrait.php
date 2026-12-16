@@ -48,7 +48,8 @@ trait DocumentListFixturesTrait
         $document = new Document(Uuid::uuid4()->toString(), $company ?? $this->company);
         $document->setType($type);
         if (null !== $currency) {
-            $account = MoneyAccountBuilder::aMoneyAccount()->withId(Uuid::uuid4()->toString())->forCompany($company ?? $this->company)->withCurrency($currency)->build();
+            $accountId = Uuid::uuid4()->toString();
+            $account = MoneyAccountBuilder::aMoneyAccount()->withId($accountId)->withName($accountId)->forCompany($company ?? $this->company)->withCurrency($currency)->build();
             $transaction = CashTransactionBuilder::aCashTransaction()->withId(Uuid::uuid4()->toString())->forCompany($company ?? $this->company)->withMoneyAccount($account)->withAmount('1000.00')->withCurrency($currency)->withOccurredAt(new \DateTimeImmutable($paidOn ?? $date))->build();
             $this->em->persist($account);
             $this->em->persist($transaction);

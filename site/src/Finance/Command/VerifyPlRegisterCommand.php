@@ -7,6 +7,7 @@ namespace App\Finance\Command;
 use App\Company\Entity\Company;
 use App\Finance\Application\DTO\PLRegisterRow;
 use App\Finance\Application\Service\PLRegisterUpdater;
+use App\Finance\Exception\DocumentFxRateMissingException;
 use App\Finance\Infrastructure\Query\PLRegisterCompanyRangesQuery;
 use App\Finance\Repository\PLDailyTotalRepository;
 use Doctrine\DBAL\TransactionIsolationLevel;
@@ -83,6 +84,8 @@ final class VerifyPlRegisterCommand extends Command
         }
 
         $tableRows = [];
+        /** @var array<string, string> $withoutRate компания → какого курса нет */
+        $withoutRate = [];
         $totals = ['companies' => 0, 'expected' => 0, 'actual' => 0, 'missing' => 0, 'extra' => 0, 'mismatch' => 0, 'uncategorized' => 0];
         $diffSum = '0.00';
         $uncategorizedSum = '0.00';
@@ -98,7 +101,14 @@ final class VerifyPlRegisterCommand extends Command
             $company = ['missing' => 0, 'extra' => 0, 'mismatch' => 0, 'uncategorized' => 0, 'diff' => '0.00', 'days' => []];
 
             foreach ($this->monthWindows($windowFrom, $windowTo) as [$monthFrom, $monthTo]) {
-                [$expected, $actual] = $this->readMonth($range->companyId, $monthFrom, $monthTo);
+                try {
+                    [$expected, $actual] = $this->readMonth($range->companyId, $monthFrom, $monthTo);
+                } catch (DocumentFxRateMissingException $e) {
+                    // Месяц этой компании не сверить, остальные — проверяются; запуск завершится ошибкой.
+                    $withoutRate[$range->companyId] = $e->getMessage();
+
+                    continue;
+                }
 
                 $totals['expected'] += \count($expected);
                 $totals['actual'] += \count($actual);
@@ -178,7 +188,11 @@ final class VerifyPlRegisterCommand extends Command
             ['Без статьи только в регистре' => sprintf('%d (Σ %s)', $totals['uncategorized'], $uncategorizedSum)],
         );
 
-        if ($totals['missing'] + $totals['extra'] + $totals['mismatch'] > 0) {
+        foreach ($withoutRate as $id => $message) {
+            $io->warning(sprintf('Компания %s: %s', $id, $message));
+        }
+
+        if ($totals['missing'] + $totals['extra'] + $totals['mismatch'] > 0 || [] !== $withoutRate) {
             // Один агрегированный event на запуск со стабильным текстом; починка —
             // app:finance:recalc-pl-register по компании и окну.
             $this->logger->error('PL register differs from documents', [
@@ -187,6 +201,7 @@ final class VerifyPlRegisterCommand extends Command
                 'extra' => $totals['extra'],
                 'mismatch' => $totals['mismatch'],
                 'diff_sum' => $diffSum,
+                'without_fx_rate' => array_keys($withoutRate),
                 'companies' => array_column(array_filter($tableRows, static fn (array $row): bool => $row[1] + $row[2] + $row[3] > 0), 0),
             ]);
             $io->error('Регистр ОПиУ расходится с документами.');

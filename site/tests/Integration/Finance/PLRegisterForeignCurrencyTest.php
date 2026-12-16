@@ -6,18 +6,24 @@ namespace App\Tests\Integration\Finance;
 
 use App\Cash\Application\DTO\CashTransactionDTO;
 use App\Cash\Application\Transaction\UpdateCashTransactionAction;
+use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Transaction\CashTransaction;
+use App\Cash\Exception\FinancePeriodLockedException;
 use App\Company\Entity\Company;
 use App\Company\Entity\ProjectDirection;
 use App\Finance\Application\Service\DocumentRubValuation;
 use App\Finance\Application\Service\PLRegisterUpdater;
 use App\Finance\DTO\DocumentListDTO;
+use App\Finance\Entity\Document;
 use App\Finance\Entity\PLCategory;
+use App\Finance\Enum\DocumentType;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Exception\DocumentFxRateMissingException;
 use App\Finance\Repository\DocumentOperationRepository;
 use App\Finance\Repository\DocumentRepository;
+use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
+use Ramsey\Uuid\Uuid;
 use Symfony\Component\HttpFoundation\InputBag;
 
 /**
@@ -86,17 +92,8 @@ final class PLRegisterForeignCurrencyTest extends IntegrationTestCase
         $document = $this->persistDocument('USD', project: $this->project, operations: [[$this->subscriptions, '100.00']], currency: 'USD', date: '2026-11-19', paidOn: '2026-11-19');
         $this->updater()->updateForDocument($document);
         self::assertSame(['2026-11-19' => '8222.81'], $this->registerExpenses());
-        $transaction = $document->getCashTransaction();
-        self::assertInstanceOf(CashTransaction::class, $transaction);
 
-        $dto = new CashTransactionDTO();
-        $dto->companyId = (string) $this->company->getId();
-        $dto->moneyAccountId = (string) $transaction->getMoneyAccount()->getId();
-        $dto->direction = $transaction->getDirection();
-        $dto->amount = $transaction->getAmount();
-        $dto->currency = 'USD';
-        $dto->occurredAt = new \DateTimeImmutable('2026-11-17');
-        (self::getContainer()->get(UpdateCashTransactionAction::class))($transaction, $dto);
+        $this->updatePayment($document, '2026-11-17');
 
         self::assertSame(['2026-11-19' => '8251.43'], $this->registerExpenses(), 'Курс — на новую дату оплаты, день ОПиУ — из документа.');
     }
@@ -140,6 +137,72 @@ final class PLRegisterForeignCurrencyTest extends IntegrationTestCase
 
         self::assertSame('0.00', $totals->expense);
         self::assertTrue($totals->hasUnconverted);
+    }
+
+    public function testTotalsKeepSignsOfMarketplaceAndNeutralCategories(): void
+    {
+        $neutral = $this->persistCategory($this->company, 'Прочее', PLFlow::NONE);
+        $this->persistDocument('MP', project: $this->project, operations: [[$this->subscriptions, '-100.00'], [$this->subscriptions, '20.00']], type: DocumentType::MARKETPLACE_PL, currency: 'USD', date: '2026-11-19', paidOn: '2026-11-19');
+        $document = $this->persistDocument('NONE', project: $this->project, operations: [[$neutral, '1.00'], [$neutral, '-3.00']], currency: 'USD', date: '2026-11-19', paidOn: '2026-11-19');
+        $companyId = (string) $this->company->getId();
+        /** @var InputBag<string> $query */
+        $query = new InputBag();
+        $dto = DocumentListDTO::fromQuery($this->company, $query);
+        $this->updater()->updateForDocument($document);
+
+        foreach ([self::getContainer()->get(DocumentRepository::class), self::getContainer()->get(DocumentOperationRepository::class)] as $repository) {
+            $native = $repository instanceof DocumentRepository ? $repository->summarizeByCompany($companyId, $dto) : $repository->summarizeForList($companyId, $dto);
+            $totals = self::getContainer()->get(DocumentRubValuation::class)->addForeign($native, $repository->listForeignOperations($companyId, $dto));
+
+            // Расход: 8222.81 − 1644.56 (сторно) + 246.68; доход: 82.23 — как в регистре.
+            self::assertSame(['82.23', '6824.93'], [$totals->income, $totals->expense]);
+        }
+        self::assertSame(['2026-11-19' => '6824.93'], $this->registerExpenses());
+    }
+
+    public function testMovingThePaymentToARubleAccountStopsConversion(): void
+    {
+        $document = $this->persistDocument('USD', project: $this->project, operations: [[$this->subscriptions, '100.00']], currency: 'USD', date: '2026-11-19', paidOn: '2026-11-19');
+        $this->updater()->updateForDocument($document);
+        $account = MoneyAccountBuilder::aMoneyAccount()->withId(Uuid::uuid4()->toString())->forCompany($this->company)->withName('Рублёвый')->build();
+        $this->em->persist($account);
+        $this->em->flush();
+
+        $this->updatePayment($document, '2026-11-19', $account);
+
+        self::assertSame(['2026-11-19' => '100.00'], $this->registerExpenses());
+    }
+
+    public function testClosedPeriodOfTheDocumentIsNotRevalued(): void
+    {
+        $document = $this->persistDocument('USD', project: $this->project, operations: [[$this->subscriptions, '100.00']], currency: 'USD', date: '2026-10-31', paidOn: '2026-11-19');
+        $this->updater()->updateForDocument($document);
+        $this->company->setFinanceLockBefore(new \DateTimeImmutable('2026-11-01'));
+        $this->em->flush();
+
+        try {
+            $this->updatePayment($document, '2026-11-17');
+            self::fail('Курс закрытого октября меняться не должен.');
+        } catch (FinancePeriodLockedException) {
+        }
+
+        self::assertSame(['2026-10-31' => '8222.81'], $this->registerExpenses());
+    }
+
+    private function updatePayment(Document $document, string $paidOn, ?MoneyAccount $account = null): void
+    {
+        $transaction = $document->getCashTransaction();
+        self::assertInstanceOf(CashTransaction::class, $transaction);
+        $account ??= $transaction->getMoneyAccount();
+
+        $dto = new CashTransactionDTO();
+        $dto->companyId = (string) $this->company->getId();
+        $dto->moneyAccountId = (string) $account->getId();
+        $dto->direction = $transaction->getDirection();
+        $dto->amount = $transaction->getAmount();
+        $dto->currency = $account->getCurrency();
+        $dto->occurredAt = new \DateTimeImmutable($paidOn);
+        (self::getContainer()->get(UpdateCashTransactionAction::class))($transaction, $dto);
     }
 
     private function updater(): PLRegisterUpdater

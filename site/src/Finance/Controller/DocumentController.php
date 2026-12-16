@@ -26,6 +26,7 @@ use App\Finance\Entity\Document;
 use App\Finance\Entity\DocumentOperation;
 use App\Finance\Enum\DocumentStatus;
 use App\Finance\Enum\PlNature;
+use App\Finance\Exception\DocumentFxRateMissingException;
 use App\Finance\Form\DocumentType;
 use App\Finance\Infrastructure\Http\DocumentListState;
 use App\Finance\Repository\DocumentRepository;
@@ -180,7 +181,14 @@ class DocumentController extends AbstractController
             }
 
             if ($form->isValid()) {
-                $createDocument($document);
+                try {
+                    $createDocument($document);
+                } catch (DocumentFxRateMissingException $e) {
+                    // В тот же день стоит валютный документ без курса: транзакция откатилась, EntityManager закрыт.
+                    $this->addFlash('danger', $e->getMessage());
+
+                    return $this->redirectToRoute('document_new');
+                }
                 $this->addFlash('success', 'Документ ОПиУ создан.');
 
                 return $this->redirectToRoute('document_list_resume');
@@ -214,7 +222,13 @@ class DocumentController extends AbstractController
         }
         $this->denyDeletedDocument($document);
 
-        $copy = $this->duplicateDocument($document, $company, $this->creationKey($request));
+        try {
+            $copy = $this->duplicateDocument($document, $company, $this->creationKey($request));
+        } catch (DocumentFxRateMissingException $e) {
+            $this->addFlash('danger', $e->getMessage());
+
+            return $this->redirectToRoute('document_show', ['id' => $id]);
+        }
 
         $categories = $catRepo->findTreeByCompany($company);
         $projectDirections = $projectDirectionRepo->findByCompany($company);
@@ -234,7 +248,14 @@ class DocumentController extends AbstractController
             }
 
             if ($form->isValid()) {
-                $createDocument($copy);
+                try {
+                    $createDocument($copy);
+                } catch (DocumentFxRateMissingException $e) {
+                    // В тот же день стоит валютный документ без курса: транзакция откатилась, EntityManager закрыт.
+                    $this->addFlash('danger', $e->getMessage());
+
+                    return $this->redirectToRoute('document_copy', ['id' => $id]);
+                }
                 $this->addFlash('success', 'Документ ОПиУ создан.');
 
                 return $this->redirectToRoute('document_list_resume');
@@ -265,7 +286,8 @@ class DocumentController extends AbstractController
             $natureValue = $nature?->value;
             $operationViews[] = [
                 'operation' => $operation,
-                'rubAmount' => $rates->toRub($document, $operation->getAmount()),
+                // Операция без статьи в ОПиУ не входит.
+                'rubAmount' => null === $category || null === $nature ? null : $rates->toRub($document, $operation->getAmount()),
                 'categoryName' => $category?->getName(),
                 'nature' => $natureValue,
                 'natureLabel' => $natureValue === PlNature::INCOME->value ? 'Доход' : ($natureValue === PlNature::EXPENSE->value ? 'Расход' : null),
@@ -533,8 +555,15 @@ class DocumentController extends AbstractController
         return \is_string($key) && Uuid::isValid($key) ? Uuid::fromString($key)->toString() : Uuid::uuid7()->toString();
     }
 
+    /**
+     * Копия — ручной документ без основания ДДС, то есть рублёвый: валютные суммы переводятся
+     * в рубли по курсу оригинала, иначе доллары стали бы рублями один к одному.
+     *
+     * @throws DocumentFxRateMissingException
+     */
     private function duplicateDocument(Document $source, Company $company, string $id): Document
     {
+        $rates = $this->rubValuation->forDocuments([$source]);
         $copy = new Document($id, $company);
         $copy->setDate($source->getDate());
         $copy->setNumber($source->getNumber());
@@ -548,7 +577,7 @@ class DocumentController extends AbstractController
         foreach ($source->getOperations() as $operation) {
             $operationCopy = new DocumentOperation();
             $operationCopy->setPlCategory($operation->getPlCategory());
-            $operationCopy->setAmount($operation->getAmount());
+            $operationCopy->setAmount($rates->toRubOrFail($source, $operation->getAmount()));
             $operationCopy->setProjectDirection($operation->getProjectDirection());
             $operationCopy->setResponsibilityCenterId($operation->getResponsibilityCenterId());
             $operationCopy->setComment($operation->getComment());

@@ -7,7 +7,6 @@ namespace App\Finance\Application\Service;
 use App\Analytics\Infrastructure\Cache\SnapshotCacheInvalidator;
 use App\Company\Entity\Company;
 use App\Company\Entity\ProjectDirection;
-use App\Finance\Application\DTO\DocumentRubRates;
 use App\Finance\Application\DTO\PLRegisterRow;
 use App\Finance\Entity\Document;
 use App\Finance\Entity\DocumentOperation;
@@ -15,7 +14,6 @@ use App\Finance\Entity\PLCategory;
 use App\Finance\Entity\PLDailyTotal;
 use App\Finance\Enum\DocumentStatus;
 use App\Finance\Enum\PlNature;
-use App\Finance\Exception\DocumentFxRateMissingException;
 use App\Finance\Repository\DocumentRepository;
 use App\Finance\Repository\PLDailyTotalRepository;
 use Doctrine\DBAL\Types\Types;
@@ -229,8 +227,7 @@ final class PLRegisterUpdater
 
                 // Обычный документ — модуль суммы; marketplace_pl — значение для отчёта со знаком,
                 // итог статьи за день может быть отрицательным (сторно перевесило начисления).
-                $rub = $rates->toRub($document, $operation->getAmount()) ?? throw new DocumentFxRateMissingException(DocumentRubRates::currencyOf($document), $document->getCashTransaction()?->getOccurredAt() ?? $document->getDate());
-                $amount = (float) DocumentPlContribution::contribution($document->getType(), $nature, $rub);
+                $amount = (float) DocumentPlContribution::contribution($document->getType(), $nature, $rates->toRubOrFail($document, $operation->getAmount()));
 
                 if (PlNature::INCOME === $nature) {
                     $result[$dateKey]['projects'][$projectKey]['responsibilityCenters'][$responsibilityCenterKey]['categories'][$categoryKey]['income'] += $amount;

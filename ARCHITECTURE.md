@@ -2816,7 +2816,8 @@ enum CounterpartyDisplayNameSource: string
 - `DocumentOperation.amount` — в валюте основания ДДС (`cash_transaction.currency`), у документа без основания — рубли. В рубли сумма переводится при чтении, в документе рубли и курс не хранятся.
 - `Application\Service\DocumentRubValuation::forDocuments()` / `forPayments()` одним запросом берёт курсы (`CashFacade::getFxRateTable()`) и отдаёт `Application\DTO\DocumentRubRates`: сумма операции × курс ЦБ РФ, действующий на дату оплаты (`occurred_at`), округление до копейки по операции. Дата документа определяет только день ОПиУ. Валютных документов нет — запроса курсов нет.
 - Регистр (`PLRegisterUpdater`) пишет рубли; курса на дату нет — `DocumentFxRateMissingException`, окно регистра откатывается. Списки в этом случае показывают сумму в валюте с пометкой, в рублёвый итог она не входит (`DocumentListTotalsDTO::$hasUnconverted`).
-- `UpdateCashTransactionAction`: смена даты валютной операции или её валюты пересчитывает в той же транзакции дни её неудалённых документов.
+- `UpdateCashTransactionAction`: смена даты валютной операции или её валюты пересчитывает в той же транзакции дни её неудалённых документов; день документа в закрытом периоде — отказ `FinancePeriodLockedException`.
+- Копия валютного документа — ручной документ без основания, её суммы сразу в рублях по курсу оригинала. `app:finance:verify-pl-register` при отсутствии курса продолжает остальные компании и завершается ошибкой (`without_fx_rate`).
 - Выгрузки: `document_operations_export_json` — `currency`, `amount_rub`; `document_export_json` — `currency`, `rate`, `operations[].amountRub`. `amount` остаётся в валюте оплаты.
 
 ### Finance: списки «Документы ОПиУ» и «Операции»

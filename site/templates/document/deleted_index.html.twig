@@ -66,9 +66,11 @@
                     {% for item in items %}
                         {% set income = 0 %}
                         {% set expense = 0 %}
+                        {% set noRate = false %}
                         {% for op in item.operations %}
                             {% set category = op.plCategory %}
                             {% set flow = category ? category.flow.value : null %}
+                            {% set noRate = noRate or rubAmounts[op.id] is null %}
                             {% if flow == 'INCOME' %}
                                 {% set income = income + (rubAmounts[op.id] ?? 0) %}
                             {% elseif flow == 'EXPENSE' %}
@@ -90,7 +92,7 @@
                             <td>{{ item.counterparty ? (item.counterparty.displayName ?? item.counterparty.name) : '—' }}</td>
                             <td class="text-end text-nowrap">{{ income ? income|vf_amount(2, 'income') : '—' }}</td>
                             <td class="text-end text-nowrap">{{ expense ? expense|vf_amount : '—' }}</td>
-                            <td class="text-end text-nowrap vf-doc__total">{{ total ? total|vf_amount : '—' }}</td>
+                            <td class="text-end text-nowrap vf-doc__total">{{ noRate ? 'нет курса ЦБ' : (total ? total|vf_amount : '—') }}</td>
                             <td class="vf-actions text-end">
                                 <form method="post" action="{{ path('document_restore', {'id': item.id}) }}">
                                     <input type="hidden" name="_token" value="{{ csrf_token('document_restore' ~ item.id) }}">

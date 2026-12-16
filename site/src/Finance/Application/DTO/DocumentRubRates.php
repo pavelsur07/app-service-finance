@@ -7,6 +7,7 @@ namespace App\Finance\Application\DTO;
 use App\Cash\Application\DTO\FxRateTable;
 use App\Cash\Enum\FiatCurrency;
 use App\Finance\Entity\Document;
+use App\Finance\Exception\DocumentFxRateMissingException;
 use App\Shared\Domain\ValueObject\Money;
 
 /**
@@ -38,6 +39,15 @@ final readonly class DocumentRubRates
         return null === $transaction
             ? bcadd($amount, '0', 2)
             : $this->convert($transaction->getCurrency(), $transaction->getOccurredAt(), $amount);
+    }
+
+    /**
+     * @throws DocumentFxRateMissingException
+     */
+    public function toRubOrFail(Document $document, string $amount): string
+    {
+        return $this->toRub($document, $amount)
+            ?? throw new DocumentFxRateMissingException(self::currencyOf($document), $document->getCashTransaction()?->getOccurredAt() ?? $document->getDate());
     }
 
     public function convert(string $currency, \DateTimeImmutable $paidOn, string $amount): ?string

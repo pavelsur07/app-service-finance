@@ -129,6 +129,8 @@ final class UpdateCashTransactionAction
             if ($plRevalued) {
                 foreach ($tx->getDocuments() as $document) {
                     if (!$document->isDeleted()) {
+                        // Пересчитывается день документа, а он бывает раньше оплаты: закрытый период не меняется.
+                        $this->transactions->assertNotLockedForCompany($company, $document->getDate());
                         $this->documents->updatePlRegister($document);
                     }
                 }

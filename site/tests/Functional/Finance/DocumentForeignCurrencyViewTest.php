@@ -71,7 +71,7 @@ final class DocumentForeignCurrencyViewTest extends WebTestCaseBase
     {
         $show = $this->open('/documents/'.$this->document->getId());
         self::assertSame('82,5143 ₽ за 1 USD установлен 14.11.2026', self::text($show->filter('[data-fx-rate]')));
-        self::assertSame(['577,60', '8 251,43'], self::sorted($show->filter('[data-rub-amount]')->each(static fn (Crawler $cell): string => self::text($cell))));
+        self::assertSame(['8 251,43', '—'], self::sorted($show->filter('[data-rub-amount]')->each(static fn (Crawler $cell): string => self::text($cell))), 'Операция без статьи в ОПиУ не входит.');
 
         $edit = $this->open('/documents/'.$this->document->getId().'/edit');
         self::assertSame('82,5143 ₽ за 1 USD установлен 14.11.2026', self::text($edit->filter('[data-fx-rate]')));
@@ -99,6 +99,32 @@ final class DocumentForeignCurrencyViewTest extends WebTestCaseBase
         $this->em->getConnection()->executeStatement('UPDATE documents SET deleted_at = NOW() WHERE id = ?', [$this->document->getId()]);
         $deleted = $this->open('/documents/deleted');
         self::assertSame('−8 251,43', self::text($deleted->filter('td.vf-doc__total')));
+    }
+
+    public function testCopyOfAForeignDocumentIsInRubles(): void
+    {
+        $page = $this->open('/documents/'.$this->document->getId().'/copy');
+
+        $amounts = array_filter(array_map(static fn (mixed $value): string => \is_string($value) ? str_replace(',', '.', $value) : '', $page->filter('input[name$="[amount]"]')->each(static fn (Crawler $input): ?string => $input->attr('value'))));
+        sort($amounts);
+        self::assertSame(['577.6', '8251.43'], $amounts);
+    }
+
+    public function testMissingRateIsReportedInsteadOfAnError(): void
+    {
+        $this->em->getConnection()->executeStatement('DELETE FROM fx_rate');
+
+        $list = $this->open('/documents/');
+        self::assertStringContainsString('Расходы 10,00', self::text($list->filter('.vf-docs__totals')));
+        self::assertStringContainsString('нет курса ЦБ — в рублёвый итог они не вошли', self::text($list->filter('.vf-docs__totals')));
+        self::assertSame('−100,00 $ · нет курса ЦБ, в итог не входит', self::text($list->filter('[data-fx]')));
+
+        $this->client->request('GET', '/documents/'.$this->document->getId().'/copy');
+        self::assertResponseRedirects('/documents/'.$this->document->getId());
+        self::assertStringContainsString('Нет курса ЦБ РФ для USD на 15.11.2026', $this->client->followRedirect()->filter('body')->text());
+
+        $this->em->getConnection()->executeStatement('UPDATE documents SET deleted_at = NOW() WHERE id = ?', [$this->document->getId()]);
+        self::assertSame('нет курса ЦБ', self::text($this->open('/documents/deleted')->filter('td.vf-doc__total')));
     }
 
     private function open(string $url): Crawler
