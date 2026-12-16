@@ -63,12 +63,12 @@ final class PLRegisterForeignCurrencyTest extends IntegrationTestCase
 
     public function testEveryOperationIsRoundedToKopecks(): void
     {
-        $document = $this->persistDocument('USD', project: $this->project, operations: [[$this->subscriptions, '14.80'], [$this->subscriptions, '0.01']], currency: 'USD', date: '2026-11-19', paidOn: '2026-11-19');
+        $document = $this->persistDocument('USD', project: $this->project, operations: [[$this->subscriptions, '0.02'], [$this->subscriptions, '0.02']], currency: 'USD', date: '2026-11-19', paidOn: '2026-11-19');
 
         $this->updater()->updateForDocument($document);
 
-        // 14.80 × 82.2281 = 1216.97588 → 1216.98; 0.01 × 82.2281 = 0.822281 → 0.82
-        self::assertSame(['2026-11-19' => '1217.80'], $this->registerExpenses());
+        // 0.02 × 82.2281 = 1.644562 → 1.64, дважды — 3.28; округление общей суммы дало бы 3.29.
+        self::assertSame(['2026-11-19' => '3.28'], $this->registerExpenses());
     }
 
     public function testMissingRateIsAnErrorAndTheRegisterKeepsItsRows(): void

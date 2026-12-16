@@ -114,15 +114,15 @@ final class DocumentPlContributionTest extends TestCase
 
     public function testForeignDocumentIsInRublesWithThePaidAmountAndRateAside(): void
     {
-        $document = $this->document(DocumentType::CASHFLOW_EXPENSE, [['EXPENSE', '14.80'], ['EXPENSE', '0.01'], [null, '5.00']]);
+        $document = $this->document(DocumentType::CASHFLOW_EXPENSE, [['EXPENSE', '0.02'], ['EXPENSE', '0.02'], [null, '5.00']]);
         $this->payInDollars($document);
 
         $result = $this->service()->forDocument($document, $this->rates());
 
-        self::assertSame('1217.80', $result['expense'], 'Сумма округлённых операций, как в регистре.');
-        self::assertSame('-1217.80', $result['result']);
+        self::assertSame('3.28', $result['expense'], 'Сумма округлённых операций, как в регистре.');
+        self::assertSame('-3.28', $result['result']);
         self::assertSame('RUB', $result['currency']);
-        self::assertSame(['currency' => 'USD', 'amount' => '-14.81', 'rate' => '82.2281'], $result['foreign']);
+        self::assertSame(['currency' => 'USD', 'amount' => '-0.04', 'rate' => '82.2281'], $result['foreign']);
     }
 
     public function testForeignDocumentWithoutRateStaysInItsCurrency(): void
