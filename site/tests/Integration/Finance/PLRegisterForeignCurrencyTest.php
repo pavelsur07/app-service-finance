@@ -108,7 +108,9 @@ final class PLRegisterForeignCurrencyTest extends IntegrationTestCase
         $otherCompany = $this->persistCompany(72);
         $this->persistDocument('USD-OTHER', company: $otherCompany, operations: [[$this->persistCategory($otherCompany, 'Чужие подписки', PLFlow::EXPENSE), '1.00']], currency: 'USD', date: '2026-11-19', paidOn: '2026-11-19');
         $companyId = (string) $this->company->getId();
-        $dto = DocumentListDTO::fromQuery($this->company, new InputBag(['dateFrom' => '2026-11-01', 'dateTo' => '2026-11-30']));
+        /** @var InputBag<string> $query */
+        $query = new InputBag(['dateFrom' => '2026-11-01', 'dateTo' => '2026-11-30']);
+        $dto = DocumentListDTO::fromQuery($this->company, $query);
         $valuation = self::getContainer()->get(DocumentRubValuation::class);
         $documents = self::getContainer()->get(DocumentRepository::class);
         $operations = self::getContainer()->get(DocumentOperationRepository::class);
@@ -128,7 +130,9 @@ final class PLRegisterForeignCurrencyTest extends IntegrationTestCase
     {
         $this->persistDocument('USD', project: $this->project, operations: [[$this->subscriptions, '100.00']], currency: 'USD', date: '2026-11-19', paidOn: '2026-11-13');
         $companyId = (string) $this->company->getId();
-        $dto = DocumentListDTO::fromQuery($this->company, new InputBag());
+        /** @var InputBag<string> $query */
+        $query = new InputBag();
+        $dto = DocumentListDTO::fromQuery($this->company, $query);
         $documents = self::getContainer()->get(DocumentRepository::class);
 
         $totals = self::getContainer()->get(DocumentRubValuation::class)
