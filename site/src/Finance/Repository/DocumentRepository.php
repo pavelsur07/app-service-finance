@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Finance\Repository;
 
+use App\Cash\Enum\FiatCurrency;
 use App\Finance\Application\Service\DocumentPlContribution;
+use App\Finance\DTO\DocumentForeignOperationDTO;
 use App\Finance\DTO\DocumentListDTO;
 use App\Finance\DTO\DocumentListTotalsDTO;
 use App\Finance\Entity\Document;
@@ -66,8 +68,8 @@ class DocumentRepository extends ServiceEntityRepository
 
     /**
      * Итог по всей выборке фильтра, а не по странице: число документов и операций, доход,
-     * расход и результат — отдельно по валютам (документ из операции ДДС переносит её сумму
-     * без пересчёта; ручной — в рублях). Правила — как у регистра ОПиУ и DocumentPlContribution:
+     * расход и результат — отдельно по валютам (валютные в рубли добавляет
+     * DocumentRubValuation::addForeign() по listForeignOperations()). Правила — как у регистра ОПиУ и DocumentPlContribution:
      * операция без статьи не входит; природа — flow статьи, у статьи NONE — знак суммы;
      * обычный документ — модуль каждой операции; marketplace_pl — значение для отчёта
      * (доход +, расход −): в доход amount, в расход −amount, без модуля.
@@ -121,6 +123,47 @@ class DocumentRepository extends ServiceEntityRepository
         ], $marketplace);
 
         return DocumentListTotalsDTO::fromAggregates($plain, $marketplace);
+    }
+
+    /**
+     * Операции выборки с основанием в иностранной валюте — для пересчёта рублёвого итога по курсу
+     * на дату оплаты. Отбор и природа — как у summarizeByCompany().
+     * ponytail: по строке на операцию; станет тысячи валютных операций — группировать по валюте и дате.
+     *
+     * @return list<DocumentForeignOperationDTO>
+     */
+    public function listForeignOperations(string $companyId, DocumentListDTO $dto): array
+    {
+        $isIncome = '(sumCategory.flow = :income OR (sumCategory.flow = :none AND sumOp.amount > 0))';
+        $isExpense = '(sumCategory.flow = :expense OR (sumCategory.flow = :none AND sumOp.amount < 0))';
+
+        /** @var list<array{currency: string, paidOn: \DateTimeImmutable, amount: string, bucket: string, marketplace: int|string}> $rows */
+        $rows = $this->createFilteredQueryBuilder($companyId, $dto)
+            ->select('ct.currency AS currency', 'ct.occurredAt AS paidOn', 'sumOp.amount AS amount')
+            ->addSelect(sprintf("CASE WHEN %s THEN 'INCOME' ELSE 'EXPENSE' END AS bucket", $isIncome))
+            ->addSelect('CASE WHEN d.type = :marketplace THEN 1 ELSE 0 END AS marketplace')
+            ->innerJoin('d.operations', 'sumOp')
+            ->innerJoin('sumOp.category', 'sumCategory', Join::WITH, 'IDENTITY(sumCategory.company) = :companyId')
+            ->andWhere('ct.currency <> :rub')
+            ->andWhere(sprintf('(%s OR %s)', $isIncome, $isExpense))
+            ->setParameter('rub', FiatCurrency::RUB->value)
+            ->setParameter('income', PLFlow::INCOME)
+            ->setParameter('expense', PLFlow::EXPENSE)
+            ->setParameter('none', PLFlow::NONE)
+            ->setParameter('marketplace', DocumentType::MARKETPLACE_PL)
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_map(static function (array $row): DocumentForeignOperationDTO {
+            $nature = PlNature::from($row['bucket']);
+
+            return new DocumentForeignOperationDTO(
+                $row['currency'],
+                $row['paidOn'],
+                $nature,
+                DocumentPlContribution::contribution(1 === (int) $row['marketplace'] ? DocumentType::MARKETPLACE_PL : DocumentType::OTHER, $nature, $row['amount']),
+            );
+        }, $rows);
     }
 
     /**
@@ -270,7 +313,8 @@ class DocumentRepository extends ServiceEntityRepository
         // Шаблон «Удалённых» считает доход и расход по операциям каждого документа:
         // без fetch-join каждая строка добавляла свои запросы.
         $queryBuilder = $this->createQueryBuilder('d')
-            ->addSelect('pd', 'cp', 'op', 'opCategory')
+            ->addSelect('pd', 'cp', 'op', 'opCategory', 'ct')
+            ->leftJoin('d.cashTransaction', 'ct')
             ->leftJoin('d.projectDirection', 'pd')
             ->leftJoin('d.counterparty', 'cp')
             ->leftJoin('d.operations', 'op')

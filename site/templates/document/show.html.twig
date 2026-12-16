@@ -2,7 +2,7 @@
 {% block title %}Документ ОПиУ{{ item.number ? ' № ' ~ item.number : '' }}{% endblock %}
 {% block body %}
 {# Просмотр документа: те же токены и таблица, что у списка и формы; новых функций нет. #}
-{# Документ из операции ДДС копирует её сумму без пересчёта — валюта операции; ручной документ — рубли. #}
+{# Операции документа из ДДС — в валюте оплаты; в ОПиУ они входят рублями по курсу ЦБ на дату оплаты (fx). #}
 {% set doc_currency = item.cashTransaction ? item.cashTransaction.currency : 'RUB' %}
 
 <div class="vf-page-head">
@@ -49,6 +49,7 @@
             {% if item.cashTransaction %}
                 <div><dt>Основание</dt><dd><a href="{{ path('cash_transaction_show', {'id': item.cashTransaction.id}) }}">Операция ДДС от {{ item.cashTransaction.occurredAt|date('d.m.Y') }}</a></dd></div>
             {% endif %}
+            {% if fx %}{% include 'document/_fx_rate.html.twig' with {fx: fx} only %}{% endif %}
         </dl>
         {% if item.description %}
             <p class="vf-docform-note">{{ item.description }}</p>
@@ -65,6 +66,7 @@
                     <th>Статья ОПиУ</th>
                     <th>Тип</th>
                     <th class="text-end">Сумма{% if doc_currency == 'RUB' %}, ₽{% endif %}</th>
+                    {% if fx %}<th class="text-end text-nowrap">В ОПиУ, ₽</th>{% endif %}
                     <th>Контрагент</th>
                     <th>Комментарий</th>
                 </tr>
@@ -93,11 +95,12 @@
                             {% endif %}
                         </td>
                         <td class="text-end text-nowrap">{{ op.amount|vf_amount(currency: doc_currency) }}</td>
+                        {% if fx %}<td class="text-end text-nowrap" data-rub-amount>{{ view.rubAmount is null ? '—' : view.rubAmount|vf_amount }}</td>{% endif %}
                         <td>{{ op.counterparty ? (op.counterparty.displayName ?? op.counterparty.name) : '—' }}</td>
                         <td>{{ op.comment ?: '—' }}</td>
                     </tr>
                 {% else %}
-                    <tr><td colspan="5" class="text-center text-secondary">Операций нет</td></tr>
+                    <tr><td colspan="{{ fx ? 6 : 5 }}" class="text-center text-secondary">Операций нет</td></tr>
                 {% endfor %}
             </tbody>
         </table>

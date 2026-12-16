@@ -12,8 +12,10 @@ use App\Company\Facade\FinancialResponsibilityCenterFacade;
 use App\Company\Repository\ProjectDirectionRepository;
 use App\Company\Security\ModuleAccess;
 use App\Finance\Application\CreateManualDocumentAction;
+use App\Finance\Application\DTO\DocumentRubRates;
 use App\Finance\Application\RestoreDocumentAction;
 use App\Finance\Application\Service\DocumentPlContribution;
+use App\Finance\Application\Service\DocumentRubValuation;
 use App\Finance\Application\Service\FinanceDocumentResponsibilityCenterNormalizer;
 use App\Finance\Application\Service\PLCategoryTreeBuilder;
 use App\Finance\Application\Service\PlNatureResolver;
@@ -47,6 +49,7 @@ class DocumentController extends AbstractController
 {
     public function __construct(
         private readonly FinanceDocumentResponsibilityCenterNormalizer $responsibilityCenterNormalizer,
+        private readonly DocumentRubValuation $rubValuation,
     ) {
     }
 
@@ -75,6 +78,11 @@ class DocumentController extends AbstractController
         }
         $listState->remember($companyId, 'document_index', $request->query);
         $items = iterator_to_array($pager->getCurrentPageResults());
+        $rates = $this->rubValuation->forDocuments($items);
+        $totals = $repo->summarizeByCompany($companyId, $filters);
+        if ([] !== $totals->others()) {
+            $totals = $this->rubValuation->addForeign($totals, $repo->listForeignOperations($companyId, $filters));
+        }
 
         $documentNatures = [];
         $contributions = [];
@@ -82,7 +90,7 @@ class DocumentController extends AbstractController
         foreach ($items as $item) {
             $id = $item->getId() ?? spl_object_hash($item);
             $documentNatures[$id] = $this->buildNatureView($natureResolver->forDocument($item));
-            $contributions[$id] = $plContribution->forDocument($item);
+            $contributions[$id] = $plContribution->forDocument($item, $rates);
             $responsibilityCenterIds[] = $item->getResponsibilityCenterId();
             foreach ($item->getOperations() as $operation) {
                 $responsibilityCenterIds[] = $operation->getResponsibilityCenterId();
@@ -96,7 +104,7 @@ class DocumentController extends AbstractController
             'pager' => $pager,
             'limit' => $pager->getMaxPerPage(),
             'filters' => $filters,
-            'totals' => $repo->summarizeByCompany($companyId, $filters),
+            'totals' => $totals,
             'responsibilityCenterNames' => $responsibilityCenterFacade->getNamesByIds(
                 $companyId,
                 array_values(array_filter($responsibilityCenterIds, static fn (?string $id): bool => null !== $id)),
@@ -123,9 +131,18 @@ class DocumentController extends AbstractController
         $categoryId = Uuid::isValid($categoryId) ? $categoryId : null;
 
         $pager = $repo->paginateDeletedByCompany((string) $company->getId(), $page, $limit, $categoryId);
+        $items = iterator_to_array($pager->getCurrentPageResults());
+        $rates = $this->rubValuation->forDocuments($items);
+        $rubAmounts = [];
+        foreach ($items as $item) {
+            foreach ($item->getOperations() as $operation) {
+                $rubAmounts[(string) $operation->getId()] = $rates->toRub($item, $operation->getAmount());
+            }
+        }
 
         return $this->render('document/deleted_index.html.twig', [
-            'items' => iterator_to_array($pager->getCurrentPageResults()),
+            'items' => $items,
+            'rubAmounts' => $rubAmounts,
             'pager' => $pager,
             'limit' => $pager->getMaxPerPage(),
             'categoryId' => $categoryId,
@@ -240,6 +257,7 @@ class DocumentController extends AbstractController
         $this->denyDeletedDocument($document);
 
         $documentNature = $this->buildNatureView($natureResolver->forDocument($document));
+        $rates = $this->rubValuation->forDocuments([$document]);
         $operationViews = [];
         foreach ($document->getOperations() as $operation) {
             $nature = $natureResolver->forOperation($operation);
@@ -247,6 +265,7 @@ class DocumentController extends AbstractController
             $natureValue = $nature?->value;
             $operationViews[] = [
                 'operation' => $operation,
+                'rubAmount' => $rates->toRub($document, $operation->getAmount()),
                 'categoryName' => $category?->getName(),
                 'nature' => $natureValue,
                 'natureLabel' => $natureValue === PlNature::INCOME->value ? 'Доход' : ($natureValue === PlNature::EXPENSE->value ? 'Расход' : null),
@@ -260,6 +279,7 @@ class DocumentController extends AbstractController
             'item' => $document,
             'documentNature' => $documentNature,
             'operationViews' => $operationViews,
+            'fx' => $this->buildFxView($document, $rates),
         ]);
     }
 
@@ -341,6 +361,7 @@ class DocumentController extends AbstractController
             'form' => $form->createView(),
             'item' => $document,
             'transactionAllocation' => $transactionAllocation,
+            'fx' => $this->buildFxView($document, $this->rubValuation->forDocuments([$document])),
         ]);
     }
 
@@ -354,9 +375,12 @@ class DocumentController extends AbstractController
         }
         $this->denyDeletedDocument($document);
 
+        $rates = $this->rubValuation->forDocuments([$document]);
         $payload = [
             'id' => $document->getId(),
             'date' => $document->getDate()->format('Y-m-d'),
+            'currency' => DocumentRubRates::currencyOf($document),
+            'rate' => $rates->rateFor($document),
             'number' => $document->getNumber(),
             'description' => $document->getDescription(),
             'type' => $document->getType()->value,
@@ -378,6 +402,7 @@ class DocumentController extends AbstractController
             $payload['operations'][] = [
                 'id' => $operation->getId(),
                 'amount' => $operation->getAmount(),
+                'amountRub' => $rates->toRub($document, $operation->getAmount()),
                 'comment' => $operation->getComment(),
                 'category' => [
                     'id' => $operation->getCategory()?->getId(),
@@ -550,6 +575,26 @@ class DocumentController extends AbstractController
             // Сколько доступно этому документу: остаток без его собственных операций — по нему
             // страница пересчитывает остаток на лету, пока операции правят (истина — сервер).
             'availableForDocument' => $transaction->getRemainingAmount($document),
+        ];
+    }
+
+    /**
+     * Курс ЦБ на дату оплаты для документа в иностранной валюте; у рублёвого — null.
+     *
+     * @return array{currency: string, rate: string|null, rateDate: string|null, transactionRub: string|null}|null
+     */
+    private function buildFxView(Document $document, DocumentRubRates $rates): ?array
+    {
+        $transaction = $document->getCashTransaction();
+        if (null === $transaction || !DocumentRubRates::isForeign($document)) {
+            return null;
+        }
+
+        return [
+            'currency' => $transaction->getCurrency(),
+            'rate' => $rates->rateFor($document),
+            'rateDate' => $rates->rateDateFor($document),
+            'transactionRub' => $rates->toRub($document, $transaction->getAmount()),
         ];
     }
 

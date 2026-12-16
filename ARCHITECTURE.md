@@ -2809,6 +2809,16 @@ enum CounterpartyDisplayNameSource: string
 - Порядок блокировок: источник (строка `cash_transaction`) → строка документа → регистр ОПиУ компании. Регистр-блокировку раньше строки транзакции ДДС не берёт никто.
 - Кэш дашборда (`SnapshotCacheInvalidator`): пересчёт сбрасывает версию сам, но во внешней транзакции это раньше её commit — параллельный запрос мог бы закешировать старые суммы под новой версией. Владельцы сценария сбрасывают ещё раз после commit: Finance-экшены — `PLRegisterUpdater::invalidateCacheForCompanyId()`, Cash-экшены — `FinanceFacade::invalidatePLRegisterCache()`.
 
+### Finance: документы ОПиУ в иностранной валюте
+
+Правила утверждены Владельцем 16.12.2026 (`docs/tasks/pl-foreign-currency/plan.md`); менять их молча нельзя.
+
+- `DocumentOperation.amount` — в валюте основания ДДС (`cash_transaction.currency`), у документа без основания — рубли. В рубли сумма переводится при чтении, в документе рубли и курс не хранятся.
+- `Application\Service\DocumentRubValuation::forDocuments()` / `forPayments()` одним запросом берёт курсы (`CashFacade::getFxRateTable()`) и отдаёт `Application\DTO\DocumentRubRates`: сумма операции × курс ЦБ РФ, действующий на дату оплаты (`occurred_at`), округление до копейки по операции. Дата документа определяет только день ОПиУ. Валютных документов нет — запроса курсов нет.
+- Регистр (`PLRegisterUpdater`) пишет рубли; курса на дату нет — `DocumentFxRateMissingException`, окно регистра откатывается. Списки в этом случае показывают сумму в валюте с пометкой, в рублёвый итог она не входит (`DocumentListTotalsDTO::$hasUnconverted`).
+- `UpdateCashTransactionAction`: смена даты валютной операции или её валюты пересчитывает в той же транзакции дни её неудалённых документов.
+- Выгрузки: `document_operations_export_json` — `currency`, `amount_rub`; `document_export_json` — `currency`, `rate`, `operations[].amountRub`. `amount` остаётся в валюте оплаты.
+
 ### Finance: списки «Документы ОПиУ» и «Операции»
 
 - Вкладки раздела: `document_index` (`GET /documents/`, документы), `document_operation_index` (`GET /documents/operations`, `DocumentOperationIndexController`, одна строка — одна `DocumentOperation`), `document_deleted_index`. У роута операций `priority: 10`: у роутов документа `{id}` без требования формата, и `/documents/operations` иначе ушёл бы в `document_show`.
@@ -2816,7 +2826,7 @@ enum CounterpartyDisplayNameSource: string
 - Вкладка документов (`DocumentRepository::findByCompany()` / `summarizeByCompany()`): условия на операции — `EXISTS`, документ гидрируется со всеми операциями; направление, статья и сумма — условия на одну и ту же операцию.
 - Вкладка операций (`DocumentOperationRepository::paginateForList()` / `summarizeForList()` / `marketplaceBucketSums()` / `countByDocuments()`): компания — через join документа (`IDENTITY(d.company)`), удалённые документы не входят; проект, ЦФО и контрагент — значения операции, иначе документа (как в `PLRegisterUpdater`); направление — природа операции (flow статьи, у `NONE` — знак суммы). Fetch-join только связей «к одному»: `d.operations` не присоединяется.
 - Справочники обеих вкладок (статья, контрагент, проект, основание ДДС) присоединяются с условием `IDENTITY(x.company) = :companyId`: FK компанию не несут, испорченная ссылка на справочник чужой компании гидрируется пустой — чужое название не показывается, не ищется и не входит в итог (как в JSON-выгрузке; тест `testForeignReferenceNamesDoNotLeakOnEitherTab`).
-- Деньги строк и итога — правила регистра ОПиУ: `DocumentPlContribution::forDocument()` (строка документа) и `::forOperation()` (строка операции). Обычный документ — модуль операции; `marketplace_pl` — значение для отчёта: в доход `amount`, в расход `−amount` (`DocumentPlContribution::contribution()`), итог статьи бывает отрицательным; сумма строк равна итогу. Итог — `DocumentListTotalsDTO::fromAggregates()` по валютам (основание ДДС без пересчёта, иначе RUB).
+- Деньги строк и итога — правила регистра ОПиУ: `DocumentPlContribution::forDocument()` (строка документа) и `::forOperation()` (строка операции). Обычный документ — модуль операции; `marketplace_pl` — значение для отчёта: в доход `amount`, в расход `−amount` (`DocumentPlContribution::contribution()`), итог статьи бывает отрицательным; сумма строк равна итогу. Итог — `DocumentListTotalsDTO::fromAggregates()` по валютам; рублёвый итог с валютными операциями — `DocumentRubValuation::addForeign()` по `listForeignOperations()` того же отбора, суммы в валюте остаются справочно (`others()`).
 
 ### Finance: таблицы отчёта ДДС по валютам
 

@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Finance\DTO;
 
 /**
- * Итог списка документов ОПиУ по всей выборке фильтра. Валюты не смешиваются: документ
- * из операции ДДС несёт её валюту без пересчёта. income/expense/result — рубли (основная
- * строка полосы итога), прочие валюты — others().
+ * Итог списка документов ОПиУ по всей выборке фильтра. income/expense/result — рубли (основная
+ * строка полосы итога); документы в иностранной валюте входят в них после withForeignInRub() —
+ * по курсу ЦБ на дату оплаты. Те же суммы в самой валюте — справочно, others().
  */
 final readonly class DocumentListTotalsDTO
 {
@@ -19,11 +19,15 @@ final readonly class DocumentListTotalsDTO
 
     /**
      * @param list<DocumentCurrencyTotalsDTO> $currencies
+     * @param bool $hasUnconverted у части валютных операций нет курса ЦБ, в рублёвый итог они не вошли
      */
     public function __construct(
         public int $documents,
         public int $operations,
-        array $currencies,
+        private array $currencies,
+        string $foreignIncome = '0',
+        string $foreignExpense = '0',
+        public bool $hasUnconverted = false,
     ) {
         $rub = null;
         $others = [];
@@ -37,10 +41,18 @@ final readonly class DocumentListTotalsDTO
         usort($others, static fn (DocumentCurrencyTotalsDTO $a, DocumentCurrencyTotalsDTO $b): int => $a->currency <=> $b->currency);
 
         $rub ??= new DocumentCurrencyTotalsDTO('RUB', '0', '0');
-        $this->income = $rub->income;
-        $this->expense = $rub->expense;
-        $this->result = $rub->result;
+        $this->income = bcadd($rub->income, $foreignIncome, 2);
+        $this->expense = bcadd($rub->expense, $foreignExpense, 2);
+        $this->result = bcsub($this->income, $this->expense, 2);
         $this->others = $others;
+    }
+
+    /**
+     * Тот же итог, где рублёвые суммы включают валютные операции, пересчитанные в рубли.
+     */
+    public function withForeignInRub(string $income, string $expense, bool $hasUnconverted): self
+    {
+        return new self($this->documents, $this->operations, $this->currencies, $income, $expense, $hasUnconverted);
     }
 
     /**

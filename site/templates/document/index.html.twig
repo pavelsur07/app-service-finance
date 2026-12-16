@@ -12,10 +12,7 @@
             <span class="vf-docs__total">Расходы <strong>{{ totals.expense|vf_amount }}</strong></span>
             {# DS-Money: красный для сумм не используется — отрицательный результат несёт знак «−». #}
             <span class="vf-docs__total vf-docs__total--result">Результат <strong>{{ totals.result|vf_amount }} ₽</strong></span>
-            {# Документы из операций ДДС в валюте несут её сумму без пересчёта: в рубли не складываются (DS-Money, «в том числе в валюте»). #}
-            {% for other in totals.others %}
-                <span class="vf-docs__total vf-docs__other">в валюте {{ other.currency }}: доходы {{ other.income|vf_amount(currency: other.currency) }}, расходы {{ other.expense|vf_amount(currency: other.currency) }}, результат {{ other.result|vf_amount(currency: other.currency) }}</span>
-            {% endfor %}
+            {{ ui.foreign_totals(totals) }}
         </div>
     {% endif %}
 {% endblock %}
@@ -61,6 +58,8 @@
                        без статьи операция не входит; у marketplace_pl — модуль суммы статьи. #}
                     {% set contribution = contributions[item.id] %}
                     {% set rowCurrency = contribution.currency %}
+                    {# Операция без статьи в итог не входит и показывается как есть — в валюте оплаты. #}
+                    {% set nativeCurrency = contribution.foreign ? contribution.foreign.currency : rowCurrency %}
                     {% set categoryNames = [] %}
                     {% set projectNames = [] %}
                     {% set centerNames = [] %}
@@ -141,7 +140,7 @@
                             <td class="vf-docs-col-meta">{{ counterpartyText ?? '—' }}</td>
                             <td class="text-end text-nowrap">{{ contribution.income != '0.00' ? contribution.income|vf_amount(2, 'income', currency: rowCurrency) : '—' }}</td>
                             <td class="text-end text-nowrap">{{ contribution.expense != '0.00' ? contribution.expense|vf_amount(currency: rowCurrency) : '—' }}</td>
-                            <td class="text-end text-nowrap vf-doc__total">{{ contribution.result != '0.00' ? contribution.result|vf_amount(currency: rowCurrency) : '—' }}</td>
+                            <td class="text-end text-nowrap vf-doc__total">{{ contribution.result != '0.00' ? contribution.result|vf_amount(currency: rowCurrency) : '—' }}{% if contribution.operations is not empty %}{{ ui.foreign(contribution.foreign) }}{% endif %}</td>
                             <td class="vf-actions text-end">
                                 <div class="dropdown">
                                     <button type="button" class="btn btn-ghost-secondary btn-icon btn-sm" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Действия с документом {{ deleteLabel }}">
@@ -205,7 +204,7 @@
                                     <td class="vf-docs-col-meta">{{ opCounterparty ? (opCounterparty.displayName ?? opCounterparty.name) : '—' }}</td>
                                     <td class="text-end text-nowrap">{{ flow == 'INCOME' ? share.amount|vf_amount(2, 'income', currency: rowCurrency) : '' }}</td>
                                     <td class="text-end text-nowrap">{{ flow == 'EXPENSE' ? share.amount|vf_amount(currency: rowCurrency) : '' }}</td>
-                                    <td class="text-end text-nowrap">{% if not share %}<span class="vf-sub" title="Без статьи операция в итог не входит">{{ op.amount|vf_amount(currency: rowCurrency) }}</span>{% endif %}</td>
+                                    <td class="text-end text-nowrap">{% if not share %}<span class="vf-sub" title="Без статьи операция в итог не входит">{{ op.amount|vf_amount(currency: nativeCurrency) }}</span>{% endif %}</td>
                                     <td></td>
                                 </tr>
                             {% endfor %}

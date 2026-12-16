@@ -8,6 +8,7 @@ use App\Company\Facade\CompanyFacade;
 use App\Company\Facade\CounterpartyFacade;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
 use App\Finance\Application\Service\DocumentPlContribution;
+use App\Finance\Application\Service\DocumentRubValuation;
 use App\Finance\Application\Service\PLCategoryTreeBuilder;
 use App\Finance\DTO\DocumentListDTO;
 use App\Finance\Entity\DocumentOperation;
@@ -33,6 +34,7 @@ final class DocumentOperationIndexController extends AbstractController
         private readonly ActiveCompanyService $activeCompanyService,
         private readonly DocumentOperationRepository $operationRepository,
         private readonly DocumentPlContribution $plContribution,
+        private readonly DocumentRubValuation $rubValuation,
         private readonly CompanyFacade $companyFacade,
         private readonly FinancialResponsibilityCenterFacade $responsibilityCenterFacade,
         private readonly PLCategoryRepository $categoryRepository,
@@ -69,9 +71,14 @@ final class DocumentOperationIndexController extends AbstractController
         }
         $documentIds = array_values(array_unique($documentIds));
 
+        $rates = $this->rubValuation->forDocuments(array_filter(array_map(static fn (DocumentOperation $operation) => $operation->getDocument(), $items)));
         $contributions = [];
         foreach ($items as $operation) {
-            $contributions[(string) $operation->getId()] = $this->plContribution->forOperation($operation);
+            $contributions[(string) $operation->getId()] = $this->plContribution->forOperation($operation, $rates);
+        }
+        $totals = $this->operationRepository->summarizeForList($companyId, $filters);
+        if ([] !== $totals->others()) {
+            $totals = $this->rubValuation->addForeign($totals, $this->operationRepository->listForeignOperations($companyId, $filters));
         }
 
         return $this->render('document/operations.html.twig', [
@@ -81,7 +88,7 @@ final class DocumentOperationIndexController extends AbstractController
             'pager' => $pager,
             'limit' => $pager->getMaxPerPage(),
             'filters' => $filters,
-            'totals' => $this->operationRepository->summarizeForList($companyId, $filters),
+            'totals' => $totals,
             'responsibilityCenterNames' => $this->responsibilityCenterFacade->getNamesByIds(
                 $companyId,
                 array_values(array_unique(array_filter($responsibilityCenterIds, static fn (?string $id): bool => null !== $id))),

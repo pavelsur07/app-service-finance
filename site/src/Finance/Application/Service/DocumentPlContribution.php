@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Finance\Application\Service;
 
+use App\Cash\Enum\FiatCurrency;
+use App\Finance\Application\DTO\DocumentRubRates;
 use App\Finance\Entity\Document;
 use App\Finance\Entity\DocumentOperation;
 use App\Finance\Enum\DocumentType;
@@ -15,6 +17,10 @@ use App\Finance\Enum\PlNature;
  * документ — модуль каждой операции. Строка marketplace_pl — значение для отчёта (доход +,
  * расход −, сторно — обратный знак той же статьи): вклад в расход — −amount, в доход — amount,
  * без модуля, поэтому итог статьи бывает отрицательным (сторно перевесило начисления).
+ *
+ * Суммы — в рублях, как в регистре: валютный документ пересчитан по курсу ЦБ на дату оплаты,
+ * исходная сумма и курс — в `foreign`. Курса нет (`rate` = null) — суммы остаются в валюте
+ * документа (`currency`), в рубли один к одному они не превращаются.
  */
 final readonly class DocumentPlContribution
 {
@@ -29,27 +35,34 @@ final readonly class DocumentPlContribution
      *     expense: string,
      *     result: string,
      *     currency: string,
+     *     foreign: array{currency: string, amount: string, rate: string|null}|null,
      *     operations: array<string, array{nature: string, amount: string}>
      * }
      */
-    public function forDocument(Document $document): array
+    public function forDocument(Document $document, DocumentRubRates $rates): array
     {
         $totals = [PlNature::INCOME->value => '0.00', PlNature::EXPENSE->value => '0.00'];
         $operations = [];
+        $foreignResult = '0.00';
         foreach ($document->getOperations() as $operation) {
-            $contribution = $this->forOperation($operation);
+            $contribution = $this->forOperation($operation, $rates);
             if (null === $contribution) {
                 continue;
             }
             $totals[$contribution['nature']] = bcadd($totals[$contribution['nature']], $contribution['amount'], 2);
             $operations[(string) $operation->getId()] = ['nature' => $contribution['nature'], 'amount' => $contribution['amount']];
+            $foreign = $contribution['foreign']['amount'] ?? '0';
+            $foreignResult = PlNature::INCOME->value === $contribution['nature'] ? bcadd($foreignResult, $foreign, 2) : bcsub($foreignResult, $foreign, 2);
         }
 
         return [
             'income' => $totals[PlNature::INCOME->value],
             'expense' => $totals[PlNature::EXPENSE->value],
             'result' => bcsub($totals[PlNature::INCOME->value], $totals[PlNature::EXPENSE->value], 2),
-            'currency' => $document->getCashTransaction()?->getCurrency() ?? 'RUB',
+            'currency' => self::displayCurrency($document, $rates),
+            'foreign' => DocumentRubRates::isForeign($document)
+                ? ['currency' => DocumentRubRates::currencyOf($document), 'amount' => $foreignResult, 'rate' => $rates->rateFor($document)]
+                : null,
             'operations' => $operations,
         ];
     }
@@ -58,9 +71,14 @@ final readonly class DocumentPlContribution
      * Вклад строки: обычный документ — модуль операции; marketplace_pl — amount в доход,
      * −amount в расход. Без статьи или с нулевой суммой у статьи без потока — null.
      *
-     * @return array{nature: string, amount: string, currency: string}|null
+     * @return array{
+     *     nature: string,
+     *     amount: string,
+     *     currency: string,
+     *     foreign: array{currency: string, amount: string, rate: string|null}|null
+     * }|null
      */
-    public function forOperation(DocumentOperation $operation): ?array
+    public function forOperation(DocumentOperation $operation, DocumentRubRates $rates): ?array
     {
         $document = $operation->getDocument();
         if (null === $operation->getPlCategory() || null === $document) {
@@ -76,9 +94,21 @@ final readonly class DocumentPlContribution
 
         return [
             'nature' => $nature->value,
-            'amount' => self::contribution($document->getType(), $nature, $amount),
-            'currency' => $document->getCashTransaction()?->getCurrency() ?? 'RUB',
+            'amount' => self::contribution($document->getType(), $nature, $rates->toRub($document, $amount) ?? $amount),
+            'currency' => self::displayCurrency($document, $rates),
+            'foreign' => DocumentRubRates::isForeign($document)
+                ? [
+                    'currency' => DocumentRubRates::currencyOf($document),
+                    'amount' => self::contribution($document->getType(), $nature, $amount),
+                    'rate' => $rates->rateFor($document),
+                ]
+                : null,
         ];
+    }
+
+    private static function displayCurrency(Document $document, DocumentRubRates $rates): string
+    {
+        return null === $rates->rateFor($document) ? DocumentRubRates::currencyOf($document) : FiatCurrency::RUB->value;
     }
 
     /**

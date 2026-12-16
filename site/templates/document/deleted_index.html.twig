@@ -70,9 +70,9 @@
                             {% set category = op.plCategory %}
                             {% set flow = category ? category.flow.value : null %}
                             {% if flow == 'INCOME' %}
-                                {% set income = income + op.amount %}
+                                {% set income = income + (rubAmounts[op.id] ?? 0) %}
                             {% elseif flow == 'EXPENSE' %}
-                                {% set expense = expense + op.amount %}
+                                {% set expense = expense + (rubAmounts[op.id] ?? 0) %}
                             {% endif %}
                         {% endfor %}
                         {% set total = income - expense %}
