@@ -161,6 +161,9 @@ final class ClearCardPurchaseBankCounterpartyCommand extends Command
      */
     private function clearChunk(string $companyId, array $ids): int
     {
+        $company = $this->companyFacade->findById($companyId) ?? throw new \DomainException('Компания не найдена.');
+        $this->settlementLifecycle->lockCompany($company);
+        $lockBefore = $company->getFinanceLockBefore();
         sort($ids); // блокировки строк — по id, как в остальных массовых операциях
         $cleared = 0;
         foreach ($ids as $id) {
@@ -170,6 +173,9 @@ final class ClearCardPurchaseBankCounterpartyCommand extends Command
             if (null === $transaction || null === $counterparty || $transaction->isDeleted()
                 || !$this->cardPurchasePayeePolicy->isBankStandIn($transaction->getDescription(), $counterparty->getName())) {
                 continue; // операцию успели изменить после отбора
+            }
+            if (null !== $lockBefore && $transaction->getOccurredAt() < $lockBefore) {
+                throw new \DomainException('Транзакция в закрытом периоде.');
             }
             // ponytail: операция, уже учтённая во взаиморасчётах, здесь бросает исключение и останавливает
             // команду; порция откатывается. Такие операции разбирают вручную в интерфейсе.

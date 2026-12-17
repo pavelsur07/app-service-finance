@@ -8,6 +8,7 @@ use App\Cash\Application\DTO\PaymentPlanDTO;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Enum\PaymentPlan\PaymentPlanStatus;
+use App\Cash\Form\CashAmountType;
 use App\Company\Entity\Company;
 use App\Company\Form\Type\CounterpartyPickerType;
 use Doctrine\ORM\EntityRepository;
@@ -17,7 +18,6 @@ use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\DateType;
 use Symfony\Component\Form\Extension\Core\Type\HiddenType;
-use Symfony\Component\Form\Extension\Core\Type\NumberType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
@@ -34,11 +34,7 @@ final class PaymentPlanType extends AbstractType
                 'widget' => 'single_text',
                 'label' => 'Дата',
             ])
-            ->add('amount', NumberType::class, [
-                'label' => 'Сумма',
-                'scale' => 2,
-                'input' => 'string',
-            ])
+            ->add('amount', CashAmountType::class, ['label' => 'Сумма'])
             ->add('cashflowCategory', EntityType::class, [
                 'class' => CashflowCategory::class,
                 'label' => 'Категория',
@@ -73,7 +69,7 @@ final class PaymentPlanType extends AbstractType
             ->add('status', ChoiceType::class, [
                 'label' => 'Статус',
                 'required' => false,
-                'placeholder' => 'По умолчанию (PLANNED)',
+                'placeholder' => $options['idempotency_key'] ? 'По умолчанию (PLANNED)' : 'Оставить текущий статус',
                 'choices' => $this->buildStatusChoices(),
             ])
             ->add('probability', ChoiceType::class, [

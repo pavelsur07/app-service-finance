@@ -40,6 +40,7 @@ final class BulkDeleteCashTransactionsAction
             throw new \DomainException('Операции перевода нельзя удалить отдельно. Удалите связанный перевод.');
         }
         $result = $this->entityManager->wrapInTransaction(function () use ($company, $ids, $companyId, $actorUserId): int {
+            $this->settlementLifecycle->lockCompany($company);
             $transactions = $this->transactionRepository->findActiveByIdsAndCompanyId($ids, $companyId);
             if (\count($transactions) !== \count($ids)) {
                 throw new \DomainException('Не удалось удалить выбранные транзакции. Обновите страницу и повторите.');

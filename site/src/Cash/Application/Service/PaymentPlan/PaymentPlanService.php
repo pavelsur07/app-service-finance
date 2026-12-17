@@ -8,6 +8,7 @@ use App\Cash\Entity\PaymentPlan\PaymentPlan;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Enum\PaymentPlan\PaymentPlanStatus as PaymentPlanStatusEnum;
 use App\Cash\Enum\PaymentPlan\PaymentPlanType as PaymentPlanTypeEnum;
+use App\Cash\Exception\PaymentPlanStatusTransitionException;
 use App\Company\Entity\Company;
 use App\Util\StringNormalizer;
 
@@ -99,7 +100,7 @@ final class PaymentPlanService
         );
 
         if (!\in_array($to, $knownStatuses, true)) {
-            throw new \DomainException(sprintf('Unknown payment plan status "%s".', $to));
+            throw new PaymentPlanStatusTransitionException(sprintf('Unknown payment plan status "%s".', $to));
         }
 
         $currentEnum = $plan->getStatus();
@@ -110,7 +111,7 @@ final class PaymentPlanService
         }
 
         if (PaymentPlanStatusEnum::PAID === $currentEnum) {
-            throw new \DomainException(sprintf('Cannot transition payment plan from terminal status "%s".', $current));
+            throw new PaymentPlanStatusTransitionException(sprintf('Cannot transition payment plan from terminal status "%s".', $current));
         }
 
         $allowed = [
@@ -127,7 +128,7 @@ final class PaymentPlanService
         ];
 
         if (!\in_array($to, $allowed[$current] ?? [], true)) {
-            throw new \DomainException(sprintf('Cannot transition payment plan status from "%s" to "%s".', $current, $to));
+            throw new PaymentPlanStatusTransitionException(sprintf('Cannot transition payment plan status from "%s" to "%s".', $current, $to));
         }
 
         $plan->setStatus(PaymentPlanStatusEnum::from($to));

@@ -6,15 +6,18 @@ namespace App\Cash\Application\Service\PaymentPlan;
 
 use App\Cash\Application\DTO\ForecastDTO;
 use App\Cash\Entity\Accounts\MoneyAccount;
+use App\Cash\Enum\FiatCurrency;
 use App\Cash\Repository\Accounts\MoneyAccountDailyBalanceRepository;
 use App\Cash\Repository\PaymentPlan\PaymentPlanRepository;
 use App\Company\Entity\Company;
+use Doctrine\DBAL\Connection;
 
 final class ForecastBalanceService
 {
     public function __construct(
         private MoneyAccountDailyBalanceRepository $dailyBalanceRepository,
         private PaymentPlanRepository $paymentPlanRepository,
+        private Connection $connection,
     ) {
     }
 
@@ -33,11 +36,44 @@ final class ForecastBalanceService
             return $dto;
         }
 
-        $opening = $this->dailyBalanceRepository->getOpeningBalanceForDate($company, $fromDate, $account);
-        $dto->openingBalance = (float) $opening;
+        if (null !== $account) {
+            if ($account->getCompany()->getId() !== $company->getId()) {
+                $dto->unavailableReason = 'Счёт недоступен.';
 
-        $dayTotals = $this->paymentPlanRepository->sumByDay($company, $fromDate, $toDate, $account);
-        $balance = $opening;
+                return $dto;
+            }
+            if (FiatCurrency::RUB->value !== $account->getCurrency()) {
+                $dto->unavailableReason = 'Прогноз доступен только для рублёвых счетов.';
+
+                return $dto;
+            }
+        }
+
+        $read = fn (): array => [
+            $this->paymentPlanRepository->sumRubForecastByDay($company, $fromDate, $toDate, $account),
+            $this->dailyBalanceRepository->getOpeningBalanceForDate($company, $fromDate, $account, FiatCurrency::RUB->value),
+        ];
+        $native = $this->connection->getNativeConnection();
+        if ($this->connection->isTransactionActive() || ($native instanceof \PDO && $native->inTransaction())) {
+            // Вызывающий уже владеет снимком. В тестах это транзакция DAMA.
+            [$dayTotals, $opening] = $read();
+        } else {
+            [$dayTotals, $opening] = $this->connection->transactional(function () use ($read): array {
+                $this->connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+
+                return $read();
+            });
+        }
+        foreach ($dayTotals as $total) {
+            if (bccomp($total['minimum'], '0', 2) < 0) {
+                $dto->unavailableReason = 'В периоде есть плановые платежи с отрицательной суммой.';
+
+                return $dto;
+            }
+        }
+        $dto->openingBalance = bcadd($opening, '0', 2);
+        $dto->hasGap = false;
+        $balance = $dto->openingBalance;
 
         $current = $fromDate;
         while ($current <= $toDate) {
@@ -46,7 +82,7 @@ final class ForecastBalanceService
             $outflow = $dayTotals[$key]['outflow'] ?? '0';
 
             $balance = \bcsub(\bcadd($balance, $inflow, 2), $outflow, 2);
-            $dto->series[$key] = (float) $balance;
+            $dto->series[$key] = $balance;
 
             if (\bccomp($balance, '0', 2) < 0) {
                 $dto->hasGap = true;
@@ -55,7 +91,7 @@ final class ForecastBalanceService
             $current = $current->modify('+1 day');
         }
 
-        $dto->closingForecast = (float) $balance;
+        $dto->closingForecast = $balance;
 
         return $dto;
     }

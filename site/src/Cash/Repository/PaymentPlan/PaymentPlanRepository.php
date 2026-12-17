@@ -9,6 +9,7 @@ use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
 use App\Cash\Entity\PaymentPlan\PaymentRecurrenceRule;
 use App\Cash\Entity\Transaction\CashflowCategory;
+use App\Cash\Enum\FiatCurrency;
 use App\Cash\Enum\PaymentPlan\PaymentPlanStatus;
 use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Company\Entity\Company;
@@ -86,9 +87,9 @@ class PaymentPlanRepository extends ServiceEntityRepository
     }
 
     /**
-     * @return array<string, array{inflow:string,outflow:string,transfer:string}>
+     * @return array<string, array{inflow: string, outflow: string, minimum: string}>
      */
-    public function sumByDay(Company $company, \DateTimeInterface $from, \DateTimeInterface $to, ?MoneyAccount $account = null): array
+    public function sumRubForecastByDay(Company $company, \DateTimeInterface $from, \DateTimeInterface $to, ?MoneyAccount $account = null): array
     {
         $qb = $this->createQueryBuilder('plan')
             ->select('plan.plannedAt AS plannedDate')
@@ -101,10 +102,13 @@ class PaymentPlanRepository extends ServiceEntityRepository
                 PaymentPlanType::OUTFLOW->value
             ))
             ->addSelect(sprintf(
-                "SUM(CASE WHEN plan.type = '%s' THEN plan.amount ELSE 0 END) AS transfer",
+                "MIN(CASE WHEN plan.type <> '%s' THEN plan.amount ELSE NULL END) AS minimum",
                 PaymentPlanType::TRANSFER->value
             ))
+            ->leftJoin('plan.moneyAccount', 'account')
             ->where('plan.company = :company')
+            ->andWhere('(plan.moneyAccount IS NULL OR (account.company = :company AND account.currency = :currency))')
+            ->setParameter('currency', FiatCurrency::RUB->value)
             ->andWhere('plan.plannedAt BETWEEN :from AND :to')
             ->andWhere('plan.status IN (:statuses)')
             ->groupBy('plannedDate')
@@ -141,7 +145,7 @@ class PaymentPlanRepository extends ServiceEntityRepository
             $totals[$key] = [
                 'inflow' => (string) $row['inflow'],
                 'outflow' => (string) $row['outflow'],
-                'transfer' => (string) $row['transfer'],
+                'minimum' => (string) ($row['minimum'] ?? '0'),
             ];
         }
 
@@ -184,7 +188,7 @@ class PaymentPlanRepository extends ServiceEntityRepository
 
     /**
      * Строка плана компании под `FOR UPDATE` (до конца транзакции вызывающего) и проверка, что
-     * план ещё можно сопоставить: не оплачен, не отменён, сопоставления нет. Параллельное
+     * план имеет статус PLANNED или APPROVED, сопоставления нет. Параллельное
      * сопоставление того же плана ждёт commit первого и видит его сопоставление.
      */
     public function lockIfAvailableForMatch(string $planId, string $companyId): bool
@@ -198,7 +202,7 @@ class PaymentPlanRepository extends ServiceEntityRepository
             'SELECT status FROM payment_plan WHERE id = :id AND company_id = :company_id FOR UPDATE',
             ['id' => $planId, 'company_id' => $companyId],
         );
-        if (false === $status || \in_array($status, [PaymentPlanStatus::PAID->value, PaymentPlanStatus::CANCELED->value], true)) {
+        if (!\in_array($status, [PaymentPlanStatus::PLANNED->value, PaymentPlanStatus::APPROVED->value], true)) {
             return false;
         }
 

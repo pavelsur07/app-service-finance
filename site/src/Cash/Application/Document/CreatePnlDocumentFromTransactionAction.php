@@ -8,6 +8,7 @@ use App\Cash\Application\Service\Document\CashTransactionToDocumentService;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Finance\Entity\Document;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -35,6 +36,7 @@ final class CreatePnlDocumentFromTransactionAction
             // Вызывающий проверял остаток до блокировки — сбрасываем identity map и читаем
             // транзакцию с документами заново под FOR UPDATE.
             $this->entityManager->clear();
+            $this->entityManager->refresh($this->transactionService->resolveCompany($companyId), LockMode::PESSIMISTIC_READ);
             $transaction = $this->transactions->findOneByIdAndCompanyIdForUpdate($transactionId, $companyId)
                 ?? throw new \DomainException('Транзакция ДДС не найдена.');
 

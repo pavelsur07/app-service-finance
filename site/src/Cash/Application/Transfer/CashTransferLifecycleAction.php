@@ -14,6 +14,7 @@ use App\Cash\Repository\Transfer\CashTransferRepository;
 use App\Company\Entity\Company;
 use App\Shared\Entity\AuditLog;
 use App\Shared\Enum\AuditLogAction;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Ramsey\Uuid\Uuid;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
@@ -65,7 +66,8 @@ final readonly class CashTransferLifecycleAction
 
         $company = $this->autoRuleDispatchGuard->suppress(
             fn (): Company => $this->entityManager->wrapInTransaction(
-                function () use ($companyId, $transferId, $delete, $actorUserId, $reason): Company {
+                function () use ($companyId, $transferId, $delete, $actorUserId, $reason, $preflightTransfer): Company {
+                    $this->entityManager->refresh($preflightTransfer->getCompany(), LockMode::PESSIMISTIC_READ);
                     $transfer = $this->transferRepository->findOneByIdAndCompanyIdForUpdate($transferId, $companyId)
                         ?? throw new \DomainException('Перевод не найден.');
                     // Preflight уже загрузил агрегат, а FOR UPDATE не перезаписывает

@@ -30,6 +30,7 @@ use App\Shared\Audit\AuditContextProvider;
 use App\Shared\Domain\ValueObject\Money;
 use App\Shared\Entity\AuditLog;
 use App\Shared\Enum\AuditLogAction;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Ramsey\Uuid\Uuid;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
@@ -104,6 +105,7 @@ final readonly class CreateCashTransferAction
                     $rate,
                     $idempotencyKey,
                 ): CreateCashTransferResult {
+                    $this->entityManager->refresh($company, LockMode::PESSIMISTIC_READ);
                     $this->acquireIdempotencyLock($command->companyId, $idempotencyKey);
                     $existing = $this->cashTransferRepository->findOneByCompanyIdAndIdempotencyKey(
                         $command->companyId,
@@ -112,6 +114,8 @@ final readonly class CreateCashTransferAction
                     if (null !== $existing) {
                         return $this->duplicateResult($existing);
                     }
+
+                    $this->guard->assertPeriodIsOpen($company, $command->occurredAt);
 
                     $source = $this->createLeg(
                         $company,

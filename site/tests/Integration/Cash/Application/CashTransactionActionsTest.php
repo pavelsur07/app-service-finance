@@ -211,6 +211,49 @@ final class CashTransactionActionsTest extends IntegrationTestCase
         self::assertSame('5.00', $march->getVatAmount());
     }
 
+    public function testDraftPlanDoesNotPreventCashOperation(): void
+    {
+        $plan = new PaymentPlan(Uuid::uuid7()->toString(), $this->company, $this->category, new \DateTimeImmutable('2024-02-10'), '500.00');
+        $this->em->persist($plan);
+        $this->em->flush();
+
+        $tx = $this->action(AddCashTransactionAction::class)($this->dto('500.00', '2024-02-10'));
+
+        self::assertSame(PaymentPlanStatus::DRAFT, $plan->getStatus());
+        self::assertFalse($this->connection->fetchOne('SELECT 1 FROM payment_plan_match WHERE plan_id = ?', [$plan->getId()]));
+        self::assertSame('500.00', $this->connection->fetchOne('SELECT amount FROM cash_transaction WHERE id = ?', [$tx->getId()]));
+    }
+
+    public function testIncomingCashDoesNotPayOutgoingPlan(): void
+    {
+        $plan = new PaymentPlan(Uuid::uuid7()->toString(), $this->company, $this->category, new \DateTimeImmutable('2024-02-10'), '500.00');
+        $plan->setStatus(PaymentPlanStatus::APPROVED);
+        $this->em->persist($plan);
+        $this->em->flush();
+
+        $dto = $this->dto('500.00', '2024-02-10');
+        $dto->direction = CashDirection::INFLOW;
+        $dto->cashflowCategoryId = null;
+        $this->action(AddCashTransactionAction::class)($dto);
+
+        self::assertSame(PaymentPlanStatus::APPROVED, $plan->getStatus());
+        self::assertFalse($this->connection->fetchOne('SELECT 1 FROM payment_plan_match WHERE plan_id = ?', [$plan->getId()]));
+    }
+
+    public function testFacadeRejectsNegativeAmountWithoutCategory(): void
+    {
+        $this->expectException(\DomainException::class);
+
+        $this->action(\App\Cash\Facade\CashFacade::class)->createTransaction(new \App\Cash\Application\DTO\CreateCashTransactionCommand(
+            (string) $this->company->getId(),
+            (string) $this->account->getId(),
+            CashDirection::OUTFLOW,
+            '-25.00',
+            'RUB',
+            new \DateTimeImmutable('2024-02-10'),
+        ));
+    }
+
     public function testAddPersistsPaymentPlanMatch(): void
     {
         $plan = new PaymentPlan(Uuid::uuid4()->toString(), $this->company, $this->category, new \DateTimeImmutable('2024-02-10'), '500.00');
@@ -250,6 +293,23 @@ final class CashTransactionActionsTest extends IntegrationTestCase
         $this->action(RestoreCashTransactionAction::class)($deleted);
         $this->em->clear();
         self::assertFalse($this->em->find(CashTransaction::class, $txId)?->isDeleted());
+    }
+
+    public function testDeleteRechecksPeriodAfterCompanyWasLoaded(): void
+    {
+        $tx = $this->action(AddCashTransactionAction::class)($this->dto('100.00', '2024-02-10'));
+        $this->connection->executeStatement(
+            'UPDATE companies SET finance_lock_before = :date WHERE id = :id',
+            ['date' => '2024-03-01', 'id' => $this->company->getId()],
+        );
+
+        try {
+            $this->action(DeleteCashTransactionAction::class)($tx);
+            self::fail('FinancePeriodLockedException expected.');
+        } catch (FinancePeriodLockedException) {
+        }
+
+        self::assertNull($this->connection->fetchOne('SELECT deleted_at FROM cash_transaction WHERE id = ?', [$tx->getId()]));
     }
 
     public function testDeleteInLockedPeriodWritesNothing(): void

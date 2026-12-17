@@ -29,6 +29,7 @@ final class RestoreCashTransactionAction
         $this->transactions->assertStandaloneTransaction($tx);
 
         $this->entityManager->wrapInTransaction(function () use ($tx): void {
+            $this->settlementLifecycle->lockCompany($tx->getCompany());
             $this->settlementLifecycle->lock($tx);
             $this->settlementLifecycle->changing($tx, true);
 
