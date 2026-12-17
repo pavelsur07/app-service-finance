@@ -2,7 +2,8 @@
   Страница документа ОПиУ — создание, копия и правка (document_new, document_copy, document_edit).
   Эталон — docs/design-system/screens/PnlDocument.dc.html, PNL-DOCUMENT-SPEC.md и pnl-refs/01–12;
   отчёты — docs/plan/ds-pnl-documents.md (раздел, PR 2 #2699) и docs/plan/ds-pnl-document.md (макет, виджет).
-  Контекст: form; для правки — item и transactionAllocation (null, если нет основания).
+  Контекст: form; для правки — item и transactionAllocation (null, если нет основания),
+  isRefund (возврат не копируется).
   Хуки JS и тестов сохранены: data-collection-holder + data-prototype, .add_item_link, .remove-item,
   .document-operation-card, data-document-*, data-operation-*; имена полей и CSRF формы — прежние.
   Итоги, тип операции и остаток по основанию считает клиент для подсказки; истина — сервер при сохранении.
@@ -150,9 +151,11 @@
                     Ещё <i class="ti ti-chevron-down ms-1" aria-hidden="true"></i>
                 </button>
                 <div class="dropdown-menu dropdown-menu-end">
-                    <a class="dropdown-item" href="{{ path('document_copy', {'id': doc.id}) }}">
-                        <i class="ti ti-copy me-2" aria-hidden="true"></i> Дублировать документ
-                    </a>
+                    {% if not (isRefund ?? false) %}
+                        <a class="dropdown-item" href="{{ path('document_copy', {'id': doc.id}) }}">
+                            <i class="ti ti-copy me-2" aria-hidden="true"></i> Дублировать документ
+                        </a>
+                    {% endif %}
                     {% if cashTransaction %}
                         <a class="dropdown-item" href="{{ path('cash_transaction_show', {'id': cashTransaction.id}) }}">
                             <i class="ti ti-arrows-exchange me-2" aria-hidden="true"></i> Открыть операцию ДДС

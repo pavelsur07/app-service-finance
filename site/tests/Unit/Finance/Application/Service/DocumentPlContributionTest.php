@@ -95,8 +95,8 @@ final class DocumentPlContributionTest extends TestCase
         $operations = $this->document(DocumentType::OTHER, [['EXPENSE', '-30.00'], ['NONE', '-5.00'], [null, '9.00'], ['NONE', '0.00']])->getOperations()->toArray();
         $service = $this->service();
 
-        self::assertSame(['nature' => 'EXPENSE', 'amount' => '30.00', 'currency' => 'RUB', 'foreign' => null], $service->forOperation($operations[0], $this->rates()));
-        self::assertSame(['nature' => 'EXPENSE', 'amount' => '5.00', 'currency' => 'RUB', 'foreign' => null], $service->forOperation($operations[1], $this->rates()));
+        self::assertSame(['nature' => 'EXPENSE', 'amount' => '30.00', 'currency' => 'RUB', 'foreign' => null, 'refund' => false], $service->forOperation($operations[0], $this->rates()));
+        self::assertSame(['nature' => 'EXPENSE', 'amount' => '5.00', 'currency' => 'RUB', 'foreign' => null, 'refund' => false], $service->forOperation($operations[1], $this->rates()));
         self::assertNull($service->forOperation($operations[2], $this->rates()), 'Без статьи — не в итоге.');
         self::assertNull($service->forOperation($operations[3], $this->rates()), 'Нулевая операция без flow не имеет природы.');
     }

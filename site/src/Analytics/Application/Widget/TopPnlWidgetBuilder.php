@@ -38,7 +38,12 @@ final readonly class TopPnlWidgetBuilder
         $categories = $this->plCategoryRepository->findBy(['company' => $company]);
         $expenseCategoriesById = $this->indexExpenseCategories($categories);
 
-        $currentSums = $this->sumExpenseByCategory($company, $period, $expenseCategoriesById);
+        // Отрицательный итог — возвраты или сторно больше расхода: в топ расходов статья не входит,
+        // но в сравнении с прошлым периодом знак сохраняется.
+        $currentSums = array_filter(
+            $this->sumExpenseByCategory($company, $period, $expenseCategoriesById),
+            static fn (float $sum): bool => $sum > 0.0,
+        );
         if ([] === $currentSums) {
             return $this->emptyWidget();
         }
@@ -147,13 +152,7 @@ final readonly class TopPnlWidgetBuilder
                 continue;
             }
 
-            // Отрицательный итог — возвраты или сторно больше расхода: в топ расходов статья не входит.
-            $sum = round((float) ($row['expenseSum'] ?? 0.0), 2);
-            if ($sum <= 0.0) {
-                continue;
-            }
-
-            $result[$categoryId] = $sum;
+            $result[$categoryId] = round((float) ($row['expenseSum'] ?? 0.0), 2);
         }
 
         return $result;

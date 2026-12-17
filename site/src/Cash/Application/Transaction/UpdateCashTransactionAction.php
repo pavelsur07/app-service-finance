@@ -14,6 +14,7 @@ use App\Cash\Domain\Event\CashTransactionsChanged;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\FiatCurrency;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
+use App\Finance\Enum\DocumentStatus;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -131,7 +132,8 @@ final class UpdateCashTransactionAction
                 || (FiatCurrency::RUB->value !== $currency && $oldDate->format('Y-m-d') !== $dto->occurredAt->format('Y-m-d'));
             if ($plRevalued) {
                 foreach ($tx->getDocuments() as $document) {
-                    if (!$document->isDeleted()) {
+                    // В регистре только активные: черновик закрытого периода правке не мешает.
+                    if (!$document->isDeleted() && DocumentStatus::ACTIVE === $document->getStatus()) {
                         // Пересчитывается день документа, а он бывает раньше оплаты: закрытый период не меняется.
                         $this->transactions->assertNotLockedForCompany($company, $document->getDate());
                         $this->documents->updatePlRegister($document);

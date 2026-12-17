@@ -59,6 +59,20 @@ final class DocumentRefundViewTest extends WebTestCaseBase
         self::assertStringContainsString('−1 990,00', self::text($operations->filter('table')));
     }
 
+    public function testListsNameTheRefundAndDoNotOfferToCopyIt(): void
+    {
+        $documents = $this->open('/documents/');
+        self::assertCount(1, $documents->filter('[data-refund]'));
+        $row = $documents->filter(sprintf('[data-document-row="%s"]', $this->refund->getId()));
+        self::assertCount(1, $row->filter('[data-refund]'));
+        self::assertCount(0, $row->filter('a[href$="/copy"]'));
+        self::assertCount(2, $documents->filter('a[href$="/copy"]'), 'Обычные документы копируются.');
+        self::assertCount(0, $this->open('/documents/'.$this->refund->getId().'/edit')->filter('a[href$="/copy"]'));
+        self::assertCount(1, $this->open('/documents/'.$this->marketplace->getId().'/edit')->filter('a[href$="/copy"]'));
+
+        self::assertCount(1, $this->open('/documents/operations')->filter('[data-refund]'));
+    }
+
     public function testDocumentPagesNameTheRefund(): void
     {
         self::assertSame('возврат, вычитается', self::text($this->open('/documents/'.$this->refund->getId())->filter('[data-refund]')));

@@ -220,7 +220,7 @@ class DocumentController extends AbstractController
         }
         $this->denyDeletedDocument($document);
 
-        if ($document->getOperations()->exists(static fn (int $key, DocumentOperation $operation): bool => DocumentPlContribution::isRefund($operation))) {
+        if (DocumentPlContribution::hasRefund($document)) {
             // У копии нет операции ДДС: возврат стал бы обычным расходом.
             $this->addFlash('danger', 'Документ возврата нельзя скопировать: копия попала бы в ОПиУ как обычный расход или доход. Создайте документ из операции ДДС.');
 
@@ -340,6 +340,7 @@ class DocumentController extends AbstractController
         // Сверка — по сохранённому состоянию, до применения формы: после handleRequest в документе
         // могут быть отклонённые валидацией операции без суммы, и пересчёт по ним падал.
         $transactionAllocation = $this->buildTransactionAllocationView($document);
+        $isRefund = DocumentPlContribution::hasRefund($document);
         $form->handleRequest($request);
 
         if ($form->isSubmitted()) {
@@ -389,6 +390,7 @@ class DocumentController extends AbstractController
             'form' => $form->createView(),
             'item' => $document,
             'transactionAllocation' => $transactionAllocation,
+            'isRefund' => $isRefund,
             'fx' => $this->buildFxView($document, $this->rubValuation->forDocuments([$document])),
         ]);
     }

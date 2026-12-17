@@ -10,12 +10,15 @@ use App\Cash\Application\DTO\CashTransactionDTO;
 use App\Cash\Application\Transaction\UpdateCashTransactionAction;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\Transaction\CashDirection;
+use App\Cash\Exception\FinancePeriodLockedException;
 use App\Company\Entity\Company;
 use App\Company\Entity\ProjectDirection;
 use App\Finance\Application\Service\DocumentRubValuation;
 use App\Finance\Application\Service\PLRegisterUpdater;
 use App\Finance\DTO\DocumentListDTO;
+use App\Finance\Entity\Document;
 use App\Finance\Entity\PLCategory;
+use App\Finance\Enum\DocumentStatus;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Repository\DocumentOperationRepository;
 use App\Finance\Repository\DocumentRepository;
@@ -81,19 +84,41 @@ final class PLRegisterRefundTest extends IntegrationTestCase
     {
         $document = $this->persistDocument('PAY', project: $this->project, operations: [[$this->hosting, '1990.00']], currency: 'RUB', date: self::DAY);
         $this->assertRegisterAndTotals('0.00', '1990.00');
+
+        $this->receiveInstead($document);
+
+        self::assertSame(['0.00', '-1990.00'], $this->register());
+    }
+
+    public function testOnlyActiveDocumentsOfAClosedPeriodForbidTheChange(): void
+    {
+        $document = $this->persistDocument('DRAFT', project: $this->project, operations: [[$this->hosting, '1990.00']], currency: 'RUB', date: '2026-10-31', paidOn: self::DAY);
+        $document->setStatus(DocumentStatus::DRAFT);
+        $this->company->setFinanceLockBefore(new \DateTimeImmutable('2026-11-01'));
+        $this->em->flush();
+
+        $this->receiveInstead($document);
+        self::assertSame(CashDirection::INFLOW, $document->getCashTransaction()?->getDirection(), 'Черновик в ОПиУ не входит и правке не мешает.');
+
+        $document->setStatus(DocumentStatus::ACTIVE);
+        $this->em->flush();
+        $this->expectException(FinancePeriodLockedException::class);
+        $this->receiveInstead($document, CashDirection::OUTFLOW);
+    }
+
+    private function receiveInstead(Document $document, CashDirection $direction = CashDirection::INFLOW): void
+    {
         $transaction = $document->getCashTransaction();
         self::assertInstanceOf(CashTransaction::class, $transaction);
 
         $dto = new CashTransactionDTO();
         $dto->companyId = (string) $this->company->getId();
         $dto->moneyAccountId = (string) $transaction->getMoneyAccount()->getId();
-        $dto->direction = CashDirection::INFLOW;
+        $dto->direction = $direction;
         $dto->amount = $transaction->getAmount();
         $dto->currency = 'RUB';
         $dto->occurredAt = $transaction->getOccurredAt();
         (self::getContainer()->get(UpdateCashTransactionAction::class))($transaction, $dto);
-
-        self::assertSame(['0.00', '-1990.00'], $this->register());
     }
 
     public function testTopExpensesWidgetDoesNotTurnARefundIntoAnExpense(): void
@@ -103,14 +128,15 @@ final class PLRegisterRefundTest extends IntegrationTestCase
         $rent = $this->persistCategory($this->company, 'Аренда', PLFlow::EXPENSE)->setParent($root);
         $this->hosting->setParent($root);
         $this->persistDocument('PAY', project: $this->project, operations: [[$rent, '500.00']], currency: 'RUB', date: self::DAY);
+        $this->persistDocument('RENT-BACK', project: $this->project, operations: [[$rent, '70.00']], currency: 'RUB', date: '2026-11-23', direction: CashDirection::INFLOW);
         $this->persistDocument('BACK', project: $this->project, operations: [[$this->hosting, '1990.00']], currency: 'RUB', date: self::DAY, direction: CashDirection::INFLOW);
-        $this->assertRegisterAndTotals('0.00', '-1490.00');
-
         $day = new \DateTimeImmutable(self::DAY);
-        /** @var array{items: list<array{category_name: string, sum: float, share: float}>} $widget */
+        self::getContainer()->get(PLRegisterUpdater::class)->recalcRange($this->company, $day->modify('-1 day'), $day);
+
+        /** @var array{items: list<array{category_name: string, sum: float, share: float, prev_sum: float}>} $widget */
         $widget = self::getContainer()->get(TopPnlWidgetBuilder::class)->build($this->company, new Period($day, $day));
 
-        self::assertSame([['Аренда', 500.0, 1.0]], array_map(static fn (array $item): array => [$item['category_name'], $item['sum'], $item['share']], $widget['items']));
+        self::assertSame([['Аренда', 500.0, 1.0, -70.0]], array_map(static fn (array $item): array => [$item['category_name'], $item['sum'], $item['share'], $item['prev_sum']], $widget['items']));
     }
 
     private function assertRegisterAndTotals(string $income, string $expense): void

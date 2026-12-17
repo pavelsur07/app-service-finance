@@ -38,7 +38,8 @@ final readonly class DocumentPlContribution
      *     result: string,
      *     currency: string,
      *     foreign: array{currency: string, amount: string, rate: string|null}|null,
-     *     operations: array<string, array{nature: string, amount: string}>
+     *     refund: bool,
+     *     operations: array<string, array{nature: string, amount: string, refund: bool}>
      * }
      */
     public function forDocument(Document $document, DocumentRubRates $rates): array
@@ -52,7 +53,7 @@ final readonly class DocumentPlContribution
                 continue;
             }
             $totals[$contribution['nature']] = bcadd($totals[$contribution['nature']], $contribution['amount'], 2);
-            $operations[(string) $operation->getId()] = ['nature' => $contribution['nature'], 'amount' => $contribution['amount']];
+            $operations[(string) $operation->getId()] = ['nature' => $contribution['nature'], 'amount' => $contribution['amount'], 'refund' => $contribution['refund']];
             $foreign = $contribution['foreign']['amount'] ?? '0';
             $foreignResult = PlNature::INCOME->value === $contribution['nature'] ? bcadd($foreignResult, $foreign, 2) : bcsub($foreignResult, $foreign, 2);
         }
@@ -65,6 +66,7 @@ final readonly class DocumentPlContribution
             'foreign' => DocumentRubRates::isForeign($document)
                 ? ['currency' => DocumentRubRates::currencyOf($document), 'amount' => $foreignResult, 'rate' => $rates->rateFor($document)]
                 : null,
+            'refund' => self::hasRefund($document),
             'operations' => $operations,
         ];
     }
@@ -77,7 +79,8 @@ final readonly class DocumentPlContribution
      *     nature: string,
      *     amount: string,
      *     currency: string,
-     *     foreign: array{currency: string, amount: string, rate: string|null}|null
+     *     foreign: array{currency: string, amount: string, rate: string|null}|null,
+     *     refund: bool
      * }|null
      */
     public function forOperation(DocumentOperation $operation, DocumentRubRates $rates): ?array
@@ -94,17 +97,20 @@ final readonly class DocumentPlContribution
 
         $amount = bcadd($operation->getAmount(), '0', 2);
 
+        $isRefund = self::isRefund($operation);
+
         return [
             'nature' => $nature->value,
-            'amount' => self::contribution($document->getType(), $nature, $rates->toRub($document, $amount) ?? $amount, self::isRefund($operation)),
+            'amount' => self::contribution($document->getType(), $nature, $rates->toRub($document, $amount) ?? $amount, $isRefund),
             'currency' => self::displayCurrency($document, $rates),
             'foreign' => DocumentRubRates::isForeign($document)
                 ? [
                     'currency' => DocumentRubRates::currencyOf($document),
-                    'amount' => self::contribution($document->getType(), $nature, $amount, self::isRefund($operation)),
+                    'amount' => self::contribution($document->getType(), $nature, $amount, $isRefund),
                     'rate' => $rates->rateFor($document),
                 ]
                 : null,
+            'refund' => $isRefund,
         ];
     }
 
@@ -124,6 +130,11 @@ final readonly class DocumentPlContribution
             PLFlow::INCOME => CashDirection::OUTFLOW === $direction,
             default => false,
         };
+    }
+
+    public static function hasRefund(Document $document): bool
+    {
+        return $document->getOperations()->exists(static fn (int $key, DocumentOperation $operation): bool => self::isRefund($operation));
     }
 
     private static function displayCurrency(Document $document, DocumentRubRates $rates): string

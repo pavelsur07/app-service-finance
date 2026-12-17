@@ -78,6 +78,7 @@
                                     <a href="{{ path('document_show', {id: document.id}) }}" class="vf-strong">{{ document.type.shortLabel() }}</a>
                                     {% if document.number %}<span class="vf-doc__number">№ {{ document.number }}</span>{% endif %}
                                     {% if document.cashTransaction %}<span class="badge vf-doc-badge">Из ДДС</span>{% endif %}
+                                    {% if share and share.refund %}<span class="badge vf-doc-badge" data-refund title="Возврат вычитается из своей статьи">Возврат</span>{% endif %}
                                     {% if statusValue in ['DRAFT', 'INACTIVE'] %}<span class="badge vf-doc-badge">{{ document.status.label() }}</span>{% endif %}
                                 </div>
                                 {% if document.description %}
