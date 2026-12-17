@@ -97,7 +97,8 @@
   }
   window.shown = [];
   window.bootstrap = { Modal: { getOrCreateInstance: (el) => ({ show: () => window.shown.push(el.id), hide: () => {} }) } };
-  if (mode === 'refund') document.getElementById('doc-form').setAttribute('data-cash-direction', 'INFLOW');
+  if (mode.startsWith('refund')) document.getElementById('doc-form').setAttribute('data-cash-direction', 'INFLOW');
+  if (mode === 'refund-marketplace') document.getElementById('doc-form').setAttribute('data-marketplace', 'true');
   initPnlDocument();
   window.submits = [];
   document.addEventListener('submit', (e) => { window.submits.push(e.target.id); e.preventDefault(); });

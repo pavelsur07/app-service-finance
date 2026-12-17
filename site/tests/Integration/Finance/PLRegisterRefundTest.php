@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Finance;
 
+use App\Analytics\Application\Widget\TopPnlWidgetBuilder;
+use App\Analytics\Domain\Period;
 use App\Cash\Application\DTO\CashTransactionDTO;
 use App\Cash\Application\Transaction\UpdateCashTransactionAction;
 use App\Cash\Entity\Transaction\CashTransaction;
@@ -92,6 +94,23 @@ final class PLRegisterRefundTest extends IntegrationTestCase
         (self::getContainer()->get(UpdateCashTransactionAction::class))($transaction, $dto);
 
         self::assertSame(['0.00', '-1990.00'], $this->register());
+    }
+
+    public function testTopExpensesWidgetDoesNotTurnARefundIntoAnExpense(): void
+    {
+        // Виджет берёт статьи под корнем расходов.
+        $root = $this->persistCategory($this->company, 'Расходы', PLFlow::EXPENSE)->setCode('EXPENSES');
+        $rent = $this->persistCategory($this->company, 'Аренда', PLFlow::EXPENSE)->setParent($root);
+        $this->hosting->setParent($root);
+        $this->persistDocument('PAY', project: $this->project, operations: [[$rent, '500.00']], currency: 'RUB', date: self::DAY);
+        $this->persistDocument('BACK', project: $this->project, operations: [[$this->hosting, '1990.00']], currency: 'RUB', date: self::DAY, direction: CashDirection::INFLOW);
+        $this->assertRegisterAndTotals('0.00', '-1490.00');
+
+        $day = new \DateTimeImmutable(self::DAY);
+        /** @var array{items: list<array{category_name: string, sum: float, share: float}>} $widget */
+        $widget = self::getContainer()->get(TopPnlWidgetBuilder::class)->build($this->company, new Period($day, $day));
+
+        self::assertSame([['Аренда', 500.0, 1.0]], array_map(static fn (array $item): array => [$item['category_name'], $item['sum'], $item['share']], $widget['items']));
     }
 
     private function assertRegisterAndTotals(string $income, string $expense): void

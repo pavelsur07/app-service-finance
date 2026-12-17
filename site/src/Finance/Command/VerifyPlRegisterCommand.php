@@ -287,6 +287,10 @@ final class VerifyPlRegisterCommand extends Command
     {
         $indexed = [];
         foreach ($rows as $row) {
+            // Нулевая строка (возврат погасил статью за день) равна её отсутствию.
+            if (0 === bccomp($this->rowWeight($row), '0', 2)) {
+                continue;
+            }
             $indexed[$row->key()] = $row;
         }
 

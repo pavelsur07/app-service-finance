@@ -158,6 +158,12 @@ const server = http.createServer((req, res) => {
     return (s.expense === `−70${NBSP}000,00${NBSP}₽` && s.income === `100${NBSP}000,00${NBSP}₽` && s.result === `170${NBSP}000,00${NBSP}₽` && label === 'Расход, возврат') || JSON.stringify({ s, label });
   });
 
+  await open('?mode=refund-marketplace');
+  await t('refund: marketplace document keeps its own rules', async () => {
+    const s = await totals();
+    return (s.expense === `70${NBSP}000,00${NBSP}₽` && s.income === `100${NBSP}000,00${NBSP}₽`) || JSON.stringify(s);
+  });
+
   await open('?mode=error');
   await t('after failed save: dirty from the start, focus on the invalid field, summary link scrolls to it', async () => {
     const x = await p.evaluate(() => ({ badge: document.querySelector('#dirty-badge').hidden, save: document.querySelector('#save').disabled, live: document.querySelector('#alloc-live').hidden, focus: document.activeElement.id }));

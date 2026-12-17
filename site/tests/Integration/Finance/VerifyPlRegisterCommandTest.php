@@ -145,6 +145,16 @@ final class VerifyPlRegisterCommandTest extends IntegrationTestCase
         self::assertMatchesRegularExpression('/Нет в регистре\s+1/u', $this->tester->getDisplay());
     }
 
+    public function testZeroRowEqualsNoRow(): void
+    {
+        $this->connection->executeStatement("INSERT INTO pl_daily_totals (id, company_id, pl_category_id, date, project_direction_id, responsibility_center_id, amount_income, amount_expense, created_at, updated_at)
+             SELECT :id, company_id, pl_category_id, date + 1, project_direction_id, responsibility_center_id, '0.00', '0.00', now(), now() FROM pl_daily_totals WHERE company_id = :company",
+            ['id' => Uuid::uuid4()->toString(), 'company' => $this->company->getId()],
+        );
+
+        self::assertSame(Command::SUCCESS, $this->verify(['--from' => '2026-01-01', '--to' => '2026-01-31']), $this->tester->getDisplay());
+    }
+
     public function testUncategorizedRowOnlyInRegisterIsReportedButPasses(): void
     {
         $this->connection->executeStatement(

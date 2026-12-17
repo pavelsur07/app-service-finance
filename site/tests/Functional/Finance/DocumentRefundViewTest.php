@@ -40,7 +40,7 @@ final class DocumentRefundViewTest extends WebTestCaseBase
         $hosting = $this->persistCategory($this->company, 'Хостинг', PLFlow::EXPENSE);
         $this->persistDocument('PAY', operations: [[$hosting, '5000.00']], currency: 'RUB', date: '2026-11-24');
         $this->refund = $this->persistDocument('BACK', operations: [[$hosting, '1990.00']], currency: 'RUB', date: '2026-11-24', direction: CashDirection::INFLOW);
-        $this->marketplace = $this->persistDocument('MP', operations: [[$hosting, '-300.00'], [$hosting, '50.00']], type: DocumentType::MARKETPLACE_PL, date: '2026-11-24');
+        $this->marketplace = $this->persistDocument('MP', operations: [[$hosting, '-300.00'], [$hosting, '50.00']], type: DocumentType::MARKETPLACE_PL, currency: 'RUB', date: '2026-11-24', direction: CashDirection::INFLOW);
 
         $owner = $this->company->getUser();
         self::assertInstanceOf(User::class, $owner);
@@ -76,10 +76,15 @@ final class DocumentRefundViewTest extends WebTestCaseBase
 
     public function testExportsMarkTheRefund(): void
     {
+        $revenue = $this->persistCategory($this->em->find(Company::class, $this->company->getId()) ?? $this->company, 'Выручка', PLFlow::INCOME);
+        $this->persistDocument('SALE-BACK', company: $revenue->getCompany(), operations: [[$revenue, '100.00']], currency: 'RUB', date: '2026-11-24', direction: CashDirection::OUTFLOW);
+
         $this->open('/documents/operations/export.json');
         /** @var array{operations: list<array{amount: string, refund: bool}>} $export */
         $export = json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
-        self::assertSame(['1990.00'], array_column(array_filter($export['operations'], static fn (array $row): bool => $row['refund']), 'amount'));
+        $refunds = array_column(array_filter($export['operations'], static fn (array $row): bool => $row['refund']), 'amount');
+        sort($refunds);
+        self::assertSame(['100.00', '1990.00'], $refunds, 'Сторно маркетплейса с основанием ДДС — не возврат.');
 
         $this->open('/documents/'.$this->refund->getId().'/json');
         /** @var array{operations: list<array{refund: bool}>} $document */

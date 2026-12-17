@@ -147,7 +147,8 @@ final readonly class TopPnlWidgetBuilder
                 continue;
             }
 
-            $sum = round(abs((float) ($row['expenseSum'] ?? 0.0)), 2);
+            // Отрицательный итог — возвраты или сторно больше расхода: в топ расходов статья не входит.
+            $sum = round((float) ($row['expenseSum'] ?? 0.0), 2);
             if ($sum <= 0.0) {
                 continue;
             }
