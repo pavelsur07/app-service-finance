@@ -162,18 +162,7 @@ final class InventoryController extends AbstractController
             return $this->redirectToRoute('marketplace_inventory_history', ['id' => $id]);
         }
 
-        $params = [];
-        $query = is_string($urlParts['query'] ?? null) ? $urlParts['query'] : '';
-        if ('' !== $query) {
-            parse_str($query, $parsed);
-            foreach (['marketplace', 'page', 'q', 'cost', 'product', 'barcode'] as $key) {
-                if (isset($parsed[$key]) && is_string($parsed[$key]) && '' !== $parsed[$key]) {
-                    $params[$key] = $parsed[$key];
-                }
-            }
-        }
-
-        return $this->redirectToRoute('marketplace_inventory_index', $params);
+        return $this->redirectToRoute('marketplace_inventory_index', InventoryListingFilter::returnParams($referer));
     }
 
     #[Route('/sync-barcodes', name: 'marketplace_inventory_sync_barcodes', methods: ['POST'])]
@@ -193,7 +182,7 @@ final class InventoryController extends AbstractController
 
         $this->addFlash('success', 'Синхронизация баркодов Ozon запущена. Данные обновятся в течение нескольких секунд.');
 
-        return $this->redirectToRoute('marketplace_inventory_index');
+        return $this->redirectToRoute('marketplace_inventory_index', InventoryListingFilter::returnParams((string) $request->headers->get('referer', '')));
     }
 
     private static function stringOrNull(mixed $raw): ?string

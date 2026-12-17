@@ -11,7 +11,7 @@ final readonly class InventoryListingFilter
     {
     }
 
-    /** @param array<string, mixed> $query */
+    /** @param array<array-key, mixed> $query */
     public static function fromQuery(array $query): self
     {
         $params = [];
@@ -27,5 +27,22 @@ final readonly class InventoryListingFilter
         }
 
         return new self($params);
+    }
+
+    /** @return array<string, string> */
+    public static function returnParams(string $referer): array
+    {
+        $query = parse_url($referer, \PHP_URL_QUERY);
+        parse_str(\is_string($query) ? $query : '', $raw);
+        $params = self::fromQuery($raw)->params;
+        $page = $raw['page'] ?? null;
+        if (!\is_string($page) || !ctype_digit($page)) {
+            return $params;
+        }
+
+        // Сохраняем порядок параметров URL после сохранения себестоимости.
+        $marketplace = array_intersect_key($params, ['marketplace' => true]);
+
+        return $marketplace + ['page' => $page] + $params;
     }
 }

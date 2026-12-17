@@ -7,6 +7,7 @@ namespace App\Marketplace\Controller\Inventory;
 use App\Company\Security\ModuleAccess;
 use App\Marketplace\Entity\MarketplaceListingBarcode;
 use App\Marketplace\Enum\MarketplaceType;
+use App\Marketplace\Inventory\Application\DTO\InventoryListingFilter;
 use App\Marketplace\Ozon\Infrastructure\Api\OzonProductBarcodeFetcher;
 use App\Marketplace\Repository\MarketplaceListingBarcodeRepository;
 use App\Marketplace\Repository\MarketplaceListingRepository;
@@ -49,10 +50,11 @@ final class InventorySyncSingleBarcodeController extends AbstractController
             throw $this->createAccessDeniedException('Недействительный CSRF-токен');
         }
 
+        $returnParams = InventoryListingFilter::returnParams((string) $request->headers->get('referer', ''));
         if (MarketplaceType::OZON !== $listing->getMarketplace()) {
             $this->addFlash('warning', 'Синхронизация баркодов доступна только для Ozon.');
 
-            return $this->redirectToRoute('marketplace_inventory_index');
+            return $this->redirectToRoute('marketplace_inventory_index', $returnParams);
         }
 
         $sku = $listing->getMarketplaceSku();
@@ -64,7 +66,7 @@ final class InventorySyncSingleBarcodeController extends AbstractController
                 $sku,
             ));
 
-            return $this->redirectToRoute('marketplace_inventory_index');
+            return $this->redirectToRoute('marketplace_inventory_index', $returnParams);
         }
 
         $data = $skuToData[$sku];
@@ -110,6 +112,6 @@ final class InventorySyncSingleBarcodeController extends AbstractController
             ));
         }
 
-        return $this->redirectToRoute('marketplace_inventory_index');
+        return $this->redirectToRoute('marketplace_inventory_index', $returnParams);
     }
 }

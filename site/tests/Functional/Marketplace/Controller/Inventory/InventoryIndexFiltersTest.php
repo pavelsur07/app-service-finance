@@ -123,6 +123,25 @@ final class InventoryIndexFiltersTest extends WebTestCaseBase
         self::assertSelectorNotExists('[data-inventory-results] table');
     }
 
+    public function testBarcodeActionReturnsToCurrentFilters(): void
+    {
+        $client = static::createClient();
+        [$owner, $company] = $this->seedCompanyWithListing($client);
+        $this->loginWithActiveCompany($client, $owner, $company);
+        $listing = MarketplaceListingBuilder::aListing()->forCompany($company)
+            ->withMarketplace(MarketplaceType::WILDBERRIES)->build();
+        $this->em()->persist($listing);
+        $this->em()->flush();
+        $route = '/marketplace/inventory/'.$listing->getId().'/sync-barcode';
+        $token = $this->csrfToken($client, 'marketplace_inventory_sync_barcode_single'.$listing->getId());
+
+        $client->request('POST', $route, ['_token' => $token], server: [
+            'HTTP_REFERER' => 'http://localhost/marketplace/inventory?marketplace=wildberries&barcode=missing&q=sku&page=2',
+        ]);
+
+        self::assertResponseRedirects('/marketplace/inventory?marketplace=wildberries&page=2&q=sku&barcode=missing');
+    }
+
     /**
      * @return array{0: User, 1: Company}
      */
