@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Finance\Infrastructure\Export;
 
+use App\Cash\Enum\FiatCurrency;
+use App\Finance\Application\Service\DocumentRubValuation;
 use Doctrine\DBAL\Connection;
 
 /**
@@ -14,6 +16,7 @@ final readonly class PlOperationJsonExporter
 {
     public function __construct(
         private Connection $connection,
+        private DocumentRubValuation $rubValuation,
     ) {
     }
 
@@ -40,11 +43,14 @@ final readonly class PlOperationJsonExporter
                     c.name AS category,
                     c.flow,
                     o.amount,
+                    COALESCE(ct.currency, 'RUB') AS currency,
+                    ct.occurred_at AS paid_on,
                     o.comment,
                     COALESCE(oc.name, dc.name) AS counterparty,
                     COALESCE(op.name, dp.name) AS project
                 FROM document_operations o
                 INNER JOIN documents d ON o.document_id = d.id
+                LEFT JOIN cash_transaction ct ON d.cash_transaction_id = ct.id AND ct.company_id = d.company_id
                 LEFT JOIN pl_categories c ON o.category_id = c.id AND c.company_id = d.company_id
                 LEFT JOIN "counterparty" oc ON o.counterparty_id = oc.id AND oc.company_id = d.company_id
                 LEFT JOIN "counterparty" dc ON d.counterparty_id = dc.id AND dc.company_id = d.company_id
@@ -59,6 +65,14 @@ final readonly class PlOperationJsonExporter
                 SQL,
             ['companyId' => $companyId],
         )->fetchAllAssociative();
+
+        $payments = [];
+        foreach ($rows as $row) {
+            if (FiatCurrency::RUB->value !== $row['currency']) {
+                $payments[] = ['currency' => (string) $row['currency'], 'paidOn' => new \DateTimeImmutable((string) $row['paid_on'])];
+            }
+        }
+        $rates = $this->rubValuation->forPayments($payments);
 
         $operations = [];
         foreach ($rows as $row) {
@@ -77,6 +91,9 @@ final readonly class PlOperationJsonExporter
                 'flow' => $row['flow'],
                 // amount остаётся строкой: NUMERIC(15,2), float потеряет копейки
                 'amount' => $row['amount'],
+                'currency' => $row['currency'],
+                // Как в отчёте ОПиУ: по курсу ЦБ на дату оплаты; null — курса на эту дату нет.
+                'amount_rub' => $rates->convert((string) $row['currency'], new \DateTimeImmutable((string) ($row['paid_on'] ?? $row['date'])), (string) $row['amount']),
                 // ponytail: контрагент и проект операции с фоллбэком на документ — так же,
                 // как их показывает экран «Операции ОПиУ»
                 'counterparty' => $row['counterparty'],

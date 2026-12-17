@@ -1,6 +1,17 @@
 {# Макросы списков раздела «Документы ОПиУ»: склонение, пилюля фильтра, скрытые поля формы.
    Пилюлю и скрытые поля берут и другие строки фильтров (marketplace_economics/_filters). #}
 {% macro plural(n, one, few, many) %}{{ n % 10 == 1 and n % 100 != 11 ? one : (n % 10 in 2..4 and (n % 100 < 10 or n % 100 >= 20) ? few : many) }}{% endmacro %}
+{# Сумма документа в валюте оплаты и курс ЦБ, по которому она стоит в ОПиУ; foreign — DocumentPlContribution. #}
+{% macro foreign(foreign) %}
+    {% if foreign %}<div class="vf-sub" data-fx>{{ foreign.amount|vf_amount(currency: foreign.currency) }}{% if foreign.rate is null %} · нет курса ЦБ, в итог не входит{% else %} × {{ foreign.rate|vf_number(4) }}{% endif %}</div>{% endif %}
+{% endmacro %}
+{# Валютная часть итога: те же суммы в валюте — справочно, в рублёвый итог они уже входят. #}
+{% macro foreign_totals(totals) %}
+    {% for other in totals.others %}
+        <span class="vf-docs__total vf-docs__other">в том числе в валюте {{ other.currency }}: доходы {{ other.income|vf_amount(currency: other.currency) }}, расходы {{ other.expense|vf_amount(currency: other.currency) }}, результат {{ other.result|vf_amount(currency: other.currency) }}</span>
+    {% endfor %}
+    {% if totals.hasUnconverted %}<span class="vf-docs__total vf-docs__other">На дату части валютных оплат нет курса ЦБ — в рублёвый итог они не вошли</span>{% endif %}
+{% endmacro %}
 {# dialog — в окне форма (флажки, «Применить»): клик внутри окно не закрывает. #}
 {% macro pill(label, active, id, dialog=false) %}
     <button type="button"

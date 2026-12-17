@@ -1,0 +1,11 @@
+{# Курс, по которому валютный документ стоит в ОПиУ; fx — DocumentController::buildFxView(). #}
+<div>
+    <dt>Курс ЦБ на дату оплаты</dt>
+    <dd data-fx-rate>
+        {% if fx.rate is null %}
+            <span class="vf-ops-badge-warn">Нет курса {{ fx.currency }} — в ОПиУ сумма не попадёт</span>
+        {% else %}
+            {{ fx.rate|vf_number(4) }} ₽ за 1 {{ fx.currency }} <span class="vf-sub">установлен {{ fx.rateDate|date('d.m.Y') }}</span>
+        {% endif %}
+    </dd>
+</div>

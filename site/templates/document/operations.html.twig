@@ -15,9 +15,7 @@
             <span class="vf-docs__total">Расходы <strong>{{ totals.expense|vf_amount }}</strong></span>
             {# DS-Money: красный для сумм не используется — отрицательный результат несёт знак «−». #}
             <span class="vf-docs__total vf-docs__total--result">Результат <strong>{{ totals.result|vf_amount }} ₽</strong></span>
-            {% for other in totals.others %}
-                <span class="vf-docs__total vf-docs__other">в валюте {{ other.currency }}: доходы {{ other.income|vf_amount(currency: other.currency) }}, расходы {{ other.expense|vf_amount(currency: other.currency) }}, результат {{ other.result|vf_amount(currency: other.currency) }}</span>
-            {% endfor %}
+            {{ ui.foreign_totals(totals) }}
         </div>
     {% endif %}
 {% endblock %}
@@ -106,8 +104,8 @@
                             </td>
                             <td class="vf-docs-col-meta">{{ counterpartyName ?? '—' }}</td>
                             {% if share %}
-                                <td class="text-end text-nowrap">{{ share.nature == 'INCOME' ? share.amount|vf_amount(2, 'income', currency: rowCurrency) : '—' }}</td>
-                                <td class="text-end text-nowrap">{{ share.nature == 'EXPENSE' ? share.amount|vf_amount(currency: rowCurrency) : '—' }}</td>
+                                <td class="text-end text-nowrap">{% if share.nature == 'INCOME' %}{{ share.amount|vf_amount(2, 'income', currency: rowCurrency) }}{{ ui.foreign(share.foreign) }}{% else %}—{% endif %}</td>
+                                <td class="text-end text-nowrap">{% if share.nature == 'EXPENSE' %}{{ share.amount|vf_amount(currency: rowCurrency) }}{{ ui.foreign(share.foreign) }}{% else %}—{% endif %}</td>
                             {% else %}
                                 {# Без статьи у операции нет природы: сумма видна, но ни в доход, ни в расход не входит. #}
                                 <td class="text-end text-nowrap" colspan="2">

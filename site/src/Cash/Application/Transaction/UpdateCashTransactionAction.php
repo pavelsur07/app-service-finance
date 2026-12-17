@@ -7,10 +7,12 @@ namespace App\Cash\Application\Transaction;
 use App\Cash\Application\DTO\CashTransactionDTO;
 use App\Cash\Application\Service\Accounts\DailyBalanceRecalculator;
 use App\Cash\Application\Service\CashTransactionResponsibilityCenterResolver;
+use App\Cash\Application\Service\Document\CashTransactionToDocumentService;
 use App\Cash\Application\Service\Transaction\CashTransactionService;
 use App\Cash\Application\Service\Transaction\CashTransactionSplitSynchronizer;
 use App\Cash\Domain\Event\CashTransactionsChanged;
 use App\Cash\Entity\Transaction\CashTransaction;
+use App\Cash\Enum\FiatCurrency;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
@@ -25,6 +27,7 @@ final class UpdateCashTransactionAction
         private readonly EventDispatcherInterface $eventDispatcher,
         private readonly CashTransactionResponsibilityCenterResolver $responsibilityCenterResolver,
         private readonly CashTransactionSplitSynchronizer $splitSynchronizer,
+        private readonly CashTransactionToDocumentService $documents,
     ) {
     }
 
@@ -36,7 +39,8 @@ final class UpdateCashTransactionAction
     {
         $this->transactions->assertStandaloneTransaction($tx);
 
-        $result = $this->entityManager->wrapInTransaction(function () use ($tx, $dto): CashTransaction {
+        $plRevalued = false;
+        $result = $this->entityManager->wrapInTransaction(function () use ($tx, $dto, &$plRevalued): CashTransaction {
             $this->settlementLifecycle->lockWithComposition($tx);
 
             $this->transactions->assertStandaloneTransaction($tx);
@@ -44,6 +48,7 @@ final class UpdateCashTransactionAction
             $company = $tx->getCompany();
             $oldAccount = $tx->getMoneyAccount();
             $oldDate = $tx->getOccurredAt();
+            $oldCurrency = $tx->getCurrency();
 
             // --- Безопасность: нельзя править/переносить транзакцию в закрытый период
             $this->transactions->assertNotLockedForCompany($company, $oldDate);
@@ -117,8 +122,25 @@ final class UpdateCashTransactionAction
                 $this->recalculator->recalcRange($company, $from, $to, [(string) $account->getId()]);
             }
 
+            // Документы ОПиУ валютной операции стоят в регистре по курсу ЦБ на дату оплаты: сменились
+            // дата или валюта — дни этих документов пересчитываются в той же транзакции.
+            $plRevalued = $oldCurrency !== $currency
+                || (FiatCurrency::RUB->value !== $currency && $oldDate->format('Y-m-d') !== $dto->occurredAt->format('Y-m-d'));
+            if ($plRevalued) {
+                foreach ($tx->getDocuments() as $document) {
+                    if (!$document->isDeleted()) {
+                        // Пересчитывается день документа, а он бывает раньше оплаты: закрытый период не меняется.
+                        $this->transactions->assertNotLockedForCompany($company, $document->getDate());
+                        $this->documents->updatePlRegister($document);
+                    }
+                }
+            }
+
             return $tx;
         });
+        if ($plRevalued) {
+            $this->documents->invalidatePlRegisterCache((string) $tx->getCompany()->getId());
+        }
         $this->eventDispatcher->dispatch(new CashTransactionsChanged((string) $tx->getCompany()->getId()));
 
         return $result;

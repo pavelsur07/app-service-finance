@@ -12,8 +12,10 @@ use App\Company\Facade\FinancialResponsibilityCenterFacade;
 use App\Company\Repository\ProjectDirectionRepository;
 use App\Company\Security\ModuleAccess;
 use App\Finance\Application\CreateManualDocumentAction;
+use App\Finance\Application\DTO\DocumentRubRates;
 use App\Finance\Application\RestoreDocumentAction;
 use App\Finance\Application\Service\DocumentPlContribution;
+use App\Finance\Application\Service\DocumentRubValuation;
 use App\Finance\Application\Service\FinanceDocumentResponsibilityCenterNormalizer;
 use App\Finance\Application\Service\PLCategoryTreeBuilder;
 use App\Finance\Application\Service\PlNatureResolver;
@@ -24,6 +26,7 @@ use App\Finance\Entity\Document;
 use App\Finance\Entity\DocumentOperation;
 use App\Finance\Enum\DocumentStatus;
 use App\Finance\Enum\PlNature;
+use App\Finance\Exception\DocumentFxRateMissingException;
 use App\Finance\Form\DocumentType;
 use App\Finance\Infrastructure\Http\DocumentListState;
 use App\Finance\Repository\DocumentRepository;
@@ -47,6 +50,7 @@ class DocumentController extends AbstractController
 {
     public function __construct(
         private readonly FinanceDocumentResponsibilityCenterNormalizer $responsibilityCenterNormalizer,
+        private readonly DocumentRubValuation $rubValuation,
     ) {
     }
 
@@ -75,6 +79,11 @@ class DocumentController extends AbstractController
         }
         $listState->remember($companyId, 'document_index', $request->query);
         $items = iterator_to_array($pager->getCurrentPageResults());
+        $rates = $this->rubValuation->forDocuments($items);
+        $totals = $repo->summarizeByCompany($companyId, $filters);
+        if ([] !== $totals->others()) {
+            $totals = $this->rubValuation->addForeign($totals, $repo->listForeignOperations($companyId, $filters));
+        }
 
         $documentNatures = [];
         $contributions = [];
@@ -82,7 +91,7 @@ class DocumentController extends AbstractController
         foreach ($items as $item) {
             $id = $item->getId() ?? spl_object_hash($item);
             $documentNatures[$id] = $this->buildNatureView($natureResolver->forDocument($item));
-            $contributions[$id] = $plContribution->forDocument($item);
+            $contributions[$id] = $plContribution->forDocument($item, $rates);
             $responsibilityCenterIds[] = $item->getResponsibilityCenterId();
             foreach ($item->getOperations() as $operation) {
                 $responsibilityCenterIds[] = $operation->getResponsibilityCenterId();
@@ -96,7 +105,7 @@ class DocumentController extends AbstractController
             'pager' => $pager,
             'limit' => $pager->getMaxPerPage(),
             'filters' => $filters,
-            'totals' => $repo->summarizeByCompany($companyId, $filters),
+            'totals' => $totals,
             'responsibilityCenterNames' => $responsibilityCenterFacade->getNamesByIds(
                 $companyId,
                 array_values(array_filter($responsibilityCenterIds, static fn (?string $id): bool => null !== $id)),
@@ -123,9 +132,18 @@ class DocumentController extends AbstractController
         $categoryId = Uuid::isValid($categoryId) ? $categoryId : null;
 
         $pager = $repo->paginateDeletedByCompany((string) $company->getId(), $page, $limit, $categoryId);
+        $items = iterator_to_array($pager->getCurrentPageResults());
+        $rates = $this->rubValuation->forDocuments($items);
+        $rubAmounts = [];
+        foreach ($items as $item) {
+            foreach ($item->getOperations() as $operation) {
+                $rubAmounts[(string) $operation->getId()] = $rates->toRub($item, $operation->getAmount());
+            }
+        }
 
         return $this->render('document/deleted_index.html.twig', [
-            'items' => iterator_to_array($pager->getCurrentPageResults()),
+            'items' => $items,
+            'rubAmounts' => $rubAmounts,
             'pager' => $pager,
             'limit' => $pager->getMaxPerPage(),
             'categoryId' => $categoryId,
@@ -163,7 +181,14 @@ class DocumentController extends AbstractController
             }
 
             if ($form->isValid()) {
-                $createDocument($document);
+                try {
+                    $createDocument($document);
+                } catch (DocumentFxRateMissingException $e) {
+                    // В тот же день стоит валютный документ без курса: транзакция откатилась, EntityManager закрыт.
+                    $this->addFlash('danger', $e->getMessage());
+
+                    return $this->redirectToRoute('document_new');
+                }
                 $this->addFlash('success', 'Документ ОПиУ создан.');
 
                 return $this->redirectToRoute('document_list_resume');
@@ -197,7 +222,13 @@ class DocumentController extends AbstractController
         }
         $this->denyDeletedDocument($document);
 
-        $copy = $this->duplicateDocument($document, $company, $this->creationKey($request));
+        try {
+            $copy = $this->duplicateDocument($document, $company, $this->creationKey($request));
+        } catch (DocumentFxRateMissingException $e) {
+            $this->addFlash('danger', $e->getMessage());
+
+            return $this->redirectToRoute('document_show', ['id' => $id]);
+        }
 
         $categories = $catRepo->findTreeByCompany($company);
         $projectDirections = $projectDirectionRepo->findByCompany($company);
@@ -217,7 +248,14 @@ class DocumentController extends AbstractController
             }
 
             if ($form->isValid()) {
-                $createDocument($copy);
+                try {
+                    $createDocument($copy);
+                } catch (DocumentFxRateMissingException $e) {
+                    // В тот же день стоит валютный документ без курса: транзакция откатилась, EntityManager закрыт.
+                    $this->addFlash('danger', $e->getMessage());
+
+                    return $this->redirectToRoute('document_copy', ['id' => $id]);
+                }
                 $this->addFlash('success', 'Документ ОПиУ создан.');
 
                 return $this->redirectToRoute('document_list_resume');
@@ -240,6 +278,7 @@ class DocumentController extends AbstractController
         $this->denyDeletedDocument($document);
 
         $documentNature = $this->buildNatureView($natureResolver->forDocument($document));
+        $rates = $this->rubValuation->forDocuments([$document]);
         $operationViews = [];
         foreach ($document->getOperations() as $operation) {
             $nature = $natureResolver->forOperation($operation);
@@ -247,6 +286,8 @@ class DocumentController extends AbstractController
             $natureValue = $nature?->value;
             $operationViews[] = [
                 'operation' => $operation,
+                // Операция без статьи в ОПиУ не входит.
+                'rubAmount' => null === $category || null === $nature ? null : $rates->toRub($document, $operation->getAmount()),
                 'categoryName' => $category?->getName(),
                 'nature' => $natureValue,
                 'natureLabel' => $natureValue === PlNature::INCOME->value ? 'Доход' : ($natureValue === PlNature::EXPENSE->value ? 'Расход' : null),
@@ -260,6 +301,7 @@ class DocumentController extends AbstractController
             'item' => $document,
             'documentNature' => $documentNature,
             'operationViews' => $operationViews,
+            'fx' => $this->buildFxView($document, $rates),
         ]);
     }
 
@@ -341,6 +383,7 @@ class DocumentController extends AbstractController
             'form' => $form->createView(),
             'item' => $document,
             'transactionAllocation' => $transactionAllocation,
+            'fx' => $this->buildFxView($document, $this->rubValuation->forDocuments([$document])),
         ]);
     }
 
@@ -354,9 +397,12 @@ class DocumentController extends AbstractController
         }
         $this->denyDeletedDocument($document);
 
+        $rates = $this->rubValuation->forDocuments([$document]);
         $payload = [
             'id' => $document->getId(),
             'date' => $document->getDate()->format('Y-m-d'),
+            'currency' => DocumentRubRates::currencyOf($document),
+            'rate' => $rates->rateFor($document),
             'number' => $document->getNumber(),
             'description' => $document->getDescription(),
             'type' => $document->getType()->value,
@@ -378,6 +424,7 @@ class DocumentController extends AbstractController
             $payload['operations'][] = [
                 'id' => $operation->getId(),
                 'amount' => $operation->getAmount(),
+                'amountRub' => $rates->toRub($document, $operation->getAmount()),
                 'comment' => $operation->getComment(),
                 'category' => [
                     'id' => $operation->getCategory()?->getId(),
@@ -508,8 +555,15 @@ class DocumentController extends AbstractController
         return \is_string($key) && Uuid::isValid($key) ? Uuid::fromString($key)->toString() : Uuid::uuid7()->toString();
     }
 
+    /**
+     * Копия — ручной документ без основания ДДС, то есть рублёвый: валютные суммы переводятся
+     * в рубли по курсу оригинала, иначе доллары стали бы рублями один к одному.
+     *
+     * @throws DocumentFxRateMissingException
+     */
     private function duplicateDocument(Document $source, Company $company, string $id): Document
     {
+        $rates = $this->rubValuation->forDocuments([$source]);
         $copy = new Document($id, $company);
         $copy->setDate($source->getDate());
         $copy->setNumber($source->getNumber());
@@ -523,7 +577,7 @@ class DocumentController extends AbstractController
         foreach ($source->getOperations() as $operation) {
             $operationCopy = new DocumentOperation();
             $operationCopy->setPlCategory($operation->getPlCategory());
-            $operationCopy->setAmount($operation->getAmount());
+            $operationCopy->setAmount($rates->toRubOrFail($source, $operation->getAmount()));
             $operationCopy->setProjectDirection($operation->getProjectDirection());
             $operationCopy->setResponsibilityCenterId($operation->getResponsibilityCenterId());
             $operationCopy->setComment($operation->getComment());
@@ -550,6 +604,26 @@ class DocumentController extends AbstractController
             // Сколько доступно этому документу: остаток без его собственных операций — по нему
             // страница пересчитывает остаток на лету, пока операции правят (истина — сервер).
             'availableForDocument' => $transaction->getRemainingAmount($document),
+        ];
+    }
+
+    /**
+     * Курс ЦБ на дату оплаты для документа в иностранной валюте; у рублёвого — null.
+     *
+     * @return array{currency: string, rate: string|null, rateDate: string|null, transactionRub: string|null}|null
+     */
+    private function buildFxView(Document $document, DocumentRubRates $rates): ?array
+    {
+        $transaction = $document->getCashTransaction();
+        if (null === $transaction || !DocumentRubRates::isForeign($document)) {
+            return null;
+        }
+
+        return [
+            'currency' => $transaction->getCurrency(),
+            'rate' => $rates->rateFor($document),
+            'rateDate' => $rates->rateDateFor($document),
+            'transactionRub' => $rates->toRub($document, $transaction->getAmount()),
         ];
     }
 

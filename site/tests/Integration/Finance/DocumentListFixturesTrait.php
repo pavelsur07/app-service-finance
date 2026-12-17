@@ -43,12 +43,14 @@ trait DocumentListFixturesTrait
         DocumentType $type = DocumentType::OTHER,
         ?string $currency = null,
         string $date = '2026-10-08',
+        ?string $paidOn = null,
     ): Document {
         $document = new Document(Uuid::uuid4()->toString(), $company ?? $this->company);
         $document->setType($type);
         if (null !== $currency) {
-            $account = MoneyAccountBuilder::aMoneyAccount()->withId(Uuid::uuid4()->toString())->forCompany($company ?? $this->company)->withCurrency($currency)->build();
-            $transaction = CashTransactionBuilder::aCashTransaction()->withId(Uuid::uuid4()->toString())->forCompany($company ?? $this->company)->withMoneyAccount($account)->withAmount('1000.00')->withCurrency($currency)->build();
+            $accountId = Uuid::uuid4()->toString();
+            $account = MoneyAccountBuilder::aMoneyAccount()->withId($accountId)->withName($accountId)->forCompany($company ?? $this->company)->withCurrency($currency)->build();
+            $transaction = CashTransactionBuilder::aCashTransaction()->withId(Uuid::uuid4()->toString())->forCompany($company ?? $this->company)->withMoneyAccount($account)->withAmount('1000.00')->withCurrency($currency)->withOccurredAt(new \DateTimeImmutable($paidOn ?? $date))->build();
             $this->em->persist($account);
             $this->em->persist($transaction);
             $document->setCashTransaction($transaction);

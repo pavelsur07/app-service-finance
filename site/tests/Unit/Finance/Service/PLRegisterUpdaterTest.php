@@ -7,6 +7,7 @@ namespace App\Tests\Unit\Finance\Service;
 use App\Analytics\Infrastructure\Cache\SnapshotCacheInvalidator;
 use App\Company\Entity\Company;
 use App\Company\Entity\ProjectDirection;
+use App\Finance\Application\Service\DocumentRubValuation;
 use App\Finance\Application\Service\PlNatureResolver;
 use App\Finance\Application\Service\PLRegisterUpdater;
 use App\Finance\Entity\Document;
@@ -34,6 +35,8 @@ final class PLRegisterUpdaterTest extends TestCase
             $documentRepository,
             new PlNatureResolver(),
             new SnapshotCacheInvalidator(new ArrayAdapter()),
+            // Документы теста без основания ДДС — за курсами сервис не обращается.
+            (new \ReflectionClass(DocumentRubValuation::class))->newInstanceWithoutConstructor(),
         );
 
         $company = $this->createCompany();

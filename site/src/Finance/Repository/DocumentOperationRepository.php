@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Finance\Repository;
 
+use App\Cash\Enum\FiatCurrency;
 use App\Finance\Application\Service\DocumentPlContribution;
+use App\Finance\DTO\DocumentForeignOperationDTO;
 use App\Finance\DTO\DocumentListDTO;
 use App\Finance\DTO\DocumentListTotalsDTO;
 use App\Finance\Entity\DocumentOperation;
@@ -94,6 +96,39 @@ class DocumentOperationRepository extends ServiceEntityRepository
         ], $found);
 
         return DocumentListTotalsDTO::fromAggregates($plain, $marketplace);
+    }
+
+    /**
+     * Операции выборки с основанием в иностранной валюте — для пересчёта рублёвого итога по курсу
+     * на дату оплаты. Отбор и природа — как у summarizeForList().
+     * ponytail: по строке на операцию; станет тысячи валютных операций — группировать по валюте и дате.
+     *
+     * @return list<DocumentForeignOperationDTO>
+     */
+    public function listForeignOperations(string $companyId, DocumentListDTO $dto): array
+    {
+        /** @var list<array{currency: string, paidOn: \DateTimeImmutable, amount: string, bucket: string, marketplace: int|string}> $rows */
+        $rows = $this->withNatureParameters($this->createFilteredQueryBuilder($companyId, $dto))
+            ->select('ct.currency AS currency', 'ct.occurredAt AS paidOn', 'op.amount AS amount')
+            ->addSelect(sprintf("CASE WHEN %s THEN 'INCOME' ELSE 'EXPENSE' END AS bucket", self::IS_INCOME))
+            ->addSelect('CASE WHEN d.type = :marketplace THEN 1 ELSE 0 END AS marketplace')
+            ->andWhere('ct.currency <> :rub')
+            ->andWhere(sprintf('(%s OR %s)', self::IS_INCOME, self::IS_EXPENSE))
+            ->setParameter('rub', FiatCurrency::RUB->value)
+            ->setParameter('marketplace', DocumentType::MARKETPLACE_PL)
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_map(static function (array $row): DocumentForeignOperationDTO {
+            $nature = PlNature::from($row['bucket']);
+
+            return new DocumentForeignOperationDTO(
+                $row['currency'],
+                $row['paidOn'],
+                $nature,
+                DocumentPlContribution::contribution(1 === (int) $row['marketplace'] ? DocumentType::MARKETPLACE_PL : DocumentType::OTHER, $nature, $row['amount']),
+            );
+        }, $rows);
     }
 
     /**

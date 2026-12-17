@@ -18,6 +18,8 @@ use App\Finance\Enum\PLCategoryType;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Infrastructure\Query\PLRegisterCompanyRangesQuery;
 use App\Finance\Repository\PLDailyTotalRepository;
+use App\Tests\Builders\Cash\CashTransactionBuilder;
+use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
 use Monolog\Handler\TestHandler;
 use Monolog\Logger;
@@ -85,6 +87,26 @@ final class VerifyPlRegisterCommandTest extends IntegrationTestCase
         $day = new \DateTimeImmutable(self::DAY);
         self::getContainer()->get(PLRegisterUpdater::class)->recalcRange($this->company, $day, $day);
         $this->em->clear();
+    }
+
+    public function testMissingFxRateOfOneCompanyIsReportedAndDoesNotAbortTheRun(): void
+    {
+        $company = $this->em->find(Company::class, $this->company->getId());
+        self::assertInstanceOf(Company::class, $company);
+        $account = MoneyAccountBuilder::aMoneyAccount()->withId(Uuid::uuid4()->toString())->forCompany($company)->withCurrency('USD')->build();
+        $payment = CashTransactionBuilder::aCashTransaction()->withId(Uuid::uuid4()->toString())->forCompany($company)->withMoneyAccount($account)->withCurrency('USD')->withOccurredAt(new \DateTimeImmutable('2019-12-31'))->build();
+        $this->em->persist($account);
+        $this->em->persist($payment);
+        $document = $this->em->getRepository(Document::class)->findOneBy(['company' => $company]);
+        self::assertInstanceOf(Document::class, $document);
+        $document->setCashTransaction($payment);
+        $this->em->flush();
+        $this->em->clear();
+
+        self::assertSame(Command::FAILURE, $this->tester->execute([]));
+        self::assertStringContainsString('Нет курса ЦБ РФ для USD на 31.12.2019', (string) preg_replace('/\s+/u', ' ', $this->tester->getDisplay()));
+        self::assertCount(1, $this->log->getRecords());
+        self::assertSame([$this->company->getId()], $this->log->getRecords()[0]->context['without_fx_rate']);
     }
 
     public function testConsistentRegisterPasses(): void

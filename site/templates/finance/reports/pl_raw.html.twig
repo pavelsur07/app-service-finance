@@ -68,7 +68,7 @@
                     <td>{{ row.project }}</td>
                     <td>{{ row.responsibility_center }}</td>
                     <td class="text-end">{{ row.amount_raw }}</td>
-                    <td class="text-end">{{ row.amount_signed|vf_amount }}</td>
+                    <td class="text-end">{{ row.amount_signed is null ? 'нет курса ЦБ' : row.amount_signed|vf_amount }}</td>
                     <td>{{ row.counterparty }}</td>
                     <td>{{ row.comment }}</td>
                 </tr>

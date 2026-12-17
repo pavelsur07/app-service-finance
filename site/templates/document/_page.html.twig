@@ -230,6 +230,10 @@
                             <dt>Сумма по ДДС</dt>
                             <dd>{{ cashTransaction.amount|vf_amount(currency: currency) }}{% if currency == 'RUB' %} ₽{% endif %}</dd>
                         </div>
+                        {% if fx|default(null) %}
+                            {% include 'document/_fx_rate.html.twig' with {fx: fx} only %}
+                            {% if fx.transactionRub is not null %}<div><dt>Сумма по ДДС в рублях</dt><dd data-fx-rub>{{ fx.transactionRub|vf_amount }} ₽</dd></div>{% endif %}
+                        {% endif %}
                     </dl>
                     {# Правило CashTransaction::assertCanAllocate: сумма операций > 0 и не больше остатка основания. #}
                     <p class="vf-docform-note">Сумма операций документа не может превышать остаток операции ДДС. Основание здесь не меняется.</p>

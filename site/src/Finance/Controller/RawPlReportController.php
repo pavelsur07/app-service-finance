@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Finance\Controller;
 
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
+use App\Finance\Application\Service\DocumentRubValuation;
 use App\Finance\Application\Service\PlNatureResolver;
 use App\Finance\Entity\Document;
 use App\Finance\Entity\DocumentOperation;
@@ -32,6 +33,7 @@ class RawPlReportController extends AbstractController
         PLDailyTotalRepository $totalsRepo,
         PlNatureResolver $natureResolver,
         FinancialResponsibilityCenterFacade $responsibilityCenters,
+        DocumentRubValuation $rubValuation,
     ): Response {
         $company = $activeCompany->getActiveCompany();
         $from = new \DateTimeImmutable($request->query->get('from', 'first day of this month'));
@@ -48,6 +50,8 @@ class RawPlReportController extends AbstractController
 
         // --- 1. Получаем операции документов ---
         $qb = $documentRepo->createQueryBuilder('d')
+            ->addSelect('ct')
+            ->leftJoin('d.cashTransaction', 'ct')
             ->leftJoin('d.operations', 'o')
             ->leftJoin('o.category', 'c')
             ->andWhere('d.company = :company')
@@ -67,8 +71,10 @@ class RawPlReportController extends AbstractController
         }
 
         $rows = [];
-        /** @var Document $doc */
-        foreach ($qb->getQuery()->getResult() as $doc) {
+        /** @var list<Document> $documents */
+        $documents = $qb->getQuery()->getResult();
+        $rates = $rubValuation->forDocuments($documents);
+        foreach ($documents as $doc) {
             foreach ($doc->getOperations() as $op) {
                 if (!$op instanceof DocumentOperation) {
                     continue;
@@ -90,6 +96,8 @@ class RawPlReportController extends AbstractController
                 }
 
                 $sign = $nature->sign();
+                // В рублях, как в регистре; нет курса ЦБ — пусто, а не сумма один к одному.
+                $rubAmount = $rates->toRub($doc, $op->getAmount());
 
                 $documentLabel = $doc->getNumber();
                 if (null === $documentLabel || '' === trim((string) $documentLabel)) {
@@ -110,7 +118,7 @@ class RawPlReportController extends AbstractController
                         $responsibilityCenterLabels,
                     ),
                     'amount_raw' => $op->getAmount(),
-                    'amount_signed' => (float) $op->getAmount() * $sign,
+                    'amount_signed' => null === $rubAmount ? null : (float) $rubAmount * $sign,
                     'counterparty' => $op->getCounterparty()?->getName() ?? '-',
                     'comment' => $op->getComment() ?? '',
                 ];

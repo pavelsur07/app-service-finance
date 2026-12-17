@@ -27,6 +27,7 @@ final class PLRegisterUpdater
         private readonly DocumentRepository $documentRepository,
         private readonly PlNatureResolver $natureResolver,
         private readonly SnapshotCacheInvalidator $snapshotCacheInvalidator,
+        private readonly DocumentRubValuation $rubValuation,
     ) {
     }
 
@@ -103,8 +104,9 @@ final class PLRegisterUpdater
     private function loadDocuments(Company $company, \DateTimeImmutable $fromDay, \DateTimeImmutable $toDay): array
     {
         return $this->documentRepository->createQueryBuilder('d')
-            ->addSelect('o', 'c', 'pd', 'opd')
+            ->addSelect('o', 'c', 'pd', 'opd', 'ct')
             ->leftJoin('d.projectDirection', 'pd')
+            ->leftJoin('d.cashTransaction', 'ct')
             ->leftJoin('d.operations', 'o')
             ->leftJoin('o.category', 'c')
             ->leftJoin('o.projectDirection', 'opd')
@@ -122,7 +124,9 @@ final class PLRegisterUpdater
     }
 
     /**
-     * @param iterable<Document> $documents
+     * Суммы — в рублях: документ с валютным основанием ДДС пересчитывается по курсу ЦБ на дату оплаты.
+     *
+     * @param list<Document> $documents
      *
      * @return array<string, array{
      *   date: \DateTimeImmutable,
@@ -139,9 +143,10 @@ final class PLRegisterUpdater
      *   }>,
      * }>
      */
-    private function aggregateDocuments(iterable $documents): array
+    private function aggregateDocuments(array $documents): array
     {
         $result = [];
+        $rates = $this->rubValuation->forDocuments($documents);
 
         foreach ($documents as $document) {
             if (!$document instanceof Document) {
@@ -222,7 +227,7 @@ final class PLRegisterUpdater
 
                 // Обычный документ — модуль суммы; marketplace_pl — значение для отчёта со знаком,
                 // итог статьи за день может быть отрицательным (сторно перевесило начисления).
-                $amount = (float) DocumentPlContribution::contribution($document->getType(), $nature, bcadd($operation->getAmount(), '0', 2));
+                $amount = (float) DocumentPlContribution::contribution($document->getType(), $nature, $rates->toRubOrFail($document, $operation->getAmount()));
 
                 if (PlNature::INCOME === $nature) {
                     $result[$dateKey]['projects'][$projectKey]['responsibilityCenters'][$responsibilityCenterKey]['categories'][$categoryKey]['income'] += $amount;

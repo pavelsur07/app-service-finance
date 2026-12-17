@@ -2,5 +2,5 @@
 {# Правка документа (document_edit); разметка — document/_page.html.twig. #}
 {% block title %}Документ ОПиУ{{ item.number ? ' № ' ~ item.number : '' }}{% endblock %}
 {% block body %}
-    {% include 'document/_page.html.twig' with {form: form, item: item, transactionAllocation: transactionAllocation} only %}
+    {% include 'document/_page.html.twig' with {form: form, item: item, transactionAllocation: transactionAllocation, fx: fx} only %}
 {% endblock %}

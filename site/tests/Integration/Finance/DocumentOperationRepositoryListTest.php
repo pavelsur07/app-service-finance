@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Finance;
 
+use App\Cash\Application\DTO\FxRateTable;
 use App\Company\Entity\Company;
+use App\Finance\Application\DTO\DocumentRubRates;
 use App\Finance\Application\Service\DocumentPlContribution;
 use App\Finance\DTO\DocumentListDTO;
 use App\Finance\Entity\DocumentOperation;
@@ -160,7 +162,7 @@ final class DocumentOperationRepositoryListTest extends IntegrationTestCase
         $byNature = ['INCOME' => '0.00', 'EXPENSE' => '0.00'];
         $amounts = [];
         foreach ($rows as $operation) {
-            $row = $contribution->forOperation($operation);
+            $row = $contribution->forOperation($operation, new DocumentRubRates(new FxRateTable([])));
             self::assertNotNull($row);
             $byNature[$row['nature']] = bcadd($byNature[$row['nature']], $row['amount'], 2);
             $amounts[] = $row['amount'];
@@ -190,8 +192,8 @@ final class DocumentOperationRepositoryListTest extends IntegrationTestCase
 
         $rows = $this->rows(amountTo: '500');
         self::assertCount(1, $rows);
-        $row = self::getContainer()->get(DocumentPlContribution::class)->forOperation($rows[0]);
-        self::assertSame(['nature' => 'EXPENSE', 'amount' => '-200.00', 'currency' => 'RUB'], $row);
+        $row = self::getContainer()->get(DocumentPlContribution::class)->forOperation($rows[0], new DocumentRubRates(new FxRateTable([])));
+        self::assertSame(['nature' => 'EXPENSE', 'amount' => '-200.00', 'currency' => 'RUB', 'foreign' => null], $row);
     }
 
     public function testCurrenciesAreNotSummedTogether(): void
