@@ -13,6 +13,7 @@ use App\Finance\Application\DTO\ImportPLCategoryTreeRow;
 use App\Finance\Application\DTO\ImportPLCategoryTreeSimilarRow;
 use App\Finance\Application\DTO\PLCategoryTreeNode;
 use App\Finance\Application\Service\PLCategoryNameSimilarity;
+use App\Finance\Application\Service\PLRegisterUpdater;
 use App\Finance\Entity\PLCategory;
 use App\Finance\Exception\PLImportPreviewOutdatedException;
 use App\Finance\Exception\PLTreeWouldDuplicateException;
@@ -50,6 +51,7 @@ final class ImportPLCategoryTreeAction
         private readonly PLCategoryRepository $plCategoryRepository,
         private readonly EntityManagerInterface $em,
         private readonly PLCategoryNameSimilarity $similarity,
+        private readonly PLRegisterUpdater $registerUpdater,
     ) {
     }
 
@@ -88,7 +90,15 @@ final class ImportPLCategoryTreeAction
         // и уже отправленное освобождение кодов — иначе при ошибке можно
         // было бы закоммитить обнулённые code без их настоящих новых значений.
         if (!$command->dryRun) {
-            $this->em->wrapInTransaction(function () use ($plan): void {
+            // До applyFields(): после него прежнего движения уже нет.
+            $flowChangedIds = [];
+            foreach ($plan as $item) {
+                if ('update' === $item['operation'] && $item['resolved']->getFlow() !== $item['sourceNode']->flow) {
+                    $flowChangedIds[] = (string) $item['resolved']->getId();
+                }
+            }
+
+            $this->em->wrapInTransaction(function () use ($plan, $targetCompany, $flowChangedIds): void {
                 $this->releaseChangingCodes($plan);
 
                 foreach ($plan as $item) {
@@ -104,7 +114,16 @@ final class ImportPLCategoryTreeAction
                 }
 
                 $this->em->flush();
+
+                // Доход или расход регистр ОПиУ берёт из движения статьи.
+                if ([] !== $flowChangedIds) {
+                    $this->registerUpdater->recalcForCategories($targetCompany, $flowChangedIds);
+                }
             });
+
+            if ([] !== $flowChangedIds) {
+                $this->registerUpdater->invalidateCacheForCompanyId((string) $targetCompany->getId());
+            }
         }
 
         return $result;

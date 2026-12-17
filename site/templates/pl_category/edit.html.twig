@@ -70,7 +70,7 @@
 
                                 <div class="col-md-6">
                                     {{ form_row(form.flow, {'attr': {'data-pl-category-flow': '1'}}) }}
-                                    <small class="form-hint">Составная строка может быть нейтральной.</small>
+                                    <small class="form-hint">Составная строка может быть нейтральной.{% if not is_new %} Смена движения пересчитает ОПиУ по всем документам статьи.{% endif %}</small>
                                 </div>
 
                                 <div class="col-md-6">

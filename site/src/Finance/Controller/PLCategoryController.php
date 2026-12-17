@@ -20,6 +20,8 @@ use App\Finance\Application\Service\PLCategoryTreeExporter;
 use App\Finance\Application\Service\PLCategoryTreeFileReader;
 use App\Finance\Entity\PLCategory;
 use App\Finance\Enum\PLTemplateApplicationSource;
+use App\Finance\Exception\DocumentFxRateMissingException;
+use App\Finance\Exception\PLCategoryFlowLockedException;
 use App\Finance\Exception\PLCategoryInUseException;
 use App\Finance\Form\PLCategoryFormType;
 use App\Finance\Infrastructure\Query\PLCategoryUsageQuery;
@@ -378,10 +380,18 @@ class PLCategoryController extends AbstractController
             'expanded_choices' => true,
         ]);
         $form->remove('isVisible');
+        $initialFlow = $category->getFlow();
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
-            $saveCategory($category);
+            try {
+                $saveCategory($category, $initialFlow);
+            } catch (PLCategoryFlowLockedException|DocumentFxRateMissingException $e) {
+                // Транзакция откатилась, EntityManager закрыт: форму открывает новый запрос.
+                $this->addFlash('danger', $e->getMessage());
+
+                return $this->redirectToRoute('pl_category_edit', ['id' => $id]);
+            }
 
             return $this->redirectToRoute('pl_category_index');
         }

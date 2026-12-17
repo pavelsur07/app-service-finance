@@ -14,6 +14,7 @@ use App\Finance\Entity\PLCategory;
 use App\Finance\Entity\PLDailyTotal;
 use App\Finance\Enum\DocumentStatus;
 use App\Finance\Enum\PlNature;
+use App\Finance\Exception\PLCategoryFlowLockedException;
 use App\Finance\Repository\DocumentRepository;
 use App\Finance\Repository\PLDailyTotalRepository;
 use Doctrine\DBAL\Types\Types;
@@ -45,6 +46,34 @@ final class PLRegisterUpdater
         }
 
         $this->recalcDays($company, $from->setTime(0, 0), $to->setTime(0, 0));
+    }
+
+    /**
+     * У статей сменилось движение (доход, расход): пересчитать дни их документов. Вызывать в
+     * транзакции, сохраняющей статьи, после flush(); кэш после commit сбрасывает вызывающий.
+     * День в закрытом периоде — отказ: его ОПиУ меняться не должен.
+     *
+     * @param list<string> $categoryIds
+     *
+     * @throws PLCategoryFlowLockedException
+     */
+    public function recalcForCategories(Company $company, array $categoryIds): void
+    {
+        $companyId = (string) $company->getId();
+        $this->dailyTotals->acquireRecalculationLock($companyId);
+
+        $days = $this->documentRepository->findRegisterDaysByCategories($companyId, $categoryIds);
+        $lockBefore = $company->getFinanceLockBefore();
+        $firstDay = array_key_first($days);
+        if (null !== $lockBefore && null !== $firstDay && $firstDay < $lockBefore->format('Y-m-d')) {
+            throw PLCategoryFlowLockedException::forCategory($days[$firstDay], $lockBefore);
+        }
+
+        // ponytail: день за днём, несколько запросов на день; если дней станут тысячи — окнами по месяцам.
+        foreach (array_keys($days) as $day) {
+            $date = new \DateTimeImmutable($day);
+            $this->recalcDays($company, $date, $date);
+        }
     }
 
     /**
