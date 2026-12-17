@@ -45,6 +45,9 @@ final readonly class PlOperationJsonExporter
                     o.amount,
                     COALESCE(ct.currency, 'RUB') AS currency,
                     ct.occurred_at AS paid_on,
+                    (d.type <> 'marketplace_pl' AND o.amount > 0 AND (
+                        (ct.direction = 'INFLOW' AND c.flow = 'EXPENSE') OR (ct.direction = 'OUTFLOW' AND c.flow = 'INCOME')
+                    )) IS TRUE AS refund,
                     o.comment,
                     COALESCE(oc.name, dc.name) AS counterparty,
                     COALESCE(op.name, dp.name) AS project
@@ -94,6 +97,8 @@ final readonly class PlOperationJsonExporter
                 'currency' => $row['currency'],
                 // Как в отчёте ОПиУ: по курсу ЦБ на дату оплаты; null — курса на эту дату нет.
                 'amount_rub' => $rates->convert((string) $row['currency'], new \DateTimeImmutable((string) ($row['paid_on'] ?? $row['date'])), (string) $row['amount']),
+                // Возврат (DocumentPlContribution::isRefund): в ОПиУ сумма вычитается из своей статьи.
+                'refund' => (bool) $row['refund'],
                 // ponytail: контрагент и проект операции с фоллбэком на документ — так же,
                 // как их показывает экран «Операции ОПиУ»
                 'counterparty' => $row['counterparty'],

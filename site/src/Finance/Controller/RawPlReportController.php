@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Finance\Controller;
 
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
+use App\Finance\Application\Service\DocumentPlContribution;
 use App\Finance\Application\Service\DocumentRubValuation;
 use App\Finance\Application\Service\PlNatureResolver;
 use App\Finance\Entity\Document;
@@ -34,6 +35,7 @@ class RawPlReportController extends AbstractController
         PlNatureResolver $natureResolver,
         FinancialResponsibilityCenterFacade $responsibilityCenters,
         DocumentRubValuation $rubValuation,
+        DocumentPlContribution $plContribution,
     ): Response {
         $company = $activeCompany->getActiveCompany();
         $from = new \DateTimeImmutable($request->query->get('from', 'first day of this month'));
@@ -95,9 +97,8 @@ class RawPlReportController extends AbstractController
                     continue;
                 }
 
-                $sign = $nature->sign();
-                // В рублях, как в регистре; нет курса ЦБ — пусто, а не сумма один к одному.
-                $rubAmount = $rates->toRub($doc, $op->getAmount());
+                // Вклад как в регистре: рубли, знак сторно и возврата; нет курса ЦБ — пусто, а не сумма один к одному.
+                $contribution = null === $rates->rateFor($doc) ? null : $plContribution->forOperation($op, $rates);
 
                 $documentLabel = $doc->getNumber();
                 if (null === $documentLabel || '' === trim((string) $documentLabel)) {
@@ -118,7 +119,7 @@ class RawPlReportController extends AbstractController
                         $responsibilityCenterLabels,
                     ),
                     'amount_raw' => $op->getAmount(),
-                    'amount_signed' => null === $rubAmount ? null : (float) $rubAmount * $sign,
+                    'amount_signed' => null === $contribution ? null : (float) $contribution['amount'] * $nature->sign(),
                     'counterparty' => $op->getCounterparty()?->getName() ?? '-',
                     'comment' => $op->getComment() ?? '',
                 ];

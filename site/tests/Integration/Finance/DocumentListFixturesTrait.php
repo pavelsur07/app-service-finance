@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Finance;
 
+use App\Cash\Enum\Transaction\CashDirection;
 use App\Company\Entity\Company;
 use App\Company\Entity\Counterparty;
 use App\Company\Entity\FinancialResponsibilityCenter;
@@ -44,13 +45,16 @@ trait DocumentListFixturesTrait
         ?string $currency = null,
         string $date = '2026-10-08',
         ?string $paidOn = null,
+        ?CashDirection $direction = null,
     ): Document {
         $document = new Document(Uuid::uuid4()->toString(), $company ?? $this->company);
         $document->setType($type);
         if (null !== $currency) {
+            // Обычная оплата: деньги пришли по доходной статье, ушли — по любой другой.
+            $direction ??= PLFlow::INCOME === ($operations[0][0] ?? null)?->getFlow() ? CashDirection::INFLOW : CashDirection::OUTFLOW;
             $accountId = Uuid::uuid4()->toString();
             $account = MoneyAccountBuilder::aMoneyAccount()->withId($accountId)->withName($accountId)->forCompany($company ?? $this->company)->withCurrency($currency)->build();
-            $transaction = CashTransactionBuilder::aCashTransaction()->withId(Uuid::uuid4()->toString())->forCompany($company ?? $this->company)->withMoneyAccount($account)->withAmount('1000.00')->withCurrency($currency)->withOccurredAt(new \DateTimeImmutable($paidOn ?? $date))->build();
+            $transaction = CashTransactionBuilder::aCashTransaction()->withId(Uuid::uuid4()->toString())->forCompany($company ?? $this->company)->withMoneyAccount($account)->withAmount('1000.00')->withCurrency($currency)->withDirection($direction)->withOccurredAt(new \DateTimeImmutable($paidOn ?? $date))->build();
             $this->em->persist($account);
             $this->em->persist($transaction);
             $document->setCashTransaction($transaction);

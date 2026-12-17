@@ -64,20 +64,9 @@
                 </thead>
                 <tbody>
                     {% for item in items %}
-                        {% set income = 0 %}
-                        {% set expense = 0 %}
-                        {% set noRate = false %}
-                        {% for op in item.operations %}
-                            {% set category = op.plCategory %}
-                            {% set flow = category ? category.flow.value : null %}
-                            {% set noRate = noRate or rubAmounts[op.id] is null %}
-                            {% if flow == 'INCOME' %}
-                                {% set income = income + (rubAmounts[op.id] ?? 0) %}
-                            {% elseif flow == 'EXPENSE' %}
-                                {% set expense = expense + (rubAmounts[op.id] ?? 0) %}
-                            {% endif %}
-                        {% endfor %}
-                        {% set total = income - expense %}
+                        {# Правила регистра ОПиУ — DocumentPlContribution, как во вкладке «Документы». #}
+                        {% set contribution = contributions[item.id] %}
+                        {% set noRate = contribution.currency != 'RUB' %}
                         <tr>
                             <td class="text-nowrap vf-sub">{{ item.deletedAt|date('d.m.Y H:i') }}</td>
                             <td class="text-nowrap">{{ item.date|date('d.m.Y') }}</td>
@@ -90,9 +79,9 @@
                             </td>
                             <td>{{ item.projectDirection ? item.projectDirection.name : '—' }}</td>
                             <td>{{ item.counterparty ? (item.counterparty.displayName ?? item.counterparty.name) : '—' }}</td>
-                            <td class="text-end text-nowrap">{{ income ? income|vf_amount(2, 'income') : '—' }}</td>
-                            <td class="text-end text-nowrap">{{ expense ? expense|vf_amount : '—' }}</td>
-                            <td class="text-end text-nowrap vf-doc__total">{{ noRate ? 'нет курса ЦБ' : (total ? total|vf_amount : '—') }}</td>
+                            <td class="text-end text-nowrap">{{ not noRate and contribution.income != '0.00' ? contribution.income|vf_amount(2, 'income') : '—' }}</td>
+                            <td class="text-end text-nowrap">{{ not noRate and contribution.expense != '0.00' ? contribution.expense|vf_amount : '—' }}</td>
+                            <td class="text-end text-nowrap vf-doc__total">{{ noRate ? 'нет курса ЦБ' : (contribution.result != '0.00' ? contribution.result|vf_amount : '—') }}</td>
                             <td class="vf-actions text-end">
                                 <form method="post" action="{{ path('document_restore', {'id': item.id}) }}">
                                     <input type="hidden" name="_token" value="{{ csrf_token('document_restore' ~ item.id) }}">

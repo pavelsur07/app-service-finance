@@ -26,6 +26,8 @@ class DocumentOperationRepository extends ServiceEntityRepository
     /** Природа операции, как у регистра ОПиУ: flow статьи, у статьи без потока — знак суммы. */
     private const IS_INCOME = '(category.flow = :income OR (category.flow = :none AND op.amount > 0))';
     private const IS_EXPENSE = '(category.flow = :expense OR (category.flow = :none AND op.amount < 0))';
+    /** Возврат, как DocumentPlContribution::isRefund(): деньги пришли по расходной статье или ушли по доходной. */
+    private const IS_REFUND = "(op.amount > 0 AND ((ct.direction = 'INFLOW' AND category.flow = :expense) OR (ct.direction = 'OUTFLOW' AND category.flow = :income)))";
 
     public function __construct(ManagerRegistry $registry)
     {
@@ -75,8 +77,8 @@ class DocumentOperationRepository extends ServiceEntityRepository
             ->select("COALESCE(ct.currency, 'RUB') AS currency")
             ->addSelect('COUNT(DISTINCT d.id) AS documents')
             ->addSelect('COUNT(op.id) AS operations')
-            ->addSelect(sprintf('SUM(CASE WHEN d.type <> :marketplace AND %s THEN ABS(op.amount) ELSE 0 END) AS incomeTotal', self::IS_INCOME))
-            ->addSelect(sprintf('SUM(CASE WHEN d.type <> :marketplace AND %s THEN ABS(op.amount) ELSE 0 END) AS expenseTotal', self::IS_EXPENSE))
+            ->addSelect(sprintf('SUM(CASE WHEN d.type <> :marketplace AND %s THEN (CASE WHEN %s THEN -op.amount ELSE ABS(op.amount) END) ELSE 0 END) AS incomeTotal', self::IS_INCOME, self::IS_REFUND))
+            ->addSelect(sprintf('SUM(CASE WHEN d.type <> :marketplace AND %s THEN (CASE WHEN %s THEN -op.amount ELSE ABS(op.amount) END) ELSE 0 END) AS expenseTotal', self::IS_EXPENSE, self::IS_REFUND))
             ->groupBy('currency')
             ->setParameter('marketplace', DocumentType::MARKETPLACE_PL)
             ->getQuery()
@@ -107,11 +109,12 @@ class DocumentOperationRepository extends ServiceEntityRepository
      */
     public function listForeignOperations(string $companyId, DocumentListDTO $dto): array
     {
-        /** @var list<array{currency: string, paidOn: \DateTimeImmutable, amount: string, bucket: string, marketplace: int|string}> $rows */
+        /** @var list<array{currency: string, paidOn: \DateTimeImmutable, amount: string, bucket: string, marketplace: int|string, refund: int|string}> $rows */
         $rows = $this->withNatureParameters($this->createFilteredQueryBuilder($companyId, $dto))
             ->select('ct.currency AS currency', 'ct.occurredAt AS paidOn', 'op.amount AS amount')
             ->addSelect(sprintf("CASE WHEN %s THEN 'INCOME' ELSE 'EXPENSE' END AS bucket", self::IS_INCOME))
             ->addSelect('CASE WHEN d.type = :marketplace THEN 1 ELSE 0 END AS marketplace')
+            ->addSelect(sprintf('CASE WHEN %s THEN 1 ELSE 0 END AS refund', self::IS_REFUND))
             ->andWhere('ct.currency <> :rub')
             ->andWhere(sprintf('(%s OR %s)', self::IS_INCOME, self::IS_EXPENSE))
             ->setParameter('rub', FiatCurrency::RUB->value)
@@ -126,7 +129,7 @@ class DocumentOperationRepository extends ServiceEntityRepository
                 $row['currency'],
                 $row['paidOn'],
                 $nature,
-                DocumentPlContribution::contribution(1 === (int) $row['marketplace'] ? DocumentType::MARKETPLACE_PL : DocumentType::OTHER, $nature, $row['amount']),
+                DocumentPlContribution::contribution(1 === (int) $row['marketplace'] ? DocumentType::MARKETPLACE_PL : DocumentType::OTHER, $nature, $row['amount'], 1 === (int) $row['refund']),
             );
         }, $rows);
     }

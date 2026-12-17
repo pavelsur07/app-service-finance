@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Finance\Application\Service;
 
 use App\Cash\Application\DTO\FxRateTable;
+use App\Cash\Enum\Transaction\CashDirection;
 use App\Finance\Application\DTO\DocumentRubRates;
 use App\Finance\Application\Service\DocumentPlContribution;
 use App\Finance\Application\Service\PlNatureResolver;
@@ -135,6 +136,18 @@ final class DocumentPlContributionTest extends TestCase
         self::assertSame('14.80', $result['expense']);
         self::assertSame('USD', $result['currency'], 'Доллары не подписываются рублями.');
         self::assertSame(['currency' => 'USD', 'amount' => '-14.80', 'rate' => null], $result['foreign']);
+    }
+
+    public function testRefundIsSubtractedAndWithholdingIsNot(): void
+    {
+        $document = $this->document(DocumentType::CASHFLOW_EXPENSE, [['EXPENSE', '40.00'], ['EXPENSE', '-5.00'], ['INCOME', '100.00'], ['NONE', '7.00']]);
+        $document->setCashTransaction(CashTransactionBuilder::aCashTransaction()->forCompany($document->getCompany())->withDirection(CashDirection::INFLOW)->build());
+
+        $result = $this->service()->forDocument($document, $this->rates());
+
+        self::assertSame('-35.00', $result['expense'], 'Возврат −40, удержание из поступления +5.');
+        self::assertSame('107.00', $result['income']);
+        self::assertSame([true, false, false, false], $document->getOperations()->map(DocumentPlContribution::isRefund(...))->toArray());
     }
 
     private function payInDollars(Document $document): void

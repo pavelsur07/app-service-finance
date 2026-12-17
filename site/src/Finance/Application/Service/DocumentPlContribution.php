@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Finance\Application\Service;
 
 use App\Cash\Enum\FiatCurrency;
+use App\Cash\Enum\Transaction\CashDirection;
 use App\Finance\Application\DTO\DocumentRubRates;
 use App\Finance\Entity\Document;
 use App\Finance\Entity\DocumentOperation;
 use App\Finance\Enum\DocumentType;
+use App\Finance\Enum\PLFlow;
 use App\Finance\Enum\PlNature;
 
 /**
@@ -68,7 +70,7 @@ final readonly class DocumentPlContribution
     }
 
     /**
-     * Вклад строки: обычный документ — модуль операции; marketplace_pl — amount в доход,
+     * Вклад строки: обычный документ — модуль операции, возврат — с минусом; marketplace_pl — amount в доход,
      * −amount в расход. Без статьи или с нулевой суммой у статьи без потока — null.
      *
      * @return array{
@@ -94,16 +96,34 @@ final readonly class DocumentPlContribution
 
         return [
             'nature' => $nature->value,
-            'amount' => self::contribution($document->getType(), $nature, $rates->toRub($document, $amount) ?? $amount),
+            'amount' => self::contribution($document->getType(), $nature, $rates->toRub($document, $amount) ?? $amount, self::isRefund($operation)),
             'currency' => self::displayCurrency($document, $rates),
             'foreign' => DocumentRubRates::isForeign($document)
                 ? [
                     'currency' => DocumentRubRates::currencyOf($document),
-                    'amount' => self::contribution($document->getType(), $nature, $amount),
+                    'amount' => self::contribution($document->getType(), $nature, $amount, self::isRefund($operation)),
                     'rate' => $rates->rateFor($document),
                 ]
                 : null,
         ];
+    }
+
+    /**
+     * Возврат: деньги по операции ДДС пришли по расходной статье или ушли по доходной — вклад
+     * вычитается. Отрицательная сумма — удержание внутри платежа (комиссия из поступления), не возврат.
+     */
+    public static function isRefund(DocumentOperation $operation): bool
+    {
+        $direction = $operation->getDocument()?->getCashTransaction()?->getDirection();
+        if (null === $direction || DocumentType::MARKETPLACE_PL === $operation->getDocument()->getType() || 1 !== bccomp($operation->getAmount(), '0', 2)) {
+            return false;
+        }
+
+        return match ($operation->getPlCategory()?->getFlow()) {
+            PLFlow::EXPENSE => CashDirection::INFLOW === $direction,
+            PLFlow::INCOME => CashDirection::OUTFLOW === $direction,
+            default => false,
+        };
     }
 
     private static function displayCurrency(Document $document, DocumentRubRates $rates): string
@@ -114,10 +134,10 @@ final readonly class DocumentPlContribution
     /**
      * Вклад суммы строки в доход или расход её природы — общее правило для регистра и итогов.
      */
-    public static function contribution(DocumentType $type, PlNature $nature, string $amount): string
+    public static function contribution(DocumentType $type, PlNature $nature, string $amount, bool $isRefund = false): string
     {
         if (DocumentType::MARKETPLACE_PL !== $type) {
-            return self::abs($amount);
+            return $isRefund ? self::negate(self::abs($amount)) : self::abs($amount);
         }
 
         return PlNature::EXPENSE === $nature ? self::negate($amount) : $amount;
