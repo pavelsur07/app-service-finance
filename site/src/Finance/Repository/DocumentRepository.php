@@ -12,6 +12,7 @@ use App\Finance\DTO\DocumentListTotalsDTO;
 use App\Finance\Entity\Document;
 use App\Finance\Entity\DocumentOperation;
 use App\Finance\Entity\PLCategory;
+use App\Finance\Enum\DocumentStatus;
 use App\Finance\Enum\DocumentType;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Enum\PlNature;
@@ -392,6 +393,39 @@ class DocumentRepository extends ServiceEntityRepository
             'responsibilityCenterId' => null !== $row['responsibility_center_id'] ? (string) $row['responsibility_center_id'] : null,
             'operations' => $operations,
         ];
+    }
+
+    /**
+     * Дни, в которых регистр ОПиУ считает документы этих статей: активные и неудалённые.
+     *
+     * @param list<string> $categoryIds
+     *
+     * @return array<string, string> день (Y-m-d) → название одной из статей, по возрастанию дня
+     */
+    public function findRegisterDaysByCategories(string $companyId, array $categoryIds): array
+    {
+        /** @var list<array{date: \DateTimeImmutable, name: string}> $rows */
+        $rows = $this->createQueryBuilder('d')
+            ->select('DISTINCT d.date AS date, c.name AS name')
+            ->join('d.operations', 'o')
+            ->join('o.category', 'c')
+            ->where('d.company = :company')
+            ->andWhere('c.id IN (:categories)')
+            ->andWhere('d.status = :status')
+            ->andWhere('d.deletedAt IS NULL')
+            ->setParameter('company', $companyId)
+            ->setParameter('categories', $categoryIds)
+            ->setParameter('status', DocumentStatus::ACTIVE)
+            ->orderBy('d.date', \SortDirection::Ascending)
+            ->getQuery()
+            ->getArrayResult();
+
+        $days = [];
+        foreach ($rows as $row) {
+            $days[$row['date']->format('Y-m-d')] ??= $row['name'];
+        }
+
+        return $days;
     }
 
     /**

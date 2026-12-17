@@ -4,22 +4,29 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Finance\Application\Action;
 
+use App\Analytics\Infrastructure\Cache\SnapshotCacheInvalidator;
 use App\Company\Entity\Company;
 use App\Company\Infrastructure\Repository\CompanyRepository;
 use App\Finance\Application\Action\ImportPLCategoryTreeAction;
 use App\Finance\Application\Command\ImportPLCategoryTreeCommand;
 use App\Finance\Application\DTO\PLCategoryTreeNode;
+use App\Finance\Application\Service\DocumentRubValuation;
 use App\Finance\Application\Service\PLCategoryNameSimilarity;
 use App\Finance\Application\Service\PLCategoryTreeExporter;
+use App\Finance\Application\Service\PlNatureResolver;
+use App\Finance\Application\Service\PLRegisterUpdater;
 use App\Finance\Entity\PLCategory;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Exception\PLImportPreviewOutdatedException;
+use App\Finance\Repository\DocumentRepository;
 use App\Finance\Repository\PLCategoryRepository;
+use App\Finance\Repository\PLDailyTotalRepository;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Finance\PLCategoryBuilder;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 
 final class ImportPLCategoryTreeActionTest extends TestCase
 {
@@ -607,7 +614,7 @@ final class ImportPLCategoryTreeActionTest extends TestCase
             },
         );
 
-        (new ImportPLCategoryTreeAction($companyRepository, $plCategoryRepository, $em, new PLCategoryNameSimilarity()))(
+        (new ImportPLCategoryTreeAction($companyRepository, $plCategoryRepository, $em, new PLCategoryNameSimilarity(), $this->registerUpdater()))(
             new ImportPLCategoryTreeCommand($sourceNodes, (string) $target->getId(), false),
         );
 
@@ -841,7 +848,7 @@ final class ImportPLCategoryTreeActionTest extends TestCase
 
         $this->expectException(\DomainException::class);
 
-        (new ImportPLCategoryTreeAction($companyRepository, $plCategoryRepository, $em, new PLCategoryNameSimilarity()))(
+        (new ImportPLCategoryTreeAction($companyRepository, $plCategoryRepository, $em, new PLCategoryNameSimilarity(), $this->registerUpdater()))(
             new ImportPLCategoryTreeCommand([], '11111111-1111-1111-1111-000000000009', false),
         );
     }
@@ -1136,7 +1143,20 @@ final class ImportPLCategoryTreeActionTest extends TestCase
         // wrapInTransaction) молча не выполнится.
         $em->method('wrapInTransaction')->willReturnCallback(static fn (callable $func): mixed => $func());
 
-        return new ImportPLCategoryTreeAction($companyRepository, $plCategoryRepository, $em, new PLCategoryNameSimilarity());
+        return new ImportPLCategoryTreeAction($companyRepository, $plCategoryRepository, $em, new PLCategoryNameSimilarity(), $this->registerUpdater());
+    }
+
+    /** Документов у статей здесь нет; пересчёт при смене движения проверяет PLCategoryFlowChangeTest. */
+    private function registerUpdater(): PLRegisterUpdater
+    {
+        return new PLRegisterUpdater(
+            $this->createStub(EntityManagerInterface::class),
+            $this->createStub(PLDailyTotalRepository::class),
+            $this->createStub(DocumentRepository::class),
+            new PlNatureResolver(),
+            new SnapshotCacheInvalidator(new ArrayAdapter()),
+            (new \ReflectionClass(DocumentRubValuation::class))->newInstanceWithoutConstructor(),
+        );
     }
 
     /**
