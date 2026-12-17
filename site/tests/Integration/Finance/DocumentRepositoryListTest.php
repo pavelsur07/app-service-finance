@@ -198,7 +198,7 @@ final class DocumentRepositoryListTest extends IntegrationTestCase
     public function testCurrenciesAreNotSummedTogether(): void
     {
         $this->persistDocument('RUB-MANUAL', operations: [[$this->revenue, '100.00']]);
-        $this->persistDocument('USD-BASE', currency: 'USD', operations: [[$this->revenue, '100.00'], [$this->rent, '30.00']]);
+        $this->persistDocument('USD-BASE', currency: 'USD', operations: [[$this->revenue, '100.00'], [$this->rent, '-30.00']]);
 
         $totals = $this->repository->summarizeByCompany((string) $this->company->getId(), $this->dto());
 

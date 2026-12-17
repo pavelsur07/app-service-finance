@@ -225,9 +225,9 @@ final class PLRegisterUpdater
                     ];
                 }
 
-                // Обычный документ — модуль суммы; marketplace_pl — значение для отчёта со знаком,
+                // Обычный документ — модуль суммы, возврат — с минусом; marketplace_pl — значение для отчёта со знаком,
                 // итог статьи за день может быть отрицательным (сторно перевесило начисления).
-                $amount = (float) DocumentPlContribution::contribution($document->getType(), $nature, $rates->toRubOrFail($document, $operation->getAmount()));
+                $amount = (float) DocumentPlContribution::contribution($document->getType(), $nature, $rates->toRubOrFail($document, $operation->getAmount()), DocumentPlContribution::isRefund($operation));
 
                 if (PlNature::INCOME === $nature) {
                     $result[$dateKey]['projects'][$projectKey]['responsibilityCenters'][$responsibilityCenterKey]['categories'][$categoryKey]['income'] += $amount;

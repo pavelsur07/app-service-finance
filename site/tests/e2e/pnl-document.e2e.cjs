@@ -151,6 +151,19 @@ const server = http.createServer((req, res) => {
     return (x.rows === 1 && x.name === 'document[operations][0][amount]' && x.save === false && x.badge === true && x.count === '1' && x.remove === true) || JSON.stringify(x);
   });
 
+  await open('?mode=refund');
+  await t('refund: expense article on an inflow is subtracted and named', async () => {
+    const s = await totals();
+    const label = await text('#row-0 [data-operation-flow-label]');
+    return (s.expense === `−70${NBSP}000,00${NBSP}₽` && s.income === `100${NBSP}000,00${NBSP}₽` && s.result === `170${NBSP}000,00${NBSP}₽` && label === 'Расход, возврат') || JSON.stringify({ s, label });
+  });
+
+  await open('?mode=refund-marketplace');
+  await t('refund: marketplace document keeps its own rules', async () => {
+    const s = await totals();
+    return (s.expense === `70${NBSP}000,00${NBSP}₽` && s.income === `100${NBSP}000,00${NBSP}₽`) || JSON.stringify(s);
+  });
+
   await open('?mode=error');
   await t('after failed save: dirty from the start, focus on the invalid field, summary link scrolls to it', async () => {
     const x = await p.evaluate(() => ({ badge: document.querySelector('#dirty-badge').hidden, save: document.querySelector('#save').disabled, live: document.querySelector('#alloc-live').hidden, focus: document.activeElement.id }));

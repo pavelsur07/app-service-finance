@@ -120,7 +120,7 @@ class DocumentController extends AbstractController
     }
 
     #[Route('/deleted', name: 'document_deleted_index', methods: ['GET'])]
-    public function deletedIndex(Request $request, DocumentRepository $repo, ActiveCompanyService $companyService): Response
+    public function deletedIndex(Request $request, DocumentRepository $repo, ActiveCompanyService $companyService, DocumentPlContribution $plContribution): Response
     {
         $company = $companyService->getActiveCompany();
         $page = max(1, (int) $request->query->get('page', 1));
@@ -134,16 +134,14 @@ class DocumentController extends AbstractController
         $pager = $repo->paginateDeletedByCompany((string) $company->getId(), $page, $limit, $categoryId);
         $items = iterator_to_array($pager->getCurrentPageResults());
         $rates = $this->rubValuation->forDocuments($items);
-        $rubAmounts = [];
+        $contributions = [];
         foreach ($items as $item) {
-            foreach ($item->getOperations() as $operation) {
-                $rubAmounts[(string) $operation->getId()] = $rates->toRub($item, $operation->getAmount());
-            }
+            $contributions[(string) $item->getId()] = $plContribution->forDocument($item, $rates);
         }
 
         return $this->render('document/deleted_index.html.twig', [
             'items' => $items,
-            'rubAmounts' => $rubAmounts,
+            'contributions' => $contributions,
             'pager' => $pager,
             'limit' => $pager->getMaxPerPage(),
             'categoryId' => $categoryId,
@@ -222,6 +220,13 @@ class DocumentController extends AbstractController
         }
         $this->denyDeletedDocument($document);
 
+        if (DocumentPlContribution::hasRefund($document)) {
+            // У копии нет операции ДДС: возврат стал бы обычным расходом.
+            $this->addFlash('danger', 'Документ возврата нельзя скопировать: копия попала бы в ОПиУ как обычный расход или доход. Создайте документ из операции ДДС.');
+
+            return $this->redirectToRoute('document_show', ['id' => $id]);
+        }
+
         try {
             $copy = $this->duplicateDocument($document, $company, $this->creationKey($request));
         } catch (DocumentFxRateMissingException $e) {
@@ -268,7 +273,7 @@ class DocumentController extends AbstractController
     }
 
     #[Route('/{id}', name: 'document_show', methods: ['GET'])]
-    public function show(string $id, DocumentRepository $documentRepository, ActiveCompanyService $companyService, PlNatureResolver $natureResolver): Response
+    public function show(string $id, DocumentRepository $documentRepository, ActiveCompanyService $companyService, PlNatureResolver $natureResolver, DocumentPlContribution $plContribution): Response
     {
         $company = $companyService->getActiveCompany();
         $document = $documentRepository->findByIdAndCompany($id, (string) $company->getId());
@@ -286,8 +291,9 @@ class DocumentController extends AbstractController
             $natureValue = $nature?->value;
             $operationViews[] = [
                 'operation' => $operation,
-                // Операция без статьи в ОПиУ не входит.
-                'rubAmount' => null === $category || null === $nature ? null : $rates->toRub($document, $operation->getAmount()),
+                // Операция без статьи в ОПиУ не входит; без курса ЦБ рублёвой суммы нет.
+                'rubAmount' => null === $rates->rateFor($document) ? null : ($plContribution->forOperation($operation, $rates)['amount'] ?? null),
+                'isRefund' => DocumentPlContribution::isRefund($operation),
                 'categoryName' => $category?->getName(),
                 'nature' => $natureValue,
                 'natureLabel' => $natureValue === PlNature::INCOME->value ? 'Доход' : ($natureValue === PlNature::EXPENSE->value ? 'Расход' : null),
@@ -334,6 +340,7 @@ class DocumentController extends AbstractController
         // Сверка — по сохранённому состоянию, до применения формы: после handleRequest в документе
         // могут быть отклонённые валидацией операции без суммы, и пересчёт по ним падал.
         $transactionAllocation = $this->buildTransactionAllocationView($document);
+        $isRefund = DocumentPlContribution::hasRefund($document);
         $form->handleRequest($request);
 
         if ($form->isSubmitted()) {
@@ -383,6 +390,7 @@ class DocumentController extends AbstractController
             'form' => $form->createView(),
             'item' => $document,
             'transactionAllocation' => $transactionAllocation,
+            'isRefund' => $isRefund,
             'fx' => $this->buildFxView($document, $this->rubValuation->forDocuments([$document])),
         ]);
     }
@@ -425,6 +433,7 @@ class DocumentController extends AbstractController
                 'id' => $operation->getId(),
                 'amount' => $operation->getAmount(),
                 'amountRub' => $rates->toRub($document, $operation->getAmount()),
+                'refund' => DocumentPlContribution::isRefund($operation),
                 'comment' => $operation->getComment(),
                 'category' => [
                     'id' => $operation->getCategory()?->getId(),

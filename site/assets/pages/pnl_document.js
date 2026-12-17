@@ -94,8 +94,10 @@ export const initPnlDocument = () => {
 
   // Правила регистра ОПиУ (DocumentPlContribution): без статьи — не входит; статья без flow
   // (NONE) — по знаку суммы; обычный документ — модуль операции; marketplace_pl — модуль
-  // суммы статьи (списание «−», сторно «+»).
+  // суммы статьи (списание «−», сторно «+»). Возврат (деньги пришли по расходной статье или ушли
+  // по доходной) вычитается.
   const isMarketplace = form.getAttribute('data-marketplace') === 'true';
+  const refundFlow = { INFLOW: 'EXPENSE', OUTFLOW: 'INCOME' }[form.getAttribute('data-cash-direction')] || '';
   const recalc = () => {
     let income = 0;
     let expense = 0;
@@ -110,7 +112,9 @@ export const initPnlDocument = () => {
       const bySign = flow === 'NONE' && amount !== 0 ? (amount > 0 ? 'INCOME' : 'EXPENSE') : '';
       const nature = flow === 'INCOME' || flow === 'EXPENSE' ? flow : bySign;
       const label = row.querySelector('[data-operation-flow-label]');
+      const isRefund = !isMarketplace && amount > 0 && flow !== '' && flow === refundFlow;
       label.textContent = nature === 'INCOME' ? 'Доход' : (nature === 'EXPENSE' ? 'Расход' : '—');
+      if (isRefund) label.textContent += ', возврат';
       label.setAttribute('data-flow', nature);
       sum += amount;
       if (!category || !nature) {
@@ -121,9 +125,9 @@ export const initPnlDocument = () => {
         const key = `${nature}|${category}`;
         byCategory[key] = (byCategory[key] || 0) + amount;
       } else if (nature === 'INCOME') {
-        income += Math.abs(amount);
+        income += isRefund ? -amount : Math.abs(amount);
       } else {
-        expense += Math.abs(amount);
+        expense += isRefund ? -amount : Math.abs(amount);
       }
     });
     Object.entries(byCategory).forEach(([key, value]) => {

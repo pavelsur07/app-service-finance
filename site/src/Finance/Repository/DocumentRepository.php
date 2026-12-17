@@ -24,6 +24,9 @@ use Pagerfanta\Pagerfanta;
 
 class DocumentRepository extends ServiceEntityRepository
 {
+    /** Возврат, как DocumentPlContribution::isRefund(): деньги пришли по расходной статье или ушли по доходной. */
+    private const IS_REFUND = "(sumOp.amount > 0 AND ((ct.direction = 'INFLOW' AND sumCategory.flow = :expense) OR (ct.direction = 'OUTFLOW' AND sumCategory.flow = :income)))";
+
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, Document::class);
@@ -86,8 +89,8 @@ class DocumentRepository extends ServiceEntityRepository
             ->select("COALESCE(ct.currency, 'RUB') AS currency")
             ->addSelect('COUNT(DISTINCT d.id) AS documents')
             ->addSelect('COUNT(sumOp.id) AS operations')
-            ->addSelect(sprintf('SUM(CASE WHEN d.type <> :marketplace AND %s THEN ABS(sumOp.amount) ELSE 0 END) AS incomeTotal', $isIncome))
-            ->addSelect(sprintf('SUM(CASE WHEN d.type <> :marketplace AND %s THEN ABS(sumOp.amount) ELSE 0 END) AS expenseTotal', $isExpense))
+            ->addSelect(sprintf('SUM(CASE WHEN d.type <> :marketplace AND %s THEN (CASE WHEN %s THEN -sumOp.amount ELSE ABS(sumOp.amount) END) ELSE 0 END) AS incomeTotal', $isIncome, self::IS_REFUND))
+            ->addSelect(sprintf('SUM(CASE WHEN d.type <> :marketplace AND %s THEN (CASE WHEN %s THEN -sumOp.amount ELSE ABS(sumOp.amount) END) ELSE 0 END) AS expenseTotal', $isExpense, self::IS_REFUND))
             ->leftJoin('d.operations', 'sumOp')
             ->leftJoin('sumOp.category', 'sumCategory', Join::WITH, 'IDENTITY(sumCategory.company) = :companyId')
             ->groupBy('currency')
@@ -137,11 +140,12 @@ class DocumentRepository extends ServiceEntityRepository
         $isIncome = '(sumCategory.flow = :income OR (sumCategory.flow = :none AND sumOp.amount > 0))';
         $isExpense = '(sumCategory.flow = :expense OR (sumCategory.flow = :none AND sumOp.amount < 0))';
 
-        /** @var list<array{currency: string, paidOn: \DateTimeImmutable, amount: string, bucket: string, marketplace: int|string}> $rows */
+        /** @var list<array{currency: string, paidOn: \DateTimeImmutable, amount: string, bucket: string, marketplace: int|string, refund: int|string}> $rows */
         $rows = $this->createFilteredQueryBuilder($companyId, $dto)
             ->select('ct.currency AS currency', 'ct.occurredAt AS paidOn', 'sumOp.amount AS amount')
             ->addSelect(sprintf("CASE WHEN %s THEN 'INCOME' ELSE 'EXPENSE' END AS bucket", $isIncome))
             ->addSelect('CASE WHEN d.type = :marketplace THEN 1 ELSE 0 END AS marketplace')
+            ->addSelect(sprintf('CASE WHEN %s THEN 1 ELSE 0 END AS refund', self::IS_REFUND))
             ->innerJoin('d.operations', 'sumOp')
             ->innerJoin('sumOp.category', 'sumCategory', Join::WITH, 'IDENTITY(sumCategory.company) = :companyId')
             ->andWhere('ct.currency <> :rub')
@@ -161,7 +165,7 @@ class DocumentRepository extends ServiceEntityRepository
                 $row['currency'],
                 $row['paidOn'],
                 $nature,
-                DocumentPlContribution::contribution(1 === (int) $row['marketplace'] ? DocumentType::MARKETPLACE_PL : DocumentType::OTHER, $nature, $row['amount']),
+                DocumentPlContribution::contribution(1 === (int) $row['marketplace'] ? DocumentType::MARKETPLACE_PL : DocumentType::OTHER, $nature, $row['amount'], 1 === (int) $row['refund']),
             );
         }, $rows);
     }

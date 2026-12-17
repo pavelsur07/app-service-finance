@@ -85,6 +85,7 @@
                         <td>
                             {% if view.natureLabel %}
                                 <span class="badge {{ view.badgeClass }}">{{ view.natureLabel }}</span>
+                                {% if view.isRefund %}<span class="vf-sub ms-1" data-refund>возврат, вычитается</span>{% endif %}
                                 {% if view.isFallback %}
                                     <span class="vf-sub ms-1">нужно указать статью</span>
                                 {% endif %}

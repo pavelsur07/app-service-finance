@@ -193,7 +193,7 @@ final class DocumentOperationRepositoryListTest extends IntegrationTestCase
         $rows = $this->rows(amountTo: '500');
         self::assertCount(1, $rows);
         $row = self::getContainer()->get(DocumentPlContribution::class)->forOperation($rows[0], new DocumentRubRates(new FxRateTable([])));
-        self::assertSame(['nature' => 'EXPENSE', 'amount' => '-200.00', 'currency' => 'RUB', 'foreign' => null], $row);
+        self::assertSame(['nature' => 'EXPENSE', 'amount' => '-200.00', 'currency' => 'RUB', 'foreign' => null, 'refund' => false], $row);
     }
 
     public function testCurrenciesAreNotSummedTogether(): void

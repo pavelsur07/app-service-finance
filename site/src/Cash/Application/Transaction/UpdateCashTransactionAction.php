@@ -14,6 +14,7 @@ use App\Cash\Domain\Event\CashTransactionsChanged;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\FiatCurrency;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
+use App\Finance\Enum\DocumentStatus;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -49,6 +50,7 @@ final class UpdateCashTransactionAction
             $oldAccount = $tx->getMoneyAccount();
             $oldDate = $tx->getOccurredAt();
             $oldCurrency = $tx->getCurrency();
+            $oldDirection = $tx->getDirection();
 
             // --- Безопасность: нельзя править/переносить транзакцию в закрытый период
             $this->transactions->assertNotLockedForCompany($company, $oldDate);
@@ -122,13 +124,16 @@ final class UpdateCashTransactionAction
                 $this->recalculator->recalcRange($company, $from, $to, [(string) $account->getId()]);
             }
 
-            // Документы ОПиУ валютной операции стоят в регистре по курсу ЦБ на дату оплаты: сменились
-            // дата или валюта — дни этих документов пересчитываются в той же транзакции.
+            // Документы ОПиУ валютной операции стоят в регистре по курсу ЦБ на дату оплаты, а направление
+            // отличает оплату от возврата: сменились дата, валюта или направление — дни этих документов
+            // пересчитываются в той же транзакции.
             $plRevalued = $oldCurrency !== $currency
+                || $oldDirection !== $dto->direction
                 || (FiatCurrency::RUB->value !== $currency && $oldDate->format('Y-m-d') !== $dto->occurredAt->format('Y-m-d'));
             if ($plRevalued) {
                 foreach ($tx->getDocuments() as $document) {
-                    if (!$document->isDeleted()) {
+                    // В регистре только активные: черновик закрытого периода правке не мешает.
+                    if (!$document->isDeleted() && DocumentStatus::ACTIVE === $document->getStatus()) {
                         // Пересчитывается день документа, а он бывает раньше оплаты: закрытый период не меняется.
                         $this->transactions->assertNotLockedForCompany($company, $document->getDate());
                         $this->documents->updatePlRegister($document);
