@@ -1,6 +1,5 @@
 /**
- * Панель фильтров отчётов ОПиУ и ДДС (form[data-report-filters] в finance/report/preview и
- * report/cashflow): пресеты периода, месяцы → точные даты, множественные фильтры,
+ * Панель фильтров отчёта ДДС (form[data-report-filters] в report/cashflow): пресеты периода, месяцы → точные даты, множественные фильтры,
  * автоотправка, один открытый dropdown.
  */
 function initForm(form) {

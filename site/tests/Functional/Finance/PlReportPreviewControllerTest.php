@@ -17,7 +17,6 @@ use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use OpenSpout\Reader\XLSX\Reader;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
-use Symfony\Component\DomCrawler\Crawler;
 
 final class PlReportPreviewControllerTest extends WebTestCaseBase
 {
@@ -29,98 +28,14 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
         $client->request('GET', '/finance/report/preview');
 
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('form#pl-preview-filter-form[data-report-filters]');
+        self::assertSelectorExists('main.container-xl > [data-island="pl-report"]');
         self::assertGreaterThan(
             0,
             $this->em()->getRepository(PLCategory::class)->count(['company' => $company]),
         );
     }
 
-    /**
-     * Ширины колонок заданы через colgroup, поэтому рассинхрон colgroup и шапки ломает раскладку
-     * молча: таблица просто перестаёт держать ширины. Проверяем оба layout и обе меты.
-     */
-    public function testColgroupMatchesHeaderColumns(): void
-    {
-        $client = static::createClient();
-        $this->loginWithCompany($client, 'pl-report-preview-colgroup@example.test');
-
-        foreach ([
-            '/finance/report/preview',
-            '/finance/report/preview?show_meta=1',
-            '/finance/report/preview?layout=projects',
-            '/finance/report/preview?layout=projects&show_meta=1',
-        ] as $url) {
-            $crawler = $client->request('GET', $url);
-
-            self::assertResponseIsSuccessful($url);
-
-            $cols = $crawler->filter('table.pl-table colgroup col')->count();
-            $headers = $crawler->filter('table.pl-table thead th')->count();
-
-            self::assertGreaterThan(0, $cols, $url);
-            self::assertSame($headers, $cols, $url);
-        }
-    }
-
-    /**
-     * Согласованные ширины: день/месяц 160px, неделя 220px, проект 200px, итого 180px.
-     */
-    public function testGroupingUsesReadableDataColumnWidths(): void
-    {
-        $client = static::createClient();
-        $this->loginWithCompany($client, 'pl-report-preview-week@example.test');
-
-        $dayStyle = $this->tableStyle($client, '/finance/report/preview?grouping=day');
-        $weekStyle = $this->tableStyle($client, '/finance/report/preview?grouping=week');
-        $monthStyle = $this->tableStyle($client, '/finance/report/preview?grouping=month');
-
-        self::assertStringContainsString('--pl-col-period: 160px', $dayStyle);
-        self::assertStringContainsString('--pl-col-period: 220px', $weekStyle);
-        self::assertStringContainsString('--pl-col-period: 160px', $monthStyle);
-        self::assertStringContainsString('min-width: calc(', $monthStyle);
-
-        $client->request('GET', '/finance/report/preview?layout=projects');
-        self::assertResponseIsSuccessful();
-
-        // Компания без проектов: колонок проектов нет, колонка «Итого» одна.
-        self::assertCount(1, $client->getCrawler()->filter('table.pl-table col.pl-col-total'));
-
-        // Ширины колонок — переменные в assets/styles/pages/pl-report.css (Stage 4 вынес их из <style> страницы).
-        $css = (string) file_get_contents(dirname(__DIR__, 3).'/assets/styles/pages/pl-report.css');
-        self::assertStringContainsString('--pl-col-project: 200px', $css);
-        self::assertStringContainsString('--pl-col-total: 180px', $css);
-    }
-
-    public function testNumericCellsExposeFullValueInTitle(): void
-    {
-        $client = static::createClient();
-        $company = $this->loginWithCompany($client, 'pl-report-preview-title@example.test');
-        $this->em()->persist(new ProjectDirection(
-            '33333333-3333-3333-3333-000000000901',
-            $company,
-            'Тестовый проект',
-        ));
-        $this->em()->flush();
-
-        foreach ([
-            '/finance/report/preview',
-            '/finance/report/preview?layout=projects',
-        ] as $url) {
-            $crawler = $client->request('GET', $url);
-
-            self::assertResponseIsSuccessful($url);
-
-            $cells = $crawler->filter('table.pl-table tbody tr.pl-row td.text-end');
-            self::assertGreaterThan(0, $cells->count(), $url);
-
-            $cells->each(static function (Crawler $cell) use ($url): void {
-                self::assertSame(trim($cell->text()), $cell->attr('title'), $url);
-            });
-        }
-    }
-
-    public function testTableUsesAccountingFormatOnlyForNegativeValues(): void
+    public function testApiReturnsTheSameValuesAsJsonExport(): void
     {
         $client = static::createClient();
         $company = $this->loginWithCompany($client, 'pl-report-preview-accounting-format@example.test');
@@ -162,26 +77,15 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
         $this->em()->flush();
 
         $query = 'grouping=month&from=2026-08-01&to=2026-08-31';
-        foreach ([
-            '/finance/report/preview?'.$query => 1,
-            '/finance/report/preview?layout=projects&'.$query => 2,
-        ] as $url => $expectedCellCount) {
-            $crawler = $client->request('GET', $url);
-
-            self::assertResponseIsSuccessful($url);
-            foreach ([
-                // DS-Money: U+00A0 и запятая; скобки — бухгалтерский формат отчёта.
-                (string) $negativeCategory->getId() => "(1\u{00A0}234,50)",
-                (string) $positiveCategory->getId() => "1\u{00A0}234,50",
-                (string) $zeroCategory->getId() => '0,00',
-            ] as $rowId => $expected) {
-                $cells = $crawler->filter(sprintf('tr.pl-row[data-row-id="%s"] td.text-end', $rowId));
-                self::assertCount($expectedCellCount, $cells, $url);
-                $cells->each(static function (Crawler $cell) use ($expected, $url): void {
-                    self::assertSame($expected, trim($cell->text()), $url);
-                    self::assertSame($expected, $cell->attr('title'), $url);
-                });
-            }
+        $expected = [(string) $negativeCategory->getId() => '-1 234.50', (string) $positiveCategory->getId() => '1 234.50', (string) $zeroCategory->getId() => '0.00'];
+        $periods = $this->api($client, $query);
+        self::assertSame([['id' => '20260801_20260831', 'label' => '2026-08', 'is_shared' => false]], $periods['columns']);
+        $projects = $this->api($client, 'layout=projects&'.$query);
+        self::assertSame(['Project', 'Итого'], array_column($projects['columns'], 'label'));
+        foreach ($expected as $rowId => $value) {
+            self::assertSame(['20260801_20260831' => $value], $this->row($periods, $rowId)['values']);
+            self::assertSame([(string) $project->getId() => $value, '_total' => $value], $this->row($projects, $rowId)['values']);
+            self::assertSame('MONEY', $this->row($periods, $rowId)['format']);
         }
 
         $client->request('GET', '/finance/report/preview/json?'.$query);
@@ -195,7 +99,7 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
         self::assertSame('-1 234.50', array_values($negativeRow[0]['values'])[0]);
     }
 
-    public function testRowsWithChildrenAreBoldAndLeafRowsKeepRegularWeight(): void
+    public function testApiReturnsTreeDepthInTraversalOrder(): void
     {
         $client = static::createClient();
         $company = $this->loginWithCompany($client, 'pl-report-preview-row-weight@example.test');
@@ -226,42 +130,17 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
         }
         $this->em()->flush();
 
-        foreach (['/finance/report/preview', '/finance/report/preview?layout=projects'] as $url) {
-            $crawler = $client->request('GET', $url);
-
-            self::assertResponseIsSuccessful($url);
-            $parentRow = $crawler->filter(sprintf('tr.pl-row[data-row-id="%s"]', $parent->getId()));
-            $middleRow = $crawler->filter(sprintf('tr.pl-row[data-row-id="%s"]', $middle->getId()));
-            $leafRow = $crawler->filter(sprintf('tr.pl-row[data-row-id="%s"]', $leaf->getId()));
-            self::assertCount(1, $parentRow, $url);
-            self::assertCount(1, $middleRow, $url);
-            self::assertCount(1, $leafRow, $url);
-            self::assertStringContainsString('fw-bold', (string) $parentRow->attr('class'), $url);
-            self::assertStringContainsString('fw-bold', (string) $middleRow->attr('class'), $url);
-            self::assertStringNotContainsString('fw-bold', (string) $leafRow->attr('class'), $url);
-            self::assertCount(
-                1,
-                $parentRow->filter(sprintf(
-                    'button.pl-name.pl-toggle[data-target="%s"][aria-expanded="true"]',
-                    $parent->getId(),
-                )),
-                $url,
+        foreach (['', 'layout=projects'] as $query) {
+            $rows = $this->api($client, $query)['rows'];
+            self::assertSame(
+                [[$parent->getId(), 1], [$middle->getId(), 2], [$leaf->getId(), 3]],
+                array_map(static fn (array $row): array => [$row['id'], $row['level']], $rows),
+                $query,
             );
-            self::assertCount(
-                1,
-                $middleRow->filter(sprintf(
-                    'button.pl-name.pl-toggle[data-target="%s"][aria-expanded="true"]',
-                    $middle->getId(),
-                )),
-                $url,
-            );
-            self::assertCount(0, $leafRow->filter('.pl-toggle'), $url);
-            self::assertCount(1, $leafRow->filter('span.pl-name'), $url);
-            self::assertCount(0, $crawler->filter('.pl-name-wrap'), $url);
         }
     }
 
-    public function testPreviewRendersHeaderAndFilterCardAndPreservesPluralStateInJsonAction(): void
+    public function testPagePropsAndApiShareResolvedFilters(): void
     {
         $client = static::createClient();
         $company = $this->loginWithCompany($client, 'pl-report-preview-filter-card@example.test');
@@ -275,8 +154,7 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
         }
         $this->em()->flush();
 
-        $firstOfThisMonth = (new \DateTimeImmutable('today'))->modify('first day of this month');
-        $crawler = $client->request('GET', '/finance/report/preview', [
+        $query = [
             'from' => '2026-02-10',
             'to' => '2026-07-15',
             'grouping' => 'quarter',
@@ -286,136 +164,59 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
             'responsibilityCenterFiltersPresent' => '1',
             'projectDirectionIds' => [$projectA->getId()],
             'responsibilityCenterIds' => [$centerA->getId()],
-        ]);
+        ];
+        $filters = [
+            'from' => '2026-02-10',
+            'to' => '2026-07-15',
+            'grouping' => 'quarter',
+            'layout' => 'periods',
+            'show_meta' => true,
+            'project_ids' => [$projectA->getId()],
+            'center_ids' => [$centerA->getId()],
+        ];
+        $props = $this->pageProps($client, $query);
 
-        self::assertResponseIsSuccessful();
-        self::assertSame('Отчёт о прибылях и убытках', $crawler->filter('title')->text());
-        $pageHeader = $crawler->filter('.page-header');
-        self::assertSame('Отчёт о прибылях и убытках', trim($pageHeader->filter('h2.page-title')->text()));
-        self::assertSame('Февраль – Июль 2026', trim($pageHeader->filter('.text-secondary')->text()));
-        $headerActions = $pageHeader->filter('.row.g-2.align-items-start > .col-auto.ms-auto.d-print-none');
-        self::assertCount(1, $headerActions);
-        self::assertCount(1, $headerActions->filter('.btn-list'));
-        self::assertCount(2, $headerActions->filter('.btn-list > a.btn.btn-outline-secondary'));
-        self::assertCount(1, $crawler->filter('main.container-xl'));
-        self::assertCount(0, $crawler->filter('.page-body .page-body'));
-        self::assertCount(1, $crawler->filter('form#pl-preview-filter-form.card.card-body.pl-preview-controls-card'));
-        self::assertCount(1, $crawler->filter('div.card.table-responsive > table.pl-table'));
-        self::assertCount(0, $crawler->filter('#pl-preview-filters-offcanvas'));
+        self::assertSame('Отчёт о прибылях и убытках', $client->getCrawler()->filter('title')->text());
+        self::assertSame($company->getId(), $props['companyId']);
+        self::assertSame($filters, $props['filters']);
+        self::assertSame($filters, $this->api($client, http_build_query($query))['filters']);
+        self::assertIsArray($props['projects']);
+        self::assertContains(['id' => $projectB->getId(), 'name' => 'Project B'], $props['projects']);
+        self::assertContains(['id' => $centerB->getId(), 'name' => 'Center B'], $props['centers']);
         self::assertSame(
-            '2026-02-10',
-            $crawler->filter('#pl-preview-filter-form input[data-pl-exact-from]')->attr('value'),
+            ['api' => '/api/finance/pl-report', 'xlsx' => '/finance/report/preview/xlsx', 'json' => '/finance/report/preview/json'],
+            $props['routes'],
         );
+
+        $month = new \DateTimeImmutable('first day of this month');
+        self::assertSame(['С начала года', 'Последние 3 месяца', 'Предыдущий месяц', 'Текущий месяц'], array_column($props['presets'], 'label'));
         self::assertSame(
-            '2026-07-15',
-            $crawler->filter('#pl-preview-filter-form input[data-pl-exact-to]')->attr('value'),
+            ['label' => 'Предыдущий месяц', 'from' => $month->modify('-1 month')->format('Y-m-d'), 'to' => $month->modify('-1 day')->format('Y-m-d')],
+            $props['presets'][2],
         );
-        self::assertSame(
-            'quarter',
-            $crawler->filter('#pl-preview-filter-form input[data-pl-grouping]')->attr('value'),
-        );
-        self::assertCount(
-            1,
-            $crawler->filter('button[data-pl-set="grouping"][data-pl-value="quarter"].is-active'),
-        );
-        self::assertCount(1, $crawler->filter('button[data-pl-set="grouping"][data-pl-value="month"]'));
-        $periodPresets = $crawler->filter('button[data-pl-period-from][data-pl-period-to]');
-        self::assertCount(4, $periodPresets);
-        $previousMonthPreset = $periodPresets->reduce(
-            static fn (Crawler $button): bool => 'Предыдущий месяц' === trim($button->text()),
-        );
-        self::assertCount(1, $previousMonthPreset);
-        self::assertSame(
-            $firstOfThisMonth->modify('-1 month')->format('Y-m-d'),
-            $previousMonthPreset->attr('data-pl-period-from'),
-        );
-        self::assertSame(
-            $firstOfThisMonth->modify('-1 day')->format('Y-m-d'),
-            $previousMonthPreset->attr('data-pl-period-to'),
-        );
-        self::assertGreaterThanOrEqual(2, $crawler->filter('input[name="projectDirectionIds[]"]')->count());
-        self::assertCount(1, $crawler->filter('input[name="projectDirectionIds[]"][checked]'));
-        self::assertSame(
-            $projectA->getId(),
-            $crawler->filter('input[name="projectDirectionIds[]"][checked]')->attr('value'),
-        );
-        self::assertGreaterThanOrEqual(2, $crawler->filter('input[name="responsibilityCenterIds[]"]')->count());
-        self::assertCount(1, $crawler->filter('input[name="responsibilityCenterIds[]"][checked]'));
-        self::assertCount(1, $crawler->filter('input[name="show_meta"][checked]'));
 
-        $jsonAction = $pageHeader->filter('a[title="Скачать отчёт в формате JSON для проверки"]');
-        self::assertCount(1, $jsonAction);
-        self::assertSame('JSON', trim($jsonAction->text()));
-        $jsonQuery = $this->queryFromHref((string) $jsonAction->attr('href'));
-        self::assertSame('2026-02-10', $jsonQuery['from']);
-        self::assertSame('2026-07-15', $jsonQuery['to']);
-        self::assertSame('quarter', $jsonQuery['grouping']);
-        self::assertSame('periods', $jsonQuery['layout']);
-        self::assertSame('1', $jsonQuery['show_meta']);
-        self::assertSame('1', $jsonQuery['projectFiltersPresent']);
-        self::assertSame('1', $jsonQuery['responsibilityCenterFiltersPresent']);
-        self::assertSame([$projectA->getId()], $jsonQuery['projectDirectionIds']);
-        self::assertSame([$centerA->getId()], $jsonQuery['responsibilityCenterIds']);
+        $none = $this->api($client, 'projectFiltersPresent=1&responsibilityCenterFiltersPresent=1')['filters'];
+        self::assertSame([], $none['project_ids']);
+        self::assertSame([], $none['center_ids']);
 
-        $xlsxAction = $pageHeader->filter('[data-testid="btn-export-xlsx"]');
-        self::assertCount(1, $xlsxAction);
-        self::assertSame('XLSX', trim($xlsxAction->text()));
-        self::assertSame($jsonQuery, $this->queryFromHref((string) $xlsxAction->attr('href')));
+        // Прежние ссылки: одиночный проект сужает «По периодам», а колонки «По проектам» — никогда.
+        $single = 'projectDirectionId='.$projectA->getId();
+        self::assertSame([$projectA->getId()], $this->api($client, $single)['filters']['project_ids']);
+        $legacyProjects = $this->api($client, 'layout=projects&'.$single);
+        self::assertNull($legacyProjects['filters']['project_ids']);
+        self::assertCount(\count($props['projects']) + 1, $legacyProjects['columns']);
+    }
 
-        self::assertCount(0, $crawler->filter('form[action$="/finance/report/preview/recalc"]'));
-        self::assertCount(0, $crawler->filter('#recalc_from'));
+    public function testApiRejectsAnotherActiveCompany(): void
+    {
+        $client = static::createClient();
+        $company = $this->loginWithCompany($client, 'pl-report-preview-company-changed@example.test');
 
-        $availableProjectIds = $crawler->filter('#pl-preview-filter-form input[name="projectDirectionIds[]"]')->each(
-            static fn (Crawler $input): ?string => $input->attr('value'),
-        );
-        $availableCenterIds = $crawler->filter('#pl-preview-filter-form input[name="responsibilityCenterIds[]"]')->each(
-            static fn (Crawler $input): ?string => $input->attr('value'),
-        );
-        $resetQuery = $this->queryFromHref((string) $crawler->filter('a.pl-preview-reset')->attr('href'));
-        self::assertSame('2026-02-10', $resetQuery['from']);
-        self::assertSame('2026-07-15', $resetQuery['to']);
-        self::assertSame('quarter', $resetQuery['grouping']);
-        self::assertSame('periods', $resetQuery['layout']);
-        self::assertSame('1', $resetQuery['projectFiltersPresent']);
-        self::assertSame('1', $resetQuery['responsibilityCenterFiltersPresent']);
-        self::assertEqualsCanonicalizing($availableProjectIds, $resetQuery['projectDirectionIds']);
-        self::assertEqualsCanonicalizing($availableCenterIds, $resetQuery['responsibilityCenterIds']);
-        self::assertArrayNotHasKey('show_meta', $resetQuery);
+        self::assertSame([], $this->api($client, 'company='.$company->getId())['rows']);
 
-        $noneSelected = $client->request('GET', '/finance/report/preview', [
-            'projectFiltersPresent' => '1',
-            'responsibilityCenterFiltersPresent' => '1',
-        ]);
-
-        self::assertResponseIsSuccessful();
-        self::assertStringContainsString(
-            'Проекты: 0',
-            $noneSelected->filter('.pl-preview-filters-row details')->eq(0)->filter('summary')->text(),
-        );
-        self::assertStringContainsString(
-            'ЦФО: 0',
-            $noneSelected->filter('.pl-preview-filters-row details')->eq(1)->filter('summary')->text(),
-        );
-        self::assertCount(0, $noneSelected->filter('input[name="projectDirectionIds[]"][checked]'));
-        self::assertCount(0, $noneSelected->filter('input[name="responsibilityCenterIds[]"][checked]'));
-
-        $legacyProjects = $client->request('GET', '/finance/report/preview', [
-            'layout' => 'projects',
-            'projectDirectionId' => $projectA->getId(),
-        ]);
-
-        self::assertResponseIsSuccessful();
-        self::assertStringContainsString(
-            'Проекты: Все',
-            $legacyProjects->filter('.pl-preview-filters-row details')->eq(0)->filter('summary')->text(),
-        );
-        self::assertSame(
-            $legacyProjects->filter('input[name="projectDirectionIds[]"]')->count(),
-            $legacyProjects->filter('input[name="projectDirectionIds[]"][checked]')->count(),
-        );
-        $legacyJsonQuery = $this->queryFromHref((string) $legacyProjects->filter('a[title="Скачать отчёт в формате JSON для проверки"]')->attr('href'));
-        self::assertSame($projectA->getId(), $legacyJsonQuery['projectDirectionId']);
-        self::assertArrayNotHasKey('projectFiltersPresent', $legacyJsonQuery);
+        $client->request('GET', '/api/finance/pl-report?company=33333333-3333-3333-3333-000000000999');
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame('company_changed', $this->responsePayload($client)['error']['code']);
     }
 
     public function testXlsxExportUsesCurrentLayoutFiltersAndNumericValues(): void
@@ -544,15 +345,9 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
             'projectFiltersPresent' => '1',
             'projectDirectionIds' => [$laterProject->getId(), $earlierProject->getId()],
         ];
-        $crawler = $client->request('GET', '/finance/report/preview', $query);
-
-        self::assertResponseIsSuccessful();
-        $headers = $crawler->filter('table.pl-table thead th')->each(
-            static fn (Crawler $header): string => trim($header->text()),
-        );
         self::assertSame(
-            ['Zulu project', 'Alpha project'],
-            array_slice($headers, 1, -1),
+            ['Zulu project', 'Alpha project', 'Итого'],
+            array_column($this->api($client, http_build_query($query))['columns'], 'label'),
         );
 
         $client->request('GET', '/finance/report/preview/json', $query);
@@ -564,66 +359,16 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
         self::assertSame($expectedProjectIds, $payload['meta']['project_direction_ids']);
     }
 
-    public function testPreviewHeaderFormatsPeriodWithRussianMonthNames(): void
-    {
-        $client = static::createClient();
-        $this->loginWithCompany($client, 'pl-report-preview-header-period@example.test');
-
-        foreach ([
-            ['2026-02-10', '2026-02-28', 'Февраль 2026'],
-            ['2026-02-10', '2026-07-15', 'Февраль – Июль 2026'],
-            ['2025-12-15', '2026-02-10', 'Декабрь 2025 – Февраль 2026'],
-            ['2025-02-01', '2026-02-28', 'Февраль 2025 – Февраль 2026'],
-        ] as [$from, $to, $expectedLabel]) {
-            $crawler = $client->request('GET', '/finance/report/preview', [
-                'from' => $from,
-                'to' => $to,
-            ]);
-
-            self::assertResponseIsSuccessful(sprintf('%s..%s', $from, $to));
-            self::assertSame(
-                $expectedLabel,
-                trim($crawler->filter('.page-header .text-secondary')->text()),
-            );
-        }
-    }
-
-    public function testLegacyDayAndWeekRangesStayExactUntilMonthControlsChange(): void
+    public function testLegacyDayAndWeekRangesStayExact(): void
     {
         $client = static::createClient();
         $this->loginWithCompany($client, 'pl-report-preview-legacy-range@example.test');
 
         foreach (['day', 'week'] as $grouping) {
-            $crawler = $client->request('GET', '/finance/report/preview', [
-                'from' => '2026-02-10',
-                'to' => '2026-03-15',
-                'grouping' => $grouping,
-            ]);
-
-            self::assertResponseIsSuccessful($grouping);
-            self::assertSame(
-                '2026-02-10',
-                $crawler->filter('#pl-preview-filter-form input[data-pl-exact-from]')->attr('value'),
-            );
-            self::assertSame(
-                '2026-03-15',
-                $crawler->filter('#pl-preview-filter-form input[data-pl-exact-to]')->attr('value'),
-            );
-            self::assertSame(
-                $grouping,
-                $crawler->filter('#pl-preview-filter-form input[data-pl-grouping]')->attr('value'),
-            );
-            self::assertCount(0, $crawler->filter('button[data-pl-set="grouping"].is-active'));
-            self::assertSame('2026-02', $crawler->filter('input[data-pl-month-from]')->attr('value'));
-            self::assertSame('2026-03', $crawler->filter('input[data-pl-month-to]')->attr('value'));
-
-            $jsonQuery = $this->queryFromHref((string) $crawler->filter('a[title="Скачать отчёт в формате JSON для проверки"]')->attr('href'));
-            self::assertArrayNotHasKey('projectFiltersPresent', $jsonQuery);
-            self::assertArrayNotHasKey('responsibilityCenterFiltersPresent', $jsonQuery);
-            self::assertArrayNotHasKey('projectDirectionIds', $jsonQuery);
-            self::assertArrayNotHasKey('responsibilityCenterIds', $jsonQuery);
-
-            self::assertCount(0, $crawler->filter('form[action$="/finance/report/preview/recalc"]'));
+            $filters = $this->api($client, 'from=2026-02-10&to=2026-03-15&grouping='.$grouping)['filters'];
+            self::assertSame(['2026-02-10', '2026-03-15', $grouping], [$filters['from'], $filters['to'], $filters['grouping']]);
+            self::assertNull($filters['project_ids']);
+            self::assertNull($filters['center_ids']);
         }
     }
 
@@ -856,13 +601,38 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
         self::assertArrayNotHasKey('responsibilityCenterIds', $perDimensionQuery);
     }
 
-    private function tableStyle(KernelBrowser $client, string $url): string
+    /** @return array<string, mixed> */
+    private function api(KernelBrowser $client, string $query = ''): array
     {
-        $crawler = $client->request('GET', $url);
+        $client->request('GET', '/api/finance/pl-report?'.$query);
+        self::assertResponseIsSuccessful($query);
 
-        self::assertResponseIsSuccessful($url);
+        return $this->responsePayload($client);
+    }
 
-        return (string) $crawler->filter('table.pl-table')->attr('style');
+    /**
+     * @param array<string, mixed> $query
+     *
+     * @return array<string, mixed>
+     */
+    private function pageProps(KernelBrowser $client, array $query): array
+    {
+        $crawler = $client->request('GET', '/finance/report/preview', $query);
+        self::assertResponseIsSuccessful();
+        $props = json_decode((string) $crawler->filter('[data-island="pl-report"]')->attr('data-props'), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertIsArray($props);
+
+        return $props;
+    }
+
+    /**
+     * @param array<string, mixed> $report
+     *
+     * @return array<string, mixed>
+     */
+    private function row(array $report, string $id): array
+    {
+        return array_column($report['rows'], null, 'id')[$id] ?? self::fail('Нет строки '.$id);
     }
 
     /** @return array<string, mixed> */
@@ -872,14 +642,6 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
         self::assertIsArray($payload);
 
         return $payload;
-    }
-
-    /** @return array<string, mixed> */
-    private function queryFromHref(string $href): array
-    {
-        parse_str((string) parse_url($href, \PHP_URL_QUERY), $query);
-
-        return $query;
     }
 
     /**
@@ -948,22 +710,18 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
         }
     }
 
-    /**
-     * Строки «%», «Коэф.» и «Кол-во» приходят из ValueFormatter не деньгами («12.5 %»,
-     * 4 знака): ячейка не должна падать и не должна выдавать их за суммы.
-     */
+    /** Формат строки уходит острову вместе со значением: «%», «Коэф.» и «Кол-во» — не деньги. */
     public function testNonMoneyRowsKeepTheirFormat(): void
     {
         $client = static::createClient();
         $company = $this->loginWithCompany($client, 'pl-report-preview-non-money@example.test');
-        self::assertInstanceOf(Company::class, $company);
         $project = new ProjectDirection('33333333-3333-3333-3333-000000000981', $company, 'Project');
         $entities = [$project];
         $expected = [];
         foreach ([
-            ['33333333-3333-3333-3333-000000000982', PLValueFormat::PERCENT, '0.25', '25,0 %'],
-            ['33333333-3333-3333-3333-000000000983', PLValueFormat::RATIO, '1.50', '1,5000'],
-            ['33333333-3333-3333-3333-000000000984', PLValueFormat::QTY, '3', '3,00'],
+            ['33333333-3333-3333-3333-000000000982', PLValueFormat::PERCENT, '0.25', '25.0 %'],
+            ['33333333-3333-3333-3333-000000000983', PLValueFormat::RATIO, '1.50', '1.5000'],
+            ['33333333-3333-3333-3333-000000000984', PLValueFormat::QTY, '3', '3.00'],
         ] as $i => [$id, $format, $amount, $text]) {
             $category = (new PLCategory($id, $company))
                 ->setName('Row '.$format->value)
@@ -978,29 +736,24 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
                 new \DateTimeImmutable('2026-08-10'),
                 $category,
             ))->setAmountIncome($amount);
-            $expected[$id] = $text;
+            $expected[$id] = [$format->value, $text];
         }
         foreach ($entities as $entity) {
             $this->em()->persist($entity);
         }
         $this->em()->flush();
 
-        foreach ([
-            '/finance/report/preview?grouping=month&from=2026-08-01&to=2026-08-31',
-            '/finance/report/preview?layout=projects&grouping=month&from=2026-08-01&to=2026-08-31',
-        ] as $url) {
-            $crawler = $client->request('GET', $url);
-            self::assertResponseIsSuccessful($url);
-            foreach ($expected as $rowId => $text) {
-                $cell = $crawler->filter(sprintf('tr.pl-row[data-row-id="%s"] td.text-end', $rowId))->first();
-                self::assertSame($text, str_replace("\u{00A0}", ' ', trim($cell->text())), $url);
-                self::assertSame(trim($cell->text()), $cell->attr('title'), $url);
-                self::assertCount(0, $cell->filter('.vf-amount'), $url);
+        foreach (['', 'layout=projects&'] as $layout) {
+            $report = $this->api($client, $layout.'grouping=month&from=2026-08-01&to=2026-08-31');
+            foreach ($expected as $rowId => [$format, $text]) {
+                $row = $this->row($report, $rowId);
+                self::assertSame($format, $row['format'], $layout);
+                self::assertSame($text, array_values($row['values'])[0], $layout);
             }
         }
     }
 
-    private function loginWithCompany(KernelBrowser $client, string $email): object
+    private function loginWithCompany(KernelBrowser $client, string $email): Company
     {
         $user = UserBuilder::aUser()->withEmail($email)->build();
         $company = CompanyBuilder::aCompany()->withOwner($user)->build();

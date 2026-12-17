@@ -44,6 +44,7 @@ export default defineConfig({
                 ingestion_verification_financial_summary_page: "./assets/react/_legacy/ingestion-verification-financial-summary-page.tsx",
                 budget_grid_page: "./assets/react/entrypoints/budget_grid_page.tsx",
                 cash_transactions_page: "./assets/react/entrypoints/cash_transactions_page.tsx",
+                pl_report_page: "./assets/react/entrypoints/pl_report_page.tsx",
                 partners: "./assets/react/entrypoints/partners.tsx",
                 partner_switcher: "./assets/react/entrypoints/partner_switcher.tsx",
                 partner_cash: "./assets/react/entrypoints/partner_cash.tsx",

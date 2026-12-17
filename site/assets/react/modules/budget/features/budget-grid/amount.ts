@@ -79,7 +79,7 @@ const DIGITS: Record<BudgetValueFormat, number> = { MONEY: 0, QTY: 2, RATIO: 4, 
 /**
  * Значение по листу DS-Money: разряды — U+00A0, запятая, минус — U+2212.
  * Деньги в сетке — без копеек (ui-ux.md §0), показатели — по формату статьи
- * (как `finance/report/preview.html.twig`).
+ * (как `modules/finance/features/pl-report/cell.ts`).
  */
 export function formatValue(value: string, format: BudgetValueFormat): FormattedValue {
     const digits = DIGITS[format];

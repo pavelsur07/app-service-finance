@@ -187,9 +187,9 @@ final class PlReportFxDifferenceTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('FX_DIFF', (string) $this->client->getResponse()->getContent());
 
-        $this->client->request('GET', '/finance/report/preview', $query);
+        $this->client->request('GET', '/api/finance/pl-report', $query);
         self::assertResponseIsSuccessful();
-        self::assertStringContainsString('Курсовая разница', (string) $this->client->getResponse()->getContent());
+        self::assertStringContainsString('FX_DIFF', (string) $this->client->getResponse()->getContent());
 
         $this->client->request('GET', '/finance/report/preview/json', $query);
         self::assertResponseIsSuccessful();
@@ -212,11 +212,11 @@ final class PlReportFxDifferenceTest extends WebTestCaseBase
         self::assertSame(0, $this->rateQueries());
     }
 
-    /** Сколько раз страница отчёта по дням за месяц читала курсы, то есть строила отчёт ДДС в рублях. */
+    /** Сколько раз отчёт по дням за месяц читала курсы, то есть строила отчёт ДДС в рублях. */
     private function rateQueries(): int
     {
         $this->client->enableProfiler();
-        $this->client->request('GET', '/finance/report/preview', ['from' => '2026-01-01', 'to' => '2026-01-31', 'grouping' => 'day']);
+        $this->client->request('GET', '/api/finance/pl-report', ['from' => '2026-01-01', 'to' => '2026-01-31', 'grouping' => 'day']);
         self::assertResponseIsSuccessful();
         $profile = $this->client->getProfile();
         self::assertInstanceOf(Profile::class, $profile);

@@ -1,0 +1,69 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Finance\Controller\Api\PlReport;
+
+use App\Finance\Enum\PLValueFormat;
+use App\Finance\Report\PlReportPreview;
+use App\Finance\Report\PlReportPreviewParams;
+use OpenApi\Attributes as OA;
+
+/** Отчёт ОПиУ для острова: применённые фильтры, колонки и строки дерева в порядке обхода. */
+#[OA\Schema(
+    schema: 'PlReportResponse',
+    required: ['filters', 'columns', 'rows', 'warnings'],
+    properties: [
+        new OA\Property(property: 'filters', required: ['from', 'to', 'grouping', 'layout', 'show_meta', 'project_ids', 'center_ids'], properties: [
+            new OA\Property(property: 'from', type: 'string', format: 'date'),
+            new OA\Property(property: 'to', type: 'string', format: 'date'),
+            new OA\Property(property: 'grouping', type: 'string', enum: ['day', 'week', 'month', 'quarter']),
+            new OA\Property(property: 'layout', type: 'string', enum: ['periods', 'projects']),
+            new OA\Property(property: 'show_meta', type: 'boolean'),
+            new OA\Property(property: 'project_ids', description: 'null — все проекты', type: 'array', items: new OA\Items(type: 'string'), nullable: true),
+            new OA\Property(property: 'center_ids', description: 'null — все ЦФО', type: 'array', items: new OA\Items(type: 'string'), nullable: true),
+        ], type: 'object'),
+        new OA\Property(property: 'columns', description: 'Периоды либо проекты и «Итого» (`_total`)', type: 'array', items: new OA\Items(required: ['id', 'label', 'is_shared'], properties: [
+            new OA\Property(property: 'id', type: 'string'),
+            new OA\Property(property: 'label', type: 'string'),
+            new OA\Property(property: 'is_shared', description: 'Проект общих расходов', type: 'boolean'),
+        ], type: 'object')),
+        new OA\Property(property: 'rows', type: 'array', items: new OA\Items(required: ['id', 'code', 'name', 'level', 'type', 'format', 'values'], properties: [
+            new OA\Property(property: 'id', type: 'string'),
+            new OA\Property(property: 'code', type: 'string', nullable: true),
+            new OA\Property(property: 'name', type: 'string'),
+            new OA\Property(property: 'level', description: 'Глубина в дереве, корень — 1', type: 'integer'),
+            new OA\Property(property: 'type', type: 'string'),
+            new OA\Property(property: 'format', type: 'string', enum: ['MONEY', 'PERCENT', 'RATIO', 'QTY']),
+            new OA\Property(property: 'values', description: 'id колонки → значение ValueFormatter', type: 'object', additionalProperties: new OA\AdditionalProperties(type: 'string')),
+        ], type: 'object')),
+        new OA\Property(property: 'warnings', type: 'array', items: new OA\Items(type: 'string')),
+    ],
+)]
+final readonly class PlReportResponse
+{
+    public function __construct(
+        private PlReportPreviewParams $params,
+        private PlReportPreview $report,
+    ) {
+    }
+
+    /** @return array<string, mixed> */
+    public function toArray(): array
+    {
+        return [
+            'filters' => $this->params->filters(),
+            'columns' => $this->report->columns(),
+            'rows' => array_map(fn (array $row): array => [
+                'id' => $row['id'],
+                'code' => $row['code'],
+                'name' => $row['name'],
+                'level' => $row['level'],
+                'type' => $row['type'],
+                'format' => ($this->report->formats[$row['id']] ?? PLValueFormat::MONEY)->value,
+                'values' => (object) $row['values'],
+            ], $this->report->rows),
+            'warnings' => $this->report->warnings,
+        ];
+    }
+}

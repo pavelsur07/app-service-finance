@@ -2771,6 +2771,20 @@ enum CounterpartyDisplayNameSource: string
 - Статьи маркетплейса в «Базовом» дереве — `ExtendPLTreeWithMarketplaceAction(companyId, dryRun)`: шаблон `config/finance/pl_templates/universal_marketplace_extension.json` (параметр `finance.pl_marketplace_extension`, `DefaultPLCategoryTreeProvider::marketplaceExtension()`) — полное дерево «Базового» со вставленными статьями маркетплейсного шаблона (те же коды и места; все коды шаблонов маппинга затрат и продаж — `TemplateRegistryTest`) и формулами `REV_TOTAL = REV_SALES_TOTAL + REV_NOT_SPP_TOTAL`, `EBITDA = GROSS_PROFIT + PROMO_TOTAL + OPEX_WH_TOTAL + PRODUCT_INFRA_TOTAL + OVERHEAD_TOTAL` («Выручка с СПП» — справочно, вне итогов). Только компания `UNIVERSAL` с деревом «Базового» (`GROSS_PROFIT`, `REV_SALES_TOTAL`); статьи — импортом `onlyCreate`, формула заменяется, только если она всё ещё шаблонная (иначе `PLTreeExtensionException`), под той же блокировкой по компании и условной записью; уже существующие статьи маркетплейса и итоги должны стоять на местах шаблона и быть его типа, статьи ввода шаблона — с его направлением; похожая своя статья отклоняет дополнение; итоги на пути к `NET_PROFIT` должны считаться по шаблону (шаблонные формулы KPI, группы без формул). Перед фиксацией — сверка расчётом (`PLContributionVerifier`: тот же `PlReportCalculator`, по прогону на статью): вклад каждой статьи ввода шаблона в `REV_TOTAL`, `GROSS_PROFIT`, `EBITDA` и `NET_PROFIT` — как по самому шаблону (там итоги — суммы), иначе откат; запись происхождения `UNIVERSAL` / `mp_extension`. Экран импорта — карточка «Статьи маркетплейса» (`?source=marketplace`, применение — `PLMarketplaceExtensionController`, `FINANCE_WRITE`). `FinanceFacade::needsMarketplacePlExtension(companyId)` — подсказка на `/marketplace/connections` у компании «Базовый» с подключением.
 - Новая компания получает базовый шаблон автоматически: `Finance\EventListener\ApplyDefaultPLTreeOnCompanyCreated` на `CompanyCreatedEvent` вызывает `EnsureDefaultPLTreeAction(companyId, profile: из события)` — шаблон профиля применяется тем же импортом в режиме `onlyCreate`, только если у компании нет ни одной статьи ОПиУ (`PLCategoryRepository::existsByCompanyId()`); настроенное дерево не дополняется. Ошибка шаблона или импорта откатывает создание компании. Импорт в компанию без статей не ищет совпадения по каждому узлу — искать нечего.
 
+### Finance: страница отчёта ОПиУ
+
+- `/finance/report/preview` (`PlReportPreviewController::preview`, `FINANCE_READ`) — оболочка: Twig рисует только
+  `<div data-island="pl-report">`, Vite entry `pl_report_page`. Props: `companyId`, `filters` (адрес, разобранный
+  сервером), `projects`, `centers`, `presets`, `taxProfile`, `routes` (`api`, `xlsx`, `json`).
+- `GET /api/finance/pl-report` (`Controller\Api\PlReport\GetPlReportController`, `FINANCE_READ`) — те же параметры, что в
+  адресе страницы, плюс `company`: не активная компания → 409 `company_changed`, остров перечитывает страницу. Ответ —
+  `filters`, `columns` (периоды либо проекты и `_total`), `rows` (дерево в порядке обхода, значения — строки
+  `ValueFormatter`), `warnings`. Расчёт, округление и знаки — только на сервере.
+- Параметры разбирает `Infrastructure\Http\PlReportPreviewParamsResolver`, отчёт строит `Report\PlReportPreviewBuilder` —
+  одни и те же у API, `/json` и `/xlsx`, поэтому выгрузка совпадает с экраном. Отбор `null` — без ограничения (входят
+  суммы без ЦФО), пустой список при маркере `projectFiltersPresent` / `responsibilityCenterFiltersPresent` — ничего не
+  выбрано; старые одиночные `projectDirectionId` и `responsibilityCenterId` действуют.
+
 ### Finance: уровень строки отчёта ОПиУ
 
 - `PlComputedRow::$level` — глубина строки в обходе дерева `PlReportCalculator` (корень = 1), а не сохранённый `PLCategory.level`. Это значение уходит в веб-отчёт, его сворачивание, XLSX, JSON предпросмотра и публичный JSON. Строка считается группой, если следующая строка глубже, поэтому устаревший `level` в БД не должен превращать лист в группу.
