@@ -50,7 +50,7 @@ class PLCategoryFormType extends AbstractType
                 'attr' => ['placeholder' => 'REV_WB, COGS, EBITDA ...'],
                 'constraints' => [new Regex(
                     pattern: '/^\s*('.implode('|', PlFormulaVariables::NAMES).')\s*$/i',
-                    message: 'Код зарезервирован под переменную налоговой ставки.',
+                    message: 'Код зарезервирован под переменную формул.',
                     match: false,
                 )],
             ])
@@ -106,7 +106,7 @@ class PLCategoryFormType extends AbstractType
             ->add('formula', TextareaType::class, [
                 'label' => 'Формула (для KPI/особых итогов)',
                 'required' => false,
-                'help' => 'Пример: REV_TOTAL - VAR_COSTS_TOTAL. Ставки из налогового профиля, %: VAT_RATE — НДС, TAX_RATE — налог УСН/АУСН (REV_TOTAL * TAX_RATE / 100).',
+                'help' => 'Пример: REV_TOTAL - VAR_COSTS_TOTAL. Ставки из налогового профиля, %: VAT_RATE — НДС, TAX_RATE — налог УСН/АУСН (REV_TOTAL * TAX_RATE / 100). FX_DIFFERENCE — курсовая разница периода из отчёта ДДС, ₽.',
                 'attr' => ['rows' => 5, 'placeholder' => 'Напр.: REV_TOTAL - VAR_COSTS_TOTAL', 'class' => 'font-monospace'],
             ])
             ->add('calcOrder', IntegerType::class, [
