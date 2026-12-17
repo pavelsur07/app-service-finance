@@ -10,12 +10,14 @@ use App\Cash\Enum\FiatCurrency;
 use App\Cash\Repository\Accounts\MoneyAccountDailyBalanceRepository;
 use App\Cash\Repository\PaymentPlan\PaymentPlanRepository;
 use App\Company\Entity\Company;
+use Doctrine\DBAL\Connection;
 
 final class ForecastBalanceService
 {
     public function __construct(
         private MoneyAccountDailyBalanceRepository $dailyBalanceRepository,
         private PaymentPlanRepository $paymentPlanRepository,
+        private Connection $connection,
     ) {
     }
 
@@ -47,7 +49,21 @@ final class ForecastBalanceService
             }
         }
 
-        $dayTotals = $this->paymentPlanRepository->sumRubForecastByDay($company, $fromDate, $toDate, $account);
+        $read = fn (): array => [
+            $this->paymentPlanRepository->sumRubForecastByDay($company, $fromDate, $toDate, $account),
+            $this->dailyBalanceRepository->getOpeningBalanceForDate($company, $fromDate, $account, FiatCurrency::RUB->value),
+        ];
+        $native = $this->connection->getNativeConnection();
+        if ($this->connection->isTransactionActive() || ($native instanceof \PDO && $native->inTransaction())) {
+            // Вызывающий уже владеет снимком. В тестах это транзакция DAMA.
+            [$dayTotals, $opening] = $read();
+        } else {
+            [$dayTotals, $opening] = $this->connection->transactional(function () use ($read): array {
+                $this->connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+
+                return $read();
+            });
+        }
         foreach ($dayTotals as $total) {
             if (bccomp($total['minimum'], '0', 2) < 0) {
                 $dto->unavailableReason = 'В периоде есть плановые платежи с отрицательной суммой.';
@@ -55,7 +71,6 @@ final class ForecastBalanceService
                 return $dto;
             }
         }
-        $opening = $this->dailyBalanceRepository->getOpeningBalanceForDate($company, $fromDate, $account, FiatCurrency::RUB->value);
         $dto->openingBalance = bcadd($opening, '0', 2);
         $dto->hasGap = false;
         $balance = $dto->openingBalance;

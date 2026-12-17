@@ -45,6 +45,7 @@ final class ApplyAutoRuleToTransactionAction
     public function __invoke(string $companyId, string $transactionId, string $requestedRuleId, ?string $token = null): ?array
     {
         return $this->entityManager->wrapInTransaction(function () use ($companyId, $transactionId, $requestedRuleId, $token): ?array {
+            $this->entityManager->getConnection()->fetchOne('SELECT id FROM companies WHERE id = ? FOR SHARE', [$companyId]);
             $t = $this->transactions->findOneByIdAndCompanyIdForUpdate($transactionId, $companyId);
             if (!$t instanceof CashTransaction) {
                 // До этапа 5.1 здесь бросался 404 внутри транзакции: ORM откатывал её и
@@ -53,6 +54,7 @@ final class ApplyAutoRuleToTransactionAction
                 return null;
             }
 
+            $this->entityManager->refresh($t->getCompany());
             $skipReason = $this->autoRuleService->getSkipReason($t);
             if (null !== $skipReason) {
                 return [

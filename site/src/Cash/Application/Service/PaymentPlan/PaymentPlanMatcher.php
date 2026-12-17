@@ -104,6 +104,9 @@ final class PaymentPlanMatcher
                 'score' => $score,
                 'amountDiff' => $amountDiff,
                 'dateDiff' => (int) $plan->getPlannedAt()->diff($txDate)->format('%a'),
+                'date' => $plan->getPlannedAt()->format('Y-m-d'),
+                'categoryId' => $plan->getCashflowCategory()->getId(),
+                'counterpartyId' => $plan->getCounterparty()?->getId(),
             ];
         }
 
@@ -126,8 +129,10 @@ final class PaymentPlanMatcher
             $planDate = $plan->getPlannedAt()?->format('Y-m-d');
             $planAccountId = $plan->getMoneyAccount()?->getId();
             if ($plan->getType() !== $type || (null !== $planAccountId && $accountId !== $planAccountId)
-                || null === $planDate || $planDate < $from->format('Y-m-d') || $planDate > $to->format('Y-m-d')
-                || null === $this->eligibleAmountDifference($plan, $txAmount)) {
+                || $planDate !== $candidate['date']
+                || $plan->getCashflowCategory()->getId() !== $candidate['categoryId']
+                || $plan->getCounterparty()?->getId() !== $candidate['counterpartyId']
+                || $this->eligibleAmountDifference($plan, $txAmount) !== $candidate['amountDiff']) {
                 continue;
             }
 

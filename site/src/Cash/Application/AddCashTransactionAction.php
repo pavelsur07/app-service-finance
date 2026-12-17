@@ -170,27 +170,29 @@ final class AddCashTransactionAction
         // иначе сбой после первого flush оставлял транзакцию с непересчитанными остатками, а
         // повтор формы по ключу возвращал её как готовую.
         try {
-            $write = function () use ($tx, $dto, $company, $account): void {
+            $write = function () use ($tx, $dto, $company, $account): CashTransaction {
                 $this->settlementLifecycle->lockCompany($company);
+                if (null !== $dto->idempotencyKey) {
+                    $repeated = $this->txRepo->findOneByIdAndCompanyId($dto->idempotencyKey, $dto->companyId);
+                    if (null !== $repeated) {
+                        return $repeated;
+                    }
+                }
                 $this->transactions->assertNotLockedForCompany($company, $dto->occurredAt);
                 $this->entityManager->persist($tx);
                 $this->entityManager->flush(); // ← flush перед пересчётом обязателен
 
-                // Совпадение с плановым платежом сохраняется до пересчёта, как раньше
-                // делал сам матчер (flush вынесен сюда, этап 5.3).
+                $from = $dto->occurredAt->setTime(0, 0);
+                $to = new \DateTimeImmutable('today');
+                // MCP уже держит блокировку пересчёта счёта. Берём её до плана и здесь.
+                $this->recalculator->recalcRange($company, $from, $to, [(string) $account->getId()]);
                 if (null !== $this->paymentPlanMatcher->matchForTransaction($tx)) {
                     $this->entityManager->flush();
                 }
 
-                $from = $dto->occurredAt->setTime(0, 0);
-                $to = (new \DateTimeImmutable('today'))->setTime(0, 0); // правая граница — сегодня, дальше DailyBalanceRecalculator сам расширит до макс. факта
-                $this->recalculator->recalcRange($company, $from, $to, [(string) $account->getId()]);
+                return $tx;
             };
-            if ($callerOwnsTransaction) {
-                $write();
-            } else {
-                $this->entityManager->wrapInTransaction($write);
-            }
+            $result = $callerOwnsTransaction ? $write() : $this->entityManager->wrapInTransaction($write);
         } catch (UniqueConstraintViolationException $exception) {
             if ($callerOwnsTransaction) {
                 throw $exception;
@@ -210,7 +212,7 @@ final class AddCashTransactionAction
             $this->eventDispatcher->dispatch(new CashTransactionsChanged((string) $company->getId()));
         }
 
-        return $tx;
+        return $result;
     }
 
     /**

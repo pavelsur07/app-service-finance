@@ -8,6 +8,7 @@ use App\Cash\Application\DTO\CashTransactionDTO;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Enum\FiatCurrency;
 use App\Cash\Enum\Transaction\CashDirection;
+use App\Cash\Form\CashAmountType;
 use App\Cash\Repository\Accounts\MoneyAccountRepository;
 use App\Cash\Repository\Transaction\CashflowCategoryRepository;
 use App\Company\Application\DTO\FinancialResponsibilityCenterDTO;
@@ -21,7 +22,6 @@ use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\DateType;
 use Symfony\Component\Form\Extension\Core\Type\HiddenType;
-use Symfony\Component\Form\Extension\Core\Type\NumberType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\Form\FormEvent;
@@ -62,7 +62,7 @@ class CashTransactionType extends AbstractType
             ->add('direction', ChoiceType::class, [
                 'choices' => ['Приток' => CashDirection::INFLOW, 'Отток' => CashDirection::OUTFLOW],
             ])
-            ->add('amount', NumberType::class, ['scale' => 2])
+            ->add('amount', CashAmountType::class)
             ->add('currency', ChoiceType::class, [
                 'choices' => FiatCurrency::choices(),
                 'disabled' => true,

@@ -108,6 +108,43 @@ final class PaymentPlanMatchConcurrencyTest extends IntegrationTestCase
         ));
     }
 
+    public function testPlanWithChangedRankIsSkippedForNextCandidate(): void
+    {
+        $best = $this->plan('100.00');
+        $next = $this->plan('101.00');
+        $transaction = $this->transaction('100.00');
+        $this->em->flush();
+        $repository = new class(self::getContainer()->get(ManagerRegistry::class), $best) extends PaymentPlanRepository {
+            public function __construct(ManagerRegistry $registry, private readonly PaymentPlan $edited)
+            {
+                parent::__construct($registry);
+            }
+
+            public function lockIfAvailableForMatch(string $planId, string $companyId): bool
+            {
+                if ($planId === $this->edited->getId()) {
+                    $this->getEntityManager()->getConnection()->executeStatement(
+                        'UPDATE payment_plan SET amount = 104.00 WHERE id = ? AND company_id = ?',
+                        [$planId, $companyId],
+                    );
+                }
+
+                return parent::lockIfAvailableForMatch($planId, $companyId);
+            }
+        };
+        $matcher = new PaymentPlanMatcher(
+            $this->em,
+            $repository,
+            self::getContainer()->get(PaymentPlanMatchRepository::class),
+            self::getContainer()->get(PaymentPlanService::class),
+        );
+
+        self::assertSame($next, $this->em->wrapInTransaction(
+            static fn (): ?PaymentPlan => $matcher->matchForTransaction($transaction),
+        ));
+        self::assertSame(PaymentPlanStatus::APPROVED, $best->getStatus());
+    }
+
     public function testDatabaseRejectsSecondMatchOfPlan(): void
     {
         $plan = $this->plan('100.00');

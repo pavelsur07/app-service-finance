@@ -67,7 +67,7 @@ final class CashTransactionService
             throw new \DomainException('Укажите положительную сумму.');
         }
 
-        return $amount->toDecimalString();
+        return $dto->amount;
     }
 
     public function applyVat(CashTransaction $tx, Company $company, CashDirection $direction, string $amount): void

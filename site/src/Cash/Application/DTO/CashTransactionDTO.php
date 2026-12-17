@@ -31,6 +31,7 @@ class CashTransactionDTO
      */
     #[Assert\NotBlank(message: 'Укажите сумму.')]
     #[Assert\Positive]
+    #[Assert\Regex(pattern: '/^\d{1,16}(?:\.\d{1,2})?$/D', message: 'Укажите сумму с точностью до двух знаков после запятой.')]
     public ?string $amount = null;
 
     #[Assert\Choice(callback: [FiatCurrency::class, 'values'])]

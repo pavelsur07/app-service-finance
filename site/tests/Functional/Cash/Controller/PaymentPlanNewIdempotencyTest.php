@@ -39,6 +39,11 @@ final class PaymentPlanNewIdempotencyTest extends WebTestCaseBase
         self::assertTrue(Uuid::isValid($key));
 
         $form['payment_plan[plannedAt]'] = '2026-08-20';
+        $form['payment_plan[amount]'] = '1,239';
+        $form['payment_plan[cashflowCategory]'] = (string) $category->getId();
+        $client->submit($form);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('body', 'Укажите сумму с точностью до двух знаков после запятой.');
         $form['payment_plan[amount]'] = '1500.00';
         $form['payment_plan[cashflowCategory]'] = (string) $category->getId();
         $values = $form->getPhpValues();

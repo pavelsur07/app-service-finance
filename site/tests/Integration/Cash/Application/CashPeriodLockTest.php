@@ -35,6 +35,25 @@ final class CashPeriodLockTest extends PostgresResetTestCase
         }
     }
 
+    public function testManualAutoRuleRejectsClosedPeriodWithStaleCompany(): void
+    {
+        $transaction = $this->transaction();
+        $companyId = (string) $transaction->getCompany()->getId();
+        $writer = DriverManager::getConnection($this->connection->getParams());
+        try {
+            $writer->executeStatement("UPDATE companies SET finance_lock_before = '2026-03-02' WHERE id = ?", [$companyId]);
+            $result = self::getContainer()->get(\App\Cash\Application\AutoRule\ApplyAutoRuleToTransactionAction::class)(
+                $companyId,
+                (string) $transaction->getId(),
+                '',
+            );
+            self::assertSame('SKIPPED_LOCKED_PERIOD', $result['reason'] ?? null);
+            self::assertNull($writer->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$transaction->getId()]));
+        } finally {
+            $writer->close();
+        }
+    }
+
     public function testCloseWaitsForWriteOnBoundaryDate(): void
     {
         $transaction = $this->transaction();
