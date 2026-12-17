@@ -21,7 +21,6 @@ use Doctrine\DBAL\Exception\DeadlockException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Query;
 
 final class PLRegisterUpdater
 {
@@ -52,9 +51,10 @@ final class PLRegisterUpdater
     }
 
     /**
-     * У статей сменилось движение (доход, расход): пересчитать дни их документов. Вызывать в
-     * транзакции, сохраняющей статьи, после flush(); кэш после commit сбрасывает вызывающий.
-     * День в закрытом периоде — отказ: его ОПиУ меняться не должен.
+     * У статей сменилось движение (доход, расход): пересчитать их строки регистра — только их,
+     * соседние статьи и «без статьи» не трогаются. Вызывать в транзакции, сохраняющей статьи, после
+     * flush(); кэш после commit сбрасывает вызывающий. Документ статьи в закрытом периоде — отказ:
+     * его ОПиУ меняться не должен.
      *
      * @param list<string> $categoryIds
      *
@@ -76,11 +76,8 @@ final class PLRegisterUpdater
                 throw PLCategoryFlowChangeException::closedPeriod($days[$firstDay], $lockBefore);
             }
 
-            // ponytail: день за днём, несколько запросов на день; если дней станут тысячи — окнами по месяцам.
-            foreach (array_keys($days) as $day) {
-                $date = new \DateTimeImmutable($day);
-                // Дерево статей загружено до блокировки: движение соседней статьи, смененное параллельно, — из БД.
-                $this->recalcDays($company, $date, $date, refresh: true);
+            if (null !== $firstDay) {
+                $this->recalcDays($company, new \DateTimeImmutable($firstDay), new \DateTimeImmutable((string) array_key_last($days)), $categoryIds);
             }
         } catch (DeadlockException $e) {
             // UPDATE кода статьи и вставка в регистр параллельного пересчёта ждут друг друга.
@@ -111,17 +108,19 @@ final class PLRegisterUpdater
      * DBAL вкладывает её точкой сохранения, блокировка держится до внешнего commit. Без внешней
      * транзакции окно всё равно заменяется атомарно, и кэш сбрасывается уже после commit. flush() здесь нет: записи — DBAL, а UnitOfWork
      * вызывающего сохраняет он сам.
+     *
+     * @param list<string>|null $categoryIds заменить строки только этих статей; null — всё окно
      */
-    private function recalcDays(Company $company, \DateTimeImmutable $fromDay, \DateTimeImmutable $toDay, bool $refresh = false): void
+    private function recalcDays(Company $company, \DateTimeImmutable $fromDay, \DateTimeImmutable $toDay, ?array $categoryIds = null): void
     {
         $companyId = $company->getId()
             ?? throw new \LogicException('Unable to recalculate PL register without company id.');
 
-        $this->em->getConnection()->transactional(function () use ($company, $companyId, $fromDay, $toDay, $refresh): void {
+        $this->em->getConnection()->transactional(function () use ($company, $companyId, $fromDay, $toDay, $categoryIds): void {
             $this->dailyTotals->acquireRecalculationLock($companyId);
-            $this->clearTotals($company, $fromDay, $toDay);
+            $this->clearTotals($company, $fromDay, $toDay, $categoryIds);
             $this->persistRows($company, $this->flattenRows(
-                $this->aggregateDocuments($this->loadDocuments($company, $fromDay, $toDay, $refresh)),
+                $this->aggregateDocuments($this->loadDocuments($company, $fromDay, $toDay), $categoryIds),
             ));
         });
 
@@ -140,13 +139,11 @@ final class PLRegisterUpdater
     }
 
     /**
-     * @param bool $refresh перечитать уже загруженные документы и статьи; их правки должны быть сохранены (flush)
-     *
      * @return list<Document>
      */
-    private function loadDocuments(Company $company, \DateTimeImmutable $fromDay, \DateTimeImmutable $toDay, bool $refresh = false): array
+    private function loadDocuments(Company $company, \DateTimeImmutable $fromDay, \DateTimeImmutable $toDay): array
     {
-        $query = $this->documentRepository->createQueryBuilder('d')
+        return $this->documentRepository->createQueryBuilder('d')
             ->addSelect('o', 'c', 'pd', 'opd', 'ct')
             ->leftJoin('d.projectDirection', 'pd')
             ->leftJoin('d.cashTransaction', 'ct')
@@ -162,19 +159,15 @@ final class PLRegisterUpdater
             ->setParameter('from', $fromDay->setTime(0, 0), Types::DATETIME_IMMUTABLE)
             ->setParameter('to', $toDay->setTime(23, 59, 59), Types::DATETIME_IMMUTABLE)
             ->orderBy('d.date', \SortDirection::Ascending)
-            ->getQuery();
-        // Doctrine проверяет подсказку через isset(): значение false тоже включило бы её.
-        if ($refresh) {
-            $query->setHint(Query::HINT_REFRESH, true);
-        }
-
-        return $query->getResult();
+            ->getQuery()
+            ->getResult();
     }
 
     /**
      * Суммы — в рублях: документ с валютным основанием ДДС пересчитывается по курсу ЦБ на дату оплаты.
      *
      * @param list<Document> $documents
+     * @param list<string>|null $categoryIds только эти статьи; null — все
      *
      * @return array<string, array{
      *   date: \DateTimeImmutable,
@@ -191,7 +184,7 @@ final class PLRegisterUpdater
      *   }>,
      * }>
      */
-    private function aggregateDocuments(array $documents): array
+    private function aggregateDocuments(array $documents, ?array $categoryIds = null): array
     {
         $result = [];
         $rates = $this->rubValuation->forDocuments($documents);
@@ -236,7 +229,7 @@ final class PLRegisterUpdater
                     ? $operation->getPlCategory()
                     : (method_exists($operation, 'getCategory') ? $operation->getCategory() : null);
 
-                if (!$category instanceof PLCategory) {
+                if (!$category instanceof PLCategory || (null !== $categoryIds && !\in_array($category->getId(), $categoryIds, true))) {
                     continue;
                 }
 
@@ -375,17 +368,23 @@ final class PLRegisterUpdater
         }
     }
 
-    private function clearTotals(Company $company, \DateTimeImmutable $from, \DateTimeImmutable $to): void
+    /**
+     * @param list<string>|null $categoryIds
+     */
+    private function clearTotals(Company $company, \DateTimeImmutable $from, \DateTimeImmutable $to, ?array $categoryIds): void
     {
-        $this->em->createQueryBuilder()
+        $delete = $this->em->createQueryBuilder()
             ->delete(PLDailyTotal::class, 't')
             ->where('t.company = :company')
             ->andWhere('t.date BETWEEN :from AND :to')
             ->setParameter('company', $company)
             ->setParameter('from', $from, Types::DATE_IMMUTABLE)
-            ->setParameter('to', $to, Types::DATE_IMMUTABLE)
-            ->getQuery()
-            ->execute();
+            ->setParameter('to', $to, Types::DATE_IMMUTABLE);
+        if (null !== $categoryIds) {
+            $delete->andWhere('t.plCategory IN (:categories)')->setParameter('categories', $categoryIds);
+        }
+
+        $delete->getQuery()->execute();
     }
 
     private function formatAmount(float $value): string

@@ -17,6 +17,7 @@ use App\Finance\Entity\PLCategory;
 use App\Finance\Enum\DocumentStatus;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Exception\PLCategoryFlowChangeException;
+use App\Finance\Repository\PLDailyTotalRepository;
 use App\Tests\Builders\Cash\CashTransactionBuilder;
 use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
@@ -61,7 +62,7 @@ final class PLCategoryFlowChangeTest extends WebTestCaseBase
         $em->flush();
 
         self::getContainer()->get(PLRegisterUpdater::class)->recalcRange($this->company, new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-03-31'));
-        // Метка в дне без документов статьи: пересчёт его задевать не должен.
+        // Метка на строке другой статьи: пересчёт её задевать не должен.
         $em->getConnection()->executeStatement(
             "UPDATE pl_daily_totals SET amount_expense = 555 WHERE company_id = ? AND date = '2026-02-10'",
             [$this->company->getId()],
@@ -159,15 +160,22 @@ final class PLCategoryFlowChangeTest extends WebTestCaseBase
         self::assertSame($before, $this->register());
     }
 
-    public function testFlowOfNeighbourCategoryChangedInParallelIsReadFromTheDatabase(): void
+    public function testRowsOfOtherCategoriesInTheSameDayStayAsTheyAre(): void
     {
-        // Дерево загружено, после этого другой запрос сменил движение «Аренды».
+        $connection = $this->em()->getConnection();
+        // Дерево загружено, после этого другой запрос сменил движение «Аренды» и пересчитал её строки.
         self::assertInstanceOf(PLCategory::class, $this->em()->find(PLCategory::class, $this->rent->getId()));
-        $this->em()->getConnection()->executeStatement("UPDATE pl_categories SET flow = 'INCOME' WHERE id = ?", [$this->rent->getId()]);
+        $connection->executeStatement("UPDATE pl_categories SET flow = 'INCOME' WHERE id = ?", [$this->rent->getId()]);
+        $connection->executeStatement("UPDATE pl_daily_totals SET amount_income = 7, amount_expense = 0 WHERE pl_category_id = ? AND date = '2026-03-20'", [$this->rent->getId()]);
+        // Суммы удалённой статьи: из документов их уже не восстановить.
+        self::getContainer()->get(PLDailyTotalRepository::class)->upsert((string) $this->company->getId(), null, new \DateTimeImmutable('2026-03-20'), (string) $this->project->getId(), '30.00', '3.00', false);
 
         $this->import(PLFlow::INCOME);
 
-        self::assertContains('2026-03-20 Аренда 7.00 0.00', $this->register());
+        $register = $this->register();
+        self::assertContains('2026-03-20 Услуги 40.00 0.00', $register);
+        self::assertContains('2026-03-20 Аренда 7.00 0.00', $register);
+        self::assertContains('2026-03-20 — 30.00 3.00', $register);
     }
 
     public function testMissingRateRefusesTheChangeWithAMessage(): void
@@ -247,8 +255,8 @@ final class PLCategoryFlowChangeTest extends WebTestCaseBase
     {
         /** @var list<string> $rows */
         $rows = $this->em()->getConnection()->fetchFirstColumn(
-            "SELECT t.date || ' ' || c.name || ' ' || t.amount_income || ' ' || t.amount_expense
-             FROM pl_daily_totals t JOIN pl_categories c ON c.id = t.pl_category_id
+            "SELECT t.date || ' ' || COALESCE(c.name, '—') || ' ' || t.amount_income || ' ' || t.amount_expense
+             FROM pl_daily_totals t LEFT JOIN pl_categories c ON c.id = t.pl_category_id
              WHERE t.company_id = ? ORDER BY t.date, c.name",
             [$this->company->getId()],
         );
