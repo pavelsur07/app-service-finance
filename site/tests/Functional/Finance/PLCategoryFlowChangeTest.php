@@ -178,6 +178,21 @@ final class PLCategoryFlowChangeTest extends WebTestCaseBase
         self::assertContains('2026-03-20 — 30.00 3.00', $register);
     }
 
+    public function testDocumentSavedAfterParallelFlowChangeTakesTheNewFlow(): void
+    {
+        // Форма документа загрузила дерево статей, после этого другой запрос сменил движение «Услуг».
+        $company = $this->em()->find(Company::class, $this->company->getId());
+        self::assertInstanceOf(Company::class, $company);
+        self::assertInstanceOf(PLCategory::class, $this->em()->find(PLCategory::class, $this->services->getId()));
+        $this->em()->getConnection()->executeStatement("UPDATE pl_categories SET flow = 'INCOME' WHERE id = ?", [$this->services->getId()]);
+
+        $day = new \DateTimeImmutable('2026-03-20');
+        self::getContainer()->get(PLRegisterUpdater::class)->recalcRange($company, $day, $day);
+
+        self::assertContains('2026-03-20 Услуги 40.00 0.00', $this->register());
+        self::assertContains('2026-03-20 Аренда 0.00 7.00', $this->register());
+    }
+
     public function testMissingRateRefusesTheChangeWithAMessage(): void
     {
         $em = $this->em();

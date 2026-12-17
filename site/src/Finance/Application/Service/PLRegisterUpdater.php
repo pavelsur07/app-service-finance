@@ -21,6 +21,7 @@ use Doctrine\DBAL\Exception\DeadlockException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Query;
 
 final class PLRegisterUpdater
 {
@@ -119,9 +120,9 @@ final class PLRegisterUpdater
         $this->em->getConnection()->transactional(function () use ($company, $companyId, $fromDay, $toDay, $categoryIds): void {
             $this->dailyTotals->acquireRecalculationLock($companyId);
             $this->clearTotals($company, $fromDay, $toDay, $categoryIds);
-            $this->persistRows($company, $this->flattenRows(
-                $this->aggregateDocuments($this->loadDocuments($company, $fromDay, $toDay), $categoryIds),
-            ));
+            $documents = $this->loadDocuments($company, $fromDay, $toDay);
+            $this->refreshCategories($documents);
+            $this->persistRows($company, $this->flattenRows($this->aggregateDocuments($documents, $categoryIds)));
         });
 
         // Во внешней транзакции это ещё до её commit: владелец сценария повторяет сброс
@@ -161,6 +162,33 @@ final class PLRegisterUpdater
             ->orderBy('d.date', \SortDirection::Ascending)
             ->getQuery()
             ->getResult();
+    }
+
+    /**
+     * Статьи документов могли загрузить до блокировки регистра (форма документа грузит всё дерево), и
+     * движение, смененное параллельно, осталось бы прежним. Несохранённых правок статей здесь нет:
+     * вызывающие делают flush() до пересчёта.
+     *
+     * @param list<Document> $documents
+     */
+    private function refreshCategories(array $documents): void
+    {
+        $ids = [];
+        foreach ($documents as $document) {
+            foreach ($document->getOperations() as $operation) {
+                $id = $operation->getCategory()?->getId();
+                if (null !== $id) {
+                    $ids[$id] = true;
+                }
+            }
+        }
+
+        if ([] !== $ids) {
+            $this->em->createQuery('SELECT c FROM '.PLCategory::class.' c WHERE c.id IN (:ids)')
+                ->setParameter('ids', array_keys($ids))
+                ->setHint(Query::HINT_REFRESH, true)
+                ->getResult();
+        }
     }
 
     /**
