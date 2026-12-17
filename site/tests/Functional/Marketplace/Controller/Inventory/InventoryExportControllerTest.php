@@ -1,0 +1,145 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Functional\Marketplace\Controller\Inventory;
+
+use App\Catalog\Entity\Product;
+use App\Company\Entity\Company;
+use App\Marketplace\Entity\Inventory\MarketplaceInventoryCostPrice;
+use App\Marketplace\Entity\MarketplaceListing;
+use App\Marketplace\Entity\MarketplaceListingBarcode;
+use App\Marketplace\Enum\MarketplaceType;
+use App\Tests\Builders\Company\CompanyBuilder;
+use App\Tests\Builders\Company\UserBuilder;
+use App\Tests\Builders\Marketplace\MarketplaceListingBuilder;
+use App\Tests\Support\Kernel\WebTestCaseBase;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Reader\Xls;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
+use Ramsey\Uuid\Uuid;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+
+final class InventoryExportControllerTest extends WebTestCaseBase
+{
+    private const URL = '/marketplace/inventory/export-cost-price';
+
+    public function testExportsTodayIncludingMissingAndExplicitZeroCosts(): void
+    {
+        $client = static::createClient();
+        $company = $this->login($client);
+        $today = new \DateTimeImmutable('today');
+        $product = new Product(Uuid::uuid7()->toString(), $company);
+        $product->setSku('00045');
+        $product->assignInternalArticle('PRD-2026-000045');
+        $product->setName('Футболка');
+        $this->em()->persist($product);
+        $current = $this->listing($company, '001');
+        $current->setProduct($product);
+        $this->em()->persist(new MarketplaceListingBarcode(Uuid::uuid7()->toString(), $current, (string) $company->getId(), 'ozon', '000123'));
+        $this->price($current, $today, '850.25');
+        $this->price($current, $today->modify('+1 day'), '999.99');
+        $this->price($this->listing($company, '002'), $today, '0.00');
+        $this->price($this->listing($company, '003'), $today->modify('-2 days'), '111')->closeAt($today->modify('-1 day'));
+        $this->price($this->listing($company, '004'), $today->modify('+1 day'), '222');
+        $this->listing($company, '005');
+        $this->em()->flush();
+
+        $client->request('GET', self::URL);
+        $sheet = $this->readExport($client);
+        $rows = $sheet->toArray(null, false, false);
+        self::assertCount(6, $rows);
+        self::assertSame(['000123', 850.25, 'Ozon', '001', '=1+2', 'Футболка', 'PRD-2026-000045', 'RUB'], array_slice($rows[1], 0, 8));
+        self::assertSame($today->format('d.m.Y'), $sheet->getCell('I2')->getFormattedValue());
+        self::assertSame(DataType::TYPE_STRING, $sheet->getCell('E2')->getDataType());
+        self::assertSame('Установлена', $rows[2][9]);
+        self::assertEquals(0, $rows[2][1]);
+        foreach ([3, 4, 5] as $i) {
+            self::assertSame(DataType::TYPE_NUMERIC, $sheet->getCell('B'.($i + 1))->getDataType());
+            self::assertEquals(0, $rows[$i][1]);
+            self::assertSame([null, null, 'Не установлена'], array_slice($rows[$i], 7));
+        }
+    }
+
+    public function testLinkExportsAllFilteredPagesOfActiveCompanyOnly(): void
+    {
+        $client = static::createClient();
+        $company = $this->login($client);
+        $otherOwner = UserBuilder::aUser()->withIndex(2)->build();
+        $this->em()->persist($otherOwner);
+        $other = CompanyBuilder::aCompany()->withIndex(2)->withOwner($otherOwner)->build();
+        $this->em()->persist($other);
+        for ($i = 1; $i <= 31; ++$i) {
+            $this->listing($company, sprintf('%03d', $i));
+        }
+        $this->listing($other, 'foreign');
+        $this->listing($company, 'wrong-market', MarketplaceType::WILDBERRIES);
+        $this->listing($company, 'other')->setName('Другой');
+        $this->em()->flush();
+
+        $page = $client->request('GET', '/marketplace/inventory', ['marketplace' => 'ozon', 'q' => ' Товар ', 'page' => 2]);
+        self::assertResponseIsSuccessful();
+        $client->click($page->selectLink('Выгрузить в Excel')->link());
+        $sheet = $this->readExport($client);
+        self::assertSame(32, $sheet->getHighestRow());
+        self::assertSame('031', $sheet->getCell('D32')->getValue());
+        self::assertSame('Товар', $sheet->getCell('F32')->getValue());
+    }
+
+    public function testEmptyExportHasHeaders(): void
+    {
+        $client = static::createClient();
+        $this->login($client);
+        $client->request('GET', self::URL);
+        self::assertSame([[
+            'Баркод', 'Себестоимость', 'Маркетплейс', 'SKU маркетплейса', 'Артикул продавца',
+            'Наименование товара', 'Внутренний артикул товара', 'Валюта', 'Себестоимость действует с', 'Статус себестоимости',
+        ]], $this->readExport($client)->toArray());
+    }
+
+    private function login(KernelBrowser $client): Company
+    {
+        $owner = UserBuilder::aUser()->withEmail('cost-export@example.test')->build();
+        $company = CompanyBuilder::aCompany()->withOwner($owner)->build();
+        $this->em()->persist($owner);
+        $this->em()->persist($company);
+        $this->em()->flush();
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+
+        return $company;
+    }
+
+    private function listing(Company $company, string $sku, MarketplaceType $market = MarketplaceType::OZON): MarketplaceListing
+    {
+        $listing = MarketplaceListingBuilder::aListing()->forCompany($company)->withMarketplace($market)
+            ->withMarketplaceSku($sku)->withName('Товар')->withSupplierSku('=1+2')->build();
+        $this->em()->persist($listing);
+
+        return $listing;
+    }
+
+    private function price(MarketplaceListing $listing, \DateTimeImmutable $from, string $amount): MarketplaceInventoryCostPrice
+    {
+        $price = new MarketplaceInventoryCostPrice(Uuid::uuid7()->toString(), (string) $listing->getCompany()->getId(), $listing, $from, $amount);
+        $this->em()->persist($price);
+
+        return $price;
+    }
+
+    private function readExport(KernelBrowser $client): Worksheet
+    {
+        self::assertResponseIsSuccessful();
+        self::assertResponseHeaderSame('content-type', 'application/vnd.ms-excel');
+        self::assertStringContainsString('Себестоимость_'.date('Y-m-d').'.xls', rawurldecode((string) $client->getResponse()->headers->get('Content-Disposition')));
+        $file = tempnam(sys_get_temp_dir(), 'cost-export-');
+        self::assertNotFalse($file);
+        try {
+            file_put_contents($file, $client->getInternalResponse()->getContent());
+
+            return (new Xls())->load($file)->getActiveSheet();
+        } finally {
+            unlink($file);
+        }
+    }
+}
