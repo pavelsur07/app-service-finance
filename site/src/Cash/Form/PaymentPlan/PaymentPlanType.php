@@ -73,7 +73,7 @@ final class PaymentPlanType extends AbstractType
             ->add('status', ChoiceType::class, [
                 'label' => 'Статус',
                 'required' => false,
-                'placeholder' => 'По умолчанию (PLANNED)',
+                'placeholder' => $options['idempotency_key'] ? 'По умолчанию (PLANNED)' : 'Оставить текущий статус',
                 'choices' => $this->buildStatusChoices(),
             ])
             ->add('probability', ChoiceType::class, [
