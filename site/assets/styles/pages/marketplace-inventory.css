@@ -23,7 +23,8 @@
   overflow-wrap: anywhere;
 }
 
-.marketplace-inventory [data-inventory-results][inert] {
+.marketplace-inventory [data-inventory-results][inert],
+.marketplace-inventory [data-inventory-export][inert] {
   opacity: 0.5;
 }
 

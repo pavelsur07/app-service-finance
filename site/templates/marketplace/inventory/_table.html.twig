@@ -12,7 +12,7 @@
 {% endmacro %}
 
 {% macro barcode(row, canWrite) %}
-    {% if row.barcode %}
+    {% if row.barcode is not null %}
         {{ row.barcode }}
     {% elseif canWrite and row.marketplace == 'ozon' %}
         <form method="post" action="{{ path('marketplace_inventory_sync_barcode_single', {id: row.listing_id}) }}">
@@ -66,7 +66,7 @@
                                 <div class="d-md-none vf-sub mt-1">
                                     {{ marketplaces[row.marketplace] ?? row.marketplace }} · {{ row.marketplace_sku }}
                                     {% if row.supplier_sku %}<div>{{ row.supplier_sku }}</div>{% endif %}
-                                    {% if row.barcode or (canWrite and row.marketplace == 'ozon') %}
+                                    {% if row.barcode is not null or (canWrite and row.marketplace == 'ozon') %}
                                         <div>{{ actions.barcode(row, canWrite) }}</div>
                                     {% endif %}
                                 </div>

@@ -72,13 +72,19 @@ function initListNavigation(root) {
   const status = root.querySelector('[data-inventory-status]');
   const error = root.querySelector('[data-inventory-error]');
   const retryLink = error.querySelector('a');
+  const jobs = root.querySelector('[data-inventory-jobs]');
+  const dismissedJobs = new Set();
   let pending;
-  let renderedUrl = location.href;
+
+  jobs.addEventListener('close.bs.alert', (event) => {
+    dismissedJobs.add(event.target.dataset.inventoryJob);
+  });
 
   async function load(url, push, focusId, moveToSummary = false) {
     pending?.abort();
     const request = new AbortController();
     pending = request;
+    let updated = false;
     view.setAttribute('aria-busy', 'true');
     view.querySelector('[data-inventory-results]').inert = true;
     if (exportLink) exportLink.inert = true;
@@ -87,22 +93,36 @@ function initListNavigation(root) {
 
     try {
       const response = await fetch(url, { signal: request.signal, cache: 'no-store' });
+      if (request.signal.aborted) return;
+      if (response.status === 401 || response.status === 403) {
+        location.assign(response.url || url);
+        return;
+      }
       if (!response.ok) throw new Error(String(response.status));
       const page = new DOMParser().parseFromString(await response.text(), 'text/html');
       if (request.signal.aborted) return;
       const fresh = page.querySelector('[data-inventory-view]');
-      if (!fresh) {
+      const refreshedExport = page.querySelector('[data-inventory-export]');
+      if (!fresh || fresh.dataset.company !== view.dataset.company ||
+          fresh.dataset.canWrite !== view.dataset.canWrite || Boolean(refreshedExport) !== Boolean(exportLink)) {
         location.assign(response.url || url);
         return;
       }
 
       if (location.href !== url && push) history.pushState(null, '', url);
-      renderedUrl = location.href;
       const active = document.activeElement;
       const restoreFocus = active === document.body || view.contains(active);
       view.replaceChildren(...fresh.childNodes);
-      const refreshedExport = page.querySelector('[data-inventory-export]');
       if (exportLink && refreshedExport) exportLink.href = refreshedExport.getAttribute('href');
+      const freshJobs = page.querySelector('[data-inventory-jobs]');
+      if (freshJobs && !jobs.querySelector('.modal.show')) {
+        freshJobs.querySelectorAll('[data-inventory-job]').forEach((job) => {
+          if (dismissedJobs.has(job.dataset.inventoryJob)) job.remove();
+        });
+        jobs.replaceChildren(...freshJobs.childNodes);
+      }
+
+      updated = true;
       const summary = view.querySelector('[data-inventory-summary]');
       status.textContent = summary.textContent.trim().replace(/\s+/g, ' ');
       if (restoreFocus && push) {
@@ -118,9 +138,8 @@ function initListNavigation(root) {
       if (pending === request) {
         pending = undefined;
         view.removeAttribute('aria-busy');
-        const stale = location.href !== renderedUrl;
-        view.querySelector('[data-inventory-results]').inert = stale;
-        if (exportLink) exportLink.inert = stale;
+        view.querySelector('[data-inventory-results]').inert = !updated;
+        if (exportLink) exportLink.inert = !updated;
       }
     }
   }

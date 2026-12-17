@@ -45,7 +45,9 @@
             </div>
         </div>
 
-        {% include 'marketplace/inventory/_jobs.html.twig' with {job_logs: job_logs} only %}
+        <div data-inventory-jobs>
+            {% include 'marketplace/inventory/_jobs.html.twig' with {job_logs: job_logs} only %}
+        </div>
 
         <section class="card vf-card mb-4" aria-label="Реестр себестоимости">
             <div class="card-header">
@@ -56,7 +58,7 @@
                 <span>Не удалось обновить список.</span>
                 <a class="alert-link ms-2" href="{{ path('marketplace_inventory_index', filters) }}">Повторить</a>
             </div>
-            <div data-inventory-view>
+            <div data-inventory-view data-company="{{ company_id }}" data-can-write="{{ canWrite ? '1' : '0' }}">
                 {% include 'marketplace/inventory/_toolbar.html.twig' with {filters: filters} only %}
                 <div class="vf-bar" data-inventory-summary tabindex="-1">
                     <span>Найдено <strong>{{ pager.nbResults|vf_number }}</strong></span>

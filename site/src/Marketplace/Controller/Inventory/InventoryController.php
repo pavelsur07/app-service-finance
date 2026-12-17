@@ -68,6 +68,7 @@ final class InventoryController extends AbstractController
 
         return $this->render('marketplace/inventory/index.html.twig', [
             'active_tab' => 'inventory',
+            'company_id' => $companyId,
             'pager' => $pager,
             'marketplace' => $filter->params['marketplace'] ?? null,
             'search' => $filter->params['q'] ?? null,

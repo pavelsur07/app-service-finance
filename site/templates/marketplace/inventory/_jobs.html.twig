@@ -5,7 +5,7 @@
             {% set has_warnings = log.hasErrors or log.hasWarnings %}
             {% set failed = log.status.value == 'failed' %}
             <div class="alert {{ failed ? 'alert-danger' : (has_warnings ? 'alert-warning' : (log.status.value == 'running' ? 'alert-info' : 'alert-success')) }} alert-dismissible mb-0 py-2"
-                 role="{{ failed ? 'alert' : 'status' }}">
+                 data-inventory-job="{{ log.id }}-{{ log.status.value }}" role="{{ failed ? 'alert' : 'status' }}">
 
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     {% if log.status.value == 'running' %}

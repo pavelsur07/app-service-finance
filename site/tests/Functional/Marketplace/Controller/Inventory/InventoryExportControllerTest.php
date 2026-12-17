@@ -47,6 +47,7 @@ final class InventoryExportControllerTest extends WebTestCaseBase
 
         $client->request('GET', '/marketplace/inventory');
         self::assertSelectorExists('.vf-table button .vf-amount');
+        self::assertSelectorExists(sprintf('[data-inventory-view][data-company="%s"][data-can-write="1"]', $company->getId()));
 
         $client->request('GET', self::URL);
         $sheet = $this->readExport($client);
