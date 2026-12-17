@@ -14,11 +14,14 @@ use App\Finance\Entity\PLCategory;
 use App\Finance\Entity\PLDailyTotal;
 use App\Finance\Enum\DocumentStatus;
 use App\Finance\Enum\PlNature;
-use App\Finance\Exception\PLCategoryFlowLockedException;
+use App\Finance\Exception\PLCategoryFlowChangeException;
 use App\Finance\Repository\DocumentRepository;
 use App\Finance\Repository\PLDailyTotalRepository;
+use Doctrine\DBAL\Exception\DeadlockException;
+use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Query;
 
 final class PLRegisterUpdater
 {
@@ -55,24 +58,33 @@ final class PLRegisterUpdater
      *
      * @param list<string> $categoryIds
      *
-     * @throws PLCategoryFlowLockedException
+     * @throws PLCategoryFlowChangeException
      */
     public function recalcForCategories(Company $company, array $categoryIds): void
     {
         $companyId = (string) $company->getId();
-        $this->dailyTotals->acquireRecalculationLock($companyId);
 
-        $days = $this->documentRepository->findRegisterDaysByCategories($companyId, $categoryIds);
-        $lockBefore = $company->getFinanceLockBefore();
-        $firstDay = array_key_first($days);
-        if (null !== $lockBefore && null !== $firstDay && $firstDay < $lockBefore->format('Y-m-d')) {
-            throw PLCategoryFlowLockedException::forCategory($days[$firstDay], $lockBefore);
-        }
+        try {
+            // FOR SHARE строки компании держит закрытие периода до commit, дата закрытия — уже из БД.
+            $this->em->refresh($company, LockMode::PESSIMISTIC_READ);
+            $this->dailyTotals->acquireRecalculationLock($companyId);
 
-        // ponytail: день за днём, несколько запросов на день; если дней станут тысячи — окнами по месяцам.
-        foreach (array_keys($days) as $day) {
-            $date = new \DateTimeImmutable($day);
-            $this->recalcDays($company, $date, $date);
+            $days = $this->documentRepository->findRegisterDaysByCategories($companyId, $categoryIds);
+            $lockBefore = $company->getFinanceLockBefore();
+            $firstDay = array_key_first($days);
+            if (null !== $lockBefore && null !== $firstDay && $firstDay < $lockBefore->format('Y-m-d')) {
+                throw PLCategoryFlowChangeException::closedPeriod($days[$firstDay], $lockBefore);
+            }
+
+            // ponytail: день за днём, несколько запросов на день; если дней станут тысячи — окнами по месяцам.
+            foreach (array_keys($days) as $day) {
+                $date = new \DateTimeImmutable($day);
+                // Дерево статей загружено до блокировки: движение соседней статьи, смененное параллельно, — из БД.
+                $this->recalcDays($company, $date, $date, refresh: true);
+            }
+        } catch (DeadlockException $e) {
+            // UPDATE кода статьи и вставка в регистр параллельного пересчёта ждут друг друга.
+            throw PLCategoryFlowChangeException::concurrentChange($e);
         }
     }
 
@@ -100,16 +112,16 @@ final class PLRegisterUpdater
      * транзакции окно всё равно заменяется атомарно, и кэш сбрасывается уже после commit. flush() здесь нет: записи — DBAL, а UnitOfWork
      * вызывающего сохраняет он сам.
      */
-    private function recalcDays(Company $company, \DateTimeImmutable $fromDay, \DateTimeImmutable $toDay): void
+    private function recalcDays(Company $company, \DateTimeImmutable $fromDay, \DateTimeImmutable $toDay, bool $refresh = false): void
     {
         $companyId = $company->getId()
             ?? throw new \LogicException('Unable to recalculate PL register without company id.');
 
-        $this->em->getConnection()->transactional(function () use ($company, $companyId, $fromDay, $toDay): void {
+        $this->em->getConnection()->transactional(function () use ($company, $companyId, $fromDay, $toDay, $refresh): void {
             $this->dailyTotals->acquireRecalculationLock($companyId);
             $this->clearTotals($company, $fromDay, $toDay);
             $this->persistRows($company, $this->flattenRows(
-                $this->aggregateDocuments($this->loadDocuments($company, $fromDay, $toDay)),
+                $this->aggregateDocuments($this->loadDocuments($company, $fromDay, $toDay, $refresh)),
             ));
         });
 
@@ -128,11 +140,13 @@ final class PLRegisterUpdater
     }
 
     /**
+     * @param bool $refresh перечитать уже загруженные документы и статьи; их правки должны быть сохранены (flush)
+     *
      * @return list<Document>
      */
-    private function loadDocuments(Company $company, \DateTimeImmutable $fromDay, \DateTimeImmutable $toDay): array
+    private function loadDocuments(Company $company, \DateTimeImmutable $fromDay, \DateTimeImmutable $toDay, bool $refresh = false): array
     {
-        return $this->documentRepository->createQueryBuilder('d')
+        $query = $this->documentRepository->createQueryBuilder('d')
             ->addSelect('o', 'c', 'pd', 'opd', 'ct')
             ->leftJoin('d.projectDirection', 'pd')
             ->leftJoin('d.cashTransaction', 'ct')
@@ -148,8 +162,13 @@ final class PLRegisterUpdater
             ->setParameter('from', $fromDay->setTime(0, 0), Types::DATETIME_IMMUTABLE)
             ->setParameter('to', $toDay->setTime(23, 59, 59), Types::DATETIME_IMMUTABLE)
             ->orderBy('d.date', \SortDirection::Ascending)
-            ->getQuery()
-            ->getResult();
+            ->getQuery();
+        // Doctrine проверяет подсказку через isset(): значение false тоже включило бы её.
+        if ($refresh) {
+            $query->setHint(Query::HINT_REFRESH, true);
+        }
+
+        return $query->getResult();
     }
 
     /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Finance;
 
+use App\Cash\Enum\Transaction\CashDirection;
 use App\Company\Entity\Company;
 use App\Company\Entity\ProjectDirection;
 use App\Finance\Application\Action\ImportPLCategoryTreeAction;
@@ -15,7 +16,9 @@ use App\Finance\Entity\DocumentOperation;
 use App\Finance\Entity\PLCategory;
 use App\Finance\Enum\DocumentStatus;
 use App\Finance\Enum\PLFlow;
-use App\Finance\Exception\PLCategoryFlowLockedException;
+use App\Finance\Exception\PLCategoryFlowChangeException;
+use App\Tests\Builders\Cash\CashTransactionBuilder;
+use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Builders\Finance\PLCategoryBuilder;
@@ -53,7 +56,8 @@ final class PLCategoryFlowChangeTest extends WebTestCaseBase
         $this->document('2026-01-15', [[$this->services, '100.00']]);
         $this->document('2026-03-20', [[$this->services, '40.00'], [$this->rent, '7.00']]);
         $this->document('2026-02-10', [[$this->rent, '5.00']]);
-        $this->document('2026-02-11', [[$this->services, '900.00']], DocumentStatus::DRAFT);
+        // Черновик в регистр не входит и закрытым периодом смену не блокирует.
+        $this->document('2026-01-10', [[$this->services, '900.00']], DocumentStatus::DRAFT);
         $em->flush();
 
         self::getContainer()->get(PLRegisterUpdater::class)->recalcRange($this->company, new \DateTimeImmutable('2026-01-01'), new \DateTimeImmutable('2026-03-31'));
@@ -140,10 +144,65 @@ final class PLCategoryFlowChangeTest extends WebTestCaseBase
 
     public function testTreeImportIsRefusedForClosedPeriod(): void
     {
+        // Компания уже загружена, период закрывают параллельно: дата берётся из БД.
+        $this->em()->find(Company::class, $this->company->getId());
         $this->lock('2026-02-01');
+        $before = $this->register();
 
-        $this->expectException(PLCategoryFlowLockedException::class);
+        try {
+            $this->import(PLFlow::INCOME);
+            self::fail('Смена движения статьи с документами в закрытом периоде обязана быть отклонена.');
+        } catch (PLCategoryFlowChangeException) {
+        }
+
+        self::assertSame(PLFlow::EXPENSE->value, $this->storedFlow());
+        self::assertSame($before, $this->register());
+    }
+
+    public function testFlowOfNeighbourCategoryChangedInParallelIsReadFromTheDatabase(): void
+    {
+        // Дерево загружено, после этого другой запрос сменил движение «Аренды».
+        self::assertInstanceOf(PLCategory::class, $this->em()->find(PLCategory::class, $this->rent->getId()));
+        $this->em()->getConnection()->executeStatement("UPDATE pl_categories SET flow = 'INCOME' WHERE id = ?", [$this->rent->getId()]);
+
         $this->import(PLFlow::INCOME);
+
+        self::assertContains('2026-03-20 Аренда 7.00 0.00', $this->register());
+    }
+
+    public function testMissingRateRefusesTheChangeWithAMessage(): void
+    {
+        $em = $this->em();
+        $company = $em->find(Company::class, $this->company->getId());
+        $services = $em->find(PLCategory::class, $this->services->getId());
+        $project = $em->find(ProjectDirection::class, $this->project->getId());
+        self::assertInstanceOf(Company::class, $company);
+        self::assertInstanceOf(PLCategory::class, $services);
+        $usd = MoneyAccountBuilder::aMoneyAccount()->withId(Uuid::uuid4()->toString())->forCompany($company)->withName('Карта USD')->withCurrency('USD')->build();
+        $payment = CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($usd)->withCurrency('USD')
+            ->withDirection(CashDirection::OUTFLOW)->withAmount('10.00')->withOccurredAt(new \DateTimeImmutable('2026-03-25'))->build();
+        $document = new Document(Uuid::uuid4()->toString(), $company);
+        $document->setDate(new \DateTimeImmutable('2026-03-25'));
+        $document->setProjectDirection($project);
+        $document->setCashTransaction($payment);
+        $operation = new DocumentOperation();
+        $operation->setAmount('10.00');
+        $operation->setCategory($services);
+        $document->addOperation($operation);
+        foreach ([$usd, $payment, $document] as $entity) {
+            $em->persist($entity);
+        }
+        $em->flush();
+        $em->clear();
+        $before = $this->register();
+
+        $this->submitFlow(PLFlow::INCOME);
+
+        self::assertResponseRedirects('/pl-categories/'.$this->services->getId().'/edit');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('.text-bg-danger .toast-body', 'Нет курса ЦБ РФ для USD');
+        self::assertSame(PLFlow::EXPENSE->value, $this->storedFlow());
+        self::assertSame($before, $this->register());
     }
 
     private function import(PLFlow $flow): void

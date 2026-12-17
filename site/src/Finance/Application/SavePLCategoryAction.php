@@ -8,7 +8,7 @@ use App\Finance\Application\Service\PLRegisterUpdater;
 use App\Finance\Entity\PLCategory;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Exception\DocumentFxRateMissingException;
-use App\Finance\Exception\PLCategoryFlowLockedException;
+use App\Finance\Exception\PLCategoryFlowChangeException;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -26,7 +26,7 @@ final readonly class SavePLCategoryAction
     /**
      * @param PLFlow|null $initialFlow движение до применения формы; null — новая статья, документов у неё нет
      *
-     * @throws PLCategoryFlowLockedException|DocumentFxRateMissingException транзакция откатывается
+     * @throws PLCategoryFlowChangeException|DocumentFxRateMissingException транзакция откатывается
      */
     public function __invoke(PLCategory $category, ?PLFlow $initialFlow = null): void
     {

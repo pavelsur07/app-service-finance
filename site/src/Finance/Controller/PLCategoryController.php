@@ -21,7 +21,7 @@ use App\Finance\Application\Service\PLCategoryTreeFileReader;
 use App\Finance\Entity\PLCategory;
 use App\Finance\Enum\PLTemplateApplicationSource;
 use App\Finance\Exception\DocumentFxRateMissingException;
-use App\Finance\Exception\PLCategoryFlowLockedException;
+use App\Finance\Exception\PLCategoryFlowChangeException;
 use App\Finance\Exception\PLCategoryInUseException;
 use App\Finance\Form\PLCategoryFormType;
 use App\Finance\Infrastructure\Query\PLCategoryUsageQuery;
@@ -386,7 +386,7 @@ class PLCategoryController extends AbstractController
         if ($form->isSubmitted() && $form->isValid()) {
             try {
                 $saveCategory($category, $initialFlow);
-            } catch (PLCategoryFlowLockedException|DocumentFxRateMissingException $e) {
+            } catch (PLCategoryFlowChangeException|DocumentFxRateMissingException $e) {
                 // Транзакция откатилась, EntityManager закрыт: форму открывает новый запрос.
                 $this->addFlash('danger', $e->getMessage());
 
