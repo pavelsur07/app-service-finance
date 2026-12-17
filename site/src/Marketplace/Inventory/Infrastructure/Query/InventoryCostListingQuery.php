@@ -30,15 +30,16 @@ final readonly class InventoryCostListingQuery
      * Результирующие строки:
      *   listing_id, marketplace, marketplace_sku, supplier_sku, listing_name,
      *   barcode (первый баркод или null),
-     *   product_id (null если не привязан), product_name (null), product_sku (null),
+     *   product_id (null если не привязан), product_name (null), product_sku (null), internal_article (null),
      *   cost_price (null если не задана), cost_currency, cost_from
      */
     public function listingsQueryBuilder(
         string $companyId,
         ?string $marketplace,
         ?string $search = null,
+        ?\DateTimeImmutable $asOf = null,
     ): QueryBuilder {
-        $today = (new \DateTimeImmutable())->format('Y-m-d');
+        $today = ($asOf ?? new \DateTimeImmutable())->format('Y-m-d');
 
         $qb = $this->connection->createQueryBuilder()
             ->select(
@@ -51,12 +52,13 @@ final readonly class InventoryCostListingQuery
                 'p.id                AS product_id',
                 'p.name              AS product_name',
                 'p.sku               AS product_sku',
+                'p.internal_article  AS internal_article',
                 'ic.price_amount     AS cost_price',
                 'ic.price_currency   AS cost_currency',
                 'ic.effective_from   AS cost_from',
             )
             ->from('marketplace_listings', 'l')
-            ->leftJoin('l', 'products', 'p', 'p.id = l.product_id')
+            ->leftJoin('l', 'products', 'p', 'p.id = l.product_id AND p.company_id = l.company_id')
             ->leftJoin(
                 'l',
                 // DISTINCT ON (company_id, listing_id) гарантирует одну строку на листинг
