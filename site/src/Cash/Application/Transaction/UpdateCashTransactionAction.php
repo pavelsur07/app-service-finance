@@ -42,6 +42,7 @@ final class UpdateCashTransactionAction
 
         $plRevalued = false;
         $result = $this->entityManager->wrapInTransaction(function () use ($tx, $dto, &$plRevalued): CashTransaction {
+            $this->settlementLifecycle->lockCompany($tx->getCompany());
             $this->settlementLifecycle->lockWithComposition($tx);
 
             $this->transactions->assertStandaloneTransaction($tx);

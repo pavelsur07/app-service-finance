@@ -7,6 +7,8 @@ namespace App\Cash\Application\Service;
 use App\Cash\Domain\Event\CashSettlementSourceChanging;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
+use App\Company\Entity\Company;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -14,6 +16,12 @@ final readonly class CashSettlementSourceLifecycle
 {
     public function __construct(private EntityManagerInterface $em, private CashTransactionRepository $repository, private EventDispatcherInterface $events)
     {
+    }
+
+    /** Call before locking source rows. Refresh also replaces stale ORM state. */
+    public function lockCompany(Company $company): void
+    {
+        $this->em->refresh($company, LockMode::PESSIMISTIC_READ);
     }
 
     public function lock(CashTransaction $transaction): void

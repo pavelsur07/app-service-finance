@@ -70,9 +70,6 @@ final class AddCashTransactionAction
         $counterparty = $this->transactions->resolveCounterparty($dto->counterpartyId, $dto->companyId);
         $category = $this->transactions->resolveCategory($dto->cashflowCategoryId, $dto->companyId);
 
-        // --- Безопасность: запрет операций в закрытом периоде компании
-        $this->transactions->assertNotLockedForCompany($company, $dto->occurredAt);
-
         // Повторная отправка формы создания: транзакция с ключом повтора уже есть — она и
         // результат. Гонку двух одновременных отправок останавливает PK (ключ = ID).
         if (null !== $dto->idempotencyKey) {
@@ -98,8 +95,10 @@ final class AddCashTransactionAction
         }
 
         if ($existingTransaction instanceof CashTransaction) {
-            $update = function () use ($existingTransaction, $dto, $counterparty): CashTransaction {
+            $update = function () use ($existingTransaction, $dto, $counterparty, $company): CashTransaction {
+                $this->settlementLifecycle->lockCompany($company);
                 $this->settlementLifecycle->lock($existingTransaction);
+                $this->transactions->assertNotLockedForCompany($company, $existingTransaction->getOccurredAt());
                 $this->settlementLifecycle->changing($existingTransaction, $existingTransaction->getCounterparty()?->getId() !== $dto->counterpartyId);
                 $changed = false;
 
@@ -172,6 +171,8 @@ final class AddCashTransactionAction
         // повтор формы по ключу возвращал её как готовую.
         try {
             $write = function () use ($tx, $dto, $company, $account): void {
+                $this->settlementLifecycle->lockCompany($company);
+                $this->transactions->assertNotLockedForCompany($company, $dto->occurredAt);
                 $this->entityManager->persist($tx);
                 $this->entityManager->flush(); // ← flush перед пересчётом обязателен
 

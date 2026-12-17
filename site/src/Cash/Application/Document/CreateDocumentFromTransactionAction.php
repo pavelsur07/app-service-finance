@@ -9,6 +9,7 @@ use App\Cash\Application\DTO\CreateDocumentResult;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Finance\Facade\FinanceFacade;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -37,6 +38,7 @@ final class CreateDocumentFromTransactionAction
                 // возможно, её документы до блокировки — сбрасываем identity map и читаем заново
                 // под FOR UPDATE, иначе ожидавший запрос проверит остаток по устаревшей коллекции.
                 $this->entityManager->clear();
+                $this->entityManager->refresh($this->transactionService->resolveCompany($companyId), LockMode::PESSIMISTIC_READ);
                 $tx = $this->transactions->findOneByIdAndCompanyIdForUpdate($transactionId, $companyId)
                     ?? throw new \App\Cash\Exception\CashTransactionNotFoundException();
 

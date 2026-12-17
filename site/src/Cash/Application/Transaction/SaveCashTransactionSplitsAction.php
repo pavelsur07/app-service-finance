@@ -41,6 +41,7 @@ final class SaveCashTransactionSplitsAction
         $this->assertTransactionEditable($transaction);
 
         $this->entityManager->wrapInTransaction(function () use ($transaction, $input): void {
+            $this->settlementLifecycle->lockCompany($transaction->getCompany());
             $this->settlementLifecycle->lockWithComposition($transaction);
             $transaction->recalculateAllocatedAmount();
             $this->assertTransactionEditable($transaction);

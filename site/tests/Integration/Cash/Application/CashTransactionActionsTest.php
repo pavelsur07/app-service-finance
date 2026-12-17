@@ -252,6 +252,23 @@ final class CashTransactionActionsTest extends IntegrationTestCase
         self::assertFalse($this->em->find(CashTransaction::class, $txId)?->isDeleted());
     }
 
+    public function testDeleteRechecksPeriodAfterCompanyWasLoaded(): void
+    {
+        $tx = $this->action(AddCashTransactionAction::class)($this->dto('100.00', '2024-02-10'));
+        $this->connection->executeStatement(
+            'UPDATE companies SET finance_lock_before = :date WHERE id = :id',
+            ['date' => '2024-03-01', 'id' => $this->company->getId()],
+        );
+
+        try {
+            $this->action(DeleteCashTransactionAction::class)($tx);
+            self::fail('FinancePeriodLockedException expected.');
+        } catch (FinancePeriodLockedException) {
+        }
+
+        self::assertNull($this->connection->fetchOne('SELECT deleted_at FROM cash_transaction WHERE id = ?', [$tx->getId()]));
+    }
+
     public function testDeleteInLockedPeriodWritesNothing(): void
     {
         $tx = $this->action(AddCashTransactionAction::class)($this->dto('100.00', '2024-02-10'));

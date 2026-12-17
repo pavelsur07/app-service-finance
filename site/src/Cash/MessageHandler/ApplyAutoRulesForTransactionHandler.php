@@ -65,6 +65,7 @@ final class ApplyAutoRulesForTransactionHandler
 
     private function handle(ApplyAutoRulesForTransaction $message, string $correlationId): void
     {
+        $this->entityManager->getConnection()->fetchOne('SELECT id FROM companies WHERE id = ? FOR SHARE', [$message->companyId]);
         $transaction = $this->transactionRepository->findOneByIdAndCompanyIdForUpdate(
             $message->transactionId,
             $message->companyId,
@@ -82,6 +83,7 @@ final class ApplyAutoRulesForTransactionHandler
             return;
         }
 
+        $this->entityManager->refresh($transaction->getCompany());
         $skipReason = $this->autoRuleService->getSkipReason($transaction);
         if (null !== $skipReason) {
             $this->logger->info('Cash auto rules skipped', [
