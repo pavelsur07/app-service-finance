@@ -4,6 +4,7 @@ import { Amount } from '@/react/shared/ui/Amount';
 import { parseCell } from './cell';
 import type { PlReport, PlReportRow } from './pl-report.types';
 import { toggleRow, visibleRows } from './tree';
+import { useTableScroll } from './useTableScroll';
 
 export interface PlReportTableProps {
     report: PlReport;
@@ -19,6 +20,7 @@ const TOTAL = '_total';
 /** Дерево статей ОПиУ: открывается свёрнутым до корневых, раскрытое сохраняется при смене фильтров. */
 export function PlReportTable({ report, showMeta, expanded, onExpandedChange }: PlReportTableProps): JSX.Element {
     const { columns, rows } = report;
+    const { frameRef, scrollRef } = useTableScroll();
     const dataColumn = report.filters.layout === 'projects' ? 'pl-col-project' : 'pl-col-period';
     // table-layout: fixed — без min-width по числу колонок таблица сожмётся вместо прокрутки.
     const widths = [
@@ -41,38 +43,41 @@ export function PlReportTable({ report, showMeta, expanded, onExpandedChange }: 
     };
 
     return (
-        <div className="card table-responsive">
-            {/* Согласован бухгалтерский формат: отрицательные — в скобках вместо U+2212. */}
-            <table className="table table-vcenter pl-table" style={style}>
-                <colgroup>{widths.map((name, index) => <col key={index} className={name} />)}</colgroup>
-                <thead>
-                    <tr>
-                        <th>Строка</th>
-                        {showMeta && <><th>Код</th><th>Тип</th></>}
-                        {columns.map((column) => (
-                            <th key={column.id} className={cn('text-end', column.id === TOTAL && 'pl-cell-total')} title={column.label + (column.is_shared ? ' (Shared)' : '')}>
-                                {column.label}{column.is_shared && <> <span className="text-muted">(Shared)</span></>}
-                            </th>
-                        ))}
-                    </tr>
-                </thead>
-                <tbody>
-                    {visibleRows(rows, expanded).map(({ row, hasChildren }) => (
-                        <tr key={row.id} className={cn('pl-row', hasChildren && 'fw-bold')}>
-                            <td style={{ paddingLeft: `${(row.level - 1) * 20}px` }}>
-                                {hasChildren
-                                    ? <button className="pl-name pl-toggle" type="button" aria-expanded={expanded.has(row.id)} title={row.name} onClick={(event) => onToggle(event, row.id)}>{row.name}</button>
-                                    : <span className="pl-name" title={row.name}>{row.name}</span>}
-                            </td>
-                            {showMeta && <><td><code>{row.code ?? '—'}</code></td><td>{row.type}</td></>}
+        <div ref={frameRef} className={cn('pl-scroll-frame', columns.some((column) => column.id === TOTAL) && 'has-total')}>
+            {/* tabIndex: таблицу листают стрелками, PageUp/PageDown, Home/End. */}
+            <div ref={scrollRef} className="card table-responsive pl-scroll" tabIndex={0} role="region" aria-label="Таблица отчёта, прокручивается">
+                {/* Согласован бухгалтерский формат: отрицательные — в скобках вместо U+2212. */}
+                <table className="table table-vcenter pl-table" style={style}>
+                    <colgroup>{widths.map((name, index) => <col key={index} className={name} />)}</colgroup>
+                    <thead>
+                        <tr>
+                            <th>Строка</th>
+                            {showMeta && <><th>Код</th><th>Тип</th></>}
                             {columns.map((column) => (
-                                <ValueCell key={column.id} raw={row.values[column.id]} format={row.format} className={cn('text-end', column.id === TOTAL && 'fw-bold pl-cell-total')} />
+                                <th key={column.id} className={cn('text-end', column.id === TOTAL && 'pl-cell-total')} title={column.label + (column.is_shared ? ' (Shared)' : '')}>
+                                    {column.label}{column.is_shared && <> <span className="text-muted">(Shared)</span></>}
+                                </th>
                             ))}
                         </tr>
-                    ))}
-                    {rows.length === 0 && <tr><td colSpan={widths.length} className="text-muted">Нет строк отчёта</td></tr>}
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        {visibleRows(rows, expanded).map(({ row, hasChildren }) => (
+                            <tr key={row.id} className={cn('pl-row', hasChildren && 'fw-bold')}>
+                                <td style={{ paddingLeft: `${(row.level - 1) * 20}px` }}>
+                                    {hasChildren
+                                        ? <button className="pl-name pl-toggle" type="button" aria-expanded={expanded.has(row.id)} title={row.name} onClick={(event) => onToggle(event, row.id)}>{row.name}</button>
+                                        : <span className="pl-name" title={row.name}>{row.name}</span>}
+                                </td>
+                                {showMeta && <><td><code>{row.code ?? '—'}</code></td><td>{row.type}</td></>}
+                                {columns.map((column) => (
+                                    <ValueCell key={column.id} raw={row.values[column.id]} format={row.format} className={cn('text-end', column.id === TOTAL && 'fw-bold pl-cell-total')} />
+                                ))}
+                            </tr>
+                        ))}
+                        {rows.length === 0 && <tr><td colSpan={widths.length} className="text-muted">Нет строк отчёта</td></tr>}
+                    </tbody>
+                </table>
+            </div>
         </div>
     );
 }
