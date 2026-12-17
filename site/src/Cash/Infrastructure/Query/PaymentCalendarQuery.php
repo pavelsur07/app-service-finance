@@ -35,7 +35,11 @@ final readonly class PaymentCalendarQuery
             $plansQuery = $this->plans->calendarQuery($company, $from, $to, $filters);
             $period = ['from' => $from, 'to' => $to];
             $account = '' !== $filters['account_id'] ? $this->accounts->findOneByIdAndCompanyId($filters['account_id'], (string) $company->getId()) : null;
-            $forecast = $this->forecasts->buildForecast($company, $from, $to, $account);
+            if ('' !== $filters['account_id'] && null === $account) {
+                $forecast->unavailableReason = 'Счёт недоступен.';
+            } else {
+                $forecast = $this->forecasts->buildForecast($company, $from, $to, $account);
+            }
         }
         $statuses = [];
         foreach (\App\Cash\Enum\PaymentPlan\PaymentPlanStatus::cases() as $status) {
