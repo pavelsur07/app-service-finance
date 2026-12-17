@@ -96,7 +96,8 @@ final readonly class InventoryCostListingQuery
                 .'OR l.marketplace_sku ILIKE :search '
                 .'OR l.supplier_sku ILIKE :search '
                 .'OR p.name ILIKE :search '
-                .'OR p.sku ILIKE :search)'
+                .'OR p.sku ILIKE :search '
+                .'OR p.internal_article ILIKE :search)'
             )
                 ->setParameter('search', '%'.$escaped.'%');
         }

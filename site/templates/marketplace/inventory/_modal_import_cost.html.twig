@@ -1,5 +1,5 @@
 {# Модалка «Загрузить себестоимость из файла». Параметры: marketplace. #}
-<div class="modal modal-blur fade" id="modal-import-cost" tabindex="-1" role="dialog" aria-hidden="true">
+<div class="modal modal-blur fade" id="modal-import-cost" tabindex="-1" role="dialog" aria-hidden="true" aria-labelledby="modal-import-cost-title">
     <div class="modal-dialog modal-dialog-centered" role="document">
         <div class="modal-content">
             <form method="post"
@@ -7,25 +7,25 @@
                   enctype="multipart/form-data">
                 <input type="hidden" name="_token" value="{{ csrf_token('marketplace_inventory_import_cost_price') }}">
                 <div class="modal-header">
-                    <h5 class="modal-title">Загрузить себестоимость из файла</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title" id="modal-import-cost-title">Загрузить себестоимость из файла</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
                 </div>
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label required">Маркетплейс</label>
-                        <select name="marketplace" class="form-select" required>
+                        <label class="form-label required" for="inventory-import-marketplace">Маркетплейс</label>
+                        <select name="marketplace" id="inventory-import-marketplace" class="form-select" required>
                             <option value="">— выберите —</option>
                             <option value="ozon" {{ marketplace == 'ozon' ? 'selected' : '' }}>OZON</option>
                             <option value="wildberries" {{ marketplace == 'wildberries' ? 'selected' : '' }}>WILDBERRIES</option>
                         </select>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label required">Дата действия себестоимости</label>
-                        <input type="date" name="effective_from" class="form-control"
+                        <label class="form-label required" for="inventory-import-effective_from">Дата действия себестоимости</label>
+                        <input type="date" name="effective_from" id="inventory-import-effective_from" class="form-control"
                                value="{{ 'now'|date('Y-m-d') }}" required>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label required">Идентификатор листинга</label>
+                        <label class="form-label required" for="import-cost-identifier-type">Идентификатор листинга</label>
                         <select name="identifier_type" id="import-cost-identifier-type" class="form-select" required>
                             <option value="barcode" selected>Баркод товара</option>
                             <option value="marketplace_sku">SKU Ozon</option>
@@ -33,8 +33,8 @@
                         </select>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label required">Файл (xls, xlsx)</label>
-                        <input type="file" name="cost_file" class="form-control"
+                        <label class="form-label required" for="inventory-import-cost_file">Файл (xls, xlsx)</label>
+                        <input type="file" name="cost_file" id="inventory-import-cost_file" class="form-control"
                                accept=".xls,.xlsx" required>
                     </div>
                     <div class="alert alert-info mb-2">

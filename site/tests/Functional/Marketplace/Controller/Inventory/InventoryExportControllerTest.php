@@ -45,6 +45,9 @@ final class InventoryExportControllerTest extends WebTestCaseBase
         $this->listing($company, '005');
         $this->em()->flush();
 
+        $client->request('GET', '/marketplace/inventory');
+        self::assertSelectorExists('.vf-table button .vf-amount');
+
         $client->request('GET', self::URL);
         $sheet = $this->readExport($client);
         $rows = $sheet->toArray(null, false, false);
@@ -79,7 +82,7 @@ final class InventoryExportControllerTest extends WebTestCaseBase
 
         $page = $client->request('GET', '/marketplace/inventory', ['marketplace' => 'ozon', 'q' => ' Товар ', 'page' => 2]);
         self::assertResponseIsSuccessful();
-        $client->click($page->selectLink('Выгрузить в Excel')->link());
+        $client->click($page->selectLink('Экспорт XLS')->link());
         $sheet = $this->readExport($client);
         self::assertSame(32, $sheet->getHighestRow());
         self::assertSame('031', $sheet->getCell('D32')->getValue());
@@ -118,6 +121,10 @@ final class InventoryExportControllerTest extends WebTestCaseBase
         $filters = ['marketplace' => 'ozon', 'q' => 'Товар', 'cost' => 'missing', 'product' => 'missing', 'barcode' => 'missing'];
         $crawler = $client->request('GET', '/marketplace/inventory', $filters);
         self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('[data-marketplace-inventory] h1', 'Себестоимость');
+        self::assertSelectorTextContains('[data-inventory-summary]', 'Без себестоимости 1');
+        self::assertSelectorExists('[data-inventory-view] [data-bs-toggle="dropdown"]');
+        self::assertSelectorExists('[data-inventory-view] a[aria-label="Убрать фильтр «Себестоимость»"]');
         self::assertCount(1, $crawler->filter('tbody tr'));
         self::assertStringContainsString('missing-001', $crawler->filter('tbody tr')->text());
 

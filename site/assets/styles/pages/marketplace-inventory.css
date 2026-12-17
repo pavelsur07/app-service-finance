@@ -1,0 +1,46 @@
+.marketplace-inventory .vf-ops-search {
+  flex: 1 1 18rem;
+  max-width: 26rem;
+}
+
+.marketplace-inventory .vf-ops-pill {
+  max-width: 100%;
+}
+
+.marketplace-inventory .vf-chip {
+  max-width: 100%;
+}
+
+.marketplace-inventory .vf-chip a {
+  flex-shrink: 0;
+}
+
+.marketplace-inventory .vf-table {
+  min-width: 43rem;
+}
+
+.marketplace-inventory .vf-table td {
+  overflow-wrap: anywhere;
+}
+
+.marketplace-inventory [data-inventory-results][inert] {
+  opacity: 0.5;
+}
+
+@media (max-width: 767.98px) {
+  .marketplace-inventory .vf-table {
+    min-width: 0;
+  }
+
+  .marketplace-inventory .table-responsive {
+    overflow: visible;
+  }
+
+  .marketplace-inventory .vf-page-head > .btn-list {
+    flex: 0 1 auto;
+  }
+
+  .marketplace-inventory .vf-table > :is(thead, tbody) > tr > :is(th, td) {
+    padding-inline: var(--vf-space-2);
+  }
+}
