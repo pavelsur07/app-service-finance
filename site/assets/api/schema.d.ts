@@ -1140,6 +1140,16 @@ export interface components {
                 /** @description null — все ЦФО */
                 center_ids: string[] | null;
             };
+            /** @description Проекты для фильтра */
+            projects: {
+                id: string;
+                name: string;
+            }[];
+            /** @description Активные ЦФО для фильтра */
+            centers: {
+                id: string;
+                name: string;
+            }[];
             /** @description Периоды либо проекты и «Итого» (`_total`) */
             columns: {
                 id: string;

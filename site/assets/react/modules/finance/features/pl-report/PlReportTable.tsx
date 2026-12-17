@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type { CSSProperties, MouseEvent } from 'react';
 import { cn } from '@/react/shared/lib/cn';
 import { Amount } from '@/react/shared/ui/Amount';
@@ -10,13 +9,15 @@ export interface PlReportTableProps {
     report: PlReport;
     /** Колонки «Код» и «Тип». */
     showMeta: boolean;
+    /** Раскрытые статьи. */
+    expanded: ReadonlySet<string>;
+    onExpandedChange: (expanded: ReadonlySet<string>) => void;
 }
 
 const TOTAL = '_total';
 
 /** Дерево статей ОПиУ: открывается свёрнутым до корневых, раскрытое сохраняется при смене фильтров. */
-export function PlReportTable({ report, showMeta }: PlReportTableProps): JSX.Element {
-    const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+export function PlReportTable({ report, showMeta, expanded, onExpandedChange }: PlReportTableProps): JSX.Element {
     const { columns, rows } = report;
     const dataColumn = report.filters.layout === 'projects' ? 'pl-col-project' : 'pl-col-period';
     // table-layout: fixed — без min-width по числу колонок таблица сожмётся вместо прокрутки.
@@ -36,7 +37,7 @@ export function PlReportTable({ report, showMeta }: PlReportTableProps): JSX.Ele
         if (selection !== null && !selection.isCollapsed && selection.anchorNode !== null && event.currentTarget.contains(selection.anchorNode)) {
             return;
         }
-        setExpanded(toggleRow(rows, expanded, id));
+        onExpandedChange(toggleRow(rows, expanded, id));
     };
 
     return (

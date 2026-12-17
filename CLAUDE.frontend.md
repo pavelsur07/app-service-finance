@@ -17,8 +17,8 @@ Fast Path / Small / Large, STOP-список §3.4, политика ревью 
 
 | Целевое | Факт |
 |---|---|
-| `assets/react/modules/<module>/features/*` | пять — `modules/budget/features/budget-grid/`, `modules/cash/features/transactions-list/` («Операции ДДС»), `modules/finance/features/pl-report/` («Отчёт о прибылях и убытках»), `modules/marketplace-analytics/features/unit-extended/` («Unit — Экономика»), `modules/marketplace-economics/features/sku-economics/` («Экономика SKU», вкладка «По SKU»); остальной React в `assets/react/_legacy/`, 68 файлов |
-| `assets/react/entrypoints/` | `budget_grid_page.tsx`, `cash_transactions_page.tsx`, `pl_report_page.tsx`, `unit_extended_page.tsx`, `marketplace_economics_sku_page.tsx`; остальные entry указывают прямо на файлы `_legacy/`. CSS Modules острова подключаются в шаблоне `vite_entry_link_tags('<entry>')` в блоке `stylesheets` — без него стили не придут |
+| `assets/react/modules/<module>/features/*` | `modules/budget/features/budget-grid/`, `modules/cash/features/transactions-list/` («Операции ДДС») и `partner/`, `modules/company/features/partners/`, `modules/finance/features/pl-report/` («Отчёт о прибылях и убытках»), `modules/marketplace-analytics/features/unit-extended/` («Unit — Экономика»), `modules/marketplace-economics/features/sku-economics/` («Экономика SKU», вкладка «По SKU»); остальной React в `assets/react/_legacy/`, 68 файлов |
+| `assets/react/entrypoints/` | `budget_grid_page.tsx`, `cash_transactions_page.tsx`, `partners.tsx`, `partner_switcher.tsx`, `partner_cash.tsx`, `pl_report_page.tsx`, `unit_extended_page.tsx`, `marketplace_economics_sku_page.tsx`; остальные entry указывают прямо на файлы `_legacy/`. CSS Modules острова подключаются в шаблоне `vite_entry_link_tags('<entry>')` в блоке `stylesheets` — без него стили не придут |
 | `mountIsland`, `AppProviders`, `ErrorBoundary` | первые два не реализованы; `ErrorBoundary` — `shared/ui/ErrorBoundary.tsx` |
 | `apiFetch` в `assets/api/client.ts` | есть: JSON, `X-CSRF-Token`, ошибка `{error:{code,message}}` → `ApiError`, 401 → вход; `signal` — отмена (`AbortError` как есть) |
 | `templates/_macros/ui-kit.html.twig` | нет |

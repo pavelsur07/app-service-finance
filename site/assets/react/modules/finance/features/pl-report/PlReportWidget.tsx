@@ -9,12 +9,10 @@ export function PlReportWidget(props: PlReportPageProps): JSX.Element {
     return (
         <PlReportView
             {...state}
-            projects={props.projects}
-            centers={props.centers}
             presets={props.presets}
             taxProfile={props.taxProfile}
-            xlsxHref={`${props.routes.xlsx}${state.search}`}
-            jsonHref={`${props.routes.json}${state.search}`}
+            xlsxHref={`${props.routes.xlsx}${state.exportSearch}`}
+            jsonHref={`${props.routes.json}${state.exportSearch}`}
         />
     );
 }

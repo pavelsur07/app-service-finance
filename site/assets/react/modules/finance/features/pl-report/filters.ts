@@ -15,8 +15,8 @@ export function periodLabel(from: string, to: string): string {
 
 export const formatDate = (date: string): string => date.split('-').reverse().join('.');
 
-/** Год с 2000-го: пока год набирают с клавиатуры, поле отдаёт 0002, 0020, 0202 — это ещё не выбор. */
-export const isMonth = (value: string): boolean => /^2\d{3}-(0[1-9]|1[0-2])$/.test(value);
+/** Пока год набирают с клавиатуры, поле отдаёт 0002, 0020, 0202 — это ещё не выбор. */
+export const isMonth = (value: string): boolean => /^[12]\d{3}-(0[1-9]|1[0-2])$/.test(value);
 
 function monthEnd(month: string): string {
     const [year, number] = month.split('-').map(Number);
@@ -67,6 +67,22 @@ export function toSearch(filters: PlReportFilters, projects: readonly NamedRef[]
     };
     list('projectFiltersPresent', 'projectDirectionIds', filters.project_ids, projects);
     list('responsibilityCenterFiltersPresent', 'responsibilityCenterIds', filters.center_ids, centers);
+
+    return `?${params.toString()}`;
+}
+
+/** Тот же отчёт для другой компании: проекты и ЦФО прежней ей не подходят и дали бы пустой отбор. */
+export function withoutDimensions(search: string): string {
+    const params = new URLSearchParams(search);
+
+    return `?${new URLSearchParams([...params].filter(([name]) => ['from', 'to', 'grouping', 'layout', 'show_meta'].includes(name))).toString()}`;
+}
+
+/** Адрес выгрузки — с датами экрана: период по умолчанию сервер считает от «сегодня», и завтра он будет другим. */
+export function exportSearch(search: string, { from, to }: Period): string {
+    const params = new URLSearchParams(search);
+    params.set('from', from);
+    params.set('to', to);
 
     return `?${params.toString()}`;
 }

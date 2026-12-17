@@ -12,7 +12,7 @@ use OpenApi\Attributes as OA;
 /** Отчёт ОПиУ для острова: применённые фильтры, колонки и строки дерева в порядке обхода. */
 #[OA\Schema(
     schema: 'PlReportResponse',
-    required: ['filters', 'columns', 'rows', 'warnings'],
+    required: ['filters', 'projects', 'centers', 'columns', 'rows', 'warnings'],
     properties: [
         new OA\Property(property: 'filters', required: ['from', 'to', 'grouping', 'layout', 'show_meta', 'project_ids', 'center_ids'], properties: [
             new OA\Property(property: 'from', type: 'string', format: 'date'),
@@ -23,6 +23,14 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'project_ids', description: 'null — все проекты', type: 'array', items: new OA\Items(type: 'string'), nullable: true),
             new OA\Property(property: 'center_ids', description: 'null — все ЦФО', type: 'array', items: new OA\Items(type: 'string'), nullable: true),
         ], type: 'object'),
+        new OA\Property(property: 'projects', description: 'Проекты для фильтра', type: 'array', items: new OA\Items(required: ['id', 'name'], properties: [
+            new OA\Property(property: 'id', type: 'string'),
+            new OA\Property(property: 'name', type: 'string'),
+        ], type: 'object')),
+        new OA\Property(property: 'centers', description: 'Активные ЦФО для фильтра', type: 'array', items: new OA\Items(required: ['id', 'name'], properties: [
+            new OA\Property(property: 'id', type: 'string'),
+            new OA\Property(property: 'name', type: 'string'),
+        ], type: 'object')),
         new OA\Property(property: 'columns', description: 'Периоды либо проекты и «Итого» (`_total`)', type: 'array', items: new OA\Items(required: ['id', 'label', 'is_shared'], properties: [
             new OA\Property(property: 'id', type: 'string'),
             new OA\Property(property: 'label', type: 'string'),
@@ -53,6 +61,7 @@ final readonly class PlReportResponse
     {
         return [
             'filters' => $this->params->filters(),
+            ...$this->params->references(),
             'columns' => $this->report->columns(),
             'rows' => array_map(fn (array $row): array => [
                 'id' => $row['id'],

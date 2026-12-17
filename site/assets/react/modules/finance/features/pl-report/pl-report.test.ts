@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseCell } from './cell';
-import { isMonth, periodLabel, toggleId, toSearch, withMonthFrom, withMonthTo } from './filters';
+import { exportSearch, isMonth, periodLabel, toggleId, toSearch, withMonthFrom, withMonthTo, withoutDimensions } from './filters';
 import type { PlReportFilters } from './pl-report.types';
 import { toggleRow, visibleRows } from './tree';
 
@@ -69,7 +69,7 @@ describe('фильтры', () => {
 
     it('недобранный год — не месяц', () => {
         expect(['0002-03', '0202-03', '', '2026-13'].some(isMonth)).toBe(false);
-        expect(isMonth('2026-03')).toBe(true);
+        expect(['1999-12', '2026-03'].every(isMonth)).toBe(true);
     });
 
     it('флажки: все выбранные — без ограничения, ни одного — пустой выбор', () => {
@@ -87,5 +87,14 @@ describe('фильтры', () => {
             ['responsibilityCenterFiltersPresent', '1'],
         ]);
         expect(toSearch(filters, [], [])).toBe('?from=2026-02-10&to=2026-07-15&grouping=quarter&layout=periods');
+    });
+
+    it('для другой компании отбор по проектам и ЦФО снимается', () => {
+        expect(withoutDimensions('?from=2026-02-10&layout=projects&projectFiltersPresent=1&projectDirectionIds%5B%5D=p1&projectDirectionId=p1')).toBe('?from=2026-02-10&layout=projects');
+    });
+
+    it('выгрузка — с датами экрана, остальные параметры адреса как есть', () => {
+        expect(exportSearch('', filters)).toBe('?from=2026-02-10&to=2026-07-15');
+        expect(exportSearch('?projectDirectionId=p1&from=bad', filters)).toBe('?projectDirectionId=p1&from=2026-02-10&to=2026-07-15');
     });
 });

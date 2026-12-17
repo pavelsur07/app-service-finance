@@ -69,6 +69,25 @@ final readonly class PlReportPreviewParams
     }
 
     /**
+     * Справочники панели фильтров.
+     *
+     * @return array{projects: list<array{id: string, name: string}>, centers: list<array{id: string, name: string}>}
+     */
+    public function references(): array
+    {
+        return [
+            'projects' => array_map(
+                static fn (ProjectDirection $project): array => ['id' => (string) $project->getId(), 'name' => $project->getName()],
+                $this->projects,
+            ),
+            'centers' => array_map(
+                static fn (FinancialResponsibilityCenterDTO $center): array => ['id' => $center->id, 'name' => $center->name],
+                $this->responsibilityCenters,
+            ),
+        ];
+    }
+
+    /**
      * Состояние панели фильтров для острова.
      *
      * @return array{from: string, to: string, grouping: string, layout: string, show_meta: bool, project_ids: list<string>|null, center_ids: list<string>|null}

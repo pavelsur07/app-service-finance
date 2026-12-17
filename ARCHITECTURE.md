@@ -2777,8 +2777,9 @@ enum CounterpartyDisplayNameSource: string
   `<div data-island="pl-report">`, Vite entry `pl_report_page`. Props: `companyId`, `filters` (адрес, разобранный
   сервером), `projects`, `centers`, `presets`, `taxProfile`, `routes` (`api`, `xlsx`, `json`).
 - `GET /api/finance/pl-report` (`Controller\Api\PlReport\GetPlReportController`, `FINANCE_READ`) — те же параметры, что в
-  адресе страницы, плюс `company`: не активная компания → 409 `company_changed`, остров перечитывает страницу. Ответ —
-  `filters`, `columns` (периоды либо проекты и `_total`), `rows` (дерево в порядке обхода, значения — строки
+  адресе страницы, плюс `company`: не активная компания → 409 `company_changed`, остров открывает
+  страницу заново без отбора по проектам и ЦФО. Ответ —
+  `filters`, `projects`, `centers` (справочники панели), `columns` (периоды либо проекты и `_total`), `rows` (дерево в порядке обхода, значения — строки
   `ValueFormatter`), `warnings`. Расчёт, округление и знаки — только на сервере.
 - Параметры разбирает `Infrastructure\Http\PlReportPreviewParamsResolver`, отчёт строит `Report\PlReportPreviewBuilder` —
   одни и те же у API, `/json` и `/xlsx`, поэтому выгрузка совпадает с экраном. Отбор `null` — без ограничения (входят

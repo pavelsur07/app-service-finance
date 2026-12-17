@@ -59,6 +59,9 @@ final class ModuleAccessTest extends WebTestCaseBase
         $client->request('GET', self::FINANCE_URL);
         self::assertResponseStatusCodeSame(403);
 
+        $client->request('GET', '/api/finance/pl-report');
+        self::assertResponseStatusCodeSame(403);
+
         $client->request('GET', self::MARKETPLACE_URL);
         self::assertResponseStatusCodeSame(403);
     }

@@ -1,10 +1,11 @@
+import { useState } from 'react';
 import { periodLabel } from './filters';
 import type { PlReportPageProps } from './pl-report.types';
 import { PlReportFilterBar } from './PlReportFilterBar';
 import { PlReportTable } from './PlReportTable';
 import type { PlReportState } from './usePlReport';
 
-export interface PlReportViewProps extends PlReportState, Pick<PlReportPageProps, 'projects' | 'centers' | 'presets' | 'taxProfile'> {
+export interface PlReportViewProps extends PlReportState, Pick<PlReportPageProps, 'presets' | 'taxProfile'> {
     xlsxHref: string;
     jsonHref: string;
 }
@@ -12,6 +13,8 @@ export interface PlReportViewProps extends PlReportState, Pick<PlReportPageProps
 /** Страница отчёта ОПиУ: шапка, фильтры, предупреждения расчёта, таблица. */
 export function PlReportView(props: PlReportViewProps): JSX.Element {
     const { filters, report, loading, error } = props;
+    // Здесь, а не в таблице: раскрытые статьи переживают ошибку загрузки.
+    const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 
     return (
         <>
@@ -35,7 +38,9 @@ export function PlReportView(props: PlReportViewProps): JSX.Element {
                 </div>
             </header>
 
-            <PlReportFilterBar filters={filters} projects={props.projects} centers={props.centers} presets={props.presets} onChange={props.change} />
+            <fieldset disabled={props.stale}>
+                <PlReportFilterBar filters={filters} projects={props.projects} centers={props.centers} presets={props.presets} onChange={props.change} />
+            </fieldset>
 
             {error !== null && (
                 <div className="alert alert-danger mb-3 d-flex align-items-center justify-content-between gap-2" role="alert">
@@ -57,7 +62,7 @@ export function PlReportView(props: PlReportViewProps): JSX.Element {
                             </ul>
                         </div>
                     )}
-                    <PlReportTable report={report} showMeta={filters.show_meta} />
+                    <PlReportTable report={report} showMeta={filters.show_meta} expanded={expanded} onExpandedChange={setExpanded} />
                 </div>
             )}
         </>

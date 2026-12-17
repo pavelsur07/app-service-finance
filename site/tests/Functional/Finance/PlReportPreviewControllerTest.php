@@ -212,7 +212,9 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
         $client = static::createClient();
         $company = $this->loginWithCompany($client, 'pl-report-preview-company-changed@example.test');
 
-        self::assertSame([], $this->api($client, 'company='.$company->getId())['rows']);
+        $report = $this->api($client, 'company='.$company->getId());
+        self::assertSame([], $report['rows']);
+        self::assertSame([], $report['projects']);
 
         $client->request('GET', '/api/finance/pl-report?company=33333333-3333-3333-3333-000000000999');
         self::assertResponseStatusCodeSame(409);

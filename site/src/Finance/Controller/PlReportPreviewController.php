@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace App\Finance\Controller;
 
-use App\Company\Application\DTO\FinancialResponsibilityCenterDTO;
 use App\Company\Application\Service\AccountBootstrapper;
-use App\Company\Entity\ProjectDirection;
 use App\Company\Security\ModuleAccess;
 use App\Finance\Application\Service\PLRegisterUpdater;
 use App\Finance\Infrastructure\Export\PlReportXlsxExporter;
@@ -59,14 +57,7 @@ final class PlReportPreviewController extends AbstractController
         return $this->render('finance/report/preview.html.twig', ['props' => [
             'companyId' => $companyId,
             'filters' => $params->filters(),
-            'projects' => array_map(
-                static fn (ProjectDirection $project): array => ['id' => (string) $project->getId(), 'name' => $project->getName()],
-                $params->projects,
-            ),
-            'centers' => array_map(
-                static fn (FinancialResponsibilityCenterDTO $center): array => ['id' => $center->id, 'name' => $center->name],
-                $params->responsibilityCenters,
-            ),
+            ...$params->references(),
             'presets' => [
                 $preset('С начала года', $monthEnd->setDate((int) $monthEnd->format('Y'), 1, 1), $monthEnd),
                 $preset('Последние 3 месяца', new \DateTimeImmutable('first day of -2 months'), $monthEnd),
