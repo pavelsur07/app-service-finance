@@ -184,7 +184,7 @@ class PaymentPlanRepository extends ServiceEntityRepository
 
     /**
      * Строка плана компании под `FOR UPDATE` (до конца транзакции вызывающего) и проверка, что
-     * план ещё можно сопоставить: не оплачен, не отменён, сопоставления нет. Параллельное
+     * план имеет статус PLANNED или APPROVED, сопоставления нет. Параллельное
      * сопоставление того же плана ждёт commit первого и видит его сопоставление.
      */
     public function lockIfAvailableForMatch(string $planId, string $companyId): bool
@@ -198,7 +198,7 @@ class PaymentPlanRepository extends ServiceEntityRepository
             'SELECT status FROM payment_plan WHERE id = :id AND company_id = :company_id FOR UPDATE',
             ['id' => $planId, 'company_id' => $companyId],
         );
-        if (false === $status || \in_array($status, [PaymentPlanStatus::PAID->value, PaymentPlanStatus::CANCELED->value], true)) {
+        if (!\in_array($status, [PaymentPlanStatus::PLANNED->value, PaymentPlanStatus::APPROVED->value], true)) {
             return false;
         }
 

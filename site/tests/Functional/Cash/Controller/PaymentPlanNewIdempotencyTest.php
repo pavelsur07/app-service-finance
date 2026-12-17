@@ -54,4 +54,34 @@ final class PaymentPlanNewIdempotencyTest extends WebTestCaseBase
         );
         self::assertSame([$key], $ids);
     }
+
+    public function testEditingPaidPlanRejectsReopening(): void
+    {
+        $client = static::createClient();
+        $user = UserBuilder::aUser()->withId(Uuid::uuid7()->toString())->withEmail('paid-plan@example.test')->build();
+        $company = CompanyBuilder::aCompany()->withId(Uuid::uuid7()->toString())->withOwner($user)->build();
+        $category = new CashflowCategory(Uuid::uuid7()->toString(), $company);
+        $category->setName('Аренда');
+        $plan = new \App\Cash\Entity\PaymentPlan\PaymentPlan(Uuid::uuid7()->toString(), $company, $category, new \DateTimeImmutable('today'), '1500.00');
+        $plan->setStatus(\App\Cash\Enum\PaymentPlan\PaymentPlanStatus::PAID);
+        foreach ([$user, $company, $category, $plan] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+
+        $crawler = $client->request('GET', '/finance/payment-calendar/'.$plan->getId().'/edit');
+        self::assertResponseIsSuccessful();
+        $form = $crawler->selectButton('Сохранить')->form();
+        $form['payment_plan[status]'] = 'PLANNED';
+        $form['payment_plan[amount]'] = '2000.00';
+        $client->submit($form);
+
+        self::assertResponseRedirects();
+        self::assertSame(['status' => 'PAID', 'amount' => '1500.00'], $this->em()->getConnection()->fetchAssociative(
+            'SELECT status, amount FROM payment_plan WHERE id = ?',
+            [$plan->getId()],
+        ));
+    }
 }

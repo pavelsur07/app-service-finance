@@ -62,7 +62,7 @@ final class UpdateCashTransactionAction
             $currency = $this->transactions->resolveCurrencyForAccount($dto->currency, $account);
 
             $currentMoney = \App\Shared\Domain\ValueObject\Money::fromString($tx->getAmount(), $tx->getCurrency());
-            $amount = $this->transactions->requireAmount($dto);
+            $amount = $this->transactions->requireAmount($dto, $currency);
             $newMoney = \App\Shared\Domain\ValueObject\Money::fromString($amount, $currency);
             if ($tx->getSplits()->count() > 1 && (
                 !$currentMoney->equals($newMoney)

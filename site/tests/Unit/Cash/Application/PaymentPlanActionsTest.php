@@ -61,6 +61,20 @@ final class PaymentPlanActionsTest extends TestCase
         self::assertSame(PaymentPlanTypeEnum::OUTFLOW, $plan->getType());
     }
 
+    public function testCreateRejectsNegativePlanBeforeWriting(): void
+    {
+        $company = $this->createCompany();
+        $dto = new PaymentPlanDTO();
+        $dto->cashflowCategory = $this->createCategory($company, 'Расходы');
+        $dto->amount = '-500.00';
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->expects(self::never())->method('persist');
+        $entityManager->expects(self::never())->method('flush');
+
+        $this->expectException(\DomainException::class);
+        (new CreatePaymentPlanAction($entityManager, new PaymentPlanDtoApplier(new PaymentPlanService()), $this->createMock(PaymentPlanRepository::class), $this->createMock(ManagerRegistry::class)))($company, $dto);
+    }
+
     public function testUpdateAppliesDtoAndFlushes(): void
     {
         $company = $this->createCompany();
@@ -73,13 +87,34 @@ final class PaymentPlanActionsTest extends TestCase
         $dto->cashflowCategory = $this->createCategory($company, 'Другая');
         $entityManager = $this->createMock(EntityManagerInterface::class);
         $entityManager->expects(self::never())->method('persist');
-        $entityManager->expects(self::once())->method('flush');
+        $entityManager->expects(self::once())->method('wrapInTransaction')->willReturnCallback(static fn (callable $work): mixed => $work());
 
         (new UpdatePaymentPlanAction($entityManager, new PaymentPlanDtoApplier(new PaymentPlanService())))($plan, $company, $dto);
 
         self::assertSame('200.00', $plan->getAmount());
         self::assertSame('2024-06-01', $plan->getPlannedAt()?->format('Y-m-d'));
-        self::assertSame(PaymentPlanStatusEnum::PLANNED, $plan->getStatus());
+        self::assertSame(PaymentPlanStatusEnum::DRAFT, $plan->getStatus());
+    }
+
+    public function testEditCannotReopenPaidPlan(): void
+    {
+        $company = $this->createCompany();
+        $plan = new PaymentPlan(Uuid::uuid7()->toString(), $company, $this->createCategory($company, 'Расходы'), new \DateTimeImmutable('2024-05-01'), '100.00');
+        $plan->setStatus(PaymentPlanStatusEnum::PAID);
+        $dto = PaymentPlanDTO::fromPlan($plan);
+        $dto->status = PaymentPlanStatusEnum::PLANNED->value;
+        $dto->amount = '200.00';
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->method('wrapInTransaction')->willReturnCallback(static fn (callable $work): mixed => $work());
+        $entityManager->expects(self::never())->method('flush');
+
+        try {
+            (new UpdatePaymentPlanAction($entityManager, new PaymentPlanDtoApplier(new PaymentPlanService())))($plan, $company, $dto);
+            self::fail('Ожидался отказ в переходе статуса.');
+        } catch (\DomainException) {
+            self::assertSame(PaymentPlanStatusEnum::PAID, $plan->getStatus());
+            self::assertSame('100.00', $plan->getAmount());
+        }
     }
 
     public function testChangeStatusRejectsForbiddenTransitionWithoutFlush(): void
@@ -88,7 +123,7 @@ final class PaymentPlanActionsTest extends TestCase
         $plan = new PaymentPlan(Uuid::uuid4()->toString(), $company, $this->createCategory($company, 'Расходы'), new \DateTimeImmutable('2024-05-01'), '100.00');
         $plan->setStatus(PaymentPlanStatusEnum::PAID);
         $entityManager = $this->createMock(EntityManagerInterface::class);
-        $entityManager->expects(self::never())->method('flush');
+        $entityManager->expects(self::once())->method('wrapInTransaction')->willReturnCallback(static fn (callable $work): mixed => $work());
 
         $this->expectException(\DomainException::class);
 
@@ -113,7 +148,7 @@ final class PaymentPlanActionsTest extends TestCase
         $plan = new PaymentPlan(Uuid::uuid4()->toString(), $company, $this->createCategory($company, 'Расходы'), new \DateTimeImmutable('2024-05-01'), '100.00');
         $plan->setStatus(PaymentPlanStatusEnum::PLANNED);
         $entityManager = $this->createMock(EntityManagerInterface::class);
-        $entityManager->expects(self::once())->method('flush');
+        $entityManager->expects(self::once())->method('wrapInTransaction')->willReturnCallback(static fn (callable $work): mixed => $work());
 
         (new ChangePaymentPlanStatusAction($entityManager, new PaymentPlanService()))($plan, PaymentPlanStatusEnum::APPROVED->value);
 

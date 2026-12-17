@@ -7,6 +7,7 @@ namespace App\Cash\Controller\PaymentPlan;
 use App\Cash\Application\DTO\PaymentPlanDTO;
 use App\Cash\Application\PaymentPlan\UpdatePaymentPlanAction;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
+use App\Cash\Exception\PaymentPlanStatusTransitionException;
 use App\Cash\Form\PaymentPlan\PaymentPlanType;
 use App\Cash\Repository\PaymentPlan\PaymentPlanRepository;
 use App\Company\Entity\Company;
@@ -49,7 +50,13 @@ final class PaymentCalendarEditController extends AbstractController
         $form = $this->createForm(PaymentPlanType::class, $dto, ['company' => $company, 'action' => $this->generateUrl('payment_calendar_edit', array_merge(['id' => (string) $plan->getId()], $this->page->buildFilterQuery($filters)))]);
         $form->handleRequest($request);
         if ($form->isSubmitted() && $form->isValid() && null !== $dto->cashflowCategory) {
-            ($this->updatePlan)($plan, $company, $dto);
+            try {
+                ($this->updatePlan)($plan, $company, $dto);
+            } catch (PaymentPlanStatusTransitionException) {
+                $this->addFlash('danger', 'Статус платежа изменился или переход недоступен. Проверьте текущий статус.');
+
+                return $this->redirectToRoute('payment_calendar_edit', ['id' => $id] + $this->page->buildFilterQuery($filters));
+            }
             $this->addFlash('success', 'Сохранено');
 
             return $this->redirectToRoute('payment_calendar_index', $this->page->buildFilterQuery($filters));

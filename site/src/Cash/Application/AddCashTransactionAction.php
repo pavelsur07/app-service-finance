@@ -131,7 +131,7 @@ final class AddCashTransactionAction
         }
 
         // Создаём сущность транзакции
-        $amount = $this->transactions->requireAmount($dto);
+        $amount = $this->transactions->requireAmount($dto, $currency);
         $tx = new CashTransaction(
             $dto->idempotencyKey ?? Uuid::uuid4()->toString(),
             $company,

@@ -9,6 +9,7 @@ use App\Cash\Entity\PaymentPlan\PaymentPlan;
 use App\Cash\Enum\PaymentPlan\PaymentPlanStatus as PaymentPlanStatusEnum;
 use App\Cash\Enum\PaymentPlan\PaymentPlanType as PaymentPlanTypeEnum;
 use App\Company\Entity\Company;
+use App\Shared\Domain\ValueObject\Money;
 use Webmozart\Assert\Assert;
 
 /**
@@ -21,18 +22,30 @@ final readonly class PaymentPlanDtoApplier
     {
     }
 
-    public function apply(PaymentPlan $plan, Company $company, PaymentPlanDTO $dto): void
+    public function apply(PaymentPlan $plan, Company $company, PaymentPlanDTO $dto, bool $isNew = false): void
     {
         // Форма требует статью; контроллер вызывает Action только при её наличии.
         $category = $dto->cashflowCategory;
         Assert::notNull($category, 'Статья ДДС планового платежа обязательна.');
 
         $this->paymentPlanService->applyCompanyScope($plan, $company);
+        if (1 !== preg_match('/^\d{1,12}(?:\.\d{1,2})?$/D', $dto->amount)) {
+            throw new \DomainException('Укажите сумму с точностью до двух знаков после запятой.');
+        }
+        $amount = Money::fromString($dto->amount, 'RUB');
+        if (!$amount->isPositive()) {
+            throw new \DomainException('Укажите положительную сумму.');
+        }
+        if ($isNew) {
+            $plan->setStatus($this->resolveStatus($dto->status));
+        } elseif (null !== $dto->status && '' !== $dto->status) {
+            $this->paymentPlanService->transitionStatus($plan, $dto->status);
+        }
         $plan->setCashflowCategory($category);
         $plan->setPlannedAt(\DateTimeImmutable::createFromInterface($dto->plannedAt));
         $expectedAt = $dto->expectedAt ?? $dto->plannedAt;
         $plan->setExpectedAt(\DateTimeImmutable::createFromInterface($expectedAt));
-        $plan->setAmount((string) $dto->amount);
+        $plan->setAmount($amount->toDecimalString());
         $plan->setMoneyAccount($dto->moneyAccount);
         $plan->setCounterparty($dto->counterparty);
         $plan->setComment($dto->comment);
@@ -41,7 +54,6 @@ final readonly class PaymentPlanDtoApplier
 
         $resolvedType = $this->paymentPlanService->resolveTypeByCategory($category);
         $plan->setType(PaymentPlanTypeEnum::from($resolvedType));
-        $plan->setStatus($this->resolveStatus($dto->status));
     }
 
     private function resolveStatus(?string $status): PaymentPlanStatusEnum
