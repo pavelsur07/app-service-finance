@@ -55,7 +55,7 @@ final class CreatePaymentPlanAction
             (string) $dto->amount
         );
 
-        $this->dtoApplier->apply($plan, $company, $dto);
+        $this->dtoApplier->apply($plan, $company, $dto, isNew: true);
 
         try {
             $this->entityManager->persist($plan);

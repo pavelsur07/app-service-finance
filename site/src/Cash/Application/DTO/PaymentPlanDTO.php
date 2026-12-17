@@ -15,7 +15,8 @@ final class PaymentPlanDTO
     #[Assert\NotNull]
     public \DateTimeInterface $plannedAt;
 
-    #[Assert\NotEqualTo(0)]
+    #[Assert\Positive]
+    #[Assert\Regex(pattern: '/^\d{1,12}(?:\.\d{1,2})?$/D', message: 'Укажите сумму с точностью до двух знаков после запятой.')]
     public string $amount;
 
     #[Assert\NotNull]

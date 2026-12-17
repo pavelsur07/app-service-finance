@@ -18,7 +18,9 @@ use App\Cash\Repository\PaymentPlan\PaymentPlanRepository;
 use App\Company\Entity\Company;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
-use App\Tests\Support\Kernel\IntegrationTestCase;
+use App\Tests\Support\Kernel\PostgresResetTestCase;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\Persistence\ManagerRegistry;
 use Ramsey\Uuid\Uuid;
@@ -27,7 +29,7 @@ use Ramsey\Uuid\Uuid;
  * Один плановый платёж — одно сопоставление: план, который параллельная транзакция заняла после
  * выборки кандидатов, под блокировкой не берётся — достаётся следующий кандидат.
  */
-final class PaymentPlanMatchConcurrencyTest extends IntegrationTestCase
+final class PaymentPlanMatchConcurrencyTest extends PostgresResetTestCase
 {
     private Company $company;
     private MoneyAccount $account;
@@ -64,10 +66,11 @@ final class PaymentPlanMatchConcurrencyTest extends IntegrationTestCase
         $transaction = $this->transaction('100.00');
         $this->em->flush();
 
-        $planRepository = new class(self::getContainer()->get(ManagerRegistry::class), $best, $competitor) extends PaymentPlanRepository {
+        $writer = DriverManager::getConnection($this->connection->getParams());
+        $planRepository = new class(self::getContainer()->get(ManagerRegistry::class), $best, $competitor, $writer) extends PaymentPlanRepository {
             private bool $competed = false;
 
-            public function __construct(ManagerRegistry $registry, private PaymentPlan $contested, private CashTransaction $competitor)
+            public function __construct(ManagerRegistry $registry, private PaymentPlan $contested, private CashTransaction $competitor, private Connection $writer)
             {
                 parent::__construct($registry);
             }
@@ -78,7 +81,7 @@ final class PaymentPlanMatchConcurrencyTest extends IntegrationTestCase
                 // кандидатов и блокировкой.
                 if (!$this->competed && $planId === $this->contested->getId()) {
                     $this->competed = true;
-                    $this->getEntityManager()->getConnection()->insert('payment_plan_match', [
+                    $this->writer->insert('payment_plan_match', [
                         'id' => Uuid::uuid4()->toString(),
                         'company_id' => $companyId,
                         'plan_id' => $planId,
@@ -98,14 +101,61 @@ final class PaymentPlanMatchConcurrencyTest extends IntegrationTestCase
             self::getContainer()->get(PaymentPlanService::class),
         );
 
-        self::assertSame($next, $this->em->wrapInTransaction(
-            static fn (): ?PaymentPlan => $matcher->matchForTransaction($transaction),
-        ));
+        try {
+            self::assertSame($next, $this->em->wrapInTransaction(
+                static fn (): ?PaymentPlan => $matcher->matchForTransaction($transaction),
+            ));
+        } finally {
+            $writer->close();
+        }
 
         self::assertSame(1, (int) $this->connection->fetchOne(
             'SELECT COUNT(*) FROM payment_plan_match WHERE plan_id = :id',
             ['id' => $best->getId()],
         ));
+    }
+
+    public function testPlanWithChangedRankIsSkippedForNextCandidate(): void
+    {
+        $best = $this->plan('100.00');
+        $next = $this->plan('101.00');
+        $transaction = $this->transaction('100.00');
+        $this->em->flush();
+        $writer = DriverManager::getConnection($this->connection->getParams());
+        $writer->executeStatement("SET lock_timeout = '250ms'");
+        $repository = new class(self::getContainer()->get(ManagerRegistry::class), $best, $writer) extends PaymentPlanRepository {
+            public function __construct(ManagerRegistry $registry, private readonly PaymentPlan $edited, private readonly Connection $writer)
+            {
+                parent::__construct($registry);
+            }
+
+            public function lockIfAvailableForMatch(string $planId, string $companyId): bool
+            {
+                // Перед первым захватом меняем рейтинг. Перед вторым та же запись
+                // проверяет, что блокировка отвергнутого кандидата уже отпущена.
+                $this->writer->executeStatement(
+                    'UPDATE payment_plan SET amount = 104.00 WHERE id = ? AND company_id = ?',
+                    [$this->edited->getId(), $companyId],
+                );
+
+                return parent::lockIfAvailableForMatch($planId, $companyId);
+            }
+        };
+        $matcher = new PaymentPlanMatcher(
+            $this->em,
+            $repository,
+            self::getContainer()->get(PaymentPlanMatchRepository::class),
+            self::getContainer()->get(PaymentPlanService::class),
+        );
+
+        try {
+            self::assertSame($next, $this->em->wrapInTransaction(
+                static fn (): ?PaymentPlan => $matcher->matchForTransaction($transaction),
+            ));
+            self::assertSame(PaymentPlanStatus::APPROVED, $best->getStatus());
+        } finally {
+            $writer->close();
+        }
     }
 
     public function testDatabaseRejectsSecondMatchOfPlan(): void

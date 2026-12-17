@@ -9,6 +9,7 @@ use App\Cash\Entity\PaymentPlan\PaymentPlanMatch;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\FiatCurrency;
 use App\Cash\Enum\PaymentPlan\PaymentPlanStatus as PaymentPlanStatusEnum;
+use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Cash\Repository\PaymentPlan\PaymentPlanMatchRepository;
 use App\Cash\Repository\PaymentPlan\PaymentPlanRepository;
 use App\Shared\Domain\ValueObject\Money;
@@ -37,7 +38,8 @@ final class PaymentPlanMatcher
             return $existingMatch->getPlan();
         }
 
-        if (FiatCurrency::RUB->value !== $transaction->getCurrency()) {
+        if (FiatCurrency::RUB->value !== $transaction->getCurrency()
+            || $transaction->isTransfer() || $transaction->isDeleted() || $transaction->getSplits()->count() > 1) {
             return null;
         }
 
@@ -46,18 +48,24 @@ final class PaymentPlanMatcher
         $from = $txDate->sub(new \DateInterval('P1D'));
         $to = $txDate->add(new \DateInterval('P1D'));
 
+        $accountId = (string) $transaction->getMoneyAccount()->getId();
+        $type = PaymentPlanType::from($transaction->getDirection()->value);
         $qb = $this->paymentPlanRepository->createQueryBuilder('plan')
             ->leftJoin(PaymentPlanMatch::class, 'match', 'ON', 'match.plan = plan')
             ->where('plan.company = :company')
             ->andWhere('plan.plannedAt BETWEEN :from AND :to')
             ->andWhere('match.id IS NULL')
-            ->andWhere('plan.status NOT IN (:excludedStatuses)')
+            ->andWhere('plan.status IN (:eligibleStatuses)')
+            ->andWhere('plan.type = :type')
+            ->andWhere('(plan.moneyAccount IS NULL OR IDENTITY(plan.moneyAccount) = :accountId)')
+            ->setParameter('type', $type->value)
+            ->setParameter('accountId', $accountId)
             ->setParameter('company', $company)
             ->setParameter('from', $from, Types::DATE_IMMUTABLE)
             ->setParameter('to', $to, Types::DATE_IMMUTABLE)
             ->setParameter(
-                'excludedStatuses',
-                [PaymentPlanStatusEnum::PAID->value, PaymentPlanStatusEnum::CANCELED->value],
+                'eligibleStatuses',
+                [PaymentPlanStatusEnum::PLANNED->value, PaymentPlanStatusEnum::APPROVED->value],
                 ArrayParameterType::STRING,
             );
 
@@ -67,12 +75,8 @@ final class PaymentPlanMatcher
         // Целые минорные единицы, не float: и допуск 5%, и выбор кандидата по
         // разнице сумм сравниваются точно — равные разницы не расходятся в
         // последнем знаке. Сверка только для RUB (проверено выше), план — RUB-only.
-        $txAmount = Money::fromString($transaction->getAmount(), FiatCurrency::RUB->value)->abs()->amountMinor();
-        // Решение D2: мультиразбивка исключена из автомэтча. PaymentPlanMatch уникален
-        // по transaction_id, поэтому сопоставить план со строкой нельзя без смены модели,
-        // а сопоставлять со всей транзакцией, разнесённой по разным статьям, бессмысленно.
-        $splits = $transaction->getSplits();
-        if ($splits->count() > 1) {
+        $txAmount = Money::fromString($transaction->getAmount(), FiatCurrency::RUB->value)->amountMinor();
+        if ($txAmount <= 0) {
             return null;
         }
 
@@ -82,15 +86,8 @@ final class PaymentPlanMatcher
         $ranked = [];
 
         foreach ($candidates as $plan) {
-            $planAmount = Money::fromString($plan->getAmount(), FiatCurrency::RUB->value)->abs()->amountMinor();
-            $amountDiff = abs($planAmount - $txAmount);
-
-            if ($planAmount > 0) {
-                // amountDiff / planAmount > 5% без деления.
-                if ($amountDiff * 20 > $planAmount) {
-                    continue;
-                }
-            } elseif ($amountDiff > 0) {
+            $amountDiff = $this->eligibleAmountDifference($plan, $txAmount);
+            if (null === $amountDiff || null === $plan->getPlannedAt()) {
                 continue;
             }
 
@@ -107,6 +104,9 @@ final class PaymentPlanMatcher
                 'score' => $score,
                 'amountDiff' => $amountDiff,
                 'dateDiff' => (int) $plan->getPlannedAt()->diff($txDate)->format('%a'),
+                'date' => $plan->getPlannedAt()->format('Y-m-d'),
+                'categoryId' => $plan->getCashflowCategory()->getId(),
+                'counterpartyId' => $plan->getCounterparty()?->getId(),
             ];
         }
 
@@ -119,13 +119,34 @@ final class PaymentPlanMatcher
         // под FOR UPDATE оказывается сопоставленным — берётся следующий. Один план — одно
         // сопоставление (уникальный индекс по plan_id — страховка).
         $bestPlan = null;
+        $connection = $this->em->getConnection();
         foreach ($ranked as $candidate) {
-            if ($this->paymentPlanRepository->lockIfAvailableForMatch(
-                (string) $candidate['plan']->getId(),
-                (string) $company->getId(),
-            )) {
-                $bestPlan = $candidate['plan'];
+            // Отпускаем блокировку отвергнутого кандидата до следующего.
+            $connection->createSavepoint('cash_plan_candidate');
+            try {
+                $plan = $candidate['plan'];
+                if (!$this->paymentPlanRepository->lockIfAvailableForMatch((string) $plan->getId(), (string) $company->getId())) {
+                    continue;
+                }
+
+                $this->em->refresh($plan);
+                $planDate = $plan->getPlannedAt()?->format('Y-m-d');
+                $planAccountId = $plan->getMoneyAccount()?->getId();
+                if ($plan->getType() !== $type || (null !== $planAccountId && $accountId !== $planAccountId)
+                    || $planDate !== $candidate['date']
+                    || $plan->getCashflowCategory()->getId() !== $candidate['categoryId']
+                    || $plan->getCounterparty()?->getId() !== $candidate['counterpartyId']
+                    || $this->eligibleAmountDifference($plan, $txAmount) !== $candidate['amountDiff']) {
+                    continue;
+                }
+
+                $bestPlan = $plan;
                 break;
+            } finally {
+                if (null === $bestPlan) {
+                    $connection->rollbackSavepoint('cash_plan_candidate');
+                }
+                $connection->releaseSavepoint('cash_plan_candidate');
             }
         }
 
@@ -146,5 +167,17 @@ final class PaymentPlanMatcher
         $this->paymentPlanService->transitionStatus($bestPlan, PaymentPlanStatusEnum::PAID->value);
 
         return $bestPlan;
+    }
+
+    private function eligibleAmountDifference(PaymentPlan $plan, int $transactionAmount): ?int
+    {
+        $planAmount = Money::fromString($plan->getAmount(), FiatCurrency::RUB->value)->amountMinor();
+        if ($planAmount <= 0) {
+            return null;
+        }
+
+        $difference = abs($planAmount - $transactionAmount);
+
+        return $difference <= intdiv($planAmount, 20) ? $difference : null;
     }
 }

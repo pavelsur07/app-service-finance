@@ -6,6 +6,7 @@ namespace App\Cash\Application\PaymentPlan;
 
 use App\Cash\Application\Service\PaymentPlan\PaymentPlanService;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -24,7 +25,9 @@ final class ChangePaymentPlanStatusAction
      */
     public function __invoke(PaymentPlan $plan, string $targetStatus): void
     {
-        $this->paymentPlanService->transitionStatus($plan, $targetStatus);
-        $this->entityManager->flush();
+        $this->entityManager->wrapInTransaction(function () use ($plan, $targetStatus): void {
+            $this->entityManager->refresh($plan, LockMode::PESSIMISTIC_WRITE);
+            $this->paymentPlanService->transitionStatus($plan, $targetStatus);
+        });
     }
 }

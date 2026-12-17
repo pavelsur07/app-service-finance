@@ -65,6 +65,7 @@ final class ApplyAutoRulesForTransactionHandler
 
     private function handle(ApplyAutoRulesForTransaction $message, string $correlationId): void
     {
+        $this->entityManager->getConnection()->fetchOne('SELECT id FROM companies WHERE id = ? FOR SHARE', [$message->companyId]);
         $transaction = $this->transactionRepository->findOneByIdAndCompanyIdForUpdate(
             $message->transactionId,
             $message->companyId,
@@ -82,6 +83,7 @@ final class ApplyAutoRulesForTransactionHandler
             return;
         }
 
+        $this->entityManager->refresh($transaction->getCompany());
         $skipReason = $this->autoRuleService->getSkipReason($transaction);
         if (null !== $skipReason) {
             $this->logger->info('Cash auto rules skipped', [
@@ -191,11 +193,15 @@ final class ApplyAutoRulesForTransactionHandler
             if (null === $run || null === $run['confirmed_at']) {
                 return null;
             }
+            $this->entityManager->getConnection()->fetchOne('SELECT id FROM companies WHERE id = ? FOR SHARE', [$message->companyId]);
             $fingerprint = $this->runs->lockPendingFingerprint($message->companyId, $message->runId, $message->transactionId);
             if (null === $fingerprint) {
                 return null;
             }
             $transaction = $this->transactionRepository->findOneByIdAndCompanyIdForUpdate($message->transactionId, $message->companyId);
+            if (null !== $transaction) {
+                $this->entityManager->refresh($transaction->getCompany());
+            }
             $status = null === $transaction ? 'missing' : $this->handleConfirmed(
                 $transaction, $message->runId, $fingerprint,
                 CashTransactionAutoRuleApplyMode::from($run['filters']['mode']), $run['filters']['rules'], $run['actor_id'],

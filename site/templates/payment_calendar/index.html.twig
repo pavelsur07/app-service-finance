@@ -37,53 +37,48 @@
 
     <div class="page-body" data-forecast-series="{{ forecastSeries|json_encode|e('html_attr') }}">
         <div class="container-xl">
-            <div class="row g-3 mb-4">
-                <div class="col-sm-6 col-lg-4">
-                    <div class="card h-100">
-                        <div class="card-body">
-                            <div class="d-flex align-items-center">
-                                <span class="avatar avatar-sm bg-success-lt text-success me-2">
-                                    <i class="ti ti-wallet"></i>
-                                </span>
-                                <div class="text-secondary">Остаток на начало</div>
-                            </div>
-                            <div class="h2 mt-2">{{ forecast.openingBalance|vf_money(2, '₽') }}</div>
-                            {% if period %}
+            {% if forecast.unavailableReason %}
+                <div class="alert alert-warning mb-4" role="status">{{ forecast.unavailableReason }}</div>
+            {% elseif forecast.closingForecast is not null %}
+                <h2 class="h3">Прогноз в рублях</h2>
+                <div class="row g-3 mb-4">
+                    <div class="col-sm-6 col-lg-4">
+                        <div class="card h-100">
+                            <div class="card-body">
+                                <div class="d-flex align-items-center">
+                                    <span class="avatar avatar-sm bg-success-lt text-success me-2">
+                                        <i class="ti ti-wallet"></i>
+                                    </span>
+                                    <div class="text-secondary">Остаток на начало</div>
+                                </div>
+                                <div class="h2 mt-2">{{ forecast.openingBalance|vf_money(2, '₽') }}</div>
                                 <div class="text-secondary">На {{ period.from|date('d.m.Y') }}</div>
-                            {% else %}
-                                <div class="text-secondary">Укажите период, чтобы увидеть остаток</div>
-                            {% endif %}
+                            </div>
                         </div>
                     </div>
-                </div>
-                <div class="col-sm-6 col-lg-4">
-                    <div class="card h-100">
-                        <div class="card-body">
-                            <div class="d-flex align-items-center">
-                                <span class="avatar avatar-sm bg-info-lt text-info me-2">
-                                    <i class="ti ti-trending-up"></i>
-                                </span>
-                                <div class="text-secondary">Прогноз на конец</div>
-                            </div>
-                            <div class="h2 mt-2">{{ forecast.closingForecast|vf_money(2, '₽') }}</div>
-                            {% if period %}
+                    <div class="col-sm-6 col-lg-4">
+                        <div class="card h-100">
+                            <div class="card-body">
+                                <div class="d-flex align-items-center">
+                                    <span class="avatar avatar-sm bg-info-lt text-info me-2">
+                                        <i class="ti ti-trending-up"></i>
+                                    </span>
+                                    <div class="text-secondary">Прогноз на конец</div>
+                                </div>
+                                <div class="h2 mt-2">{{ forecast.closingForecast|vf_money(2, '₽') }}</div>
                                 <div class="text-secondary">На {{ period.to|date('d.m.Y') }}</div>
-                            {% else %}
-                                <div class="text-secondary">Будет рассчитан после выбора периода</div>
-                            {% endif %}
+                            </div>
                         </div>
                     </div>
-                </div>
-                <div class="col-sm-6 col-lg-4">
-                    <div class="card h-100">
-                        <div class="card-body">
-                            <div class="d-flex align-items-center">
-                                <span class="avatar avatar-sm bg-danger-lt text-danger me-2">
-                                    <i class="ti ti-alert-octagon"></i>
-                                </span>
-                                <div class="text-secondary">Кассовый разрыв</div>
-                            </div>
-                            {% if period %}
+                    <div class="col-sm-6 col-lg-4">
+                        <div class="card h-100">
+                            <div class="card-body">
+                                <div class="d-flex align-items-center">
+                                    <span class="avatar avatar-sm bg-danger-lt text-danger me-2">
+                                        <i class="ti ti-alert-octagon"></i>
+                                    </span>
+                                    <div class="text-secondary">Кассовый разрыв</div>
+                                </div>
                                 {% if forecast.hasGap %}
                                     <div class="h2 mt-2 text-danger">Есть</div>
                                     <div class="text-secondary">В выбранном периоде ожидается отрицательный баланс</div>
@@ -91,14 +86,11 @@
                                     <div class="h2 mt-2 text-success">Нет</div>
                                     <div class="text-secondary">Баланс остаётся неотрицательным</div>
                                 {% endif %}
-                            {% else %}
-                                <div class="h2 mt-2 text-secondary">—</div>
-                                <div class="text-secondary">Расчёт появится после выбора периода</div>
-                            {% endif %}
+                            </div>
                         </div>
                     </div>
                 </div>
-            </div>
+            {% endif %}
 
             {% if plans is defined and plans|length == 0 %}
                 <div class="card my-3">

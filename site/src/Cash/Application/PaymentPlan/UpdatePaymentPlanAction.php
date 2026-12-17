@@ -8,6 +8,7 @@ use App\Cash\Application\DTO\PaymentPlanDTO;
 use App\Cash\Application\Service\PaymentPlan\PaymentPlanDtoApplier;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
 use App\Company\Entity\Company;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -23,8 +24,9 @@ final class UpdatePaymentPlanAction
 
     public function __invoke(PaymentPlan $plan, Company $company, PaymentPlanDTO $dto): void
     {
-        $this->dtoApplier->apply($plan, $company, $dto);
-
-        $this->entityManager->flush();
+        $this->entityManager->wrapInTransaction(function () use ($plan, $company, $dto): void {
+            $this->entityManager->refresh($plan, LockMode::PESSIMISTIC_WRITE);
+            $this->dtoApplier->apply($plan, $company, $dto);
+        });
     }
 }

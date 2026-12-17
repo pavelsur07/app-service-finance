@@ -925,12 +925,6 @@ parameters:
 			path: src/Cash/Infrastructure/Import/File/FileTabularReader.php
 
 		-
-			message: '#^Cannot call method diff\(\) on DateTimeImmutable\|null\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: src/Cash/Application/Service/PaymentPlan/PaymentPlanMatcher.php
-
-		-
 			message: '#^Using nullsafe method call on non\-nullable type App\\Cash\\Entity\\Transaction\\CashflowCategory\. Use \-\> instead\.$#'
 			identifier: nullsafe.neverNull
 			count: 1

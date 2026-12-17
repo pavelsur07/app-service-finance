@@ -87,6 +87,7 @@ class MoneyAccountDailyBalanceRepository extends ServiceEntityRepository
         Company $company,
         \DateTimeInterface $date,
         ?MoneyAccount $account = null,
+        ?string $currency = null,
     ): string {
         $conn = $this->getEntityManager()->getConnection();
         $normalizedDate = \DateTimeImmutable::createFromInterface($date)->setTime(0, 0);
@@ -103,6 +104,12 @@ class MoneyAccountDailyBalanceRepository extends ServiceEntityRepository
             $params['account_id'] = $account->getId();
         }
 
+        $currencyWhere = '';
+        if (null !== $currency) {
+            $currencyWhere = ' AND a.currency = :currency AND b.currency = :currency';
+            $params['currency'] = $currency;
+        }
+
         $sql = <<<SQL
             SELECT COALESCE(SUM(account_balance), 0) AS total_opening
             FROM (
@@ -117,6 +124,7 @@ class MoneyAccountDailyBalanceRepository extends ServiceEntityRepository
                   AND b.date <= :date
                   AND b.date >= a.opening_balance_date
                   {$accountWhere}
+                  {$currencyWhere}
                 ORDER BY b.money_account_id, b.date DESC
             ) t
         SQL;

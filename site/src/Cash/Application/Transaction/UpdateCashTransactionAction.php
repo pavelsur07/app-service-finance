@@ -42,6 +42,7 @@ final class UpdateCashTransactionAction
 
         $plRevalued = false;
         $result = $this->entityManager->wrapInTransaction(function () use ($tx, $dto, &$plRevalued): CashTransaction {
+            $this->settlementLifecycle->lockCompany($tx->getCompany());
             $this->settlementLifecycle->lockWithComposition($tx);
 
             $this->transactions->assertStandaloneTransaction($tx);
@@ -61,7 +62,7 @@ final class UpdateCashTransactionAction
             $currency = $this->transactions->resolveCurrencyForAccount($dto->currency, $account);
 
             $currentMoney = \App\Shared\Domain\ValueObject\Money::fromString($tx->getAmount(), $tx->getCurrency());
-            $amount = $this->transactions->requireAmount($dto);
+            $amount = $this->transactions->requireAmount($dto, $currency);
             $newMoney = \App\Shared\Domain\ValueObject\Money::fromString($amount, $currency);
             if ($tx->getSplits()->count() > 1 && (
                 !$currentMoney->equals($newMoney)

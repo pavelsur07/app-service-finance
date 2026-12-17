@@ -327,6 +327,56 @@ final class CashAutoRuleRunTest extends PostgresResetTestCase
         self::assertTrue((bool) $sameDay[0]['category_conflict']);
     }
 
+    public function testConfirmedRunWaitsForClosingPeriodAndSkipsTheItemOnRetry(): void
+    {
+        $owner = UserBuilder::aUser()->build();
+        $company = CompanyBuilder::aCompany()->withOwner($owner)->build();
+        $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($company)->build();
+        $category = CashflowCategoryBuilder::aCashflowCategory()->withCompany($company)->build();
+        $rule = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $company, 'HOSTKEY', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY, $category);
+        $rule->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::DESCRIPTION, operator: CashTransactionAutoRuleConditionOperator::CONTAINS, value: 'HOSTKEY'));
+        $date = new \DateTimeImmutable('2026-03-01');
+        $tx = CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($account)->withOccurredAt($date)->build()->setDescription('HOSTKEY');
+        foreach ([$owner, $company, $account, $category, $rule, $tx] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $companyId = (string) $company->getId();
+        $actorId = (string) $owner->getId();
+        $run = self::getContainer()->get(PreviewCashAutoRuleRunAction::class)($company, $actorId, new CashAutoRuleRunFilter($date, $date, CashTransactionAutoRuleApplyMode::SAFE));
+        self::getContainer()->get(EnqueueCashAutoRulesAction::class)->confirm($companyId, $actorId, $run, false);
+
+        $closing = \Doctrine\DBAL\DriverManager::getConnection($this->connection->getParams());
+        $closing->beginTransaction();
+        $this->connection->executeStatement("SET lock_timeout = '250ms'");
+        try {
+            $closing->executeStatement("UPDATE companies SET finance_lock_before = '2026-03-02' WHERE id = ?", [$companyId]);
+            $message = new ApplyCashAutoRuleRunItem($companyId, $run, (string) $tx->getId());
+            $worker = self::getContainer()->get(ApplyAutoRulesForTransactionHandler::class);
+            try {
+                $worker->applyRunItem($message);
+                self::fail('Подтверждённый запуск должен ожидать закрытие периода.');
+            } catch (\Doctrine\DBAL\Exception\DriverException $exception) {
+                self::assertSame('55P03', $exception->getSQLState());
+            }
+            $store = self::getContainer()->get(CashAutoRuleRunStore::class);
+            self::assertSame(['pending' => 1], $store->counts($companyId, $run));
+            $closing->commit();
+
+            // Воркеры Messenger сбрасывают Doctrine между доставками.
+            self::ensureKernelShutdown();
+            self::bootKernel();
+            $this->em = self::getContainer()->get(\Doctrine\ORM\EntityManagerInterface::class);
+            $worker = self::getContainer()->get(ApplyAutoRulesForTransactionHandler::class);
+            $worker->applyRunItem($message);
+            self::assertSame(['stale' => 1], self::getContainer()->get(CashAutoRuleRunStore::class)->counts($companyId, $run));
+            self::assertNull($this->em->getConnection()->fetchOne('SELECT cashflow_category_id FROM cash_transaction WHERE id = ?', [$tx->getId()]));
+        } finally {
+            $this->connection->executeStatement('SET lock_timeout = 0');
+            $closing->close();
+        }
+    }
+
     private function pipeline(): InMemoryTransport
     {
         $transport = self::getContainer()->get('messenger.transport.async_pipeline');

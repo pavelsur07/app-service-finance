@@ -6,9 +6,10 @@ namespace App\Cash\Application\DTO;
 
 final class ForecastDTO
 {
-    public float $openingBalance = 0.0;
-    public float $closingForecast = 0.0;
-    public bool $hasGap = false;
-    /** @var array<string,float> */
+    public ?string $openingBalance = null;
+    public ?string $closingForecast = null;
+    public ?bool $hasGap = null;
+    public ?string $unavailableReason = null;
+    /** @var array<string, string> */
     public array $series = [];
 }

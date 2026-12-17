@@ -29,8 +29,11 @@ class CashTransactionDTO
      * Nullable, чтобы форма могла записать пустую сумму, а валидация — её отклонить:
      * Assert\Positive пропускает null, без NotBlank пустая сумма доходила до сервиса.
      */
-    #[Assert\NotBlank(message: 'Укажите сумму.')]
-    #[Assert\Positive]
+    #[Assert\Sequentially([
+        new Assert\NotBlank(message: 'Укажите сумму.'),
+        new Assert\Positive(),
+        new Assert\Regex(pattern: '/^\d{1,16}(?:\.\d{1,2})?$/D', message: 'Укажите сумму с точностью до двух знаков после запятой.'),
+    ])]
     public ?string $amount = null;
 
     #[Assert\Choice(callback: [FiatCurrency::class, 'values'])]

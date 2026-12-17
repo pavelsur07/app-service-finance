@@ -53,10 +53,18 @@ final class CashTransactionService
      * Форма отсекает пустую сумму валидацией; эта проверка — для вызовов в обход формы
      * (фасад, импорт). В веб-форме DomainException доходит до пользователя флешем.
      */
-    public function requireAmount(CashTransactionDTO $dto): string
+    public function requireAmount(CashTransactionDTO $dto, string $currency): string
     {
         if (null === $dto->amount || '' === $dto->amount) {
             throw new \DomainException('Укажите сумму.');
+        }
+
+        if (1 !== preg_match('/^\d{1,16}(?:\.\d{1,2})?$/D', $dto->amount)) {
+            throw new \DomainException('Укажите сумму с точностью до двух знаков после запятой.');
+        }
+        $amount = Money::fromString($dto->amount, $currency);
+        if (!$amount->isPositive()) {
+            throw new \DomainException('Укажите положительную сумму.');
         }
 
         return $dto->amount;
