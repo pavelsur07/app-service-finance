@@ -53,8 +53,11 @@ export function PlReportFilterBar({ filters, projects, centers, presets, onChang
                     onSelect={(layout) => onChange({ layout })}
                 />
 
-                <CheckList title="Проекты" icon="ti-briefcase" empty="Нет доступных проектов" items={projects} selected={filters.project_ids} onChange={(ids) => onChange({ project_ids: ids })} />
-                <CheckList title="ЦФО" icon="ti-building-warehouse" empty="Нет доступных ЦФО" alignEnd items={centers} selected={filters.center_ids} onChange={(ids) => onChange({ center_ids: ids })} />
+                {/* Парой: меню «ЦФО» выровнено по правому краю кнопки и первым в строке ушло бы за экран. */}
+                <div className="pl-preview-control-group">
+                    <CheckList title="Проекты" icon="ti-briefcase" empty="Нет доступных проектов" items={projects} selected={filters.project_ids} onChange={(ids) => onChange({ project_ids: ids })} />
+                    <CheckList title="ЦФО" icon="ti-building-warehouse" empty="Нет доступных ЦФО" alignEnd items={centers} selected={filters.center_ids} onChange={(ids) => onChange({ center_ids: ids })} />
+                </div>
 
                 <label className="pl-preview-meta-chip">
                     <input type="checkbox" checked={filters.show_meta} onChange={(event) => onChange({ show_meta: event.target.checked })} />

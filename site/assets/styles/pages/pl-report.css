@@ -140,19 +140,23 @@
     right: calc(var(--pl-edge-right) + var(--pl-bar-y, 1px));
     background: linear-gradient(to left, color-mix(in srgb, var(--vf-navy-900) 12%, transparent), transparent);
 }
-.pl-scroll-frame[data-more-left]::before,
-.pl-scroll-frame[data-more-right]::after { opacity: 1; }
+@media screen {
+    .pl-scroll-frame[data-more-left]::before,
+    .pl-scroll-frame[data-more-right]::after { opacity: 1; }
+}
 
 /* Фильтры отчёта — одной строкой; на узком экране переносятся. */
 .pl-report-controls.card-body { padding: 10px 12px; }
-.pl-report-controls .pl-preview-controls-row { gap: 8px; }
+.pl-report-controls .pl-preview-controls-row,
+.pl-report-controls .pl-preview-control-group { gap: 8px; }
 
-@media screen and (min-width: 768px) {
+/* Уже 992px меню сайта стоит над страницей: окну не остаётся высоты, прокручивается сама страница. */
+@media screen and (min-width: 992px) {
     .pl-scroll {
         max-height: max(320px, calc(100dvh - var(--pl-scroll-top, 320px) - 24px));
         overflow: auto;
-        /* фокус на статье не прячется под шапку и закреплённую колонку */
-        scroll-padding: 40px 0 0 280px;
+        /* фокус на статье не прячется под шапку */
+        scroll-padding-top: 40px;
     }
 }
 /* Телефон: без прокрутки внутри прокрутки; закреплена только колонка статей, и она уже. */
@@ -162,6 +166,9 @@
     .table.pl-table td.pl-cell-total { position: static; }
     .pl-scroll-frame { --pl-edge-left: 150px; }
     .pl-scroll-frame.has-total { --pl-edge-right: 0px; }
+    /* меню «Проекты» и «ЦФО» — от левого края пары: от своей кнопки второе уходит за экран */
+    .pl-report-controls .pl-preview-control-group { position: relative; }
+    .pl-report-controls .pl-preview-control-group .pl-preview-dropdown { position: static; }
 }
 
 /* TODO(ds): без токена — px-значений 10 (размеры колонок, отступы, шрифты; перенос 1:1, замена на токены --vf-space-N, --vf-size-N и цветовые --vf- — DS-проходом, когда токены для них появятся). */

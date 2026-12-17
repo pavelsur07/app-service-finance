@@ -11,35 +11,42 @@ export function useTableScroll(): { frameRef: RefObject<HTMLDivElement>; scrollR
     const frameRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
 
+    // После каждого рендера: фильтры и предупреждения над таблицей меняются вместе с отчётом,
+    // а размеры самой таблицы при этом могут остаться прежними.
+    useLayoutEffect(() => measure(frameRef.current, scrollRef.current));
+
     useLayoutEffect(() => {
         const frame = frameRef.current;
         const scroll = scrollRef.current;
-        const table = scroll?.firstElementChild;
-        if (!frame || !scroll || !table) {
+        if (!frame || !scroll) {
             return undefined;
         }
-        const edges = (): void => {
-            frame.toggleAttribute('data-more-left', scroll.scrollLeft > 1);
-            frame.toggleAttribute('data-more-right', scroll.scrollLeft + scroll.clientWidth < scroll.scrollWidth - 1);
-        };
-        const measure = (): void => {
-            frame.style.setProperty('--pl-scroll-top', `${Math.round(frame.getBoundingClientRect().top + window.scrollY)}px`);
-            // Полоса прокрутки с рамкой: тени на неё не ложатся.
-            frame.style.setProperty('--pl-bar-x', `${scroll.offsetHeight - scroll.clientHeight - scroll.clientTop}px`);
-            frame.style.setProperty('--pl-bar-y', `${scroll.offsetWidth - scroll.clientWidth - scroll.clientLeft}px`);
-            edges();
-        };
-        measure();
-        // body меняет высоту вместе со всем, что над таблицей.
-        const observer = new ResizeObserver(measure);
-        [document.body, scroll, table].forEach((element) => observer.observe(element));
-        scroll.addEventListener('scroll', edges, { passive: true });
+        const observer = new ResizeObserver(() => measure(frame, scroll));
+        [scroll, ...scroll.children].forEach((element) => observer.observe(element));
+        const onScroll = (): void => markEdges(frame, scroll);
+        scroll.addEventListener('scroll', onScroll, { passive: true });
 
         return () => {
             observer.disconnect();
-            scroll.removeEventListener('scroll', edges);
+            scroll.removeEventListener('scroll', onScroll);
         };
     }, []);
 
     return { frameRef, scrollRef };
+}
+
+function measure(frame: HTMLDivElement | null, scroll: HTMLDivElement | null): void {
+    if (!frame || !scroll) {
+        return;
+    }
+    frame.style.setProperty('--pl-scroll-top', `${Math.round(frame.getBoundingClientRect().top + window.scrollY)}px`);
+    // Полоса прокрутки с рамкой: тени на неё не ложатся.
+    frame.style.setProperty('--pl-bar-x', `${scroll.offsetHeight - scroll.clientHeight - scroll.clientTop}px`);
+    frame.style.setProperty('--pl-bar-y', `${scroll.offsetWidth - scroll.clientWidth - scroll.clientLeft}px`);
+    markEdges(frame, scroll);
+}
+
+function markEdges(frame: HTMLDivElement, scroll: HTMLDivElement): void {
+    frame.toggleAttribute('data-more-left', scroll.scrollLeft > 1);
+    frame.toggleAttribute('data-more-right', scroll.scrollLeft + scroll.clientWidth < scroll.scrollWidth - 1);
 }
