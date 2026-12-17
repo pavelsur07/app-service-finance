@@ -436,6 +436,7 @@ final class PlReportPreviewController extends AbstractController
                 $report['formats'],
                 $request->query->getBoolean('show_meta'),
                 $file,
+                array_values($report['warnings']),
             );
         } catch (\Throwable $exception) {
             if (is_file($file)) {

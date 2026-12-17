@@ -335,7 +335,7 @@ final class ImportPLCategoryTreeAction
         }
 
         $known += $sourceCodes;
-        // Переменные налоговых ставок — не статьи, но в формулах законны.
+        // Системные переменные — не статьи, но в формулах законны.
         $known += array_fill_keys(PlFormulaVariables::NAMES, true);
 
         // Известные коды вымарываются из формулы целиком до токенизации.

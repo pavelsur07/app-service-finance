@@ -38,10 +38,11 @@ final class PlReportGridBuilder
 
         $periods = $this->buildPeriods($from, $to, $grouping);
 
+        $fxDifferences = $this->calc->fxDifferences($company, $from, $to, \in_array($grouping, ['day', 'week'], true));
         $results = [];
         $warnings = [];
         foreach ($periods as $period) {
-            $result = $this->calc->calculate($company, $period, $projectDirection, $responsibilityCenterId);
+            $result = $this->calc->calculate($company, $period, $projectDirection, $responsibilityCenterId, $fxDifferences);
             $results[] = $result;
             $warnings = array_merge($warnings, $result->warnings);
         }

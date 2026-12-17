@@ -18,6 +18,7 @@ use App\Finance\Formula\Evaluator;
 use App\Finance\Formula\Parser;
 use App\Finance\Formula\Tokenizer;
 use App\Finance\Repository\PLCategoryRepository;
+use App\Report\Exception\FxRateMissingException;
 
 final class PlReportCalculator
 {
@@ -41,11 +42,25 @@ final class PlReportCalculator
         return true;
     }
 
+    /**
+     * Курсовая разница для колонок одного отчёта — см. `PlFormulaVariables::fxDifferences()`.
+     *
+     * @return (\Closure(PlReportPeriod): float)|null
+     */
+    public function fxDifferences(Company $company, \DateTimeImmutable $from, \DateTimeImmutable $to, bool $byDay = false): ?\Closure
+    {
+        return $this->variables?->fxDifferences($company, $from, $to, $byDay);
+    }
+
+    /**
+     * @param (\Closure(PlReportPeriod): float)|null $fxDifferences общий источник колонок отчёта; null — свой у периода
+     */
     public function calculate(
         Company $company,
         PlReportPeriod $period,
         ProjectDirection|array|null $projectDirection = null,
         string|array|null $responsibilityCenterId = null,
+        ?\Closure $fxDifferences = null,
     ): PlReportResult {
         /** @var ProjectDirection|list<ProjectDirection>|null $projectDirection */
         /** @var string|list<string>|null $responsibilityCenterId */
@@ -63,6 +78,7 @@ final class PlReportCalculator
         $warnings = [];
         /** @var list<array{string, string}> $variableUses [имя переменной, название статьи] */
         $variableUses = [];
+        $usesFxDifference = false;
         /** @var array<string, true> $readsRate статьи, чья формула читает переменную ставки */
         $readsRate = [];
         /** @var array<string, list<string>> $formulaDeps id статьи => id статей из её формулы */
@@ -86,6 +102,10 @@ final class PlReportCalculator
                     $ast = $this->parser->parse($tokens);
                     $astById[$catId] = $ast;
                     foreach ($this->deps->extract($ast) as $code) {
+                        if (PlFormulaVariables::FX_DIFFERENCE === strtoupper($code)) {
+                            $usesFxDifference = true;
+                            continue;
+                        }
                         if (PlFormulaVariables::isVariable($code)) {
                             $variableUses[] = [strtoupper($code), $cat->getName()];
                             $readsRate[$catId] = true;
@@ -108,10 +128,24 @@ final class PlReportCalculator
         $order = $this->topo->sort($g, $byId);
 
         // Профиль читается, только если переменная есть хотя бы в одной формуле.
-        $variableValues = [] === $variableUses ? [] : ($this->variables?->values((string) $company->getId(), $period) ?? []);
+        $variableValues = [] === $variableUses ? [] : ($this->variables?->rates((string) $company->getId(), $period) ?? []);
         foreach ($variableUses as [$variable, $categoryName]) {
             if (null === ($variableValues[$variable] ?? null)) {
                 $warnings[] = "Переменная $variable в формуле «{$categoryName}»: ставка не задана в налоговом профиле компании, принято 0";
+            }
+        }
+
+        if ($usesFxDifference) {
+            $variableValues[PlFormulaVariables::FX_DIFFERENCE] = 0.0;
+            // Остатки счетов по проектам и ЦФО не делятся, у предпросмотра и бюджета суммы заданы заранее.
+            if (null !== $projectDirection || null !== $responsibilityCenterId || !$this->factsFollowPeriod) {
+                $warnings[] = 'Курсовая разница (FX_DIFFERENCE) считается по компании в целом: здесь она не учтена, принято 0';
+            } elseif (null !== $fxDifferences ??= $this->fxDifferences($company, $period->from, $period->to)) {
+                try {
+                    $variableValues[PlFormulaVariables::FX_DIFFERENCE] = $fxDifferences($period);
+                } catch (FxRateMissingException $e) {
+                    $warnings[] = sprintf('Курсовая разница (FX_DIFFERENCE): нет курса ЦБ %s на %s, принято 0', $e->currency, $e->date->format('d.m.Y'));
+                }
             }
         }
 
@@ -136,7 +170,7 @@ final class PlReportCalculator
             static fn (string $id): bool => PLValueFormat::MONEY === $byId[$id]->getFormat(),
         ));
 
-        $monthlySums = $this->sumByMonthsIfRateChanges($company, $period, $moneyVariableIds, $projectDirection, $responsibilityCenterId, $warnings);
+        $monthlySums = $this->sumByMonthsIfRateChanges($company, $period, $moneyVariableIds, $projectDirection, $responsibilityCenterId, $warnings, $fxDifferences);
 
         $values = [];
         $env = new class($values, $all, $company, $period, $projectDirection, $responsibilityCenterId, $this->facts, $warnings, $variableValues) implements \App\Finance\Formula\Env {
@@ -260,6 +294,7 @@ final class PlReportCalculator
      * @param ProjectDirection|list<ProjectDirection>|null $projectDirection
      * @param string|list<string>|null $responsibilityCenterId
      * @param list<string> $warnings
+     * @param (\Closure(PlReportPeriod): float)|null $fxDifferences
      *
      * @return array<string, float> сумма по id статьи; пусто — ставка в периоде одна
      */
@@ -270,6 +305,7 @@ final class PlReportCalculator
         ProjectDirection|array|null $projectDirection,
         string|array|null $responsibilityCenterId,
         array &$warnings,
+        ?\Closure $fxDifferences,
     ): array {
         if (null === $this->variables || !$this->factsFollowPeriod || [] === $categoryIds) {
             return [];
@@ -286,14 +322,14 @@ final class PlReportCalculator
         // ponytail: профиль читается на каждый месяц периода; кэшировать периоды профиля,
         // если отчёты за многолетние диапазоны станут медленными.
         $companyId = (string) $company->getId();
-        $rates = array_map(fn (PlReportPeriod $month): array => $this->variables->values($companyId, $month), $months);
+        $rates = array_map(fn (PlReportPeriod $month): array => $this->variables->rates($companyId, $month), $months);
         if (1 === \count(array_unique($rates, \SORT_REGULAR))) {
             return [];
         }
 
         $sums = array_fill_keys($categoryIds, 0.0);
         foreach ($months as $month) {
-            $result = $this->calculate($company, $month, $projectDirection, $responsibilityCenterId);
+            $result = $this->calculate($company, $month, $projectDirection, $responsibilityCenterId, $fxDifferences);
             foreach ($result->rows as $row) {
                 if (isset($sums[$row->id])) {
                     $sums[$row->id] += $row->rawValue;
