@@ -99,7 +99,7 @@
 
     {% if pager.haveToPaginate %}
         <div class="card-footer d-flex align-items-center">
-            {{ include('partials/_pagination.html.twig', {pager: pager}) }}
+            {{ include('partials/_pagination.html.twig', {pager: pager, params: filters}) }}
         </div>
     {% endif %}
 </div>

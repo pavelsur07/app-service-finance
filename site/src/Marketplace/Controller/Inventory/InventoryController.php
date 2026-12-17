@@ -7,14 +7,14 @@ namespace App\Marketplace\Controller\Inventory;
 use App\Company\Security\ModuleAccess;
 use App\Marketplace\Enum\JobType;
 use App\Marketplace\Inventory\Application\Command\SetInventoryCostPriceCommand;
+use App\Marketplace\Inventory\Application\DTO\InventoryListingFilter;
 use App\Marketplace\Inventory\Application\SetInventoryCostPriceAction;
 use App\Marketplace\Inventory\Infrastructure\Query\InventoryCostListingQuery;
 use App\Marketplace\Message\RecalculateListingCostPriceMessage;
 use App\Marketplace\Message\SyncOzonListingBarcodesMessage;
 use App\Marketplace\Repository\MarketplaceJobLogRepository;
 use App\Shared\Service\ActiveCompanyService;
-use Doctrine\DBAL\Query\QueryBuilder;
-use Pagerfanta\Doctrine\DBAL\QueryAdapter;
+use Pagerfanta\Adapter\CallbackAdapter;
 use Pagerfanta\Pagerfanta;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
@@ -45,29 +45,21 @@ final class InventoryController extends AbstractController
         $companyId = (string) $company->getId();
 
         $rawQuery = $request->query->all();
-        $marketplace = self::stringOrNull($rawQuery['marketplace'] ?? null);
-        $search = self::stringOrNull($rawQuery['q'] ?? null);
-        $pageRaw = self::stringOrNull($rawQuery['page'] ?? null);
-        $page = max(1, (int) ($pageRaw ?? '1'));
+        $filter = InventoryListingFilter::fromQuery($rawQuery);
+        $page = max(1, (int) (self::stringOrNull($rawQuery['page'] ?? null) ?? '1'));
+        $qb = $this->query->listingsQueryBuilder($companyId, $filter, $this->clock->now());
 
-        if (null !== $search) {
-            $search = trim($search);
-            if ('' === $search) {
-                $search = null;
-            }
-        }
-
-        $qb = $this->query->listingsQueryBuilder($companyId, $marketplace, $search);
-
-        $pager = Pagerfanta::createForCurrentPageWithMaxPerPage(
-            new QueryAdapter($qb, static function (QueryBuilder $qb): void {
-                $qb->select('COUNT(DISTINCT l.id) AS total_results')
-                    ->resetOrderBy()
-                    ->setMaxResults(1);
-            }),
-            $page,
-            30,
-        );
+        $counts = (clone $qb)
+            ->select('COUNT(*) AS total', 'COUNT(*) FILTER (WHERE ic.listing_id IS NULL) AS missing')
+            ->resetOrderBy()
+            ->executeQuery()
+            ->fetchAssociative();
+        $pager = new Pagerfanta(new CallbackAdapter(
+            static fn (): int => max(0, (int) ($counts['total'] ?? 0)),
+            static fn (int $offset, int $limit): iterable => $qb->setFirstResult($offset)->setMaxResults($limit)->executeQuery()->iterateAssociative(),
+        ));
+        $pager->setMaxPerPage(30);
+        $pager->setCurrentPage(min($page, $pager->getNbPages()));
 
         $jobLogs = $this->jobLogRepository->findLastByJobTypes($companyId, [
             JobType::BARCODE_SYNC_OZON,
@@ -77,8 +69,10 @@ final class InventoryController extends AbstractController
         return $this->render('marketplace/inventory/index.html.twig', [
             'active_tab' => 'inventory',
             'pager' => $pager,
-            'marketplace' => $marketplace,
-            'search' => $search,
+            'marketplace' => $filter->params['marketplace'] ?? null,
+            'search' => $filter->params['q'] ?? null,
+            'filters' => $filter->params,
+            'missing_count' => (int) ($counts['missing'] ?? 0),
             'job_logs' => $jobLogs,
         ]);
     }
@@ -171,7 +165,7 @@ final class InventoryController extends AbstractController
         $query = is_string($urlParts['query'] ?? null) ? $urlParts['query'] : '';
         if ('' !== $query) {
             parse_str($query, $parsed);
-            foreach (['marketplace', 'page', 'q'] as $key) {
+            foreach (['marketplace', 'page', 'q', 'cost', 'product', 'barcode'] as $key) {
                 if (isset($parsed[$key]) && is_string($parsed[$key]) && '' !== $parsed[$key]) {
                     $params[$key] = $parsed[$key];
                 }

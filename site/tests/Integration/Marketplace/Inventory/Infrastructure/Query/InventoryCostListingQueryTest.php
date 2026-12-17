@@ -8,6 +8,7 @@ use App\Catalog\Entity\Product;
 use App\Company\Entity\Company;
 use App\Marketplace\Entity\MarketplaceListing;
 use App\Marketplace\Enum\MarketplaceType;
+use App\Marketplace\Inventory\Application\DTO\InventoryListingFilter;
 use App\Marketplace\Inventory\Infrastructure\Query\InventoryCostListingQuery;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
@@ -224,7 +225,7 @@ final class InventoryCostListingQueryTest extends IntegrationTestCase
      */
     private function fetch(string $companyId, ?string $marketplace, ?string $search): array
     {
-        $qb = $this->query->listingsQueryBuilder($companyId, $marketplace, $search);
+        $qb = $this->query->listingsQueryBuilder($companyId, InventoryListingFilter::fromQuery(['marketplace' => $marketplace, 'q' => $search]));
 
         return $qb->executeQuery()->fetchAllAssociative();
     }

@@ -32,7 +32,7 @@
         {% endif %}
     </form>
 
-    <a href="{{ path('marketplace_inventory_export_cost_price', {marketplace: marketplace, q: search}) }}"
+    <a href="{{ path('marketplace_inventory_export_cost_price', filters) }}"
        class="btn btn-sm btn-outline-secondary ms-auto"
        title="Все страницы по текущим фильтрам. Если себестоимость не задана, в файле будет 0.">
         Выгрузить в Excel

@@ -5,13 +5,13 @@
 {% block tab_content %}
     <div class="p-3" data-marketplace-inventory>
 
-        {% include 'marketplace/inventory/_toolbar.html.twig' with {marketplace: marketplace, search: search} only %}
+        {% include 'marketplace/inventory/_toolbar.html.twig' with {marketplace: marketplace, search: search, filters: filters} only %}
 
 
         {# Виджет статуса последних задач #}
         {% include 'marketplace/inventory/_jobs.html.twig' with {job_logs: job_logs} only %}
 
-        {% include 'marketplace/inventory/_table.html.twig' with {pager: pager, marketplace: marketplace, search: search} only %}
+        {% include 'marketplace/inventory/_table.html.twig' with {pager: pager, marketplace: marketplace, search: search, filters: filters} only %}
     </div>
 
     {# Modal: Установить себестоимость вручную #}
