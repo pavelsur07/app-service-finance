@@ -119,25 +119,35 @@ final class PaymentPlanMatcher
         // под FOR UPDATE оказывается сопоставленным — берётся следующий. Один план — одно
         // сопоставление (уникальный индекс по plan_id — страховка).
         $bestPlan = null;
+        $connection = $this->em->getConnection();
         foreach ($ranked as $candidate) {
-            $plan = $candidate['plan'];
-            if (!$this->paymentPlanRepository->lockIfAvailableForMatch((string) $plan->getId(), (string) $company->getId())) {
-                continue;
-            }
+            // Отпускаем блокировку отвергнутого кандидата до следующего.
+            $connection->createSavepoint('cash_plan_candidate');
+            try {
+                $plan = $candidate['plan'];
+                if (!$this->paymentPlanRepository->lockIfAvailableForMatch((string) $plan->getId(), (string) $company->getId())) {
+                    continue;
+                }
 
-            $this->em->refresh($plan);
-            $planDate = $plan->getPlannedAt()?->format('Y-m-d');
-            $planAccountId = $plan->getMoneyAccount()?->getId();
-            if ($plan->getType() !== $type || (null !== $planAccountId && $accountId !== $planAccountId)
-                || $planDate !== $candidate['date']
-                || $plan->getCashflowCategory()->getId() !== $candidate['categoryId']
-                || $plan->getCounterparty()?->getId() !== $candidate['counterpartyId']
-                || $this->eligibleAmountDifference($plan, $txAmount) !== $candidate['amountDiff']) {
-                continue;
-            }
+                $this->em->refresh($plan);
+                $planDate = $plan->getPlannedAt()?->format('Y-m-d');
+                $planAccountId = $plan->getMoneyAccount()?->getId();
+                if ($plan->getType() !== $type || (null !== $planAccountId && $accountId !== $planAccountId)
+                    || $planDate !== $candidate['date']
+                    || $plan->getCashflowCategory()->getId() !== $candidate['categoryId']
+                    || $plan->getCounterparty()?->getId() !== $candidate['counterpartyId']
+                    || $this->eligibleAmountDifference($plan, $txAmount) !== $candidate['amountDiff']) {
+                    continue;
+                }
 
-            $bestPlan = $plan;
-            break;
+                $bestPlan = $plan;
+                break;
+            } finally {
+                if (null === $bestPlan) {
+                    $connection->rollbackSavepoint('cash_plan_candidate');
+                }
+                $connection->releaseSavepoint('cash_plan_candidate');
+            }
         }
 
         if (null === $bestPlan) {
