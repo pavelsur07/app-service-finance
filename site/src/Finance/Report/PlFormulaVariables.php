@@ -8,6 +8,7 @@ use App\Company\Entity\Company;
 use App\Company\Facade\CompanyTaxProfileFacadeInterface;
 use App\Report\Cashflow\CashflowReportBuilder;
 use App\Report\Cashflow\CashflowReportParams;
+use App\Report\Exception\FxRateMissingException;
 
 /**
  * Системные переменные формул статей ОПиУ: действующие налоговые ставки компании, %, и курсовая
@@ -52,24 +53,38 @@ final readonly class PlFormulaVariables
     }
 
     /**
-     * Курсовая разница периода — строка «Курсовая разница» отчёта ДДС в рублях, по компании в целом.
-     * 0 — иностранной валюты нет; null — нет курса ЦБ.
+     * Курсовая разница периодов внутри `$from`–`$to` — строка «Курсовая разница» отчёта ДДС в рублях за
+     * этот диапазон, по компании в целом; 0 — иностранной валюты нет. Отчёт строится один на диапазон,
+     * при первом обращении: колонок у ОПиУ может быть несколько сотен.
+     *
+     * @param bool $byDay периоды начинаются и кончаются не на границе месяца (дни, недели)
+     *
+     * @return \Closure(PlReportPeriod): float бросает FxRateMissingException, если нет курса ЦБ
      */
-    public function fxDifference(Company $company, PlReportPeriod $period): ?float
+    public function fxDifferences(Company $company, \DateTimeImmutable $from, \DateTimeImmutable $to, bool $byDay = false): \Closure
     {
-        // ponytail: отчёт ДДС строится на каждый период ОПиУ; группировка по дням за год — 365 отчётов,
-        // тогда считать разницу одним отчётом на все колонки.
-        $report = $this->cashflowReport?->build(new CashflowReportParams(
-            company: $company,
-            group: 'month',
-            from: $period->from->setTime(0, 0),
-            to: $period->to->setTime(0, 0),
-            inRub: true,
-        ));
-        if (null === $report || null !== $report['rubUnavailable']) {
-            return null;
-        }
+        $report = null;
 
-        return round(array_sum($report['rub']['fxDifference'] ?? []), 2);
+        return function (PlReportPeriod $period) use ($company, $from, $to, $byDay, &$report): float {
+            $report ??= $this->cashflowReport?->build(new CashflowReportParams(
+                company: $company,
+                group: $byDay ? 'day' : 'month',
+                from: $from->setTime(0, 0),
+                to: $to->setTime(0, 0),
+                inRub: true,
+            ));
+            if (null !== ($report['rubUnavailable'] ?? null)) {
+                throw new FxRateMissingException($report['rubUnavailable']['currency'], $report['rubUnavailable']['date']);
+            }
+
+            $sum = 0.0;
+            foreach ($report['periods'] ?? [] as $index => $column) {
+                if ($column['end'] >= $period->from && $column['end'] <= $period->to) {
+                    $sum += $report['rub']['fxDifference'][$index] ?? 0.0;
+                }
+            }
+
+            return round($sum, 2);
+        };
     }
 }

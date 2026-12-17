@@ -23,6 +23,7 @@ final readonly class PlReportXlsxExporter
      * @param list<array{id: string, code: ?string, name: string, level: int, type: string}> $rows
      * @param array<string, array<string, float>> $rawValues
      * @param array<string, PLValueFormat> $formats
+     * @param list<string> $warnings предупреждения расчёта — под таблицей, как на странице отчёта
      */
     public function export(
         string $sheetName,
@@ -32,6 +33,7 @@ final readonly class PlReportXlsxExporter
         array $formats,
         bool $showMetaColumns,
         string $outputPath,
+        array $warnings = [],
     ): void {
         $writer = new Writer();
         $writer->openToFile($outputPath);
@@ -60,6 +62,10 @@ final readonly class PlReportXlsxExporter
                     $showMetaColumns,
                     $hasChildren,
                 ));
+            }
+
+            foreach ([] === $warnings ? [] : ['', 'Предупреждения:', ...$warnings] as $line) {
+                $writer->addRow(new Row([new StringCell($line, null)]));
             }
         } finally {
             $writer->close();

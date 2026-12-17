@@ -18,6 +18,7 @@ use App\Finance\Formula\Evaluator;
 use App\Finance\Formula\Parser;
 use App\Finance\Formula\Tokenizer;
 use App\Finance\Repository\PLCategoryRepository;
+use App\Report\Exception\FxRateMissingException;
 
 final class PlReportCalculator
 {
@@ -41,11 +42,25 @@ final class PlReportCalculator
         return true;
     }
 
+    /**
+     * Курсовая разница для колонок одного отчёта — см. `PlFormulaVariables::fxDifferences()`.
+     *
+     * @return (\Closure(PlReportPeriod): float)|null
+     */
+    public function fxDifferences(Company $company, \DateTimeImmutable $from, \DateTimeImmutable $to, bool $byDay = false): ?\Closure
+    {
+        return $this->variables?->fxDifferences($company, $from, $to, $byDay);
+    }
+
+    /**
+     * @param (\Closure(PlReportPeriod): float)|null $fxDifferences общий источник колонок отчёта; null — свой у периода
+     */
     public function calculate(
         Company $company,
         PlReportPeriod $period,
         ProjectDirection|array|null $projectDirection = null,
         string|array|null $responsibilityCenterId = null,
+        ?\Closure $fxDifferences = null,
     ): PlReportResult {
         /** @var ProjectDirection|list<ProjectDirection>|null $projectDirection */
         /** @var string|list<string>|null $responsibilityCenterId */
@@ -121,15 +136,17 @@ final class PlReportCalculator
         }
 
         if ($usesFxDifference) {
+            $variableValues[PlFormulaVariables::FX_DIFFERENCE] = 0.0;
             // Остатки счетов по проектам и ЦФО не делятся, у предпросмотра и бюджета суммы заданы заранее.
-            $companyWide = null === $projectDirection && null === $responsibilityCenterId && $this->factsFollowPeriod;
-            $fxDifference = $companyWide ? $this->variables?->fxDifference($company, $period) : null;
-            if (null === $fxDifference) {
-                $warnings[] = $companyWide
-                    ? 'Курсовая разница (FX_DIFFERENCE): нет курса ЦБ для пересчёта остатков, принято 0'
-                    : 'Курсовая разница (FX_DIFFERENCE) считается по компании в целом: здесь она не учтена, принято 0';
+            if (null !== $projectDirection || null !== $responsibilityCenterId || !$this->factsFollowPeriod) {
+                $warnings[] = 'Курсовая разница (FX_DIFFERENCE) считается по компании в целом: здесь она не учтена, принято 0';
+            } elseif (null !== $fxDifferences ??= $this->fxDifferences($company, $period->from, $period->to)) {
+                try {
+                    $variableValues[PlFormulaVariables::FX_DIFFERENCE] = $fxDifferences($period);
+                } catch (FxRateMissingException $e) {
+                    $warnings[] = sprintf('Курсовая разница (FX_DIFFERENCE): нет курса ЦБ %s на %s, принято 0', $e->currency, $e->date->format('d.m.Y'));
+                }
             }
-            $variableValues[PlFormulaVariables::FX_DIFFERENCE] = $fxDifference;
         }
 
         // Ставка доходит до статьи и через промежуточные неденежные статьи (TAX = REV * TAX_PCT / 100,
@@ -153,7 +170,7 @@ final class PlReportCalculator
             static fn (string $id): bool => PLValueFormat::MONEY === $byId[$id]->getFormat(),
         ));
 
-        $monthlySums = $this->sumByMonthsIfRateChanges($company, $period, $moneyVariableIds, $projectDirection, $responsibilityCenterId, $warnings);
+        $monthlySums = $this->sumByMonthsIfRateChanges($company, $period, $moneyVariableIds, $projectDirection, $responsibilityCenterId, $warnings, $fxDifferences);
 
         $values = [];
         $env = new class($values, $all, $company, $period, $projectDirection, $responsibilityCenterId, $this->facts, $warnings, $variableValues) implements \App\Finance\Formula\Env {
@@ -277,6 +294,7 @@ final class PlReportCalculator
      * @param ProjectDirection|list<ProjectDirection>|null $projectDirection
      * @param string|list<string>|null $responsibilityCenterId
      * @param list<string> $warnings
+     * @param (\Closure(PlReportPeriod): float)|null $fxDifferences
      *
      * @return array<string, float> сумма по id статьи; пусто — ставка в периоде одна
      */
@@ -287,6 +305,7 @@ final class PlReportCalculator
         ProjectDirection|array|null $projectDirection,
         string|array|null $responsibilityCenterId,
         array &$warnings,
+        ?\Closure $fxDifferences,
     ): array {
         if (null === $this->variables || !$this->factsFollowPeriod || [] === $categoryIds) {
             return [];
@@ -310,7 +329,7 @@ final class PlReportCalculator
 
         $sums = array_fill_keys($categoryIds, 0.0);
         foreach ($months as $month) {
-            $result = $this->calculate($company, $month, $projectDirection, $responsibilityCenterId);
+            $result = $this->calculate($company, $month, $projectDirection, $responsibilityCenterId, $fxDifferences);
             foreach ($result->rows as $row) {
                 if (isset($sums[$row->id])) {
                     $sums[$row->id] += $row->rawValue;
