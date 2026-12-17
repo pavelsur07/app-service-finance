@@ -346,7 +346,11 @@ final class CompanyTaxProfileTest extends WebTestCaseBase
 
         $this->client->request('GET', '/finance/report/preview');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-tax-profile-line]', 'Налоговый режим: УСН, без НДС');
+        $props = json_decode((string) $this->client->getCrawler()->filter('[data-island="pl-report"]')->attr('data-props'), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertSame(
+            ['label' => 'УСН, без НДС', 'editUrl' => sprintf('/company/%s/edit#taxes', self::COMPANY_ID)],
+            $props['taxProfile'],
+        );
     }
 
     private function saveProfile(string $regime, string $vatMode, string $validFrom, string $taxRate = ''): void

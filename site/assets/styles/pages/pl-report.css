@@ -1,4 +1,4 @@
-/* Отчёт ОПиУ (templates/finance/report/preview): таблица .table.pl-table с залипшими колонками. Перенесено из <style> страницы 1:1 (Stage 4); фильтры — pl-filter-controls.css. */
+/* Отчёт ОПиУ (React-остров modules/finance/features/pl-report): таблица .table.pl-table с залипшими колонками. Перенесено из <style> страницы 1:1 (Stage 4); фильтры — pl-filter-controls.css. */
 
 /* Таблица P&L: «Строка» закреплена слева, остальные колонки фиксированной ширины и
    прокручиваются вместе с .table-responsive. Рецепт тот же, что в отчёте ДДС

@@ -1,6 +1,5 @@
 /**
- * Дерево статей ОПиУ в таблице [data-pl-tree] (templates/finance/report/preview.html.twig,
- * templates/marketplace/pl_preview/index.html.twig): открывается свёрнутым до уровня 1, клик по статье
+ * Дерево статей ОПиУ в таблице [data-pl-tree] (templates/marketplace/pl_preview/index.html.twig): открывается свёрнутым до уровня 1, клик по статье
  * раскрывает её прямых потомков, повторный — сворачивает всю ветку. Кнопки [data-pl-expand-all] /
  * [data-pl-collapse-all] — если есть на странице. Без JS таблица остаётся развёрнутой.
  * Там же переключатель «Колонки» предпросмотра ОПиУ: [data-pl-columns-mode] показывает список

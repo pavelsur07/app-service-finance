@@ -5,15 +5,12 @@ declare(strict_types=1);
 namespace App\Finance\Controller;
 
 use App\Company\Application\Service\AccountBootstrapper;
-use App\Company\Entity\ProjectDirection;
-use App\Company\Facade\FinancialResponsibilityCenterFacade;
-use App\Company\Repository\ProjectDirectionRepository;
 use App\Company\Security\ModuleAccess;
 use App\Finance\Application\Service\PLRegisterUpdater;
 use App\Finance\Infrastructure\Export\PlReportXlsxExporter;
-use App\Finance\Report\PlReportGridBuilder;
+use App\Finance\Infrastructure\Http\PlReportPreviewParamsResolver;
 use App\Finance\Report\PlReportPeriod;
-use App\Finance\Report\PlReportProjectsCompareBuilder;
+use App\Finance\Report\PlReportPreviewBuilder;
 use App\Shared\Service\ActiveCompanyService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -28,155 +25,51 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[IsGranted('ROLE_USER')]
 final class PlReportPreviewController extends AbstractController
 {
+    /**
+     * Shell React-острова `pl-report`: справочники фильтров и адреса. Сам отчёт остров берёт
+     * с `/api/finance/pl-report` с теми же параметрами, что в адресе страницы.
+     */
     #[Route('/finance/report/preview', name: 'finance_report_preview', methods: ['GET'])]
     public function preview(
         Request $request,
         ActiveCompanyService $activeCompany,
         AccountBootstrapper $accountBootstrapper,
-        PlReportGridBuilder $gridBuilder,
-        PlReportProjectsCompareBuilder $projectsCompareBuilder,
-        ProjectDirectionRepository $projectDirections,
-        FinancialResponsibilityCenterFacade $responsibilityCenters,
+        PlReportPreviewParamsResolver $paramsResolver,
     ): Response {
         $company = $activeCompany->getActiveCompany();
         $companyId = (string) $company->getId();
 
-        $seeded = $accountBootstrapper->ensurePlSeeded($company);
-        if ($seeded) {
+        if ($accountBootstrapper->ensurePlSeeded($company)) {
             $this->addFlash(
                 'info',
                 'Для компании создана базовая структура ОПиУ. Настроить статьи можно в разделе "Справочники → ОПиУ (структура)".'
             );
         }
 
-        $grouping = $request->query->get('grouping', 'month');
-        if (!\in_array($grouping, ['day', 'week', 'month', 'quarter'], true)) {
-            $grouping = 'month';
-        }
+        $params = $paramsResolver->resolve($companyId, $request->query);
+        $monthEnd = new \DateTimeImmutable('last day of this month');
+        $preset = static fn (string $label, \DateTimeImmutable $from, \DateTimeImmutable $to): array => [
+            'label' => $label,
+            'from' => $from->format('Y-m-d'),
+            'to' => $to->format('Y-m-d'),
+        ];
 
-        $layout = (string) $request->query->get('layout', 'periods');
-        if (!in_array($layout, ['periods', 'projects'], true)) {
-            $layout = 'periods';
-        }
-
-        $showMetaColumns = $request->query->getBoolean('show_meta');
-
-        $projectDirectionsList = $projectDirections->findByCompany($company);
-        $responsibilityCenterChoices = $responsibilityCenters->getActiveChoices($companyId);
-        $filters = $this->resolveDimensionFilters($request, $projectDirectionsList, $responsibilityCenterChoices);
-        $overheadProject = null;
-
-        foreach ($projectDirectionsList as $pd) {
-            $name = mb_strtolower(trim((string) $pd->getName()));
-            if ('общий' === $name || str_starts_with($name, 'общий')) {
-                $overheadProject = $pd;
-
-                break;
-            }
-        }
-
-        [$from, $to] = $this->resolveDateRange($request->query->get('from'), $request->query->get('to'));
-
-        if ('projects' === $layout) {
-            $compareProjects = $filters['plural']
-                ? ($filters['projectFilter'] ?? $projectDirectionsList)
-                : $projectDirectionsList;
-
-            try {
-                $compare = $projectsCompareBuilder->build(
-                    $company,
-                    $from,
-                    $to,
-                    $compareProjects,
-                    $overheadProject,
-                    $filters['responsibilityCenterFilter'],
-                    $filters['plural'],
-                );
-
-                return $this->render('finance/report/preview.html.twig', [
-                    'company' => $company,
-                    'grouping' => $grouping,
-                    'showMetaColumns' => $showMetaColumns,
-                    'projectDirections' => $projectDirectionsList,
-                    'selectedProjectDirectionId' => $this->singleId($filters['selectedProjectIds']),
-                    'selectedProjectDirectionIds' => $filters['selectedProjectIds'],
-                    'responsibilityCenters' => $responsibilityCenterChoices,
-                    'selectedResponsibilityCenterId' => $this->singleId($filters['selectedResponsibilityCenterIds']),
-                    'selectedResponsibilityCenterIds' => $filters['selectedResponsibilityCenterIds'],
-                    'dimensionFiltersPresent' => $filters['plural'],
-                    'from' => $from,
-                    'to' => $to,
-                    'layout' => $layout,
-                    'periods' => [],
-                    'rows' => $compare['rows'],
-                    'formats' => $compare['formats'],
-                    'warnings' => $compare['warnings'],
-                    'compareProjects' => $compare['projects'],
-                ]);
-            } catch (\LogicException $e) {
-                $warningMessage = 'Не удалось построить разрез по проектам. Проверьте наличие регистра pl_daily_totals по проектам.';
-                $warnings = [$e->getMessage() ?: $warningMessage];
-
-                $this->addFlash('warning', $warningMessage);
-
-                return $this->render('finance/report/preview.html.twig', [
-                    'company' => $company,
-                    'grouping' => $grouping,
-                    'showMetaColumns' => $showMetaColumns,
-                    'projectDirections' => $projectDirectionsList,
-                    'selectedProjectDirectionId' => $this->singleId($filters['selectedProjectIds']),
-                    'selectedProjectDirectionIds' => $filters['selectedProjectIds'],
-                    'responsibilityCenters' => $responsibilityCenterChoices,
-                    'selectedResponsibilityCenterId' => $this->singleId($filters['selectedResponsibilityCenterIds']),
-                    'selectedResponsibilityCenterIds' => $filters['selectedResponsibilityCenterIds'],
-                    'dimensionFiltersPresent' => $filters['plural'],
-                    'from' => $from,
-                    'to' => $to,
-                    'layout' => 'projects',
-                    'periods' => [],
-                    'rows' => [],
-                    'warnings' => $warnings,
-                    'compareProjects' => [],
-                ]);
-            }
-        }
-
-        $grid = $gridBuilder->build(
-            $company,
-            $from,
-            $to,
-            $grouping,
-            $filters['projectFilter'],
-            $filters['responsibilityCenterFilter'],
-        );
-
-        return $this->render('finance/report/preview.html.twig', [
-            'company' => $company,
-            'grouping' => $grouping,
-            'showMetaColumns' => $showMetaColumns,
-            'projectDirections' => $projectDirectionsList,
-            'selectedProjectDirectionId' => $this->singleId($filters['selectedProjectIds']),
-            'selectedProjectDirectionIds' => $filters['selectedProjectIds'],
-            'responsibilityCenters' => $responsibilityCenterChoices,
-            'selectedResponsibilityCenterId' => $this->singleId($filters['selectedResponsibilityCenterIds']),
-            'selectedResponsibilityCenterIds' => $filters['selectedResponsibilityCenterIds'],
-            'dimensionFiltersPresent' => $filters['plural'],
-            'from' => $from,
-            'to' => $to,
-            'layout' => $layout,
-            'periods' => array_map(
-                static fn (PlReportPeriod $period): array => [
-                    'id' => $period->id,
-                    'label' => $period->label,
-                    'from' => $period->from,
-                    'to' => $period->to,
-                ],
-                $grid['periods']
-            ),
-            'rows' => $grid['rows'],
-            'formats' => $grid['formats'],
-            'warnings' => $grid['warnings'],
-        ]);
+        return $this->render('finance/report/preview.html.twig', ['props' => [
+            'companyId' => $companyId,
+            'filters' => $params->filters(),
+            ...$params->references(),
+            'presets' => [
+                $preset('С начала года', $monthEnd->setDate((int) $monthEnd->format('Y'), 1, 1), $monthEnd),
+                $preset('Последние 3 месяца', new \DateTimeImmutable('first day of -2 months'), $monthEnd),
+                $preset('Предыдущий месяц', new \DateTimeImmutable('first day of last month'), new \DateTimeImmutable('last day of last month')),
+                $preset('Текущий месяц', new \DateTimeImmutable('first day of this month'), $monthEnd),
+            ],
+            'routes' => [
+                'api' => $this->generateUrl('api_finance_pl_report'),
+                'xlsx' => $this->generateUrl('finance_report_preview_xlsx'),
+                'json' => $this->generateUrl('finance_report_preview_json'),
+            ],
+        ]]);
     }
 
     /**
@@ -188,144 +81,53 @@ final class PlReportPreviewController extends AbstractController
     public function exportJson(
         Request $request,
         ActiveCompanyService $activeCompany,
-        PlReportGridBuilder $gridBuilder,
-        PlReportProjectsCompareBuilder $projectsCompareBuilder,
-        ProjectDirectionRepository $projectDirections,
-        FinancialResponsibilityCenterFacade $responsibilityCenters,
+        PlReportPreviewParamsResolver $paramsResolver,
+        PlReportPreviewBuilder $reports,
     ): JsonResponse {
         $company = $activeCompany->getActiveCompany();
         $companyId = (string) $company->getId();
+        $params = $paramsResolver->resolve($companyId, $request->query);
+        $report = $reports->build($company, $params);
+        $byProjects = null === $report->periods;
 
-        $grouping = $request->query->get('grouping', 'month');
-        if (!\in_array($grouping, ['day', 'week', 'month', 'quarter'], true)) {
-            $grouping = 'month';
-        }
-
-        $layout = (string) $request->query->get('layout', 'periods');
-        if (!in_array($layout, ['periods', 'projects'], true)) {
-            $layout = 'periods';
-        }
-
-        $projectDirectionsList = $projectDirections->findByCompany($company);
-        $filters = $this->resolveDimensionFilters(
-            $request,
-            $projectDirectionsList,
-            $responsibilityCenters->getActiveChoices($companyId),
-        );
-        $overheadProject = null;
-
-        foreach ($projectDirectionsList as $pd) {
-            $name = mb_strtolower(trim((string) $pd->getName()));
-            if ('общий' === $name || str_starts_with($name, 'общий')) {
-                $overheadProject = $pd;
-                break;
-            }
-        }
-
-        [$from, $to] = $this->resolveDateRange($request->query->get('from'), $request->query->get('to'));
-
-        if ('projects' === $layout) {
-            $compareProjects = $filters['plural']
-                ? ($filters['projectFilter'] ?? $projectDirectionsList)
-                : $projectDirectionsList;
-
-            try {
-                $compare = $projectsCompareBuilder->build(
-                    $company,
-                    $from,
-                    $to,
-                    $compareProjects,
-                    $overheadProject,
-                    $filters['responsibilityCenterFilter'],
-                    $filters['plural'],
-                );
-                $payload = [
-                    'meta' => [
-                        'company' => (string) $company->getName(),
-                        'company_id' => (string) $company->getId(),
-                        'from' => $from->format('Y-m-d'),
-                        'to' => $to->format('Y-m-d'),
-                        'layout' => 'projects',
-                        'responsibility_center_id' => $filters['legacyResponsibilityCenterId'],
-                        'project_direction_ids' => $filters['plural'] ? $filters['selectedProjectIds'] : null,
-                        'responsibility_center_ids' => $filters['plural'] ? $filters['selectedResponsibilityCenterIds'] : null,
-                        'generated_at' => (new \DateTimeImmutable())->format(\DateTimeInterface::ATOM),
-                    ],
-                    'projects' => $compare['projects'],
-                    'rows' => $compare['rows'],
-                    'warnings' => $compare['warnings'],
-                ];
-            } catch (\LogicException $e) {
-                $payload = [
-                    'meta' => [
-                        'company' => (string) $company->getName(),
-                        'company_id' => (string) $company->getId(),
-                        'from' => $from->format('Y-m-d'),
-                        'to' => $to->format('Y-m-d'),
-                        'layout' => 'projects',
-                        'responsibility_center_id' => $filters['legacyResponsibilityCenterId'],
-                        'project_direction_ids' => $filters['plural'] ? $filters['selectedProjectIds'] : null,
-                        'responsibility_center_ids' => $filters['plural'] ? $filters['selectedResponsibilityCenterIds'] : null,
-                        'generated_at' => (new \DateTimeImmutable())->format(\DateTimeInterface::ATOM),
-                    ],
-                    'error' => $e->getMessage(),
-                    'rows' => [],
-                    'warnings' => [],
-                ];
-            }
-        } else {
-            $grid = $gridBuilder->build(
-                $company,
-                $from,
-                $to,
-                $grouping,
-                $filters['projectFilter'],
-                $filters['responsibilityCenterFilter'],
-            );
-
-            $payload = [
-                'meta' => [
-                    'company' => (string) $company->getName(),
-                    'company_id' => (string) $company->getId(),
-                    'from' => $from->format('Y-m-d'),
-                    'to' => $to->format('Y-m-d'),
-                    'grouping' => $grouping,
-                    'layout' => 'periods',
-                    'project_direction_id' => $filters['legacyProjectId'],
-                    'responsibility_center_id' => $filters['legacyResponsibilityCenterId'],
-                    'project_direction_ids' => $filters['plural'] ? $filters['selectedProjectIds'] : null,
-                    'responsibility_center_ids' => $filters['plural'] ? $filters['selectedResponsibilityCenterIds'] : null,
-                    'generated_at' => (new \DateTimeImmutable())->format(\DateTimeInterface::ATOM),
-                ],
-                'periods' => array_map(
-                    static fn (PlReportPeriod $period): array => [
-                        'id' => $period->id,
-                        'label' => $period->label,
-                        'from' => $period->from->format('Y-m-d'),
-                        'to' => $period->to->format('Y-m-d'),
-                    ],
-                    $grid['periods']
-                ),
-                'rows' => array_map(
-                    static fn (array $row): array => [
-                        'id' => $row['id'],
-                        'code' => $row['code'],
-                        'name' => $row['name'],
-                        'level' => $row['level'],
-                        'type' => $row['type'],
-                        'values' => $row['values'],
-                        'raw_values' => $grid['rawValues'][$row['id']] ?? [],
-                    ],
-                    $grid['rows']
-                ),
-                'warnings' => $grid['warnings'],
-            ];
-        }
+        $payload = [
+            'meta' => [
+                'company' => (string) $company->getName(),
+                'company_id' => $companyId,
+                'from' => $params->from->format('Y-m-d'),
+                'to' => $params->to->format('Y-m-d'),
+                ...($byProjects ? [] : ['grouping' => $params->grouping]),
+                'layout' => $params->layout,
+                ...($byProjects ? [] : ['project_direction_id' => $params->legacyProjectId]),
+                'responsibility_center_id' => $params->legacyResponsibilityCenterId,
+                'project_direction_ids' => $params->plural ? $params->selectedProjectIds : null,
+                'responsibility_center_ids' => $params->plural ? $params->selectedResponsibilityCenterIds : null,
+                'generated_at' => (new \DateTimeImmutable())->format(\DateTimeInterface::ATOM),
+            ],
+            ...($byProjects
+                ? ['projects' => $report->projects, 'rows' => $report->rows]
+                : [
+                    'periods' => array_map(
+                        static fn (PlReportPeriod $period): array => [
+                            'id' => $period->id,
+                            'label' => $period->label,
+                            'from' => $period->from->format('Y-m-d'),
+                            'to' => $period->to->format('Y-m-d'),
+                        ],
+                        $report->periods,
+                    ),
+                    'rows' => array_map(
+                        static fn (array $row): array => [...$row, 'raw_values' => $report->rawValues[$row['id']] ?? []],
+                        $report->rows,
+                    ),
+                ]),
+            'warnings' => $report->warnings,
+        ];
 
         $filename = sprintf(
             'pl_report_%s_%s.json',
-            $from->format('Y-m-d'),
-            $to->format('Y-m-d')
+            $params->from->format('Y-m-d'),
+            $params->to->format('Y-m-d')
         );
 
         $response = new JsonResponse($payload, Response::HTTP_OK, [], false);
@@ -339,88 +141,13 @@ final class PlReportPreviewController extends AbstractController
     public function exportXlsx(
         Request $request,
         ActiveCompanyService $activeCompany,
-        PlReportGridBuilder $gridBuilder,
-        PlReportProjectsCompareBuilder $projectsCompareBuilder,
-        ProjectDirectionRepository $projectDirections,
-        FinancialResponsibilityCenterFacade $responsibilityCenters,
+        PlReportPreviewParamsResolver $paramsResolver,
+        PlReportPreviewBuilder $reports,
         PlReportXlsxExporter $exporter,
     ): Response {
         $company = $activeCompany->getActiveCompany();
-        $companyId = (string) $company->getId();
-
-        $grouping = (string) $request->query->get('grouping', 'month');
-        if (!\in_array($grouping, ['day', 'week', 'month', 'quarter'], true)) {
-            $grouping = 'month';
-        }
-
-        $layout = (string) $request->query->get('layout', 'periods');
-        if (!\in_array($layout, ['periods', 'projects'], true)) {
-            $layout = 'periods';
-        }
-
-        $projectDirectionsList = $projectDirections->findByCompany($company);
-        $filters = $this->resolveDimensionFilters(
-            $request,
-            $projectDirectionsList,
-            $responsibilityCenters->getActiveChoices($companyId),
-        );
-        [$from, $to] = $this->resolveDateRange($request->query->get('from'), $request->query->get('to'));
-
-        if ('projects' === $layout) {
-            $overheadProject = null;
-            foreach ($projectDirectionsList as $projectDirection) {
-                $name = mb_strtolower(trim((string) $projectDirection->getName()));
-                if ('общий' === $name || str_starts_with($name, 'общий')) {
-                    $overheadProject = $projectDirection;
-
-                    break;
-                }
-            }
-
-            $compareProjects = $filters['plural']
-                ? ($filters['projectFilter'] ?? $projectDirectionsList)
-                : $projectDirectionsList;
-
-            try {
-                $report = $projectsCompareBuilder->build(
-                    $company,
-                    $from,
-                    $to,
-                    $compareProjects,
-                    $overheadProject,
-                    $filters['responsibilityCenterFilter'],
-                    $filters['plural'],
-                );
-            } catch (\LogicException $exception) {
-                $this->addFlash('warning', 'Не удалось построить разрез по проектам: '.$exception->getMessage());
-
-                return $this->redirectToRoute('finance_report_preview', $request->query->all());
-            }
-
-            $columns = array_map(
-                static fn (array $project): array => [
-                    'id' => $project['id'],
-                    'label' => $project['name'].($project['isOverhead'] ? ' (Shared)' : ''),
-                ],
-                $report['projects'],
-            );
-            $columns[] = ['id' => '_total', 'label' => 'Итого'];
-            $sheetName = 'По проектам';
-        } else {
-            $report = $gridBuilder->build(
-                $company,
-                $from,
-                $to,
-                $grouping,
-                $filters['projectFilter'],
-                $filters['responsibilityCenterFilter'],
-            );
-            $columns = array_map(
-                static fn (PlReportPeriod $period): array => ['id' => $period->id, 'label' => $period->label],
-                $report['periods'],
-            );
-            $sheetName = 'По периодам';
-        }
+        $params = $paramsResolver->resolve((string) $company->getId(), $request->query);
+        $report = $reports->build($company, $params);
 
         $file = tempnam(sys_get_temp_dir(), 'pl_report_export_');
         if (false === $file) {
@@ -429,14 +156,20 @@ final class PlReportPreviewController extends AbstractController
 
         try {
             $exporter->export(
-                $sheetName,
-                $columns,
-                $report['rows'],
-                $report['rawValues'],
-                $report['formats'],
-                $request->query->getBoolean('show_meta'),
+                null === $report->periods ? 'По проектам' : 'По периодам',
+                array_map(
+                    static fn (array $column): array => [
+                        'id' => $column['id'],
+                        'label' => $column['label'].($column['is_shared'] ? ' (Shared)' : ''),
+                    ],
+                    $report->columns(),
+                ),
+                $report->rows,
+                $report->rawValues,
+                $report->formats,
+                $params->showMeta,
                 $file,
-                array_values($report['warnings']),
+                $report->warnings,
             );
         } catch (\Throwable $exception) {
             if (is_file($file)) {
@@ -453,9 +186,9 @@ final class PlReportPreviewController extends AbstractController
             HeaderUtils::DISPOSITION_ATTACHMENT,
             sprintf(
                 'pl-report_%s_%s_%s.xlsx',
-                $layout,
-                $from->format('Y-m-d'),
-                $to->format('Y-m-d'),
+                $params->layout,
+                $params->from->format('Y-m-d'),
+                $params->to->format('Y-m-d'),
             ),
         );
         $response->headers->set('Cache-Control', 'no-store, no-cache, must-revalidate');
@@ -558,191 +291,9 @@ final class PlReportPreviewController extends AbstractController
         return $parameters;
     }
 
-    /**
-     * @param list<ProjectDirection> $projectDirections
-     * @param list<object> $responsibilityCenters
-     *
-     * @return array{
-     *     plural: bool,
-     *     projectFilter: ProjectDirection|list<ProjectDirection>|null,
-     *     responsibilityCenterFilter: string|list<string>|null,
-     *     selectedProjectIds: list<string>|null,
-     *     selectedResponsibilityCenterIds: list<string>|null,
-     *     legacyProjectId: ?string,
-     *     legacyResponsibilityCenterId: ?string,
-     * }
-     */
-    private function resolveDimensionFilters(
-        Request $request,
-        array $projectDirections,
-        array $responsibilityCenters,
-    ): array {
-        $projectById = [];
-        foreach ($projectDirections as $projectDirection) {
-            $projectById[(string) $projectDirection->getId()] = $projectDirection;
-        }
-
-        $responsibilityCenterIds = [];
-        foreach ($responsibilityCenters as $responsibilityCenter) {
-            $responsibilityCenterIds[] = (string) $responsibilityCenter->id;
-        }
-
-        $markerPresent = $request->query->getBoolean('dimensionFiltersPresent');
-        $projectMarkerPresent = $markerPresent || $request->query->getBoolean('projectFiltersPresent');
-        $responsibilityCenterMarkerPresent = $markerPresent
-            || $request->query->getBoolean('responsibilityCenterFiltersPresent');
-        $projectListPresent = $request->query->has('projectDirectionIds');
-        $responsibilityCenterListPresent = $request->query->has('responsibilityCenterIds');
-        $plural = $projectMarkerPresent
-            || $responsibilityCenterMarkerPresent
-            || $projectListPresent
-            || $responsibilityCenterListPresent;
-
-        if ($plural) {
-            $query = $request->query->all();
-            if (!$projectMarkerPresent && !$projectListPresent) {
-                $legacyProjectId = (string) $request->query->get('projectDirectionId', '');
-                $selectedProjectIds = isset($projectById[$legacyProjectId]) ? [$legacyProjectId] : null;
-            } else {
-                $selectedProjectIds = $this->resolveSelectedIds(
-                    $this->listParameter($query['projectDirectionIds'] ?? []),
-                    array_keys($projectById),
-                );
-            }
-            if (null !== $selectedProjectIds) {
-                // projectById preserves the repository's sorted tree order.
-                $selectedProjectIds = array_values(array_intersect(array_keys($projectById), $selectedProjectIds));
-            }
-            if (!$responsibilityCenterMarkerPresent && !$responsibilityCenterListPresent) {
-                $legacyResponsibilityCenterId = $this->resolveResponsibilityCenterId(
-                    (string) $request->query->get('responsibilityCenterId', ''),
-                    $responsibilityCenters,
-                );
-                $selectedResponsibilityCenterIds = $legacyResponsibilityCenterId
-                    ? [$legacyResponsibilityCenterId]
-                    : null;
-            } else {
-                $selectedResponsibilityCenterIds = $this->resolveSelectedIds(
-                    $this->listParameter($query['responsibilityCenterIds'] ?? []),
-                    $responsibilityCenterIds,
-                );
-            }
-
-            return [
-                'plural' => true,
-                'projectFilter' => null === $selectedProjectIds
-                    ? null
-                    : array_map(static fn (string $id): ProjectDirection => $projectById[$id], $selectedProjectIds),
-                'responsibilityCenterFilter' => $selectedResponsibilityCenterIds,
-                'selectedProjectIds' => $selectedProjectIds,
-                'selectedResponsibilityCenterIds' => $selectedResponsibilityCenterIds,
-                'legacyProjectId' => $this->singleId($selectedProjectIds),
-                'legacyResponsibilityCenterId' => $this->singleId($selectedResponsibilityCenterIds),
-            ];
-        }
-
-        $projectDirectionId = (string) $request->query->get('projectDirectionId', '');
-        $selectedProject = $projectById[$projectDirectionId] ?? null;
-        $selectedResponsibilityCenterId = $this->resolveResponsibilityCenterId(
-            (string) $request->query->get('responsibilityCenterId', ''),
-            $responsibilityCenters,
-        );
-
-        return [
-            'plural' => false,
-            'projectFilter' => $selectedProject,
-            'responsibilityCenterFilter' => $selectedResponsibilityCenterId,
-            'selectedProjectIds' => $selectedProject ? [(string) $selectedProject->getId()] : null,
-            'selectedResponsibilityCenterIds' => $selectedResponsibilityCenterId ? [$selectedResponsibilityCenterId] : null,
-            // Keep the historical Preview JSON metadata behavior for an invalid singular project ID.
-            'legacyProjectId' => '' !== $projectDirectionId ? $projectDirectionId : null,
-            'legacyResponsibilityCenterId' => $selectedResponsibilityCenterId,
-        ];
-    }
-
-    /**
-     * @param list<mixed> $requestedIds
-     * @param list<string> $availableIds
-     *
-     * @return list<string>|null null means no restriction (all choices)
-     */
-    private function resolveSelectedIds(array $requestedIds, array $availableIds): ?array
-    {
-        $available = array_fill_keys($availableIds, true);
-        $selected = [];
-        foreach ($requestedIds as $requestedId) {
-            if (!\is_string($requestedId) || !isset($available[$requestedId])) {
-                continue;
-            }
-            $selected[$requestedId] = $requestedId;
-        }
-        $selectedIds = array_values($selected);
-
-        if ([] === $availableIds) {
-            return $selectedIds;
-        }
-
-        // Selecting every visible choice is the unfiltered state, which also includes legacy unallocated facts.
-        return \count($selectedIds) === \count($availableIds) ? null : $selectedIds;
-    }
-
-    /** @param list<string>|null $ids */
-    private function singleId(?array $ids): ?string
-    {
-        return 1 === \count($ids ?? []) ? $ids[0] : null;
-    }
-
     /** @return list<mixed> */
     private function listParameter(mixed $value): array
     {
         return \is_array($value) ? array_values($value) : [$value];
-    }
-
-    /**
-     * Возвращает [from, to] с дефолтным диапазоном = 01.01 — последний день текущего квартала.
-     *
-     * @return array{\DateTimeImmutable, \DateTimeImmutable}
-     */
-    private function resolveDateRange(?string $fromInput, ?string $toInput): array
-    {
-        $now = new \DateTimeImmutable('today');
-        $defaultStart = $now->setDate((int) $now->format('Y'), 1, 1)->setTime(0, 0, 0);
-        $currentQuarter = (int) ceil((int) $now->format('n') / 3);
-        $quarterLastMonth = $currentQuarter * 3;
-        $defaultEnd = $now->setDate((int) $now->format('Y'), $quarterLastMonth, 1)
-            ->modify('last day of this month')->setTime(0, 0, 0);
-
-        $from = $this->parseDate($fromInput) ?? $defaultStart;
-        $to = $this->parseDate($toInput) ?? $defaultEnd;
-
-        return [$from, $to];
-    }
-
-    private function parseDate(?string $value): ?\DateTimeImmutable
-    {
-        if (!$value) {
-            return null;
-        }
-
-        try {
-            return (new \DateTimeImmutable($value))->setTime(0, 0, 0);
-        } catch (\Exception) {
-            return null;
-        }
-    }
-
-    private function resolveResponsibilityCenterId(string $responsibilityCenterId, array $choices): ?string
-    {
-        if ('' === $responsibilityCenterId) {
-            return null;
-        }
-
-        foreach ($choices as $choice) {
-            if ($choice->id === $responsibilityCenterId) {
-                return $choice->id;
-            }
-        }
-
-        return null;
     }
 }

@@ -89,6 +89,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/finance/pl-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Отчёт о прибылях и убытках активной компании */
+        get: operations["get_api_finance_pl_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/transactions/{id}/auto-rule": {
         parameters: {
             query?: never;
@@ -1107,6 +1124,55 @@ export interface components {
                 admin: "none" | "read" | "write";
             };
         };
+        PlReportResponse: {
+            filters: {
+                /** Format: date */
+                from: string;
+                /** Format: date */
+                to: string;
+                /** @enum {string} */
+                grouping: "day" | "week" | "month" | "quarter";
+                /** @enum {string} */
+                layout: "periods" | "projects";
+                show_meta: boolean;
+                /** @description null — все проекты */
+                project_ids: string[] | null;
+                /** @description null — все ЦФО */
+                center_ids: string[] | null;
+            };
+            /** @description Проекты для фильтра */
+            projects: {
+                id: string;
+                name: string;
+            }[];
+            /** @description Активные ЦФО для фильтра */
+            centers: {
+                id: string;
+                name: string;
+            }[];
+            /** @description Периоды либо проекты и «Итого» (`_total`) */
+            columns: {
+                id: string;
+                label: string;
+                /** @description Проект общих расходов */
+                is_shared: boolean;
+            }[];
+            rows: {
+                id: string;
+                code: string | null;
+                name: string;
+                /** @description Глубина в дереве, корень — 1 */
+                level: number;
+                type: string;
+                /** @enum {string} */
+                format: "MONEY" | "PERCENT" | "RATIO" | "QTY";
+                /** @description id колонки → значение ValueFormatter */
+                values: {
+                    [key: string]: string;
+                };
+            }[];
+            warnings: string[];
+        };
         CashAutoRuleExplanation: {
             /** Format: uuid */
             id: string | null;
@@ -1767,6 +1833,54 @@ export interface operations {
                 };
             };
             /** @description Версия договора изменилась */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_finance_pl_report: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                grouping?: "day" | "week" | "month" | "quarter";
+                layout?: "periods" | "projects";
+                /** @description Компания, для которой открыта страница; пусто — не сверять */
+                company?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Отчёт */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlReportResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
             409: {
                 headers: {
                     [name: string]: unknown;
