@@ -49,7 +49,7 @@ final class PLCategoryNewControllerTest extends WebTestCaseBase
 
         self::assertSame(
             \App\Finance\Report\PlFormulaVariables::NAMES,
-            $crawler->filter('#tab-taxes .pl-category-variable')->each(static fn ($node) => $node->attr('data-insert-code')),
+            $crawler->filter('#tab-system .pl-category-variable')->each(static fn ($node) => $node->attr('data-insert-code')),
         );
 
         // Имя переменной ставки зарезервировано: статью с таким кодом создать нельзя.

@@ -63,6 +63,7 @@ final class PlReportCalculator
         $warnings = [];
         /** @var list<array{string, string}> $variableUses [имя переменной, название статьи] */
         $variableUses = [];
+        $usesFxDifference = false;
         /** @var array<string, true> $readsRate статьи, чья формула читает переменную ставки */
         $readsRate = [];
         /** @var array<string, list<string>> $formulaDeps id статьи => id статей из её формулы */
@@ -86,6 +87,10 @@ final class PlReportCalculator
                     $ast = $this->parser->parse($tokens);
                     $astById[$catId] = $ast;
                     foreach ($this->deps->extract($ast) as $code) {
+                        if (PlFormulaVariables::FX_DIFFERENCE === strtoupper($code)) {
+                            $usesFxDifference = true;
+                            continue;
+                        }
                         if (PlFormulaVariables::isVariable($code)) {
                             $variableUses[] = [strtoupper($code), $cat->getName()];
                             $readsRate[$catId] = true;
@@ -108,11 +113,23 @@ final class PlReportCalculator
         $order = $this->topo->sort($g, $byId);
 
         // Профиль читается, только если переменная есть хотя бы в одной формуле.
-        $variableValues = [] === $variableUses ? [] : ($this->variables?->values((string) $company->getId(), $period) ?? []);
+        $variableValues = [] === $variableUses ? [] : ($this->variables?->rates((string) $company->getId(), $period) ?? []);
         foreach ($variableUses as [$variable, $categoryName]) {
             if (null === ($variableValues[$variable] ?? null)) {
                 $warnings[] = "Переменная $variable в формуле «{$categoryName}»: ставка не задана в налоговом профиле компании, принято 0";
             }
+        }
+
+        if ($usesFxDifference) {
+            // Остатки счетов по проектам и ЦФО не делятся, у предпросмотра и бюджета суммы заданы заранее.
+            $companyWide = null === $projectDirection && null === $responsibilityCenterId && $this->factsFollowPeriod;
+            $fxDifference = $companyWide ? $this->variables?->fxDifference($company, $period) : null;
+            if (null === $fxDifference) {
+                $warnings[] = $companyWide
+                    ? 'Курсовая разница (FX_DIFFERENCE): нет курса ЦБ для пересчёта остатков, принято 0'
+                    : 'Курсовая разница (FX_DIFFERENCE) считается по компании в целом: здесь она не учтена, принято 0';
+            }
+            $variableValues[PlFormulaVariables::FX_DIFFERENCE] = $fxDifference;
         }
 
         // Ставка доходит до статьи и через промежуточные неденежные статьи (TAX = REV * TAX_PCT / 100,
@@ -286,7 +303,7 @@ final class PlReportCalculator
         // ponytail: профиль читается на каждый месяц периода; кэшировать периоды профиля,
         // если отчёты за многолетние диапазоны станут медленными.
         $companyId = (string) $company->getId();
-        $rates = array_map(fn (PlReportPeriod $month): array => $this->variables->values($companyId, $month), $months);
+        $rates = array_map(fn (PlReportPeriod $month): array => $this->variables->rates($companyId, $month), $months);
         if (1 === \count(array_unique($rates, \SORT_REGULAR))) {
             return [];
         }
