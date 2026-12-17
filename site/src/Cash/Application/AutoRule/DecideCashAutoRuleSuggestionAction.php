@@ -56,9 +56,9 @@ final readonly class DecideCashAutoRuleSuggestionAction
         $requested = $accept ? Outcome::ACCEPTED : Outcome::DISMISSED;
 
         $result = $this->entityManager->wrapInTransaction(function () use ($companyId, $transactionId, $ruleId, $revision, $actorId, $token, $requested): CashAutoRuleSuggestionDecision {
+            $this->categories->lockTree($companyId);
             $db = $this->entityManager->getConnection();
             $db->fetchOne('SELECT id FROM companies WHERE id = ? FOR SHARE', [$companyId]);
-            $this->categories->lockTree($companyId);
             $transaction = $this->transactions->findOneByIdAndCompanyIdForUpdate($transactionId, $companyId);
             if (null === $transaction) {
                 return new CashAutoRuleSuggestionDecision(Outcome::STALE, 'Операция недоступна.');

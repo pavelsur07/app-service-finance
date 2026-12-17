@@ -62,8 +62,8 @@ final readonly class CashCategorySuggestionApplier
     {
         // Дерево раньше подсказки: загрузка дерева держит статьи и переоткрывает подсказки, а здесь
         // подсказка держится до проверки статьи (FK разбивки) — разный порядок дал бы взаимоблокировку.
-        $this->entityManager->getConnection()->fetchOne('SELECT id FROM companies WHERE id = ? FOR SHARE', [$companyId]);
         $this->categories->lockTree($companyId);
+        $this->entityManager->getConnection()->fetchOne('SELECT id FROM companies WHERE id = ? FOR SHARE', [$companyId]);
         $suggestion = $this->suggestions->findOneForCompanyForUpdate($companyId, $suggestionId);
         if (null === $suggestion || CashCategorySuggestionStatus::SUGGESTED !== $suggestion->getStatus()) {
             if (null === $userId) {

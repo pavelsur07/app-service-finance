@@ -193,11 +193,15 @@ final class ApplyAutoRulesForTransactionHandler
             if (null === $run || null === $run['confirmed_at']) {
                 return null;
             }
+            $this->entityManager->getConnection()->fetchOne('SELECT id FROM companies WHERE id = ? FOR SHARE', [$message->companyId]);
             $fingerprint = $this->runs->lockPendingFingerprint($message->companyId, $message->runId, $message->transactionId);
             if (null === $fingerprint) {
                 return null;
             }
             $transaction = $this->transactionRepository->findOneByIdAndCompanyIdForUpdate($message->transactionId, $message->companyId);
+            if (null !== $transaction) {
+                $this->entityManager->refresh($transaction->getCompany());
+            }
             $status = null === $transaction ? 'missing' : $this->handleConfirmed(
                 $transaction, $message->runId, $fingerprint,
                 CashTransactionAutoRuleApplyMode::from($run['filters']['mode']), $run['filters']['rules'], $run['actor_id'],

@@ -64,7 +64,7 @@ final readonly class PaymentIntakeAction
         }
 
         $draft = $this->em->wrapInTransaction(function () use ($command): PaymentIntakeDraft {
-            $this->authorize($command->companyId, $command->actorUserId, true);
+            $this->authorizeCashWrite($command->companyId, $command->actorUserId, null !== $command->categoryId);
             $connectionId = strtolower($command->connectionId);
             $source = 'mcp:'.strtolower($command->companyId).':'.$connectionId.':'.$command->externalId;
             $this->em->getConnection()->executeQuery('SELECT pg_advisory_xact_lock(hashtextextended(:source, 0))', ['source' => $source]);
@@ -129,7 +129,6 @@ final readonly class PaymentIntakeAction
 
     private function mcpCategoryMatches(string $companyId, string $categoryId, CashDirection $direction): bool
     {
-        $this->categoryRepository->lockTree($companyId);
         $ancestry = $this->categoryRepository->findActiveLeafAncestry($companyId, $categoryId);
         if ([] === $ancestry) {
             return false;
@@ -165,7 +164,7 @@ final readonly class PaymentIntakeAction
             throw new \DomainException('Подтвердите факт оплаты.');
         }
         $draft = $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $draftId, $expectedRevision): PaymentIntakeDraft {
-            $this->authorize($companyId, $actorUserId, true);
+            $this->authorizeCashWrite($companyId, $actorUserId, true);
             $draft = $this->owned($companyId, $actorUserId, $draftId, lock: true);
             $itemIds = [(string) $draft->getItems()[0]['id']];
             if ($draft->confirmationMatches($expectedRevision, $itemIds)) {
@@ -295,6 +294,16 @@ final readonly class PaymentIntakeAction
         if (null !== $item['project_id'] || null !== $item['cfo_id']) {
             $this->responsibilityResolver->resolveForCreate($companyId, $item['project_id'], $item['cfo_id']);
         }
+    }
+
+    private function authorizeCashWrite(string $companyId, string $actorUserId, bool $categoryTree): void
+    {
+        if ($categoryTree) {
+            $this->authorize($companyId, $actorUserId);
+            // Сохраняем порядок редактора автоправил. После ожидания снова проверяем права под замком компании.
+            $this->categoryRepository->lockTree($companyId);
+        }
+        $this->authorize($companyId, $actorUserId, true);
     }
 
     private function authorize(string $companyId, string $actorUserId, bool $lock = false): void
