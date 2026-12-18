@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.342 | 2026-12-18 | MarketplaceEconomics — R1 и Excel показывают возвраты, СМ на единицу, ROI, состав затрат и продвижения, остатки без движения. API сравнивает два периода. |
 | 2.341 | 2026-12-18 | MarketplacePlProjection — себестоимость нового расчёта ОПиУ двумя строками: `COGS_PRODUCT_REV` (проданное) и `COGS_PRODUCT_RET` (возвращённое). |
 | 2.340 | 2026-12-18 | MarketplaceEconomics — себестоимость дня двумя строками `cost_price` / `cost_price_return` (`RULES_VERSION` `economics-7`); `EconomicsCostPrice::$returnsMinor`. |
 | 2.339 | 2026-12-18 | Finance — React-журнал документов ОПиУ на трёх существующих маршрутах, URL-фильтры и асинхронная пагинация. |

@@ -147,23 +147,25 @@ final readonly class SkuEconomicsQuery
     /**
      * Кабинеты компании, по которым есть витрина, и итоги качества за период.
      *
-     * @return array{connections: list<string>, channels: list<string>, days: int, daysWithoutCostPrice: int}
+     * @return array{connections: list<string>, channels: list<string>, connectionsByChannel: array<string, list<string>>, days: int, daysWithoutCostPrice: int}
      */
     public function coverage(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): array
     {
-        $connections = array_map('strval', $this->connection->fetchFirstColumn(
-            'SELECT DISTINCT connection_ref FROM me_day WHERE company_id = :company ORDER BY 1',
+        $connectionsByChannel = $connections = [];
+        foreach ($this->connection->fetchAllAssociative(
+            'SELECT DISTINCT channel, connection_ref FROM me_day WHERE company_id = :company ORDER BY 1, 2',
             ['company' => $companyId],
-        ));
-        $channels = array_map('strval', $this->connection->fetchFirstColumn(
-            'SELECT DISTINCT channel FROM me_day WHERE company_id = :company ORDER BY 1',
-            ['company' => $companyId],
-        ));
+        ) as $pair) {
+            $connectionsByChannel[(string) $pair['channel']][] = (string) $pair['connection_ref'];
+            $connections[] = (string) $pair['connection_ref'];
+        }
+        sort($connections, \SORT_STRING);
+        $channels = array_keys($connectionsByChannel);
         $row = $this->connection->fetchAssociative(
             'SELECT count(*) AS days, count(*) FILTER (WHERE without_cost_price > 0) AS without FROM me_day WHERE company_id = :company AND operation_date BETWEEN :from AND :to',
             ['company' => $companyId, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d')],
         ) ?: ['days' => 0, 'without' => 0];
 
-        return ['connections' => $connections, 'channels' => $channels, 'days' => (int) $row['days'], 'daysWithoutCostPrice' => (int) $row['without']];
+        return ['connections' => array_values(array_unique($connections)), 'channels' => $channels, 'connectionsByChannel' => $connectionsByChannel, 'days' => (int) $row['days'], 'daysWithoutCostPrice' => (int) $row['without']];
     }
 }

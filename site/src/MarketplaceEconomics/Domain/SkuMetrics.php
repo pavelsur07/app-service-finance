@@ -37,6 +37,35 @@ final class SkuMetrics
     /** НДС к уплате с выручки с СПП, знак затраты (возвраты больше продаж — «+»); считает `SkuEconomicsQuery`. */
     public int $vat = 0;
 
+    // Остаток — на конец периода. Суммируются только известные значения, в тысячных долях штуки.
+    private int $stockMilli = 0;
+    private int $stockMinor = 0;
+    private int $stockKnown = 0;
+    private int $stockPriced = 0;
+
+    public function setStock(float $quantity, ?string $price): void
+    {
+        $this->stockKnown = 1;
+        $this->stockMilli = (int) round($quantity * 1000);
+        $this->stockPriced = null !== $price || 0 === $this->stockMilli ? 1 : 0;
+        $this->stockMinor = null === $price ? 0 : Money::fromString($price, 'RUB')->multiplyByRatio((string) $this->stockMilli, '1000')->amountMinor();
+    }
+
+    public function stockQty(): ?float
+    {
+        return 0 === $this->stockKnown ? null : $this->stockMilli / 1000;
+    }
+
+    public function stockValue(): ?int
+    {
+        return 0 === $this->stockPriced ? null : $this->stockMinor;
+    }
+
+    public function stockMissingPrices(): int
+    {
+        return $this->stockKnown - $this->stockPriced;
+    }
+
     public function add(string $measure, EconomicsLevel $level, int $amount, int $quantity, ?string $allocationKey = null): void
     {
         if (EconomicsLevel::MD2 === $level) {
@@ -99,6 +128,16 @@ final class SkuMetrics
         ksort($costs);
 
         return $costs;
+    }
+
+    public static function costLabel(string $measure): string
+    {
+        return match ($measure) {
+            DayEconomicsCalculator::ADS_ALLOCATED => 'Доля рекламы',
+            DayEconomicsCalculator::STORAGE_SHARE => 'Доля хранения',
+            DayEconomicsCalculator::OVERHEAD_SHARE => 'Доля общих расходов МП',
+            default => OperationKind::tryFrom($measure)?->label() ?? $measure,
+        };
     }
 
     public function otherPromotion(): int

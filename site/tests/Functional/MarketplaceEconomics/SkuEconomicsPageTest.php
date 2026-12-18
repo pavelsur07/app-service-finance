@@ -8,10 +8,12 @@ use App\Company\Entity\Company;
 use App\Company\Entity\User;
 use App\Company\Enum\TaxRegime;
 use App\Company\Enum\VatMode;
+use App\Marketplace\Entity\Inventory\MarketplaceInventoryCostPrice;
 use App\Marketplace\Enum\MarketplaceType;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CompanyTaxProfileBuilder;
 use App\Tests\Builders\Company\UserBuilder;
+use App\Tests\Builders\Inventory\StockSnapshotBuilder;
 use App\Tests\Builders\Marketplace\MarketplaceListingBuilder;
 use App\Tests\Builders\Marketplace\MarketplaceListingTagBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
@@ -24,6 +26,96 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
     private const URL = '/marketplace/economics';
     private const API_URL = '/api/marketplace-economics/sku';
     private const COMPANY_ID = '11111111-1111-1111-1111-000000000991';
+
+    public function testStockOnlyRowsFollowFiltersAndDoNotChangeProfit(): void
+    {
+        $client = static::createClient();
+        [$owner, $listingId] = $this->seed();
+        $date = new \DateTimeImmutable('2026-11-10');
+        $this->day('2026-11-10');
+        $this->line('2026-11-10', $listingId, 'sale', 'revenue', 10000, 1);
+        $company = $this->em()->getReference(Company::class, self::COMPANY_ID);
+        self::assertInstanceOf(Company::class, $company);
+        $listing = MarketplaceListingBuilder::aListing()->forCompany($company)->withMarketplace(MarketplaceType::OZON)
+            ->withMarketplaceSku('STOCK')->withSupplierSku('ART-21')->build();
+        $this->em()->persist($listing);
+        $this->em()->persist(StockSnapshotBuilder::aStockSnapshot()->withCompanyId(self::COMPANY_ID)
+            ->withSnapshotDate($date)->withSnapshotAt($date->setTime(8, 0))->withSource(MarketplaceType::OZON)
+            ->withListingId($listing->getId())->withProductId(null)->withFulfillmentType('fbo')->withQuantity('3.250')->build());
+        $this->em()->persist(new MarketplaceInventoryCostPrice(Uuid::uuid7()->toString(), self::COMPANY_ID, $listing, $date, '10.50'));
+        $this->em()->flush();
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+
+        $period = ['from' => '2026-11-10', 'to' => '2026-11-10'];
+        $report = $this->api($client, $period);
+        self::assertSame(2, $report['total_rows']);
+        self::assertSame('100.00', $report['total']['full']);
+        self::assertNull($report['rows'][0]['metrics']['stock_qty']);
+        self::assertSame('34.13', $report['total']['stock_value']);
+        $found = $this->api($client, $period + ['q' => 'ART-21', 'connection' => 'cabinet-1']);
+        self::assertSame('STOCK', $found['rows'][0]['sku']);
+        self::assertSame(3.25, $found['total']['stock_qty']);
+        self::assertSame(0, $this->api($client, $period + ['channel' => 'wildberries'])['total_rows']);
+        self::assertSame(0, $this->api($client, $period + ['connection' => 'other'])['total_rows']);
+        $this->day('2026-11-10', 'cabinet-2');
+        $single = $this->api($client, $period + ['connection' => 'cabinet-1']);
+        self::assertSame(1, $single['total_rows']);
+        self::assertNull($single['total']['stock_qty']);
+        self::assertNotEmpty($single['stock_notes']);
+    }
+
+    public function testPreviousPeriodIncludesMatchingListingsWithoutCurrentActivity(): void
+    {
+        $client = static::createClient();
+        [$owner, $id] = $this->seed();
+        $this->day('2026-11-10');
+        $this->line('2026-11-09', $id, 'sale', 'revenue', 12345, 1);
+        $this->line('2026-11-09', null, 'fine', 'overhead', -500);
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+        $period = ['from' => '2026-11-10', 'to' => '2026-11-10'];
+        $found = $this->api($client, $period + ['q' => 'SKU-991']);
+        self::assertSame(0, $found['total_rows']);
+        self::assertSame('-123.45', $found['kpi_change']['full']);
+        self::assertSame('123.45', $found['previous_total']['full']);
+        self::assertSame('0.00', $this->api($client, $period + ['q' => 'other'])['previous_total']['full']);
+        self::assertNull($this->api($client, $period + ['q' => 'other'])['kpi_change']);
+        self::assertSame('118.45', $this->api($client, $period)['previous_total']['full']);
+    }
+
+    public function testCostBreakdownAndPerUnitMeasuresAcrossPeriods(): void
+    {
+        $client = static::createClient();
+        [$owner, $id] = $this->seed();
+        $this->day('2026-11-10');
+        $this->line('2026-11-10', $id, 'sale', 'revenue', 100000, 3);
+        $this->line('2026-11-10', $id, 'return', 'revenue', -20000, 1);
+        $this->line('2026-11-10', $id, 'cost_price', 'cost_price', -40000, 2);
+        $this->line('2026-11-10', $id, 'commission', 'md1', -8000);
+        $this->line('2026-11-10', $id, 'ads_allocated', 'md2', -3000, null, 'legacy_clicks_share');
+        $this->line('2026-11-10', null, 'ads_allocated', 'md2', 3000, null, 'legacy_clicks_share');
+        $this->line('2026-11-10', null, 'ads_cpc', 'md2', -3000);
+        $this->line('2026-11-10', $id, 'promo_premium', 'md2', -2000);
+        $this->line('2026-11-10', $id, 'promo_reviews', 'md2', -1000);
+        $this->line('2026-11-10', $id, 'fine', 'overhead', -4000);
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+
+        $period = ['from' => '2026-11-10', 'to' => '2026-11-18'];
+        $report = $this->api($client, $period);
+        self::assertSame(['2026-11-01', '2026-11-09'], [$report['previous_from'], $report['previous_to']]);
+        self::assertNull($report['kpi_change'], 'без операций прошлого периода изменение неизвестно');
+        $m = $report['total'];
+        self::assertSame(['-200.00', '40.00', '-180.00'], [$m['returns_amount'], $m['commission_per_unit'], $m['total_costs']]);
+        self::assertSame(['160.00', '130.00', '110.00', 55], [$m['md1_per_unit'], $m['md2_per_unit'], $m['full_per_unit'], $m['roi']]);
+        self::assertSame(['-30.00', '-20.00', '-10.00'], [$m['advertising'], $m['subscriptions'], $m['other_promotion']]);
+        self::assertCount(5, $m['cost_details']);
+        self::assertSame($report['rows'][0]['metrics']['cost_details'], $m['cost_details']);
+        self::assertSame([], $report['unallocated']['cost_details']);
+        self::assertSame('-30.00', $this->api($client, $period + ['alloc' => '0'])['unallocated']['advertising']);
+        self::assertSame($m['total_costs'], $this->api($client, $period + ['group' => 'category'])['groups'][0]['metrics']['total_costs']);
+    }
 
     public function testShowsSkuLevelsUnallocatedAndCabinetTotal(): void
     {
@@ -57,6 +149,7 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         ));
         self::assertEquals([55.0, 5.0, 50.0, 48.3], [$apiRow['metrics']['md1_pct'], $apiRow['metrics']['drr'], $apiRow['metrics']['md2_pct'], $apiRow['metrics']['full_pct']]);
         self::assertSame(['300.00', '0.00', '50.00', '1000.00'], [$apiRow['metrics']['cost_price_per_unit'], $apiRow['metrics']['logistics_per_unit'], $apiRow['metrics']['cac_per_unit'], $apiRow['metrics']['average_check']]);
+        self::assertSame(['500.00', '420.00', '-680.00'], [$json['kpi_change']['md2'], $json['kpi_change']['full'], $json['kpi_change']['total_costs']]);
         self::assertSame(['-30.00', '1420.00'], [$json['unallocated']['full'], $json['total']['full']]);
         self::assertNull($json['unallocated']['average_check'], 'нет проданных единиц — значения на единицу нет');
         self::assertNull($this->api($client, ['from' => '2026-11-10', 'to' => '2026-11-18', 'alloc' => '0'])['rows'][0]['abc_profit'], 'без разнесения класса по СМ3 нет');
@@ -267,6 +360,8 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         // затраты хранятся со знаком «−»: «по убыванию» — самый большой расход сверху, как у «Рекламы»
         self::assertSame(['SKU-991', 'SKU-B', 'SKU-C'], $order('commission', 'desc'));
         self::assertSame(['SKU-C', 'SKU-B', 'SKU-991'], $order('commission', 'asc'));
+        self::assertSame(['SKU-991', 'SKU-B', 'SKU-C'], $order('totalCosts', 'desc'));
+        self::assertSame(['SKU-B', 'SKU-991', 'SKU-C'], $order('fullPerUnit', 'asc'));
         // нет значения — в конце при любом направлении
         self::assertSame(['SKU-991', 'SKU-B', 'SKU-C'], $order('averageCheck', 'desc'));
         self::assertSame(['SKU-B', 'SKU-991', 'SKU-C'], $order('averageCheck', 'asc'));

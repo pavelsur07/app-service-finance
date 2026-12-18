@@ -177,6 +177,26 @@ final class SkuMetricsTest extends TestCase
         self::assertSame($m->totalCosts(), array_sum($m->costDetails()));
     }
 
+    public function testStockTotalsKeepUnknownSeparateFromZero(): void
+    {
+        $totals = new SkuMetrics();
+        $unpriced = new SkuMetrics();
+        $unpriced->setStock(2.5, null);
+        self::assertNull($totals->stockQty());
+        $totals->merge($unpriced);
+        self::assertNull($totals->stockValue());
+
+        $zero = new SkuMetrics();
+        $zero->setStock(0, null);
+        self::assertSame(0, $zero->stockValue());
+        $priced = new SkuMetrics();
+        $priced->setStock(1.125, '12.00');
+        $totals->merge($priced);
+        $totals->merge($zero);
+        self::assertSame([3.625, 1350, 1], [$totals->stockQty(), $totals->stockValue(), $totals->stockMissingPrices()]);
+        self::assertSame(0, $totals->full());
+    }
+
     public function testMergeAddsVat(): void
     {
         $a = new SkuMetrics();
