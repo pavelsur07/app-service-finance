@@ -123,6 +123,60 @@ final class SkuMetricsTest extends TestCase
         self::assertNull($metrics->averageCheck());
     }
 
+    public function testReturnsAndPerUnitMarginsUseNetUnitsAfterMerging(): void
+    {
+        $m = new SkuMetrics();
+        $m->add('sale', L::REVENUE, 100000, 3);
+        $m->add('cost_price', L::COST_PRICE, -20000, 3);
+        $m->add('commission', L::MD1, -301, 0);
+        $m->add('ads_cpc', L::MD2, -500, 0);
+        $m->add('fine', L::OVERHEAD, -200, 0);
+        $m->vat = -1000;
+        $other = new SkuMetrics();
+        $other->add('return', L::REVENUE, -30000, 1);
+        $other->add('compensation', L::OVERHEAD, 101, 0);
+        $m->merge($other);
+
+        self::assertSame(-30000, $m->returnsAmount);
+        self::assertSame(-900, $m->totalCosts());
+        self::assertSame(151, $m->commissionPerUnit());
+        self::assertSame([24350, 24100, 24050], [$m->md1PerUnit(), $m->md2PerUnit(), $m->fullPerUnit()]);
+        self::assertSame(240.5, $m->roi());
+        $m->add('return', L::REVENUE, -70000, 2);
+        self::assertSame([null, null, null, null], [$m->commissionPerUnit(), $m->md1PerUnit(), $m->md2PerUnit(), $m->fullPerUnit()]);
+        $m->add('return', L::REVENUE, -10000, 1);
+        self::assertSame(31900, $m->fullPerUnit());
+        self::assertNull($other->roi());
+    }
+
+    public function testPromotionPartsAndCostDetailsBalanceAfterAllocation(): void
+    {
+        $m = new SkuMetrics();
+        $m->add('ads_allocated', L::MD2, -700, 0, 'legacy_clicks_share');
+        $m->add('ads_allocated', L::MD2, -300, 0, 'legacy_order_share');
+        $m->add('subscription', L::MD2, -500, 0);
+        $m->add('promo_premium', L::MD2, -150, 0);
+        $m->add('promo_reviews', L::MD2, -400, 0);
+        $m->add('storage_share', L::OVERHEAD, -60, 0, 'stock_share');
+        $m->add('commission', L::MD1, -70, 0);
+        $m->add('ads_settlement', L::INFO, -700, 0);
+
+        self::assertSame([-1000, -650, -400, -2050], [$m->advertising, $m->subscriptions, $m->otherPromotion(), $m->ads]);
+        self::assertSame(-700, $m->costDetails()['ads_cpc']);
+        $other = new SkuMetrics();
+        $other->add('ads_allocated', L::MD2, 700, 0, 'legacy_clicks_share');
+        $other->add('ads_cpc', L::MD2, -720, 0);
+        $other->add('commission', L::MD1, 70, 0);
+        $other->add('compensation', L::OVERHEAD, 10, 0);
+        $m->merge($other);
+
+        self::assertSame(-1020, $m->advertising);
+        self::assertSame(-720, $m->costDetails()['ads_cpc']);
+        self::assertArrayNotHasKey('commission', $m->costDetails());
+        self::assertArrayNotHasKey('ads_settlement', $m->costDetails());
+        self::assertSame($m->totalCosts(), array_sum($m->costDetails()));
+    }
+
     public function testMergeAddsVat(): void
     {
         $a = new SkuMetrics();

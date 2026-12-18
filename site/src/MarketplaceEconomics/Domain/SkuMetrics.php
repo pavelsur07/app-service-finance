@@ -18,6 +18,7 @@ final class SkuMetrics
 {
     public int $salesQty = 0;
     public int $returnsQty = 0;
+    public int $returnsAmount = 0;
     public int $revenue = 0;
     public int $costPrice = 0;
     public int $commission = 0;
@@ -26,14 +27,36 @@ final class SkuMetrics
     public int $acquiring = 0;
     public int $otherMd1 = 0;
     public int $ads = 0;
+    public int $advertising = 0;
+    public int $subscriptions = 0;
+    /** @var array<string, int> статья витрины → копейки */
+    private array $costs = [];
     public int $overhead = 0;
     /** СПП и соинвестирование — справочно, в уровни не входят. */
     public int $spp = 0;
     /** НДС к уплате с выручки с СПП, знак затраты (возвраты больше продаж — «+»); считает `SkuEconomicsQuery`. */
     public int $vat = 0;
 
-    public function add(string $measure, EconomicsLevel $level, int $amount, int $quantity): void
+    public function add(string $measure, EconomicsLevel $level, int $amount, int $quantity, ?string $allocationKey = null): void
     {
+        if (EconomicsLevel::MD2 === $level) {
+            // Парные строки распределения кликов и заказов записаны под общим видом ads_allocated.
+            if (DayEconomicsCalculator::ADS_ALLOCATED === $measure && null !== $allocationKey) {
+                $kind = array_search($allocationKey, DayEconomicsCalculator::KEY_ADS, true);
+                if (false !== $kind) {
+                    $measure = $kind;
+                }
+            }
+            if (isset(DayEconomicsCalculator::KEY_ADS[$measure]) || DayEconomicsCalculator::ADS_ALLOCATED === $measure) {
+                $this->advertising += $amount;
+            } elseif (\in_array($measure, [OperationKind::SUBSCRIPTION->value, OperationKind::PROMO_PREMIUM->value], true)) {
+                $this->subscriptions += $amount;
+            }
+        }
+        if (\in_array($level, [EconomicsLevel::MD1, EconomicsLevel::MD2, EconomicsLevel::OVERHEAD], true)) {
+            $this->costs[$measure] = ($this->costs[$measure] ?? 0) + $amount;
+        }
+
         match ($level) {
             EconomicsLevel::REVENUE => $this->revenue += $amount,
             EconomicsLevel::COST_PRICE => $this->costPrice += $amount,
@@ -53,14 +76,34 @@ final class SkuMetrics
             $this->salesQty += $quantity;
         } elseif ('return' === $measure) {
             $this->returnsQty += $quantity;
+            $this->returnsAmount += $amount;
         }
     }
 
     public function merge(self $other): void
     {
         foreach (get_object_vars($other) as $field => $value) {
-            $this->{$field} += $value;
+            if (\is_int($value)) {
+                $this->{$field} += $value;
+            }
         }
+        foreach ($other->costs as $measure => $amount) {
+            $this->costs[$measure] = ($this->costs[$measure] ?? 0) + $amount;
+        }
+    }
+
+    /** @return array<string, int> */
+    public function costDetails(): array
+    {
+        $costs = array_filter($this->costs);
+        ksort($costs);
+
+        return $costs;
+    }
+
+    public function otherPromotion(): int
+    {
+        return $this->ads - $this->advertising - $this->subscriptions;
     }
 
     /** Цена покупателя: выручка за вычетом СПП и соинвестирования (`DATA.md` §9.2). */
@@ -98,6 +141,32 @@ final class SkuMetrics
     public function percentOfRevenue(int $amount): ?float
     {
         return $this->revenue > 0 ? round($amount * 100 / $this->revenue, 1) : null;
+    }
+
+    /** Расходы МП со знаком канона включая компенсации, без себестоимости и НДС. */
+    public function totalCosts(): int
+    {
+        return $this->full() - $this->gross();
+    }
+
+    public function commissionPerUnit(): ?int
+    {
+        return $this->amountPerNetUnit($this->commission, '-1');
+    }
+
+    public function md1PerUnit(): ?int
+    {
+        return $this->amountPerNetUnit($this->md1(), '1');
+    }
+
+    public function md2PerUnit(): ?int
+    {
+        return $this->amountPerNetUnit($this->md2(), '1');
+    }
+
+    public function fullPerUnit(): ?int
+    {
+        return $this->amountPerNetUnit($this->full(), '1');
     }
 
     public function costPricePerUnit(): ?int

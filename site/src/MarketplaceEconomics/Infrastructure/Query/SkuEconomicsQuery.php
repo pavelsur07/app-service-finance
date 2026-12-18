@@ -99,12 +99,12 @@ final readonly class SkuEconomicsQuery
     private function collect(string $bucket, string $where, array $params, array $types, array $vatRates): array
     {
         $metrics = [];
-        $sql = "SELECT $bucket AS bucket, measure, level, SUM(amount_minor)::bigint AS amount, COALESCE(SUM(quantity), 0)::bigint AS qty
-                FROM me_day_line WHERE $where GROUP BY 1, 2, 3";
+        $sql = "SELECT $bucket AS bucket, measure, level, allocation_key, SUM(amount_minor)::bigint AS amount, COALESCE(SUM(quantity), 0)::bigint AS qty
+                FROM me_day_line WHERE $where GROUP BY 1, 2, 3, 4";
         foreach ($this->connection->fetchAllAssociative($sql, $params, $types) as $row) {
             $key = (string) $row['bucket'];
             $metrics[$key] ??= new SkuMetrics();
-            $metrics[$key]->add((string) $row['measure'], EconomicsLevel::from((string) $row['level']), (int) $row['amount'], (int) $row['qty']);
+            $metrics[$key]->add((string) $row['measure'], EconomicsLevel::from((string) $row['level']), (int) $row['amount'], (int) $row['qty'], $row['allocation_key']);
         }
 
         $rate = $this->rateSql($vatRates);
