@@ -12,46 +12,45 @@
             </div>
         {% endif %}
 
-        {# Подключения #}
         <div class="card mb-3">
-            <div class="card-header">
-                <h3 class="card-title">Активные подключения</h3>
-                <div class="card-actions">
-                    <a href="#" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modal-add-connection">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                        Добавить подключение
-                    </a>
-                </div>
-            </div>
-            <div class="card-body">
-                {% if connections is empty %}
-                    {% embed 'partials/_empty.html.twig' with {title: 'Нет активных подключений', hint: 'Добавьте подключение к маркетплейсу для начала работы'} %}
-                        {% block icon %}
-                            <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><circle cx="7" cy="18" r="2" /><circle cx="7" cy="6" r="2" /><circle cx="17" cy="12" r="2" /><line x1="7" y1="8" x2="7" y2="16" /><path d="M7 8a4 4 0 0 0 4 4h4" /></svg>
-                        {% endblock %}
-                    {% endembed %}
-                {% else %}
-                    {% include 'marketplace/connections/_list.html.twig' with {connections: connections} only %}
+            <div class="card-header flex-wrap gap-2">
+                <h3 class="card-title">Магазины на маркетплейсах</h3>
+                {% if cabinets is not empty %}
+                    <div class="card-actions">
+                        <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modal-add-connection">
+                            <i class="ti ti-plus me-1" aria-hidden="true"></i>Добавить подключение
+                        </button>
+                    </div>
                 {% endif %}
             </div>
+            {% if cabinets is empty %}
+                <div class="card-body">
+                    {% embed 'partials/_empty.html.twig' with {title: 'Магазинов пока нет', hint: 'Подключите кабинет Ozon или Wildberries по API-ключу — продажи, возвраты и затраты начнут загружаться сами.'} %}
+                        {% block icon %}<i class="ti ti-building-store" aria-hidden="true"></i>{% endblock %}
+                        {% block action %}
+                            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modal-add-connection">
+                                <i class="ti ti-plus me-1" aria-hidden="true"></i>Добавить подключение
+                            </button>
+                        {% endblock %}
+                    {% endembed %}
+                </div>
+            {% else %}
+                {% include 'marketplace/connections/_list.html.twig' with {cabinets: cabinets} only %}
+            {% endif %}
         </div>
+
+        {% set sellerCabinets = cabinets|filter(c => c.seller is not null) %}
+        {% if sellerCabinets is not empty %}
+            {% include 'marketplace/connections/_maintenance.html.twig' with {cabinets: sellerCabinets} only %}
+        {% endif %}
 
     </div>
 {% endblock %}
 
 {% block modals %}
-    {# Modal: Добавить подключение #}
     {% include 'marketplace/connections/_modal_add.html.twig' with {availableMarketplaces: availableMarketplaces} only %}
-
-    {# Modal: Синхронизация за период #}
     {% include 'marketplace/connections/_modal_sync_period.html.twig' only %}
-
-    {# Modal: Подтверждение загрузки реализации Ozon #}
-    {% include 'marketplace/connections/_modal_sync_realization.html.twig' only %}
-
-    {# Modal: Переобработка за период #}
     {% include 'marketplace/connections/_modal_reprocess.html.twig' only %}
-
-    {# Modal: Подтверждение удаления подключения #}
-    {% include 'marketplace/connections/_modal_delete.html.twig' only %}
+    {# Выключение, удаление, реализация Ozon — тексты и адрес из data-confirm-* кнопки. #}
+    {% include 'partials/_confirm_modal.html.twig' with {id: 'modal-connection-confirm'} only %}
 {% endblock %}

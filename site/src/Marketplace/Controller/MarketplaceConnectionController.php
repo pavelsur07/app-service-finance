@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Marketplace\Controller;
 
 use App\Finance\Facade\FinanceFacade;
+use App\Marketplace\DTO\MarketplaceCabinetView;
 use App\Marketplace\Enum\MarketplaceType;
 use App\Marketplace\Repository\MarketplaceConnectionRepository;
 use App\Shared\Service\ActiveCompanyService;
@@ -32,7 +33,7 @@ class MarketplaceConnectionController extends AbstractController
         $connections = $this->connectionRepository->findByCompany($company);
 
         return $this->render('marketplace/connections.html.twig', [
-            'connections' => $connections,
+            'cabinets' => MarketplaceCabinetView::group($connections),
             'availableMarketplaces' => MarketplaceType::cases(),
             // «Базовое» дерево ОПиУ без статей маркетплейса: затраты и продажи МП некуда разнести.
             'needsPlExtension' => [] !== $connections && $this->financeFacade->needsMarketplacePlExtension((string) $company->getId()),

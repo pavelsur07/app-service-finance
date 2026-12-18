@@ -44,19 +44,20 @@ final class BrokenConnectionVisibilityTest extends WebTestCaseBase
 
     /**
      * Ручная синхронизация по мёртвому ключу упадёт так же, как автоматическая.
-     * Оставить кнопку рабочей значило бы предложить действие, заведомо
-     * заканчивающееся ошибкой.
+     * Предлагать её нельзя: на странице нет ни формы синхронизации, ни загрузки
+     * за период, а вместо них — причина.
      */
-    public function testManualSyncIsDisabledForRejectedKey(): void
+    public function testManualSyncIsNotOfferedForRejectedKey(): void
     {
         $client = static::createClient();
-        [$user, $company] = $this->seedBrokenConnection();
+        [$user, $company, $connection] = $this->seedBrokenConnection();
         $this->loginWithActiveCompany($client, $user, $company);
 
         $crawler = $client->request('GET', '/marketplace/connections');
 
-        $disabled = $crawler->filter('button.btn-primary[disabled]')->count();
-        self::assertGreaterThan(0, $disabled, 'Кнопка ручной синхронизации обязана быть недоступна');
+        self::assertCount(0, $crawler->filter(sprintf('form[action="/marketplace/connection/%s/sync"]', $connection->getId())));
+        self::assertCount(0, $crawler->filter('[data-bs-target="#modal-sync-period"]'));
+        self::assertStringContainsString('Загрузка недоступна: ключ не принимается', $crawler->filter('[data-sync-unavailable]')->text());
     }
 
     public function testHealthyConnectionShowsNoWarning(): void

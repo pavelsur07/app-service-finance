@@ -1,0 +1,39 @@
+{# «Обслуживание данных»: ручная загрузка и переобработка легаси-конвейера, отдельно от ежедневных действий.
+   Параметры: cabinets (list<MarketplaceCabinetView>), только с Seller. #}
+<details class="card" data-connections-maintenance>
+    <summary class="card-header flex-wrap gap-2 cursor-pointer">
+        <h3 class="card-title">Обслуживание данных</h3>
+        <span class="card-subtitle flex-fill">ручная загрузка и переобработка — когда данные разошлись с кабинетом маркетплейса</span>
+        <i class="ti ti-chevron-down" aria-hidden="true"></i>
+    </summary>
+    <div class="list-group list-group-flush">
+        {% for cabinet in cabinets %}
+            {% set seller = cabinet.seller %}
+            {% set state = cabinet.stateOf(seller) %}
+            <div class="list-group-item d-flex flex-wrap align-items-center gap-2">
+                <div class="flex-fill fw-medium">{{ cabinet.name ?? cabinet.marketplace.displayName }}</div>
+                {% if state.allowsManualSync %}
+                    <button type="button" class="btn btn-sm btn-outline-primary"
+                            data-bs-toggle="modal" data-bs-target="#modal-sync-period"
+                            data-action="{{ path('marketplace_connection_sync_period', {id: seller.id}) }}"
+                            data-token="{{ csrf_token('sync_period' ~ seller.id) }}">Загрузить за период</button>
+                    {% if cabinet.marketplace.value == 'ozon' %}
+                        <button type="button" class="btn btn-sm btn-outline-primary"
+                                data-bs-toggle="modal" data-bs-target="#modal-connection-confirm"
+                                data-confirm-action="{{ path('marketplace_connection_sync_realization', {id: seller.id}) }}"
+                                data-confirm-token="{{ csrf_token('sync_realization' ~ seller.id) }}"
+                                data-confirm-title="Загрузить реализацию Ozon?"
+                                data-confirm-body="Если данных ещё нет — загрузятся все месяцы с начала года. Если есть — обновится прошлый месяц."
+                                data-confirm-submit="Запустить">Реализация Ozon</button>
+                    {% endif %}
+                {% else %}
+                    <span class="small text-secondary" data-sync-unavailable>Загрузка недоступна: {{ state.label|lower }}</span>
+                {% endif %}
+                <button type="button" class="btn btn-sm btn-outline-warning"
+                        data-bs-toggle="modal" data-bs-target="#modal-reprocess"
+                        data-marketplace="{{ cabinet.marketplace.value }}"
+                        data-marketplace-name="{{ cabinet.marketplace.displayName }}">Переобработать все данные {{ cabinet.marketplace.displayName }}</button>
+            </div>
+        {% endfor %}
+    </div>
+</details>

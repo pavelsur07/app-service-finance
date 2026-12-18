@@ -1,11 +1,11 @@
-{# Модалка «Синхронизировать за период»; action и токен подставляет JS по кнопке. Без параметров. #}
+{# Модалка «Загрузить за период»; action и токен подставляет JS из data-action и data-token кнопки. Без параметров. #}
 <div class="modal modal-blur fade" id="modal-sync-period" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered" role="document">
         <div class="modal-content">
             <form method="post" id="form-sync-period" action="">
                 <input type="hidden" name="_token" id="sync-period-token" value="">
                 <div class="modal-header">
-                    <h5 class="modal-title">Синхронизировать за период</h5>
+                    <h5 class="modal-title">Загрузить за период</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
@@ -23,7 +23,7 @@
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn" data-bs-dismiss="modal">Отмена</button>
-                    <button type="submit" class="btn btn-primary">Синхронизировать</button>
+                    <button type="submit" class="btn btn-primary">Загрузить</button>
                 </div>
             </form>
         </div>

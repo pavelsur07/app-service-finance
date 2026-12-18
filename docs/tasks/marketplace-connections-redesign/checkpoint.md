@@ -1,7 +1,7 @@
 ## Current checkpoint
 
-**Phase:** Stage 1 / Work item 1.1
-**Status:** implementing
+**Phase:** handoff
+**Status:** checking
 **Stage base commit:** f3dc6a5ee
 
 ### Completed
@@ -15,7 +15,7 @@
 - external: —
 
 ### Exact next action
-- 1.1 ADR
+- handoff: полные гейты, ревью в свежей сессии, внешнее ревью, push, PR
 
 ### Files to inspect first on resume
 - docs/tasks/marketplace-connections-redesign/plan.md

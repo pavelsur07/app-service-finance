@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Marketplace\DTO;
 
 use App\Marketplace\Entity\MarketplaceConnection;
+use App\Marketplace\Enum\MarketplaceConnectionState;
 use App\Marketplace\Enum\MarketplaceConnectionType;
 use App\Marketplace\Enum\MarketplaceType;
 
@@ -26,11 +27,11 @@ final readonly class MarketplaceCabinetView
     /**
      * Кабинеты в порядке первого появления маркетплейса в списке.
      *
-     * @param list<MarketplaceConnection> $connections
+     * @param iterable<MarketplaceConnection> $connections
      *
      * @return list<self>
      */
-    public static function group(array $connections): array
+    public static function group(iterable $connections): array
     {
         $byMarketplace = [];
         foreach ($connections as $connection) {
@@ -52,6 +53,12 @@ final readonly class MarketplaceCabinetView
     public function name(): ?string
     {
         return $this->seller?->getName() ?? $this->performance?->getName();
+    }
+
+    /** Для Twig: статический `MarketplaceConnectionState::of()` из шаблона не вызвать. */
+    public function stateOf(MarketplaceConnection $connection): MarketplaceConnectionState
+    {
+        return MarketplaceConnectionState::of($connection);
     }
 
     /** Performance API есть только у Ozon. */
