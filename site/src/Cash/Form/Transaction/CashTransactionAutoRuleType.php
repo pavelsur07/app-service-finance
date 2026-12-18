@@ -47,10 +47,6 @@ class CashTransactionAutoRuleType extends AbstractType
                     CashTransactionAutoRuleComparisonVersion::LEGACY => 'Прежнее (версия 1)',
                     CashTransactionAutoRuleComparisonVersion::NORMALIZED => 'С нормализацией (версия 2)',
                 },
-                'attr' => [
-                    'data-auto-rule-conditions-target' => 'version',
-                    'data-action' => 'change->auto-rule-conditions#refresh',
-                ],
             ])
             ->add('name', TextType::class, [
                 'label' => 'Название автоправила',

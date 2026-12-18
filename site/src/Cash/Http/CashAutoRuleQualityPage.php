@@ -16,7 +16,7 @@ use App\Cash\Infrastructure\Query\CashAutoRuleQualityQuery;
 use App\Cash\Repository\Transaction\CashTransactionAutoRuleRepository;
 use Pagerfanta\Pagerfanta;
 
-/** Страницы качества автоправил для HTML и JSON API: правило по версии, компания, операции покрытия. */
+/** Страницы качества автоправил для JSON API раздела: правило по версии, компания, операции покрытия. */
 final readonly class CashAutoRuleQualityPage
 {
     public function __construct(

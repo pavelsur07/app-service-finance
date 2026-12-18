@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Api\Request;
 
 /**
- * Фильтры списка автоправил (GET /api/cash/auto-rules) — имена как в адресе HTML-страницы.
+ * Фильтры списка автоправил (GET /api/cash/auto-rules) — имена как в адресе страницы списка.
  * Неизвестные значения фильтров не применяются (как на странице); неверный период — 422.
  */
 final readonly class CashAutoRuleListRequest

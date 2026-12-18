@@ -21,7 +21,6 @@ final readonly class CashRuleCandidatesView
      * @param list<CashAiRuleProposal> $aiProposals
      */
     public function __construct(
-        public string $companyId,
         public bool $phraseAvailable,
         public ?CashRulePhraseTarget $refinement,
         public array $phraseTargets,

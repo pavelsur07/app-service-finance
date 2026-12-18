@@ -21,7 +21,7 @@ use App\Company\Entity\Company;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
 
 /**
- * Список автоправил для HTML-страницы и JSON API: одни фильтры, показатели качества и подсказки строки.
+ * Список автоправил для JSON API: одни фильтры, показатели качества и подсказки строки.
  * Неверный период — CashAutoRuleFilterException (422); прочие неверные фильтры молча не применяются.
  */
 final readonly class CashAutoRuleListPage
@@ -125,7 +125,6 @@ final readonly class CashAutoRuleListPage
             $period,
             $this->quality->observedSince($companyId),
             array_flip($this->page->getResponsibilityCenterChoices($this->responsibilityCenters, $companyId)),
-            array_values($categories),
             [
                 'category' => $category, 'includeChildren' => $includeChildren, 'action' => $action, 'operationType' => $operationType,
                 'status' => $status, 'q' => $search, 'from' => $period->from->format('Y-m-d'), 'to' => $period->to->format('Y-m-d'),

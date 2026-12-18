@@ -18,7 +18,7 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 /**
- * Список автоправил для острова: фильтры, поиск и страницы — как у HTML-страницы, 50 на страницу.
+ * Список автоправил для острова: фильтры, поиск и страницы — как в адресе страницы списка, 50 на страницу.
  * Права как у страницы — ROLE_USER.
  */
 #[OA\Tag(name: 'Cash')]

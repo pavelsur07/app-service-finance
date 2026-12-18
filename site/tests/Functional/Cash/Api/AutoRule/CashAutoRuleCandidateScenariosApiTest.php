@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Functional\Cash\Controller;
+namespace App\Tests\Functional\Cash\Api\AutoRule;
 
 use App\Cash\Application\AutoRule\RequestCashRulePhraseAction;
 use App\Cash\Application\Service\AutoRule\CashRulePhraseResultConsumer;
@@ -32,8 +32,21 @@ use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Ramsey\Uuid\Uuid;
 
-final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBase
+/**
+ * Сценарии кандидатов автоправил через JSON API раздела: строгие и проверенные кандидаты, предложения ИИ,
+ * поиск фраз и исключений, черновики формы и отклонение.
+ */
+final class CashAutoRuleCandidateScenariosApiTest extends WebTestCaseBase
 {
+    use AutoRuleApiTestTrait;
+
+    private const URL = '/api/cash/auto-rules/candidates';
+    private const DISMISS = '/api/cash/auto-rules/candidates/dismiss';
+    private const PHRASES = '/api/cash/auto-rules/candidates/phrases';
+    private const FORM = '/api/cash/auto-rules/form';
+    private const PREVIEW = '/api/cash/auto-rules/preview';
+    private const SAVE = '/api/cash/auto-rules/save';
+
     #[\PHPUnit\Framework\Attributes\TestWith([false])]
     #[\PHPUnit\Framework\Attributes\TestWith([true])]
     public function testCompoundCandidateMeasuresLaterOperations(bool $equivalentParent): void
@@ -75,35 +88,30 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         self::assertSame(95.8, $candidate->evidence->accuracy());
         self::assertSame('Прочие услуги', $candidate->evidence->mistakes[0]['category']);
 
-        $client->loginUser($user);
-        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $path = '/cash-transaction-auto-rules/candidates';
-        $page = $client->request('GET', $path);
-        self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('#verified-candidates', '23 из 24 с целевой статьёй (95,8%)');
-        self::assertSelectorTextContains('#verified-candidates', 'Прочие услуги');
-        self::assertSelectorExists('#verified-candidates a[href$="/'.$candidate->evidence->mistakes[0]['id'].'"]');
-        self::assertSelectorTextContains('body', 'Поиск фраз недоступен');
-        $draft = $page->selectLink('Уточнить черновик')->link();
-        $form = $page->filter('#verified-candidates')->selectButton('Отклонить')->form();
-        $values = $form->getPhpValues();
+        $this->login($client, $user, $company);
+        $body = $this->getJson($client, self::URL);
+        self::assertCount(1, $body['verified']['items']);
+        $verified = $body['verified']['items'][0];
+        self::assertSame($candidate->key(), $verified['key']);
+        self::assertSame([24, 23, 1, 95.8], [$verified['evidence']['matches'], $verified['evidence']['correct'], $verified['evidence']['counterexamples'], $verified['evidence']['accuracy']]);
+        self::assertSame([['category' => 'Прочие услуги', 'count' => 1]], $verified['evidence']['mistakes_by_category']);
+        self::assertSame($candidate->evidence->mistakes[0]['id'], $verified['evidence']['mistakes'][0]['id']);
+        self::assertSame('Уточнить черновик', $verified['draft_label']);
+        self::assertSame([false, 'Поиск фраз недоступен по настройкам или бюджету компании.'], [$body['phrase']['available'], $body['phrase']['notice']]);
 
-        $client->click($draft);
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('select[name$="[mode]"] option[value="disabled"][selected]');
+        $form = $this->getJson($client, self::FORM.'?candidate='.$candidate->key());
+        self::assertSame('disabled', $form['values']['mode']);
         if (!$equivalentParent) {
-            self::assertSelectorExists('input[value="аренда сервера"]');
+            self::assertContains('аренда сервера', array_column($form['values']['conditions'], 'value'));
         }
-        $client->request('POST', $path.'/dismiss', array_replace($values, ['_token' => 'invalid']));
+        $this->send($client, 'POST', self::DISMISS, ['key' => $candidate->key()], token: false);
         self::assertResponseStatusCodeSame(403);
-        $client->request('POST', $path.'/dismiss', array_replace($values, ['key' => str_repeat('b', 64)]));
+        $this->send($client, 'POST', self::DISMISS, ['key' => str_repeat('b', 64)]);
         self::assertResponseStatusCodeSame(404);
-        $client->request('POST', $path.'/dismiss', $values);
-        self::assertResponseRedirects($path, 303);
-        $client->request('POST', $path.'/dismiss', $values);
-        self::assertResponseRedirects($path, 303);
-        $client->followRedirect();
-        self::assertSelectorNotExists('.verified-candidate');
+        foreach (['первый раз', 'повтор'] as $attempt) {
+            self::assertSame(['message' => 'Кандидат отклонён.'], $this->send($client, 'POST', self::DISMISS, ['key' => $candidate->key()]), $attempt);
+        }
+        self::assertSame([], $this->getJson($client, self::URL)['verified']['items']);
         self::assertSame(1, (int) $this->em()->getConnection()->fetchOne(
             'SELECT count(*) FROM cash_rule_candidate_dismissal WHERE company_id = ? AND candidate_key = ?',
             [$company->getId(), $candidate->key()],
@@ -139,14 +147,9 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         self::assertSame('Ежемесячные платежи контрагенту', $verified[0]->evidence?->reason);
         self::assertNotSame($strictParty->key(), $verified[0]->key());
 
-        $client->loginUser($user);
-        $this->setClientSessionValue($client, 'active_company_id', $companyId);
-        $client->request('GET', '/cash-transaction-auto-rules/new?candidate='.$strictParty->key());
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('select[name$="[mode]"] option[value="automatic"][selected]');
-        $client->request('GET', '/cash-transaction-auto-rules/new?candidate='.$verified[0]->key());
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('select[name$="[mode]"] option[value="disabled"][selected]');
+        $this->login($client, $user, $company);
+        self::assertSame('automatic', $this->getJson($client, self::FORM.'?candidate='.$strictParty->key())['values']['mode']);
+        self::assertSame('disabled', $this->getJson($client, self::FORM.'?candidate='.$verified[0]->key())['values']['mode']);
     }
 
     /** @param list<string> $fields */
@@ -213,23 +216,18 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
             }
         }
         $this->em()->flush();
-        $client->loginUser($user);
-        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $page = $client->request('GET', '/cash-transaction-auto-rules/candidates');
-        $selectors = '.auto-rule-candidates .auto-rule-candidate a[href*="candidate="]';
-        $links = static fn ($page): array => $page->filter($selectors)->each(static fn ($link): string => $link->link()->getUri());
-        $oldLinks = $links($page);
-        self::assertCount(CashTransactionAutoRuleCandidateQuery::MAX_CANDIDATES, $oldLinks);
-        $client->submit($page->filter('.auto-rule-candidates')->selectButton('Отклонить')->first()->form());
-        self::assertResponseRedirects('/cash-transaction-auto-rules/candidates', 303);
-        $page = $client->followRedirect();
-        $newLinks = $links($page);
-        self::assertCount(CashTransactionAutoRuleCandidateQuery::MAX_CANDIDATES, $newLinks);
-        $revealed = array_values(array_diff($newLinks, $oldLinks));
-        self::assertCount(1, $revealed);
-        self::assertNotContains($oldLinks[0], $newLinks);
-        $client->request('GET', $revealed[0]);
+        $this->login($client, $user, $company);
+        $keys = fn (): array => array_column($this->getJson($client, self::URL)['strict']['items'], 'key');
+        $oldKeys = $keys();
+        self::assertCount(CashTransactionAutoRuleCandidateQuery::MAX_CANDIDATES, $oldKeys);
+        $this->send($client, 'POST', self::DISMISS, ['key' => $oldKeys[0]]);
         self::assertResponseIsSuccessful();
+        $newKeys = $keys();
+        self::assertCount(CashTransactionAutoRuleCandidateQuery::MAX_CANDIDATES, $newKeys);
+        $revealed = array_values(array_diff($newKeys, $oldKeys));
+        self::assertCount(1, $revealed);
+        self::assertNotContains($oldKeys[0], $newKeys);
+        $this->getJson($client, self::FORM.'?candidate='.$revealed[0]);
     }
 
     public function testSystemArticleCountsAsCounterexampleToAnAssignableArticle(): void
@@ -277,20 +275,17 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
             $this->em()->persist($entity);
         }
         $this->em()->flush();
-        $client->loginUser($member);
-        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $this->login($client, $member, $company);
 
-        $client->request('GET', '/cash-transaction-auto-rules/new?candidate='.Uuid::uuid7()->toString());
-        self::assertResponseStatusCodeSame(403);
-        $client->request('GET', '/cash-transaction-auto-rules/new?fromTransaction='.$transaction->getId());
-        self::assertResponseStatusCodeSame(403);
+        $this->error($client, self::FORM.'?candidate='.Uuid::uuid7()->toString(), 403);
+        $this->error($client, self::FORM.'?fromTransaction='.$transaction->getId(), 403);
     }
 
     public function testReportIsAuthenticatedCompanyScopedAndReadOnly(): void
     {
         $client = static::createClient();
 
-        $client->request('GET', '/cash-transaction-auto-rules/candidates');
+        $client->request('GET', self::URL);
         self::assertResponseRedirects();
 
         $user = UserBuilder::aUser()->withIndex(1)->asCompanyOwner()->build();
@@ -413,32 +408,23 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
 
         $auditCountBefore = $this->em()->getRepository(AuditLog::class)->count([]);
 
-        $client->loginUser($user);
-        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $crawler = $client->request('GET', '/cash-transaction-auto-rules/candidates');
+        $this->login($client, $user, $company);
+        $strict = $this->getJson($client, self::URL)['strict']['items'];
+        $content = (string) $client->getResponse()->getContent();
 
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('.auto-rule-candidates[data-candidate-count="4"]');
-        self::assertSelectorCount(4, '.auto-rule-candidate');
-        self::assertSelectorTextContains('body', 'Основной счёт');
-        self::assertSelectorTextContains('body', 'eligible');
-        self::assertSelectorTextContains('body', 'Счёт вложенного аудита');
-        self::assertSelectorTextContains('body', 'nested');
-        self::assertSelectorTextContains('body', 'Комиссия банку');
-        self::assertSelectorTextContains('body', '5 операций / 5 дат');
-        self::assertSelectorTextContains('body', '10 операций / 5 дат');
-        self::assertSelectorTextNotContains('body', 'Счёт с конфликтом');
-        self::assertSelectorTextNotContains('body', 'Счёт после автоправила');
-        self::assertSelectorTextNotContains('body', 'Счёт одного дня');
-        self::assertSelectorTextNotContains('body', 'Чужой счёт');
-        self::assertSelectorTextNotContains('body', 'Чужая статья');
+        self::assertEqualsCanonicalizing(['Основной счёт', 'eligible', 'Счёт вложенного аудита', 'nested'], array_column($strict, 'value_label'));
+        self::assertSame(['Комиссия банку'], array_values(array_unique(array_column($strict, 'category_name'))));
+        $counts = array_map(static fn (array $item): string => $item['sample_count'].' операций / '.$item['distinct_date_count'].' дат', $strict);
+        self::assertContains('5 операций / 5 дат', $counts);
+        self::assertContains('10 операций / 5 дат', $counts);
+        foreach (['Счёт с конфликтом', 'Счёт после автоправила', 'Счёт одного дня', 'Чужой счёт', 'Чужая статья'] as $hidden) {
+            self::assertStringNotContainsString($hidden, $content);
+        }
         self::assertSame($auditCountBefore, $this->em()->getRepository(AuditLog::class)->count([]));
-        $accountRow = $crawler->filter('.auto-rule-candidate')->reduce(static fn ($row) => str_contains($row->text(), 'Основной счёт'));
-        self::assertCount(5, $accountRow->filter('a.operation-example'));
-        $client->click($accountRow->selectLink('Подготовить правило')->link());
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('select[name$="[field]"] option[value="MONEY_ACCOUNT"][selected]');
-        self::assertSelectorExists('select[name$="[moneyAccount]"] option[value="'.$eligibleAccount->getId().'"][selected]');
+        $accountRow = array_column($strict, null, 'value_label')['Основной счёт'];
+        self::assertCount(5, $accountRow['examples']);
+        $condition = $this->getJson($client, self::FORM.'?candidate='.$accountRow['key'])['values']['conditions'][0];
+        self::assertSame(['MONEY_ACCOUNT', $eligibleAccount->getId()], [$condition['field'], $condition['money_account_id']]);
     }
 
     public function testCurrentVerdictMakesAutomaticAssignmentEligibleForLearning(): void
@@ -522,27 +508,15 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
             ]);
         }
 
-        $client->loginUser($user);
-        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $crawler = $client->request('GET', '/cash-transaction-auto-rules/candidates');
-
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('.auto-rule-ai-proposals[data-proposal-count="1"]');
-        self::assertSelectorTextContains('.auto-rule-ai-proposal', 'ООО Арендодатель');
-        self::assertSelectorTextContains('.auto-rule-ai-proposal', 'Аренда офиса');
-        self::assertSelectorTextContains('.auto-rule-ai-proposal', '3 операций');
-        $link = $crawler->filter('.auto-rule-ai-proposal a')->link();
+        $this->login($client, $user, $company);
+        $proposals = $this->getJson($client, self::URL)['ai']['items'];
+        self::assertCount(1, $proposals);
+        self::assertSame(['ООО Арендодатель', 'Аренда офиса', 3], [$proposals[0]['counterparty_name'], $proposals[0]['category_name'], $proposals[0]['confirmed']]);
         // Образец — последняя по дате подтверждённая операция.
-        self::assertStringContainsString('fromTransaction='.$transactions[0]->getId(), $link->getUri());
-
-        $client->click($link);
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('input[value="ООО Арендодатель → Аренда офиса"]');
-        $page = $client->request('GET', '/cash-transaction-auto-rules/candidates');
-        $client->submit($page->filter('.auto-rule-ai-proposal')->selectButton('Отклонить')->form());
-        self::assertResponseRedirects('/cash-transaction-auto-rules/candidates', 303);
-        $client->followRedirect();
-        self::assertSelectorExists('.auto-rule-ai-proposals[data-proposal-count="0"]');
+        self::assertSame($transactions[0]->getId(), $proposals[0]['sample_transaction_id']);
+        self::assertSame('ООО Арендодатель → Аренда офиса', $this->getJson($client, self::FORM.'?fromTransaction='.$proposals[0]['sample_transaction_id'])['values']['name']);
+        self::assertSame(['message' => 'Кандидат отклонён.'], $this->send($client, 'POST', self::DISMISS, ['key' => $proposals[0]['key']]));
+        self::assertSame([], $this->getJson($client, self::URL)['ai']['items']);
     }
 
     public function testPhraseSearchChecksCompanyBudgetAndValidatesOtherHumanCategoriesBeforePrefill(): void
@@ -634,43 +608,41 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
             };
         });
         static::getContainer()->set(AiTaskFacadeInterface::class, $gateway);
-        $client->loginUser($user);
-        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $path = '/cash-transaction-auto-rules/candidates';
-        $page = $client->request('GET', $path);
-        self::assertSelectorTextContains('.auto-rule-candidates', 'historic-source');
-        self::assertSelectorTextNotContains('#phrase-target', 'Архивная покупка');
+        $this->login($client, $user, $company);
+        $page = $this->getJson($client, self::URL);
+        self::assertContains('historic-source', array_column($page['strict']['items'], 'value_label'));
         $option = $party->getId().'/'.$ops[0]->getDirection()->value.'/'.$target->getId();
-        $form = $page->selectButton('Найти повторяющуюся фразу с ИИ')->form(['target' => $option]);
-        $values = $form->getPhpValues();
-        $client->request('POST', $path.'/phrases', ['target' => $option, '_token' => 'invalid']);
+        $targets = array_column($page['phrase']['targets'], 'label', 'value');
+        self::assertArrayHasKey($option, $targets);
+        self::assertStringNotContainsString('Архивная покупка', implode(' ', $targets));
+        $values = ['target' => $option];
+        $this->send($client, 'POST', self::PHRASES, $values, token: false);
         self::assertResponseStatusCodeSame(403);
         $requests->exhausted = true;
-        $client->request('POST', $path.'/phrases', $values);
-        self::assertResponseRedirects();
+        $this->send($client, 'POST', self::PHRASES, $values);
+        self::assertResponseStatusCodeSame(422);
         self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT count(*) FROM cash_rule_phrase_search WHERE company_id = ?', [$company->getId()]));
         $requests->exhausted = false;
-        $client->request('POST', $path.'/phrases', $values);
-        self::assertResponseRedirects();
+        $this->send($client, 'POST', self::PHRASES, $values);
+        self::assertResponseIsSuccessful();
 
         $db = $this->em()->getConnection();
         $status = static fn () => $db->fetchOne('SELECT status FROM cash_rule_phrase_search WHERE company_id = ?', [$company->getId()]);
         self::assertSame('sending', $requests->overlapStatus);
         self::assertSame(1, $requests->sent());
         self::assertSame('retryable', $status());
-        $client->request('POST', $path.'/phrases', $values);
+        $this->send($client, 'POST', self::PHRASES, $values);
         self::assertSame('retryable', $status());
-        $client->request('POST', $path.'/phrases', $values);
+        $this->send($client, 'POST', self::PHRASES, $values);
         self::assertSame('pending', $status());
-        $client->request('POST', $path.'/phrases', $values);
+        $this->send($client, 'POST', self::PHRASES, $values);
         self::assertSame(3, $requests->sent());
         $db->executeStatement("UPDATE cash_rule_phrase_search SET requested_at = CURRENT_TIMESTAMP - INTERVAL '2 hours' WHERE company_id = ?", [$company->getId()]);
-        $client->request('GET', $path);
-        self::assertSelectorTextContains('body', 'Ответ задерживается');
-        $client->request('POST', $path.'/phrases', $values);
+        self::assertStringContainsString('Ответ задерживается', implode(' ', array_column($this->getJson($client, self::URL)['phrase']['searches'], 'status_text')));
+        $this->send($client, 'POST', self::PHRASES, $values);
         self::assertSame(4, $requests->sent());
         $db->executeStatement("UPDATE cash_rule_phrase_search SET status = 'sending', requested_at = CURRENT_TIMESTAMP - INTERVAL '2 hours' WHERE company_id = ?", [$company->getId()]);
-        $client->request('POST', $path.'/phrases', $values);
+        $this->send($client, 'POST', self::PHRASES, $values);
         self::assertSame('pending', $status());
         self::assertSame(5, $requests->sent());
         self::assertCount(1, array_unique($requests->keys));
@@ -680,7 +652,7 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
             null, [], null, $taskId, [], null, 0, 0, 'llm_unavailable', $today);
         $consumer->consume($failure);
         self::assertSame('failed', $status());
-        $client->request('POST', $path.'/phrases', $values);
+        $this->send($client, 'POST', self::PHRASES, $values);
         self::assertSame('pending', $status());
         self::assertNotSame($requests->keys[0], $requests->keys[5]);
         $consumer->consume($failure);
@@ -691,34 +663,28 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         $consumer->consume($result);
         $yesterday = $today->modify('-1 day')->format('Y-m-d');
         $db->executeStatement('UPDATE cash_rule_phrase_search SET checking_from = ?, checking_to = ? WHERE company_id = ?', [$yesterday, $yesterday, $company->getId()]);
-        $client->request('POST', $path.'/phrases', $values);
-        self::assertResponseRedirects();
+        $this->send($client, 'POST', self::PHRASES, $values);
+        self::assertResponseIsSuccessful();
         self::assertSame(6, $requests->sent());
         self::assertSame($today->format('Y-m-d'), $db->fetchOne('SELECT checking_to FROM cash_rule_phrase_search WHERE company_id = ?', [$company->getId()]));
         self::assertSame($yesterday, $db->fetchOne('SELECT checking_from FROM cash_rule_phrase_search WHERE company_id = ?', [$company->getId()]));
-        $client->request('GET', $path.'?search='.Uuid::uuid7()->toString());
-        self::assertResponseStatusCodeSame(404);
-        $page = $client->request('GET', $path.'?search='.$retryTask);
-        self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('#phrase-review', 'Выбрана предлагаемая статья — 2');
-        self::assertSelectorTextContains('#phrase-review', 'Человек выбрал другую статью — 1');
-        self::assertSelectorTextContains('#phrase-review', 'Лицензии и внедрение');
-        self::assertSelectorTextContains('#phrase-history', 'Человек выбрал другую статью — 2');
-        self::assertSelectorTextContains('#phrase-history', 'Лицензии возврат старый');
-        $client->click($page->selectLink('Подготовить правило по фразе')->link());
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('input[value="лицензии"]');
-        self::assertSelectorExists('select[name$="[field]"] option[value="COUNTERPARTY"][selected]');
-        $page = $client->request('GET', $path.'?search='.$retryTask);
-        $client->submit($page->filter('#phrase-review')->selectButton('Отклонить')->form());
-        self::assertResponseRedirects($path, 303);
-        $page = $client->followRedirect();
-        self::assertSelectorTextContains('.list-group', 'Отклонено');
-        self::assertCount(0, $page->selectLink('Проверить «лицензии»'));
-        $client->request('GET', $path.'?search='.$retryTask);
-        self::assertSelectorTextContains('#phrase-review', 'Это предложение отклонено.');
-        $client->request('GET', '/cash-transaction-auto-rules/new?candidate='.$retryTask);
-        self::assertResponseStatusCodeSame(404);
+        $this->error($client, self::URL.'?search='.Uuid::uuid7()->toString(), 404);
+        $review = $this->getJson($client, self::URL.'?search='.$retryTask)['phrase']['review'];
+        $checking = array_column($review['checking'], null, 'group');
+        self::assertSame([2, 1], [$checking['target']['count'], $checking['other']['count']], 'Выбрана предлагаемая статья — 2, человек выбрал другую — 1.');
+        self::assertContains('Лицензии и внедрение', array_column($checking['other']['examples'], 'description'));
+        $prior = array_column($review['prior']['groups'], null, 'group');
+        self::assertSame(2, $prior['other']['count']);
+        self::assertContains('Лицензии возврат старый', array_column($prior['other']['examples'], 'description'));
+        self::assertSame('Подготовить правило по фразе', $review['candidate']['action_label']);
+        $conditions = $this->getJson($client, self::FORM.'?candidate='.$retryTask)['values']['conditions'];
+        self::assertContains('лицензии', array_column($conditions, 'value'));
+        self::assertContains('COUNTERPARTY', array_column($conditions, 'field'));
+        self::assertSame(['message' => 'Кандидат отклонён.'], $this->send($client, 'POST', self::DISMISS, ['key' => $review['candidate']['key'], 'search' => $retryTask]));
+        $search = array_column($this->getJson($client, self::URL)['phrase']['searches'], null, 'task_id')[$retryTask];
+        self::assertSame(['Отклонено', false], [$search['status_text'], $search['reviewable']]);
+        self::assertTrue($this->getJson($client, self::URL.'?search='.$retryTask)['phrase']['review']['dismissed']);
+        $this->error($client, self::FORM.'?candidate='.$retryTask, 404);
     }
 
     public function testPhraseExclusionUsesRuleCorrectionsAndOpensItsRevision(): void
@@ -787,12 +753,12 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         static::getContainer()->set(AiTaskFacadeInterface::class, $gateway);
         $search = static::getContainer()->get(RequestCashRulePhraseAction::class);
         $params = [$companyId, (string) $user->getId(), (string) $party->getId(), $training[0]->getDirection()->value, (string) $target->getId(), true, (string) $rule->getId(), $rule->getRevision()];
-        $client->loginUser($user);
-        $this->setClientSessionValue($client, 'active_company_id', $companyId);
-        $page = $client->request('GET', '/cash-transaction-auto-rules/'.$rule->getId().'/quality/'.$rule->getRevision().'/corrected');
-        $page = $client->click($page->selectLink('Найти исключение для правила')->link());
-        $client->submit($page->selectButton('Найти фразу для исключения')->form());
-        self::assertResponseRedirects('/cash-transaction-auto-rules/candidates');
+        $this->login($client, $user, $company);
+        self::assertTrue($this->getJson($client, '/api/cash/auto-rules/'.$rule->getId().'/quality/'.$rule->getRevision().'/corrected')['can_search_exclusion']);
+        $refinement = $this->getJson($client, self::URL.'?rule='.$rule->getId())['phrase']['refinement'];
+        self::assertSame([$rule->getId(), $rule->getRevision()], [$refinement['rule_id'], $refinement['revision']]);
+        $this->send($client, 'POST', self::PHRASES, ['target' => $refinement['target'], 'purpose' => 'exclusion', 'rule' => $refinement['rule_id'], 'revision' => $refinement['revision']]);
+        self::assertResponseIsSuccessful();
         $consumer = static::getContainer()->get(CashRulePhraseResultConsumer::class);
         $result = static fn (string $task, string $company, string $phrase): AiTaskResult => new AiTaskResult(
             $task, 'cash_rule_phrase', $company, AiResultStatus::NEEDS_REVIEW, ['phrase' => $phrase], [], null, $task, [], 'cash_rule_phrase/v1', 0, 0, null, $today,
@@ -816,33 +782,27 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
         self::assertNotNull($review->candidate);
         self::assertSame(\App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionGroup::EXCLUSION, $review->candidate->conditions[0]['group'] ?? null);
 
-        $page = $client->request('GET', '/cash-transaction-auto-rules/candidates?search='.$tasks[1]);
-        $edit = $page->selectLink('Уточнить правило с исключением')->link();
-        self::assertStringContainsString('/'.$rule->getId().'/edit?exclusion=', $edit->getUri());
-        $page = $client->click($edit);
+        $candidate = $this->getJson($client, self::URL.'?search='.$tasks[1])['phrase']['review']['candidate'];
+        self::assertSame([$rule->getId(), 'Уточнить правило с исключением'], [$candidate['source_rule_id'], $candidate['action_label']]);
+        $edit = self::FORM.'?id='.$rule->getId().'&exclusion='.$tasks[1];
+        $values = $this->getJson($client, $edit)['values'];
+        $exclusions = array_filter($values['conditions'], static fn (array $condition): bool => 'EXCLUSION' === $condition['group']);
+        self::assertSame(['доставка'], array_column($exclusions, 'value'));
+        $checked = $this->send($client, 'POST', self::PREVIEW, ['rule_id' => $rule->getId(), 'values' => $values]);
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('select[name$="[group]"] option[value="EXCLUSION"][selected]');
-        self::assertSelectorExists('input[value="доставка"]');
-        $staleForm = $page->selectButton('Проверить')->form();
-        self::assertStringContainsString('?exclusion=', $staleForm->getUri());
-        $page = $client->submit($staleForm);
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('button[name="intent"][value="confirm"]');
-        self::assertCount(1, $rule->getConditions());
+        self::assertArrayHasKey('confirmation', $checked);
+        self::assertCount(1, $rule->getConditions(), 'До подтверждения правило не меняется.');
 
-        $confirmation = $page->selectButton('Подтвердить и включить')->form();
         $revision = $rule->getRevision();
-        $client->submit($confirmation);
-        self::assertResponseRedirects('/cash-transaction-auto-rules/');
-        $client->submit($confirmation);
-        self::assertResponseRedirects('/cash-transaction-auto-rules/');
+        $save = ['rule_id' => $rule->getId(), 'confirmation' => $checked['confirmation'], 'values' => $values];
+        foreach (['первый раз', 'повтор'] as $attempt) {
+            self::assertSame(['ok' => true], $this->send($client, 'POST', self::SAVE, $save), $attempt);
+        }
         self::assertSame($revision + 1, (int) $db->fetchOne(
             'SELECT revision FROM cash_transaction_auto_rule WHERE company_id = ? AND id = ?', [$companyId, $rule->getId()],
         ));
-        $client->submit($staleForm);
-        self::assertResponseStatusCodeSame(404);
-        $client->request('GET', $edit->getUri());
-        self::assertResponseStatusCodeSame(404);
+        // Предложение привязано к прежней редакции правила.
+        $this->error($client, $edit, 404);
     }
 
     public function testPreviouslyStoredPhraseUsesSameComparisonAsTheDraft(): void
@@ -871,14 +831,11 @@ final class CashTransactionAutoRuleCandidateControllerTest extends WebTestCaseBa
             'status' => 'ready', 'phrase' => 'оплата услуг', 'attempt' => 1,
             'request_key' => hash('sha256', $task), 'requested_at' => $today->format('Y-m-d H:i:s'),
         ]);
-        $client->loginUser($user);
-        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $this->login($client, $user, $company);
 
-        $page = $client->request('GET', '/cash-transaction-auto-rules/candidates?search='.$task);
-        self::assertSelectorTextContains('#phrase-review', 'Выбрана предлагаемая статья — 2');
-        $client->click($page->selectLink('Подготовить правило по фразе')->link());
-        self::assertResponseIsSuccessful();
-        self::assertSelectorExists('select[name$="[operator]"] option[value="CONTAINS"][selected]');
+        $review = $this->getJson($client, self::URL.'?search='.$task)['phrase']['review'];
+        self::assertSame(2, array_column($review['checking'], 'count', 'group')['target']);
+        self::assertContains('CONTAINS', array_column($this->getJson($client, self::FORM.'?candidate='.$task)['values']['conditions'], 'operator'));
 
         $pending = Uuid::uuid7()->toString();
         $db = $this->em()->getConnection();

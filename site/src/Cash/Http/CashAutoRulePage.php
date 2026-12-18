@@ -36,7 +36,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 
 /**
- * Общая логика формы и проверки автоправила для HTML-страниц и JSON API: подготовка черновика
+ * Общая логика формы и проверки автоправила для JSON API: подготовка черновика
  * (new/edit, кандидат, операция-источник, исключение), форма с вариантами компании, проверка
  * пары проект/ЦФО, предпросмотр с подписью и сохранение.
  */
@@ -130,7 +130,7 @@ final readonly class CashAutoRulePage
     }
 
     /**
-     * Форма правила из JSON API: черновик готовится как у страниц New/Edit, данные (`$formData` — уже в
+     * Форма правила из JSON API: черновик готовится как у `GET /api/cash/auto-rules/form`, данные (`$formData` — уже в
      * формате формы) проверяет та же CashTransactionAutoRuleType без CSRF формы — запрос защищает
      * CashApiCsrfListener. `$confirmation` null — проверка, иначе сохранение.
      *
@@ -200,7 +200,7 @@ final readonly class CashAutoRulePage
      *
      * @return array{saved: bool, preview: ?CashTransactionAutoRulePreviewResult, confirmation: ?string, confirmationError: ?string, oppositeDirection?: bool}
      */
-    public function processForm(
+    private function processForm(
         FormInterface $form,
         CashTransactionAutoRule $draft,
         ?CashTransactionAutoRule $original,
@@ -284,7 +284,7 @@ final readonly class CashAutoRulePage
     }
 
     /** @param FormInterface<CashTransactionAutoRule> $form */
-    public function validatePairTarget(
+    private function validatePairTarget(
         FormInterface $form,
         ?string $currentProjectDirectionId,
         ?string $currentResponsibilityCenterId,

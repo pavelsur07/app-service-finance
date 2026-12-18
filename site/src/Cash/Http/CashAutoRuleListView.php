@@ -6,7 +6,6 @@ namespace App\Cash\Http;
 
 use App\Cash\Application\DTO\CashAutoRuleQualityCounts;
 use App\Cash\Application\DTO\CashAutoRuleQualityPeriod;
-use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
 use Pagerfanta\Pagerfanta;
 
@@ -20,7 +19,6 @@ final readonly class CashAutoRuleListView
      * @param array<string, ?string> $categoryIssues
      * @param array<string, string> $usage
      * @param array<string, string> $centerLabels id => «Имя [КОД]» действующих ЦФО
-     * @param list<CashflowCategory> $categories
      * @param array{category: ?string, includeChildren: ?string, action: ?string, operationType: ?string, status: string, q: string, from: string, to: string} $filters
      */
     public function __construct(
@@ -33,7 +31,6 @@ final readonly class CashAutoRuleListView
         public CashAutoRuleQualityPeriod $period,
         public ?\DateTimeImmutable $observedSince,
         public array $centerLabels,
-        public array $categories,
         public array $filters,
     ) {
     }

@@ -13,7 +13,7 @@ use Pagerfanta\Adapter\ArrayAdapter;
 use Pagerfanta\Pagerfanta;
 use Ramsey\Uuid\Uuid;
 
-/** Привязки продавцов для HTML-страницы и JSON API: 25 на страницу, страница вне диапазона нормализуется. */
+/** Привязки продавцов для JSON API раздела: 25 на страницу, страница вне диапазона нормализуется. */
 final readonly class CashMerchantAliasListPage
 {
     public const PER_PAGE = 25;

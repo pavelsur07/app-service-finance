@@ -15,7 +15,7 @@ use App\ServiceGateway\Facade\AiTaskFacadeInterface;
 use Ramsey\Uuid\Uuid;
 
 /**
- * Кандидаты автоправил для HTML-страницы и JSON API.
+ * Кандидаты автоправил для JSON API раздела.
  * Непустой `search` или `rule`, который не найден у компании, — 404.
  */
 final readonly class CashRuleCandidatesPage
@@ -50,7 +50,6 @@ final readonly class CashRuleCandidatesPage
         $phraseKey = $review?->candidate?->key();
 
         return new CashRuleCandidatesView(
-            $companyId,
             $available,
             $refinement,
             null !== $budget && $available

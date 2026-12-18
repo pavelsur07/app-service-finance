@@ -226,6 +226,7 @@ final class CashAutoRuleFormApiTest extends WebTestCaseBase
         $conditions = $saved->getConditions()->toArray();
         self::assertEqualsCanonicalizing(['REQUIRED', 'ALTERNATIVE', 'EXCLUSION'], array_map(static fn (CashTransactionAutoRuleCondition $condition): string => $condition->getGroup()->value, $conditions));
         self::assertContains("Директ\nРеклама", array_map(static fn (CashTransactionAutoRuleCondition $condition): ?string => $condition->getValue(), $conditions));
+        self::assertSame('Предлагать статью', array_column($this->getJson($client, '/api/cash/auto-rules?status=all')['items'], 'mode_label', 'name')['Группы рекламы']);
     }
 
     public function testEditKeepsSavedRuleLiveUntilConfirmationAndRejectsChangedInputOrRuleSet(): void
@@ -315,6 +316,61 @@ final class CashAutoRuleFormApiTest extends WebTestCaseBase
         self::assertFalse(array_column($form['options']['categories'], 'disabled', 'id')[$group->getId()], 'Сохранённая статья-группа остаётся выбранной.');
         self::assertSame($group->getId(), $form['values']['cashflow_category_id']);
         self::assertSame('Выберите статью ДДС без вложенных статей.', $this->invalid($client, $form['values'], $grouped->getId())['cashflowCategory']);
+    }
+
+    public function testEditSavesProjectAndCenterPairAndKeepsRevisionWithoutChanges(): void
+    {
+        $client = static::createClient();
+        $user = UserBuilder::aUser()->withIndex(1)->asCompanyOwner()->build();
+        $company = CompanyBuilder::aCompany()->withIndex(1)->withOwner($user)->build();
+        [, $rent] = $this->tree($company);
+        $project = new ProjectDirection(Uuid::uuid7()->toString(), $company, 'Продажи');
+        $center = new FinancialResponsibilityCenter((string) $company->getId(), 'CFO_SOUTH', 'Краснодар');
+        $rule = $this->rule($company, 'Аренда', $rent, 'аренда');
+        foreach ([$user, $company, $project, $center, $rule] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->persist(new FinancialResponsibilityCenterProject((string) $company->getId(), $project, $center));
+        $this->em()->flush();
+        $this->login($client, $user, $company);
+
+        $values = $this->getJson($client, self::FORM.'?id='.$rule->getId())['values'];
+        self::assertSame(1, $values['comparison_version'], 'Сохранённое правило открывается в своей версии сравнения.');
+        $checked = $this->send($client, 'POST', self::PREVIEW, ['rule_id' => $rule->getId(), 'values' => $values]);
+        self::assertSame(['ok' => true], $this->send($client, 'POST', self::SAVE, ['rule_id' => $rule->getId(), 'confirmation' => $checked['confirmation'], 'values' => $values]));
+        self::assertSame(1, $this->reload($rule)->getRevision(), 'Подтверждение без изменений определения не создаёт версию.');
+
+        $paired = ['project_direction_id' => $project->getId(), 'responsibility_center_id' => $center->getId()] + $values;
+        $checked = $this->send($client, 'POST', self::PREVIEW, ['rule_id' => $rule->getId(), 'values' => $paired]);
+        self::assertSame(['ok' => true], $this->send($client, 'POST', self::SAVE, ['rule_id' => $rule->getId(), 'confirmation' => $checked['confirmation'], 'values' => $paired]));
+        $stored = $this->reload($rule);
+        self::assertSame([$project->getId(), $center->getId(), 2], [$stored->getProjectDirection()?->getId(), $stored->getResponsibilityCenterId(), $stored->getRevision()]);
+
+        $reopened = $this->getJson($client, self::FORM.'?id='.$rule->getId())['values'];
+        self::assertSame([$project->getId(), $center->getId()], [$reopened['project_direction_id'], $reopened['responsibility_center_id']]);
+        $row = $this->getJson($client, '/api/cash/auto-rules')['items'][0];
+        self::assertSame(['Продажи', ['id' => $center->getId(), 'label' => 'Краснодар [CFO_SOUTH]']], [$row['project']['name'] ?? null, $row['responsibility_center']]);
+    }
+
+    public function testLegacyDuplicateConditionsAreFlaggedAndCannotBeConfirmed(): void
+    {
+        $client = static::createClient();
+        $user = UserBuilder::aUser()->withIndex(1)->asCompanyOwner()->build();
+        $company = CompanyBuilder::aCompany()->withIndex(1)->withOwner($user)->build();
+        [, $rent] = $this->tree($company);
+        $rule = $this->rule($company, 'HOSTKEY', $rent, 'HOSTKEY');
+        $rule->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::DESCRIPTION, operator: CashTransactionAutoRuleConditionOperator::CONTAINS, value: 'hostkey'));
+        foreach ([$user, $company, $rule] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $this->login($client, $user, $company);
+
+        self::assertTrue($this->getJson($client, '/api/cash/auto-rules')['items'][0]['duplicate_conditions']);
+        $alerts = array_column($this->getJson($client, '/api/cash/auto-rules/'.$rule->getId().'/check')['alerts'], 'message');
+        self::assertStringContainsString('без повторяющихся условий', implode(' ', $alerts));
+        $values = $this->getJson($client, self::FORM.'?id='.$rule->getId())['values'];
+        self::assertStringContainsString('Условие повторяется', $this->invalid($client, $values, $rule->getId())['conditions']);
     }
 
     /** @return array{0: CashflowCategory, 1: CashflowCategory} группа «Расходы» (отток) и её статья «Аренда» */

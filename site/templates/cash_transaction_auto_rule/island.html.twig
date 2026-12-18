@@ -1,0 +1,19 @@
+{% extends 'base.html.twig' %}
+{% block title %}{{ title }}{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('cash_auto_rules_page') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('cash_auto_rules_page') }}
+{% endblock %}
+
+{% block content %}
+{# Оболочка React-острова раздела «Автоправила ДДС»: страница — data-page, данные — /api/cash/auto-rules/*
+   (assets/react/modules/cash/features/auto-rules). Пропсы всех страниц — csrfToken (cash_api) и canWrite. #}
+{% set islandProps = props|merge({csrfToken: csrf_token('cash_api'), canWrite: is_granted('module.finance.write')}) %}
+<div data-island="cash-auto-rules" data-page="{{ page }}" data-props="{{ islandProps|json_encode|e('html_attr') }}"></div>
+{% endblock %}

@@ -106,6 +106,9 @@ final class CashAutoRuleListApiTest extends WebTestCaseBase
         ], $row['revisions']);
 
         self::assertSame('Назначение содержит «за аренду помещения»', $body['items'][1]['conditions_text']);
+
+        $this->em()->getConnection()->insert('cash_auto_rule_observation', ['company_id' => $company->getId(), 'started_at' => '2026-03-09 14:45:00']);
+        self::assertSame('Конфликты учитываются с 09.03.2026.', $this->getJson($client, self::URL.'?from=2026-01-01&to=2026-01-31')['observation_note']);
     }
 
     public function testFiltersSearchAndStatusMatchThePage(): void
@@ -128,6 +131,9 @@ final class CashAutoRuleListApiTest extends WebTestCaseBase
         self::assertSame(['Реклама Яндекса'], $names('?q=ромашка'));
         self::assertSame(['Аренда офиса'], $names('?q=за+аренду+помещения'));
         self::assertSame([], $names('?q=%25'));
+        self::assertSame([], $names('?q=_'), '_ — не шаблон одного символа.');
+        $upper = $this->getJson($client, self::URL.'?q=ЯНДЕКС');
+        self::assertSame([['Реклама Яндекса'], 1], [array_column($upper['items'], 'name'), $upper['total']], 'Без учёта регистра; два подходящих условия — одна строка и один в счётчике.');
         self::assertSame(['Старое правило'], $names('?status=disabled'));
         self::assertSame(['Реклама Яндекса', 'Аренда офиса', 'Старое правило'], $names('?status=all'));
         self::assertSame(['Реклама Яндекса', 'Аренда офиса'], $names('?status=unknown'));
@@ -168,6 +174,7 @@ final class CashAutoRuleListApiTest extends WebTestCaseBase
         self::assertSame(2, $clamped['page']);
         self::assertCount(1, $clamped['items']);
         self::assertSame(1, $this->getJson($client, self::URL.'?page=abc')['page']);
+        self::assertSame(1, $this->getJson($client, self::URL.'?page=-3')['page']);
         self::assertNotContains('Чужое правило', array_column($this->getJson($client, self::URL.'?status=all&page=2')['items'], 'name'));
         self::assertNotContains('Чужое правило', array_column($this->getJson($client, self::URL.'?status=all&q=Чужое')['items'], 'name'));
     }
