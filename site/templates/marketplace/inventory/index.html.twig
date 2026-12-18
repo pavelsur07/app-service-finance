@@ -1,22 +1,76 @@
 {% extends 'inventory/layout.html.twig' %}
 
-{% set active_tab = 'inventory' %}
+{% block title %}Себестоимость{% endblock %}
 
-{% block tab_content %}
-    <div class="p-3" data-marketplace-inventory>
+{% block body %}
+    {% set canWrite = is_granted('module.marketplace.write') %}
+    <div class="marketplace-inventory" data-marketplace-inventory>
+        <div class="vf-page-head">
+            <div class="vf-page-head__title">
+                <nav aria-label="Путь">
+                    <ol class="breadcrumb">
+                        <li class="breadcrumb-item">Маркетплейсы</li>
+                        <li class="breadcrumb-item"><a href="{{ path('marketplace_listings_index') }}">Товары и остатки</a></li>
+                        <li class="breadcrumb-item active" aria-current="page">Себестоимость</li>
+                    </ol>
+                </nav>
+                <h1>Себестоимость</h1>
+                <p class="vf-page-head__lead">Цены на сегодня и история изменений по товарам маркетплейсов.</p>
+            </div>
+            <div class="btn-list d-print-none">
+                {% if is_granted('module.marketplace.read') %}
+                    <a href="{{ path('marketplace_inventory_export_cost_price', filters) }}" class="btn" data-inventory-export>
+                        <i class="ti ti-download me-1" aria-hidden="true"></i> Экспорт XLS
+                    </a>
+                {% endif %}
+                {% if canWrite %}
+                    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modal-import-cost">
+                        <i class="ti ti-upload me-1" aria-hidden="true"></i> Импорт
+                    </button>
+                {% endif %}
+                <div class="dropdown">
+                    <button type="button" class="btn btn-icon" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Дополнительные действия">
+                        <i class="ti ti-dots" aria-hidden="true"></i>
+                    </button>
+                    <div class="dropdown-menu dropdown-menu-end">
+                        <a href="{{ path('inventory_snapshots_index') }}" class="dropdown-item">К загрузкам</a>
+                        {% if canWrite %}
+                            <form method="post" action="{{ path('marketplace_inventory_sync_barcodes') }}">
+                                <input type="hidden" name="_token" value="{{ csrf_token('marketplace_inventory_sync_barcodes') }}">
+                                <button type="submit" class="dropdown-item">Синхронизировать баркоды Ozon</button>
+                            </form>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
 
-        {% include 'marketplace/inventory/_toolbar.html.twig' with {marketplace: marketplace, search: search} only %}
+        <div data-inventory-jobs>
+            {% include 'marketplace/inventory/_jobs.html.twig' with {job_logs: job_logs} only %}
+        </div>
 
+        <section class="card vf-card mb-4" aria-label="Реестр себестоимости">
+            <div class="card-header">
+                {% include 'inventory/_tabs.html.twig' with {active_tab: 'inventory'} only %}
+            </div>
+            <p class="visually-hidden" role="status" data-inventory-status></p>
+            <div class="alert alert-danger m-3 d-none" role="alert" data-inventory-error>
+                <span>Не удалось обновить список.</span>
+                <a class="alert-link ms-2" href="{{ path('marketplace_inventory_index', filters) }}">Повторить</a>
+            </div>
+            <div data-inventory-view data-company="{{ company_id }}" data-can-write="{{ canWrite ? '1' : '0' }}">
+                {% include 'marketplace/inventory/_toolbar.html.twig' with {filters: filters} only %}
+                <div class="vf-bar" data-inventory-summary tabindex="-1">
+                    <span>Найдено <strong>{{ pager.nbResults|vf_number }}</strong></span>
+                    <span>Без себестоимости <strong>{{ missing_count|vf_number }}</strong></span>
+                </div>
+                {% include 'marketplace/inventory/_table.html.twig' with {pager: pager, filters: filters, canWrite: canWrite} only %}
+            </div>
+        </section>
 
-        {# Виджет статуса последних задач #}
-        {% include 'marketplace/inventory/_jobs.html.twig' with {job_logs: job_logs} only %}
-
-        {% include 'marketplace/inventory/_table.html.twig' with {pager: pager, marketplace: marketplace, search: search} only %}
+        {% if canWrite %}
+            {% include 'marketplace/inventory/_modal_set_cost.html.twig' only %}
+            {% include 'marketplace/inventory/_modal_import_cost.html.twig' with {marketplace: marketplace} only %}
+        {% endif %}
     </div>
-
-    {# Modal: Установить себестоимость вручную #}
-    {% include 'marketplace/inventory/_modal_set_cost.html.twig' only %}
-
-    {# Modal: Загрузить себестоимость из файла #}
-    {% include 'marketplace/inventory/_modal_import_cost.html.twig' with {marketplace: marketplace} only %}
 {% endblock %}

@@ -8,6 +8,7 @@ use App\Catalog\Entity\Product;
 use App\Company\Entity\Company;
 use App\Marketplace\Entity\MarketplaceListing;
 use App\Marketplace\Enum\MarketplaceType;
+use App\Marketplace\Inventory\Application\DTO\InventoryListingFilter;
 use App\Marketplace\Inventory\Infrastructure\Query\InventoryCostListingQuery;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
@@ -122,6 +123,20 @@ final class InventoryCostListingQueryTest extends IntegrationTestCase
         self::assertSame('sku-with-prd', $rows[0]['marketplace_sku']);
     }
 
+    public function testSearchMatchesByInternalArticle(): void
+    {
+        $company = $this->seedCompany(self::COMPANY_A_ID, self::OWNER_A_ID, 'internal-article@example.test');
+        $product = $this->seedProduct($company, 'internal-sku', 'Каталог');
+        $product->assignInternalArticle('PRD-2026-000123');
+        $this->seedListing($company, 'listing-sku', 'Листинг', 'seller-sku', MarketplaceType::OZON, $product);
+        $this->em->flush();
+
+        $rows = $this->fetch(self::COMPANY_A_ID, null, 'prd-2026-000123');
+
+        self::assertCount(1, $rows);
+        self::assertSame('listing-sku', $rows[0]['marketplace_sku']);
+    }
+
     public function testSearchIsCaseInsensitive(): void
     {
         $companyA = $this->seedCompany(self::COMPANY_A_ID, self::OWNER_A_ID, 'a@example.test');
@@ -224,7 +239,7 @@ final class InventoryCostListingQueryTest extends IntegrationTestCase
      */
     private function fetch(string $companyId, ?string $marketplace, ?string $search): array
     {
-        $qb = $this->query->listingsQueryBuilder($companyId, $marketplace, $search);
+        $qb = $this->query->listingsQueryBuilder($companyId, InventoryListingFilter::fromQuery(['marketplace' => $marketplace, 'q' => $search]));
 
         return $qb->executeQuery()->fetchAllAssociative();
     }

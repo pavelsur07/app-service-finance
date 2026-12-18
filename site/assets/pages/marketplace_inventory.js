@@ -14,8 +14,9 @@ function initSetCost() {
   document.getElementById('modal-set-cost')?.addEventListener('show.bs.modal', (event) => {
     const btn = event.relatedTarget;
     document.getElementById('form-set-cost').action = btn.getAttribute('data-action');
-    document.getElementById('set-cost-token').value = btn.getAttribute('data-token');
     document.getElementById('modal-set-cost-name').textContent = btn.getAttribute('data-listing-name');
+    document.getElementById('form-set-cost').reset();
+    document.getElementById('set-cost-token').value = btn.getAttribute('data-token');
   });
 }
 
@@ -57,12 +58,124 @@ function initImportCost() {
 
   marketplaceSelect.addEventListener('change', updateState);
   identifierSelect.addEventListener('change', updateState);
-  modal.addEventListener('show.bs.modal', updateState);
+  modal.addEventListener('show.bs.modal', () => {
+    const currentMarket = document.querySelector('[data-inventory-filters] input[name="marketplace"]')?.value ?? '';
+    marketplaceSelect.value = ['ozon', 'wildberries'].includes(currentMarket) ? currentMarket : '';
+    updateState();
+  });
   updateState();
 }
 
+function initListNavigation(root) {
+  const view = root.querySelector('[data-inventory-view]');
+  const exportLink = root.querySelector('[data-inventory-export]');
+  const status = root.querySelector('[data-inventory-status]');
+  const error = root.querySelector('[data-inventory-error]');
+  const retryLink = error.querySelector('a');
+  const jobs = root.querySelector('[data-inventory-jobs]');
+  const dismissedJobs = new Set();
+  let pending;
+
+  jobs.addEventListener('close.bs.alert', (event) => {
+    dismissedJobs.add(event.target.dataset.inventoryJob);
+  });
+
+  async function load(url, push, focusId, moveToSummary = false) {
+    pending?.abort();
+    const request = new AbortController();
+    pending = request;
+    let updated = false;
+    view.setAttribute('aria-busy', 'true');
+    view.querySelector('[data-inventory-results]').inert = true;
+    if (exportLink) exportLink.inert = true;
+    error.classList.add('d-none');
+    status.textContent = 'Загрузка…';
+
+    try {
+      const response = await fetch(url, { signal: request.signal, cache: 'no-store' });
+      if (request.signal.aborted) return;
+      if (response.status === 401 || response.status === 403) {
+        location.assign(response.url || url);
+        return;
+      }
+      if (!response.ok) throw new Error(String(response.status));
+      const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+      if (request.signal.aborted) return;
+      const fresh = page.querySelector('[data-inventory-view]');
+      const refreshedExport = page.querySelector('[data-inventory-export]');
+      if (!fresh || fresh.dataset.company !== view.dataset.company ||
+          fresh.dataset.canWrite !== view.dataset.canWrite || Boolean(refreshedExport) !== Boolean(exportLink)) {
+        location.assign(response.url || url);
+        return;
+      }
+
+      if (location.href !== url && push) history.pushState(null, '', url);
+      const active = document.activeElement;
+      const restoreFocus = active === document.body || view.contains(active);
+      view.replaceChildren(...fresh.childNodes);
+      if (exportLink && refreshedExport) exportLink.href = refreshedExport.getAttribute('href');
+      const freshJobs = page.querySelector('[data-inventory-jobs]');
+      if (freshJobs && !jobs.querySelector('.modal.show')) {
+        freshJobs.querySelectorAll('[data-inventory-job]').forEach((job) => {
+          if (dismissedJobs.has(job.dataset.inventoryJob)) job.remove();
+        });
+        jobs.replaceChildren(...freshJobs.childNodes);
+      }
+
+      updated = true;
+      const summary = view.querySelector('[data-inventory-summary]');
+      status.textContent = summary.textContent.trim().replace(/\s+/g, ' ');
+      if (restoreFocus && push) {
+        const original = focusId ? document.getElementById(focusId) : null;
+        (original ?? summary).focus({ preventScroll: !moveToSummary });
+      }
+    } catch {
+      if (request.signal.aborted) return;
+      retryLink.href = url;
+      error.classList.remove('d-none');
+      status.textContent = '';
+    } finally {
+      if (pending === request) {
+        pending = undefined;
+        view.removeAttribute('aria-busy');
+        view.querySelector('[data-inventory-results]').inert = !updated;
+        if (exportLink) exportLink.inert = !updated;
+      }
+    }
+  }
+
+  root.addEventListener('submit', (event) => {
+    const form = event.target;
+    if (!form.matches('[data-inventory-filters]')) return;
+    event.preventDefault();
+    const url = new URL(form.action);
+    for (const [name, value] of new FormData(form)) {
+      if (typeof value === 'string' && value.trim() !== '') url.searchParams.set(name, value.trim());
+    }
+    void load(url.href, true, document.activeElement?.id || 'inventory-search');
+  });
+
+  root.addEventListener('change', (event) => {
+    if (event.target.matches('[data-inventory-filters] select')) event.target.form.requestSubmit();
+  });
+
+  root.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest('a[data-inventory-nav], [data-inventory-pagination] a, [data-inventory-error] a');
+    if (!link) return;
+    event.preventDefault();
+    void load(link.href, true, link.id, Boolean(link.closest('[data-inventory-pagination]')));
+  });
+
+  window.addEventListener('popstate', () => {
+    void load(location.href, false);
+  });
+}
+
 export function initMarketplaceInventory() {
-  if (!document.querySelector('[data-marketplace-inventory]')) return;
+  const root = document.querySelector('[data-marketplace-inventory]');
+  if (!root) return;
   initSetCost();
   initImportCost();
+  initListNavigation(root);
 }

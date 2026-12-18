@@ -4045,7 +4045,7 @@ Pipeline: `app:marketplace:ozon-listing-catalog:sync` (cron `40 3 * * *`, либ
 
 ### Marketplace: выгрузка себестоимости
 
-- `GET /marketplace/inventory/export-cost-price` формирует XLS по всем страницам текущей выборки `InventoryCostListingQuery` активной компании с фильтрами `marketplace` и `q`. Требуется право чтения маркетплейсов.
+- `GET /marketplace/inventory/export-cost-price` формирует XLS по всем страницам текущей выборки `InventoryCostListingQuery` активной компании с фильтрами `marketplace`, `q`, `cost`, `product` и `barcode`. Требуется право чтения маркетплейсов.
 - Одна строка на листинг. В A — первый баркод, в B — действующая на сегодня себестоимость. При отсутствии цены в B записывается число 0, в J — «Не установлена». Явно заданный ноль имеет статус «Установлена».
 
 ### Marketplace: теги листингов

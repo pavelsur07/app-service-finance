@@ -39,8 +39,8 @@ final class InventoryIndexFiltersTest extends WebTestCaseBase
         $crawler = $client->request('GET', '/marketplace/inventory?marketplace=ozon');
 
         self::assertResponseIsSuccessful();
-        $selectedOzon = $crawler->filter('select[name="marketplace"] option[value="ozon"][selected]');
-        self::assertGreaterThan(0, $selectedOzon->count(), 'Expected ozon option to be selected');
+        $selectedOzon = $crawler->filter('[data-inventory-filters] a[aria-current="true"]');
+        self::assertSame('Ozon', $selectedOzon->text());
     }
 
     public function testRendersIndexWithSearchInputValue(): void
@@ -118,8 +118,28 @@ final class InventoryIndexFiltersTest extends WebTestCaseBase
         $client->request('GET', '/marketplace/inventory?q=zzznomatchzzz');
 
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('table', 'под текущие фильтры');
-        self::assertSelectorTextNotContains('table', 'Добавьте подключение');
+        self::assertSelectorTextSame('[data-inventory-results] h2', 'Товары не найдены');
+        self::assertSelectorExists('[data-inventory-results] a[data-inventory-nav]');
+        self::assertSelectorNotExists('[data-inventory-results] table');
+    }
+
+    public function testBarcodeActionReturnsToCurrentFilters(): void
+    {
+        $client = static::createClient();
+        [$owner, $company] = $this->seedCompanyWithListing($client);
+        $this->loginWithActiveCompany($client, $owner, $company);
+        $listing = MarketplaceListingBuilder::aListing()->forCompany($company)
+            ->withMarketplace(MarketplaceType::WILDBERRIES)->build();
+        $this->em()->persist($listing);
+        $this->em()->flush();
+        $route = '/marketplace/inventory/'.$listing->getId().'/sync-barcode';
+        $token = $this->csrfToken($client, 'marketplace_inventory_sync_barcode_single'.$listing->getId());
+
+        $client->request('POST', $route, ['_token' => $token], server: [
+            'HTTP_REFERER' => 'http://localhost/marketplace/inventory?marketplace=wildberries&barcode=missing&q=sku&page=2',
+        ]);
+
+        self::assertResponseRedirects('/marketplace/inventory?marketplace=wildberries&page=2&q=sku&barcode=missing');
     }
 
     /**

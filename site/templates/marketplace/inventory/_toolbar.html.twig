@@ -1,69 +1,59 @@
-{# Фильтр (маркетплейс, поиск), выгрузка и загрузка себестоимости из файла, синхронизация баркодов Ozon. Параметры: marketplace, search. #}
-<div class="mb-3 d-flex align-items-center gap-2 flex-wrap">
+{# Поиск, фильтры и ссылки сброса. Параметр: filters. #}
+{% set route = 'marketplace_inventory_index' %}
+{% set marketplaces = {'': 'Все', wildberries: 'Wildberries', ozon: 'Ozon'} %}
+{% set fields = {
+    cost: {label: 'Себестоимость', set: 'Установлена', missing: 'Не установлена'},
+    product: {label: 'Привязка', set: 'Есть привязка', missing: 'Без привязки'},
+    barcode: {label: 'Баркод', set: 'Есть баркод', missing: 'Без баркода'}
+} %}
+<form method="get" action="{{ path(route) }}" class="vf-ops-filterbar d-print-none" data-inventory-filters>
+    {% if filters.marketplace is defined %}
+        <input type="hidden" name="marketplace" value="{{ filters.marketplace }}">
+    {% endif %}
+    <div class="vf-ops-filterbar__row">
+        <div class="vf-ops-search">
+            <input id="inventory-search" type="search" name="q" class="form-control" value="{{ filters.q ?? '' }}"
+                   placeholder="Название, SKU или артикул" aria-label="Поиск по названию, SKU или артикулу" autocomplete="off">
+            <button type="submit" class="vf-ops-search__submit" aria-label="Найти">
+                <i class="ti ti-search" aria-hidden="true"></i>
+            </button>
+        </div>
 
-    <form method="get"
-          action="{{ path('marketplace_inventory_index') }}"
-          class="d-flex align-items-center gap-2 mb-0 flex-wrap">
+        <div class="vf-ops-filterbar__spacer"></div>
+        <div class="vf-ops-seg" role="group" aria-label="Маркетплейс">
+            {% for value, label in marketplaces %}
+                {% set active = (filters.marketplace ?? '') == value %}
+                {% set params = value ? filters|merge({marketplace: value}) : filters|filter((value, key) => key != 'marketplace') %}
+                <a href="{{ path(route, params) }}" data-inventory-nav{% if active %} class="active" aria-current="true"{% endif %}>{{ label }}</a>
+            {% endfor %}
+        </div>
+    </div>
 
-        <select name="marketplace" class="form-select form-select-sm w-auto">
-            <option value="" {{ marketplace is null ? 'selected' : '' }}>
-                Все маркетплейсы
-            </option>
-            <option value="wildberries" {{ marketplace == 'wildberries' ? 'selected' : '' }}>
-                Wildberries
-            </option>
-            <option value="ozon" {{ marketplace == 'ozon' ? 'selected' : '' }}>
-                Ozon
-            </option>
-        </select>
-
-        <input type="search"
-               name="q"
-               class="form-control form-control-sm u-min-w-280"
-               placeholder="Поиск по названию, SKU или артикулу"
-               value="{{ search ?? '' }}"
-               autocomplete="off">
-
-        <button type="submit" class="btn btn-sm btn-primary">Применить</button>
-
-        {% if marketplace or search %}
-            <a href="{{ path('marketplace_inventory_index') }}"
-               class="btn btn-sm btn-link">Сбросить</a>
-        {% endif %}
-    </form>
-
-    <a href="{{ path('marketplace_inventory_export_cost_price', {marketplace: marketplace, q: search}) }}"
-       class="btn btn-sm btn-outline-secondary ms-auto"
-       title="Все страницы по текущим фильтрам. Если себестоимость не задана, в файле будет 0.">
-        Выгрузить в Excel
-    </a>
-
-    <button type="button"
-            class="btn btn-sm btn-outline-secondary"
-            data-bs-toggle="modal"
-            data-bs-target="#modal-import-cost">
-        <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-sm me-1" width="24" height="24"
-             viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none"
-             stroke-linecap="round" stroke-linejoin="round">
-            <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
-            <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/>
-            <path d="M7 11l5 5l5 -5"/>
-            <path d="M12 4l0 12"/>
-        </svg>
-        Загрузить из файла
-    </button>
-
-    <form method="post" action="{{ path('marketplace_inventory_sync_barcodes') }}" class="mb-0">
-        <input type="hidden" name="_token" value="{{ csrf_token('marketplace_inventory_sync_barcodes') }}">
-        <button type="submit" class="btn btn-sm btn-outline-secondary">
-            <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-sm me-1" width="24" height="24"
-                 viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none"
-                 stroke-linecap="round" stroke-linejoin="round">
-                <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
-                <path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/>
-                <path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/>
-            </svg>
-            Синхронизировать баркоды Ozon
-        </button>
-    </form>
-</div>
+    <div class="vf-ops-filterbar__row vf-ops-filterbar__row--pills">
+        <span class="vf-ops-label">Фильтры</span>
+        {% for key, field in fields %}
+            <select id="inventory-filter-{{ key }}" name="{{ key }}" class="vf-ops-pill {{ filters[key] is defined ? 'active' : '' }}" aria-label="{{ field.label }}">
+                <option value="">{{ field.label }} · Все</option>
+                {% for value in ['set', 'missing'] %}
+                    <option value="{{ value }}"{% if filters[key]|default('') == value %} selected{% endif %}>{{ field[value] }}</option>
+                {% endfor %}
+            </select>
+        {% endfor %}
+    </div>
+</form>
+{% if filters is not empty %}
+    <div class="vf-applied d-print-none" aria-label="Применённые фильтры">
+        <span class="vf-caps-label">Применено</span>
+        {% for key, value in filters %}
+            {% set label = fields[key].label ?? (key == 'q' ? 'Поиск' : 'Маркетплейс') %}
+            {% set shown = fields[key][value] ?? (key == 'marketplace' ? (marketplaces[value] ?? value) : value) %}
+            <span class="vf-chip">
+                <span class="text-truncate" title="{{ shown }}">{{ shown }}</span>
+                <a href="{{ path(route, filters|filter((value, name) => name != key)) }}" data-inventory-nav aria-label="Убрать фильтр «{{ label }}»">
+                    <i class="ti ti-x" aria-hidden="true"></i>
+                </a>
+            </span>
+        {% endfor %}
+        <a href="{{ path(route) }}" class="btn btn-sm btn-link" data-inventory-nav>Сбросить всё</a>
+    </div>
+{% endif %}

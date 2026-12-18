@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Marketplace\Inventory\Infrastructure\Query;
 
+use App\Marketplace\Inventory\Application\DTO\InventoryListingFilter;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Query\QueryBuilder;
@@ -35,10 +36,11 @@ final readonly class InventoryCostListingQuery
      */
     public function listingsQueryBuilder(
         string $companyId,
-        ?string $marketplace,
-        ?string $search = null,
+        InventoryListingFilter $filter,
         ?\DateTimeImmutable $asOf = null,
     ): QueryBuilder {
+        $marketplace = $filter->params['marketplace'] ?? null;
+        $search = $filter->params['q'] ?? null;
         $today = ($asOf ?? new \DateTimeImmutable())->format('Y-m-d');
 
         $qb = $this->connection->createQueryBuilder()
@@ -78,6 +80,7 @@ final readonly class InventoryCostListingQuery
             ->orderBy('l.marketplace', 'ASC')
             ->addOrderBy('l.name', 'ASC')
             ->addOrderBy('l.marketplace_sku', 'ASC')
+            ->addOrderBy('l.id', 'ASC')
             ->setParameter('companyId', $companyId)
             ->setParameter('today', $today);
 
@@ -93,9 +96,21 @@ final readonly class InventoryCostListingQuery
                 .'OR l.marketplace_sku ILIKE :search '
                 .'OR l.supplier_sku ILIKE :search '
                 .'OR p.name ILIKE :search '
-                .'OR p.sku ILIKE :search)'
+                .'OR p.sku ILIKE :search '
+                .'OR p.internal_article ILIKE :search)'
             )
                 ->setParameter('search', '%'.$escaped.'%');
+        }
+
+        foreach (['cost' => 'ic.listing_id', 'product' => 'p.id'] as $name => $column) {
+            if (isset($filter->params[$name])) {
+                $qb->andWhere($column.('set' === $filter->params[$name] ? ' IS NOT NULL' : ' IS NULL'));
+            }
+        }
+
+        if (isset($filter->params['barcode'])) {
+            $exists = 'EXISTS (SELECT 1 FROM marketplace_listing_barcodes b WHERE b.listing_id = l.id AND b.company_id = l.company_id)';
+            $qb->andWhere('set' === $filter->params['barcode'] ? $exists : 'NOT '.$exists);
         }
 
         return $qb;

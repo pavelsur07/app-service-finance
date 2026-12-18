@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Marketplace\Controller\Inventory;
 
 use App\Company\Security\ModuleAccess;
+use App\Marketplace\Inventory\Application\DTO\InventoryListingFilter;
 use App\Marketplace\Inventory\Infrastructure\Export\InventoryCostXlsExporter;
 use App\Marketplace\Inventory\Infrastructure\Query\InventoryCostListingQuery;
 use App\Shared\Service\ActiveCompanyService;
@@ -33,11 +34,9 @@ final class InventoryExportController extends AbstractController
     {
         $companyId = (string) $this->companyService->getActiveCompany()->getId();
         $today = $this->clock->now();
-        $marketplace = $request->query->getString('marketplace');
         $listings = $this->query->listingsQueryBuilder(
             $companyId,
-            '' === $marketplace ? null : $marketplace,
-            trim($request->query->getString('q')),
+            InventoryListingFilter::fromQuery($request->query->all()),
             $today,
         );
         $date = $today->format('Y-m-d');

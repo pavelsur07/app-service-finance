@@ -186,7 +186,7 @@ final class InventoryImportControllerTest extends WebTestCaseBase
     public function testInventoryPageShowsSuccessfulOverwriteImportAsWarning(): void
     {
         $client = $this->authenticatedClient('overwrite-cost-import-ui@example.test');
-        $companyId = (string) $this->em()->getConnection()->fetchOne('SELECT id FROM companies LIMIT 1');
+        $companyId = CompanyBuilder::DEFAULT_COMPANY_ID;
         $jobLog = new MarketplaceJobLog(
             Uuid::uuid4()->toString(),
             $companyId,
