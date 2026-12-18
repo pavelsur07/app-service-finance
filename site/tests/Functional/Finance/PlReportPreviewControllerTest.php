@@ -84,6 +84,7 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
             'label' => '2026-08',
             'is_shared' => false,
             'journal' => ['dateFrom' => '2026-08-01', 'dateTo' => '2026-08-31', 'status' => 'ACTIVE'],
+            'journal_skip' => [],
         ]], $periods['columns']);
         $projects = $this->api($client, 'layout=projects&'.$query);
         self::assertSame(['Project', 'Итого'], array_column($projects['columns'], 'label'));

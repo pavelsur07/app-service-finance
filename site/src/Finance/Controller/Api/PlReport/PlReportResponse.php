@@ -31,11 +31,12 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'id', type: 'string'),
             new OA\Property(property: 'name', type: 'string'),
         ], type: 'object')),
-        new OA\Property(property: 'columns', description: 'Периоды либо проекты и «Итого» (`_total`)', type: 'array', items: new OA\Items(required: ['id', 'label', 'is_shared', 'journal'], properties: [
+        new OA\Property(property: 'columns', description: 'Периоды либо проекты и «Итого» (`_total`)', type: 'array', items: new OA\Items(required: ['id', 'label', 'is_shared', 'journal', 'journal_skip'], properties: [
             new OA\Property(property: 'id', type: 'string'),
             new OA\Property(property: 'label', type: 'string'),
             new OA\Property(property: 'is_shared', description: 'Проект общих расходов', type: 'boolean'),
             new OA\Property(property: 'journal', description: 'Фильтры журнала операций ОПиУ для ячеек колонки; null — перехода нет', type: 'object', nullable: true, additionalProperties: new OA\AdditionalProperties(type: 'string')),
+            new OA\Property(property: 'journal_skip', description: 'Строки без перехода в этой колонке: журнал показал бы операции, которых в отчёте нет', type: 'array', items: new OA\Items(type: 'string')),
         ], type: 'object')),
         new OA\Property(property: 'rows', type: 'array', items: new OA\Items(required: ['id', 'code', 'name', 'level', 'type', 'format', 'values', 'drill'], properties: [
             new OA\Property(property: 'id', type: 'string'),
@@ -54,13 +55,15 @@ use OpenApi\Attributes as OA;
 final readonly class PlReportResponse
 {
     /**
-     * @param list<string> $drillRows статьи, чьё значение — сумма операций журнала
-     * @param array{columns: array<string, array<string, string>|null>, hint: string|null} $journal
+     * @param array{
+     *   rows: list<string>,
+     *   columns: array<string, array{filter: array<string, string>, skip: list<string>}|null>,
+     *   hint: string|null,
+     * } $journal переход в журнал операций (`PlReportDrilldown::build()`)
      */
     public function __construct(
         private PlReportPreviewParams $params,
         private PlReportPreview $report,
-        private array $drillRows,
         private array $journal,
     ) {
     }
@@ -72,7 +75,10 @@ final readonly class PlReportResponse
             'filters' => $this->params->filters(),
             ...$this->params->references(),
             'columns' => array_map(
-                fn (array $column): array => $column + ['journal' => $this->journal['columns'][$column['id']] ?? null],
+                fn (array $column): array => $column + [
+                    'journal' => $this->journal['columns'][$column['id']]['filter'] ?? null,
+                    'journal_skip' => $this->journal['columns'][$column['id']]['skip'] ?? [],
+                ],
                 $this->report->columns(),
             ),
             'rows' => array_map(fn (array $row): array => [
@@ -83,7 +89,7 @@ final readonly class PlReportResponse
                 'type' => $row['type'],
                 'format' => ($this->report->formats[$row['id']] ?? PLValueFormat::MONEY)->value,
                 'values' => (object) $row['values'],
-                'drill' => \in_array($row['id'], $this->drillRows, true),
+                'drill' => \in_array($row['id'], $this->journal['rows'], true),
             ], $this->report->rows),
             'warnings' => $this->report->warnings,
             'journal_hint' => $this->journal['hint'],

@@ -11,7 +11,9 @@ use App\Finance\DTO\DocumentListDTO;
 use App\Finance\DTO\DocumentListTotalsDTO;
 use App\Finance\Entity\DocumentOperation;
 use App\Finance\Entity\PLCategory;
+use App\Finance\Enum\DocumentStatus;
 use App\Finance\Enum\DocumentType;
+use App\Finance\Enum\PLCategoryType;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Enum\PlNature;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -306,5 +308,45 @@ class DocumentOperationRepository extends ServiceEntityRepository
         }
 
         return $this->getEntityManager()->getRepository(PLCategory::class)->findSubtreeIds($companyId, $id) ?: [$id];
+    }
+
+    /**
+     * Операции, которые журнал по статье покажет, а отчёт ОПиУ не посчитает: без проекта ни в строке, ни в шапке
+     * (`PLRegisterUpdater` их пропускает) или на статье не типа «ввод» (группа складывает только вложенные,
+     * KPI — формула). Проведённые неудалённые документы за период, как у регистра; повторы схлопнуты.
+     *
+     * @return list<array{date: string, categoryId: string, projectId: string|null, centerId: string|null}>
+     */
+    public function findOutsidePlReport(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): array
+    {
+        /** @var list<array{date: \DateTimeInterface, categoryId: string, projectId: string|null, centerId: string|null}> $rows */
+        $rows = $this->createQueryBuilder('op')
+            ->select(
+                'DISTINCT d.date AS date',
+                'category.id AS categoryId',
+                'COALESCE(IDENTITY(op.projectDirection), IDENTITY(d.projectDirection)) AS projectId',
+                'COALESCE(op.responsibilityCenterId, d.responsibilityCenterId) AS centerId',
+            )
+            ->innerJoin('op.document', 'd')
+            ->innerJoin('op.category', 'category', Join::WITH, 'IDENTITY(category.company) = :companyId')
+            ->andWhere('IDENTITY(d.company) = :companyId')
+            ->andWhere('d.deletedAt IS NULL')
+            ->andWhere('d.status = :active')
+            ->andWhere('d.date BETWEEN :from AND :to')
+            ->andWhere('((op.projectDirection IS NULL AND d.projectDirection IS NULL) OR category.type <> :leaf)')
+            ->setParameter('companyId', $companyId)
+            ->setParameter('active', DocumentStatus::ACTIVE)
+            ->setParameter('from', $from->setTime(0, 0))
+            ->setParameter('to', $to->setTime(23, 59, 59))
+            ->setParameter('leaf', PLCategoryType::LEAF_INPUT)
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_values(array_unique(array_map(static fn (array $row): array => [
+            'date' => $row['date']->format('Y-m-d'),
+            'categoryId' => (string) $row['categoryId'],
+            'projectId' => $row['projectId'],
+            'centerId' => $row['centerId'],
+        ], $rows), \SORT_REGULAR));
     }
 }

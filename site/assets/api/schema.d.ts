@@ -1160,6 +1160,8 @@ export interface components {
                 journal: {
                     [key: string]: string;
                 } | null;
+                /** @description Строки без перехода в этой колонке: журнал показал бы операции, которых в отчёте нет */
+                journal_skip: string[];
             }[];
             rows: {
                 id: string;

@@ -71,21 +71,44 @@ final class PlReportDrilldownTest extends WebTestCaseBase
             $projects['columns'][0]['journal'],
         );
 
-        $checked = 0;
-        foreach ([$periods, $projects] as $report) {
-            foreach ($report['rows'] as $row) {
-                foreach ($report['columns'] as $column) {
-                    if (!$row['drill'] || null === $column['journal']) {
-                        continue;
-                    }
-                    $client->request('GET', '/documents/operations', $column['journal'] + ['category' => $row['id'], 'includeChildren' => '1']);
-                    self::assertResponseIsSuccessful();
-                    self::assertSame($this->number($row['values'][$column['id']]), $this->journalResult($client), $row['name'].' / '.$column['label']);
-                    ++$checked;
-                }
-            }
-        }
-        self::assertSame(20, $checked);
+        self::assertSame(20, $this->checkLinkedCells($client, [$periods, $projects]));
+    }
+
+    public function testOperationsOutsideTheReportTakeTheLinkOnlyFromTheirCells(): void
+    {
+        $client = static::createClient();
+        $company = $this->login($client);
+        $project = $this->project($company, 'Проект');
+        $group = $this->category($company, 'Группа', 'GROUP', PLCategoryType::SUBTOTAL, PLFlow::EXPENSE);
+        $sales = $this->category($company, 'Продажи', 'SALES', PLCategoryType::LEAF_INPUT, PLFlow::INCOME, $group);
+        $rent = $this->category($company, 'Аренда', 'RENT', PLCategoryType::LEAF_INPUT, PLFlow::EXPENSE, $group);
+        $other = $this->category($company, 'Прочее', 'OTHER', PLCategoryType::LEAF_INPUT, PLFlow::INCOME);
+        $this->em()->flush();
+
+        $this->document($company, $project, '2026-08-10', [[$sales, '100.00'], [$rent, '30.00'], [$other, '10.00']]);
+        // Регистр пропускает операцию без проекта, а группа не складывает операции на самой себе.
+        $this->document($company, null, '2026-08-11', [[$sales, '40.00']]);
+        $this->document($company, $project, '2026-09-05', [[$group, '25.00'], [$sales, '5.00']]);
+        self::getContainer()->get(PLRegisterUpdater::class)->recalcRange($company, new \DateTimeImmutable('2026-08-01'), new \DateTimeImmutable('2026-09-30'));
+
+        $periods = $this->api($client, 'grouping=month&from=2026-08-01&to=2026-09-30');
+        $skip = array_column($periods['columns'], 'journal_skip', 'id');
+        self::assertEqualsCanonicalizing([$sales->getId(), $group->getId()], $skip['20260801_20260831']);
+        self::assertSame([$group->getId()], $skip['20260901_20260930']);
+        self::assertStringContainsString('операции без проекта или на статье-группе', (string) $periods['journal_hint']);
+        // Без пропуска журнал показал бы 140 при ячейке 100.
+        $client->request('GET', '/documents/operations', $periods['columns'][0]['journal'] + ['category' => $sales->getId(), 'includeChildren' => '1']);
+        self::assertSame('140.00', $this->journalResult($client));
+        self::assertSame('100.00', $this->number($this->row($periods, (string) $sales->getId())['values']['20260801_20260831']));
+
+        // Колонка проекта: операция без проекта в её журнал не попадёт, на группе — попадёт.
+        $projects = $this->api($client, 'layout=projects&from=2026-09-30&to=2026-08-01');
+        $skip = array_column($projects['columns'], 'journal_skip', 'id');
+        self::assertSame([$group->getId()], $skip[$project->getId()]);
+        self::assertEqualsCanonicalizing([$sales->getId(), $group->getId()], $skip['_total']);
+        self::assertSame('2026-08-01', $projects['columns'][0]['journal']['dateFrom'], 'даты из адреса переставлены, как в отчёте');
+
+        self::assertSame(10, $this->checkLinkedCells($client, [$periods, $projects]));
     }
 
     public function testSelectionTheJournalCannotFilterGivesAHintInsteadOfLinks(): void
@@ -136,7 +159,51 @@ final class PlReportDrilldownTest extends WebTestCaseBase
         $byProjects = $journals($this->api($client, 'layout=projects&'.$range));
         self::assertNull($byProjects[$parent->getId()]);
         self::assertNull($byProjects['_total']);
+        self::assertStringContainsString('Колонки проектов с вложенными проектами и «Итого» без перехода', (string) $this->api($client, 'layout=projects&'.$range)['journal_hint']);
+        $twoInProjects = $this->api($client, 'layout=projects&'.$range.'&'.http_build_query(['projectFiltersPresent' => 1, 'projectDirectionIds' => [$first->getId(), $second->getId()]]));
+        self::assertSame('Из «Итого» перейти к операциям нельзя: журнал фильтрует по одному проекту без вложенных.', $twoInProjects['journal_hint']);
+        self::assertSame($first->getId(), $journals($twoInProjects)[$first->getId()]['projectDirection'] ?? null);
         self::assertSame($first->getId(), $byProjects[$first->getId()]['projectDirection'] ?? null);
+    }
+
+    /**
+     * Каждая ячейка со ссылкой: «Результат» журнала по её фильтрам равен сумме ячейки.
+     *
+     * @param list<array<string, mixed>> $reports
+     */
+    private function checkLinkedCells(KernelBrowser $client, array $reports): int
+    {
+        $checked = 0;
+        foreach ($reports as $report) {
+            foreach ($report['rows'] as $row) {
+                foreach ($report['columns'] as $column) {
+                    if (!$row['drill'] || null === $column['journal'] || \in_array($row['id'], $column['journal_skip'], true)) {
+                        continue;
+                    }
+                    $client->request('GET', '/documents/operations', $column['journal'] + ['category' => $row['id'], 'includeChildren' => '1']);
+                    self::assertResponseIsSuccessful();
+                    self::assertSame($this->number($row['values'][$column['id']]), $this->journalResult($client), $row['name'].' / '.$column['label']);
+                    ++$checked;
+                }
+            }
+        }
+
+        return $checked;
+    }
+
+    /**
+     * @param array<string, mixed> $report
+     *
+     * @return array<string, mixed>
+     */
+    private function row(array $report, string $id): array
+    {
+        foreach ($report['rows'] as $row) {
+            if ($row['id'] === $id) {
+                return $row;
+            }
+        }
+        self::fail('нет строки '.$id);
     }
 
     private function login(KernelBrowser $client): Company
@@ -174,7 +241,7 @@ final class PlReportDrilldownTest extends WebTestCaseBase
     }
 
     /** @param list<array{PLCategory, string}> $operations */
-    private function document(Company $company, ProjectDirection $project, string $date, array $operations): Document
+    private function document(Company $company, ?ProjectDirection $project, string $date, array $operations): Document
     {
         $document = new Document(Uuid::uuid4()->toString(), $company);
         $document->setDate(new \DateTimeImmutable($date));

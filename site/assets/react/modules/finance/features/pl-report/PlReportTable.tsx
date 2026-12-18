@@ -80,6 +80,7 @@ export function PlReportTable({ report, showMeta, expanded, onExpandedChange, jo
                                             cell={cell}
                                             format={row.format}
                                             href={journalHref(journalUrl, row, column, cell)}
+                                            label={`Операции: ${row.name}, ${column.label}`}
                                             className={cn('text-end', column.id === TOTAL && 'fw-bold pl-cell-total')}
                                         />
                                     );
@@ -98,10 +99,12 @@ interface ValueCellProps {
     cell: Cell | null;
     format: PlReportRow['format'];
     href: string | null;
+    /** Для экранного диктора: текст ссылки — одна сумма. */
+    label: string;
     className: string;
 }
 
-function ValueCell({ cell, format, href, className }: ValueCellProps): JSX.Element {
+function ValueCell({ cell, format, href, label, className }: ValueCellProps): JSX.Element {
     if (cell === null) {
         return <td className={className} title="—">—</td>;
     }
@@ -109,7 +112,7 @@ function ValueCell({ cell, format, href, className }: ValueCellProps): JSX.Eleme
 
     return (
         <td className={className} title={href === null ? cell.text : `${cell.text} — открыть операции`}>
-            {href === null ? value : <a className="pl-cell-link" href={href}>{value}</a>}
+            {href === null ? value : <a className="pl-cell-link" href={href} aria-label={`${label}: ${cell.text}`}>{value}</a>}
         </td>
     );
 }

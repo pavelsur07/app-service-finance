@@ -26,10 +26,11 @@ export function parseCell(raw: string | undefined, format: PlReportRow['format']
 
 /**
  * Ссылка ячейки в журнал операций: только у строк-сумм операций (`drill`) в колонках, чей отбор журнал
- * выражает (`journal`), и не у нуля. Фильтры даёт сервер, «включая вложенные» — для групп.
+ * выражает (`journal`), кроме строк, где журнал показал бы операции вне отчёта (`journal_skip`), и не у нуля.
+ * Фильтры даёт сервер, «включая вложенные» — для групп.
  */
 export function journalHref(base: string, row: PlReportRow, column: PlReportColumn, cell: Cell | null): string | null {
-    if (!row.drill || column.journal === null || cell === null || Number(cell.abs) === 0) {
+    if (!row.drill || column.journal === null || column.journal_skip.includes(row.id) || cell === null || Number(cell.abs) === 0) {
         return null;
     }
 

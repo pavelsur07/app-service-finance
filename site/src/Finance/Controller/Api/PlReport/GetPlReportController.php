@@ -59,11 +59,6 @@ final class GetPlReportController extends AbstractController
 
         $report = $this->reports->build($company, $params);
 
-        return $this->json((new PlReportResponse(
-            $params,
-            $report,
-            $this->drilldown->rows($company),
-            $this->drilldown->columns($params, $report),
-        ))->toArray());
+        return $this->json((new PlReportResponse($params, $report, $this->drilldown->build($company, $params, $report)))->toArray());
     }
 }
