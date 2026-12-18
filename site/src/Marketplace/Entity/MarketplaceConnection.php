@@ -18,6 +18,8 @@ use Webmozart\Assert\Assert;
 #[ORM\UniqueConstraint(name: 'uniq_company_marketplace_type', columns: ['company_id', 'marketplace', 'connection_type'])]
 class MarketplaceConnection
 {
+    public const NAME_MAX_LENGTH = 100;
+
     #[ORM\Id]
     #[ORM\Column(type: 'guid', unique: true)]
     private string $id;
@@ -45,6 +47,10 @@ class MarketplaceConnection
 
     #[ORM\Column(type: 'string', length: 100, nullable: true)]
     private ?string $clientId = null; // Client-Id для Ozon
+
+    /** Название магазина, которое дал Владелец; null — показывается имя маркетплейса. */
+    #[ORM\Column(type: 'string', length: 100, nullable: true)]
+    private ?string $name = null;
 
     #[ORM\Column(type: 'boolean')]
     private bool $isActive = true;
@@ -169,6 +175,28 @@ class MarketplaceConnection
     public function setClientId(?string $clientId): self
     {
         $this->clientId = $clientId;
+        $this->updatedAt = new \DateTimeImmutable();
+
+        return $this;
+    }
+
+    public function getName(): ?string
+    {
+        return $this->name;
+    }
+
+    /** Пробелы по краям срезаются, пустое название снимается. */
+    public function rename(?string $name): self
+    {
+        $name = null === $name ? null : trim($name);
+        if ('' === $name) {
+            $name = null;
+        }
+        if (null !== $name) {
+            Assert::maxLength($name, self::NAME_MAX_LENGTH);
+        }
+
+        $this->name = $name;
         $this->updatedAt = new \DateTimeImmutable();
 
         return $this;

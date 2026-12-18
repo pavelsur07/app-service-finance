@@ -1,5 +1,6 @@
-{# Модалка «Новое подключение» (Seller API / Ozon Performance API). Параметры: availableMarketplaces. #}
-<div class="modal modal-blur fade" id="modal-add-connection" tabindex="-1" role="dialog" aria-hidden="true">
+{# Модалка «Новое подключение» (Seller API / Ozon Performance API). Параметры: availableMarketplaces.
+   Кнопка-триггер может предвыбрать маркетплейс и тип: data-preset-marketplace, data-preset-type. #}
+<div class="modal modal-blur fade" id="modal-add-connection" tabindex="-1" role="dialog" aria-hidden="true" aria-labelledby="modal-add-connection-title">
     <div class="modal-dialog modal-dialog-centered" role="document">
         <div class="modal-content">
             <form method="post"
@@ -9,27 +10,29 @@
                   data-performance-action="{{ path('marketplace_connection_performance_create') }}">
                 <input type="hidden" name="_token" value="{{ csrf_token('marketplace_connection_create') }}">
                 <div class="modal-header">
-                    <h5 class="modal-title">Новое подключение</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title" id="modal-add-connection-title">Новое подключение</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
                 </div>
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label required">Маркетплейс</label>
-                        <select name="marketplace" id="connection-marketplace" class="form-select" required>
-                            <option value="">Выберите маркетплейс</option>
+                        <div class="form-label required" id="connection-marketplace-label">Маркетплейс</div>
+                        <div class="form-selectgroup" role="radiogroup" aria-labelledby="connection-marketplace-label">
                             {% for marketplace in availableMarketplaces %}
-                                <option value="{{ marketplace.value }}">{{ marketplace.displayName }}</option>
+                                <label class="form-selectgroup-item">
+                                    <input type="radio" name="marketplace" value="{{ marketplace.value }}" class="form-selectgroup-input" required data-connection-marketplace>
+                                    <span class="form-selectgroup-label">{{ marketplace.displayName }}</span>
+                                </label>
                             {% endfor %}
-                        </select>
+                        </div>
                     </div>
 
-                    {# Блок «Тип подключения» — показывается только для Ozon (Performance API есть только у Ozon). #}
-                    <div class="mb-3" id="field-connection-type" style="display: none;">
-                        <label class="form-label required">Тип подключения</label>
-                        <div class="form-selectgroup form-selectgroup-pills" id="connection-type-group">
+                    {# Performance API есть только у Ozon. #}
+                    <div class="mb-3" id="field-connection-type" hidden>
+                        <div class="form-label required">Что подключаем</div>
+                        <div class="form-selectgroup form-selectgroup-pills">
                             <label class="form-selectgroup-item">
                                 <input type="radio" name="connection_type" value="seller" class="form-selectgroup-input" id="connection-type-seller" checked>
-                                <span class="form-selectgroup-label">Основное (Seller API)</span>
+                                <span class="form-selectgroup-label">Основной API (Seller)</span>
                             </label>
                             <label class="form-selectgroup-item">
                                 <input type="radio" name="connection_type" value="performance" class="form-selectgroup-input" id="connection-type-performance">
@@ -38,29 +41,32 @@
                         </div>
                     </div>
 
-                    {# --- Поля для Seller API --- #}
                     <div data-connection-type-fields="seller">
-                        <div class="mb-3" id="field-seller-client-id" style="display: none;">
-                            <label class="form-label required">Client-Id</label>
-                            <input type="text" name="client_id" id="input-seller-client-id" class="form-control" placeholder="Например: 123456">
-                            <small class="form-hint">Найдите Client-Id в личном кабинете Ozon → Настройки → API ключи</small>
+                        <div class="mb-3">
+                            <label class="form-label" for="input-connection-name">Название магазина</label>
+                            <input type="text" name="name" id="input-connection-name" class="form-control" maxlength="100" placeholder="Например: Ozon — основной склад">
+                            <small class="form-hint">Необязательно. Видно только вам — помогает различать кабинеты.</small>
+                        </div>
+                        <div class="mb-3" id="field-seller-client-id" hidden>
+                            <label class="form-label required" for="input-seller-client-id">Client-Id</label>
+                            <input type="text" name="client_id" id="input-seller-client-id" class="form-control" placeholder="Например: 123456" autocomplete="off">
+                            <small class="form-hint">Личный кабинет Ozon → Настройки → API ключи</small>
                         </div>
                         <div class="mb-3">
-                            <label class="form-label required">API ключ</label>
-                            <input type="text" name="api_key" id="input-seller-api-key" class="form-control" placeholder="Введите API ключ" required>
-                            <small class="form-hint">Получите API ключ в личном кабинете маркетплейса</small>
+                            <label class="form-label required" for="input-seller-api-key">API-ключ</label>
+                            <input type="password" name="api_key" id="input-seller-api-key" class="form-control" autocomplete="new-password" required>
+                            <small class="form-hint">Ключ хранится зашифрованным и после сохранения не показывается.</small>
                         </div>
                     </div>
 
-                    {# --- Поля для Performance API (Ozon) --- #}
-                    <div data-connection-type-fields="performance" style="display: none;">
+                    <div data-connection-type-fields="performance" hidden>
                         <div class="mb-3">
-                            <label class="form-label required">Client ID</label>
-                            <input type="text" name="client_id" id="input-performance-client-id" class="form-control" placeholder="Например: ABC@advertising.performance.ozon.ru" required disabled>
-                            <small class="form-hint">Найдите Client ID в рекламном кабинете Ozon → Настройки → API ключи → Performance API</small>
+                            <label class="form-label required" for="input-performance-client-id">Client ID</label>
+                            <input type="text" name="client_id" id="input-performance-client-id" class="form-control" placeholder="Например: ABC@advertising.performance.ozon.ru" autocomplete="off" required disabled>
+                            <small class="form-hint">Рекламный кабинет Ozon → Настройки → API ключи → Performance API</small>
                         </div>
                         <div class="mb-3">
-                            <label class="form-label required">Client Secret</label>
+                            <label class="form-label required" for="input-performance-client-secret">Client Secret</label>
                             <input type="password" name="client_secret" id="input-performance-client-secret" class="form-control" autocomplete="new-password" required disabled>
                             <small class="form-hint">Скопируйте Client Secret при создании ключа. Он показывается только один раз.</small>
                         </div>
@@ -68,7 +74,7 @@
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn" data-bs-dismiss="modal">Отмена</button>
-                    <button type="submit" class="btn btn-primary">Добавить</button>
+                    <button type="submit" class="btn btn-primary">Подключить</button>
                 </div>
             </form>
         </div>

@@ -5,7 +5,7 @@
             <form method="post" action="{{ path('marketplace_reprocess') }}" id="form-reprocess">
                 <input type="hidden" name="_token" value="{{ csrf_token('marketplace_reprocess') }}">
                 <div class="modal-header">
-                    <h5 class="modal-title">Переобработка данных за период</h5>
+                    <h5 class="modal-title">Переобработка данных <span data-reprocess-marketplace-name></span> за период</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
