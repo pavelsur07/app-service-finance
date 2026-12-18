@@ -13,6 +13,7 @@ use App\Marketplace\Application\SyncConnectionAction;
 use App\Marketplace\Entity\MarketplaceConnection;
 use App\Marketplace\Entity\MarketplaceListing;
 use App\Marketplace\Entity\MarketplaceRawDocument;
+use App\Marketplace\Enum\MarketplaceConnectionState;
 use App\Marketplace\Enum\MarketplaceConnectionType;
 use App\Marketplace\Enum\MarketplaceType;
 use App\Marketplace\Infrastructure\Query\RawDocumentsListQuery;
@@ -127,6 +128,13 @@ class MarketplaceController extends AbstractController
         $marketplace = MarketplaceType::from($request->request->get('marketplace'));
         $apiKey = trim((string) $request->request->get('api_key', ''));
         $clientId = trim((string) $request->request->get('client_id', ''));
+        $name = trim((string) $request->request->get('name', ''));
+
+        if (mb_strlen($name) > MarketplaceConnection::NAME_MAX_LENGTH) {
+            $this->addFlash('error', sprintf('Название магазина — не длиннее %d символов.', MarketplaceConnection::NAME_MAX_LENGTH));
+
+            return $this->redirectToRoute('marketplace_connections_index');
+        }
 
         $existing = $this->connectionRepository->findByMarketplace(
             $company,
@@ -146,6 +154,7 @@ class MarketplaceController extends AbstractController
             $marketplace
         );
         $this->connectionApiKeyCodec->applyApiKey($connection, $apiKey);
+        $connection->rename($name);
 
         if ($clientId) {
             $connection->setClientId($clientId);
@@ -195,9 +204,9 @@ class MarketplaceController extends AbstractController
     {
         $company = $this->companyService->getActiveCompany();
 
-        $connection = $this->connectionRepository->find($id);
+        $connection = $this->connectionRepository->findByIdAndCompany($id, $company);
 
-        if (!$connection || (string) $connection->getCompany()->getId() !== (string) $company->getId()) {
+        if (null === $connection) {
             return $this->json(['error' => 'Not found'], 404);
         }
 
@@ -210,6 +219,8 @@ class MarketplaceController extends AbstractController
 
         return $this->json([
             'status' => $status,
+            // Страница перерисовывается, когда состояние уходит из loading; бейдж и действия рисует только сервер.
+            'state' => MarketplaceConnectionState::of($connection)->value,
             'lastSyncAt' => $lastSyncAt?->format('d.m.Y H:i'),
             'lastSyncError' => $connection->getLastSyncError()
                 ? mb_substr($connection->getLastSyncError(), 0, 100)
@@ -1013,11 +1024,15 @@ class MarketplaceController extends AbstractController
         }
 
         $company = $this->companyService->getActiveCompany();
-        $connection = $this->connectionRepository->find($id);
+        $connection = $this->connectionRepository->findByIdAndCompany($id, $company);
 
-        if (!$connection || (string) $connection->getCompany()->getId() !== (string) $company->getId()) {
+        if (null === $connection) {
             throw $this->createNotFoundException('Подключение не найдено');
         }
+
+        // Кабинет называется по Seller: название рекламного подключения рядом с ним нигде не видно.
+        $canRename = MarketplaceConnectionType::SELLER === $connection->getConnectionType()
+            || null === $this->connectionRepository->findByCompanyMarketplaceAndType($company, $connection->getMarketplace(), MarketplaceConnectionType::SELLER);
 
         if ($request->isMethod('POST')) {
             if (!$this->isCsrfTokenValid('marketplace_connection_edit'.$id, (string) $request->request->get('_token', ''))) {
@@ -1025,7 +1040,18 @@ class MarketplaceController extends AbstractController
             }
 
             $projectId = trim((string) $request->request->get('project_direction_id', '')) ?: null;
+            $name = trim((string) $request->request->get('name', ''));
 
+            if (mb_strlen($name) > MarketplaceConnection::NAME_MAX_LENGTH) {
+                $this->addFlash('error', sprintf('Название магазина — не длиннее %d символов.', MarketplaceConnection::NAME_MAX_LENGTH));
+
+                return $this->redirectToRoute('marketplace_connection_edit', ['id' => $id]);
+            }
+
+            // Форма без поля (открыта до выката) не стирает название.
+            if ($canRename && $request->request->has('name')) {
+                $connection->rename($name);
+            }
             $connection->setProjectDirectionId($projectId);
 
             $this->em->flush();
@@ -1044,6 +1070,7 @@ class MarketplaceController extends AbstractController
         return $this->render('marketplace/connection/edit.html.twig', [
             'connection' => $connection,
             'project_directions' => $projectDirections,
+            'can_rename' => $canRename,
             'can_update_api_key' => MarketplaceConnectionType::SELLER === $connection->getConnectionType()
                 && in_array($connection->getMarketplace(), [MarketplaceType::OZON, MarketplaceType::WILDBERRIES], true),
         ]);

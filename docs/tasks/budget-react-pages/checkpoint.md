@@ -32,6 +32,7 @@ Draft PR: https://github.com/pavelsur07/app-service-finance/pull/3260 (base mast
 ### Final checks
 - `make site-accept` — exit 0, valid true; PHPStan, CS, strict types, PHP unit 5411, integration 3507, functional 1836.
 - CI на `0ae282c11` — success (run 50376582413), frontend lint/build/unit 323, повторный browser smoke — success.
+- После появления PR #3259 в master (`9146ddd9a`) синхронизирована база, разрешён конфликт только changelog. Повторные 171 тест Budget, focused PHPStan, frontend lint/build/unit, Twig и Chromium — зелёные; код Budget неизменен, миграций в diff нет.
 - Отчёты: stages/stage-2.md, handoff.md.
 
 ### Exact next action

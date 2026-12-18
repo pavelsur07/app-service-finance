@@ -1,16 +1,19 @@
 /**
  * «Подключения» маркетплейсов (templates/marketplace/connections.html.twig): модал «Новое подключение»
- * (тип Seller/Performance, поле Client-Id для Seller + Ozon, подмена form.action), подстановка action и
- * CSRF-токена в модалы синхронизации, переобработки и удаления, опрос статуса первичной загрузки.
- * Корень — [data-marketplace-connections]; ответ API статуса — только textContent.
+ * (маркетплейс плитками, тип Seller/Performance для Ozon, подмена form.action, предвыбор с кнопки
+ * «Подключить рекламу»), подстановка action и CSRF-токена в модалы загрузки за период и переобработки,
+ * опрос статуса первичной загрузки. Выключение, удаление и реализацию Ozon ведёт общий confirm_modal.js.
+ * Корень — [data-marketplace-connections]; текст из ответа API статуса в разметку не попадает.
  */
 import { bootstrapModal } from '../bootstrap_modal.js';
 
 const SPINNER = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>';
+const POLL_MS = 15000;
 
 function initAddConnection() {
+  const modal = document.getElementById('modal-add-connection');
   const form = document.getElementById('form-add-connection');
-  const marketplaceSelect = document.getElementById('connection-marketplace');
+  const marketplaceRadios = [...form.querySelectorAll('[data-connection-marketplace]')];
   const connectionTypeField = document.getElementById('field-connection-type');
   const perfRadio = document.getElementById('connection-type-performance');
   const sellerRadio = document.getElementById('connection-type-seller');
@@ -19,6 +22,8 @@ function initAddConnection() {
   const sellerClientField = document.getElementById('field-seller-client-id');
   const sellerClientInput = document.getElementById('input-seller-client-id');
 
+  const marketplace = () => marketplaceRadios.find((radio) => radio.checked)?.value ?? '';
+
   const setDisabledAll = (block, disabled) => {
     block.querySelectorAll('input, select, textarea').forEach((el) => {
       el.disabled = disabled;
@@ -26,45 +31,46 @@ function initAddConnection() {
   };
 
   const applyConnectionType = () => {
-    if (perfRadio.checked) {
-      sellerBlock.style.display = 'none';
-      perfBlock.style.display = '';
-      setDisabledAll(sellerBlock, true);
-      setDisabledAll(perfBlock, false);
-      form.action = form.dataset.performanceAction;
-      return;
-    }
-    sellerBlock.style.display = '';
-    perfBlock.style.display = 'none';
-    setDisabledAll(sellerBlock, false);
-    setDisabledAll(perfBlock, true);
-    form.action = form.dataset.sellerAction;
-    // Для Seller поле Client-Id — только при Ozon.
-    if (marketplaceSelect.value === 'ozon') {
-      sellerClientField.style.display = '';
-      sellerClientInput.required = true;
-    } else {
-      sellerClientField.style.display = 'none';
-      sellerClientInput.required = false;
-      sellerClientInput.value = '';
-    }
+    const isPerformance = perfRadio.checked;
+    sellerBlock.hidden = isPerformance;
+    perfBlock.hidden = !isPerformance;
+    setDisabledAll(sellerBlock, isPerformance);
+    setDisabledAll(perfBlock, !isPerformance);
+    form.action = isPerformance ? form.dataset.performanceAction : form.dataset.sellerAction;
+    if (isPerformance) return;
+
+    // Для Seller поле Client-Id — только у Ozon.
+    const isOzon = marketplace() === 'ozon';
+    sellerClientField.hidden = !isOzon;
+    sellerClientInput.required = isOzon;
+    if (!isOzon) sellerClientInput.value = '';
   };
 
-  // Performance API есть только у Ozon: для остальных маркетплейсов блок «Тип подключения» скрыт,
-  // а тип сбрасывается на Seller, чтобы форма ушла на правильный endpoint.
+  // Performance API есть только у Ozon: у остальных блок типа скрыт, тип сбрасывается на Seller,
+  // чтобы форма ушла на правильный endpoint.
   const applyMarketplace = () => {
-    if (marketplaceSelect.value === 'ozon') {
-      connectionTypeField.style.display = '';
-    } else {
-      connectionTypeField.style.display = 'none';
-      if (perfRadio.checked) sellerRadio.checked = true;
-    }
+    const isOzon = marketplace() === 'ozon';
+    connectionTypeField.hidden = !isOzon;
+    if (!isOzon) sellerRadio.checked = true;
     applyConnectionType();
   };
 
-  marketplaceSelect.addEventListener('change', applyMarketplace);
+  marketplaceRadios.forEach((radio) => radio.addEventListener('change', applyMarketplace));
   [sellerRadio, perfRadio].forEach((radio) => radio.addEventListener('change', applyConnectionType));
-  // Маркетплейс не выбран → блок скрыт, тип = seller.
+
+  // Каждое открытие — чистая форма; кнопка «Подключить рекламу» сразу выбирает Ozon и Performance.
+  modal.addEventListener('show.bs.modal', (event) => {
+    const preset = event.relatedTarget?.dataset ?? {};
+    form.reset();
+    if (preset.presetMarketplace) {
+      marketplaceRadios.forEach((radio) => {
+        radio.checked = radio.value === preset.presetMarketplace;
+      });
+      (preset.presetType === 'performance' ? perfRadio : sellerRadio).checked = true;
+    }
+    applyMarketplace();
+  });
+
   applyMarketplace();
 }
 
@@ -78,18 +84,18 @@ const busyOnSubmit = (button, label) => {
 };
 
 function initModals() {
-  onModalShow('modal-sync-period', (trigger) => {
-    const connectionId = trigger.getAttribute('data-connection-id');
-    document.getElementById('form-sync-period').action = `/marketplace/connection/${connectionId}/sync-period`;
-    document.getElementById('sync-period-token').value = trigger.getAttribute('data-token');
-  });
   const syncPeriodForm = document.getElementById('form-sync-period');
+  onModalShow('modal-sync-period', (trigger) => {
+    syncPeriodForm.action = trigger.dataset.action;
+    document.getElementById('sync-period-token').value = trigger.dataset.token;
+  });
   syncPeriodForm.addEventListener('submit', () => {
-    busyOnSubmit(syncPeriodForm.querySelector('button[type="submit"]'), 'Синхронизация...');
+    busyOnSubmit(syncPeriodForm.querySelector('button[type="submit"]'), 'Загрузка...');
   });
 
   onModalShow('modal-reprocess', (trigger) => {
-    document.getElementById('reprocess-marketplace').value = trigger.getAttribute('data-marketplace');
+    document.getElementById('reprocess-marketplace').value = trigger.dataset.marketplace;
+    document.querySelector('[data-reprocess-marketplace-name]').textContent = trigger.dataset.marketplaceName ?? '';
   });
   document.getElementById('form-reprocess').addEventListener('submit', () => {
     busyOnSubmit(document.getElementById('btn-reprocess'), 'Обработка...');
@@ -97,41 +103,33 @@ function initModals() {
     bootstrapModal()?.getInstance(document.getElementById('modal-reprocess'))?.hide();
   });
 
-  onModalShow('modal-sync-realization', (trigger) => {
-    document.getElementById('form-sync-realization').action = trigger.getAttribute('data-action');
-    document.getElementById('sync-realization-token').value = trigger.getAttribute('data-token');
-  });
-  onModalShow('modal-delete-connection', (trigger) => {
-    document.getElementById('form-delete-connection').action = trigger.getAttribute('data-action');
-    document.getElementById('delete-connection-token').value = trigger.getAttribute('data-token');
+  document.querySelectorAll('[data-connection-sync]').forEach((form) => {
+    form.addEventListener('submit', () => busyOnSubmit(form.querySelector('button'), 'Запуск...'));
   });
 }
 
-const statusLine = (text, className) => {
-  const small = document.createElement('small');
-  if (className) small.className = className;
-  small.textContent = text;
-  return small;
-};
-
-// Опрос статуса первичной загрузки; сетевая ошибка — опрос продолжается.
+// Опрос первичной загрузки: один таймер на страницу. Когда состояние ушло из loading, страница
+// перезагружается — бейдж и действия рисует сервер (MarketplaceConnectionState), не JS. Открытую
+// модалку не рвём: ждём её закрытия. Сетевая ошибка — опрос продолжается.
 function pollInitialSync() {
-  document.querySelectorAll('[data-status-url][data-synced="0"]').forEach((node) => {
-    const interval = setInterval(() => {
-      fetch(node.dataset.statusUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+  const urls = [...document.querySelectorAll('[data-status-url]')].map((node) => node.dataset.statusUrl);
+  if (urls.length === 0) return;
+
+  let changed = false;
+  setInterval(() => {
+    if (changed) {
+      if (!document.querySelector('.modal.show')) window.location.reload();
+      return;
+    }
+    urls.forEach((url) => {
+      fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
         .then((r) => r.json())
         .then((data) => {
-          if (data.status === 'synced') {
-            clearInterval(interval);
-            node.replaceChildren(statusLine(`Последняя синхронизация: ${data.lastSyncAt}`));
-          } else if (data.status === 'error') {
-            clearInterval(interval);
-            node.replaceChildren(statusLine(`Ошибка: ${data.lastSyncError ?? ''}`, 'text-danger'));
-          }
+          if (data.state && data.state !== 'loading') changed = true;
         })
         .catch(() => {});
-    }, 15000);
-  });
+    });
+  }, POLL_MS);
 }
 
 export function initMarketplaceConnections() {

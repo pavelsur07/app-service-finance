@@ -13,7 +13,7 @@
 | `Cash` | Денежные счета, транзакции, импорт выписок (файл, 1С, контракт для банков), план платежей | `Company $company` (legacy) |
 | `Mcp` | Внешний пользовательский MCP, согласия OAuth и инструменты ДДС через CashFacade | `string $companyId` |
 | `BankSync` | Подключения к API банков (Альфа), загрузка выписки в ДДС через `CashFacade` | `string $companyId` ✅ |
-| `Marketplace` | **Легаси с 13.11.2026**, кроме листингов. WB/Ozon: продажи, возвраты, расходы, закрытие месяца. Развивается только работа с листингами (`MarketplaceListing`, баркоды, теги, связка с товаром) и себестоимость по датам (`MarketplaceInventoryCostPrice`) | смешанный |
+| `Marketplace` | **Легаси с 13.11.2026**, кроме листингов, себестоимости по датам и подключений. WB/Ozon: продажи, возвраты, расходы, закрытие месяца. Развивается только работа с листингами (`MarketplaceListing`, баркоды, теги, связка с товаром), себестоимость по датам (`MarketplaceInventoryCostPrice`) и подключения (`MarketplaceConnection`, страница «Подключения») | смешанный |
 | `Catalog` | Товары, штрихкоды, закупочные цены | смешанный (`Product` ещё на `Company $company`) |
 | `Deals` | Сделки | `Company $company` (legacy) |
 | `Finance` | PnL-отчёты, кэшфлоу, фасады финансовой аналитики | `Company $company` (legacy) |
@@ -740,6 +740,7 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
 | 2026-10-30 | Cash | ИИ-категоризация ДДС — сначала только подсказки с решением человека; запись задачи (ключ, payload) и строки подсказок пишутся до постановки с предсказанным `task_id`, задача без ответа переотправляется тем же ключом и payload | Автоприменение — после периода подсказок (решение Владельца); падение между commit и dispatch или потерянное сообщение не теряют задачу, запоздалый ответ принимается |
 | 2026-11-13 | MarketplaceAds | `MarketplaceAds` — легаси на тех же условиях, что `Ingestion` и `Marketplace`: только исправления, без которых ломается прод, и удаление. Загрузка и разнесение рекламы переходят в переводчики каналов нового контура (`MarketplaceOzon`, `MarketplaceWb`, `docs/tasks/marketplace-profit-pipeline/DATA.md`); до перехода текущие cron и данные модуля работают без изменений | Разнесение рекламы зависит от канала (Ozon CPC, оплата за заказ, ALL_SKU_PROMO; WB `upd` + `fullstats`) и в новой схеме принадлежит переводчику канала (решение Владельца) |
 | 2026-11-13 | Marketplace, Ingestion | `Ingestion` и `Marketplace` — легаси: только исправления, без которых ломается прод, и удаление. Новых возможностей там нет, данные маркетплейсов для экономики, сверок и ОПиУ идут в новый контур (проектируется, `docs/tasks/marketplace-profit-pipeline`). Исключение — живая зона `Marketplace`: листинги (`MarketplaceListing`, `MarketplaceListingBarcode`, `MarketplaceListingTag`, их фасады) и себестоимость по датам (`MarketplaceInventoryCostPrice`): развиваются как прежде | Аудит 13.11 (`docs/tasks/marketplace-profit-pipeline/AUDIT.md`): оба модуля смешивают загрузку, хранение, классификацию и учёт; `Marketplace` — 555 файлов, 487 записей baseline, 119 из 273 коммитов с августа — исправления и ремонт (решение Владельца) |
+| 2026-12-18 | Marketplace | Подключения (`MarketplaceConnection`, страница `/marketplace/connections` с настройками и формами создания) — живая зона `Marketplace`, как листинги: развиваются как прежде. Ремонтные кнопки легаси-конвейера на странице (синхронизация за период, реализация Ozon, переобработка) остаются легаси | Подключения — хранилище ключей и для нового контура (`/internal/marketplace-connections` читают сервисы-загрузчики), их интерфейс нужен независимо от судьбы легаси-конвейера (решение Владельца 18.12) |
 | 2026-12-15 | Внешние источники, OneC | Любой внешний источник проходит пять слоёв: подключение (учётные данные, статус, привязка «их объект → наш») → сырьё как пришло, неизменяемое, с ключом повтора источника → перевод в DTO нашего модуля (непонятное — карантин, не догадка) → запись только через фасад модуля-владельца данных с ключом `(company_id, import_source, external_id)` → контроль (журнал, свежесть, сверка итогов источника). Push и pull различаются только подключением. Общего фреймворка нет — соглашение. Один денежный счёт получает выписку из одного источника. MVP 1С: подключение, выписки в ДДС через `CashFacade::importBankStatementDay()`, счета покупателям — таблица OneC, только показ; счета поставщиков, строки счетов и `coverage` не загружаются (`docs/tasks/onec-mvp/plan.md`) | BankSync, OneC и MarketplaceRawFacts решали одну задачу тремя способами; два источника в одном счёте дают дубли с разными `external_id` (решение Владельца) |
 | 2026-10-30 | Cash | Автоприменение ИИ-подсказок — только по флагу компании и при открытых воротах (≥ 100 решений людей по уверенным подсказкам, точность ≥ 0.95); разбивка `auto`, статус `auto_applied`, исправление человеком считается ошибкой и закрывает ворота | Ошибочная статья тихо искажает ДДС и ОПиУ; автоприменение должно опираться на измеренную точность на данных компании и само выключаться при её падении |
 
@@ -4283,6 +4284,7 @@ CSRF для repair привязан к active company: `ozon_pl_mapping_repair_<
 | `connectionType` | `MarketplaceConnectionType` | Тип подключения: `SELLER` (финансы/продажи/остатки) или `PERFORMANCE` (реклама). Дефолт — `SELLER` |
 | `apiKey` | `string` | Ключ API (для Ozon Performance — `client_secret`) |
 | `clientId` | `?string` | Client-Id для Ozon Seller API / `client_id` для Ozon Performance |
+| `name` | `?string` (≤ 100) | Название магазина от Владельца; `rename()` срезает пробелы, пустое → `null`. На странице кабинет называется по Seller, иначе по Performance, иначе по маркетплейсу |
 | `isActive` | `bool` | Активно ли подключение |
 | `lastSyncAt` | `?DateTimeImmutable` | — |
 | `lastSuccessfulSyncAt` | `?DateTimeImmutable` | — |
@@ -4294,6 +4296,13 @@ CSRF для repair привязан к active company: `ozon_pl_mapping_repair_<
 | `createdAt` / `updatedAt` | `DateTimeImmutable` | — |
 
 **Уникальность:** `UniqueConstraint` по `(company_id, marketplace, connection_type)` — одна компания может иметь два подключения к одному маркетплейсу (Seller + Performance), но только по одному каждого типа.
+
+### Страница «Подключения» (`/marketplace/connections`)
+
+- Живая зона `Marketplace` (ADR 2026-12-18).
+- Строка — кабинет: `MarketplaceCabinetView::group()` (`src/Marketplace/DTO/`) склеивает Seller и Performance одного маркетплейса.
+- Статус подключения — `MarketplaceConnectionState::of()`: `KEY_REJECTED` (`authStatus` FAILED, приоритет) → `FAILED` (выключено с `lastSyncError`) → `DISABLED` → `LOADING` (Seller без `lastSyncAt`) → `ACTIVE`. `label()`/`tone()` — единственный источник подписи; ручная синхронизация доступна при `allowsManualSync()` (ACTIVE, LOADING), сервер проверяет отказ ключа сам.
+- Опрос первичной загрузки: `GET /marketplace/connection/{id}/status` (`marketplace_connection_status`, по компании) отдаёт `state` — значение `MarketplaceConnectionState`; когда оно уходит из `loading`, страница перезагружается, бейдж и действия рисует только сервер.
 
 ### `MarketplaceSyncFacade` (`src/Marketplace/Facade/MarketplaceSyncFacade.php`)
 

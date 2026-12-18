@@ -1,0 +1,84 @@
+{# Макросы страницы «Подключения». Импорт: {% import 'marketplace/connections/_macros.html.twig' as ui %}. #}
+
+{# Подстрока кабинета: одно подключение (Seller или Performance) — статус, главное действие, меню «⋯».
+   Параметры: connection, state (MarketplaceConnectionState), title — название кабинета для диалогов. #}
+{% macro connection_row(connection, state, title) %}
+    {% set isSeller = connection.connectionType.value == 'seller' %}
+    {% set apiLabel = isSeller ? 'Основной API' : 'Реклама (Performance API)' %}
+    {% set apiPhrase = isSeller ? 'основной API' : 'реклама (Performance API)' %}
+    <div class="d-flex flex-wrap align-items-center gap-2 py-2 border-top" data-connection-row="{{ connection.id }}">
+        <div class="flex-fill text-break">
+            <div>
+                {{ apiLabel }}{% if connection.clientId %}<span class="text-secondary"> · Client-Id {{ connection.clientId }}</span>{% endif %}
+            </div>
+            <div class="small text-secondary"
+                 {% if isSeller and state.value == 'loading' %}data-status-url="{{ path('marketplace_connection_status', {id: connection.id}) }}"{% endif %}
+                 data-connection-status>
+                {% if state.value == 'key_rejected' %}
+                    <span class="text-danger">Ключ не принимается{% if connection.authFailedAt %} с {{ connection.authFailedAt|date('d.m.Y') }}{% endif %}. Загрузка данных остановлена.</span>
+                {% elseif state.value == 'failed' %}
+                    <span class="text-danger">Подключение не работает: загрузка не запускается.</span>
+                    <details class="d-inline"><summary class="d-inline text-secondary">Подробнее</summary>{{ connection.lastSyncError }}</details>
+                {% elseif state.value == 'disabled' %}
+                    Выключено — данные не загружаются.
+                {% elseif state.value == 'loading' %}
+                    <span class="spinner-border spinner-border-sm me-1 vf-spinner-xs" aria-hidden="true"></span>Первичная загрузка данных…
+                {% elseif isSeller %}
+                    Последняя синхронизация: {{ connection.lastSyncAt ? connection.lastSyncAt|date('d.m.Y H:i') : '—' }}
+                    {% if connection.lastSyncError %}
+                        · <span class="text-warning">последняя попытка не удалась</span>
+                        <details class="d-inline"><summary class="d-inline text-secondary">Подробнее</summary>{{ connection.lastSyncError }}</details>
+                    {% endif %}
+                {% else %}
+                    Ключ сохранён.
+                {% endif %}
+            </div>
+        </div>
+        <span class="badge bg-{{ state.tone }}-lt" data-connection-badge>{{ state.label }}</span>
+
+        {% if state.value == 'key_rejected' %}
+            {% if isSeller %}
+                <a href="{{ path('marketplace_connection_edit', {id: connection.id}) }}" class="btn btn-sm btn-primary">Обновить ключ</a>
+            {% endif %}
+        {% elseif state.value in ['failed', 'disabled'] %}
+            <form method="post" action="{{ path('marketplace_connection_toggle', {id: connection.id}) }}" class="d-inline">
+                <input type="hidden" name="_token" value="{{ csrf_token('toggle' ~ connection.id) }}">
+                <button type="submit" class="btn btn-sm btn-outline-primary">Включить</button>
+            </form>
+        {% elseif isSeller %}
+            <form method="post" action="{{ path('marketplace_connection_sync', {id: connection.id}) }}" class="d-inline" data-connection-sync>
+                <input type="hidden" name="_token" value="{{ csrf_token('sync' ~ connection.id) }}">
+                <button type="submit" class="btn btn-sm btn-primary">Синхронизировать</button>
+            </form>
+        {% endif %}
+
+        <div class="dropdown">
+            <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary" data-bs-toggle="dropdown" aria-haspopup="menu" aria-expanded="false" aria-label="Ещё действия: {{ apiLabel }}"><i class="ti ti-dots-vertical" aria-hidden="true"></i></button>
+            <div class="dropdown-menu dropdown-menu-end">
+                <form method="post" action="{{ path('marketplace_connection_test', {id: connection.id}) }}" class="m-0">
+                    <input type="hidden" name="_token" value="{{ csrf_token('test' ~ connection.id) }}">
+                    <button type="submit" class="dropdown-item"><i class="ti ti-plug-connected me-2" aria-hidden="true"></i>Проверить ключ</button>
+                </form>
+                <a class="dropdown-item" href="{{ path('marketplace_connection_edit', {id: connection.id}) }}"><i class="ti ti-settings me-2" aria-hidden="true"></i>Название и настройки</a>
+                <div class="dropdown-divider"></div>
+                {% if connection.isActive %}
+                    <button type="button" class="dropdown-item"
+                            data-bs-toggle="modal" data-bs-target="#modal-connection-confirm"
+                            data-confirm-action="{{ path('marketplace_connection_toggle', {id: connection.id}) }}"
+                            data-confirm-token="{{ csrf_token('toggle' ~ connection.id) }}"
+                            data-confirm-title="Выключить подключение?"
+                            data-confirm-body="«{{ title }}», {{ apiPhrase }}: данные перестанут загружаться, пока подключение не включат снова. Загруженное сохранится."
+                            data-confirm-submit="Выключить"><i class="ti ti-player-pause me-2" aria-hidden="true"></i>Выключить</button>
+                {% endif %}
+                <button type="button" class="dropdown-item text-danger"
+                        data-bs-toggle="modal" data-bs-target="#modal-connection-confirm"
+                        data-confirm-action="{{ path('marketplace_connection_delete', {id: connection.id}) }}"
+                        data-confirm-token="{{ csrf_token('delete' ~ connection.id) }}"
+                        data-confirm-title="Удалить подключение?"
+                        data-confirm-body="«{{ title }}», {{ apiPhrase }}: подключение и все данные его синхронизации будут удалены. Это действие необратимо."
+                        data-confirm-submit="Удалить"
+                        data-confirm-variant="danger"><i class="ti ti-trash me-2" aria-hidden="true"></i>Удалить</button>
+            </div>
+        </div>
+    </div>
+{% endmacro %}

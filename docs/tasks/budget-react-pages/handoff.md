@@ -17,6 +17,8 @@ Branch `feat/budget-react-pages` · [PR #3260](https://github.com/pavelsur07/app
 - Дополнительный `tsc --noEmit`: три существующие ошибки `_legacy/Dashboard`, ошибок Budget нет. Штатные frontend-гейты прошли.
 - CI на коде `0ae282c11` — success (run 50376582413). Ошибка PHPStan и сетевые сбои checkout устранены/повторены.
 
+- После обновления `master` на `9146ddd9a` разрешён конфликт только в changelog; бюджетный код идентичен проверенному. В новой базе повторены 171 PHP-тест Budget, focused PHPStan, frontend lint/build/unit (323), Twig (427), Chromium smoke. Миграций относительно `master` нет.
+
 ## Reviews
 
 Internal: 2 раунда, BLOCKER 0 / IMPORTANT 2 (все исправлены), REVIEW_GREEN. External: Claude Code, 1 раунд, BLOCKER 0 / IMPORTANT 0, REVIEW_GREEN, 2 MINOR по доступности исправлены.
