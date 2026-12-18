@@ -46,6 +46,7 @@ export interface BudgetFillDialogProps {
     rows: BudgetGridRow[];
     initialHelper: BudgetFillHelper;
     activeMonth?: string;
+    retrySave?: () => void;
     /** Есть неотправленные правки или идёт сохранение — применение ждёт. */
     busy: boolean;
     onApplied: (changed: number) => void;
@@ -611,7 +612,16 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
                                 ? `Проверим ${cellCount} ${plural(cellCount, 'статью', 'статьи', 'статей')}`
                                 : targetsLine(targets, monthPicker)}
                         </div>}
-                        {props.busy && (fromMonth || (step === 'preview' && changed > 0)) && <div className="text-secondary" role="status">Дождитесь сохранения правок в сетке.</div>}
+                        {props.busy && (fromMonth || (step === 'preview' && changed > 0)) && (
+                            <div className="text-secondary" role="status">
+                                {props.retrySave ? (
+                                    <>
+                                        Правки в сетке не сохранены.{' '}
+                                        <button type="button" className="budget-save__retry" onClick={props.retrySave}>Повторить сохранение</button>
+                                    </>
+                                ) : 'Дождитесь сохранения правок в сетке.'}
+                            </div>
+                        )}
                     </div>
                     <div className="d-flex flex-wrap gap-2">
                         {step === 'preview' && <button type="button" className="btn" disabled={sending} onClick={back}>← Назад</button>}

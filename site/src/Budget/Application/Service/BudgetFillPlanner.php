@@ -114,7 +114,12 @@ final readonly class BudgetFillPlanner
             }
         }
 
-        return new BudgetFillPlan($cells, \count($cells), $overwrite, $skipped, $kept, $withoutFact);
+        // Одинаковые суммы в другом черновике или разрезе не подтверждают эту запись.
+        $previewHash = $fromMonth ? hash('sha256', json_encode([
+            $companyId, $version->getId(), $pair, $request->params['sourceMonth'], $cells,
+        ], \JSON_THROW_ON_ERROR)) : null;
+
+        return new BudgetFillPlan($cells, \count($cells), $overwrite, $skipped, $kept, $withoutFact, $previewHash);
     }
 
     /**

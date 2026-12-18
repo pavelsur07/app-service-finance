@@ -77,7 +77,7 @@ final class FillBudgetCellsController extends AbstractController
             ...(BudgetFillHelper::FACT_MONTH === $helper ? [
                 'kept' => $plan->kept,
                 'withoutFact' => $plan->withoutFact,
-                'previewHash' => $plan->previewHash(),
+                'previewHash' => $plan->previewHash,
             ] : []),
         ]);
     }

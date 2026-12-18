@@ -66,12 +66,15 @@ final class FillBudgetCellsAction
             }
 
             $plan = $this->planner->plan($version, $command->request);
-            if ([] === $plan->cells || ($plan->overwrite > 0 && !$command->confirmOverwrite)) {
+            if ([] === $plan->cells) {
                 return [$plan, null];
             }
             $request = $command->request;
-            if (BudgetFillHelper::FACT_MONTH === $request->helper && $command->previewHash !== $plan->previewHash()) {
+            if (BudgetFillHelper::FACT_MONTH === $request->helper && (null === $command->previewHash || $command->previewHash !== $plan->previewHash)) {
                 return [null, null];
+            }
+            if ($plan->overwrite > 0 && !$command->confirmOverwrite) {
+                return [$plan, null];
             }
             $this->writer->write($command->companyId, $version->getId(), $this->writer->validate(
                 $command->companyId,

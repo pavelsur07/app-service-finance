@@ -485,6 +485,7 @@ export function BudgetGridWidget(props: BudgetGridProps): JSX.Element {
             key={`${panelKey}|${fillHelper}`}
             initialHelper={fillHelper}
             activeMonth={active === null ? undefined : months[active.col]}
+            retrySave={grid.saveState === 'failed' ? grid.retry : undefined}
             fillUrl={props.fillUrl}
             csrfToken={props.csrfToken}
             pair={pair}

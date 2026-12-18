@@ -21,12 +21,7 @@ final readonly class BudgetFillPlan
         public int $skipped,
         public int $kept = 0,
         public int $withoutFact = 0,
+        public ?string $previewHash = null,
     ) {
-    }
-
-    /** Сверяем изменения при записи, включая прежние суммы и сохраняемые комментарии. */
-    public function previewHash(): string
-    {
-        return hash('sha256', json_encode($this->cells, \JSON_THROW_ON_ERROR));
     }
 }

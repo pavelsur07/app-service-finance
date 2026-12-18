@@ -398,6 +398,21 @@ final class BudgetPagesTest extends WebTestCaseBase
         self::assertSame(['2027-10-01' => '900.00', '2027-12-01' => '75.60'], $this->em()->getConnection()->fetchAllKeyValue('SELECT month, amount FROM budget_lines WHERE version_id = ? ORDER BY month', [$id]));
     }
 
+    public function testFactMonthDoesNotReusePreviewAcrossDraftsWithIdenticalCells(): void
+    {
+        $id = $this->draftWithActuals();
+        $other = $this->version('Другой черновик', BudgetVersionStatus::DRAFT);
+        $this->login($this->writer);
+        $body = $this->factMonthBody();
+        $this->postFill($id, $body);
+        self::assertResponseIsSuccessful();
+        $preview = json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        $this->postFill($other, $body + ['apply' => true, 'previewHash' => $preview['previewHash']]);
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame('budget_fill_preview_changed', $this->errorCode());
+        self::assertSame(0, $this->lineCount($other));
+    }
+
     public function testFactMonthRejectsChangedSourceAndForeignVersion(): void
     {
         $id = $this->draftWithActuals();
@@ -413,6 +428,23 @@ final class BudgetPagesTest extends WebTestCaseBase
         self::assertResponseStatusCodeSame(409);
         self::assertSame('budget_fill_preview_changed', $this->errorCode());
         self::assertSame(0, $this->lineCount($id));
+    }
+
+    public function testFactMonthRequiresNewPreviewWhenAnotherWriterFillsEmptyTarget(): void
+    {
+        $id = $this->draftWithActuals();
+        $this->login($this->writer);
+        $body = $this->factMonthBody();
+        $body['params']['replaceExisting'] = true;
+        $this->postFill($id, $body);
+        $preview = json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame(0, $preview['overwrite']);
+
+        $this->line($id, '2027-12-01', '80.00');
+        $this->postFill($id, $body + ['apply' => true, 'previewHash' => $preview['previewHash']]);
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame('budget_fill_preview_changed', $this->errorCode());
+        self::assertSame('80.00', $this->em()->getConnection()->fetchOne('SELECT amount FROM budget_lines WHERE version_id = ?', [$id]));
     }
 
     public function testFactMonthReplacementRequiresConfirmationAndFreshPreview(): void
