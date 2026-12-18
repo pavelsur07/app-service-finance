@@ -78,7 +78,7 @@
 
     {% if daysWithoutCostPrice > 0 %}
         <div class="alert alert-warning" role="alert" data-pl-no-cost>
-            Себестоимость неполная: в {{ daysWithoutCostPrice }} дн. периода у части проданных товаров не задана себестоимость.
+            Себестоимость неполная: в {{ daysWithoutCostPrice }} дн. периода у части проданных или возвращённых товаров не задана себестоимость.
         </div>
     {% endif %}
     {% if missingDerivedCodes is not empty %}
