@@ -16,7 +16,7 @@ export interface PlReportFilterBarProps {
 /** Панель фильтров отчёта — классы `.pl-preview-*`, общие с Twig-отчётом ДДС (styles/pages/pl-filter-controls.css). */
 export function PlReportFilterBar({ filters, projects, centers, presets, onChange }: PlReportFilterBarProps): JSX.Element {
     return (
-        <div className="card card-body pl-preview-controls-card mb-3">
+        <div className="card card-body pl-preview-controls-card pl-report-controls mb-3">
             <div className="pl-preview-controls-row">
                 <Dropdown buttonClassName="pl-preview-period-button" icon="ti-calendar" label={`${formatDate(filters.from)} — ${formatDate(filters.to)}`}>
                     {(close) => (
@@ -41,25 +41,23 @@ export function PlReportFilterBar({ filters, projects, centers, presets, onChang
 
                 <Segmented
                     label="Группировка"
-                    ariaLabel="Группировка"
                     options={[{ value: 'month', label: 'Месяц' }, { value: 'quarter', label: 'Квартал' }]}
                     value={filters.grouping}
                     disabled={filters.layout === 'projects'}
                     onSelect={(grouping) => onChange({ grouping })}
                 />
                 <Segmented
-                    label="Режим"
-                    ariaLabel="Режим отображения"
+                    label="Режим отображения"
                     options={[{ value: 'periods', label: 'По периодам' }, { value: 'projects', label: 'По проектам' }]}
                     value={filters.layout}
                     onSelect={(layout) => onChange({ layout })}
                 />
-            </div>
 
-            <div className="pl-preview-filters-row">
-                <span className="pl-preview-control-label">Фильтры:</span>
-                <CheckList title="Проекты" icon="ti-briefcase" empty="Нет доступных проектов" items={projects} selected={filters.project_ids} onChange={(ids) => onChange({ project_ids: ids })} />
-                <CheckList title="ЦФО" icon="ti-building-warehouse" empty="Нет доступных ЦФО" alignEnd items={centers} selected={filters.center_ids} onChange={(ids) => onChange({ center_ids: ids })} />
+                {/* Парой: меню «ЦФО» выровнено по правому краю кнопки и первым в строке ушло бы за экран. */}
+                <div className="pl-preview-control-group">
+                    <CheckList title="Проекты" icon="ti-briefcase" empty="Нет доступных проектов" items={projects} selected={filters.project_ids} onChange={(ids) => onChange({ project_ids: ids })} />
+                    <CheckList title="ЦФО" icon="ti-building-warehouse" empty="Нет доступных ЦФО" alignEnd items={centers} selected={filters.center_ids} onChange={(ids) => onChange({ center_ids: ids })} />
+                </div>
 
                 <label className="pl-preview-meta-chip">
                     <input type="checkbox" checked={filters.show_meta} onChange={(event) => onChange({ show_meta: event.target.checked })} />
@@ -70,9 +68,9 @@ export function PlReportFilterBar({ filters, projects, centers, presets, onChang
                 </label>
 
                 {isFiltered(filters) && (
-                    <button type="button" className="pl-preview-reset" onClick={() => onChange({ project_ids: null, center_ids: null, show_meta: false })}>
+                    <button type="button" className="pl-preview-reset" title="Сбросить фильтры" onClick={() => onChange({ project_ids: null, center_ids: null, show_meta: false })}>
                         <i className="ti ti-x" aria-hidden="true" />
-                        Сбросить фильтры
+                        Сбросить
                     </button>
                 )}
             </div>
@@ -136,8 +134,8 @@ function MonthField({ id, label, value, onSelect }: MonthFieldProps): JSX.Elemen
 }
 
 interface SegmentedProps<T extends string> {
+    /** Подпись для экранного диктора: видимой в строке фильтров нет. */
     label: string;
-    ariaLabel: string;
     options: readonly { value: T; label: string }[];
     /** Может не совпасть ни с одной кнопкой: `day` и `week` открываются только ссылкой. */
     value: string;
@@ -145,24 +143,21 @@ interface SegmentedProps<T extends string> {
     onSelect: (value: T) => void;
 }
 
-function Segmented<T extends string>({ label, ariaLabel, options, value, disabled = false, onSelect }: SegmentedProps<T>): JSX.Element {
+function Segmented<T extends string>({ label, options, value, disabled = false, onSelect }: SegmentedProps<T>): JSX.Element {
     return (
-        <div className="pl-preview-control-group">
-            <span className="pl-preview-control-label">{label}</span>
-            <div className={cn('pl-preview-segmented', disabled && 'is-disabled')} role="group" aria-label={ariaLabel}>
-                {options.map((option) => (
-                    <button
-                        key={option.value}
-                        type="button"
-                        className={option.value === value ? 'is-active' : undefined}
-                        aria-pressed={option.value === value}
-                        disabled={disabled}
-                        onClick={() => onSelect(option.value)}
-                    >
-                        {option.label}
-                    </button>
-                ))}
-            </div>
+        <div className={cn('pl-preview-segmented', disabled && 'is-disabled')} role="group" aria-label={label}>
+            {options.map((option) => (
+                <button
+                    key={option.value}
+                    type="button"
+                    className={option.value === value ? 'is-active' : undefined}
+                    aria-pressed={option.value === value}
+                    disabled={disabled}
+                    onClick={() => onSelect(option.value)}
+                >
+                    {option.label}
+                </button>
+            ))}
         </div>
     );
 }
