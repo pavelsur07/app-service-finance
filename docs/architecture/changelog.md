@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.337 | 2026-12-18 | Finance: отчёт ОПиУ — сумма ячейки ведёт в журнал операций ОПиУ (`PlReportDrilldown`: `rows[].drill`, `columns[].journal`, `journal_hint`, props `routes.journal`); ссылка только там, где итог журнала равен ячейке |
 | 2.336 | 2026-12-17 | Marketplace — реестр себестоимости и XLS используют общие фильтры наличия цены, привязки и баркода. |
 | 2.335 | 2026-12-17 | Finance: отчёт ОПиУ `/finance/report/preview` — React-остров `pl-report` и `GET /api/finance/pl-report`; параметры разбирает один `PlReportPreviewParamsResolver`, строит `PlReportPreviewBuilder` — общие для страницы, API, JSON и XLSX; адреса, расчёт и формат выгрузок прежние |
 | 2.334 | 2026-12-17 | Marketplace — выгрузка себестоимости на текущую дату в XLS с фильтрами реестра и отдельным статусом для незаданных цен. |

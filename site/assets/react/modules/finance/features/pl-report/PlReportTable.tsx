@@ -1,7 +1,7 @@
 import type { CSSProperties, MouseEvent } from 'react';
 import { cn } from '@/react/shared/lib/cn';
 import { Amount } from '@/react/shared/ui/Amount';
-import { parseCell } from './cell';
+import { type Cell, journalHref, parseCell } from './cell';
 import type { PlReport, PlReportRow } from './pl-report.types';
 import { toggleRow, visibleRows } from './tree';
 import { useTableScroll } from './useTableScroll';
@@ -13,12 +13,14 @@ export interface PlReportTableProps {
     /** Раскрытые статьи. */
     expanded: ReadonlySet<string>;
     onExpandedChange: (expanded: ReadonlySet<string>) => void;
+    /** Журнал операций ОПиУ: сумма ячейки — ссылка на операции, из которых она сложилась. */
+    journalUrl: string;
 }
 
 const TOTAL = '_total';
 
 /** Дерево статей ОПиУ: открывается свёрнутым до корневых, раскрытое сохраняется при смене фильтров. */
-export function PlReportTable({ report, showMeta, expanded, onExpandedChange }: PlReportTableProps): JSX.Element {
+export function PlReportTable({ report, showMeta, expanded, onExpandedChange, journalUrl }: PlReportTableProps): JSX.Element {
     const { columns, rows } = report;
     const { frameRef, scrollRef } = useTableScroll();
     const dataColumn = report.filters.layout === 'projects' ? 'pl-col-project' : 'pl-col-period';
@@ -69,9 +71,19 @@ export function PlReportTable({ report, showMeta, expanded, onExpandedChange }: 
                                         : <span className="pl-name" title={row.name}>{row.name}</span>}
                                 </td>
                                 {showMeta && <><td><code>{row.code ?? '—'}</code></td><td>{row.type}</td></>}
-                                {columns.map((column) => (
-                                    <ValueCell key={column.id} raw={row.values[column.id]} format={row.format} className={cn('text-end', column.id === TOTAL && 'fw-bold pl-cell-total')} />
-                                ))}
+                                {columns.map((column) => {
+                                    const cell = parseCell(row.values[column.id], row.format);
+
+                                    return (
+                                        <ValueCell
+                                            key={column.id}
+                                            cell={cell}
+                                            format={row.format}
+                                            href={journalHref(journalUrl, row, column, cell)}
+                                            className={cn('text-end', column.id === TOTAL && 'fw-bold pl-cell-total')}
+                                        />
+                                    );
+                                })}
                             </tr>
                         ))}
                         {rows.length === 0 && <tr><td colSpan={widths.length} className="text-muted">Нет строк отчёта</td></tr>}
@@ -83,20 +95,21 @@ export function PlReportTable({ report, showMeta, expanded, onExpandedChange }: 
 }
 
 interface ValueCellProps {
-    raw: string | undefined;
+    cell: Cell | null;
     format: PlReportRow['format'];
+    href: string | null;
     className: string;
 }
 
-function ValueCell({ raw, format, className }: ValueCellProps): JSX.Element {
-    const cell = parseCell(raw, format);
+function ValueCell({ cell, format, href, className }: ValueCellProps): JSX.Element {
     if (cell === null) {
         return <td className={className} title="—">—</td>;
     }
+    const value = format === 'MONEY' ? <>{cell.negative && '('}<Amount value={cell.abs} />{cell.negative && ')'}</> : cell.text;
 
     return (
-        <td className={className} title={cell.text}>
-            {format === 'MONEY' ? <>{cell.negative && '('}<Amount value={cell.abs} />{cell.negative && ')'}</> : cell.text}
+        <td className={className} title={href === null ? cell.text : `${cell.text} — открыть операции`}>
+            {href === null ? value : <a className="pl-cell-link" href={href}>{value}</a>}
         </td>
     );
 }

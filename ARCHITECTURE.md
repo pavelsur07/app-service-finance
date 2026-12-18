@@ -2775,12 +2775,20 @@ enum CounterpartyDisplayNameSource: string
 
 - `/finance/report/preview` (`PlReportPreviewController::preview`, `FINANCE_READ`) — оболочка: Twig рисует только
   `<div data-island="pl-report">`, Vite entry `pl_report_page`. Props: `companyId`, `filters` (адрес, разобранный
-  сервером), `projects`, `centers`, `presets`, `taxProfile`, `routes` (`api`, `xlsx`, `json`).
+  сервером), `projects`, `centers`, `presets`, `taxProfile`, `routes` (`api`, `xlsx`, `json`, `journal`).
 - `GET /api/finance/pl-report` (`Controller\Api\PlReport\GetPlReportController`, `FINANCE_READ`) — те же параметры, что в
   адресе страницы, плюс `company`: не активная компания → 409 `company_changed`, остров открывает
   страницу заново без отбора по проектам и ЦФО. Ответ —
   `filters`, `projects`, `centers` (справочники панели), `columns` (периоды либо проекты и `_total`), `rows` (дерево в порядке обхода, значения — строки
   `ValueFormatter`), `warnings`. Расчёт, округление и знаки — только на сервере.
+- Переход из ячейки в журнал «Документы ОПиУ → Операции» (`Report\PlReportDrilldown`): `rows[].drill` — значение строки
+  есть сумма операций (статья ввода с кодом без вложенных либо группа без формулы, где всё дерево — такие строки с весом 1;
+  KPI, формулы, веса ≠ 1 и неденежные — без перехода); `columns[].journal` — фильтры журнала колонки (`dateFrom`,
+  `dateTo`, `status=ACTIVE`, один `projectDirection` без вложенных, один `responsibilityCenter`) или `null`;
+  `journal_hint` — почему отбор отчёта журналом не выразить (несколько проектов или ЦФО, проект с вложенными). Остров
+  добавляет `category` и `includeChildren=1`, ссылки у нулевых сумм нет. Инвариант: «Результат» журнала по ссылке равен
+  ячейке (`PlReportDrilldownTest`). Операции без проекта ни в документе, ни в строке регистр не пишет — журнал без
+  отбора по проекту их показывает.
 - Параметры разбирает `Infrastructure\Http\PlReportPreviewParamsResolver`, отчёт строит `Report\PlReportPreviewBuilder` —
   одни и те же у API, `/json` и `/xlsx`, поэтому выгрузка совпадает с экраном. Отбор `null` — без ограничения (входят
   суммы без ЦФО), пустой список при маркере `projectFiltersPresent` / `responsibilityCenterFiltersPresent` — ничего не

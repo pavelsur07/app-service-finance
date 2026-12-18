@@ -6,6 +6,7 @@ namespace App\Finance\Controller\Api\PlReport;
 
 use App\Company\Security\ModuleAccess;
 use App\Finance\Infrastructure\Http\PlReportPreviewParamsResolver;
+use App\Finance\Report\PlReportDrilldown;
 use App\Finance\Report\PlReportPreviewBuilder;
 use App\Shared\Service\ActiveCompanyService;
 use Nelmio\ApiDocBundle\Attribute\Model;
@@ -30,6 +31,7 @@ final class GetPlReportController extends AbstractController
         private readonly ActiveCompanyService $activeCompany,
         private readonly PlReportPreviewParamsResolver $paramsResolver,
         private readonly PlReportPreviewBuilder $reports,
+        private readonly PlReportDrilldown $drilldown,
     ) {
     }
 
@@ -55,6 +57,13 @@ final class GetPlReportController extends AbstractController
         }
         $params = $this->paramsResolver->resolve($companyId, $request->query);
 
-        return $this->json((new PlReportResponse($params, $this->reports->build($company, $params)))->toArray());
+        $report = $this->reports->build($company, $params);
+
+        return $this->json((new PlReportResponse(
+            $params,
+            $report,
+            $this->drilldown->rows($company),
+            $this->drilldown->columns($params, $report),
+        ))->toArray());
     }
 }

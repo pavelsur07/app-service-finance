@@ -1,5 +1,5 @@
 import { formatDecimal } from '@/react/shared/format/amount';
-import type { PlReportRow } from './pl-report.types';
+import type { PlReportColumn, PlReportRow } from './pl-report.types';
 
 const DECIMALS: Readonly<Record<PlReportRow['format'], number>> = { MONEY: 2, QTY: 2, RATIO: 4, PERCENT: 1 };
 
@@ -22,4 +22,16 @@ export function parseCell(raw: string | undefined, format: PlReportRow['format']
     const plain = formatDecimal(abs, DECIMALS[format]) + (format === 'PERCENT' ? ' %' : '');
 
     return { abs, negative, text: negative ? `(${plain})` : plain };
+}
+
+/**
+ * Ссылка ячейки в журнал операций: только у строк-сумм операций (`drill`) в колонках, чей отбор журнал
+ * выражает (`journal`), и не у нуля. Фильтры даёт сервер, «включая вложенные» — для групп.
+ */
+export function journalHref(base: string, row: PlReportRow, column: PlReportColumn, cell: Cell | null): string | null {
+    if (!row.drill || column.journal === null || cell === null || Number(cell.abs) === 0) {
+        return null;
+    }
+
+    return `${base}?${new URLSearchParams({ ...column.journal, category: row.id, includeChildren: '1' }).toString()}`;
 }

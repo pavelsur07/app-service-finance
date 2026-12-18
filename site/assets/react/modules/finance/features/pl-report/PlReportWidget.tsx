@@ -13,6 +13,7 @@ export function PlReportWidget(props: PlReportPageProps): JSX.Element {
             taxProfile={props.taxProfile}
             xlsxHref={`${props.routes.xlsx}${state.exportSearch}`}
             jsonHref={`${props.routes.json}${state.exportSearch}`}
+            journalUrl={props.routes.journal}
         />
     );
 }
