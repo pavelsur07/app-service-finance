@@ -32,6 +32,8 @@ final readonly class CashAutoRuleQualityPage
             throw new CashAutoRuleNotFoundException();
         }
         $period = CashAutoRuleQualityPeriod::fromStrings($from, $to);
+        // Каноническая форма: аудит хранит id строкой, адрес может прийти в верхнем регистре.
+        $ruleId = (string) $rule->getId();
 
         return new CashAutoRuleRevisionQualityView(
             $rule,

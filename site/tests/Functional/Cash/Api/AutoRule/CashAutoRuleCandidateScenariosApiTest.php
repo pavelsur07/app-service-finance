@@ -788,7 +788,7 @@ final class CashAutoRuleCandidateScenariosApiTest extends WebTestCaseBase
         $values = $this->getJson($client, $edit)['values'];
         $exclusions = array_filter($values['conditions'], static fn (array $condition): bool => 'EXCLUSION' === $condition['group']);
         self::assertSame(['доставка'], array_column($exclusions, 'value'));
-        $checked = $this->send($client, 'POST', self::PREVIEW, ['rule_id' => $rule->getId(), 'values' => $values]);
+        $checked = $this->send($client, 'POST', self::PREVIEW, ['rule_id' => $rule->getId(), 'exclusion' => $tasks[1], 'values' => $values]);
         self::assertResponseIsSuccessful();
         self::assertArrayHasKey('confirmation', $checked);
         self::assertCount(1, $rule->getConditions(), 'До подтверждения правило не меняется.');
@@ -801,8 +801,11 @@ final class CashAutoRuleCandidateScenariosApiTest extends WebTestCaseBase
         self::assertSame($revision + 1, (int) $db->fetchOne(
             'SELECT revision FROM cash_transaction_auto_rule WHERE company_id = ? AND id = ?', [$companyId, $rule->getId()],
         ));
-        // Предложение привязано к прежней редакции правила.
+        // Предложение привязано к прежней редакции правила: и форма, и повторная проверка устаревших значений — 404.
         $this->error($client, $edit, 404);
+        $this->send($client, 'POST', self::PREVIEW, ['rule_id' => $rule->getId(), 'exclusion' => $tasks[1], 'values' => $values]);
+        self::assertResponseStatusCodeSame(404);
+        self::assertSame('Предложение для этой редакции уже недоступно.', json_decode((string) $client->getResponse()->getContent(), true)['error']['message']);
     }
 
     public function testPreviouslyStoredPhraseUsesSameComparisonAsTheDraft(): void

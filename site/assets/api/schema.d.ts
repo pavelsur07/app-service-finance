@@ -1485,6 +1485,11 @@ export interface components {
              */
             confirmation: string | null;
             values: components["schemas"]["CashAutoRuleFormValues"];
+            /**
+             * `?exclusion` формы правки: при проверке предложение сверяется с текущей редакцией правила.
+             * @default null
+             */
+            exclusion: string | null;
         };
         CashAutoRuleListRequest: {
             /** @default null */
@@ -3967,7 +3972,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Нет правила rule_id у компании */
+            /** @description Нет правила rule_id у компании; exclusion — «Предложение для этой редакции уже недоступно.» */
             404: {
                 headers: {
                     [name: string]: unknown;

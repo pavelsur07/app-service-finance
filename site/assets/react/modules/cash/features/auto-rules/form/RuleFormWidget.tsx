@@ -28,7 +28,7 @@ export function RuleFormWidget({ csrfToken, canWrite, ruleId, query }: FormPageP
             <PageHeader title={resource.data?.title ?? (ruleId === undefined ? 'Новое автоправило' : 'Изменить автоправило')} />
             <div className="container-xl mt-3">
                 <LoadState resource={resource} resetHref={ruleId === undefined ? ROUTES.newRule() : ROUTES.edit(ruleId)} skeleton={<FormSkeleton />}>
-                    {(form) => <RuleFormEditor form={form} csrfToken={csrfToken} canWrite={canWrite && form.can_write} ruleId={ruleId} />}
+                    {(form) => <RuleFormEditor form={form} csrfToken={csrfToken} canWrite={canWrite && form.can_write} ruleId={ruleId} exclusion={query.exclusion} />}
                 </LoadState>
             </div>
         </>
@@ -57,13 +57,15 @@ interface RuleFormEditorProps {
     csrfToken: string;
     canWrite: boolean;
     ruleId: string | undefined;
+    /** `?exclusion` правки — уходит в проверку для сверки с текущей редакцией. */
+    exclusion: string | undefined;
 }
 
 /**
  * Состояние формы: «Проверить» → предпросмотр и подпись; любое изменение снимает подпись до новой
  * проверки; «Подтвердить…» сохраняет по подписи (повтор той же подписи — успех, дубля нет).
  */
-function RuleFormEditor({ form, csrfToken, canWrite, ruleId }: RuleFormEditorProps): JSX.Element {
+function RuleFormEditor({ form, csrfToken, canWrite, ruleId, exclusion }: RuleFormEditorProps): JSX.Element {
     const api = useMemo(() => autoRulesApi(csrfToken), [csrfToken]);
     const { options } = form;
     const [state, setState] = useState<FormState>(() => {
@@ -137,6 +139,8 @@ function RuleFormEditor({ form, csrfToken, canWrite, ruleId }: RuleFormEditorPro
     /** Подпись и draft_id — только для сохранения: черновик нового правила получает тот же UUID, что подписан. */
     const request = (signed: RuleFormPreview | null): RuleFormRequest => ({
         rule_id: ruleId ?? null, draft_id: signed?.draft_id ?? null, confirmation: signed?.confirmation ?? null, values: apiValues(state),
+        // Проверка заново сверяет предложение исключения с текущей редакцией правила.
+        exclusion: exclusion ?? null,
     });
     const fail = (e: unknown, keepPreview: boolean): void => {
         if (e instanceof ApiError && e.code === 'validation_failed') {

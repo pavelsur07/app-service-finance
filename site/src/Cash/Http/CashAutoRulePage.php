@@ -132,19 +132,23 @@ final readonly class CashAutoRulePage
     /**
      * Форма правила из JSON API: черновик готовится как у `GET /api/cash/auto-rules/form`, данные (`$formData` — уже в
      * формате формы) проверяет та же CashTransactionAutoRuleType без CSRF формы — запрос защищает
-     * CashApiCsrfListener. `$confirmation` null — проверка, иначе сохранение.
+     * CashApiCsrfListener. `$confirmation` null — проверка, иначе сохранение. `$exclusion` при проверке заново
+     * сверяет предложение исключения с текущей редакцией правила (404, если правило успели изменить).
      *
      * @param array<string, mixed> $formData
      *
      * @return array{form: FormInterface<CashTransactionAutoRule>, draft: CashTransactionAutoRule, result: array{saved: bool, preview: ?CashTransactionAutoRulePreviewResult, confirmation: ?string, confirmationError: ?string, oppositeDirection?: bool}}
      */
-    public function submit(Company $company, ?string $ruleId, ?string $draftId, array $formData, ?string $actorId, ?string $confirmation): array
+    public function submit(Company $company, ?string $ruleId, ?string $draftId, array $formData, ?string $actorId, ?string $confirmation, ?string $exclusion = null): array
     {
         $original = null;
         if (null !== $ruleId) {
             $original = (Uuid::isValid($ruleId) ? $this->rules->findOneByIdAndCompanyId($ruleId, (string) $company->getId()) : null)
                 ?? throw new CashAutoRuleNotFoundException();
             $draft = $this->draftForEdit($original, $actorId);
+            if (null === $confirmation && null !== $exclusion && '' !== $exclusion) {
+                $this->addExclusion($draft, $exclusion);
+            }
         } else {
             $draft = $this->save->createDraft($company, $actorId, null !== $draftId && Uuid::isValid($draftId) ? $draftId : null);
         }

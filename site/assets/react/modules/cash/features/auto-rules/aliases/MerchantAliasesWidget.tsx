@@ -46,6 +46,7 @@ export function MerchantAliasesWidget({ csrfToken, canWrite }: AliasesPageProps)
         setBusy(next);
         request().then(done, (e: unknown) => fail(errorText(e))).finally(() => setBusy(null));
     };
+    const inputSeq = useRef(0);
     const formChange = (): AliasChange => ({ merchant: merchant.trim(), counterparty_id: counterparty?.id ?? '' });
     const rowChange = (row: MerchantAlias): AliasChange => ({ merchant: row.merchant, counterparty_id: row.counterparty_id });
     const changed = (text: string, variant: Notice['variant'] = 'success'): void => {
@@ -64,11 +65,13 @@ export function MerchantAliasesWidget({ csrfToken, canWrite }: AliasesPageProps)
                 merchant={merchant}
                 // Правка после «Проверить влияние» снимает устаревший результат, как в форме правила.
                 onMerchant={(value) => {
+                    inputSeq.current += 1;
                     setMerchant(value);
                     setPreview(null);
                 }}
                 counterparty={counterparty}
                 onCounterparty={(value) => {
+                    inputSeq.current += 1;
                     setCounterparty(value);
                     setPreview(null);
                 }}
@@ -81,7 +84,13 @@ export function MerchantAliasesWidget({ csrfToken, canWrite }: AliasesPageProps)
                 onPreview={() => {
                     setFormError(null);
                     setNotice(null);
-                    run({ kind: 'preview' }, () => api.previewAlias(formChange(), false), setPreview, (text) => {
+                    // Ответ для уже изменённых полей не показываем: применили бы одно, а проверили другое.
+                    const seq = inputSeq.current;
+                    run({ kind: 'preview' }, () => api.previewAlias(formChange(), false), (result) => {
+                        if (seq === inputSeq.current) {
+                            setPreview(result);
+                        }
+                    }, (text) => {
                         setPreview(null);
                         setFormError(text);
                     });
@@ -97,6 +106,7 @@ export function MerchantAliasesWidget({ csrfToken, canWrite }: AliasesPageProps)
                 }}
                 onUnlinkPreview={(row) => {
                     setNotice(null);
+                    setPreview(null);
                     run({ kind: 'unlink-preview', key: aliasKey(row) }, () => api.previewAlias(rowChange(row), true), setPreview, (text) => setNotice({ variant: 'danger', text }));
                 }}
                 onUnlink={(row) => {

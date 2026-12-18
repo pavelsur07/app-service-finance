@@ -12,7 +12,12 @@ export function useScrollToHash(ready: boolean): void {
             return;
         }
         done.current = true;
-        const id = decodeURIComponent(window.location.hash.slice(1));
+        let id = '';
+        try {
+            id = decodeURIComponent(window.location.hash.slice(1));
+        } catch {
+            return; // битый якорь (`#%`) — просто без прокрутки
+        }
         if (id !== '') {
             document.getElementById(id)?.scrollIntoView({ block: 'start' });
         }

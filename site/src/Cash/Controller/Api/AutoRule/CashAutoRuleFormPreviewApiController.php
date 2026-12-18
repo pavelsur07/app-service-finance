@@ -46,12 +46,12 @@ final class CashAutoRuleFormPreviewApiController extends AbstractController
         new OA\Property(property: 'preview', ref: new Model(type: CashAutoRulePreviewView::class)),
     ]))]
     #[OA\Response(response: 403, description: 'Нет права записи или неверный X-CSRF-Token')]
-    #[OA\Response(response: 404, description: 'Нет правила rule_id у компании')]
+    #[OA\Response(response: 404, description: 'Нет правила rule_id у компании; exclusion — «Предложение для этой редакции уже недоступно.»')]
     #[OA\Response(response: 422, description: 'Ошибки формы: {error: {code: validation_failed, message, fields: {путь поля: текст}}}')]
     public function __invoke(#[MapRequestPayload(validationFailedStatusCode: 422)] CashAutoRuleFormRequest $request): JsonResponse
     {
         ['form' => $form, 'draft' => $draft, 'result' => $result] = $this->page->submit(
-            $this->companyService->getActiveCompany(), $request->ruleId, null, $request->formData(), $this->audit->getActorUserId(), null,
+            $this->companyService->getActiveCompany(), $request->ruleId, null, $request->formData(), $this->audit->getActorUserId(), null, $request->exclusion,
         );
         if (null === $result['preview'] || null === $result['confirmation']) {
             return CashAutoRulePage::formErrorResponse($form);

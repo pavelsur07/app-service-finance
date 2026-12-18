@@ -26,7 +26,7 @@ final class CashAutoRuleQualityApiTest extends WebTestCaseBase
 {
     use AutoRuleApiTestTrait;
 
-    private const RULE = '66666666-6666-6666-6666-666666666601';
+    private const RULE = '66666666-6666-6666-6666-6666666a6601';
 
     public function testRevisionQualityCountsTabsAndOperations(): void
     {
@@ -43,6 +43,9 @@ final class CashAutoRuleQualityApiTest extends WebTestCaseBase
         self::assertNull($body['period_note']);
         self::assertSame(['assigned', 'corrected', 'conflicts', 'confirmed', 'unknown', 'matched'], array_column($body['tabs'], 'value'));
         self::assertSame(['assigned' => 1, 'corrected' => 0, 'conflicts' => 0, 'confirmed' => 0, 'unknown' => 0, 'matched' => 1], array_column($body['tabs'], 'count', 'value'));
+        // UUID в верхнем регистре: правило то же, счётчики не теряются (аудит хранит id строкой).
+        $upper = $this->getJson($client, str_replace(self::RULE, strtoupper(self::RULE), sprintf($url, 'assigned')));
+        self::assertSame(array_column($body['tabs'], 'count', 'value'), array_column($upper['tabs'], 'count', 'value'));
         self::assertSame([true, false, false, false, false, false], array_column($body['tabs'], 'current'));
         self::assertSame(0, $body['checked']);
         self::assertNull($body['verified_accuracy']);

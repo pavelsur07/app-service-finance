@@ -22,12 +22,10 @@ export function CheckWidget({ ruleId }: CheckPageProps): JSX.Element {
     const resource = useResource<CheckResult>(API_URLS.check(ruleId, checkParams.toSearch(url.state)));
     const checking = useDelayedBusy(resource.loading);
     const data = resource.data;
-    // Поля формы — из адреса, без него — применённые сервером умолчания.
-    const initial: CheckParams = {
-        dateFrom: url.state.dateFrom ?? data?.filter.date_from ?? '',
-        dateTo: url.state.dateTo ?? data?.filter.date_to ?? '',
-        limit: url.state.limit ?? (data ? String(data.filter.limit) : ''),
-    };
+    // Поля формы — применённые сервером значения (он приводит лимит к 10–200), до ответа — из адреса.
+    const initial: CheckParams = data
+        ? { dateFrom: data.filter.date_from, dateTo: data.filter.date_to, limit: String(data.filter.limit) }
+        : { dateFrom: url.state.dateFrom ?? '', dateTo: url.state.dateTo ?? '', limit: url.state.limit ?? '' };
     const submit = (next: CheckParams): void => {
         if (checkParams.toSearch(next) === checkParams.toSearch(url.state)) {
             resource.reload();

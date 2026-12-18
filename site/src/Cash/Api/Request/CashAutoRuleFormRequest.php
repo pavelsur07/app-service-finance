@@ -33,6 +33,9 @@ final readonly class CashAutoRuleFormRequest
         public ?string $draftId = null,
         public ?string $confirmation = null,
         public array $values = [],
+        /** `?exclusion` формы правки: при проверке предложение сверяется с текущей редакцией правила. */
+        #[Assert\Length(max: 64)]
+        public ?string $exclusion = null,
     ) {
     }
 
