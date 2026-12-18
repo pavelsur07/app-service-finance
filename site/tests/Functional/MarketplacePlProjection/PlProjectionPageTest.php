@@ -194,7 +194,7 @@ final class PlProjectionPageTest extends WebTestCaseBase
         return $owner;
     }
 
-    /** @return list<list<mixed>> */
+    /** @return array<array<mixed>> */
     private function xls(string $content): array
     {
         $file = tempnam(sys_get_temp_dir(), 'pl-export');
