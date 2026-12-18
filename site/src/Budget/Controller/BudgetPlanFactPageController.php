@@ -7,6 +7,7 @@ namespace App\Budget\Controller;
 use App\Budget\Application\Service\BudgetPlanFactBuilder;
 use App\Budget\Application\Service\BudgetPlanFactFilterResolver;
 use App\Budget\Application\View\BudgetPlanFactColumn;
+use App\Budget\Application\View\BudgetVersionPageData;
 use App\Budget\Entity\BudgetVersion;
 use App\Budget\Enum\BudgetVersionStatus;
 use App\Budget\Exception\BudgetVersionNotFoundException;
@@ -83,20 +84,45 @@ final class BudgetPlanFactPageController extends AbstractController
         $years = array_values(array_unique([...$this->versions->findYearsByCompanyId($companyId), $currentYear, $currentYear + 1, $year]));
         sort($years);
 
-        return $this->render('budget/plan_fact.html.twig', [
-            'year' => $year,
-            'years' => $years,
-            'versions' => $active,
-            'archived' => array_values(array_filter($all, static fn (BudgetVersion $v): bool => BudgetVersionStatus::ARCHIVED === $v->getStatus())),
-            'version' => $version,
-            'hasApproved' => $hasApproved,
-            'filter' => $filter,
-            'show' => $show,
-            'layout' => $layout,
-            'period' => $period,
-            'view' => $view,
-            'periodColumns' => null === $view ? [] : array_values(array_filter($view->columns, static fn (BudgetPlanFactColumn $c): bool => $c->kind === $periodKind)),
-            'ytd' => null === $view ? null : $this->column($view->columns, BudgetPlanFactColumn::YTD),
+        $reportLinks = [];
+        if (null !== $view && $filter->reportLinkable()) {
+            foreach ($view->months as $month) {
+                $from = new \DateTimeImmutable($month.'-01');
+                $reportLinks[$month] = $this->generateUrl('finance_report_preview', [
+                    'from' => $from->format('Y-m-d'),
+                    'to' => $from->modify('last day of this month')->format('Y-m-d'),
+                    ...$filter->reportQuery(),
+                ]);
+            }
+        }
+
+        return $this->render('budget/island.html.twig', [
+            'title' => sprintf('План–факт — бюджет %d', $year),
+            'props' => [
+                'page' => 'plan-fact',
+                'year' => $year,
+                'years' => $years,
+                'versions' => array_map(static fn (BudgetVersion $v): BudgetVersionPageData => new BudgetVersionPageData($v), $active),
+                'archived' => array_values(array_map(
+                    static fn (BudgetVersion $v): BudgetVersionPageData => new BudgetVersionPageData($v),
+                    array_filter($all, static fn (BudgetVersion $v): bool => BudgetVersionStatus::ARCHIVED === $v->getStatus()),
+                )),
+                'version' => null === $version ? null : new BudgetVersionPageData($version),
+                'hasApproved' => $hasApproved,
+                'projectOptions' => $filter->projectOptions,
+                'centerOptions' => $filter->centerOptions,
+                'projectLabel' => $filter->projectLabel(),
+                'centerLabel' => $filter->centerLabel(),
+                'filterQuery' => (object) $filter->query(),
+                'reportLinkable' => $filter->reportLinkable(),
+                'reportLinks' => (object) $reportLinks,
+                'show' => $show,
+                'layout' => $layout,
+                'period' => $period,
+                'view' => $view,
+                'periodColumns' => null === $view ? [] : array_values(array_filter($view->columns, static fn (BudgetPlanFactColumn $c): bool => $c->kind === $periodKind)),
+                'ytd' => null === $view ? null : $this->column($view->columns, BudgetPlanFactColumn::YTD),
+            ],
         ]);
     }
 

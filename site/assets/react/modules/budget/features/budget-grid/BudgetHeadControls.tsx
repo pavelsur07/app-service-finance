@@ -1,4 +1,3 @@
-import { createPortal } from 'react-dom';
 import { HELPERS } from './fill-logic';
 import { BudgetDropdown } from './BudgetDropdown';
 import type { BudgetFillHelper, SaveState } from './budget-grid.types';
@@ -86,11 +85,4 @@ export function HelpersMenu({ disabledReason, onHelper, onRule, onImport }: Help
             )}
         </BudgetDropdown>
     );
-}
-
-/** Портал в слот шапки Twig (`data-budget-head-slot`); нет слота — ничего. */
-export function HeadSlot({ name, children }: { name: string; children: JSX.Element }): JSX.Element | null {
-    const slot = document.querySelector(`[data-budget-head-slot="${name}"]`);
-
-    return slot === null ? null : createPortal(children, slot);
 }

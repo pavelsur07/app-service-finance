@@ -65,10 +65,6 @@
   white-space: normal;
 }
 
-.budget-menu {
-  min-width: 15rem;
-}
-
 .vf-menu-item--reason {
   display: flex;
   flex-direction: column;
@@ -407,60 +403,6 @@
   color: var(--vf-text-muted);
 }
 
-/* Пилюли мультивыбора «Проект» / «ЦФО». */
-.vf-pf-pick {
-  position: relative;
-}
-
-.vf-pf-pick__pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  height: 36px;
-  padding: 0 12px 0 14px;
-  border: 1px solid var(--vf-border);
-  border-radius: var(--vf-radius-pill);
-  background: var(--vf-surface);
-  font-size: var(--vf-size-sm);
-  cursor: pointer;
-  list-style: none;
-  white-space: nowrap;
-}
-
-.vf-pf-pick__pill::-webkit-details-marker {
-  display: none;
-}
-
-.vf-pf-pick[open] > .vf-pf-pick__pill,
-.vf-pf-pick__pill:hover {
-  border-color: var(--vf-primary);
-}
-
-.vf-pf-pick__label {
-  color: var(--vf-text-muted);
-}
-
-.vf-pf-pick__value {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 600;
-}
-
-.vf-pf-pick__menu {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 4px);
-  left: 0;
-  width: 300px;
-  max-width: calc(100vw - 32px);
-  padding: 12px;
-  border: 1px solid var(--vf-border);
-  border-radius: var(--vf-radius-lg);
-  background: var(--vf-surface);
-  box-shadow: var(--vf-shadow-md);
-}
-
 .vf-pf-pick__head,
 .vf-pf-pick__foot {
   display: flex;
@@ -704,28 +646,32 @@
   background: var(--vf-warn-bg);
 }
 
+.budget-mobile-period-toggle { display: none; }
+
 /* ≤ 760 px: только «Итого», «Откл.» и «%» видны без прокрутки. */
 @media (max-width: 760px) {
+  .budget-mobile-period-toggle { display: block; }
+
   .vf-pf-bar__views {
     justify-content: flex-start;
   }
 
-  .vf-pf__period,
-  .vf-pf__mhide {
+  .vf-pf--summary .vf-pf__period,
+  .vf-pf--summary .vf-pf__mhide {
     display: none;
   }
 
   /* Остаются статья, «Откл.» и «%»: обычная раскладка таблицы, статья забирает остаток ширины. */
-  .vf-pf__table {
+  .vf-pf--summary .vf-pf__table {
     table-layout: auto;
     width: 100% !important;
   }
 
-  .vf-pf__table col {
+  .vf-pf--summary .vf-pf__table col {
     width: auto !important;
   }
 
-  .vf-pf__table .vf-pf__name {
+  .vf-pf--summary .vf-pf__table .vf-pf__name {
     width: 100%;
     max-width: 0;
   }
@@ -755,24 +701,24 @@
     font-size: var(--vf-size-sm);
   }
 
-  .vf-pf--rows .vf-pf__metric--plan,
-  .vf-pf--rows .vf-pf__metric--fact {
+  .vf-pf--summary.vf-pf--rows .vf-pf__metric--plan,
+  .vf-pf--summary.vf-pf--rows .vf-pf__metric--fact {
     display: none;
   }
 
-  .vf-pf--rows .vf-pf__title--mobile {
+  .vf-pf--summary.vf-pf--rows .vf-pf__title--mobile {
     display: block;
   }
 
-  .vf-pf--rows .vf-pf__chev--mobile {
+  .vf-pf--summary.vf-pf--rows .vf-pf__chev--mobile {
     display: inline-flex;
   }
 
-  .vf-pf--rows .vf-pf__chev-sp--desktop {
+  .vf-pf--summary.vf-pf--rows .vf-pf__chev-sp--desktop {
     display: none;
   }
 
-  .vf-pf--rows .vf-pf__tag {
+  .vf-pf--summary.vf-pf--rows .vf-pf__tag {
     display: none;
   }
 }
