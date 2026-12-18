@@ -3,7 +3,7 @@
  * (маркетплейс плитками, тип Seller/Performance для Ozon, подмена form.action, предвыбор с кнопки
  * «Подключить рекламу»), подстановка action и CSRF-токена в модалы загрузки за период и переобработки,
  * опрос статуса первичной загрузки. Выключение, удаление и реализацию Ozon ведёт общий confirm_modal.js.
- * Корень — [data-marketplace-connections]; ответ API статуса — только textContent.
+ * Корень — [data-marketplace-connections]; текст из ответа API статуса в разметку не попадает.
  */
 import { bootstrapModal } from '../bootstrap_modal.js';
 
@@ -108,40 +108,24 @@ function initModals() {
   });
 }
 
-// Подписи и цвета бейджа приходят из MarketplaceConnectionState через data-* узла статуса.
-const showResult = (node, text, isError) => {
-  const span = document.createElement('span');
-  if (isError) span.className = 'text-danger';
-  span.textContent = text;
-  node.replaceChildren(span);
-
-  const badge = node.closest('[data-connection-row]')?.querySelector('[data-connection-badge]');
-  if (badge) {
-    const { doneLabel, doneTone, errorLabel, errorTone } = node.dataset;
-    badge.className = `badge bg-${isError ? errorTone : doneTone}-lt`;
-    badge.textContent = isError ? errorLabel : doneLabel;
-  }
-};
-
-// Опрос первичной загрузки: один таймер на страницу; сетевая ошибка — опрос продолжается.
+// Опрос первичной загрузки: один таймер на страницу. Когда состояние ушло из loading, страница
+// перезагружается — бейдж и действия рисует сервер (MarketplaceConnectionState), не JS. Открытую
+// модалку не рвём: ждём её закрытия. Сетевая ошибка — опрос продолжается.
 function pollInitialSync() {
-  let pending = [...document.querySelectorAll('[data-status-url]')];
-  if (pending.length === 0) return;
+  const urls = [...document.querySelectorAll('[data-status-url]')].map((node) => node.dataset.statusUrl);
+  if (urls.length === 0) return;
 
-  const interval = setInterval(() => {
-    pending.forEach((node) => {
-      fetch(node.dataset.statusUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+  let changed = false;
+  setInterval(() => {
+    if (changed) {
+      if (!document.querySelector('.modal.show')) window.location.reload();
+      return;
+    }
+    urls.forEach((url) => {
+      fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
         .then((r) => r.json())
         .then((data) => {
-          if (data.status === 'synced') {
-            showResult(node, `Последняя синхронизация: ${data.lastSyncAt}`, false);
-          } else if (data.status === 'error') {
-            showResult(node, `Первичная загрузка не удалась: ${data.lastSyncError ?? ''}`, true);
-          } else {
-            return;
-          }
-          pending = pending.filter((n) => n !== node);
-          if (pending.length === 0) clearInterval(interval);
+          if (data.state && data.state !== 'loading') changed = true;
         })
         .catch(() => {});
     });

@@ -30,16 +30,26 @@ final class MarketplaceCabinetViewTest extends TestCase
         self::assertNull($cabinets[1]->performance);
     }
 
-    public function testNameComesFromSellerThenPerformance(): void
+    public function testNameComesFromSellerWhenSellerExists(): void
     {
         $seller = $this->connection(MarketplaceType::OZON, MarketplaceConnectionType::SELLER);
         $ads = $this->connection(MarketplaceType::OZON, MarketplaceConnectionType::PERFORMANCE);
         $ads->rename('Реклама');
-
-        self::assertSame('Реклама', MarketplaceCabinetView::group([$seller, $ads])[0]->name());
-
         $seller->rename('Магазин');
+
         self::assertSame('Магазин', MarketplaceCabinetView::group([$seller, $ads])[0]->name());
+
+        // Стёртое название Seller не воскрешает старое название рекламы: его нельзя ни увидеть, ни поправить.
+        $seller->rename(null);
+        self::assertNull(MarketplaceCabinetView::group([$seller, $ads])[0]->name());
+    }
+
+    public function testCabinetWithOnlyAdsIsNamedByAds(): void
+    {
+        $ads = $this->connection(MarketplaceType::OZON, MarketplaceConnectionType::PERFORMANCE);
+        $ads->rename('Реклама');
+
+        self::assertSame('Реклама', MarketplaceCabinetView::group([$ads])[0]->name());
     }
 
     public function testCabinetWithoutNameHasNone(): void

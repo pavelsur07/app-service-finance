@@ -3459,7 +3459,7 @@ parameters:
 		-
 			message: '#^Call to an undefined method object\:\:getCompany\(\)\.$#'
 			identifier: method.notFound
-			count: 6
+			count: 5
 			path: src/Marketplace/Controller/MarketplaceController.php
 
 		-
@@ -3478,18 +3478,6 @@ parameters:
 			message: '#^Call to an undefined method object\:\:getId\(\)\.$#'
 			identifier: method.notFound
 			count: 2
-			path: src/Marketplace/Controller/MarketplaceController.php
-
-		-
-			message: '#^Call to an undefined method object\:\:getLastSyncAt\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Marketplace/Controller/MarketplaceController.php
-
-		-
-			message: '#^Call to an undefined method object\:\:getLastSyncError\(\)\.$#'
-			identifier: method.notFound
-			count: 3
 			path: src/Marketplace/Controller/MarketplaceController.php
 
 		-
@@ -11906,7 +11894,7 @@ parameters:
 		-
 			message: '#^find\(\) сущности компании App\\Marketplace\\Entity\\MarketplaceConnection в контроллере\: загрузка без companyId \(IDOR\)\.$#'
 			identifier: vashfindir.controllerUnscopedFind
-			count: 7
+			count: 6
 			path: src/Marketplace/Controller/MarketplaceController.php
 
 		-

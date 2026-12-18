@@ -4290,6 +4290,7 @@ CSRF для repair привязан к active company: `ozon_pl_mapping_repair_<
 - Живая зона `Marketplace` (ADR 2026-12-18).
 - Строка — кабинет: `MarketplaceCabinetView::group()` (`src/Marketplace/DTO/`) склеивает Seller и Performance одного маркетплейса.
 - Статус подключения — `MarketplaceConnectionState::of()`: `KEY_REJECTED` (`authStatus` FAILED, приоритет) → `FAILED` (выключено с `lastSyncError`) → `DISABLED` → `LOADING` (Seller без `lastSyncAt`) → `ACTIVE`. `label()`/`tone()` — единственный источник подписи; ручная синхронизация доступна при `allowsManualSync()` (ACTIVE, LOADING), сервер проверяет отказ ключа сам.
+- Опрос первичной загрузки: `GET /marketplace/connection/{id}/status` (`marketplace_connection_status`, по компании) отдаёт `state` — значение `MarketplaceConnectionState`; когда оно уходит из `loading`, страница перезагружается, бейдж и действия рисует только сервер.
 
 ### `MarketplaceSyncFacade` (`src/Marketplace/Facade/MarketplaceSyncFacade.php`)
 

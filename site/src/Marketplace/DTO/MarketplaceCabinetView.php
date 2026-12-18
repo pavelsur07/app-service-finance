@@ -50,9 +50,10 @@ final readonly class MarketplaceCabinetView
         return $cabinets;
     }
 
+    /** Кабинет называется по Seller; название Performance — только у кабинета без Seller. */
     public function name(): ?string
     {
-        return $this->seller?->getName() ?? $this->performance?->getName();
+        return null !== $this->seller ? $this->seller->getName() : $this->performance?->getName();
     }
 
     /** Для Twig: статический `MarketplaceConnectionState::of()` из шаблона не вызвать. */

@@ -142,13 +142,51 @@ final class ConnectionsPageTest extends WebTestCaseBase
         self::assertSame('Первичная загрузка', trim($crawler->filter('[data-connection-badge]')->text()));
         $status = $crawler->filter('[data-status-url]');
         self::assertSame(sprintf('/marketplace/connection/%s/status', $connection->getId()), $status->attr('data-status-url'));
-        // Бейдж после опроса берёт подписи из enum, а не из JS.
-        self::assertSame('Работает', $status->attr('data-done-label'));
-        self::assertSame('Ошибка подключения', $status->attr('data-error-label'));
         self::assertSame(
             sprintf('/marketplace/connection/%s/sync-period', $connection->getId()),
             $crawler->filter('[data-bs-target="#modal-sync-period"]')->attr('data-action'),
         );
+    }
+
+    /**
+     * Опрос получает состояние из того же enum, что рисует страница: временная ошибка
+     * включённого подключения — не «Ошибка подключения», а по-прежнему ACTIVE.
+     */
+    public function testStatusEndpointReportsServerState(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->seedUserAndCompany();
+        $connection = $this->seedConnection($company, MarketplaceType::OZON, MarketplaceConnectionType::SELLER);
+        $this->login($client, $user, $company);
+        $url = sprintf('/marketplace/connection/%s/status', $connection->getId());
+
+        $client->request('GET', $url);
+        $loading = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertSame('loading', $loading['state'] ?? null);
+
+        $connection->markSyncSuccess();
+        $connection->markSyncFailed('timeout');
+        $this->em()->flush();
+        $client->request('GET', $url);
+        $afterError = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertSame('active', $afterError['state'] ?? null);
+        self::assertSame('error', $afterError['status'] ?? null);
+    }
+
+    public function testStatusEndpointHidesForeignConnection(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->seedUserAndCompany();
+        $otherOwner = UserBuilder::aUser()->withIndex(2)->withEmail('connections-page-other@test.local')->build();
+        $otherCompany = CompanyBuilder::aCompany()->withIndex(2)->withOwner($otherOwner)->build();
+        $this->em()->persist($otherOwner);
+        $this->em()->persist($otherCompany);
+        $foreign = $this->seedConnection($otherCompany, MarketplaceType::OZON, MarketplaceConnectionType::SELLER);
+        $this->login($client, $user, $company);
+
+        $client->request('GET', sprintf('/marketplace/connection/%s/status', $foreign->getId()));
+
+        self::assertResponseStatusCodeSame(404);
     }
 
     /** Ни куска API-ключа в разметке: раньше выводились первые 4 символа. */

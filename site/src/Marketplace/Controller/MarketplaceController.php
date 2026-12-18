@@ -13,6 +13,7 @@ use App\Marketplace\Application\SyncConnectionAction;
 use App\Marketplace\Entity\MarketplaceConnection;
 use App\Marketplace\Entity\MarketplaceListing;
 use App\Marketplace\Entity\MarketplaceRawDocument;
+use App\Marketplace\Enum\MarketplaceConnectionState;
 use App\Marketplace\Enum\MarketplaceConnectionType;
 use App\Marketplace\Enum\MarketplaceType;
 use App\Marketplace\Infrastructure\Query\RawDocumentsListQuery;
@@ -203,9 +204,9 @@ class MarketplaceController extends AbstractController
     {
         $company = $this->companyService->getActiveCompany();
 
-        $connection = $this->connectionRepository->find($id);
+        $connection = $this->connectionRepository->findByIdAndCompany($id, $company);
 
-        if (!$connection || (string) $connection->getCompany()->getId() !== (string) $company->getId()) {
+        if (null === $connection) {
             return $this->json(['error' => 'Not found'], 404);
         }
 
@@ -218,6 +219,8 @@ class MarketplaceController extends AbstractController
 
         return $this->json([
             'status' => $status,
+            // Страница перерисовывается, когда состояние уходит из loading; бейдж и действия рисует только сервер.
+            'state' => MarketplaceConnectionState::of($connection)->value,
             'lastSyncAt' => $lastSyncAt?->format('d.m.Y H:i'),
             'lastSyncError' => $connection->getLastSyncError()
                 ? mb_substr($connection->getLastSyncError(), 0, 100)
