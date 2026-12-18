@@ -484,6 +484,7 @@ export function BudgetGridWidget(props: BudgetGridProps): JSX.Element {
         <BudgetFillDialog
             key={`${panelKey}|${fillHelper}`}
             initialHelper={fillHelper}
+            activeMonth={active === null ? undefined : months[active.col]}
             fillUrl={props.fillUrl}
             csrfToken={props.csrfToken}
             pair={pair}
@@ -496,7 +497,7 @@ export function BudgetGridWidget(props: BudgetGridProps): JSX.Element {
             busy={grid.saveState === 'saving' || grid.hasPending()}
             onApplied={(changed) => {
                 setFillOpen(false);
-                setFillMessage(`Заполнено ${changed} ${plural(changed, 'ячейка', 'ячейки', 'ячеек')}.`);
+                setFillMessage(changed === 0 ? 'План остался без изменений.' : `Заполнено ${changed} ${plural(changed, 'ячейка', 'ячейки', 'ячеек')}.`);
                 grid.reloadAfterServerWrite();
             }}
             onClose={() => setFillOpen(false)}

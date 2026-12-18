@@ -358,6 +358,7 @@
   }
 
   .budget-head__side .budget-head-actions {
+    position: relative;
     justify-content: flex-start;
   }
 
@@ -365,11 +366,16 @@
     text-align: left;
   }
 
-  /* Кнопка «Помощники» у левого края — меню раскрывается вправо, не за экран. */
+  /* Кнопка может оказаться справа или на второй строке. Меню привязано ко всей панели. */
+  .budget-head [data-budget-dropdown="helpers"] {
+    position: static;
+  }
+
   .budget-head .dropdown-menu.budget-helpers-menu {
     right: auto;
     left: 0;
-    max-width: calc(100vw - 32px);
+    min-width: min(18rem, 100%);
+    max-width: 100%;
   }
 }
 

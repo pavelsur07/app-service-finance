@@ -750,6 +750,15 @@
         min-width: 140px;
         white-space: normal;
     }
+
+    .fillTable[data-single-month] th:first-child {
+        min-width: 100px;
+    }
+
+    .fillTable[data-single-month] td {
+        min-width: 0;
+        padding-inline: var(--vf-space-2);
+    }
 }
 
 /* Метка правила «X % от строки» под названием статьи. */
