@@ -1,8 +1,0 @@
-<form method="post" action="{{ path('cash_transaction_auto_rule_candidate_dismiss') }}">
-    <input type="hidden" name="_token" value="{{ csrf_token('cash_rule_candidate_dismiss_' ~ companyId) }}">
-    <input type="hidden" name="key" value="{{ candidateKey }}">
-    {% if search is defined %}
-        <input type="hidden" name="search" value="{{ search }}">
-    {% endif %}
-    <button type="submit" class="btn btn-sm btn-outline-secondary">Отклонить</button>
-</form>

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Application\DTO;
 
-use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
+use App\Cash\Exception\CashAutoRuleFilterException;
 
 final readonly class CashAutoRuleQualityPeriod
 {
@@ -18,7 +18,7 @@ final readonly class CashAutoRuleQualityPeriod
         $start = self::date($from, $today->modify('first day of this month'));
         $end = self::date($to, $today);
         if ($start > $end) {
-            throw new UnprocessableEntityHttpException('Начальная дата периода позже конечной.');
+            throw new CashAutoRuleFilterException('Начальная дата периода позже конечной.');
         }
 
         return new self($start, $end);
@@ -31,7 +31,7 @@ final readonly class CashAutoRuleQualityPeriod
         }
         $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
         if (false === $date || $value !== $date->format('Y-m-d')) {
-            throw new UnprocessableEntityHttpException('Укажите дату в формате ГГГГ-ММ-ДД.');
+            throw new CashAutoRuleFilterException('Укажите дату в формате ГГГГ-ММ-ДД.');
         }
 
         return $date;

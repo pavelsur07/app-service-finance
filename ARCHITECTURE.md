@@ -1702,7 +1702,7 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
   `RULE_PROPOSAL_MIN_CONFIRMED` (3) подтверждений одной статьи, ни одного решения
   против в группе, контрагент не в архиве, нет активного правила
   с условием `COUNTERPARTY` на него. Раздел «Предложения ИИ» на странице
-  «Кандидаты правил» (`CashTransactionAutoRuleCandidateController`), кнопка
+  «Кандидаты правил» (`CashTransactionAutoRuleCandidateController`, данные — `GET /api/cash/auto-rules/candidates`), кнопка
   «Создать правило» — форма нового правила с `?fromTransaction=` последней
   подтверждённой операции (`CashTransactionAutoRulePrefiller`); правило сохраняет
   человек.
@@ -1866,6 +1866,38 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 - `CashApiCsrfListener`: небезопасный метод маршрута `api_cash_*` (по имени после роутера, не по сырому пути — `%63ash`
   не обходит) без валидного `X-CSRF-Token` (`cash_api`) — 403
   `cash_invalid_csrf`. Чужая операция — 404.
+
+### Cash: страницы автоправил и JSON API
+
+- Все страницы раздела — GET-оболочки с прежними маршрутами и правами (`Controller/Transaction/CashAutoRule*Controller`,
+  `CashTransactionAutoRuleCandidateController`, `CashMerchantAliasController`): компания — `ActiveCompanyService`,
+  правило — `findOneByIdAndCompanyId()` (чужое или неизвестная версия — 404). Twig `cash_transaction_auto_rule/island.html.twig`
+  рисует `<div data-island="cash-auto-rules" data-page data-props>`, Vite entry `cash_auto_rules_page`. У всех props
+  `csrfToken` (`cash_api`) и `canWrite` (`FINANCE_WRITE`). Модульный гейт требует `FINANCE_READ` на каждой странице.
+
+| Страница (маршрут) | `data-page` | Props |
+|---|---|---|
+| `/cash-transaction-auto-rules/` (`cash_transaction_auto_rule_index`) | `list` | `categories` (дерево `{id,name,level,parentId}`) |
+| `/new`, `/{id}/edit` | `form` | `ruleId?`, `query: {candidate?, fromTransaction?, exclusion?}` |
+| `/{id}/check` | `check` | `ruleId` |
+| `/{id}/quality/{revision}/{metric}` | `quality` | `ruleId`, `revision`, `metric` |
+| `/quality`, `/quality/operations/{metric}` | `company-quality`, `coverage` | —, `metric` |
+| `/candidates`, `/merchant-aliases` | `candidates`, `aliases` | — |
+
+- HTML POST раздела нет: изменения идут только через JSON API `Controller/Api/AutoRule` (ошибки — `{error:{code,message,fields?}}`,
+  CSRF — `CashApiCsrfListener`). Чтение — `FINANCE_READ`, запись — `FINANCE_WRITE`:
+
+| Маршрут | Доступ | Назначение |
+|---|---|---|
+| `GET /api/cash/auto-rules` | R | список с фильтрами, `observation_note`, `can_write` |
+| `GET /api/cash/auto-rules/{id}/check` | R | проверка правила на периоде: строки плана, разбивки, алерты |
+| `GET /api/cash/auto-rules/{id}/quality/{revision}/{metric}`, `GET …/quality`, `GET …/quality/operations/{metric}` | R | качество версии и компании, операции покрытия |
+| `GET /api/cash/auto-rules/candidates` | R | строгие, проверенные кандидаты, предложения ИИ, поиски фраз |
+| `POST …/candidates/dismiss`, `POST …/candidates/phrases` | W | отклонение кандидата (идемпотентно), запрос поиска фразы или исключения |
+| `GET /api/cash/auto-rules/form` | R | значения формы: `id`, `candidate`, `fromTransaction`, `exclusion` |
+| `POST …/preview` → `POST …/save` | W | проверка и подпись `confirmation`; сохранение только с подписью, повтор — тот же результат |
+| `POST /api/cash/auto-rules/{id}/disable`, `DELETE /api/cash/auto-rules/{id}` | W | отключение, удаление с аудитом |
+| `GET …/merchant-aliases`; `POST …/merchant-aliases/preview`, `…/link`, `…/unlink` | R; W | справочник продавцов и его изменения |
 
 ### Cash: размещение классов
 

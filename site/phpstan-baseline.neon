@@ -6937,30 +6937,6 @@ parameters:
 			path: tests/Functional/Cash/Controller/CashFileImportTemplateControllerTest.php
 
 		-
-			message: '#^Cannot call method isActive\(\) on App\\Cash\\Entity\\Transaction\\CashTransactionAutoRule\|null\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: tests/Functional/Cash/Controller/CashTransactionAutoRuleActionsMenuTest.php
-
-		-
-			message: '#^Cannot call method getValue\(\) on array\<array\<Symfony\\Component\\DomCrawler\\Field\\FormField\>\|Symfony\\Component\\DomCrawler\\Field\\FormField\>\|Symfony\\Component\\DomCrawler\\Field\\FormField\.$#'
-			identifier: method.nonObject
-			count: 5
-			path: tests/Functional/Cash/Controller/CashTransactionAutoRuleCreateFromTransactionTest.php
-
-		-
-			message: '#^Cannot call method select\(\) on array\<array\<Symfony\\Component\\DomCrawler\\Field\\FormField\>\|Symfony\\Component\\DomCrawler\\Field\\FormField\>\|Symfony\\Component\\DomCrawler\\Field\\FormField\.$#'
-			identifier: method.nonObject
-			count: 4
-			path: tests/Functional/Cash/Controller/CashTransactionAutoRuleEditControllerTest.php
-
-		-
-			message: '#^Method App\\Tests\\Functional\\Cash\\Controller\\CashTransactionAutoRuleEditControllerTest\:\:reloadRule\(\) should return App\\Cash\\Entity\\Transaction\\CashTransactionAutoRule but returns App\\Cash\\Entity\\Transaction\\CashTransactionAutoRule\|null\.$#'
-			identifier: return.type
-			count: 1
-			path: tests/Functional/Cash/Controller/CashTransactionAutoRuleEditControllerTest.php
-
-		-
 			message: '#^Method App\\Tests\\Functional\\Cash\\Controller\\CashTransactionExportControllerTest\:\:readXlsxRows\(\) should return list\<list\<mixed\>\> but returns list\<array\<bool\|DateInterval\|DateTimeInterface\|float\|int\|string\|null\>\>\.$#'
 			identifier: return.type
 			count: 1
