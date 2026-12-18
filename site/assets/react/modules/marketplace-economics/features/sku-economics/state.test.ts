@@ -9,6 +9,15 @@ const refs: FilterRefs = {
 };
 
 describe('readState', () => {
+    it('без разнесения сортировка по скрытым уровням сбрасывается на СМ2', () => {
+        for (const id of ['roi', 'full', 'fullPerUnit', 'abcProfit', 'overhead', 'fullPct']) {
+            const state = readState(`?alloc=0&sort=${id}&dir=asc`);
+            expect([state.sort, state.dir]).toEqual(['md2', 'desc']);
+            expect(toSearch(state)).toBe('?alloc=0');
+        }
+        expect(toSearch(readState('?alloc=0&sort=md2PerUnit&dir=asc'))).toBe('?alloc=0&sort=md2PerUnit&dir=asc');
+    });
+
     it('пустой адрес — вид по умолчанию', () => {
         expect(readState('')).toEqual({
             from: '', to: '', q: '', channel: '', connection: '', category: [], tags: [], tagsAll: false,

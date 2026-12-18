@@ -12,6 +12,8 @@ final readonly class SkuEconomicsFilter
     public const MAX_DAYS = 366;
     /** Колонки отчёта R1 (id колонки на экране): сортировка — по любой из них. */
     public const SORTS = [
+        'supplierSku', 'returnsQty', 'returnsAmount', 'stockQty', 'stockValue', 'totalCosts', 'roi',
+        'md1PerUnit', 'md2PerUnit', 'fullPerUnit', 'commissionPerUnit', 'advertising', 'subscriptions', 'otherPromotion',
         'sku', 'title', 'category', 'tags', 'abcRevenue', 'abcProfit',
         'sales', 'revenue', 'revenueWithSpp', 'spp', 'vat', 'revenueNet', 'costPrice', 'gross',
         'commission', 'logisticsTo', 'logisticsBack', 'acquiring', 'otherMd1', 'md1', 'md1Pct',
@@ -19,7 +21,7 @@ final readonly class SkuEconomicsFilter
         'costPricePerUnit', 'logisticsPerUnit', 'cacPerUnit', 'averageCheck',
     ];
     /** Колонки листинга: у группы (категория, тег) их нет — группы идут по названию. */
-    public const LISTING_SORTS = ['sku', 'title', 'category', 'tags', 'abcRevenue', 'abcProfit'];
+    public const LISTING_SORTS = ['supplierSku', 'sku', 'title', 'category', 'tags', 'abcRevenue', 'abcProfit'];
     /** Каналы канона (`MarketplaceType::value`) и их подписи в отчётах. */
     public const CHANNELS = ['ozon' => 'Ozon', 'wildberries' => 'WB'];
     /** Значение фильтра категории «листинги без категории». */

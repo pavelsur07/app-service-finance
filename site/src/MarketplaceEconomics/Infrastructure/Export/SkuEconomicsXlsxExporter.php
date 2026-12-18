@@ -9,7 +9,9 @@ use App\MarketplaceEconomics\Application\DTO\SkuEconomicsFilter;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsGroup;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsReport;
 use App\MarketplaceEconomics\Domain\SkuMetrics;
+use App\Shared\Domain\ValueObject\Money;
 use OpenSpout\Common\Entity\Cell;
+use OpenSpout\Common\Entity\Cell\StringCell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\XLSX\Writer;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -36,15 +38,24 @@ final readonly class SkuEconomicsXlsxExporter
         $writer = new Writer();
         $writer->openToFile($path);
         try {
-            $writer->addRow(new Row([Cell::fromValue(sprintf('Экономика SKU · %s – %s', $report->from->format('d.m.Y'), $report->to->format('d.m.Y')))]));
+            $title = new Row([Cell::fromValue(sprintf('Экономика SKU · %s – %s', $report->from->format('d.m.Y'), $report->to->format('d.m.Y')))]);
+            if ([] !== $report->stockNotes) {
+                $title->addCell(new StringCell(implode(' ', $report->stockNotes), null));
+            }
+            $writer->addRow($title);
             // По категориям — первая колонка «Категория», листинги по группам; групповых подытогов нет,
             // чтобы сумма столбца в Excel не задваивалась. По тегам — плоский список: листинг с несколькими
             // тегами иначе повторился бы, теги — в колонке «Теги».
             $byCategory = 'category' === $report->groupBy && null !== $report->groups;
             $lead = $byCategory ? ['Категория'] : [];
             $abcHeaders = $allocated ? ['ABC оборот', 'ABC СМ3'] : ['ABC оборот'];
-            $emptyLabels = array_fill(0, \count($lead) + \count($abcHeaders) + 4, '');
-            $writer->addRow(Row::fromValues([...$lead, 'SKU', 'Название', ...$abcHeaders, 'Канал', 'Категория', 'Теги', ...self::metricHeaders($allocated), 'Себест./ед., ₽', 'Логист./ед., ₽', 'CAC/ед., ₽', 'Ср. чек, ₽']));
+            $emptyLabels = array_fill(0, \count($lead) + \count($abcHeaders) + 5, '');
+            $extra = ['Возвраты, ₽', 'Остаток, шт.', 'Остаток, ₽', 'Реклама, ₽', 'Подписки, ₽', 'Прочее продвижение, ₽',
+                'Затраты МП, ₽', 'Статьи затрат МП, ₽', 'Комиссия/ед., ₽', 'СМ1/ед., ₽', 'СМ2/ед., ₽'];
+            if ($allocated) {
+                array_push($extra, 'СМ3/ед., ₽', 'ROI, %');
+            }
+            $writer->addRow(Row::fromValues([...$lead, 'SKU', 'Название', ...$abcHeaders, 'Канал', 'Категория', 'Теги', 'Артикул', ...self::metricHeaders($allocated, 'Всего продвижение, ₽'), ...$extra, 'Себест./ед., ₽', 'Логист./ед., ₽', 'CAC/ед., ₽', 'Ср. чек, ₽']));
             $sections = $byCategory
                 ? array_map(static fn (SkuEconomicsGroup $g): array => [[$g->name], $g->rows], $report->groups)
                 : [[[], $report->rows]];
@@ -54,7 +65,7 @@ final readonly class SkuEconomicsXlsxExporter
                     if ($allocated) {
                         $classes[] = $row->abcProfit->value ?? '';
                     }
-                    $writer->addRow($this->skuRow([...$prefix, $row->sku, (string) $row->title, ...$classes, SkuEconomicsFilter::CHANNELS[(string) $row->channel] ?? '', (string) $row->category, implode(', ', $row->tags)], $row->current, $allocated));
+                    $writer->addRow($this->skuRow([...$prefix, $row->sku, (string) $row->title, ...$classes, SkuEconomicsFilter::CHANNELS[(string) $row->channel] ?? '', (string) $row->category, implode(', ', $row->tags), (string) $row->supplierSku], $row->current, $allocated));
                 }
             }
             if (null !== $report->unallocated) {
@@ -93,10 +104,10 @@ final readonly class SkuEconomicsXlsxExporter
     }
 
     /** @return list<string> */
-    private static function metricHeaders(bool $allocated): array
+    private static function metricHeaders(bool $allocated, string $adsLabel = 'Реклама'): array
     {
         $columns = ['Продано, шт.', 'Возвраты, шт.', 'Выручка', 'Выручка с СПП', 'НДС к уплате', 'Выручка без НДС', 'Себестоимость', 'Выручка без НДС − себестоимость',
-            'Комиссия', 'Логистика туда', 'Логистика обратно', 'Эквайринг', 'Прочие СМ1', 'СМ1', 'СМ1, %', 'Реклама', 'ДРР, %', 'СМ2', 'СМ2, %'];
+            'Комиссия', 'Логистика туда', 'Логистика обратно', 'Эквайринг', 'Прочие СМ1', 'СМ1', 'СМ1, %', $adsLabel, 'ДРР, %', 'СМ2', 'СМ2, %'];
 
         return $allocated ? [...$columns, 'Склад и прочие МП', 'СМ3', 'СМ3, %', 'СПП (справочно)'] : [...$columns, 'СПП (справочно)'];
     }
@@ -105,6 +116,24 @@ final readonly class SkuEconomicsXlsxExporter
     private function skuRow(array $label, SkuMetrics $metrics, bool $allocated): Row
     {
         $row = $this->row($label, $metrics, $allocated);
+        $row->addCell(Cell::fromValue($metrics->returnsAmount / 100));
+        $row->addCell(Cell::fromValue($metrics->stockQty()));
+        $details = [];
+        foreach ($metrics->costDetails() as $measure => $amount) {
+            $details[] = SkuMetrics::costLabel($measure).' '.Money::fromMinor($amount, 'RUB')->toDecimalString();
+        }
+        foreach ([$metrics->stockValue(), $metrics->advertising, $metrics->subscriptions, $metrics->otherPromotion(), $metrics->totalCosts()] as $minor) {
+            $row->addCell(Cell::fromValue(null === $minor ? null : $minor / 100));
+        }
+        $row->addCell(new StringCell(implode("\n", $details), null));
+        foreach ([$metrics->commissionPerUnit(), $metrics->md1PerUnit(), $metrics->md2PerUnit()] as $minor) {
+            $row->addCell(Cell::fromValue(null === $minor ? null : $minor / 100));
+        }
+        if ($allocated) {
+            $full = $metrics->fullPerUnit();
+            $row->addCell(Cell::fromValue(null === $full ? null : $full / 100));
+            $row->addCell(Cell::fromValue($metrics->roi()));
+        }
         foreach ([$metrics->costPricePerUnit(), $metrics->logisticsPerUnit(), $metrics->cacPerUnit(), $metrics->averageCheck()] as $minor) {
             $row->addCell(Cell::fromValue(null === $minor ? null : $minor / 100));
         }
@@ -120,6 +149,6 @@ final readonly class SkuEconomicsXlsxExporter
             $rub($m->logisticsTo), $rub($m->logisticsBack), $rub($m->acquiring), $rub($m->otherMd1), $rub($m->md1()), $m->percentOfRevenue($m->md1()), $rub($m->ads), $m->drr(), $rub($m->md2()), $m->percentOfRevenue($m->md2())];
         $values = $allocated ? [...$values, $rub($m->overhead), $rub($m->full()), $m->percentOfRevenue($m->full()), $rub($m->spp)] : [...$values, $rub($m->spp)];
 
-        return new Row(array_map(static fn (string|int|float|null $v): Cell => Cell::fromValue($v), $values));
+        return new Row(array_map(static fn (string|int|float|null $v): Cell => \is_string($v) ? new StringCell($v, null) : Cell::fromValue($v), $values));
     }
 }

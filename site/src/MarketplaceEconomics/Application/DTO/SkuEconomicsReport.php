@@ -34,6 +34,9 @@ final readonly class SkuEconomicsReport
         public ?float $categorizedRevenueShare = null,
         /** `category`, `tag` или null — режим «По SKU». */
         public ?string $groupBy = null,
+        /** @var list<string> */
+        public array $stockNotes = [],
+        public bool $hasPrevious = false,
     ) {
     }
 

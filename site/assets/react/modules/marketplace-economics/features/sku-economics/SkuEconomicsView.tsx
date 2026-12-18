@@ -3,6 +3,7 @@ import { AppliedFilters } from '@/react/shared/filters/AppliedFilters';
 import { navClick } from '@/react/shared/lib/navClick';
 import { Pagination } from '@/react/shared/ui/Pagination';
 import { SkuFilterBar } from './SkuFilterBar';
+import { SkuKpi } from './SkuKpi';
 import { SkuTable } from './SkuTable';
 import { num, pct } from './format';
 import { appliedChips, readState } from './state';
@@ -123,6 +124,7 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
                         el?.toggleAttribute('inert', props.loading);
                     }}
                 >
+                    <SkuKpi report={report} allocated={props.allocated} />
                     <Notes report={report} allocated={props.allocated} listingsHref={routes.listings} />
                     <SkuTable
                         report={report}
@@ -155,30 +157,39 @@ interface NotesProps {
 function Notes({ report, allocated, listingsHref }: NotesProps): JSX.Element {
     return (
         <div className="mb-3">
-            {allocated ? (
+            <details className="mb-1">
+                <summary className="text-primary mb-1">Как считаются показатели</summary>
                 <p className="small mb-1">
-                    <strong>Затраты без товара разнесены на товары.</strong>{' '}
-                    Маркетплейс списал их с кабинета без указания товара, поэтому отчёт делит их так:
-                    drop-off и последняя миля — по проданным штукам; хранение — по остаткам на дату;
-                    прочие затраты СМ1 (эквайринг, комиссия без товара) — по выручке;
-                    реклама — по рекламной статистике товара; подписки, штрафы и прочие расходы кабинета — по выручке,
-                    в колонке «Склад и пр. МП». В строке «Нераспределено» — то, что разделить не на что (дни без продаж).
+                    {allocated ? (
+                        <>
+                            Расходы без товара распределяются за каждый день. Доставка до покупателя — по отгруженным штукам,
+                            хранение — по остаткам. Если этих данных нет, используется выручка. Клики и заказы распределяются
+                            по рекламной статистике, прочие расходы — по выручке. Остаток виден в строке «Нераспределено».
+                        </>
+                    ) : (
+                        <>
+                            В строках товаров учтены только свои расходы. Расходы без товара остаются в строке
+                            «Нераспределено». Общий итог кабинета сохраняется.
+                        </>
+                    )}
                 </p>
-            ) : (
                 <p className="small mb-1">
-                    <strong>Затраты без товара не разнесены.</strong>{' '}
-                    У товаров — только свои затраты, которые маркетплейс указал по товару.
-                    Затраты без товара (drop-off, хранение, реклама без товара, подписки) — в строке «Нераспределено»;
-                    итог кабинета тот же, что и при разнесении.
+                    Возвраты уже учтены в выручке. Суммы на единицу рассчитаны по проданным штукам за вычетом возвратов.
+                    НДС рассчитан с выручки с СПП по ставке каждого месяца. Уровни СМ — без НДС, проценты — от выручки до СПП.
+                    Подписки и прочее продвижение входят в СМ2, хранение и штрафы — в СМ3. ДРР и CAC учитывают всё продвижение.
+                    Нажмите на сумму в колонке «Затраты МП», чтобы увидеть статьи.
+                </p>
+            </details>
+            <p className="text-secondary small mb-0">
+                Дней в витрине — {num(report.days)}.{' '}
+                {report.days_without_cost_price > 0 && <>Дней без себестоимости — {num(report.days_without_cost_price)}. Для товаров без цены учтён ноль.{' '}</>}
+                Реклама по SKU за последние два дня предварительная.
+            </p>
+            {report.stock_notes.length > 0 && (
+                <p className="text-secondary small mb-0">
+                    {report.stock_notes.join(' ')} Итоги по известным остаткам. Стоимость рассчитана по цене на конец периода.
                 </p>
             )}
-            <p className="text-secondary small mb-0">
-                Суммы в ₽. Расходы на единицу рассчитаны по количеству продаж за вычетом возвратов.
-                Дней в витрине: {num(report.days)}.{' '}
-                {report.days_without_cost_price > 0 && <>Дней с продажами без себестоимости: {num(report.days_without_cost_price)} — себестоимость там 0.{' '}</>}
-                НДС к уплате — с выручки с СПП по налоговому профилю компании на каждый месяц; уровни СМ — без НДС, проценты — от выручки до СПП.
-                Реклама по SKU — по долям прежнего отчёта рекламы; за последние 2 дня — предварительно.
-            </p>
             {report.group_by === 'tag' && (
                 <p className="text-secondary small mb-0">
                     По тегам листингов: листинг с несколькими тегами входит в каждую свою группу целиком,

@@ -15,11 +15,34 @@ use OpenApi\Attributes as OA;
 #[OA\Schema(
     schema: 'SkuEconomicsMetricsResponse',
     required: [
-        'sales_qty', 'returns_qty', 'revenue', 'revenue_with_spp', 'spp', 'vat', 'revenue_net', 'cost_price', 'gross',
+        'returns_amount', 'advertising', 'subscriptions', 'other_promotion', 'total_costs', 'cost_details',
+        'commission_per_unit', 'md1_per_unit', 'md2_per_unit', 'full_per_unit', 'roi',
+        'stock_qty', 'stock_value', 'sales_qty', 'returns_qty', 'revenue', 'revenue_with_spp', 'spp', 'vat', 'revenue_net', 'cost_price', 'gross',
         'commission', 'logistics_to', 'logistics_back', 'acquiring', 'other_md1', 'md1', 'md1_pct', 'ads', 'drr',
         'md2', 'md2_pct', 'overhead', 'full', 'full_pct', 'cost_price_per_unit', 'logistics_per_unit', 'cac_per_unit', 'average_check',
     ],
     properties: [
+        new OA\Property(property: 'returns_amount', description: 'Возвраты уже учтены в выручке, ₽', type: 'string'),
+        new OA\Property(property: 'advertising', description: 'Клики и оплата за заказ, ₽', type: 'string'),
+        new OA\Property(property: 'subscriptions', description: 'Подписки и Premium, ₽', type: 'string'),
+        new OA\Property(property: 'other_promotion', description: 'Прочее продвижение, ₽', type: 'string'),
+        new OA\Property(property: 'total_costs', description: 'Все затраты МП с компенсациями, без НДС и себестоимости, ₽', type: 'string'),
+        new OA\Property(property: 'cost_details', type: 'array', items: new OA\Items(
+            required: ['measure', 'label', 'amount'],
+            properties: [
+                new OA\Property(property: 'measure', type: 'string'),
+                new OA\Property(property: 'label', type: 'string'),
+                new OA\Property(property: 'amount', type: 'string'),
+            ],
+            type: 'object',
+        )),
+        new OA\Property(property: 'commission_per_unit', description: 'Средняя комиссия, ₽', type: 'string', nullable: true),
+        new OA\Property(property: 'md1_per_unit', description: 'СМ1 на единицу, ₽', type: 'string', nullable: true),
+        new OA\Property(property: 'md2_per_unit', description: 'СМ2 на единицу, ₽', type: 'string', nullable: true),
+        new OA\Property(property: 'full_per_unit', description: 'СМ3 на единицу, ₽', type: 'string', nullable: true),
+        new OA\Property(property: 'roi', description: 'СМ3 к себестоимости, %', type: 'number', nullable: true),
+        new OA\Property(property: 'stock_qty', description: 'Известные остатки на конец периода, шт.', type: 'number', nullable: true),
+        new OA\Property(property: 'stock_value', description: 'Известная стоимость остатков на конец периода, ₽', type: 'string', nullable: true),
         new OA\Property(property: 'sales_qty', description: 'Продано, шт.', type: 'integer'),
         new OA\Property(property: 'returns_qty', description: 'Возвращено, шт.', type: 'integer'),
         new OA\Property(property: 'revenue', description: 'Выручка до СПП, ₽', type: 'string', example: '3000.00'),
@@ -36,7 +59,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'other_md1', description: 'Прочие затраты СМ1, ₽', type: 'string'),
         new OA\Property(property: 'md1', description: 'СМ1, ₽', type: 'string'),
         new OA\Property(property: 'md1_pct', description: 'СМ1, % выручки', type: 'number', format: 'float', nullable: true),
-        new OA\Property(property: 'ads', description: 'Реклама, ₽', type: 'string'),
+        new OA\Property(property: 'ads', description: 'Всё продвижение, включая рекламу и подписки, ₽', type: 'string'),
         new OA\Property(property: 'drr', description: 'ДРР, %', type: 'number', format: 'float', nullable: true),
         new OA\Property(property: 'md2', description: 'СМ2, ₽', type: 'string'),
         new OA\Property(property: 'md2_pct', description: 'СМ2, % выручки', type: 'number', format: 'float', nullable: true),
@@ -56,13 +79,30 @@ final readonly class SkuEconomicsMetricsResponse
     }
 
     /**
-     * @return array<string, int|float|string|null>
+     * @return array<string, int|float|string|list<array{measure: string, label: string, amount: string}>|null>
      */
     public function toArray(): array
     {
         $m = $this->metrics;
+        $details = [];
+        foreach ($m->costDetails() as $measure => $amount) {
+            $details[] = ['measure' => $measure, 'label' => SkuMetrics::costLabel($measure), 'amount' => self::rub($amount)];
+        }
 
         return [
+            'returns_amount' => self::rub($m->returnsAmount),
+            'advertising' => self::rub($m->advertising),
+            'subscriptions' => self::rub($m->subscriptions),
+            'other_promotion' => self::rub($m->otherPromotion()),
+            'total_costs' => self::rub($m->totalCosts()),
+            'cost_details' => $details,
+            'commission_per_unit' => self::rub($m->commissionPerUnit()),
+            'md1_per_unit' => self::rub($m->md1PerUnit()),
+            'md2_per_unit' => self::rub($m->md2PerUnit()),
+            'full_per_unit' => self::rub($m->fullPerUnit()),
+            'roi' => $m->roi(),
+            'stock_qty' => $m->stockQty(),
+            'stock_value' => self::rub($m->stockValue()),
             'sales_qty' => $m->salesQty,
             'returns_qty' => $m->returnsQty,
             'revenue' => self::rub($m->revenue),

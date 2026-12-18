@@ -101,8 +101,19 @@
 .me-sku-table summary {
     cursor: pointer;
 }
-/* Категория и теги — полное значение в title. */
-.me-sku-table td:is([data-column="category"], [data-column="tags"]) .me-sku-value {
+/* Если сумма шире половины экрана, карточка займёт отдельную строку. */
+.me-kpi-cell {
+    min-width: min-content;
+    flex-grow: 1;
+}
+.me-kpi-cell .vf-amount {
+    display: inline-block;
+    max-width: 100%;
+    overflow-x: auto;
+    vertical-align: bottom;
+}
+/* Артикул, категория и теги — полное значение в title. */
+.me-sku-table td:is([data-column="supplierSku"], [data-column="category"], [data-column="tags"]) .me-sku-value {
     max-width: 12rem;
 }
 .me-sku-table details[open] .me-sku-value {

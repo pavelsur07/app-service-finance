@@ -1,6 +1,6 @@
 import { clip } from '@/react/shared/format/clip';
 import type { SortDir } from '@/react/shared/ui/sort';
-import { DEFAULT_SORT, isSortId } from './columns';
+import { columnsFor, DEFAULT_SORT, isSortId } from './columns';
 import type { SortId } from './columns';
 import type { NamedRef } from './sku-economics.types';
 
@@ -47,6 +47,13 @@ function list(params: URLSearchParams, name: string): string[] {
     return values;
 }
 
+const allocatedSorts = new Set<SortId>(columnsFor(true).filter((column) => column.allocatedOnly).map((column) => column.id));
+
+/** При отключении разнесения скрытая колонка не должна определять порядок строк и xlsx. */
+export function withAvailableSort(state: ReportState): ReportState {
+    return !state.alloc && allocatedSorts.has(state.sort) ? { ...state, sort: DEFAULT_SORT, dir: 'desc' } : state;
+}
+
 /** Неизвестные сортировка и группировка — по умолчанию, как на прежней странице. */
 export function readState(search: string): ReportState {
     const params = new URLSearchParams(search);
@@ -55,7 +62,7 @@ export function readState(search: string): ReportState {
     const group = params.get('group');
     const page = Number.parseInt(params.get('page') ?? '', 10);
 
-    return {
+    return withAvailableSort({
         from: text('from'),
         to: text('to'),
         q: text('q'),
@@ -70,7 +77,7 @@ export function readState(search: string): ReportState {
         dir: params.get('dir') === 'asc' ? 'asc' : 'desc',
         page: Number.isFinite(page) && page > 0 ? page : 1,
         limit: text('limit'),
-    };
+    });
 }
 
 /** Строка запроса (`?…` или пусто): значения по умолчанию в адрес не пишутся. */

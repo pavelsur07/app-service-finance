@@ -1,9 +1,28 @@
 import { describe, expect, it } from 'vitest';
+import { stockQty } from './format';
 import { columnsFor, firstDir, headerGroups, isSortId, toggleHidden, visibleColumns } from './columns';
 
 const ids = (columns: readonly { id: string }[]): string[] => columns.map((column) => column.id);
 
 describe('columnsFor', () => {
+    it('оба режима показывают возвраты, остатки, статьи продвижения и расчёты на единицу', () => {
+        for (const allocated of [true, false]) {
+            const keys = ids(columnsFor(allocated));
+            expect(keys).toEqual(expect.arrayContaining([
+                'supplierSku', 'returnsQty', 'returnsAmount', 'stockQty', 'stockValue', 'totalCosts',
+                'advertising', 'subscriptions', 'otherPromotion', 'md1PerUnit', 'md2PerUnit', 'commissionPerUnit',
+            ]));
+            expect(keys.includes('roi')).toBe(allocated);
+            expect(keys.includes('fullPerUnit')).toBe(allocated);
+            expect(new Set(keys).size).toBe(keys.length);
+        }
+        expect(firstDir('supplierSku')).toBe('asc');
+    });
+
+    it('отличает неизвестный остаток от нуля и сохраняет тысячные доли', () => {
+        expect([null, 0, 3.25, 0.001].map(stockQty)).toEqual(['—', '0', '3,25', '0,001']);
+    });
+
     it('без разнесения нет СМ3, склада и ABC по прибыли, «СМ2, %» обязателен', () => {
         const columns = columnsFor(false);
         expect(ids(columns)).not.toEqual(expect.arrayContaining(['abcProfit']));
@@ -34,7 +53,7 @@ describe('visibleColumns и toggleHidden', () => {
 
 describe('headerGroups', () => {
     it('группа сужается до показанных колонок, пустая исчезает', () => {
-        const hidden = ['category', 'tags', 'revenueWithSpp', 'spp', 'vat'];
+        const hidden = ['supplierSku', 'category', 'tags', 'revenueWithSpp', 'spp', 'vat'];
         const groups = headerGroups(visibleColumns(columnsFor(true), hidden));
         expect(groups.find((group) => group.name === 'Листинг')).toBeUndefined();
         expect(groups.find((group) => group.name === 'Выручка')?.span).toBe(2);

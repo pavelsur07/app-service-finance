@@ -261,6 +261,15 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         self::assertCount(1, $returnedRows);
         self::assertSame(['C', 'D'], \array_slice($returnedRows[0], 3, 2));
         self::assertSame(['', ''], \array_slice($last, 3, 2));
+        self::assertCount(\count($rows[1]), $last);
+        foreach (['Артикул', 'Остаток, шт.', 'Остаток, ₽', 'Подписки, ₽', 'Прочее продвижение, ₽', 'Статьи затрат МП, ₽', 'ROI, %', 'СМ3/ед., ₽'] as $label) {
+            self::assertContains($label, $rows[1]);
+        }
+        foreach (['Возвраты, ₽' => -1000, 'Затраты МП, ₽' => -498, 'Реклама, ₽' => -18, 'Комиссия/ед., ₽' => 133.33] as $label => $expected) {
+            $index = array_search($label, $rows[1], true);
+            self::assertIsInt($index);
+            self::assertSame($expected, $last[$index]);
+        }
         self::assertSame(['CAC/ед., ₽', 'Ср. чек, ₽'], \array_slice($rows[1], -2));
         foreach (['Себест./ед., ₽' => 40, 'Логист./ед., ₽' => 10, 'CAC/ед., ₽' => 6, 'Ср. чек, ₽' => 833.33] as $header => $expected) {
             $index = array_search($header, $rows[1], true);
@@ -282,6 +291,9 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
 
         self::assertSame(['SKU', 'Название', 'ABC оборот', 'Канал'], \array_slice($rows[1], 0, 4));
         self::assertNotContains('ABC СМ3', $rows[1]);
+        self::assertNotContains('ROI, %', $rows[1]);
+        self::assertNotContains('СМ3/ед., ₽', $rows[1]);
+        self::assertContains('СМ2/ед., ₽', $rows[1]);
         self::assertSame(['OZ-2', 'Носки', 'B', 'Ozon'], \array_slice($rows[2], 0, 4));
         self::assertSame('Итого', $rows[3][0]);
         self::assertSame('', $rows[3][2]);

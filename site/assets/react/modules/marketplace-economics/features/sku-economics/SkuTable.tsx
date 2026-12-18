@@ -5,10 +5,11 @@ import { navClick } from '@/react/shared/lib/navClick';
 import { Amount } from '@/react/shared/ui/Amount';
 import { SortLink } from '@/react/shared/ui/SortLink';
 import { ariaSort, nextSort } from '@/react/shared/ui/sort';
+import { CostDetails } from './CostDetails';
 import { ColumnPicker } from './ColumnPicker';
 import { columnsFor, firstDir, headerGroups, visibleColumns } from './columns';
 import type { Column, ColumnKind, SortId } from './columns';
-import { num, pct } from './format';
+import { num, pct, stockQty } from './format';
 import type { ReportState } from './state';
 import type { SkuMetrics, SkuReport, SkuRow } from './sku-economics.types';
 import { useStickyTable } from './useStickyTable';
@@ -114,7 +115,7 @@ export function SkuTable({ report, allocated, state, hidden, channelLabels, onCh
                                     {' '}
                                     <span className="text-secondary small">· {num(group.listings)}</span>
                                 </td>
-                                <Cells metrics={group.metrics} columns={visible} />
+                                <Cells name={group.name} metrics={group.metrics} columns={visible} />
                             </tr>
                         ))}
                         {report.rows.map((row) => (
@@ -128,20 +129,20 @@ export function SkuTable({ report, allocated, state, hidden, channelLabels, onCh
                                     </div>
                                 </td>
                                 <td className="me-sku-name"><SkuValue value={row.title || row.supplier_sku || ''} /></td>
-                                <Cells metrics={row.metrics} columns={visible} row={row} />
+                                <Cells name={row.sku} metrics={row.metrics} columns={visible} row={row} />
                             </tr>
                         ))}
                         {report.rows.length === 0 && (groups === null || groups.length === 0) && (
                             <tr>
                                 <td className="text-secondary py-5" colSpan={visible.length + lead}>
-                                    <span className="me-sku-empty d-inline-block">Нет продаж и затрат по SKU за период.</span>
+                                    <span className="me-sku-empty d-inline-block">Нет товаров с операциями или остатками по выбранным условиям.</span>
                                 </td>
                             </tr>
                         )}
                         {totals.map(([label, metrics]) => (
                             <tr key={label} className="me-totals">
                                 <td className="me-sku-summary fw-semibold" colSpan={lead}>{label}</td>
-                                <Cells metrics={metrics} columns={visible} showReturns={false} />
+                                <Cells name={label} metrics={metrics} columns={visible} />
                             </tr>
                         ))}
                     </tbody>
@@ -177,27 +178,36 @@ function SkuValue({ value }: SkuValueProps): JSX.Element | null {
 }
 
 interface CellsProps {
+    name: string;
     metrics: SkuMetrics;
     columns: readonly Column[];
     /** Строка SKU; у групп и итогов её нет — колонки листинга пусты. */
     row?: SkuRow;
-    showReturns?: boolean;
 }
 
-function Cells({ metrics, columns, row, showReturns = true }: CellsProps): JSX.Element {
+function Cells({ name, metrics, columns, row }: CellsProps): JSX.Element {
     return (
         <>
             {columns.map((column) => (
-                <td key={column.id} className={ALIGN[column.kind]} data-column={column.id}>{cell(column, metrics, row, showReturns)}</td>
+                <td key={column.id} className={ALIGN[column.kind]} data-column={column.id}>
+                    {column.id === 'totalCosts'
+                        ? <CostDetails metrics={metrics} name={name} />
+                        : cell(column, metrics, row)}
+                </td>
             ))}
         </>
     );
 }
 
 /** Значения готовые: остров их только форматирует. */
-function cell(column: Column, metrics: SkuMetrics, row: SkuRow | undefined, showReturns: boolean): ReactNode {
+function cell(column: Column, metrics: SkuMetrics, row: SkuRow | undefined): ReactNode {
     if (column.kind === 'listing') {
-        return row === undefined ? null : <SkuValue value={column.id === 'tags' ? row.tags.join(', ') : row.category ?? ''} />;
+        if (row === undefined) {
+            return null;
+        }
+        const value = column.id === 'tags' ? row.tags.join(', ') : column.id === 'supplierSku' ? row.supplier_sku : row.category;
+
+        return <SkuValue value={value ?? ''} />;
     }
     if (column.kind === 'abc') {
         const grade = row === undefined ? null : column.id === 'abcProfit' ? row.abc_profit : row.abc_revenue;
@@ -209,12 +219,11 @@ function cell(column: Column, metrics: SkuMetrics, row: SkuRow | undefined, show
         return <span className={`badge bg-${color}-lt`} title={grade === 'C' && column.id === 'abcProfit' ? 'Остальные 5 % прибыли' : title}>{grade}</span>;
     }
     if (column.kind === 'quantity') {
-        return (
-            <>
-                {num(metrics.sales_qty)}
-                {showReturns && metrics.returns_qty !== 0 && <p className="text-secondary small mb-0">возвр. {num(metrics.returns_qty)}</p>}
-            </>
-        );
+        if (column.id === 'stockQty') {
+            return stockQty(metrics.stock_qty);
+        }
+
+        return num(column.id === 'returnsQty' ? metrics.returns_qty : metrics.sales_qty);
     }
     const value = column.metric === undefined ? null : metrics[column.metric];
     if (column.kind === 'percent') {
