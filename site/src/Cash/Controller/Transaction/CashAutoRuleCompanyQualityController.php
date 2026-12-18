@@ -6,14 +6,12 @@ namespace App\Cash\Controller\Transaction;
 
 use App\Cash\Application\DTO\CashAutoRuleQualityPeriod;
 use App\Cash\Enum\Transaction\CashAutoRuleCoverageMetric;
-use App\Cash\Enum\Transaction\CashDirection;
-use App\Cash\Infrastructure\Query\CashAutoRuleQualityQuery;
+use App\Cash\Http\CashAutoRuleQualityPage;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Service\ActiveCompanyService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
@@ -23,7 +21,7 @@ final class CashAutoRuleCompanyQualityController extends AbstractController
 {
     public function __construct(
         private readonly ActiveCompanyService $companies,
-        private readonly CashAutoRuleQualityQuery $quality,
+        private readonly CashAutoRuleQualityPage $qualityPage,
     ) {
     }
 
@@ -32,35 +30,28 @@ final class CashAutoRuleCompanyQualityController extends AbstractController
     public function __invoke(Request $request, ?CashAutoRuleCoverageMetric $metric = null): Response
     {
         $companyId = (string) $this->companies->getActiveCompany()->getId();
-        $period = CashAutoRuleQualityPeriod::fromStrings($request->query->getString('from'), $request->query->getString('to'));
-        $observedSince = $this->quality->evaluationObservedSince($companyId);
+        $from = $request->query->getString('from');
+        $to = $request->query->getString('to');
         if (null === $metric) {
-            $coverage = $this->quality->coverage($companyId, $period);
+            $view = $this->qualityPage->company($companyId, $from, $to);
 
             return $this->render('cash_transaction_auto_rule/company_quality.html.twig', [
-                'period' => $period,
-                'coverage' => $coverage,
-                'observed' => array_sum(array_column($coverage, 'observed')),
-                'noMatch' => array_sum(array_column($coverage, 'noMatch')),
-                'categoryConflict' => array_sum(array_column($coverage, 'categoryConflict')),
-                'observedSince' => $observedSince,
+                'period' => $view->period,
+                'coverage' => $view->coverage,
+                'observed' => $view->observed,
+                'noMatch' => $view->noMatch,
+                'categoryConflict' => $view->categoryConflict,
+                'observedSince' => $view->observedSince,
             ]);
         }
 
+        $period = CashAutoRuleQualityPeriod::fromStrings($from, $to);
         $currency = $request->query->getString('currency');
-        $directionValue = $request->query->getString('direction');
-        $direction = CashDirection::tryFrom($directionValue);
-        if (('' !== $currency && !preg_match('/^[A-Z]{3}$/D', $currency)) || ('' !== $directionValue && null === $direction)) {
-            throw new UnprocessableEntityHttpException('Укажите валюту и направление из отчёта.');
-        }
+        $direction = $request->query->getString('direction');
 
         return $this->render('cash_transaction_auto_rule/coverage_operations.html.twig', [
-            'metric' => $metric, 'period' => $period, 'currency' => $currency, 'direction' => $directionValue,
-            'observedSince' => $observedSince,
-            'pager' => $this->quality->coverageOperations(
-                $companyId, $period, $metric, max(1, $request->query->getInt('page', 1)),
-                '' === $currency ? null : $currency, $direction,
-            ),
+            'metric' => $metric, 'period' => $period, 'currency' => $currency, 'direction' => $direction,
+            'pager' => $this->qualityPage->coverageOperations($companyId, $metric, $period, $currency, $direction, $request->query->getInt('page', 1)),
         ]);
     }
 }

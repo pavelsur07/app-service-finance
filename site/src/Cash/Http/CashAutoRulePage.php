@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace App\Cash\Http;
 
 use App\Cash\Application\AutoRule\SaveCashTransactionAutoRuleAction;
+use App\Cash\Application\DTO\CashTransactionAutoRulePreviewFilter;
 use App\Cash\Application\DTO\CashTransactionAutoRulePreviewResult;
 use App\Cash\Application\Service\AutoRule\CashAutoRuleConfirmation;
 use App\Cash\Application\Service\AutoRule\CashAutoRulePreviewBuilder;
 use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleTargetValidator;
 use App\Cash\Application\Service\Category\CashflowCategoryTreeBuilder;
 use App\Cash\Entity\Transaction\CashTransactionAutoRule;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleMode;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
+use App\Cash\Repository\Transaction\CashflowCategoryRepository;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Company\Application\DTO\FinancialResponsibilityCenterDTO;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
@@ -27,7 +30,21 @@ final readonly class CashAutoRulePage
         private CashTransactionRepository $transactions,
         private CashAutoRuleConfirmation $confirmation,
         private SaveCashTransactionAutoRuleAction $save,
+        private CashflowCategoryRepository $categories,
     ) {
+    }
+
+    /** Проверка сохранённого правила на операциях периода: отключённое считается так, будто его включили. */
+    public function check(CashTransactionAutoRule $rule, CashTransactionAutoRulePreviewFilter $filter): CashTransactionAutoRulePreviewResult
+    {
+        $company = $rule->getCompany();
+        // Загружаем родителей и детей для проверки всех победителей одним запросом.
+        $this->categories->findTreeByCompany($company);
+        $candidate = CashTransactionAutoRuleMode::DISABLED === $rule->getMode()
+            ? $rule->editableDraft()->setMode(CashTransactionAutoRuleMode::AUTOMATIC)
+            : $rule;
+
+        return $this->previewBuilder->forRule($candidate, $this->transactions->iterateForAutoRulePreview($company, $filter->dateFrom, $filter->dateTo), $filter->limit);
     }
 
     /**

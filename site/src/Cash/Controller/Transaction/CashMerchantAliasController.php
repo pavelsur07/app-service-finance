@@ -8,15 +8,12 @@ use App\Cash\Application\AutoRule\ChangeCashMerchantAliasAction;
 use App\Cash\Application\Service\AutoRule\CashAutoRulePreviewBuilder;
 use App\Cash\Application\Service\AutoRule\CashMerchantAliases;
 use App\Cash\Domain\Policy\CashAutoRuleText;
-use App\Cash\Infrastructure\Repository\CashMerchantAliasRepository;
+use App\Cash\Http\CashMerchantAliasListPage;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Company\Facade\CounterpartyFacade;
 use App\Company\Form\Type\CounterpartyPickerType;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Service\ActiveCompanyService;
-use Pagerfanta\Adapter\ArrayAdapter;
-use Pagerfanta\Pagerfanta;
-use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormError;
@@ -32,12 +29,12 @@ final class CashMerchantAliasController extends AbstractController
 {
     public function __construct(
         private readonly ActiveCompanyService $activeCompanyService,
-        private readonly CashMerchantAliasRepository $repository,
         private readonly CashMerchantAliases $aliases,
         private readonly CounterpartyFacade $counterparties,
         private readonly CashTransactionRepository $transactions,
         private readonly CashAutoRulePreviewBuilder $previewBuilder,
         private readonly ChangeCashMerchantAliasAction $changeAlias,
+        private readonly CashMerchantAliasListPage $listPage,
     ) {
     }
 
@@ -50,15 +47,8 @@ final class CashMerchantAliasController extends AbstractController
             $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_WRITE);
         }
 
-        $merchant = '';
         $sourceId = $request->query->getString('transaction');
-        if ('' !== $sourceId) {
-            $source = Uuid::isValid($sourceId) ? ($this->transactions->findActiveByIdsAndCompanyId([$sourceId], $companyId)[0] ?? null) : null;
-            if (null === $source) {
-                throw $this->createNotFoundException('Операция не найдена.');
-            }
-            $merchant = $source->getCardPayment()['merchant'] ?? '';
-        }
+        $merchant = '' === $sourceId ? '' : $this->listPage->merchantOf($companyId, $sourceId);
 
         $form = $this->createFormBuilder(['merchant' => $merchant, 'counterparty' => null], [
             'action' => $this->generateUrl('cash_merchant_aliases'),
@@ -131,24 +121,14 @@ final class CashMerchantAliasController extends AbstractController
             $preview = $this->previewBuilder->forMerchantAlias($company, $sample, $merchant, $candidates);
         }
 
-        $pager = new Pagerfanta(new ArrayAdapter($this->repository->listForCompany($companyId)));
-        $pager->setNormalizeOutOfRangePages(true)
-            ->setMaxPerPage(25)
-            ->setCurrentPage(max(1, $request->query->getInt('page', 1)));
-        $rows = iterator_to_array($pager, false);
-        $labels = $this->counterparties->getLabelsByIds($companyId, array_column($rows, 'counterparty_id'));
-        $activeCounts = [];
-        foreach ($rows as $row) {
-            $key = $row['normalized_name'];
-            $activeCounts[$key] ??= count($this->aliases->candidates($companyId, $row['display_name']));
-        }
+        $list = $this->listPage->build($companyId, $request->query->getInt('page', 1));
 
         return $this->render('cash_transaction_auto_rule/merchant_aliases.html.twig', [
             'form' => $form->createView(),
-            'pager' => $pager,
-            'rows' => $rows,
-            'labels' => $labels,
-            'activeCounts' => $activeCounts,
+            'pager' => $list->pager,
+            'rows' => $list->rows,
+            'labels' => $list->labels,
+            'activeCounts' => $list->activeCounts,
             'preview' => $preview,
             'candidateCount' => $candidateCount,
         ]);

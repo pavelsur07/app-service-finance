@@ -39,6 +39,15 @@ DTO с OpenAPI, функциональные тесты. Общая логика
   права (403 без FINANCE_READ там, где он нужен), формат ошибок.
 - PHPStan по src/Cash и tests/Functional/Cash — без новых ошибок; CS — чисто.
 
+## Итог (18.12.2026)
+7 GET-эндпоинтов `api_cash_auto_rule_*`, логика экранов вынесена в `src/Cash/Http/*Page|View` (ими же
+пользуются HTML-контроллеры до Stage 5), общий `CashAutoRulePreviewView`. Тесты
+`tests/Functional/Cash/Api/AutoRule` — OK 13/403; регресс раздела — OK 61/907; CS, PHPStan
+(src/Cash, tests/Functional/Cash) — чисто; `schema.d.ts` перегенерирован.
+Отступления: `{id}` — прежний regex страницы (тестовые id не v7); проверка правила в API — 422
+(страница пока 400). Ревью этапа: контроллеры тонкие, компания везде из ActiveCompanyService,
+права 1:1; BLOCKER/IMPORTANT нет.
+
 ## Чек-лист приёмки
 - [ ] список: фильтры category/includeChildren/action/operationType/status/q/page/from/to, 50 на стр.,
       порядок createdAt, метрики по всем ревизиям, has_any_rule, observed_since

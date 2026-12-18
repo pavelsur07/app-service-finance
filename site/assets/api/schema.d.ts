@@ -191,6 +191,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/auto-rules/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Кандидаты автоправил ДДС */
+        get: operations["get_api_cash_auto_rule_candidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/auto-rules/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Проверка автоправила на операциях периода */
+        get: operations["get_api_cash_auto_rule_check"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/auto-rules/quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Качество автоправил компании */
+        get: operations["get_api_cash_auto_rule_company_quality"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/auto-rules/quality/operations/{metric}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Операции отчёта о покрытии автоправилами */
+        get: operations["get_api_cash_auto_rule_coverage_operations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/auto-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Автоправила ДДС активной компании */
+        get: operations["get_api_cash_auto_rule_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/auto-rules/{id}/quality/{revision}/{metric}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Качество версии автоправила */
+        get: operations["get_api_cash_auto_rule_quality"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/auto-rules/merchant-aliases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Привязки продавцов в выписках */
+        get: operations["get_api_cash_auto_rule_merchant_aliases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/transactions/{id}/auto-rule": {
         parameters: {
             query?: never;
@@ -1027,6 +1146,97 @@ export interface components {
         SelectActiveCompanyRequest: {
             targetCompanyId: string;
         };
+        CashAutoRuleCandidatesRequest: {
+            /**
+             * UUID задачи поиска фразы — открыть её проверку.
+             * @default null
+             */
+            search: string | null;
+            /**
+             * UUID правила — поиск фразы-исключения для его текущей версии.
+             * @default null
+             */
+            rule: string | null;
+        };
+        CashAutoRuleCheckRequest: {
+            /**
+             * Y-m-d, по умолчанию сегодня минус 6 месяцев.
+             * @default null
+             */
+            dateFrom: string | null;
+            /**
+             * Y-m-d, по умолчанию сегодня.
+             * @default null
+             */
+            dateTo: string | null;
+            /**
+             * 10…200, по умолчанию 200.
+             * @default null
+             */
+            limit: string | null;
+        };
+        CashAutoRuleQualityRequest: {
+            /**
+             * Y-m-d, по умолчанию 1-е число текущего месяца.
+             * @default null
+             */
+            from: string | null;
+            /**
+             * Y-m-d, по умолчанию сегодня.
+             * @default null
+             */
+            to: string | null;
+            /** @default null */
+            page: string | null;
+            /**
+             * Код валюты из отчёта (три заглавные буквы) или пусто.
+             * @default null
+             */
+            currency: string | null;
+            /**
+             * INFLOW | OUTFLOW или пусто.
+             * @default null
+             */
+            direction: string | null;
+        };
+        CashAutoRuleListRequest: {
+            /** @default null */
+            category: string | null;
+            /**
+             * `1` — статья со вложенными.
+             * @default null
+             */
+            includeChildren: string | null;
+            /** @default null */
+            action: string | null;
+            /** @default null */
+            operationType: string | null;
+            /**
+             * active (по умолчанию) | disabled | all
+             * @default null
+             */
+            status: string | null;
+            /** @default null */
+            q: string | null;
+            /** @default null */
+            page: string | null;
+            /**
+             * Период показателей качества, Y-m-d; по умолчанию с 1-го числа месяца по сегодня.
+             * @default null
+             */
+            from: string | null;
+            /** @default null */
+            to: string | null;
+        };
+        CashMerchantAliasListRequest: {
+            /** @default null */
+            page: string | null;
+            /**
+             * UUID операции: её название продавца подставляется в форму привязки; чужая или нет — 404.
+             * @default null
+             */
+            transaction: string | null;
+        };
         CashAutoRuleApplyRequest: {
             /**
              * Format: uuid
@@ -1380,6 +1590,669 @@ export interface components {
             warnings: string[];
             /** @description Почему из ячеек нельзя перейти в журнал */
             journal_hint: string | null;
+        };
+        CashAutoRuleCandidateEvidence: {
+            reason: string;
+            /**
+             * Format: date
+             * @description Период поиска
+             */
+            training_from: string;
+            /** Format: date */
+            training_to: string;
+            /**
+             * Format: date
+             * @description Период проверки
+             */
+            checking_from: string;
+            /** Format: date */
+            checking_to: string;
+            /** @description 0 — «В проверочном периоде совпадений среди подтверждённых операций нет.» */
+            matches: number;
+            /** @description С целевой статьёй */
+            correct: number;
+            /** @description С другой статьёй */
+            counterexamples: number;
+            /** @description %, один знак */
+            accuracy: number | null;
+            mistakes_by_category: {
+                category: string;
+                count: number;
+            }[];
+            mistakes: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date */
+                date: string;
+                category: string;
+            }[];
+        };
+        CashAutoRuleCandidatesResponse: {
+            can_write: boolean;
+            strict: {
+                /** Format: date */
+                date_from: string;
+                /** Format: date */
+                date_to: string;
+                min_samples: number;
+                min_distinct_dates: number;
+                max_candidates: number;
+                /** @description «Показаны первые {max_candidates} кандидатов.» */
+                truncated: boolean;
+                items: {
+                    /** @description Ключ для ?candidate= формы и отклонения */
+                    key: string;
+                    field_label: string;
+                    value_label: string;
+                    operation_type_label: string;
+                    category_name: string;
+                    sample_count: number;
+                    distinct_date_count: number;
+                    examples: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: date */
+                        date: string;
+                    }[];
+                }[];
+            };
+            verified: {
+                /** @description Не null — выборка больше лимита: «Расширенный поиск рассчитан на выборку до {limit} подтверждённых операций…», items пуст */
+                limit: number | null;
+                truncated: boolean;
+                max_candidates: number;
+                items: {
+                    key: string;
+                    value_label: string;
+                    category_name: string;
+                    operation_type_label: string;
+                    /** @description Доп. условия: «Поле · значение[–до]» */
+                    conditions: string[];
+                    sample_count: number;
+                    distinct_date_count: number;
+                    evidence: components["schemas"]["CashAutoRuleCandidateEvidence"] | null;
+                    examples: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: date */
+                        date: string;
+                    }[];
+                    /** @description «Уточнить черновик» при контрпримерах, иначе «Подготовить черновик» */
+                    draft_label: string;
+                }[];
+            };
+            phrase: {
+                /** @description Поиск фраз разрешён настройками и бюджетом ИИ */
+                available: boolean;
+                /** @description Почему формы поиска нет */
+                notice: string | null;
+                /** @description Поиск исключения для правила (?rule=); форма — при available и can_write */
+                refinement: {
+                    /** Format: uuid */
+                    rule_id: string;
+                    rule_name: string;
+                    revision: number;
+                    /** @description «{контрагент}/{направление}/{статья}» для запроса поиска */
+                    target: string;
+                } | null;
+                /** @description Варианты «Контрагент и статья» */
+                targets: {
+                    value: string;
+                    label: string;
+                }[];
+                /** @description Последние 30 поисков */
+                searches: {
+                    /** Format: uuid */
+                    task_id: string | null;
+                    counterparty_name: string;
+                    category_name: string;
+                    exclusion: boolean;
+                    status: string | null;
+                    status_text: string;
+                    /** @description status_text — ссылка на ?search={task_id}#phrase-review */
+                    reviewable: boolean;
+                }[];
+                /** @description Проверка найденной фразы (?search=) */
+                review: {
+                    /** Format: uuid */
+                    task_id: string;
+                    exclusion: boolean;
+                    title: string;
+                    /** @description «Это предложение отклонено.» — остальное не показывать */
+                    dismissed: boolean;
+                    /** @description null — «Проверка по общей истории подтверждений.» */
+                    evidence: components["schemas"]["CashAutoRuleCandidateEvidence"] | null;
+                    checking: {
+                        /** @enum {string} */
+                        group: "target" | "other" | "excludedTarget" | "excludedOther";
+                        label: string;
+                        count: number;
+                        examples: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: date */
+                            occurred_at: string;
+                            category_name: string;
+                            description: string;
+                        }[];
+                    }[];
+                    /** @description До проверочного периода */
+                    prior: {
+                        /** Format: date */
+                        from: string;
+                        /** Format: date */
+                        to: string;
+                        groups: {
+                            /** @enum {string} */
+                            group: "target" | "other" | "excludedTarget" | "excludedOther";
+                            label: string;
+                            count: number;
+                            examples: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: date */
+                                occurred_at: string;
+                                category_name: string;
+                                description: string;
+                            }[];
+                        }[];
+                    } | null;
+                    /** @description Черновик по фразе: source_rule_id — правка правила с ?exclusion={task_id}, иначе новое правило ?candidate={task_id} */
+                    candidate: {
+                        key: string;
+                        /** Format: uuid */
+                        source_rule_id: string | null;
+                        action_label: string;
+                    } | null;
+                    /** @description Почему черновика нет */
+                    blocked_reason: string | null;
+                } | null;
+            };
+            ai: {
+                min_confirmed: number;
+                /** @description «Показаны первые {items.length} кандидатов.» */
+                truncated: boolean;
+                items: {
+                    key: string;
+                    counterparty_name: string;
+                    direction_label: string;
+                    category_name: string;
+                    confirmed: number;
+                    pending: number;
+                    /**
+                     * Format: uuid
+                     * @description Для ?fromTransaction= формы
+                     */
+                    sample_transaction_id: string;
+                }[];
+            };
+        };
+        CashAutoRulePreviewExample: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            occurred_at: string;
+            /** @description Как в БД, без знака */
+            amount: string;
+            currency: string;
+            description: string | null;
+            /** @description Пояснение, например «Старое → Новое»; пусто — не показывать */
+            detail: string;
+        };
+        CashAutoRulePreviewCell: {
+            count: number;
+            examples: components["schemas"]["CashAutoRulePreviewExample"][];
+        };
+        CashAutoRuleRef: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        CashAutoRulePreviewView: {
+            /** @description Операций в выборке */
+            scanned: number;
+            /** @description Исходы в порядке показа */
+            outcomes: {
+                /** @enum {string} */
+                key: "newCategory" | "categoryIssue" | "matched" | "oldOnly" | "excluded" | "SKIPPED_LOCKED_PERIOD" | "SKIPPED_MANUAL_SPLIT";
+                label: string;
+                count: number;
+                examples: components["schemas"]["CashAutoRulePreviewExample"][];
+            }[];
+            /** @description Различия по полям операции */
+            fields: {
+                /** @enum {string} */
+                field: "cashflowCategory" | "projectDirection" | "responsibilityCenterId" | "counterparty";
+                label: string;
+                winner: components["schemas"]["CashAutoRulePreviewCell"];
+                value: components["schemas"]["CashAutoRulePreviewCell"];
+                conflict_added: components["schemas"]["CashAutoRulePreviewCell"];
+                conflict_removed: components["schemas"]["CashAutoRulePreviewCell"];
+            }[];
+            diagnostics: {
+                /** @description Поля с несовместимыми условиями */
+                contradictions: string[];
+                /** @description Правила с совпадающим определением */
+                equivalent: components["schemas"]["CashAutoRuleRef"][];
+                eligible: number;
+                matched: number;
+                /**
+                 * @description no_eligible — нет допустимых операций; no_matches — совпадений нет; matched — есть охват
+                 * @enum {string}
+                 */
+                coverage: "no_eligible" | "no_matches" | "matched";
+                /** @description matched / eligible × 100, один знак */
+                coverage_percent: number | null;
+                overlaps: {
+                    rule: components["schemas"]["CashAutoRuleRef"];
+                    count: number;
+                    /** @description count / eligible × 100, один знак */
+                    percent: number;
+                    examples: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: date */
+                        occurred_at: string;
+                        /** @description Назначение или «Операция без назначения платежа» */
+                        description: string;
+                    }[];
+                }[];
+                /** @description Проверка нового порядка выбора; null — отличий нет */
+                ranking: {
+                    /** @description Операций с отличиями */
+                    count: number;
+                    /** @description Проверено операций с вердиктом финансиста; 0 — абзац не показывать */
+                    reviewed: number;
+                    reviewed_current: number;
+                    reviewed_candidate: number;
+                    /** @description В скольких операциях меняется состав конфликтов; null — абзац не показывать */
+                    conflict_changed: number | null;
+                    examples: components["schemas"]["CashAutoRulePreviewExample"][];
+                } | null;
+            };
+        };
+        CashAutoRuleCheckResponse: {
+            rule: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                priority: number;
+                /** @enum {string} */
+                mode: "disabled" | "suggest" | "automatic";
+                mode_label: string;
+            };
+            /** @description Применённые период и лимит (лимит зажат в 10…200) */
+            filter: {
+                /** Format: date */
+                date_from: string;
+                /** Format: date */
+                date_to: string;
+                limit: number;
+            };
+            alerts: {
+                /** @enum {string} */
+                level: "warning" | "info";
+                message: string;
+            }[];
+            summary: {
+                /** @description Проверено */
+                scanned: number;
+                /** @description Совпало с правилом */
+                matched: number;
+                /** @description Будут изменения */
+                would_change: number;
+                /** @description Без изменений */
+                no_change: number;
+                /** @description Пропущено */
+                skipped: number;
+                /** @description С конфликтами */
+                conflicts: number;
+            };
+            /** @description Изменения по полям */
+            changes_by_field: {
+                /** @enum {string} */
+                field: "cashflowCategory" | "projectDirection" | "responsibilityCenterId" | "counterparty";
+                label: string;
+                count: number;
+            }[];
+            /** @description По месяцам, валютам, итоговой статье, проекту, ЦФО */
+            breakdowns: {
+                by_month: {
+                    key: string;
+                    label: string;
+                    matched: number;
+                    would_change: number;
+                    conflicts: number;
+                    skipped: number;
+                }[];
+                by_currency: {
+                    key: string;
+                    label: string;
+                    matched: number;
+                    would_change: number;
+                    conflicts: number;
+                    skipped: number;
+                }[];
+                by_category: {
+                    key: string;
+                    label: string;
+                    matched: number;
+                    would_change: number;
+                    conflicts: number;
+                    skipped: number;
+                }[];
+                by_project: {
+                    key: string;
+                    label: string;
+                    matched: number;
+                    would_change: number;
+                    conflicts: number;
+                    skipped: number;
+                }[];
+                by_responsibility_center: {
+                    key: string;
+                    label: string;
+                    matched: number;
+                    would_change: number;
+                    conflicts: number;
+                    skipped: number;
+                }[];
+            };
+            /** @description Все строки в RUB — «Сумма, ₽» в заголовке, валюта в ячейках не нужна */
+            all_rub: boolean;
+            preview: components["schemas"]["CashAutoRulePreviewView"];
+            /** @description Совпавшие операции, не больше limit */
+            rows: {
+                transaction: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: date */
+                    occurred_at: string;
+                    account_name: string;
+                    /** @description Как в БД, без знака */
+                    amount: string;
+                    currency: string;
+                    category_name: string | null;
+                    project_name: string | null;
+                    responsibility_center_label: string | null;
+                    counterparty_name: string | null;
+                    description: string | null;
+                };
+                /** @description Пропущена или правило не победитель — строка приглушена */
+                muted: boolean;
+                /** @description Пустой changes — «Без изменений» */
+                plan: {
+                    changes: {
+                        field: string;
+                        label: string;
+                        /** @description Текущее значение или «Не задано» */
+                        from: string;
+                        to: string;
+                    }[];
+                    /** @description «Статья пропущена. …» */
+                    category_issue: string | null;
+                    pair_issue: {
+                        code: string;
+                        label: string;
+                    } | null;
+                };
+                status: {
+                    /** @enum {string} */
+                    code: "skipped" | "rule_disabled" | "winner" | "conflict" | "not_applied";
+                    /** @description Текст бейджа */
+                    label: string;
+                    /** @enum {string} */
+                    tone: "success" | "danger" | "warning" | "secondary";
+                    /** @description Строки под бейджем */
+                    notes: string[];
+                };
+                /** @description Правила по полям: «Статья — правило «…»» или «Статья: конфликт правил — …» */
+                fields: {
+                    field: string;
+                    text: string;
+                    conflict: boolean;
+                }[];
+            }[];
+        };
+        CashAutoRuleCompanyQualityResponse: {
+            period: {
+                /** Format: date */
+                from: string;
+                /** Format: date */
+                to: string;
+            };
+            /** @description Только строки с допустимыми операциями; пусто — «За этот период нет допустимых операций.» */
+            coverage: {
+                currency: string;
+                /** @enum {string} */
+                direction: "INFLOW" | "OUTFLOW";
+                direction_label: string;
+                eligible: number;
+                covered: number;
+                unattributed: number;
+                eligible_amount: string;
+                covered_amount: string;
+                /** @description Доля операций, %, один знак */
+                count_rate: number | null;
+                /** @description Доля суммы, %, два знака; null — «—» */
+                amount_rate: string | null;
+            }[];
+            evaluation: {
+                /** @description false — «За этот период нет данных о расчётах.» */
+                has_data: boolean;
+                /** Format: date */
+                observed_since: string | null;
+                observed: number;
+                no_match: number;
+                category_conflict: number;
+            };
+        };
+        CashAutoRuleOperationsPage: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date */
+                occurred_at: string;
+                description: string | null;
+                /** @description Как в БД, без знака */
+                amount: string;
+                currency: string;
+            }[];
+            total: number;
+            page: number;
+            limit: number;
+        };
+        CashAutoRuleCoverageOperationsResponse: {
+            metric: {
+                value: string;
+                label: string;
+            };
+            period: {
+                /** Format: date */
+                from: string;
+                /** Format: date */
+                to: string;
+            };
+            currency: string | null;
+            /** @enum {string|null} */
+            direction: "INFLOW" | "OUTFLOW" | null;
+            operations: components["schemas"]["CashAutoRuleOperationsPage"];
+        };
+        CashAutoRuleListResponse: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                priority: number;
+                /** @description Текущая версия */
+                revision: number;
+                /** @enum {string} */
+                mode: "disabled" | "suggest" | "automatic";
+                mode_label: string;
+                /** @enum {string} */
+                action: "FILL" | "UPDATE";
+                /** @description Бейдж «legacy UPDATE» */
+                legacy_update: boolean;
+                /**
+                 * @description Бейдж — если не ANY
+                 * @enum {string}
+                 */
+                operation_type: "INFLOW" | "OUTFLOW" | "ANY";
+                operation_type_label: string;
+                /** @description Условия через « · » или «Без условий» */
+                conditions_text: string;
+                /** @description Проблема статьи ДДС */
+                category_issue: string | null;
+                /** @description Показать «Повторяются условия…» */
+                duplicate_conditions: boolean;
+                /** @description «Нет совпадений…» / «Есть совпадения без назначений» */
+                usage: string | null;
+                category: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                counterparty: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                project: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                /** @description label — «Имя [КОД]» или «ЦФО недоступен или архивирован» */
+                responsibility_center: {
+                    /** Format: uuid */
+                    id: string;
+                    label: string;
+                } | null;
+                /** @description Показатели за период по версиям, от новой к старой; текущая версия есть всегда */
+                revisions: {
+                    revision: number;
+                    assigned: number;
+                    corrected: number;
+                    conflicts: number;
+                    confirmed: number;
+                    unknown: number;
+                    matched: number;
+                }[];
+            }[];
+            total: number;
+            /** @description Страница вне диапазона прижата к последней */
+            page: number;
+            limit: number;
+            /** @description false — «Автоправил пока нет», true при пустой странице — «По заданным условиям ничего не найдено» */
+            has_any_rule: boolean;
+            /** Format: date */
+            observed_since: string | null;
+            /** @description Примечание об учёте конфликтов к периоду */
+            observation_note: string | null;
+            /** @description Применённые фильтры; период — уже с умолчаниями */
+            filters: {
+                category: string | null;
+                include_children: boolean;
+                action: string | null;
+                operation_type: string | null;
+                /** @enum {string} */
+                status: "active" | "disabled" | "all";
+                q: string;
+                /** Format: date */
+                from: string;
+                /** Format: date */
+                to: string;
+            };
+            /** @description Колонки показателей */
+            metrics: {
+                /** @enum {string} */
+                value: "assigned" | "corrected" | "conflicts";
+                label: string;
+                short_label: string;
+            }[];
+            options: {
+                status: {
+                    value: string;
+                    label: string;
+                }[];
+                action: {
+                    value: string;
+                    label: string;
+                }[];
+                operation_type: {
+                    value: string;
+                    label: string;
+                }[];
+            };
+            /** @description Есть право изменять правила (кнопки «Добавить», «Отключить», «Удалить») */
+            can_write: boolean;
+        };
+        CashAutoRuleQualityResponse: {
+            rule: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @description Текущая версия правила */
+                revision: number;
+            };
+            /** @description Просматриваемая версия */
+            revision: number;
+            metric: {
+                value: string;
+                label: string;
+            };
+            period: {
+                /** Format: date */
+                from: string;
+                /** Format: date */
+                to: string;
+            };
+            /** @description Примечание о начале учёта совпадений или конфликтов */
+            period_note: string | null;
+            /** @description Все шесть показателей */
+            tabs: {
+                /** @enum {string} */
+                value: "assigned" | "corrected" | "conflicts" | "confirmed" | "unknown" | "matched";
+                label: string;
+                short_label: string;
+                count: number;
+                current: boolean;
+            }[];
+            /** @description Проверено: исправлено + подтверждено */
+            checked: number;
+            /** @description Проверенная точность, %, один знак; null — «—» */
+            verified_accuracy: number | null;
+            /** @description Доля исправлений, %, один знак; null — «—» */
+            correction_rate: number | null;
+            /** @description Показать «Найти исключение для правила» (вместе с can_write) */
+            can_search_exclusion: boolean;
+            can_write: boolean;
+            operations: components["schemas"]["CashAutoRuleOperationsPage"];
+        };
+        CashMerchantAliasListResponse: {
+            /** @description Название продавца операции из ?transaction= для поля формы; пусто — без операции */
+            merchant: string;
+            /** @description Форма привязки и кнопки снятия */
+            can_write: boolean;
+            /** @description Пусто — «Привязок пока нет.» */
+            items: {
+                /** @description Название в выписке */
+                merchant: string;
+                normalized_name: string;
+                /** Format: uuid */
+                counterparty_id: string;
+                /** @description Метка или «Контрагент недоступен» */
+                counterparty_label: string;
+                /** @description Действующих привязок у названия */
+                active_count: number;
+                recognition: string;
+                /** @description Больше одной действующей привязки — предупреждение */
+                ambiguous: boolean;
+            }[];
+            total: number;
+            /** @description Страница вне диапазона нормализована */
+            page: number;
+            limit: number;
         };
         CashAutoRuleExplanation: {
             /** Format: uuid */
@@ -2308,6 +3181,297 @@ export interface operations {
             };
             /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_auto_rule_candidates: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                rule?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Кандидаты */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashAutoRuleCandidatesResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Поиск фразы (search) или правило (rule) не найдены у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_auto_rule_check: {
+        parameters: {
+            query?: {
+                dateFrom?: string | null;
+                dateTo?: string | null;
+                limit?: string | null;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Результат проверки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashAutoRuleCheckResponse"];
+                };
+            };
+            /** @description Нет такого правила у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный период или лимит: {error: {code: invalid_filter, message}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_auto_rule_company_quality: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                page?: string | null;
+                currency?: string | null;
+                direction?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Покрытие и расчёты */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashAutoRuleCompanyQualityResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный период: {error: {code: invalid_filter, message}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_auto_rule_coverage_operations: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                page?: string | null;
+                currency?: string | null;
+                direction?: string | null;
+            };
+            header?: never;
+            path: {
+                metric: "eligible" | "covered" | "unattributed" | "observed" | "no_match" | "category_conflict";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Операции */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashAutoRuleCoverageOperationsResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный период, валюта или направление: {error: {code: invalid_filter, message}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_auto_rule_list: {
+        parameters: {
+            query?: {
+                category?: string | null;
+                includeChildren?: string | null;
+                action?: string | null;
+                operationType?: string | null;
+                status?: string | null;
+                q?: string | null;
+                page?: string | null;
+                from?: string | null;
+                to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница правил */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashAutoRuleListResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный период: {error: {code: invalid_filter, message}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_auto_rule_quality: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                page?: string | null;
+                currency?: string | null;
+                direction?: string | null;
+            };
+            header?: never;
+            path: {
+                id: string;
+                revision: string;
+                metric: "assigned" | "corrected" | "conflicts" | "confirmed" | "unknown" | "matched";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Показатели и операции */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashAutoRuleQualityResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого правила у компании или версия больше текущей */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный период: {error: {code: invalid_filter, message}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_auto_rule_merchant_aliases: {
+        parameters: {
+            query?: {
+                page?: string | null;
+                transaction?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Привязки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashMerchantAliasListResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Операция из transaction не найдена у компании: {error: {code: not_found, message: «Операция не найдена.»}} */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
