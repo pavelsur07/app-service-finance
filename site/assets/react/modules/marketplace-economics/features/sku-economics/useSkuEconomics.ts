@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ApiError, apiFetch } from '@/api/client';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
 import { toggleHidden } from './columns';
-import { apiSearch, readState, toSearch } from './state';
+import { apiSearch, readState, toSearch, withAvailableSort } from './state';
 import type { Period, ReportState } from './state';
 import type { SkuEconomicsPageProps, SkuReport } from './sku-economics.types';
 
@@ -105,8 +105,8 @@ export function useSkuEconomics({ companyId, defaultFrom, defaultTo, routes }: S
         error: error?.text ?? null,
         invalidFilters: error?.invalidFilters ?? false,
         hidden,
-        change: (patch) => navigate({ ...state, ...patch, page: 1 }),
-        hrefWith: (patch) => hrefFor({ ...state, ...patch, page: 1 }),
+        change: (patch) => navigate(withAvailableSort({ ...state, ...patch, page: 1 })),
+        hrefWith: (patch) => hrefFor(withAvailableSort({ ...state, ...patch, page: 1 })),
         setPage: (page) => navigate({ ...state, page }),
         hrefForPage: (page) => hrefFor({ ...state, page }),
         reload: () => setReloadKey((key) => key + 1),
