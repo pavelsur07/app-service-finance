@@ -1,11 +1,12 @@
 import { MerchantAliasesWidget } from './aliases/MerchantAliasesWidget';
 import { CandidatesWidget } from './candidates/CandidatesWidget';
 import { CheckWidget } from './check/CheckWidget';
+import { RuleFormWidget } from './form/RuleFormWidget';
 import { AutoRulesListWidget } from './list/AutoRulesListWidget';
 import { CompanyQualityPage } from './quality/CompanyQualityPage';
 import { CoverageOperationsPage } from './quality/CoverageOperationsPage';
 import { RuleQualityPage } from './quality/RuleQualityPage';
-import type { AliasesPageProps, AutoRulesPageName, CandidatesPageProps, CheckPageProps, CoveragePageProps, ListPageProps, QualityPageProps } from './types';
+import type { AliasesPageProps, AutoRulesPageName, CandidatesPageProps, CheckPageProps, CoveragePageProps, FormPageProps, ListPageProps, QualityPageProps } from './types';
 
 export interface AutoRulesPageProps {
     /** `data-page` оболочки. */
@@ -14,7 +15,7 @@ export interface AutoRulesPageProps {
     props: unknown;
 }
 
-/** Страница раздела по `data-page`; форма правила (`form`) — Stage 4. */
+/** Страница раздела по `data-page`. */
 export function AutoRulesPage({ page, props }: AutoRulesPageProps): JSX.Element | null {
     switch (page) {
         case 'list':
@@ -33,7 +34,7 @@ export function AutoRulesPage({ page, props }: AutoRulesPageProps): JSX.Element 
         case 'aliases':
             return <MerchantAliasesWidget {...(props as AliasesPageProps)} />;
         case 'form':
-            return null;
+            return <RuleFormWidget {...(props as FormPageProps)} />;
         default:
             return null;
     }

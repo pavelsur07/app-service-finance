@@ -16,6 +16,9 @@ export type MerchantAliases = Schemas['CashMerchantAliasListResponse'];
 export type MerchantAlias = MerchantAliases['items'][number];
 export type PreviewView = Schemas['CashAutoRulePreviewView'];
 export type PreviewCell = Schemas['CashAutoRulePreviewCell'];
+export type RuleForm = Schemas['CashAutoRuleFormResponse'];
+export type RuleFormValues = Schemas['CashAutoRuleFormValues'];
+export type RuleFormRequest = Schemas['CashAutoRuleFormRequest'];
 
 const API = '/api/cash/auto-rules';
 const seg = encodeURIComponent;
@@ -29,6 +32,8 @@ export const API_URLS = {
     coverage: (metric: string, search: string): string => `${API}/quality/operations/${seg(metric)}${search}`,
     candidates: (search: string): string => `${API}/candidates${search}`,
     aliases: (search: string): string => `${API}/merchant-aliases${search}`,
+    /** `?id|candidate|fromTransaction|exclusion` — как у страниц new/edit. */
+    form: (search: string): string => `${API}/form${search}`,
 };
 
 type Ok<K extends keyof operations> = operations[K] extends { responses: { 200: { content: { 'application/json': infer R } } } } ? R : never;
@@ -41,6 +46,8 @@ export type PhraseRequest = Pick<PhraseBody, 'target'> & Partial<Omit<PhraseBody
 export type PhraseResult = Ok<'post_api_cash_auto_rule_phrase_request'>;
 export type AliasChange = Omit<Body<'post_api_cash_auto_rule_merchant_alias_preview'>, 'unlink'>;
 export type AliasPreviewResult = Ok<'post_api_cash_auto_rule_merchant_alias_preview'>;
+export type RuleFormPreview = Ok<'post_api_cash_auto_rule_form_preview'>;
+type RuleFormSaved = Ok<'post_api_cash_auto_rule_form_save'>;
 
 /** Изменения (Stage 2): токен `cash_api` в X-CSRF-Token; ошибки — ApiError с текстом сервера. */
 export function autoRulesApi(csrfToken: string) {
@@ -55,6 +62,10 @@ export function autoRulesApi(csrfToken: string) {
         previewAlias: (change: AliasChange, unlink: boolean): Promise<AliasPreviewResult> => post('/merchant-aliases/preview', { ...change, unlink }),
         linkAlias: (change: AliasChange): Promise<MessageResult> => post('/merchant-aliases/link', change),
         unlinkAlias: (change: AliasChange): Promise<MessageResult> => post('/merchant-aliases/unlink', change),
+        /** 422 `validation_failed` — `ApiError.fields` по путям формы. */
+        previewForm: (request: RuleFormRequest): Promise<RuleFormPreview> => post('/preview', request),
+        /** 422 `confirmation_failed` — подпись устарела, нужна новая проверка. Повтор той же подписи — успех. */
+        saveForm: (request: RuleFormRequest): Promise<RuleFormSaved> => post('/save', request),
     };
 }
 

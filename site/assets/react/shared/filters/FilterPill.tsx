@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import type { ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { cn } from '@/react/shared/lib/cn';
 import { usePopover } from '@/react/shared/ui/usePopover';
 
@@ -10,16 +10,19 @@ export interface FilterPillProps {
     /** `vf-ops-pop--sm` — узкое окно. */
     popClassName?: string;
     children: (close: () => void) => ReactNode;
+    /** Пилюля как поле формы: id для `<label htmlFor>`, связь с ошибкой. */
+    buttonProps?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'id' | 'aria-invalid' | 'aria-describedby' | 'aria-label'>;
 }
 
 /** Пилюля фильтра `.vf-ops-pill` с окном `.vf-ops-pop` под ней. */
-export function FilterPill({ label, active, dialogLabel, popClassName, children }: FilterPillProps): JSX.Element {
+export function FilterPill({ label, active, dialogLabel, popClassName, children, buttonProps }: FilterPillProps): JSX.Element {
     const popover = usePopover();
     const popId = useId();
 
     return (
         <div className="dropdown" ref={popover.rootRef}>
             <button
+                {...buttonProps}
                 ref={popover.buttonRef}
                 type="button"
                 className={cn('vf-ops-pill', active && 'active')}

@@ -51,4 +51,19 @@ export type CandidatesPageProps = AutoRulesBaseProps;
 /** `aliases` — `/merchant-aliases`. */
 export type AliasesPageProps = AutoRulesBaseProps;
 
+/** `form` — `/new` (без `ruleId`) и `/{id}/edit`. */
+export interface FormPageProps extends AutoRulesBaseProps {
+    /** Правка правила; нет — новое. */
+    ruleId?: string;
+    /** Параметры адреса страницы — уходят в GET формы как есть. */
+    query: {
+        /** new: ключ кандидата (64 hex) или id поиска фразы. */
+        candidate?: string;
+        /** new: операция-источник. */
+        fromTransaction?: string;
+        /** edit: id поиска фразы-исключения. */
+        exclusion?: string;
+    };
+}
+
 export type AutoRulesPageName = 'list' | 'check' | 'quality' | 'company-quality' | 'coverage' | 'candidates' | 'aliases' | 'form';
