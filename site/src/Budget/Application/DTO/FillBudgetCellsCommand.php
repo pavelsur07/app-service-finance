@@ -15,6 +15,7 @@ final readonly class FillBudgetCellsCommand
         public BudgetFillRequest $request,
         public bool $apply,
         public bool $confirmOverwrite,
+        public ?string $previewHash = null,
     ) {
     }
 }

@@ -1,16 +1,8 @@
 import { createPortal } from 'react-dom';
+import { HELPERS } from './fill-logic';
 import { BudgetDropdown } from './BudgetDropdown';
 import type { BudgetFillHelper, SaveState } from './budget-grid.types';
 import styles from './BudgetGrid.module.css';
-
-/** Короткие подписи пунктов меню (ref 15); подробности — в панели помощника. */
-const MENU_HELPERS: { value: BudgetFillHelper; label: string; hint: string }[] = [
-    { value: 'last_year_fact', label: 'Из факта прошлого года', hint: 'Факт того же месяца прошлого года в этой паре' },
-    { value: 'average', label: 'Среднее за N месяцев', hint: 'Среднее факта за последние закрытые месяцы' },
-    { value: 'distribute', label: 'Распределить годовую сумму', hint: 'Поровну на 12 месяцев' },
-    { value: 'copy_right', label: 'Копировать месяц вправо', hint: 'Значение месяца — во все месяцы правее' },
-    { value: 'percent_of', label: 'X% от другой статьи', hint: 'Разово считает суммы от плана базы' },
-];
 
 export interface SaveIndicatorProps {
     state: SaveState;
@@ -46,7 +38,7 @@ export interface HelpersMenuProps {
     onImport: () => void;
 }
 
-/** «Помощники ▾»: пять помощников, правило «% от строки», загрузка из Excel (ref 15). */
+/** «Помощники ▾»: помощники, правило «% от строки», загрузка из Excel (ref 15). */
 export function HelpersMenu({ disabledReason, onHelper, onRule, onImport }: HelpersMenuProps): JSX.Element {
     const disabled = disabledReason !== null;
     const item = (key: string, label: string, hint: string | null, onClick: () => void, close: () => void): JSX.Element => (
@@ -86,7 +78,7 @@ export function HelpersMenu({ disabledReason, onHelper, onRule, onImport }: Help
             {(close) => (
                 <>
                     {disabled && <div className={`dropdown-header ${styles.menuReason}`} role="note">{disabledReason}</div>}
-                    {MENU_HELPERS.map((helper) => item(helper.value, helper.label, helper.hint, () => onHelper(helper.value), close))}
+                    {HELPERS.map((helper) => item(helper.value, helper.label, helper.hint, () => onHelper(helper.value), close))}
                     <div className="dropdown-divider" role="separator" />
                     {item('rule', 'Правило «% от строки»', 'Строка считается от другой статьи сама', onRule, close)}
                     {item('import', 'Загрузить из Excel', 'План выбранной пары из файла выгрузки', onImport, close)}

@@ -22,7 +22,8 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 /**
  * Помощник заполнения плана: `{helper, project, center, categoryIds, months, params, apply,
  * confirmOverwrite}` → `{cells, changed, overwrite, skipped, applied}`. Без `apply` — только
- * предпросмотр. CSRF — заголовок `X-CSRF-Token` (`budget_cells`).
+ * предпросмотр. Для fact_month перед записью верните previewHash из предпросмотра.
+ * CSRF — заголовок `X-CSRF-Token` (`budget_cells`).
  * POST /finance/budget/versions/{id}/fill.
  */
 #[Route('/finance/budget/versions/{id}/fill', name: 'budget_version_fill', requirements: ['id' => Requirement::UUID], methods: ['POST'])]
@@ -44,12 +45,13 @@ final class FillBudgetCellsController extends AbstractController
         $companyId = (string) $this->activeCompanyService->getActiveCompany()->getId();
         $body = self::body($request);
         $apply = true === ($body['apply'] ?? false);
+        $helper = BudgetFillHelper::tryFrom(\is_string($body['helper'] ?? null) ? $body['helper'] : '') ?? throw new InvalidBudgetInputException('Неизвестный помощник.');
 
         $plan = ($this->fill)(new FillBudgetCellsCommand(
             $companyId,
             $id,
             new BudgetFillRequest(
-                BudgetFillHelper::tryFrom(\is_string($body['helper'] ?? null) ? $body['helper'] : '') ?? throw new InvalidBudgetInputException('Неизвестный помощник.'),
+                $helper,
                 \is_string($body['project'] ?? null) ? $body['project'] : '',
                 \is_string($body['center'] ?? null) ? $body['center'] : '',
                 self::strings($body, 'categoryIds'),
@@ -58,6 +60,7 @@ final class FillBudgetCellsController extends AbstractController
             ),
             $apply,
             true === ($body['confirmOverwrite'] ?? false),
+            \is_string($body['previewHash'] ?? null) ? $body['previewHash'] : null,
         ));
 
         return new JsonResponse([
@@ -71,6 +74,11 @@ final class FillBudgetCellsController extends AbstractController
             'overwrite' => $plan->overwrite,
             'skipped' => $plan->skipped,
             'applied' => $apply && $plan->changed > 0,
+            ...(BudgetFillHelper::FACT_MONTH === $helper ? [
+                'kept' => $plan->kept,
+                'withoutFact' => $plan->withoutFact,
+                'previewHash' => $plan->previewHash,
+            ] : []),
         ]);
     }
 

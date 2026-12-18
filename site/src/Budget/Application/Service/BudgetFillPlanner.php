@@ -26,7 +26,7 @@ use Psr\Clock\ClockInterface;
 
 /**
  * Считает ячейки помощника заполнения для пары «проект × ЦФО» черновика (ui-ux.md, экран 4).
- * Ничего не пишет: запись — FillBudgetCellsAction через SaveBudgetLinesAction.
+ * Ничего не пишет. Запись выполняет FillBudgetCellsAction через BudgetLinesWriter.
  *
  * Возвращает только ячейки, где новая сумма отличается от текущей; ячейки с источником
  * «план продаж» пропускаются; комментарий ячейки сохраняется.
@@ -85,7 +85,14 @@ final readonly class BudgetFillPlanner
         $cells = [];
         $overwrite = 0;
         $skipped = 0;
-        foreach ($request->categoryIds as $categoryId) {
+        $kept = 0;
+        $withoutFact = 0;
+        $fromMonth = BudgetFillHelper::FACT_MONTH === $request->helper;
+        foreach ($fromMonth ? array_unique($request->categoryIds) : $request->categoryIds as $categoryId) {
+            if ($fromMonth && !isset($targets[$categoryId])) {
+                ++$withoutFact;
+                continue;
+            }
             foreach ($targets[$categoryId] ?? [] as $month => $amount) {
                 $current = $existing[$categoryId][$month] ?? null;
                 if (isset($ruleTargets[$categoryId]) || (null !== $current && BudgetLineSource::SALES_PLAN->value === $current->source)) {
@@ -97,13 +104,22 @@ final readonly class BudgetFillPlanner
                     continue;
                 }
                 if (!BudgetAmount::isZero($previous)) {
+                    if ($fromMonth && true !== ($request->params['replaceExisting'] ?? false)) {
+                        ++$kept;
+                        continue;
+                    }
                     ++$overwrite;
                 }
                 $cells[] = new BudgetFillCell($categoryId, $month, $amount, $previous, $current?->comment);
             }
         }
 
-        return new BudgetFillPlan($cells, \count($cells), $overwrite, $skipped);
+        // Одинаковые суммы в другом черновике или разрезе не подтверждают эту запись.
+        $previewHash = $fromMonth ? hash('sha256', json_encode([
+            $companyId, $version->getId(), $pair, $request->params['sourceMonth'], $cells,
+        ], \JSON_THROW_ON_ERROR)) : null;
+
+        return new BudgetFillPlan($cells, \count($cells), $overwrite, $skipped, $kept, $withoutFact, $previewHash);
     }
 
     /**
@@ -117,6 +133,23 @@ final readonly class BudgetFillPlanner
     {
         $targets = [];
         switch ($request->helper) {
+            case BudgetFillHelper::FACT_MONTH:
+                if (1 !== \count($request->months)) {
+                    throw new InvalidBudgetInputException('Выберите один месяц плана.');
+                }
+                $source = $this->stringParam($request, 'sourceMonth');
+                $factYear = (int) substr($source, 0, 4);
+                if ($factYear < BudgetVersion::MIN_YEAR || $factYear > BudgetVersion::MAX_YEAR || !\in_array($source, BudgetTreeCalculator::months($factYear), true)) {
+                    throw new InvalidBudgetInputException(sprintf('Выберите месяц факта с %d по %d год.', BudgetVersion::MIN_YEAR, BudgetVersion::MAX_YEAR));
+                }
+                $facts = $this->finance->getPlFactAmountsByMonth($companyId, $factYear, $project, $center, $withUnassigned);
+                foreach ($request->categoryIds as $categoryId) {
+                    $value = bcadd($facts[$source][$categoryId] ?? '0', '0', 2);
+                    if (!BudgetAmount::isZero($value)) {
+                        $targets[$categoryId][$months[0]] = $value;
+                    }
+                }
+                break;
             case BudgetFillHelper::LAST_YEAR_FACT:
                 $facts = $this->finance->getPlFactAmountsByMonth($companyId, $year - 1, $project, $center, $withUnassigned);
                 foreach ($request->categoryIds as $categoryId) {

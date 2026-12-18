@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ApiError, apiFetch } from '@/api/client';
+import { Amount } from '@/react/shared/ui/Amount';
 import { formatValue, isZero } from './amount';
 import type { BudgetFillHelper, BudgetFillResult, BudgetGridRow, SelectedPair } from './budget-grid.types';
 import {
+    HELPERS,
     MONTH_FULL,
     MONTH_SHORT,
     fillGroups,
@@ -13,10 +15,12 @@ import {
     freeLeafIds,
     groupState,
     helperParams,
+    initialPlanMonth,
     isInputLeaf,
     isLocked,
     monthIndex,
     plural,
+    previousFactMonth,
     previewLine,
     previewTable,
     quarterChips,
@@ -25,15 +29,6 @@ import {
     usesMonthPicker,
 } from './fill-logic';
 import styles from './BudgetGrid.module.css';
-
-/** Карточки помощников (ref 13): название и короткая подпись; описание — справа над параметрами. */
-const HELPERS: { value: BudgetFillHelper; label: string; hint: string; desc: string }[] = [
-    { value: 'last_year_fact', label: 'Из факта прошлого года', hint: 'Факт того же месяца прошлого года в этой паре', desc: 'Подставит в выбранные ячейки факт того же месяца прошлого года.' },
-    { value: 'average', label: 'Среднее за N месяцев', hint: 'Среднее факта за последние закрытые месяцы', desc: 'Подставит среднее факта за последние закрытые месяцы; месяц без факта считается нулём.' },
-    { value: 'distribute', label: 'Распределить годовую сумму', hint: 'Поровну на 12 месяцев', desc: 'Разделит годовую сумму каждой выбранной статьи поровну на 12 месяцев.' },
-    { value: 'copy_right', label: 'Копировать месяц вправо', hint: 'Значение месяца — во все месяцы правее', desc: 'Скопирует план исходного месяца во все месяцы правее него.' },
-    { value: 'percent_of', label: 'X% от другой статьи', hint: 'Разово считает суммы от плана базы', desc: 'Разово посчитает план как процент от плана статьи-базы в том же месяце; знак — по направлению статьи.' },
-];
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 /** Кнопка «Помощники ▾» в шапке — туда возвращается фокус после закрытия окна. */
@@ -50,6 +45,8 @@ export interface BudgetFillDialogProps {
     months: string[];
     rows: BudgetGridRow[];
     initialHelper: BudgetFillHelper;
+    activeMonth?: string;
+    retrySave?: () => void;
     /** Есть неотправленные правки или идёт сохранение — применение ждёт. */
     busy: boolean;
     onApplied: (changed: number) => void;
@@ -75,6 +72,9 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
     const [average, setAverage] = useState(3);
     const [amount, setAmount] = useState('');
     const [sourceMonth, setSourceMonth] = useState(props.months[0] ?? '');
+    const [targetMonth, setTargetMonth] = useState(() => initialPlanMonth(props.months, props.activeMonth));
+    const [factMonth, setFactMonth] = useState(() => previousFactMonth(targetMonth));
+    const [replaceExisting, setReplaceExisting] = useState(false);
     const [percent, setPercent] = useState('');
     const [baseId, setBaseId] = useState(() => (bases.find((row) => /выручк/i.test(row.name)) ?? bases[0])?.id ?? '');
     /** Предпросмотр и тело запроса, по которому он посчитан: «Применить» отправляет именно его. */
@@ -156,13 +156,16 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
         }
     }, [step]);
 
+    const fromMonth = helper === 'fact_month';
+    const [factYear, sourceNumber] = (factMonth || `${props.year}-`).split('-');
     const monthPicker = usesMonthPicker(helper);
     const visible = useMemo(() => filterGroups(groups, query), [groups, query]);
     const visibleIds = useMemo(() => freeLeafIds(visible), [visible]);
-    const targets = fillTargets(helper, props.rows, categoryIds, props.months, months, sourceMonth);
-    const check = helperParams(helper, { average, amount, sourceMonth, percent, baseId });
+    const targets = fillTargets(helper, props.rows, categoryIds, props.months, months, sourceMonth, targetMonth);
+    const check = helperParams(helper, { average, amount, sourceMonth: fromMonth ? factMonth : sourceMonth, percent, baseId, replaceExisting });
     const fieldErrors = check.ok ? {} : check.errors;
     const cellCount = targets.categoryIds.length * targets.months.length;
+    const canPreview = check.ok && cellCount > 0 && !(fromMonth && props.busy);
     const selectedCount = groups.reduce((sum, group) => sum + groupState(group, categoryIds).selected, 0);
     const selectableCount = freeLeafIds(groups).length;
 
@@ -183,7 +186,7 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
             if (apply) {
                 props.onApplied(result.changed);
             } else {
-                setPreview({ result, body });
+                setPreview({ result, body: fromMonth ? { ...body, previewHash: result.previewHash } : body });
                 setStep('preview');
             }
         } catch (caught) {
@@ -199,7 +202,7 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
     };
 
     const showPreview = (): void => {
-        if (!check.ok || cellCount === 0) {
+        if (!canPreview) {
             return;
         }
         void request({
@@ -271,6 +274,67 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
             <div className={styles.fillSetup}>
                 <div className="text-secondary">{current.desc}</div>
 
+                {fromMonth && (
+                    <>
+                        <div className="d-flex flex-wrap gap-3">
+                            <div>
+                                <label className="form-label" htmlFor="budget-fill-target">Месяц плана</label>
+                                <select
+                                    id="budget-fill-target"
+                                    className="form-select"
+                                    value={targetMonth}
+                                    onChange={(event) => {
+                                        setTargetMonth(event.target.value);
+                                        setFactMonth(previousFactMonth(event.target.value));
+                                        setReplaceExisting(false);
+                                    }}
+                                >
+                                    {props.months.map((month) => (
+                                        <option key={month} value={month}>{MONTH_FULL[monthIndex(month)]} {props.year}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="form-label" htmlFor="budget-fill-fact">Месяц факта</label>
+                                <select
+                                    id="budget-fill-fact"
+                                    className="form-select"
+                                    value={sourceNumber}
+                                    onChange={(event) => setFactMonth(`${factYear}-${event.target.value}`)}
+                                >
+                                    {!sourceNumber && <option value="" disabled>Выберите месяц</option>}
+                                    {props.months.map((month) => (
+                                        <option key={month} value={month.slice(5)}>{MONTH_FULL[monthIndex(month)]}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="form-label" htmlFor="budget-fill-fact-year">Год факта</label>
+                                <input
+                                    id="budget-fill-fact-year"
+                                    type="number"
+                                    className={`form-control${fieldErrors.sourceMonth ? ' is-invalid' : ''}`}
+                                    min={2000}
+                                    max={2100}
+                                    value={factYear}
+                                    aria-invalid={fieldErrors.sourceMonth !== undefined}
+                                    aria-describedby="budget-fill-fact-error"
+                                    onChange={(event) => {
+                                        if (/^\d{0,4}$/.test(event.target.value)) {
+                                            setFactMonth(`${event.target.value}-${sourceNumber}`);
+                                        }
+                                    }}
+                                />
+                                <div id="budget-fill-fact-error" className="invalid-feedback" role="alert">{fieldErrors.sourceMonth}</div>
+                            </div>
+                        </div>
+                        <label className="form-check mb-0">
+                            <input type="checkbox" className="form-check-input" checked={replaceExisting} onChange={(event) => setReplaceExisting(event.target.checked)} />
+                            <span className="form-check-label">Заменить уже заполненные суммы</span>
+                            <span className="form-check-description">Если выключено, заполним только пустые ячейки. Комментарии сохраним.</span>
+                        </label>
+                    </>
+                )}
                 {helper === 'average' && (
                     <div>
                         <label className="form-label" htmlFor="budget-fill-n">За сколько последних закрытых месяцев</label>
@@ -399,11 +463,11 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
                         {visible.length === 0 && <div className={styles.fillEmpty}>Ничего не найдено</div>}
                     </div>
                     {lockedNames.length > 0 && (
-                        <div className={styles.fillHint}>Статьи с правилом «% от строки» ({lockedNames.join(', ')}) считаются сами и не изменяются.</div>
+                        <div className={styles.fillHint}>Статьи с правилом «% от строки» ({lockedNames.join(', ')}) пересчитаются автоматически.</div>
                     )}
                 </section>
 
-                <section aria-labelledby="budget-fill-months">
+                {!fromMonth && <section aria-labelledby="budget-fill-months">
                     <div className={styles.fillSectionHead}>
                         <span id="budget-fill-months" className="form-label mb-0">Месяцы</span>
                     </div>
@@ -438,13 +502,19 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
                             {helper === 'distribute' ? 'Сумма делится на все 12 месяцев.' : 'Месяцы определяются исходным месяцем: все правее него.'}
                         </div>
                     )}
-                </section>
+                </section>}
             </div>
         </fieldset>
     );
 
     const previewStep = preview !== null && table !== null && (
         <div className={styles.fillPreview} data-budget-fill-preview>
+            {fromMonth && (
+                <div className="mb-2">
+                    Факт за <b>{MONTH_FULL[monthIndex(factMonth)].toLowerCase()} {factMonth.slice(0, 4)}</b>
+                    {' → '}план на <b>{MONTH_FULL[monthIndex(targetMonth)].toLowerCase()} {props.year}</b>
+                </div>
+            )}
             <div className="fw-semibold mb-2" role="status">
                 {previewLine(preview.result)}
                 {preview.result.skipped > 0 ? `. Пропущено ячеек плана продаж и правил: ${preview.result.skipped}` : ''}
@@ -457,7 +527,7 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
             )}
             {table.rows.length > 0 && (
                 <div className={styles.fillTableWrap}>
-                    <table className={styles.fillTable} aria-label="Предпросмотр изменений">
+                    <table className={styles.fillTable} aria-label="Предпросмотр изменений" data-single-month={fromMonth || undefined}>
                         <thead>
                             <tr>
                                 <th scope="col">Статья</th>
@@ -482,13 +552,13 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
                                                 </>
                                             ) : (
                                                 <>
-                                                    <span className={styles.fillNew}>{money(cell.amount)}</span>
-                                                    {!isZero(cell.previous) && <del className={styles.fillOld}>было {money(cell.previous)}</del>}
+                                                    <span className={styles.fillNew}>{fromMonth ? <Amount value={cell.amount} /> : money(cell.amount)}</span>
+                                                    {!isZero(cell.previous) && <del className={styles.fillOld}>было {fromMonth ? <Amount value={cell.previous} /> : money(cell.previous)}</del>}
                                                 </>
                                             )}
                                         </td>
                                     ))}
-                                    <td className={styles.fillDeltaCol}>{signedMoney(row.delta)}</td>
+                                    <td className={styles.fillDeltaCol}>{fromMonth ? <Amount value={row.delta} signed /> : signedMoney(row.delta)}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -537,14 +607,27 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
                 <div className={styles.fillFoot}>
                     <div className={styles.fillFootInfo}>
                         {error !== null && <div className="text-danger" role="alert" data-budget-fill-error>{error}</div>}
-                        {step === 'setup' && <div className="fw-medium" data-budget-fill-targets>{targetsLine(targets, monthPicker)}</div>}
-                        {step === 'preview' && props.busy && changed > 0 && <div className="text-secondary" role="status">Дождитесь сохранения правок в сетке.</div>}
+                        {step === 'setup' && <div className="fw-medium" data-budget-fill-targets>
+                            {fromMonth && cellCount > 0
+                                ? `Проверим ${cellCount} ${plural(cellCount, 'статью', 'статьи', 'статей')}`
+                                : targetsLine(targets, monthPicker)}
+                        </div>}
+                        {props.busy && (fromMonth || (step === 'preview' && changed > 0)) && (
+                            <div className="text-secondary" role="status">
+                                {props.retrySave ? (
+                                    <>
+                                        Правки в сетке не сохранены.{' '}
+                                        <button type="button" className="budget-save__retry" onClick={props.retrySave}>Повторить сохранение</button>
+                                    </>
+                                ) : 'Дождитесь сохранения правок в сетке.'}
+                            </div>
+                        )}
                     </div>
                     <div className="d-flex flex-wrap gap-2">
                         {step === 'preview' && <button type="button" className="btn" disabled={sending} onClick={back}>← Назад</button>}
                         <button type="button" className="btn" disabled={sending && step === 'preview'} onClick={close}>Отмена</button>
                         {step === 'setup' ? (
-                            <button type="button" className="btn btn-primary" disabled={sending || !check.ok || cellCount === 0} onClick={showPreview}>
+                            <button type="button" className="btn btn-primary" disabled={sending || !canPreview} onClick={showPreview}>
                                 {sending ? 'Считаю…' : 'Показать изменения'}
                             </button>
                         ) : changed === 0 ? (
@@ -557,7 +640,7 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
                                 data-budget-fill-apply
                                 onClick={() => preview !== null && void request(preview.body, true, overwrite > 0)}
                             >
-                                {sending ? 'Применяю…' : `Применить (${changed})`}
+                                {sending ? 'Применяю…' : fromMonth && overwrite > 0 ? `Применить с заменой (${changed})` : `Применить (${changed})`}
                             </button>
                         )}
                     </div>

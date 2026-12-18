@@ -6,6 +6,7 @@ namespace App\Budget\Infrastructure\Http;
 
 use App\Budget\Exception\BudgetApprovalForbiddenException;
 use App\Budget\Exception\BudgetFillOverwriteUnconfirmedException;
+use App\Budget\Exception\BudgetFillPreviewChangedException;
 use App\Budget\Exception\BudgetVersionNotEditableException;
 use App\Budget\Exception\BudgetVersionNotFoundException;
 use App\Budget\Exception\BudgetYearAlreadyApprovedException;
@@ -44,6 +45,7 @@ final readonly class BudgetExceptionListener implements EventSubscriberInterface
             $exception instanceof InvalidBudgetPairException => [422, 'budget_invalid_pair'],
             $exception instanceof BudgetVersionNotEditableException => [409, 'budget_version_not_editable'],
             $exception instanceof BudgetFillOverwriteUnconfirmedException => [409, 'budget_fill_overwrite_unconfirmed'],
+            $exception instanceof BudgetFillPreviewChangedException => [409, 'budget_fill_preview_changed'],
             $exception instanceof BudgetYearAlreadyApprovedException => [409, 'budget_year_already_approved'],
             $exception instanceof InvalidBudgetVersionTransitionException => [409, 'budget_invalid_transition'],
             $exception instanceof BudgetApprovalForbiddenException => [403, 'budget_approval_forbidden'],

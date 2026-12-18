@@ -88,7 +88,7 @@ export interface CellPosition {
     col: number;
 }
 
-export type BudgetFillHelper = 'last_year_fact' | 'average' | 'distribute' | 'copy_right' | 'percent_of';
+export type BudgetFillHelper = 'fact_month' | 'last_year_fact' | 'average' | 'distribute' | 'copy_right' | 'percent_of';
 
 /** Ответ `POST …/fill` (FillBudgetCellsController). */
 export interface BudgetFillResult {
@@ -97,6 +97,10 @@ export interface BudgetFillResult {
     overwrite: number;
     skipped: number;
     applied: boolean;
+    /** Только для fact_month. */
+    kept?: number;
+    withoutFact?: number;
+    previewHash?: string;
 }
 
 /** Ответ `POST …/import`: как у помощника, плюс предупреждения и строки файла, которые не загружаются. */
