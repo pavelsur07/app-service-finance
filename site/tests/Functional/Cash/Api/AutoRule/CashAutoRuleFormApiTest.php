@@ -103,6 +103,15 @@ final class CashAutoRuleFormApiTest extends WebTestCaseBase
         self::assertSame('not_found', $this->error($client, self::FORM.'?id='.Uuid::uuid7()->toString(), 404)['code']);
         self::assertSame('not_found', $this->error($client, self::FORM.'?id=bad', 404)['code']);
 
+        // Чужие ЦФО и счёт в JSON отсекает та же форма: варианты строятся только по компании.
+        $foreign = ['name' => 'Чужие ссылки', 'cashflow_category_id' => $rent->getId(), 'responsibility_center_id' => $foreignCenter->getId(),
+            'conditions' => [['group' => 'REQUIRED', 'field' => 'MONEY_ACCOUNT', 'operator' => 'EQUAL', 'money_account_id' => $foreignAccount->getId()]]] + $form['values'];
+        $this->send($client, 'POST', self::PREVIEW, ['values' => $foreign]);
+        self::assertResponseStatusCodeSame(422);
+        $fields = json_decode((string) $client->getResponse()->getContent(), true)['error']['fields'];
+        self::assertArrayHasKey('responsibilityCenterId', $fields);
+        self::assertArrayHasKey('conditions.0.moneyAccount', $fields);
+
         $this->login($client, $this->member($company, 14301, ''), $company);
         self::assertSame('access_denied', $this->error($client, self::FORM.'?fromTransaction='.$foreignTransaction->getId(), 403)['code']);
         self::assertSame('access_denied', $this->error($client, self::FORM.'?candidate='.Uuid::uuid7()->toString(), 403)['code']);

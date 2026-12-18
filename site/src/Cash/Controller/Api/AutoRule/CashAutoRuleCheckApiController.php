@@ -24,7 +24,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
  */
 #[OA\Tag(name: 'Cash')]
 #[IsGranted('ROLE_USER')]
-#[Route('/api/cash/auto-rules/{id}/check', name: 'api_cash_auto_rule_check', requirements: ['id' => '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'], methods: ['GET'])]
+#[Route('/api/cash/auto-rules/{id}/check', name: 'api_cash_auto_rule_check', requirements: ['id' => '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}'], methods: ['GET'])]
 final class CashAutoRuleCheckApiController extends AbstractController
 {
     public function __construct(

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useDelayedBusy } from '@/react/shared/lib/useDelayedBusy';
 import { SkeletonBar } from '@/react/shared/ui/Skeleton';
 import type { Resource } from './useResource';
+import { ROUTES } from './routes';
 
 export interface LoadStateProps<T> {
     resource: Resource<T>;
@@ -25,9 +26,11 @@ export function LoadState<T>({ resource, skeleton, resetHref, children }: LoadSt
             <div className="alert alert-danger" role="alert">
                 <div>{resource.error}</div>
                 <div className="mt-2">
-                    {resource.invalid
-                        ? <a href={resetHref} className="btn btn-sm">Сбросить фильтры</a>
-                        : <button type="button" className="btn btn-sm" onClick={resource.reload}>Повторить</button>}
+                    {resource.notFound
+                        ? <a href={ROUTES.index()} className="btn btn-sm">К списку правил</a>
+                        : resource.invalid
+                            ? <a href={resetHref} className="btn btn-sm">Сбросить фильтры</a>
+                            : <button type="button" className="btn btn-sm" onClick={resource.reload}>Повторить</button>}
                 </div>
             </div>
         );

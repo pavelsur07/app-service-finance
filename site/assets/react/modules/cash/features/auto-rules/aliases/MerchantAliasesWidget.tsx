@@ -62,9 +62,16 @@ export function MerchantAliasesWidget({ csrfToken, canWrite }: AliasesPageProps)
                 notice={notice}
                 onNoticeClose={() => setNotice(null)}
                 merchant={merchant}
-                onMerchant={setMerchant}
+                // Правка после «Проверить влияние» снимает устаревший результат, как в форме правила.
+                onMerchant={(value) => {
+                    setMerchant(value);
+                    setPreview(null);
+                }}
                 counterparty={counterparty}
-                onCounterparty={setCounterparty}
+                onCounterparty={(value) => {
+                    setCounterparty(value);
+                    setPreview(null);
+                }}
                 formError={formError}
                 preview={preview}
                 busy={busy}

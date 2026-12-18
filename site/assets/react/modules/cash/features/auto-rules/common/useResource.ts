@@ -8,6 +8,8 @@ export interface Resource<T> {
     error: string | null;
     /** Неверный адрес (422/400): повтор не поможет, поможет сброс параметров. */
     invalid: boolean;
+    /** 404: правило, операция или кандидат исчезли — повтор не поможет. */
+    notFound: boolean;
     reload: () => void;
 }
 
@@ -18,7 +20,7 @@ export interface Resource<T> {
 export function useResource<T>(url: string): Resource<T> {
     const [data, setData] = useState<T | null>(null);
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<{ text: string; invalid: boolean } | null>(null);
+    const [error, setError] = useState<{ text: string; invalid: boolean; notFound: boolean } | null>(null);
     const [reloadKey, setReloadKey] = useState(0);
 
     useEffect(() => {
@@ -38,6 +40,7 @@ export function useResource<T>(url: string): Resource<T> {
                 setError({
                     text: e instanceof ApiError ? e.message : 'Не удалось загрузить данные.',
                     invalid: e instanceof ApiError && (e.status === 422 || e.status === 400),
+                    notFound: e instanceof ApiError && e.status === 404,
                 });
                 setLoading(false);
             },
@@ -48,5 +51,5 @@ export function useResource<T>(url: string): Resource<T> {
 
     const reload = useCallback((): void => setReloadKey((key) => key + 1), []);
 
-    return { data, loading, error: error?.text ?? null, invalid: error?.invalid ?? false, reload };
+    return { data, loading, error: error?.text ?? null, invalid: error?.invalid ?? false, notFound: error?.notFound ?? false, reload };
 }

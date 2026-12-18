@@ -25,7 +25,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[Route(
     '/api/cash/auto-rules/{id}/quality/{revision}/{metric}',
     name: 'api_cash_auto_rule_quality',
-    requirements: ['id' => '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', 'revision' => '[1-9]\d*', 'metric' => 'assigned|corrected|conflicts|confirmed|unknown|matched'],
+    requirements: ['id' => '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', 'revision' => '[1-9]\d*', 'metric' => 'assigned|corrected|conflicts|confirmed|unknown|matched'],
     methods: ['GET'],
 )]
 final class CashAutoRuleQualityApiController extends AbstractController
