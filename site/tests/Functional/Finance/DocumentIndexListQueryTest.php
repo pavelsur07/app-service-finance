@@ -16,7 +16,6 @@ use App\Tests\Support\Kernel\WebTestCaseBase;
 use Doctrine\Bundle\DoctrineBundle\DataCollector\DoctrineDataCollector;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
-use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\HttpKernel\Profiler\Profile;
 
 /**
@@ -66,30 +65,24 @@ final class DocumentIndexListQueryTest extends WebTestCaseBase
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $companyId);
 
-        $firstPage = $client->request('GET', '/documents/', ['limit' => 20]);
+        $client->request('GET', '/api/finance/documents', ['limit' => 20]);
         self::assertResponseIsSuccessful();
-        self::assertCount(20, $firstPage->filter('table tbody[data-document-row]'));
+        $firstPage = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertCount(20, $firstPage['items']);
+        self::assertSame(25, $firstPage['total']);
 
-        $secondPage = $client->request('GET', '/documents/', ['limit' => 20, 'page' => 2]);
+        $client->request('GET', '/api/finance/documents', ['limit' => 20, 'page' => 2]);
         self::assertResponseIsSuccessful();
-        self::assertCount(5, $secondPage->filter('table tbody[data-document-row]'));
+        $secondPage = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertCount(5, $secondPage['items']);
+        self::assertSame(25, $secondPage['total']);
 
         // Считать строки мало: страницы обязаны не пересекаться и вместе покрывать весь список.
-        $firstPageNumbers = self::documentNumbers($firstPage);
-        $secondPageNumbers = self::documentNumbers($secondPage);
+        $firstPageNumbers = array_column($firstPage['items'], 'number');
+        $secondPageNumbers = array_column($secondPage['items'], 'number');
 
         self::assertSame([], array_intersect($firstPageNumbers, $secondPageNumbers));
         self::assertCount(25, array_unique(array_merge($firstPageNumbers, $secondPageNumbers)));
-    }
-
-    /**
-     * @return list<string>
-     */
-    private static function documentNumbers(Crawler $page): array
-    {
-        return $page->filter('table tbody[data-document-row] .vf-doc__number')->each(
-            static fn (Crawler $cell): string => trim(str_replace('№', '', $cell->text())),
-        );
     }
 
     private function countQueriesOnIndex(KernelBrowser $client, string $userId, string $companyId): int
@@ -100,7 +93,7 @@ final class DocumentIndexListQueryTest extends WebTestCaseBase
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $companyId);
         $client->enableProfiler();
-        $client->request('GET', '/documents/');
+        $client->request('GET', '/api/finance/documents');
 
         self::assertResponseIsSuccessful();
 

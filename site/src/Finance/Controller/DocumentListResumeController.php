@@ -25,7 +25,7 @@ final class DocumentListResumeController extends AbstractController
     ) {
     }
 
-    // Приоритет выше `/documents/{id}`: см. DocumentOperationIndexController.
+    // Приоритет выше `/documents/{id}`: см. DocumentJournalPageController.
     #[Route('/documents/resume', name: 'document_list_resume', methods: ['GET'], priority: 10)]
     public function __invoke(): Response
     {

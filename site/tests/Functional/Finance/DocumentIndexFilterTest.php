@@ -17,7 +17,6 @@ use App\Tests\Support\Kernel\WebTestCaseBase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
-use Symfony\Component\DomCrawler\Crawler;
 
 /**
  * Регрессия: форма фильтров на /documents/ отправляла GET-параметры,
@@ -84,14 +83,10 @@ final class DocumentIndexFilterTest extends WebTestCaseBase
 
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $crawler = $client->request('GET', '/documents/');
-
+        $client->request('GET', '/api/finance/documents');
         self::assertResponseIsSuccessful();
-
-        $offered = $crawler->filter('#document-filter-type option')->each(
-            static fn (Crawler $option): string => (string) $option->attr('value'),
-        );
-        $offered = array_values(array_filter($offered, static fn (string $value): bool => '' !== $value));
+        $data = self::decode($client);
+        $offered = array_column($data['choices']['types'], 'id');
 
         $expected = array_map(static fn (DocumentType $type): string => $type->value, DocumentType::cases());
 
@@ -100,10 +95,8 @@ final class DocumentIndexFilterTest extends WebTestCaseBase
         self::assertSame($expected, $offered);
 
         // У типа без короткой подписи берётся собственная подпись enum, а не пустая строка.
-        $marketplaceOption = $crawler->filter(
-            \sprintf('#document-filter-type option[value="%s"]', DocumentType::MARKETPLACE_PL->value),
-        );
-        self::assertSame(DocumentType::MARKETPLACE_PL->label(), trim($marketplaceOption->text()));
+        $labels = array_column($data['choices']['types'], 'label', 'id');
+        self::assertSame(DocumentType::MARKETPLACE_PL->label(), $labels[DocumentType::MARKETPLACE_PL->value]);
     }
 
     public function testFiltersByMarketplaceType(): void
@@ -184,16 +177,10 @@ final class DocumentIndexFilterTest extends WebTestCaseBase
         self::assertStringNotContainsString('CP-OTHER', $content);
         self::assertStringNotContainsString('CP-NONE', $content);
 
-        $crawler = $client->getCrawler();
-        $pill = $crawler->filter('[data-picker-pill][data-picker-param="counterpartyId"]');
-        self::assertCount(1, $pill);
-        self::assertSame($matching->getId(), $pill->attr('data-picker-value'));
-        self::assertStringContainsString('Контрагент: Ромашка Торг', $crawler->filter('#doc-pill-counterparty')->text());
-        self::assertStringContainsString('Контрагент: Ромашка Торг', $crawler->filter('.vf-applied')->text());
-        // Вкладка «Операции» переносит фильтр.
-        self::assertStringContainsString('counterpartyId='.$matching->getId(), (string) $crawler->filter('.card-header-tabs a[href^="/documents/operations?"]')->first()->attr('href'));
-        // Старого текстового поля в «Ещё фильтры» нет.
-        self::assertCount(0, $crawler->filter('#document-filter-counterparty'));
+        $data = self::decode($client);
+        self::assertSame($matching->getId(), $data['filters']['counterpartyId']);
+        self::assertSame('Ромашка Торг', array_column($data['choices']['counterparties'], 'label', 'id')[$matching->getId()]);
+        self::assertSame('Ромашка Торг', $data['items'][0]['counterparty']);
     }
 
     public function testCounterpartyPillListsCounterpartiesBeforeTyping(): void
@@ -204,8 +191,7 @@ final class DocumentIndexFilterTest extends WebTestCaseBase
 
         $this->requestIndex($client, $user, $company, []);
 
-        $initial = (string) $client->getCrawler()->filter('[data-picker-pill][data-picker-param="counterpartyId"]')->attr('data-picker-initial');
-        self::assertStringContainsString('Альфа Снаб', json_decode($initial, true, flags: \JSON_THROW_ON_ERROR)[0]['name'] ?? '');
+        self::assertContains('Альфа Снаб', array_column(self::decode($client)['choices']['counterparties'], 'label'));
     }
 
     /**
@@ -325,14 +311,15 @@ final class DocumentIndexFilterTest extends WebTestCaseBase
 
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $crawler = $client->request('GET', '/documents/', ['type' => 'PAYROLL']);
-
+        $client->request('GET', '/api/finance/documents', ['type' => 'PAYROLL']);
         self::assertResponseIsSuccessful();
+        $data = self::decode($client);
+        self::assertSame('PAYROLL', $data['filters']['type']);
 
-        $form = $crawler->filter('#document-limit-form')->form();
-        $client->submit($form, ['limit' => '50']);
-
+        $client->request('GET', '/api/finance/documents', ['type' => $data['filters']['type'], 'limit' => '50']);
         self::assertResponseIsSuccessful();
+        self::assertSame(50, self::decode($client)['limit']);
+        self::assertSame('PAYROLL', self::decode($client)['filters']['type']);
         $content = self::tableText($client);
         self::assertStringContainsString('PAYROLL-DOC', $content);
         self::assertStringNotContainsString('TAXES-DOC', $content);
@@ -351,14 +338,15 @@ final class DocumentIndexFilterTest extends WebTestCaseBase
 
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $crawler = $client->request('GET', '/documents/', ['number' => '0']);
-
+        $client->request('GET', '/api/finance/documents', ['number' => '0']);
         self::assertResponseIsSuccessful();
+        $data = self::decode($client);
+        self::assertSame('0', $data['filters']['number']);
 
-        $form = $crawler->filter('#document-limit-form')->form();
-        $client->submit($form, ['limit' => '50']);
-
+        $client->request('GET', '/api/finance/documents', ['number' => $data['filters']['number'], 'limit' => '50']);
         self::assertResponseIsSuccessful();
+        self::assertSame(50, self::decode($client)['limit']);
+        self::assertSame('0', self::decode($client)['filters']['number']);
         $content = self::tableText($client);
         self::assertStringNotContainsString('INV-777', $content);
     }
@@ -370,7 +358,7 @@ final class DocumentIndexFilterTest extends WebTestCaseBase
     {
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $client->request('GET', '/documents/', $query);
+        $client->request('GET', '/api/finance/documents', $query);
 
         self::assertResponseIsSuccessful();
 
@@ -378,16 +366,17 @@ final class DocumentIndexFilterTest extends WebTestCaseBase
     }
 
     /**
-     * Текст строк таблицы. Форма фильтров возвращает введённое значение в поле ввода,
-     * поэтому проверка по всему HTML прошла бы и тогда, когда документа в списке нет.
-     * Каждый документ — свой <tbody>: берётся вся таблица, а не первый документ. Пустой
-     * результат таблицы не рисует (пустое состояние) — тогда строк нет.
+     * Только строки ответа: фильтры в JSON могут содержать введённый номер даже при пустом списке.
      */
     private static function tableText(KernelBrowser $client): string
     {
-        $table = $client->getCrawler()->filter('table.vf-docs-table');
+        return json_encode(self::decode($client)['items'], \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE);
+    }
 
-        return 0 === $table->count() ? '' : $table->text();
+    /** @return array<string, mixed> */
+    private static function decode(KernelBrowser $client): array
+    {
+        return json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
     }
 
     /**

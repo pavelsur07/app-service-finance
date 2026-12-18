@@ -48,23 +48,29 @@ final class DocumentForeignCurrencyViewTest extends WebTestCaseBase
 
     public function testDocumentsListShowsRublesRateAndRubleTotal(): void
     {
-        $page = $this->open('/documents/');
-
-        self::assertStringContainsString('Расходы 8 261,43', self::text($page->filter('.vf-docs__totals')));
-        self::assertStringContainsString('в том числе в валюте USD', self::text($page->filter('.vf-docs__totals')));
-        self::assertCount(1, $page->filter('[data-fx]'));
-        self::assertSame('−100,00 $ × 82,5143', self::text($page->filter('[data-fx]')));
-        self::assertStringContainsString('−8 251,43', self::text($page->filter('td.vf-doc__total')->reduce(static fn (Crawler $cell): bool => $cell->filter('[data-fx]')->count() > 0)));
-        self::assertStringContainsString('7,00 $', self::text($page->filter('table')), 'Операция без статьи остаётся в валюте оплаты.');
+        $this->open('/api/finance/documents');
+        $page = self::decode($this->client);
+        self::assertSame('8261.43', $page['totals']['expense']);
+        self::assertContains('USD', array_column($page['totals']['others'], 'currency'));
+        $row = array_column($page['items'], null, 'id')[$this->document->getId()];
+        self::assertSame(['currency' => 'USD', 'amount' => '-100.00', 'rate' => '82.51430000'], $row['foreign']);
+        self::assertSame('-8251.43', $row['result']);
+        $uncategorized = array_column($row['operations'], null, 'amount')['7.00'];
+        self::assertSame('USD', $uncategorized['currency'], 'Операция без статьи остаётся в валюте оплаты.');
+        self::assertNull($uncategorized['contribution']);
     }
 
     public function testOperationsListShowsRublesAndRate(): void
     {
-        $page = $this->open('/documents/operations');
-
-        self::assertStringContainsString('Расходы 8 261,43', self::text($page->filter('.vf-docs__totals')));
-        self::assertSame('100,00 $ × 82,5143', self::text($page->filter('[data-fx]')));
-        self::assertStringContainsString('7,00 $ · не в итоге', self::text($page->filter('table')));
+        $this->open('/api/finance/documents/operations');
+        $page = self::decode($this->client);
+        self::assertSame('8261.43', $page['totals']['expense']);
+        $rows = array_column($page['items'], null, 'rawAmount');
+        self::assertSame(['currency' => 'USD', 'amount' => '100.00', 'rate' => '82.51430000'], $rows['100.00']['foreign']);
+        self::assertSame('8251.43', $rows['100.00']['expense']);
+        self::assertSame('USD', $rows['7.00']['currency']);
+        self::assertNull($rows['7.00']['expense']);
+        self::assertNull($rows['7.00']['income']);
     }
 
     public function testDocumentPagesShowTheRateAndRubleAmount(): void
@@ -97,8 +103,8 @@ final class DocumentForeignCurrencyViewTest extends WebTestCaseBase
         self::assertStringContainsString('−8 251,43', self::text($raw->filter('body')));
 
         $this->em->getConnection()->executeStatement('UPDATE documents SET deleted_at = NOW() WHERE id = ?', [$this->document->getId()]);
-        $deleted = $this->open('/documents/deleted');
-        self::assertSame('−8 251,43', self::text($deleted->filter('td.vf-doc__total')));
+        $this->open('/api/finance/documents/deleted');
+        self::assertSame('-8251.43', self::decode($this->client)['items'][0]['result']);
     }
 
     public function testCopyOfAForeignDocumentIsInRubles(): void
@@ -114,17 +120,20 @@ final class DocumentForeignCurrencyViewTest extends WebTestCaseBase
     {
         $this->em->getConnection()->executeStatement('DELETE FROM fx_rate');
 
-        $list = $this->open('/documents/');
-        self::assertStringContainsString('Расходы 10,00', self::text($list->filter('.vf-docs__totals')));
-        self::assertStringContainsString('нет курса ЦБ — в рублёвый итог они не вошли', self::text($list->filter('.vf-docs__totals')));
-        self::assertSame('−100,00 $ · нет курса ЦБ, в итог не входит', self::text($list->filter('[data-fx]')));
+        $this->open('/api/finance/documents');
+        $list = self::decode($this->client);
+        self::assertSame('10.00', $list['totals']['expense']);
+        self::assertTrue($list['totals']['hasUnconverted']);
+        $row = array_column($list['items'], null, 'id')[$this->document->getId()];
+        self::assertSame(['currency' => 'USD', 'amount' => '-100.00', 'rate' => null], $row['foreign']);
 
         $this->client->request('GET', '/documents/'.$this->document->getId().'/copy');
         self::assertResponseRedirects('/documents/'.$this->document->getId());
         self::assertStringContainsString('Нет курса ЦБ РФ для USD на 15.11.2026', $this->client->followRedirect()->filter('body')->text());
 
         $this->em->getConnection()->executeStatement('UPDATE documents SET deleted_at = NOW() WHERE id = ?', [$this->document->getId()]);
-        self::assertSame('нет курса ЦБ', self::text($this->open('/documents/deleted')->filter('td.vf-doc__total')));
+        $this->open('/api/finance/documents/deleted');
+        self::assertSame(['currency' => 'USD', 'amount' => '-100.00', 'rate' => null], self::decode($this->client)['items'][0]['foreign']);
     }
 
     private function open(string $url): Crawler

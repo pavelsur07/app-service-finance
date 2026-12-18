@@ -14,6 +14,7 @@ use App\Finance\Api\Response\DocumentJournalFilters;
 use App\Finance\Api\Response\DocumentJournalForeign;
 use App\Finance\Api\Response\DocumentJournalOperation;
 use App\Finance\Api\Response\DocumentJournalPage;
+use App\Finance\Api\Response\DocumentJournalProject;
 use App\Finance\Api\Response\DocumentJournalRow;
 use App\Finance\Api\Response\DocumentJournalTotals;
 use App\Finance\Application\DTO\DocumentRubRates;
@@ -145,7 +146,7 @@ final readonly class DocumentJournalQuery
 
     /**
      * @param list<DocumentJournalOperation> $operations
-     * @param array<string, string>          $names
+     * @param array<string, string> $names
      */
     private function row(Document $document, string $id, int $count, array $operations, ?string $income, ?string $expense, ?string $result, string $currency, ?DocumentJournalForeign $foreign, bool $refund, array $names, ?DocumentJournalOperation $operation = null): DocumentJournalRow
     {
@@ -242,11 +243,40 @@ final readonly class DocumentJournalQuery
         return new DocumentJournalChoices(
             array_map(static fn (DocumentType $type): DocumentJournalChoice => new DocumentJournalChoice($type->value, $type->shortLabel(), null), DocumentType::cases()),
             array_map(static fn (DocumentStatus $status): DocumentJournalChoice => new DocumentJournalChoice($status->value, $status->label(), null), DocumentStatus::cases()),
-            array_map(static fn ($project): DocumentJournalChoice => new DocumentJournalChoice((string) $project->getId(), $project->getName(), null), $this->companyFacade->listProjectDirectionEntities($companyId, true)),
-            array_map(static fn ($center): DocumentJournalChoice => new DocumentJournalChoice($center->id, $center->name, null), $this->centers->getActiveChoices($companyId)),
+            $this->projectChoices($companyId),
+            $this->centerChoices($companyId, $filters->responsibilityCenterId),
             $this->counterpartyChoices($companyId, $filters->counterpartyId),
             array_values(array_map(static fn ($category): DocumentJournalCategory => new DocumentJournalCategory((string) $category->getId(), $category->getName(), $category->getParent()?->getId()), $this->categories->findTreeByCompany($filters->company))),
         );
+    }
+
+    /** @return list<DocumentJournalProject> */
+    private function projectChoices(string $companyId): array
+    {
+        $projects = $this->companyFacade->listProjectDirectionEntities($companyId, true);
+        $parents = [];
+        foreach ($projects as $project) {
+            $parentId = $project->getParent()?->getId();
+            if (null !== $parentId) {
+                $parents[$parentId] = true;
+            }
+        }
+
+        return array_map(static fn ($project): DocumentJournalProject => new DocumentJournalProject((string) $project->getId(), $project->getName(), null, $project->getLevel(), !isset($parents[$project->getId()])), $projects);
+    }
+
+    /** @return list<DocumentJournalChoice> */
+    private function centerChoices(string $companyId, ?string $selectedId): array
+    {
+        $centers = $this->centers->getActiveChoices($companyId);
+        if (null !== $selectedId && !\in_array($selectedId, array_column($centers, 'id'), true)) {
+            $selected = $this->centers->findByIdAndCompany($selectedId, $companyId);
+            if (null !== $selected) {
+                $centers[] = $selected;
+            }
+        }
+
+        return array_map(static fn ($center): DocumentJournalChoice => new DocumentJournalChoice($center->id, $center->name, null), $centers);
     }
 
     /** @return list<DocumentJournalChoice> */

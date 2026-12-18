@@ -445,12 +445,11 @@ final class PLCategoryEditControllerTest extends WebTestCaseBase
         ], $links);
 
         // Удалённые со статьёй — только свой документ, а не документ другой статьи.
-        $crawler = $client->request('GET', '/documents/deleted?category='.$categoryId);
+        $client->request('GET', '/api/finance/documents/deleted', ['category' => $categoryId]);
         self::assertResponseIsSuccessful();
-        self::assertCount(1, $crawler->filter('[data-deleted-category-filter]'));
-        $html = (string) $client->getResponse()->getContent();
-        self::assertStringContainsString((string) $documents[1]->getId(), $html);
-        self::assertStringNotContainsString((string) $documents[2]->getId(), $html);
+        $data = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame($categoryId, $data['categoryId']);
+        self::assertSame([(string) $documents[1]->getId()], array_column($data['items'], 'id'));
     }
 
     public function testEditPageLeadsChildrenReasonToCategoryList(): void

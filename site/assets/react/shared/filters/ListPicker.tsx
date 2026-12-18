@@ -7,6 +7,8 @@ export interface PickerItem {
     hint?: string;
     /** Уровень дерева: 1 — корень, отступ `vf-ops-lvl-N` (до 5). */
     level?: number;
+    /** Родительский узел проекта отображается заголовком без возможности выбора. */
+    selectable?: boolean;
 }
 
 export interface PickerSearch {
@@ -72,6 +74,10 @@ export function ListPicker({ items, selectedId, allLabel, onSelect, search }: Li
     const option = (item: PickerItem | null): JSX.Element => {
         const id = item?.id ?? '';
         const level = Math.min(item?.level ?? 1, 5);
+
+        if (item?.selectable === false) {
+            return <span key={id} className={cn('dropdown-header', level > 1 && `vf-ops-lvl-${level}`)}>{item.label}</span>;
+        }
 
         return (
             <button

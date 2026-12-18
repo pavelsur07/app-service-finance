@@ -4,4 +4,9 @@ Base: 84848c742. Branch: feat/finance-documents-react.
 Phase 0: изучены текущие Twig списки, DocumentController/DocumentOperationIndexController, DocumentList DTO/state, паттерн React «Операции ДДС», ARCHITECTURE Finance. План согласован в чате.
 Baseline зелёный: 59 тестов, 322 assertions.
 Stage 1: API и тесты реализованы, 6 тестов / 56 assertions, Claude REVIEW_GREEN, три MINOR исправлены.
-Следующее действие: Stage 1 commit / push / draft PR; затем интеграция React shell, проверка и handoff.
+Stage 1 commit: `8350f1ce4`, push и Draft PR #3254 выполнены.
+Stage 2: React фича, Twig shell, старые списки и JS удалены. API/HTML regression — 75 тестов, 481 assertions; Twig lint 452 файла, build OK. Первый browser fixture OK; повтор после общей CSS шапки и полный модульный прогон в процессе.
+Stage 2 module — 655 тестов, 4745 assertions. Frontend lint/build/unit 279 тестов / api:types:check OK (unit на хосте EACCES, Docker green). Browser 4 сценария OK, 390/1024 px, закреплённая шапка.
+Fresh Stage 2 review: BLOCKER 0, IMPORTANT 2 (дерево проектов, гонка URL/session), MINOR 3 (sticky DS, архивный ЦФО, комментарий). Фронтенд исправлен; backend order-aware state + контракт проектов и регрессионные тесты в реализации; расширенный browser fixture в реализации.
+Stage 2: оба IMPORTANT и три MINOR fresh review исправлены; 658 тестов, 4766 assertions; frontend 280 unit, lint/build/types OK; e2e 8 сценариев OK. Claude REVIEW_GREEN, два MINOR исправлены и проверены. CI Stage 1 style (3 файла) исправлен реальным конфигом, targeted CS 0/30.
+Следующее действие: Stage 2 commit/push, полная локальная приёмка, финальное fresh internal/external review и Ready PR.

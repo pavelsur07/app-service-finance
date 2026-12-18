@@ -6,6 +6,8 @@ namespace App\Tests\Functional\Finance;
 
 use App\Company\Entity\Company;
 use App\Company\Entity\CompanyRole;
+use App\Company\Entity\FinancialResponsibilityCenter;
+use App\Company\Entity\ProjectDirection;
 use App\Company\Security\AccessLevel;
 use App\Company\Security\Module;
 use App\Finance\Entity\Document;
@@ -149,6 +151,94 @@ final class DocumentJournalApiTest extends WebTestCaseBase
         self::assertResponseStatusCodeSame(403);
     }
 
+    public function testProjectChoicesPreserveHierarchyAndParentLinkLabel(): void
+    {
+        $client = static::createClient();
+        $company = $this->login($client);
+        $parent = new ProjectDirection(Uuid::uuid4()->toString(), $company, 'Group');
+        $child = new ProjectDirection(Uuid::uuid4()->toString(), $company, 'Leaf');
+        $child->setParent($parent);
+        $this->em()->persist($parent);
+        $this->em()->persist($child);
+        $this->em()->flush();
+
+        $client->request('GET', '/api/finance/documents', ['projectDirection' => $parent->getId()]);
+        self::assertResponseIsSuccessful();
+        $data = $this->json($client);
+        self::assertSame($parent->getId(), $data['filters']['projectDirection']);
+        $projects = array_values(array_filter($data['choices']['projects'], static fn (array $project): bool => \in_array($project['id'], [$parent->getId(), $child->getId()], true)));
+        self::assertSame([
+            ['id' => $parent->getId(), 'label' => 'Group', 'hint' => null, 'level' => 1, 'selectable' => false],
+            ['id' => $child->getId(), 'label' => 'Leaf', 'hint' => null, 'level' => 2, 'selectable' => true],
+        ], $projects);
+    }
+
+    public function testOnlySelectedArchivedResponsibilityCenterIsAvailable(): void
+    {
+        $client = static::createClient();
+        $company = $this->login($client);
+        $selected = new FinancialResponsibilityCenter((string) $company->getId(), 'SELECTED', 'Selected');
+        $selected->archive();
+        $otherArchived = new FinancialResponsibilityCenter((string) $company->getId(), 'ARCHIVED', 'Archived');
+        $otherArchived->archive();
+        $owner = $company->getUser();
+        self::assertNotNull($owner);
+        $otherCompany = CompanyBuilder::aCompany()->withIndex(random_int(10000, 99999))->withOwner($owner)->build();
+        $this->em()->persist($otherCompany);
+        $foreign = new FinancialResponsibilityCenter((string) $otherCompany->getId(), 'FOREIGN', 'Foreign');
+        $foreign->archive();
+        foreach ([$selected, $otherArchived, $foreign] as $center) {
+            $this->em()->persist($center);
+        }
+        $this->em()->flush();
+
+        $client->request('GET', '/api/finance/documents', ['responsibilityCenter' => $selected->getId()]);
+        self::assertResponseIsSuccessful();
+        $centers = array_column($this->json($client)['choices']['responsibilityCenters'], 'label', 'id');
+        self::assertSame('Selected', $centers[$selected->getId()]);
+        self::assertArrayNotHasKey($otherArchived->getId(), $centers);
+        $client->request('GET', '/api/finance/documents', ['responsibilityCenter' => $foreign->getId()]);
+        self::assertResponseIsSuccessful();
+        self::assertNotContains('Foreign', array_column($this->json($client)['choices']['responsibilityCenters'], 'label'));
+    }
+
+    public function testOlderRequestsCannotOverwriteTheLastJournalAddress(): void
+    {
+        $client = static::createClient();
+        $company = $this->login($client);
+        $user = $company->getUser();
+        self::assertNotNull($user);
+        $userIdentifier = $user->getUserIdentifier();
+        $companyId = (string) $company->getId();
+        $legacyKey = 'finance.document_list.'.$userIdentifier.'.'.$companyId;
+        $this->setClientSessionValue($client, $legacyKey, ['route' => 'document_index', 'query' => ['type' => 'OTHER']]);
+        $session = static::getContainer()->get('session.factory')->createSession();
+        $sessionId = $client->getCookieJar()->get($session->getName())?->getValue();
+        self::assertNotNull($sessionId);
+        $redisKey = 'finance.document_list:'.hash('sha256', implode("\0", [$sessionId, $userIdentifier, $companyId]));
+        try {
+            $client->request('GET', '/documents/resume');
+            self::assertResponseRedirects('/documents/?type=OTHER');
+
+            $now = microtime(true);
+            $client->request('GET', '/api/finance/documents/operations', ['direction' => 'income'], [], ['REQUEST_TIME_FLOAT' => $now - 2]);
+            self::assertResponseIsSuccessful();
+            $client->request('GET', '/api/finance/documents', ['type' => 'PAYROLL'], [], ['REQUEST_TIME_FLOAT' => $now - 3]);
+            self::assertResponseIsSuccessful();
+            $client->request('GET', '/documents/resume');
+            self::assertResponseRedirects('/documents/operations?direction=income');
+
+            $client->request('GET', '/documents/', ['type' => 'TAXES'], [], ['REQUEST_TIME_FLOAT' => $now]);
+            self::assertResponseIsSuccessful();
+            $client->request('GET', '/api/finance/documents/operations', ['direction' => 'expense'], [], ['REQUEST_TIME_FLOAT' => $now - 1]);
+            self::assertResponseIsSuccessful();
+            $client->request('GET', '/documents/resume');
+            self::assertResponseRedirects('/documents/?type=TAXES');
+        } finally {
+            static::getContainer()->get('session.redis')->del([$redisKey]);
+        }
+    }
+
     private function login(KernelBrowser $client): Company
     {
         $user = UserBuilder::aUser()->withIndex(random_int(10000, 99999))->asCompanyOwner()->build();
@@ -189,6 +279,6 @@ final class DocumentJournalApiTest extends WebTestCaseBase
     /** @return array<string, mixed> */
     private function json(KernelBrowser $client): array
     {
-        return json_decode((string) $client->getResponse()->getContent(), true, 512, JSON_THROW_ON_ERROR);
+        return json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
     }
 }

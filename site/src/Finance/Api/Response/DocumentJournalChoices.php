@@ -10,11 +10,11 @@ use OpenApi\Attributes as OA;
 final readonly class DocumentJournalChoices
 {
     /**
-     * @param list<DocumentJournalChoice>   $types
-     * @param list<DocumentJournalChoice>   $statuses
-     * @param list<DocumentJournalChoice>   $projects
-     * @param list<DocumentJournalChoice>   $responsibilityCenters
-     * @param list<DocumentJournalChoice>   $counterparties
+     * @param list<DocumentJournalChoice> $types
+     * @param list<DocumentJournalChoice> $statuses
+     * @param list<DocumentJournalProject> $projects
+     * @param list<DocumentJournalChoice> $responsibilityCenters
+     * @param list<DocumentJournalChoice> $counterparties
      * @param list<DocumentJournalCategory> $categories
      */
     public function __construct(

@@ -606,7 +606,8 @@
 
 /* Шапка таблицы: фон страницы, капс 12px muted, нижняя граница — отличается и от полосы итога, и от строк. */
 .cashflow-ops .vf-ops-table > thead > tr > th,
-.vf-card .vf-table > thead > tr > th {
+.vf-card .vf-table > thead > tr > th,
+.me-fixed-header .vf-table > thead > tr > th {
   background: var(--vf-bg);
   font-size: var(--vf-size-xs);
   border-bottom: 1px solid var(--vf-border);

@@ -16,7 +16,6 @@ use App\Tests\Builders\Finance\PLCategoryBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
-use Symfony\Component\DomCrawler\Crawler;
 
 /**
  * Экран «Документы ОПиУ»: итог по всей выборке, строки операций документа,
@@ -34,14 +33,14 @@ final class DocumentIndexViewTest extends WebTestCaseBase
             $this->persistDocument($company, sprintf('D-%02d', $i), [[$income, '1000.00'], [$expense, '250.50']]);
         }
 
-        $crawler = $this->requestIndex($client, $user, $company, []);
+        $data = $this->requestIndex($client, $user, $company, []);
 
-        self::assertCount(20, $crawler->filter('tbody[data-document-row]'));
-        $strip = self::normalize($crawler->filter('.vf-docs__totals')->text());
-        self::assertStringContainsString('Найдено 22 документа · 44 операции', $strip);
-        self::assertStringContainsString('Доходы 22 000,00', $strip);
-        self::assertStringContainsString('Расходы 5 511,00', $strip);
-        self::assertStringContainsString('Результат 16 489,00', $strip);
+        self::assertCount(20, $data['items']);
+        self::assertSame(22, $data['totals']['documents']);
+        self::assertSame(44, $data['totals']['operations']);
+        self::assertSame('22000.00', $data['totals']['income']);
+        self::assertSame('5511.00', $data['totals']['expense']);
+        self::assertSame('16489.00', $data['totals']['result']);
     }
 
     public function testNegativeResultCarriesMinusSign(): void
@@ -51,9 +50,9 @@ final class DocumentIndexViewTest extends WebTestCaseBase
         [$income, $expense] = $this->persistCategories($company);
         $this->persistDocument($company, 'LOSS', [[$income, '2600.00'], [$expense, '4200.00']]);
 
-        $crawler = $this->requestIndex($client, $user, $company, []);
+        $data = $this->requestIndex($client, $user, $company, []);
 
-        self::assertStringContainsString("Результат \u{2212}1 600,00", self::normalize($crawler->filter('.vf-docs__totals')->text()));
+        self::assertSame('-1600.00', $data['totals']['result']);
     }
 
     public function testDocumentWithSeveralOperationsListsEachOperationRow(): void
@@ -64,38 +63,37 @@ final class DocumentIndexViewTest extends WebTestCaseBase
         $this->persistDocument($company, 'MIXED', [[$income, '61079.35'], [$income, '30000.00'], [$expense, '1820.00'], [null, '5.00']]);
         $this->persistDocument($company, 'SINGLE', [[$expense, '3508.00']]);
 
-        $crawler = $this->requestIndex($client, $user, $company, []);
+        $data = $this->requestIndex($client, $user, $company, []);
 
-        $mixed = $crawler->filter('tbody[data-document-row]')->reduce(static fn (Crawler $n): bool => str_contains($n->text(), 'MIXED'));
-        self::assertCount(1, $mixed);
-        self::assertSame('4 операции', trim($mixed->filter('details.vf-doc__toggle summary')->text()));
-        self::assertCount(4, $mixed->filter('tr.vf-doc__op'));
-        self::assertStringContainsString('Нужно указать статью', $mixed->filter('tr.vf-doc__op')->last()->text());
+        $rows = array_column($data['items'], null, 'number');
+        self::assertSame(4, $rows['MIXED']['operationCount']);
+        self::assertCount(4, $rows['MIXED']['operations']);
+        $uncategorized = array_values(array_filter($rows['MIXED']['operations'], static fn (array $row): bool => null === $row['category']));
+        self::assertCount(1, $uncategorized);
+        self::assertNull($uncategorized[0]['contribution']);
         // Операция без статьи в итог строки не входит: 91 079,35 − 1 820,00.
-        self::assertSame('89 259,35', self::normalize($mixed->filter('.vf-doc__total')->text()));
-
-        $single = $crawler->filter('tbody[data-document-row]')->reduce(static fn (Crawler $n): bool => str_contains($n->text(), 'SINGLE'));
-        self::assertCount(0, $single->filter('details.vf-doc__toggle'));
-        self::assertCount(0, $single->filter('tr.vf-doc__op'));
+        self::assertSame('89259.35', $rows['MIXED']['result']);
+        self::assertSame(1, $rows['SINGLE']['operationCount']);
     }
 
-    public function testEmptyCompanyShowsOnboardingAndFilteredEmptyShowsReset(): void
+    public function testEmptyCompanyAndFilteredEmptyAreDistinguishable(): void
     {
         $client = static::createClient();
         [$user, $company] = $this->prepareCompanyContext();
 
-        $crawler = $this->requestIndex($client, $user, $company, []);
-        self::assertSame('Документов ОПиУ пока нет', trim($crawler->filter('.vf-empty__title')->text()));
-        self::assertCount(0, $crawler->filter('.vf-docs__totals'));
+        $data = $this->requestIndex($client, $user, $company, []);
+        self::assertSame([], $data['items']);
+        self::assertNull($data['filters']['q']);
+        self::assertSame(0, $data['total']);
 
         $this->persistDocument($company, 'ONLY', []);
-        $crawler = $this->requestIndex($client, $user, $company, ['q' => 'нет-такого']);
-        self::assertSame('Документы не найдены', trim($crawler->filter('.vf-empty__title')->text()));
-        self::assertCount(1, $crawler->filter('.vf-empty a[href="/documents/"]'));
-        self::assertStringContainsString('Найдено 0 документов', self::normalize($crawler->filter('.vf-docs__totals')->text()));
+        $data = $this->requestIndex($client, $user, $company, ['q' => 'нет-такого']);
+        self::assertSame([], $data['items']);
+        self::assertSame('нет-такого', $data['filters']['q']);
+        self::assertSame(0, $data['totals']['documents']);
     }
 
-    public function testLinksKeepNormalizedFiltersAndDropGarbage(): void
+    public function testFiltersAreNormalizedAndPaginated(): void
     {
         $client = static::createClient();
         [$user, $company] = $this->prepareCompanyContext();
@@ -104,40 +102,36 @@ final class DocumentIndexViewTest extends WebTestCaseBase
             $this->persistDocument($company, sprintf('IN-%02d', $i), [[$income, '1.00']]);
         }
 
-        $crawler = $this->requestIndex($client, $user, $company, [
+        $data = $this->requestIndex($client, $user, $company, [
             'direction' => 'income',
             'q' => 'IN-',
             'projectDirection' => 'not-a-uuid',
         ]);
 
-        $next = $crawler->filter('.pagination a[href*="page=2"]')->first()->attr('href');
-        self::assertNotNull($next);
-        parse_str((string) parse_url($next, \PHP_URL_QUERY), $query);
-        self::assertSame('income', $query['direction'] ?? null);
-        self::assertSame('IN-', $query['q'] ?? null);
-        self::assertArrayNotHasKey('projectDirection', $query, 'Мусор из адреса не должен переходить в ссылки.');
-
-        // Чип снимает только свой фильтр.
-        $chip = $crawler->filter('.vf-chip')->reduce(static fn (Crawler $n): bool => str_contains($n->text(), 'Доходы'));
-        self::assertSame('/documents/?q=IN-', $chip->filter('a')->attr('href'));
+        self::assertSame('income', $data['filters']['direction']);
+        self::assertSame('IN-', $data['filters']['q']);
+        self::assertNull($data['filters']['projectDirection']);
+        self::assertSame(21, $data['total']);
+        $next = $this->requestIndex($client, $user, $company, ['direction' => 'income', 'q' => 'IN-', 'page' => '2']);
+        self::assertCount(1, $next['items']);
+        self::assertSame(2, $next['page']);
+        self::assertSame('income', $next['filters']['direction']);
+        self::assertSame('IN-', $next['filters']['q']);
     }
 
     /**
      * @param array<string, string> $query
+     *
+     * @return array<string, mixed>
      */
-    private function requestIndex(KernelBrowser $client, User $user, Company $company, array $query): Crawler
+    private function requestIndex(KernelBrowser $client, User $user, Company $company, array $query): array
     {
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $crawler = $client->request('GET', '/documents/', $query);
+        $client->request('GET', '/api/finance/documents', $query);
         self::assertResponseIsSuccessful();
 
-        return $crawler;
-    }
-
-    private static function normalize(string $text): string
-    {
-        return trim((string) preg_replace('/\s+/u', ' ', str_replace("\u{00A0}", ' ', $text)));
+        return json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
     }
 
     /**

@@ -1292,6 +1292,13 @@ export interface components {
             label: string;
             hint: string | null;
         };
+        DocumentJournalProject: {
+            id: string;
+            label: string;
+            hint: string | null;
+            level: number;
+            selectable: boolean;
+        };
         DocumentJournalCategory: {
             id: string;
             name: string;
@@ -1300,7 +1307,7 @@ export interface components {
         DocumentJournalChoices: {
             types: components["schemas"]["DocumentJournalChoice"][];
             statuses: components["schemas"]["DocumentJournalChoice"][];
-            projects: components["schemas"]["DocumentJournalChoice"][];
+            projects: components["schemas"]["DocumentJournalProject"][];
             responsibilityCenters: components["schemas"]["DocumentJournalChoice"][];
             counterparties: components["schemas"]["DocumentJournalChoice"][];
             categories: components["schemas"]["DocumentJournalCategory"][];
