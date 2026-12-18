@@ -5,15 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Controller\Transaction;
 
 use App\Cash\Application\AutoRule\SaveCashTransactionAutoRuleAction;
-use App\Cash\Application\Service\AutoRule\CashRuleCandidateDraft;
-use App\Cash\Application\Service\AutoRule\CashTransactionAutoRulePrefiller;
-use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleTargetValidator;
-use App\Cash\Form\Transaction\CashTransactionAutoRuleType;
-use App\Cash\Repository\Accounts\MoneyAccountRepository;
-use App\Cash\Repository\Transaction\CashflowCategoryRepository;
-use App\Cash\Repository\Transaction\CashTransactionRepository;
-use App\Company\Facade\CompanyFacade;
-use App\Company\Facade\FinancialResponsibilityCenterFacade;
+use App\Cash\Http\CashAutoRulePage;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Audit\AuditContextProvider;
 use App\Shared\Service\ActiveCompanyService;
@@ -30,17 +22,9 @@ final class CashAutoRuleNewController extends AbstractController
 {
     public function __construct(
         private readonly ActiveCompanyService $companyService,
-        private readonly CashflowCategoryRepository $categoryRepo,
-        private readonly MoneyAccountRepository $moneyAccountRepo,
-        private readonly CompanyFacade $companyFacade,
         private readonly SaveCashTransactionAutoRuleAction $save,
         private readonly AuditContextProvider $auditContextProvider,
-        private readonly CashTransactionRepository $txRepo,
-        private readonly CashTransactionAutoRulePrefiller $prefiller,
-        private readonly CashRuleCandidateDraft $candidateDraft,
-        private readonly \App\Cash\Http\CashAutoRulePage $page,
-        private readonly FinancialResponsibilityCenterFacade $responsibilityCenterFacade,
-        private readonly CashTransactionAutoRuleTargetValidator $targetValidator,
+        private readonly CashAutoRulePage $page,
     ) {
     }
 
@@ -52,38 +36,31 @@ final class CashAutoRuleNewController extends AbstractController
             $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_WRITE);
         }
         $companyId = (string) $company->getId();
-        $categories = array_values($this->categoryRepo->findTreeByCompany($company));
-        $moneyAccounts = $this->moneyAccountRepo->findBy(['company' => $company], ['name' => 'ASC']);
-        $projectDirections = $this->companyFacade->listProjectDirectionEntities($companyId, treeOrder: false);
+        $categories = $this->page->categoryTree($company);
         $actorId = $this->auditContextProvider->getActorUserId();
+        $confirming = 'confirm' === $request->request->get('intent');
         $submittedId = $request->request->getString('draftId');
-        $draftId = 'confirm' === $request->request->get('intent') && Uuid::isValid($submittedId) ? $submittedId : null;
-        $rule = $this->save->createDraft($company, $actorId, $draftId);
+        $rule = $this->save->createDraft($company, $actorId, $confirming && Uuid::isValid($submittedId) ? $submittedId : null);
         // Операция-источник нужна и при повторном рендере после невалидного POST:
         // именно тогда пользователь правит условие и смотрит на назначение платежа.
         $sourceTransaction = null;
         $candidateKey = $request->query->getString('candidate');
         if ('' !== $candidateKey && $request->isMethod('GET')) {
             $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_READ);
-            if (!$this->candidateDraft->fill($rule, $candidateKey, $categories)) {
-                throw $this->createNotFoundException('Кандидат уже недоступен. Обновите список предложений.');
-            }
+            $this->page->fillFromCandidate($rule, $candidateKey, $categories);
         }
         $fromTransactionId = trim((string) $request->query->get('fromTransaction', ''));
         if ('' !== $fromTransactionId) {
             $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_READ);
-            $sourceTransaction = Uuid::isValid($fromTransactionId) ? $this->txRepo->findOneByIdAndCompanyId($fromTransactionId, $companyId) : null;
-            if (null === $sourceTransaction) {
-                throw $this->createNotFoundException('Операция не найдена.');
-            }
+            $sourceTransaction = $this->page->sourceTransaction($companyId, $fromTransactionId);
             if ($request->isMethod('GET')) {
-                $this->prefiller->prefill($rule, $sourceTransaction, $categories);
+                $this->page->prefill($rule, $sourceTransaction, $categories);
             }
         }
-        $form = $this->createForm(CashTransactionAutoRuleType::class, $rule, ['categories' => $categories, 'company_id' => $companyId, 'moneyAccounts' => $moneyAccounts, 'projectDirections' => $projectDirections, 'responsibilityCenterChoices' => $this->page->getResponsibilityCenterChoices($this->responsibilityCenterFacade, $companyId)]);
+        $form = $this->page->createForm($rule, $categories, null);
         $form->handleRequest($request);
-        $this->page->validatePairTarget($form, $this->targetValidator, $companyId, null, null, $rule);
-        $result = $this->page->processForm($form, $request, $rule, null, $actorId);
+        $this->page->validatePairTarget($form, null, null, $rule);
+        $result = $this->page->processForm($form, $rule, null, $actorId, $confirming ? $request->request->getString('confirmation') : null);
         if ($result['saved']) {
             return $this->redirectToRoute('cash_transaction_auto_rule_index');
         }

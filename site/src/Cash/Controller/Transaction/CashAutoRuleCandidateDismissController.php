@@ -4,10 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Controller\Transaction;
 
-use App\Cash\Application\DTO\CashAiRuleProposal;
-use App\Cash\Application\Service\AutoRule\CashRuleCandidateCatalog;
-use App\Cash\Application\Service\AutoRule\CashRuleCandidateDraft;
-use App\Cash\Infrastructure\Query\CashRuleCandidateDismissals;
+use App\Cash\Application\AutoRule\DismissCashRuleCandidateAction;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Audit\AuditContextProvider;
 use App\Shared\Service\ActiveCompanyService;
@@ -25,30 +22,14 @@ final class CashAutoRuleCandidateDismissController extends AbstractController
         Request $request,
         ActiveCompanyService $activeCompany,
         AuditContextProvider $actor,
-        CashRuleCandidateDraft $candidates,
-        CashRuleCandidateCatalog $catalog,
-        CashRuleCandidateDismissals $dismissals,
+        DismissCashRuleCandidateAction $dismiss,
     ): Response {
         $companyId = (string) $activeCompany->getActiveCompany()->getId();
-        $key = $request->request->getString('key');
         if (!$this->isCsrfTokenValid('cash_rule_candidate_dismiss_'.$companyId, $request->request->getString('_token'))) {
             throw $this->createAccessDeniedException();
         }
-        if (1 !== preg_match('/^[0-9a-f]{64}$/D', $key)) {
+        if (!$dismiss($companyId, $request->request->getString('key'), $request->request->getString('search'), (string) $actor->getActorUserId())) {
             throw $this->createNotFoundException();
-        }
-
-        $dismissed = $dismissals->keys($companyId);
-        if (!isset($dismissed[$key])) {
-            $source = $request->request->getString('search');
-            $candidate = $candidates->find($companyId, '' === $source ? $key : $source);
-            if ($candidate?->key() !== $key && !('' === $source && array_any(
-                $catalog->ai($companyId, $dismissed)[0],
-                static fn (CashAiRuleProposal $proposal): bool => $proposal->key() === $key,
-            ))) {
-                throw $this->createNotFoundException();
-            }
-            $dismissals->dismiss($companyId, $key, (string) $actor->getActorUserId());
         }
         $this->addFlash('success', 'Кандидат отклонён.');
 

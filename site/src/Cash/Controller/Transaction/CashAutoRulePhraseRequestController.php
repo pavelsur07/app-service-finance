@@ -33,14 +33,8 @@ final class CashAutoRulePhraseRequestController extends AbstractController
             $status = $search((string) $company->getId(), (string) $actor->getActorUserId(), $parts[0], $parts[1], $parts[2], 'exclusion' === $request->request->getString('purpose'),
                 $request->request->getString('rule') ?: null, $request->request->getInt('revision') ?: null,
             );
-            $notice = match ($status) {
-                'ready' => 'Фраза уже найдена. Проверьте её на платежах.',
-                'insufficient' => 'По этим примерам устойчивой фразы не найдено.',
-                'sending' => 'Запрос уже отправляется.',
-                'pending' => 'Поиск в очереди. Результат появится в списке после обработки.',
-                default => 'Не удалось отправить запрос. Поиск можно повторить.',
-            };
-            $this->addFlash(\in_array($status, ['sending', 'pending', 'ready'], true) ? 'success' : 'warning', $notice);
+            $notice = RequestCashRulePhraseAction::notice($status);
+            $this->addFlash($notice['tone'], $notice['message']);
         } catch (\DomainException $exception) {
             $this->addFlash('warning', $exception->getMessage());
         }

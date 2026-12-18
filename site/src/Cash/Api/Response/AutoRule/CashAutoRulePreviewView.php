@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Api\Response\AutoRule;
 
+use App\Cash\Application\DTO\CashAutoRuleDiagnostics;
 use App\Cash\Application\DTO\CashAutoRulePreviewImpact;
 use App\Cash\Application\DTO\CashTransactionAutoRulePreviewResult;
 use App\Cash\Entity\Transaction\CashTransaction;
@@ -14,7 +15,8 @@ use OpenApi\Attributes as OA;
 /**
  * Блоки «Что изменится после подтверждения» и «Диагностика условий» одного предпросмотра
  * (`CashTransactionAutoRulePreviewResult`): проверка правила, форма правила, привязка продавца.
- * Счётчики — по всей выборке, примеров — не больше пяти на исход.
+ * Счётчики — по всей выборке, примеров — не больше пяти на исход. У влияния привязки продавца
+ * диагностики нет — `diagnostics: null`.
  */
 #[OA\Schema(
     schema: 'CashAutoRulePreviewView',
@@ -43,7 +45,7 @@ use OpenApi\Attributes as OA;
             ],
             type: 'object',
         )),
-        new OA\Property(property: 'diagnostics', required: ['contradictions', 'equivalent', 'eligible', 'matched', 'coverage', 'coverage_percent', 'overlaps', 'ranking'], properties: [
+        new OA\Property(property: 'diagnostics', description: 'null — у влияния привязки продавца диагностики нет', nullable: true, required: ['contradictions', 'equivalent', 'eligible', 'matched', 'coverage', 'coverage_percent', 'overlaps', 'ranking'], properties: [
             new OA\Property(property: 'contradictions', description: 'Поля с несовместимыми условиями', type: 'array', items: new OA\Items(type: 'string')),
             new OA\Property(property: 'equivalent', description: 'Правила с совпадающим определением', type: 'array', items: new OA\Items(ref: new Model(type: CashAutoRuleRef::class))),
             new OA\Property(property: 'eligible', type: 'integer'),
@@ -91,7 +93,18 @@ final readonly class CashAutoRulePreviewView
 
     public static function fromResult(CashTransactionAutoRulePreviewResult $preview): self
     {
-        $metrics = $preview->impact->metrics;
+        return self::build($preview->summary['scanned'], $preview->impact, $preview->diagnostics);
+    }
+
+    /** Влияние изменения привязки продавца: «Что изменится» без диагностики условий. */
+    public static function fromImpact(int $scanned, CashAutoRulePreviewImpact $impact): self
+    {
+        return self::build($scanned, $impact, null);
+    }
+
+    private static function build(int $scanned, CashAutoRulePreviewImpact $impact, ?CashAutoRuleDiagnostics $diagnostics): self
+    {
+        $metrics = $impact->metrics;
         $outcomes = [];
         foreach (self::OUTCOMES as $key => $label) {
             $outcomes[] = ['key' => $key, 'label' => $label, ...self::cell($metrics[$key] ?? null)];
@@ -108,15 +121,14 @@ final readonly class CashAutoRulePreviewView
             ];
         }
 
-        $diagnostics = $preview->diagnostics;
-        $eligible = $diagnostics->eligible;
         $ranking = $metrics['ranking_changed'] ?? null;
+        $eligible = $diagnostics->eligible ?? 0;
 
         return new self([
-            'scanned' => $preview->summary['scanned'],
+            'scanned' => $scanned,
             'outcomes' => $outcomes,
             'fields' => $fields,
-            'diagnostics' => [
+            'diagnostics' => null === $diagnostics ? null : [
                 'contradictions' => $diagnostics->contradictions,
                 'equivalent' => array_map(self::ref(...), $diagnostics->equivalent),
                 'eligible' => $eligible,

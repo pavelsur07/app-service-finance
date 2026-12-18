@@ -191,6 +191,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/auto-rules/candidates/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отклонить кандидата автоправила */
+        post: operations["post_api_cash_auto_rule_candidate_dismiss"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/auto-rules/candidates": {
         parameters: {
             query?: never;
@@ -259,6 +276,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/auto-rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить автоправило */
+        delete: operations["delete_api_cash_auto_rule_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/auto-rules/{id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отключить автоправило */
+        post: operations["post_api_cash_auto_rule_disable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/auto-rules/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Форма автоправила: значения и варианты выбора */
+        get: operations["get_api_cash_auto_rule_form"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/auto-rules/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Проверить форму автоправила */
+        post: operations["post_api_cash_auto_rule_form_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/auto-rules/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Сохранить проверенное автоправило */
+        post: operations["post_api_cash_auto_rule_form_save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/auto-rules": {
         parameters: {
             query?: never;
@@ -270,6 +372,23 @@ export interface paths {
         get: operations["get_api_cash_auto_rule_list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/auto-rules/candidates/phrases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Найти фразу для автоправила с ИИ */
+        post: operations["post_api_cash_auto_rule_phrase_request"];
         delete?: never;
         options?: never;
         head?: never;
@@ -293,6 +412,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/auto-rules/merchant-aliases/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Привязать или снять привязку названия продавца */
+        post: operations["post_api_cash_auto_rule_merchant_alias_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/auto-rules/merchant-aliases/unlink": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Привязать или снять привязку названия продавца */
+        post: operations["post_api_cash_auto_rule_merchant_alias_unlink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/auto-rules/merchant-aliases": {
         parameters: {
             query?: never;
@@ -304,6 +457,23 @@ export interface paths {
         get: operations["get_api_cash_auto_rule_merchant_aliases"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/auto-rules/merchant-aliases/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Проверить влияние привязки продавца */
+        post: operations["post_api_cash_auto_rule_merchant_alias_preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1146,6 +1316,18 @@ export interface components {
         SelectActiveCompanyRequest: {
             targetCompanyId: string;
         };
+        CashAutoRuleCandidateDismissRequest: {
+            /**
+             * @description Ключ кандидата, 64 hex
+             * @default
+             */
+            key: string;
+            /**
+             * @description Поиск фразы, из проверки которого отклоняется кандидат
+             * @default null
+             */
+            search: string | null;
+        };
         CashAutoRuleCandidatesRequest: {
             /**
              * UUID задачи поиска фразы — открыть её проверку.
@@ -1199,6 +1381,111 @@ export interface components {
              */
             direction: string | null;
         };
+        CashAutoRuleFormQuery: {
+            /**
+             * Правило для правки; нет — новое правило.
+             * @default null
+             */
+            id: string | null;
+            /** Новое правило: ключ кандидата (64 hex) или id поиска фразы. */
+            candidate?: string | null;
+            /**
+             * Новое правило: операция-источник.
+             * @default null
+             */
+            fromTransaction: string | null;
+            /**
+             * Правка: id поиска фразы-исключения для текущей редакции.
+             * @default null
+             */
+            exclusion: string | null;
+        };
+        CashAutoRuleFormValues: {
+            /** @description Поле формы name */
+            name: string;
+            /** @description priority */
+            priority: number | null;
+            /**
+             * @description mode
+             * @enum {string}
+             */
+            mode: "disabled" | "suggest" | "automatic";
+            /**
+             * @description action
+             * @enum {string}
+             */
+            action: "FILL" | "UPDATE";
+            /**
+             * @description operationType
+             * @enum {string}
+             */
+            operation_type: "OUTFLOW" | "INFLOW" | "ANY";
+            /**
+             * @description comparisonVersion
+             * @enum {integer}
+             */
+            comparison_version: 1 | 2;
+            /**
+             * Format: uuid
+             * @description cashflowCategory
+             */
+            cashflow_category_id: string | null;
+            /**
+             * Format: uuid
+             * @description counterparty
+             */
+            counterparty_id: string | null;
+            /**
+             * Format: uuid
+             * @description projectDirection
+             */
+            project_direction_id: string | null;
+            /** @description responsibilityCenterId */
+            responsibility_center_id: string | null;
+            /** @description conditions — по порядку, индекс в списке = индекс в путях ошибок */
+            conditions: {
+                /** @enum {string} */
+                group: "REQUIRED" | "ALTERNATIVE" | "EXCLUSION";
+                /** @description Значение CashTransactionAutoRuleConditionField */
+                field: string;
+                /** @description Значение CashTransactionAutoRuleConditionOperator */
+                operator: string;
+                /**
+                 * Format: uuid
+                 * @description counterparty — для COUNTERPARTY и MERCHANT_COUNTERPARTY
+                 */
+                counterparty_id: string | null;
+                /**
+                 * Format: uuid
+                 * @description moneyAccount — для MONEY_ACCOUNT
+                 */
+                money_account_id: string | null;
+                /** @description value; фразы ANY_PHRASE/NONE_PHRASES — по одной на строку */
+                value: string | null;
+                /** @description valueTo — верхняя граница BETWEEN */
+                value_to: string | null;
+            }[];
+        };
+        CashAutoRuleFormRequest: {
+            /**
+             * Format: uuid
+             * @description Правило для правки; нет — новое правило
+             * @default null
+             */
+            rule_id: string | null;
+            /**
+             * Format: uuid
+             * @description Сохранение нового правила: draft_id из ответа проверки
+             * @default null
+             */
+            draft_id: string | null;
+            /**
+             * @description Сохранение: подпись из ответа проверки
+             * @default null
+             */
+            confirmation: string | null;
+            values: components["schemas"]["CashAutoRuleFormValues"];
+        };
         CashAutoRuleListRequest: {
             /** @default null */
             category: string | null;
@@ -1227,6 +1514,42 @@ export interface components {
             from: string | null;
             /** @default null */
             to: string | null;
+        };
+        CashAutoRulePhraseRequest: {
+            /**
+             * @description «{counterpartyId}/{INFLOW|OUTFLOW}/{categoryId}»
+             * @default
+             */
+            target: string;
+            /**
+             * @description exclusion — фраза для исключения правила rule/revision
+             * @default null
+             */
+            purpose: string | null;
+            /**
+             * Format: uuid
+             * @default null
+             */
+            rule: string | null;
+            /** @default null */
+            revision: number | null;
+        };
+        CashMerchantAliasChangeRequest: {
+            /**
+             * @description Название продавца в выписке, до 160 символов
+             * @default
+             */
+            merchant: string;
+            /**
+             * Format: uuid
+             * @default
+             */
+            counterparty_id: string;
+            /**
+             * @description Только проверка влияния: true — снятие привязки, false — привязка
+             * @default false
+             */
+            unlink: boolean;
         };
         CashMerchantAliasListRequest: {
             /** @default null */
@@ -1829,6 +2152,7 @@ export interface components {
                 conflict_added: components["schemas"]["CashAutoRulePreviewCell"];
                 conflict_removed: components["schemas"]["CashAutoRulePreviewCell"];
             }[];
+            /** @description null — у влияния привязки продавца диагностики нет */
             diagnostics: {
                 /** @description Поля с несовместимыми условиями */
                 contradictions: string[];
@@ -1869,7 +2193,7 @@ export interface components {
                     conflict_changed: number | null;
                     examples: components["schemas"]["CashAutoRulePreviewExample"][];
                 } | null;
-            };
+            } | null;
         };
         CashAutoRuleCheckResponse: {
             rule: {
@@ -2077,6 +2401,113 @@ export interface components {
             /** @enum {string|null} */
             direction: "INFLOW" | "OUTFLOW" | null;
             operations: components["schemas"]["CashAutoRuleOperationsPage"];
+        };
+        CashAutoRuleFormOption: {
+            value: string;
+            label: string;
+        };
+        CashAutoRuleFormLabel: {
+            label: string | null;
+            help: string | null;
+            placeholder: string | null;
+        };
+        CashAutoRuleFormResponse: {
+            /**
+             * Format: uuid
+             * @description Правило для правки; null — новое
+             */
+            rule_id: string | null;
+            /** @enum {string} */
+            title: "Новое автоправило" | "Изменить автоправило";
+            can_write: boolean;
+            values: components["schemas"]["CashAutoRuleFormValues"];
+            /** @description Подписи контрагентов из values (и архивных) */
+            counterparties: components["schemas"]["CashAutoRuleFormOption"][];
+            /** @description Карточка «Операция-источник» (fromTransaction) */
+            source_transaction: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date */
+                occurred_at: string;
+                account_name: string;
+                /** @description Положительная сумма; знак — direction */
+                amount: string;
+                currency: string;
+                /** @enum {string} */
+                direction: "INFLOW" | "OUTFLOW";
+                /** @description null — «Не распознан» */
+                counterparty_name: string | null;
+                /** @description null — «—» */
+                description: string | null;
+            } | null;
+            /** @description Подписи полей формы по имени поля (ключи как в fields ошибок 422) */
+            labels: {
+                [key: string]: components["schemas"]["CashAutoRuleFormLabel"];
+            };
+            /** @description Подписи полей условия */
+            condition_labels: {
+                [key: string]: components["schemas"]["CashAutoRuleFormLabel"];
+            };
+            options: {
+                modes: components["schemas"]["CashAutoRuleFormOption"][];
+                /** @description UPDATE — только если правило уже UPDATE; один вариант — поле скрыто */
+                actions: components["schemas"]["CashAutoRuleFormOption"][];
+                /** @description Отток, Приток, Любое */
+                operation_types: components["schemas"]["CashAutoRuleFormOption"][];
+                comparison_versions: {
+                    /** @enum {integer} */
+                    value: 1 | 2;
+                    label: string;
+                }[];
+                /** @description Статьи в порядке дерева */
+                categories: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    level: number;
+                    /** Format: uuid */
+                    parent_id: string | null;
+                    /**
+                     * @description Направление статьи для фильтра по типу операции
+                     * @enum {string}
+                     */
+                    flow: "in" | "out" | "both";
+                    /** @description Группа — выбрать нельзя (кроме сохранённого значения) */
+                    disabled: boolean;
+                }[];
+                projects: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    level: number;
+                    /** Format: uuid */
+                    parent_id: string | null;
+                    /** @description Узел с дочерними — выбрать нельзя */
+                    disabled: boolean;
+                }[];
+                /** @description «Имя [КОД]»; сохранённый архивный — « — архив, только сохранение» */
+                responsibility_centers: components["schemas"]["CashAutoRuleFormOption"][];
+                /** @description «Имя (ВАЛ)» */
+                money_accounts: components["schemas"]["CashAutoRuleFormOption"][];
+                groups: components["schemas"]["CashAutoRuleFormOption"][];
+                /** @description Поля условия и операторы по версии сравнения; пустой список — поле недоступно в версии */
+                fields: {
+                    value: string;
+                    label: string;
+                    /** @description Версия 1 */
+                    legacy_operators: string[];
+                    /** @description Версия 2 */
+                    normalized_operators: string[];
+                }[];
+                operators: {
+                    value: string;
+                    label: string;
+                    /** @description Без значения (Пусто, Заполнено) */
+                    valueless: boolean;
+                    /** @description Фразы по одной на строку */
+                    phrase_list: boolean;
+                }[];
+            };
         };
         CashAutoRuleListResponse: {
             items: {
@@ -3188,6 +3619,47 @@ export interface operations {
             };
         };
     };
+    post_api_cash_auto_rule_candidate_dismiss: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashAutoRuleCandidateDismissRequest"];
+            };
+        };
+        responses: {
+            /** @description Отклонён */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example Кандидат отклонён. */
+                        message: string;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ключ не 64 hex или кандидата нет */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_api_cash_auto_rule_candidates: {
         parameters: {
             query?: {
@@ -3347,6 +3819,217 @@ export interface operations {
             };
         };
     };
+    delete_api_cash_auto_rule_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Удалено */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого правила у компании (в том числе уже удалено) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_auto_rule_disable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Отключено (или уже было отключено) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого правила у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_auto_rule_form: {
+        parameters: {
+            query?: {
+                id?: string | null;
+                candidate?: string | null;
+                fromTransaction?: string | null;
+                exclusion?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Форма */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashAutoRuleFormResponse"];
+                };
+            };
+            /** @description candidate, fromTransaction или exclusion без доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет правила; «Кандидат уже недоступен. Обновите список предложений.»; «Операция не найдена.»; «Предложение для этой редакции уже недоступно.» */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_auto_rule_form_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashAutoRuleFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Предпросмотр и подпись */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * Format: uuid
+                         * @description Передать в save вместе с confirmation (для правки — id правила)
+                         */
+                        draft_id: string;
+                        confirmation: string;
+                        /** @description Направление правила противоположно направлению статьи */
+                        opposite_direction: boolean;
+                        /** @enum {string} */
+                        confirm_label: "Подтвердить и включить" | "Подтвердить и сохранить";
+                        preview: components["schemas"]["CashAutoRulePreviewView"];
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет правила rule_id у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Ошибки формы: {error: {code: validation_failed, message, fields: {путь поля: текст}}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_auto_rule_form_save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashAutoRuleFormRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранено (или уже было сохранено этой подписью) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет правила rule_id у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed — ошибки формы {message, fields}; confirmation_failed — подпись устарела: «Форма изменилась…» или «Набор или версия правил изменились…». Повторите проверку. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_api_cash_auto_rule_list: {
         parameters: {
             query?: {
@@ -3383,6 +4066,57 @@ export interface operations {
                 content?: never;
             };
             /** @description Неверный период: {error: {code: invalid_filter, message}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_auto_rule_phrase_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashAutoRulePhraseRequest"];
+            };
+        };
+        responses: {
+            /** @description Статус поиска и уведомление */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Статус поиска: ready, insufficient, sending, pending, retryable… */
+                        status: string;
+                        /** @enum {string} */
+                        tone: "success" | "warning";
+                        message: string;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description target не «uuid/INFLOW|OUTFLOW/uuid» */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Поиск недоступен или нет данных: {error: {code: domain_rule_violated, message}} */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3442,6 +4176,86 @@ export interface operations {
             };
         };
     };
+    post_api_cash_auto_rule_merchant_alias_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashMerchantAliasChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description «Название привязано.» / «Привязка снята.» */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        message: string;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed {fields} или текст Action (domain_rule_violated) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_auto_rule_merchant_alias_unlink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashMerchantAliasChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description «Название привязано.» / «Привязка снята.» */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        message: string;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed {fields} или текст Action (domain_rule_violated) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_api_cash_auto_rule_merchant_aliases: {
         parameters: {
             query?: {
@@ -3472,6 +4286,50 @@ export interface operations {
             };
             /** @description Операция из transaction не найдена у компании: {error: {code: not_found, message: «Операция не найдена.»}} */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_auto_rule_merchant_alias_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashMerchantAliasChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Влияние */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Действующих привязок названия после изменения */
+                        candidate_count: number;
+                        /** @description Больше одной привязки — «У названия несколько действующих привязок…» */
+                        ambiguous: boolean;
+                        preview: components["schemas"]["CashAutoRulePreviewView"];
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed {fields}; «Укажите название продавца и действующего контрагента.» (domain_rule_violated) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

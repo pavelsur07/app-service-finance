@@ -27,6 +27,25 @@ final readonly class RequestCashRulePhraseAction
     ) {
     }
 
+    /**
+     * Уведомление о статусе запроса — те же тексты, что у страницы кандидатов.
+     *
+     * @return array{tone: 'success'|'warning', message: string}
+     */
+    public static function notice(string $status): array
+    {
+        return [
+            'tone' => \in_array($status, ['sending', 'pending', 'ready'], true) ? 'success' : 'warning',
+            'message' => match ($status) {
+                'ready' => 'Фраза уже найдена. Проверьте её на платежах.',
+                'insufficient' => 'По этим примерам устойчивой фразы не найдено.',
+                'sending' => 'Запрос уже отправляется.',
+                'pending' => 'Поиск в очереди. Результат появится в списке после обработки.',
+                default => 'Не удалось отправить запрос. Поиск можно повторить.',
+            },
+        ];
+    }
+
     public function __invoke(string $companyId, string $userId, string $counterparty, string $direction, string $category, bool $exclusion = false, ?string $ruleId = null, ?int $revision = null): string
     {
         $budget = $this->gateway->isEnabledForCompany($companyId) ? $this->gateway->budgetFor($companyId) : null;

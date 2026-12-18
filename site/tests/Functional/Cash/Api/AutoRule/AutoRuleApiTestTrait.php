@@ -41,6 +41,24 @@ trait AutoRuleApiTestTrait
         return $body['error'];
     }
 
+    /**
+     * Изменяющий запрос с токеном `cash_api` (без него — `$token = false`); тело ответа, у 204 — [].
+     *
+     * @param array<string, mixed>|null $json
+     *
+     * @return array<mixed>
+     */
+    private function send(KernelBrowser $client, string $method, string $url, ?array $json = null, bool $token = true): array
+    {
+        $server = $token ? ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')] : [];
+        if (null !== $json) {
+            $server['CONTENT_TYPE'] = 'application/json';
+        }
+        $client->request($method, $url, server: $server, content: null === $json ? null : json_encode($json, \JSON_THROW_ON_ERROR));
+
+        return '' === (string) $client->getResponse()->getContent() ? [] : $this->decode($client);
+    }
+
     /** @return array<string, mixed> */
     private function decode(KernelBrowser $client): array
     {
