@@ -85,6 +85,29 @@ final class PlProjectionPageTest extends WebTestCaseBase
         self::assertSelectorNotExists('[data-pl-lines]');
     }
 
+    public function testWithoutReturnsCostLeafCostStaysNetAndCodeIsWarned(): void
+    {
+        $client = static::createClient();
+        $client->loginUser($this->seed());
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+        $db = static::getContainer()->get(Connection::class);
+        $db->executeStatement("DELETE FROM pl_categories WHERE company_id = ? AND code = 'COGS_PRODUCT_RET'", [self::COMPANY_ID]);
+        $db->insert('me_day', ['company_id' => self::COMPANY_ID, 'channel' => 'ozon', 'connection_ref' => 'cab-1', 'operation_date' => '2026-11-05',
+            'rules_version' => 'economics-7', 'canon_minor' => 0, 'unallocated_minor' => 0, 'cost_price_minor' => -30000, 'without_cost_price' => 0, 'line_count' => 2,
+            'currency' => 'RUB', 'refreshed_at' => '2026-11-14 10:00:00']);
+        $db->insert('me_day_line', ['id' => Uuid::uuid7()->toString(), 'company_id' => self::COMPANY_ID, 'channel' => 'ozon', 'connection_ref' => 'cab-1',
+            'operation_date' => '2026-11-05', 'listing_id' => Uuid::uuid7()->toString(), 'measure' => 'cost_price_return', 'level' => 'cost_price', 'amount_minor' => 5000, 'quantity' => 1, 'allocation_key' => null]);
+
+        $crawler = $client->request('GET', self::URL);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('(300,00)', $crawler->filter('tr[data-row-code="COGS_PRODUCT_REV"]')->text(), 'нетто одной суммой');
+        self::assertSelectorTextContains('[data-pl-missing-codes]', 'COGS_PRODUCT_RET');
+
+        $db->executeStatement("DELETE FROM me_day_line WHERE company_id = ? AND measure = 'cost_price_return'", [self::COMPANY_ID]);
+        $client->request('GET', self::URL);
+        self::assertSelectorNotExists('[data-pl-missing-codes]', 'без возвратов предупреждать не о чем');
+    }
+
     public function testDownloadsOnlyVisibleArticlesAndNewValuesForAppliedFilters(): void
     {
         $client = static::createClient();
