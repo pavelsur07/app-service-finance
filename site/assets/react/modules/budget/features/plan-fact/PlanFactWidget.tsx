@@ -69,7 +69,6 @@ export function PlanFactWidget(data: PlanFactPageProps): JSX.Element {
                                 <button
                                     type="button"
                                     className="btn btn-sm"
-                                    aria-pressed={!summary}
                                     onClick={() => setSummary((value) => !value)}
                                 >
                                     {summary ? 'Показать периоды' : 'Показать итоги'}

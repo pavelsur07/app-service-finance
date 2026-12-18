@@ -129,11 +129,14 @@ final class BudgetPagesTest extends WebTestCaseBase
 
         $this->client->request('GET', '/finance/budget?year=2027');
         self::assertResponseIsSuccessful();
-        self::assertNull($this->pageProps()['yearTotals']);
+        $initial = $this->pageProps();
+        self::assertNull($initial['yearTotals']);
 
         $this->em()->getConnection()->executeStatement("UPDATE pl_categories SET code = 'NET_PROFIT' WHERE company_id = ? AND code = 'PROFIT'", [self::COMPANY_ID]);
         $this->client->request('GET', '/finance/budget?year=2027');
-        self::assertSame('1250000.00', $this->pageProps()['yearTotals'][$id]);
+        $totals = $this->pageProps()['yearTotals'];
+        self::assertIsArray($totals);
+        self::assertSame('1250000.00', $totals[$id]);
     }
 
     public function testPlanFactPageDefaultsToApprovedVersionAndShowsDeviation(): void
@@ -956,7 +959,11 @@ final class BudgetPagesTest extends WebTestCaseBase
         self::fail('Строка выручки отсутствует.');
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * @return array<string, mixed>
+     *
+     * @phpstan-impure
+     */
     private function pageProps(): array
     {
         $root = $this->client->getCrawler()->filter('[data-island="budget-page"]');

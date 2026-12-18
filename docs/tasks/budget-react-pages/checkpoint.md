@@ -2,7 +2,8 @@
 
 Phase: Stage 2 / handoff
 Status: checking
-Stage base commit: 6945354b3
+Stage base commit: 9ee7a3b24
+Draft PR: https://github.com/pavelsur07/app-service-finance/pull/3260 (base master)
 
 ### Completed
 - Общий React-остров всех трёх страниц, шапка и сетка, формы, меню, фильтры, таблица план–факт; удалён прежний Twig/JS рендеринг.
@@ -21,6 +22,12 @@ Stage base commit: 6945354b3
 - internal round 1: BLOCKER 0; IMPORTANT 2 (конфликт сетки/копирование, геометрия поповера), MINOR 1 (ответ переименования); все исправлены, frontend lint/build/78 тестов Budget и повторный браузерный smoke прошли.
 - FOLLOW-UP: существующий Twig показывал стрелки отклонения у неденежных KPI; семантика унаследована, не изменялась.
 - internal round 2: REVIEW_GREEN, открытых BLOCKER/IMPORTANT нет.
+- external Claude round 1: REVIEW_GREEN, BLOCKER 0, IMPORTANT 0, 2 MINOR по доступности кнопок исправлены. Полный committed diff передан напрямую, включая vite.config.js.
+
+### Checks after external review and CI
+- Первый CI Static analysis: `BudgetPagesTest.php:136`, PHPStan переносил сужение типа с предыдущего HTTP-ответа. Изменён тест: сохраняет разные ответы и проверяет тип контракта; focused PHPStan — зелёный, 36 тестов BudgetPagesTest / 298 assertions, CS Fixer — зелёный.
+- Первый make site-accept прерван на PHPStan после обнаружения CI-ошибки для применения исправлений; CS/style и strict types были зелёные. Контейнер автоматически удалён.
+- Два MINOR внешнего ревью исправлены: связи aria-describedby и подпись мобильного переключателя.
 
 ### Exact next action
-- Commit/push/Draft PR, полный make site-accept, внешнее ревью и handoff.
+- Повторить make site-accept с исправленным diff, проверить CI и подготовить handoff.

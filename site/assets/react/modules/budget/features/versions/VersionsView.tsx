@@ -141,12 +141,17 @@ export function VersionsView({ data, archiveOpen, onArchiveToggle, onNew, onStat
                             type="button"
                             className="btn btn-primary"
                             disabled={!canWrite}
+                            aria-describedby={!canWrite ? 'budget-new-reason' : undefined}
                             onClick={() => onNew({ method: 'empty' })}
                         >
                             <i className="ti ti-plus me-1" aria-hidden="true" />
                             Новый вариант
                         </button>
-                        {!canWrite && <span className="budget-disabled__reason">{READ_ONLY_HINT}</span>}
+                        {!canWrite && (
+                            <span className="budget-disabled__reason" id="budget-new-reason">
+                                {READ_ONLY_HINT}
+                            </span>
+                        )}
                     </div>
                 </div>
             </div>
@@ -163,6 +168,7 @@ export function VersionsView({ data, archiveOpen, onArchiveToggle, onNew, onStat
                                 type="button"
                                 className="btn btn-primary"
                                 disabled={!canWrite}
+                                aria-describedby={!canWrite ? 'budget-fact-reason' : undefined}
                                 onClick={() => onNew({ method: 'empty' })}
                             >
                                 Создать пустой
@@ -171,12 +177,13 @@ export function VersionsView({ data, archiveOpen, onArchiveToggle, onNew, onStat
                                 type="button"
                                 className="btn"
                                 disabled={!canWrite || !hasLastYearFact}
+                                aria-describedby={!canWrite || !hasLastYearFact ? 'budget-fact-reason' : undefined}
                                 onClick={() => onNew({ method: 'fact' })}
                             >
                                 Заполнить из факта {year - 1}
                             </button>
                         </div>
-                        <p className="small text-secondary mt-2 mb-0">
+                        <p className="small text-secondary mt-2 mb-0" id="budget-fact-reason">
                             {!canWrite
                                 ? READ_ONLY_HINT
                                 : !hasLastYearFact
