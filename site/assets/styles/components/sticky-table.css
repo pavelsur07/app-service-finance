@@ -1,0 +1,36 @@
+/* Общие закреплённая шапка и полоса прокрутки для sticky_table.js. */
+.me-fixed-header {
+    position: fixed;
+    top: 0;
+    overflow: hidden;
+    z-index: 1030;
+    background: var(--tblr-bg-surface);
+    border-bottom: 1px solid var(--vf-border-strong);
+}
+.me-fixed-header table {
+    table-layout: fixed;
+    min-width: 0;
+}
+.me-floating-scroll {
+    position: fixed;
+    bottom: 0;
+    height: 16px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    z-index: 1030;
+    background: var(--tblr-bg-surface);
+    border-top: 1px solid var(--vf-border);
+}
+.me-floating-scroll > div {
+    height: 1px;
+}
+.me-fixed-header[hidden],
+.me-floating-scroll[hidden] {
+    display: none;
+}
+@media print {
+    .me-fixed-header,
+    .me-floating-scroll {
+        display: none;
+    }
+}

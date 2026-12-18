@@ -89,6 +89,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/finance/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить документ ОПиУ */
+        delete: operations["delete_api_finance_documents_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/finance/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Журнал документов ОПиУ активной компании */
+        get: operations["get_api_finance_documents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/finance/documents/operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Журнал документов ОПиУ активной компании */
+        get: operations["get_api_finance_documents_operations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/finance/documents/deleted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Журнал документов ОПиУ активной компании */
+        get: operations["get_api_finance_documents_deleted"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/finance/documents/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Восстановить документ ОПиУ */
+        post: operations["post_api_finance_documents_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/finance/pl-report": {
         parameters: {
             query?: never;
@@ -1124,6 +1209,119 @@ export interface components {
                 admin: "none" | "read" | "write";
             };
         };
+        DocumentJournalForeign: {
+            currency: string;
+            amount: string;
+            rate: string | null;
+        };
+        DocumentJournalOperation: {
+            id: string;
+            category: string | null;
+            project: string | null;
+            responsibilityCenter: string | null;
+            counterparty: string | null;
+            comment: string | null;
+            amount: string;
+            currency: string;
+            nature: string | null;
+            contribution: string | null;
+            foreign: components["schemas"]["DocumentJournalForeign"] | null;
+            refund: boolean;
+        };
+        DocumentJournalRow: {
+            id: string;
+            documentId: string;
+            date: string;
+            deletedAt: string | null;
+            number: string | null;
+            description: string | null;
+            type: string;
+            typeLabel: string;
+            status: string;
+            statusLabel: string;
+            cashTransactionId: string | null;
+            violation: boolean;
+            refund: boolean;
+            project: string | null;
+            responsibilityCenter: string | null;
+            counterparty: string | null;
+            category: string | null;
+            operationCount: number;
+            operations: components["schemas"]["DocumentJournalOperation"][];
+            income: string | null;
+            expense: string | null;
+            result: string | null;
+            currency: string;
+            foreign: components["schemas"]["DocumentJournalForeign"] | null;
+            rawAmount: string | null;
+            comment: string | null;
+        };
+        DocumentCurrencyTotalsDTO: {
+            income: string;
+            expense: string;
+            result: string;
+            currency: string;
+        };
+        DocumentJournalTotals: {
+            documents: number;
+            operations: number;
+            income: string;
+            expense: string;
+            result: string;
+            hasUnconverted: boolean;
+            others: components["schemas"]["DocumentCurrencyTotalsDTO"][];
+        };
+        DocumentJournalFilters: {
+            q: string | null;
+            dateFrom: string | null;
+            dateTo: string | null;
+            direction: string | null;
+            type: string | null;
+            status: string | null;
+            number: string | null;
+            counterpartyId: string | null;
+            projectDirection: string | null;
+            responsibilityCenter: string | null;
+            category: string | null;
+            amountFrom: string | null;
+            amountTo: string | null;
+            includeChildren: boolean;
+        };
+        DocumentJournalChoice: {
+            id: string;
+            label: string;
+            hint: string | null;
+        };
+        DocumentJournalProject: {
+            id: string;
+            label: string;
+            hint: string | null;
+            level: number;
+            selectable: boolean;
+        };
+        DocumentJournalCategory: {
+            id: string;
+            name: string;
+            parentId: string | null;
+        };
+        DocumentJournalChoices: {
+            types: components["schemas"]["DocumentJournalChoice"][];
+            statuses: components["schemas"]["DocumentJournalChoice"][];
+            projects: components["schemas"]["DocumentJournalProject"][];
+            responsibilityCenters: components["schemas"]["DocumentJournalChoice"][];
+            counterparties: components["schemas"]["DocumentJournalChoice"][];
+            categories: components["schemas"]["DocumentJournalCategory"][];
+        };
+        DocumentJournalPage: {
+            items: components["schemas"]["DocumentJournalRow"][];
+            total: number;
+            page: number;
+            limit: number;
+            totals: components["schemas"]["DocumentJournalTotals"] | null;
+            filters: components["schemas"]["DocumentJournalFilters"];
+            choices: components["schemas"]["DocumentJournalChoices"];
+            categoryId: string | null;
+        };
         PlReportResponse: {
             filters: {
                 /** Format: date */
@@ -1844,6 +2042,224 @@ export interface operations {
             };
             /** @description Версия договора изменилась */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_api_finance_documents_delete: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Документ удалён */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Документ не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нарушение бизнес-правила */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_finance_documents: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: 20 | 30 | 50;
+                q?: string;
+                dateFrom?: string;
+                dateTo?: string;
+                direction?: "income" | "expense";
+                type?: string;
+                status?: string;
+                number?: string;
+                projectDirection?: string;
+                counterpartyId?: string;
+                responsibilityCenter?: string;
+                category?: string;
+                includeChildren?: "1";
+                amountFrom?: string;
+                amountTo?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница журнала */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentJournalPage"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_finance_documents_operations: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: 20 | 30 | 50;
+                q?: string;
+                dateFrom?: string;
+                dateTo?: string;
+                direction?: "income" | "expense";
+                type?: string;
+                status?: string;
+                number?: string;
+                projectDirection?: string;
+                counterpartyId?: string;
+                responsibilityCenter?: string;
+                category?: string;
+                includeChildren?: "1";
+                amountFrom?: string;
+                amountTo?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница журнала */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentJournalPage"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_finance_documents_deleted: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: 20 | 30 | 50;
+                q?: string;
+                dateFrom?: string;
+                dateTo?: string;
+                direction?: "income" | "expense";
+                type?: string;
+                status?: string;
+                number?: string;
+                projectDirection?: string;
+                counterpartyId?: string;
+                responsibilityCenter?: string;
+                category?: string;
+                includeChildren?: "1";
+                amountFrom?: string;
+                amountTo?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница журнала */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentJournalPage"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_finance_documents_restore: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Документ восстановлен */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Документ не найден */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нарушение бизнес-правила */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

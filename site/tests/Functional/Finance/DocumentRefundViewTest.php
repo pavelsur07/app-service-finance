@@ -52,25 +52,23 @@ final class DocumentRefundViewTest extends WebTestCaseBase
     public function testListsSubtractTheRefund(): void
     {
         // 5 000 − 1 990 + 250 (маркетплейс: 300 − 50 сторно)
-        self::assertStringContainsString('Расходы 3 260,00', self::text($this->open('/documents/')->filter('.vf-docs__totals')));
-
-        $operations = $this->open('/documents/operations');
-        self::assertStringContainsString('Расходы 3 260,00', self::text($operations->filter('.vf-docs__totals')));
-        self::assertStringContainsString('−1 990,00', self::text($operations->filter('table')));
+        self::assertSame('3260.00', $this->openList('/api/finance/documents')['totals']['expense']);
+        $operations = $this->openList('/api/finance/documents/operations');
+        self::assertSame('3260.00', $operations['totals']['expense']);
+        self::assertContains('-1990.00', array_column($operations['items'], 'expense'));
     }
 
     public function testListsNameTheRefundAndDoNotOfferToCopyIt(): void
     {
-        $documents = $this->open('/documents/');
-        self::assertCount(1, $documents->filter('[data-refund]'));
-        $row = $documents->filter(sprintf('[data-document-row="%s"]', $this->refund->getId()));
-        self::assertCount(1, $row->filter('[data-refund]'));
-        self::assertCount(0, $row->filter('a[href$="/copy"]'));
-        self::assertCount(2, $documents->filter('a[href$="/copy"]'), 'Обычные документы копируются.');
+        $documents = $this->openList('/api/finance/documents');
+        $refunds = array_values(array_filter($documents['items'], static fn (array $row): bool => $row['refund']));
+        self::assertCount(1, $refunds);
+        self::assertSame($this->refund->getId(), $refunds[0]['id']);
+        self::assertCount(2, array_filter($documents['items'], static fn (array $row): bool => !$row['refund']));
         self::assertCount(0, $this->open('/documents/'.$this->refund->getId().'/edit')->filter('a[href$="/copy"]'));
         self::assertCount(1, $this->open('/documents/'.$this->marketplace->getId().'/edit')->filter('a[href$="/copy"]'));
 
-        self::assertCount(1, $this->open('/documents/operations')->filter('[data-refund]'));
+        self::assertCount(1, array_filter($this->openList('/api/finance/documents/operations')['items'], static fn (array $row): bool => $row['refund']));
     }
 
     public function testDocumentPagesNameTheRefund(): void
@@ -115,9 +113,17 @@ final class DocumentRefundViewTest extends WebTestCaseBase
         self::assertStringContainsString('50.00 50,00', $raw);
 
         $this->em->getConnection()->executeStatement('UPDATE documents SET deleted_at = NOW() WHERE company_id = ?', [$this->company->getId()]);
-        $totals = $this->open('/documents/deleted')->filter('td.vf-doc__total')->each(static fn (Crawler $cell): string => self::text($cell));
-        sort($totals);
-        self::assertSame(['1 990,00', '−250,00', '−5 000,00'], $totals);
+        $totals = array_column($this->openList('/api/finance/documents/deleted')['items'], 'result');
+        sort($totals, \SORT_NUMERIC);
+        self::assertSame(['-5000.00', '-250.00', '1990.00'], $totals);
+    }
+
+    /** @return array<string, mixed> */
+    private function openList(string $url): array
+    {
+        $this->open($url);
+
+        return json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
     }
 
     private function open(string $url): Crawler

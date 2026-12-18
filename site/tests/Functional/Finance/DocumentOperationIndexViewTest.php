@@ -21,7 +21,6 @@ use App\Tests\Support\Kernel\WebTestCaseBase;
 use Doctrine\Bundle\DoctrineBundle\DataCollector\DoctrineDataCollector;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
-use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\HttpKernel\Profiler\Profile;
 
 /**
@@ -39,19 +38,17 @@ final class DocumentOperationIndexViewTest extends WebTestCaseBase
             $this->persistDocument($company, sprintf('D-%02d', $i), [[$income, '1000.00'], [$expense, '250.50']]);
         }
 
-        $crawler = $this->requestOperations($client, $user, $company, []);
+        $data = $this->requestOperations($client, $user, $company, []);
 
-        self::assertCount(20, $crawler->filter('tr[data-operation-row]'));
-        $strip = self::normalize($crawler->filter('.vf-docs__totals')->text());
-        self::assertStringContainsString('Найдено 22 операции · 11 документов', $strip);
-        self::assertStringContainsString('Доходы 11 000,00', $strip);
-        self::assertStringContainsString('Расходы 2 755,50', $strip);
-        self::assertStringContainsString('Результат 8 244,50', $strip);
-        self::assertStringContainsString('В документе 2 операции', self::normalize($crawler->filter('tr[data-operation-row]')->first()->text()));
-
-        $tabs = $crawler->filter('.card-header .nav-link');
-        self::assertSame('Операции 22', self::normalize($tabs->eq(1)->text()));
-        self::assertSame('page', $tabs->eq(1)->attr('aria-current'));
+        self::assertCount(20, $data['items']);
+        self::assertSame(22, $data['total']);
+        self::assertSame(22, $data['totals']['operations']);
+        self::assertSame(11, $data['totals']['documents']);
+        self::assertSame('11000.00', $data['totals']['income']);
+        self::assertSame('2755.50', $data['totals']['expense']);
+        self::assertSame('8244.50', $data['totals']['result']);
+        self::assertSame(2, $data['items'][0]['operationCount']);
+        self::assertCount(20, array_unique(array_column($data['items'], 'id')));
     }
 
     public function testUncategorizedAndMarketplaceRows(): void
@@ -61,27 +58,29 @@ final class DocumentOperationIndexViewTest extends WebTestCaseBase
         [$income, $expense] = $this->persistCategories($company);
         $this->persistDocument($company, 'MP', [[$expense, '-100.00'], [$expense, '20.00'], [null, '5.00']], DocumentType::MARKETPLACE_PL);
 
-        $crawler = $this->requestOperations($client, $user, $company, []);
+        $data = $this->requestOperations($client, $user, $company, []);
 
-        $rows = $crawler->filter('tr[data-operation-row]')->each(static fn (Crawler $row): string => self::normalize($row->text()));
+        $rows = $data['items'];
         self::assertCount(3, $rows);
-        $joined = implode("\n", $rows);
         // Списание −100 — расход 100, сторно +20 — расход −20: строки складываются в итог 80.
-        self::assertStringContainsString('100,00', $joined);
-        self::assertStringContainsString("\u{2212}20,00", $joined);
-        self::assertStringContainsString('Нужно указать статью', $joined);
-        self::assertStringContainsString('не в итоге', $joined);
-        self::assertStringContainsString('Расходы 80,00', self::normalize($crawler->filter('.vf-docs__totals')->text()));
+        self::assertContains('100.00', array_column($rows, 'expense'));
+        self::assertContains('-20.00', array_column($rows, 'expense'));
+        $uncategorized = array_values(array_filter($rows, static fn (array $row): bool => null === $row['category']));
+        self::assertCount(1, $uncategorized);
+        self::assertSame('5.00', $uncategorized[0]['rawAmount']);
+        self::assertNull($uncategorized[0]['expense']);
+        self::assertNull($uncategorized[0]['income']);
+        self::assertSame('80.00', $data['totals']['expense']);
     }
 
-    public function testTabsAndChipsKeepFilters(): void
+    public function testNormalizedFiltersAreSharedAcrossTabs(): void
     {
         $client = static::createClient();
         [$user, $company] = $this->prepareCompanyContext();
         [$income] = $this->persistCategories($company);
         $this->persistDocument($company, 'IN', [[$income, '150.00']]);
 
-        $crawler = $this->requestOperations($client, $user, $company, [
+        $data = $this->requestOperations($client, $user, $company, [
             'direction' => 'income',
             'category' => (string) $income->getId(),
             'amountFrom' => '100',
@@ -89,29 +88,21 @@ final class DocumentOperationIndexViewTest extends WebTestCaseBase
             'projectDirection' => 'not-a-uuid',
         ]);
 
-        self::assertCount(1, $crawler->filter('tr[data-operation-row]'));
-        $documentsTab = $crawler->filter('.card-header .nav-link')->eq(0)->attr('href');
-        self::assertNotNull($documentsTab);
-        parse_str((string) parse_url($documentsTab, \PHP_URL_QUERY), $query);
+        self::assertCount(1, $data['items']);
+        $query = [
+            'direction' => $data['filters']['direction'],
+            'category' => $data['filters']['category'],
+            'amountFrom' => $data['filters']['amountFrom'],
+        ];
         self::assertSame(['direction' => 'income', 'category' => (string) $income->getId(), 'amountFrom' => '100.00'], $query);
-        self::assertSame('/documents/deleted', $crawler->filter('.card-header .nav-link')->eq(2)->attr('href'));
-
-        $chips = $crawler->filter('.vf-chip')->each(static fn (Crawler $chip): string => self::normalize($chip->text()));
-        self::assertContains('Статья: '.$income->getName(), $chips);
-        self::assertContains('Сумма: от 100,00', $chips);
-        $amountChip = $crawler->filter('.vf-chip')->reduce(static fn (Crawler $n): bool => str_contains($n->text(), 'Сумма'));
-        self::assertSame(
-            '/documents/operations?direction=income&category='.$income->getId(),
-            $amountChip->filter('a')->attr('href'),
-        );
-
+        self::assertNull($data['filters']['projectDirection']);
         // Те же фильтры на вкладке документов: документ с доходной операцией от 100 по статье.
-        $documents = $client->request('GET', $documentsTab);
+        $client->request('GET', '/api/finance/documents', $query);
         self::assertResponseIsSuccessful();
-        self::assertCount(1, $documents->filter('tbody[data-document-row]'));
+        self::assertCount(1, self::decode($client)['items']);
     }
 
-    public function testCategoryPillIsTreePickerAndGroupIncludesChildrenOnRequest(): void
+    public function testCategoryTreeAndGroupIncludesChildrenOnRequest(): void
     {
         $client = static::createClient();
         [$user, $company] = $this->prepareCompanyContext();
@@ -128,24 +119,19 @@ final class DocumentOperationIndexViewTest extends WebTestCaseBase
         $groupId = (string) $group->getId();
 
         // Старая ссылка без флажка — точное совпадение: на саму группу операций нет.
-        self::assertCount(0, $this->requestOperations($client, $user, $company, ['category' => $groupId])->filter('tr[data-operation-row]'));
+        self::assertCount(0, $this->requestOperations($client, $user, $company, ['category' => $groupId])['items']);
 
-        $crawler = $this->requestOperations($client, $user, $company, ['category' => $groupId, 'includeChildren' => '1']);
-        self::assertCount(1, $crawler->filter('tr[data-operation-row]'));
-        $chips = $crawler->filter('.vf-chip')->each(static fn (Crawler $chip): string => self::normalize($chip->text()));
-        self::assertContains('Статья: Доходы группа и вложенные', $chips);
-        $documentsTab = (string) $crawler->filter('.card-header .nav-link')->eq(0)->attr('href');
-        self::assertStringContainsString('includeChildren=1', $documentsTab);
-        self::assertCount(1, $client->request('GET', $documentsTab)->filter('tbody[data-document-row]'));
-
-        $picker = $crawler->filter('form [data-dds-picker][data-variant="pill"]');
-        self::assertCount(1, $picker);
-        self::assertSame('any', $picker->attr('data-pick'));
-        self::assertSame('Все статьи', $picker->attr('data-all-label'));
-        self::assertSame($groupId, $picker->filter('select[name="category"] option[selected]')->attr('value'));
-        self::assertNull($picker->filter('input[name="includeChildren"]')->attr('disabled'));
-        // Остальные фильтры уходят скрытыми полями той же формы.
-        self::assertCount(0, $picker->closest('form')?->filter('input[type="hidden"][name="category"]') ?? new Crawler());
+        $data = $this->requestOperations($client, $user, $company, ['category' => $groupId, 'includeChildren' => '1']);
+        self::assertCount(1, $data['items']);
+        self::assertSame($groupId, $data['filters']['category']);
+        self::assertTrue($data['filters']['includeChildren']);
+        $categories = array_column($data['choices']['categories'], null, 'id');
+        self::assertSame('Доходы группа', $categories[$groupId]['name']);
+        self::assertSame($groupId, $categories[$income->getId()]['parentId']);
+        self::assertArrayNotHasKey($foreignIncome->getId(), $categories);
+        $client->request('GET', '/api/finance/documents', ['category' => $groupId, 'includeChildren' => '1']);
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, self::decode($client)['items']);
     }
 
     public function testNeighbourRoutesStillResolve(): void
@@ -155,7 +141,10 @@ final class DocumentOperationIndexViewTest extends WebTestCaseBase
         [$income] = $this->persistCategories($company);
         $document = $this->persistDocument($company, 'SHOW-ME', [[$income, '1.00']]);
 
-        $crawler = $this->requestOperations($client, $user, $company, []);
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $crawler = $client->request('GET', '/documents/operations');
+        self::assertResponseIsSuccessful();
         self::assertSame('Операции · Документы ОПиУ', trim($crawler->filter('title')->text()));
 
         $client->request('GET', '/documents/'.$document->getId());
@@ -172,13 +161,15 @@ final class DocumentOperationIndexViewTest extends WebTestCaseBase
         $client = static::createClient();
         [$user, $company] = $this->prepareCompanyContext();
 
-        $crawler = $this->requestOperations($client, $user, $company, []);
-        self::assertSame('Операций ОПиУ пока нет', trim($crawler->filter('.vf-empty__title')->text()));
-        self::assertCount(0, $crawler->filter('.vf-docs__totals'));
+        $data = $this->requestOperations($client, $user, $company, []);
+        self::assertSame([], $data['items']);
+        self::assertNull($data['filters']['q']);
+        self::assertSame(0, $data['total']);
 
-        $crawler = $this->requestOperations($client, $user, $company, ['q' => 'нет-такого']);
-        self::assertSame('Операции не найдены', trim($crawler->filter('.vf-empty__title')->text()));
-        self::assertCount(1, $crawler->filter('.vf-empty a[href="/documents/operations"]'));
+        $data = $this->requestOperations($client, $user, $company, ['q' => 'нет-такого']);
+        self::assertSame([], $data['items']);
+        self::assertSame('нет-такого', $data['filters']['q']);
+        self::assertSame(0, $data['total']);
     }
 
     public function testForeignCompanyOperationsAreNotShown(): void
@@ -189,10 +180,10 @@ final class DocumentOperationIndexViewTest extends WebTestCaseBase
         [$foreignIncome] = $this->persistCategories($foreign);
         $this->persistDocument($foreign, 'FOREIGN', [[$foreignIncome, '999.00']]);
 
-        $crawler = $this->requestOperations($client, $user, $company, []);
+        $data = $this->requestOperations($client, $user, $company, []);
 
-        self::assertCount(0, $crawler->filter('tr[data-operation-row]'));
-        self::assertStringNotContainsString('FOREIGN', $crawler->filter('.card')->text());
+        self::assertSame([], $data['items']);
+        self::assertSame(0, $data['total']);
     }
 
     /**
@@ -229,25 +220,28 @@ final class DocumentOperationIndexViewTest extends WebTestCaseBase
         // Как в настоящем запросе — пустой EntityManager: иначе в нём уже лежат сущности фикстуры.
         $em->clear();
 
-        foreach (['/documents/operations', '/documents/'] as $url) {
+        foreach (['/api/finance/documents/operations', '/api/finance/documents'] as $url) {
             $client->loginUser($user);
             $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-            $crawler = $client->request('GET', $url);
+            $client->request('GET', $url);
             self::assertResponseIsSuccessful();
-            $card = $crawler->filter('.card')->text();
+            $data = self::decode($client);
+            $card = json_encode($data, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE);
             self::assertStringContainsString('BROKEN', $card, $url);
             foreach ([$foreignIncome->getName(), 'Чужой проект Б', 'ООО Чужой Б'] as $foreignName) {
                 self::assertStringNotContainsString($foreignName, $card, $url.': '.$foreignName);
             }
             // Чужая статья не входит в итог: у строки нет своей статьи.
-            self::assertStringContainsString('Доходы 0,00', self::normalize($crawler->filter('.vf-docs__totals')->text()), $url);
+            self::assertSame('0.00', $data['totals']['income'], $url);
 
             foreach (['ООО Чужой', 'Выручка', 'Чужой проект'] as $q) {
-                $found = $client->request('GET', $url, ['q' => $q]);
-                self::assertCount(0, $found->filter('tr[data-operation-row], tbody[data-document-row]'), $url.' q='.$q);
+                $client->request('GET', $url, ['q' => $q]);
+                self::assertResponseIsSuccessful();
+                self::assertSame([], self::decode($client)['items'], $url.' q='.$q);
             }
-            $byCategory = $client->request('GET', $url, ['category' => (string) $foreignIncome->getId()]);
-            self::assertCount(0, $byCategory->filter('tr[data-operation-row], tbody[data-document-row]'), $url.' category');
+            $client->request('GET', $url, ['category' => (string) $foreignIncome->getId()]);
+            self::assertResponseIsSuccessful();
+            self::assertSame([], self::decode($client)['items'], $url.' category');
         }
     }
 
@@ -274,7 +268,7 @@ final class DocumentOperationIndexViewTest extends WebTestCaseBase
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
         $client->enableProfiler();
-        $client->request('GET', '/documents/operations');
+        $client->request('GET', '/api/finance/documents/operations');
         self::assertResponseIsSuccessful();
 
         $profile = $client->getProfile();
@@ -315,20 +309,23 @@ final class DocumentOperationIndexViewTest extends WebTestCaseBase
 
     /**
      * @param array<string, string> $query
+     *
+     * @return array<string, mixed>
      */
-    private function requestOperations(KernelBrowser $client, User $user, Company $company, array $query): Crawler
+    private function requestOperations(KernelBrowser $client, User $user, Company $company, array $query): array
     {
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $crawler = $client->request('GET', '/documents/operations', $query);
+        $client->request('GET', '/api/finance/documents/operations', $query);
         self::assertResponseIsSuccessful();
 
-        return $crawler;
+        return self::decode($client);
     }
 
-    private static function normalize(string $text): string
+    /** @return array<string, mixed> */
+    private static function decode(KernelBrowser $client): array
     {
-        return trim((string) preg_replace('/\s+/u', ' ', str_replace("\u{00A0}", ' ', $text)));
+        return json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
     }
 
     /**

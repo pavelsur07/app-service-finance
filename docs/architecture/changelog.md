@@ -5,6 +5,8 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.339 | 2026-12-18 | Finance — React-журнал документов ОПиУ на трёх существующих маршрутах, URL-фильтры и асинхронная пагинация. |
+| 2.338 | 2026-12-18 | Finance — JSON API трёх вкладок документов ОПиУ, готовые строки и итоги, фильтры, удаление и восстановление с CSRF. |
 | 2.337 | 2026-12-18 | Finance: отчёт ОПиУ — сумма ячейки ведёт в журнал операций ОПиУ (`PlReportDrilldown`: `rows[].drill`, `columns[].journal`, `columns[].journal_skip`, `journal_hint`, props `routes.journal`); ссылка только там, где итог журнала равен ячейке; `DocumentOperationRepository::findOutsidePlReport()` |
 | 2.336 | 2026-12-17 | Marketplace — реестр себестоимости и XLS используют общие фильтры наличия цены, привязки и баркода. |
 | 2.335 | 2026-12-17 | Finance: отчёт ОПиУ `/finance/report/preview` — React-остров `pl-report` и `GET /api/finance/pl-report`; параметры разбирает один `PlReportPreviewParamsResolver`, строит `PlReportPreviewBuilder` — общие для страницы, API, JSON и XLSX; адреса, расчёт и формат выгрузок прежние |

@@ -318,12 +318,14 @@ class DocumentRepository extends ServiceEntityRepository
         // Шаблон «Удалённых» считает доход и расход по операциям каждого документа:
         // без fetch-join каждая строка добавляла свои запросы.
         $queryBuilder = $this->createQueryBuilder('d')
-            ->addSelect('pd', 'cp', 'op', 'opCategory', 'ct')
-            ->leftJoin('d.cashTransaction', 'ct')
-            ->leftJoin('d.projectDirection', 'pd')
-            ->leftJoin('d.counterparty', 'cp')
+            ->addSelect('pd', 'cp', 'op', 'opCategory', 'ct', 'opProject', 'opCounterparty')
+            ->leftJoin('d.cashTransaction', 'ct', Join::WITH, 'IDENTITY(ct.company) = :companyId')
+            ->leftJoin('d.projectDirection', 'pd', Join::WITH, 'IDENTITY(pd.company) = :companyId')
+            ->leftJoin('d.counterparty', 'cp', Join::WITH, 'IDENTITY(cp.company) = :companyId')
             ->leftJoin('d.operations', 'op')
-            ->leftJoin('op.category', 'opCategory')
+            ->leftJoin('op.category', 'opCategory', Join::WITH, 'IDENTITY(opCategory.company) = :companyId')
+            ->leftJoin('op.projectDirection', 'opProject', Join::WITH, 'IDENTITY(opProject.company) = :companyId')
+            ->leftJoin('op.counterparty', 'opCounterparty', Join::WITH, 'IDENTITY(opCounterparty.company) = :companyId')
             ->andWhere('IDENTITY(d.company) = :companyId')
             ->andWhere('d.deletedAt IS NOT NULL')
             ->setParameter('companyId', $companyId)
@@ -333,7 +335,7 @@ class DocumentRepository extends ServiceEntityRepository
         // Через EXISTS, а не условие на op: fetch-join гидрировал бы документ без прочих операций.
         if (null !== $categoryId) {
             $queryBuilder
-                ->andWhere(sprintf('EXISTS (SELECT 1 FROM %s byCategory WHERE byCategory.document = d AND IDENTITY(byCategory.category) = :categoryId)', DocumentOperation::class))
+                ->andWhere(sprintf('EXISTS (SELECT 1 FROM %s byCategory JOIN byCategory.category selectedCategory WHERE byCategory.document = d AND IDENTITY(byCategory.category) = :categoryId AND IDENTITY(selectedCategory.company) = :companyId)', DocumentOperation::class))
                 ->setParameter('categoryId', $categoryId);
         }
 

@@ -102,64 +102,42 @@ final class DocumentSoftDeleteReadBoundaryControllerTest extends WebTestCaseBase
 
         $this->loginWithActiveCompany($client, $user, $company);
 
-        $crawler = $client->request('GET', '/documents/');
+        $client->request('GET', '/api/finance/documents');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('.nav-tabs', 'Документы ОПиУ');
-        self::assertSelectorTextContains('.nav-tabs', 'Удалённые');
-        self::assertStringContainsString('ACTIVE-OWN', (string) $client->getResponse()->getContent());
-        self::assertStringNotContainsString('DELETED-OWN', (string) $client->getResponse()->getContent());
-        self::assertCount(1, $crawler->filter('.nav-tabs .nav-link.active:contains("Документы ОПиУ")'));
+        $active = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame(['ACTIVE-OWN'], array_column($active['items'], 'number'));
 
-        $crawler = $client->request('GET', '/documents/deleted');
+        $client->request('GET', '/api/finance/documents/deleted');
         self::assertResponseIsSuccessful();
-        $content = (string) $client->getResponse()->getContent();
-        self::assertStringContainsString('DELETED-OWN', $content);
-        self::assertStringNotContainsString('ACTIVE-OWN', $content);
-        self::assertStringNotContainsString('DELETED-FOREIGN', $content);
-        self::assertCount(1, $crawler->filter('.nav-tabs .nav-link.active:contains("Удалённые")'));
-        self::assertCount(1, $crawler->filter(sprintf('form[action="/documents/%s/restore"]', $deleted->getId())));
+        $deletedList = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame(['DELETED-OWN'], array_column($deletedList['items'], 'number'));
+        self::assertSame($deleted->getId(), $deletedList['items'][0]['id']);
+        self::assertNotNull($deletedList['items'][0]['deletedAt']);
     }
 
-    public function testIndexRendersModalDeleteConfirmationWithCsrfData(): void
+    public function testJournalShellMountsEachTabAndProvidesCsrfData(): void
     {
         $client = static::createClient();
         [$user, $company] = $this->createCompanyContext();
         $document = $this->createDocument($company, 'DELETE-CONFIRMATION');
-        $longLabelDocument = $this->createDocument($company, str_repeat('X', 81));
         $this->em()->flush();
 
         $this->loginWithActiveCompany($client, $user, $company);
-        $crawler = $client->request('GET', '/documents/');
-
-        self::assertResponseIsSuccessful();
-        $trigger = $crawler->filter(sprintf(
-            'button[type="button"][data-document-delete-trigger][data-delete-action="/documents/%s/delete"]',
-            $document->getId(),
-        ));
-        self::assertCount(1, $trigger);
-        self::assertCount(1, $crawler->filter('#document-delete-modal'));
-        self::assertSame('modal', $trigger->attr('data-bs-toggle'));
-        self::assertSame('#document-delete-modal', $trigger->attr('data-bs-target'));
-        $deleteAction = $trigger->attr('data-delete-action');
-        $deleteToken = $trigger->attr('data-delete-token');
-        self::assertNotEmpty($deleteAction);
-        self::assertNotEmpty($deleteToken);
-        self::assertCount(1, $crawler->filter('#document-delete-modal form#document-delete-form input[name="_token"]'));
-        self::assertNull($crawler->filter('#document-delete-form')->attr('action'));
-        self::assertCount(1, $crawler->filter('#document-delete-submit[disabled]'));
-        self::assertCount(0, $crawler->filter(sprintf('form[action="/documents/%s/delete"]', $document->getId())));
-        self::assertStringNotContainsString('confirm(', $crawler->filter('table.card-table')->html());
-
-        $longLabelTrigger = $crawler->filter(sprintf(
-            '[data-document-delete-trigger][data-delete-action="/documents/%s/delete"]',
-            $longLabelDocument->getId(),
-        ));
-        self::assertCount(1, $longLabelTrigger);
-        self::assertSame('№ '.str_repeat('X', 78).'…', $longLabelTrigger->attr('data-delete-label'));
-
-        $client->request('POST', (string) $deleteAction, ['_token' => $deleteToken]);
-
-        self::assertResponseRedirects('/documents/resume');
+        $token = null;
+        foreach (['/documents/' => 'index', '/documents/operations' => 'operations', '/documents/deleted' => 'deleted'] as $url => $tab) {
+            $crawler = $client->request('GET', $url);
+            self::assertResponseIsSuccessful();
+            $island = $crawler->filter('[data-island="finance-documents"]');
+            self::assertCount(1, $island);
+            $props = json_decode((string) $island->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
+            self::assertSame($tab, $props['tab']);
+            self::assertTrue($props['canWrite']);
+            self::assertIsString($props['csrfToken']);
+            self::assertNotEmpty($props['csrfToken']);
+            $token = $props['csrfToken'];
+        }
+        $client->request('DELETE', sprintf('/api/finance/documents/%s', $document->getId()), server: ['HTTP_X_CSRF_TOKEN' => $token]);
+        self::assertResponseStatusCodeSame(204);
         self::assertTrue($this->reloadDocument((string) $document->getId())->isDeleted());
     }
 

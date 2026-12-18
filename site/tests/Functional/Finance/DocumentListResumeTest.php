@@ -135,11 +135,15 @@ final class DocumentListResumeTest extends WebTestCaseBase
         $this->persistDocument($company);
         $this->login($client, $user, $company);
 
-        $client->request('GET', '/documents/', ['type' => 'OTHER', 'page' => '5']);
-        self::assertResponseRedirects('/documents/?type=OTHER');
-
-        $client->request('GET', '/documents/operations', ['type' => 'OTHER', 'page' => '5']);
-        self::assertResponseRedirects('/documents/operations?type=OTHER');
+        foreach (['/api/finance/documents' => '/documents/', '/api/finance/documents/operations' => '/documents/operations'] as $api => $url) {
+            $client->request('GET', $api, ['type' => 'OTHER', 'page' => '5']);
+            self::assertResponseIsSuccessful();
+            $data = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+            self::assertSame(1, $data['page']);
+            self::assertSame('OTHER', $data['filters']['type']);
+            $client->request('GET', '/documents/resume');
+            self::assertResponseRedirects($url.'?type=OTHER');
+        }
     }
 
     public function testSavingDocumentReturnsToRememberedJournal(): void

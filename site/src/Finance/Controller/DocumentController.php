@@ -6,9 +6,6 @@ namespace App\Finance\Controller;
 
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Company\Entity\Company;
-use App\Company\Facade\CompanyFacade;
-use App\Company\Facade\CounterpartyFacade;
-use App\Company\Facade\FinancialResponsibilityCenterFacade;
 use App\Company\Repository\ProjectDirectionRepository;
 use App\Company\Security\ModuleAccess;
 use App\Finance\Application\CreateManualDocumentAction;
@@ -17,23 +14,19 @@ use App\Finance\Application\RestoreDocumentAction;
 use App\Finance\Application\Service\DocumentPlContribution;
 use App\Finance\Application\Service\DocumentRubValuation;
 use App\Finance\Application\Service\FinanceDocumentResponsibilityCenterNormalizer;
-use App\Finance\Application\Service\PLCategoryTreeBuilder;
 use App\Finance\Application\Service\PlNatureResolver;
 use App\Finance\Application\SoftDeleteDocumentAction;
 use App\Finance\Application\UpdateManualDocumentAction;
-use App\Finance\DTO\DocumentListDTO;
 use App\Finance\Entity\Document;
 use App\Finance\Entity\DocumentOperation;
 use App\Finance\Enum\DocumentStatus;
 use App\Finance\Enum\PlNature;
 use App\Finance\Exception\DocumentFxRateMissingException;
 use App\Finance\Form\DocumentType;
-use App\Finance\Infrastructure\Http\DocumentListState;
 use App\Finance\Repository\DocumentRepository;
 use App\Finance\Repository\PLCategoryRepository;
 use App\Shared\Audit\AuditContextProvider;
 use App\Shared\Service\ActiveCompanyService;
-use Pagerfanta\Exception\OutOfRangeCurrentPageException;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
@@ -52,100 +45,6 @@ class DocumentController extends AbstractController
         private readonly FinanceDocumentResponsibilityCenterNormalizer $responsibilityCenterNormalizer,
         private readonly DocumentRubValuation $rubValuation,
     ) {
-    }
-
-    #[Route('/', name: 'document_index', methods: ['GET'])]
-    public function index(
-        Request $request,
-        DocumentRepository $repo,
-        ActiveCompanyService $companyService,
-        PlNatureResolver $natureResolver,
-        CompanyFacade $companyFacade,
-        FinancialResponsibilityCenterFacade $responsibilityCenterFacade,
-        DocumentPlContribution $plContribution,
-        PLCategoryRepository $categoryRepository,
-        DocumentListState $listState,
-        CounterpartyFacade $counterpartyFacade,
-        PLCategoryTreeBuilder $treeBuilder,
-    ): Response {
-        $company = $companyService->getActiveCompany();
-        $companyId = (string) $company->getId();
-        $filters = DocumentListDTO::fromQuery($company, $request->query);
-        try {
-            $pager = $repo->findByCompany($companyId, $filters);
-        } catch (OutOfRangeCurrentPageException) {
-            // Запомненная страница могла опустеть после удаления — фильтры сохраняются, страница первая.
-            return $this->redirectToRoute('document_index', array_diff_key($request->query->all(), ['page' => true]));
-        }
-        $listState->remember($companyId, 'document_index', $request->query);
-        $items = iterator_to_array($pager->getCurrentPageResults());
-        $rates = $this->rubValuation->forDocuments($items);
-        $totals = $repo->summarizeByCompany($companyId, $filters);
-        if ([] !== $totals->others()) {
-            $totals = $this->rubValuation->addForeign($totals, $repo->listForeignOperations($companyId, $filters));
-        }
-
-        $documentNatures = [];
-        $contributions = [];
-        $responsibilityCenterIds = [];
-        foreach ($items as $item) {
-            $id = $item->getId() ?? spl_object_hash($item);
-            $documentNatures[$id] = $this->buildNatureView($natureResolver->forDocument($item));
-            $contributions[$id] = $plContribution->forDocument($item, $rates);
-            $responsibilityCenterIds[] = $item->getResponsibilityCenterId();
-            foreach ($item->getOperations() as $operation) {
-                $responsibilityCenterIds[] = $operation->getResponsibilityCenterId();
-            }
-        }
-
-        return $this->render('document/index.html.twig', [
-            'items' => $items,
-            'documentNatures' => $documentNatures,
-            'contributions' => $contributions,
-            'pager' => $pager,
-            'limit' => $pager->getMaxPerPage(),
-            'filters' => $filters,
-            'totals' => $totals,
-            'responsibilityCenterNames' => $responsibilityCenterFacade->getNamesByIds(
-                $companyId,
-                array_values(array_filter($responsibilityCenterIds, static fn (?string $id): bool => null !== $id)),
-            ),
-            'projectDirections' => $companyFacade->listProjectDirectionEntities($companyId, true),
-            'responsibilityCenters' => $responsibilityCenterFacade->getActiveChoices($companyId),
-            'categories' => $categories = $categoryRepository->findTreeByCompany($company),
-            'categoryTree' => $treeBuilder->build($categories),
-            // Пилюля «Контрагент»: неархивные плюс выбранный в фильтре (даже архивный) — как в ДДС.
-            'counterparties' => $counterpartyFacade->getSelectable($companyId, $filters->counterpartyId),
-        ]);
-    }
-
-    #[Route('/deleted', name: 'document_deleted_index', methods: ['GET'])]
-    public function deletedIndex(Request $request, DocumentRepository $repo, ActiveCompanyService $companyService, DocumentPlContribution $plContribution): Response
-    {
-        $company = $companyService->getActiveCompany();
-        $page = max(1, (int) $request->query->get('page', 1));
-        $requestedLimit = (int) $request->query->get('limit', 20);
-        $limit = in_array($requestedLimit, [20, 30, 50], true) ? $requestedLimit : 20;
-
-        // Из диалога удаления статьи ОПиУ: только документы, операции которых держат статью.
-        $categoryId = $request->query->getString('category');
-        $categoryId = Uuid::isValid($categoryId) ? $categoryId : null;
-
-        $pager = $repo->paginateDeletedByCompany((string) $company->getId(), $page, $limit, $categoryId);
-        $items = iterator_to_array($pager->getCurrentPageResults());
-        $rates = $this->rubValuation->forDocuments($items);
-        $contributions = [];
-        foreach ($items as $item) {
-            $contributions[(string) $item->getId()] = $plContribution->forDocument($item, $rates);
-        }
-
-        return $this->render('document/deleted_index.html.twig', [
-            'items' => $items,
-            'contributions' => $contributions,
-            'pager' => $pager,
-            'limit' => $pager->getMaxPerPage(),
-            'categoryId' => $categoryId,
-        ]);
     }
 
     #[Route('/new', name: 'document_new', methods: ['GET', 'POST'])]
