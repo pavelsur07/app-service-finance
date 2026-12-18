@@ -1,7 +1,7 @@
 ## Current checkpoint
 
-Phase: Stage 2 / handoff
-Status: checking
+Phase: handoff
+Status: done (await owner decision)
 Stage base commit: 9ee7a3b24
 Draft PR: https://github.com/pavelsur07/app-service-finance/pull/3260 (base master)
 
@@ -29,5 +29,10 @@ Draft PR: https://github.com/pavelsur07/app-service-finance/pull/3260 (base mast
 - Первый make site-accept прерван на PHPStan после обнаружения CI-ошибки для применения исправлений; CS/style и strict types были зелёные. Контейнер автоматически удалён.
 - Два MINOR внешнего ревью исправлены: связи aria-describedby и подпись мобильного переключателя.
 
+### Final checks
+- `make site-accept` — exit 0, valid true; PHPStan, CS, strict types, PHP unit 5411, integration 3507, functional 1836.
+- CI на `0ae282c11` — success (run 50376582413), frontend lint/build/unit 323, повторный browser smoke — success.
+- Отчёты: stages/stage-2.md, handoff.md.
+
 ### Exact next action
-- Повторить make site-accept с исправленным diff, проверить CI и подготовить handoff.
+- После Ready и команды Владельца `merge and deploy #3260` выполнить merge/deploy и post-deploy acceptance.
