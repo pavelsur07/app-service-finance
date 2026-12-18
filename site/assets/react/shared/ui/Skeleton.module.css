@@ -1,0 +1,32 @@
+/* Заглушки первой загрузки. Цвет и ритм — как у скелета «Бюджета» (BudgetGrid.module.css). */
+.bar {
+    display: block;
+    height: 10px;
+    border-radius: 4px;
+    background: var(--vf-navy-100);
+    animation: vfSkeleton 1.2s var(--vf-ease) infinite alternate;
+}
+
+.short {
+    width: 40%;
+}
+
+.medium {
+    width: 70%;
+}
+
+.row td {
+    padding-top: 14px;
+    padding-bottom: 14px;
+}
+
+@keyframes vfSkeleton {
+    from { opacity: 0.45; }
+    to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bar {
+        animation: none;
+    }
+}
