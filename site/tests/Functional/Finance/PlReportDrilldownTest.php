@@ -270,12 +270,18 @@ final class PlReportDrilldownTest extends WebTestCaseBase
         return $payload;
     }
 
-    /** «Результат 1 234,50 ₽» из полосы итогов журнала. */
+    /** Результат JSON-журнала, который загружает остров после перехода по ссылке. */
     private function journalResult(KernelBrowser $client): string
     {
-        $text = $client->getCrawler()->filter('.vf-docs__total--result strong')->text();
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $client->getCrawler()->filter('[data-island="finance-documents"]'));
+        $query = $client->getRequest()->query->all();
+        $client->request('GET', '/api/finance/documents/operations', $query);
+        self::assertResponseIsSuccessful();
+        $payload = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertIsString($payload['totals']['result']);
 
-        return $this->number(str_replace(["\u{2212}", '₽', ','], ['-', '', '.'], $text));
+        return $this->number($payload['totals']['result']);
     }
 
     private function number(string $value): string
