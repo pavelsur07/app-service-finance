@@ -38,6 +38,11 @@ final class PlProjectionPageTest extends WebTestCaseBase
                 'rules_version' => 'economics-2', 'canon_minor' => 0, 'unallocated_minor' => 0, 'cost_price_minor' => $cost, 'without_cost_price' => $without, 'line_count' => 1,
                 'currency' => 'RUB', 'refreshed_at' => '2026-11-14 10:00:00']);
         }
+        // себестоимость возвратов 50 ₽ внутри нетто −300 ₽; вне периода и чужая компания — мимо
+        foreach ([[self::COMPANY_ID, '2026-11-05', 5000], [self::COMPANY_ID, '2026-11-11', 7700], [self::OTHER_ID, '2026-11-05', 9900]] as [$company, $date, $amount]) {
+            static::getContainer()->get(Connection::class)->insert('me_day_line', ['id' => Uuid::uuid7()->toString(), 'company_id' => $company, 'channel' => 'ozon', 'connection_ref' => 'cab-1',
+                'operation_date' => $date, 'listing_id' => Uuid::uuid7()->toString(), 'measure' => 'cost_price_return', 'level' => 'cost_price', 'amount_minor' => $amount, 'quantity' => 1, 'allocation_key' => null]);
+        }
         (static::getContainer()->get(SyncTemplateAction::class))(self::COMPANY_ID, true);
 
         $client->loginUser($owner);
@@ -50,14 +55,20 @@ final class PlProjectionPageTest extends WebTestCaseBase
         self::assertMatchesRegularExpression('/1\s000,00.*0,00.*1\s000,00/u', $revenue, 'новый, текущий, разница');
         self::assertStringContainsString('(150,00)', $crawler->filter('tr[data-row-code="COGS_MP_COMMISSION"]')->text());
         self::assertMatchesRegularExpression('/800,00/u', $crawler->filter('tr[data-row-code="REV_SPP_SALES"]')->text(), 'продажа 1000 − СПП 200');
-        self::assertStringContainsString('(300,00)', $crawler->filter('tr[data-row-code="COGS_PRODUCT_REV"]')->text());
+        // себестоимость двумя строками: продано −350, возвращено +50, нетто −300 как раньше
+        self::assertStringContainsString('(350,00)', $crawler->filter('tr[data-row-code="COGS_PRODUCT_REV"]')->text());
+        self::assertMatchesRegularExpression('/^COGS_PRODUCT_RET 50,00 0,00 50,00$/u', trim($crawler->filter('tr[data-row-code="COGS_PRODUCT_RET"]')->text()));
         self::assertSelectorTextContains('[data-pl-no-cost]', 'в 1 дн.');
         self::assertSelectorNotExists('[data-pl-missing-codes]');
         // структура — как в справочнике до СМ3: пустая статья на месте, строки ниже СМ3 — отдельным списком
-        self::assertSame(['REV_NOT_SPP', 'COGS_MP_COMMISSION', 'REV_SPP_SALES', 'COGS_PRODUCT_REV', 'COGS_ACQUIRING', 'CM3'], $crawler->filter('[data-pl-projection] tbody tr')->each(static fn ($r): string => (string) $r->attr('data-row-code')));
+        self::assertSame(['REV_NOT_SPP', 'COGS_MP_COMMISSION', 'REV_SPP_SALES', 'COGS_PRODUCT_REV', 'COGS_PRODUCT_RET', 'COGS_ACQUIRING', 'CM3'], $crawler->filter('[data-pl-projection] tbody tr')->each(static fn ($r): string => (string) $r->attr('data-row-code')));
         self::assertStringContainsString('(12,00)', $crawler->filter('[data-pl-below] tr[data-row-code="OVERHEAD_ADMIN_BANK"]')->text());
         self::assertSelectorNotExists('[data-pl-no-boundary]');
-        self::assertCount(4, $client->request('GET', self::URL.'&hide_empty=1')->filter('[data-pl-projection] tbody tr'), 'без пустых: эквайринг и СМ3 без формулы');
+        self::assertCount(5, $client->request('GET', self::URL.'&hide_empty=1')->filter('[data-pl-projection] tbody tr'), 'без пустых: эквайринг и СМ3 без формулы');
+        $client->request('GET', self::URL.'&hide_empty=1&export=xls');
+        $sheet = $this->xls($client->getInternalResponse()->getContent());
+        $byCode = array_column($sheet, 1, 0);
+        self::assertEquals([-350, 50], [$byCode['COGS_PRODUCT_REV'] ?? null, $byCode['COGS_PRODUCT_RET'] ?? null], 'XLS: обе строки себестоимости');
         $crawler = $client->request('GET', self::URL);
         self::assertStringNotContainsString('777', $crawler->filter('[data-pl-projection]')->text(), 'день вне периода');
         self::assertStringNotContainsString('999', $crawler->text(), 'чужая компания');
@@ -72,6 +83,29 @@ final class PlProjectionPageTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('[data-pl-projection] tbody', 'За период нет сумм.');
         self::assertSelectorNotExists('[data-pl-lines]');
+    }
+
+    public function testWithoutReturnsCostLeafCostStaysNetAndCodeIsWarned(): void
+    {
+        $client = static::createClient();
+        $client->loginUser($this->seed());
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+        $db = static::getContainer()->get(Connection::class);
+        $db->executeStatement("DELETE FROM pl_categories WHERE company_id = ? AND code = 'COGS_PRODUCT_RET'", [self::COMPANY_ID]);
+        $db->insert('me_day', ['company_id' => self::COMPANY_ID, 'channel' => 'ozon', 'connection_ref' => 'cab-1', 'operation_date' => '2026-11-05',
+            'rules_version' => 'economics-7', 'canon_minor' => 0, 'unallocated_minor' => 0, 'cost_price_minor' => -30000, 'without_cost_price' => 0, 'line_count' => 2,
+            'currency' => 'RUB', 'refreshed_at' => '2026-11-14 10:00:00']);
+        $db->insert('me_day_line', ['id' => Uuid::uuid7()->toString(), 'company_id' => self::COMPANY_ID, 'channel' => 'ozon', 'connection_ref' => 'cab-1',
+            'operation_date' => '2026-11-05', 'listing_id' => Uuid::uuid7()->toString(), 'measure' => 'cost_price_return', 'level' => 'cost_price', 'amount_minor' => 5000, 'quantity' => 1, 'allocation_key' => null]);
+
+        $crawler = $client->request('GET', self::URL);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('(300,00)', $crawler->filter('tr[data-row-code="COGS_PRODUCT_REV"]')->text(), 'нетто одной суммой');
+        self::assertSelectorTextContains('[data-pl-missing-codes]', 'COGS_PRODUCT_RET');
+
+        $db->executeStatement("DELETE FROM me_day_line WHERE company_id = ? AND measure = 'cost_price_return'", [self::COMPANY_ID]);
+        $client->request('GET', self::URL);
+        self::assertSelectorNotExists('[data-pl-missing-codes]', 'без возвратов предупреждать не о чем');
     }
 
     public function testDownloadsOnlyVisibleArticlesAndNewValuesForAppliedFilters(): void
@@ -145,6 +179,7 @@ final class PlProjectionPageTest extends WebTestCaseBase
             $this->category($company, 'COGS_MP_COMMISSION', PLFlow::EXPENSE),
             $this->category($company, 'REV_SPP_SALES', PLFlow::INCOME),
             $this->category($company, 'COGS_PRODUCT_REV', PLFlow::EXPENSE),
+            $this->category($company, 'COGS_PRODUCT_RET', PLFlow::INCOME),
             $this->category($company, 'COGS_ACQUIRING', PLFlow::EXPENSE),
             PLCategoryBuilder::aPLCategory()->forCompany($company)->withName('CM3')->withCode('CM3')->withType(\App\Finance\Enum\PLCategoryType::KPI)->withFlow(PLFlow::NONE)->build(),
             $this->category($company, 'OVERHEAD_ADMIN_BANK', PLFlow::EXPENSE),
@@ -157,6 +192,20 @@ final class PlProjectionPageTest extends WebTestCaseBase
         $em->flush();
 
         return $owner;
+    }
+
+    /** @return array<array<mixed>> */
+    private function xls(string $content): array
+    {
+        $file = tempnam(sys_get_temp_dir(), 'pl-export');
+        self::assertNotFalse($file);
+        try {
+            file_put_contents($file, $content);
+
+            return (new Xls())->load($file)->getActiveSheet()->toArray(null, false, false);
+        } finally {
+            unlink($file);
+        }
     }
 
     private function category(Company $company, string $code, PLFlow $flow): \App\Finance\Entity\PLCategory

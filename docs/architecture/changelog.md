@@ -5,6 +5,8 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.341 | 2026-12-18 | MarketplacePlProjection — себестоимость нового расчёта ОПиУ двумя строками: `COGS_PRODUCT_REV` (проданное) и `COGS_PRODUCT_RET` (возвращённое). |
+| 2.340 | 2026-12-18 | MarketplaceEconomics — себестоимость дня двумя строками `cost_price` / `cost_price_return` (`RULES_VERSION` `economics-7`); `EconomicsCostPrice::$returnsMinor`. |
 | 2.339 | 2026-12-18 | Finance — React-журнал документов ОПиУ на трёх существующих маршрутах, URL-фильтры и асинхронная пагинация. |
 | 2.338 | 2026-12-18 | Finance — JSON API трёх вкладок документов ОПиУ, готовые строки и итоги, фильтры, удаление и восстановление с CSRF. |
 | 2.337 | 2026-12-18 | Finance: отчёт ОПиУ — сумма ячейки ведёт в журнал операций ОПиУ (`PlReportDrilldown`: `rows[].drill`, `columns[].journal`, `columns[].journal_skip`, `journal_hint`, props `routes.journal`); ссылка только там, где итог журнала равен ячейке; `DocumentOperationRepository::findOutsidePlReport()` |

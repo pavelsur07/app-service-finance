@@ -46,6 +46,18 @@ final class SkuMetricsTest extends TestCase
         self::assertSame([56.0, 51.0, 5.0], [$m->percentOfRevenue($m->md1()), $m->percentOfRevenue($m->md2()), $m->drr()]);
     }
 
+    public function testCostPriceOfReturnsNetsIntoCostPriceAndPerUnit(): void
+    {
+        $m = new SkuMetrics();
+        $m->add('sale', L::REVENUE, 30000, 3);
+        $m->add('return', L::REVENUE, -10000, 1);
+        $m->add('cost_price', L::COST_PRICE, -24000, 3);
+        $m->add('cost_price_return', L::COST_PRICE, 8000, 1);
+
+        // те же цифры, что у одной строки нетто −16 000 на 2 шт.
+        self::assertSame([-16000, 8000, 2], [$m->costPrice, $m->costPricePerUnit(), $m->salesQty - $m->returnsQty]);
+    }
+
     public function testPerUnitCostsUseNetUnitsAndRoundAfterAggregation(): void
     {
         $m = new SkuMetrics();

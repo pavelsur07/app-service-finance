@@ -8,6 +8,7 @@ use App\Marketplace\Enum\MarketplaceType;
 use App\MarketplaceEconomics\Application\Action\RefreshEconomicsDayAction;
 use App\MarketplaceEconomics\Command\EconomicsHealthCheckCommand;
 use App\MarketplaceEconomics\Command\RefreshEconomicsCommand;
+use App\MarketplaceEconomics\Facade\MarketplaceEconomicsFacadeInterface;
 use App\MarketplaceEconomics\Infrastructure\Query\EconomicsStore;
 use App\MarketplaceOperations\Application\DTO\DayOperations;
 use App\MarketplaceOperations\Application\DTO\OperationInput;
@@ -80,6 +81,27 @@ final class RefreshEconomicsCommandTest extends IntegrationTestCase
         self::assertSame(Command::SUCCESS, $this->health());
     }
 
+    public function testFacadeGivesCostPriceNetAndOfReturnsSeparately(): void
+    {
+        $this->canon('2026-11-09', 2, 1);
+        $this->canon('2026-11-10', 1);
+        $this->refresh();
+
+        // 09.11: продано 2 × 300, возвращено 1 × 300; 10.11: продано 1 × 350
+        self::assertSame([-60000, 30000], array_map('intval', $this->connection->fetchFirstColumn(
+            "SELECT amount_minor FROM me_day_line WHERE company_id = ? AND operation_date = '2026-11-09' AND level = 'cost_price' ORDER BY measure",
+            [$this->companyId],
+        )));
+        $facade = self::getContainer()->get(MarketplaceEconomicsFacadeInterface::class);
+        $period = [new \DateTimeImmutable('2026-11-01'), new \DateTimeImmutable('2026-11-30')];
+        $cost = $facade->costPrice($this->companyId, ...$period);
+        self::assertSame([-60000 + 30000 - 35000, 30000, 0], [$cost->amountMinor, $cost->returnsMinor, $cost->daysWithout]);
+        self::assertSame([-35000, 0], (fn ($c) => [$c->amountMinor, $c->returnsMinor])($facade->costPrice($this->companyId, new \DateTimeImmutable('2026-11-10'), $period[1])));
+        self::assertSame([0, 0], (fn ($c) => [$c->amountMinor, $c->returnsMinor])($facade->costPrice($this->companyId, ...[...$period, 'wildberries'])));
+        self::assertSame([0, 0], (fn ($c) => [$c->amountMinor, $c->returnsMinor])($facade->costPrice(Uuid::uuid7()->toString(), ...$period)));
+        self::assertSame(Command::SUCCESS, $this->health());
+    }
+
     public function testReplacedDayIsRefreshedAgain(): void
     {
         $this->canon('2026-11-10', 2);
@@ -120,13 +142,16 @@ final class RefreshEconomicsCommandTest extends IntegrationTestCase
         self::assertSame(Command::FAILURE, $this->health());
     }
 
-    private function canon(string $date, int $sales): void
+    private function canon(string $date, int $sales, int $returns = 0): void
     {
         $money = static fn (int $minor): Money => Money::fromMinor($minor, 'RUB');
         $ops = [new OperationInput(OperationKind::STORAGE, 'ozon:service:46', $money(-5000), ['s'])];
         for ($i = 0; $i < $sales; ++$i) {
             $ops[] = new OperationInput(OperationKind::SALE, 'ozon:field:sale_amount', $money(100000), ['p'.$i], $this->listingId, 1);
             $ops[] = new OperationInput(OperationKind::COMMISSION, 'ozon:field:sale_commission', $money(-15000), ['p'.$i], $this->listingId);
+        }
+        for ($i = 0; $i < $returns; ++$i) {
+            $ops[] = new OperationInput(OperationKind::RETURN, 'ozon:field:sale_amount', $money(-100000), ['r'.$i], $this->listingId, 1);
         }
         $facade = self::getContainer()->get(MarketplaceOperationsFacadeInterface::class);
         $this->connection->transactional(fn () => $facade->replaceDay(new DayOperations($this->companyId, 'ozon', self::CABINET, new \DateTimeImmutable($date), 'test', $ops)));

@@ -13,6 +13,6 @@ interface MarketplaceEconomicsFacadeInterface
     /** @return list<EconomicsDaySum> дни витрины компании в окне дат */
     public function daySums(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): array;
 
-    /** Себестоимость проданного компании за период; `$channel` — только один канал. */
+    /** Себестоимость компании за период: нетто и отдельно возвращённого; `$channel` — только один канал. */
     public function costPrice(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?string $channel = null): EconomicsCostPrice;
 }

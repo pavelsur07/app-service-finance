@@ -12,7 +12,8 @@ use App\MarketplaceOperations\Enum\OperationKind;
  * Витрина дня кабинета из операций канона (`stages/stage-5.md` §2.2). Чистая функция.
  *
  * - строки канона — по листингу × виду, уровень из `OperationKind::level()`;
- * - себестоимость (D5) — (продано − возвращено) × цена на дату;
+ * - себестоимость (D5) — цена на дату × штуки, двумя строками уровня `cost_price`: продано (`cost_price`, минус) и
+ *   возвращено (`cost_price_return`, плюс); их сумма — нетто дня;
  * - реклама без SKU (итог канона) — каждый вид по долям SKU в статистике легаси своего вида
  *   (клики — `legacy_clicks_share`, оплата за заказ — `legacy_order_share`); нет статистики — без SKU;
  * - прочее продвижение (СМ2) без SKU и без своей статистики (подписки, Premium) — по выручке, своим `measure`;
@@ -29,6 +30,7 @@ use App\MarketplaceOperations\Enum\OperationKind;
 final class DayEconomicsCalculator
 {
     public const COST_PRICE = 'cost_price';
+    public const COST_PRICE_RETURN = 'cost_price_return';
     public const ADS_ALLOCATED = 'ads_allocated';
     public const STORAGE_SHARE = 'storage_share';
     public const OVERHEAD_SHARE = 'overhead_share';
@@ -54,7 +56,7 @@ final class DayEconomicsCalculator
         /** @var array<string, array{listing: ?string, kind: OperationKind, amount: int, qty: ?int}> $groups */
         $groups = [];
         $revenue = [];
-        $soldQty = $shippedQty = [];
+        $soldQty = $returnedQty = $shippedQty = [];
         $canon = $storagePool = $overheadPool = 0;
         $adsPools = $md1Pools = [];
 
@@ -78,8 +80,11 @@ final class DayEconomicsCalculator
             if (null !== $op->listingId) {
                 if (CascadeLevel::REVENUE === $level) {
                     $revenue[$op->listingId] = ($revenue[$op->listingId] ?? 0) + $op->amountMinor;
-                    $sign = OperationKind::RETURN === $op->kind ? -1 : 1;
-                    $soldQty[$op->listingId] = ($soldQty[$op->listingId] ?? 0) + $sign * abs($op->quantity ?? 0);
+                    if (OperationKind::RETURN === $op->kind) {
+                        $returnedQty[$op->listingId] = ($returnedQty[$op->listingId] ?? 0) + abs($op->quantity ?? 0);
+                    } else {
+                        $soldQty[$op->listingId] = ($soldQty[$op->listingId] ?? 0) + abs($op->quantity ?? 0);
+                    }
                     if (OperationKind::SALE === $op->kind) {
                         $shippedQty[$op->listingId] = ($shippedQty[$op->listingId] ?? 0) + abs($op->quantity ?? 0);
                     }
@@ -102,19 +107,21 @@ final class DayEconomicsCalculator
         }
 
         $costPriceMinor = $withoutCostPrice = 0;
-        ksort($soldQty);
-        foreach ($soldQty as $listingId => $qty) {
-            if (0 === $qty) {
-                continue;
-            }
+        $costListings = array_keys(array_filter($soldQty) + array_filter($returnedQty));
+        sort($costListings, \SORT_STRING);
+        foreach ($costListings as $listingId) {
             $price = $costPrices[$listingId] ?? null;
             if (null === $price) {
                 ++$withoutCostPrice;
                 continue;
             }
-            $amount = -(int) bcmul(bcmul($price, '100', 2), (string) $qty, 0);
-            $costPriceMinor += $amount;
-            $lines[] = new EconomicsLine($listingId, self::COST_PRICE, EconomicsLevel::COST_PRICE, $amount, $qty);
+            foreach ([self::COST_PRICE => [-1, $soldQty[$listingId] ?? 0], self::COST_PRICE_RETURN => [1, $returnedQty[$listingId] ?? 0]] as $measure => [$sign, $qty]) {
+                if (0 !== $qty) {
+                    $amount = $sign * (int) bcmul(bcmul($price, '100', 2), (string) $qty, 0);
+                    $costPriceMinor += $amount;
+                    $lines[] = new EconomicsLine((string) $listingId, $measure, EconomicsLevel::COST_PRICE, $amount, $qty);
+                }
+            }
         }
 
         $revenueWeights = array_map('strval', array_filter($revenue, static fn (int $r): bool => $r > 0));
