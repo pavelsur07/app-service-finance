@@ -39,7 +39,7 @@ final class BrokenConnectionVisibilityTest extends WebTestCaseBase
         self::assertStringContainsString('Ключ не принимается', $html);
         self::assertStringContainsString('Загрузка данных остановлена', $html);
         self::assertStringContainsString('Обновить ключ', $html);
-        self::assertStringNotContainsString('>Активно<', $html);
+        self::assertSame('Ключ не принимается', trim($crawler->filter('[data-connection-badge]')->text()));
     }
 
     /**

@@ -58,15 +58,17 @@ function initAddConnection() {
   marketplaceRadios.forEach((radio) => radio.addEventListener('change', applyMarketplace));
   [sellerRadio, perfRadio].forEach((radio) => radio.addEventListener('change', applyConnectionType));
 
+  // Каждое открытие — чистая форма; кнопка «Подключить рекламу» сразу выбирает Ozon и Performance.
   modal.addEventListener('show.bs.modal', (event) => {
     const preset = event.relatedTarget?.dataset ?? {};
+    form.reset();
     if (preset.presetMarketplace) {
       marketplaceRadios.forEach((radio) => {
         radio.checked = radio.value === preset.presetMarketplace;
       });
       (preset.presetType === 'performance' ? perfRadio : sellerRadio).checked = true;
-      applyMarketplace();
     }
+    applyMarketplace();
   });
 
   applyMarketplace();
@@ -106,6 +108,7 @@ function initModals() {
   });
 }
 
+// Подписи и цвета бейджа приходят из MarketplaceConnectionState через data-* узла статуса.
 const showResult = (node, text, isError) => {
   const span = document.createElement('span');
   if (isError) span.className = 'text-danger';
@@ -114,8 +117,9 @@ const showResult = (node, text, isError) => {
 
   const badge = node.closest('[data-connection-row]')?.querySelector('[data-connection-badge]');
   if (badge) {
-    badge.className = `badge ${isError ? 'bg-danger-lt' : 'bg-success-lt'}`;
-    badge.textContent = isError ? 'Ошибка загрузки' : 'Работает';
+    const { doneLabel, doneTone, errorLabel, errorTone } = node.dataset;
+    badge.className = `badge bg-${isError ? errorTone : doneTone}-lt`;
+    badge.textContent = isError ? errorLabel : doneLabel;
   }
 };
 

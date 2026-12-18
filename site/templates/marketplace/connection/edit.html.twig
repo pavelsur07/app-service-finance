@@ -19,12 +19,14 @@
                 <form method="POST" action="{{ path('marketplace_connection_edit', {id: connection.id}) }}">
                     <input type="hidden" name="_token" value="{{ csrf_token('marketplace_connection_edit' ~ connection.id) }}">
 
+                    {% if can_rename %}
                     <div class="mb-3">
                         <label class="form-label" for="connection-name">Название магазина</label>
                         <input type="text" name="name" id="connection-name" class="form-control" maxlength="100"
                                value="{{ connection.name }}" placeholder="{{ connection.marketplace.displayName }}">
                         <small class="form-hint">Видно только вам. Пустое — показывается название маркетплейса.</small>
                     </div>
+                    {% endif %}
 
                     <div class="mb-3">
                         <label class="form-label">Проект ОПиУ</label>

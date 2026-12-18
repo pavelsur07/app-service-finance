@@ -3523,12 +3523,6 @@ parameters:
 			path: src/Marketplace/Controller/MarketplaceController.php
 
 		-
-			message: '#^Call to an undefined method object\:\:setProjectDirectionId\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Marketplace/Controller/MarketplaceController.php
-
-		-
 			message: '#^Parameter \#1 \$connection of method App\\Marketplace\\Controller\\MarketplaceController\:\:canRunManualSync\(\) expects App\\Marketplace\\Entity\\MarketplaceConnection, object given\.$#'
 			identifier: argument.type
 			count: 1

@@ -140,10 +140,11 @@ final class ConnectionsPageTest extends WebTestCaseBase
         $crawler = $client->request('GET', '/marketplace/connections');
 
         self::assertSame('Первичная загрузка', trim($crawler->filter('[data-connection-badge]')->text()));
-        self::assertSame(
-            sprintf('/marketplace/connection/%s/status', $connection->getId()),
-            $crawler->filter('[data-status-url]')->attr('data-status-url'),
-        );
+        $status = $crawler->filter('[data-status-url]');
+        self::assertSame(sprintf('/marketplace/connection/%s/status', $connection->getId()), $status->attr('data-status-url'));
+        // Бейдж после опроса берёт подписи из enum, а не из JS.
+        self::assertSame('Работает', $status->attr('data-done-label'));
+        self::assertSame('Ошибка подключения', $status->attr('data-error-label'));
         self::assertSame(
             sprintf('/marketplace/connection/%s/sync-period', $connection->getId()),
             $crawler->filter('[data-bs-target="#modal-sync-period"]')->attr('data-action'),

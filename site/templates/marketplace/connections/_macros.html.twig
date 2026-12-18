@@ -12,7 +12,13 @@
                 {{ apiLabel }}{% if connection.clientId %}<span class="text-secondary"> · Client-Id {{ connection.clientId }}</span>{% endif %}
             </div>
             <div class="small text-secondary"
-                 {% if isSeller and state.value == 'loading' %}data-status-url="{{ path('marketplace_connection_status', {id: connection.id}) }}"{% endif %}
+                 {% if isSeller and state.value == 'loading' %}
+                     {% set done = constant('App\\Marketplace\\Enum\\MarketplaceConnectionState::ACTIVE') %}
+                     {% set failed = constant('App\\Marketplace\\Enum\\MarketplaceConnectionState::FAILED') %}
+                     data-status-url="{{ path('marketplace_connection_status', {id: connection.id}) }}"
+                     data-done-label="{{ done.label }}" data-done-tone="{{ done.tone }}"
+                     data-error-label="{{ failed.label }}" data-error-tone="{{ failed.tone }}"
+                 {% endif %}
                  data-connection-status>
                 {% if state.value == 'key_rejected' %}
                     <span class="text-danger">Ключ не принимается{% if connection.authFailedAt %} с {{ connection.authFailedAt|date('d.m.Y') }}{% endif %}. Загрузка данных остановлена.</span>

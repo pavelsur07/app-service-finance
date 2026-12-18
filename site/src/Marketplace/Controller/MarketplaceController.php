@@ -1027,6 +1027,10 @@ class MarketplaceController extends AbstractController
             throw $this->createNotFoundException('Подключение не найдено');
         }
 
+        // Кабинет называется по Seller: название рекламного подключения рядом с ним нигде не видно.
+        $canRename = MarketplaceConnectionType::SELLER === $connection->getConnectionType()
+            || null === $this->connectionRepository->findByCompanyMarketplaceAndType($company, $connection->getMarketplace(), MarketplaceConnectionType::SELLER);
+
         if ($request->isMethod('POST')) {
             if (!$this->isCsrfTokenValid('marketplace_connection_edit'.$id, (string) $request->request->get('_token', ''))) {
                 throw $this->createAccessDeniedException('Недействительный CSRF-токен');
@@ -1042,7 +1046,7 @@ class MarketplaceController extends AbstractController
             }
 
             // Форма без поля (открыта до выката) не стирает название.
-            if ($request->request->has('name')) {
+            if ($canRename && $request->request->has('name')) {
                 $connection->rename($name);
             }
             $connection->setProjectDirectionId($projectId);
@@ -1063,6 +1067,7 @@ class MarketplaceController extends AbstractController
         return $this->render('marketplace/connection/edit.html.twig', [
             'connection' => $connection,
             'project_directions' => $projectDirections,
+            'can_rename' => $canRename,
             'can_update_api_key' => MarketplaceConnectionType::SELLER === $connection->getConnectionType()
                 && in_array($connection->getMarketplace(), [MarketplaceType::OZON, MarketplaceType::WILDBERRIES], true),
         ]);

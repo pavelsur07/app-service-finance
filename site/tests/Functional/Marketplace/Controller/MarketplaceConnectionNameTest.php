@@ -103,6 +103,29 @@ final class MarketplaceConnectionNameTest extends WebTestCaseBase
         self::assertSame('Старое', $this->onlyConnection($company)->getName());
     }
 
+    /** У рекламы рядом с Seller название не показывается — и не редактируется. */
+    public function testAdsNextToSellerHaveNoNameField(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->seedUserAndCompany();
+        $seller = $this->seedConnection($company);
+        $seller->rename('Магазин');
+        $ads = new MarketplaceConnection(Uuid::uuid4()->toString(), $company, MarketplaceType::OZON, \App\Marketplace\Enum\MarketplaceConnectionType::PERFORMANCE);
+        $ads->setApiKey('secret');
+        $this->em()->persist($ads);
+        $this->em()->flush();
+        $this->loginWithActiveCompany($client, $user, $company);
+        $url = sprintf('/marketplace/connection/%s/edit', $ads->getId());
+
+        $crawler = $client->request('GET', $url);
+        self::assertCount(0, $crawler->filter('input[name="name"]'));
+
+        $client->request('POST', $url, ['_token' => $this->csrfToken($client, 'marketplace_connection_edit'.$ads->getId()), 'name' => 'Другое', 'project_direction_id' => '']);
+        self::assertResponseRedirects('/marketplace/connections');
+        $this->em()->clear();
+        self::assertNull($this->repository()->findByIdAndCompany($ads->getId(), $this->em()->find(Company::class, $company->getId()) ?? $company)?->getName());
+    }
+
     /** Чужое подключение по прямой ссылке не переименовать. */
     public function testForeignConnectionCannotBeRenamed(): void
     {
