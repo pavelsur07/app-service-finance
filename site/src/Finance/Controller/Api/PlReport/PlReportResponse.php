@@ -12,7 +12,7 @@ use OpenApi\Attributes as OA;
 /** Отчёт ОПиУ для острова: применённые фильтры, колонки и строки дерева в порядке обхода. */
 #[OA\Schema(
     schema: 'PlReportResponse',
-    required: ['filters', 'projects', 'centers', 'columns', 'rows', 'warnings'],
+    required: ['filters', 'projects', 'centers', 'columns', 'rows', 'warnings', 'journal_hint'],
     properties: [
         new OA\Property(property: 'filters', required: ['from', 'to', 'grouping', 'layout', 'show_meta', 'project_ids', 'center_ids'], properties: [
             new OA\Property(property: 'from', type: 'string', format: 'date'),
@@ -31,12 +31,14 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'id', type: 'string'),
             new OA\Property(property: 'name', type: 'string'),
         ], type: 'object')),
-        new OA\Property(property: 'columns', description: 'Периоды либо проекты и «Итого» (`_total`)', type: 'array', items: new OA\Items(required: ['id', 'label', 'is_shared'], properties: [
+        new OA\Property(property: 'columns', description: 'Периоды либо проекты и «Итого» (`_total`)', type: 'array', items: new OA\Items(required: ['id', 'label', 'is_shared', 'journal', 'journal_skip'], properties: [
             new OA\Property(property: 'id', type: 'string'),
             new OA\Property(property: 'label', type: 'string'),
             new OA\Property(property: 'is_shared', description: 'Проект общих расходов', type: 'boolean'),
+            new OA\Property(property: 'journal', description: 'Фильтры журнала операций ОПиУ для ячеек колонки; null — перехода нет', type: 'object', nullable: true, additionalProperties: new OA\AdditionalProperties(type: 'string')),
+            new OA\Property(property: 'journal_skip', description: 'Строки без перехода в этой колонке: журнал показал бы операции, которых в отчёте нет', type: 'array', items: new OA\Items(type: 'string')),
         ], type: 'object')),
-        new OA\Property(property: 'rows', type: 'array', items: new OA\Items(required: ['id', 'code', 'name', 'level', 'type', 'format', 'values'], properties: [
+        new OA\Property(property: 'rows', type: 'array', items: new OA\Items(required: ['id', 'code', 'name', 'level', 'type', 'format', 'values', 'drill'], properties: [
             new OA\Property(property: 'id', type: 'string'),
             new OA\Property(property: 'code', type: 'string', nullable: true),
             new OA\Property(property: 'name', type: 'string'),
@@ -44,15 +46,25 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'type', type: 'string'),
             new OA\Property(property: 'format', type: 'string', enum: ['MONEY', 'PERCENT', 'RATIO', 'QTY']),
             new OA\Property(property: 'values', description: 'id колонки → значение ValueFormatter', type: 'object', additionalProperties: new OA\AdditionalProperties(type: 'string')),
+            new OA\Property(property: 'drill', description: 'Значение — сумма операций статьи (с вложенными): ячейка ведёт в журнал', type: 'boolean'),
         ], type: 'object')),
         new OA\Property(property: 'warnings', type: 'array', items: new OA\Items(type: 'string')),
+        new OA\Property(property: 'journal_hint', description: 'Почему из ячеек нельзя перейти в журнал', type: 'string', nullable: true),
     ],
 )]
 final readonly class PlReportResponse
 {
+    /**
+     * @param array{
+     *   rows: list<string>,
+     *   columns: array<string, array{filter: array<string, string>, skip: list<string>}|null>,
+     *   hint: string|null,
+     * } $journal переход в журнал операций (`PlReportDrilldown::build()`)
+     */
     public function __construct(
         private PlReportPreviewParams $params,
         private PlReportPreview $report,
+        private array $journal,
     ) {
     }
 
@@ -62,7 +74,13 @@ final readonly class PlReportResponse
         return [
             'filters' => $this->params->filters(),
             ...$this->params->references(),
-            'columns' => $this->report->columns(),
+            'columns' => array_map(
+                fn (array $column): array => $column + [
+                    'journal' => $this->journal['columns'][$column['id']]['filter'] ?? null,
+                    'journal_skip' => $this->journal['columns'][$column['id']]['skip'] ?? [],
+                ],
+                $this->report->columns(),
+            ),
             'rows' => array_map(fn (array $row): array => [
                 'id' => $row['id'],
                 'code' => $row['code'],
@@ -71,8 +89,10 @@ final readonly class PlReportResponse
                 'type' => $row['type'],
                 'format' => ($this->report->formats[$row['id']] ?? PLValueFormat::MONEY)->value,
                 'values' => (object) $row['values'],
+                'drill' => \in_array($row['id'], $this->journal['rows'], true),
             ], $this->report->rows),
             'warnings' => $this->report->warnings,
+            'journal_hint' => $this->journal['hint'],
         ];
     }
 }

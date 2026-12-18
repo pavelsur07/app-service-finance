@@ -79,7 +79,13 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
         $query = 'grouping=month&from=2026-08-01&to=2026-08-31';
         $expected = [(string) $negativeCategory->getId() => '-1 234.50', (string) $positiveCategory->getId() => '1 234.50', (string) $zeroCategory->getId() => '0.00'];
         $periods = $this->api($client, $query);
-        self::assertSame([['id' => '20260801_20260831', 'label' => '2026-08', 'is_shared' => false]], $periods['columns']);
+        self::assertSame([[
+            'id' => '20260801_20260831',
+            'label' => '2026-08',
+            'is_shared' => false,
+            'journal' => ['dateFrom' => '2026-08-01', 'dateTo' => '2026-08-31', 'status' => 'ACTIVE'],
+            'journal_skip' => [],
+        ]], $periods['columns']);
         $projects = $this->api($client, 'layout=projects&'.$query);
         self::assertSame(['Project', 'Итого'], array_column($projects['columns'], 'label'));
         foreach ($expected as $rowId => $value) {
@@ -184,7 +190,7 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
         self::assertContains(['id' => $projectB->getId(), 'name' => 'Project B'], $props['projects']);
         self::assertContains(['id' => $centerB->getId(), 'name' => 'Center B'], $props['centers']);
         self::assertSame(
-            ['api' => '/api/finance/pl-report', 'xlsx' => '/finance/report/preview/xlsx', 'json' => '/finance/report/preview/json'],
+            ['api' => '/api/finance/pl-report', 'xlsx' => '/finance/report/preview/xlsx', 'json' => '/finance/report/preview/json', 'journal' => '/documents/operations'],
             $props['routes'],
         );
 

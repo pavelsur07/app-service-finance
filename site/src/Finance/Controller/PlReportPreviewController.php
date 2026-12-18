@@ -68,6 +68,7 @@ final class PlReportPreviewController extends AbstractController
                 'api' => $this->generateUrl('api_finance_pl_report'),
                 'xlsx' => $this->generateUrl('finance_report_preview_xlsx'),
                 'json' => $this->generateUrl('finance_report_preview_json'),
+                'journal' => $this->generateUrl('document_operation_index'),
             ],
         ]]);
     }

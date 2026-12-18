@@ -3,6 +3,7 @@ import type { components } from '@/api/schema';
 export type PlReport = components['schemas']['PlReportResponse'];
 export type PlReportFilters = PlReport['filters'];
 export type PlReportRow = PlReport['rows'][number];
+export type PlReportColumn = PlReport['columns'][number];
 
 export interface NamedRef {
     id: string;
@@ -30,5 +31,6 @@ export interface PlReportPageProps {
         label: string | null;
         editUrl: string | null;
     };
-    routes: { api: string; xlsx: string; json: string };
+    /** `journal` — «Документы ОПиУ → Операции»: туда ведёт сумма ячейки. */
+    routes: { api: string; xlsx: string; json: string; journal: string };
 }
