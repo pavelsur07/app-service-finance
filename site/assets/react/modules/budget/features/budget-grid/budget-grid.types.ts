@@ -1,4 +1,4 @@
-/** Контракт острова `budget-grid` (BudgetVersionShowController) и JSON сетки (BudgetGridView). */
+/** Контракт редактора бюджета (BudgetVersionShowController) и JSON сетки (BudgetGridView). */
 
 export interface BudgetPair {
     projectDirectionId: string;

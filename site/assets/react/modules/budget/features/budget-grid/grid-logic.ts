@@ -1,15 +1,15 @@
 import { inputToStored, parseAmountInput } from './amount';
 import type { BudgetGridRow, CellPosition } from './budget-grid.types';
 
-export interface VisibleRow {
-    row: BudgetGridRow;
+export interface VisibleRow<T = BudgetGridRow> {
+    row: T;
     hasChildren: boolean;
     collapsed: boolean;
 }
 
 /** Строки с учётом свёрнутых групп: потомки — строки ниже с уровнем больше, до первой не глубже. */
-export function visibleRows(rows: BudgetGridRow[], collapsed: Set<string>): VisibleRow[] {
-    const result: VisibleRow[] = [];
+export function visibleRows<T extends { id: string; level: number }>(rows: T[], collapsed: ReadonlySet<string>): VisibleRow<T>[] {
+    const result: VisibleRow<T>[] = [];
     let hideDeeperThan: number | null = null;
     rows.forEach((row, index) => {
         if (hideDeeperThan !== null && row.level > hideDeeperThan) {

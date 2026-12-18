@@ -140,11 +140,12 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
                 <div className="alert alert-danger m-3" role="alert" data-budget-locked>
                     <div>
                         <strong>{props.lockedMessage}</strong>{' '}
-                        Экран переключён в режим чтения, изменения не сохранены. Обновите страницу.
+                        Экран переключён в режим чтения, изменения не сохранены.
                     </div>
                     {props.unsavedLabels.length > 0 && (
                         <div className="mt-1">Несохранённые ячейки: {props.unsavedLabels.join('; ')}.</div>
                     )}
+                    <button type="button" className="btn btn-sm mt-2" onClick={() => window.location.reload()}>Обновить страницу</button>
                 </div>
             )}
 

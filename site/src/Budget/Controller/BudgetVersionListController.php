@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Budget\Controller;
 
 use App\Budget\Application\Service\BudgetYearTotals;
+use App\Budget\Application\View\BudgetVersionPageData;
 use App\Budget\Entity\BudgetVersion;
 use App\Budget\Enum\BudgetVersionStatus;
 use App\Budget\Repository\BudgetVersionRepository;
@@ -70,18 +71,32 @@ final class BudgetVersionListController extends AbstractController
             $newForm = ['method' => 'copy', 'copyFrom' => $copy];
         }
 
-        return $this->render('budget/index.html.twig', [
-            'year' => $year,
-            'years' => $years,
-            'versions' => $active,
-            'archived' => $archived,
-            'names' => $names,
-            'yearTotals' => $yearTotals,
-            'canWrite' => $canWrite,
-            'hasLastYearFact' => $hasLastYearFact,
-            'newForm' => \is_array($newForm) ? $newForm : null,
-            'isOwner' => $user instanceof User && $this->companies->isOwner($companyId, (string) $user->getId()),
-            'newVersionId' => Uuid::uuid7()->toString(),
+        $csrf = $this->container->get('security.csrf.token_manager');
+        $statusTokens = [];
+        if ($canWrite) {
+            foreach ($all as $version) {
+                $statusTokens[$version->getId()] = $csrf->getToken('budget_version_status'.$version->getId())->getValue();
+            }
+        }
+
+        return $this->render('budget/island.html.twig', [
+            'title' => sprintf('Бюджет ОПиУ — %d', $year),
+            'props' => [
+                'page' => 'versions',
+                'year' => $year,
+                'years' => $years,
+                'versions' => array_map(static fn (BudgetVersion $v): BudgetVersionPageData => new BudgetVersionPageData($v), $active),
+                'archived' => array_map(static fn (BudgetVersion $v): BudgetVersionPageData => new BudgetVersionPageData($v), $archived),
+                'names' => (object) $names,
+                'yearTotals' => $yearTotals,
+                'canWrite' => $canWrite,
+                'hasLastYearFact' => $hasLastYearFact,
+                'newForm' => \is_array($newForm) ? $newForm : null,
+                'isOwner' => $user instanceof User && $this->companies->isOwner($companyId, (string) $user->getId()),
+                'newVersionId' => Uuid::uuid7()->toString(),
+                'createToken' => $canWrite ? $csrf->getToken('budget_version_create')->getValue() : null,
+                'statusTokens' => (object) $statusTokens,
+            ],
         ]);
     }
 }

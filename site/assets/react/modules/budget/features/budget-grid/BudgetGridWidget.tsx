@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, KeyboardEvent, MouseEvent } from 'react';
 import { inputToStored, isZero, parseAmountInput, storedToInput } from './amount';
-import type { BudgetFillHelper, BudgetGridProps, BudgetGridRow, CellPosition, PendingCell, SelectedPair } from './budget-grid.types';
+import type { BudgetFillHelper, BudgetGridRow, CellPosition, PendingCell, SelectedPair } from './budget-grid.types';
 import { BudgetFillDialog } from './BudgetFillDialog';
 import { BudgetImportPanel } from './BudgetImportPanel';
 import { BudgetRulePanel } from './BudgetRulePanel';
@@ -10,7 +10,9 @@ import type { CommentDraft } from './BudgetGridView';
 import { plural } from './fill-logic';
 import { planPaste, visibleRows } from './grid-logic';
 import { BudgetSlicePills } from './BudgetSlicePills';
-import { HeadSlot, HelpersMenu, SaveIndicator } from './BudgetHeadControls';
+import { HelpersMenu, SaveIndicator } from './BudgetHeadControls';
+import { BudgetVersionHeader } from './BudgetVersionHeader';
+import type { VersionPageProps } from '../../shared/budget-page.types';
 import type { BudgetSlice } from './slice';
 import { initialSlice, sliceKey, sliceParams, sliceSumLabel, sliceToPair } from './slice';
 import { useBudgetGrid } from './useBudgetGrid';
@@ -53,10 +55,10 @@ const pairValueOf = (pair: SelectedPair | null): string =>
 
 /**
  * Smart-часть сетки бюджета: выбор ячейки, клавиатура, вставка из Excel, комментарий, свёртка
- * групп, разрез «проект / ЦФО» в адресе; индикатор сохранения и «Помощники ▾» — порталом в шапку
- * страницы (BUDGET-SPEC §5).
+ * групп, разрез «проект / ЦФО» в адресе; индикатор сохранения и «Помощники ▾» в шапке страницы.
  */
-export function BudgetGridWidget(props: BudgetGridProps): JSX.Element {
+export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
+    const [versionName, setVersionName] = useState(props.version.name);
     const [slice, setSlice] = useState<BudgetSlice>(() => initialSlice(props.pairs, window.location.search));
     const pair = useMemo(() => sliceToPair(slice), [slice]);
     const grid = useBudgetGrid(props, slice);
@@ -398,16 +400,9 @@ export function BudgetGridWidget(props: BudgetGridProps): JSX.Element {
         window.history.replaceState(null, '', url.toString());
     };
 
-    // «Выгрузить в Excel» живёт в Twig-меню «⋯»: адрес — выбранная пара, иначе вся компания.
-    useEffect(() => {
-        const link = document.querySelector<HTMLAnchorElement>('[data-budget-export-link]');
-        if (link === null) {
-            return;
-        }
-        link.href = pair === null
-            ? props.exportUrl
-            : `${props.exportUrl}?${new URLSearchParams({ project: pair.projectDirectionId, center: pair.responsibilityCenterId }).toString()}`;
-    }, [pair, props.exportUrl]);
+    const exportUrl = pair === null
+        ? props.exportUrl
+        : `${props.exportUrl}?${new URLSearchParams({ project: pair.projectDirectionId, center: pair.responsibilityCenterId }).toString()}`;
 
     const unsavedForPair = new Set(
         grid.unsaved.filter((cell) => pair !== null && cell.projectDirectionId === pair.projectDirectionId && cell.responsibilityCenterId === pair.responsibilityCenterId)
@@ -490,8 +485,7 @@ export function BudgetGridWidget(props: BudgetGridProps): JSX.Element {
             csrfToken={props.csrfToken}
             pair={pair}
             sliceLabel={selectedPair === undefined ? '' : `${selectedPair.projectName} × ${selectedPair.centerName}`}
-            // Название правится в шапке Twig без перезагрузки — берём текущее.
-            versionName={document.querySelector('[data-budget-name]')?.textContent?.trim() ?? ''}
+            versionName={versionName}
             year={props.year}
             months={grid.data.months}
             rows={grid.data.rows}
@@ -507,70 +501,73 @@ export function BudgetGridWidget(props: BudgetGridProps): JSX.Element {
 
     return (
         <>
-            {noLeaves && (
-                <div className="alert alert-info m-3">
-                    Сначала настройте статьи ОПиУ: в дереве нет статей для ввода.{' '}
-                    <a href={props.plCategoriesUrl}>Справочник статей</a>
-                </div>
-            )}
-            <HeadSlot name="save">
-                <SaveIndicator state={grid.saveState} error={grid.saveError} locked={grid.lockedMessage !== null} onRetry={grid.retry} />
-            </HeadSlot>
-            <HeadSlot name="helpers">
-                <HelpersMenu
+            <BudgetVersionHeader
+                data={props}
+                name={versionName}
+                onRename={setVersionName}
+                pending={grid.hasPending() || grid.saveState === 'saving' || grid.saveState === 'failed'}
+                locked={grid.lockedMessage !== null}
+                exportUrl={exportUrl}
+                saveIndicator={<SaveIndicator state={grid.saveState} error={grid.saveError} locked={grid.lockedMessage !== null} onRetry={grid.retry} />}
+                helpers={<HelpersMenu
                     disabledReason={fillDisabledReason}
-                    onHelper={(helper) => {
-                        setFillHelper(helper);
-                        openPanel('fill');
-                    }}
+                    onHelper={(helper) => { setFillHelper(helper); openPanel('fill'); }}
                     onRule={() => openPanel('rules')}
                     onImport={() => openPanel('import')}
-                />
-            </HeadSlot>
-            {fillDialog}
-            <BudgetGridView
-                months={months}
-                rows={rows}
-                canEdit={canEdit}
-                readOnlyHint={readOnlyHint}
-                active={active}
-                editing={editing}
-                invalidKeys={new Set(invalid.keys())}
-                unsavedKeys={unsavedForPair}
-                inputError={[...invalid.values()].at(-1) ?? null}
-                pasteMessage={pasteMessage}
-                warnings={grid.data?.warnings ?? []}
-                lockedMessage={grid.lockedMessage}
-                unsavedLabels={unsavedLabels}
-                comment={comment}
-                toolbar={toolbar}
-                fillPanel={fillPanel}
-                loading={grid.loading}
-                loadError={grid.loadError}
-                onReload={grid.reload}
-                scrollerRef={scrollerRef}
-                inputRef={inputRef}
-                onToggle={onToggle}
-                onCellMouseDown={onCellMouseDown}
-                onCellDoubleClick={(position) => startEdit(position)}
-                onCellContextMenu={onCellContextMenu}
-                onGridKeyDown={onGridKeyDown}
-                onPaste={onPaste}
-                onEditChange={(text) => {
-                    const current = editingRef.current;
-                    if (current !== null) {
-                        setEditing({ ...current, text });
-                    }
-                }}
-                onEditKeyDown={onEditKeyDown}
-                onEditBlur={onEditBlur}
-                onCommentChange={(text) => setComment((current) => (current === null ? null : { ...current, text }))}
-                onCommentSave={saveComment}
-                onCommentCancel={() => {
-                    setComment(null);
-                    focusGrid();
-                }}
+                />}
             />
+            <div className="card vf-card mb-4">
+                {noLeaves && (
+                    <div className="alert alert-info m-3">
+                        Сначала настройте статьи ОПиУ: в дереве нет статей для ввода.{' '}
+                        <a href={props.plCategoriesUrl}>Справочник статей</a>
+                    </div>
+                )}
+                {fillDialog}
+                <BudgetGridView
+                    months={months}
+                    rows={rows}
+                    canEdit={canEdit}
+                    readOnlyHint={readOnlyHint}
+                    active={active}
+                    editing={editing}
+                    invalidKeys={new Set(invalid.keys())}
+                    unsavedKeys={unsavedForPair}
+                    inputError={[...invalid.values()].at(-1) ?? null}
+                    pasteMessage={pasteMessage}
+                    warnings={grid.data?.warnings ?? []}
+                    lockedMessage={grid.lockedMessage}
+                    unsavedLabels={unsavedLabels}
+                    comment={comment}
+                    toolbar={toolbar}
+                    fillPanel={fillPanel}
+                    loading={grid.loading}
+                    loadError={grid.loadError}
+                    onReload={grid.reload}
+                    scrollerRef={scrollerRef}
+                    inputRef={inputRef}
+                    onToggle={onToggle}
+                    onCellMouseDown={onCellMouseDown}
+                    onCellDoubleClick={(position) => startEdit(position)}
+                    onCellContextMenu={onCellContextMenu}
+                    onGridKeyDown={onGridKeyDown}
+                    onPaste={onPaste}
+                    onEditChange={(text) => {
+                        const current = editingRef.current;
+                        if (current !== null) {
+                            setEditing({ ...current, text });
+                        }
+                    }}
+                    onEditKeyDown={onEditKeyDown}
+                    onEditBlur={onEditBlur}
+                    onCommentChange={(text) => setComment((current) => (current === null ? null : { ...current, text }))}
+                    onCommentSave={saveComment}
+                    onCommentCancel={() => {
+                        setComment(null);
+                        focusGrid();
+                    }}
+                />
+            </div>
         </>
     );
 }

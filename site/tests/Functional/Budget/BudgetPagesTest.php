@@ -24,7 +24,6 @@ use App\Tests\Support\Kernel\WebTestCaseBase;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
-use Symfony\Component\DomCrawler\Crawler;
 
 /**
  * Раздел «Бюджет ОПиУ»: список вариантов, создание, смена статуса, страница варианта, API сетки.
@@ -79,6 +78,25 @@ final class BudgetPagesTest extends WebTestCaseBase
         $this->em()->flush();
     }
 
+    public function testBudgetPagesMountReactWithPageProps(): void
+    {
+        $name = 'План "<script>"';
+        $id = $this->version($name, BudgetVersionStatus::DRAFT);
+        $this->login($this->reader);
+        foreach ([
+            '/finance/budget?year=2027' => 'versions',
+            '/finance/budget/versions/'.$id => 'version',
+            '/finance/budget/plan-fact?year=2027' => 'plan-fact',
+        ] as $url => $page) {
+            $this->client->request('GET', $url);
+            self::assertResponseIsSuccessful();
+            $props = $this->pageProps();
+            self::assertSame($page, $props['page']);
+            self::assertSame($name, 'versions' === $page ? $props['versions'][0]['name'] : $props['version']['name']);
+            self::assertStringNotContainsString($name, (string) $this->client->getResponse()->getContent());
+        }
+    }
+
     public function testListShowsVersionsOfYearApprovedFirstAndArchiveSeparately(): void
     {
         $this->version('Черновик А', BudgetVersionStatus::DRAFT);
@@ -88,20 +106,18 @@ final class BudgetPagesTest extends WebTestCaseBase
         $this->version('Чужой Д', BudgetVersionStatus::DRAFT, companyId: self::OTHER_COMPANY_ID);
 
         $this->login($this->reader);
-        $crawler = $this->client->request('GET', '/finance/budget?year=2027');
+        $this->client->request('GET', '/finance/budget?year=2027');
 
         self::assertResponseIsSuccessful();
-        $active = $crawler->filter('[data-budget-versions] tbody')->first()->text();
-        self::assertLessThan(strpos($active, 'Черновик А'), strpos($active, 'Утверждённый Б'));
-        self::assertStringNotContainsString('Архивный В', $active);
-        self::assertSelectorTextContains('[data-budget-archive]', 'Архив (1)');
-        self::assertSelectorTextContains('#budget-archive-rows', 'Архивный В');
+        $props = $this->pageProps();
+        self::assertSame(['Утверждённый Б', 'Черновик А'], array_column($props['versions'], 'name'));
+        self::assertSame(['Архивный В'], array_column($props['archived'], 'name'));
+        self::assertFalse($props['canWrite']);
+        self::assertNull($props['createToken']);
+        self::assertSame([], $props['statusTokens']);
         $page = (string) $this->client->getResponse()->getContent();
         self::assertStringNotContainsString('Прошлый год Г', $page);
         self::assertStringNotContainsString('Чужой Д', $page);
-        self::assertSelectorTextContains('[data-budget-versions] .vf-menu-item--reason', 'Роль «Чтение»: изменять варианты нельзя', 'действия у читателя видны неактивными с причиной');
-        self::assertSelectorTextContains('#budget-new-reason', 'Роль «Чтение»');
-        self::assertSelectorTextContains('.vf-page-head h1', 'Бюджет ОПиУ');
         self::assertSelectorExists('#navbar-pl a.dropdown-item.active[href="/finance/budget"]');
     }
 
@@ -113,12 +129,14 @@ final class BudgetPagesTest extends WebTestCaseBase
 
         $this->client->request('GET', '/finance/budget?year=2027');
         self::assertResponseIsSuccessful();
-        self::assertSelectorNotExists('[data-budget-year-total]');
+        $initial = $this->pageProps();
+        self::assertNull($initial['yearTotals']);
 
         $this->em()->getConnection()->executeStatement("UPDATE pl_categories SET code = 'NET_PROFIT' WHERE company_id = ? AND code = 'PROFIT'", [self::COMPANY_ID]);
         $this->client->request('GET', '/finance/budget?year=2027');
-        self::assertSelectorTextContains('[data-budget-versions] th[data-budget-year-total]', 'Чистая прибыль, ₽');
-        self::assertSelectorTextContains('[data-budget-versions] td[data-budget-year-total]', "1\u{00A0}250\u{00A0}000");
+        $totals = $this->pageProps()['yearTotals'];
+        self::assertIsArray($totals);
+        self::assertSame('1250000.00', $totals[$id]);
     }
 
     public function testPlanFactPageDefaultsToApprovedVersionAndShowsDeviation(): void
@@ -132,26 +150,24 @@ final class BudgetPagesTest extends WebTestCaseBase
 
         $this->client->request('GET', '/finance/budget/plan-fact?year=2027');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('.card-header-tabs .active', 'План–факт');
-        self::assertSelectorTextContains('select[name=version] option[selected]', 'Утверждённый');
-        self::assertSelectorNotExists('[data-budget-no-approved]');
-        // Январь закрыт: факта нет, отклонение −1 000 — хуже плана.
-        self::assertSelectorTextContains('[data-pf-row="REV"] [data-pf-cell="2027-01"]', "\u{2212}1\u{00A0}000");
-        self::assertSelectorTextContains('[data-pf-row="REV"] [data-pf-cell="2027-01"]', 'хуже плана');
-        // Март идёт, апрель впереди — отклонения нет.
-        self::assertSelectorTextSame('[data-pf-row="REV"] [data-pf-cell="2027-04"]', '—');
-        self::assertSelectorTextContains('[data-pf-row="REV"] [data-pf-ytd="plan"]', "1\u{00A0}000");
+        $props = $this->pageProps();
+        self::assertSame($approved, $props['version']['id']);
+        self::assertTrue($props['hasApproved']);
+        self::assertSame('diff', $props['show']);
+        $cells = $this->revenueCells($props);
+        self::assertSame('-1000.00', $cells['2027-01']['diff']);
+        self::assertTrue($cells['2027-01']['significant']);
+        self::assertNull($cells['2027-04']['diff']);
+        self::assertSame('1000.00', $cells['ytd']['plan']);
 
         $this->client->request('GET', sprintf('/finance/budget/plan-fact?year=2027&version=%s&show=plan&period=quarter', $draft));
-        self::assertSelectorTextContains('select[name=version] option[selected]', 'Черновик');
-        self::assertSelectorTextContains('[data-pf-row="REV"] [data-pf-cell="2027-Q1"]', "5\u{00A0}000");
-        self::assertSelectorNotExists('[data-pf-cell="2027-01"]');
+        $props = $this->pageProps();
+        self::assertSame($draft, $props['version']['id']);
+        self::assertSame('5000.00', $this->revenueCells($props)['2027-Q1']['plan']);
+        self::assertSame(['2027-Q1', '2027-Q2', '2027-Q3', '2027-Q4'], array_column($props['periodColumns'], 'key'));
 
-        // Период запоминается в сессии — месяцы задаём явно.
         $this->client->request('GET', '/finance/budget/plan-fact?year=2027&show=fact&period=month');
-        $link = $this->client->getCrawler()->filter('[data-pf-row="REV"] [data-pf-cell="2027-01"] a');
-        self::assertCount(1, $link);
-        self::assertStringContainsString('/finance/report/preview?from=2027-01-01&to=2027-01-31', (string) $link->attr('href'));
+        self::assertStringContainsString('/finance/report/preview?from=2027-01-01&to=2027-01-31', $this->pageProps()['reportLinks']['2027-01']);
     }
 
     public function testPlanFactFiltersProjectsWithChildrenAndCentersAndLinksReportWithSameFilters(): void
@@ -178,42 +194,43 @@ final class BudgetPagesTest extends WebTestCaseBase
         $this->lineFor($versionId, $childId, $salesId, '200.00');
         $this->lineFor($versionId, $siteId, $salesId, '30.00');
         $this->login($this->reader);
-        $cell = '[data-pf-row="REV"] [data-pf-cell="2027-01"]';
-
-        // По умолчанию — вся компания, пилюли «Все».
+        // По умолчанию — вся компания.
         $this->client->request('GET', '/finance/budget/plan-fact?year=2027&show=plan&period=month');
-        self::assertSelectorTextContains($cell, "1\u{00A0}230");
-        self::assertSelectorTextSame('[data-pf-pick="projects"] [data-pf-pick-value]', 'Все');
-        self::assertSelectorTextSame('[data-pf-pick="centers"] [data-pf-pick-value]', 'Все');
-        self::assertCount(3, $this->client->getCrawler()->filter('[data-pf-pick="projects"] input[type=checkbox]:checked'));
-        self::assertSelectorTextContains('[data-pf-pick="centers"]', 'Общий (включая «Не задано»)');
-        self::assertSelectorTextContains('[data-pf-pick="projects"]', 'включая вложенные');
+        $props = $this->pageProps();
+        self::assertSame('1230.00', $this->revenueCells($props)['2027-01']['plan']);
+        self::assertSame('Все', $props['projectLabel']);
+        self::assertSame('Все', $props['centerLabel']);
+        self::assertCount(3, array_filter($props['projectOptions'], static fn (array $option): bool => $option['selected']));
+        self::assertContains(true, array_column($props['centerOptions'], 'system'));
 
-        // Проект — вместе с дочерним; пилюля ЦФО несёт выбор проектов, ссылка в отчёт — те же фильтры.
+        // Проект включает дочерние; ссылки отчёта сохраняют фильтры.
         $this->client->request('GET', sprintf('/finance/budget/plan-fact?year=2027&show=plan&period=month&projects[]=%s', self::PROJECT_ID));
-        self::assertSelectorTextContains($cell, "1\u{00A0}200");
-        self::assertSelectorTextSame('[data-pf-pick="projects"] [data-pf-pick-value]', 'Общий');
-        self::assertCount(1, $this->client->getCrawler()->filter(sprintf('[data-pf-pick="centers"] input[type=hidden][name="projects[]"][value="%s"]', self::PROJECT_ID)));
+        $props = $this->pageProps();
+        self::assertSame('1200.00', $this->revenueCells($props)['2027-01']['plan']);
+        self::assertSame('Общий', $props['projectLabel']);
+        self::assertSame([self::PROJECT_ID], $props['filterQuery']['projects']);
         $this->client->request('GET', sprintf('/finance/budget/plan-fact?year=2027&show=fact&period=month&projects[]=%s&centers[]=%s', self::PROJECT_ID, $salesId));
-        $href = urldecode((string) $this->client->getCrawler()->filter($cell.' a')->attr('href'));
+        $href = urldecode($this->pageProps()['reportLinks']['2027-01']);
         self::assertStringContainsString('projectDirectionIds[0]='.self::PROJECT_ID, $href);
         self::assertStringContainsString('responsibilityCenterIds[0]='.$salesId, $href);
         self::assertStringNotContainsString($childId, $href);
 
-        // Несколько ЦФО — «N из M»; с «Общим» в фильтре ЦФО ссылок на отчёт нет, и это объяснено.
         $this->client->request('GET', sprintf('/finance/budget/plan-fact?year=2027&show=plan&period=month&projects[]=%s&projects[]=%s', $childId, $siteId));
-        self::assertSelectorTextContains($cell, '230');
-        self::assertSelectorTextSame('[data-pf-pick="projects"] [data-pf-pick-value]', '2 из 3');
+        $props = $this->pageProps();
+        self::assertSame('230.00', $this->revenueCells($props)['2027-01']['plan']);
+        self::assertSame('2 из 3', $props['projectLabel']);
         $this->client->request('GET', sprintf('/finance/budget/plan-fact?year=2027&show=fact&period=month&centers[]=%s', $this->centerId));
-        self::assertSelectorNotExists($cell.' a');
-        self::assertSelectorTextContains('.card-footer', 'операции без ЦФО');
+        $props = $this->pageProps();
+        self::assertFalse($props['reportLinkable']);
+        self::assertSame([], $props['reportLinks']);
 
-        // Старые ссылки `?project=&center=` читаются как списки из одного значения.
+        // Старые ссылки читаются как списки из одного значения.
         $this->client->request('GET', sprintf('/finance/budget/plan-fact?year=2027&show=plan&period=month&project=%s&center=%s', $siteId, $salesId));
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains($cell, '30');
-        self::assertSelectorTextSame('[data-pf-pick="projects"] [data-pf-pick-value]', 'Сайт');
-        self::assertSelectorTextSame('[data-pf-pick="centers"] [data-pf-pick-value]', 'Продажи');
+        $props = $this->pageProps();
+        self::assertSame('30.00', $this->revenueCells($props)['2027-01']['plan']);
+        self::assertSame('Сайт', $props['projectLabel']);
+        self::assertSame('Продажи', $props['centerLabel']);
     }
 
     public function testPlanFactPageWithoutApprovedHintsAndWithoutVersionsIsEmpty(): void
@@ -223,16 +240,16 @@ final class BudgetPagesTest extends WebTestCaseBase
 
         $this->client->request('GET', '/finance/budget/plan-fact?year=2027');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-budget-no-approved]', 'Утвердите вариант или выберите черновик');
-        self::assertSelectorTextContains('select[name=version] option[selected]', 'Черновик');
+        $props = $this->pageProps();
+        self::assertFalse($props['hasApproved']);
+        self::assertSame('Черновик', $props['version']['name']);
 
         $this->client->request('GET', '/finance/budget/plan-fact?year=2030');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-budget-plan-fact-empty]', 'На 2030 год вариантов нет');
-        self::assertSelectorNotExists('[data-pf-row]');
-
-        $this->client->request('GET', '/finance/budget?year=2027');
-        self::assertSelectorExists(sprintf('.card-header-tabs a[href="%s"]', '/finance/budget/plan-fact?year=2027'));
+        $props = $this->pageProps();
+        self::assertSame(2030, $props['year']);
+        self::assertNull($props['version']);
+        self::assertNull($props['view']);
     }
 
     public function testPlanFactAllIndicatorsByColumnsAndByRows(): void
@@ -255,37 +272,29 @@ final class BudgetPagesTest extends WebTestCaseBase
         // Колонками: над каждым месяцем — План · Факт · Откл.; «Итого» по закрытым месяцам в конце.
         $this->client->request('GET', '/finance/budget/plan-fact?year=2027&show=all&layout=columns&period=month');
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('[data-pf-mode="all-columns"]');
-        self::assertSelectorTextContains('[data-pf-show] a.active', 'Все показатели');
-        self::assertSelectorTextContains('[data-pf-layout] a.active', 'Колонками');
-        self::assertCount(12 * 3 + 4, $this->client->getCrawler()->filter('.vf-pf__table thead tr')->eq(1)->filter('th'));
-        self::assertSelectorTextContains('[data-pf-total-head]', 'Итого (янв–фев)');
-        $cell = '[data-pf-row="REV"] td[data-pf-cell="2027-01"][data-pf-cell-metric="%s"]';
-        self::assertSelectorTextContains(sprintf($cell, 'plan'), "1\u{00A0}000");
-        // Факта нет: отклонение −100 % — значимое, подсвечено и помечено «хуже плана».
-        self::assertSelectorTextContains(sprintf($cell, 'diff'), 'хуже плана');
-        self::assertSelectorExists(sprintf($cell, 'diff').'.vf-pf__hl');
-        self::assertSelectorNotExists(sprintf($cell, 'plan').'.vf-pf__hl');
-        // Февраль: факт 1 050 при плане 1 000 — «+50», лучше плана, 5 % — без подсветки.
-        $february = '[data-pf-row="REV"] td[data-pf-cell="2027-02"][data-pf-cell-metric="diff"]';
-        self::assertSelectorTextContains($february, '+50');
-        self::assertSelectorTextContains($february, 'лучше плана');
-        self::assertSelectorNotExists($february.'.vf-pf__hl');
+        $props = $this->pageProps();
+        self::assertSame('all', $props['show']);
+        self::assertSame('columns', $props['layout']);
+        self::assertCount(12, $props['periodColumns']);
+        self::assertSame(['2027-01', '2027-02'], $props['ytd']['months']);
+        $cells = $this->revenueCells($props);
+        self::assertSame('1000.00', $cells['2027-01']['plan']);
+        self::assertSame('-1000.00', $cells['2027-01']['diff']);
+        self::assertTrue($cells['2027-01']['significant']);
+        self::assertSame('50.00', $cells['2027-02']['diff']);
+        self::assertFalse($cells['2027-02']['significant']);
 
-        // Кварталы колонками — ещё и %.
         $this->client->request('GET', '/finance/budget/plan-fact?year=2027&show=all&layout=columns&period=quarter');
-        self::assertCount(4 * 4 + 4, $this->client->getCrawler()->filter('.vf-pf__table thead tr')->eq(1)->filter('th'));
+        self::assertCount(4, $this->pageProps()['periodColumns']);
 
-        // Строками: три строки на статью; «Итого» — каждая строка в своей колонке.
         $this->client->request('GET', '/finance/budget/plan-fact?year=2027&show=all&layout=rows&period=month');
-        self::assertSelectorExists('[data-pf-mode="all-rows"]');
-        $rows = $this->client->getCrawler()->filter('[data-pf-row="REV"] tr');
-        self::assertSame(['plan', 'fact', 'diff'], $rows->each(static fn (Crawler $row): string => (string) $row->attr('data-pf-metric')));
-        // Итого янв–фев: план 2 000, факт 1 050 → −950, −47,5 %.
-        self::assertStringContainsString("2\u{00A0}000", $rows->eq(0)->filter('[data-pf-ytd="plan"]')->text());
-        self::assertSame('', trim($rows->eq(1)->filter('[data-pf-ytd="plan"]')->text()));
-        self::assertStringContainsString('хуже плана', $rows->eq(2)->filter('[data-pf-ytd="diff"]')->text());
-        self::assertStringContainsString("\u{2212}47,5", $rows->eq(2)->filter('[data-pf-ytd="percent"]')->text());
+        $props = $this->pageProps();
+        self::assertSame('rows', $props['layout']);
+        $ytd = $this->revenueCells($props)['ytd'];
+        self::assertSame('2000.00', $ytd['plan']);
+        self::assertSame('1050.00', $ytd['fact']);
+        self::assertSame('-950.00', $ytd['diff']);
+        self::assertSame('-47.5', $ytd['percent']);
     }
 
     public function testPlanFactRemembersViewAndDefaultsLayoutByPeriod(): void
@@ -296,23 +305,25 @@ final class BudgetPagesTest extends WebTestCaseBase
 
         // Раскладка не выбрана: кварталы — колонками, месяцы — строками.
         $this->client->request('GET', '/finance/budget/plan-fact?year=2027&show=all&period=quarter');
-        self::assertSelectorExists('[data-pf-mode="all-columns"]');
+        self::assertSame('all', $this->pageProps()['show']);
+        self::assertSame('columns', $this->pageProps()['layout']);
         $this->client->request('GET', '/finance/budget/plan-fact?year=2027');
-        self::assertSelectorExists('[data-pf-mode="all-columns"]');
-        self::assertSelectorTextContains('[aria-label="Период"] a.active', 'Кварталы');
+        self::assertSame('all', $this->pageProps()['show']);
+        self::assertSame('columns', $this->pageProps()['layout']);
+        self::assertSame('quarter', $this->pageProps()['period']);
         $this->client->request('GET', '/finance/budget/plan-fact?year=2027&period=month');
-        self::assertSelectorExists('[data-pf-mode="all-rows"]');
+        self::assertSame('rows', $this->pageProps()['layout']);
 
         // Выбранная раскладка помнится и при смене периода.
         $this->client->request('GET', '/finance/budget/plan-fact?year=2027&layout=columns');
         $this->client->request('GET', '/finance/budget/plan-fact?year=2027&period=month');
-        self::assertSelectorExists('[data-pf-mode="all-columns"]');
+        self::assertSame('all', $this->pageProps()['show']);
+        self::assertSame('columns', $this->pageProps()['layout']);
 
         // Неизвестное значение не запоминается: показатель по умолчанию — отклонение.
         $this->client->request('GET', '/finance/budget/plan-fact?year=2027&show=diff');
         $this->client->request('GET', '/finance/budget/plan-fact?year=2027&show=bogus');
-        self::assertSelectorExists('[data-pf-mode="diff"]');
-        self::assertSelectorNotExists('[data-pf-layout]');
+        self::assertSame('diff', $this->pageProps()['show']);
     }
 
     public function testPlanFactPageForeignVersionIsNotFound(): void
@@ -521,8 +532,8 @@ final class BudgetPagesTest extends WebTestCaseBase
 
         self::assertResponseRedirects('/finance/budget?year=1999');
         $this->client->followRedirect();
-        self::assertSelectorExists('[data-budget-new-modal][data-budget-new-open]');
-        self::assertSelectorTextContains('[data-budget-new-error]', 'Год бюджета');
+        self::assertSame('form', $this->pageProps()['newForm']['field']);
+        self::assertStringContainsString('Год бюджета', $this->pageProps()['newForm']['error']);
     }
 
     public function testCreateWithBlankNameReopensFormWithErrorUnderField(): void
@@ -532,11 +543,10 @@ final class BudgetPagesTest extends WebTestCaseBase
 
         self::assertResponseRedirects('/finance/budget?year=2027');
         $this->client->followRedirect();
-        self::assertSelectorExists('[data-budget-new-modal][data-budget-new-open]');
-        self::assertSelectorTextContains('[data-budget-new-name-error]', 'Укажите название');
-        self::assertSelectorExists('#budget-new-name.is-invalid');
+        self::assertSame('name', $this->pageProps()['newForm']['field']);
+        self::assertStringContainsString('Укажите название', $this->pageProps()['newForm']['error']);
         $this->client->request('GET', '/finance/budget?year=2027');
-        self::assertSelectorNotExists('[data-budget-new-modal][data-budget-new-open]', 'ошибка показывается один раз');
+        self::assertNull($this->pageProps()['newForm'], 'ошибка показывается один раз');
         self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM budget_versions WHERE company_id = ?', [self::COMPANY_ID]));
     }
 
@@ -544,9 +554,8 @@ final class BudgetPagesTest extends WebTestCaseBase
     {
         $this->login($this->writer);
         $this->client->request('GET', '/finance/budget?year=2027');
-        self::assertSelectorTextContains('[data-budget-empty]', 'На 2027 год вариантов нет');
-        self::assertSelectorExists('[data-budget-empty] button[data-budget-new="fact"][disabled]');
-        self::assertSelectorTextContains('#budget-fact-reason', 'За 2026 год нет факта ОПиУ');
+        self::assertSame([], $this->pageProps()['versions']);
+        self::assertFalse($this->pageProps()['hasLastYearFact']);
 
         $project = $this->em()->getReference(ProjectDirection::class, self::PROJECT_ID);
         self::assertNotNull($project);
@@ -557,7 +566,7 @@ final class BudgetPagesTest extends WebTestCaseBase
         $this->em()->flush();
 
         $this->client->request('GET', '/finance/budget?year=2027');
-        self::assertSelectorExists('[data-budget-empty] button[data-budget-new="fact"]:not([disabled])');
+        self::assertTrue($this->pageProps()['hasLastYearFact']);
         $id = Uuid::uuid7()->toString();
         $this->client->request('POST', '/finance/budget/versions', ['_token' => $this->csrfToken($this->client, 'budget_version_create'), 'versionId' => $id, 'name' => 'Из факта', 'year' => '2027', 'method' => 'fact']);
         self::assertResponseRedirects('/finance/budget/versions/'.$id);
@@ -570,14 +579,15 @@ final class BudgetPagesTest extends WebTestCaseBase
 
         $this->login($this->writer);
         $this->client->request('GET', '/finance/budget?year=2027');
-        self::assertSelectorTextContains('.budget-menu .vf-menu-item--reason', 'Утверждает только владелец компании');
-        self::assertSelectorExists('.budget-menu button[data-budget-copy="'.$draft.'"]');
-        self::assertSelectorExists('.budget-menu button[data-confirm-action$="/status/archived"]');
+        $props = $this->pageProps();
+        self::assertTrue($props['canWrite']);
+        self::assertFalse($props['isOwner']);
+        self::assertSame($draft, $props['versions'][0]['id']);
+        self::assertNotEmpty($props['statusTokens'][$draft]);
 
         $this->login($this->owner);
         $this->client->request('GET', '/finance/budget?year=2027');
-        self::assertSelectorExists('.budget-menu button[data-confirm-action$="/status/approved"][data-confirm-title="Утвердить «Черновик»?"]');
-        self::assertSelectorNotExists('.budget-menu .vf-menu-item--reason');
+        self::assertTrue($this->pageProps()['isOwner']);
     }
 
     public function testFactOfOppositeSignInDifferentPairsStillOffersFillFromFact(): void
@@ -600,7 +610,7 @@ final class BudgetPagesTest extends WebTestCaseBase
         $this->login($this->writer);
 
         $this->client->request('GET', '/finance/budget?year=2027');
-        self::assertSelectorExists('[data-budget-empty] button[data-budget-new="fact"]:not([disabled])');
+        self::assertTrue($this->pageProps()['hasLastYearFact']);
         $id = Uuid::uuid7()->toString();
         $this->client->request('POST', '/finance/budget/versions', ['_token' => $this->csrfToken($this->client, 'budget_version_create'), 'versionId' => $id, 'name' => 'Из факта', 'year' => '2027', 'method' => 'fact']);
         self::assertResponseRedirects('/finance/budget/versions/'.$id);
@@ -612,9 +622,8 @@ final class BudgetPagesTest extends WebTestCaseBase
         $this->login($this->reader);
         $this->client->request('GET', '/finance/budget?year=2027');
 
-        self::assertSelectorExists('[data-budget-empty] button[data-budget-new="empty"][disabled]');
-        self::assertSelectorTextContains('#budget-fact-reason', 'Роль «Чтение»');
-        self::assertSelectorNotExists('#budget-new');
+        self::assertFalse($this->pageProps()['canWrite']);
+        self::assertNull($this->pageProps()['createToken']);
     }
 
     public function testReaderCannotCreateOrChangeStatus(): void
@@ -660,11 +669,11 @@ final class BudgetPagesTest extends WebTestCaseBase
         $id = $this->version('Базовый', BudgetVersionStatus::DRAFT);
         $this->login($this->writer);
 
-        $crawler = $this->client->request('GET', '/finance/budget/versions/'.$id);
+        $this->client->request('GET', '/finance/budget/versions/'.$id);
 
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('.vf-page-head h1', 'Базовый');
-        $props = json_decode((string) $crawler->filter('[data-island="budget-grid"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
+        $props = $this->pageProps();
+        self::assertSame('Базовый', $props['version']['name']);
         self::assertSame($id, $props['versionId']);
         self::assertTrue($props['canWrite']);
         self::assertFalse($props['isOwner']);
@@ -672,17 +681,11 @@ final class BudgetPagesTest extends WebTestCaseBase
         self::assertSame('/pl-categories/', $props['plCategoriesUrl']);
         self::assertSame([['projectDirectionId' => self::PROJECT_ID, 'responsibilityCenterId' => $this->centerId, 'label' => 'Общий × Общий', 'projectName' => 'Общий', 'centerName' => 'Общий', 'system' => true]], $props['pairs']);
 
-        // Шапка черновика для записи без владения: карандаш, слоты острова, «Утвердить» неактивна с причиной текстом.
-        self::assertSelectorExists('[data-budget-rename]');
-        self::assertSelectorExists('[data-budget-rename-form][data-url="/finance/budget/versions/'.$id.'/name"]');
-        self::assertSelectorExists('[data-budget-head-slot="save"]');
-        self::assertSelectorExists('[data-budget-head-slot="helpers"]');
-        self::assertSelectorTextContains('[data-budget-status-action][disabled]', 'Утвердить');
-        self::assertSelectorTextContains('[data-budget-status-reason]', 'Утверждает только владелец компании');
-        self::assertSelectorExists('a[data-budget-copy-link][href="/finance/budget?year=2027&copy='.$id.'"]');
-        self::assertSelectorExists('[data-confirm-action$="/status/archived"]');
-        self::assertSelectorExists('a[data-budget-export-link]');
-        self::assertSelectorNotExists('[data-budget-banner]');
+        self::assertSame('draft', $props['version']['status']);
+        self::assertSame('/finance/budget/versions/'.$id.'/name', $props['renameUrl']);
+        self::assertSame('/finance/budget/versions/'.$id.'/export', $props['exportUrl']);
+        self::assertNotEmpty($props['statusToken']);
+        self::assertNotEmpty($props['csrfToken']);
     }
 
     public function testVersionHeaderByStatusAndRole(): void
@@ -693,30 +696,27 @@ final class BudgetPagesTest extends WebTestCaseBase
 
         $this->login($this->writer);
         $this->client->request('GET', '/finance/budget/versions/'.$approved);
-        self::assertSelectorTextContains('[data-budget-banner="approved"]', 'это может сделать владелец компании');
-        self::assertSelectorTextContains('[data-budget-status-action][disabled]', 'Вернуть в черновик');
-        self::assertSelectorTextContains('[data-budget-status-reason]', 'Возвращает в черновик только владелец компании');
-        self::assertSelectorNotExists('[data-budget-rename]');
-        self::assertSelectorNotExists('[data-budget-head-slot="helpers"]');
-        self::assertSelectorNotExists('[data-confirm-action$="/status/archived"]');
+        $props = $this->pageProps();
+        self::assertSame('approved', $props['version']['status']);
+        self::assertFalse($props['editable']);
+        self::assertFalse($props['isOwner']);
+        self::assertTrue($props['canWrite']);
 
         $this->client->request('GET', '/finance/budget/versions/'.$archived);
-        self::assertSelectorTextContains('[data-budget-banner="archived"]', 'Восстановите, чтобы править');
-        self::assertSelectorTextContains('[data-budget-status-action][data-confirm-action$="/status/draft"]', 'Восстановить');
-        self::assertSelectorNotExists('[data-budget-status-reason]');
+        $props = $this->pageProps();
+        self::assertSame('archived', $props['version']['status']);
+        self::assertFalse($props['editable']);
+        self::assertTrue($props['canWrite']);
 
         $this->login($this->owner);
         $this->client->request('GET', '/finance/budget/versions/'.$approved);
-        self::assertSelectorTextNotContains('[data-budget-banner="approved"]', 'владелец');
-        self::assertSelectorExists('[data-budget-status-action][data-confirm-action$="/status/draft"]');
+        self::assertTrue($this->pageProps()['isOwner']);
 
         $this->login($this->reader);
         $this->client->request('GET', '/finance/budget/versions/'.$draft);
-        self::assertSelectorTextContains('[data-budget-banner="read-only"]', 'доступ только для просмотра');
-        self::assertSelectorNotExists('[data-budget-rename]');
-        self::assertSelectorTextContains('[data-budget-status-reason]', 'Роль «Чтение»');
-        self::assertSelectorNotExists('[data-budget-copy-link]');
-        self::assertSelectorTextContains('.budget-menu .vf-menu-item--reason', 'Копировать');
+        $props = $this->pageProps();
+        self::assertFalse($props['canWrite']);
+        self::assertNull($props['statusToken']);
     }
 
     public function testCopyFromVersionMenuOpensNewVersionFormWithSource(): void
@@ -726,12 +726,10 @@ final class BudgetPagesTest extends WebTestCaseBase
         $this->login($this->writer);
 
         $this->client->request('GET', '/finance/budget?year=2027&copy='.$source);
-        self::assertSelectorExists('#budget-new[data-budget-new-open]');
-        self::assertSelectorExists('input[name="method"][value="copy"][checked]');
-        self::assertSelectorExists('#budget-new-source option[value="'.$source.'"][selected]');
+        self::assertSame(['method' => 'copy', 'copyFrom' => $source], $this->pageProps()['newForm']);
 
         $this->client->request('GET', '/finance/budget?year=2027&copy='.Uuid::uuid7()->toString());
-        self::assertSelectorNotExists('#budget-new[data-budget-new-open]');
+        self::assertNull($this->pageProps()['newForm']);
     }
 
     public function testForeignVersionIsNotFoundEverywhere(): void
@@ -943,6 +941,35 @@ final class BudgetPagesTest extends WebTestCaseBase
             ],
             content: json_encode(['cells' => $cells], \JSON_THROW_ON_ERROR),
         );
+    }
+
+    /**
+     * @param array<string, mixed> $props
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function revenueCells(array $props): array
+    {
+        foreach ($props['view']['rows'] as $row) {
+            if ('REV' === $row['code']) {
+                return $row['cells'];
+            }
+        }
+
+        self::fail('Строка выручки отсутствует.');
+    }
+
+    /**
+     * @return array<string, mixed>
+     *
+     * @phpstan-impure
+     */
+    private function pageProps(): array
+    {
+        $root = $this->client->getCrawler()->filter('[data-island="budget-page"]');
+        self::assertCount(1, $root);
+
+        return json_decode((string) $root->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
     }
 
     private function errorCode(): ?string

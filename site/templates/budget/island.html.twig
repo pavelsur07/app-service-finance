@@ -1,0 +1,19 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('budget_page') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('budget_page') }}
+{% endblock %}
+
+{% block content %}
+    <div data-island="budget-page" data-props="{{ props|json_encode|e('html_attr') }}">
+        <noscript>Для работы с бюджетом нужен JavaScript.</noscript>
+    </div>
+{% endblock %}
