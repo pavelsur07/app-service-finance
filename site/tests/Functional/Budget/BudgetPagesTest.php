@@ -354,6 +354,131 @@ final class BudgetPagesTest extends WebTestCaseBase
         self::assertSame(12, $this->lineCount($id));
     }
 
+    public function testFactMonthPreviewsActualsForDecemberOnly(): void
+    {
+        $id = $this->draftWithActuals();
+        $this->line($id, '2027-11-01', '999.00');
+        $this->login($this->writer);
+        $body = $this->factMonthBody();
+        $this->postFill($id, $body);
+        self::assertResponseIsSuccessful();
+        $preview = json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame([['plCategoryId' => self::REVENUE_ID, 'month' => '2027-12', 'amount' => '123.45', 'previous' => '0.00']], $preview['cells']);
+        self::assertSame(1, $this->lineCount($id));
+
+        $body['params']['sourceMonth'] = '2027-09';
+        $this->postFill($id, $body);
+        self::assertResponseIsSuccessful();
+        $september = json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame('75.60', $september['cells'][0]['amount']);
+        self::assertSame('2027-12', $september['cells'][0]['month']);
+    }
+
+    public function testFactMonthAppliesOnlyReviewedChangesAndRepeatDoesNotWrite(): void
+    {
+        $id = $this->draftWithActuals();
+        $this->line($id, '2027-10-01', '900.00');
+        $this->login($this->writer);
+        $body = $this->factMonthBody();
+        $body['params']['sourceMonth'] = '2027-09';
+        $this->postFill($id, $body + ['apply' => true]);
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame('budget_fill_preview_changed', $this->errorCode());
+        self::assertSame(1, $this->lineCount($id));
+
+        $this->postFill($id, $body);
+        $preview = json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        $apply = $body + ['apply' => true, 'previewHash' => $preview['previewHash']];
+        $this->postFill($id, $apply);
+        self::assertResponseIsSuccessful();
+        $this->postFill($id, $apply);
+        self::assertResponseIsSuccessful();
+        $repeat = json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame([0, false], [$repeat['changed'], $repeat['applied']]);
+        self::assertSame(['2027-10-01' => '900.00', '2027-12-01' => '75.60'], $this->em()->getConnection()->fetchAllKeyValue('SELECT month, amount FROM budget_lines WHERE version_id = ? ORDER BY month', [$id]));
+    }
+
+    public function testFactMonthDoesNotReusePreviewAcrossDraftsWithIdenticalCells(): void
+    {
+        $id = $this->draftWithActuals();
+        $other = $this->version('Другой черновик', BudgetVersionStatus::DRAFT);
+        $this->login($this->writer);
+        $body = $this->factMonthBody();
+        $this->postFill($id, $body);
+        self::assertResponseIsSuccessful();
+        $preview = json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        $this->postFill($other, $body + ['apply' => true, 'previewHash' => $preview['previewHash']]);
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame('budget_fill_preview_changed', $this->errorCode());
+        self::assertSame(0, $this->lineCount($other));
+    }
+
+    public function testFactMonthRejectsChangedSourceAndForeignVersion(): void
+    {
+        $id = $this->draftWithActuals();
+        $foreign = $this->version('Чужой', BudgetVersionStatus::DRAFT, companyId: self::OTHER_COMPANY_ID);
+        $this->login($this->writer);
+        $body = $this->factMonthBody();
+        $this->postFill($foreign, $body);
+        self::assertResponseStatusCodeSame(404);
+        $this->postFill($id, $body);
+        $preview = json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        $this->em()->getConnection()->executeStatement('UPDATE pl_daily_totals SET amount_income = 125 WHERE company_id = ? AND date = ?', [self::COMPANY_ID, '2027-11-20']);
+        $this->postFill($id, $body + ['apply' => true, 'previewHash' => $preview['previewHash']]);
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame('budget_fill_preview_changed', $this->errorCode());
+        self::assertSame(0, $this->lineCount($id));
+    }
+
+    public function testFactMonthRequiresNewPreviewWhenAnotherWriterFillsEmptyTarget(): void
+    {
+        $id = $this->draftWithActuals();
+        $this->login($this->writer);
+        $body = $this->factMonthBody();
+        $body['params']['replaceExisting'] = true;
+        $this->postFill($id, $body);
+        $preview = json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame(0, $preview['overwrite']);
+
+        $this->line($id, '2027-12-01', '80.00');
+        $this->postFill($id, $body + ['apply' => true, 'previewHash' => $preview['previewHash']]);
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame('budget_fill_preview_changed', $this->errorCode());
+        self::assertSame('80.00', $this->em()->getConnection()->fetchOne('SELECT amount FROM budget_lines WHERE version_id = ?', [$id]));
+    }
+
+    public function testFactMonthReplacementRequiresConfirmationAndFreshPreview(): void
+    {
+        $id = $this->draftWithActuals();
+        $this->line($id, '2027-12-01', '80.00');
+        $this->login($this->writer);
+        $body = $this->factMonthBody();
+        $this->postFill($id, $body);
+        $safe = json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame([0, 1, 0], [$safe['changed'], $safe['kept'], $safe['withoutFact']]);
+
+        $body['params']['replaceExisting'] = true;
+        $this->postFill($id, $body);
+        $preview = json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        $apply = $body + ['apply' => true, 'previewHash' => $preview['previewHash']];
+        $this->postFill($id, $apply);
+        self::assertSame('budget_fill_overwrite_unconfirmed', $this->errorCode());
+
+        $connection = $this->em()->getConnection();
+        $connection->executeStatement('UPDATE budget_lines SET amount = 81 WHERE version_id = ?', [$id]);
+        $apply['confirmOverwrite'] = true;
+        $this->postFill($id, $apply);
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame('budget_fill_preview_changed', $this->errorCode());
+        self::assertSame('81.00', $connection->fetchOne('SELECT amount FROM budget_lines WHERE version_id = ?', [$id]));
+
+        $this->postFill($id, $body);
+        $apply['previewHash'] = json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR)['previewHash'];
+        $this->postFill($id, $apply);
+        self::assertResponseIsSuccessful();
+        self::assertSame('123.45', $connection->fetchOne('SELECT amount FROM budget_lines WHERE version_id = ?', [$id]));
+    }
+
     public function testFillGuardsAccessCsrfStatusAndInput(): void
     {
         $draft = $this->version('Черновик', BudgetVersionStatus::DRAFT);
@@ -724,6 +849,31 @@ final class BudgetPagesTest extends WebTestCaseBase
             ],
             content: json_encode($body, \JSON_THROW_ON_ERROR),
         );
+    }
+
+    private function draftWithActuals(): string
+    {
+        $project = $this->em()->getReference(ProjectDirection::class, self::PROJECT_ID);
+        self::assertNotNull($project);
+        foreach (['2027-09-10' => '75.60', '2027-11-20' => '123.45'] as $date => $income) {
+            $total = new PLDailyTotal(Uuid::uuid7()->toString(), $this->company, $project, new \DateTimeImmutable($date), $this->em()->getReference(PLCategory::class, self::REVENUE_ID));
+            $total->setAmountIncome($income);
+            $total->setResponsibilityCenterId($this->centerId);
+            $this->em()->persist($total);
+        }
+
+        return $this->version('Черновик', BudgetVersionStatus::DRAFT);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function factMonthBody(): array
+    {
+        return [
+            'helper' => 'fact_month', 'project' => self::PROJECT_ID, 'center' => $this->centerId,
+            'categoryIds' => [self::REVENUE_ID], 'months' => ['2027-12'], 'params' => ['sourceMonth' => '2027-11'],
+        ];
     }
 
     private function lineCount(string $versionId): int

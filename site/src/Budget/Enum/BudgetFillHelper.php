@@ -9,6 +9,7 @@ namespace App\Budget\Enum;
  */
 enum BudgetFillHelper: string
 {
+    case FACT_MONTH = 'fact_month';
     case LAST_YEAR_FACT = 'last_year_fact';
     case AVERAGE = 'average';
     case DISTRIBUTE = 'distribute';

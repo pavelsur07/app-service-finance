@@ -3,11 +3,40 @@ import type { BudgetFillHelper, BudgetFillResult, BudgetGridRow } from './budget
 
 /** Чистая логика окна «Быстрое заполнение» (BUDGET-SPEC §5): выбор статей и месяцев, параметры, предпросмотр. */
 
+/** Общие подписи для меню и окна. В окне также показываем описание. */
+export const HELPERS: { value: BudgetFillHelper; label: string; hint: string; desc: string }[] = [
+    { value: 'fact_month', label: 'Заполнить из факта выбранного месяца', hint: 'Факт ОПиУ за один месяц в план другого', desc: 'Перенесём суммы выбранных статей один раз. Статьи без факта и с нулевой суммой пропустим.' },
+    { value: 'last_year_fact', label: 'Из факта прошлого года', hint: 'Факт того же месяца прошлого года в этой паре', desc: 'Подставит в выбранные ячейки факт того же месяца прошлого года.' },
+    { value: 'average', label: 'Среднее за N месяцев', hint: 'Среднее факта за последние закрытые месяцы', desc: 'Подставит среднее факта за последние закрытые месяцы; месяц без факта считается нулём.' },
+    { value: 'distribute', label: 'Распределить годовую сумму', hint: 'Поровну на 12 месяцев', desc: 'Разделит годовую сумму каждой выбранной статьи поровну на 12 месяцев.' },
+    { value: 'copy_right', label: 'Копировать месяц вправо', hint: 'Значение месяца — во все месяцы правее', desc: 'Скопирует план исходного месяца во все месяцы правее него.' },
+    { value: 'percent_of', label: 'X% от другой статьи', hint: 'Разово считает суммы от плана базы', desc: 'Разово посчитает план как процент от плана статьи-базы в том же месяце; знак — по направлению статьи.' },
+];
+
 export const MONTH_SHORT = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек'];
 export const MONTH_FULL = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 
 /** `2027-03` → индекс 0…11. */
 export const monthIndex = (month: string): number => Number(month.slice(5, 7)) - 1;
+
+export function initialPlanMonth(months: string[], activeMonth?: string, now = new Date()): string {
+    if (activeMonth && months.includes(activeMonth)) {
+        return activeMonth;
+    }
+    const current = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit' }).format(now);
+
+    return months.find((month) => month >= current) ?? months.at(-1) ?? '';
+}
+
+export function previousFactMonth(target: string): string {
+    if (!target || target <= '2000-01') {
+        return '';
+    }
+    const date = new Date(`${target}-01T00:00:00Z`);
+    date.setUTCMonth(date.getUTCMonth() - 1);
+
+    return date.toISOString().slice(0, 7);
+}
 
 export function plural(count: number, one: string, few: string, many: string): string {
     const mod10 = count % 10;
@@ -134,10 +163,13 @@ export function fillTargets(
     months: string[],
     selectedMonths: ReadonlySet<string>,
     sourceMonth: string,
+    targetMonth = '',
 ): FillTargets {
     const categoryIds = rows.filter((row) => isInputLeaf(row) && !isLocked(row) && selectedCategories.has(row.id)).map((row) => row.id);
     let targetMonths: string[];
-    if (helper === 'distribute') {
+    if (helper === 'fact_month') {
+        targetMonths = months.filter((month) => month === targetMonth);
+    } else if (helper === 'distribute') {
         targetMonths = months;
     } else if (helper === 'copy_right') {
         targetMonths = months.filter((month) => month > sourceMonth);
@@ -169,11 +201,12 @@ export interface HelperInputs {
     average: number;
     amount: string;
     sourceMonth: string;
+    replaceExisting?: boolean;
     percent: string;
     baseId: string;
 }
 
-export type HelperFieldErrors = Partial<Record<'amount' | 'percent' | 'baseId', string>>;
+export type HelperFieldErrors = Partial<Record<'amount' | 'percent' | 'baseId' | 'sourceMonth', string>>;
 
 export type HelperParamsCheck =
     | { ok: true; params: Record<string, unknown> }
@@ -183,6 +216,12 @@ export type HelperParamsCheck =
 /** Параметры помощника для `POST …/fill` или ошибки полей. */
 export function helperParams(helper: BudgetFillHelper, inputs: HelperInputs): HelperParamsCheck {
     switch (helper) {
+        case 'fact_month':
+            if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(inputs.sourceMonth) || inputs.sourceMonth < '2000-01' || inputs.sourceMonth > '2100-12') {
+                return { ok: false, errors: { sourceMonth: 'Выберите месяц факта с 2000 по 2100 год.' } };
+            }
+
+            return { ok: true, params: { sourceMonth: inputs.sourceMonth, replaceExisting: inputs.replaceExisting ?? false } };
         case 'average':
             return { ok: true, params: { months: inputs.average } };
         case 'distribute': {
@@ -272,6 +311,17 @@ export function previewTable(result: BudgetFillResult, rows: BudgetGridRow[], mo
 
 /** «Изменится 12 ячеек, из них перезапишет заполненные: 12». */
 export function previewLine(result: BudgetFillResult): string {
+    if (result.withoutFact !== undefined) {
+        const parts = [result.changed === 0 ? 'Нет изменений' : `Изменится ${result.changed} ${plural(result.changed, 'ячейка', 'ячейки', 'ячеек')}`];
+        if (result.withoutFact > 0) {
+            parts.push(`Без факта или с нулевой суммой — ${result.withoutFact}`);
+        }
+        if (result.kept) {
+            parts.push(`Сохранено заполненных — ${result.kept}`);
+        }
+
+        return parts.join('. ');
+    }
     if (result.changed === 0) {
         return 'Менять нечего: суммы уже такие.';
     }

@@ -57,6 +57,54 @@ final class BudgetFillPlannerTest extends BudgetIntegrationTestCase
         $this->em->clear();
     }
 
+    public function testFactMonthKeepsExistingAmountsAndSkipsMissingFactsEvenWithReplacement(): void
+    {
+        $params = ['sourceMonth' => '2026-01'];
+        $categories = [self::REVENUE_ID, self::RENT_ID];
+        $preserved = $this->plan(BudgetFillHelper::FACT_MONTH, $categories, ['2027-01'], $params);
+        self::assertSame([], $preserved->cells);
+        self::assertSame(1, $preserved->kept);
+
+        $params['replaceExisting'] = true;
+        $plan = $this->plan(BudgetFillHelper::FACT_MONTH, $categories, ['2027-02'], $params);
+        // Общий ЦФО включает 25 без ЦФО. У аренды нет факта, её план −300 остаётся.
+        self::assertSame([[self::REVENUE_ID, '2027-02', '525.00']], $this->cells($plan));
+        self::assertSame(1, $plan->withoutFact);
+        $protected = $this->plan(BudgetFillHelper::FACT_MONTH, $categories, ['2027-05'], $params);
+        self::assertSame([], $protected->cells);
+        self::assertSame(1, $protected->skipped);
+    }
+
+    public function testFactMonthKeepsExpenseSignAndTargetCommentAndUsesExactPair(): void
+    {
+        $params = ['sourceMonth' => '2027-02', 'replaceExisting' => true];
+        $plan = $this->plan(BudgetFillHelper::FACT_MONTH, [self::RENT_ID], ['2027-02'], $params);
+        self::assertSame([[self::RENT_ID, '2027-02', '-90.00']], $this->cells($plan));
+        self::assertSame('аренда офиса', $plan->cells[0]->comment);
+        self::assertSame(1, $plan->overwrite);
+        $otherPair = $this->planner()->plan($this->version(self::VERSION_ID), new BudgetFillRequest(BudgetFillHelper::FACT_MONTH, self::SHOP_PROJECT_ID, $this->salesCenterId, [self::RENT_ID], ['2027-12'], $params));
+        self::assertSame([], $otherPair->cells);
+    }
+
+    public function testFactMonthRequiresOneTargetAndValidSource(): void
+    {
+        foreach ([
+            [[], '2027-11'],
+            [['2027-01', '2027-02'], '2027-11'],
+            [['2028-01'], '2027-11'],
+            [['2027-12'], '2027-13'],
+            [['2027-12'], '1999-12'],
+            [['2027-12'], ''],
+        ] as [$months, $source]) {
+            try {
+                $this->plan(BudgetFillHelper::FACT_MONTH, [self::REVENUE_ID], $months, ['sourceMonth' => $source]);
+                self::fail('Ожидался отказ для неверного периода.');
+            } catch (InvalidBudgetInputException $exception) {
+                self::assertNotEmpty($exception->getMessage());
+            }
+        }
+    }
+
     public function testLastYearFactTakesSameMonthOfPreviousYear(): void
     {
         $plan = $this->plan(BudgetFillHelper::LAST_YEAR_FACT, [self::REVENUE_ID], ['2027-01', '2027-02']);

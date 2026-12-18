@@ -7,6 +7,8 @@ import {
     freeLeafIds,
     groupState,
     helperParams,
+    initialPlanMonth,
+    previousFactMonth,
     plural,
     previewLine,
     previewTable,
@@ -98,6 +100,43 @@ describe('quarterChips', () => {
         const chips = quarterChips(MONTHS, new Set(['2027-01', '2027-02', '2027-03', '2027-04']));
         expect(chips.map((c) => [c.label, c.on])).toEqual([['1 кв.', true], ['2 кв.', false], ['3 кв.', false], ['4 кв.', false]]);
         expect(chips[1].months).toEqual(['2027-04', '2027-05', '2027-06']);
+    });
+});
+
+describe('Заполнить из факта выбранного месяца', () => {
+    it('берёт выбранную колонку или ближайший месяц плана по Москве', () => {
+        const now = new Date('2027-10-31T22:15:00Z');
+        expect(initialPlanMonth(MONTHS, '2027-12', now)).toBe('2027-12');
+        expect(initialPlanMonth(MONTHS, undefined, now)).toBe('2027-11');
+        expect(initialPlanMonth(MONTHS, undefined, new Date('2026-10-01'))).toBe('2027-01');
+        expect(initialPlanMonth(MONTHS, undefined, new Date('2028-04-01'))).toBe('2027-12');
+    });
+
+    it('предлагает предыдущий месяц, в январе — декабрь прошлого года', () => {
+        expect(previousFactMonth('2027-12')).toBe('2027-11');
+        expect(previousFactMonth('2027-01')).toBe('2026-12');
+        expect(previousFactMonth('2000-01')).toBe('');
+    });
+
+    it('отправляет только декабрь и доступные статьи независимо от выбора в другом помощнике', () => {
+        const targets = fillTargets('fact_month', ROWS, new Set(['rent', 'profit']), MONTHS, new Set(MONTHS), '2027-09', '2027-12');
+        expect(targets).toEqual({ categoryIds: ['rent'], months: ['2027-12'] });
+        expect(fillTargets('fact_month', ROWS, new Set(['rent']), MONTHS, new Set(MONTHS), '2027-09', '').months).toEqual([]);
+    });
+
+    it('без явного выбора замены сохраняет внесённые суммы, отклоняет неверный период', () => {
+        const inputs = { average: 3, amount: '', sourceMonth: '2026-09', percent: '', baseId: '' };
+        expect(helperParams('fact_month', inputs)).toEqual({ ok: true, params: { sourceMonth: '2026-09', replaceExisting: false } });
+        expect(helperParams('fact_month', { ...inputs, replaceExisting: true })).toEqual({ ok: true, params: { sourceMonth: '2026-09', replaceExisting: true } });
+        for (const sourceMonth of ['', '2027-00', '2027-13', '1999-12', '2101-01']) {
+            expect(helperParams('fact_month', { ...inputs, sourceMonth }).ok).toBe(false);
+        }
+    });
+
+    it('в пустой проверке отдельно объясняет пропуски и защиту заполненных статей', () => {
+        const result = { cells: [], changed: 0, overwrite: 0, skipped: 0, applied: false };
+        expect(previewLine({ ...result, withoutFact: 2, kept: 1 })).toContain('Без факта или с нулевой суммой — 2');
+        expect(previewLine({ ...result, withoutFact: 2, kept: 1 })).toContain('Сохранено заполненных — 1');
     });
 });
 
