@@ -40,6 +40,29 @@ final class DayEconomicsCalculatorTest extends TestCase
         $this->assertBalanced($day);
     }
 
+    public function testCostPriceOfSalesAndReturnsIsWrittenAsSeparateLines(): void
+    {
+        $c = '0192f0a0-0000-7000-8000-00000000000c';
+        $day = $this->calc([
+            $this->op(self::A, K::SALE, 300000, 3),
+            $this->op(self::A, K::RETURN, -100000, 1),
+            $this->op(self::B, K::RETURN, -50000, -1),
+            $this->op($c, K::SALE, 10000, 1),
+            $this->op($c, K::RETURN, -10000, 1),
+        ], [self::A => '400.50', self::B => '100.00']);
+
+        // A: продано 3 × 400,50 и возвращено 1 × 400,50 — две строки, нетто как раньше; B: только возврат (WB — штуки со знаком)
+        self::assertSame([-120150, 3], [$this->line($day, self::A, Calc::COST_PRICE)?->amountMinor, $this->line($day, self::A, Calc::COST_PRICE)?->quantity]);
+        self::assertSame([40050, 1], [$this->line($day, self::A, Calc::COST_PRICE_RETURN)?->amountMinor, $this->line($day, self::A, Calc::COST_PRICE_RETURN)?->quantity]);
+        self::assertNull($this->line($day, self::B, Calc::COST_PRICE));
+        self::assertSame([10000, 1], [$this->line($day, self::B, Calc::COST_PRICE_RETURN)?->amountMinor, $this->line($day, self::B, Calc::COST_PRICE_RETURN)?->quantity]);
+        self::assertSame(EconomicsLevel::COST_PRICE, $this->line($day, self::B, Calc::COST_PRICE_RETURN)?->level);
+        // C без цены: продажа и возврат в один день — строк нет, листинг без себестоимости
+        self::assertSame([null, null], [$this->line($day, $c, Calc::COST_PRICE), $this->line($day, $c, Calc::COST_PRICE_RETURN)]);
+        self::assertSame([-120150 + 40050 + 10000, 1], [$day->costPriceMinor, $day->withoutCostPrice]);
+        $this->assertBalanced($day);
+    }
+
     public function testAdsByLegacySharesOfOwnKindStorageByStockAndRounding(): void
     {
         $day = $this->calc([

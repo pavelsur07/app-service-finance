@@ -6,6 +6,8 @@ namespace App\MarketplaceEconomics\Facade;
 
 use App\MarketplaceEconomics\Application\DTO\EconomicsCostPrice;
 use App\MarketplaceEconomics\Application\DTO\EconomicsDaySum;
+use App\MarketplaceEconomics\Domain\DayEconomicsCalculator;
+use App\MarketplaceEconomics\Domain\EconomicsLevel;
 use Doctrine\DBAL\Connection;
 
 final readonly class MarketplaceEconomicsFacade implements MarketplaceEconomicsFacadeInterface
@@ -43,11 +45,14 @@ final readonly class MarketplaceEconomicsFacade implements MarketplaceEconomicsF
             $params['channel'] = $channel;
         }
         $row = $this->connection->fetchAssociative(
-            'SELECT COALESCE(SUM(cost_price_minor), 0)::bigint AS amount, COUNT(*) FILTER (WHERE without_cost_price > 0) AS days_without
+            'SELECT COALESCE(SUM(cost_price_minor), 0)::bigint AS amount, COUNT(*) FILTER (WHERE without_cost_price > 0) AS days_without,
+                    (SELECT COALESCE(SUM(amount_minor), 0)::bigint FROM me_day_line
+                     WHERE company_id = :company AND operation_date BETWEEN :from AND :to'.$filter.'
+                       AND level = :level AND measure = :returns) AS returns
              FROM me_day WHERE company_id = :company AND operation_date BETWEEN :from AND :to'.$filter,
-            $params,
+            $params + ['level' => EconomicsLevel::COST_PRICE->value, 'returns' => DayEconomicsCalculator::COST_PRICE_RETURN],
         );
 
-        return new EconomicsCostPrice((int) ($row['amount'] ?? 0), (int) ($row['days_without'] ?? 0));
+        return new EconomicsCostPrice((int) ($row['amount'] ?? 0), (int) ($row['days_without'] ?? 0), (int) ($row['returns'] ?? 0));
     }
 }

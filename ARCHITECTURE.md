@@ -5952,12 +5952,12 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 
 | Таблица | Что | Ключ |
 |---|---|---|
-| `me_day_line` | строка витрины: `listing_id` (пусто — без SKU), `measure` (вид канона или `cost_price` / `ads_allocated` / `storage_share` / `overhead_share`), `level` (`revenue` / `cost_price` / `md1` / `md2` / `overhead` / `info`), `amount_minor`, `quantity`, `allocation_key` | `id`; индекс `(company_id, operation_date)` |
+| `me_day_line` | строка витрины: `listing_id` (пусто — без SKU), `measure` (вид канона или `cost_price` / `cost_price_return` / `ads_allocated` / `storage_share` / `overhead_share`), `level` (`revenue` / `cost_price` / `md1` / `md2` / `overhead` / `info`), `amount_minor`, `quantity`, `allocation_key` | `id`; индекс `(company_id, operation_date)` |
 | `me_weekly_report` | отметка отправки недельного отчёта: `delivery` (`email` / `telegram`), `sent_at` | `(company_id, week_start, delivery)` |
 | `me_day` | пересчитанный день: `canon_minor` (Σ канона без справочных), `unallocated_minor`, `cost_price_minor`, листингов без себестоимости, версия правил | `(company_id, channel, connection_ref, operation_date)` |
 
-- Расчёт дня — `DayEconomicsCalculator` (чистая функция): себестоимость = (продано − возвращено) × цена на
-  дату (D5); реклама без SKU из канона — каждый вид по долям SKU в статистике легаси своего вида (клики —
+- Расчёт дня — `DayEconomicsCalculator` (чистая функция): себестоимость — цена на дату (D5) × штуки двумя строками уровня
+  `cost_price`: продано (`cost_price`, минус) и возвращено (`cost_price_return`, плюс), их сумма — `me_day.cost_price_minor`; реклама без SKU из канона — каждый вид по долям SKU в статистике легаси своего вида (клики —
   `legacy_clicks_share`, оплата за заказ — `legacy_order_share`; нет статистики — без SKU); хранение без
   SKU — по остатку на дату (`stock_share`), без остатков — по выручке, уровень СМ1; логистика до покупателя
   без SKU (`logistics_to*`) — по отгруженным штукам (`sales_qty_share`), нет штук — по выручке; прочие прямые
@@ -6034,7 +6034,7 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   обрезаны периодом), график — встроенный SVG. Набор SKU при тегах или поиске берётся из R1 за тот же
   период, поэтому итог R2 = итог R1.
 - Гейт витрины дополнительно: за 7 дней Σ |нераспределённого| > 1 % затрат компании — `error`.
-- `MarketplaceEconomicsFacadeInterface::costPrice(companyId, from, to, ?channel): EconomicsCostPrice` — себестоимость проданного за период (Σ `me_day.cost_price_minor`, ≤ 0) и число дней с проданным без цены; потребитель — проекция ОПиУ.
+- `MarketplaceEconomicsFacadeInterface::costPrice(companyId, from, to, ?channel): EconomicsCostPrice` — себестоимость за период: `amountMinor` нетто (Σ `me_day.cost_price_minor`, обычно ≤ 0), `returnsMinor` — Σ строк `cost_price_return` (≥ 0, входит в нетто), `daysWithout` — дней с проданным или возвращённым без цены; потребитель — проекция ОПиУ.
 - `MarketplaceEconomicsFacadeInterface::daySums(companyId, from, to): list<EconomicsDaySum>` — Σ строк
   витрины дня (без себестоимости и справочных), нераспределённое и затраты для экрана R10. Только чтение.
 - Отчёт R3 «Неделя» — `app:marketplace-economics:weekly-report` (cron `0 9 * * 1` МСК; `--week`, `--company`,
