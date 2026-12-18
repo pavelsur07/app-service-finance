@@ -1,22 +1,14 @@
 ## Current checkpoint
 
 **Phase:** handoff
-**Status:** checking
+**Status:** done (ждёт «run the migration and deploy»)
 **Stage base commit:** f3dc6a5ee
 
 ### Completed
-- Phase 0: plan.md, baseline
-
-### Checks and baseline
-- phpunit 4 файла подключений — OK (68 tests)
-
-### Review status
-- internal: —
-- external: —
+- Stage 1, Stage 2, internal review, external review раунд 1 (fixed without re-run), полные гейты
 
 ### Exact next action
-- handoff: полные гейты, ревью в свежей сессии, внешнее ревью, push, PR
+- после ответа Владельца: merge → push-прогон master (гейт схемы красный — норма) → dispatch release с SHA merge-коммита → приёмка
 
 ### Files to inspect first on resume
-- docs/tasks/marketplace-connections-redesign/plan.md
-- site/templates/marketplace/connections/_list.html.twig
+- docs/tasks/marketplace-connections-redesign/handoff.md
