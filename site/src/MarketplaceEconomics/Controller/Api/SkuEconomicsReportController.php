@@ -46,7 +46,7 @@ final class SkuEconomicsReportController extends AbstractController
     ): JsonResponse {
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
         $request->assertCompany($companyId);
-        $report = $this->reports->build($companyId, $request->filter($this->clock->now()->setTime(0, 0)));
+        $report = $this->reports->build($companyId, $request->filter($this->clock->now()->setTime(0, 0)), includeStock: true);
 
         // По категориям и тегам — все группы разом: их немного, листинги — по ссылке группы.
         $pager = new Pagerfanta(new ArrayAdapter(null === $report->groupBy ? $report->rows : []));

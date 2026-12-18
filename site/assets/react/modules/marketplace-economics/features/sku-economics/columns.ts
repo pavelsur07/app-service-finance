@@ -20,7 +20,7 @@ export interface Column {
     label: string;
     hint?: string;
     /** Поле показателя в ответе API (money, percent). */
-    metric?: Exclude<keyof SkuMetrics, 'sales_qty' | 'returns_qty'>;
+    metric?: Exclude<keyof SkuMetrics, 'sales_qty' | 'returns_qty' | 'stock_qty' | 'cost_details'>;
     /** Не скрывается окном «Колонки». */
     required?: boolean;
     /** Только при разнесении затрат без товара. */
@@ -30,11 +30,14 @@ export interface Column {
 /** Колонки отчёта по порядку; колонки одной группы идут подряд. */
 const COLUMNS: readonly Column[] = [
     // Категория и теги — из модуля Marketplace, в строках итогов и групп пусты.
+    { id: 'supplierSku', kind: 'listing', group: 'Листинг', short: 'Артикул', label: 'Артикул продавца' },
     { id: 'category', kind: 'listing', group: 'Листинг', short: 'Категория', label: 'Категория листинга' },
     { id: 'tags', kind: 'listing', group: 'Листинг', short: 'Теги', label: 'Теги листинга' },
     { id: 'abcRevenue', kind: 'abc', group: 'ABC', short: 'Оборот', label: 'ABC по обороту за вычетом возвратов', hint: 'ABC по обороту: A — первые 80 %, B — следующие 15 %, C — остальные и SKU с оборотом ≤ 0' },
     { id: 'abcProfit', kind: 'abc', group: 'ABC', short: 'СМ3', label: 'ABC по прибыли СМ3', hint: 'ABC по СМ3: A — первые 80 %, B — следующие 15 %, C — остальные прибыльные SKU, D — СМ3 ≤ 0', allocatedOnly: true },
     { id: 'sales', kind: 'quantity', group: 'Продажи', short: 'Прод., шт', label: 'Продано, шт.', required: true },
+    { id: 'returnsQty', kind: 'quantity', group: 'Возвраты', short: 'шт.', label: 'Возвращено, шт.' },
+    { id: 'returnsAmount', kind: 'money', metric: 'returns_amount', group: 'Возвраты', short: '₽', label: 'Возвраты, ₽', hint: 'Уже учтены в выручке до СПП' },
     { id: 'revenue', kind: 'money', metric: 'revenue', group: 'Выручка', short: 'до СПП', label: 'Выручка, ₽', required: true },
     { id: 'revenueWithSpp', kind: 'money', metric: 'revenue_with_spp', group: 'Выручка', short: 'с СПП', label: 'Выручка с СПП, ₽' },
     { id: 'spp', kind: 'money', metric: 'spp', group: 'Выручка', short: 'СПП', label: 'СПП, ₽' },
@@ -49,17 +52,28 @@ const COLUMNS: readonly Column[] = [
     { id: 'otherMd1', kind: 'money', metric: 'other_md1', group: 'Расходы МП', short: 'Прочие', label: 'Прочие СМ1, ₽' },
     { id: 'md1', kind: 'money', metric: 'md1', group: 'СМ1', short: '₽', label: 'СМ1, ₽', required: true },
     { id: 'md1Pct', kind: 'percent', metric: 'md1_pct', group: 'СМ1', short: '%', label: 'СМ1, %' },
-    { id: 'ads', kind: 'money', metric: 'ads', group: 'Реклама', short: '₽', label: 'Реклама, ₽' },
-    { id: 'drr', kind: 'percent', metric: 'drr', group: 'Реклама', short: 'ДРР %', label: 'ДРР, %' },
+    { id: 'advertising', kind: 'money', metric: 'advertising', group: 'Продвижение', short: 'Реклама', label: 'Реклама за клики и заказы, ₽' },
+    { id: 'subscriptions', kind: 'money', metric: 'subscriptions', group: 'Продвижение', short: 'Подписки', label: 'Подписки и Premium, ₽' },
+    { id: 'otherPromotion', kind: 'money', metric: 'other_promotion', group: 'Продвижение', short: 'Прочее', label: 'Прочее продвижение, ₽' },
+    { id: 'ads', kind: 'money', metric: 'ads', group: 'Продвижение', short: 'Всего', label: 'Всего продвижение, ₽' },
+    { id: 'drr', kind: 'percent', metric: 'drr', group: 'Продвижение', short: 'ДРР %', label: 'ДРР, %', hint: 'Все расходы на продвижение к выручке до СПП' },
     { id: 'md2', kind: 'money', metric: 'md2', group: 'СМ2', short: '₽', label: 'СМ2, ₽', required: true },
     { id: 'md2Pct', kind: 'percent', metric: 'md2_pct', group: 'СМ2', short: '%', label: 'СМ2, %' },
     { id: 'overhead', kind: 'money', metric: 'overhead', group: 'Склад и пр. МП', short: '₽', label: 'Склад и прочие МП, ₽', allocatedOnly: true },
+    { id: 'totalCosts', kind: 'money', metric: 'total_costs', group: 'Затраты МП', short: 'Итого', label: 'Итого затрат МП, ₽', hint: 'Все расходы МП с компенсациями, без себестоимости и НДС. Нажмите на сумму для расшифровки' },
     { id: 'full', kind: 'money', metric: 'full', group: 'СМ3', short: '₽', label: 'СМ3, ₽', required: true, allocatedOnly: true },
     { id: 'fullPct', kind: 'percent', metric: 'full_pct', group: 'СМ3', short: '%', label: 'СМ3, %', required: true, allocatedOnly: true },
+    { id: 'roi', kind: 'percent', metric: 'roi', group: 'СМ3', short: 'ROI %', label: 'ROI, %', hint: 'СМ3 к себестоимости за вычетом возвратов', allocatedOnly: true },
+    { id: 'md1PerUnit', kind: 'money', metric: 'md1_per_unit', group: 'На единицу', short: 'СМ1/ед.', label: 'СМ1 на единицу, ₽' },
+    { id: 'md2PerUnit', kind: 'money', metric: 'md2_per_unit', group: 'На единицу', short: 'СМ2/ед.', label: 'СМ2 на единицу, ₽' },
+    { id: 'fullPerUnit', kind: 'money', metric: 'full_per_unit', group: 'На единицу', short: 'СМ3/ед.', label: 'СМ3 на единицу, ₽', allocatedOnly: true },
+    { id: 'commissionPerUnit', kind: 'money', metric: 'commission_per_unit', group: 'На единицу', short: 'Ком./ед.', label: 'Средняя комиссия на единицу, ₽' },
     { id: 'costPricePerUnit', kind: 'money', metric: 'cost_price_per_unit', group: 'На единицу', short: 'Себест./ед.', label: 'Средняя себестоимость единицы, ₽' },
     { id: 'logisticsPerUnit', kind: 'money', metric: 'logistics_per_unit', group: 'На единицу', short: 'Логист./ед.', label: 'Доставка туда и обратно на единицу, ₽' },
-    { id: 'cacPerUnit', kind: 'money', metric: 'cac_per_unit', group: 'На единицу', short: 'CAC/ед.', label: 'Расходы на рекламу на единицу, ₽' },
+    { id: 'cacPerUnit', kind: 'money', metric: 'cac_per_unit', group: 'На единицу', short: 'CAC/ед.', label: 'Продвижение на единицу (CAC), ₽' },
     { id: 'averageCheck', kind: 'money', metric: 'average_check', group: 'На единицу', short: 'Ср. чек', label: 'Средний чек на единицу, ₽', hint: 'Выручка до СПП с учётом возвратов на проданную единицу за вычетом возвратов' },
+    { id: 'stockQty', kind: 'quantity', group: 'Остатки', short: 'шт.', label: 'Остаток на конец периода, шт.' },
+    { id: 'stockValue', kind: 'money', metric: 'stock_value', group: 'Остатки', short: '₽', label: 'Стоимость остатка, ₽', hint: 'Остаток × себестоимость на конец периода. Итоги по известным ценам' },
 ];
 
 /**
@@ -111,7 +125,7 @@ export function isSortId(value: string | null): value is SortId {
     return value !== null && SORT_IDS.includes(value);
 }
 
-const TEXT_SORTS: readonly SortId[] = ['sku', 'title', 'category', 'tags'];
+const TEXT_SORTS: readonly SortId[] = ['sku', 'title', 'supplierSku', 'category', 'tags'];
 
 /** Первый клик по заголовку: текст — по алфавиту, числа и ABC — с большего (класс A первым). */
 export function firstDir(sort: SortId): SortDir {

@@ -1675,7 +1675,7 @@ export interface components {
              * @default md2
              * @enum {string}
              */
-            sort: "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck";
+            sort: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck";
             /**
              * @default desc
              * @enum {string}
@@ -3032,6 +3032,35 @@ export interface components {
             meta: components["schemas"]["PaginationMeta"];
         };
         SkuEconomicsMetricsResponse: {
+            /** @description Возвраты уже учтены в выручке, ₽ */
+            returns_amount: string;
+            /** @description Клики и оплата за заказ, ₽ */
+            advertising: string;
+            /** @description Подписки и Premium, ₽ */
+            subscriptions: string;
+            /** @description Прочее продвижение, ₽ */
+            other_promotion: string;
+            /** @description Все затраты МП с компенсациями, без НДС и себестоимости, ₽ */
+            total_costs: string;
+            cost_details: {
+                measure: string;
+                label: string;
+                amount: string;
+            }[];
+            /** @description Средняя комиссия, ₽ */
+            commission_per_unit: string | null;
+            /** @description СМ1 на единицу, ₽ */
+            md1_per_unit: string | null;
+            /** @description СМ2 на единицу, ₽ */
+            md2_per_unit: string | null;
+            /** @description СМ3 на единицу, ₽ */
+            full_per_unit: string | null;
+            /** @description СМ3 к себестоимости, % */
+            roi: number | null;
+            /** @description Известные остатки на конец периода, шт. */
+            stock_qty: number | null;
+            /** @description Известная стоимость остатков на конец периода, ₽ */
+            stock_value: string | null;
             /** @description Продано, шт. */
             sales_qty: number;
             /** @description Возвращено, шт. */
@@ -3070,7 +3099,7 @@ export interface components {
              * @description СМ1, % выручки
              */
             md1_pct: number | null;
-            /** @description Реклама, ₽ */
+            /** @description Всё продвижение, включая рекламу и подписки, ₽ */
             ads: string;
             /**
              * Format: float
@@ -3148,6 +3177,16 @@ export interface components {
             from: string;
             /** Format: date */
             to: string;
+            /** Format: date */
+            previous_from: string;
+            /** Format: date */
+            previous_to: string;
+            previous_total: components["schemas"]["SkuEconomicsMetricsResponse"];
+            /** @description Разница с прошлым периодом, ₽. Без операций за прошлый период — null */
+            kpi_change: {
+                [key: string]: string;
+            } | null;
+            stock_notes: string[];
             /** @description Дней в витрине за период */
             days: number;
             /** @description Дней с продажами без себестоимости */
@@ -5417,7 +5456,7 @@ export interface operations {
                 q?: string;
                 group?: "" | "category" | "tag";
                 alloc?: "0" | "1";
-                sort?: "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck";
+                sort?: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck";
                 dir?: "asc" | "desc";
                 page?: number;
                 limit?: number;
@@ -5481,7 +5520,7 @@ export interface operations {
                 q?: string;
                 group?: "" | "category" | "tag";
                 alloc?: "0" | "1";
-                sort?: "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck";
+                sort?: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck";
                 dir?: "asc" | "desc";
                 page?: number;
                 limit?: number;

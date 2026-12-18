@@ -10,3 +10,8 @@ export function pct(value: number | null): string {
     // toFixed: число из JSON в десятичную запись без экспоненты
     return value === null ? '—' : `${formatDecimal(value.toFixed(4), 1)} %`;
 }
+
+/** Остатки Inventory в штуках с точностью до тысячной. */
+export function stockQty(value: number | null): string {
+    return value === null ? '—' : formatDecimal(value.toFixed(3), 3).replace(/,?0+$/, '');
+}

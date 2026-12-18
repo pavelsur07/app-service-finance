@@ -7,6 +7,8 @@ namespace App\MarketplaceEconomics\Api\Response;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsGroup;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsReport;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsRow;
+use App\MarketplaceEconomics\Domain\SkuMetrics;
+use App\Shared\Domain\ValueObject\Money;
 use Nelmio\ApiDocBundle\Attribute\Model;
 use OpenApi\Attributes as OA;
 
@@ -14,6 +16,7 @@ use OpenApi\Attributes as OA;
 #[OA\Schema(
     schema: 'SkuEconomicsResponse',
     required: [
+        'previous_from', 'previous_to', 'previous_total', 'stock_notes', 'kpi_change',
         'has_data', 'from', 'to', 'days', 'days_without_cost_price', 'channels', 'connections', 'group_by',
         'categorized_revenue_share', 'rows', 'groups', 'unallocated', 'total', 'total_rows', 'page', 'limit',
     ],
@@ -21,6 +24,11 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'has_data', description: 'У компании есть кабинеты с витриной', type: 'boolean'),
         new OA\Property(property: 'from', type: 'string', format: 'date'),
         new OA\Property(property: 'to', type: 'string', format: 'date'),
+        new OA\Property(property: 'previous_from', type: 'string', format: 'date'),
+        new OA\Property(property: 'previous_to', type: 'string', format: 'date'),
+        new OA\Property(property: 'previous_total', ref: new Model(type: SkuEconomicsMetricsResponse::class)),
+        new OA\Property(property: 'kpi_change', description: 'Разница с прошлым периодом, ₽. Без операций за прошлый период — null', type: 'object', additionalProperties: new OA\AdditionalProperties(type: 'string'), nullable: true),
+        new OA\Property(property: 'stock_notes', type: 'array', items: new OA\Items(type: 'string')),
         new OA\Property(property: 'days', description: 'Дней в витрине за период', type: 'integer'),
         new OA\Property(property: 'days_without_cost_price', description: 'Дней с продажами без себестоимости', type: 'integer'),
         new OA\Property(property: 'channels', description: 'Каналы с витриной', type: 'array', items: new OA\Items(type: 'string')),
@@ -61,6 +69,11 @@ final readonly class SkuEconomicsResponse
             'has_data' => $report->hasData(),
             'from' => $report->from->format('Y-m-d'),
             'to' => $report->to->format('Y-m-d'),
+            'previous_from' => $report->previousFrom->format('Y-m-d'),
+            'previous_to' => $report->previousTo->format('Y-m-d'),
+            'previous_total' => (new SkuEconomicsMetricsResponse($report->previousTotal))->toArray(),
+            'kpi_change' => $report->hasPrevious ? $this->kpiChange() : null,
+            'stock_notes' => $report->stockNotes,
             'days' => $report->days,
             'days_without_cost_price' => $report->daysWithoutCostPrice,
             'channels' => $report->channels,
@@ -75,5 +88,31 @@ final readonly class SkuEconomicsResponse
             'page' => $this->page,
             'limit' => $this->limit,
         ];
+    }
+
+    /** @return array<string, string> */
+    private function kpiChange(): array
+    {
+        $values = static fn (SkuMetrics $m): array => [
+            'revenue' => $m->revenue,
+            'returns_amount' => $m->returnsAmount,
+            'vat' => $m->vat,
+            'cost_price' => $m->costPrice,
+            'commission' => $m->commission,
+            'logistics_to' => $m->logisticsTo,
+            'logistics_back' => $m->logisticsBack,
+            'ads' => $m->ads,
+            'total_costs' => $m->totalCosts(),
+            'md1' => $m->md1(),
+            'md2' => $m->md2(),
+            'full' => $m->full(),
+        ];
+        $previous = $values($this->report->previousTotal);
+        $changes = [];
+        foreach ($values($this->report->total) as $key => $current) {
+            $changes[$key] = Money::fromMinor($current - $previous[$key], 'RUB')->toDecimalString();
+        }
+
+        return $changes;
     }
 }
