@@ -10,7 +10,8 @@ use App\Budget\Enum\BudgetFillHelper;
  * Запрос помощника заполнения. Пара обязательна; `months` (`Y-m`) пуст — все месяцы года
  * (у `distribute` и `copy_right` месяцы задаёт сам помощник). `params`: `months` (3/6/12) —
  * average; `amount` — distribute; `sourceMonth` — copy_right; `percent`, `baseCategoryId` —
- * percent_of.
+ * percent_of. Для fact_month обязателен один месяц плана, `sourceMonth` задаёт месяц факта,
+ * `replaceExisting` разрешает включать в предпросмотр замену ненулевых сумм.
  */
 final readonly class BudgetFillRequest
 {

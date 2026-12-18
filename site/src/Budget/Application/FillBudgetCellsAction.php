@@ -11,8 +11,10 @@ use App\Budget\Application\Service\BudgetLinesWriter;
 use App\Budget\Application\Service\BudgetRuleCalculator;
 use App\Budget\Application\View\BudgetFillCell;
 use App\Budget\Application\View\BudgetFillPlan;
+use App\Budget\Enum\BudgetFillHelper;
 use App\Budget\Enum\BudgetVersionStatus;
 use App\Budget\Exception\BudgetFillOverwriteUnconfirmedException;
+use App\Budget\Exception\BudgetFillPreviewChangedException;
 use App\Budget\Exception\BudgetVersionNotEditableException;
 use App\Budget\Exception\BudgetVersionNotFoundException;
 use App\Budget\Repository\BudgetVersionRepository;
@@ -68,6 +70,9 @@ final class FillBudgetCellsAction
                 return [$plan, null];
             }
             $request = $command->request;
+            if (BudgetFillHelper::FACT_MONTH === $request->helper && $command->previewHash !== $plan->previewHash()) {
+                return [null, null];
+            }
             $this->writer->write($command->companyId, $version->getId(), $this->writer->validate(
                 $command->companyId,
                 $version->getId(),
@@ -85,7 +90,9 @@ final class FillBudgetCellsAction
         if (null !== $status) {
             throw new BudgetVersionNotEditableException($status);
         }
-        \assert(null !== $plan);
+        if (null === $plan) {
+            throw new BudgetFillPreviewChangedException();
+        }
         if ($plan->overwrite > 0 && !$command->confirmOverwrite) {
             throw new BudgetFillOverwriteUnconfirmedException($plan->overwrite);
         }
