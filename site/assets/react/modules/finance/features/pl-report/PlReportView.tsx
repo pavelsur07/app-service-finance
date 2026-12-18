@@ -8,6 +8,7 @@ import type { PlReportState } from './usePlReport';
 export interface PlReportViewProps extends PlReportState, Pick<PlReportPageProps, 'presets' | 'taxProfile'> {
     xlsxHref: string;
     jsonHref: string;
+    journalUrl: string;
 }
 
 /** Страница отчёта ОПиУ: шапка, фильтры, предупреждения расчёта, таблица. */
@@ -62,7 +63,12 @@ export function PlReportView(props: PlReportViewProps): JSX.Element {
                             </ul>
                         </div>
                     )}
-                    <PlReportTable report={report} showMeta={filters.show_meta} expanded={expanded} onExpandedChange={setExpanded} />
+                    {report.journal_hint !== null && (
+                        <p className="text-secondary small mb-2" data-journal-hint>
+                            <i className="ti ti-info-circle" aria-hidden="true" /> {report.journal_hint}
+                        </p>
+                    )}
+                    <PlReportTable report={report} showMeta={filters.show_meta} expanded={expanded} onExpandedChange={setExpanded} journalUrl={props.journalUrl} />
                 </div>
             )}
         </>

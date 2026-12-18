@@ -1354,6 +1354,12 @@ export interface components {
                 label: string;
                 /** @description Проект общих расходов */
                 is_shared: boolean;
+                /** @description Фильтры журнала операций ОПиУ для ячеек колонки; null — перехода нет */
+                journal: {
+                    [key: string]: string;
+                } | null;
+                /** @description Строки без перехода в этой колонке: журнал показал бы операции, которых в отчёте нет */
+                journal_skip: string[];
             }[];
             rows: {
                 id: string;
@@ -1368,8 +1374,12 @@ export interface components {
                 values: {
                     [key: string]: string;
                 };
+                /** @description Значение — сумма операций статьи (с вложенными): ячейка ведёт в журнал */
+                drill: boolean;
             }[];
             warnings: string[];
+            /** @description Почему из ячеек нельзя перейти в журнал */
+            journal_hint: string | null;
         };
         CashAutoRuleExplanation: {
             /** Format: uuid */

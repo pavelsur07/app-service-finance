@@ -35,7 +35,7 @@ final readonly class PlReportPreviewParams
     ) {
     }
 
-    /** @return list<ProjectDirection>|null null — все проекты, включая суммы без проекта */
+    /** @return list<ProjectDirection>|null null — все проекты (операции без проекта регистр ОПиУ не пишет) */
     public function projectFilter(): ?array
     {
         $ids = $this->selectedProjectIds;

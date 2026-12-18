@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCell } from './cell';
+import { journalHref, parseCell } from './cell';
 import { exportSearch, isMonth, periodLabel, toggleId, toSearch, withMonthFrom, withMonthTo, withoutDimensions } from './filters';
 import type { PlReportFilters } from './pl-report.types';
 import { toggleRow, visibleRows } from './tree';
@@ -26,6 +26,25 @@ describe('ячейка отчёта', () => {
     it('без значения — пусто', () => {
         expect(parseCell(undefined, 'MONEY')).toBeNull();
         expect(parseCell('—', 'MONEY')).toBeNull();
+    });
+});
+
+describe('переход в журнал операций', () => {
+    const row = { id: 'cat-1', code: 'SALES', name: 'Продажи', level: 2, type: 'LEAF_INPUT', format: 'MONEY', values: {}, drill: true } as const;
+    const column = { id: 'p1', label: '2026-08', is_shared: false, journal: { dateFrom: '2026-08-01', dateTo: '2026-08-31', status: 'ACTIVE' }, journal_skip: [] };
+
+    it('сумма — ссылка с фильтрами колонки, статьёй и вложенными', () => {
+        expect(journalHref('/documents/operations', row, column, parseCell('-1 234.50', 'MONEY')))
+            .toBe('/documents/operations?dateFrom=2026-08-01&dateTo=2026-08-31&status=ACTIVE&category=cat-1&includeChildren=1');
+    });
+
+    it('нет ссылки: формула, колонка без отбора журнала, операции вне отчёта, ноль, пусто', () => {
+        expect(journalHref('/j', { ...row, drill: false }, column, parseCell('5.00', 'MONEY'))).toBeNull();
+        expect(journalHref('/j', row, { ...column, journal: null }, parseCell('5.00', 'MONEY'))).toBeNull();
+        expect(journalHref('/j', row, { ...column, journal_skip: ['cat-1'] }, parseCell('5.00', 'MONEY'))).toBeNull();
+        expect(journalHref('/j', row, column, parseCell('0.00', 'MONEY'))).toBeNull();
+        expect(journalHref('/j', row, column, parseCell('-0.00', 'MONEY'))).toBeNull();
+        expect(journalHref('/j', row, column, null)).toBeNull();
     });
 });
 

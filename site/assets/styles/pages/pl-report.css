@@ -29,6 +29,17 @@
 .table.pl-table col.pl-col-period { width: var(--pl-col-period); }
 .table.pl-table col.pl-col-project { width: var(--pl-col-project); }
 .table.pl-table col.pl-col-total { width: var(--pl-col-total); }
+/* Сумма — ссылка на операции журнала: в покое как обычная цифра, при наведении — ссылка. */
+.table.pl-table a.pl-cell-link {
+    color: inherit;
+    text-decoration: none;
+}
+.table.pl-table a.pl-cell-link:hover,
+.table.pl-table a.pl-cell-link:focus-visible {
+    color: var(--tblr-primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
 /* строки данных, а не ячейка пустого состояния с colspan: её нельзя залипать целиком */
 .table.pl-table thead th:first-child,
 .table.pl-table tbody tr.pl-row > td:first-child {
