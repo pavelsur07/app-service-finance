@@ -35,10 +35,11 @@ final class RestoreDocumentController extends AbstractController
     public function __invoke(string $id): Response
     {
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
-        $document = $this->documents->findByIdAndCompany($id, $companyId) ?? throw $this->createNotFoundException();
-        if ($document->isDeleted()) {
-            ($this->restore)($companyId, $id);
+        if (null === $this->documents->findByIdAndCompany($id, $companyId)) {
+            throw $this->createNotFoundException();
         }
+        // Повтор мутации также повторяет сброс кэша после commit.
+        ($this->restore)($companyId, $id);
 
         return new Response(null, Response::HTTP_NO_CONTENT);
     }

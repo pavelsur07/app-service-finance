@@ -37,10 +37,11 @@ final class DeleteDocumentController extends AbstractController
     public function __invoke(string $id): Response
     {
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
-        $document = $this->documents->findByIdAndCompany($id, $companyId) ?? throw $this->createNotFoundException();
-        if (!$document->isDeleted()) {
-            ($this->delete)($companyId, $id, $this->audit->getActorUserId(), 'manual-ui');
+        if (null === $this->documents->findByIdAndCompany($id, $companyId)) {
+            throw $this->createNotFoundException();
         }
+        // Повтор мутации также повторяет сброс кэша после commit.
+        ($this->delete)($companyId, $id, $this->audit->getActorUserId(), 'manual-ui');
 
         return new Response(null, Response::HTTP_NO_CONTENT);
     }

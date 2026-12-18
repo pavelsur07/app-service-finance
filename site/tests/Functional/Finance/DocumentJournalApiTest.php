@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Finance;
 
+use App\Analytics\Infrastructure\Cache\SnapshotCacheInvalidator;
 use App\Company\Entity\Company;
 use App\Company\Entity\CompanyRole;
 use App\Company\Entity\FinancialResponsibilityCenter;
@@ -121,6 +122,28 @@ final class DocumentJournalApiTest extends WebTestCaseBase
         self::assertSame(0, $this->json($client)['total']);
         $client->request('GET', '/api/finance/documents');
         self::assertSame($document->getId(), $this->json($client)['items'][0]['id']);
+    }
+
+    public function testMutationRetryInvalidatesDashboardCacheAgain(): void
+    {
+        $client = static::createClient();
+        $company = $this->login($client);
+        $document = $this->document($company, 'RETRY', $this->category($company, PLFlow::INCOME));
+        $this->em()->flush();
+        $url = '/api/finance/documents/'.$document->getId();
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'finance_documents_api')];
+
+        foreach (['DELETE' => $url, 'POST' => $url.'/restore'] as $method => $path) {
+            $client->request($method, $path, [], [], $headers);
+            self::assertResponseStatusCodeSame(204);
+            $version = static::getContainer()->get(SnapshotCacheInvalidator::class)->resolveVersionForCompany($company);
+
+            // Если первый запрос успел записать документ, но не завершил сброс кэша,
+            // повтор успешной мутации должен снова инвалидировать дашборд.
+            $client->request($method, $path, [], [], $headers);
+            self::assertResponseStatusCodeSame(204);
+            self::assertGreaterThan($version, static::getContainer()->get(SnapshotCacheInvalidator::class)->resolveVersionForCompany($company));
+        }
     }
 
     public function testReadOnlyFinanceMemberCannotDeleteOrRestore(): void
