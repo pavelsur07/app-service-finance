@@ -16,7 +16,7 @@
                 </div>
                 <div class="col text-truncate">
                     <div class="text-reset d-block">
-                        {{ connection.marketplace.displayName }}{% if not is_seller %} (Реклама){% endif %}
+                        {{ connection.name ?? connection.marketplace.displayName }}{% if not is_seller %} (Реклама){% endif %}
                     </div>
                     <div class="d-block text-muted text-truncate mt-n1">
                         {% if connection.clientId %}

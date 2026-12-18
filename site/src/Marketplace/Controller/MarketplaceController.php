@@ -127,6 +127,13 @@ class MarketplaceController extends AbstractController
         $marketplace = MarketplaceType::from($request->request->get('marketplace'));
         $apiKey = trim((string) $request->request->get('api_key', ''));
         $clientId = trim((string) $request->request->get('client_id', ''));
+        $name = trim((string) $request->request->get('name', ''));
+
+        if (mb_strlen($name) > MarketplaceConnection::NAME_MAX_LENGTH) {
+            $this->addFlash('error', sprintf('Название магазина — не длиннее %d символов.', MarketplaceConnection::NAME_MAX_LENGTH));
+
+            return $this->redirectToRoute('marketplace_connections_index');
+        }
 
         $existing = $this->connectionRepository->findByMarketplace(
             $company,
@@ -146,6 +153,7 @@ class MarketplaceController extends AbstractController
             $marketplace
         );
         $this->connectionApiKeyCodec->applyApiKey($connection, $apiKey);
+        $connection->rename($name);
 
         if ($clientId) {
             $connection->setClientId($clientId);
@@ -1013,9 +1021,9 @@ class MarketplaceController extends AbstractController
         }
 
         $company = $this->companyService->getActiveCompany();
-        $connection = $this->connectionRepository->find($id);
+        $connection = $this->connectionRepository->findByIdAndCompany($id, $company);
 
-        if (!$connection || (string) $connection->getCompany()->getId() !== (string) $company->getId()) {
+        if (null === $connection) {
             throw $this->createNotFoundException('Подключение не найдено');
         }
 
@@ -1025,7 +1033,18 @@ class MarketplaceController extends AbstractController
             }
 
             $projectId = trim((string) $request->request->get('project_direction_id', '')) ?: null;
+            $name = trim((string) $request->request->get('name', ''));
 
+            if (mb_strlen($name) > MarketplaceConnection::NAME_MAX_LENGTH) {
+                $this->addFlash('error', sprintf('Название магазина — не длиннее %d символов.', MarketplaceConnection::NAME_MAX_LENGTH));
+
+                return $this->redirectToRoute('marketplace_connection_edit', ['id' => $id]);
+            }
+
+            // Форма без поля (открыта до выката) не стирает название.
+            if ($request->request->has('name')) {
+                $connection->rename($name);
+            }
             $connection->setProjectDirectionId($projectId);
 
             $this->em->flush();
