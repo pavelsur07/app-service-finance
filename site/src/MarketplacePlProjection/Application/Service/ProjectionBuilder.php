@@ -6,6 +6,7 @@ namespace App\MarketplacePlProjection\Application\Service;
 
 use App\Finance\Enum\PLCategoryType;
 use App\Finance\Facade\PLCategoryFacade;
+use App\MarketplaceEconomics\Application\DTO\EconomicsCostPrice;
 use App\MarketplaceEconomics\Facade\MarketplaceEconomicsFacadeInterface;
 use App\MarketplaceOperations\Application\DTO\CanonPlSum;
 use App\MarketplaceOperations\Enum\OperationKind;
@@ -29,12 +30,10 @@ final readonly class ProjectionBuilder
     /** Статья «Продажи с СПП» стандартного дерева: продажа − СПП − соинвестирование (`DATA.md` §9.2). */
     public const SPP_SALES = 'REV_SPP_SALES';
     public const SPP_RETURNS = 'REV_SPP_RETURNS';
-    /**
-     * Статья себестоимости. ponytail: витрина экономики считает себестоимость от продаж за вычетом
-     * возвратов одной суммой — вся она идёт сюда, «Себестоимость возвратов» отдельно не выделяется;
-     * раздельно — когда витрина начнёт писать две строки.
-     */
+    /** «Себестоимость продаж» — проданное × цена на день. */
     public const COST_PRICE = 'COGS_PRODUCT_REV';
+    /** «Себестоимость возвратов» — возвращённое × цена на день, с плюсом. */
+    public const COST_PRICE_RETURNS = 'COGS_PRODUCT_RET';
 
     public function __construct(
         private MarketplaceOperationsFacadeInterface $operations,
@@ -56,7 +55,11 @@ final readonly class ProjectionBuilder
         }
 
         $derived = $missing = [];
-        foreach (self::revenueWithSpp($sums) + [self::COST_PRICE => $costPrice->amountMinor] as $code => $amount) {
+        $hasReturnsLeaf = isset($categoryByCode[self::COST_PRICE_RETURNS]);
+        if (!$hasReturnsLeaf && 0 !== $costPrice->returnsMinor) {
+            $missing[] = self::COST_PRICE_RETURNS;
+        }
+        foreach (self::revenueWithSpp($sums) + self::costPrice($costPrice, $hasReturnsLeaf) as $code => $amount) {
             if (0 === $amount) {
                 continue;
             }
@@ -96,6 +99,19 @@ final readonly class ProjectionBuilder
         }
 
         return [self::SPP_SALES => $sales, self::SPP_RETURNS => $returns];
+    }
+
+    /**
+     * Себестоимость по статьям: проданное и возвращённое раздельно; листа «Себестоимость возвратов» в
+     * дереве нет — нетто одной суммой в «Себестоимости продаж».
+     *
+     * @return array<string, int> код статьи → копейки
+     */
+    public static function costPrice(EconomicsCostPrice $cost, bool $hasReturnsLeaf): array
+    {
+        return $hasReturnsLeaf
+            ? [self::COST_PRICE => $cost->amountMinor - $cost->returnsMinor, self::COST_PRICE_RETURNS => $cost->returnsMinor]
+            : [self::COST_PRICE => $cost->amountMinor];
     }
 
     /**

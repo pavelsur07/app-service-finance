@@ -6260,8 +6260,9 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 - Расчётные строки (`ProjectionReport::$derivedByCategory`, в тождество канона не входят), статья — по коду
   листа в дереве компании: «Продажи с СПП» `REV_SPP_SALES` = продажи − СПП и соинвестирование продаж,
   «Возвраты с СПП» `REV_SPP_RETURNS` — то же по возвратам (`ProjectionBuilder::revenueWithSpp()`); себестоимость
-  `COGS_PRODUCT_REV` = `MarketplaceEconomicsFacadeInterface::costPrice()` — проданное за вычетом возвратов одной
-  суммой, «Себестоимость возвратов» отдельно не выделяется. Нет статьи с кодом или у части проданного нет
+  по `MarketplaceEconomicsFacadeInterface::costPrice()` (`ProjectionBuilder::costPrice()`): «Себестоимость продаж»
+  `COGS_PRODUCT_REV` = нетто − `returnsMinor` (проданное), «Себестоимость возвратов» `COGS_PRODUCT_RET` =
+  `returnsMinor`; листа `COGS_PRODUCT_RET` в дереве нет — нетто одной суммой в `COGS_PRODUCT_REV` и код в предупреждении. Нет статьи с кодом или у части проданного нет
   цены — предупреждение на экране.
 - Экран — `GET /marketplace/economics/pl` (`marketplace_pl_projection`, `PlProjectionController`, вкладка «ОПиУ»,
   модуль `MARKETPLACE`): `from`, `to` (по умолчанию текущий месяц, МСК; не длиннее 366 дней), `channel`.

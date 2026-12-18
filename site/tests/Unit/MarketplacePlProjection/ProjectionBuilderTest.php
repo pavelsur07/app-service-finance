@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\MarketplacePlProjection;
 
+use App\MarketplaceEconomics\Application\DTO\EconomicsCostPrice;
 use App\MarketplaceOperations\Application\DTO\CanonPlSum;
 use App\MarketplaceOperations\Enum\OperationKind;
 use App\MarketplacePlProjection\Application\DTO\ProjectionReport;
@@ -77,6 +78,16 @@ final class ProjectionBuilderTest extends TestCase
 
         self::assertSame(['spp' => '800.00', 'cogs' => '-300.00', 'revenue' => '1000.00'], $report->amountsByCategory());
         self::assertSame(100000, $report->totalMinor());
+    }
+
+    public function testCostPriceSplitsIntoSoldAndReturnedWhenTheTreeHasTheReturnsLeaf(): void
+    {
+        $cost = new EconomicsCostPrice(-200000, 0, 50000);
+
+        // нетто −2 000 = продано −2 500 + возвращено 500
+        self::assertSame(['COGS_PRODUCT_REV' => -250000, 'COGS_PRODUCT_RET' => 50000], ProjectionBuilder::costPrice($cost, true));
+        // листа «Себестоимость возвратов» нет — нетто одной суммой, как раньше
+        self::assertSame(['COGS_PRODUCT_REV' => -200000], ProjectionBuilder::costPrice($cost, false));
     }
 
     private function rule(OperationKind $kind, ?string $category, string $validFrom = Rule::BASE_DATE): Rule
