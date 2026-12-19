@@ -51,3 +51,68 @@ export function defaultPeriod(base: Date = new Date()): PeriodPreset {
 
     return preset;
 }
+
+export type PeriodMode = 'date' | 'month' | 'month-range';
+
+export function buildMonthPresets(base: Date = new Date(), range = false): PeriodPreset[] {
+    const year = base.getFullYear();
+    const month = base.getMonth();
+    const start = (offset: number): string => toDateStr(new Date(year, month + offset, 1));
+    const end = (offset: number): string => toDateStr(new Date(year, month + offset + 1, 0));
+
+    return [
+        { label: 'Этот месяц', from: start(0), to: end(0) },
+        { label: 'Прошлый месяц', from: start(-1), to: end(-1) },
+        ...(range ? [
+            { label: 'Последние 3 месяца', from: start(-2), to: end(0) },
+            { label: 'Последние 6 месяцев', from: start(-5), to: end(0) },
+            { label: 'С начала года', from: toDateStr(new Date(year, 0, 1)), to: end(0) },
+        ] : []),
+    ];
+}
+
+const MONTH_PATTERN = /^[12]\d{3}-(0[1-9]|1[0-2])$/;
+
+export function changeMonthDraft(boundary: 'from' | 'to', value: string, draft: { from: string; to: string }): { from: string; to: string } {
+    const next = { ...draft, [boundary]: value };
+    if (MONTH_PATTERN.test(next.from) && MONTH_PATTERN.test(next.to) && next.from > next.to) {
+        return { from: value, to: value };
+    }
+
+    return next;
+}
+
+export interface PeriodDraftOptions {
+    optional?: boolean;
+    original?: { from: string; to: string };
+    maxDays?: number;
+    monthLimits?: { min: string; max: string };
+}
+
+export function resolvePeriodDraft(mode: PeriodMode, from: string, to: string, options: PeriodDraftOptions = {}): { from: string; to: string } | null {
+    const { optional, original, maxDays, monthLimits } = options;
+    if (mode !== 'date') {
+        const endMonth = mode === 'month' ? from : to;
+        if (!MONTH_PATTERN.test(from) || !MONTH_PATTERN.test(endMonth) || from > endMonth || (monthLimits && (from < monthLimits.min || endMonth > monthLimits.max))) {
+            return null;
+        }
+        const [year, month] = endMonth.split('-').map(Number);
+
+        // Отчёт может быть открыт со старой ссылкой на часть месяца.
+        return {
+            from: mode === 'month-range' && original?.from.slice(0, 7) === from ? original.from : from + '-01',
+            to: mode === 'month-range' && original?.to.slice(0, 7) === endMonth ? original.to : toDateStr(new Date(year, month, 0)),
+        };
+    }
+
+    const valid = (value: string): boolean => /^[12]\d{3}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+    if ((!from && !to) || (!optional && (!from || !to)) || (from && !valid(from)) || (to && !valid(to)) || (from && to && from > to)) {
+        return null;
+    }
+
+    if (maxDays !== undefined && from && to && (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 > maxDays) {
+        return null;
+    }
+
+    return { from, to };
+}

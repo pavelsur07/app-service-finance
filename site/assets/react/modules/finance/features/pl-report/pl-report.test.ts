@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { journalHref, parseCell } from './cell';
-import { exportSearch, isMonth, periodLabel, toggleId, toSearch, withMonthFrom, withMonthTo, withoutDimensions } from './filters';
+import { exportSearch, periodLabel, toggleId, toSearch, withoutDimensions } from './filters';
 import type { PlReportFilters } from './pl-report.types';
 import { toggleRow, visibleRows } from './tree';
 
@@ -77,18 +77,6 @@ describe('фильтры', () => {
         ['2025-02-01', '2026-02-28', 'Февраль 2025 – Февраль 2026'],
     ])('подпись периода %s..%s', (from, to, label) => {
         expect(periodLabel(from, to)).toBe(label);
-    });
-
-    it('месяцы дают точные даты и не переворачивают период', () => {
-        expect(withMonthFrom(filters, '2026-03')).toEqual({ from: '2026-03-01', to: '2026-07-15' });
-        expect(withMonthFrom(filters, '2028-02')).toEqual({ from: '2028-02-01', to: '2028-02-29' });
-        expect(withMonthTo(filters, '2026-04')).toEqual({ from: '2026-02-10', to: '2026-04-30' });
-        expect(withMonthTo(filters, '2025-11')).toEqual({ from: '2025-11-01', to: '2025-11-30' });
-    });
-
-    it('недобранный год — не месяц', () => {
-        expect(['0002-03', '0202-03', '', '2026-13'].some(isMonth)).toBe(false);
-        expect(['1999-12', '2026-03'].every(isMonth)).toBe(true);
     });
 
     it('флажки: все выбранные — без ограничения, ни одного — пустой выбор', () => {

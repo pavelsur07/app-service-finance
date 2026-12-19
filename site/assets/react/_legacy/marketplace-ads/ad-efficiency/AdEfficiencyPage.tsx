@@ -1,3 +1,4 @@
+import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAdEfficiency } from './useAdEfficiency';
 import AdEfficiencyTable from './AdEfficiencyTable';
@@ -136,14 +137,8 @@ const AdEfficiencyPage: React.FC<AdEfficiencyPageProps> = ({ marketplaces }) => 
         setState((prev) => ({ ...prev, marketplace: value, page: 1 }));
     }, []);
 
-    const handlePeriodFromChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-        const value = e.target.value;
-        setState((prev) => ({ ...prev, periodFrom: value, page: 1 }));
-    }, []);
-
-    const handlePeriodToChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-        const value = e.target.value;
-        setState((prev) => ({ ...prev, periodTo: value, page: 1 }));
+    const handlePeriodChange = useCallback((periodFrom: string, periodTo: string) => {
+        setState((prev) => ({ ...prev, periodFrom, periodTo, page: 1 }));
     }, []);
 
     const handlePageSizeChange = useCallback((e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -187,23 +182,9 @@ const AdEfficiencyPage: React.FC<AdEfficiencyPageProps> = ({ marketplaces }) => 
                         ))}
                     </select>
                 </div>
-                <div className="col-md-3">
-                    <label className="form-label">С</label>
-                    <input
-                        type="date"
-                        className="form-control"
-                        value={state.periodFrom}
-                        onChange={handlePeriodFromChange}
-                    />
-                </div>
-                <div className="col-md-3">
-                    <label className="form-label">По</label>
-                    <input
-                        type="date"
-                        className="form-control"
-                        value={state.periodTo}
-                        onChange={handlePeriodToChange}
-                    />
+                <div className="col-md-auto">
+                    <label className="form-label">Период</label>
+                    <PeriodFilter from={state.periodFrom} to={state.periodTo} onChange={handlePeriodChange} />
                 </div>
             </div>
 

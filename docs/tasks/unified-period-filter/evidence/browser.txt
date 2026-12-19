@@ -1,0 +1,43 @@
+viewport 1440 {"x":8,"y":81,"width":360,"height":406.5625}
+viewport 1280 {"x":8,"y":81,"width":360,"height":406.5625}
+viewport 1200 {"x":8,"y":81,"width":360,"height":406.5625}
+viewport 390 {"x":8,"y":81,"width":359,"height":409.40625}
+/cash {"dateFrom":"2026-12-07","dateTo":"2026-12-13","currency":"USD","q":"test"}
+/docs {"filters":{"q":"test","dateFrom":"2026-12-07","dateTo":"2026-12-13"},"page":1,"limit":20}
+/sku {"from":"2026-12-07","to":"2026-12-13"}
+/unit {"from":"2026-12-07","to":"2026-12-13"}
+/unit-extended {"from":"2026-12-07","to":"2026-12-13"}
+/rules {"from":"2026-12-07","to":"2026-12-13"}
+/rule-check?dateFrom=2026-11-01&dateTo=2026-11-30&limit=100 ["/api/cash/auto-rules/test/check?limit=100"]
+/quality?from=2026-11-01&to=2026-11-30 ["/api/cash/auto-rules/quality"]
+/ads?periodFrom=2026-11-01&periodTo=2026-11-30&page=2&marketplace=wb ["/api/marketplace-ads/efficiency?periodFrom=2026-12-07&periodTo=2026-12-13&page=1&pageSize=25&sortBy=revenue&sortDir=desc&marketplace=wb"]
+/coverage ["/api/ingestion/verification/coverage?from=2026-12-07&to=2026-12-13"]
+/issues ["/api/ingestion/verification/issues?page=1&limit=50&year=2026&month=11"]
+/summary ["/api/ingestion/verification/financial-summary?year_from=2026&month_from=11&year_to=2026&month_to=11"]
+/reconciliation ["/api/ingestion/verification/reconciliation?year=2026&month=11"]
+/balance ["/api/balance?period=60&currency=USD"]
+PASS [
+  '/api/dashboard/v1/snapshot?preset=week&currency=USD',
+  '/api/dashboard/v1/snapshot?preset=day&currency=USD',
+  '/api/dashboard/v1/snapshot?preset=week&currency=USD',
+  '/api/dashboard/v1/snapshot?from=2026-11-01&to=2026-11-30&currency=USD',
+  '/api/cash/auto-rules/test/check?dateFrom=2026-11-01&dateTo=2026-11-30&limit=100',
+  '/api/cash/auto-rules/test/check?limit=100',
+  '/api/cash/auto-rules/quality?from=2026-11-01&to=2026-11-30',
+  '/api/cash/auto-rules/quality',
+  '/api/marketplace-ads/efficiency?periodFrom=2026-11-01&periodTo=2026-11-30&page=2&pageSize=25&sortBy=revenue&sortDir=desc&marketplace=wb',
+  '/api/marketplace-ads/efficiency?periodFrom=2026-12-07&periodTo=2026-12-13&page=1&pageSize=25&sortBy=revenue&sortDir=desc&marketplace=wb',
+  '/api/ingestion/verification/coverage?from=2026-12-01&to=2026-12-31',
+  '/api/ingestion/verification/coverage?from=2026-12-07&to=2026-12-13',
+  '/api/ingestion/verification/coverage?from=2026-12-01&to=2026-12-31',
+  '/api/ingestion/verification/issues?page=1&limit=50&year=2026&month=12',
+  '/api/ingestion/verification/issues?page=1&limit=50&year=2026&month=11',
+  '/api/ingestion/verification/coverage?from=2026-12-01&to=2026-12-31',
+  '/api/ingestion/verification/financial-summary?year_from=2026&month_from=7&year_to=2026&month_to=12',
+  '/api/ingestion/verification/financial-summary?year_from=2026&month_from=11&year_to=2026&month_to=11',
+  '/api/ingestion/verification/coverage?from=2026-12-01&to=2026-12-31',
+  '/api/ingestion/verification/reconciliation?year=2026&month=12',
+  '/api/ingestion/verification/reconciliation?year=2026&month=11',
+  '/api/balance?period=30&currency=USD',
+  '/api/balance?period=60&currency=USD'
+]

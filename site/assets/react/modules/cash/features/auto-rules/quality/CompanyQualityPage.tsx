@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import type { FormEvent } from 'react';
+import { useMemo } from 'react';
+import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
 import { currencySymbol } from '@/react/shared/format/amount';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
 import { defaultPeriod } from '@/react/shared/period/periodPresets';
@@ -32,13 +32,9 @@ export function CompanyQualityPage(): JSX.Element {
         <>
             <PageHeader title="Качество автоправил ДДС" actions={<a className="btn btn-outline-secondary" href={ROUTES.index(data?.period ?? url.state)}>К правилам</a>} />
             <div className="container-xl mt-3">
-                <PeriodForm
-                    key={`${dates.from}:${dates.to}`}
-                    from={dates.from}
-                    to={dates.to}
-                    loading={resource.loading}
-                    onSubmit={(from, to) => (from === url.state.from && to === url.state.to ? resource.reload() : url.navigate({ from, to }))}
-                />
+                <div className="mb-4 d-flex flex-wrap gap-2">
+                    <PeriodFilter from={dates.from} to={dates.to} disabled={resource.loading} resetLabel="По умолчанию" onReset={() => url.navigate({})} onChange={(from, to) => (from === url.state.from && to === url.state.to ? resource.reload() : url.navigate({ from, to }))} />
+                </div>
                 <LoadState
                     resource={resource}
                     resetHref={ROUTES.companyQuality()}
@@ -48,38 +44,6 @@ export function CompanyQualityPage(): JSX.Element {
                 </LoadState>
             </div>
         </>
-    );
-}
-
-interface PeriodFormProps {
-    from: string;
-    to: string;
-    loading: boolean;
-    onSubmit: (from: string, to: string) => void;
-}
-
-function PeriodForm(props: PeriodFormProps): JSX.Element {
-    const [from, setFrom] = useState(props.from);
-    const [to, setTo] = useState(props.to);
-    const submit = (event: FormEvent<HTMLFormElement>): void => {
-        event.preventDefault();
-        props.onSubmit(from, to);
-    };
-
-    return (
-        <form className="row g-2 align-items-end mb-4" aria-label="Период отчёта" onSubmit={submit}>
-            <div className="col-sm-auto">
-                <label className="form-label" htmlFor="quality-from">С</label>
-                <input className="form-control" id="quality-from" type="date" name="from" value={from} onChange={(e) => setFrom(e.target.value)} />
-            </div>
-            <div className="col-sm-auto">
-                <label className="form-label" htmlFor="quality-to">По</label>
-                <input className="form-control" id="quality-to" type="date" name="to" value={to} onChange={(e) => setTo(e.target.value)} />
-            </div>
-            <div className="col-sm-auto">
-                <button className="btn btn-primary" type="submit" disabled={props.loading}>Показать</button>
-            </div>
-        </form>
     );
 }
 

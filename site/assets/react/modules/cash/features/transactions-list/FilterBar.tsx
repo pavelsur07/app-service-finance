@@ -48,7 +48,7 @@ export function FilterBar(props: FilterBarProps): JSX.Element {
             <div className="vf-ops-filterbar__row">
                 <SearchBox key={filters.q ?? ''} value={filters.q ?? ''} placeholder="Описание, контрагент, ИНН, сумма" ariaLabel="Описание, контрагент, ИНН, сумма" onSubmit={(q) => set({ q })} />
 
-                <PeriodFilter compact
+                <PeriodFilter
                     from={filters.dateFrom ?? ''}
                     to={filters.dateTo ?? ''}
                     onChange={(dateFrom, dateTo) => set({ dateFrom, dateTo })}

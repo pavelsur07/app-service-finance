@@ -1,8 +1,11 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback } from 'react';
 import { formatAmount } from './utils/formatters.ts';
-import { PRESETS, MapsToDrilldown, resolveDrilldown } from './utils/routing.ts';
+import { MapsToDrilldown, resolveDrilldown } from './utils/routing.ts';
 import { showToast } from './utils/toast.ts';
 import { useDashboardSnapshot } from './api/useDashboardSnapshot.ts';
+import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
+import { useUrlState } from '@/react/shared/lib/useUrlState';
+import { dashboardPresets, readDashboardPeriod, dashboardSearch } from './utils/period';
 
 const CASH_CURRENCIES = ['RUB', 'USD', 'EUR', 'KZT'];
 
@@ -71,12 +74,15 @@ function renderSkeleton() {
 }
 
 export function DashboardGrid({ defaultPreset = 'month', defaultCurrency = 'RUB' }) {
-  const initialQuery = new URLSearchParams(window.location.search);
-  const queryPreset = initialQuery.get('preset');
-  const [preset, setPreset] = useState(PRESETS.includes(queryPreset) ? queryPreset : (PRESETS.includes(defaultPreset) ? defaultPreset : 'month'));
+  const read = useCallback((search) => readDashboardPeriod(search, defaultPreset), [defaultPreset]);
+  const periodUrl = useUrlState(read, dashboardSearch);
+  const { preset, customFrom, customTo } = periodUrl.state;
   const currency = CASH_CURRENCIES.includes(defaultCurrency) ? defaultCurrency : 'RUB';
-  const [customFrom, setCustomFrom] = useState(initialQuery.get('from') || '');
-  const [customTo, setCustomTo] = useState(initialQuery.get('to') || '');
+  const presets = dashboardPresets();
+  const selected = presets.find((item) => item.preset === preset);
+  const from = customFrom && customTo ? customFrom : selected.from;
+  const to = customFrom && customTo ? customTo : selected.to;
+  const apply = (customFrom, customTo) => periodUrl.navigate({ ...periodUrl.state, preset: 'month', customFrom, customTo });
 
   const openDrilldown = useCallback((drilldown) => {
     if (!drilldown?.key) {
@@ -90,38 +96,7 @@ export function DashboardGrid({ defaultPreset = 'month', defaultCurrency = 'RUB'
 
   const widgets = data?.widgets ?? null;
 
-  if (loading) {
-    return React.createElement('div', { className: 'row g-3' },
-      React.createElement('div', { className: 'col-12' }, renderSkeleton()),
-      React.createElement('div', { className: 'col-12' }, renderSkeleton()),
-    );
-  }
-
-  if (error) {
-    return React.createElement('div', { className: 'alert alert-danger' },
-      React.createElement('div', { className: 'mb-2' }, `Ошибка загрузки: ${error}`),
-      React.createElement('button', {
-        type: 'button',
-        className: 'btn btn-danger',
-        onClick: retry,
-      }, 'Повторить'),
-    );
-  }
-
-  if (!widgets) {
-    return React.createElement('div', { className: 'empty' },
-      React.createElement('div', { className: 'empty-header' }, '—'),
-      React.createElement('p', { className: 'empty-title' }, 'Нет данных для отображения'),
-      React.createElement('p', { className: 'empty-subtitle text-secondary' }, 'Попробуйте сменить фильтр периода.'),
-    );
-  }
-
-  const alerts = Array.isArray(widgets.alerts?.items) ? widgets.alerts.items.slice(0, 5) : [];
-  const topCashItems = Array.isArray(widgets.top_cash?.items) ? widgets.top_cash.items : [];
-  const topPnlItems = Array.isArray(widgets.top_pnl?.items) ? widgets.top_pnl.items : [];
-
-  return React.createElement(React.Fragment, null,
-    React.createElement('div', { className: 'card mb-3' },
+  const toolbar = React.createElement('div', { className: 'card mb-3' },
       React.createElement('div', { className: 'card-body' },
         React.createElement('div', { className: 'row g-2 align-items-end' },
           React.createElement('div', { className: 'col-sm-3' },
@@ -147,59 +122,51 @@ export function DashboardGrid({ defaultPreset = 'month', defaultCurrency = 'RUB'
               },
             }, CASH_CURRENCIES.map((item) => React.createElement('option', { key: item, value: item }, item))),
           ),
-          React.createElement('div', { className: 'col-sm-3' },
-            React.createElement('label', { className: 'form-label' }, 'Preset'),
-            React.createElement('select', {
-              className: 'form-select',
-              value: preset,
-              onChange: (event) => {
-                setPreset(event.target.value);
-                setCustomFrom('');
-                setCustomTo('');
-              },
-            }, PRESETS.map((item) => React.createElement('option', { key: item, value: item }, item))),
-          ),
-          React.createElement('div', { className: 'col-sm-2' },
-            React.createElement('label', { className: 'form-label' }, 'From'),
-            React.createElement('input', {
-              type: 'date',
-              className: 'form-control',
-              value: customFrom,
-              onChange: (event) => {
-                setCustomFrom(event.target.value);
-                if (event.target.value && customTo) {
-                  setPreset('month');
-                }
-              },
+          React.createElement('div', { className: 'col-sm-auto' },
+            React.createElement('label', { className: 'form-label' }, 'Период'),
+            React.createElement(PeriodFilter, {
+              from, to, presets, maxDays: 366, onChange: apply,
+              onPreset: (item) => item.preset
+                ? periodUrl.navigate({ ...periodUrl.state, preset: item.preset, customFrom: '', customTo: '' })
+                : apply(item.from, item.to),
             }),
-          ),
-          React.createElement('div', { className: 'col-sm-2' },
-            React.createElement('label', { className: 'form-label' }, 'To'),
-            React.createElement('input', {
-              type: 'date',
-              className: 'form-control',
-              value: customTo,
-              onChange: (event) => {
-                setCustomTo(event.target.value);
-                if (customFrom && event.target.value) {
-                  setPreset('month');
-                }
-              },
-            }),
-          ),
-          React.createElement('div', { className: 'col-sm-2' },
-            React.createElement('button', {
-              type: 'button',
-              className: 'btn btn-outline-secondary w-100',
-              onClick: () => {
-                setCustomFrom('');
-                setCustomTo('');
-              },
-            }, 'Очистить custom'),
           ),
         ),
       ),
-    ),
+    );
+
+  if (loading) {
+    return React.createElement(React.Fragment, null, toolbar, React.createElement('div', { className: 'row g-3' },
+      React.createElement('div', { className: 'col-12' }, renderSkeleton()),
+      React.createElement('div', { className: 'col-12' }, renderSkeleton()),
+    ));
+  }
+
+  if (error) {
+    return React.createElement(React.Fragment, null, toolbar, React.createElement('div', { className: 'alert alert-danger' },
+      React.createElement('div', { className: 'mb-2' }, `Ошибка загрузки: ${error}`),
+      React.createElement('button', {
+        type: 'button',
+        className: 'btn btn-danger',
+        onClick: retry,
+      }, 'Повторить'),
+    ));
+  }
+
+  if (!widgets) {
+    return React.createElement(React.Fragment, null, toolbar, React.createElement('div', { className: 'empty' },
+      React.createElement('div', { className: 'empty-header' }, '—'),
+      React.createElement('p', { className: 'empty-title' }, 'Нет данных для отображения'),
+      React.createElement('p', { className: 'empty-subtitle text-secondary' }, 'Попробуйте сменить фильтр периода.'),
+    ));
+  }
+
+  const alerts = Array.isArray(widgets.alerts?.items) ? widgets.alerts.items.slice(0, 5) : [];
+  const topCashItems = Array.isArray(widgets.top_cash?.items) ? widgets.top_cash.items : [];
+  const topPnlItems = Array.isArray(widgets.top_pnl?.items) ? widgets.top_pnl.items : [];
+
+  return React.createElement(React.Fragment, null,
+    toolbar,
     React.createElement('div', { className: 'row row-cards g-3 mb-3' },
       React.createElement(KpiCard, { title: 'Free Cash', value: widgets.free_cash?.value, meta: `Δ ${widgets.free_cash?.delta_pct ?? 0}%`, payload: widgets.free_cash, onOpen: openDrilldown, currency }),
       React.createElement(KpiCard, { title: 'Inflow', value: widgets.inflow?.sum, meta: `Среднее в день: ${formatAmount(widgets.inflow?.avg_daily, currency)}`, payload: widgets.inflow, onOpen: openDrilldown, currency }),

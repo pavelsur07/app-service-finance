@@ -17,7 +17,7 @@ interface Filters {
 
 function getFiltersFromUrl(): Filters {
     const params = new URLSearchParams(window.location.search);
-    const currentMonth = getMonthRange(0);
+    const currentMonth = getMonthRange();
     return {
         marketplace: params.get('marketplace') ?? '',
         dateFrom: params.get('from') ?? currentMonth.from,
