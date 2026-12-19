@@ -26,7 +26,13 @@ const ResourceDaily = "wb.finance.sales-report.daily"
 const ResourceAds = "wb.ads.daily"
 
 // Resources — ресурсы, чьи ревизии публикуются фактами.
-var Resources = []string{ResourceDaily, ResourceAds, ResourceFunnel, ResourceSearch}
+var Resources = []string{ResourceDaily, ResourceAds, ResourceFunnel, ResourceSearch, ResourceBalance}
+
+// ResourceBalance — снимок баланса продавца за день (executor.ResourceBalance).
+const ResourceBalance = "wb.finance.balance"
+
+// BalanceKey — единственная запись дня снимка.
+const BalanceKey = "wb:finance-balance"
 
 // ResourceFunnel — воронка продаж по карточкам за день (executor.ResourceFunnel).
 const ResourceFunnel = "wb.analytics.funnel"
@@ -59,6 +65,15 @@ func Split(resourceType string, page []byte) ([]fkhttp.FactRecord, error) {
 	}
 	if resourceType == ResourceFunnel {
 		return splitFunnel(page)
+	}
+	if resourceType == ResourceBalance {
+		var snap struct {
+			Schema string `json:"schema"`
+		}
+		if json.Unmarshal(page, &snap) != nil || snap.Schema != wb.BalanceSchema {
+			return nil, fmt.Errorf("facts: balance page is not %s", wb.BalanceSchema)
+		}
+		return []fkhttp.FactRecord{{SourceKey: BalanceKey, Payload: page}}, nil
 	}
 	if resourceType == ResourceSearch {
 		return splitSearch(page)

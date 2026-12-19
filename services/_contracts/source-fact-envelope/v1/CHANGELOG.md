@@ -1,5 +1,12 @@
 # source-fact-envelope — CHANGELOG
 
+## v1.11.0 (2026-12-19) — снимок баланса WB, форма не менялась
+
+- `wb-fetcher` публикует `wb.finance.balance`: у дня снимка одна запись `wb:finance-balance` —
+  `{"schema":"wb-balance-v1","fetched_at","balance":ответ /api/v1/account/balance как есть}`
+  (`docs/tasks/wb-finance-balance/plan.md`).
+- Схема envelope не менялась.
+
 ## v1.10.0 (2026-12-19) — баланс дня Ozon, форма не менялась
 
 - `ozon-fetcher` публикует `ozon.finance.balance`: у дня одна запись с ключом `ozon:finance-balance` —

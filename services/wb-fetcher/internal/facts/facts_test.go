@@ -30,6 +30,18 @@ func TestSplitDailyReport(t *testing.T) {
 	}
 }
 
+func TestSplitBalanceIsOneRecordWithWholePage(t *testing.T) {
+	page := `{"schema":"wb-balance-v1","fetched_at":"2026-11-02T18:00:00Z","balance":{"currency":"RUB","current":5,"for_withdraw":1}}`
+	records, err := Split(ResourceBalance, []byte(page))
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	assert.Equal(t, BalanceKey, records[0].SourceKey)
+	assert.JSONEq(t, page, string(records[0].Payload))
+
+	_, err = Split(ResourceBalance, []byte(`{"current":5}`))
+	assert.Error(t, err)
+}
+
 func TestSplitKeepsRowAsIs(t *testing.T) {
 	records, err := Split(ResourceDaily, []byte(`[{"rrdId":1, "retailAmount": 10.5}]`))
 	require.NoError(t, err)

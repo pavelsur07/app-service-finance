@@ -1,5 +1,10 @@
 # marketplace-connections — CHANGELOG
 
+## Правка (2026-12-19) — баланс WB
+
+- Новое значение `resource_types` у `provider=wildberries`: `wb.finance.balance` (`/api/v1/account/balance`),
+  тем же компаниям, что остальные финансовые ресурсы WB. Схема не менялась.
+
 ## Правка (2026-12-19) — баланс Ozon
 
 - Новое значение `resource_types` у seller: `ozon.finance.balance` (`/v1/finance/balance`), всем кабинетам

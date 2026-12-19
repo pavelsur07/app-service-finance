@@ -66,6 +66,8 @@ func Limits(interval time.Duration) ratelimit.Config {
 			// Воронка: лимит WB — 3 запроса в минуту на продавца (персональный токен).
 			wb.EndpointFunnel: every(20 * time.Second),
 			wb.EndpointSearch: every(20 * time.Second),
+			// Баланс: 1 запрос в минуту на продавца, сервис спрашивает раз в сутки.
+			wb.EndpointBalance: every(time.Minute),
 		},
 		Fallback:  limit,
 		GrowAfter: 5, IncreaseStep: ceiling,
@@ -124,7 +126,8 @@ func Start(ctx context.Context, cfg config.Config, pool *store.Pool, logger *slo
 	execCfg.Location = loc
 	ads := wb.NewAds(cfg.WBAdvertBaseURL, &http.Client{Timeout: wb.DefaultTimeout}, now).WithLimiter(limits)
 	analytics := wb.NewAnalytics(cfg.WBAnalyticsBaseURL, &http.Client{Timeout: wb.DefaultTimeout}, now).WithLimiter(limits)
-	exec := executor.New(execCfg, tasks, raw, report, cabinets, logger, now, jitter).WithAds(ads).WithFunnel(analytics)
+	balance := wb.NewBalance(cfg.WBFinanceBaseURL, &http.Client{Timeout: wb.DefaultTimeout}, now).WithLimiter(limits)
+	exec := executor.New(execCfg, tasks, raw, report, cabinets, logger, now, jitter).WithAds(ads).WithFunnel(analytics).WithBalance(balance)
 
 	plannerCfg := planner.DefaultConfig(loc)
 	plannerCfg.TailDays = cfg.DailyTailDays
