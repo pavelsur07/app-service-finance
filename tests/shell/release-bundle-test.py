@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Release resolver at GitHub/registry process boundaries; no network."""
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 import zipfile
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SHA = 'a' * 40
@@ -22,6 +24,11 @@ GATES = ['🧪 Unit tests', '🎨 PHP code style', '🔬 Static analysis',
          'SPA real backend and HTTPS isolation (dev)',
          'SPA real backend and HTTPS isolation (preview)',
          'SPA real backend and HTTPS isolation (production)', 'migrations-empty-db', '🔍 Check API types sync']
+
+
+spec = importlib.util.spec_from_file_location("release", ROOT / "site/bin/release-bundle.py")
+release = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(release)
 
 
 def fixture_manifest():
@@ -97,6 +104,54 @@ else:
                                 cwd=self.root, env=env, capture_output=True, text=True)
         outputs = (self.root / 'outputs').read_text() if (self.root / 'outputs').exists() else ''
         return result, outputs
+
+    def test_push_reuses_only_verified_unchanged_inputs(self):
+        for path, invalidated in [
+            ('site/src/Controller.php', set(IMAGES[:3])),
+            ('site/packages/api/index.ts', set(IMAGES[:3] + IMAGES[7:9])),
+            ('apps/account/index.ts', {'account-nginx'}),
+            ('apps/packages/ds/index.ts', set(IMAGES[7:9])),
+            ('services/shared/fetchkit/go.mod', set(IMAGES[4:6])),
+            ('services/ai-service/main.py', {'ai-service'}),
+            ('landing/index.html', {'land-nginx'}),
+            ('.github/workflows/deploy.yml', set(IMAGES[:9])),
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(set(release.unchanged_images(self.manifest, [path])),
+                                 set(IMAGES[:9]) - invalidated)
+        with patch.dict(os.environ, GITHUB_EVENT_NAME='pull_request', GITHUB_REF='refs/heads/master',
+                        PREVIOUS_SHA=SHA), patch.object(release, 'resolve') as resolve:
+            self.assertEqual(release.previous_images('c' * 40), {})
+            resolve.assert_not_called()
+
+    def test_previous_release_compares_real_parent_and_falls_back_on_missing_artifact(self):
+
+        def git(*args):
+            return subprocess.check_output(['git', '-C', self.root, *args], text=True).strip()
+
+        git('init', '-q')
+        for path in ('apps/admin/old', 'apps/account/new'):
+            (self.root / path).parent.mkdir(parents=True)
+            (self.root / path).write_text('input')
+            if 'account' in path:
+                (self.root / 'apps/admin/old').unlink()
+            git('add', '-A')
+            git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'test')
+        before, head = git('rev-parse', 'HEAD^'), git('rev-parse', 'HEAD')
+        with patch.dict(os.environ, GITHUB_EVENT_NAME='push', GITHUB_REF='refs/heads/master',
+                        PREVIOUS_SHA=before, GIT_DIR=str(self.root / '.git')), patch.object(release, 'resolve') as resolve:
+            resolve.return_value = self.manifest
+            with patch.object(release, 'registry_digest', return_value='available'):
+                self.assertEqual(set(release.previous_images(head)), set(IMAGES[:7]))
+            resolve.assert_called_once_with(None, before)
+            with patch.object(release, 'registry_digest', side_effect=['available', None]):
+                self.assertEqual(set(release.previous_images(head)), set(IMAGES[2:7]))
+            resolve.return_value = False
+            self.assertEqual(release.previous_images(head), {})
+            os.environ['PREVIOUS_SHA'] = SHA
+            resolve.reset_mock()
+            self.assertEqual(release.previous_images(head), {})
+            resolve.assert_not_called()
 
     def test_trusted_complete_bundle_is_reused(self):
         result, outputs = self.resolve()
