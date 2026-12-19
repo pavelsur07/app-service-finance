@@ -49,7 +49,8 @@ final class DataQualityPageTest extends WebTestCaseBase
         self::assertSelectorCount(2, '[data-economics-table] .table.table-vcenter.card-table');
         $cabinet = $crawler->filter('tbody')->first()->filter('tr')->each(static fn ($r): string => $r->text());
         self::assertCount(1, $cabinet);
-        self::assertStringContainsString('Нет подключения · b993', $cabinet[0], 'кабинет без подключения — подписью, не id');
+        self::assertStringContainsString('Нет подключения · b993 · OZON', $cabinet[0], 'кабинет без подключения — подписью и каналом, не id');
+        self::assertSelectorNotExists('[data-economics-name-cabinets]');
         self::assertMatchesRegularExpression('/1\s500,00/u', $cabinet[0], 'факты за 2 дня');
         self::assertMatchesRegularExpression('/\D500,00$/u', $cabinet[0], 'разнесено по оценке — только своя компания');
         $problems = $crawler->filter('tbody')->last()->filter('tr')->each(static fn ($r): string => $r->text());
@@ -81,6 +82,14 @@ final class DataQualityPageTest extends WebTestCaseBase
         self::assertSame('Ozon Москва · Ozon', trim($crawler->filter('tbody')->first()->filter('td')->first()->text()));
         self::assertSame('Ozon Москва · Ozon', trim($crawler->filter('tbody')->last()->filter('td')->eq(1)->text()));
         self::assertStringNotContainsString($connection->getId(), $crawler->filter('body')->text());
+        self::assertSelectorNotExists('[data-economics-name-cabinets]', 'кабинет назван');
+
+        // после запроса ядро пересобрано: сущность — из текущего EntityManager
+        $this->em()->find(MarketplaceConnection::class, $connection->getId())?->rename(null);
+        $this->em()->flush();
+        $crawler = $client->request('GET', self::URL);
+        self::assertSame('Ozon', trim($crawler->filter('tbody')->first()->filter('td')->first()->text()));
+        self::assertSame('/marketplace/connections', $crawler->filter('[data-economics-name-cabinets]')->attr('href'));
     }
 
     public function testAnonymousIsRedirectedToLogin(): void

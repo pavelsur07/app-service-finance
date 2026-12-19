@@ -172,17 +172,29 @@ export interface Chip {
     clear: Partial<ReportState>;
 }
 
-/** Подпись кабинета; без подписи (отчёт ещё не пришёл) — id как есть. */
+/** Подпись кабинета; пока отчёт не пришёл — многоточие: id в интерфейсе не показывается. */
 export function connectionLabel(ref: string, labels: ConnectionLabels): string {
-    return labels[ref]?.label ?? ref;
+    return labels[ref]?.label ?? '…';
 }
 
 const NO_CONNECTION = 'Без подключения';
 
 /** Пункты выбора кабинета: в порядке подписей, при нескольких площадках — заголовками площадок. */
 export function connectionItems(connections: readonly string[], labels: ConnectionLabels): PickerItem[] {
-    const ordered = [...Object.keys(labels).filter((ref) => connections.includes(ref)), ...connections.filter((ref) => labels[ref] === undefined)];
     const groupOf = (ref: string): string => labels[ref]?.marketplace ?? NO_CONNECTION;
+    // порядок сервера (площадка, подпись; без подключения — в конце), не порядок ключей объекта
+    const key = (ref: string): [number, string, string] => [labels[ref]?.marketplace == null ? 1 : 0, groupOf(ref), connectionLabel(ref, labels).toLowerCase()];
+    const compare = (a: string, b: string): number => {
+        const [x, y] = [key(a), key(b)];
+        for (let i = 0; i < x.length; i += 1) {
+            if (x[i] !== y[i]) {
+                return x[i] < y[i] ? -1 : 1;
+            }
+        }
+
+        return 0;
+    };
+    const ordered = [...connections].sort(compare);
     const grouped = new Set(ordered.map(groupOf)).size > 1;
     const items: PickerItem[] = [];
     let group: string | null = null;

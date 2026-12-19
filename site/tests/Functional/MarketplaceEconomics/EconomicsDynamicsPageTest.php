@@ -244,7 +244,13 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
         self::assertStringNotContainsString($ozon->getId(), $visible);
         self::assertStringNotContainsString($wb->getId(), $visible);
 
-        $ozon->rename('Ozon Москва');
+        // выбранный кабинет без витрины за период (старая ссылка) — тоже подписью, не id
+        $crawler = $client->request('GET', self::URL, ['from' => '2026-10-01', 'to' => '2026-10-05', 'connection' => $wb->getId()]);
+        self::assertResponseIsSuccessful();
+        self::assertSame(['Кабинет: WB Казань'], $crawler->filter('[data-economics-applied] .vf-chip')->each(static fn ($c): string => trim($c->text())));
+
+        // после запросов ядро пересобрано: сущность — из текущего EntityManager
+        $this->em()->find(MarketplaceConnection::class, $ozon->getId())?->rename('Ozon Москва');
         $this->em()->flush();
         $crawler = $client->request('GET', self::URL, ['from' => '2026-11-10', 'to' => '2026-11-18']);
         self::assertCount(0, $crawler->filter('[data-economics-name-cabinets]'), 'все кабинеты названы');

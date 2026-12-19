@@ -513,11 +513,12 @@ final class MarketplaceFacadeTest extends IntegrationTestCase
         $foreign->rename('Чужой магазин');
         $this->em->flush();
 
-        $labels = $this->facade->getConnectionLabels(self::COMPANY_A_ID, [$foreign->getId(), '33333333-3333-4333-8333-00000000dead', 'not-a-uuid']);
+        $labels = $this->facade->getConnectionLabels(self::COMPANY_A_ID, [$foreign->getId(), '33333333-3333-4333-8333-00000000dead', 'not-a-uuid', 'urn:uuid:33333333-3333-4333-8333-00000000beef']);
 
         self::assertSame(['label' => 'Нет подключения · 00b1', 'marketplace' => null, 'named' => false], $labels[$foreign->getId()]);
         self::assertSame('Нет подключения · dead', $labels['33333333-3333-4333-8333-00000000dead']['label']);
         self::assertSame('Нет подключения · uuid', $labels['not-a-uuid']['label']);
+        self::assertSame('Нет подключения · beef', $labels['urn:uuid:33333333-3333-4333-8333-00000000beef']['label'], 'не uuid-колонке: без 22P02');
         self::assertStringNotContainsString('999999', json_encode($labels, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE));
     }
 

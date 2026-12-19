@@ -12,8 +12,8 @@
 
 {% macro money(minor) %}{{ minor|vf_minor(2)|vf_amount(2) }}{% endmacro %}
 {% macro day(value) %}{{ value is null ? '—' : value|date('d.m.Y') }}{% endmacro %}
-{# Подпись кабинета (MarketplaceFacade::getConnectionLabels): у названия магазина — площадка рядом. #}
-{% macro cabinet(label, ref) %}{% if label is null %}{{ ref }}{% else %}{{ label.label }}{% if label.named %}<span class="text-secondary"> · {{ label.marketplace }}</span>{% endif %}{% endif %}{% endmacro %}
+{# Подпись кабинета (MarketplaceFacade::getConnectionLabels): у названия магазина — площадка, без подключения — канал. #}
+{% macro cabinet(label, ref, channel) %}{% if label is null %}{{ ref }}{% else %}{{ label.label }}{% if label.named %}<span class="text-secondary"> · {{ label.marketplace }}</span>{% elseif label.marketplace is null and channel %}<span class="text-secondary"> · {{ channel|upper }}</span>{% endif %}{% endif %}{% endmacro %}
 
 {% block content %}
     {% import _self as ui %}
@@ -72,7 +72,7 @@
                 <tbody>
                     {% for c in report.cabinets %}
                         <tr>
-                            <td>{{ ui.cabinet(labels[c.connectionRef] ?? null, c.connectionRef) }}</td>
+                            <td>{{ ui.cabinet(labels[c.connectionRef] ?? null, c.connectionRef, c.channel) }}</td>
                             <td>{{ ui.day(c.lastFactDay) }}</td>
                             <td>{{ ui.day(c.lastTranslatedDay) }}</td>
                             <td>{{ ui.day(c.lastMartDay) }}</td>
@@ -89,7 +89,8 @@
             </table>
             </div>
             <p class="card-body text-secondary small mb-0">Факты = канон + карантин. Канон и витрина — без справочных строк (СПП, соинвестирование) и себестоимости.
-                По оценке — «Оплата за заказ» Ozon, разнесённая на товары по выручке, пока нет отчёта Ozon по заказам.</p>
+                По оценке — «Оплата за заказ» Ozon, разнесённая на товары по выручке, пока нет отчёта Ozon по заказам.
+                {% if labels|filter(l => l.marketplace is not null and not l.named) is not empty %}<a href="{{ path('marketplace_connections_index') }}" data-economics-name-cabinets>Задать названия кабинетов</a>{% endif %}</p>
         </section>
 
         <section class="card mb-3 me-table-card" data-economics-table>
@@ -111,7 +112,7 @@
                         {% for p in report.problems %}
                             <tr>
                                 <td>{{ p.date|date('d.m.Y') }}</td>
-                                <td>{{ ui.cabinet(labels[p.connectionRef] ?? null, p.connectionRef) }}</td>
+                                <td>{{ ui.cabinet(labels[p.connectionRef] ?? null, p.connectionRef, channels[p.connectionRef] ?? null) }}</td>
                                 <td>{{ links[p.link] }}</td>
                                 <td class="text-end">{{ p.diffMinor is null ? '—' : ui.money(p.diffMinor) }}</td>
                             </tr>

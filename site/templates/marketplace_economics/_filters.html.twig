@@ -34,7 +34,7 @@
 {% set channelLabels = constant('App\\MarketplaceEconomics\\Application\\DTO\\SkuEconomicsFilter::CHANNELS') %}
 {% set channelName = channelLabels[channel] ?? channel %}
 {% set connectionLabels = connectionLabels ?? {} %}
-{% set connectionName = connectionLabels[connection].label ?? connection %}
+{% set connectionName = connectionLabels[connection].label ?? '…' %}
 {% set connectionName = connectionName|length > clipLen ? connectionName|slice(0, clipLen - 1)|trim ~ '…' : connectionName %}
 {# Порядок подписей (площадка, подпись); кабинет без подписи — в конце, как есть. #}
 {% set orderedConnections = connectionLabels|keys|filter(ref => ref in connections)|merge(connections|filter(ref => connectionLabels[ref] is not defined)) %}
@@ -157,7 +157,7 @@
                                 <span class="dropdown-header">{{ refGroup }}</span>
                                 {% set group = refGroup %}
                             {% endif %}
-                            <a class="dropdown-item" href="{{ path(route, base|merge({connection: ref})) }}"{% if ref == connection %} aria-current="true"{% endif %}>{{ connectionLabels[ref].label ?? ref }}</a>
+                            <a class="dropdown-item" href="{{ path(route, base|merge({connection: ref})) }}"{% if ref == connection %} aria-current="true"{% endif %}>{{ connectionLabels[ref].label ?? '…' }}</a>
                         {% endfor %}
                     </div>
                     {% if unnamedConnections is not empty %}

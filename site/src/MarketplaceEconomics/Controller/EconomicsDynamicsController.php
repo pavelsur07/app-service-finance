@@ -71,7 +71,8 @@ final class EconomicsDynamicsController extends AbstractController
                 return $this->exporter->dynamicsResponse($report, $view['allocated']);
             }
             $view['report'] = $report;
-            $view['connectionLabels'] = $this->marketplace->getConnectionLabels($companyId, $report->connections);
+            // выбранный кабинет — и без витрины за период (старая ссылка, другой период)
+            $view['connectionLabels'] = $this->marketplace->getConnectionLabels($companyId, [...$report->connections, ...array_filter([$filter->connectionRef])]);
         } catch (InvalidEconomicsPeriodException $e) {
             $view['error'] = $e->getMessage();
 

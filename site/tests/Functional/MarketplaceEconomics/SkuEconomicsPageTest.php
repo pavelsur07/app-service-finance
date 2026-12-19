@@ -279,6 +279,9 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
             'cabinet-1' => ['label' => 'Нет подключения · net1', 'marketplace' => null, 'named' => false],
             'cabinet-2' => ['label' => 'Нет подключения · net2', 'marketplace' => null, 'named' => false],
         ], $json['connection_labels']);
+        // выбранный кабинет без витрины за период — тоже с подписью
+        $other = $this->api($client, ['connection' => 'cabinet-9', 'from' => '2026-11-10', 'to' => '2026-11-18']);
+        self::assertSame('Нет подключения · net9', $other['connection_labels']['cabinet-9']['label']);
         self::assertSame(['2026-11-10', '2026-11-18', 1], [$json['from'], $json['to'], $json['limit']]);
     }
 

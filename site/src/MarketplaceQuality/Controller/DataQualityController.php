@@ -47,6 +47,8 @@ final class DataQualityController extends AbstractController
         return $this->render('marketplace_quality/index.html.twig', [
             'report' => $report,
             'labels' => $this->marketplace->getConnectionLabels($companyId, $refs),
+            // канал кабинета без подключения: у дня с расхождением своего канала нет
+            'channels' => array_column(array_map(static fn (CabinetQuality $c): array => [$c->connectionRef, $c->channel], $report->cabinets), 1, 0),
         ]);
     }
 }

@@ -35,7 +35,6 @@ use App\Marketplace\Wildberries\Application\Action\RefreshWbListingCatalogAction
 use App\Marketplace\Wildberries\Infrastructure\Query\ActiveWbConnectionsQuery;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
-use Ramsey\Uuid\Uuid;
 use Webmozart\Assert\Assert;
 
 final readonly class MarketplaceFacade
@@ -144,7 +143,8 @@ final readonly class MarketplaceFacade
     {
         Assert::uuid($companyId);
         $connectionIds = array_values(array_unique($connectionIds));
-        $ids = array_values(array_filter($connectionIds, static fn (string $id): bool => Uuid::isValid($id)));
+        // строго 8-4-4-4-12: Uuid::isValid() пропускает «urn:uuid:…» и «{…}», на них uuid-колонка роняет запрос
+        $ids = array_values(array_filter($connectionIds, static fn (string $id): bool => 1 === preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i', $id)));
 
         $known = [];
         if ([] !== $ids) {
