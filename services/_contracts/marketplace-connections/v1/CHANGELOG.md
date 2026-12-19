@@ -1,5 +1,10 @@
 # marketplace-connections — CHANGELOG
 
+## Правка (2026-12-19) — баланс Ozon
+
+- Новое значение `resource_types` у seller: `ozon.finance.balance` (`/v1/finance/balance`), всем кабинетам
+  с ключом seller, как остальные финансовые ресурсы. Схема не менялась.
+
 ## Правка (2026-12-08) — отчёты по заказам рекламы Ozon
 
 - Новое значение `resource_types`: `ozon.ads.statistics.orders` — тем же компаниям, что

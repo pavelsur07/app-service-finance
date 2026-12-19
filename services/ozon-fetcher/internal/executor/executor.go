@@ -24,6 +24,10 @@ const (
 	ResourceRealization      = "ozon.finance.realization"
 	ResourceMutualSettlement = "ozon.finance.mutual-settlement"
 
+	// Баланс дня МСК: долг Ozon на конец дня и выплаты дня
+	// (docs/tasks/ozon-finance-balance/plan.md).
+	ResourceFinanceBalance = "ozon.finance.balance"
+
 	// Отправления по дате создания; period_key — день МСК. Текущий статус —
 	// в каждом отправлении, смены видны ревизиями перечитанных дней.
 	ResourceOrdersFBO = "ozon.orders.fbo"
@@ -121,6 +125,7 @@ type Ozon interface {
 	FetchAccrualTypes(ctx context.Context, creds ozon.Credentials, connectionRef string) (ozon.Page, error)
 	FetchRealization(ctx context.Context, creds ozon.Credentials, connectionRef string, year, month int, poll ozon.ReportPoll, sleep func(context.Context, time.Duration) error) (ozon.Page, error)
 	FetchMutualSettlement(ctx context.Context, creds ozon.Credentials, connectionRef string, year, month int, poll ozon.ReportPoll, sleep func(context.Context, time.Duration) error) (ozon.Page, error)
+	FetchFinanceBalance(ctx context.Context, creds ozon.Credentials, connectionRef, day string) (ozon.Page, error)
 	FetchPostingList(ctx context.Context, creds ozon.Credentials, connectionRef string, scheme ozon.PostingScheme, w ozon.PostingWindow, fromCursor string, firstPageNo int, onPage ozon.PageHandler) error
 	FetchAccrualPostings(ctx context.Context, creds ozon.Credentials, connectionRef string, numbers []string) (ozon.Page, error)
 	FetchProductList(ctx context.Context, creds ozon.Credentials, connectionRef, fromLastID string, firstPageNo int, onPage ozon.PageHandler) error
@@ -298,6 +303,11 @@ func (r *taskRun) fetch(ctx context.Context, cabinet connections.Cabinet) error 
 		})
 	case ResourceAccrualTypes:
 		return r.Single(ctx, func() (ozon.Page, error) { return e.ozon.FetchAccrualTypes(ctx, creds, ref) })
+	case ResourceFinanceBalance:
+		if _, err := time.Parse(time.DateOnly, r.Task.PeriodKey); err != nil {
+			return fmt.Errorf("%w: %q", errBadPeriod, r.Task.PeriodKey)
+		}
+		return r.Single(ctx, func() (ozon.Page, error) { return e.ozon.FetchFinanceBalance(ctx, creds, ref, r.Task.PeriodKey) })
 	case ResourceRealization, ResourceMutualSettlement:
 		year, month, err := parseMonth(r.Task.PeriodKey)
 		if err != nil {

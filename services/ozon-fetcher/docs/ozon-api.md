@@ -66,6 +66,19 @@ Raw этого ресурса — байты файла отчёта, не JSON.
 **Не готов:** документа за месяц ещё нет — 404 `code 5`, `finance document not found`
 (замер 08.12.2026 за ноябрь) → `not_ready`, повтор раз в сутки.
 
+### `ozon.finance.balance` — `POST /v1/finance/balance`
+
+«Финансы → Баланс» за день МСК (`docs/tasks/ozon-finance-balance/plan.md`).
+
+- **Запрос:** `{"date_from": "YYYY-MM-DD", "date_to": "YYYY-MM-DD"}` — оба равны дню задачи (окно Ozon — до 30 дней).
+- **Ответ** (спецификация Seller API, живой замер — после первого деплоя): `total` — `opening_balance`,
+  `accrued`, `closing_balance` (`{"currency_code","value"}`), `payments[]` — выплаты периода **без дат**;
+  `cashflows` — продажи, возвраты, услуги. Дата выплаты — день окна, где `payments` не пуст.
+- **Проверка:** нет объекта `total.closing_balance` — `invalid_response`.
+- **План:** догон с 2026-10-01 до вчера, вчера и 6 дней до него перечитываются раз в сутки; сегодня не грузится.
+- **Факты:** одна запись на день, ключ `ozon:finance-balance`, payload — ответ целиком.
+- Прежний `/v1/finance/cash-flow-statement/list` (периоды 1–15/16–конец) Ozon отключает 03.02.2027 — не используется.
+
 ### `ozon.orders.fbo`, `ozon.orders.fbs` — `POST /v3/posting/fbo/list`, `POST /v4/posting/fbs/list`
 
 Замена снятых `/v2/posting/fbo/list` (400 с 19.10.2026) и `/v3/posting/fbs/list`

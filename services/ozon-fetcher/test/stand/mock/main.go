@@ -43,7 +43,7 @@ func cabinet(ref string) map[string]any {
 		"connection_ref": ref, "company_id": "company-" + ref, "provider": "ozon",
 		"updated_at":     "2026-10-17T09:00:00+03:00",
 		"credentials":    map[string]any{"seller": map[string]string{"client_id": "client-" + ref, "api_key": "key-" + ref}, "performance": nil},
-		"resource_types": []string{"ozon.finance.accrual-by-day", "ozon.finance.accrual-types", "ozon.finance.realization", "ozon.finance.mutual-settlement"},
+		"resource_types": []string{"ozon.finance.accrual-by-day", "ozon.finance.accrual-types", "ozon.finance.realization", "ozon.finance.mutual-settlement", "ozon.finance.balance"},
 	}
 }
 

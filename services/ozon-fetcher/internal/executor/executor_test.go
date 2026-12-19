@@ -184,6 +184,8 @@ type fakeOzon struct {
 	creds      []ozon.Credentials
 	block      chan struct{} // FetchAccrualTypes ждёт закрытия или отмены
 
+	balanceDays []string // день каждого запроса баланса
+
 	postingErr   error
 	postingCalls []postingCall
 
@@ -287,6 +289,12 @@ func (f *fakeOzon) FetchRealization(_ context.Context, _ ozon.Credentials, _ str
 }
 
 func (f *fakeOzon) FetchMutualSettlement(_ context.Context, _ ozon.Credentials, _ string, _, _ int, _ ozon.ReportPoll, _ func(context.Context, time.Duration) error) (ozon.Page, error) {
+	return f.singlePage, f.singleErr
+}
+
+func (f *fakeOzon) FetchFinanceBalance(_ context.Context, creds ozon.Credentials, _, day string) (ozon.Page, error) {
+	f.creds = append(f.creds, creds)
+	f.balanceDays = append(f.balanceDays, day)
 	return f.singlePage, f.singleErr
 }
 
@@ -531,6 +539,22 @@ func TestMonthlyResources(t *testing.T) {
 
 	h := newHarness(&fakeOzon{})
 	h.exec.Run(context.Background(), task(ResourceRealization, "2026-9"), cabinet, "trace")
+	assert.Equal(t, store.StatusFailedPermanent, h.tasks.finished.Status)
+	assert.Equal(t, "invalid_task", h.tasks.finished.Label)
+}
+
+func TestFinanceBalanceDay(t *testing.T) {
+	o := &fakeOzon{singlePage: ozon.Page{Body: []byte(`{"total":{}}`), ContentType: "application/json"}}
+	h := newHarness(o)
+	res := h.exec.Run(context.Background(), task(ResourceFinanceBalance, "2026-12-18"), cabinet, "trace")
+	assert.Equal(t, "done", res.Outcome)
+	assert.Equal(t, []string{"2026-12-18"}, o.balanceDays, "окно — день задачи")
+	require.Len(t, h.tasks.pages, 1)
+
+	bad := &fakeOzon{}
+	h = newHarness(bad)
+	h.exec.Run(context.Background(), task(ResourceFinanceBalance, "2026-12"), cabinet, "trace")
+	assert.Empty(t, bad.balanceDays, "Ozon не вызывается")
 	assert.Equal(t, store.StatusFailedPermanent, h.tasks.finished.Status)
 	assert.Equal(t, "invalid_task", h.tasks.finished.Label)
 }

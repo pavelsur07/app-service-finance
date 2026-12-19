@@ -1,5 +1,12 @@
 # source-fact-envelope — CHANGELOG
 
+## v1.10.0 (2026-12-19) — баланс дня Ozon, форма не менялась
+
+- `ozon-fetcher` публикует `ozon.finance.balance`: у дня одна запись с ключом `ozon:finance-balance` —
+  ответ `/v1/finance/balance` за окно в день целиком (`total`: остаток на начало и конец, начислено,
+  выплаты; `cashflows`) — `docs/tasks/ozon-finance-balance/plan.md`.
+- Схема envelope не менялась.
+
 ## v1.9.0 (2026-12-09) — расход рекламы Ozon и кампании, форма не менялась
 
 - `ozon-fetcher` публикует `ozon.ads.expense` (строка кампании за день как в ответе

@@ -160,6 +160,33 @@ func TestReturnsBackfillAndTail(t *testing.T) {
 	assert.Nil(t, refresh(none, KindReturnsTail))
 }
 
+func TestBalanceBackfillAndTail(t *testing.T) {
+	p := Build(at("2026-12-19 12:00"), []connections.Cabinet{seller("a", executor.ResourceFinanceBalance)}, DefaultConfig(msk))
+
+	days := periods(p.Ensure, executor.ResourceFinanceBalance)
+	require.Len(t, days, 79, "2026-10-01 … 2026-12-18")
+	assert.Equal(t, "2026-10-01", days[0])
+	assert.Equal(t, "2026-12-18", days[len(days)-1], "сегодня не грузится")
+	for _, s := range p.Ensure {
+		if s.ResourceType == executor.ResourceFinanceBalance && s.PeriodKey == "2026-12-18" {
+			assert.Equal(t, PriorityRoutine, s.Priority, "вчера — не в хвосте догона")
+		}
+	}
+	tail := refresh(p, KindBalanceTail)
+	require.NotNil(t, tail)
+	assert.Len(t, tail.Specs, BalanceTailDays)
+	assert.Equal(t, "2026-12-18", tail.Specs[0].PeriodKey)
+	assert.Equal(t, "2026-12-12", tail.Specs[BalanceTailDays-1].PeriodKey)
+	assert.True(t, tail.Specs[0].Refresh)
+
+	early := Build(at("2026-10-03 12:00"), []connections.Cabinet{seller("a", executor.ResourceFinanceBalance)}, DefaultConfig(msk))
+	assert.Len(t, refresh(early, KindBalanceTail).Specs, 2, "хвост не глубже первого дня")
+
+	none := Build(at("2026-12-19 12:00"), []connections.Cabinet{seller("a", allFinance...)}, DefaultConfig(msk))
+	assert.Empty(t, periods(none.Ensure, executor.ResourceFinanceBalance))
+	assert.Nil(t, refresh(none, KindBalanceTail))
+}
+
 func TestReferenceSnapshotsTodayFrom0500(t *testing.T) {
 	cabs := []connections.Cabinet{seller("a", executor.ResourceActions, executor.ResourceSupplies, executor.ResourceClusters)}
 	p := Build(at("2026-10-24 01:00"), cabs, DefaultConfig(msk))
