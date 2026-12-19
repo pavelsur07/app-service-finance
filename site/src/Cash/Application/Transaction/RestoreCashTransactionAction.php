@@ -31,28 +31,28 @@ final class RestoreCashTransactionAction
         $this->entityManager->wrapInTransaction(function () use ($tx): void {
             $this->settlementLifecycle->lockCompany($tx->getCompany());
             $this->settlementLifecycle->lock($tx);
-            $this->settlementLifecycle->changing($tx, true);
-
-            $this->transactions->assertStandaloneTransaction($tx);
-
+            $this->restoreLocked($tx);
             $company = $tx->getCompany();
-
-            // --- Безопасность: нельзя восстанавливать транзакцию из закрытого периода
-            $this->transactions->assertNotLockedForCompany($company, $tx->getOccurredAt());
-
             $account = $tx->getMoneyAccount();
 
             // Диапазон пересчёта
             $from = $tx->getOccurredAt()->setTime(0, 0);
             $to = (new \DateTimeImmutable('today'))->setTime(0, 0);
 
-            // Восстанавливаем и фиксируем
-            $tx->restore();
             $this->entityManager->flush(); // ← flush перед пересчётом обязателен
 
             // Пересчёт по счёту
             $this->recalculator->recalcRange($company, $from, $to, [(string) $account->getId()]);
         });
         $this->events->dispatch(new \App\Cash\Domain\Event\CashTransactionsChanged((string) $tx->getCompany()->getId()));
+    }
+
+    /** Владелец транзакции блокирует компанию и операцию, сохраняет и пересчитывает остатки. */
+    public function restoreLocked(CashTransaction $tx): void
+    {
+        $this->settlementLifecycle->changing($tx, true);
+        $this->transactions->assertStandaloneTransaction($tx);
+        $this->transactions->assertNotLockedForCompany($tx->getCompany(), $tx->getOccurredAt());
+        $tx->restore();
     }
 }

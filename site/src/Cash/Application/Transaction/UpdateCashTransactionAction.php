@@ -36,12 +36,12 @@ final class UpdateCashTransactionAction
      * Редактирование транзакции.
      * Пересчитываем минимально возможный диапазон (с минимальной из старой/новой даты).
      */
-    public function __invoke(CashTransaction $tx, CashTransactionDTO $dto): CashTransaction
+    public function __invoke(CashTransaction $tx, CashTransactionDTO $dto, bool $batch = false, bool $clearPair = false): CashTransaction
     {
         $this->transactions->assertStandaloneTransaction($tx);
 
         $plRevalued = false;
-        $result = $this->entityManager->wrapInTransaction(function () use ($tx, $dto, &$plRevalued): CashTransaction {
+        $result = $this->entityManager->wrapInTransaction(function () use ($tx, $dto, &$plRevalued, $batch, $clearPair): CashTransaction {
             $this->settlementLifecycle->lockCompany($tx->getCompany());
             $this->settlementLifecycle->lockWithComposition($tx);
 
@@ -100,12 +100,20 @@ final class UpdateCashTransactionAction
 
             $tx->setCounterparty($counterparty)
                 ->setCashflowCategory($category)
-                ->setProjectDirection($projectDirection)
-                ->setResponsibilityCenterId($responsibilityCenterId);
+                ->setProjectDirection($clearPair ? null : $projectDirection)
+                ->setResponsibilityCenterId($clearPair ? null : $responsibilityCenterId);
 
-            $this->transactions->applyVat($tx, $company, $dto->direction, $amount);
+            // Разнесение не меняет сумму, направление или НДС выписки.
+            if (!$batch) {
+                $this->transactions->applyVat($tx, $company, $dto->direction, $amount);
+            }
 
             $this->splitSynchronizer->sync($tx, CashTransactionSplitSource::MANUAL);
+
+            if ($batch) {
+                // Общий пересчёт по счетам и одно событие принадлежат AssignCashTransactionsAction.
+                return $tx;
+            }
 
             // Сохраняем изменения
             $this->entityManager->flush(); // ← flush перед пересчётом обязателен
@@ -147,7 +155,9 @@ final class UpdateCashTransactionAction
         if ($plRevalued) {
             $this->documents->invalidatePlRegisterCache((string) $tx->getCompany()->getId());
         }
-        $this->eventDispatcher->dispatch(new CashTransactionsChanged((string) $tx->getCompany()->getId()));
+        if (!$batch) {
+            $this->eventDispatcher->dispatch(new CashTransactionsChanged((string) $tx->getCompany()->getId()));
+        }
 
         return $result;
     }

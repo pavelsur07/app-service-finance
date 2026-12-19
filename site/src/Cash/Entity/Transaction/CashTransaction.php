@@ -215,6 +215,12 @@ class CashTransaction
         return $this->splits->first()->getCashflowCategory();
     }
 
+    /** Критерий очереди после исключения связанных переводов. */
+    public function isUnallocated(): bool
+    {
+        return $this->splits->isEmpty() || in_array($this->getSingleSplitCategory()?->getSystemCode(), [CashflowCategory::CODE_UNALLOCATED, CashflowCategory::SYSTEM_UNALLOCATED], true);
+    }
+
     public function getSplitsTotal(): string
     {
         $total = '0';

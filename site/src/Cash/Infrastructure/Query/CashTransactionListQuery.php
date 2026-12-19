@@ -7,7 +7,6 @@ namespace App\Cash\Infrastructure\Query;
 use App\Cash\Api\Request\CashTransactionListRequest;
 use App\Cash\Api\Response\CashTransactionListResponse;
 use App\Cash\Api\Response\CashTransactionRowResponse;
-use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionSplit;
 use App\Cash\Entity\Transfer\CashTransfer;
@@ -75,8 +74,7 @@ final readonly class CashTransactionListQuery
             $suggestion = $suggestions[$id] ?? null;
             $transfer = $transferByLeg[$id] ?? null;
             $splits = $tx->getSplits();
-            $first = $splits->first();
-            $category = 1 === $splits->count() && $first instanceof CashTransactionSplit ? $first->getCashflowCategory() : null;
+            $category = $tx->getSingleSplitCategory();
             $matched = null;
             if (null !== $categories) {
                 $matched = '0.00';
@@ -92,7 +90,7 @@ final readonly class CashTransactionListQuery
                 categoryId: $category?->getId(),
                 centerId: $tx->getResponsibilityCenterId(),
                 matchedAmount: $matched,
-                unallocated: null === $transfer && ($splits->isEmpty() || in_array($category?->getSystemCode(), [CashflowCategory::CODE_UNALLOCATED, CashflowCategory::SYSTEM_UNALLOCATED], true)),
+                unallocated: null === $transfer && $tx->isUnallocated(),
                 pnlReason: 'unavailable' !== $status ? null : match (true) {
                     null !== $transfer || $tx->isTransfer() => 'Для перевода документ ОПиУ не создаётся.',
                     $splits->isEmpty() => 'Сначала назначьте статью ДДС.',

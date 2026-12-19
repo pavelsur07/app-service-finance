@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Application\DTO;
 
+use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\FiatCurrency;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Company\Enum\CounterpartyType;
@@ -82,5 +83,23 @@ class CashTransactionDTO
 
     public function __construct()
     {
+    }
+
+    public static function fromTransaction(CashTransaction $tx): self
+    {
+        $dto = new self();
+        $dto->companyId = (string) $tx->getCompany()->getId();
+        $dto->moneyAccountId = (string) $tx->getMoneyAccount()->getId();
+        $dto->currency = $tx->getCurrency();
+        $dto->occurredAt = $tx->getOccurredAt();
+        $dto->amount = $tx->getAmount();
+        $dto->direction = $tx->getDirection();
+        $dto->description = $tx->getDescription();
+        $dto->counterpartyId = $tx->getCounterparty()?->getId();
+        $dto->projectDirectionId = $tx->getProjectDirection()?->getId();
+        $dto->responsibilityCenterId = $tx->getResponsibilityCenterId();
+        $dto->cashflowCategoryId = $tx->getSingleSplitCategory()?->getId();
+
+        return $dto;
     }
 }

@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace App\Cash\Controller\Transaction;
 
 use App\Cash\Application\DTO\CashTransactionFilters;
+use App\Cash\Application\Service\Category\CashflowCategoryTreeBuilder;
 use App\Cash\Enum\FiatCurrency;
 use App\Cash\Infrastructure\Http\CashApiCsrfListener;
 use App\Cash\Infrastructure\Query\CashCategoryReviewQuery;
 use App\Cash\Repository\Accounts\MoneyAccountRepository;
 use App\Cash\Repository\Transaction\CashflowCategoryRepository;
+use App\Company\Facade\CompanyFacade;
 use App\Company\Facade\CounterpartyFacade;
 use App\Company\Facade\DTO\CounterpartyChoiceDTO;
+use App\Company\Facade\FinancialResponsibilityCenterFacade;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Service\ActiveCompanyService;
 use Psr\Clock\ClockInterface;
@@ -40,6 +43,8 @@ final class CashTransactionIndexController extends AbstractController
         private readonly CashCategoryReviewQuery $reviewQuery,
         private readonly CsrfTokenManagerInterface $csrf,
         private readonly ClockInterface $clock,
+        private readonly CompanyFacade $companies,
+        private readonly FinancialResponsibilityCenterFacade $centers,
     ) {
     }
 
@@ -64,8 +69,9 @@ final class CashTransactionIndexController extends AbstractController
                 static fn ($account): array => ['id' => (string) $account->getId(), 'name' => $account->getName()],
                 $this->accountRepo->findBy(['company' => $company]),
             ),
+            'projectPairs' => $this->isGranted(ModuleAccess::FINANCE_WRITE) ? $this->projectPairs($companyId) : [],
             'categories' => array_map(
-                static fn ($category): array => ['id' => (string) $category->getId(), 'name' => $category->getName(), 'level' => $category->getLevel(), 'parentId' => $category->getParent()?->getId()],
+                static fn ($category): array => ['id' => (string) $category->getId(), 'name' => $category->getName(), 'flow' => CashflowCategoryTreeBuilder::flow($category), 'level' => $category->getLevel(), 'parentId' => $category->getParent()?->getId()],
                 $this->categoryRepo->findTreeByCompany($company),
             ),
             'currencies' => FiatCurrency::values(),
@@ -73,6 +79,26 @@ final class CashTransactionIndexController extends AbstractController
             // Напоминание о проверке статей за прошлый месяц (docs/tasks/cash-category-monthly-review).
             'reviewOverdueLabel' => $this->reviewQuery->overdueMonth($companyId, $this->clock->now())?->label(),
         ]]);
+    }
+
+    /** @return list<array{project_id:string,center_id:string,label:string}> */
+    private function projectPairs(string $companyId): array
+    {
+        $projects = $this->companies->listProjectDirections($companyId);
+        $leaves = [];
+        foreach ($projects as $i => $project) {
+            if (($projects[$i + 1]->level ?? 0) <= $project->level) {
+                $leaves[$project->id] = $project->name;
+            }
+        }
+        $items = [];
+        foreach ($this->centers->getActivePairs($companyId) as $pair) {
+            if (isset($leaves[$pair->projectDirectionId])) {
+                $items[] = ['project_id' => $pair->projectDirectionId, 'center_id' => $pair->responsibilityCenterId, 'label' => $leaves[$pair->projectDirectionId].' · '.$pair->responsibilityCenterName];
+            }
+        }
+
+        return $items;
     }
 
     /**

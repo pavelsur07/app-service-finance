@@ -549,6 +549,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/transactions/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Назначить статью, контрагента или проект с ЦФО */
+        post: operations["post_api_cash_transaction_assign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/transactions/bulk-delete": {
         parameters: {
             query?: never;
@@ -600,6 +617,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/transactions/ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Выбрать операции без переводов */
+        get: operations["get_api_cash_transaction_ids"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/transactions": {
         parameters: {
             query?: never;
@@ -611,6 +645,23 @@ export interface paths {
         get: operations["get_api_cash_transaction_list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/transactions/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Восстановить операции */
+        post: operations["post_api_cash_transaction_restore"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1582,6 +1633,30 @@ export interface components {
             revision: number;
             confirmation: string;
             accept: boolean;
+        };
+        CashTransactionAssignRequest: {
+            /**
+             * @default
+             * @enum {string}
+             */
+            field: "category" | "counterparty" | "project";
+            /** @default [] */
+            items: {
+                /** Format: uuid */
+                id: string;
+                value: (string | null) | {
+                    /** Format: uuid */
+                    project_id: string;
+                    /** Format: uuid */
+                    center_id: string;
+                };
+                expected: (string | null) | {
+                    /** Format: uuid */
+                    project_id: string;
+                    /** Format: uuid */
+                    center_id: string;
+                };
+            }[];
         };
         CashTransactionBulkDeleteRequest: {
             /** @default [] */
@@ -4588,6 +4663,55 @@ export interface operations {
             };
         };
     };
+    post_api_cash_transaction_assign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashTransactionAssignRequest"];
+            };
+        };
+        responses: {
+            /** @description Назначить статью, контрагента или проект с ЦФО */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        changed: number;
+                        previous: {
+                            id: string;
+                            value: (string | null) | {
+                                /** Format: uuid */
+                                project_id: string;
+                                /** Format: uuid */
+                                center_id: string;
+                            };
+                        }[];
+                    };
+                };
+            };
+            /** @description Нет права записи */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     post_api_cash_transaction_bulk_delete: {
         parameters: {
             query?: never;
@@ -4715,6 +4839,70 @@ export interface operations {
             };
         };
     };
+    get_api_cash_transaction_ids: {
+        parameters: {
+            query?: {
+                dateFrom?: string | null;
+                dateTo?: string | null;
+                accountId?: string | null;
+                categoryId?: string | null;
+                includeChildren?: string | null;
+                counterpartyId?: string | null;
+                direction?: "INFLOW" | "OUTFLOW" | "" | null;
+                currency?: "RUB" | "USD" | "EUR" | "KZT" | "" | null;
+                amountMin?: string | null;
+                amountMax?: string | null;
+                q?: string | null;
+                onlyUnallocated?: string | null;
+                sort?: "date" | "amount" | null;
+                dir?: "asc" | "desc" | null;
+                projectIds?: string | null;
+                centerIds?: string | null;
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Выбрать операции без переводов */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        total: number;
+                        items?: {
+                            id: string;
+                            category_id: string | null;
+                            counterparty_id: string | null;
+                            project_id: string | null;
+                            center_id: string | null;
+                            split: boolean;
+                            unallocated: boolean;
+                        }[];
+                    };
+                };
+            };
+            /** @description Нет права записи */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_api_cash_transaction_list: {
         parameters: {
             query?: {
@@ -4767,6 +4955,46 @@ export interface operations {
                 content?: never;
             };
             /** @description Неверные фильтры: {error: {code: validation_failed, message, fields}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_transaction_restore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashTransactionBulkDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Восстановить операции */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        restored: number;
+                    };
+                };
+            };
+            /** @description Нет права записи */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные */
             422: {
                 headers: {
                     [name: string]: unknown;

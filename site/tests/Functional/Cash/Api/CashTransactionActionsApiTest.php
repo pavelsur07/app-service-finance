@@ -116,6 +116,11 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         $this->em()->flush();
         $this->login($client, $owner, $company);
 
+        $this->call($client, 'GET', '/api/cash/transactions/ids');
+        self::assertSame(0, $this->decode($client)['total']);
+        $this->call($client, 'POST', '/api/cash/transactions/assign', ['field' => 'category', 'items' => [['id' => $leg->getId(), 'value' => null, 'expected' => null]]]);
+        self::assertResponseStatusCodeSame(422);
+
         $this->call($client, 'DELETE', '/api/cash/transactions/'.$leg->getId());
 
         self::assertResponseStatusCodeSame(422);
@@ -124,6 +129,152 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         self::assertNotSame('', $error['message']);
         $this->em()->clear();
         self::assertFalse($this->reload($leg)->isDeleted());
+    }
+
+    public function testAssignSelectionAuditUndoAndRestore(): void
+    {
+        $client = static::createClient();
+        [$owner,$company,$account] = $this->seedCompany(9270);
+        $category = $this->category($company, 9270);
+        $tx = $this->tx($company, $account, 1);
+        $id = $tx->getId();
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        $this->call($client, 'GET', '/api/cash/transactions/ids?onlyUnallocated=1');
+        self::assertResponseIsSuccessful();
+        self::assertSame([$id], array_column($this->decode($client)['items'], 'id'));
+        $item = ['id' => $id, 'value' => $category->getId(), 'expected' => null];
+        $this->call($client, 'POST', '/api/cash/transactions/assign', ['field' => 'category', 'items' => [$item]]);
+        self::assertResponseIsSuccessful();
+        self::assertSame(['changed' => 1, 'previous' => [['id' => $id, 'value' => null]]], $this->decode($client));
+        self::assertSame(1, (int) $this->em()->getConnection()->fetchOne("SELECT COUNT(*) FROM audit_log WHERE entity_id=? AND action='UPDATE'", [$id]));
+        $this->call($client, 'POST', '/api/cash/transactions/assign', ['field' => 'category', 'items' => [['id' => $id, 'expected' => $category->getId(), 'value' => null]]]);
+        self::assertResponseIsSuccessful();
+        self::assertNull($this->reload($tx)->getCashflowCategory());
+        $this->call($client, 'POST', '/api/cash/transactions/bulk-delete', ['ids' => [$id]]);
+        self::assertResponseIsSuccessful();
+        $this->call($client, 'POST', '/api/cash/transactions/restore', ['ids' => [$id]]);
+        self::assertResponseIsSuccessful();
+        self::assertFalse($this->reload($tx)->isDeleted());
+    }
+
+    public function testAssignRejectsConflictsAndRollsBackWholeBatch(): void
+    {
+        $client = static::createClient();
+        [$owner,$company,$account] = $this->seedCompany(9271);
+        [, $foreign,$other] = $this->seedCompany(9272);
+        $category = $this->category($company, 9271);
+        $group = $this->category($company, 9272)->setName('Группа');
+        $category->setParent($group);
+        $bad = $this->category($foreign, 9273);
+        $tx = $this->tx($company, $account, 1);
+        $second = $this->tx($company, $account, 2);
+        $otherTx = $this->tx($foreign, $other, 3);
+        $locked = $this->tx($company, $account, 4)->setOccurredAt(new \DateTimeImmutable('today -10 days'));
+        $deleted = $this->tx($company, $account, 5)->setOccurredAt(new \DateTimeImmutable('today -10 days'));
+        $deleted->markDeleted(null);
+        $openDeleted = $this->tx($company, $account, 7);
+        $openDeleted->markDeleted(null);
+        $otherTx->markDeleted(null);
+        $company->setFinanceLockBefore(new \DateTimeImmutable('today -5 days'));
+        $split = $this->tx($company, $account, 6);
+        $split->replaceSplits(array_map(static fn ($cat) => new CashTransactionSplit($split, $cat, '500.00', CashTransactionSplitSource::MANUAL), [$category, $group]));
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        $item = ['id' => $tx->getId(), 'value' => $category->getId(), 'expected' => null];
+        foreach ([
+            [$item, ['id' => $second->getId(), 'expected' => $category->getId()] + $item],
+            [['id' => $otherTx->getId()] + $item],
+            [['value' => $bad->getId()] + $item],
+            [['value' => $group->getId()] + $item],
+            [['id' => $split->getId()] + $item],
+            [['id' => $locked->getId()] + $item],
+            array_fill(0, 101, $item),
+        ] as $items) {
+            $this->call($client, 'POST', '/api/cash/transactions/assign', ['field' => 'category', 'items' => $items]);
+            self::assertResponseStatusCodeSame(422);
+            self::assertNull($this->reload($tx)->getCashflowCategory());
+        }
+        foreach ([$deleted, $otherTx] as $invalid) {
+            $this->call($client, 'POST', '/api/cash/transactions/restore', ['ids' => [$openDeleted->getId(), $invalid->getId()]]);
+            self::assertTrue($this->reload($openDeleted)->isDeleted());
+            self::assertResponseStatusCodeSame(422);
+        }
+    }
+
+    public function testSelectionBeyondLimitReturnsOnlyCount(): void
+    {
+        $client = static::createClient();
+        [$owner,$company,$account] = $this->seedCompany(9276);
+        for ($i = 1; $i <= 501; ++$i) {
+            $this->tx($company, $account, $i);
+        }
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        $this->call($client, 'GET', '/api/cash/transactions/ids');
+        self::assertResponseIsSuccessful();
+        self::assertSame(['total' => 501], $this->decode($client));
+    }
+
+    public function testAssignHundred(): void
+    {
+        $client = static::createClient();
+        [$owner,$company,$account] = $this->seedCompany(9274);
+        $category = $this->category($company, 9274);
+        $items = [];
+        for ($i = 1; $i <= 100; ++$i) {
+            $items[] = ['id' => $this->tx($company, $account, $i)->getId(), 'expected' => null, 'value' => $category->getId()];
+        }
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        $this->call($client, 'POST', '/api/cash/transactions/assign', ['field' => 'category', 'items' => $items]);
+        self::assertResponseIsSuccessful();
+        self::assertSame(100, $this->decode($client)['changed']);
+        $this->call($client, 'POST', '/api/cash/transactions/bulk-delete', ['ids' => array_column($items, 'id')]);
+        self::assertResponseIsSuccessful();
+        self::assertSame(100, $this->decode($client)['deleted']);
+        $this->call($client, 'POST', '/api/cash/transactions/restore', ['ids' => array_column($items, 'id')]);
+        self::assertResponseIsSuccessful();
+        self::assertSame(100, $this->decode($client)['restored']);
+        self::assertSame(100, (int) $this->em()->getConnection()->fetchOne("SELECT COUNT(*) FROM audit_log WHERE company_id=? AND action='RESTORE'", [$company->getId()]));
+    }
+
+    public function testAssignPairAndCounterpartyAreReversible(): void
+    {
+        $client = static::createClient();
+        [$owner,$company,$account] = $this->seedCompany(9275);
+        $party = CounterpartyBuilder::aCounterparty()->withCompany($company)->build();
+        $project = new \App\Company\Entity\ProjectDirection('19275000-0000-4000-8000-000000000001', $company, 'Проект');
+        $center = new \App\Company\Entity\FinancialResponsibilityCenter((string) $company->getId(), 'CENTER', 'Склад');
+        foreach ([$project, $center, $party, new \App\Company\Entity\FinancialResponsibilityCenterProject((string) $company->getId(), $project, $center)] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $parent = new \App\Company\Entity\ProjectDirection('19275000-0000-4000-8000-000000000002', $company, 'Группа');
+        $project->setParent($parent);
+        $this->em()->persist($parent);
+        $this->em()->persist(new \App\Company\Entity\FinancialResponsibilityCenterProject((string) $company->getId(), $parent, $center));
+        $tx = $this->tx($company, $account, 1);
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        $page = $client->request('GET', '/finance/cash-transactions/');
+        $props = json_decode((string) $page->filter('[data-island="cash-transactions"]')->attr('data-props'), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertSame([['project_id' => $project->getId(), 'center_id' => $center->getId(), 'label' => 'Проект · Склад']], $props['projectPairs']);
+        $auditCount = 0;
+        foreach (['counterparty' => $party->getId(), 'project' => ['project_id' => $project->getId(), 'center_id' => $center->getId()]] as $field => $value) {
+            foreach ([[null, $value], [$value, null]] as [$expected,$next]) {
+                $this->call($client, 'POST', '/api/cash/transactions/assign', ['field' => $field, 'items' => [['id' => $tx->getId(), 'expected' => $expected, 'value' => $next]]]);
+                self::assertResponseIsSuccessful();
+                self::assertSame($expected, $this->decode($client)['previous'][0]['value']);
+                self::assertSame(++$auditCount, (int) $this->em()->getConnection()->fetchOne("SELECT COUNT(*) FROM audit_log WHERE entity_id=? AND action='UPDATE'", [$tx->getId()]));
+                $fresh = $this->reload($tx);
+                if ('project' === $field) {
+                    self::assertSame($next['project_id'] ?? null, $fresh->getProjectDirection()?->getId());
+                    self::assertSame($next['center_id'] ?? null, $fresh->getResponsibilityCenterId());
+                } else {
+                    self::assertSame($next, $fresh->getCounterparty()?->getId());
+                }
+            }
+        }
     }
 
     public function testBulkDeleteIsAllOrNothing(): void
@@ -514,6 +665,9 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
 
         $id = (string) $tx->getId();
         foreach ([
+            ['GET', '/api/cash/transactions/ids', null],
+            ['POST', '/api/cash/transactions/assign', ['field' => 'category', 'items' => [['id' => $id, 'expected' => null, 'value' => null]]]],
+            ['POST', '/api/cash/transactions/restore', ['ids' => [$id]]],
             ['DELETE', '/api/cash/transactions/'.$id, null],
             ['POST', '/api/cash/transactions/bulk-delete', ['ids' => [$id]]],
             ['POST', '/api/cash/transactions/'.$id.'/auto-rule', ['rule_id' => '59214000-0000-4000-8000-0000000000dd']],
@@ -549,7 +703,7 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
         $this->em()->flush();
         $this->login($client, $owner, $company);
 
-        $ids = array_map(static fn (int $n): string => sprintf('69217000-0000-4000-8000-%012d', $n), range(1, 21));
+        $ids = array_map(static fn (int $n): string => sprintf('69217000-0000-4000-8000-%012d', $n), range(1, 101));
         $this->call($client, 'POST', '/api/cash/transactions/bulk-delete', ['ids' => $ids]);
 
         self::assertResponseStatusCodeSame(422);

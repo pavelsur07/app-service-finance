@@ -675,6 +675,39 @@ SQL,
             ->getResult();
     }
 
+    /**
+     * @param array<string,string|null> $filters
+     *
+     * @return array{total:int,items?:list<array{id:string,category_id:?string,project_id:?string,center_id:?string,counterparty_id:?string,split:bool,unallocated:bool}>}
+     */
+    public function selection(Company $company, array $filters): array
+    {
+        $qb = $this->createFilteredQueryBuilder($company, $filters);
+        if ('1' !== ($filters['onlyUnallocated'] ?? null)) {
+            $this->withoutTransfers($qb);
+        }
+        $total = (int) (clone $qb)->select('COUNT(t.id)')->getQuery()->getSingleScalarResult();
+        if ($total > 500) {
+            return ['total' => $total];
+        }
+        $this->orderList($qb, $filters);
+        /** @var list<CashTransaction> $transactions */
+        $transactions = $qb->setMaxResults(501)->getQuery()->getResult();
+        if (count($transactions) > 500) {
+            return ['total' => count($transactions)];
+        }
+        $this->warmSplits($transactions);
+        $items = [];
+        foreach ($transactions as $tx) {
+            $items[] = ['id' => (string) $tx->getId(), 'category_id' => $tx->getSingleSplitCategory()?->getId(),
+                'project_id' => $tx->getProjectDirection()?->getId(), 'center_id' => $tx->getResponsibilityCenterId(),
+                'counterparty_id' => $tx->getCounterparty()?->getId(), 'split' => $tx->getSplits()->count() > 1,
+                'unallocated' => $tx->isUnallocated()];
+        }
+
+        return ['total' => count($items), 'items' => $items];
+    }
+
     /** @param array<string, string|null> $filters */
     private function orderList(QueryBuilder $qb, array $filters): void
     {

@@ -18,7 +18,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 final class BulkDeleteCashTransactionsAction
 {
-    private const MAX_TRANSACTION_COUNT = 20;
+    private const MAX_TRANSACTION_COUNT = 100;
 
     public function __construct(
         private readonly CashTransactionRepository $transactionRepository,

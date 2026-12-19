@@ -60,9 +60,9 @@ final class BulkDeleteCashTransactionsActionTest extends TestCase
     {
         yield 'empty' => [[]];
         yield 'invalid UUID' => [['not-a-uuid']];
-        yield 'more than one page' => [array_map(
+        yield 'more than one batch' => [array_map(
             static fn (): string => Uuid::uuid4()->toString(),
-            range(1, 21),
+            range(1, 101),
         )];
     }
 
