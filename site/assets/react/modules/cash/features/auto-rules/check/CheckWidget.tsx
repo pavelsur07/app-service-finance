@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
 import type { FormEvent } from 'react';
 import { useDelayedBusy } from '@/react/shared/lib/useDelayedBusy';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
@@ -63,33 +64,33 @@ interface CheckFormProps {
 }
 
 function CheckForm({ initial, loading, onSubmit }: CheckFormProps): JSX.Element {
-    const [dateFrom, setDateFrom] = useState(initial.dateFrom ?? '');
-    const [dateTo, setDateTo] = useState(initial.dateTo ?? '');
     const [limit, setLimit] = useState(initial.limit ?? '');
+    const from = initial.dateFrom ?? '';
+    const to = initial.dateTo ?? '';
+    const validLimit = limit === '' || (Number.isInteger(Number(limit)) && Number(limit) >= 10 && Number(limit) <= 200);
+    const apply = (dateFrom: string, dateTo: string): void => {
+        onSubmit({ dateFrom: dateFrom || undefined, dateTo: dateTo || undefined, limit: limit.trim() || undefined });
+    };
     const submit = (event: FormEvent<HTMLFormElement>): void => {
         event.preventDefault();
-        onSubmit({ dateFrom: dateFrom.trim() || undefined, dateTo: dateTo.trim() || undefined, limit: limit.trim() || undefined });
+        apply(from, to);
     };
 
     return (
-        <form className="card card-body mb-3" onSubmit={submit}>
-            <div className="row g-2">
-                <div className="col-md-3">
-                    <label className="form-label" htmlFor="check-date-from">С даты</label>
-                    <input type="date" id="check-date-from" name="dateFrom" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="form-control" />
+        <div className="card card-body mb-3">
+            <div className="d-flex flex-wrap align-items-end gap-3">
+                <div>
+                    <label className="form-label">Период</label>
+                    <PeriodFilter from={from} to={to} onChange={apply} disabled={loading || !validLimit} />
                 </div>
-                <div className="col-md-3">
-                    <label className="form-label" htmlFor="check-date-to">По дату</label>
-                    <input type="date" id="check-date-to" name="dateTo" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="form-control" />
-                </div>
-                <div className="col-md-2">
-                    <label className="form-label" htmlFor="check-limit">Лимит</label>
-                    <input type="number" id="check-limit" name="limit" value={limit} onChange={(e) => setLimit(e.target.value)} className="form-control" min={10} max={200} />
-                </div>
-                <div className="col-md-2 align-self-end">
+                <form className="d-flex flex-wrap align-items-end gap-2" onSubmit={submit}>
+                    <div>
+                        <label className="form-label" htmlFor="check-limit">Лимит</label>
+                        <input type="number" id="check-limit" name="limit" value={limit} onChange={(e) => setLimit(e.target.value)} className="form-control" min={10} max={200} />
+                    </div>
                     <button type="submit" className="btn btn-primary" disabled={loading}>{loading ? 'Проверяю…' : 'Обновить'}</button>
-                </div>
+                </form>
             </div>
-        </form>
+        </div>
     );
 }

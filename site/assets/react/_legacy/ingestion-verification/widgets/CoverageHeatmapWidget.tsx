@@ -37,8 +37,6 @@ const CoverageHeatmapWidget: React.FC = () => {
                                 mode="date-range"
                                 value={period}
                                 onChange={setPeriod}
-                                labelFrom="Дата с"
-                                labelTo="Дата по"
                             />
                         </div>
                     </div>
