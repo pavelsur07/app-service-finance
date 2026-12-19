@@ -39,7 +39,6 @@ final class OzonPayoutsController extends AbstractController
         return $this->render('marketplace_ozon/payouts.html.twig', [
             'cabinets' => $cabinets,
             'labels' => $this->marketplace->getConnectionLabels($companyId, array_map(static fn (OzonCabinetPayouts $c): string => $c->connectionRef, $cabinets)),
-            'today' => $today,
             'window_days' => self::WINDOW_DAYS,
         ]);
     }

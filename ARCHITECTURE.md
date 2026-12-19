@@ -6285,7 +6285,8 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 - Экран «Выплаты Ozon» (`/marketplace/ozon/payouts`, `OzonPayoutsController`, модуль доступа MARKETPLACE): факты
   `ozon.finance.balance` за 90 дней до вчера (`OzonPayoutsQuery` → `OzonPayoutHistory`). Долг Ozon — `closing_balance`
   последнего дня, выплата — день с `payments` ≠ 0 (дат выплат Ozon не отдаёт), следующая выплата — прогноз:
-  последняя + нижняя медиана интервалов. Соседние дни с остатком на начало ≠ концу предыдущего — предупреждение.
+  последняя + нижняя медиана интервалов, «ожидалась» — только если данные дошли до этого дня. Соседние дни с остатком
+  на начало ≠ концу предыдущего или выплата в чужой валюте — суммы кабинета скрыты, предупреждение. Минус — долг продавца.
   Только чтение, своих таблиц нет. В Баланс не пишет: книги не начаты (FOLLOW-UP `docs/tasks/ozon-finance-balance/plan.md`).
 - `MarketplaceOzonFacadeInterface::dayStates(companyId, from, to): list<OzonDayState>` — переведённые дни
   (ревизия, актуальность правил, `total` / `canon` / `quarantine`) для экрана R10. Только чтение.

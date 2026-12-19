@@ -1,7 +1,7 @@
 {% extends 'base.html.twig' %}
 {% block title %}Выплаты Ozon{% endblock %}
 
-{% macro money(minor) %}{{ minor|vf_minor(2)|vf_amount(2) }}{% endmacro %}
+{% macro money(minor, currency) %}{{ minor|vf_minor(2)|vf_amount(2) }} {{ currency == 'RUB' ? '₽' : currency }}{% endmacro %}
 
 {% block content %}
     {% import _self as ui %}
@@ -25,33 +25,37 @@
             <div class="card-header">
                 <h2 class="card-title">{{ label is null ? 'Ozon' : label.label }}</h2>
             </div>
-            <div class="card-body">
-                {% if c.brokenDays > 0 %}
-                    <div class="alert alert-warning" role="alert" data-ozon-broken>
-                        Остатки соседних дней не сходятся ({{ c.brokenDays }} дн.): сверьте суммы с личным кабинетом Ozon.
+            {% if c.brokenDays > 0 %}
+                <div class="card-body">
+                    <div class="alert alert-warning mb-0" role="alert" data-ozon-broken>
+                        Данные Ozon за {{ c.brokenDays }} дн. не сходятся (остаток дня не равен остатку предыдущего или выплата в другой
+                        валюте). Суммы не показаны, пока расхождение не разобрано.
                     </div>
+                </div>
+            {% else %}
+                {% set last_payout = c.payouts|first %}
+                <div class="card-body">
+                    <dl class="row mb-0">
+                        <dt class="col-sm-4">{{ c.debtMinor < 0 ? 'Вы должны Ozon' : 'Ozon должен' }} на {{ c.asOf|date('d.m.Y') }}</dt>
+                        <dd class="col-sm-8" data-ozon-debt>{{ ui.money(c.debtMinor|abs, c.currency) }}</dd>
+                        <dt class="col-sm-4">Последняя выплата</dt>
+                        <dd class="col-sm-8" data-ozon-last>{% if last_payout is empty %}—{% else %}{{ last_payout.date|date('d.m.Y') }}, {{ ui.money(last_payout.amountMinor, c.currency) }}{% endif %}</dd>
+                        <dt class="col-sm-4">Следующая выплата (прогноз)</dt>
+                        <dd class="col-sm-8" data-ozon-expected>
+                            {% if c.expectedPayout is null %}—{% else %}~{{ c.expectedPayout|date('d.m.Y') }}{% if c.payoutOverdue %} <span class="text-secondary">— ожидалась, выплаты ещё нет</span>{% endif %}{% endif %}
+                        </dd>
+                    </dl>
+                </div>
+                {% if c.payouts is not empty %}
+                    <table class="table table-vcenter card-table">
+                        <thead><tr><th>Дата выплаты</th><th class="text-end">Сумма</th></tr></thead>
+                        <tbody>
+                            {% for p in c.payouts %}
+                                <tr><td>{{ p.date|date('d.m.Y') }}</td><td class="text-end">{{ ui.money(p.amountMinor, c.currency) }}</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
                 {% endif %}
-                <dl class="row mb-0">
-                    <dt class="col-sm-4">Ozon должен на {{ c.asOf|date('d.m.Y') }}</dt>
-                    <dd class="col-sm-8" data-ozon-debt>{{ ui.money(c.debtMinor) }} {{ c.currency == 'RUB' ? '₽' : c.currency }}</dd>
-                    <dt class="col-sm-4">Последняя выплата</dt>
-                    {% set last_payout = c.payouts|first %}
-                    <dd class="col-sm-8" data-ozon-last>{% if last_payout is empty %}—{% else %}{{ last_payout.date|date('d.m.Y') }}, {{ ui.money(last_payout.amountMinor) }}{% endif %}</dd>
-                    <dt class="col-sm-4">Следующая выплата (прогноз)</dt>
-                    <dd class="col-sm-8" data-ozon-expected>
-                        {% if c.expectedPayout is null %}—{% else %}~{{ c.expectedPayout|date('d.m.Y') }}{% if c.expectedPayout < today %} <span class="text-secondary">— ожидалась, выплаты ещё нет</span>{% endif %}{% endif %}
-                    </dd>
-                </dl>
-            </div>
-            {% if c.payouts is not empty %}
-                <table class="table table-vcenter card-table">
-                    <thead><tr><th>Дата выплаты</th><th class="text-end">Сумма</th></tr></thead>
-                    <tbody>
-                        {% for p in c.payouts %}
-                            <tr><td>{{ p.date|date('d.m.Y') }}</td><td class="text-end">{{ ui.money(p.amountMinor) }}</td></tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
             {% endif %}
         </section>
     {% endfor %}

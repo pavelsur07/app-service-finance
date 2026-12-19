@@ -4,8 +4,14 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\MarketplaceOzon;
 
+use App\Company\Entity\Company;
+use App\Company\Entity\CompanyMember;
+use App\Company\Entity\CompanyRole;
 use App\Company\Entity\User;
+use App\Company\Security\AccessLevel;
+use App\Company\Security\Module;
 use App\Tests\Builders\Company\CompanyBuilder;
+use App\Tests\Builders\Company\CompanyMemberBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Doctrine\DBAL\Connection;
@@ -43,6 +49,45 @@ final class OzonPayoutsPageTest extends WebTestCaseBase
         self::assertSelectorTextContains('[data-ozon-expected]', '—', 'одна выплата — прогноза нет');
         self::assertSelectorNotExists('[data-ozon-broken]');
         self::assertSelectorTextContains('.dropdown-item.active', 'Выплаты Ozon');
+    }
+
+    public function testBrokenContinuityHidesAmounts(): void
+    {
+        $client = static::createClient();
+        $owner = $this->seed();
+        $yesterday = (new \DateTimeImmutable('today', new \DateTimeZone('Europe/Moscow')))->modify('-1 day');
+        $this->day(self::COMPANY_ID, $yesterday->modify('-1 day'), 0, 100, 0);
+        $this->day(self::COMPANY_ID, $yesterday, 90, 4242, 0);
+
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+        $crawler = $client->request('GET', self::URL);
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('[data-ozon-broken]');
+        self::assertSelectorNotExists('[data-ozon-debt]');
+        self::assertStringNotContainsString('4 242', $crawler->filter('[data-ozon-cabinet]')->text(), 'недостоверная сумма не показана');
+    }
+
+    public function testMemberWithoutMarketplaceAccessIsForbidden(): void
+    {
+        $client = static::createClient();
+        $this->seed();
+        $company = $this->em()->find(Company::class, self::COMPANY_ID);
+        self::assertInstanceOf(Company::class, $company);
+        $role = new CompanyRole(Uuid::uuid4()->toString(), 'Только финансы', [Module::FINANCE->value => AccessLevel::READ->value]);
+        $user = UserBuilder::aUser()->withId(Uuid::uuid4()->toString())->withEmail('ozp-finance@example.test')->withRoles(['ROLE_COMPANY_USER'])->build();
+        $member = CompanyMemberBuilder::aMember()->withCompany($company)->withUser($user)->withRole(CompanyMember::ROLE_OPERATOR)->withAccessRole($role)->build();
+        foreach ([$role, $user, $member] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+        $client->request('GET', self::URL);
+
+        self::assertResponseStatusCodeSame(403);
     }
 
     public function testEmptyState(): void

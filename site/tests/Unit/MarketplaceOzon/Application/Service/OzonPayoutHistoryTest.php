@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\MarketplaceOzon\Domain;
+namespace App\Tests\Unit\MarketplaceOzon\Application\Service;
 
-use App\MarketplaceOzon\Domain\OzonPayoutHistory;
+use App\MarketplaceOzon\Application\Service\OzonPayoutHistory;
 use PHPUnit\Framework\TestCase;
 
 final class OzonPayoutHistoryTest extends TestCase
@@ -29,7 +29,13 @@ final class OzonPayoutHistoryTest extends TestCase
         self::assertSame([1234, 10000, 100000], array_map(static fn ($p): int => $p->amountMinor, $c->payouts), 'выплата — модуль суммы дня');
         // интервалы 2 и 6 дней → нижняя медиана 2
         self::assertSame('2026-12-11', $c->expectedPayout?->format('Y-m-d'));
+        self::assertFalse($c->payoutOverdue, 'данные до 10.12 — об 11.12 судить рано');
         self::assertSame(0, $c->brokenDays);
+
+        $days['2026-12-12'] = self::day(500.10, 500.10, []);
+        $late = OzonPayoutHistory::build('cab', $days);
+        self::assertNotNull($late);
+        self::assertTrue($late->payoutOverdue, 'данные дошли до 12.12, выплаты 11.12 не было');
     }
 
     public function testBrokenContinuityIsCountedOnlyForAdjacentDays(): void
@@ -43,6 +49,19 @@ final class OzonPayoutHistoryTest extends TestCase
         self::assertNotNull($c);
         self::assertSame(1, $c->brokenDays);
         self::assertNull($c->expectedPayout, 'выплат нет — прогноза нет');
+    }
+
+    public function testPaymentInOtherCurrencyIsNotAddedAndMarksDay(): void
+    {
+        $day = self::day(0, 0, [100]);
+        \assert(\is_array($day['total']));
+        $day['total']['payments'][] = ['currency_code' => 'CNY', 'value' => 100];
+
+        $c = OzonPayoutHistory::build('cab', ['2026-12-01' => $day]);
+
+        self::assertNotNull($c);
+        self::assertSame([10000], array_map(static fn ($p): int => $p->amountMinor, $c->payouts), 'только валюта остатка');
+        self::assertSame(1, $c->brokenDays);
     }
 
     public function testOnePayoutGivesNoForecastAndBadDaysAreSkipped(): void

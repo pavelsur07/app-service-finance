@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\MarketplaceOzon\Application\Service;
 
 use App\MarketplaceOzon\Application\DTO\OzonCabinetPayouts;
-use App\MarketplaceOzon\Domain\OzonPayoutHistory;
 use App\MarketplaceRawFacts\Facade\MarketplaceRawFactsFacadeInterface;
 
 /** Расчёты с Ozon по кабинетам компании за окно дней (экран «Выплаты Ozon»). Только чтение. */

@@ -115,6 +115,11 @@ func main() {
 		count(ref + " mutual-settlement")
 		writeJSON(w, 200, map[string]any{"result": map[string]any{"code": "rep-" + ref}})
 	}))
+	mux.HandleFunc("POST /v1/finance/balance", ozon(func(w http.ResponseWriter, _ *http.Request, ref string, _ map[string]any) {
+		count(ref + " balance")
+		money := map[string]any{"currency_code": "RUB", "value": 0}
+		writeJSON(w, 200, map[string]any{"total": map[string]any{"opening_balance": money, "closing_balance": money, "accrued": money, "payments": []any{}}, "cashflows": map[string]any{}})
+	}))
 	mux.HandleFunc("POST /v1/report/info", ozon(func(w http.ResponseWriter, _ *http.Request, ref string, _ map[string]any) {
 		count(ref + " report-info")
 		// Отчёт не формируется на стенде: проверяем исход not_ready.
