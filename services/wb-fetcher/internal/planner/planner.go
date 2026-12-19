@@ -76,6 +76,10 @@ const (
 	SearchRefreshDays = 7
 )
 
+// BalanceAt — снимок баланса за сегодня с этого часа МСК: ближе к концу дня, с запасом на
+// повторы до полуночи (после неё задача дня — snapshot_day_passed).
+const BalanceAt = 21 * time.Hour
+
 // Config — параметры окна.
 type Config struct {
 	Location    *time.Location // Europe/Moscow
@@ -163,6 +167,14 @@ func Build(now time.Time, cabinets []connections.Cabinet, cfg Config) schedule.P
 				}
 			}
 			plan.Refreshes = append(plan.Refreshes, tail)
+		}
+		if cab.Supports(executor.ResourceBalance) {
+			at := today.Add(BalanceAt)
+			if now.After(at) {
+				at = now
+			}
+			// Высший приоритет: снимок годен только сегодня, а слот кабинета общий с хвостом отчёта.
+			plan.Ensure = append(plan.Ensure, store.TaskSpec{TaskKey: key(cab.Ref, executor.ResourceBalance, runDate), Priority: PriorityYesterday, RunAt: at})
 		}
 		if weekly {
 			tail := schedule.Refresh{Kind: KindWeeklyTail, RunDate: runDate, ConnectionRef: cab.Ref}

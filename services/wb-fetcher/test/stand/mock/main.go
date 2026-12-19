@@ -50,6 +50,9 @@ func main() {
 		}
 		writeJSON(w, map[string]any{"cooldown_seconds": 85})
 	})
+	mux.HandleFunc("GET /api/v1/account/balance", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, map[string]any{"currency": "RUB", "current": 0, "for_withdraw": 0})
+	})
 	mux.HandleFunc("POST /api/finance/v1/sales-reports/detailed", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			DateFrom, DateTo, Period string

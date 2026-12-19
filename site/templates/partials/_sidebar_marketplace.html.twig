@@ -12,7 +12,7 @@
     <div class="dropdown-menu {{ marketplace_menu_show }}">
         <div class="dropdown-menu-column">
             {% set mp_economics_active = current_route starts with 'marketplace_economics_' or current_route starts with 'marketplace_pl_projection' %}
-            {% set mp_charges_active = not mp_economics_active and current_route starts with 'marketplace_' and not (current_route starts with 'marketplace_analytics_') and not (current_route starts with 'marketplace_ads_') and not (current_route starts with 'marketplace_inventory_') and current_route != 'marketplace_listing_tags_manage' and not (current_route starts with 'marketplace_listing_categories_') and current_route != 'marketplace_listings_index' and not (current_route starts with 'marketplace_pl_preview_') and current_route != 'marketplace_funnel' and current_route != 'marketplace_ozon_payouts' and not (current_route starts with 'marketplace_sales_plan_') %}
+            {% set mp_charges_active = not mp_economics_active and current_route starts with 'marketplace_' and not (current_route starts with 'marketplace_analytics_') and not (current_route starts with 'marketplace_ads_') and not (current_route starts with 'marketplace_inventory_') and current_route != 'marketplace_listing_tags_manage' and not (current_route starts with 'marketplace_listing_categories_') and current_route != 'marketplace_listings_index' and not (current_route starts with 'marketplace_pl_preview_') and current_route != 'marketplace_funnel' and current_route != 'marketplace_ozon_payouts' and current_route != 'marketplace_wb_balance' and not (current_route starts with 'marketplace_sales_plan_') %}
             <a class="dropdown-item {{ mp_charges_active ? 'active' : '' }}" href="{{ path('marketplace_index') }}">
                 <span>Начисления</span>
             </a>
@@ -31,6 +31,9 @@
             </a>
             <a class="dropdown-item {{ current_route == 'marketplace_ozon_payouts' ? 'active' : '' }}" href="{{ path('marketplace_ozon_payouts') }}">
                 <span>Выплаты Ozon</span>
+            </a>
+            <a class="dropdown-item {{ current_route == 'marketplace_wb_balance' ? 'active' : '' }}" href="{{ path('marketplace_wb_balance') }}">
+                <span>Баланс WB</span>
             </a>
             {% set mp_ads_active = current_route starts with 'marketplace_ads_' %}
             <a class="dropdown-item {{ mp_ads_active ? 'active' : '' }}" href="{{ path('marketplace_ads_efficiency_index') }}">

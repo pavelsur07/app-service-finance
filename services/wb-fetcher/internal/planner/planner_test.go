@@ -208,6 +208,21 @@ func TestYesterdayOutranksLastWeek(t *testing.T) {
 	assert.Greater(t, PriorityWeek, PriorityTail)
 }
 
+func TestBalanceSnapshotTodayFromEvening(t *testing.T) {
+	cab := connections.Cabinet{Ref: "wb-1", ResourceTypes: []string{executor.ResourceBalance}}
+
+	plan := Build(at("2026-11-02 03:00"), []connections.Cabinet{cab}, DefaultConfig(msk))
+	require.Len(t, plan.Ensure, 1, "только сегодня: прошлых снимков у WB нет")
+	assert.Equal(t, "2026-11-02", plan.Ensure[0].PeriodKey)
+	assert.Equal(t, executor.ResourceBalance, plan.Ensure[0].ResourceType)
+	assert.Equal(t, at("2026-11-02 21:00"), plan.Ensure[0].RunAt)
+	assert.Equal(t, PriorityYesterday, plan.Ensure[0].Priority, "не уступает хвосту отчёта в общем слоте")
+	assert.Empty(t, plan.Refreshes)
+
+	late := Build(at("2026-11-02 22:30"), []connections.Cabinet{cab}, DefaultConfig(msk))
+	assert.Equal(t, at("2026-11-02 22:30"), late.Ensure[0].RunAt, "после 21:00 — сразу")
+}
+
 func keys(m map[string]store.TaskSpec) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {

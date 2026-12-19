@@ -20,6 +20,7 @@ use App\Company\Controller\FinancialResponsibilityCenterController;
 use App\Company\Controller\ProfileController;
 use App\Company\Controller\ProjectDirectionController;
 use App\MarketplaceOzon\Controller\OzonPayoutsController;
+use App\MarketplaceWb\Controller\WbBalanceController;
 use App\ServiceGateway\Controller\Api\Admin\SetCompanyAiAccessController;
 use App\Shared\Controller\HomeRedirectController;
 use App\Shared\Controller\UiModeController;
@@ -49,6 +50,7 @@ final class ModuleAccessMap
         ProjectDirectionController::class => Module::FINANCE,
         // Экран «Выплаты Ozon»; админские экраны MarketplaceOzon — под ROLE_SUPER_ADMIN, без модуля.
         OzonPayoutsController::class => Module::MARKETPLACE,
+        WbBalanceController::class => Module::MARKETPLACE,
     ];
 
     /**

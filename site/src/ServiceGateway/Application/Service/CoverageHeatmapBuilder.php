@@ -76,6 +76,7 @@ final readonly class CoverageHeatmapBuilder
         'ozon.ads.statistics.orders' => ['Реклама: отчёты по заказам', self::STEP_DAY],
         'wb.analytics.funnel' => ['Воронка по карточкам', self::STEP_DAY],
         'wb.analytics.search' => ['Поиск по карточкам', self::STEP_DAY],
+        'wb.finance.balance' => ['Баланс: снимок 21:00', self::STEP_DAY],
     ];
 
     private const STATUS_LABELS = [

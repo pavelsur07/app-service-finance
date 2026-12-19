@@ -347,7 +347,8 @@ query: owner или ACTIVE membership, без deletionRequestedAt, DISTINCT, nam
   кабинет = seller-подключение WB, `connection_ref` и `seller.client_id` — id подключения
   (единица лимита отчёта WB, как бакет `connection:<id>` в `WbFinanceRateLimiter`),
   `performance: null`; без пригодного токена не выдаётся. Ресурсы
-  `wb.finance.sales-report.daily`, `wb.finance.sales-report.weekly` — компаниям из
+  `wb.finance.sales-report.daily`, `wb.finance.sales-report.weekly`, `wb.ads.daily`, `wb.analytics.funnel`,
+  `wb.analytics.search`, снимок баланса `wb.finance.balance` — компаниям из
   `wb_fetcher.finance_companies` (`['*']` — всем, `[]` — никому), остальным `[]`. На проде `['*']`:
   кабинеты ограничивает allowlist wb-fetcher (`vars.WB_FETCHER_CONNECTION_ALLOWLIST`, `docs/maintenance/wb-fetcher-prod.md`).
   Другие провайдеры — 422 `unsupported_provider`.
@@ -6482,8 +6483,9 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 
 Модуль нового контура (этап 8.3, `stages/stage-8.md`), устроен как `MarketplaceOzon`.
 
-**Устав.** Причина изменений — WB (поля детального отчёта, причины удержаний). Модуль переводит строки
-`wb.finance.sales-report.daily` и кампании `wb.ads.daily` из `MarketplaceRawFacts` в канон (канал `wildberries`). В модуле не должно быть:
+**Устав.** Причина изменений — WB (поля детального отчёта, причины удержаний, баланс продавца). Модуль переводит строки
+`wb.finance.sales-report.daily` и кампании `wb.ads.daily` из `MarketplaceRawFacts` в канон (канал `wildberries`)
+и показывает баланс продавца по снимкам `wb.finance.balance`. В модуле не должно быть:
 правил Ozon, статей ОПиУ, экономики, обращений к API WB, зависимости от легаси WB (`Marketplace/Wildberries`,
 `Ingestion`, `MarketplaceAds`). Зависимости — только фасады `MarketplaceRawFacts`, `MarketplaceOperations`,
 `Marketplace` (листинги) (гейт `ModuleBoundaryRules::test_marketplace_wb_uses_only_facades`).
@@ -6519,6 +6521,10 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   вид заранее (вид из `WbSourceTypeSeed::SUGGESTED` важнее).
 - `MarketplaceWbFacadeInterface::dayStates(companyId, from, to): list<WbDayState>` — переведённые дни
   (ревизия фактов отчёта, актуальность правил, `total` / `canon` / `quarantine`) для экрана R10. Только чтение.
+- Экран «Баланс WB» `/marketplace/wb/balance` (`WbBalanceController`, `MARKETPLACE_READ`): снимки
+  `wb.finance.balance` за 30 дней по сегодня (`WbBalanceQuery`). Баланс и «к выводу» — последний снимок
+  (`balance.current`, `balance.for_withdraw`, минус — долг продавца), ниже история снимков. WB отдаёт только баланс
+  «сейчас»: wb-fetcher снимает его раз в сутки с 21:00 МСК; дат выплат и прогноза нет. Только чтение, своих таблиц нет.
 
 ## Модуль Mcp
 

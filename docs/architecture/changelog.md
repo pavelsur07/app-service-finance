@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.349 | 2026-12-19 | MarketplaceWb — снимок баланса продавца `wb.finance.balance` (wb-fetcher, раз в сутки с 21:00 МСК) у WB-кабинетов и в фактах; экран «Баланс WB» `/marketplace/wb/balance`: баланс, доступно к выводу, история снимков за 30 дней; строка карты покрытия «Баланс: снимок 21:00». |
 | 2.348 | 2026-12-19 | MarketplaceOzon / MarketplaceRawFacts — ресурс `ozon.finance.balance` (баланс дня Ozon) у всех seller-кабинетов и в фактах; `MarketplaceRawFactsFacadeInterface::activeFactsInRange()`; экран «Выплаты Ozon» `/marketplace/ozon/payouts`: долг Ozon, выплаты по дням, прогноз следующей; строка карты покрытия «Баланс: долг и выплаты». |
 | 2.347 | 2026-12-19 | Marketplace — `MarketplaceFacade::getConnectionLabels()`: подписи кабинетов по названию магазина; «Экономика SKU» (API `connection_labels`, фильтр «Динамики») и «Качество данных» показывают их вместо id; `MarketplaceQuality` читает `Marketplace\Facade`. |
 | 2.346 | 2026-12-18 | Budget — три HTML-страницы бюджета ОПиУ используют общий React-остров `budget-page`: варианты, редактор с шапкой и план–факт; существующие GET/POST и JSON-контракты сохранены. |

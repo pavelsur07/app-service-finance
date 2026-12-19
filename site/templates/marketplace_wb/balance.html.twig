@@ -1,0 +1,51 @@
+{% extends 'base.html.twig' %}
+{% block title %}Баланс WB{% endblock %}
+
+{% macro money(minor, currency) %}{{ minor|vf_minor(2)|vf_amount(2) }} {{ currency == 'RUB' ? '₽' : currency }}{% endmacro %}
+
+{% block content %}
+    {% import _self as ui %}
+    <div class="vf-page-head">
+        <h1 class="page-title">Баланс WB</h1>
+    </div>
+    <p class="text-secondary small">
+        Баланс продавца из раздела «Финансы → Баланс» Wildberries. WB отдаёт только баланс на текущий момент — без истории
+        и дат выплат, поэтому снимок берётся раз в сутки после 21:00 МСК, история — с первого снимка, за {{ window_days }} дней.
+    </p>
+
+    {% if cabinets is empty %}
+        <section class="card card-body">
+            <p class="mb-0">За последние {{ window_days }} дней снимков баланса WB нет. Снимок берётся раз в сутки после 21:00 МСК у подключённых кабинетов WB.</p>
+        </section>
+    {% endif %}
+
+    {% for c in cabinets %}
+        {% set label = labels[c.connectionRef] ?? null %}
+        {% set last = c.latest %}
+        <section class="card mb-3" data-wb-cabinet>
+            <div class="card-header">
+                <h2 class="card-title">{{ label is null ? 'Wildberries' : label.label }}</h2>
+            </div>
+            <div class="card-body">
+                <dl class="row mb-0">
+                    <dt class="col-sm-4">{{ last.currentMinor < 0 ? 'Вы должны WB' : 'Баланс' }} на {{ last.fetchedAt|date('d.m.Y H:i', 'Europe/Moscow') }}</dt>
+                    <dd class="col-sm-8" data-wb-current>{{ ui.money(last.currentMinor|abs, last.currency) }}</dd>
+                    <dt class="col-sm-4">Доступно к выводу</dt>
+                    <dd class="col-sm-8" data-wb-withdraw>{{ last.forWithdrawMinor is null ? '—' : ui.money(last.forWithdrawMinor, last.currency) }}</dd>
+                </dl>
+            </div>
+            <table class="table table-vcenter card-table">
+                <thead><tr><th>Дата снимка</th><th class="text-end">Баланс</th><th class="text-end">К выводу</th></tr></thead>
+                <tbody>
+                    {% for s in c.snapshots %}
+                        <tr data-wb-snapshot>
+                            <td>{{ s.fetchedAt|date('d.m.Y H:i', 'Europe/Moscow') }}</td>
+                            <td class="text-end">{{ ui.money(s.currentMinor, s.currency) }}</td>
+                            <td class="text-end">{{ s.forWithdrawMinor is null ? '—' : ui.money(s.forWithdrawMinor, s.currency) }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+    {% endfor %}
+{% endblock %}
