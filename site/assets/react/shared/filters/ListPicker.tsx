@@ -25,7 +25,7 @@ export interface PickerSearch {
 export interface ListPickerProps {
     items: readonly PickerItem[];
     selectedId: string;
-    allLabel: string;
+    allLabel?: string;
     /** Пустая строка — «все». */
     onSelect: (item: PickerItem | null) => void;
     search?: PickerSearch;
@@ -109,12 +109,12 @@ export function ListPicker({ items, selectedId, allLabel, onSelect, search }: Li
                 </div>
             )}
             <div className="vf-ops-pop__list">
-                {needle === '' && option(null)}
+                {needle === '' && allLabel !== undefined && option(null)}
                 {shown === null ? (
                     <div className="vf-ops-pop__empty" role="status">Ищем…</div>
                 ) : remote?.failed ? (
                     <div className="vf-ops-pop__empty" role="status">Не удалось загрузить. Попробуйте ещё раз.</div>
-                ) : shown.length === 0 && needle !== '' ? (
+                ) : shown.length === 0 && (needle !== '' || allLabel === undefined) ? (
                     <div className="vf-ops-pop__empty" role="status">{search?.emptyText}</div>
                 ) : (
                     shown.map((item) => option(item))

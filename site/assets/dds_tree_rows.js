@@ -71,10 +71,10 @@ export function groupIds(tree, acc = []) {
 
 /**
  * Дерево из плоского списка в порядке обхода ({id, name, parentId}); статья, чей родитель не
- * попал в список, — на верхнем уровне. Направление не известно — 'both' (для фильтров).
+ * попал в список, — на верхнем уровне. Если направление неизвестно — 'both' (для фильтров).
  */
 export function treeFromFlat(items) {
-  const byId = new Map(items.map((i) => [i.id, { id: i.id, name: i.name }]));
+  const byId = new Map(items.map((i) => [i.id, { id: i.id, name: i.name, flow: i.flow ?? 'both' }]));
   const roots = [];
   items.forEach((i) => {
     const node = byId.get(i.id);
@@ -82,6 +82,6 @@ export function treeFromFlat(items) {
     if (parent) (parent.children ||= []).push(node);
     else roots.push(node);
   });
-  const finish = (n) => (n.children ? { ...n, children: n.children.map(finish) } : { ...n, flow: 'both' });
+  const finish = (n) => (n.children ? { id: n.id, name: n.name, children: n.children.map(finish) } : n);
   return roots.map(finish);
 }

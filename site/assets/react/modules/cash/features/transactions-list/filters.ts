@@ -23,6 +23,7 @@ export interface NamedRef {
 export interface CategoryRef extends NamedRef {
     level: number;
     parentId: string | null;
+    flow?: 'in' | 'out' | 'both';
 }
 
 export interface FilterRefs {

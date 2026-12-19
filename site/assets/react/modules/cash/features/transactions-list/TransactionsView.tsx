@@ -9,6 +9,9 @@ import { navClick } from '@/react/shared/lib/navClick';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
 import { IndeterminateCheckbox } from '@/react/shared/ui/IndeterminateCheckbox';
 import { Pagination } from '@/react/shared/ui/Pagination';
+import { AssignmentControls } from './AssignmentControls';
+import type { SelectionProps } from './AssignmentControls';
+import { target } from './assignment';
 import { FilterBar } from './FilterBar';
 import type { FilterBarProps } from './FilterBar';
 import { TransactionRow } from './TransactionRow';
@@ -18,6 +21,7 @@ import type { Notice, TransactionPage, TransactionRow as Row } from './transacti
 export type RowAction = 'accept' | 'dismiss' | 'autoRule' | 'createFrom' | 'delete';
 
 export interface TransactionsViewProps {
+    assignment: SelectionProps;
     canWrite: boolean;
     reviewOverdueLabel: string | null;
     notice: Notice | null;
@@ -113,6 +117,7 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
             {props.notice !== null && (
                 <div className={`alert alert-${props.notice.variant} alert-dismissible mb-3`} role={props.notice.variant === 'danger' ? 'alert' : 'status'}>
                     <span>{props.notice.text}</span>
+                    {props.canWrite && props.notice.undo && <button type="button" className="btn btn-link vf-ops-undo" onClick={props.notice.undo}>Отменить</button>}
                     <button type="button" className="btn-close" aria-label="Закрыть" onClick={props.onNoticeClose} />
                 </div>
             )}
@@ -134,11 +139,12 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
                 {selected.size > 0 ? (
                     <div className="vf-ops-bar vf-ops-bar--selection" role="toolbar" aria-label="Действия с выбранными">
                         <span className="vf-ops-bar__count">Выбрано: {selected.size}</span>
-                        <button type="button" className="btn btn-sm vf-btn-destructive" onClick={props.onBulkDelete}>
+                        <AssignmentControls {...props.assignment} />
+                        <button type="button" className="btn btn-sm vf-btn-destructive" disabled={props.assignment.busy || (props.assignment.allFound && props.assignment.targets.every((item) => item.split))} onClick={props.onBulkDelete}>
                             <i className="ti ti-trash me-1" aria-hidden="true" />
-                            Удалить ({selected.size})
+                            Удалить
                         </button>
-                        <button type="button" className="btn btn-link" onClick={() => props.onSelectAll(false)}>Снять выбор</button>
+                        <button type="button" className="btn btn-link" disabled={props.assignment.busy} onClick={() => props.onSelectAll(false)}>Снять выбор</button>
                     </div>
                 ) : (
                     <div className="vf-ops-bar" role="status" aria-live="polite">
@@ -193,7 +199,7 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
                         className={props.loading ? 'table-responsive opacity-50' : 'table-responsive'}
                         aria-busy={props.loading}
                         // Пока грузятся новые строки, прежние недоступны ни мышью, ни с клавиатуры (`inert` нет в типах React 18).
-                        ref={(el) => el?.toggleAttribute('inert', props.loading)}
+                        ref={(el) => el?.toggleAttribute('inert', props.loading || props.assignment.busy)}
                     >
                         <table className="table card-table table-vcenter vf-ops-table">
                             <thead className="sticky-top">
@@ -221,6 +227,8 @@ export function TransactionsView(props: TransactionsViewProps): JSX.Element {
                                     <TransactionRow
                                         key={row.id}
                                         row={row}
+                                        tree={props.assignment.tree}
+                                        chooseCategory={(id) => props.assignment.chooseCategory(id, [target(row)])}
                                         allRub={allRub}
                                         selected={selected.has(row.id)}
                                         canWrite={props.canWrite}

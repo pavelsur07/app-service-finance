@@ -9,4 +9,4 @@ export function treeRows(
 ): TreeRow[];
 export function indexTree(tree: readonly TreeNode[], pickGroups: boolean): Map<string, { node: TreeNode; path: string }>;
 export function groupIds(tree: readonly TreeNode[]): string[];
-export function treeFromFlat(items: readonly { id: string; name: string; parentId: string | null }[]): TreeNode[];
+export function treeFromFlat(items: readonly { id: string; name: string; parentId: string | null; flow?: Flow }[]): TreeNode[];

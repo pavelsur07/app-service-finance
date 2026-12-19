@@ -1,6 +1,6 @@
 import { apiFetch } from '@/api/client';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
-import type { AutoRuleApplyResult, AutoRulePreview, AutoRuleSuggestionDecision, AutoRuleSuggestionDecisionResult, CreateFromResult, TransactionPage } from './transactions.types';
+import type { Assigned, Assignment, Found, AutoRuleApplyResult, AutoRulePreview, AutoRuleSuggestionDecision, AutoRuleSuggestionDecisionResult, CreateFromResult, TransactionPage } from './transactions.types';
 
 const API_CASH = '/api/cash';
 export const API_COUNTERPARTY_SEARCH = '/api/counterparties/search';
@@ -53,6 +53,9 @@ export function cashApi(csrfToken: string) {
 
     return {
         remove: (id: string): Promise<void> => apiFetch<void>(`${API_CASH}/transactions/${id}`, { method: 'DELETE', csrfToken }),
+        assign: (body: Assignment): Promise<Assigned> => post('/transactions/assign', body),
+        restore: (ids: string[]): Promise<{ restored: number }> => post('/transactions/restore', { ids }),
+        ids: (search: string, signal: AbortSignal): Promise<Found> => apiFetch<Found>(`${API_CASH}/transactions/ids${search}`, { signal }),
         bulkRemove: (ids: string[]): Promise<{ deleted: number }> => post('/transactions/bulk-delete', { ids }),
         acceptSuggestion: (id: string): Promise<{ outcome: 'accepted' | 'stale' }> => post(`/ai-suggestions/${id}/accept`),
         dismissSuggestion: (id: string): Promise<void> => post(`/ai-suggestions/${id}/dismiss`),

@@ -2,11 +2,15 @@ import { currencySymbol } from '@/react/shared/format/amount';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { Amount } from '@/react/shared/ui/Amount';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
+import type { TreeNode } from '@/dds_tree_rows.js';
+import { CategoryButton } from './AssignmentControls';
 import { ROUTES } from './transactions.api';
 import type { TransactionRow as Row } from './transactions.types';
 
 export interface TransactionRowProps {
     row: Row;
+    tree: TreeNode[];
+    chooseCategory: (id: string) => void;
     /** Вся страница в рублях — «₽» в заголовке, не в строке. */
     allRub: boolean;
     selected: boolean;
@@ -29,7 +33,7 @@ const PNL = {
 } as const;
 
 /** Строка операции: дата/счёт, сумма DS-Money, статьи и подсказка ИИ, контрагент, ОПиУ, меню. */
-export function TransactionRow({ row, allRub, selected, canWrite, search, busy, ...on }: TransactionRowProps): JSX.Element {
+export function TransactionRow({ row, tree, chooseCategory, allRub, selected, canWrite, search, busy, ...on }: TransactionRowProps): JSX.Element {
     const inflow = row.direction === 'INFLOW';
     const date = formatDateRu(row.occurred_at);
     const transferHref = row.transfer_id === null ? null : ROUTES.transfer(row.transfer_id);
@@ -57,20 +61,22 @@ export function TransactionRow({ row, allRub, selected, canWrite, search, busy, 
                 {row.matched_amount !== null && <div className="vf-ops-sub">из <Amount value={row.amount} signed negate={!inflow} /></div>}
             </td>
             <td>
-                {row.unallocated ? (
+                {canWrite && transferHref === null && row.splits_count <= 1 ? (
+                    <CategoryButton row={row} tree={tree} busy={busy} onChoose={chooseCategory} />
+                ) : row.unallocated ? (
                     <span className="vf-ops-badge-warn">Не распределено</span>
                 ) : (
                     <div className="vf-ops-strong">
                         {row.categories.join(', ') || 'Перевод'}
-                        {row.ai_auto_applied_confidence !== null && (
-                            <>
-                                {' '}
-                                <span className="badge bg-azure-lt vf-ops-ai-auto" title={`Статья проставлена ИИ автоматически, уверенность ${row.ai_auto_applied_confidence}%. Изменить — в операции.`}>
-                                    <i className="ti ti-bulb me-1" aria-hidden="true" />ИИ
-                                </span>
-                            </>
-                        )}
                     </div>
+                )}
+                {row.ai_auto_applied_confidence !== null && (
+                    <>
+                        {' '}
+                        <span className="badge bg-azure-lt vf-ops-ai-auto" title={`Статья проставлена ИИ автоматически, уверенность ${row.ai_auto_applied_confidence}%. Изменить — в операции.`}>
+                            <i className="ti ti-bulb me-1" aria-hidden="true" />ИИ
+                        </span>
+                    </>
                 )}
                 {suggestion !== null && (
                     <div className="vf-ops-ai-suggestion d-flex flex-wrap align-items-center gap-1 mt-1">
