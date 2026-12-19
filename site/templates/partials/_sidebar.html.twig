@@ -5,7 +5,6 @@
 {% endif %}
 {% set active_company_id = app.session.get('active_company_id') %}
 {% set active_company = app.user and app.user.companies is defined ? (app.user.companies|filter(c => c.id == active_company_id)|first) : null %}
-{% set active_company_name = active_company ? active_company.name : 'Компания не выбрана' %}
 
 <!-- Sidebar -->
 
@@ -398,11 +397,6 @@
         </ul>
         </div>
 
-        <div class="vf-sidebar-footer border-top px-3 py-3 mt-auto">
-            <div class="text-muted text-uppercase small">КОМПАНИЯ</div>
-            <div class="fw-bold vf-sidebar-company-name">{{ active_company_name }}</div>
-            <a class="text-muted small" href="{{ path('company_index') }}">Переключить -&gt;</a>
-        </div>
         {% if app.user %}
             <div class="vf-sidebar-user border-top">
                 <div class="vf-sidebar-user__mail" title="{{ app.user.email }}">{{ app.user.email }}</div>

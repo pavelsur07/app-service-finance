@@ -37,9 +37,11 @@
         </aside>
 
         <div class="page-wrapper">
-            <header class="navbar navbar-expand-md {{ partnerNav and partnerNav.clients ? '' : 'd-none d-lg-flex' }} d-print-none">
+            {# Шапка видна на всех ширинах: это единственное место, где видна и меняется компания.
+               В partner_cash выбора компании нет, там шапка по-прежнему только на широком экране. #}
+            <header class="navbar navbar-expand-md {{ partnerCash ? 'd-none d-lg-flex' : '' }} d-print-none">
                 <div class="container-fluid">
-                    <h1 class="navbar-brand">Сервис</h1>
+                    <h1 class="navbar-brand d-none d-lg-inline-flex">Сервис</h1>
                     {% if partnerCash %}
                         <span class="fw-semibold">Компания клиента</span>
                     {% else %}
