@@ -18,7 +18,7 @@
             <img src="{{ asset('brand/logo-full.svg') }}" width="145" height="32" alt="" />
         </a>
     </h1>
-    <div class="collapse navbar-collapse {{ current_route starts with 'balance_' ? 'd-lg-flex' : 'd-flex' }} flex-column vf-sidebar" id="sidebar-menu">
+    <div class="collapse navbar-collapse d-lg-flex flex-column vf-sidebar" id="sidebar-menu">
         <div class="vf-sidebar-body">
         <ul class="navbar-nav">
             <!-- Dashboard -->
@@ -32,21 +32,26 @@
 
             <!-- Деньги -->
             {% if is_granted('module.finance.read') %}
-            <li class="nav-item dropdown">
-                <a class="nav-link dropdown-toggle" href="#navbar-base" data-bs-toggle="dropdown" data-bs-auto-close="false" role="button" aria-expanded="false">
+            {% set operations_active = (current_route starts with 'cash_transaction_' and not (current_route starts with 'cash_transaction_auto_rule_')) or current_route starts with 'cash_transfer_' %}
+            {% set review_active = current_route starts with 'cash_category_review_' %}
+            {% set calendar_active = current_route starts with 'payment_calendar_' %}
+            {% set balances_active = current_route starts with 'report_account_balances_' %}
+            {% set money_active = operations_active or review_active or calendar_active or balances_active %}
+            <li class="nav-item dropdown {{ money_active ? 'show' : '' }}">
+                <a class="nav-link dropdown-toggle {{ money_active ? 'show active' : '' }}" href="#navbar-money" data-bs-toggle="dropdown" data-bs-auto-close="false" role="button" aria-expanded="{{ money_active ? 'true' : 'false' }}">
                     <span class="nav-link-icon"><i class="ti ti-wallet"></i></span>
                     <span class="nav-link-title"> Деньги </span>
                 </a>
-                <div class="dropdown-menu">
+                <div class="dropdown-menu {{ money_active ? 'show' : '' }}" id="navbar-money">
                     <div class="dropdown-menu-columns">
                         <div class="dropdown-menu-column">
-                            <a class="dropdown-item" href="{{ path('cash_transaction_index') }}">
+                            <a class="dropdown-item {{ operations_active ? 'active' : '' }}" href="{{ path('cash_transaction_index') }}">
                                 Операции ДДС
                             </a>
-                            <a class="dropdown-item" href="{{ path('cash_category_review_index') }}">Проверка статей ДДС</a>
+                            <a class="dropdown-item {{ review_active ? 'active' : '' }}" href="{{ path('cash_category_review_index') }}">Проверка статей ДДС</a>
                             {#<a class="dropdown-item" href="{{ path('finance_funds_index') }}">Фонды (конверты) </a>#}
-                            <a class="dropdown-item" href="{{ path('payment_calendar_index') }}">Платежный календарь </a>
-                            <a class="dropdown-item" href="{{ path('report_account_balances_structured_index') }}">Остатки и счета </a>
+                            <a class="dropdown-item {{ calendar_active ? 'active' : '' }}" href="{{ path('payment_calendar_index') }}">Платежный календарь </a>
+                            <a class="dropdown-item {{ balances_active ? 'active' : '' }}" href="{{ path('report_account_balances_structured_index') }}">Остатки и счета </a>
                             {#<a class="dropdown-item" href="#">Движение денег </a>#}
                         </div>
                     </div>

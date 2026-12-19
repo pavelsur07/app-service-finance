@@ -4,7 +4,7 @@ import { formatDateRu } from '@/react/shared/period/periodPresets';
 /** Параметры адреса — те же имена, что у `CashTransactionFilters::fromQuery` и API списка. */
 export const FILTER_KEYS = [
     'dateFrom', 'dateTo', 'accountId', 'categoryId', 'includeChildren', 'projectIds', 'centerIds',
-    'counterpartyId', 'direction', 'currency', 'amountMin', 'amountMax', 'q',
+    'counterpartyId', 'direction', 'currency', 'amountMin', 'amountMax', 'q', 'onlyUnallocated', 'sort', 'dir',
 ] as const;
 
 export type FilterKey = (typeof FILTER_KEYS)[number];
@@ -138,12 +138,11 @@ export function appliedChips(f: Filters, refs: FilterRefs): AppliedChip[] {
         chips.push({ label: `Поиск: «${f.q}»`, keys: ['q'] });
     }
 
-    return chips;
-}
+    if (f.onlyUnallocated === '1') {
+        chips.push({ label: 'Не распределено', keys: ['onlyUnallocated'] });
+    }
 
-/** Число применённых в «Ещё фильтрах»: сумма и валюта. */
-export function moreCount(f: Filters): number {
-    return (f.amountMin || f.amountMax ? 1 : 0) + (f.currency ? 1 : 0);
+    return chips;
 }
 
 export { clip } from '@/react/shared/format/clip';

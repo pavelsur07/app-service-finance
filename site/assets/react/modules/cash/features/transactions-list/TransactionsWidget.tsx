@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
-import { appliedChips, toSearch, withFilter, without } from './filters';
+import { appliedChips, toSearch, without } from './filters';
 import type { Filters } from './filters';
-import { AutoRuleDialog, ConfirmDialog, MoreFiltersPanel } from './TransactionDialogs';
+import { AutoRuleDialog, ConfirmDialog } from './TransactionDialogs';
 import { TransactionsView } from './TransactionsView';
 import type { RowAction } from './TransactionsView';
 import { cashApi } from './transactions.api';
@@ -14,8 +14,7 @@ type Dialog =
     | { kind: 'delete'; row: TransactionRow }
     | { kind: 'bulkDelete'; ids: string[] }
     | { kind: 'autoRule'; id: string }
-    | { kind: 'createFrom'; id: string; warning: string }
-    | { kind: 'moreFilters' };
+    | { kind: 'createFrom'; id: string; warning: string };
 
 const errorText = (e: unknown, fallback: string): string => (e instanceof ApiError && e.status !== 0 ? e.message : fallback);
 
@@ -129,7 +128,7 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
                     onChange: setFilters,
                     onCounterpartyPicked: (item) => setPicked((p) => [item, ...p]),
                     hrefFor: (filters) => list.hrefFor(filters),
-                    onMoreFilters: () => setDialog({ kind: 'moreFilters' }),
+                    unallocatedTotal: list.data?.unallocated_total ?? 0,
                 }}
                 applied={appliedChips(list.filters, { accounts: props.accounts, categories: props.categories, counterpartyName }).map((chip) => {
                     const next = without(list.filters, chip.keys);
@@ -138,7 +137,7 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
                 })}
                 resetHref={list.hrefFor({})}
                 onResetAll={() => setFilters({})}
-                hasFilters={Object.keys(list.filters).length > 0}
+                hasFilters={Object.keys(list.filters).some((key) => key !== 'sort' && key !== 'dir')}
                 data={list.data}
                 loading={list.loading}
                 error={list.error}
@@ -205,17 +204,6 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
                 />
             )}
             {dialog?.kind === 'autoRule' && <AutoRuleDialog transactionId={dialog.id} canWrite={props.canWrite} api={api} onChanged={list.reload} onClose={closeDialog} />}
-            {dialog?.kind === 'moreFilters' && (
-                <MoreFiltersPanel
-                    filters={list.filters}
-                    currencies={props.currencies}
-                    onApply={(patch) => {
-                        closeDialog();
-                        setFilters(withFilter(list.filters, patch));
-                    }}
-                    onClose={closeDialog}
-                />
-            )}
         </div>
     );
 }

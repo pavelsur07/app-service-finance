@@ -7,7 +7,7 @@ import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { navClick } from '@/react/shared/lib/navClick';
 import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
 import { treeFromFlat } from '@/dds_tree_rows.js';
-import { amountLabel, clip, moreCount, withFilter } from './filters';
+import { amountLabel, clip, withFilter } from './filters';
 import type { CategoryRef, Filters, NamedRef } from './filters';
 import { searchCounterparties } from './transactions.api';
 
@@ -22,7 +22,7 @@ export interface FilterBarProps {
     /** Выбран контрагент из поиска — запомнить подпись. */
     onCounterpartyPicked: (item: PickerItem) => void;
     hrefFor: (filters: Filters) => string;
-    onMoreFilters: () => void;
+    unallocatedTotal: number;
 }
 
 const DIRECTIONS = [
@@ -38,7 +38,7 @@ export function FilterBar(props: FilterBarProps): JSX.Element {
     const account = props.accounts.find((a) => a.id === filters.accountId);
     const category = props.categories.find((c) => c.id === filters.categoryId);
     const amount = amountLabel(filters.amountMin, filters.amountMax);
-    const more = moreCount(filters);
+    const queue = filters.onlyUnallocated === '1';
     const accountItems = useMemo(() => props.accounts.map((a) => ({ id: a.id, label: a.name })), [props.accounts]);
     const categoryTree = useMemo(() => treeFromFlat(props.categories), [props.categories]);
     const currencyItems = useMemo(() => props.currencies.map((c) => ({ id: c, label: c })), [props.currencies]);
@@ -46,17 +46,14 @@ export function FilterBar(props: FilterBarProps): JSX.Element {
     return (
         <div className="vf-ops-filterbar d-print-none">
             <div className="vf-ops-filterbar__row">
-                {/* Бэкенд ищет только по описанию (description LIKE). */}
-                <SearchBox key={filters.q ?? ''} value={filters.q ?? ''} placeholder="Описание операции" ariaLabel="Поиск по описанию" onSubmit={(q) => set({ q })} />
+                <SearchBox key={filters.q ?? ''} value={filters.q ?? ''} placeholder="Описание, контрагент, ИНН, сумма" ariaLabel="Описание, контрагент, ИНН, сумма" onSubmit={(q) => set({ q })} />
 
-                <PeriodFilter
+                <PeriodFilter compact
                     from={filters.dateFrom ?? ''}
                     to={filters.dateTo ?? ''}
                     onChange={(dateFrom, dateTo) => set({ dateFrom, dateTo })}
                     onReset={() => set({ dateFrom: '', dateTo: '' })}
                 />
-
-                <div className="vf-ops-filterbar__spacer" />
 
                 <div className="vf-ops-seg" role="group" aria-label="Направление">
                     {DIRECTIONS.map((d) => {
@@ -76,11 +73,13 @@ export function FilterBar(props: FilterBarProps): JSX.Element {
                         );
                     })}
                 </div>
+                <div className="vf-ops-filterbar__spacer" />
+                <button type="button" className={queue ? 'vf-ops-pill active' : 'vf-ops-pill'} aria-pressed={queue} onClick={() => set({ onlyUnallocated: queue ? '' : '1' })}>
+                    Не распределено<span className="vf-ops-filterbar__count vf-ops-filterbar__count--warn">{props.unallocatedTotal}</span>
+                </button>
             </div>
 
             <div className="vf-ops-filterbar__row vf-ops-filterbar__row--pills">
-                <span className="vf-ops-label">Фильтры</span>
-
                 <FilterPill label={account ? `Счёт: ${clip(account.name)}` : 'Счёт'} active={account !== undefined} dialogLabel="Фильтр по счёту" popClassName="vf-ops-pop--sm">
                     {(close) => (
                         <ListPicker items={accountItems} selectedId={filters.accountId ?? ''} allLabel="Все счета" onSelect={(item) => { close(); set({ accountId: item?.id ?? '' }); }} />
@@ -144,11 +143,6 @@ export function FilterBar(props: FilterBarProps): JSX.Element {
                     )}
                 </FilterPill>
 
-                <button type="button" className={more ? 'vf-ops-pill active' : 'vf-ops-pill'} onClick={props.onMoreFilters} aria-haspopup="dialog">
-                    <i className="ti ti-adjustments-horizontal" aria-hidden="true" />
-                    Ещё фильтры
-                    {more > 0 && <span className="vf-ops-filterbar__count">{more}<span className="visually-hidden"> применено</span></span>}
-                </button>
             </div>
         </div>
     );

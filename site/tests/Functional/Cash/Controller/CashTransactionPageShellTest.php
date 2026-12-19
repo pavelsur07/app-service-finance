@@ -43,6 +43,7 @@ final class CashTransactionPageShellTest extends WebTestCaseBase
         $crawler = $client->request('GET', '/finance/cash-transactions/?counterpartyId='.$archived->getId());
 
         self::assertResponseIsSuccessful();
+        self::assertCount(1, $crawler->filter('#sidebar-menu.d-lg-flex #navbar-money.show a.active[href="/finance/cash-transactions/"]'));
         $island = $crawler->filter('[data-island="cash-transactions"]');
         self::assertCount(1, $island);
         self::assertCount(0, $crawler->filter('table.vf-ops-table'), 'Список рисует остров, не Twig.');

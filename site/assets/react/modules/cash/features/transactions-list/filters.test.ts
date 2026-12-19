@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountLabel, appliedChips, clip, moreCount, readFilters, toSearch, withFilter } from './filters';
+import { amountLabel, appliedChips, clip, readFilters, toSearch, withFilter } from './filters';
 
 const NBSP = ' ';
 
@@ -76,13 +76,19 @@ describe('appliedChips — «Применено», как в Twig', () => {
     });
 });
 
-describe('moreCount и clip', () => {
-    it('сумма и валюта — по одному', () => {
-        expect(moreCount({})).toBe(0);
-        expect(moreCount({ amountMin: '1', amountMax: '2', currency: 'USD' })).toBe(2);
-    });
+describe('clip', () => {
     it('длинное имя обрезается до 21 знака с многоточием', () => {
         expect(clip('Короткое')).toBe('Короткое');
         expect(clip('Расчётный счёт в Сбербанке')).toBe('Расчётный счёт в Сбер…');
+    });
+});
+
+describe('Очередь и сортировка', () => {
+    it('восстанавливает из адреса сортировку и очередь вместе с переходом из отчёта', () => {
+        const query = '?categoryId=a&includeChildren=1&projectIds=p&centerIds=c&onlyUnallocated=1&sort=amount&dir=asc&page=3';
+        const state = readFilters(query);
+        expect(toSearch(state.filters, state.page)).toBe(query);
+        expect(appliedChips({ onlyUnallocated: '1' }, { accounts: [], categories: [], counterpartyName: () => null }))
+            .toEqual([{ label: 'Не распределено', keys: ['onlyUnallocated'] }]);
     });
 });
