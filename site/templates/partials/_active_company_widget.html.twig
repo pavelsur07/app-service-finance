@@ -1,22 +1,42 @@
-{% if app.user %}
-    {% set activeCompanyId = app.session.get('active_company_id') %}
-    {% if partnerNav and partnerNav.clients %}
+{#
+  Выбор компании в шапке legacy-shell'а.
+  Параметры:
+    companySwitch — active_company_switch() или null (нет пользователя);
+    partnerNav    — partner_navigation() или null.
+  У партнёра с клиентами форма остаётся всегда: React-остров partner_switcher читает её select,
+  группу варианта (own|member) — из data-group.
+#}
+{% if companySwitch %}
+    {% set partnerClients = partnerNav and partnerNav.clients %}
+    {% if partnerClients %}
         {{ vite_entry_script_tags('partner_switcher') }}
         <div data-island="partner-switcher" class="flex-fill mw-100"
              data-clients="{{ partnerNav.clients|json_encode|e('html_attr') }}"
              data-csrf="{{ csrf_token('partner_manage') }}">
     {% endif %}
-    <form data-autosubmit action="{{ path('company_set_active') }}" method="post" class="vf-company-switch">
-        {% if app.request.attributes.get('_route') == 'company_edit' %}
-            <input type="hidden" name="returnTo" value="company_edit">
-        {% endif %}
-        <select name="company_id" class="form-select" aria-label="Компания">
-            {% for company in app.user.companies|filter(company => not company.deletionRequested) %}
-                <option value="{{ company.id }}" {% if company.id == activeCompanyId %}selected{% endif %}>{{ company.name }}</option>
-            {% endfor %}
-        </select>
-    </form>
-    {% if partnerNav and partnerNav.clients %}
+    {% if companySwitch.count > 1 or partnerClients %}
+        <form data-autosubmit action="{{ path('company_set_active') }}" method="post" class="vf-company-switch">
+            {% if app.request.attributes.get('_route') == 'company_edit' %}
+                <input type="hidden" name="returnTo" value="company_edit">
+            {% endif %}
+            <select name="company_id" class="form-select" aria-label="Компания">
+                {% for group in companySwitch.groups %}
+                    {% if group.label %}<optgroup label="{{ group.label }}">{% endif %}
+                    {% for company in group.companies %}
+                        <option value="{{ company.id }}" data-group="{{ group.key }}" {% if company.id == companySwitch.activeId %}selected{% endif %}>{{ company.name }}</option>
+                    {% endfor %}
+                    {% if group.label %}</optgroup>{% endif %}
+                {% endfor %}
+            </select>
+        </form>
+    {% elseif companySwitch.count == 1 %}
+        <div class="vf-company-switch vf-company-switch--single text-truncate fw-semibold" title="{{ companySwitch.activeName }}">{{ companySwitch.activeName }}</div>
+    {% else %}
+        <div class="vf-company-switch vf-company-switch--empty">
+            <a class="btn btn-primary" href="{{ path('company_new') }}">Создать компанию</a>
+        </div>
+    {% endif %}
+    {% if partnerClients %}
         </div>
     {% endif %}
 {% endif %}

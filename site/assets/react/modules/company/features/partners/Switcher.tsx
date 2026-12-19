@@ -12,6 +12,7 @@ interface ClientCompany extends Company {
 }
 interface Props {
     own: Company[];
+    member: Company[];
     clients: ClientCompany[];
     active: string;
     action: string;
@@ -19,7 +20,7 @@ interface Props {
     csrf: string;
 }
 
-export function Switcher({ own, clients, active, action, edit, csrf }: Props) {
+export function Switcher({ own, member, clients, active, action, edit, csrf }: Props) {
     const [busy, setBusy] = useState(false);
     const [error, fail] = useState(false);
     async function select(client: ClientCompany) {
@@ -53,7 +54,7 @@ export function Switcher({ own, clients, active, action, edit, csrf }: Props) {
                     if (client) {
                         field.value = active;
                         void select(client);
-                    } else if (own.some((c) => c.company === field.value)) {
+                    } else if ([...own, ...member].some((c) => c.company === field.value)) {
                         field.form?.requestSubmit();
                     }
                 }}
@@ -70,6 +71,15 @@ export function Switcher({ own, clients, active, action, edit, csrf }: Props) {
                         </option>
                     ))}
                 </optgroup>
+                {member.length > 0 && (
+                    <optgroup label="Участник">
+                        {member.map((item) => (
+                            <option key={item.company} value={item.company}>
+                                {item.name}
+                            </option>
+                        ))}
+                    </optgroup>
+                )}
                 <optgroup label="Компании клиентов">
                     {clients.map((item) => (
                         <option key={item.scope} value={item.scope}>

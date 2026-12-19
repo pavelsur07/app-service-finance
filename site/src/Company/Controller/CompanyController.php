@@ -11,6 +11,7 @@ use App\Company\Entity\User;
 use App\Company\Enum\TaxRegime;
 use App\Company\Enum\VatMode;
 use App\Company\Event\CompanyCreatedEvent;
+use App\Company\Facade\CompanyFacade;
 use App\Company\Form\CompanyTaxProfileType;
 use App\Company\Form\CompanyType;
 use App\Company\Infrastructure\Repository\CompanyRepository;
@@ -66,20 +67,31 @@ class CompanyController extends AbstractController
     }
 
     #[Route('/active', name: 'company_set_active', methods: ['POST'])]
-    public function setActive(Request $request, CompanyRepository $companyRepository): Response
+    public function setActive(Request $request, CompanyFacade $companies): Response
     {
-        $id = $request->request->get('company_id');
-        $company = $companyRepository->find($id);
+        $raw = $request->request->getString('company_id');
+        $user = $this->getUser();
+        if (!$user instanceof User || !Uuid::isValid($raw)) {
+            throw $this->createNotFoundException();
+        }
+        // В сессию — канонический вид: с ним по строке сравнивают сайдбар и Actions.
+        $id = Uuid::fromString($raw)->toString();
 
-        if (!$company instanceof Company || $company->getUser() !== $this->getUser() || $company->isDeletionRequested()) {
+        // Та же политика, что у списка в шапке и SPA: владелец или активный участник,
+        // компания не помечена к удалению.
+        if (!$companies->userHasAccess($id, (string) $user->getId())) {
             throw $this->createNotFoundException();
         }
 
         $request->getSession()->remove('partner_selection');
-        $request->getSession()->set('active_company_id', $company->getId());
+        $request->getSession()->set('active_company_id', $id);
 
+        // Переключение из формы компании: форма открыта только владельцу, поэтому участник уходит
+        // на главную, а не по Referer обратно в форму прежней компании.
         if ('company_edit' === ($request->request->all()['returnTo'] ?? null)) {
-            return $this->redirectToRoute('company_edit', ['id' => $company->getId()]);
+            return \in_array($id, $companies->ownedCompanyIds((string) $user->getId()), true)
+                ? $this->redirectToRoute('company_edit', ['id' => $id])
+                : $this->redirectToRoute('app_home_index');
         }
 
         $referer = $request->headers->get('referer');

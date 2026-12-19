@@ -118,8 +118,11 @@
 ## Shared-сервисы (доступны во всех модулях)
 
 ```php
-// Текущая компания из сессии — обязателен в каждом контроллере
+// Текущая компания из сессии — обязателен в каждом контроллере. Недоступную компанию из сессии
+// (отозвано членство, компания удаляется) заменяет своей или первой компанией участника.
 App\Shared\Service\ActiveCompanyService::getActiveCompany(): Company
+// Снимает одноразовую метку сессии «недоступную компанию заменили на $activeCompanyId» (уведомление legacy-shell)
+App\Shared\Service\ActiveCompanyService::consumeReplacedNotice(string $activeCompanyId): bool
 
 // Структурированное логирование (каналы: import.bank1c, recalc, deprecation)
 App\Shared\Service\AppLogger
@@ -2202,6 +2205,20 @@ Production Compose включает кабинет через `PARTNER_ACCESS_EN
 Команда `app:company:link-accounts` считает компании без связи. `--execute --expected-count=N` сверяет замер и заполняет только отсутствующие связи порциями по 100, включая помеченные к удалению. Для повторного запуска нужен новый замер.
 
 DBAL-таблица `owner_account` имеет общий первичный ключ с владельцем. Флаг `outsourcer` по умолчанию выключен и независим от тарифа. Триггер `company_link_account` в транзакции INSERT компании или изменения user_id создаёт запись владельца и заполняет `companies.account_id`. Для прежних компаний допустим NULL. `account_member` хранит сотрудников без прямых прав на компании.
+
+### Активная компания в legacy-shell
+
+Выбор компании — в шапке `_layout/legacy.html.twig`, данные — Twig `active_company_switch()`
+(`Company/Infrastructure/Twig/ActiveCompanySwitchExtension`): список
+`CompanyFacade::listAccessibleCompaniesForUser()` (свои и те, где пользователь активный участник;
+при обоих видах — группы «Мои компании» / «Участник»), выбранная — результат
+`ActiveCompanyService::getActiveCompany()`, а не id из сессии. Одна компания — название без списка,
+ни одной — ссылка «Создать компанию»; у партнёра с клиентами форма остаётся всегда (её читает
+React-остров `partner_switcher`, группу варианта — из `data-group`). Замену недоступной компании из
+сессии `ActiveCompanyService` отмечает в сессии, первая legacy-страница показывает уведомление и снимает
+метку (переживает редирект и XHR). `POST /company/active` (`company_set_active`) принимает ту же
+политику — `CompanyFacade::userHasAccess()`, иначе 404 (в том числе не UUID), и пишет в сессию
+канонический UUID; `returnTo=company_edit` ведёт в форму только своей компании.
 
 ### `CompanyFacade` (`src/Company/Facade/CompanyFacade.php`)
 

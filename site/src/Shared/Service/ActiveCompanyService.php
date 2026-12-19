@@ -20,6 +20,9 @@ use Symfony\Contracts\Service\ResetInterface;
 
 class ActiveCompanyService implements ResetInterface
 {
+    /** Одноразовая метка «компания из сессии недоступна, выбрана эта» — id выбранной взамен компании. */
+    private const REPLACED_KEY = 'active_company_replaced_by';
+
     private ?Company $activeCompany = null;
     private mixed $activeCompanyKey = null;
     private ?string $activeUserKey = null;
@@ -112,7 +115,13 @@ class ActiveCompanyService implements ResetInterface
             throw new NotFoundHttpException();
         }
 
-        $session->set('active_company_id', $company->getId());
+        // Компания из сессии стала недоступна (членство отозвано, компания удаляется). Метка в сессии,
+        // а не на запрос: замену может сделать POST с редиректом или XHR, а сказать о ней — следующая страница.
+        $companyId = $company->getId();
+        if ($id) {
+            $session->set(self::REPLACED_KEY, $companyId);
+        }
+        $session->set('active_company_id', $companyId);
 
         return $this->memoizeCompany($company, $userKey);
     }
@@ -147,6 +156,19 @@ class ActiveCompanyService implements ResetInterface
         $this->membershipUserKey = $userKey;
 
         return $this->activeMembership = $this->companyMemberRepository->findActiveOneByCompanyAndUser($company, $user);
+    }
+
+    /**
+     * Снимает метку замены: true, если недоступную компанию из сессии заменили на $activeCompanyId
+     * и об этом ещё не сказали. Метка про другую компанию (пользователь уже переключился сам) снимается молча.
+     */
+    public function consumeReplacedNotice(string $activeCompanyId): bool
+    {
+        try {
+            return $activeCompanyId === $this->requestStack->getSession()->remove(self::REPLACED_KEY);
+        } catch (SessionNotFoundException) {
+            return false;
+        }
     }
 
     public function reset(): void
