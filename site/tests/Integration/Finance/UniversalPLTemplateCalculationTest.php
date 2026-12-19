@@ -144,9 +144,9 @@ final class UniversalPLTemplateCalculationTest extends IntegrationTestCase
             {
             }
 
-            public function value(Company $company, PlReportPeriod $period, string $code, ProjectDirection|array|null $projectDirection = null, string|array|null $responsibilityCenterId = null): float
+            public function value(Company $company, PlReportPeriod $period, PLCategory $category, ProjectDirection|array|null $projectDirection = null, string|array|null $responsibilityCenterId = null): float
             {
-                return $this->facts[$code] ?? 0.0;
+                return $this->facts[(string) $category->getCode()] ?? 0.0;
             }
         });
 

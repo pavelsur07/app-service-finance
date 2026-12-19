@@ -10,20 +10,18 @@ use App\Company\Repository\ProjectDirectionRepository;
 use App\Finance\Entity\PLCategory;
 use App\Finance\Entity\PLDailyTotal;
 use App\Finance\Report\PlReportPeriod;
-use App\Finance\Repository\PLCategoryRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
 final class PLDailyTotalFactsProvider implements FactsProviderInterface
 {
     public function __construct(
         private readonly EntityManagerInterface $em,
-        private readonly PLCategoryRepository $plCategories,
         private readonly ProjectDirectionRepository $projectDirections,
     ) {
     }
 
     /**
-     * Возвращает сумму за период по коду категории:
+     * Возвращает сумму за период по статье (по ID, код статьи не нужен):
      * SUM(amountIncome) - SUM(amountExpense) из PLDailyTotal по company + category + date ∈ [from; to]
      *
      * @param ProjectDirection|list<ProjectDirection>|null $projectDirection
@@ -32,25 +30,11 @@ final class PLDailyTotalFactsProvider implements FactsProviderInterface
     public function value(
         Company $company,
         PlReportPeriod $period,
-        string $code,
+        PLCategory $category,
         ProjectDirection|array|null $projectDirection = null,
         string|array|null $responsibilityCenterId = null,
     ): float {
-        $code = trim((string) $code);
-        if ('' === $code) {
-            return 0.0;
-        }
-
         if ([] === $projectDirection || [] === $responsibilityCenterId) {
-            return 0.0;
-        }
-
-        /** @var PLCategory|null $cat */
-        $cat = $this->plCategories->findOneBy([
-            'company' => $company,
-            'code' => $code,
-        ]);
-        if (!$cat) {
             return 0.0;
         }
 
@@ -65,7 +49,7 @@ final class PLDailyTotalFactsProvider implements FactsProviderInterface
             ->andWhere('dt.plCategory = :cat')
             ->andWhere('dt.date BETWEEN :from AND :to')
             ->setParameter('company', $company)
-            ->setParameter('cat', $cat)
+            ->setParameter('cat', $category)
             ->setParameter('from', $from)
             ->setParameter('to', $to);
 
