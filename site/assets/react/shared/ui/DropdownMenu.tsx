@@ -9,6 +9,7 @@ export interface DropdownMenuProps {
     ariaLabel?: string;
     panelClassName?: string;
     disabled?: boolean;
+    firstFocus?: readonly string[];
     /** Пункты: `.dropdown-item`; `close` закрывает меню. */
     children: (close: () => void) => ReactNode;
 }
@@ -20,8 +21,8 @@ const MARGIN = 8;
  * Меню действий у правого края кнопки. Положение фиксированное от кнопки: меню строки таблицы
  * не обрезается `.table-responsive`, у нижнего края экрана открывается вверх.
  */
-export function DropdownMenu({ label, buttonClassName, ariaLabel, panelClassName, disabled, children }: DropdownMenuProps): JSX.Element {
-    const popover = usePopover();
+export function DropdownMenu({ label, buttonClassName, ariaLabel, panelClassName, disabled, firstFocus, children }: DropdownMenuProps): JSX.Element {
+    const popover = usePopover(firstFocus);
     const { open, rootRef, buttonRef } = popover;
     const menuId = useId();
     // Положение считается до отрисовки (layout effect): меню не мелькает на старом месте.

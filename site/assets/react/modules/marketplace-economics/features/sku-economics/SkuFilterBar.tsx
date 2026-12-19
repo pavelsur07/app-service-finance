@@ -43,44 +43,31 @@ export function SkuFilterBar({ state, period, refs, channels, connections, conne
 
     return (
         <div className="vf-card-bar d-print-none" data-economics-filters>
-            {/* Ряды заданы явно: пресеты с сегментом вида и диапазон дат вместе на 1440 не помещаются. */}
-            <PeriodFilter
-                from={period.from}
-                to={period.to}
-                onChange={(from, to) => onChange({ from, to })}
-                layout={(presets, range) => (
-                    <>
-                        <div className="vf-card-bar__row">
-                            {presets}
-                            {groups.length > 1 && (
-                                <div className="vf-seg ms-lg-auto" role="group" aria-label="Группировка">
-                                    {groups.map((option) => (
-                                        <a
-                                            key={option.value}
-                                            href={hrefWith({ group: option.value })}
-                                            className={option.value === state.group ? 'active' : undefined}
-                                            aria-current={option.value === state.group ? 'true' : undefined}
-                                            onClick={navClick(() => onChange({ group: option.value }))}
-                                        >
-                                            {option.label}
-                                        </a>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                        <div className="vf-card-bar__row">
-                            {range}
-                            <SearchBox
-                                key={state.q}
-                                value={state.q}
-                                placeholder="SKU, артикул, название"
-                                ariaLabel="Поиск по SKU, артикулу и названию"
-                                onSubmit={(q) => onChange({ q })}
-                            />
-                        </div>
-                    </>
+            <div className="vf-card-bar__row">
+                <PeriodFilter from={period.from} to={period.to} onChange={(from, to) => onChange({ from, to })} />
+                <SearchBox
+                    key={state.q}
+                    value={state.q}
+                    placeholder="SKU, артикул, название"
+                    ariaLabel="Поиск по SKU, артикулу и названию"
+                    onSubmit={(q) => onChange({ q })}
+                />
+                {groups.length > 1 && (
+                    <div className="vf-seg ms-lg-auto" role="group" aria-label="Группировка">
+                        {groups.map((option) => (
+                            <a
+                                key={option.value}
+                                href={hrefWith({ group: option.value })}
+                                className={option.value === state.group ? 'active' : undefined}
+                                aria-current={option.value === state.group ? 'true' : undefined}
+                                onClick={navClick(() => onChange({ group: option.value }))}
+                            >
+                                {option.label}
+                            </a>
+                        ))}
+                    </div>
                 )}
-            />
+            </div>
 
             <div className="vf-card-bar__row">
                 {hasPills && <span className="vf-caps-label">Фильтры</span>}

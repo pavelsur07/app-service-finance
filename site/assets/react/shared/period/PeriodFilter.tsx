@@ -1,203 +1,95 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
-import { useMenuKeys } from '@/react/shared/ui/useMenuKeys';
-import { buildPeriodPresets, formatDateRu } from './periodPresets';
+import { useId, useState } from 'react';
+import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
+import { buildMonthPresets, buildPeriodPresets, formatDateRu, resolvePeriodDraft } from './periodPresets';
+import type { PeriodMode, PeriodPreset } from './periodPresets';
 
 export interface PeriodFilterProps {
     from: string;
     to: string;
     onChange: (from: string, to: string) => void;
-    /**
-     * Период необязателен (список операций): границу можно не задавать, без периода кнопка —
-     * «Выбрать период», в окне есть «Сбросить». Без `onReset` обе даты обязательны.
-     */
+    /** Разрешает пустой период и одну открытую границу. */
     onReset?: () => void;
-    /**
-     * Своя раскладка: пресеты и кнопка диапазона в разных рядах строки фильтров.
-     * По умолчанию они идут подряд.
-     */
-    compact?: boolean;
-    layout?: (presets: ReactNode, range: ReactNode) => ReactNode;
+    mode?: PeriodMode;
+    /** Серверные пресеты для отчётов со своей семантикой периода. */
+    presets?: readonly PeriodPreset[];
+    onPreset?: (preset: PeriodPreset) => void;
+    disabled?: boolean;
 }
 
-/**
- * Период по DS, как фильтр «Операции ДДС» (`modules/cash/features/transactions-list/FilterBar.tsx`):
- * сегменты пресетов + кнопка с диапазоном, окно «Дата с / Дата по» → «Применить».
- * Одно место ввода дат: пресет подсвечен, когда диапазон совпал с ним, иначе подсвечена
- * кнопка диапазона. Окно — под состоянием React (не Bootstrap JS): Esc и клик мимо закрывают.
- */
-export function PeriodFilter({ from, to, onChange, onReset, layout, compact = false }: PeriodFilterProps): JSX.Element {
-    const presets = useMemo(() => buildPeriodPresets(), []);
-    const activePreset = presets.find((p) => p.from === from && p.to === to) ?? null;
+const PERIOD_FOCUS = ['.dropdown-item[aria-current="true"]', '.dropdown-item', 'input'];
 
-    const [open, setOpen] = useState(false);
-    const [draftFrom, setDraftFrom] = useState(from);
-    const [draftTo, setDraftTo] = useState(to);
-    const rootRef = useRef<HTMLDivElement>(null);
-    const buttonRef = useRef<HTMLButtonElement>(null);
-    const firstInputRef = useRef<HTMLInputElement>(null);
-    const popId = useId();
+/** Единая кнопка периода по образцу «Операций ДДС». */
+export function PeriodFilter(props: PeriodFilterProps): JSX.Element {
+    const { from, to, onChange, onReset, mode = 'date', onPreset, disabled } = props;
+    const presets = props.presets ?? (mode === 'date' ? buildPeriodPresets() : buildMonthPresets(new Date(), mode === 'month-range'));
+    const active = presets.find((p) => p.from === from && p.to === to);
+    const empty = !from && !to;
+    const range = from === to ? formatDateRu(from) : `${formatDateRu(from) || '…'} — ${formatDateRu(to) || '…'}`;
+    const month = mode === 'month' && from ? new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(from)) : range;
+    const label = empty ? (onReset ? 'За всё время' : 'Выбрать период') : active?.label ?? month;
 
-    useEffect(() => {
-        if (!open) {
-            return undefined;
-        }
-        const onPointer = (event: PointerEvent): void => {
-            if (rootRef.current !== null && !rootRef.current.contains(event.target as Node)) {
-                setOpen(false);
-            }
-        };
-        document.addEventListener('pointerdown', onPointer);
-        if (compact) {
-            rootRef.current?.querySelector<HTMLButtonElement>('.dropdown-item')?.focus();
-        } else {
-            firstInputRef.current?.focus();
-        }
-
-        return () => document.removeEventListener('pointerdown', onPointer);
-    }, [open, compact]);
-
-    const toggle = (): void => {
-        if (!open) {
-            setDraftFrom(from);
-            setDraftTo(to);
-        }
-        setOpen(!open);
-    };
-
-    const close = useCallback((): void => {
-        setOpen(false);
-        buttonRef.current?.focus({ preventScroll: true });
-    }, []);
-
-    const onKey = useCallback((event: KeyboardEvent): void => {
-        if (event.key === 'Escape') {
-            event.preventDefault();
-            close();
-        }
-    }, [close]);
-    useMenuKeys(open, rootRef, onKey);
-
-    const optional = onReset !== undefined;
-    const invalid = optional
-        ? (draftFrom === '' && draftTo === '') || (draftFrom !== '' && draftTo !== '' && draftFrom > draftTo)
-        : draftFrom === '' || draftTo === '' || draftFrom > draftTo;
-
-    const apply = (event: FormEvent<HTMLFormElement>): void => {
-        event.preventDefault();
-        if (invalid) {
-            return;
-        }
-        onChange(draftFrom, draftTo);
-        close();
-    };
-
-    const empty = from === '' && to === '';
-    const rangeLabel = compact && empty ? 'За всё время' : compact && activePreset ? activePreset.label : optional && empty ? 'Выбрать период' : `${formatDateRu(from) || '…'} — ${formatDateRu(to) || '…'}`;
-
-    const presetButtons = (
-        <div className="vf-seg" role="group" aria-label="Период">
-            {presets.map((preset) => {
-                const isActive = preset === activePreset;
-
-                return (
-                    <button
-                        key={preset.label}
-                        type="button"
-                        className={isActive ? 'active' : undefined}
-                        aria-pressed={isActive}
-                        title={`${formatDateRu(preset.from)} — ${formatDateRu(preset.to)}`}
-                        onClick={() => onChange(preset.from, preset.to)}
-                    >
-                        {preset.label}
-                    </button>
-                );
-            })}
-        </div>
-    );
-    const rangeButton = (
-        <div className="dropdown" ref={rootRef}>
-            <button
-                ref={buttonRef}
-                type="button"
-                className={`btn vf-ops-range${(compact || activePreset === null) && !empty ? ' active' : ''}`}
-                aria-haspopup="dialog"
-                aria-expanded={open}
-                aria-controls={open ? popId : undefined}
-                aria-label={optional && empty ? rangeLabel : `Выбрать период: ${rangeLabel}`}
-                onClick={toggle}
-            >
-                <i className="ti ti-calendar" aria-hidden="true" />
-                {rangeLabel}
-            </button>
-            {open && (
-                <div
-                    id={popId}
-                    className="dropdown-menu show vf-ops-pop vf-period-pop"
-                    role="dialog"
-                    aria-label="Выбрать период"
-                >
-                    {compact && <div className="vf-ops-pop__list">
+    return (
+        <DropdownMenu
+            label={<><i className="ti ti-calendar" aria-hidden="true" />{label}</>}
+            buttonClassName={`btn vf-ops-range${empty ? '' : ' active'}`}
+            ariaLabel={`Выбрать период: ${label}`}
+            panelClassName="vf-ops-pop vf-period-pop"
+            firstFocus={PERIOD_FOCUS}
+            disabled={disabled}
+        >
+            {(close) => (
+                <>
+                    <div className="vf-ops-pop__list">
                         {onReset && <button type="button" className="dropdown-item" aria-current={empty} onClick={() => { onReset(); close(); }}>За всё время</button>}
                         {presets.map((preset) => (
-                            <button key={preset.label} type="button" className="dropdown-item" aria-current={activePreset === preset} onClick={() => { onChange(preset.from, preset.to); close(); }}>
+                            <button key={preset.label} type="button" className="dropdown-item" aria-current={active === preset} onClick={() => {
+                                if (onPreset) onPreset(preset);
+                                else onChange(preset.from, preset.to);
+                                close();
+                            }}>
                                 <span className="flex-grow-1">{preset.label}</span>
                                 <span className="text-secondary small">{formatDateRu(preset.from)}{preset.from !== preset.to && ` — ${formatDateRu(preset.to)}`}</span>
                             </button>
                         ))}
-                    </div>}
-                    <form className={compact ? 'vf-ops-period-custom' : undefined} onSubmit={apply} noValidate>
-                        <div className="vf-ops-pop__body vf-ops-pop__pair">
-                            <div>
-                                <label className="form-label" htmlFor={`${popId}-from`}>Дата с</label>
-                                <input
-                                    ref={firstInputRef}
-                                    type="date"
-                                    id={`${popId}-from`}
-                                    className="form-control"
-                                    value={draftFrom}
-                                    max={draftTo || undefined}
-                                    onChange={(e) => setDraftFrom(e.target.value)}
-                                />
-                            </div>
-                            <div>
-                                <label className="form-label" htmlFor={`${popId}-to`}>Дата по</label>
-                                <input
-                                    type="date"
-                                    id={`${popId}-to`}
-                                    className="form-control"
-                                    value={draftTo}
-                                    min={draftFrom || undefined}
-                                    onChange={(e) => setDraftTo(e.target.value)}
-                                />
-                            </div>
-                        </div>
-                        <div className="vf-ops-pop__footer">
-                            {!compact && optional && !empty && (
-                                <button
-                                    type="button"
-                                    className="btn btn-link"
-                                    onClick={() => {
-                                        onReset();
-                                        close();
-                                    }}
-                                >
-                                    Сбросить
-                                </button>
-                            )}
-                            <button type="submit" className="btn btn-primary btn-sm" disabled={invalid}>
-                                Применить
-                            </button>
-                        </div>
-                    </form>
-                </div>
+                    </div>
+                    <PeriodDraft {...props} mode={mode} close={close} />
+                </>
             )}
-        </div>
+        </DropdownMenu>
     );
+}
 
-    if (compact) {
-        return rangeButton;
-    }
+function PeriodDraft({ from, to, mode, onChange, onReset, close }: PeriodFilterProps & { mode: PeriodMode; close: () => void }): JSX.Element {
+    const monthly = mode !== 'date';
+    const [draftFrom, setDraftFrom] = useState(monthly ? from.slice(0, 7) : from);
+    const [draftTo, setDraftTo] = useState(monthly ? to.slice(0, 7) : to);
+    const id = useId();
+    const dates = resolvePeriodDraft(mode, draftFrom, draftTo, Boolean(onReset));
+    const single = mode === 'month';
 
-    return layout ? <>{layout(presetButtons, rangeButton)}</> : <>{presetButtons}{rangeButton}</>;
+    return (
+        <form className="vf-ops-period-custom" onSubmit={(event) => {
+            event.preventDefault();
+            if (dates) {
+                // Отчёт может быть открыт со старой ссылкой на часть месяца.
+                onChange(mode === 'month-range' && draftFrom === from.slice(0, 7) ? from : dates.from,
+                    mode === 'month-range' && draftTo === to.slice(0, 7) ? to : dates.to);
+                close();
+            }
+        }} noValidate>
+            <div className={`vf-ops-pop__body${single ? '' : ' vf-ops-pop__pair'}`}>
+                <div>
+                    <label className="form-label" htmlFor={`${id}-from`}>{single ? 'Месяц' : monthly ? 'С месяца' : 'Дата с'}</label>
+                    <input type={monthly ? 'month' : 'date'} id={`${id}-from`} className="form-control" value={draftFrom} max={single ? undefined : draftTo || undefined} onChange={(e) => setDraftFrom(e.target.value)} />
+                </div>
+                {!single && <div>
+                    <label className="form-label" htmlFor={`${id}-to`}>{monthly ? 'По месяц' : 'Дата по'}</label>
+                    <input type={monthly ? 'month' : 'date'} id={`${id}-to`} className="form-control" value={draftTo} min={draftFrom || undefined} onChange={(e) => setDraftTo(e.target.value)} />
+                </div>}
+            </div>
+            <div className="vf-ops-pop__footer">
+                <button type="submit" className="btn btn-primary btn-sm" disabled={!dates}>Применить</button>
+            </div>
+        </form>
+    );
 }

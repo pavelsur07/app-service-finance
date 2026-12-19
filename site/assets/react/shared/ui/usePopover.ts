@@ -19,7 +19,7 @@ export interface Popover {
  * Окно под кнопкой на состоянии React (не Bootstrap JS): клик мимо и Esc закрывают,
  * при открытии фокус — на поле, выбранный или первый пункт; стрелки ходят по пунктам.
  */
-export function usePopover(): Popover {
+export function usePopover(firstFocus: readonly string[] = FIRST_FOCUS): Popover {
     const [open, setOpen] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const buttonRef = useRef<HTMLButtonElement>(null);
@@ -36,11 +36,11 @@ export function usePopover(): Popover {
         document.addEventListener('pointerdown', onPointer);
         // Без прокрутки: меню строки ставится fixed в том же кадре, фокус не должен двигать таблицу.
         const menu = rootRef.current?.querySelector('.dropdown-menu');
-        const target = FIRST_FOCUS.map((selector) => menu?.querySelector<HTMLElement>(selector)).find((el) => el !== null && el !== undefined);
+        const target = firstFocus.map((selector) => menu?.querySelector<HTMLElement>(selector)).find((el) => el !== null && el !== undefined);
         target?.focus({ preventScroll: true });
 
         return () => document.removeEventListener('pointerdown', onPointer);
-    }, [open]);
+    }, [open, firstFocus]);
 
     const close = useCallback((): void => {
         setOpen(false);
@@ -52,6 +52,9 @@ export function usePopover(): Popover {
             event.preventDefault();
             close();
 
+            return;
+        }
+        if (event.target instanceof HTMLInputElement && ['date', 'month'].includes(event.target.type)) {
             return;
         }
         const items = [...(rootRef.current?.querySelectorAll<HTMLElement>(ITEM) ?? [])].filter((item) => !item.hidden);

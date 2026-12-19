@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPeriodPresets, defaultPeriod, formatDateRu } from './periodPresets';
+import { buildPeriodPresets, defaultPeriod, formatDateRu, buildMonthPresets, resolvePeriodDraft } from './periodPresets';
 
 const ranges = (base: Date): Record<string, string> => Object.fromEntries(
     buildPeriodPresets(base).map((p) => [p.label, `${p.from}..${p.to}`]),
@@ -38,5 +38,26 @@ describe('formatDateRu', () => {
 describe('defaultPeriod', () => {
     it('этот месяц по сегодня', () => {
         expect(defaultPeriod(new Date(2026, 10, 9))).toMatchObject({ from: '2026-11-01', to: '2026-11-09' });
+    });
+});
+
+describe('месячные периоды', () => {
+    it('включает весь високосный февраль и предыдущий январь', () => {
+        expect(buildMonthPresets(new Date(2024, 1, 15))).toEqual([
+            { label: 'Этот месяц', from: '2024-02-01', to: '2024-02-29' },
+            { label: 'Прошлый месяц', from: '2024-01-01', to: '2024-01-31' },
+        ]);
+    });
+
+    it('отклоняет неполный год и обратный диапазон', () => {
+        expect(resolvePeriodDraft('month-range', '0002-01', '2026-02')).toBeNull();
+        expect(resolvePeriodDraft('month-range', '2026-03', '2026-02')).toBeNull();
+        expect(resolvePeriodDraft('month-range', '2024-01', '2024-02')).toEqual({ from: '2024-01-01', to: '2024-02-29' });
+        expect(resolvePeriodDraft('month', '2024-02', '')).toEqual({ from: '2024-02-01', to: '2024-02-29' });
+    });
+
+    it('разрешает одну границу только для необязательного периода', () => {
+        expect(resolvePeriodDraft('date', '', '2026-01-01')).toBeNull();
+        expect(resolvePeriodDraft('date', '', '2026-01-01', true)).toEqual({ from: '', to: '2026-01-01' });
     });
 });

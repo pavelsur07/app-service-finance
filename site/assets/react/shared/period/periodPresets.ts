@@ -51,3 +51,42 @@ export function defaultPeriod(base: Date = new Date()): PeriodPreset {
 
     return preset;
 }
+
+export type PeriodMode = 'date' | 'month' | 'month-range';
+
+export function buildMonthPresets(base: Date = new Date(), range = false): PeriodPreset[] {
+    const year = base.getFullYear();
+    const month = base.getMonth();
+    const start = (offset: number): string => toDateStr(new Date(year, month + offset, 1));
+    const end = (offset: number): string => toDateStr(new Date(year, month + offset + 1, 0));
+
+    return [
+        { label: 'Этот месяц', from: start(0), to: end(0) },
+        { label: 'Прошлый месяц', from: start(-1), to: end(-1) },
+        ...(range ? [
+            { label: 'Последние 3 месяца', from: start(-2), to: end(0) },
+            { label: 'Последние 6 месяцев', from: start(-5), to: end(0) },
+            { label: 'С начала года', from: toDateStr(new Date(year, 0, 1)), to: end(0) },
+        ] : []),
+    ];
+}
+
+export function resolvePeriodDraft(mode: PeriodMode, from: string, to: string, optional = false): { from: string; to: string } | null {
+    if (mode !== 'date') {
+        const monthPattern = /^[12]\d{3}-(0[1-9]|1[0-2])$/;
+        const endMonth = mode === 'month' ? from : to;
+        if (!monthPattern.test(from) || !monthPattern.test(endMonth) || from > endMonth) {
+            return null;
+        }
+        const [year, month] = endMonth.split('-').map(Number);
+
+        return { from: from + '-01', to: toDateStr(new Date(year, month, 0)) };
+    }
+
+    const valid = (value: string): boolean => /^[12]\d{3}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+    if ((!from && !to) || (!optional && (!from || !to)) || (from && !valid(from)) || (to && !valid(to)) || (from && to && from > to)) {
+        return null;
+    }
+
+    return { from, to };
+}

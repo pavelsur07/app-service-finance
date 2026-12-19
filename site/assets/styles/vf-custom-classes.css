@@ -738,22 +738,10 @@
   outline-offset: -2px;
 }
 
-/* Окно периода острова (shared/period/PeriodFilter): без Popper — позиция от обёртки .dropdown,
-   отступ 6px, как data-bs-offset="0,6" у фильтра ДДС. Кнопка диапазона стоит последней в ряду,
-   поэтому окно выровнено по её правому краю; на узком экране ряд переносится и кнопка
-   оказывается слева — там окно от левого края. */
-.vf-period-pop {
-  top: calc(100% + 6px);
-  right: 0;
-  left: auto;
-  margin: 0;
-}
-
-@media (max-width: 767.98px) {
-  .vf-period-pop {
-    right: auto;
-    left: 0;
-  }
+/* PeriodFilter использует фиксированное окно DropdownMenu. */
+.vf-period-pop .form-control {
+  min-width: 0;
+  width: 100%;
 }
 
 .vf-ops-filterbar__count {
