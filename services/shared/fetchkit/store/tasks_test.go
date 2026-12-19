@@ -415,6 +415,37 @@ func TestAuthFailuresAreCountedPerCabinet(t *testing.T) {
 	assert.Equal(t, 1, n, "успех после смены ключа сбрасывает счётчик")
 }
 
+func TestResumeAuthPausedLiftsCabinetAndTaskPauseButKeepsCounter(t *testing.T) {
+	tasks := testTasks(t)
+	ctx := context.Background()
+	pause := func(int) time.Duration { return 6 * time.Hour }
+	require.NoError(t, tasks.Upsert(ctx, []TaskSpec{spec("ref-a", "r", "2026-10-01", 0), spec("ref-a", "ads", "2026-10-01", 0), spec("ref-b", "r", "2026-10-01", 0)}))
+	_, err := tasks.RecordAuthFailure(ctx, "ref-a", t0, pause)
+	require.NoError(t, err)
+	_, err = tasks.RecordAuthFailure(ctx, "ref-a", t0, pause)
+	require.NoError(t, err)
+	_, err = tasks.pool.Exec(ctx, `UPDATE fetch_task SET last_error_class = 'auth', next_run_at = $1 WHERE connection_ref = 'ref-a' AND resource_type = 'ads'`, t0.Add(6*time.Hour))
+	require.NoError(t, err)
+
+	resumed, err := tasks.ResumeAuthPaused(ctx, "ref-a", t0.Add(time.Minute))
+	require.NoError(t, err)
+	assert.True(t, resumed)
+	first, err := claim(t, tasks, []string{"ref-a"}, t0.Add(time.Minute))
+	require.NoError(t, err, "пауза кабинета снята")
+	assert.Equal(t, "ref-a", first.ConnectionRef)
+	var next time.Time
+	require.NoError(t, tasks.pool.QueryRow(ctx, `SELECT next_run_at FROM fetch_task WHERE connection_ref = 'ref-a' AND resource_type = 'ads'`).Scan(&next))
+	assert.True(t, next.Equal(t0.Add(time.Minute)), "пауза задачи со своим ключом снята: %s", next)
+
+	n, err := tasks.RecordAuthFailure(ctx, "ref-a", t0.Add(2*time.Minute), pause)
+	require.NoError(t, err)
+	assert.Equal(t, 3, n, "новый ключ не подошёл — счётчик продолжается, пауза снова длинная")
+
+	again, err := tasks.ResumeAuthPaused(ctx, "ref-b", t0)
+	require.NoError(t, err)
+	assert.False(t, again, "кабинет без паузы")
+}
+
 func TestStatusReport(t *testing.T) {
 	tasks := testTasks(t)
 	ctx := context.Background()

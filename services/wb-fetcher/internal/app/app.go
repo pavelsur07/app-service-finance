@@ -153,6 +153,9 @@ func Start(ctx context.Context, cfg config.Config, pool *store.Pool, logger *slo
 	ing := &Ingestion{Cabinets: cabinets, Tasks: tasks, Raw: raw, RawRead: rawstore.NewReader(s3Client, cfg.S3Bucket), Location: loc}
 	for _, run := range []func(context.Context){
 		func(c context.Context) { cabinets.Run(c, cfg.ConnectionsPollInterval) },
+		func(c context.Context) {
+			(&keyWatch{tasks: tasks, logger: logger, now: now}).run(c, cabinets, cfg.ConnectionsPollInterval)
+		},
 		scheduler.Run,
 		disp.Run,
 	} {

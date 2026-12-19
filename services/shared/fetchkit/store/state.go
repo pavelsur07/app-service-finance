@@ -110,6 +110,37 @@ func (t *Tasks) ResumeConnection(ctx context.Context, connectionRef string) erro
 	return nil
 }
 
+// ResumeAuthPaused — ключ кабинета сменился (новый снимок подключения): пауза кабинета и задач по отказу
+// ключа снимается сразу, без ожидания своего срока (до AuthSuspend). Счётчик отказов не сбрасывается:
+// успех сбросит его сам (ResumeConnection), а неподошедший новый ключ снова уйдёт в длинную паузу.
+// Возвращает, была ли что снимать.
+func (t *Tasks) ResumeAuthPaused(ctx context.Context, connectionRef string, now time.Time) (bool, error) {
+	tx, err := t.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("store: resume auth paused begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	cabinet, err := tx.Exec(ctx, `
+		UPDATE connection_state SET suspended_until = NULL, suspend_reason = NULL, updated_at = $2
+		WHERE connection_ref = $1 AND suspend_reason = 'auth' AND suspended_until > $2`, connectionRef, now)
+	if err != nil {
+		return false, fmt.Errorf("store: resume auth paused cabinet: %w", err)
+	}
+	// Задачи со своим ключом (отдельный слот): пауза записана в next_run_at задачи.
+	tasks, err := tx.Exec(ctx, `
+		UPDATE fetch_task SET next_run_at = $2, updated_at = $2
+		WHERE connection_ref = $1 AND status IN ('pending', 'failed_retryable') AND last_error_class = 'auth' AND next_run_at > $2`,
+		connectionRef, now)
+	if err != nil {
+		return false, fmt.Errorf("store: resume auth paused tasks: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("store: resume auth paused commit: %w", err)
+	}
+	return cabinet.RowsAffected()+tasks.RowsAffected() > 0, nil
+}
+
 // StopResource — ресурс снят у провайдера: задачи не выдаются ни одному кабинету.
 func (t *Tasks) StopResource(ctx context.Context, resourceType, reason string) error {
 	if _, err := t.pool.Exec(ctx, `
