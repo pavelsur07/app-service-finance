@@ -31,6 +31,7 @@ const (
 	KindSearchTail      = "search_tail"
 	KindReturnsTail     = "returns_tail"
 	KindFunnelTail      = "funnel_tail"
+	KindBalanceTail     = "balance_tail"
 )
 
 // DefaultAdsFrom — первый день расхода и статистики рекламы
@@ -62,6 +63,14 @@ const FunnelTailDays = 7
 // DefaultReturnsFrom — первый день возвратов (начало витрины покрытия;
 // история API глубже) — ozon-10-returns.md.
 const DefaultReturnsFrom = "2026-08-01"
+
+// DefaultBalanceFrom — первый день баланса (начало витрины покрытия) —
+// docs/tasks/ozon-finance-balance/plan.md.
+const DefaultBalanceFrom = "2026-10-01"
+
+// BalanceTailDays — дней до сегодня, перечитываемых раз в сутки: начисления
+// и выплаты Ozon может провести задним числом.
+const BalanceTailDays = 7
 
 // ReturnsTailDays — дней до сегодня, перечитываемых раз в сутки: статус и
 // компенсация возврата меняются неделями.
@@ -271,7 +280,8 @@ func Build(now time.Time, cabinets []connections.Cabinet, cfg Config) Plan {
 		search := planSearch(&plan, cab, today, runDate, now, cfg)
 		returns := planReturns(&plan, cab, today, runDate, now, cfg)
 		funnel := planFunnel(&plan, cab, today, runDate, now)
-		for _, r := range []Refresh{tail, types, reconcile, final, orders, accrualPostings, search, returns, funnel} {
+		balance := planBalance(&plan, cab, today, runDate, now, cfg)
+		for _, r := range []Refresh{tail, types, reconcile, final, orders, accrualPostings, search, returns, funnel, balance} {
 			if len(r.Specs) > 0 {
 				plan.Refreshes = append(plan.Refreshes, r)
 			}
@@ -415,6 +425,31 @@ func planReturns(plan *Plan, cab connections.Cabinet, today time.Time, runDate s
 			break
 		}
 		tail.Specs = append(tail.Specs, spec(cab.Ref, executor.ResourceReturns, d.Format(time.DateOnly), PriorityBackfill, true, now))
+	}
+	return tail
+}
+
+// planBalance — баланс: догон с DefaultBalanceFrom до вчера, перечитывание
+// BalanceTailDays раз в сутки; сегодня не грузится (день неполный).
+func planBalance(plan *Plan, cab connections.Cabinet, today time.Time, runDate string, now time.Time, cfg Config) Refresh {
+	tail := Refresh{Kind: KindBalanceTail, RunDate: runDate, ConnectionRef: cab.Ref}
+	if !cab.Supports(executor.ResourceFinanceBalance) {
+		return tail
+	}
+	from, _ := time.ParseInLocation(time.DateOnly, DefaultBalanceFrom, cfg.Location)
+	for d := from; d.Before(today); d = d.AddDate(0, 0, 1) {
+		priority := PriorityBackfill
+		if d.Equal(today.AddDate(0, 0, -1)) {
+			priority = PriorityRoutine
+		}
+		plan.Ensure = append(plan.Ensure, spec(cab.Ref, executor.ResourceFinanceBalance, d.Format(time.DateOnly), priority, false, now))
+	}
+	for i := 1; i <= BalanceTailDays; i++ {
+		d := today.AddDate(0, 0, -i)
+		if d.Before(from) {
+			break
+		}
+		tail.Specs = append(tail.Specs, spec(cab.Ref, executor.ResourceFinanceBalance, d.Format(time.DateOnly), PriorityRoutine, true, now))
 	}
 	return tail
 }

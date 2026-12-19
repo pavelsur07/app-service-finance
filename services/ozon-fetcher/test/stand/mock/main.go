@@ -43,7 +43,7 @@ func cabinet(ref string) map[string]any {
 		"connection_ref": ref, "company_id": "company-" + ref, "provider": "ozon",
 		"updated_at":     "2026-10-17T09:00:00+03:00",
 		"credentials":    map[string]any{"seller": map[string]string{"client_id": "client-" + ref, "api_key": "key-" + ref}, "performance": nil},
-		"resource_types": []string{"ozon.finance.accrual-by-day", "ozon.finance.accrual-types", "ozon.finance.realization", "ozon.finance.mutual-settlement"},
+		"resource_types": []string{"ozon.finance.accrual-by-day", "ozon.finance.accrual-types", "ozon.finance.realization", "ozon.finance.mutual-settlement", "ozon.finance.balance"},
 	}
 }
 
@@ -114,6 +114,11 @@ func main() {
 	mux.HandleFunc("POST /v1/finance/mutual-settlement", ozon(func(w http.ResponseWriter, _ *http.Request, ref string, _ map[string]any) {
 		count(ref + " mutual-settlement")
 		writeJSON(w, 200, map[string]any{"result": map[string]any{"code": "rep-" + ref}})
+	}))
+	mux.HandleFunc("POST /v1/finance/balance", ozon(func(w http.ResponseWriter, _ *http.Request, ref string, _ map[string]any) {
+		count(ref + " balance")
+		money := map[string]any{"currency_code": "RUB", "value": 0}
+		writeJSON(w, 200, map[string]any{"total": map[string]any{"opening_balance": money, "closing_balance": money, "accrued": money, "payments": []any{}}, "cashflows": map[string]any{}})
 	}))
 	mux.HandleFunc("POST /v1/report/info", ozon(func(w http.ResponseWriter, _ *http.Request, ref string, _ map[string]any) {
 		count(ref + " report-info")

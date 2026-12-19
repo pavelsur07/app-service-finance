@@ -12,7 +12,7 @@ S3, журнал загрузок в своей БД; выдача фактов 
 свой тип периода (дни/месяцы у финансов, день с курсором и перечитыванием у
 заказов), приоритет и лимит; очередь пока общая — одна задача кабинета
 одновременно, порядок по приоритету (отдельные слоты — когда замер покажет вытеснение). Сейчас реализованы финансовые ресурсы первой
-волны, отправления FBO/FBS (`ozon.orders.fbo`, `ozon.orders.fbs`, день МСК по дате
+волны, баланс дня (`ozon.finance.balance` — долг Ozon и выплаты, [`docs/tasks/ozon-finance-balance/plan.md`](../../docs/tasks/ozon-finance-balance/plan.md)), отправления FBO/FBS (`ozon.orders.fbo`, `ozon.orders.fbs`, день МСК по дате
 создания), начисления по ним (`ozon.finance.accrual-postings`, номера — из raw заказов; `docs/ozon-api.md`)
 снимок каталога товаров дня (`ozon.products.list`, `ozon.products.info`), снимки остатков
 (`ozon.stocks`, 05:00), цен (`ozon.prices`) и остатков по складам (`ozon.stocks.warehouses`), поисковая аналитика Premium

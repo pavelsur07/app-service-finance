@@ -167,6 +167,10 @@ marketplace_ozon_admin_controllers:
         namespace: App\MarketplaceOzon\Controller\Admin
     type: attribute
 
+marketplace_ozon_payouts_controllers:
+    resource: ../src/MarketplaceOzon/Controller/OzonPayoutsController.php
+    type: attribute
+
 marketplace_wb_admin_controllers:
     resource:
         path: ../src/MarketplaceWb/Controller/Admin/

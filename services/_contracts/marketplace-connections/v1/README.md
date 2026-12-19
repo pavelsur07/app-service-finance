@@ -41,7 +41,7 @@
   стороне сервиса.
 - `resource_types`: seller → `ozon.finance.accrual-by-day`,
   `ozon.finance.accrual-types`, `ozon.finance.realization`,
-  `ozon.finance.mutual-settlement`, а `ozon.orders.fbo`, `ozon.orders.fbs` —
+  `ozon.finance.mutual-settlement`, `ozon.finance.balance`, а `ozon.orders.fbo`, `ozon.orders.fbs` —
   только компаниям из `ozon_fetcher.orders_companies` (`['*']` — всем),
   `ozon.finance.accrual-postings` — из них компаниям `ozon_fetcher.accrual_postings_companies`;
   `ozon.products.list`, `ozon.products.info` — компаниям `ozon_fetcher.products_companies`;

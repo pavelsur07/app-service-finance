@@ -6,6 +6,7 @@ namespace App\MarketplaceRawFacts\Facade;
 
 use App\MarketplaceRawFacts\Application\DTO\SourceFactRecord;
 use App\MarketplaceRawFacts\Application\DTO\SourcePeriod;
+use App\MarketplaceRawFacts\Application\DTO\SourcePeriodFact;
 
 /**
  * Чтение принятых фактов — для переводчиков каналов. Только чтение, транзакции не нужны.
@@ -27,6 +28,14 @@ interface MarketplaceRawFactsFacadeInterface
      * @return list<SourceFactRecord>
      */
     public function activeFacts(string $companyId, string $connectionRef, string $resourceType, string $periodKey): array;
+
+    /**
+     * Действующие записи текущих ревизий периодов [`$fromKey`; `$toKey`] всех кабинетов компании — одним
+     * запросом; ключи периодов сравниваются как строки (день `YYYY-MM-DD`).
+     *
+     * @return list<SourcePeriodFact> по кабинету, периоду и `source_key`
+     */
+    public function activeFactsInRange(string $companyId, string $resourceType, string $fromKey, string $toKey): array;
 
     /**
      * Непустой снимок общего справочника с самым поздним временем публикации источником.
