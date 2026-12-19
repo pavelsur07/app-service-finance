@@ -214,7 +214,13 @@ def previous_images(sha):
             return {}
         paths = os.fsdecode(git('diff', '--name-only', '--no-renames', '-z', before, sha, '--')).split('\0')
         manifest = resolve(None, before)
-        return unchanged_images(manifest, paths) if manifest else {}
+        images = unchanged_images(manifest, paths) if manifest else {}
+        # Twig reads the Vite manifest from FPM, nginx serves its hashed assets.
+        pair = ('site-nginx', 'site-php-fpm')
+        if not all(name in images and registry_digest(images[name], allow_missing=True) for name in pair):
+            for name in pair:
+                images.pop(name, None)
+        return images
     except (subprocess.CalledProcessError, RuntimeError, ValueError, KeyError, TypeError, OSError):
         print('Previous release unavailable, building all images', file=sys.stderr)
         return {}

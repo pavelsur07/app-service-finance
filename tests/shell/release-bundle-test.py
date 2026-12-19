@@ -141,8 +141,11 @@ else:
         with patch.dict(os.environ, GITHUB_EVENT_NAME='push', GITHUB_REF='refs/heads/master',
                         PREVIOUS_SHA=before, GIT_DIR=str(self.root / '.git')), patch.object(release, 'resolve') as resolve:
             resolve.return_value = self.manifest
-            self.assertEqual(set(release.previous_images(head)), set(IMAGES[:7]))
+            with patch.object(release, 'registry_digest', return_value='available'):
+                self.assertEqual(set(release.previous_images(head)), set(IMAGES[:7]))
             resolve.assert_called_once_with(None, before)
+            with patch.object(release, 'registry_digest', side_effect=['available', None]):
+                self.assertEqual(set(release.previous_images(head)), set(IMAGES[2:7]))
             resolve.return_value = False
             self.assertEqual(release.previous_images(head), {})
             os.environ['PREVIOUS_SHA'] = SHA

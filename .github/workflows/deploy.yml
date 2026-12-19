@@ -924,7 +924,12 @@ jobs:
                   TARGET: ghcr.io/pavelsur07/${{ matrix.image }}:${{ github.sha }}
               run: |
                   [[ -n "$REF" ]] || exit 0
-                  docker buildx imagetools inspect "$REF" >/dev/null || exit 0
+                  # Пара nginx/FPM уже проверена вместе. При удалении после проверки
+                  # публикация manifest остановится, не подменяя половину пары.
+                  case "$REF" in
+                    */site-nginx@*|*/site-php-fpm@*) ;;
+                    *) docker buildx imagetools inspect "$REF" >/dev/null || exit 0 ;;
+                  esac
                   if [[ -n "$APP" ]]; then
                     docker pull "$REF" || exit 0
                     docker tag "$REF" "$TARGET"
