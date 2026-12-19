@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { CategoryTreePicker } from '@/react/shared/filters/CategoryTreePicker';
 import type { TreeNode } from '@/dds_tree_rows.js';
 import { ListPicker } from '@/react/shared/filters/ListPicker';
@@ -17,12 +16,12 @@ interface CategoryButtonProps {
 
 export function CategoryButton({ row, tree, busy, onChoose }: CategoryButtonProps): JSX.Element {
     const direction = row?.direction === 'INFLOW' ? 'in' : 'out';
-    const label = row ? (row.unallocated ? 'Не распределено' : row.categories[0]) : 'Назначить статью';
+    const label = row ? 'Не распределено' : 'Назначить статью';
 
     return (
         <DropdownMenu
             label={<>{label} <i className="ti ti-chevron-down" aria-hidden="true" /></>}
-            buttonClassName={row ? (row.unallocated ? 'vf-ops-badge-warn vf-ops-assign' : 'vf-ops-cat') : 'btn btn-sm btn-primary'}
+            buttonClassName={row ? 'vf-ops-badge-warn vf-ops-assign' : 'btn btn-sm btn-primary'}
             ariaLabel={row ? `Назначить статью: ${label}` : label}
             panelClassName="vf-ops-pop"
             disabled={busy}
@@ -56,7 +55,7 @@ export interface SelectionProps extends Pick<TransactionsPageProps, 'counterpart
 
 export function AssignmentControls(props: SelectionProps): JSX.Element {
     const { targets, projectPairs, foundCount, busy } = props;
-    const rows = eligible(targets, false);
+    const rows = eligible(targets, 'counterparty');
     const disabled = busy || rows.length === 0;
     const projects = projectPairs.map((pair) => ({ id: pair.project_id + '/' + pair.center_id, label: pair.label }));
 
@@ -66,7 +65,7 @@ export function AssignmentControls(props: SelectionProps): JSX.Element {
                 ? <span>Найдено {foundCount}. За раз — до 500, сузьте фильтр</span>
                 : <button type="button" className="btn btn-link vf-ops-all" disabled={busy} onClick={props.selectFound}>Выбрать все найденные ({foundCount})</button>)}
             {targets.length > rows.length && <span>При назначении пропускаются разбитые операции ({targets.length - rows.length})</span>}
-            <CategoryButton tree={props.tree} busy={disabled} onChoose={(id) => props.chooseCategory(id)} />
+            <CategoryButton tree={props.tree} busy={busy || eligible(targets).length === 0} onChoose={(id) => props.chooseCategory(id)} />
             <DropdownMenu label="Контрагент" buttonClassName="btn btn-sm dropdown-toggle" disabled={disabled} panelClassName="vf-ops-pop" ariaLabel="Контрагент">
                 {(close) => <ListPicker
                     items={props.counterparties}
@@ -102,19 +101,15 @@ interface ConfirmCategoryProps {
 }
 
 export function ConfirmCategory({ label, rows, onAssign, onClose }: ConfirmCategoryProps): JSX.Element {
-    const [queue, setQueue] = useState(true);
-    const all = eligible(rows, false);
-    const waiting = eligible(rows, true);
-    const selected = queue ? waiting : all;
+    const selected = eligible(rows);
 
     return (
         <Modal title={`Назначить статью «${label}»?`} onClose={onClose} footer={<>
             <button type="button" className="btn" onClick={onClose}>Отмена</button>
             <button type="button" className="btn btn-primary" disabled={!selected.length} onClick={() => onAssign(selected)}>Назначить ({selected.length})</button>
         </>}>
-            <label className="form-check"><input className="form-check-input" type="radio" name="scope" checked={queue} onChange={() => setQueue(true)} />Только нераспределённым: {waiting.length}</label>
-            <label className="form-check"><input className="form-check-input" type="radio" name="scope" checked={!queue} onChange={() => setQueue(false)} />Всем выбранным: {all.length}, прежняя статья будет заменена</label>
-            {rows.length > all.length && <p>Разбитые операции пропускаются: {rows.length - all.length}</p>}
+            <p>Получат статью: {selected.length}</p>
+            <p className="mb-0">Не изменятся: {rows.length - selected.length} (с назначенной статьёй или разбитые).</p>
         </Modal>
     );
 }

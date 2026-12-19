@@ -9,8 +9,8 @@ export function chunks<T>(items: readonly T[]): T[][] {
     return parts;
 }
 
-export function eligible<T extends Pick<Target, 'split' | 'unallocated'>>(items: readonly T[], queue: boolean): T[] {
-    return items.filter((item) => !item.split && (!queue || item.unallocated));
+export function eligible<T extends Pick<Target, 'split' | 'unallocated'>>(items: readonly T[], field: Assignment['field'] | 'delete' = 'category'): T[] {
+    return items.filter((item) => !item.split && (field !== 'category' || item.unallocated));
 }
 
 export function successText(field: Assignment['field'], label: string, count: number): string {

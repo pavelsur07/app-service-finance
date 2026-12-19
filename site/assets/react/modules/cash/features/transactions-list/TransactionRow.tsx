@@ -61,7 +61,7 @@ export function TransactionRow({ row, tree, chooseCategory, allRub, selected, ca
                 {row.matched_amount !== null && <div className="vf-ops-sub">из <Amount value={row.amount} signed negate={!inflow} /></div>}
             </td>
             <td>
-                {canWrite && transferHref === null && row.splits_count <= 1 ? (
+                {canWrite && transferHref === null && row.splits_count <= 1 && row.unallocated ? (
                     <CategoryButton row={row} tree={tree} busy={busy} onChoose={chooseCategory} />
                 ) : row.unallocated ? (
                     <span className="vf-ops-badge-warn">Не распределено</span>
