@@ -12,6 +12,7 @@ use App\Finance\Entity\PLCategory;
 use App\Finance\Entity\PLDailyTotal;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Facts\PLDailyTotalFactsProvider;
+use App\Finance\Report\PlReportCalculator;
 use App\Finance\Report\PlReportPeriod;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
@@ -63,20 +64,57 @@ final class PLDailyTotalFactsProviderTest extends IntegrationTestCase
             new \DateTimeImmutable('2026-07-31'),
         );
 
-        self::assertSame(155.0, $facts->value($company, $period, 'REV_CFO', $projectA));
-        self::assertSame(110.0, $facts->value($company, $period, 'REV_CFO', $projectA, $centerA->getId()));
-        self::assertSame(40.0, $facts->value($company, $period, 'REV_CFO', $projectA, $centerB->getId()));
-        self::assertSame(117.0, $facts->value($company, $period, 'REV_CFO', null, $centerA->getId()));
+        self::assertSame(155.0, $facts->value($company, $period, $category, $projectA));
+        self::assertSame(110.0, $facts->value($company, $period, $category, $projectA, $centerA->getId()));
+        self::assertSame(40.0, $facts->value($company, $period, $category, $projectA, $centerB->getId()));
+        self::assertSame(117.0, $facts->value($company, $period, $category, null, $centerA->getId()));
         self::assertSame(
             150.0,
-            $facts->value($company, $period, 'REV_CFO', [$projectA, $projectAChild], [$centerA->getId(), $centerB->getId()]),
+            $facts->value($company, $period, $category, [$projectA, $projectAChild], [$centerA->getId(), $centerB->getId()]),
         );
         self::assertSame(
             117.0,
-            $facts->value($company, $period, 'REV_CFO', [$projectA, $projectB], [$centerA->getId()]),
+            $facts->value($company, $period, $category, [$projectA, $projectB], [$centerA->getId()]),
         );
-        self::assertSame(0.0, $facts->value($company, $period, 'REV_CFO', []));
-        self::assertSame(0.0, $facts->value($company, $period, 'REV_CFO', null, []));
+        self::assertSame(0.0, $facts->value($company, $period, $category, []));
+        self::assertSame(0.0, $facts->value($company, $period, $category, null, []));
+    }
+
+    /**
+     * Регрессия: статья ввода без кода показывала в отчёте ОПиУ 0, хотя строки регистра у неё есть, —
+     * факт искался по коду статьи.
+     */
+    public function testReportReadsLeafWithoutCode(): void
+    {
+        $owner = UserBuilder::aUser()
+            ->withEmail('pl-facts-no-code@example.test')
+            ->build();
+        $company = CompanyBuilder::aCompany()
+            ->withOwner($owner)
+            ->withName('P&L facts without code')
+            ->build();
+        $project = new ProjectDirection(Uuid::uuid4()->toString(), $company, 'Project');
+        $category = (new PLCategory(Uuid::uuid4()->toString(), $company))
+            ->setName('Подписки на сервисы')
+            ->setFlow(PLFlow::EXPENSE);
+
+        foreach ([$owner, $company, $project, $category] as $entity) {
+            $this->em->persist($entity);
+        }
+        $total = new PLDailyTotal(Uuid::uuid4()->toString(), $company, $project, new \DateTimeImmutable('2026-07-18'), $category);
+        $total->setAmountIncome('0.00')->setAmountExpense('189.00');
+        $this->em->persist($total);
+        $this->em->flush();
+
+        /** @var PlReportCalculator $calculator */
+        $calculator = self::getContainer()->get(PlReportCalculator::class);
+        $result = $calculator->calculate($company, PlReportPeriod::forMonth(new \DateTimeImmutable('2026-07-01')));
+
+        $values = [];
+        foreach ($result->rows as $row) {
+            $values[$row->id] = $row->rawValue;
+        }
+        self::assertSame(-189.0, $values[$category->getId()] ?? null);
     }
 
     private function persistTotal(

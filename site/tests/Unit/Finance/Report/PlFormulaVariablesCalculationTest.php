@@ -205,14 +205,14 @@ final class PlFormulaVariablesCalculationTest extends TestCase
             public function value(
                 Company $company,
                 PlReportPeriod $period,
-                string $code,
+                PLCategory $category,
                 ProjectDirection|array|null $projectDirection = null,
                 string|array|null $responsibilityCenterId = null,
             ): float {
                 $months = 12 * ((int) $period->to->format('Y') - (int) $period->from->format('Y'))
                     + (int) $period->to->format('n') - (int) $period->from->format('n') + 1;
 
-                return match ($code) {
+                return match ($category->getCode()) {
                     'REV' => 1000.0 * $months,
                     'TAX_RATE' => 999.0,
                     default => 0.0,

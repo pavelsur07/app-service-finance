@@ -40,8 +40,8 @@ final class PlRawFactsController extends AbstractController
             $code = $c->getCode();
             $value = null;
 
-            if ($code && PLCategoryType::LEAF_INPUT === $c->getType()) {
-                $value = (float) $facts->value($company, $period, $code, null);
+            if (PLCategoryType::LEAF_INPUT === $c->getType()) {
+                $value = $facts->value($company, $period, $c);
             }
 
             $rows[] = [
