@@ -76,9 +76,16 @@ const (
 	SearchRefreshDays = 7
 )
 
-// BalanceAt — снимок баланса за сегодня с этого часа МСК: ближе к концу дня, с запасом на
-// повторы до полуночи (после неё задача дня — snapshot_day_passed).
+// BalanceAt — с этого часа МСК снимок дня берётся повторно (один раз): запись дня — вечерний баланс,
+// с запасом на повторы до полуночи (после неё задача дня — snapshot_day_passed). Первый снимок — сразу.
 const BalanceAt = 21 * time.Hour
+
+// KindBalanceEvening — вечерний повтор снимка баланса.
+const KindBalanceEvening = "wb_balance_evening"
+
+// PriorityBalance — выше вчерашнего отчёта: снимок годен только сегодня, слот кабинета общий с отчётом;
+// выше прежнего приоритета задачи — значит, её время запуска переносится на «сейчас».
+const PriorityBalance = 11
 
 // Config — параметры окна.
 type Config struct {
@@ -169,12 +176,12 @@ func Build(now time.Time, cabinets []connections.Cabinet, cfg Config) schedule.P
 			plan.Refreshes = append(plan.Refreshes, tail)
 		}
 		if cab.Supports(executor.ResourceBalance) {
-			at := today.Add(BalanceAt)
-			if now.After(at) {
-				at = now
+			k := key(cab.Ref, executor.ResourceBalance, runDate)
+			plan.Ensure = append(plan.Ensure, store.TaskSpec{TaskKey: k, Priority: PriorityBalance, RunAt: now})
+			if !now.Before(today.Add(BalanceAt)) {
+				plan.Refreshes = append(plan.Refreshes, schedule.Refresh{Kind: KindBalanceEvening, RunDate: runDate, ConnectionRef: cab.Ref,
+					Specs: []store.TaskSpec{{TaskKey: k, Priority: PriorityBalance, Refresh: true, RunAt: now}}})
 			}
-			// Высший приоритет: снимок годен только сегодня, а слот кабинета общий с хвостом отчёта.
-			plan.Ensure = append(plan.Ensure, store.TaskSpec{TaskKey: key(cab.Ref, executor.ResourceBalance, runDate), Priority: PriorityYesterday, RunAt: at})
 		}
 		if weekly {
 			tail := schedule.Refresh{Kind: KindWeeklyTail, RunDate: runDate, ConnectionRef: cab.Ref}
