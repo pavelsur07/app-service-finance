@@ -28,7 +28,7 @@ export interface TransactionRowProps {
 
 const PNL = {
     violated: { icon: 'ti-alert-triangle text-warning', text: 'Документ создан без полного маппинга категорий ОПиУ' },
-    done: { icon: 'ti-file-check text-success', text: 'Документы ОПиУ созданы на всю сумму' },
+    done: { icon: null, text: 'Документы ОПиУ созданы на всю сумму' },
     available: { icon: 'ti-file-plus text-secondary', text: 'Можно создать документ ОПиУ' },
 } as const;
 
@@ -115,6 +115,13 @@ export function TransactionRow({ row, tree, chooseCategory, allRub, selected, ca
                     <DropdownMenu label="—" buttonClassName="btn btn-ghost-secondary vf-ops-icon" ariaLabel="Почему ОПиУ недоступна" panelClassName="vf-ops-why">
                         {() => <span>{row.pnl_reason}</span>}
                     </DropdownMenu>
+                ) : pnl !== null && row.pnl_status === 'done' ? (
+                    <span role="img" aria-label={pnl.text} title={pnl.text}>
+                        <svg className="vf-ops-pnl-done" viewBox="0 0 24 24" aria-hidden="true">
+                            <path className="vf-ops-pnl-done__sheet" d="M14 2H7a3 3 0 0 0-3 3v14a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V8z" />
+                            <path className="vf-ops-pnl-done__check" d="M8.2 14.2l2.8 2.8 5-5.6" />
+                        </svg>
+                    </span>
                 ) : pnl !== null ? (
                     <i className={`ti ${pnl.icon}`} role="img" aria-label={pnl.text} title={pnl.text} />
                 ) : (
