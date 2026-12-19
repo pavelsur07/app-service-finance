@@ -265,7 +265,9 @@ final class PublicRegistrationFlowTest extends WebTestCaseBase
         $client->setServerParameter('REMOTE_ADDR', $this->uniqueClientIp());
         $client->submit($client->request('GET', '/register')->selectButton('Создать аккаунт')->form($fields));
         self::assertTrue($client->getResponse()->isRedirect());
-        $client->request('GET', '/logout');
+        $crawler = $client->request('GET', '/company/');
+        $client->submit($crawler->filter('#sidebar-menu .vf-sidebar-user form')->selectButton('Выйти')->form(), serverParameters: ['HTTP_ORIGIN' => 'http://localhost']);
+        self::assertResponseRedirects('/login');
 
         $client->setServerParameter('REMOTE_ADDR', $this->uniqueClientIp());
         $crawler = $client->submit($client->request('GET', '/register')->selectButton('Создать аккаунт')->form($fields));

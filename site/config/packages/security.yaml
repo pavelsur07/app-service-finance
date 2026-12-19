@@ -93,11 +93,8 @@ security:
                 interval: '15 minutes'
             logout:
                 path: app_logout
-                # where to redirect after logout
-                # target: app_any_route
-                #custom_authenticator: App\Security\LoginFormAuthenticator
-                # where to redirect after logout
-                # target: app_any_route
+                enable_csrf: true
+                target: app_login
 
             # activate different ways to authenticate
             # https://symfony.com/doc/current/security.html#the-firewall
@@ -123,6 +120,8 @@ security:
         #- { path: ^/, roles: ROLE_ADMIN }
         # - { path: ^/admin, roles: ROLE_ADMIN }
         - { path: ^/login, roles: PUBLIC_ACCESS }
+        # Allow logout listener to validate CSRF even without a main security token (admin or expired session).
+        - { path: ^/logout$, roles: PUBLIC_ACCESS, methods: [POST] }
         - { path: ^/register, roles: PUBLIC_ACCESS }
         - { path: ^/invite, roles: PUBLIC_ACCESS }
         - { path: ^/admin/login$, roles: PUBLIC_ACCESS }

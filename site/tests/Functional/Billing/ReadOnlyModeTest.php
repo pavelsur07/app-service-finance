@@ -92,6 +92,21 @@ final class ReadOnlyModeTest extends WebTestCaseBase
         self::assertFalse($this->redirectedToTariff());
     }
 
+    public function testLogoutInReadOnlyMode(): void
+    {
+        $this->subscribe(TariffCode::START, '2027-01-02', '2027-02-01');
+        $this->login();
+
+        $crawler = $this->client->request('GET', '/company/price');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('[data-billing-notice="read_only"]', 'только чтение');
+        $form = $crawler->filter('#sidebar-menu .vf-sidebar-user form')->selectButton('Выйти')->form();
+        $this->client->submit($form, serverParameters: ['HTTP_ORIGIN' => 'http://localhost']);
+        self::assertResponseRedirects('/login');
+        $this->client->request('GET', '/company/price');
+        self::assertResponseRedirects('/login');
+    }
+
     public function testGraceFriendAndNoTariffAreNotRestricted(): void
     {
         $this->login();

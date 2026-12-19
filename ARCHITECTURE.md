@@ -277,6 +277,11 @@ public_api  → stateless, анонимный /api/public/
 internal_api → stateless, /internal/* для сервисов services/
 ```
 
+Legacy-выход из клиентского и административного меню — `POST /logout` (`app_logout`,
+firewall `main`), stateless CSRF `logout` с проверкой источника запроса, перенаправление
+на `/login`. Сессия завершается целиком, включая контекст `admin`. Корректная форма
+работает и при истёкшей сессии. Symfony доверяет X-Forwarded-* от приватных прокси.
+
 ### Same-origin account/admin API
 
 `Shared/Security/Spa` использует существующий provider User и password hasher.

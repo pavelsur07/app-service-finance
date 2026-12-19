@@ -403,4 +403,13 @@
             <div class="fw-bold vf-sidebar-company-name">{{ active_company_name }}</div>
             <a class="text-muted small" href="{{ path('company_index') }}">Переключить -&gt;</a>
         </div>
+        {% if app.user %}
+            <div class="vf-sidebar-user border-top">
+                <div class="vf-sidebar-user__mail" title="{{ app.user.email }}">{{ app.user.email }}</div>
+                <form action="{{ path('app_logout') }}" method="post" data-busy-submit data-busy-label="Выходим…">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token('logout') }}">
+                    <button type="submit" class="vf-sidebar-logout"><i class="ti ti-logout" aria-hidden="true"></i>Выйти</button>
+                </form>
+            </div>
+        {% endif %}
     </div>
