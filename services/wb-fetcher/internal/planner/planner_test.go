@@ -208,19 +208,23 @@ func TestYesterdayOutranksLastWeek(t *testing.T) {
 	assert.Greater(t, PriorityWeek, PriorityTail)
 }
 
-func TestBalanceSnapshotTodayFromEvening(t *testing.T) {
+func TestBalanceSnapshotTodayNowAndOnceAgainInEvening(t *testing.T) {
 	cab := connections.Cabinet{Ref: "wb-1", ResourceTypes: []string{executor.ResourceBalance}}
 
-	plan := Build(at("2026-11-02 03:00"), []connections.Cabinet{cab}, DefaultConfig(msk))
-	require.Len(t, plan.Ensure, 1, "только сегодня: прошлых снимков у WB нет")
-	assert.Equal(t, "2026-11-02", plan.Ensure[0].PeriodKey)
-	assert.Equal(t, executor.ResourceBalance, plan.Ensure[0].ResourceType)
-	assert.Equal(t, at("2026-11-02 21:00"), plan.Ensure[0].RunAt)
-	assert.Equal(t, PriorityYesterday, plan.Ensure[0].Priority, "не уступает хвосту отчёта в общем слоте")
-	assert.Empty(t, plan.Refreshes)
+	morning := Build(at("2026-11-02 03:00"), []connections.Cabinet{cab}, DefaultConfig(msk))
+	require.Len(t, morning.Ensure, 1, "только сегодня: прошлых снимков у WB нет")
+	assert.Equal(t, "2026-11-02", morning.Ensure[0].PeriodKey)
+	assert.Equal(t, executor.ResourceBalance, morning.Ensure[0].ResourceType)
+	assert.Equal(t, at("2026-11-02 03:00"), morning.Ensure[0].RunAt, "первый снимок — сразу")
+	assert.Greater(t, morning.Ensure[0].Priority, PriorityYesterday, "выше прежнего приоритета: задача, ждущая 21:00, переносится на сейчас")
+	assert.Empty(t, morning.Refreshes)
 
-	late := Build(at("2026-11-02 22:30"), []connections.Cabinet{cab}, DefaultConfig(msk))
-	assert.Equal(t, at("2026-11-02 22:30"), late.Ensure[0].RunAt, "после 21:00 — сразу")
+	evening := Build(at("2026-11-02 21:05"), []connections.Cabinet{cab}, DefaultConfig(msk))
+	r := refresh(t, evening, KindBalanceEvening)
+	assert.Equal(t, "2026-11-02", r.RunDate)
+	require.Len(t, r.Specs, 1)
+	assert.True(t, r.Specs[0].Refresh, "вечером снимок дня берётся заново")
+	assert.Equal(t, at("2026-11-02 21:05"), r.Specs[0].RunAt)
 }
 
 func keys(m map[string]store.TaskSpec) []string {
