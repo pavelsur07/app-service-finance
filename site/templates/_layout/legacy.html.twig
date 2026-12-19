@@ -25,6 +25,8 @@
 <body class="layout-fluid layout-fluid-vertical{% block body_class %}{% endblock %}">
     {% set partnerCash = app.request.attributes.get('_route') == 'partner_cash' %}
     {% set partnerNav = partnerAccessEnabled and not partnerCash and app.user ? partner_navigation() : null %}
+    {# До сайдбара: здесь же ActiveCompanyService заменяет недоступную компанию из сессии. #}
+    {% set companySwitch = partnerCash ? null : active_company_switch() %}
     <div class="page">
         <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="light">
             <div class="container-fluid">
@@ -45,7 +47,7 @@
                     {% if partnerCash %}
                         <span class="fw-semibold">Компания клиента</span>
                     {% else %}
-                        {% include '@Partials/_active_company_widget.html.twig' %}
+                        {% include '@Partials/_active_company_widget.html.twig' with {companySwitch: companySwitch, partnerNav: partnerNav} only %}
                     {% endif %}
                 </div>
             </header>
@@ -55,6 +57,11 @@
                     <div class="content-max mx-auto">
                         {% block breadcrumbs %}{% endblock %}
                         {{ include('@Partials/_flash.html.twig') }}
+                        {% if companySwitch and companySwitch.replaced %}
+                            <div class="alert alert-warning" role="status" data-test="company-replaced-notice">
+                                Прежняя компания больше недоступна: доступ закрыт или компания удаляется. Выбрана «{{ companySwitch.activeName }}».
+                            </div>
+                        {% endif %}
                         {% if not partnerCash %}
                             {% include 'billing/_partials/expiry_notice.html.twig' with {variant: 'legacy'} only %}
                         {% endif %}

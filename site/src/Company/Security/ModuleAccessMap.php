@@ -102,7 +102,7 @@ final class ModuleAccessMap
         \App\Shared\Controller\Spa\LogoutController::class, // Symfony logout + token, CSRF and Origin gates; no company required.
         ProfileController::class,   // личный профиль (смена пароля), доступен любому участнику
         UiModeController::class,    // переключение темы UI, личная настройка
-        CompanyController::class,   // список/создание/переключение компаний; работает и без активной компании, свои owner-проверки
+        CompanyController::class,   // список/создание/переключение компаний; работает и без активной компании, сам проверяет владельца (переключение — владелец или участник)
         DeleteCompanyController::class,  // удаление компании: работает и без активной компании, владельца сверяет Action
         RestoreCompanyController::class, // восстановление помеченной к удалению компании — она не бывает активной
         SaveConsolidationGroupController::class, // группа консолидации своей компании: владельца и CSRF сверяет сам, активная компания ни при чём

@@ -180,10 +180,8 @@ final class SidebarModuleVisibilityTest extends WebTestCaseBase
         self::assertCount(1, $header);
         self::assertStringNotContainsString('d-none', (string) $header->attr('class'), 'Шапка с выбором компании скрыта на узком экране.');
 
-        $select = $header->filter('form[action="/company/active"] select[name="company_id"][aria-label="Компания"]');
-        self::assertCount(1, $select);
-        self::assertSame($company->getId(), $select->filter('option[selected]')->attr('value'));
-        self::assertSame('Header Company', $select->filter('option[selected]')->text());
+        // Список и переключение — HeaderCompanySwitchTest; здесь у владельца одна компания.
+        self::assertSame('Header Company', trim($header->filter('.vf-company-switch')->text()));
     }
 
     /**

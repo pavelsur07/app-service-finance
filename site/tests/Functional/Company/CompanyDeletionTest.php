@@ -62,7 +62,8 @@ final class CompanyDeletionTest extends WebTestCaseBase
         $crawler = $client->followRedirect();
         self::assertSelectorTextContains('.toast-body', 'будет удалена '.$company->getDeletionDueAt()?->format('d.m.Y'));
         self::assertCount(0, $crawler->filter('select[name="company_id"] option[value="'.$companyId.'"]'));
-        self::assertCount(1, $crawler->filter('select[name="company_id"] option[value="'.$keepId.'"]'));
+        // Осталась одна доступная компания — шапка показывает её названием, без списка.
+        self::assertSame('Остающаяся компания', trim($crawler->filter('header .vf-company-switch')->text()));
         self::assertCount(1, $crawler->filter('form[action="/company/'.$companyId.'/restore"]'));
 
         // Активной помеченная компания не становится, даже если осталась в сессии.
@@ -130,7 +131,7 @@ final class CompanyDeletionTest extends WebTestCaseBase
         self::assertFalse($this->reloadCompany($companyId)->isDeletionRequested());
 
         $crawler = $client->followRedirect();
-        self::assertCount(1, $crawler->filter('select[name="company_id"] option[value="'.$companyId.'"]'));
+        self::assertSame('Компания для повтора', trim($crawler->filter('header .vf-company-switch')->text()));
     }
 
     public function testOwnerWhoseOnlyCompanyIsMarkedStillSeesListAndCanRestore(): void
