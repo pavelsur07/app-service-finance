@@ -41,6 +41,10 @@
                 <a href="{{ path('marketplace_connection_edit', {id: connection.id}) }}" class="btn btn-sm btn-primary">Обновить ключ</a>
             {% endif %}
         {% elseif state.value in ['failed', 'disabled'] %}
+            {# Новый ключ проверяется и сам включает подключение; «Включить» остаётся для сбоя не из-за ключа. #}
+            {% if state.value == 'failed' and isSeller and connection.marketplace.value in ['ozon', 'wildberries'] %}
+                <a href="{{ path('marketplace_connection_edit', {id: connection.id}) }}" class="btn btn-sm btn-primary">Обновить ключ</a>
+            {% endif %}
             <form method="post" action="{{ path('marketplace_connection_toggle', {id: connection.id}) }}" class="d-inline">
                 <input type="hidden" name="_token" value="{{ csrf_token('toggle' ~ connection.id) }}">
                 <button type="submit" class="btn btn-sm btn-outline-primary">Включить</button>
