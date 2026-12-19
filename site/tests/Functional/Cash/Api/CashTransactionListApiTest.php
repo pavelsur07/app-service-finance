@@ -249,10 +249,10 @@ final class CashTransactionListApiTest extends WebTestCaseBase
         $this->em()->flush();
         $this->login($client, $owner, $company);
         $read = fn (string $q): array => $this->getJson($client, self::URL.'?sort=amount&dir=asc&'.$q);
-        $leaf = $read('categoryId='.$a->getId());
+        $leaf = $read('categoryId='.strtoupper((string) $a->getId()));
         self::assertSame(['10.00', '30.00'], array_column($leaf['items'], 'matched_amount'));
         self::assertSame('40.00', $leaf['totals'][0]['outflow']);
-        $group = $read('categoryId='.$parent->getId().'&includeChildren=1&limit=1');
+        $group = $read('categoryId='.strtoupper((string) $parent->getId()).'&includeChildren=1&limit=1');
         self::assertSame('130.00', $group['totals'][0]['outflow']);
         self::assertSame($read('')['totals'], $group['totals']);
         self::assertSame('130.00', bcadd($leaf['totals'][0]['outflow'], $read('categoryId='.$b->getId())['totals'][0]['outflow'], 2));
@@ -427,7 +427,7 @@ final class CashTransactionListApiTest extends WebTestCaseBase
 
     private function category(Company $company, int $index, string $name, bool $allowPl = false): CashflowCategory
     {
-        $category = new CashflowCategory(sprintf('5%04d000-0000-4000-8000-000000000001', $index), $company);
+        $category = new CashflowCategory(sprintf('5%04d000-0000-4000-8000-0000000000ab', $index), $company);
         $category->setName($name);
         $category->setOperationType(PaymentPlanType::OUTFLOW);
         $category->setAllowPlDocument($allowPl);

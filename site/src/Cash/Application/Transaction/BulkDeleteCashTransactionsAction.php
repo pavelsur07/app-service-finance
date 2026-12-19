@@ -52,6 +52,9 @@ final class BulkDeleteCashTransactionsAction
             usort($transactions, static fn ($a, $b): int => strcmp((string) $a->getId(), (string) $b->getId()));
             foreach ($transactions as $transaction) {
                 $this->settlementLifecycle->lock($transaction);
+                if ($transaction->isDeleted()) {
+                    throw new \DomainException('Операция уже удалена. Обновите список.');
+                }
                 $this->settlementLifecycle->changing($transaction, true);
             }
             $this->assertTransactionsAreUnlocked($company, $transactions);

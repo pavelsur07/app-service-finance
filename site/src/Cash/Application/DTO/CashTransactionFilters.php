@@ -47,6 +47,10 @@ final readonly class CashTransactionFilters
             $value = $query[$key] ?? null;
             $filters[$key] = is_string($value) && '' !== $value ? $value : null;
         }
+        // PostgreSQL сравнивает UUID без учёта регистра, а ключи дерева и суммы частей — строки.
+        if (null !== $filters['categoryId'] && Uuid::isValid($filters['categoryId'])) {
+            $filters['categoryId'] = Uuid::fromString($filters['categoryId'])->toString();
+        }
         if (null !== $filters['currency']) {
             $filters['currency'] = FiatCurrency::fromCode($filters['currency'])->value;
         }

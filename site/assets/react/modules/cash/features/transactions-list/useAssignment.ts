@@ -7,7 +7,7 @@ import type { Assignment, Found, Notice, Target, Value } from './transactions.ty
 interface Actions {
     busy: boolean;
     assign: (field: Assignment['field'], value: Value, label: string, rows: Target[]) => void;
-    remove: (ids: string[], single?: boolean) => Promise<void>;
+    remove: (ids: string[]) => Promise<void>;
 }
 
 export function useFound(api: CashApi, search: string, enabled: boolean, notify: (notice: Notice) => void, data: unknown): Found | undefined {
@@ -28,7 +28,7 @@ export function useFound(api: CashApi, search: string, enabled: boolean, notify:
 }
 
 type Job = { field: Assignment['field']; items: Assignment['items']; label: string }
-    | { field: 'delete' | 'restore'; ids: string[]; single?: boolean };
+    | { field: 'delete' | 'restore'; ids: string[] };
 
 export function useAssignment(api: CashApi, reload: () => void, notify: (notice: Notice | null) => void): Actions {
     const running = useRef(false);
@@ -63,8 +63,8 @@ export function useAssignment(api: CashApi, reload: () => void, notify: (notice:
                     if (job.field === 'restore') {
                         await api.restore(ids);
                     } else {
-                        if (job.single) await api.remove(ids[0]);
-                        else await api.bulkRemove(ids);
+                        // И для одной строки требуется подтверждение, что удалили именно мы.
+                        await api.bulkRemove(ids);
                         deleted.push(...ids);
                     }
                     done += ids.length;
@@ -95,6 +95,6 @@ export function useAssignment(api: CashApi, reload: () => void, notify: (notice:
         assign: (field, value, label, rows) => {
             void run({ field, label, items: rows.map((row) => ({ id: row.id, value, expected: expected(row, field) })) });
         },
-        remove: (ids, single) => run({ field: 'delete', ids, single }),
+        remove: (ids) => run({ field: 'delete', ids }),
     };
 }

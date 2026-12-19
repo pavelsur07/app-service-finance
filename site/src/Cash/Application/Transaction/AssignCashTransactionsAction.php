@@ -162,15 +162,21 @@ final readonly class AssignCashTransactionsAction
         if ('counterparty' === $field) {
             \assert(!is_array($value));
             $dto->counterpartyId = $value;
+            $diff = ['counterparty' => [$old, $value]];
         } else {
             \assert(!is_string($value));
             if (null !== $value && !$this->transactions->resolveProjectDirection($value['project_id'], $companyId)->getChildren()->isEmpty()) {
                 throw new \DomainException('Выберите конечный проект.');
             }
+            \assert(!is_string($old));
+            $diff = [
+                'projectDirection' => [$old['project_id'] ?? null, $value['project_id'] ?? null],
+                'responsibilityCenterId' => [$old['center_id'] ?? null, $value['center_id'] ?? null],
+            ];
             $dto->projectDirectionId = $value['project_id'] ?? null;
             $dto->responsibilityCenterId = $value['center_id'] ?? null;
         }
-        $this->em->persist(new AuditLog($companyId, CashTransaction::class, (string) $tx->getId(), AuditLogAction::UPDATE, [$field => [$old, $value]], $this->audit->getActorUserId()));
+        $this->em->persist(new AuditLog($companyId, CashTransaction::class, (string) $tx->getId(), AuditLogAction::UPDATE, $diff, $this->audit->getActorUserId()));
         ($this->update)($tx, $dto, batch: true, clearPair: 'project' === $field && null === $value);
     }
 }

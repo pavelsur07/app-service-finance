@@ -52,7 +52,6 @@ export function cashApi(csrfToken: string) {
     const post = <T>(url: string, body?: unknown): Promise<T> => apiFetch<T>(`${API_CASH}${url}`, { method: 'POST', body, csrfToken });
 
     return {
-        remove: (id: string): Promise<void> => apiFetch<void>(`${API_CASH}/transactions/${id}`, { method: 'DELETE', csrfToken }),
         assign: (body: Assignment): Promise<Assigned> => post('/transactions/assign', body),
         restore: (ids: string[]): Promise<{ restored: number }> => post('/transactions/restore', { ids }),
         ids: (search: string, signal: AbortSignal): Promise<Found> => apiFetch<Found>(`${API_CASH}/transactions/ids${search}`, { signal }),

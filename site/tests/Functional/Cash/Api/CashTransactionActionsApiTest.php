@@ -268,6 +268,9 @@ final class CashTransactionActionsApiTest extends WebTestCaseBase
                 self::assertSame(++$auditCount, (int) $this->em()->getConnection()->fetchOne("SELECT COUNT(*) FROM audit_log WHERE entity_id=? AND action='UPDATE'", [$tx->getId()]));
                 $fresh = $this->reload($tx);
                 if ('project' === $field) {
+                    $diff = json_decode((string) $this->em()->getConnection()->fetchOne("SELECT diff FROM audit_log WHERE entity_id=? AND action='UPDATE' ORDER BY created_at DESC, id DESC LIMIT 1", [$tx->getId()]), true, 512, \JSON_THROW_ON_ERROR);
+                    self::assertSame([$expected['project_id'] ?? null, $next['project_id'] ?? null], $diff['projectDirection'] ?? null);
+                    self::assertSame([$expected['center_id'] ?? null, $next['center_id'] ?? null], $diff['responsibilityCenterId'] ?? null);
                     self::assertSame($next['project_id'] ?? null, $fresh->getProjectDirection()?->getId());
                     self::assertSame($next['center_id'] ?? null, $fresh->getResponsibilityCenterId());
                 } else {

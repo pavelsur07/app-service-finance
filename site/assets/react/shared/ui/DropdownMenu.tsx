@@ -35,16 +35,17 @@ export function DropdownMenu({ label, buttonClassName, ariaLabel, panelClassName
         }
         const place = (): void => {
             const rect = button.getBoundingClientRect();
+            const width = Math.min(document.documentElement.clientWidth, document.body.clientWidth);
             const space = window.innerHeight - rect.bottom - GAP - MARGIN;
             const above = rect.top - GAP - MARGIN;
             const below = space >= menu.offsetHeight || space >= above;
             setStyle({
                 position: 'fixed',
-                right: Math.max(MARGIN, Math.min(window.innerWidth - rect.right, window.innerWidth - menu.offsetWidth - MARGIN)),
-                maxWidth: 'calc(100vw - 16px)',
+                left: Math.max(MARGIN, Math.min(rect.right - menu.offsetWidth, width - menu.offsetWidth - MARGIN)),
+                maxWidth: width - 2 * MARGIN,
                 maxHeight: Math.max(0, below ? space : above),
                 overflowY: 'auto',
-                left: 'auto',
+                right: 'auto',
                 margin: 0,
                 ...(below ? { top: rect.bottom + GAP } : { bottom: window.innerHeight - rect.top + GAP }),
             });

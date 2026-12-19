@@ -120,6 +120,24 @@ final class BulkDeleteCashTransactionsActionTest extends TestCase
         self::assertTrue($second->isDeleted());
     }
 
+    public function testDeletionCommittedBeforeLockCannotBeUndoneBySecondUser(): void
+    {
+        $company = CompanyBuilder::aCompany()->withId(Uuid::uuid4()->toString())->build();
+        $row = $this->transaction($company, $this->account($company), '2026-08-05');
+        $repository = $this->createMock(CashTransactionRepository::class);
+        $repository->method('findActiveByIdsAndCompanyId')->willReturn([$row]);
+        $em = $this->createMock(EntityManagerInterface::class);
+        $em->method('refresh')->willReturnCallback(static function (object $entity) use ($row): void {
+            if ($entity === $row) {
+                $row->markDeleted(null);
+            }
+        });
+        $em->expects(self::never())->method('persist');
+        $action = new BulkDeleteCashTransactionsAction($repository, $em, $this->lifecycle($em, $repository), $this->createMock(DailyBalanceRecalculator::class), $this->dispatcher());
+        $this->expectException(\DomainException::class);
+        $action($company, [$row->getId()], null);
+    }
+
     public function testLockedTransactionRejectsWholeSelectionBeforeMutation(): void
     {
         $company = CompanyBuilder::aCompany()->withId(Uuid::uuid4()->toString())->build();

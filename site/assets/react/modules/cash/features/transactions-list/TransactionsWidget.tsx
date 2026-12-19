@@ -207,7 +207,7 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
                     text="Операция будет перемещена во вкладку «Удалённые». При необходимости её можно восстановить."
                     confirmLabel="Удалить"
                     confirmClass="btn-danger"
-                    onConfirm={() => actions.remove([dialog.row.id], true)}
+                    onConfirm={() => actions.remove([dialog.row.id])}
                     onClose={closeDialog}
                 />
             )}
