@@ -14,8 +14,10 @@ use App\MarketplaceOzon\Application\DTO\OzonPayout;
  * - Выплата дня — сумма `total.payments` в валюте остатка ≠ 0: дат у выплат Ozon не отдаёт, дата — день окна.
  * - Следующая выплата — последняя + нижняя медиана интервалов между выплатами (нужно ≥ 2 выплат);
  *   «просрочена» — только если данные уже дошли до ожидаемого дня.
- * - `brokenDays` — соседние дни, где остаток на начало ≠ остатку на конец предыдущего, и дни с выплатой
- *   в другой валюте: окно понято не так или день перечитан не весь — суммам такого кабинета верить нельзя.
+ * - `brokenDays` — дни с выплатой в другой валюте и стыки соседних дней (остаток на начало ≠ концу предыдущего),
+ *   если расхождения стыков в сумме не гасятся. Ozon относит часть операций к соседнему дню по-разному в начале и
+ *   конце (прод 19.12.2026: +5,20 / −5,20 вокруг выплаты) — такие пары цепочку не ломают; непогашенный остаток —
+ *   окно понято не так или день перечитан не весь, суммам кабинета верить нельзя.
  *
  * Суммы Ozon присылает числом с плавающей точкой; в копейки — округлением.
  */
@@ -29,6 +31,8 @@ final class OzonPayoutHistory
         ksort($days);
         $payouts = [];
         $broken = 0;
+        $seams = 0;
+        $drift = 0;
         $last = null;
         foreach ($days as $day => $payload) {
             $total = $payload['total'] ?? null;
@@ -39,7 +43,8 @@ final class OzonPayoutHistory
             $date = new \DateTimeImmutable((string) $day);
             $opening = self::money($total['opening_balance'] ?? null);
             if (null !== $last && null !== $opening && $last['date']->modify('+1 day') == $date && $opening[0] !== $last['closing'][0]) {
-                ++$broken;
+                ++$seams;
+                $drift += $opening[0] - $last['closing'][0];
             }
             $paid = 0;
             $foreign = false;
@@ -75,7 +80,7 @@ final class OzonPayoutHistory
             array_reverse($payouts),
             $expected,
             null !== $expected && $expected <= $last['date'],
-            $broken,
+            $broken + (0 === $drift ? 0 : $seams),
         );
     }
 
