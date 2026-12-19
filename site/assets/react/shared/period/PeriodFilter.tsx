@@ -16,6 +16,7 @@ export interface PeriodFilterProps {
      * Своя раскладка: пресеты и кнопка диапазона в разных рядах строки фильтров.
      * По умолчанию они идут подряд.
      */
+    compact?: boolean;
     layout?: (presets: ReactNode, range: ReactNode) => ReactNode;
 }
 
@@ -25,7 +26,7 @@ export interface PeriodFilterProps {
  * Одно место ввода дат: пресет подсвечен, когда диапазон совпал с ним, иначе подсвечена
  * кнопка диапазона. Окно — под состоянием React (не Bootstrap JS): Esc и клик мимо закрывают.
  */
-export function PeriodFilter({ from, to, onChange, onReset, layout }: PeriodFilterProps): JSX.Element {
+export function PeriodFilter({ from, to, onChange, onReset, layout, compact = false }: PeriodFilterProps): JSX.Element {
     const presets = useMemo(() => buildPeriodPresets(), []);
     const activePreset = presets.find((p) => p.from === from && p.to === to) ?? null;
 
@@ -47,10 +48,14 @@ export function PeriodFilter({ from, to, onChange, onReset, layout }: PeriodFilt
             }
         };
         document.addEventListener('pointerdown', onPointer);
-        firstInputRef.current?.focus();
+        if (compact) {
+            rootRef.current?.querySelector<HTMLButtonElement>('.dropdown-item')?.focus();
+        } else {
+            firstInputRef.current?.focus();
+        }
 
         return () => document.removeEventListener('pointerdown', onPointer);
-    }, [open]);
+    }, [open, compact]);
 
     const toggle = (): void => {
         if (!open) {
@@ -88,7 +93,7 @@ export function PeriodFilter({ from, to, onChange, onReset, layout }: PeriodFilt
     };
 
     const empty = from === '' && to === '';
-    const rangeLabel = optional && empty ? 'Выбрать период' : `${formatDateRu(from) || '…'} — ${formatDateRu(to) || '…'}`;
+    const rangeLabel = compact && empty ? 'За всё время' : compact && activePreset ? activePreset.label : optional && empty ? 'Выбрать период' : `${formatDateRu(from) || '…'} — ${formatDateRu(to) || '…'}`;
 
     const presetButtons = (
         <div className="vf-seg" role="group" aria-label="Период">
@@ -115,7 +120,7 @@ export function PeriodFilter({ from, to, onChange, onReset, layout }: PeriodFilt
             <button
                 ref={buttonRef}
                 type="button"
-                className={`btn vf-ops-range${activePreset === null && !empty ? ' active' : ''}`}
+                className={`btn vf-ops-range${(compact || activePreset === null) && !empty ? ' active' : ''}`}
                 aria-haspopup="dialog"
                 aria-expanded={open}
                 aria-controls={open ? popId : undefined}
@@ -132,7 +137,16 @@ export function PeriodFilter({ from, to, onChange, onReset, layout }: PeriodFilt
                     role="dialog"
                     aria-label="Выбрать период"
                 >
-                    <form onSubmit={apply} noValidate>
+                    {compact && <div className="vf-ops-pop__list">
+                        {onReset && <button type="button" className="dropdown-item" aria-current={empty} onClick={() => { onReset(); close(); }}>За всё время</button>}
+                        {presets.map((preset) => (
+                            <button key={preset.label} type="button" className="dropdown-item" aria-current={activePreset === preset} onClick={() => { onChange(preset.from, preset.to); close(); }}>
+                                <span className="flex-grow-1">{preset.label}</span>
+                                <span className="text-secondary small">{formatDateRu(preset.from)}{preset.from !== preset.to && ` — ${formatDateRu(preset.to)}`}</span>
+                            </button>
+                        ))}
+                    </div>}
+                    <form className={compact ? 'vf-ops-period-custom' : undefined} onSubmit={apply} noValidate>
                         <div className="vf-ops-pop__body vf-ops-pop__pair">
                             <div>
                                 <label className="form-label" htmlFor={`${popId}-from`}>Дата с</label>
@@ -159,7 +173,7 @@ export function PeriodFilter({ from, to, onChange, onReset, layout }: PeriodFilt
                             </div>
                         </div>
                         <div className="vf-ops-pop__footer">
-                            {optional && !empty && (
+                            {!compact && optional && !empty && (
                                 <button
                                     type="button"
                                     className="btn btn-link"
@@ -180,6 +194,10 @@ export function PeriodFilter({ from, to, onChange, onReset, layout }: PeriodFilt
             )}
         </div>
     );
+
+    if (compact) {
+        return rangeButton;
+    }
 
     return layout ? <>{layout(presetButtons, rangeButton)}</> : <>{presetButtons}{rangeButton}</>;
 }

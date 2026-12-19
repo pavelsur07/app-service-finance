@@ -1,0 +1,110 @@
+SELECT c0_.id AS id_0, c0_.responsibility_center_id AS responsibility_center_id_1, c0_.direction AS direction_2, c0_.amount AS amount_3, c0_.vat_rate_percent AS vat_rate_percent_4, c0_.vat_amount AS vat_amount_5, c0_.currency AS currency_6, c0_.occurred_at AS occurred_at_7, c0_.booked_at AS booked_at_8, c0_.description AS description_9, c0_.imported_description_overridden AS imported_description_overridden_10, c0_.doc_type AS doc_type_11, c0_.doc_number AS doc_number_12, c0_.external_id AS external_id_13, c0_.import_source AS import_source_14, c0_.dedupe_hash AS dedupe_hash_15, c0_.is_transfer AS is_transfer_16, c0_.raw_data AS raw_data_17, c0_.card_payment AS card_payment_18, c0_.allocated_amount AS allocated_amount_19, c0_.created_at AS created_at_20, c0_.updated_at AS updated_at_21, c0_.deleted_at AS deleted_at_22, c0_.deleted_by AS deleted_by_23, c0_.delete_reason AS delete_reason_24, c0_.has_violated_document AS has_violated_document_25, m1_.id AS id_26, m1_.type AS type_27, m1_.name AS name_28, m1_.currency AS currency_29, m1_.is_active AS is_active_30, m1_.is_default AS is_default_31, m1_.opening_balance AS opening_balance_32, m1_.opening_balance_date AS opening_balance_date_33, m1_.current_balance AS current_balance_34, m1_.minimum_safe_balance AS minimum_safe_balance_35, m1_.sort_order AS sort_order_36, m1_.created_at AS created_at_37, m1_.updated_at AS updated_at_38, m1_.bank_name AS bank_name_39, m1_.account_number AS account_number_40, m1_.iban AS iban_41, m1_.bic AS bic_42, m1_.corr_account AS corr_account_43, m1_.location AS location_44, m1_.responsible_person AS responsible_person_45, m1_.provider AS provider_46, m1_.wallet_id AS wallet_id_47, m1_.meta AS meta_48, m1_.bank_api_source AS bank_api_source_49, c2_.id AS id_50, c2_.name AS name_51, c2_.legal_form_hint AS legal_form_hint_52, c2_.name_core AS name_core_53, c2_.display_name AS display_name_54, c2_.display_name_source AS display_name_source_55, c2_.display_rules_version AS display_rules_version_56, c2_.inn AS inn_57, c2_.kpp AS kpp_58, c2_.type AS type_59, c2_.created_at AS created_at_60, c2_.updated_at AS updated_at_61, c2_.is_archived AS is_archived_62, c2_.average_delay_days AS average_delay_days_63, c2_.reliability_score AS reliability_score_64, c2_.last_scored_at AS last_scored_at_65, p3_.id AS id_66, p3_.name AS name_67, p3_.code AS code_68, p3_.description AS description_69, p3_.sort AS sort_70, p3_.system_code AS system_code_71, c0_.company_id AS company_id_72, c0_.money_account_id AS money_account_id_73, c0_.counterparty_id AS counterparty_id_74, c0_.cashflow_category_id AS cashflow_category_id_75, c0_.project_direction_id AS project_direction_id_76, m1_.company_id AS company_id_77, c2_.company_id AS company_id_78, p3_.company_id AS company_id_79, p3_.parent_id AS parent_id_80 FROM cash_transaction c0_ INNER JOIN "money_account" m1_ ON c0_.money_account_id = m1_.id LEFT JOIN "counterparty" c2_ ON c0_.counterparty_id = c2_.id LEFT JOIN project_directions p3_ ON c0_.project_direction_id = p3_.id WHERE c0_.company_id = '11111111-1111-1111-1111-000000009123' AND c0_.deleted_at IS NULL ORDER BY c0_.occurred_at DESC, c0_.id DESC LIMIT 20
+Limit  (cost=44.04..50.63 rows=20 width=8288) (actual time=0.859..0.863 rows=20 loops=1)
+  ->  Incremental Sort  (cost=44.04..33008.50 rows=100001 width=8288) (actual time=0.858..0.860 rows=20 loops=1)
+        Sort Key: c0_.occurred_at DESC, c0_.id DESC
+        Presorted Key: c0_.occurred_at
+        Full-sort Groups: 1  Sort Method: top-N heapsort  Average Memory: 35kB  Peak Memory: 35kB
+        Pre-sorted Groups: 1  Sort Method: top-N heapsort  Average Memory: 30kB  Peak Memory: 30kB
+        ->  Nested Loop Left Join  (cost=0.73..27627.40 rows=100001 width=8288) (actual time=0.074..0.652 rows=172 loops=1)
+              ->  Nested Loop Left Join  (cost=0.59..11833.22 rows=100001 width=7010) (actual time=0.062..0.516 rows=172 loops=1)
+                    ->  Nested Loop  (cost=0.44..9332.91 rows=100001 width=4605) (actual time=0.053..0.398 rows=172 loops=1)
+                          ->  Index Scan Backward using idx_company_occurred on cash_transaction c0_  (cost=0.29..6900.43 rows=100001 width=1699) (actual time=0.031..0.252 rows=172 loops=1)
+                                Index Cond: (company_id = '11111111-1111-1111-1111-000000009123'::uuid)
+                                Filter: (deleted_at IS NULL)
+                          ->  Memoize  (cost=0.15..0.17 rows=1 width=2906) (actual time=0.000..0.000 rows=1 loops=172)
+                                Cache Key: c0_.money_account_id
+                                Cache Mode: logical
+                                Hits: 171  Misses: 1  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+                                ->  Index Scan using money_account_pkey on money_account m1_  (cost=0.14..0.16 rows=1 width=2906) (actual time=0.014..0.014 rows=1 loops=1)
+                                      Index Cond: (id = c0_.money_account_id)
+                    ->  Memoize  (cost=0.15..0.17 rows=1 width=2405) (actual time=0.000..0.000 rows=0 loops=172)
+                          Cache Key: c0_.counterparty_id
+                          Cache Mode: logical
+                          Hits: 170  Misses: 2  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+                          ->  Index Scan using counterparty_pkey on counterparty c2_  (cost=0.14..0.16 rows=1 width=2405) (actual time=0.005..0.005 rows=0 loops=2)
+                                Index Cond: (id = c0_.counterparty_id)
+              ->  Index Scan using project_directions_pkey on project_directions p3_  (cost=0.14..0.16 rows=1 width=1278) (actual time=0.000..0.000 rows=0 loops=172)
+                    Index Cond: (id = c0_.project_direction_id)
+Planning Time: 1.105 ms
+Execution Time: 1.288 ms
+SELECT count(DISTINCT c0_.id) AS sclr_0 FROM cash_transaction c0_ INNER JOIN "money_account" m1_ ON c0_.money_account_id = m1_.id LEFT JOIN "counterparty" c2_ ON c0_.counterparty_id = c2_.id LEFT JOIN project_directions p3_ ON c0_.project_direction_id = p3_.id WHERE c0_.company_id = '11111111-1111-1111-1111-000000009123' AND c0_.deleted_at IS NULL
+Aggregate  (cost=3871.59..3871.60 rows=1 width=8) (actual time=100.450..100.455 rows=1 loops=1)
+  ->  Hash Join  (cost=10.45..3621.59 rows=100001 width=16) (actual time=0.020..51.082 rows=100000 loops=1)
+        Hash Cond: (c0_.money_account_id = m1_.id)
+        ->  Seq Scan on cash_transaction c0_  (cost=0.00..3293.01 rows=100001 width=64) (actual time=0.006..34.057 rows=100000 loops=1)
+              Filter: ((deleted_at IS NULL) AND (company_id = '11111111-1111-1111-1111-000000009123'::uuid))
+              Rows Removed by Filter: 1
+        ->  Hash  (cost=10.20..10.20 rows=20 width=16) (actual time=0.011..0.013 rows=2 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 9kB
+              ->  Seq Scan on money_account m1_  (cost=0.00..10.20 rows=20 width=16) (actual time=0.001..0.002 rows=2 loops=1)
+Planning Time: 0.220 ms
+Execution Time: 100.498 ms
+SELECT COUNT(c0_.id) AS sclr_0 FROM cash_transaction c0_ WHERE c0_.company_id = '11111111-1111-1111-1111-000000009123' AND c0_.deleted_at IS NULL AND (NOT EXISTS (SELECT 1 AS sclr_1 FROM cash_transfer c1_ WHERE c1_.company_id = '11111111-1111-1111-1111-000000009123' AND c1_.source_transaction_id = c0_.id)) AND (NOT EXISTS (SELECT 1 AS sclr_2 FROM cash_transfer c2_ WHERE c2_.company_id = '11111111-1111-1111-1111-000000009123' AND c2_.target_transaction_id = c0_.id)) AND ((NOT EXISTS (SELECT 1 AS sclr_3 FROM cash_transaction_split c3_ WHERE c3_.cash_transaction_id = c0_.id) OR (EXISTS (SELECT 1 AS sclr_4 FROM cash_transaction_split c4_ INNER JOIN "cashflow_categories" c5_ ON c4_.cashflow_category_id = c5_.id WHERE c4_.cash_transaction_id = c0_.id AND c5_.system_code IN ('CF_UNALLOC', 'UNALLOCATED')) AND (SELECT COUNT(c6_.id) AS sclr_5 FROM cash_transaction_split c6_ WHERE c6_.cash_transaction_id = c0_.id) = 1)))
+Aggregate  (cost=3568167.72..3568167.73 rows=1 width=8) (actual time=423.770..423.777 rows=1 loops=1)
+  ->  Nested Loop Anti Join  (cost=0.28..3568042.41 rows=50124 width=16) (actual time=329.962..418.117 rows=99989 loops=1)
+        Join Filter: (c2_.target_transaction_id = c0_.id)
+        ->  Nested Loop Anti Join  (cost=0.14..3567282.38 rows=50125 width=16) (actual time=329.948..396.930 rows=99989 loops=1)
+              Join Filter: (c1_.source_transaction_id = c0_.id)
+              ->  Seq Scan on cash_transaction c0_  (cost=0.00..3566522.33 rows=50126 width=16) (actual time=329.890..374.246 rows=99989 loops=1)
+                    Filter: ((deleted_at IS NULL) AND (company_id = '11111111-1111-1111-1111-000000009123'::uuid) AND ((NOT (hashed SubPlan 2)) OR ((hashed SubPlan 4) AND ((SubPlan 5) = 1))))
+                    Rows Removed by Filter: 12
+                    SubPlan 2
+                      ->  Seq Scan on cash_transaction_split c3_  (cost=0.00..15.00 rows=500 width=16) (actual time=14.208..14.214 rows=11 loops=1)
+                    SubPlan 4
+                      ->  Hash Join  (cost=10.40..26.73 rows=33 width=16) (actual time=16.958..16.962 rows=0 loops=1)
+                            Hash Cond: (c4_.cashflow_category_id = c5_.id)
+                            ->  Seq Scan on cash_transaction_split c4_  (cost=0.00..15.00 rows=500 width=32) (actual time=0.008..0.009 rows=1 loops=1)
+                            ->  Hash  (cost=10.38..10.38 rows=2 width=16) (actual time=16.938..16.940 rows=0 loops=1)
+                                  Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                                  ->  Seq Scan on cashflow_categories c5_  (cost=0.00..10.38 rows=2 width=16) (actual time=16.936..16.936 rows=0 loops=1)
+                                        Filter: ((system_code)::text = ANY ('{CF_UNALLOC,UNALLOCATED}'::text[]))
+                                        Rows Removed by Filter: 3
+                    SubPlan 5
+                      ->  Aggregate  (cost=9.51..9.52 rows=1 width=8) (never executed)
+                            ->  Bitmap Heap Scan on cash_transaction_split c6_  (cost=4.16..9.50 rows=2 width=16) (never executed)
+                                  Recheck Cond: (cash_transaction_id = c0_.id)
+                                  ->  Bitmap Index Scan on uniq_cts_tx_category  (cost=0.00..4.16 rows=2 width=0) (never executed)
+                                        Index Cond: (cash_transaction_id = c0_.id)
+              ->  Materialize  (cost=0.14..8.16 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=99989)
+                    ->  Index Scan using idx_cash_transfer_company_deleted on cash_transfer c1_  (cost=0.14..8.16 rows=1 width=16) (actual time=0.023..0.023 rows=0 loops=1)
+                          Index Cond: (company_id = '11111111-1111-1111-1111-000000009123'::uuid)
+        ->  Materialize  (cost=0.14..8.16 rows=1 width=16) (actual time=0.000..0.000 rows=0 loops=99989)
+              ->  Index Scan using idx_cash_transfer_company_deleted on cash_transfer c2_  (cost=0.14..8.16 rows=1 width=16) (actual time=0.007..0.007 rows=0 loops=1)
+                    Index Cond: (company_id = '11111111-1111-1111-1111-000000009123'::uuid)
+Planning Time: 0.754 ms
+JIT:
+  Functions: 60
+  Options: Inlining true, Optimization true, Expressions true, Deforming true
+  Timing: Generation 3.922 ms, Inlining 14.406 ms, Optimization 201.455 ms, Emission 130.666 ms, Total 350.449 ms
+Execution Time: 427.755 ms
+SELECT c0_.currency AS currency_0, SUM(CASE WHEN c0_.direction = 'INFLOW' THEN c0_.amount ELSE 0 END) AS sclr_1, SUM(CASE WHEN c0_.direction = 'OUTFLOW' THEN c0_.amount ELSE 0 END) AS sclr_2 FROM cash_transaction c0_ WHERE c0_.company_id = '11111111-1111-1111-1111-000000009123' AND c0_.deleted_at IS NULL AND (NOT EXISTS (SELECT 1 AS sclr_3 FROM cash_transfer c1_ WHERE c1_.company_id = '11111111-1111-1111-1111-000000009123' AND c1_.source_transaction_id = c0_.id)) AND (NOT EXISTS (SELECT 1 AS sclr_4 FROM cash_transfer c2_ WHERE c2_.company_id = '11111111-1111-1111-1111-000000009123' AND c2_.target_transaction_id = c0_.id)) GROUP BY c0_.currency ORDER BY c0_.currency ASC
+Finalize GroupAggregate  (cost=6015.25..6015.40 rows=1 width=68) (actual time=69.654..82.687 rows=1 loops=1)
+  Group Key: c0_.currency
+  ->  Gather Merge  (cost=6015.25..6015.37 rows=1 width=68) (actual time=69.641..82.673 rows=2 loops=1)
+        Workers Planned: 1
+        Workers Launched: 1
+        ->  Sort  (cost=5015.24..5015.25 rows=1 width=68) (actual time=52.745..52.750 rows=1 loops=2)
+              Sort Key: c0_.currency
+              Sort Method: quicksort  Memory: 25kB
+              Worker 0:  Sort Method: quicksort  Memory: 25kB
+              ->  Partial HashAggregate  (cost=5015.22..5015.23 rows=1 width=68) (actual time=52.706..52.711 rows=1 loops=2)
+                    Group Key: c0_.currency
+                    Batches: 1  Memory Usage: 24kB
+                    Worker 0:  Batches: 1  Memory Usage: 24kB
+                    ->  Hash Anti Join  (cost=16.34..4279.93 rows=58823 width=18) (actual time=0.120..35.717 rows=50000 loops=2)
+                          Hash Cond: (c0_.id = c2_.target_transaction_id)
+                          ->  Hash Anti Join  (cost=8.17..3529.12 rows=58824 width=34) (actual time=0.098..28.561 rows=50000 loops=2)
+                                Hash Cond: (c0_.id = c1_.source_transaction_id)
+                                ->  Parallel Seq Scan on cash_transaction c0_  (cost=0.00..2778.30 rows=58824 width=34) (actual time=0.017..20.311 rows=50000 loops=2)
+                                      Filter: ((deleted_at IS NULL) AND (company_id = '11111111-1111-1111-1111-000000009123'::uuid))
+                                      Rows Removed by Filter: 0
+                                ->  Hash  (cost=8.16..8.16 rows=1 width=16) (actual time=0.019..0.020 rows=0 loops=2)
+                                      Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                                      ->  Index Scan using idx_cash_transfer_company_deleted on cash_transfer c1_  (cost=0.14..8.16 rows=1 width=16) (actual time=0.019..0.019 rows=0 loops=2)
+                                            Index Cond: (company_id = '11111111-1111-1111-1111-000000009123'::uuid)
+                          ->  Hash  (cost=8.16..8.16 rows=1 width=16) (actual time=0.007..0.008 rows=0 loops=2)
+                                Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                                ->  Index Scan using idx_cash_transfer_company_deleted on cash_transfer c2_  (cost=0.14..8.16 rows=1 width=16) (actual time=0.007..0.007 rows=0 loops=2)
+                                      Index Cond: (company_id = '11111111-1111-1111-1111-000000009123'::uuid)
+Planning Time: 0.314 ms
+Execution Time: 82.885 ms

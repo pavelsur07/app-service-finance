@@ -546,7 +546,8 @@ SQL,
             ->innerJoin('t.moneyAccount', 'pageAccount')
             ->leftJoin('t.counterparty', 'pageCounterparty')
             ->leftJoin('t.projectDirection', 'pageProject');
-        $pager = new Pagerfanta(new QueryAdapter($qb));
+        $this->orderList($qb, $filters);
+        $pager = new Pagerfanta(new QueryAdapter($qb, false, false));
         $pager->setMaxPerPage($perPage);
         $pager->setAllowOutOfRangePages(true);
         $pager->setCurrentPage($page);
@@ -599,6 +600,8 @@ SQL,
             // вернула бы и остальные строки разбитой транзакции.
             $qb->andWhere('split.cashflowCategory IN (:cat)');
         }
+
+        $this->orderList($qb, $filters);
 
         return $qb
             ->getQuery()
@@ -673,6 +676,103 @@ SQL,
     }
 
     /**
+     * @param array<string,string|null> $filters
+     *
+     * @return array{total:int,items?:list<array{id:string,category_id:?string,project_id:?string,center_id:?string,counterparty_id:?string,split:bool,unallocated:bool}>}
+     */
+    public function selection(Company $company, array $filters): array
+    {
+        $qb = $this->createFilteredQueryBuilder($company, $filters);
+        if ('1' !== ($filters['onlyUnallocated'] ?? null)) {
+            $this->withoutTransfers($qb);
+        }
+        $total = (int) (clone $qb)->select('COUNT(t.id)')->getQuery()->getSingleScalarResult();
+        if ($total > 500) {
+            return ['total' => $total];
+        }
+        $this->orderList($qb, $filters);
+        /** @var list<CashTransaction> $transactions */
+        $transactions = $qb->setMaxResults(501)->getQuery()->getResult();
+        if (count($transactions) > 500) {
+            return ['total' => count($transactions)];
+        }
+        $this->warmSplits($transactions);
+        $items = [];
+        foreach ($transactions as $tx) {
+            $items[] = ['id' => (string) $tx->getId(), 'category_id' => $tx->getSingleSplitCategory()?->getId(),
+                'project_id' => $tx->getProjectDirection()?->getId(), 'center_id' => $tx->getResponsibilityCenterId(),
+                'counterparty_id' => $tx->getCounterparty()?->getId(), 'split' => $tx->getSplits()->count() > 1,
+                'unallocated' => $tx->isUnallocated()];
+        }
+
+        return ['total' => count($items), 'items' => $items];
+    }
+
+    /** @param array<string, string|null> $filters */
+    private function orderList(QueryBuilder $qb, array $filters): void
+    {
+        $direction = 'asc' === ($filters['dir'] ?? null) ? \SortDirection::Ascending : \SortDirection::Descending;
+        $key = 'amount' === ($filters['sort'] ?? null) ? 't.amount' : 't.occurredAt';
+        if ('t.amount' === $key && $qb->getParameter('cat')) {
+            $qb->addSelect('(SELECT SUM(part.amount) FROM App\Cash\Entity\Transaction\CashTransactionSplit part WHERE part.cashTransaction = t AND part.cashflowCategory IN (:cat)) AS HIDDEN matched');
+            $key = 'matched';
+        }
+        $qb->orderBy($key, $direction)->addOrderBy('t.id', $direction);
+    }
+
+    private function withoutTransfers(QueryBuilder $qb): void
+    {
+        foreach (['sourceTransaction', 'targetTransaction'] as $leg) {
+            $qb->andWhere("NOT EXISTS (SELECT 1 FROM App\\Cash\\Entity\\Transfer\\CashTransfer $leg WHERE $leg.company = :company AND $leg.$leg = t)");
+        }
+    }
+
+    private function queue(QueryBuilder $qb): void
+    {
+        $this->withoutTransfers($qb);
+        $qb->andWhere('(NOT EXISTS (SELECT 1 FROM App\Cash\Entity\Transaction\CashTransactionSplit s0 WHERE s0.cashTransaction = t)
+            OR (EXISTS (SELECT 1 FROM App\Cash\Entity\Transaction\CashTransactionSplit s1 JOIN s1.cashflowCategory c1 WHERE s1.cashTransaction = t AND c1.systemCode IN (:codes))
+            AND (SELECT COUNT(s2.id) FROM App\Cash\Entity\Transaction\CashTransactionSplit s2 WHERE s2.cashTransaction = t) = 1))')
+            ->setParameter('codes', [CashflowCategory::CODE_UNALLOCATED, CashflowCategory::SYSTEM_UNALLOCATED]);
+    }
+
+    /** @param array<string, string|null> $filters */
+    public function countUnallocated(Company $company, array $filters): int
+    {
+        $filters['onlyUnallocated'] = '1';
+
+        return (int) $this->createFilteredQueryBuilder($company, $filters)->select('COUNT(t.id)')->getQuery()->getSingleScalarResult();
+    }
+
+    /**
+     * @param array<string, string|null> $filters
+     *
+     * @return list<array{currency:string,inflow:string,outflow:string,net:string}>
+     */
+    public function totals(Company $company, array $filters): array
+    {
+        $qb = $this->createFilteredQueryBuilder($company, $filters);
+        if ('1' !== ($filters['onlyUnallocated'] ?? null)) {
+            $this->withoutTransfers($qb);
+        }
+        $amount = 't.amount';
+        if ($qb->getParameter('cat')) {
+            $qb->innerJoin('t.splits', 'matchedPart', 'WITH', 'matchedPart.cashflowCategory IN (:cat)');
+            $amount = 'matchedPart.amount';
+        }
+        $rows = $qb->select('t.currency AS currency',
+            "SUM(CASE WHEN t.direction = 'INFLOW' THEN $amount ELSE 0 END) AS inflow",
+            "SUM(CASE WHEN t.direction = 'OUTFLOW' THEN $amount ELSE 0 END) AS outflow")
+            ->groupBy('t.currency')->orderBy('t.currency', \SortDirection::Ascending)->getQuery()->getArrayResult();
+        $result = [];
+        foreach ($rows as $row) {
+            $result[] = ['currency' => $row['currency'], 'inflow' => bcadd($row['inflow'], '0', 2), 'outflow' => bcadd($row['outflow'], '0', 2), 'net' => bcsub($row['inflow'], $row['outflow'], 2)];
+        }
+
+        return $result;
+    }
+
+    /**
      * @param array<string, string|null> $filters
      */
     private function createFilteredQueryBuilder(Company $company, array $filters): QueryBuilder
@@ -680,10 +780,7 @@ SQL,
         $qb = $this->createQueryBuilder('t')
             ->andWhere('t.company = :company')
             ->andWhere('t.deletedAt IS NULL')
-            ->setParameter('company', $company)
-            ->orderBy('t.occurredAt', \SortDirection::Descending)
-            // Добивка по id: у операций одного дня порядок стабилен и страницы не пересекаются.
-            ->addOrderBy('t.id', \SortDirection::Descending);
+            ->setParameter('company', $company);
 
         if ($filters['dateFrom'] ?? null) {
             $qb->andWhere('t.occurredAt >= :df')->setParameter('df', new \DateTimeImmutable($filters['dateFrom']));
@@ -726,8 +823,28 @@ SQL,
         if ($filters['amountMax'] ?? null) {
             $qb->andWhere('t.amount <= :amax')->setParameter('amax', $filters['amountMax']);
         }
-        if ($filters['q'] ?? null) {
-            $qb->andWhere('t.description LIKE :q')->setParameter('q', '%'.$filters['q'].'%');
+        if ('1' === ($filters['onlyUnallocated'] ?? null)) {
+            $this->queue($qb);
+        }
+        $search = trim($filters['q'] ?? '');
+        if ('' !== $search) {
+            $qb->leftJoin('t.counterparty', 'searchedParty', 'WITH', 'searchedParty.company = :company');
+            $conditions = [];
+            foreach (['t.description', 'searchedParty.name', 'searchedParty.displayName', 'searchedParty.inn'] as $column) {
+                $conditions[] = "LOWER($column) LIKE LOWER(:q) ESCAPE '!'";
+            }
+            $qb->setParameter('q', '%'.strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']).'%');
+            $number = str_replace([',', ' ', "\u{00a0}", "\u{202f}"], ['.', '', '', ''], $search);
+            if (preg_match('/^\d{1,16}(?:\.\d{1,2})?$/D', $number)) {
+                if (str_contains($number, '.')) {
+                    $conditions[] = 't.amount = :number';
+                } else {
+                    $conditions[] = '(t.amount >= :number AND t.amount < :next)';
+                    $qb->setParameter('next', bcadd($number, '1', 0));
+                }
+                $qb->setParameter('number', $number);
+            }
+            $qb->andWhere('('.implode(' OR ', $conditions).')');
         }
 
         return $qb;
@@ -738,7 +855,7 @@ SQL,
      *
      * @return list<string>
      */
-    private function categoryWithDescendantIds(Company $company, string $categoryId): array
+    public function categoryWithDescendantIds(Company $company, string $categoryId): array
     {
         /** @var list<array{id: string, parentId: string|null}> $rows */
         $rows = $this->getEntityManager()->createQueryBuilder()

@@ -1859,18 +1859,27 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 
 - `/finance/cash-transactions/` (`CashTransactionIndexController`, `FINANCE_READ`) — оболочка: Twig рисует только
   `<div data-island="cash-transactions">`, Vite entry `cash_transactions_page`. Props: `csrfToken` (`cash_api`),
-  `canWrite`, `accounts`, `categories` (дерево с `level`), `currencies`, `counterparties` (применённый, даже архивный,
+  `canWrite`, `accounts`, `categories` (дерево с `level` и `flow`), `projectPairs` (проекты с ЦФО для записи), `currencies`, `counterparties` (применённый, даже архивный,
   первым, затем первые 20 неархивных), `reviewOverdueLabel`. Неверный фильтр в адресе — flash и redirect без фильтров.
 - Остров держит фильтры, вкладки и страницу в адресе с прежними именами параметров (`dateFrom`, `dateTo`, `accountId`,
   `categoryId`, `includeChildren`, `counterpartyId`, `direction`, `currency`, `amountMin`, `amountMax`, `q`,
   `projectIds`, `centerIds`, `page`): ссылки из отчётов и экспорт работают без изменений, «Назад» — по `popstate`.
+  `onlyUnallocated=1` оставляет операции без разбивки или с единственной системной статьёй CF_UNALLOC /
+  UNALLOCATED, включая закрытые периоды, кроме связанных переводов. `sort=date|amount`, `dir=asc|desc`
+  (по умолчанию date/desc, затем id). Поиск по описанию, контрагенту, ИНН и сумме общий с XLS.
+  При выборе статьи `matched_amount` и сортировка суммы учитывают только подходящие части.
+  Итоги по валютам исключают ноги CashTransfer. Без фильтра статьи включены операции без разбивки,
+  которые отчёт ДДС пропускает. Счётчик очереди учитывает все фильтры кроме самой очереди.
   Меню и окна — состояние React, не Bootstrap JS (`shared/ui/useMenuKeys` перехватывает Esc и стрелки раньше Bootstrap).
 - JSON API (`Controller/Api/Transaction`, ошибки — `{error:{code,message,fields?}}` через `CashExceptionListener`):
 
 | Маршрут | Доступ | Ответ |
 |---|---|---|
-| `GET /api/cash/transactions` | `FINANCE_READ` | `{items, total, page, limit}`; фильтры как у страницы (`includeChildren` — только `1`), `limit` 1–200; ошибка фильтра — 422 `validation_failed` |
+| `GET /api/cash/transactions` | `FINANCE_READ` | `{items, total, page, limit, unallocated_total, totals}`; фильтры как у страницы (`includeChildren` — только `1`), `limit` 1–200; ошибка фильтра — 422 `validation_failed` |
 | `DELETE /api/cash/transactions/{id}` | `FINANCE_WRITE` | 204; повтор по удалённой — 204 |
+| `GET /api/cash/transactions/ids` | `FINANCE_WRITE` | `{total,items?}` без переводов с теми же фильтрами, больше 500 — только total |
+| `POST /api/cash/transactions/assign` | `FINANCE_WRITE` | `{field,items:[{id,value,expected}]}` → `{changed,previous:[{id,value}]}`. Для category и counterparty UUID, для project пара `{project_id,center_id}`, null снимает значение. Под блокировками сверяется expected, при конфликте откат всей порции |
+| `POST /api/cash/transactions/restore` | `FINANCE_WRITE` | `{ids}` → `{restored}`, правила RestoreCashTransactionAction. Назначение, восстановление и массовое удаление принимают 1–100 операций |
 | `POST /api/cash/transactions/bulk-delete` | `FINANCE_WRITE` | `{deleted}`; удалённая, закрытый период, источник взаиморасчёта — 422, ничего не удаляется |
 | `GET /api/cash/transactions/{id}/auto-rule` | `FINANCE_READ` | `CashAutoRulePreviewResponse`: `skipped/found/conflict/none`, план по всем полям, совпавшие правила, история назначения и подпись для применения непустого плана |
 | `POST /api/cash/transactions/{id}/auto-rule` | `FINANCE_WRITE` | `{ok, changed, message?, rule_name?, stale?}`. Требуется confirmation из GET. План повторно вычисляется под блокировкой операции |

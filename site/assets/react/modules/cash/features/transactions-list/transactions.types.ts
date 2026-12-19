@@ -24,6 +24,7 @@ export interface TransactionsPageProps {
     /** CSRF-токен `cash_api` для изменяющих `/api/cash/*`. */
     csrfToken: string;
     canWrite: boolean;
+    projectPairs: { project_id: string; center_id: string; label: string }[];
     accounts: NamedRef[];
     /** Дерево статей ДДС по порядку, с уровнем. */
     categories: CategoryRef[];
@@ -35,6 +36,13 @@ export interface TransactionsPageProps {
 }
 
 export interface Notice {
+    undo?: () => void;
     variant: 'success' | 'warning' | 'danger';
     text: string;
 }
+
+export type Assignment = components['schemas']['CashTransactionAssignRequest'];
+export type Assigned = operations['post_api_cash_transaction_assign']['responses'][200]['content']['application/json'];
+export type Found = operations['get_api_cash_transaction_ids']['responses'][200]['content']['application/json'];
+export type Target = NonNullable<Found['items']>[number];
+export type Value = Assignment['items'][number]['value'];

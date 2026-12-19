@@ -2438,3 +2438,46 @@
     transition: none;
   }
 }
+
+/* ===== НОВОЕ: доработка «Операций ДДС» (чего нет в vf-custom-classes.css) ===== */
+/* статья в строке — кнопка с выбором по дереву */
+.vf-ops-cat{display:inline-flex;align-items:center;gap:4px;max-width:100%;margin:-2px -6px;padding:2px 6px;border:0;border-radius:var(--vf-radius);background:transparent;color:var(--vf-text);font-weight:var(--vf-weight-medium);text-align:left;cursor:pointer}
+.vf-ops-cat .ti,.vf-ops-assign .ti{font-size:12px}
+.vf-ops-cat .ti{color:var(--vf-text-muted)}
+.vf-ops-cat:hover,.vf-ops-cat[aria-expanded="true"]{background:var(--vf-primary-lt);color:var(--vf-primary)}
+.vf-ops-cat:focus-visible,.vf-ops-assign:focus-visible,.vf-ops-table th a:focus-visible{outline:2px solid var(--vf-primary);outline-offset:2px}
+.vf-ops-assign{border:0;cursor:pointer}
+.vf-ops-assign:hover,.vf-ops-assign[aria-expanded="true"]{box-shadow:inset 0 0 0 1px var(--vf-warn-text)}
+/* кнопки-иконки строки: 32×32 вместо 15×25 */
+.btn.vf-ops-icon{width:32px;height:32px;min-width:32px;min-height:32px;margin:-6px 0;padding:0;box-shadow:none;border:0;color:var(--vf-text-muted)}
+.btn.vf-ops-icon .ti{margin:0;font-size:16px}
+.vf-ops-table td .ti-file-check,.vf-ops-table td .ti-alert-triangle{font-size:16px}
+.vf-ops-why{width:240px;padding:12px;right:0;left:auto;white-space:normal;text-align:left;font-size:var(--vf-size-sm)}
+/* сортировка в шапке */
+.vf-ops-table th a{color:inherit;text-decoration:none}
+.vf-ops-table th a:hover{color:var(--vf-text)}
+.vf-ops-table th a .ti{margin-left:4px}
+/* итоги по фильтру и панель выбора */
+.vf-ops-totals{display:inline-flex;flex-wrap:wrap;gap:4px 24px;margin-left:12px}
+.vf-ops-total{white-space:nowrap}
+.vf-ops-total .vf-amount{margin-left:4px;color:var(--vf-text);font-weight:var(--vf-weight-semibold)}
+.vf-ops-total .vf-amount--income{color:var(--vf-ok-text)}
+.vf-ops-total .vf-ops-total__net{font-weight:var(--vf-weight-bold)}
+.vf-ops-bar__note{margin-left:auto;font-size:var(--vf-size-xs)}
+.vf-ops-bar .btn-link.vf-ops-all{margin-left:0}
+.vf-ops-filterbar__count--warn{background:var(--vf-warn-bg);color:var(--vf-warn-text)}
+.vf-ops-pill .vf-ops-filterbar__count{font-size:var(--vf-size-xs)}
+.vf-ops-undo.btn{padding:0;margin-left:12px;min-height:0;font-weight:var(--vf-weight-medium);vertical-align:baseline}
+/* ссылки-кнопки на странице — цвет DS (у Tabler #077cea, контраст 4,13:1) */
+.vf-ops .btn-link,.vf-ops-undo.btn{color:var(--vf-primary)}
+/* 1200–1399 px: таблица помещается в карточку */
+@media (min-width:1200px) and (max-width:1399.98px){.vf-ops-table .vf-ops-clip{max-width:190px}.vf-ops-table .vf-ops-amount{min-width:8.5rem}.vf-ops-table>thead>tr>th,.vf-ops-table>tbody>tr>td{padding-left:8px;padding-right:8px}}
+/* период: список готовых и свои даты в одном окне */
+.vf-ops-period-custom{border-top:1px solid var(--vf-border)}
+/* телефон: шапка и фильтры переносятся, прокручивается только таблица */
+@media (max-width:767.98px){
+.vf-ops-head>.btn-list{flex:0 1 auto}
+.vf-ops-search{flex-basis:100%;max-width:none}
+.vf-ops-totals{margin-left:0;flex-direction:column}
+.vf-ops-bar__note{margin-left:0}
+}

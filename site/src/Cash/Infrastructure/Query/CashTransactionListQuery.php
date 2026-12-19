@@ -31,24 +31,32 @@ final readonly class CashTransactionListQuery
 
     public function page(Company $company, CashTransactionListRequest $request): CashTransactionListResponse
     {
-        $pager = $this->transactions->paginateByCompanyWithFilters($company, $request->filters(), $request->page, $request->limit);
+        $filters = $request->filters();
+        $categories = null;
+        if ($filters['categoryId']) {
+            $categories = '1' === $filters['includeChildren'] ? $this->transactions->categoryWithDescendantIds($company, $filters['categoryId']) : [$filters['categoryId']];
+        }
+        $pager = $this->transactions->paginateByCompanyWithFilters($company, $filters, $request->page, $request->limit);
         /** @var list<CashTransaction> $transactions */
         $transactions = array_values(iterator_to_array($pager->getCurrentPageResults()));
 
         return new CashTransactionListResponse(
-            $this->rows((string) $company->getId(), $transactions),
+            $this->rows((string) $company->getId(), $transactions, $categories),
             $pager->getNbResults(),
             $request->page,
             $request->limit,
+            $this->transactions->countUnallocated($company, $filters),
+            $this->transactions->totals($company, $filters),
         );
     }
 
     /**
+     * @param list<string>|null $categories
      * @param list<CashTransaction> $transactions
      *
      * @return list<CashTransactionRowResponse>
      */
-    private function rows(string $companyId, array $transactions): array
+    private function rows(string $companyId, array $transactions, ?array $categories): array
     {
         if ([] === $transactions) {
             return [];
@@ -64,8 +72,32 @@ final readonly class CashTransactionListQuery
         foreach ($transactions as $tx) {
             $id = (string) $tx->getId();
             $suggestion = $suggestions[$id] ?? null;
+            $transfer = $transferByLeg[$id] ?? null;
+            $splits = $tx->getSplits();
+            $category = $tx->getSingleSplitCategory();
+            $matched = null;
+            if (null !== $categories) {
+                $matched = '0.00';
+                foreach ($splits as $split) {
+                    if (in_array($split->getCashflowCategory()->getId(), $categories, true)) {
+                        $matched = bcadd($matched, $split->getAmount(), 2);
+                    }
+                }
+            }
+            $status = self::pnlStatus($tx);
             $rows[] = new CashTransactionRowResponse(
                 id: $id,
+                categoryId: $category?->getId(),
+                centerId: $tx->getResponsibilityCenterId(),
+                matchedAmount: $matched,
+                unallocated: null === $transfer && $tx->isUnallocated(),
+                pnlReason: 'unavailable' !== $status ? null : match (true) {
+                    null !== $transfer || $tx->isTransfer() => 'Для перевода документ ОПиУ не создаётся.',
+                    $splits->isEmpty() => 'Сначала назначьте статью ДДС.',
+                    $splits->count() > 1 => 'Операция разбита на несколько статей.',
+                    !$tx->getRemainingMoney()->isPositive() => 'Нет остатка для разнесения.',
+                    default => 'Статья ДДС не допускает создание документа ОПиУ.',
+                },
                 occurredAt: $tx->getOccurredAt()->format('Y-m-d'),
                 amount: $tx->getAmount(),
                 currency: $tx->getCurrency(),
@@ -76,8 +108,8 @@ final readonly class CashTransactionListQuery
                 project: null === $tx->getProjectDirection() ? null : ['id' => (string) $tx->getProjectDirection()->getId(), 'name' => $tx->getProjectDirection()->getName()],
                 counterparty: null === $tx->getCounterparty() ? null : ['id' => (string) $tx->getCounterparty()->getId(), 'name' => $tx->getCounterparty()->getDisplayName() ?? $tx->getCounterparty()->getName()],
                 description: $tx->getDescription(),
-                transferId: self::transferId($transferByLeg[$id] ?? null),
-                pnlStatus: self::pnlStatus($tx),
+                transferId: self::transferId($transfer),
+                pnlStatus: $status,
                 createFrom: self::createFrom($tx),
                 aiSuggestion: null === $suggestion ? null : [
                     'id' => $suggestion->id,

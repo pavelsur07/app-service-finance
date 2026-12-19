@@ -1,12 +1,9 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { Modal } from '@/react/shared/ui/Modal';
-import { useDialog } from '@/react/shared/ui/useDialog';
 import { AutoRuleExplanation } from './AutoRuleExplanation';
 import { TransactionCategorySuggestions } from './TransactionCategorySuggestions';
-import { AmountFields } from './FilterBar';
-import type { Filters } from './filters';
+
 import type { CashApi } from './transactions.api';
 import type { AutoRuleApplyResult, AutoRulePreview, AutoRuleSuggestion, AutoRuleSuggestionDecisionResult, Notice } from './transactions.types';
 
@@ -217,66 +214,5 @@ export function AutoRuleDialog({ transactionId, canWrite, api, onChanged, onClos
             {notice && <div className={`alert alert-${notice.variant}`} role={notice.variant === 'danger' ? 'alert' : 'status'}>{notice.text}</div>}
             {body}
         </Modal>
-    );
-}
-
-export interface MoreFiltersPanelProps {
-    filters: Filters;
-    currencies: readonly string[];
-    onApply: (patch: Filters) => void;
-    onClose: () => void;
-}
-
-/** «Ещё фильтры» — offcanvas справа: сумма и валюта (остальное — в строке фильтров). */
-export function MoreFiltersPanel({ filters, currencies, onApply, onClose }: MoreFiltersPanelProps): JSX.Element {
-    const ref = useDialog(onClose);
-    const [from, setFrom] = useState(filters.amountMin ?? '');
-    const [to, setTo] = useState(filters.amountMax ?? '');
-    const [currency, setCurrency] = useState(filters.currency ?? '');
-
-    return createPortal(
-        <>
-            <div ref={ref} className="offcanvas offcanvas-end vf-ops-filters show" tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="transaction-filters-offcanvas-label">
-                <div className="offcanvas-header">
-                    <h2 className="offcanvas-title" id="transaction-filters-offcanvas-label">Ещё фильтры</h2>
-                    <button type="button" className="btn-close" aria-label="Закрыть" onClick={onClose} />
-                </div>
-                <div className="offcanvas-body">
-                    <form
-                        className="d-flex flex-column h-100"
-                        onSubmit={(event) => {
-                            event.preventDefault();
-                            onApply({ amountMin: from.trim(), amountMax: to.trim(), currency });
-                        }}
-                    >
-                        <div className="vf-ops-filters__scroll">
-                            <p className="vf-ops-filters__lead">Период, счёт, статья, контрагент и направление — в панели над таблицей. Здесь только то, что нужно реже.</p>
-                            <section className="vf-ops-filters__section" aria-labelledby="filter-section-amount">
-                                <div className="vf-ops-label" id="filter-section-amount">Сумма</div>
-                                <AmountFields from={from} to={to} onFrom={setFrom} onTo={setTo} idPrefix="filter-amount" />
-                            </section>
-                            <section className="vf-ops-filters__section" aria-labelledby="filter-section-currency">
-                                <div className="vf-ops-label" id="filter-section-currency">Валюта операции</div>
-                                <div className="vf-ops-choice" role="radiogroup" aria-labelledby="filter-section-currency">
-                                    {['', ...currencies].map((c) => (
-                                        <Fragment key={c || 'all'}>
-                                            <input type="radio" className="btn-check" name="currency" id={`filter-currency-${c.toLowerCase() || 'all'}`} value={c} checked={currency === c} onChange={() => setCurrency(c)} />
-                                            <label htmlFor={`filter-currency-${c.toLowerCase() || 'all'}`}>{c || 'Все'}</label>
-                                        </Fragment>
-                                    ))}
-                                </div>
-                                <div className="vf-ops-filters__hint">Суммы показываются в валюте операции, без пересчёта.</div>
-                            </section>
-                        </div>
-                        <div className="vf-ops-filters__footer">
-                            <button type="button" className="btn" onClick={() => onApply({ amountMin: '', amountMax: '', currency: '' })}>Сбросить</button>
-                            <button type="submit" className="btn btn-primary">Применить</button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-            <div className="offcanvas-backdrop fade show" onClick={onClose} />
-        </>,
-        document.body,
     );
 }

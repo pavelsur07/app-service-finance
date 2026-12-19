@@ -2,11 +2,15 @@ import { currencySymbol } from '@/react/shared/format/amount';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { Amount } from '@/react/shared/ui/Amount';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
+import type { TreeNode } from '@/dds_tree_rows.js';
+import { CategoryButton } from './AssignmentControls';
 import { ROUTES } from './transactions.api';
 import type { TransactionRow as Row } from './transactions.types';
 
 export interface TransactionRowProps {
     row: Row;
+    tree: TreeNode[];
+    chooseCategory: (id: string) => void;
     /** Вся страница в рублях — «₽» в заголовке, не в строке. */
     allRub: boolean;
     selected: boolean;
@@ -29,7 +33,7 @@ const PNL = {
 } as const;
 
 /** Строка операции: дата/счёт, сумма DS-Money, статьи и подсказка ИИ, контрагент, ОПиУ, меню. */
-export function TransactionRow({ row, allRub, selected, canWrite, search, busy, ...on }: TransactionRowProps): JSX.Element {
+export function TransactionRow({ row, tree, chooseCategory, allRub, selected, canWrite, search, busy, ...on }: TransactionRowProps): JSX.Element {
     const inflow = row.direction === 'INFLOW';
     const date = formatDateRu(row.occurred_at);
     const transferHref = row.transfer_id === null ? null : ROUTES.transfer(row.transfer_id);
@@ -38,38 +42,41 @@ export function TransactionRow({ row, allRub, selected, canWrite, search, busy, 
 
     return (
         <tr className={selected ? 'table-active' : undefined}>
-            <td>
+            {canWrite && <td>
                 <input
                     type="checkbox"
                     className="form-check-input m-0"
                     checked={selected}
-                    disabled={transferHref !== null}
+                    disabled={busy || transferHref !== null}
                     aria-label={`Выбрать транзакцию от ${date}`}
                     onChange={(e) => on.onSelect(e.target.checked)}
                 />
-            </td>
+            </td>}
             <td>
                 <div className="vf-ops-date">{date}</div>
                 <div className="vf-ops-sub vf-ops-clip" title={row.account.name}>{row.account.name}</div>
             </td>
             <td className="text-end vf-ops-amount">
-                <Amount value={row.amount} income={inflow} signed negate={!inflow} currency={allRub ? null : currencySymbol(row.currency)} />
+                <Amount value={row.matched_amount ?? row.amount} income={inflow} signed negate={!inflow} currency={allRub ? null : currencySymbol(row.currency)} />
+                {row.matched_amount !== null && <div className="vf-ops-sub">из <Amount value={row.amount} signed negate={!inflow} /></div>}
             </td>
             <td>
-                {row.categories.length === 0 ? (
+                {canWrite && transferHref === null && row.splits_count <= 1 ? (
+                    <CategoryButton row={row} tree={tree} busy={busy} onChoose={chooseCategory} />
+                ) : row.unallocated ? (
                     <span className="vf-ops-badge-warn">Не распределено</span>
                 ) : (
                     <div className="vf-ops-strong">
-                        {row.categories.join(', ')}
-                        {row.ai_auto_applied_confidence !== null && (
-                            <>
-                                {' '}
-                                <span className="badge bg-azure-lt vf-ops-ai-auto" title={`Статья проставлена ИИ автоматически, уверенность ${row.ai_auto_applied_confidence}%. Изменить — в операции.`}>
-                                    <i className="ti ti-bulb me-1" aria-hidden="true" />ИИ
-                                </span>
-                            </>
-                        )}
+                        {row.categories.join(', ') || 'Перевод'}
                     </div>
+                )}
+                {row.ai_auto_applied_confidence !== null && (
+                    <>
+                        {' '}
+                        <span className="badge bg-azure-lt vf-ops-ai-auto" title={`Статья проставлена ИИ автоматически, уверенность ${row.ai_auto_applied_confidence}%. Изменить — в операции.`}>
+                            <i className="ti ti-bulb me-1" aria-hidden="true" />ИИ
+                        </span>
+                    </>
                 )}
                 {suggestion !== null && (
                     <div className="vf-ops-ai-suggestion d-flex flex-wrap align-items-center gap-1 mt-1">
@@ -88,7 +95,7 @@ export function TransactionRow({ row, allRub, selected, canWrite, search, busy, 
                     {row.project !== null && `${row.project.name} · `}
                     {transferHref !== null ? (
                         <a href={transferHref}>Открыть перевод</a>
-                    ) : (
+                    ) : canWrite && (
                         <a href={ROUTES.splits(row.id)} title="Разнести операцию по нескольким статьям">{row.splits_count > 1 ? 'изменить разбивку' : 'разбить'}</a>
                     )}
                 </div>
@@ -102,17 +109,21 @@ export function TransactionRow({ row, allRub, selected, canWrite, search, busy, 
                 {row.description && <div className="vf-ops-sub vf-ops-clip" title={row.description}>{row.description}</div>}
             </td>
             <td className="text-center text-nowrap">
-                {pnl !== null ? (
+                {canWrite && row.pnl_status === 'available' ? (
+                    <button className="btn btn-ghost-secondary vf-ops-icon" type="button" title="Создать документ ОПиУ" aria-label="Создать документ ОПиУ" disabled={busy} onClick={on.onCreateFrom}><i className="ti ti-file-plus" /></button>
+                ) : canWrite && pnl === null ? (
+                    <DropdownMenu label="—" buttonClassName="btn btn-ghost-secondary vf-ops-icon" ariaLabel="Почему ОПиУ недоступна" panelClassName="vf-ops-why">
+                        {() => <span>{row.pnl_reason}</span>}
+                    </DropdownMenu>
+                ) : pnl !== null ? (
                     <i className={`ti ${pnl.icon}`} role="img" aria-label={pnl.text} title={pnl.text} />
                 ) : (
                     <span className="text-secondary" title="ОПиУ недоступна">—</span>
                 )}
             </td>
             <td className="text-end">
-                {transferHref !== null ? (
-                    <a href={transferHref} className="btn btn-link btn-sm">Перевод</a>
-                ) : (
-                    <DropdownMenu label={<i className="ti ti-dots" aria-hidden="true" />} buttonClassName="btn btn-ghost-secondary btn-icon btn-sm" ariaLabel="Действия с операцией">
+                {canWrite && transferHref === null && (
+                    <DropdownMenu label={<i className="ti ti-dots" aria-hidden="true" />} buttonClassName="btn btn-ghost-secondary btn-icon vf-ops-icon" ariaLabel="Действия с операцией">
                         {(close) => (
                             <>
                                 <a className="dropdown-item" role="menuitem" href={`${ROUTES.edit(row.id)}${search}`}>

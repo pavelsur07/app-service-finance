@@ -12,8 +12,13 @@ use OpenApi\Attributes as OA;
  */
 #[OA\Schema(
     schema: 'CashTransactionRowResponse',
-    required: ['id', 'occurred_at', 'amount', 'currency', 'direction', 'account', 'categories', 'splits_count', 'project', 'counterparty', 'description', 'transfer_id', 'pnl_status', 'create_from', 'ai_suggestion', 'ai_auto_applied_confidence'],
+    required: ['id', 'occurred_at', 'pnl_reason', 'center_id', 'category_id', 'unallocated', 'matched_amount', 'amount', 'currency', 'direction', 'account', 'categories', 'splits_count', 'project', 'counterparty', 'description', 'transfer_id', 'pnl_status', 'create_from', 'ai_suggestion', 'ai_auto_applied_confidence'],
     properties: [
+        new OA\Property(property: 'pnl_reason', type: 'string', nullable: true),
+        new OA\Property(property: 'center_id', type: 'string', nullable: true),
+        new OA\Property(property: 'category_id', type: 'string', nullable: true),
+        new OA\Property(property: 'unallocated', type: 'boolean'),
+        new OA\Property(property: 'matched_amount', type: 'string', nullable: true),
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'occurred_at', type: 'string', format: 'date'),
         new OA\Property(property: 'amount', description: 'Без знака, decimal-строка', type: 'string', example: '85000.00'),
@@ -61,6 +66,11 @@ final readonly class CashTransactionRowResponse
      */
     public function __construct(
         private string $id,
+        private ?string $pnlReason,
+        private ?string $centerId,
+        private ?string $categoryId,
+        private bool $unallocated,
+        private ?string $matchedAmount,
         private string $occurredAt,
         private string $amount,
         private string $currency,
@@ -86,6 +96,11 @@ final readonly class CashTransactionRowResponse
     {
         return [
             'id' => $this->id,
+            'pnl_reason' => $this->pnlReason,
+            'center_id' => $this->centerId,
+            'category_id' => $this->categoryId,
+            'unallocated' => $this->unallocated,
+            'matched_amount' => $this->matchedAmount,
             'occurred_at' => $this->occurredAt,
             'amount' => $this->amount,
             'currency' => $this->currency,

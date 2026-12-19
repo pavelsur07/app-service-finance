@@ -17,25 +17,15 @@ final readonly class CashTransactionCategoryChanger
     {
     }
 
-    public function change(CashTransaction $tx, ?string $categoryId): void
+    public function change(CashTransaction $tx, ?string $categoryId, bool $batch = false): void
     {
-        $dto = new CashTransactionDTO();
-        $dto->companyId = (string) $tx->getCompany()->getId();
-        $dto->moneyAccountId = (string) $tx->getMoneyAccount()->getId();
-        $dto->currency = $tx->getCurrency();
-        $dto->occurredAt = $tx->getOccurredAt();
-        $dto->amount = $tx->getAmount();
-        $dto->direction = $tx->getDirection();
-        $dto->description = $tx->getDescription();
-        $dto->counterpartyId = $tx->getCounterparty()?->getId();
-        $dto->projectDirectionId = $tx->getProjectDirection()?->getId();
-        $dto->responsibilityCenterId = $tx->getResponsibilityCenterId();
+        $dto = CashTransactionDTO::fromTransaction($tx);
         $dto->cashflowCategoryId = $categoryId;
 
         // Меняется только статья: НДС операции (в т. ч. ручной или из выписки) не пересчитывается.
         $vatRate = $tx->getVatRatePercent();
         $vatAmount = $tx->getVatAmount();
-        ($this->updateTransaction)($tx, $dto);
+        ($this->updateTransaction)($tx, $dto, $batch);
         $tx->setVatRatePercent($vatRate);
         $tx->setVatAmount($vatAmount);
     }

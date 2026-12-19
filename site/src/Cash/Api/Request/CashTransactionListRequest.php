@@ -43,6 +43,11 @@ final readonly class CashTransactionListRequest
         public ?string $amountMax = null,
         #[Assert\Length(max: 200)]
         public ?string $q = null,
+        public ?string $onlyUnallocated = null,
+        #[Assert\Choice(['date', 'amount'])]
+        public ?string $sort = null,
+        #[Assert\Choice(['asc', 'desc'])]
+        public ?string $dir = null,
         public ?string $projectIds = null,
         public ?string $centerIds = null,
         #[Assert\Positive]
@@ -93,6 +98,9 @@ final readonly class CashTransactionListRequest
             'currency' => $this->currency,
             'amountMin' => $this->amountMin,
             'amountMax' => $this->amountMax,
+            'sort' => $this->sort,
+            'dir' => $this->dir,
+            'onlyUnallocated' => $this->onlyUnallocated,
             'q' => $this->q,
             'projectIds' => $this->projectIds,
             'centerIds' => $this->centerIds,

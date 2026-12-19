@@ -7,6 +7,8 @@ export interface DropdownMenuProps {
     label: ReactNode;
     buttonClassName: string;
     ariaLabel?: string;
+    panelClassName?: string;
+    disabled?: boolean;
     /** Пункты: `.dropdown-item`; `close` закрывает меню. */
     children: (close: () => void) => ReactNode;
 }
@@ -18,7 +20,7 @@ const MARGIN = 8;
  * Меню действий у правого края кнопки. Положение фиксированное от кнопки: меню строки таблицы
  * не обрезается `.table-responsive`, у нижнего края экрана открывается вверх.
  */
-export function DropdownMenu({ label, buttonClassName, ariaLabel, children }: DropdownMenuProps): JSX.Element {
+export function DropdownMenu({ label, buttonClassName, ariaLabel, panelClassName, disabled, children }: DropdownMenuProps): JSX.Element {
     const popover = usePopover();
     const { open, rootRef, buttonRef } = popover;
     const menuId = useId();
@@ -33,11 +35,17 @@ export function DropdownMenu({ label, buttonClassName, ariaLabel, children }: Dr
         }
         const place = (): void => {
             const rect = button.getBoundingClientRect();
-            const below = window.innerHeight - rect.bottom - GAP - MARGIN >= menu.offsetHeight;
+            const width = Math.min(document.documentElement.clientWidth, document.body.clientWidth);
+            const space = window.innerHeight - rect.bottom - GAP - MARGIN;
+            const above = rect.top - GAP - MARGIN;
+            const below = space >= menu.offsetHeight || space >= above;
             setStyle({
                 position: 'fixed',
-                right: Math.max(MARGIN, window.innerWidth - rect.right),
-                left: 'auto',
+                left: Math.max(MARGIN, Math.min(rect.right - menu.offsetWidth, width - menu.offsetWidth - MARGIN)),
+                maxWidth: width - 2 * MARGIN,
+                maxHeight: Math.max(0, below ? space : above),
+                overflowY: 'auto',
+                right: 'auto',
                 margin: 0,
                 ...(below ? { top: rect.bottom + GAP } : { bottom: window.innerHeight - rect.top + GAP }),
             });
@@ -59,7 +67,8 @@ export function DropdownMenu({ label, buttonClassName, ariaLabel, children }: Dr
                 ref={buttonRef}
                 type="button"
                 className={buttonClassName}
-                aria-haspopup="menu"
+                disabled={disabled}
+                aria-haspopup={panelClassName ? 'dialog' : 'menu'}
                 aria-expanded={open}
                 aria-controls={open ? menuId : undefined}
                 aria-label={ariaLabel}
@@ -68,7 +77,7 @@ export function DropdownMenu({ label, buttonClassName, ariaLabel, children }: Dr
                 {label}
             </button>
             {open && (
-                <div id={menuId} className="dropdown-menu dropdown-menu-end show" role="menu" style={style}>
+                <div id={menuId} className={`dropdown-menu dropdown-menu-end show ${panelClassName ?? ''}`} role={panelClassName ? 'dialog' : 'menu'} aria-label={ariaLabel} style={style}>
                     {children(popover.close)}
                 </div>
             )}

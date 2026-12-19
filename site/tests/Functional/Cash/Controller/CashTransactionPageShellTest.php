@@ -43,6 +43,7 @@ final class CashTransactionPageShellTest extends WebTestCaseBase
         $crawler = $client->request('GET', '/finance/cash-transactions/?counterpartyId='.$archived->getId());
 
         self::assertResponseIsSuccessful();
+        self::assertCount(1, $crawler->filter('#sidebar-menu.d-lg-flex #navbar-money.show a.active[href="/finance/cash-transactions/"]'));
         $island = $crawler->filter('[data-island="cash-transactions"]');
         self::assertCount(1, $island);
         self::assertCount(0, $crawler->filter('table.vf-ops-table'), 'Список рисует остров, не Twig.');
@@ -50,10 +51,11 @@ final class CashTransactionPageShellTest extends WebTestCaseBase
         self::assertIsArray($props);
         self::assertNotSame('', $props['csrfToken']);
         self::assertTrue($props['canWrite']);
+        self::assertSame([], $props['projectPairs']);
         self::assertSame([['id' => '39301000-0000-4000-8000-000000000001', 'name' => 'Расчётный 9301']], $props['accounts']);
         self::assertSame([
-            ['id' => '59301000-0000-4000-8000-000000000001', 'name' => 'Аренда', 'level' => 1, 'parentId' => null],
-            ['id' => '59301000-0000-4000-8000-000000000002', 'name' => 'Офис', 'level' => 2, 'parentId' => '59301000-0000-4000-8000-000000000001'],
+            ['id' => '59301000-0000-4000-8000-000000000001', 'name' => 'Аренда', 'flow' => 'out', 'level' => 1, 'parentId' => null],
+            ['id' => '59301000-0000-4000-8000-000000000002', 'name' => 'Офис', 'flow' => 'out', 'level' => 2, 'parentId' => '59301000-0000-4000-8000-000000000001'],
         ], $props['categories']);
         self::assertContains('USD', $props['currencies']);
         // Выбранный архивный — первым (подпись пилюли), другие архивные — нет.
