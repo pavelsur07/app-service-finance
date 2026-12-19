@@ -2429,11 +2429,8 @@
 
 /* ===== НОВОЕ: доработка «Операций ДДС» (чего нет в vf-custom-classes.css) ===== */
 /* статья в строке — кнопка с выбором по дереву */
-.vf-ops-cat{display:inline-flex;align-items:center;gap:4px;max-width:100%;margin:-2px -6px;padding:2px 6px;border:0;border-radius:var(--vf-radius);background:transparent;color:var(--vf-text);font-weight:var(--vf-weight-medium);text-align:left;cursor:pointer}
-.vf-ops-cat .ti,.vf-ops-assign .ti{font-size:12px}
-.vf-ops-cat .ti{color:var(--vf-text-muted)}
-.vf-ops-cat:hover,.vf-ops-cat[aria-expanded="true"]{background:var(--vf-primary-lt);color:var(--vf-primary)}
-.vf-ops-cat:focus-visible,.vf-ops-assign:focus-visible,.vf-ops-table th a:focus-visible{outline:2px solid var(--vf-primary);outline-offset:2px}
+.vf-ops-assign .ti{font-size:12px}
+.vf-ops-assign:focus-visible,.vf-ops-table th a:focus-visible{outline:2px solid var(--vf-primary);outline-offset:2px}
 .vf-ops-assign{border:0;cursor:pointer}
 .vf-ops-assign:hover,.vf-ops-assign[aria-expanded="true"]{box-shadow:inset 0 0 0 1px var(--vf-warn-text)}
 /* кнопки-иконки строки: 32×32 вместо 15×25 */

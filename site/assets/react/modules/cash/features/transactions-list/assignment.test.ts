@@ -12,14 +12,19 @@ describe('Назначение', () => {
         expect(chunks(ids).flat()).toEqual(ids);
         expect(chunks([])).toEqual([]);
     });
-    it('пропускает разбивку и отличает системную статью от назначенной', () => {
+    it('назначает статью только нераспределённым операциям, даже при смешанной выборке', () => {
         const rows = [
             { split: false, unallocated: true, category_id: 'system' },
             { split: true, unallocated: false, category_id: null },
             { split: false, unallocated: false, category_id: 'rent' },
+            { split: true, unallocated: true, category_id: 'system' },
+            { split: false, unallocated: true, category_id: null },
         ];
-        expect(eligible(rows, true)).toEqual([rows[0]]);
-        expect(eligible(rows, false)).toEqual([rows[0], rows[2]]);
+        expect(eligible(rows)).toEqual([rows[0], rows[4]]);
+        expect(eligible([rows[1], rows[2], rows[3]])).toEqual([]);
+        expect(eligible(rows, 'counterparty')).toEqual([rows[0], rows[2], rows[4]]);
+        expect(eligible(rows, 'project')).toEqual([rows[0], rows[2], rows[4]]);
+        expect(eligible(rows, 'delete')).toEqual([rows[0], rows[2], rows[4]]);
         expect(successText('category', 'Аренда', 1)).toBe('Статья «Аренда» назначена.');
     });
 });

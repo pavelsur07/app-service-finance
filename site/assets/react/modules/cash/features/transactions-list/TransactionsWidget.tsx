@@ -44,10 +44,12 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
         props.canWrite && !all && selected.size > 0 && selected.size === pageRows.length && (list.data?.total ?? 0) > pageRows.length, setNotice, list.data);
     const chooseCategory = (id: string, rows?: Target[]): void => {
         const label = props.categories.find((category) => category.id === id)?.name ?? '';
-        if (!rows && (all || targets.some((item) => item.split || !item.unallocated))) {
-            setDialog({ kind: 'category', rows: targets, id, label });
+        const selected = eligible(rows ?? targets);
+        if (selected.length === 0) return;
+        if (rows) {
+            actions.assign('category', id, label, selected);
         } else {
-            actions.assign('category', id, label, rows ?? targets);
+            setDialog({ kind: 'category', rows: targets, id, label });
         }
     };
     const [picked, setPicked] = useState<PickerItem[]>([]);
@@ -190,7 +192,7 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
                     select(next);
                 }}
                 onSelectAll={(checked) => select(new Set(checked ? (list.data?.items ?? []).filter((r) => r.transfer_id === null).map((r) => r.id) : []))}
-                onBulkDelete={() => setDialog({ kind: 'bulkDelete', ids: (all ? eligible(all, false) : targets).map((row) => row.id) })}
+                onBulkDelete={() => setDialog({ kind: 'bulkDelete', ids: (all ? eligible(all, 'delete') : targets).map((row) => row.id) })}
                 busyIds={busyIds}
                 onRowAction={onRowAction}
             />
@@ -198,7 +200,7 @@ export function TransactionsWidget(props: TransactionsPageProps): JSX.Element {
             {dialog?.kind === 'category' && (
                 <ConfirmCategory label={dialog.label} rows={dialog.rows} onClose={closeDialog} onAssign={(rows) => {
                     closeDialog();
-                    actions.assign('category', dialog.id, dialog.label, rows);
+                    actions.assign('category', dialog.id, dialog.label, eligible(rows));
                 }} />
             )}
             {dialog?.kind === 'delete' && (
