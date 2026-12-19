@@ -20,8 +20,8 @@
         overflow-y: auto;
     }
 
-    /* Pin the company footer: cap the container at the aside height (Tabler uses min-height: 100%)
-       so only the menu list scrolls. */
+    /* Pin the user block (mail, logout): cap the container at the aside height (Tabler uses
+       min-height: 100%) so only the menu list scrolls. */
     aside.navbar-vertical.navbar-expand-lg > .container-fluid {
         height: 100%;
         min-height: 0;
@@ -169,10 +169,6 @@ aside.navbar.navbar-vertical .navbar-brand {
     overflow-x: hidden;
 }
 
-.vf-sidebar-footer {
-    flex: 0 0 auto;
-}
-
 .vf-sidebar-user {
     flex: 0 0 auto;
     padding: 12px 8px 8px;
@@ -232,8 +228,18 @@ aside.navbar.navbar-vertical .navbar-brand {
     }
 }
 
-.vf-sidebar-company-name {
-    word-break: break-word;
+/* Company select in the header. Narrow screens: the only item in the header, stretched to its width.
+   min-width: 0 lets a long company name shrink the select instead of scrolling the page sideways. */
+.vf-company-switch {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+@media (min-width: 992px) {
+    .vf-company-switch {
+        flex: 0 1 auto;
+        margin-left: 1rem;
+    }
 }
 
 /* Always-on scrollbar for browsers without scrollbar-gutter (Safari < 18.2). */

@@ -25,6 +25,8 @@ use Ramsey\Uuid\Uuid;
  *
  * Проверки ограничены контейнером `#sidebar-menu`: слово «Маркетплейсы» встречается и в
  * заголовке страницы, поэтому поиск по всему HTML давал бы ложный green.
+ *
+ * Здесь же — граница меню и шапки: блока «Компания» в меню нет, компания выбирается в шапке.
  */
 final class SidebarModuleVisibilityTest extends WebTestCaseBase
 {
@@ -132,17 +134,7 @@ final class SidebarModuleVisibilityTest extends WebTestCaseBase
     {
         $client = static::createClient();
 
-        $owner = UserBuilder::aUser()
-            ->withIndex(40)
-            ->withEmail('sidebar-owner@example.test')
-            ->withRoles(['ROLE_COMPANY_OWNER'])
-            ->build();
-        $company = CompanyBuilder::aCompany()->withIndex(40)->withOwner($owner)->build();
-
-        $em = $this->em();
-        $em->persist($owner);
-        $em->persist($company);
-        $em->flush();
+        [$company, $owner] = $this->seedOwner(40, 'Sidebar Owner Company');
 
         $client->loginUser($owner);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
@@ -158,6 +150,64 @@ final class SidebarModuleVisibilityTest extends WebTestCaseBase
         foreach ($sections as $section) {
             self::assertStringContainsString($section, $sidebar, sprintf('Владелец не видит раздел «%s»', $section));
         }
+
+        // Пункты владельца зависят от active_company в сайдбаре.
+        self::assertCount(1, $crawler->filter('#sidebar-menu a[href="/settings/api"]'), 'Владелец не видит пункт «API».');
+        self::assertCount(1, $crawler->filter('#sidebar-menu a[href="/onec/connections"]'), 'Владелец не видит пункт «Подключения 1С».');
+    }
+
+    /**
+     * Блок «Компания» убран из меню: компания видна и меняется только в шапке,
+     * поэтому шапка не прячется на узком экране.
+     */
+    public function testCompanyIsSwitchedInHeaderNotInSidebar(): void
+    {
+        $client = static::createClient();
+
+        [$company, $owner] = $this->seedOwner(41, 'Header Company');
+
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+
+        $crawler = $client->request('GET', self::FINANCE_URL);
+        self::assertResponseIsSuccessful();
+
+        self::assertCount(0, $crawler->filter('#sidebar-menu .vf-sidebar-footer'));
+        self::assertStringNotContainsString('Переключить ->', $crawler->filter('#sidebar-menu')->text());
+        self::assertCount(1, $crawler->filter('#sidebar-menu .vf-sidebar-user form[action="/logout"][method="post"]'));
+
+        $header = $crawler->filter('.page-wrapper > header.navbar');
+        self::assertCount(1, $header);
+        self::assertStringNotContainsString('d-none', (string) $header->attr('class'), 'Шапка с выбором компании скрыта на узком экране.');
+
+        $select = $header->filter('form[action="/company/active"] select[name="company_id"][aria-label="Компания"]');
+        self::assertCount(1, $select);
+        self::assertSame($company->getId(), $select->filter('option[selected]')->attr('value'));
+        self::assertSame('Header Company', $select->filter('option[selected]')->text());
+    }
+
+    /**
+     * Компания добавлена и в обратную коллекцию владельца: сайдбар и шапка читают
+     * `app.user.companies`, а в тесте пользователь берётся из identity map без перечитывания.
+     *
+     * @return array{0: Company, 1: User}
+     */
+    private function seedOwner(int $index, string $companyName): array
+    {
+        $owner = UserBuilder::aUser()
+            ->withIndex($index)
+            ->withEmail(sprintf('sidebar-owner-%d@example.test', $index))
+            ->withRoles(['ROLE_COMPANY_OWNER'])
+            ->build();
+        $company = CompanyBuilder::aCompany()->withIndex($index)->withOwner($owner)->withName($companyName)->build();
+        $owner->addCompany($company);
+
+        $em = $this->em();
+        $em->persist($owner);
+        $em->persist($company);
+        $em->flush();
+
+        return [$company, $owner];
     }
 
     private function sidebarText(\Symfony\Component\DomCrawler\Crawler $crawler): string
