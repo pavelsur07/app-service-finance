@@ -130,6 +130,35 @@ final class ConnectionsPageTest extends WebTestCaseBase
         self::assertCount(0, $crawler->filter('[data-connection-status] details b'), 'Текст ошибки маркетплейса экранируется');
     }
 
+    /** Подключение, выключенное ошибкой, чинит новый ключ: он главное действие, «Включить» — запасное. */
+    public function testFailedSellerOffersKeyUpdateFirst(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->seedUserAndCompany();
+        $seller = $this->seedConnection($company, MarketplaceType::OZON, MarketplaceConnectionType::SELLER);
+        $ads = $this->seedConnection($company, MarketplaceType::OZON, MarketplaceConnectionType::PERFORMANCE);
+        foreach ([$seller, $ads] as $connection) {
+            $connection->setIsActive(false);
+            $connection->setLastSyncError('Client-Id не найден');
+        }
+        $this->em()->flush();
+        $this->login($client, $user, $company);
+
+        $crawler = $client->request('GET', '/marketplace/connections');
+
+        $sellerRow = $crawler->filter(sprintf('[data-connection-row="%s"]', $seller->getId()));
+        $primary = $sellerRow->filter('a.btn-primary');
+        self::assertCount(1, $primary);
+        self::assertSame('Обновить ключ', trim($primary->text()));
+        self::assertSame(sprintf('/marketplace/connection/%s/edit', $seller->getId()), $primary->attr('href'));
+        self::assertCount(1, $sellerRow->filter(sprintf('form[action="/marketplace/connection/%s/toggle"] button.btn-outline-primary', $seller->getId())));
+
+        // У рекламы ключ на странице настроек не обновляется — остаётся «Включить».
+        $adsRow = $crawler->filter(sprintf('[data-connection-row="%s"]', $ads->getId()));
+        self::assertStringNotContainsString('Обновить ключ', $adsRow->text());
+        self::assertCount(1, $adsRow->filter(sprintf('form[action="/marketplace/connection/%s/toggle"] button', $ads->getId())));
+    }
+
     public function testInitialLoadIsPolledAndPeriodSyncHasItsOwnUrl(): void
     {
         $client = static::createClient();
