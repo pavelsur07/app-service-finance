@@ -4,6 +4,7 @@
  * повторная отправка подавляется. Остаётся обычным POST без JS.
  */
 const SELECTOR = 'form[data-busy-submit], form[data-moysklad-check]';
+const originalContents = new WeakMap();
 
 document.addEventListener('submit', (event) => {
   const form = event.target;
@@ -16,7 +17,7 @@ document.addEventListener('submit', (event) => {
   form.setAttribute('aria-busy', 'true');
   const label = form.dataset.busyLabel || 'Проверяем…';
   for (const button of form.querySelectorAll('button[type="submit"]')) {
-    button.dataset.originalLabel = button.textContent;
+    originalContents.set(button, [...button.childNodes]);
     button.disabled = true;
     const spinner = document.createElement('span');
     spinner.className = 'spinner-border spinner-border-sm me-2';
@@ -30,10 +31,11 @@ window.addEventListener('pageshow', () => {
   for (const form of document.querySelectorAll(SELECTOR)) {
     delete form.dataset.submitting;
     form.removeAttribute('aria-busy');
-    for (const button of form.querySelectorAll('button[data-original-label]')) {
+    for (const button of form.querySelectorAll('button[type="submit"]')) {
+      if (!originalContents.has(button)) continue;
       button.disabled = false;
-      button.textContent = button.dataset.originalLabel;
-      delete button.dataset.originalLabel;
+      button.replaceChildren(...originalContents.get(button));
+      originalContents.delete(button);
     }
   }
 });

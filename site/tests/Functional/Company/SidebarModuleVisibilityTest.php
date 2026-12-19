@@ -45,6 +45,14 @@ final class SidebarModuleVisibilityTest extends WebTestCaseBase
 
         $sidebar = $this->sidebarText($crawler);
 
+        $mail = $crawler->filter('#sidebar-menu .vf-sidebar-user__mail');
+        self::assertSame($memberUser->getEmail(), $mail->text());
+        self::assertSame($memberUser->getEmail(), $mail->attr('title'));
+        $form = $crawler->filter('#sidebar-menu .vf-sidebar-user form[action="/logout"][method="post"]');
+        self::assertCount(1, $form);
+        self::assertNotEmpty($form->filter('input[name="_csrf_token"]')->attr('value'));
+        self::assertSame('Выйти', $form->selectButton('Выйти')->text());
+
         self::assertStringContainsString('Деньги', $sidebar);
         self::assertStringContainsString('Отчёты', $sidebar);
         self::assertStringContainsString('href="/balance/"', $sidebar, 'Раздел «Баланс» должен быть в меню.');

@@ -173,6 +173,65 @@ aside.navbar.navbar-vertical .navbar-brand {
     flex: 0 0 auto;
 }
 
+.vf-sidebar-user {
+    flex: 0 0 auto;
+    padding: 12px 8px 8px;
+}
+
+.vf-sidebar-user__mail {
+    padding: 0 8px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--vf-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vf-sidebar-logout {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 36px;
+    margin-top: 4px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--vf-text);
+    font: inherit;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+}
+
+.vf-sidebar-logout .ti {
+    font-size: 18px;
+    color: var(--vf-text-muted);
+}
+
+.vf-sidebar-logout:hover {
+    background: var(--tblr-active-bg);
+}
+
+.vf-sidebar-logout:focus-visible {
+    outline: 2px solid var(--vf-primary);
+    outline-offset: -2px;
+}
+
+.vf-sidebar-logout:disabled {
+    color: var(--vf-text-muted);
+    background: none;
+    cursor: default;
+}
+
+@media (max-width: 991.98px) {
+    .vf-sidebar-logout {
+        height: 44px;
+    }
+}
+
 .vf-sidebar-company-name {
     word-break: break-word;
 }

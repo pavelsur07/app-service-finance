@@ -38,6 +38,33 @@ final class AdminUsersListTest extends WebTestCaseBase
         self::assertStringContainsString('Владелец', $content);
     }
 
+    public function testSidebarLogoutEndsAdminSession(): void
+    {
+        $client = static::createClient();
+        $admin = $this->createAdmin(1);
+        $this->em()->persist($admin);
+        $this->em()->flush();
+        $client->loginUser($admin, 'admin');
+
+        $crawler = $client->request('GET', '/admin/users');
+        self::assertResponseIsSuccessful();
+        self::assertSame($admin->getEmail(), $crawler->filter('.sb-foot .me-name')->text());
+        $form = $crawler->filter('.sb-foot form[action="/logout"][method="post"]');
+        self::assertCount(1, $form);
+        self::assertNotEmpty($form->filter('input[name="_csrf_token"]')->attr('value'));
+        $button = $form->filter('button.settings[aria-label="Выйти"]');
+        self::assertCount(1, $button);
+        $client->submit($button->form(), serverParameters: ['HTTP_ORIGIN' => 'https://foreign.example.test', 'HTTP_REFERER' => '']);
+        self::assertResponseStatusCodeSame(403);
+        $client->request('GET', '/admin/users');
+        self::assertResponseIsSuccessful();
+
+        $client->submit($button->form(), serverParameters: ['HTTP_ORIGIN' => 'http://localhost']);
+        self::assertResponseRedirects('/login');
+        $client->request('GET', '/admin/users');
+        self::assertResponseRedirects('/admin/login');
+    }
+
     public function testFilterByCompanyShowsOwnerAndMemberButHidesOutsiders(): void
     {
         $client = static::createClient();
