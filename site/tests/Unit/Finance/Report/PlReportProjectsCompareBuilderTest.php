@@ -7,6 +7,7 @@ namespace App\Tests\Unit\Finance\Report;
 use App\Company\Entity\Company;
 use App\Company\Entity\ProjectDirection;
 use App\Finance\Engine\ValueFormatter;
+use App\Finance\Entity\PLCategory;
 use App\Finance\Facts\FactsProviderInterface;
 use App\Finance\Report\PlReportCalculator;
 use App\Finance\Report\PlReportPeriod;
@@ -36,11 +37,11 @@ final class PlReportProjectsCompareBuilderTest extends TestCase
             public function value(
                 Company $company,
                 PlReportPeriod $period,
-                string $code,
+                PLCategory $category,
                 ProjectDirection|array|null $projectDirection = null,
                 string|array|null $responsibilityCenterId = null,
             ): float {
-                if ('REV_WB' !== $code) {
+                if ('REV_WB' !== $category->getCode()) {
                     return 0.0;
                 }
                 if (\is_array($projectDirection)) {

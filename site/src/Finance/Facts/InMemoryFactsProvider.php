@@ -6,6 +6,7 @@ namespace App\Finance\Facts;
 
 use App\Company\Entity\Company;
 use App\Company\Entity\ProjectDirection;
+use App\Finance\Entity\PLCategory;
 use App\Finance\Report\PlReportPeriod;
 
 /**
@@ -34,10 +35,10 @@ final readonly class InMemoryFactsProvider implements FactsProviderInterface
     public function value(
         Company $company,
         PlReportPeriod $period,
-        string $code,
+        PLCategory $category,
         ProjectDirection|array|null $projectDirection = null,
         string|array|null $responsibilityCenterId = null,
     ): float {
-        return $this->valuesByCode[strtoupper(trim($code))] ?? 0.0;
+        return $this->valuesByCode[strtoupper(trim((string) $category->getCode()))] ?? 0.0;
     }
 }

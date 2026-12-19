@@ -2864,6 +2864,7 @@ enum CounterpartyDisplayNameSource: string
 
 ### Finance: уровень строки отчёта ОПиУ
 
+- Факт строки ввода (`LEAF_INPUT`) `PlReportCalculator` берёт из `FactsProviderInterface::value()`, которому передаётся сама статья (`PLCategory`): `PLDailyTotalFactsProvider` суммирует `pl_daily_totals` по ID статьи, код для отчёта не обязателен. Код статьи нужен формулам и `InMemoryFactsProvider` (предпросмотр по тегам и проектам, бюджет — факты, заранее собранные по кодам).
 - `PlComputedRow::$level` — глубина строки в обходе дерева `PlReportCalculator` (корень = 1), а не сохранённый `PLCategory.level`. Это значение уходит в веб-отчёт, его сворачивание, XLSX, JSON предпросмотра и публичный JSON. Строка считается группой, если следующая строка глубже, поэтому устаревший `level` в БД не должен превращать лист в группу.
 - `PLCategory.level` — денормализованная глубина: `setParent()` пересчитывает её каскадом по потомкам. Предел 5 уровней проверяют вызывающие (форма «Создать»/«Изменить» предлагает только подходящих родителей, импорт проверяет итоговое дерево).
 
@@ -3090,8 +3091,8 @@ getPlFactAmountsByMonthForSlice(
 // (встречные суммы разных пар не гасят друг друга). Потребитель — Budget («Заполнить из факта»).
 hasPlFactInYear(string $companyId, int $year): bool
 
-// Код строке ввода без кода (только persist, flush — у вызывающего). Отчёт ОПиУ берёт суммы по
-// коду: у листа без кода регистр есть, в отчёте — ноль. false — у статьи уже этот код.
+// Код строке ввода без кода (только persist, flush — у вызывающего). Код нужен формулам и шаблонам
+// маппинга; отчёт ОПиУ берёт факт строки ввода по ID статьи и без кода. false — у статьи уже этот код.
 // PLCategoryCodeAssignmentException: статьи нет у компании, не LEAF_INPUT, другой код, код занят.
 assignPlCategoryCode(string $companyId, string $categoryId, string $code): bool
 ```

@@ -205,7 +205,7 @@ final class PlReportCalculator
                         $v = $this->values[$c->getId()] ?? $this->facts->value(
                             $this->company,
                             $this->period,
-                            $code,
+                            $c,
                             $this->projectDirection,
                             $this->responsibilityCenterId,
                         );
@@ -235,8 +235,7 @@ final class PlReportCalculator
             $val = 0.0;
 
             if (PLCategoryType::LEAF_INPUT === $t) {
-                $code = (string) $c->getCode();
-                $val = $this->facts->value($company, $period, $code, $projectDirection, $responsibilityCenterId);
+                $val = $this->facts->value($company, $period, $c, $projectDirection, $responsibilityCenterId);
             } elseif (PLCategoryType::SUBTOTAL === $t) {
                 $formula = trim((string) ($c->getFormula() ?? ''));
                 if ('' === $formula) {

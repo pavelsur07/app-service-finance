@@ -29,11 +29,11 @@ final class PlReportCalculatorTest extends TestCase
             public function value(
                 Company $company,
                 PlReportPeriod $period,
-                string $code,
+                \App\Finance\Entity\PLCategory $category,
                 ProjectDirection|array|null $projectDirection = null,
                 string|array|null $responsibilityCenterId = null,
             ): float {
-                return match ($code) {
+                return match ($category->getCode()) {
                     'REV_WB' => 500.0,
                     'COGS' => 100.0,
                     default => 0.0,
@@ -76,17 +76,17 @@ final class PlReportCalculatorTest extends TestCase
             public function value(
                 Company $company,
                 PlReportPeriod $period,
-                string $code,
+                \App\Finance\Entity\PLCategory $category,
                 ProjectDirection|array|null $projectDirection = null,
                 string|array|null $responsibilityCenterId = null,
             ): float {
                 $this->calls[] = [
-                    'code' => $code,
+                    'code' => $category->getCode(),
                     'projectDirection' => $projectDirection,
                     'responsibilityCenterId' => $responsibilityCenterId,
                 ];
 
-                return match ($code) {
+                return match ($category->getCode()) {
                     'REV_WB' => 500.0,
                     'COGS' => 100.0,
                     default => 0.0,
