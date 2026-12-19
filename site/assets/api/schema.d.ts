@@ -3195,6 +3195,17 @@ export interface components {
             channels: string[];
             /** @description Кабинеты с витриной */
             connections: string[];
+            /** @description Подписи кабинетов: id → подпись. Порядок — по площадке, затем по подписи; без подключения — в конце */
+            connection_labels: {
+                [key: string]: {
+                    /** @description Название магазина, иначе «Ozon · Client-Id» или площадка; подключения нет — «Нет подключения · …» */
+                    label: string;
+                    /** @description Площадка; null — подключения у компании нет */
+                    marketplace: string | null;
+                    /** @description Название магазина задано */
+                    named: boolean;
+                };
+            };
             /**
              * @description Группировка строк; null — по SKU
              * @enum {string|null}

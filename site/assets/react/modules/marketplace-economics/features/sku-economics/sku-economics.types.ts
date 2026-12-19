@@ -4,6 +4,8 @@ export type SkuReport = components['schemas']['SkuEconomicsResponse'];
 export type SkuRow = components['schemas']['SkuEconomicsRowResponse'];
 export type SkuGroup = components['schemas']['SkuEconomicsGroupResponse'];
 export type SkuMetrics = components['schemas']['SkuEconomicsMetricsResponse'];
+/** Подписи кабинетов: id → подпись, в порядке площадка → подпись (`MarketplaceFacade::getConnectionLabels`). */
+export type ConnectionLabels = SkuReport['connection_labels'];
 
 export interface NamedRef {
     id: string;
@@ -22,6 +24,8 @@ export interface SkuEconomicsRoutes {
     legacyReport: string;
     /** Реестр листингов: там назначают категории и теги. */
     listings: string;
+    /** Страница «Подключения»: там задают названия кабинетов. */
+    connections: string;
 }
 
 /** Пропсы острова `marketplace-economics-sku` из `templates/marketplace_economics/sku.html.twig`. */

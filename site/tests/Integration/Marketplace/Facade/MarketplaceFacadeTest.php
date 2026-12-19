@@ -483,6 +483,63 @@ final class MarketplaceFacadeTest extends IntegrationTestCase
         yield 'long query' => [null, str_repeat('я', 101), 1, 25];
     }
 
+    public function testConnectionLabelsPreferShopNameThenClientIdThenMarketplace(): void
+    {
+        $company = $this->seedCompany(self::COMPANY_A_ID, 'labels-a@example.test');
+        $ozon = $this->seedConnection($company, '22222222-2222-4222-8222-0000000000a1', MarketplaceType::OZON, MarketplaceConnectionType::SELLER, true, '123456');
+        $wb = $this->seedConnection($company, '22222222-2222-4222-8222-0000000000a2', MarketplaceType::WILDBERRIES, MarketplaceConnectionType::SELLER, true, null);
+        $this->em->flush();
+
+        self::assertSame([
+            $ozon->getId() => ['label' => 'Ozon · 123456', 'marketplace' => 'Ozon', 'named' => false],
+            $wb->getId() => ['label' => 'Wildberries', 'marketplace' => 'Wildberries', 'named' => false],
+        ], $this->facade->getConnectionLabels(self::COMPANY_A_ID, [$wb->getId(), $ozon->getId()]));
+
+        $wb->rename('  WB Казань ');
+        $this->em->flush();
+
+        self::assertSame(
+            ['label' => 'WB Казань', 'marketplace' => 'Wildberries', 'named' => true],
+            $this->facade->getConnectionLabels(self::COMPANY_A_ID, [$wb->getId()])[$wb->getId()],
+        );
+    }
+
+    /** Удалённое, чужое и мусорное — одинаково «удалённый кабинет»: ни названия, ни Client-Id чужой компании. */
+    public function testConnectionLabelsHideUnknownAndForeignConnections(): void
+    {
+        $this->seedCompany(self::COMPANY_A_ID, 'labels-a@example.test', '44444444-4444-4444-8444-0000000000a1');
+        $foreignCompany = $this->seedCompany(self::COMPANY_B_ID, 'labels-b@example.test', '44444444-4444-4444-8444-0000000000b1');
+        $foreign = $this->seedConnection($foreignCompany, '22222222-2222-4222-8222-0000000000b1', MarketplaceType::OZON, MarketplaceConnectionType::SELLER, true, '999999');
+        $foreign->rename('Чужой магазин');
+        $this->em->flush();
+
+        $labels = $this->facade->getConnectionLabels(self::COMPANY_A_ID, [$foreign->getId(), '33333333-3333-4333-8333-00000000dead', 'not-a-uuid', 'urn:uuid:33333333-3333-4333-8333-00000000beef']);
+
+        self::assertSame(['label' => 'Нет подключения · 00b1', 'marketplace' => null, 'named' => false], $labels[$foreign->getId()]);
+        self::assertSame('Нет подключения · dead', $labels['33333333-3333-4333-8333-00000000dead']['label']);
+        self::assertSame('Нет подключения · uuid', $labels['not-a-uuid']['label']);
+        self::assertSame('Нет подключения · beef', $labels['urn:uuid:33333333-3333-4333-8333-00000000beef']['label'], 'не uuid-колонке: без 22P02');
+        self::assertStringNotContainsString('999999', json_encode($labels, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE));
+    }
+
+    public function testConnectionLabelsTellApartEqualNamesAndSortByMarketplace(): void
+    {
+        $company = $this->seedCompany(self::COMPANY_A_ID, 'labels-a@example.test');
+        $wb = $this->seedConnection($company, '22222222-2222-4222-8222-0000000000c2', MarketplaceType::WILDBERRIES, MarketplaceConnectionType::SELLER, true, null);
+        $ozon = $this->seedConnection($company, '22222222-2222-4222-8222-0000000000c1', MarketplaceType::OZON, MarketplaceConnectionType::SELLER, true, '1');
+        $wb->rename('Магазин');
+        $ozon->rename('Магазин');
+        $this->em->flush();
+
+        $labels = $this->facade->getConnectionLabels(self::COMPANY_A_ID, ['33333333-3333-4333-8333-0000000000ff', $wb->getId(), $ozon->getId()]);
+
+        self::assertSame(
+            ['Магазин · 00c1', 'Магазин · 00c2', 'Нет подключения · 00ff'],
+            array_values(array_map(static fn (array $l): string => $l['label'], $labels)),
+        );
+        self::assertSame([], $this->facade->getConnectionLabels(self::COMPANY_A_ID, []));
+    }
+
     private function seedCompany(
         string $companyId,
         string $ownerEmail,

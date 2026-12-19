@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Controller\Api;
 
+use App\Marketplace\Facade\MarketplaceFacade;
 use App\MarketplaceEconomics\Api\Request\SkuEconomicsRequest;
 use App\MarketplaceEconomics\Api\Response\SkuEconomicsResponse;
 use App\MarketplaceEconomics\Application\Service\SkuEconomicsReportBuilder;
@@ -31,6 +32,7 @@ final class SkuEconomicsReportController extends AbstractController
     public function __construct(
         private readonly ActiveCompanyService $activeCompany,
         private readonly SkuEconomicsReportBuilder $reports,
+        private readonly MarketplaceFacade $marketplace,
         private readonly ClockInterface $clock,
     ) {
     }
@@ -46,7 +48,8 @@ final class SkuEconomicsReportController extends AbstractController
     ): JsonResponse {
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
         $request->assertCompany($companyId);
-        $report = $this->reports->build($companyId, $request->filter($this->clock->now()->setTime(0, 0)), includeStock: true);
+        $filter = $request->filter($this->clock->now()->setTime(0, 0));
+        $report = $this->reports->build($companyId, $filter, includeStock: true);
 
         // По категориям и тегам — все группы разом: их немного, листинги — по ссылке группы.
         $pager = new Pagerfanta(new ArrayAdapter(null === $report->groupBy ? $report->rows : []));
@@ -61,6 +64,8 @@ final class SkuEconomicsReportController extends AbstractController
             $pager->getNbResults(),
             $pager->getCurrentPage(),
             $request->limit,
+            // выбранный кабинет — и без витрины за период (старая ссылка, другой период)
+            $this->marketplace->getConnectionLabels($companyId, [...$report->connections, ...array_filter([$filter->connectionRef])]),
         ))->toArray());
     }
 }

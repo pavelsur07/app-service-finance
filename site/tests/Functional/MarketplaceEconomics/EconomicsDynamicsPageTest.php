@@ -8,6 +8,8 @@ use App\Company\Entity\Company;
 use App\Company\Entity\User;
 use App\Company\Enum\TaxRegime;
 use App\Company\Enum\VatMode;
+use App\Marketplace\Entity\MarketplaceConnection;
+use App\Marketplace\Enum\MarketplaceConnectionType;
 use App\Marketplace\Enum\MarketplaceType;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CompanyTaxProfileBuilder;
@@ -195,15 +197,63 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
         self::assertCount(1, $rows->eq(1)->filter('.dropdown + form[role="search"]'));
         parse_str((string) parse_url((string) $crawler->filter('.vf-seg[aria-label="Шаг"] a')->first()->attr('href'), \PHP_URL_QUERY), $byDay);
         self::assertEquals(['step' => 'day'] + array_diff_key($params, ['page' => true]), $byDay);
-        self::assertSelectorTextContains('[data-economics-filter="connection"] .vf-ops-pill.active', 'Кабинет: cabinet-2');
+        self::assertSelectorTextContains('[data-economics-filter="connection"] .vf-ops-pill.active', 'Кабинет: Нет подключения · net2');
         self::assertSelectorExists('[data-economics-filters] input[role="switch"][name="alloc"]:not([checked])');
-        self::assertSame(['Поиск: SKU-992', 'Кабинет: cabinet-2'], $crawler->filter('[data-economics-applied] .vf-chip')->each(static fn ($c): string => trim($c->text())));
+        self::assertSame(['Поиск: SKU-992', 'Кабинет: Нет подключения · net2'], $crawler->filter('[data-economics-applied] .vf-chip')->each(static fn ($c): string => trim($c->text())));
         self::assertSelectorExists('input[name="q"][value="SKU-992"]');
         self::assertSelectorExists('input[name="to"][value="2026-11-18"]');
         $href = $crawler->filter('nav[aria-label="Отчёт"] a')->first()->attr('href');
         parse_str((string) parse_url((string) $href, \PHP_URL_QUERY), $query);
         self::assertSame(array_diff_key($params, array_flip(['step', 'page'])), $query);
         self::assertSame('/marketplace/economics/quality', $crawler->filter('nav[aria-label="Отчёт"] a')->last()->attr('href'));
+    }
+
+    /** Кабинет — подписью: название магазина, иначе площадка с Client-Id; по площадкам; id остаётся только в ссылке. */
+    public function testCabinetFilterShowsShopNamesGroupedByMarketplace(): void
+    {
+        $client = static::createClient();
+        [$owner] = $this->seed();
+        $company = $this->em()->find(Company::class, self::COMPANY_ID);
+        self::assertNotNull($company);
+        $ozon = new MarketplaceConnection(Uuid::uuid4()->toString(), $company, MarketplaceType::OZON, MarketplaceConnectionType::SELLER);
+        $ozon->setApiKey('secret');
+        $ozon->setClientId('123456');
+        $wb = new MarketplaceConnection(Uuid::uuid4()->toString(), $company, MarketplaceType::WILDBERRIES, MarketplaceConnectionType::SELLER);
+        $wb->setApiKey('secret');
+        $wb->rename('WB Казань');
+        $this->em()->persist($ozon);
+        $this->em()->persist($wb);
+        $this->em()->flush();
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+        $this->day('2026-11-10', $ozon->getId());
+        $this->day('2026-11-10', $wb->getId(), 'wildberries');
+
+        $crawler = $client->request('GET', self::URL, ['from' => '2026-11-10', 'to' => '2026-11-18', 'connection' => $wb->getId()]);
+
+        self::assertResponseIsSuccessful();
+        $menu = $crawler->filter('[data-economics-filter="connection"] .dropdown-menu');
+        self::assertSame(['Ozon', 'Wildberries'], $menu->filter('.dropdown-header')->each(static fn ($h): string => trim($h->text())));
+        self::assertSame(['Все кабинеты', 'Ozon · 123456', 'WB Казань'], $menu->filter('.vf-ops-pop__list a.dropdown-item')->each(static fn ($a): string => trim($a->text())));
+        self::assertStringContainsString('connection='.$wb->getId(), (string) $menu->filter('a[aria-current="true"]')->attr('href'));
+        self::assertSelectorTextContains('[data-economics-filter="connection"] .vf-ops-pill.active', 'Кабинет: WB Казань');
+        self::assertSame(['Кабинет: WB Казань'], $crawler->filter('[data-economics-applied] .vf-chip')->each(static fn ($c): string => trim($c->text())));
+        // у Ozon названия нет — ссылка задать названия
+        self::assertSame('/marketplace/connections', $menu->filter('[data-economics-name-cabinets]')->attr('href'));
+        $visible = $crawler->filter('main')->count() > 0 ? $crawler->filter('main')->text() : $crawler->filter('body')->text();
+        self::assertStringNotContainsString($ozon->getId(), $visible);
+        self::assertStringNotContainsString($wb->getId(), $visible);
+
+        // выбранный кабинет без витрины за период (старая ссылка) — тоже подписью, не id
+        $crawler = $client->request('GET', self::URL, ['from' => '2026-10-01', 'to' => '2026-10-05', 'connection' => $wb->getId()]);
+        self::assertResponseIsSuccessful();
+        self::assertSame(['Кабинет: WB Казань'], $crawler->filter('[data-economics-applied] .vf-chip')->each(static fn ($c): string => trim($c->text())));
+
+        // после запросов ядро пересобрано: сущность — из текущего EntityManager
+        $this->em()->find(MarketplaceConnection::class, $ozon->getId())?->rename('Ozon Москва');
+        $this->em()->flush();
+        $crawler = $client->request('GET', self::URL, ['from' => '2026-11-10', 'to' => '2026-11-18']);
+        self::assertCount(0, $crawler->filter('[data-economics-name-cabinets]'), 'все кабинеты названы');
     }
 
     public function testFilterBarShowsTagsWithoutModeAndKeepsSkuOnlyParams(): void

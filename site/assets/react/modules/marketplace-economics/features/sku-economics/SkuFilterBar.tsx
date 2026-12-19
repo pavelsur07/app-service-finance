@@ -7,8 +7,9 @@ import { SearchBox } from '@/react/shared/filters/SearchBox';
 import { clip } from '@/react/shared/format/clip';
 import { navClick } from '@/react/shared/lib/navClick';
 import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
-import { categoryLabel, tagsLabel } from './state';
+import { categoryLabel, connectionItems, connectionLabel, hasUnnamedConnections, tagsLabel } from './state';
 import type { FilterRefs, GroupBy, Period, ReportState } from './state';
+import type { ConnectionLabels } from './sku-economics.types';
 
 export interface SkuFilterBarProps {
     state: ReportState;
@@ -17,6 +18,10 @@ export interface SkuFilterBarProps {
     /** Каналы и кабинеты с витриной — из отчёта; пилюля — при двух и больше. */
     channels: readonly string[];
     connections: readonly string[];
+    /** Подписи кабинетов из отчёта; id в интерфейсе не показывается. */
+    connectionLabels: ConnectionLabels;
+    /** Страница «Подключения» — задать названия кабинетов. */
+    connectionsHref: string;
     onChange: (patch: Partial<ReportState>) => void;
     hrefWith: (patch: Partial<ReportState>) => string;
 }
@@ -27,7 +32,7 @@ const toItems = (refs: readonly { id: string; name: string }[]): PickerItem[] =>
  * Строка фильтров отчёта, как `marketplace_economics/_filters.html.twig`: пресеты периода и сегмент
  * вида, диапазон дат и поиск, пилюли и переключатель разнесения.
  */
-export function SkuFilterBar({ state, period, refs, channels, connections, onChange, hrefWith }: SkuFilterBarProps): JSX.Element {
+export function SkuFilterBar({ state, period, refs, channels, connections, connectionLabels, connectionsHref, onChange, hrefWith }: SkuFilterBarProps): JSX.Element {
     const groups: { value: GroupBy; label: string }[] = [
         { value: '', label: 'По SKU' },
         ...(refs.categories.length > 0 ? [{ value: 'category' as const, label: 'По категориям' }] : []),
@@ -94,14 +99,22 @@ export function SkuFilterBar({ state, period, refs, channels, connections, onCha
                 )}
 
                 {connections.length > 1 && (
-                    <FilterPill label={state.connection ? `Кабинет: ${clip(state.connection)}` : 'Кабинет'} active={state.connection !== ''} dialogLabel="Фильтр по кабинету" popClassName="vf-ops-pop--sm">
+                    <FilterPill label={state.connection ? `Кабинет: ${clip(connectionLabel(state.connection, connectionLabels))}` : 'Кабинет'} active={state.connection !== ''} dialogLabel="Фильтр по кабинету" popClassName="vf-ops-pop--sm">
                         {(close) => (
-                            <ListPicker
-                                items={connections.map((value) => ({ id: value, label: value }))}
-                                selectedId={state.connection}
-                                allLabel="Все кабинеты"
-                                onSelect={(item) => { close(); onChange({ connection: item?.id ?? '' }); }}
-                            />
+                            <>
+                                <ListPicker
+                                    items={connectionItems(connections, connectionLabels)}
+                                    selectedId={state.connection}
+                                    allLabel="Все кабинеты"
+                                    onSelect={(item) => { close(); onChange({ connection: item?.id ?? '' }); }}
+                                />
+                                {hasUnnamedConnections(connections, connectionLabels) && (
+                                    <>
+                                        <div className="dropdown-divider" />
+                                        <a className="dropdown-item text-secondary" href={connectionsHref}>Задать названия кабинетов</a>
+                                    </>
+                                )}
+                            </>
                         )}
                     </FilterPill>
                 )}

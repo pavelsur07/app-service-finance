@@ -563,7 +563,7 @@ final class ModuleBoundaryRules
 
     /**
      * `MarketplaceQuality` — экран R10 (`stages/stage-7.md` §7.3): сводит звенья нового контура и только
-     * читает их фасады. Внутренности модулей контура и легаси ему недоступны.
+     * читает их фасады; подписи кабинетов — `Marketplace\Facade`. Внутренности модулей контура и легаси ему недоступны.
      */
     public function test_marketplace_quality_reads_facades_only(): Rule
     {
@@ -595,8 +595,9 @@ final class ModuleBoundaryRules
                 Selector::inNamespace('App\MarketplaceOperations\Application\DTO'),
                 Selector::inNamespace('App\MarketplaceEconomics\Facade'),
                 Selector::inNamespace('App\MarketplaceEconomics\Application\DTO'),
+                Selector::inNamespace('App\Marketplace\Facade'),
             )
-            ->because('экран качества только сводит звенья контура: каждое читается через свой фасад.');
+            ->because('экран качества только сводит звенья контура: каждое читается через свой фасад; подписи кабинетов — Marketplace\\Facade.');
     }
 
     /**

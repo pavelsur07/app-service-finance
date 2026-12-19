@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { apiSearch, appliedChips, categoryLabel, dynamicsSearch, exportSearch, readState, tagsLabel, toSearch } from './state';
+import { apiSearch, appliedChips, categoryLabel, connectionItems, dynamicsSearch, exportSearch, hasUnnamedConnections, readState, tagsLabel, toSearch } from './state';
+import type { ConnectionLabels } from './sku-economics.types';
 import type { FilterRefs } from './state';
 
 const refs: FilterRefs = {
@@ -7,6 +8,37 @@ const refs: FilterRefs = {
     tags: [{ id: 't1', name: 'Новинки' }, { id: 't2', name: 'Распродажа' }],
     channelLabels: { ozon: 'Ozon', wildberries: 'WB' },
 };
+
+const labels: ConnectionLabels = {
+    'id-ozon': { label: 'Ozon · 123456', marketplace: 'Ozon', named: false },
+    'id-wb': { label: 'WB Казань', marketplace: 'Wildberries', named: true },
+    'id-gone': { label: 'Нет подключения · gone', marketplace: null, named: false },
+};
+
+describe('кабинеты', () => {
+    it('подписи по площадкам, заголовки при нескольких; без подписи — многоточием в конце', () => {
+        expect(connectionItems(['id-gone', 'id-wb', 'id-ozon', 'id-new'], labels)).toEqual([
+            { id: 'group:Ozon', label: 'Ozon', selectable: false },
+            { id: 'id-ozon', label: 'Ozon · 123456' },
+            { id: 'group:Wildberries', label: 'Wildberries', selectable: false },
+            { id: 'id-wb', label: 'WB Казань' },
+            { id: 'group:Без подключения', label: 'Без подключения', selectable: false },
+            { id: 'id-gone', label: 'Нет подключения · gone' },
+            { id: 'id-new', label: '…' },
+        ]);
+        expect(connectionItems(['id-wb'], labels)).toEqual([{ id: 'id-wb', label: 'WB Казань' }]);
+    });
+
+    it('предлагает задать названия, только если есть подключение без названия', () => {
+        expect(hasUnnamedConnections(['id-wb', 'id-ozon'], labels)).toBe(true);
+        expect(hasUnnamedConnections(['id-wb', 'id-gone'], labels)).toBe(false);
+    });
+
+    it('чипс кабинета — подписью; пока отчёта нет — без id', () => {
+        expect(appliedChips(readState('?connection=id-wb'), refs, labels).map((chip) => chip.label)).toEqual(['Кабинет: WB Казань']);
+        expect(appliedChips(readState('?connection=0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'), refs).map((chip) => chip.label)).toEqual(['Кабинет: …']);
+    });
+});
 
 describe('readState', () => {
     it('без разнесения сортировка по скрытым уровням сбрасывается на СМ2', () => {
@@ -89,7 +121,7 @@ describe('подписи фильтров', () => {
     it('чипсы — только фильтры; снятие тегов сбрасывает и режим', () => {
         const state = readState('?q=носк&channel=wildberries&connection=shop&category=c1&tags[]=t1&tags_mode=all&group=tag&alloc=0&sort=sku');
         const chips = appliedChips(state, refs);
-        expect(chips.map((chip) => chip.label)).toEqual(['Поиск: носк', 'Канал: WB', 'Кабинет: shop', 'Категория: Носки', 'Теги: Новинки']);
+        expect(chips.map((chip) => chip.label)).toEqual(['Поиск: носк', 'Канал: WB', 'Кабинет: …', 'Категория: Носки', 'Теги: Новинки']);
         expect(chips[4]?.clear).toEqual({ tags: [], tagsAll: false });
         expect(appliedChips(readState('?group=tag&alloc=0&sort=sku'), refs)).toEqual([]);
         // «0» — тоже запрос: условие и плашка не теряются
