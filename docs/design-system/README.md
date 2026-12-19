@@ -27,6 +27,12 @@ React). Старый `site/ui-kit/` удалён; CSS нового слоя — 
 Если лист читается плохо, приложить скриншот листа из канваса вместе с файлом.
 
 ## Экраны (`screens/*.dc.html`)
-- `Operations.dc.html` — эталон страницы «Операции ДДС» (таблица, итоги, пагинация, вкладки).
-- `Filters.dc.html` — эталон панели фильтров этой страницы.
-Это целевой вид; реальная страница — `site/templates/transaction/index.html.twig` и `_filters.html.twig`.
+- `OperationsLive.dc.html` — «Операции ДДС» как в коде на 2026-12-19 (Twig-лейаут + остров
+  `cash-transactions`), точка отсчёта для сравнения.
+- `OperationsNext.dc.html` — целевой вид «Операций ДДС» после доработки; задача —
+  `docs/tasks/dds-operations-next/TASK.md`, снимки состояний — `screens/ops-refs/`.
+  Новые стили — в блоке `НОВОЕ` внутри `<style>`; остальной CSS — выжимка из Tabler и `site/assets/styles`,
+  её не переносить.
+- `Operations.dc.html`, `Filters.dc.html` — прежний эталон этой страницы (октябрь 2026), для доработки не брать.
+Реальная страница — остров `site/assets/react/modules/cash/features/transactions-list/`
+(оболочка — `site/templates/transaction/index.html.twig`).
