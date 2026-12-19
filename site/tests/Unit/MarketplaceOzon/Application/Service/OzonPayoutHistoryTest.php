@@ -42,13 +42,37 @@ final class OzonPayoutHistoryTest extends TestCase
     {
         $c = OzonPayoutHistory::build('cab', [
             '2026-12-01' => self::day(0, 100, []),
-            '2026-12-02' => self::day(90, 90, []), // ≠ 100 вчера
+            '2026-12-02' => self::day(90, 90, []), // ≠ 100 вчера, не погашено
             '2026-12-05' => self::day(10, 10, []), // разрыв в днях — не сравнивается
         ]);
 
         self::assertNotNull($c);
         self::assertSame(1, $c->brokenDays);
         self::assertNull($c->expectedPayout, 'выплат нет — прогноза нет');
+    }
+
+    public function testSeamsThatCancelOutDoNotBreakTheChain(): void
+    {
+        // прод 19.12.2026 (b57d7682): +42,57, −27,82, −14,75 на стыках вокруг выплаты
+        $c = OzonPayoutHistory::build('cab', [
+            '2026-12-15' => self::day(0, 2749987.89, []),
+            '2026-12-16' => self::day(2750030.46, 1951609.33, [-895690.48]),
+            '2026-12-17' => self::day(1951581.51, 2071996.58, []),
+            '2026-12-18' => self::day(2071981.83, 2100000, []),
+        ]);
+
+        self::assertNotNull($c);
+        self::assertSame(0, $c->brokenDays, 'расхождения стыков гасятся');
+        self::assertSame(210000000, $c->debtMinor);
+
+        $drift = OzonPayoutHistory::build('cab', [
+            '2026-12-15' => self::day(0, 100, []),
+            '2026-12-16' => self::day(105.2, 50, []),
+            '2026-12-17' => self::day(44.8, 10, []),
+            '2026-12-18' => self::day(10.01, 10, []),
+        ]);
+        self::assertNotNull($drift);
+        self::assertSame(3, $drift->brokenDays, 'остаток 0,01 не погашен — все стыки под подозрением');
     }
 
     public function testPaymentInOtherCurrencyIsNotAddedAndMarksDay(): void
