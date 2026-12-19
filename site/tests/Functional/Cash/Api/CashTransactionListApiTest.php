@@ -78,6 +78,15 @@ final class CashTransactionListApiTest extends WebTestCaseBase
         $this->login($client, $owner, $company);
         $body = $this->getJson($client, self::URL);
 
+        $report = static::getContainer()->get(\App\Report\Cashflow\CashflowReportBuilder::class)->build(
+            new \App\Report\Cashflow\CashflowReportParams($company, 'month', new \DateTimeImmutable('2026-11-01'), new \DateTimeImmutable('2026-11-30'))
+        );
+        $reported = $report['categoryTotals'][$allowed->getId()]['totals']['RUB'][0];
+        self::assertEquals(-85400, $reported);
+        // В списке дополнительно есть приток без разбивки, обе ноги перевода исключены.
+        self::assertSame($body['totals'][0]['net'], bcadd((string) $reported, $uncategorized->getAmount(), 2));
+        self::assertSame(1, $body['unallocated_total']);
+        self::assertSame([['currency' => 'RUB', 'inflow' => '50.00', 'outflow' => '85400.00', 'net' => '-85350.00']], $body['totals']);
         self::assertSame(6, $body['total']);
         self::assertSame(1, $body['page']);
         self::assertSame(20, $body['limit']);
@@ -85,6 +94,11 @@ final class CashTransactionListApiTest extends WebTestCaseBase
 
         self::assertSame([
             'id' => (string) $available->getId(),
+            'pnl_reason' => null,
+            'center_id' => null,
+            'category_id' => $allowed->getId(),
+            'unallocated' => false,
+            'matched_amount' => null,
             'occurred_at' => '2026-11-05',
             'amount' => '85000.00',
             'currency' => 'RUB',
@@ -161,6 +175,7 @@ final class CashTransactionListApiTest extends WebTestCaseBase
         $ids = fn (string $query): array => array_column($this->getJson($client, self::URL.'?'.$query)['items'], 'id');
         $id = static fn (CashTransaction $tx): string => (string) $tx->getId();
 
+        self::assertSame(['RUB', 'USD'], array_column($this->getJson($client, self::URL)['totals'], 'currency'));
         self::assertEqualsCanonicalizing([$id($a), $id($b), $id($c)], $ids(''));
         self::assertSame([$id($b), $id($a)], $ids('dateFrom=2026-10-01&dateTo=2026-10-31'));
         self::assertSame([$id($b)], $ids('accountId=39102000-0000-4000-8000-000000000002'));
@@ -181,6 +196,66 @@ final class CashTransactionListApiTest extends WebTestCaseBase
         self::assertCount(3, $ids('accountId=&q=&currency='));
         self::assertNotContains($id($foreign), $ids('q=аренда'));
         self::assertSame([], $ids('accountId='.$foreignAccount->getId()));
+    }
+
+    public function testSearchQueueAndExport(): void
+    {
+        $client = static::createClient();
+        [$owner,$company,$account] = $this->seedCompany(9130);
+        $company->setFinanceLockBefore(new \DateTimeImmutable('2026-03-01'));
+        $party = CounterpartyBuilder::aCounterparty()->withCompany($company)->withName('ДПД')->build();
+        $party->assignTaxIds('1234567890', null);
+        $party->setManualDisplayName('Курьер');
+        $this->em()->persist($party);
+        $tx = $this->tx($company, $account, 1, '148500.00', '2026-01-02', null);
+        $tx->setCounterparty($party);
+        $tx->setDescription('Доставка 5%_\\');
+        foreach ([CashflowCategory::CODE_UNALLOCATED, CashflowCategory::SYSTEM_UNALLOCATED] as $i => $code) {
+            $cat = $this->category($company, 9131 + $i, $code);
+            CashflowCategory::isSystemCode($code) ? $cat->markAsSystem($code) : $cat->setSystemCode($code);
+            $this->tx($company, $account, 2 + $i, '148500.50', '2026-02-01', $cat);
+        }
+        $this->tx($company, $account, 4, '12.00', '2026-02-01', $this->category($company, 9133, 'Прочие'))->setDescription('Другое');
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        foreach (['дпд', 'курьер', '1234567890', 'доста', '%', '_', '\\', '148500,00'] as $term) {
+            self::assertSame([$tx->getId()], array_column($this->getJson($client, self::URL.'?q='.urlencode($term))['items'], 'id'), $term);
+        }
+        $filters = ['onlyUnallocated' => '1', 'q' => '148 500', 'sort' => 'amount', 'dir' => 'asc'];
+        $page = $this->getJson($client, self::URL.'?'.http_build_query($filters));
+        self::assertSame(3, $page['unallocated_total']);
+        self::assertSame([true, true, true], array_column($page['items'], 'unallocated'));
+        $export = $this->em()->getRepository(CashTransaction::class)->iterateByCompanyWithFilters($company, $filters);
+        self::assertSame(['148500.00', '148500.50', '148500.50'], array_column($page['items'], 'amount'));
+        self::assertSame(array_column($page['items'], 'amount'), array_column([...$export], 'amount'));
+        self::assertSame([], $this->getJson($client, self::URL.'?q=absent')['totals']);
+    }
+
+    public function testMatchedPartsAndGroupTotals(): void
+    {
+        $client = static::createClient();
+        [$owner,$company,$account] = $this->seedCompany(9140);
+        $parent = $this->category($company, 9140, 'Группа');
+        $a = $this->category($company, 9141, 'А');
+        $b = $this->category($company, 9142, 'Б');
+        $a->setParent($parent);
+        $b->setParent($parent);
+        $tx = $this->tx($company, $account, 1, '100.00', '2026-02-01', null);
+        $tx->replaceSplits([
+            new \App\Cash\Entity\Transaction\CashTransactionSplit($tx, $a, '10.00', \App\Cash\Enum\Transaction\CashTransactionSplitSource::MANUAL),
+            new \App\Cash\Entity\Transaction\CashTransactionSplit($tx, $b, '90.00', \App\Cash\Enum\Transaction\CashTransactionSplitSource::MANUAL),
+        ]);
+        $this->tx($company, $account, 2, '30.00', '2026-02-02', $a);
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        $read = fn (string $q): array => $this->getJson($client, self::URL.'?sort=amount&dir=asc&'.$q);
+        $leaf = $read('categoryId='.$a->getId());
+        self::assertSame(['10.00', '30.00'], array_column($leaf['items'], 'matched_amount'));
+        self::assertSame('40.00', $leaf['totals'][0]['outflow']);
+        $group = $read('categoryId='.$parent->getId().'&includeChildren=1&limit=1');
+        self::assertSame('130.00', $group['totals'][0]['outflow']);
+        self::assertSame($read('')['totals'], $group['totals']);
+        self::assertSame('130.00', bcadd($leaf['totals'][0]['outflow'], $read('categoryId='.$b->getId())['totals'][0]['outflow'], 2));
     }
 
     public function testPagination(): void
@@ -251,6 +326,8 @@ final class CashTransactionListApiTest extends WebTestCaseBase
      */
     public static function invalidQueries(): iterable
     {
+        yield ['sort=hack', 'sort'];
+        yield ['dir=random', 'dir'];
         yield 'limit больше 200' => ['limit=201', 'limit'];
         yield 'page ноль' => ['page=0', 'page'];
         yield 'неизвестная валюта' => ['currency=BTC', 'currency'];

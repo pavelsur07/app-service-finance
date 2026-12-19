@@ -25,6 +25,9 @@ final readonly class CashTransactionFilters
         'amountMin',
         'amountMax',
         'q',
+        'onlyUnallocated',
+        'sort',
+        'dir',
         // Переход из отчёта ДДС: статья вместе с поддеревом, проекты и ЦФО списком UUID через запятую.
         // Списки строкой, а не `[]`: на скалярных значениях держатся экспорт, чипы и пагинация.
         'includeChildren',
@@ -54,6 +57,10 @@ final readonly class CashTransactionFilters
             if (null !== $filters[$key]) {
                 $filters[$key] = implode(',', self::uuidList($filters[$key]));
             }
+        }
+
+        if (!in_array($filters['sort'], [null, 'date', 'amount'], true) || !in_array($filters['dir'], [null, 'asc', 'desc'], true)) {
+            throw new \InvalidArgumentException('Неверная сортировка.');
         }
 
         return $filters;

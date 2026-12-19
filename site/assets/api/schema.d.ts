@@ -1627,6 +1627,18 @@ export interface components {
             /** @default null */
             q: string | null;
             /** @default null */
+            onlyUnallocated: string | null;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            sort: "date" | "amount" | null;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            dir: "asc" | "desc" | null;
+            /** @default null */
             projectIds: string | null;
             /** @default null */
             centerIds: string | null;
@@ -2810,6 +2822,11 @@ export interface components {
             }[];
         };
         CashTransactionRowResponse: {
+            pnl_reason: string | null;
+            center_id: string | null;
+            category_id: string | null;
+            unallocated: boolean;
+            matched_amount: string | null;
             /** Format: uuid */
             id: string;
             /** Format: date */
@@ -2869,6 +2886,13 @@ export interface components {
             items: components["schemas"]["CashTransactionRowResponse"][];
             /** @description Число операций по фильтру */
             total: number;
+            unallocated_total: number;
+            totals: {
+                currency: string;
+                inflow: string;
+                outflow: string;
+                net: string;
+            }[];
             page: number;
             limit: number;
         };
@@ -4705,6 +4729,9 @@ export interface operations {
                 amountMin?: string | null;
                 amountMax?: string | null;
                 q?: string | null;
+                onlyUnallocated?: string | null;
+                sort?: "date" | "amount" | null;
+                dir?: "asc" | "desc" | null;
                 projectIds?: string | null;
                 centerIds?: string | null;
                 page?: number;

@@ -1,8 +1,3 @@
-## Current checkpoint
-
-Phase 0 — остановка по §3.4.1 до Stage 1. База fa7d9baab, master acdc16e19.
-ТЗ прочитано и сверено, уточнения и план в plan.md. PHPUnit — 16 тестов, 116 проверок успешно.
-Ревью этапов и внешнее ревью ещё не проводились.
-После решения по охвату итогов и передаче пары проекта и ЦФО уточнить TASK.md,
-снять EXPLAIN ANALYZE и снимки до изменений, записать базу Stage 1 и начать с красных тестов.
-При возобновлении проверить git status, plan.md, TASK.md, CashflowReportBuilder и CashTransactionResponsibilityCenterResolver.
+Stage 1.1 — база 870c21e07, решения согласованы, замеры до в evidence. CashTransactionListApiTest 15/185, npm run build успешно.
+1.1 Поиск и валидация проходят, остаются красными проверки итогов и полей строк. 1.2 — ответ списка.
+1.2 завершён, Cash 1647/9036. Следующий этап — запись.
