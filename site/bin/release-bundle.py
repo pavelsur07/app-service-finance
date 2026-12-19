@@ -169,11 +169,55 @@ def resolve(directory, sha):
             except (KeyError, ValueError, TypeError, zipfile.BadZipFile):
                 # An invalid/untrusted artifact is a cache miss, never authority.
                 continue
+            # The build matrix verifies availability per image before reuse.
+            if directory is None:
+                return manifest
             if any(registry_digest(ref, allow_missing=True) is None for ref in manifest['images'].values()):
                 continue
             write_bundle(directory, manifest)
             return True
     return False
+
+
+def unchanged_images(manifest, paths):
+    # Compare complete build contexts. SPA builds use the repository root but
+    # only COPY the selected app, design system, site packages and nginx config.
+    common = ('.github/workflows/deploy.yml', 'site/bin/release-bundle.py', '.dockerignore')
+    spa = ('apps/packages/', 'site/packages/', 'site/assets/styles/kit/', 'docker/frontend/')
+    contexts = {
+        'site-nginx': ('site/',), 'site-php-fpm': ('site/',), 'site-php-cli': ('site/',),
+        'land-nginx': ('landing/',),
+        'ai-service': ('services/ai-service/',),
+        'account-nginx': spa + ('apps/account/',),
+        'admin-nginx': spa + ('apps/admin/',),
+    }
+    for name in ('ozon-fetcher', 'wb-fetcher'):
+        contexts[name] = (f'services/{name}/', 'services/shared/', 'services/.dockerignore')
+    return {name: manifest['images'][name] for name, inputs in contexts.items()
+            if not any(path.startswith(common + inputs) for path in paths)}
+
+
+def previous_images(sha):
+    before = os.environ.get('PREVIOUS_SHA', '')
+    if (os.environ.get('GITHUB_EVENT_NAME') != 'push' or os.environ.get('GITHUB_REF') != 'refs/heads/master'
+            or not re.fullmatch('[0-9a-f]{40}', before) or before == '0' * 40):
+        return {}
+    try:
+        # A shallow checkout contains the first parent. Never infer inputs from
+        # an incomplete PR file list. Rebuild weekly to refresh upstream layers.
+        def git(*args):
+            return subprocess.check_output(['git', *args], stderr=subprocess.DEVNULL)
+
+        if git('rev-parse', sha + '^1').decode().strip() != before:
+            return {}
+        if int(git('show', '-s', '--format=%ct', before)) // 604800 != int(git('show', '-s', '--format=%ct', sha)) // 604800:
+            return {}
+        paths = os.fsdecode(git('diff', '--name-only', '--no-renames', '-z', before, sha, '--')).split('\0')
+        manifest = resolve(None, before)
+        return unchanged_images(manifest, paths) if manifest else {}
+    except (subprocess.CalledProcessError, RuntimeError, ValueError, KeyError, TypeError, OSError):
+        print('Previous release unavailable, building all images', file=sys.stderr)
+        return {}
 
 
 def publish(directory, sha):
@@ -229,6 +273,8 @@ def main():
     else:
         reuse = resolve(args.directory, sha)
         output = f'reuse={str(reuse).lower()}\n'
+        images = {} if reuse else previous_images(sha)
+        output += f'images={json.dumps(images)}\n'
         if os.environ.get('GITHUB_OUTPUT'):
             with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
                 stream.write(output)

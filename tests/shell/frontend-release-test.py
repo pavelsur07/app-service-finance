@@ -83,6 +83,21 @@ class FrontendReleaseTest(unittest.TestCase):
                              self.workflow, re.M | re.S)
         self.assertIn("'site/packages/**'", frontend[1])
 
+    def test_digest_hit_and_missing_registry_image(self):
+        step = self.workflow.split('id: cached', 1)[1].split('            - name:', 1)[0]
+        script = textwrap.dedent(step.split('run: |', 1)[1])
+        ref = 'ghcr.io/pavelsur07/account-nginx@sha256:' + 'b' * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / 'outputs'
+            for failure in ('inspect', 'pull', ''):
+                output.write_text('')
+                stub = 'docker() { [[ " $* " != *" $FAIL "* ]]; }\n'
+                result = subprocess.run(['bash', '-eu', '-c', stub + script],
+                                        env=dict(os.environ, REF=ref, APP='account', TARGET='local',
+                                                 FAIL=failure, GITHUB_OUTPUT=str(output)))
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(output.read_text().strip(), '' if failure else 'digest=' + ref.split('@')[1])
+
     def test_static_image_published_only_after_browser_smoke(self):
         build = self.workflow.split('    build-and-push:', 1)[1].split('    release-manifest:', 1)[0]
         self.assertIn("push: ${{ github.event_name != 'pull_request' && matrix.frontend_app == '' }}", build)
@@ -92,8 +107,14 @@ class FrontendReleaseTest(unittest.TestCase):
 
     def test_browser_failure_blocks_release_and_new_services_wait_for_health(self):
         build = self.workflow.split('    build-and-push:', 1)[1].split('    release-manifest:', 1)[0]
-        self.assertIn('spa-checks', build)
-        self.assertIn("needs['spa-checks'].result != 'failure'", build)
+        self.assertIn('needs: [resolve-release, changes]', build)
+        self.assertNotIn(':latest', build)
+        self.assertIn('steps.cached.outputs.digest', build)
+        self.assertIn('bash tests/shell/worker-signals-test.sh', build)
+        self.assertLess(build.index('Browser smoke'), build.index('imagetools create --prefer-index=false'))
+        gate = self.workflow.split('    release-manifest:', 1)[1].split('    production:', 1)[0]
+        self.assertIn("needs.spa-checks.result == 'success'", gate)
+        self.assertIn("needs.build-and-push.result == 'success'", gate)
         self.assertIn('bin/frontend-production-test.sh', build)
         self.assertIn('load:', build)
         self.assertIn('frontend_app', build)
