@@ -326,8 +326,8 @@ final class CashTransactionListApiTest extends WebTestCaseBase
      */
     public static function invalidQueries(): iterable
     {
-        yield ['sort=hack', 'sort'];
-        yield ['dir=random', 'dir'];
+        yield 'неизвестное поле сортировки' => ['sort=hack', 'sort'];
+        yield 'неизвестный порядок сортировки' => ['dir=random', 'dir'];
         yield 'limit больше 200' => ['limit=201', 'limit'];
         yield 'page ноль' => ['page=0', 'page'];
         yield 'неизвестная валюта' => ['currency=BTC', 'currency'];
