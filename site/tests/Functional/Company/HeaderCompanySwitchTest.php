@@ -92,10 +92,11 @@ final class HeaderCompanySwitchTest extends WebTestCaseBase
         self::assertResponseRedirects();
         self::assertSame($own->getId(), $client->getRequest()->getSession()->get('active_company_id'));
 
-        // Форма компании открыта только владельцу: на чужую компанию returnTo не ведёт.
-        $referer = ['HTTP_REFERER' => 'http://localhost'.self::FINANCE_URL];
+        // Переключение из формы своей компании: на компанию участника — главная, а не обратно в форму
+        // прежней компании по Referer; на свою — её форма.
+        $referer = ['HTTP_REFERER' => 'http://localhost/company/'.$own->getId().'/edit'];
         $client->request('POST', '/company/active', ['company_id' => $foreign->getId(), 'returnTo' => 'company_edit'], server: $referer);
-        self::assertResponseRedirects('http://localhost'.self::FINANCE_URL);
+        self::assertResponseRedirects('/');
         $client->request('POST', '/company/active', ['company_id' => $own->getId(), 'returnTo' => 'company_edit'], server: $referer);
         self::assertResponseRedirects('/company/'.$own->getId().'/edit');
     }

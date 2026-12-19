@@ -86,10 +86,12 @@ class CompanyController extends AbstractController
         $request->getSession()->remove('partner_selection');
         $request->getSession()->set('active_company_id', $id);
 
-        // Форма компании открыта только владельцу: участник после переключения уходит на главную.
-        if ('company_edit' === ($request->request->all()['returnTo'] ?? null)
-            && \in_array($id, $companies->ownedCompanyIds((string) $user->getId()), true)) {
-            return $this->redirectToRoute('company_edit', ['id' => $id]);
+        // Переключение из формы компании: форма открыта только владельцу, поэтому участник уходит
+        // на главную, а не по Referer обратно в форму прежней компании.
+        if ('company_edit' === ($request->request->all()['returnTo'] ?? null)) {
+            return \in_array($id, $companies->ownedCompanyIds((string) $user->getId()), true)
+                ? $this->redirectToRoute('company_edit', ['id' => $id])
+                : $this->redirectToRoute('app_home_index');
         }
 
         $referer = $request->headers->get('referer');
