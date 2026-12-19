@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\MarketplaceEconomics\Controller;
 
 use App\Marketplace\Facade\ListingTagFacade;
+use App\Marketplace\Facade\MarketplaceFacade;
 use App\MarketplaceEconomics\Application\DTO\EconomicsDynamicsReport;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsFilter;
 use App\MarketplaceEconomics\Application\Service\EconomicsDynamicsReportBuilder;
@@ -30,6 +31,7 @@ final class EconomicsDynamicsController extends AbstractController
         private readonly EconomicsDynamicsReportBuilder $reports,
         private readonly SkuEconomicsXlsxExporter $exporter,
         private readonly ListingTagFacade $tags,
+        private readonly MarketplaceFacade $marketplace,
         private readonly ClockInterface $clock,
     ) {
     }
@@ -55,6 +57,7 @@ final class EconomicsDynamicsController extends AbstractController
             'allocated' => '0' !== $query->get('alloc'),
             'allTags' => $this->tags->list($companyId),
             'report' => null,
+            'connectionLabels' => [],
             'error' => null,
         ];
 
@@ -68,6 +71,7 @@ final class EconomicsDynamicsController extends AbstractController
                 return $this->exporter->dynamicsResponse($report, $view['allocated']);
             }
             $view['report'] = $report;
+            $view['connectionLabels'] = $this->marketplace->getConnectionLabels($companyId, $report->connections);
         } catch (InvalidEconomicsPeriodException $e) {
             $view['error'] = $e->getMessage();
 

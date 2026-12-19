@@ -70,6 +70,7 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
             'quality' => '/marketplace/economics/quality',
             'legacyReport' => '/marketplace-analytics/unit-extended',
             'listings' => '/marketplace/listings',
+            'connections' => '/marketplace/connections',
         ], $props['routes']);
     }
 

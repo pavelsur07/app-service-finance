@@ -12,6 +12,8 @@
 
 {% macro money(minor) %}{{ minor|vf_minor(2)|vf_amount(2) }}{% endmacro %}
 {% macro day(value) %}{{ value is null ? '—' : value|date('d.m.Y') }}{% endmacro %}
+{# Подпись кабинета (MarketplaceFacade::getConnectionLabels): у названия магазина — площадка рядом. #}
+{% macro cabinet(label, ref) %}{% if label is null %}{{ ref }}{% else %}{{ label.label }}{% if label.named %}<span class="text-secondary"> · {{ label.marketplace }}</span>{% endif %}{% endif %}{% endmacro %}
 
 {% block content %}
     {% import _self as ui %}
@@ -70,7 +72,7 @@
                 <tbody>
                     {% for c in report.cabinets %}
                         <tr>
-                            <td>{{ c.channel|upper }} · {{ c.connectionRef }}</td>
+                            <td>{{ ui.cabinet(labels[c.connectionRef] ?? null, c.connectionRef) }}</td>
                             <td>{{ ui.day(c.lastFactDay) }}</td>
                             <td>{{ ui.day(c.lastTranslatedDay) }}</td>
                             <td>{{ ui.day(c.lastMartDay) }}</td>
@@ -109,7 +111,7 @@
                         {% for p in report.problems %}
                             <tr>
                                 <td>{{ p.date|date('d.m.Y') }}</td>
-                                <td>{{ p.connectionRef }}</td>
+                                <td>{{ ui.cabinet(labels[p.connectionRef] ?? null, p.connectionRef) }}</td>
                                 <td>{{ links[p.link] }}</td>
                                 <td class="text-end">{{ p.diffMinor is null ? '—' : ui.money(p.diffMinor) }}</td>
                             </tr>

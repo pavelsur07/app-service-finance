@@ -274,6 +274,11 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         $json = $this->api($client, $params);
         self::assertSame([[], 0, '0.00'], [$json['rows'], $json['total_rows'], $json['total']['revenue']]);
         self::assertSame(['cabinet-1', 'cabinet-2'], $json['connections']);
+        // кабинеты без подключения у компании — подписью без данных, id — только ключом
+        self::assertSame([
+            'cabinet-1' => ['label' => 'Нет подключения · net1', 'marketplace' => null, 'named' => false],
+            'cabinet-2' => ['label' => 'Нет подключения · net2', 'marketplace' => null, 'named' => false],
+        ], $json['connection_labels']);
         self::assertSame(['2026-11-10', '2026-11-18', 1], [$json['from'], $json['to'], $json['limit']]);
     }
 

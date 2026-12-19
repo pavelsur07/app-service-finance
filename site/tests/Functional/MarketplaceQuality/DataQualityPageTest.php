@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\MarketplaceQuality;
 
+use App\Company\Entity\Company;
 use App\Company\Entity\User;
+use App\Marketplace\Entity\MarketplaceConnection;
+use App\Marketplace\Enum\MarketplaceConnectionType;
+use App\Marketplace\Enum\MarketplaceType;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
@@ -45,13 +49,38 @@ final class DataQualityPageTest extends WebTestCaseBase
         self::assertSelectorCount(2, '[data-economics-table] .table.table-vcenter.card-table');
         $cabinet = $crawler->filter('tbody')->first()->filter('tr')->each(static fn ($r): string => $r->text());
         self::assertCount(1, $cabinet);
-        self::assertStringContainsString('OZON · cab-'.substr(self::COMPANY_ID, -3), $cabinet[0]);
+        self::assertStringContainsString('Нет подключения · b993', $cabinet[0], 'кабинет без подключения — подписью, не id');
         self::assertMatchesRegularExpression('/1\s500,00/u', $cabinet[0], 'факты за 2 дня');
         self::assertMatchesRegularExpression('/\D500,00$/u', $cabinet[0], 'разнесено по оценке — только своя компания');
         $problems = $crawler->filter('tbody')->last()->filter('tr')->each(static fn ($r): string => $r->text());
         self::assertCount(1, $problems, 'чужое расхождение не видно');
         self::assertStringContainsString('Канон ≠ витрина', $problems[0]);
         self::assertStringContainsString('−1,00', $problems[0]);
+    }
+
+    public function testCabinetIsShownByShopName(): void
+    {
+        $client = static::createClient();
+        $owner = $this->seed();
+        $company = $this->em()->find(Company::class, self::COMPANY_ID);
+        self::assertNotNull($company);
+        $connection = new MarketplaceConnection(Uuid::uuid4()->toString(), $company, MarketplaceType::OZON, MarketplaceConnectionType::SELLER);
+        $connection->setApiKey('secret');
+        $connection->rename('Ozon Москва');
+        $this->em()->persist($connection);
+        $this->em()->flush();
+        $yesterday = (new \DateTimeImmutable('today', new \DateTimeZone('Europe/Moscow')))->modify('-1 day')->format('Y-m-d');
+        $this->day(self::COMPANY_ID, $yesterday, 100000, $connection->getId());
+        $this->db()->executeStatement('UPDATE me_day_line SET amount_minor = amount_minor - 100 WHERE company_id = ?', [self::COMPANY_ID]);
+
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+        $crawler = $client->request('GET', self::URL);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame('Ozon Москва · Ozon', trim($crawler->filter('tbody')->first()->filter('td')->first()->text()));
+        self::assertSame('Ozon Москва · Ozon', trim($crawler->filter('tbody')->last()->filter('td')->eq(1)->text()));
+        self::assertStringNotContainsString($connection->getId(), $crawler->filter('body')->text());
     }
 
     public function testAnonymousIsRedirectedToLogin(): void
@@ -95,10 +124,10 @@ final class DataQualityPageTest extends WebTestCaseBase
     }
 
     /** Один день во всех звеньях: факты, перевод, канон и витрина по одной продаже. */
-    private function day(string $company, string $date, int $amount): void
+    private function day(string $company, string $date, int $amount, ?string $cabinet = null): void
     {
         $db = $this->db();
-        $cabinet = 'cab-'.substr($company, -3);
+        $cabinet ??= 'cab-'.substr($company, -3);
         $db->insert('sf_period', ['id' => Uuid::uuid7()->toString(), 'company_id' => $company, 'connection_ref' => $cabinet, 'resource_type' => 'ozon.finance.accrual-by-day',
             'period_key' => $date, 'current_revision' => 1, 'fact_count' => 1, 'updated_at' => '2026-11-14 10:00:00']);
         $db->insert('moz_day', ['company_id' => $company, 'connection_ref' => $cabinet, 'operation_date' => $date, 'facts_revision' => 1, 'ads_revision' => 0,

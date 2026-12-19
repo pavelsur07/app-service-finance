@@ -17,7 +17,7 @@ use OpenApi\Attributes as OA;
     schema: 'SkuEconomicsResponse',
     required: [
         'previous_from', 'previous_to', 'previous_total', 'stock_notes', 'kpi_change',
-        'has_data', 'from', 'to', 'days', 'days_without_cost_price', 'channels', 'connections', 'group_by',
+        'has_data', 'from', 'to', 'days', 'days_without_cost_price', 'channels', 'connections', 'connection_labels', 'group_by',
         'categorized_revenue_share', 'rows', 'groups', 'unallocated', 'total', 'total_rows', 'page', 'limit',
     ],
     properties: [
@@ -33,6 +33,20 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'days_without_cost_price', description: 'Дней с продажами без себестоимости', type: 'integer'),
         new OA\Property(property: 'channels', description: 'Каналы с витриной', type: 'array', items: new OA\Items(type: 'string')),
         new OA\Property(property: 'connections', description: 'Кабинеты с витриной', type: 'array', items: new OA\Items(type: 'string')),
+        new OA\Property(
+            property: 'connection_labels',
+            description: 'Подписи кабинетов: id → подпись. Порядок — по площадке, затем по подписи; без подключения — в конце',
+            type: 'object',
+            additionalProperties: new OA\AdditionalProperties(
+                required: ['label', 'marketplace', 'named'],
+                properties: [
+                    new OA\Property(property: 'label', description: 'Название магазина, иначе «Ozon · Client-Id» или площадка; подключения нет — «Нет подключения · …»', type: 'string'),
+                    new OA\Property(property: 'marketplace', description: 'Площадка; null — подключения у компании нет', type: 'string', nullable: true),
+                    new OA\Property(property: 'named', description: 'Название магазина задано', type: 'boolean'),
+                ],
+                type: 'object',
+            ),
+        ),
         new OA\Property(property: 'group_by', description: 'Группировка строк; null — по SKU', type: 'string', enum: ['category', 'tag'], nullable: true),
         new OA\Property(property: 'categorized_revenue_share', description: 'Доля выручки строк с категорией, % — только по категориям', type: 'number', format: 'float', nullable: true),
         new OA\Property(property: 'rows', description: 'Строки страницы; при группировке — пусто', type: 'array', items: new OA\Items(ref: new Model(type: SkuEconomicsRowResponse::class))),
@@ -48,6 +62,7 @@ final readonly class SkuEconomicsResponse
 {
     /**
      * @param list<SkuEconomicsRow> $pageRows строки текущей страницы
+     * @param array<string, array{label: string, marketplace: ?string, named: bool}> $connectionLabels подписи кабинетов
      */
     public function __construct(
         private SkuEconomicsReport $report,
@@ -55,6 +70,7 @@ final readonly class SkuEconomicsResponse
         private int $totalRows,
         private int $page,
         private int $limit,
+        private array $connectionLabels = [],
     ) {
     }
 
@@ -78,6 +94,8 @@ final readonly class SkuEconomicsResponse
             'days_without_cost_price' => $report->daysWithoutCostPrice,
             'channels' => $report->channels,
             'connections' => $report->connections,
+            // объект и при пустом наборе: `[]` в JSON — список
+            'connection_labels' => (object) $this->connectionLabels,
             'group_by' => $report->groupBy,
             'categorized_revenue_share' => $report->categorizedRevenueShare,
             'rows' => array_map(static fn (SkuEconomicsRow $row): array => (new SkuEconomicsRowResponse($row))->toArray(), $this->pageRows),

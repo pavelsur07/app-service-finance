@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Controller\Api;
 
+use App\Marketplace\Facade\MarketplaceFacade;
 use App\MarketplaceEconomics\Api\Request\SkuEconomicsRequest;
 use App\MarketplaceEconomics\Api\Response\SkuEconomicsResponse;
 use App\MarketplaceEconomics\Application\Service\SkuEconomicsReportBuilder;
@@ -31,6 +32,7 @@ final class SkuEconomicsReportController extends AbstractController
     public function __construct(
         private readonly ActiveCompanyService $activeCompany,
         private readonly SkuEconomicsReportBuilder $reports,
+        private readonly MarketplaceFacade $marketplace,
         private readonly ClockInterface $clock,
     ) {
     }
@@ -61,6 +63,7 @@ final class SkuEconomicsReportController extends AbstractController
             $pager->getNbResults(),
             $pager->getCurrentPage(),
             $request->limit,
+            $this->marketplace->getConnectionLabels($companyId, $report->connections),
         ))->toArray());
     }
 }

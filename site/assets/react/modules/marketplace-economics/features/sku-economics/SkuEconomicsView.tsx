@@ -23,7 +23,8 @@ export interface SkuEconomicsViewProps extends SkuEconomicsState {
 /** Страница «Экономика SKU», вкладка «По SKU»: шапка, вкладки, фильтры, пояснения, таблица. */
 export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
     const { state, report, routes, change, hrefWith } = props;
-    const chips = appliedChips(state, props.refs);
+    const connectionLabels = report?.connection_labels ?? {};
+    const chips = appliedChips(state, props.refs, connectionLabels);
     const clearAll = chips.reduce((patch, chip) => ({ ...patch, ...chip.clear }), {});
     const blank = readState('');
     const tableTop = useRef<HTMLDivElement | null>(null);
@@ -82,6 +83,8 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
                     refs={props.refs}
                     channels={report?.channels ?? []}
                     connections={report?.connections ?? []}
+                    connectionLabels={connectionLabels}
+                    connectionsHref={routes.connections}
                     onChange={change}
                     hrefWith={hrefWith}
                 />

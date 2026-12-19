@@ -12,6 +12,7 @@
     route         маршрут вкладки; params — параметры запроса как есть (app.request.query.all)
     from, to      период, Y-m-d; search — строка поиска
     channel, connection    выбранные канал и кабинет ('' — все); channels, connections — варианты (пилюля — при двух и больше)
+    connectionLabels       подписи кабинетов MarketplaceFacade::getConnectionLabels() (id → {label, marketplace, named}) — в их порядке
     tagIds, allTags        выбранные теги и справочник; tagsMode — 'any' | 'all', без него выбора режима нет
     categories, allCategories    выбранные категории (uuid | 'none') и справочник; без справочника пилюли нет
     allocated     затраты без товара разнесены на товары
@@ -32,7 +33,13 @@
 {# Подписи — строки, а не вывод макроса: макрос отдаёт экранированный Markup, после склейки он экранировался бы дважды. #}
 {% set channelLabels = constant('App\\MarketplaceEconomics\\Application\\DTO\\SkuEconomicsFilter::CHANNELS') %}
 {% set channelName = channelLabels[channel] ?? channel %}
-{% set connectionName = connection|length > clipLen ? connection|slice(0, clipLen - 1)|trim ~ '…' : connection %}
+{% set connectionLabels = connectionLabels ?? {} %}
+{% set connectionName = connectionLabels[connection].label ?? connection %}
+{% set connectionName = connectionName|length > clipLen ? connectionName|slice(0, clipLen - 1)|trim ~ '…' : connectionName %}
+{# Порядок подписей (площадка, подпись); кабинет без подписи — в конце, как есть. #}
+{% set orderedConnections = connectionLabels|keys|filter(ref => ref in connections)|merge(connections|filter(ref => connectionLabels[ref] is not defined)) %}
+{% set connectionGroups = orderedConnections|map(ref => connectionLabels[ref].marketplace ?? 'Без подключения')|reduce((carry, m) => m in carry ? carry : carry|merge([m]), []) %}
+{% set unnamedConnections = orderedConnections|filter(ref => connectionLabels[ref] is defined and connectionLabels[ref].marketplace is not null and not connectionLabels[ref].named) %}
 {# Название — только у одного выбранного значения из справочника; чужой id и несколько значений — числом. #}
 {% set categoryNames = categories|map(id => id == 'none' ? 'Без категории' : allCategories|filter(c => c.id == id)|map(c => c.name)|first)|filter(v => v) %}
 {% set categoryName = categories|length == 1 and categoryNames|length == 1 ? categoryNames|first : '' %}
@@ -143,10 +150,20 @@
                 <div class="dropdown-menu vf-ops-pop vf-ops-pop--sm" aria-labelledby="me-pill-connection">
                     <div class="vf-ops-pop__list">
                         <a class="dropdown-item" href="{{ path(route, base|filter((v, k) => k != 'connection')) }}"{% if not connection %} aria-current="true"{% endif %}>Все кабинеты</a>
-                        {% for ref in connections %}
-                            <a class="dropdown-item" href="{{ path(route, base|merge({connection: ref})) }}"{% if ref == connection %} aria-current="true"{% endif %}>{{ ref }}</a>
+                        {% set group = null %}
+                        {% for ref in orderedConnections %}
+                            {% set refGroup = connectionLabels[ref].marketplace ?? 'Без подключения' %}
+                            {% if connectionGroups|length > 1 and refGroup != group %}
+                                <span class="dropdown-header">{{ refGroup }}</span>
+                                {% set group = refGroup %}
+                            {% endif %}
+                            <a class="dropdown-item" href="{{ path(route, base|merge({connection: ref})) }}"{% if ref == connection %} aria-current="true"{% endif %}>{{ connectionLabels[ref].label ?? ref }}</a>
                         {% endfor %}
                     </div>
+                    {% if unnamedConnections is not empty %}
+                        <div class="dropdown-divider"></div>
+                        <a class="dropdown-item text-secondary" href="{{ path('marketplace_connections_index') }}" data-economics-name-cabinets>Задать названия кабинетов</a>
+                    {% endif %}
                 </div>
             </div>
         {% endif %}

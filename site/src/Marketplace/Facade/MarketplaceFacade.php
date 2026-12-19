@@ -35,6 +35,7 @@ use App\Marketplace\Wildberries\Application\Action\RefreshWbListingCatalogAction
 use App\Marketplace\Wildberries\Infrastructure\Query\ActiveWbConnectionsQuery;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use Ramsey\Uuid\Uuid;
 use Webmozart\Assert\Assert;
 
 final readonly class MarketplaceFacade
@@ -125,6 +126,68 @@ final readonly class MarketplaceFacade
             ],
             $this->brokenConnectionsQuery->execute($companyId),
         );
+    }
+
+    /**
+     * Подписи кабинетов для отчётов нового контура: `connection_ref` (id подключения) → подпись.
+     *
+     * Подпись — название магазина; без него — «Ozon · Client-Id» или имя площадки. Подключения нет
+     * у компании (удалено, чужое, мусорный id) — «Нет подключения · хвост id», без данных о нём.
+     * Совпавшие подписи различаются хвостом id. Порядок — по площадке, затем по подписи; удалённые в конце.
+     *
+     * @param list<string> $connectionIds
+     *
+     * @return array<string, array{label: string, marketplace: ?string, named: bool}> marketplace —
+     *                                                                                имя площадки, null — удалён
+     */
+    public function getConnectionLabels(string $companyId, array $connectionIds): array
+    {
+        Assert::uuid($companyId);
+        $connectionIds = array_values(array_unique($connectionIds));
+        $ids = array_values(array_filter($connectionIds, static fn (string $id): bool => Uuid::isValid($id)));
+
+        $known = [];
+        if ([] !== $ids) {
+            foreach ($this->connection->fetchAllAssociative(
+                'SELECT id, marketplace, client_id, name FROM marketplace_connections WHERE company_id = :company AND id IN (:ids)',
+                ['company' => $companyId, 'ids' => $ids],
+                ['ids' => ArrayParameterType::STRING],
+            ) as $row) {
+                $known[strtolower((string) $row['id'])] = $row;
+            }
+        }
+
+        $tail = static fn (string $id): string => mb_substr(str_replace('-', '', $id), -4);
+        $labels = [];
+        foreach ($connectionIds as $id) {
+            $row = $known[strtolower($id)] ?? null;
+            if (null === $row) {
+                $labels[$id] = ['label' => 'Нет подключения · '.$tail($id), 'marketplace' => null, 'named' => false];
+                continue;
+            }
+            $type = MarketplaceType::tryFrom((string) $row['marketplace']);
+            $marketplace = $type?->getDisplayName() ?? (string) $row['marketplace'];
+            $name = trim((string) ($row['name'] ?? ''));
+            $clientId = trim((string) ($row['client_id'] ?? ''));
+            $label = match (true) {
+                '' !== $name => $name,
+                MarketplaceType::OZON === $type && '' !== $clientId => $marketplace.' · '.$clientId,
+                default => $marketplace,
+            };
+            $labels[$id] = ['label' => $label, 'marketplace' => $marketplace, 'named' => '' !== $name];
+        }
+
+        $counts = array_count_values(array_map(static fn (array $l): string => $l['label'], array_filter($labels, static fn (array $l): bool => null !== $l['marketplace'])));
+        foreach ($labels as $id => $l) {
+            if (null !== $l['marketplace'] && $counts[$l['label']] > 1) {
+                $labels[$id]['label'] .= ' · '.$tail($id);
+            }
+        }
+
+        uasort($labels, static fn (array $a, array $b): int => [null === $a['marketplace'], $a['marketplace'], mb_strtolower($a['label'])]
+            <=> [null === $b['marketplace'], $b['marketplace'], mb_strtolower($b['label'])]);
+
+        return $labels;
     }
 
     /**

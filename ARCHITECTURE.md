@@ -4432,6 +4432,13 @@ recordConnectorAuthSuccess(string $companyId, string $connectionId): bool
 // @return array{connectionId: string, marketplace: string, marketplaceName: string, connectionType: string, authFailedAt: ?DateTimeImmutable}[]
 getBrokenConnections(string $companyId): array
 
+// Подписи кабинетов для отчётов нового контура: connection_ref (id подключения) → подпись. Название магазина,
+// иначе «Ozon · Client-Id» / имя площадки; подключения у компании нет (удалено, чужое, не uuid) — «Нет подключения ·
+// 4 знака id», без данных о нём. Совпавшие подписи — с хвостом id. Порядок: площадка, подпись; без подключения — в конце.
+// Read-only. Потребители: «Экономика SKU» (API и «Динамика»), «Качество данных».
+// @return array<string, array{label: string, marketplace: ?string, named: bool}>
+getConnectionLabels(string $companyId, array $connectionIds): array
+
 // Рекламные расходы по листингу и дате
 // @return AdvertisingCostDTO[]
 getAdvertisingCostsForListingAndDate(string $companyId, string $listingId, \DateTimeImmutable $date): array
@@ -6085,7 +6092,9 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   `connection`, `category[]`, `tags[]`, `tags_mode`, `group`, `alloc`, `sort`, `dir`, `page`, `limit`; период по
   умолчанию — 30 дней по вчера), поэтому таблица и файл читают один набор. Выход —
   `Api\Response\SkuEconomicsResponse` (snake_case): строки страницы (Pagerfanta ≤ 200) либо группы целиком,
-  «Нераспределено», «Итого», кабинеты, каналы, дни витрины. Показатели — готовые значения `SkuMetrics`
+  «Нераспределено», «Итого», кабинеты (`connections` — id, `connection_labels` — их подписи
+  `MarketplaceFacade::getConnectionLabels()`; в интерфейсе id не показывается, в адресе фильтра остаётся), каналы,
+  дни витрины. Показатели — готовые значения `SkuMetrics`
   (`SkuEconomicsMetricsResponse`): суммы — рубли десятичной строкой со знаком канона, проценты — число или
   null; формул на фронте нет. Ошибки ввода — 422 `{error: {code, message, fields?}}`
   (`MarketplaceEconomicsExceptionListener`: `validation_failed`, `invalid_report_filter`, `page_out_of_range`).
@@ -6349,7 +6358,8 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 
 **Устав.** Причина изменений — сводка качества данных по звеньям «факты → перевод → канон → витрина».
 Таблиц и записи нет. Зависимости — только фасады и DTO контрактов `MarketplaceRawFacts`, `MarketplaceOzon`, `MarketplaceWb`,
-`MarketplaceOperations`, `MarketplaceEconomics` (PHPat `test_marketplace_quality_reads_facades_only`).
+`MarketplaceOperations`, `MarketplaceEconomics` и подписи кабинетов `Marketplace\Facade\MarketplaceFacade::getConnectionLabels()`
+(PHPat `test_marketplace_quality_reads_facades_only`).
 
 - `GET /marketplace/economics/quality` (`DataQualityController`, вкладка рядом с R1/R2, активная компания,
   `ROLE_COMPANY_USER`, модуль `MARKETPLACE`): окно 45 дней до вчера. `DataQualityReportBuilder` — по кабинету

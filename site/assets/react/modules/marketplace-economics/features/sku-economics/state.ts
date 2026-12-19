@@ -1,4 +1,6 @@
+import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { clip } from '@/react/shared/format/clip';
+import type { ConnectionLabels } from './sku-economics.types';
 import type { SortDir } from '@/react/shared/ui/sort';
 import { columnsFor, DEFAULT_SORT, isSortId } from './columns';
 import type { SortId } from './columns';
@@ -170,8 +172,38 @@ export interface Chip {
     clear: Partial<ReportState>;
 }
 
+/** Подпись кабинета; без подписи (отчёт ещё не пришёл) — id как есть. */
+export function connectionLabel(ref: string, labels: ConnectionLabels): string {
+    return labels[ref]?.label ?? ref;
+}
+
+const NO_CONNECTION = 'Без подключения';
+
+/** Пункты выбора кабинета: в порядке подписей, при нескольких площадках — заголовками площадок. */
+export function connectionItems(connections: readonly string[], labels: ConnectionLabels): PickerItem[] {
+    const ordered = [...Object.keys(labels).filter((ref) => connections.includes(ref)), ...connections.filter((ref) => labels[ref] === undefined)];
+    const groupOf = (ref: string): string => labels[ref]?.marketplace ?? NO_CONNECTION;
+    const grouped = new Set(ordered.map(groupOf)).size > 1;
+    const items: PickerItem[] = [];
+    let group: string | null = null;
+    for (const ref of ordered) {
+        if (grouped && groupOf(ref) !== group) {
+            group = groupOf(ref);
+            items.push({ id: `group:${group}`, label: group, selectable: false });
+        }
+        items.push({ id: ref, label: connectionLabel(ref, labels) });
+    }
+
+    return items;
+}
+
+/** Есть кабинет с подключением, но без названия магазина — стоит предложить задать названия. */
+export function hasUnnamedConnections(connections: readonly string[], labels: ConnectionLabels): boolean {
+    return connections.some((ref) => labels[ref] !== undefined && labels[ref].marketplace !== null && !labels[ref].named);
+}
+
 /** «Применено»: группировка и разнесение — вид отчёта, а не фильтр, сюда не попадают. */
-export function appliedChips(state: ReportState, refs: FilterRefs): Chip[] {
+export function appliedChips(state: ReportState, refs: FilterRefs, labels: ConnectionLabels = {}): Chip[] {
     const chips: Chip[] = [];
     if (state.q !== '') {
         chips.push({ label: `Поиск: ${clip(state.q)}`, clear: { q: '' } });
@@ -180,7 +212,7 @@ export function appliedChips(state: ReportState, refs: FilterRefs): Chip[] {
         chips.push({ label: `Канал: ${refs.channelLabels[state.channel] ?? state.channel}`, clear: { channel: '' } });
     }
     if (state.connection !== '') {
-        chips.push({ label: `Кабинет: ${clip(state.connection)}`, clear: { connection: '' } });
+        chips.push({ label: `Кабинет: ${clip(connectionLabel(state.connection, labels))}`, clear: { connection: '' } });
     }
     const category = categoryLabel(state, refs.categories);
     if (category !== '') {

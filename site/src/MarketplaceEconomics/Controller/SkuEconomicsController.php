@@ -65,6 +65,7 @@ final class SkuEconomicsController extends AbstractController
                 'quality' => $this->generateUrl('marketplace_economics_quality'),
                 'legacyReport' => $this->generateUrl('marketplace_analytics_unit_extended_index'),
                 'listings' => $this->generateUrl('marketplace_listings_index'),
+                'connections' => $this->generateUrl('marketplace_connections_index'),
             ],
         ]]);
     }
