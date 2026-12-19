@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
+	"regexp"
 	"strings"
 	"time"
 
@@ -21,16 +21,25 @@ const (
 	BalanceSchema = "wb-balance-v1"
 )
 
+// ErrSnapshotDayPassed — день снимка закончился до запроса (в том числе пока ждали лимит):
+// баланс «сейчас» под прошлой датой исказил бы историю.
+var ErrSnapshotDayPassed = errors.New("wb: balance snapshot day has passed")
+
+// decimal — число JSON или строка с ним: без null, NaN и Inf.
+var decimal = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
+
 // Balance — клиент баланса продавца.
 type Balance struct {
 	baseURL string
 	http    *http.Client
 	now     func() time.Time
+	loc     *time.Location
 	limiter Limiter
 }
 
-func NewBalance(baseURL string, httpClient *http.Client, now func() time.Time) *Balance {
-	return &Balance{baseURL: strings.TrimRight(baseURL, "/"), http: httpClient, now: now}
+// NewBalance — loc — пояс дня снимка (Europe/Moscow).
+func NewBalance(baseURL string, httpClient *http.Client, now func() time.Time, loc *time.Location) *Balance {
+	return &Balance{baseURL: strings.TrimRight(baseURL, "/"), http: httpClient, now: now, loc: loc}
 }
 
 // WithLimiter — темп метода баланса на кабинет (не квота отчёта Symfony: метод другой).
@@ -39,16 +48,20 @@ func (b *Balance) WithLimiter(l Limiter) *Balance {
 	return b
 }
 
-// Snapshot — баланс кабинета на момент запроса:
+// Snapshot — баланс кабинета на момент запроса за день day (YYYY-MM-DD в поясе loc):
 // {"schema":"wb-balance-v1","fetched_at":RFC3339,"balance":ответ WB как есть}.
+// День проверяется после ожидания лимита, перед самим запросом: позже — ErrSnapshotDayPassed.
 // Ответ без числового current — invalid_response.
-func (b *Balance) Snapshot(ctx context.Context, ref, token string) ([]byte, error) {
+func (b *Balance) Snapshot(ctx context.Context, ref, token, day string) ([]byte, error) {
 	if b.limiter != nil {
 		if err := b.limiter.Wait(ctx, ref, EndpointBalance); err != nil {
 			return nil, err
 		}
 	}
 	fetchedAt := b.now()
+	if fetchedAt.In(b.loc).Format(time.DateOnly) != day {
+		return nil, ErrSnapshotDayPassed
+	}
 	body, err := roundTrip(ctx, b.http, b.now, http.MethodGet, b.baseURL+EndpointBalance, nil, token, EndpointBalance)
 	if b.limiter != nil {
 		var apiErr *apierr.APIError
@@ -74,16 +87,11 @@ func (b *Balance) Snapshot(ctx context.Context, ref, token string) ([]byte, erro
 	return page, nil
 }
 
-// numeric — JSON-число или строка с числом.
+// numeric — JSON-число или строка с десятичным числом; null, "NaN", "Inf" — нет.
 func numeric(raw json.RawMessage) bool {
-	var n json.Number
-	if json.Unmarshal(raw, &n) == nil {
-		return true
-	}
 	var s string
-	if json.Unmarshal(raw, &s) != nil {
-		return false
+	if json.Unmarshal(raw, &s) == nil {
+		return decimal.MatchString(s)
 	}
-	_, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	return err == nil
+	return decimal.Match(raw)
 }

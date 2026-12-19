@@ -47,14 +47,10 @@ const ResourceSearch = "wb.analytics.search"
 // Истории у WB нет, поэтому задача исполняется только в свой день (docs/tasks/wb-finance-balance/plan.md).
 const ResourceBalance = "wb.finance.balance"
 
-// BalanceSource — снимок баланса (wb.Balance).
+// BalanceSource — снимок баланса за день (wb.Balance); день прошёл — wb.ErrSnapshotDayPassed.
 type BalanceSource interface {
-	Snapshot(ctx context.Context, ref, token string) ([]byte, error)
+	Snapshot(ctx context.Context, ref, token, day string) ([]byte, error)
 }
-
-// errSnapshotDayPassed — задача снимка дошла до исполнения после своего дня: снимок
-// «сейчас» под прошлой датой исказил бы историю.
-var errSnapshotDayPassed = errors.New("executor: balance snapshot day has passed")
 
 // FunnelSource — день воронки (wb.Analytics).
 type FunnelSource interface {
@@ -174,10 +170,7 @@ func (e *Executor) Fetch(ctx context.Context, run *fetch.Run, cab connections.Ca
 	}
 	if resource == ResourceBalance && e.balance != nil {
 		return e.dayPage(ctx, run, cab, func(day string) ([]byte, slog.Attr, error) {
-			if today := e.now().In(e.cfg.Location).Format(time.DateOnly); day != today {
-				return nil, slog.Attr{}, errSnapshotDayPassed
-			}
-			body, err := e.balance.Snapshot(ctx, cab.Ref, cab.Token.Reveal())
+			body, err := e.balance.Snapshot(ctx, cab.Ref, cab.Token.Reveal(), day)
 			return body, slog.Int("bytes", len(body)), err
 		})
 	}
@@ -317,7 +310,7 @@ func (e *Executor) Classify(c *fetch.Classification) (store.Outcome, bool) {
 		return store.Outcome{Status: store.StatusPending, Label: string(apierr.ClassAuth), ErrorClass: string(apierr.ClassAuth), NextRunAt: c.Now.Add(pause)}, true
 	case errors.Is(c.Err, errSearchRefused):
 		return store.Outcome{Status: store.StatusFailedPermanent, Label: "search_refused", ErrorClass: "search_refused", NextRunAt: c.Now}, true
-	case errors.Is(c.Err, errSnapshotDayPassed):
+	case errors.Is(c.Err, wb.ErrSnapshotDayPassed):
 		return store.Outcome{Status: store.StatusFailedPermanent, Label: "snapshot_day_passed", ErrorClass: "snapshot_day_passed", NextRunAt: c.Now}, true
 	case errors.Is(c.Err, errTooManyPages):
 		return store.Outcome{Status: store.StatusFailedPermanent, Label: "too_many_pages", ErrorClass: "too_many_pages", NextRunAt: c.Now}, true

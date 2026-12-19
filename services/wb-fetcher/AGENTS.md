@@ -30,7 +30,8 @@
 
 Публикует ревизии фактами (`source-fact-envelope` v1, `internal/facts`):
 `wb.finance.sales-report.daily` (строка отчёта как есть, ключ `rrdId`),
-`wb.ads.daily`, `wb.analytics.funnel`, `wb.analytics.search`.
+`wb.ads.daily`, `wb.analytics.funnel`, `wb.analytics.search`, снимок баланса `wb.finance.balance`
+(раз в сутки, только в свой день: истории баланса у WB нет).
 
 Не делает: не пишет в БД Symfony, не разбирает строки отчёта (разбор — Symfony `MarketplaceWb`), не решает об
 идемпотентности по состоянию Symfony, не отключает загрузку WB в Symfony —

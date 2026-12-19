@@ -173,7 +173,8 @@ func Build(now time.Time, cabinets []connections.Cabinet, cfg Config) schedule.P
 			if now.After(at) {
 				at = now
 			}
-			plan.Ensure = append(plan.Ensure, store.TaskSpec{TaskKey: key(cab.Ref, executor.ResourceBalance, runDate), Priority: PriorityTail, RunAt: at})
+			// Высший приоритет: снимок годен только сегодня, а слот кабинета общий с хвостом отчёта.
+			plan.Ensure = append(plan.Ensure, store.TaskSpec{TaskKey: key(cab.Ref, executor.ResourceBalance, runDate), Priority: PriorityYesterday, RunAt: at})
 		}
 		if weekly {
 			tail := schedule.Refresh{Kind: KindWeeklyTail, RunDate: runDate, ConnectionRef: cab.Ref}

@@ -70,7 +70,7 @@ final class WbBalancePageTest extends WebTestCaseBase
         $client->request('GET', self::URL);
 
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('.card-body', 'Снимков баланса WB пока нет');
+        self::assertSelectorTextContains('.card-body', 'снимков баланса WB нет');
     }
 
     public function testMemberWithoutMarketplaceAccessIsForbidden(): void

@@ -126,7 +126,7 @@ func Start(ctx context.Context, cfg config.Config, pool *store.Pool, logger *slo
 	execCfg.Location = loc
 	ads := wb.NewAds(cfg.WBAdvertBaseURL, &http.Client{Timeout: wb.DefaultTimeout}, now).WithLimiter(limits)
 	analytics := wb.NewAnalytics(cfg.WBAnalyticsBaseURL, &http.Client{Timeout: wb.DefaultTimeout}, now).WithLimiter(limits)
-	balance := wb.NewBalance(cfg.WBFinanceBaseURL, &http.Client{Timeout: wb.DefaultTimeout}, now).WithLimiter(limits)
+	balance := wb.NewBalance(cfg.WBFinanceBaseURL, &http.Client{Timeout: wb.DefaultTimeout}, now, execCfg.Location).WithLimiter(limits)
 	exec := executor.New(execCfg, tasks, raw, report, cabinets, logger, now, jitter).WithAds(ads).WithFunnel(analytics).WithBalance(balance)
 
 	plannerCfg := planner.DefaultConfig(loc)
