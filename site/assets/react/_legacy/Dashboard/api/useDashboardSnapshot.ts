@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 
 export function useDashboardSnapshot(preset: string, customFrom: string, customTo: string, currency: string) {
     const [data, setData] = useState<any>(null);
@@ -14,21 +14,26 @@ export function useDashboardSnapshot(preset: string, customFrom: string, customT
         return `${period}&currency=${encodeURIComponent(currency)}`;
     }, [currency, customFrom, customTo, preset]);
 
-    const fetchSnapshot = useCallback(async () => {
-        setLoading(true);
-        setError(null);
-        try {
-            const response = await fetch(`/api/dashboard/v1/snapshot?${queryString}`);
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            setData(await response.json());
-        } catch (err: any) {
-            setError(err.message || 'Ошибка загрузки');
-        } finally {
-            setLoading(false);
-        }
-    }, [queryString]);
+    useEffect(() => {
+        const controller = new AbortController();
+        const fetchSnapshot = async (): Promise<void> => {
+            setLoading(true);
+            setError(null);
+            try {
+                const response = await fetch(`/api/dashboard/v1/snapshot?${queryString}`, { signal: controller.signal });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const snapshot = await response.json();
+                if (!controller.signal.aborted) setData(snapshot);
+            } catch (err: any) {
+                if (!controller.signal.aborted) setError(err.message || 'Ошибка загрузки');
+            } finally {
+                if (!controller.signal.aborted) setLoading(false);
+            }
+        };
+        void fetchSnapshot();
 
-    useEffect(() => { fetchSnapshot(); }, [fetchSnapshot, retryTick]);
+        return () => controller.abort();
+    }, [queryString, retryTick]);
 
     return { data, loading, error, retry: () => setRetryTick(t => t + 1) };
 }

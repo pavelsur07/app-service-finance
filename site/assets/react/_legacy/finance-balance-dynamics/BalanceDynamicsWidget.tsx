@@ -1,3 +1,5 @@
+import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
+import { toDateStr } from '@/react/shared/period/periodPresets';
 import React, { useCallback, useEffect, useState } from "react";
 import { useAbortableQuery } from "../shared/hooks/useAbortableQuery";
 import {
@@ -63,6 +65,14 @@ export function BalanceDynamicsWidget({ endpoint, currency }: Props) {
     const displayData = !showLoading && !error ? data : null;
     const breachCount = displayData?.points.filter((point) => point.below_minimum).length ?? 0;
 
+    const today = data ? new Date(data.period.to + 'T00:00:00') : new Date();
+    const presets = BALANCE_PERIODS.map((days) => ({
+        days, label: `${days} дней`,
+        from: toDateStr(new Date(today.getFullYear(), today.getMonth(), today.getDate() - days + 1)),
+        to: toDateStr(today),
+    }));
+    const selected = presets.find((item) => item.days === period) ?? presets[0];
+
     return (
         <section className="card vf-financial-chart" aria-labelledby="balance-dynamics-title" aria-busy={showLoading}>
             <div className="vf-financial-chart__header">
@@ -78,19 +88,8 @@ export function BalanceDynamicsWidget({ endpoint, currency }: Props) {
                     </div>
                 </div>
 
-                <div className="vf-financial-chart__periods" role="group" aria-label="Период графика">
-                    {BALANCE_PERIODS.map((days) => (
-                        <button
-                            type="button"
-                            key={days}
-                            className={period === days ? "is-active" : ""}
-                            aria-pressed={period === days}
-                            onClick={() => setPeriod(days)}
-                        >
-                            {days} дн.
-                        </button>
-                    ))}
-                </div>
+                <PeriodFilter presetsOnly presets={presets} from={selected.from} to={selected.to}
+                    onChange={(from) => setPeriod(presets.find((item) => item.from === from)?.days ?? period)} />
             </div>
 
             <div className="vf-financial-chart__flow-controls" role="group" aria-label="Показать денежные потоки">

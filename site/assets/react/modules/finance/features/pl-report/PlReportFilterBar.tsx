@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
 import type { ReactNode } from 'react';
 import { cn } from '@/react/shared/lib/cn';
 import { usePopover } from '@/react/shared/ui/usePopover';
-import { formatDate, isFiltered, isMonth, toggleId, withMonthFrom, withMonthTo } from './filters';
+import { isFiltered, toggleId } from './filters';
 import type { NamedRef, PeriodPreset, PlReportFilters } from './pl-report.types';
 
 export interface PlReportFilterBarProps {
@@ -18,26 +18,7 @@ export function PlReportFilterBar({ filters, projects, centers, presets, onChang
     return (
         <div className="card card-body pl-preview-controls-card pl-report-controls mb-3">
             <div className="pl-preview-controls-row">
-                <Dropdown buttonClassName="pl-preview-period-button" icon="ti-calendar" label={`${formatDate(filters.from)} — ${formatDate(filters.to)}`}>
-                    {(close) => (
-                        <>
-                            {presets.map((preset) => (
-                                <button
-                                    key={preset.label}
-                                    className="pl-preview-preset"
-                                    type="button"
-                                    onClick={() => { close(); onChange({ from: preset.from, to: preset.to }); }}
-                                >
-                                    {preset.label}
-                                </button>
-                            ))}
-                            <div className="pl-preview-month-range">
-                                <MonthField id="pl-preview-month-from" label="С" value={filters.from.slice(0, 7)} onSelect={(month) => onChange(withMonthFrom(filters, month))} />
-                                <MonthField id="pl-preview-month-to" label="По" value={filters.to.slice(0, 7)} onSelect={(month) => onChange(withMonthTo(filters, month))} />
-                            </div>
-                        </>
-                    )}
-                </Dropdown>
+                <PeriodFilter mode="month-range" from={filters.from} to={filters.to} presets={presets} onChange={(from, to) => onChange({ from, to })} />
 
                 <Segmented
                     label="Группировка"
@@ -98,37 +79,6 @@ function Dropdown({ buttonClassName, icon, label, alignEnd = false, menuClassNam
                 <i className="ti ti-chevron-down" aria-hidden="true" />
             </button>
             {popover.open && <div className={cn('pl-preview-dropdown-menu', menuClassName)}>{children(popover.close)}</div>}
-        </div>
-    );
-}
-
-interface MonthFieldProps {
-    id: string;
-    label: string;
-    value: string;
-    onSelect: (month: string) => void;
-}
-
-/** Черновик — чтобы недобранный с клавиатуры год не сбрасывал поле и не строил отчёт. */
-function MonthField({ id, label, value, onSelect }: MonthFieldProps): JSX.Element {
-    const [draft, setDraft] = useState(value);
-    useEffect(() => setDraft(value), [value]);
-
-    return (
-        <div className="pl-preview-month-field">
-            <label htmlFor={id}>{label}</label>
-            <input
-                className="form-control"
-                id={id}
-                type="month"
-                value={draft}
-                onChange={(event) => {
-                    setDraft(event.target.value);
-                    if (isMonth(event.target.value)) {
-                        onSelect(event.target.value);
-                    }
-                }}
-            />
         </div>
     );
 }

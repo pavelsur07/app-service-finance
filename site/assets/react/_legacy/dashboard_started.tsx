@@ -1,7 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 // Обрати внимание: мы убрали расширение .js в конце. Vite сам найдет .tsx файл!
-import { DashboardGrid } from './Dashboard/DashboardGrid';
+import { DashboardGrid } from './Dashboard/DashboardGrid.js';
 
 function mountReactStarted() {
     const el = document.getElementById('react-dashboard-started');

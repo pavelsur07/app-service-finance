@@ -1,3 +1,4 @@
+import { buildMonthPresets, toDateStr } from '@/react/shared/period/periodPresets';
 import { useEffect, useState } from 'react';
 import type { DateRangePeriod, MonthPeriod, MonthRangePeriod } from '../types';
 
@@ -5,9 +6,7 @@ function pad2(value: number): string {
     return value < 10 ? `0${value}` : String(value);
 }
 
-export function formatYmd(date: Date): string {
-    return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
-}
+export const formatYmd = toDateStr;
 
 export function currentMonthPeriod(): MonthPeriod {
     const today = new Date();
@@ -19,14 +18,9 @@ export function currentMonthPeriod(): MonthPeriod {
 }
 
 export function currentMonthDateRange(): DateRangePeriod {
-    const today = new Date();
-    const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
-    const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    const { from, to } = buildMonthPresets()[0];
 
-    return {
-        from: formatYmd(firstDay),
-        to: formatYmd(lastDay),
-    };
+    return { from, to };
 }
 
 export function lastSixMonthsRange(): MonthRangePeriod {

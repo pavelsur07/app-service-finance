@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPeriodPresets, defaultPeriod, formatDateRu, buildMonthPresets, resolvePeriodDraft } from './periodPresets';
+import { buildPeriodPresets, defaultPeriod, formatDateRu, buildMonthPresets, resolvePeriodDraft, changeMonthDraft } from './periodPresets';
 
 const ranges = (base: Date): Record<string, string> => Object.fromEntries(
     buildPeriodPresets(base).map((p) => [p.label, `${p.from}..${p.to}`]),
@@ -59,5 +59,20 @@ describe('месячные периоды', () => {
     it('разрешает одну границу только для необязательного периода', () => {
         expect(resolvePeriodDraft('date', '', '2026-01-01')).toBeNull();
         expect(resolvePeriodDraft('date', '', '2026-01-01', true)).toEqual({ from: '', to: '2026-01-01' });
+    });
+});
+
+describe('месячные границы старой ссылки', () => {
+    it('сохраняет неизменённую неполную границу отчёта ОПиУ', () => {
+        expect(resolvePeriodDraft('month-range', '2026-03', '2026-07', false, { from: '2026-02-10', to: '2026-07-15' })).toEqual({ from: '2026-03-01', to: '2026-07-15' });
+        expect(resolvePeriodDraft('month-range', '2026-02', '2026-04', false, { from: '2026-02-10', to: '2026-07-15' })).toEqual({ from: '2026-02-10', to: '2026-04-30' });
+    });
+});
+
+describe('выбор границ месяцев', () => {
+    it('как прежний ОПиУ, сдвигает противоположную границу только у полного месяца', () => {
+        expect(changeMonthDraft('from', '2028-02', { from: '2026-02', to: '2026-07' })).toEqual({ from: '2028-02', to: '2028-02' });
+        expect(changeMonthDraft('to', '2025-11', { from: '2026-02', to: '2026-07' })).toEqual({ from: '2025-11', to: '2025-11' });
+        expect(changeMonthDraft('to', '0002-01', { from: '2026-02', to: '2026-07' })).toEqual({ from: '2026-02', to: '0002-01' });
     });
 });

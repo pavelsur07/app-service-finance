@@ -763,6 +763,10 @@ $apiKey = $this->encryption->decrypt($connection->getApiKey());
   передают её в snapshot API. Server-rendered Home balance учитывает только
   активные счета выбранной валюты; URL без параметра намеренно означает RUB.
 
+- React-дашборд `/dashboard` использует общий PeriodFilter. Параметры `preset=day|week|month`
+  сохраняют серверные границы UTC (неделя и месяц целиком); остальные пресеты и произвольный
+  диапазон передаются как `from`/`to`. Выбор периода сохраняется в истории URL.
+
 ### Legacy dashboard: динамика остатка
 
 - `GET /api/finance/dashboard/balance-dynamics` принимает `period=30|60|90`

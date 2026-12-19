@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
-import { buildMonthPresets, buildPeriodPresets, formatDateRu, resolvePeriodDraft } from './periodPresets';
+import { buildMonthPresets, buildPeriodPresets, formatDateRu, resolvePeriodDraft, changeMonthDraft } from './periodPresets';
 import type { PeriodMode, PeriodPreset } from './periodPresets';
 
 export interface PeriodFilterProps {
@@ -14,6 +14,8 @@ export interface PeriodFilterProps {
     presets?: readonly PeriodPreset[];
     onPreset?: (preset: PeriodPreset) => void;
     disabled?: boolean;
+    /** API допускает только готовые диапазоны. */
+    presetsOnly?: boolean;
 }
 
 const PERIOD_FOCUS = ['.dropdown-item[aria-current="true"]', '.dropdown-item', 'input'];
@@ -52,7 +54,7 @@ export function PeriodFilter(props: PeriodFilterProps): JSX.Element {
                             </button>
                         ))}
                     </div>
-                    <PeriodDraft {...props} mode={mode} close={close} />
+                    {!props.presetsOnly && <PeriodDraft {...props} mode={mode} close={close} />}
                 </>
             )}
         </DropdownMenu>
@@ -61,30 +63,31 @@ export function PeriodFilter(props: PeriodFilterProps): JSX.Element {
 
 function PeriodDraft({ from, to, mode, onChange, onReset, close }: PeriodFilterProps & { mode: PeriodMode; close: () => void }): JSX.Element {
     const monthly = mode !== 'date';
-    const [draftFrom, setDraftFrom] = useState(monthly ? from.slice(0, 7) : from);
-    const [draftTo, setDraftTo] = useState(monthly ? to.slice(0, 7) : to);
+    const [draft, setDraft] = useState({ from: monthly ? from.slice(0, 7) : from, to: monthly ? to.slice(0, 7) : to });
+    const { from: draftFrom, to: draftTo } = draft;
+    const change = (boundary: 'from' | 'to', value: string): void => {
+        setDraft((current) => mode === 'month-range' ? changeMonthDraft(boundary, value, current) : { ...current, [boundary]: value });
+    };
     const id = useId();
-    const dates = resolvePeriodDraft(mode, draftFrom, draftTo, Boolean(onReset));
+    const dates = resolvePeriodDraft(mode, draftFrom, draftTo, Boolean(onReset), { from, to });
     const single = mode === 'month';
 
     return (
         <form className="vf-ops-period-custom" onSubmit={(event) => {
             event.preventDefault();
             if (dates) {
-                // Отчёт может быть открыт со старой ссылкой на часть месяца.
-                onChange(mode === 'month-range' && draftFrom === from.slice(0, 7) ? from : dates.from,
-                    mode === 'month-range' && draftTo === to.slice(0, 7) ? to : dates.to);
+                onChange(dates.from, dates.to);
                 close();
             }
         }} noValidate>
             <div className={`vf-ops-pop__body${single ? '' : ' vf-ops-pop__pair'}`}>
                 <div>
                     <label className="form-label" htmlFor={`${id}-from`}>{single ? 'Месяц' : monthly ? 'С месяца' : 'Дата с'}</label>
-                    <input type={monthly ? 'month' : 'date'} id={`${id}-from`} className="form-control" value={draftFrom} max={single ? undefined : draftTo || undefined} onChange={(e) => setDraftFrom(e.target.value)} />
+                    <input type={monthly ? 'month' : 'date'} id={`${id}-from`} className="form-control" value={draftFrom} max={monthly ? undefined : draftTo || undefined} onChange={(e) => change('from', e.target.value)} />
                 </div>
                 {!single && <div>
                     <label className="form-label" htmlFor={`${id}-to`}>{monthly ? 'По месяц' : 'Дата по'}</label>
-                    <input type={monthly ? 'month' : 'date'} id={`${id}-to`} className="form-control" value={draftTo} min={draftFrom || undefined} onChange={(e) => setDraftTo(e.target.value)} />
+                    <input type={monthly ? 'month' : 'date'} id={`${id}-to`} className="form-control" value={draftTo} min={monthly ? undefined : draftFrom || undefined} onChange={(e) => change('to', e.target.value)} />
                 </div>}
             </div>
             <div className="vf-ops-pop__footer">

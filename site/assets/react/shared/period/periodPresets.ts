@@ -71,16 +71,30 @@ export function buildMonthPresets(base: Date = new Date(), range = false): Perio
     ];
 }
 
-export function resolvePeriodDraft(mode: PeriodMode, from: string, to: string, optional = false): { from: string; to: string } | null {
+const MONTH_PATTERN = /^[12]\d{3}-(0[1-9]|1[0-2])$/;
+
+export function changeMonthDraft(boundary: 'from' | 'to', value: string, draft: { from: string; to: string }): { from: string; to: string } {
+    const next = { ...draft, [boundary]: value };
+    if (MONTH_PATTERN.test(next.from) && MONTH_PATTERN.test(next.to) && next.from > next.to) {
+        return { from: value, to: value };
+    }
+
+    return next;
+}
+
+export function resolvePeriodDraft(mode: PeriodMode, from: string, to: string, optional = false, original?: { from: string; to: string }): { from: string; to: string } | null {
     if (mode !== 'date') {
-        const monthPattern = /^[12]\d{3}-(0[1-9]|1[0-2])$/;
         const endMonth = mode === 'month' ? from : to;
-        if (!monthPattern.test(from) || !monthPattern.test(endMonth) || from > endMonth) {
+        if (!MONTH_PATTERN.test(from) || !MONTH_PATTERN.test(endMonth) || from > endMonth) {
             return null;
         }
         const [year, month] = endMonth.split('-').map(Number);
 
-        return { from: from + '-01', to: toDateStr(new Date(year, month, 0)) };
+        // Отчёт может быть открыт со старой ссылкой на часть месяца.
+        return {
+            from: mode === 'month-range' && original?.from.slice(0, 7) === from ? original.from : from + '-01',
+            to: mode === 'month-range' && original?.to.slice(0, 7) === endMonth ? original.to : toDateStr(new Date(year, month, 0)),
+        };
     }
 
     const valid = (value: string): boolean => /^[12]\d{3}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;

@@ -69,16 +69,6 @@
     border-color: var(--vf-chart-2);
 }
 
-.vf-financial-chart__periods {
-    display: inline-flex;
-    flex-shrink: 0;
-    padding: 0.2rem;
-    border: 1px solid var(--vf-border);
-    border-radius: var(--vf-radius);
-    background: var(--vf-surface-alt);
-}
-
-.vf-financial-chart__periods button,
 .vf-financial-chart__flow-controls button {
     border: 0;
     color: var(--vf-text-secondary);
@@ -88,21 +78,6 @@
     transition: color var(--vf-duration-fast), background var(--vf-duration-fast), border-color var(--vf-duration-fast);
 }
 
-.vf-financial-chart__periods button {
-    min-width: 3.6rem;
-    padding: 0.35rem 0.65rem;
-    border-radius: var(--vf-radius-sm);
-    font-size: 0.75rem;
-    font-weight: 600;
-}
-
-.vf-financial-chart__periods button.is-active {
-    color: var(--vf-primary);
-    background: var(--vf-surface);
-    box-shadow: var(--vf-shadow-xs);
-}
-
-.vf-financial-chart__periods button:focus-visible,
 .vf-financial-chart__flow-controls button:focus-visible,
 .vf-financial-chart__svg:focus-visible {
     outline: 2px solid var(--vf-primary);
@@ -322,14 +297,6 @@
         gap: 1rem;
     }
 
-    .vf-financial-chart__periods {
-        width: 100%;
-    }
-
-    .vf-financial-chart__periods button {
-        flex: 1;
-    }
-
     .vf-financial-chart__body {
         min-height: 18rem;
     }
@@ -353,7 +320,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .vf-financial-chart__periods button,
     .vf-financial-chart__flow-controls button {
         transition: none;
     }

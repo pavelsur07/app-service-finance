@@ -1,3 +1,4 @@
+import { buildMonthPresets, toDateStr } from '@/react/shared/period/periodPresets';
 export { formatMoney, formatQty } from '@/react/shared/format/number';
 
 export function formatDate(dateStr: string | null | undefined): string {
@@ -21,24 +22,14 @@ export function getDefaultDateRange(): { dateFrom: string; dateTo: string } {
     dateFrom.setDate(dateTo.getDate() - 29);
 
     return {
-        dateFrom: toISODate(dateFrom),
-        dateTo: toISODate(dateTo),
+        dateFrom: toDateStr(dateFrom),
+        dateTo: toDateStr(dateTo),
     };
 }
 
-/**
- * Диапазон дат для месяца: offset=0 → текущий, -1 → прошлый и т.д.
- */
-export function getMonthRange(offset: number): { from: string; to: string } {
-    const today = new Date();
-    const first = new Date(today.getFullYear(), today.getMonth() + offset, 1);
-    const last = new Date(today.getFullYear(), today.getMonth() + offset + 1, 0);
-    return { from: toISODate(first), to: toISODate(last) };
-}
+/** Диапазон дат текущего полного месяца. */
+export function getMonthRange(): { from: string; to: string } {
+    const { from, to } = buildMonthPresets()[0];
 
-function toISODate(d: Date): string {
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+    return { from, to };
 }
