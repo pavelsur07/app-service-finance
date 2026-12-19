@@ -40,7 +40,7 @@ RUN apk add --no-cache libpq-dev libzip-dev libpng-dev libjpeg-turbo-dev freetyp
     && echo "Europe/Moscow" > /etc/timezone \
     && docker-php-ext-configure pgsql -with-pgsql=/usr/local/pgsql \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
-    && docker-php-ext-install pdo_pgsql bcmath zip gd
+    && docker-php-ext-install pdo_pgsql bcmath zip gd pcntl
 
 ENV TZ=Europe/Moscow
 
