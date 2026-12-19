@@ -33,7 +33,7 @@ export function CompanyQualityPage(): JSX.Element {
             <PageHeader title="Качество автоправил ДДС" actions={<a className="btn btn-outline-secondary" href={ROUTES.index(data?.period ?? url.state)}>К правилам</a>} />
             <div className="container-xl mt-3">
                 <div className="mb-4 d-flex flex-wrap gap-2">
-                    <PeriodFilter from={dates.from} to={dates.to} disabled={resource.loading} onChange={(from, to) => (from === url.state.from && to === url.state.to ? resource.reload() : url.navigate({ from, to }))} />
+                    <PeriodFilter from={dates.from} to={dates.to} disabled={resource.loading} resetLabel="По умолчанию" onReset={() => url.navigate({})} onChange={(from, to) => (from === url.state.from && to === url.state.to ? resource.reload() : url.navigate({ from, to }))} />
                 </div>
                 <LoadState
                     resource={resource}

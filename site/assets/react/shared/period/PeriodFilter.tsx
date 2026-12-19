@@ -9,6 +9,9 @@ export interface PeriodFilterProps {
     onChange: (from: string, to: string) => void;
     /** Разрешает пустой период и одну открытую границу. */
     onReset?: () => void;
+    resetLabel?: string;
+    maxDays?: number;
+    monthLimits?: { min: string; max: string };
     mode?: PeriodMode;
     /** Серверные пресеты для отчётов со своей семантикой периода. */
     presets?: readonly PeriodPreset[];
@@ -22,13 +25,13 @@ const PERIOD_FOCUS = ['.dropdown-item[aria-current="true"]', '.dropdown-item', '
 
 /** Единая кнопка периода по образцу «Операций ДДС». */
 export function PeriodFilter(props: PeriodFilterProps): JSX.Element {
-    const { from, to, onChange, onReset, mode = 'date', onPreset, disabled } = props;
+    const { from, to, onChange, onReset, resetLabel = 'За всё время', mode = 'date', onPreset, disabled } = props;
     const presets = props.presets ?? (mode === 'date' ? buildPeriodPresets() : buildMonthPresets(new Date(), mode === 'month-range'));
     const active = presets.find((p) => p.from === from && p.to === to);
     const empty = !from && !to;
     const range = from === to ? formatDateRu(from) : `${formatDateRu(from) || '…'} — ${formatDateRu(to) || '…'}`;
     const month = mode === 'month' && from ? new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(from)) : range;
-    const label = empty ? (onReset ? 'За всё время' : 'Выбрать период') : active?.label ?? month;
+    const label = empty ? (onReset ? resetLabel : 'Выбрать период') : active?.label ?? month;
 
     return (
         <DropdownMenu
@@ -42,7 +45,7 @@ export function PeriodFilter(props: PeriodFilterProps): JSX.Element {
             {(close) => (
                 <>
                     <div className="vf-ops-pop__list">
-                        {onReset && <button type="button" className="dropdown-item" aria-current={empty} onClick={() => { onReset(); close(); }}>За всё время</button>}
+                        {onReset && <button type="button" className="dropdown-item" aria-current={empty} onClick={() => { onReset(); close(); }}>{resetLabel}</button>}
                         {presets.map((preset) => (
                             <button key={preset.label} type="button" className="dropdown-item" aria-current={active === preset} onClick={() => {
                                 if (onPreset) onPreset(preset);
@@ -61,7 +64,7 @@ export function PeriodFilter(props: PeriodFilterProps): JSX.Element {
     );
 }
 
-function PeriodDraft({ from, to, mode, onChange, onReset, close }: PeriodFilterProps & { mode: PeriodMode; close: () => void }): JSX.Element {
+function PeriodDraft({ from, to, mode, onChange, onReset, maxDays, monthLimits, close }: PeriodFilterProps & { mode: PeriodMode; close: () => void }): JSX.Element {
     const monthly = mode !== 'date';
     const [draft, setDraft] = useState({ from: monthly ? from.slice(0, 7) : from, to: monthly ? to.slice(0, 7) : to });
     const { from: draftFrom, to: draftTo } = draft;
@@ -69,7 +72,7 @@ function PeriodDraft({ from, to, mode, onChange, onReset, close }: PeriodFilterP
         setDraft((current) => mode === 'month-range' ? changeMonthDraft(boundary, value, current) : { ...current, [boundary]: value });
     };
     const id = useId();
-    const dates = resolvePeriodDraft(mode, draftFrom, draftTo, Boolean(onReset), { from, to });
+    const dates = resolvePeriodDraft(mode, draftFrom, draftTo, { optional: Boolean(onReset), original: { from, to }, maxDays, monthLimits });
     const single = mode === 'month';
 
     return (
@@ -83,13 +86,14 @@ function PeriodDraft({ from, to, mode, onChange, onReset, close }: PeriodFilterP
             <div className={`vf-ops-pop__body${single ? '' : ' vf-ops-pop__pair'}`}>
                 <div>
                     <label className="form-label" htmlFor={`${id}-from`}>{single ? 'Месяц' : monthly ? 'С месяца' : 'Дата с'}</label>
-                    <input type={monthly ? 'month' : 'date'} id={`${id}-from`} className="form-control" value={draftFrom} max={monthly ? undefined : draftTo || undefined} onChange={(e) => change('from', e.target.value)} />
+                    <input type={monthly ? 'month' : 'date'} id={`${id}-from`} className="form-control" aria-invalid={!dates} aria-describedby={!dates ? `${id}-error` : undefined} value={draftFrom} min={monthly ? monthLimits?.min : undefined} max={monthly ? monthLimits?.max : draftTo || undefined} onChange={(e) => change('from', e.target.value)} />
                 </div>
                 {!single && <div>
                     <label className="form-label" htmlFor={`${id}-to`}>{monthly ? 'По месяц' : 'Дата по'}</label>
-                    <input type={monthly ? 'month' : 'date'} id={`${id}-to`} className="form-control" value={draftTo} min={monthly ? undefined : draftFrom || undefined} onChange={(e) => change('to', e.target.value)} />
+                    <input type={monthly ? 'month' : 'date'} id={`${id}-to`} className="form-control" aria-invalid={!dates} aria-describedby={!dates ? `${id}-error` : undefined} value={draftTo} min={monthly ? monthLimits?.min : draftFrom || undefined} max={monthly ? monthLimits?.max : undefined} onChange={(e) => change('to', e.target.value)} />
                 </div>}
             </div>
+            {!dates && <div id={`${id}-error`} className="small text-danger px-3 pb-2">Проверьте границы периода.{maxDays && ` До ${maxDays} дней включительно.`}{monthLimits && ` Годы ${monthLimits.min.slice(0, 4)}–${monthLimits.max.slice(0, 4)}.`}</div>}
             <div className="vf-ops-pop__footer">
                 <button type="submit" className="btn btn-primary btn-sm" disabled={!dates}>Применить</button>
             </div>

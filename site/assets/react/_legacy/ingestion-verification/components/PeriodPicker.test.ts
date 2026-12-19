@@ -15,5 +15,6 @@ describe('PeriodPicker', () => {
             mode: 'month', value: { year: 2026, month: 1 }, onChange: () => undefined,
         }));
         expect(html).toContain('aria-haspopup="dialog"');
+        expect(html).toMatch(/январь 2026|Этот месяц/);
     });
 });

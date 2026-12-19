@@ -58,14 +58,14 @@ describe('месячные периоды', () => {
 
     it('разрешает одну границу только для необязательного периода', () => {
         expect(resolvePeriodDraft('date', '', '2026-01-01')).toBeNull();
-        expect(resolvePeriodDraft('date', '', '2026-01-01', true)).toEqual({ from: '', to: '2026-01-01' });
+        expect(resolvePeriodDraft('date', '', '2026-01-01', { optional: true })).toEqual({ from: '', to: '2026-01-01' });
     });
 });
 
 describe('месячные границы старой ссылки', () => {
     it('сохраняет неизменённую неполную границу отчёта ОПиУ', () => {
-        expect(resolvePeriodDraft('month-range', '2026-03', '2026-07', false, { from: '2026-02-10', to: '2026-07-15' })).toEqual({ from: '2026-03-01', to: '2026-07-15' });
-        expect(resolvePeriodDraft('month-range', '2026-02', '2026-04', false, { from: '2026-02-10', to: '2026-07-15' })).toEqual({ from: '2026-02-10', to: '2026-04-30' });
+        expect(resolvePeriodDraft('month-range', '2026-03', '2026-07', { original: { from: '2026-02-10', to: '2026-07-15' } })).toEqual({ from: '2026-03-01', to: '2026-07-15' });
+        expect(resolvePeriodDraft('month-range', '2026-02', '2026-04', { original: { from: '2026-02-10', to: '2026-07-15' } })).toEqual({ from: '2026-02-10', to: '2026-04-30' });
     });
 });
 
@@ -75,4 +75,14 @@ describe('выбор границ месяцев', () => {
         expect(changeMonthDraft('to', '2025-11', { from: '2026-02', to: '2026-07' })).toEqual({ from: '2025-11', to: '2025-11' });
         expect(changeMonthDraft('to', '0002-01', { from: '2026-02', to: '2026-07' })).toEqual({ from: '2026-02', to: '0002-01' });
     });
+});
+
+it('учитывает обе границы в лимите 366 дней для дашборда и проверки правил', () => {
+    expect(resolvePeriodDraft('date', '2024-01-01', '2024-12-31', { maxDays: 366 })).toEqual({ from: '2024-01-01', to: '2024-12-31' });
+    expect(resolvePeriodDraft('date', '2024-01-01', '2025-01-01', { maxDays: 366 })).toBeNull();
+});
+
+it('ограничивает месяцы диапазоном API проверки данных', () => {
+    expect(resolvePeriodDraft('month', '2019-12', '', { monthLimits: { min: '2020-01', max: '2100-12' } })).toBeNull();
+    expect(resolvePeriodDraft('month-range', '2020-01', '2101-01', { monthLimits: { min: '2020-01', max: '2100-12' } })).toBeNull();
 });

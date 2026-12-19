@@ -82,10 +82,18 @@ export function changeMonthDraft(boundary: 'from' | 'to', value: string, draft: 
     return next;
 }
 
-export function resolvePeriodDraft(mode: PeriodMode, from: string, to: string, optional = false, original?: { from: string; to: string }): { from: string; to: string } | null {
+export interface PeriodDraftOptions {
+    optional?: boolean;
+    original?: { from: string; to: string };
+    maxDays?: number;
+    monthLimits?: { min: string; max: string };
+}
+
+export function resolvePeriodDraft(mode: PeriodMode, from: string, to: string, options: PeriodDraftOptions = {}): { from: string; to: string } | null {
+    const { optional, original, maxDays, monthLimits } = options;
     if (mode !== 'date') {
         const endMonth = mode === 'month' ? from : to;
-        if (!MONTH_PATTERN.test(from) || !MONTH_PATTERN.test(endMonth) || from > endMonth) {
+        if (!MONTH_PATTERN.test(from) || !MONTH_PATTERN.test(endMonth) || from > endMonth || (monthLimits && (from < monthLimits.min || endMonth > monthLimits.max))) {
             return null;
         }
         const [year, month] = endMonth.split('-').map(Number);
@@ -99,6 +107,10 @@ export function resolvePeriodDraft(mode: PeriodMode, from: string, to: string, o
 
     const valid = (value: string): boolean => /^[12]\d{3}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
     if ((!from && !to) || (!optional && (!from || !to)) || (from && !valid(from)) || (to && !valid(to)) || (from && to && from > to)) {
+        return null;
+    }
+
+    if (maxDays !== undefined && from && to && (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 > maxDays) {
         return null;
     }
 

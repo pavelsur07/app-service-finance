@@ -81,12 +81,13 @@ function CheckForm({ initial, loading, onSubmit }: CheckFormProps): JSX.Element 
             <div className="d-flex flex-wrap align-items-end gap-3">
                 <div>
                     <label className="form-label">Период</label>
-                    <PeriodFilter from={from} to={to} onChange={apply} disabled={loading || !validLimit} />
+                    <PeriodFilter from={from} to={to} onChange={apply} onReset={() => apply('', '')} resetLabel="По умолчанию" maxDays={366} disabled={loading || !validLimit} />
                 </div>
                 <form className="d-flex flex-wrap align-items-end gap-2" onSubmit={submit}>
                     <div>
                         <label className="form-label" htmlFor="check-limit">Лимит</label>
-                        <input type="number" id="check-limit" name="limit" value={limit} onChange={(e) => setLimit(e.target.value)} className="form-control" min={10} max={200} />
+                        <input type="number" id="check-limit" name="limit" value={limit} onChange={(e) => setLimit(e.target.value)} className={`form-control${validLimit ? '' : ' is-invalid'}`} aria-invalid={!validLimit} min={10} max={200} />
+                        {!validLimit && <div className="invalid-feedback">Лимит 10–200.</div>}
                     </div>
                     <button type="submit" className="btn btn-primary" disabled={loading}>{loading ? 'Проверяю…' : 'Обновить'}</button>
                 </form>

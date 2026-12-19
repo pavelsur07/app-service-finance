@@ -125,7 +125,7 @@ export function DashboardGrid({ defaultPreset = 'month', defaultCurrency = 'RUB'
           React.createElement('div', { className: 'col-sm-auto' },
             React.createElement('label', { className: 'form-label' }, 'Период'),
             React.createElement(PeriodFilter, {
-              from, to, presets, onChange: apply,
+              from, to, presets, maxDays: 366, onChange: apply,
               onPreset: (item) => item.preset
                 ? periodUrl.navigate({ ...periodUrl.state, preset: item.preset, customFrom: '', customTo: '' })
                 : apply(item.from, item.to),

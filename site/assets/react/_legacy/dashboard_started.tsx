@@ -1,10 +1,10 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-// Обрати внимание: мы убрали расширение .js в конце. Vite сам найдет .tsx файл!
+import type { Root } from 'react-dom/client';
 import { DashboardGrid } from './Dashboard/DashboardGrid.js';
 
 function mountReactStarted() {
-    const el = document.getElementById('react-dashboard-started');
+    const el = document.getElementById('react-dashboard-started') as (HTMLElement & { __reactRoot?: Root }) | null;
     if (!el || el.__reactRoot) {
         return;
     }
@@ -14,7 +14,6 @@ function mountReactStarted() {
     const root = createRoot(el);
     el.__reactRoot = root;
 
-    // Смотри, как чисто! Вместо React.createElement используем нормальный JSX
     root.render(<DashboardGrid defaultPreset={defaultPreset} defaultCurrency={defaultCurrency} />);
 }
 

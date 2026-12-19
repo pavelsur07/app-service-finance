@@ -52,7 +52,7 @@ export function withoutDimensions(search: string): string {
 }
 
 /** Адрес выгрузки — с датами экрана: период по умолчанию сервер считает от «сегодня», и завтра он будет другим. */
-export function exportSearch(search: string, { from, to }: Period): string {
+export function exportSearch(search: string, { from, to }: Pick<PlReportFilters, 'from' | 'to'>): string {
     const params = new URLSearchParams(search);
     params.set('from', from);
     params.set('to', to);
