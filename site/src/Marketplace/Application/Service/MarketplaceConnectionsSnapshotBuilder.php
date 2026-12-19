@@ -29,6 +29,8 @@ final readonly class MarketplaceConnectionsSnapshotBuilder
         'ozon.finance.accrual-types',
         'ozon.finance.realization',
         'ozon.finance.mutual-settlement',
+        // Баланс дня: долг Ozon и выплаты (`docs/tasks/ozon-finance-balance/plan.md`).
+        'ozon.finance.balance',
     ];
 
     /**

@@ -6,6 +6,7 @@ namespace App\MarketplaceRawFacts\Facade;
 
 use App\MarketplaceRawFacts\Application\DTO\SourceFactRecord;
 use App\MarketplaceRawFacts\Application\DTO\SourcePeriod;
+use App\MarketplaceRawFacts\Application\DTO\SourcePeriodFact;
 use Doctrine\DBAL\Connection;
 use Webmozart\Assert\Assert;
 
@@ -48,6 +49,30 @@ final readonly class MarketplaceRawFactsFacade implements MarketplaceRawFactsFac
         );
 
         return self::records($rows);
+    }
+
+    public function activeFactsInRange(string $companyId, string $resourceType, string $fromKey, string $toKey): array
+    {
+        Assert::uuid($companyId);
+        $rows = $this->connection->fetchAllAssociative(
+            'SELECT f.connection_ref, f.period_key, f.source_key, f.payload::text AS payload
+             FROM sf_fact f
+             JOIN sf_period p ON p.company_id = f.company_id AND p.connection_ref = f.connection_ref
+                  AND p.resource_type = f.resource_type AND p.period_key = f.period_key
+             WHERE f.company_id = :company AND f.resource_type = :resource AND f.period_key BETWEEN :from AND :to
+               AND f.first_revision <= p.current_revision AND f.last_seen_revision >= p.current_revision
+             ORDER BY f.connection_ref, f.period_key, f.source_key',
+            ['company' => $companyId, 'resource' => $resourceType, 'from' => $fromKey, 'to' => $toKey],
+        );
+
+        return array_map(
+            static function (array $row): SourcePeriodFact {
+                $record = self::records([$row])[0];
+
+                return new SourcePeriodFact((string) $row['connection_ref'], (string) $row['period_key'], $record->sourceKey, $record->payload);
+            },
+            $rows,
+        );
     }
 
     /** @companyScopeExempt только общие справочники источников */

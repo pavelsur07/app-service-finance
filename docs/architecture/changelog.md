@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.348 | 2026-12-19 | MarketplaceOzon / MarketplaceRawFacts — ресурс `ozon.finance.balance` (баланс дня Ozon) у всех seller-кабинетов и в фактах; `MarketplaceRawFactsFacadeInterface::activeFactsInRange()`; экран «Выплаты Ozon» `/marketplace/ozon/payouts`: долг Ozon, выплаты по дням, прогноз следующей; строка карты покрытия «Баланс: долг и выплаты». |
 | 2.347 | 2026-12-19 | Marketplace — `MarketplaceFacade::getConnectionLabels()`: подписи кабинетов по названию магазина; «Экономика SKU» (API `connection_labels`, фильтр «Динамики») и «Качество данных» показывают их вместо id; `MarketplaceQuality` читает `Marketplace\Facade`. |
 | 2.346 | 2026-12-18 | Budget — три HTML-страницы бюджета ОПиУ используют общий React-остров `budget-page`: варианты, редактор с шапкой и план–факт; существующие GET/POST и JSON-контракты сохранены. |
 | 2.345 | 2026-12-18 | Marketplace — подключения выведены из легаси (ADR 2026-12-18); у подключения необязательное название магазина `name`; страница «Подключения» показывает кабинет строкой со статусом `MarketplaceConnectionState`. |

@@ -64,6 +64,7 @@ final readonly class CoverageHeatmapBuilder
         'ozon.analytics.queries.details' => ['Поиск: запросы по товарам', self::STEP_DAY],
         'ozon.analytics.funnel' => ['Воронка по товарам', self::STEP_DAY],
         'ozon.returns' => ['Возвраты', self::STEP_DAY],
+        'ozon.finance.balance' => ['Баланс: долг и выплаты', self::STEP_DAY],
         'ozon.actions' => ['Акции: снимок 05:00', self::STEP_DAY],
         'ozon.supplies' => ['Поставки в пути: снимок 05:00', self::STEP_DAY],
         'ozon.clusters' => ['Кластеры и склады: снимок 05:00', self::STEP_DAY],

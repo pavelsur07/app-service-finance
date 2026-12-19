@@ -325,7 +325,7 @@ query: owner или ACTIVE membership, без deletionRequestedAt, DISTINCT, nam
   performance одной компании — один элемент; `connection_ref` — id seller,
   без seller — id performance. Ключ, который не расшифровался, — кабинет без
   него, один error-лог на запрос; кабинет без пригодных ключей не выдаётся.
-  Ресурсы seller — финансовые всегда, отправления (`ozon.orders.fbo`,
+  Ресурсы seller — финансовые всегда (в т. ч. баланс дня `ozon.finance.balance`), отправления (`ozon.orders.fbo`,
   `ozon.orders.fbs`) — только компаниям из параметра `ozon_fetcher.orders_companies`
   (`site/config/services.yaml`; `['*']` — всем, `[]` — никому), начисления по
   отправлениям (`ozon.finance.accrual-postings`) — из них компаниям
@@ -6236,7 +6236,7 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 Третий модуль нового контура (`docs/tasks/marketplace-profit-pipeline/DATA.md` §4, §9; этап 4).
 
 **Устав.** Причина изменений — Ozon (форма начислений, справочник типов). Модуль переводит
-начисления by-day из `MarketplaceRawFacts` в канон. В модуле не должно быть: правил WB, статей ОПиУ,
+начисления by-day из `MarketplaceRawFacts` в канон и показывает расчёты с Ozon по балансу дня. В модуле не должно быть: правил WB, статей ОПиУ,
 экономики и отчётов, обращений к API Ozon, зависимости от легаси (`Ingestion`, `MarketplaceAds`,
 внутренности `Marketplace`). Зависимости — только фасады `MarketplaceRawFacts`, `MarketplaceOperations`,
 `Marketplace` (листинги) (гейт `ModuleBoundaryRules::test_marketplace_ozon_uses_only_facades`).
@@ -6282,6 +6282,11 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   рублях); последний день фактов кабинета старше D−2; отчёт по заказам дня ≠ оплате за заказ канона больше 1 ₽
   (дни до D−2 включительно: начисление приходит на D+2);
   оценка оплаты за заказ старше D−3 — `error`, exit 1.
+- Экран «Выплаты Ozon» (`/marketplace/ozon/payouts`, `OzonPayoutsController`, модуль доступа MARKETPLACE): факты
+  `ozon.finance.balance` за 90 дней до вчера (`OzonPayoutsQuery` → `OzonPayoutHistory`). Долг Ozon — `closing_balance`
+  последнего дня, выплата — день с `payments` ≠ 0 (дат выплат Ozon не отдаёт), следующая выплата — прогноз:
+  последняя + нижняя медиана интервалов. Соседние дни с остатком на начало ≠ концу предыдущего — предупреждение.
+  Только чтение, своих таблиц нет. В Баланс не пишет: книги не начаты (FOLLOW-UP `docs/tasks/ozon-finance-balance/plan.md`).
 - `MarketplaceOzonFacadeInterface::dayStates(companyId, from, to): list<OzonDayState>` — переведённые дни
   (ревизия, актуальность правил, `total` / `canon` / `quarantine`) для экрана R10. Только чтение.
 - `OzonAccrualTypeDictionary` читает справочник `ozon.finance.accrual-types` через `SourceFacts`, используя
@@ -6404,7 +6409,8 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   (кабинет × ресурс) без применённых пачек дольше 36 ч — `error`, exit 1. Период `ref` обновляется при изменении содержимого и исключён из проверки свежести.
 - `MarketplaceRawFactsFacadeInterface` (только чтение, для переводчиков каналов): `periods(resourceType,
   ?companyId)` — периоды с текущей ревизией, всех компаний (переводчик, гейт) или одной (экран R10); `activeFacts(companyId, connectionRef, resourceType,
-  periodKey)` — действующие записи периода (`SourceFactRecord`: `source_key`, `payload`), а
+  periodKey)` — действующие записи периода (`SourceFactRecord`: `source_key`, `payload`), `activeFactsInRange(companyId,
+  resourceType, fromKey, toKey)` — то же для периодов диапазона всех кабинетов компании одним запросом (`SourcePeriodFact`), а
   `latestReferenceFacts(resourceType)` — записи непустого общего справочника (`ref`) с самым поздним `created_at` источника. Выбор снимка и чтение его записей выполняются одним запросом. Модуль в
   `MODULES_WITH_FACADE`: внутренние слои закрыты.
 

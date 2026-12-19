@@ -46,6 +46,8 @@ final class ModuleAccessMap
         ApplyCounterpartyNormalizeController::class => Module::FINANCE,
         FinancialResponsibilityCenterController::class => Module::FINANCE,
         ProjectDirectionController::class => Module::FINANCE,
+        // Экран «Выплаты Ozon»; админские экраны MarketplaceOzon — под ROLE_SUPER_ADMIN, без модуля.
+        \App\MarketplaceOzon\Controller\OzonPayoutsController::class => Module::MARKETPLACE,
     ];
 
     /**
