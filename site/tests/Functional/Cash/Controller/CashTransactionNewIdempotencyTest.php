@@ -106,7 +106,7 @@ final class CashTransactionNewIdempotencyTest extends WebTestCaseBase
             unset($values['idempotencyKey']);
             $client->jsonRequest('POST', $url, $values, $headers);
             self::assertResponseStatusCodeSame(422);
-            $client->request('POST', '/company/active', ['company_id' => $own->getId()]);
+            $client->request('POST', '/company/active', ['_token' => $this->csrfToken($client, 'company_set_active'), 'company_id' => $own->getId()]);
             $client->jsonRequest('POST', $url, $values, $headers);
             self::assertResponseStatusCodeSame(403);
         } else {

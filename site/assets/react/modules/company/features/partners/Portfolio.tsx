@@ -32,13 +32,15 @@ function save(key: string, ids: string[]) {
 }
 interface OwnProps {
     items: [string, string][];
+    switchCsrf: string;
 }
-function Own({ items }: OwnProps) {
+function Own({ items, switchCsrf }: OwnProps) {
     return (
         <div className="vstack gap-2">
             <h3>Мои компании</h3>
             {items.map(([id, name]) => (
                 <form action="/company/active" method="post" key={id}>
+                    <input type="hidden" name="_token" value={switchCsrf} />
                     <button className="btn btn-outline-primary" name="company_id" value={id}>
                         {name}
                     </button>
@@ -52,6 +54,7 @@ function Own({ items }: OwnProps) {
 interface PortfolioProps {
     data: Cabinet;
     run: Command;
+    switchCsrf: string;
 }
 function ClientHistory({ id }: { id: string }) {
     const [rows, set] = useState<Cabinet['events'] | null>(null);
@@ -71,7 +74,7 @@ function ClientHistory({ id }: { id: string }) {
     if (failed) return <p role="alert">История недоступна</p>;
     return rows ? <History rows={rows} /> : <p role="status">Загрузка…</p>;
 }
-export function Portfolio({ data, run }: PortfolioProps) {
+export function Portfolio({ data, run, switchCsrf }: PortfolioProps) {
     const params = new URLSearchParams(location.search);
     const screen = params.get('view') ?? 'clients';
     const groups = groupClients(data.clients);
@@ -235,7 +238,7 @@ export function Portfolio({ data, run }: PortfolioProps) {
                     )}
                 </>
             )}
-            {screen === 'own' && <Own items={own} />}
+            {screen === 'own' && <Own items={own} switchCsrf={switchCsrf} />}
             {screen === 'invites' && data.manager && <Invitations data={data} run={run} />}
             {screen === 'team' && data.manager && <Team data={data} run={run} />}
             {['companies', 'clients'].includes(screen) && (
@@ -419,7 +422,7 @@ export function Portfolio({ data, run }: PortfolioProps) {
                         value={needle}
                         onChange={(e) => find(e.target.value)}
                     />
-                    <Own items={own.filter(([, name]) => match(name))} />
+                    <Own items={own.filter(([, name]) => match(name))} switchCsrf={switchCsrf} />
                     <h3 className="mt-4">Клиенты</h3>
                     {data.clients
                         .filter(

@@ -88,16 +88,17 @@ final class HeaderCompanySwitchTest extends WebTestCaseBase
         self::assertSame($foreign->getId(), $client->getRequest()->getSession()->get('active_company_id'));
 
         // Нестрогая запись UUID принимается, в сессию попадает канонический вид: по нему сравнивают сайдбар и Actions.
-        $client->request('POST', '/company/active', ['company_id' => '{'.$own->getId().'}']);
+        $token = (string) $form->getValues()['_token'];
+        $client->request('POST', '/company/active', ['_token' => $token, 'company_id' => '{'.$own->getId().'}']);
         self::assertResponseRedirects();
         self::assertSame($own->getId(), $client->getRequest()->getSession()->get('active_company_id'));
 
         // Переключение из формы своей компании: на компанию участника — главная, а не обратно в форму
         // прежней компании по Referer; на свою — её форма.
         $referer = ['HTTP_REFERER' => 'http://localhost/company/'.$own->getId().'/edit'];
-        $client->request('POST', '/company/active', ['company_id' => $foreign->getId(), 'returnTo' => 'company_edit'], server: $referer);
+        $client->request('POST', '/company/active', ['_token' => $token, 'company_id' => $foreign->getId(), 'returnTo' => 'company_edit'], server: $referer);
         self::assertResponseRedirects('/');
-        $client->request('POST', '/company/active', ['company_id' => $own->getId(), 'returnTo' => 'company_edit'], server: $referer);
+        $client->request('POST', '/company/active', ['_token' => $token, 'company_id' => $own->getId(), 'returnTo' => 'company_edit'], server: $referer);
         self::assertResponseRedirects('/company/'.$own->getId().'/edit');
     }
 
@@ -114,11 +115,35 @@ final class HeaderCompanySwitchTest extends WebTestCaseBase
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $own->getId());
 
+        $token = $this->csrfToken($client, 'company_set_active');
         foreach ([$stranger->getId(), $revoked->getId(), 'not-a-uuid'] as $companyId) {
-            $client->request('POST', '/company/active', ['company_id' => $companyId]);
+            $client->request('POST', '/company/active', ['_token' => $token, 'company_id' => $companyId]);
             self::assertResponseStatusCodeSame(404, (string) $companyId);
             self::assertSame($own->getId(), $client->getRequest()->getSession()->get('active_company_id'));
         }
+    }
+
+    public function testSwitchWithoutValidTokenKeepsCompany(): void
+    {
+        $client = static::createClient();
+        $user = $this->user(13);
+        $own = $this->company(13, 'Первая', $user);
+        $other = $this->company(14, 'Вторая', $user);
+        $this->em()->flush();
+
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $own->getId());
+
+        foreach ([[], ['_token' => 'forged']] as $token) {
+            $client->request('POST', '/company/active', $token + ['company_id' => $other->getId()], server: ['HTTP_REFERER' => 'http://localhost'.self::FINANCE_URL]);
+            // Страница открывается заново уже со свежим токеном — повторное переключение сработает.
+            self::assertResponseRedirects('http://localhost'.self::FINANCE_URL);
+            self::assertSame($own->getId(), $client->getRequest()->getSession()->get('active_company_id'));
+        }
+        $crawler = $client->followRedirect();
+        self::assertSelectorTextContains('.toast-body', 'Компания не переключена');
+        $client->submit($this->switch($crawler)->filter('form')->form(['company_id' => $other->getId()]));
+        self::assertSame($other->getId(), $client->getRequest()->getSession()->get('active_company_id'));
     }
 
     public function testRevokedActiveCompanyIsReplacedWithNotice(): void

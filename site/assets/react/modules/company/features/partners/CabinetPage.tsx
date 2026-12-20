@@ -55,7 +55,10 @@ function Unlock({ run }: UnlockProps) {
         </div>
     );
 }
-export function CabinetPage() {
+interface CabinetPageProps {
+    switchCsrf: string;
+}
+export function CabinetPage({ switchCsrf }: CabinetPageProps) {
     const [token] = useState(() => invitationToken(location.hash));
     const [linked, highlight] = useState<string>(() => history.state?.partnerInvite ?? '');
     useEffect(() => {
@@ -214,7 +217,7 @@ export function CabinetPage() {
                     ) : data.locked ? (
                         <Unlock run={run} />
                     ) : (
-                        <Portfolio data={data} run={run} />
+                        <Portfolio data={data} run={run} switchCsrf={switchCsrf} />
                     )}
                 </fieldset>
             ) : (

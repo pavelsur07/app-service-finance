@@ -123,6 +123,8 @@
 App\Shared\Service\ActiveCompanyService::getActiveCompany(): Company
 // Снимает одноразовую метку сессии «недоступную компанию заменили на $activeCompanyId» (уведомление legacy-shell)
 App\Shared\Service\ActiveCompanyService::consumeReplacedNotice(string $activeCompanyId): bool
+// Та же метка без снятия: о замене ещё не сказали, запись отклоняет ReplacedCompanyWriteSubscriber (модуль Company)
+App\Shared\Service\ActiveCompanyService::isReplacedNoticePending(string $activeCompanyId): bool
 
 // Структурированное логирование (каналы: import.bank1c, recalc, deprecation)
 App\Shared\Service\AppLogger
@@ -2218,7 +2220,18 @@ React-остров `partner_switcher`, группу варианта — из `d
 сессии `ActiveCompanyService` отмечает в сессии, первая legacy-страница показывает уведомление и снимает
 метку (переживает редирект и XHR). `POST /company/active` (`company_set_active`) принимает ту же
 политику — `CompanyFacade::userHasAccess()`, иначе 404 (в том числе не UUID), и пишет в сессию
-канонический UUID; `returnTo=company_edit` ведёт в форму только своей компании.
+канонический UUID; `returnTo=company_edit` ведёт в форму только своей компании. CSRF — `_token` с id
+`company_set_active`: поле формы в шапке, остров партнёра берёт его из этой формы, «Мои компании» в
+портфеле — из `data-switch-csrf`; неверный токен — компания прежняя, flash и возврат на страницу.
+
+Запись после отзыва доступа: пока метка замены не снята, `Company/Infrastructure/Http/ReplacedCompanyWriteSubscriber`
+(`KernelEvents::REQUEST`, firewall `main`) не выполняет изменяющие запросы — страница, с которой они
+отправлены, относится к прежней компании. Форме — 303 на `/` с сообщением, скрипту (XHR, JSON, `/api/`,
+`Sec-Fetch-Dest` не `document`) — 409 `active_company_replaced`. Страница, скачанная скриптом, метку не
+снимает. Не блокируются маршруты, не зависящие от активной компании, — список `EXPLICIT_COMPANY_ROUTES`;
+не внесённый туда маршрут отклоняется один раз, до показа уведомления. Граница: страница, открытая до
+уведомления и отправленная после него (другая вкладка, «Назад» в браузере), и обычное переключение в
+соседней вкладке не отслеживаются.
 
 ### `CompanyFacade` (`src/Company/Facade/CompanyFacade.php`)
 

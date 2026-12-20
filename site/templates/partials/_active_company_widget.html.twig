@@ -3,8 +3,8 @@
   Параметры:
     companySwitch — active_company_switch() или null (нет пользователя);
     partnerNav    — partner_navigation() или null.
-  У партнёра с клиентами форма остаётся всегда: React-остров partner_switcher читает её select,
-  группу варианта (own|member) — из data-group.
+  У партнёра с клиентами форма остаётся всегда: React-остров partner_switcher читает её select
+  и _token, группу варианта (own|member) — из data-group.
 #}
 {% if companySwitch %}
     {% set partnerClients = partnerNav and partnerNav.clients %}
@@ -16,6 +16,7 @@
     {% endif %}
     {% if companySwitch.count > 1 or partnerClients %}
         <form data-autosubmit action="{{ path('company_set_active') }}" method="post" class="vf-company-switch">
+            <input type="hidden" name="_token" value="{{ csrf_token('company_set_active') }}">
             {% if app.request.attributes.get('_route') == 'company_edit' %}
                 <input type="hidden" name="returnTo" value="company_edit">
             {% endif %}

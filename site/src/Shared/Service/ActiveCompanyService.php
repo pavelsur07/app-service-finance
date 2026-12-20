@@ -11,6 +11,7 @@ use App\Company\Facade\PartnerAccessFacadeInterface;
 use App\Company\Infrastructure\Repository\CompanyRepository;
 use App\Company\Repository\CompanyMemberRepository;
 use App\Company\Security\AccessLevel;
+use App\Shared\Infrastructure\Http\ClientFormat;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\Exception\SessionNotFoundException;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -161,11 +162,29 @@ class ActiveCompanyService implements ResetInterface
     /**
      * Снимает метку замены: true, если недоступную компанию из сессии заменили на $activeCompanyId
      * и об этом ещё не сказали. Метка про другую компанию (пользователь уже переключился сам) снимается молча.
+     * Страница, которую скачал скрипт, метку не снимает: уведомление на ней никто не увидит.
      */
     public function consumeReplacedNotice(string $activeCompanyId): bool
     {
+        $request = $this->requestStack->getMainRequest();
+        if (null !== $request && !ClientFormat::isPageNavigation($request)) {
+            return false;
+        }
+
         try {
             return $activeCompanyId === $this->requestStack->getSession()->remove(self::REPLACED_KEY);
+        } catch (SessionNotFoundException) {
+            return false;
+        }
+    }
+
+    /**
+     * Недоступную компанию из сессии заменили на $activeCompanyId, а пользователь об этом ещё не знает. Метку не снимает.
+     */
+    public function isReplacedNoticePending(string $activeCompanyId): bool
+    {
+        try {
+            return $activeCompanyId === $this->requestStack->getSession()->get(self::REPLACED_KEY);
         } catch (SessionNotFoundException) {
             return false;
         }

@@ -16,6 +16,7 @@ if (root && fallback && select && root.dataset.clients && root.dataset.csrf) {
             action={fallback.action}
             edit={Boolean(fallback.elements.namedItem('returnTo'))}
             csrf={root.dataset.csrf}
+            switchCsrf={fallback.querySelector<HTMLInputElement>('input[name="_token"]')?.value ?? ''}
         />,
     );
 }
