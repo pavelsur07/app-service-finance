@@ -46,6 +46,7 @@ final readonly class ReadOnlyRule
         'company_price_checkout', // оплата тарифа снимает «только чтение»
         'finance_report_preview_recalc',
         'report_account_balances_recalc',
+        'api_cash_account_balances_recalculate',
         'marketplace_cost_pl_mapping_default_preview',
         'marketplace_pl_mappings_default_preview',
     ];

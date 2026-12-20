@@ -53,5 +53,15 @@ final class ReportAccountBalancesControllerTest extends WebTestCaseBase
             '_token' => 'invalid',
         ]);
         self::assertResponseRedirects('/finance/reports/account-balances');
+
+        $client->request('POST', '/finance/reports/account-balances/recalc', [
+            '_token' => $this->csrfToken($client, 'recalc_balances'),
+            'from' => '2024-01-01',
+            'to' => '2024-01-05',
+            'backDate' => '2024-01-05',
+        ]);
+        self::assertResponseRedirects('/finance/reports/account-balances?date=2024-01-05');
+        $client->followRedirect();
+        self::assertStringContainsString('Пересчёт выполнен: 01.01.2024 — 05.01.2024.', (string) $client->getResponse()->getContent());
     }
 }

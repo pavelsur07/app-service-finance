@@ -26,6 +26,7 @@ final class ModuleAccessTest extends WebTestCaseBase
 {
     private const FINANCE_URL = '/finance/cash-transactions/';
     private const MARKETPLACE_URL = '/marketplace';
+    private const BALANCES_URL = '/finance/reports/account-balances-structured';
 
     public function testOwnerCanOpenFinanceAndMarketplacePages(): void
     {
@@ -59,8 +60,10 @@ final class ModuleAccessTest extends WebTestCaseBase
         $client->request('GET', self::FINANCE_URL);
         self::assertResponseStatusCodeSame(403);
 
-        $client->request('GET', '/api/finance/pl-report');
-        self::assertResponseStatusCodeSame(403);
+        foreach (['/api/finance/pl-report', self::BALANCES_URL, '/api/cash/account-balances?from=2024-01-01&to=2024-01-31'] as $url) {
+            $client->request('GET', $url);
+            self::assertResponseStatusCodeSame(403, $url);
+        }
 
         $client->request('GET', self::MARKETPLACE_URL);
         self::assertResponseStatusCodeSame(403);
@@ -130,6 +133,15 @@ final class ModuleAccessTest extends WebTestCaseBase
         // Read-гейт на страницу финансов пропускает read-only шаблон.
         $client->request('GET', self::FINANCE_URL);
         self::assertResponseIsSuccessful();
+
+        // «Остатки и счета» открываются, но пересчёт — это запись.
+        $crawler = $client->request('GET', self::BALANCES_URL);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('"canWrite":false', (string) $crawler->filter('[data-island="account-balances"]')->attr('data-props'));
+        $token = $this->csrfToken($client, 'cash_api');
+        $client->jsonRequest('POST', '/api/cash/account-balances/recalculate', ['from' => '2024-01-01', 'to' => '2024-01-31'], ['HTTP_X_CSRF_TOKEN' => $token]);
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame('access_denied', json_decode((string) $client->getResponse()->getContent(), true)['error']['code']);
     }
 
     public function testRootRedirectsOwnerToFinanceDashboard(): void

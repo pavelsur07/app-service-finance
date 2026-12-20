@@ -131,13 +131,6 @@ class ReportAccountBalancesController extends AbstractController
 
     private function redirectAfterRecalculation(Request $request, bool $includeBackDate = true): RedirectResponse
     {
-        if ('structured' === (string) $request->request->get('returnTo')) {
-            return $this->redirectToRoute('report_account_balances_structured_index', [
-                'from' => (string) $request->request->get('backFrom'),
-                'to' => (string) $request->request->get('backTo'),
-            ]);
-        }
-
         if (!$includeBackDate) {
             return $this->redirectToRoute('report_account_balances_index');
         }
