@@ -7,7 +7,7 @@ import type { Period } from './accountBalances.types';
 export interface RecalcDialogProps {
     initial: Period;
     recalculate: (period: Period) => Promise<void>;
-    onDone: (period: Period) => void;
+    onDone: () => void;
     onClose: () => void;
 }
 
@@ -27,7 +27,7 @@ export function RecalcDialog({ initial, recalculate, onDone, onClose }: RecalcDi
         setError(null);
         try {
             await recalculate(period);
-            onDone(period);
+            onDone();
         } catch (e) {
             setError(e instanceof ApiError ? e.message : 'Не удалось пересчитать остатки.');
             setBusy(false);

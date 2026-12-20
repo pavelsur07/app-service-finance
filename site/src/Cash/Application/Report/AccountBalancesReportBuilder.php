@@ -42,6 +42,7 @@ final readonly class AccountBalancesReportBuilder
         $opening = $this->balances->getOpeningBalancesUpToDate($company, $from, $ids);
         $closing = $this->balances->getClosingBalancesUpToDate($company, $to, $ids);
         $turnovers = $this->reportQuery->sumTurnoversByAccount($companyId, $ids, $from, $to);
+        $beforeOpening = $this->reportQuery->sumTurnoversByAccount($companyId, $ids, $from, $to, beforeOpeningOnly: true);
 
         $rows = [];
         foreach ($accounts as $account) {
@@ -59,38 +60,33 @@ final readonly class AccountBalancesReportBuilder
                 $inflow,
                 $outflow,
                 $end,
-                $this->gap($companyId, $account, $from, $to, bcsub($end, bcsub(bcadd($start, $inflow, 2), $outflow, 2), 2)),
+                $this->gap($account, $from, $to, bcsub($end, bcsub(bcadd($start, $inflow, 2), $outflow, 2), 2), $beforeOpening[$id] ?? null),
             );
         }
 
         return $rows;
     }
 
-    private function gap(string $companyId, MoneyAccount $account, \DateTimeImmutable $from, \DateTimeImmutable $to, string $amount): ?AccountBalanceGap
+    /** @param array{inflow: string, outflow: string}|null $beforeOpening обороты периода до даты начального остатка */
+    private function gap(MoneyAccount $account, \DateTimeImmutable $from, \DateTimeImmutable $to, string $amount, ?array $beforeOpening): ?AccountBalanceGap
     {
+        $openingDate = $account->getOpeningBalanceDate()->setTime(0, 0);
+        $initial = $openingDate > $from && $openingDate <= $to ? $account->getOpeningBalance() : '0';
+        $ignored = null === $beforeOpening ? '0' : bcsub($beforeOpening['inflow'], $beforeOpening['outflow'], 2);
+
+        // Сначала то, чего регистр не объясняет: начальный остаток и ранние операции могут погасить расхождение.
+        $rest = bcadd(bcsub($amount, $initial, 2), $ignored, 2);
+        if (0 !== bccomp($rest, '0', 2)) {
+            return new AccountBalanceGap(AccountBalanceGapReason::MISMATCH, $rest);
+        }
         if (0 === bccomp($amount, '0', 2)) {
             return null;
         }
 
-        $openingDate = $account->getOpeningBalanceDate()->setTime(0, 0);
-        if ($openingDate > $from) {
-            $initial = $openingDate <= $to ? $account->getOpeningBalance() : '0';
-            $rest = bcsub($amount, $initial, 2);
-            if (0 === bccomp($rest, '0', 2)) {
-                return new AccountBalanceGap(AccountBalanceGapReason::INITIAL_BALANCE, $amount, $openingDate);
-            }
-
-            // Запрос на счёт, но только для не сошедшихся счетов с начальным остатком позже начала периода — это единицы.
-            $id = (string) $account->getId();
-            $before = $this->reportQuery->sumTurnoversByAccount($companyId, [$id], $from, min($to, $openingDate->modify('-1 day')))[$id] ?? ['inflow' => '0', 'outflow' => '0'];
-            $rest = bcadd($rest, bcsub($before['inflow'], $before['outflow'], 2), 2);
-            if (0 === bccomp($rest, '0', 2)) {
-                return new AccountBalanceGap(AccountBalanceGapReason::BEFORE_OPENING, $amount, $openingDate);
-            }
-            // Объяснимую часть не показываем: пересчёт уберёт только остальное.
-            $amount = $rest;
-        }
-
-        return new AccountBalanceGap(AccountBalanceGapReason::MISMATCH, $amount);
+        return new AccountBalanceGap(
+            0 === bccomp($ignored, '0', 2) ? AccountBalanceGapReason::INITIAL_BALANCE : AccountBalanceGapReason::BEFORE_OPENING,
+            $amount,
+            $openingDate,
+        );
     }
 }

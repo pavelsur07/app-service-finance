@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { recalcPeriod } from './accountBalances';
 import type { AccountBalancesPageProps, Period } from './accountBalances.types';
 import { AccountBalancesView } from './AccountBalancesView';
@@ -31,9 +30,9 @@ export function AccountBalancesWidget({ csrfToken, canWrite, defaultPeriod }: Ac
                 <RecalcDialog
                     initial={dialog}
                     recalculate={(period) => recalculateBalances(period, csrfToken)}
-                    onDone={({ from, to }) => {
+                    onDone={() => {
                         setDialog(null);
-                        setNotice(`Остатки пересчитаны: ${formatDateRu(from)} — ${formatDateRu(to)}.`);
+                        setNotice('Остатки пересчитаны по операциям.');
                         state.reload();
                     }}
                     onClose={() => setDialog(null)}

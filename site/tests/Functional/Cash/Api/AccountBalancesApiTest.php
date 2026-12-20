@@ -146,6 +146,25 @@ final class AccountBalancesApiTest extends WebTestCaseBase
         self::assertSame(['reason' => 'mismatch', 'amount' => '-30.00', 'opening_date' => null], $row['gap']);
     }
 
+    /** Поступление до начального остатка и расход после него гасят друг друга, но регистр устарел. */
+    public function testOffsettingOperationsDoNotHideStaleRegister(): void
+    {
+        [$client, $company] = $this->signIn(9513);
+        $account = $this->account($company, 'Новый счёт', openingBalance: '500.00', openingDate: '2024-01-10');
+        $this->balance($account, '2024-01-10', '500.00', '0.00', '0.00', '500.00');
+        $this->operation($account, CashDirection::INFLOW, '40.00', '2024-01-05');
+        $this->operation($account, CashDirection::OUTFLOW, '40.00', '2024-01-12');
+        // Регистра нет вовсе: строка «сходится» в ноль, хотя на конец должно быть 300.
+        $this->account($company, 'Без регистра', openingBalance: '300.00', openingDate: '2024-01-10');
+        $this->em()->flush();
+
+        $accounts = $this->report($client, '2024-01-01', '2024-01-31')['currencies'][0]['accounts'];
+        self::assertSame(
+            ['Без регистра' => ['reason' => 'mismatch', 'amount' => '-300.00', 'opening_date' => null], 'Новый счёт' => ['reason' => 'mismatch', 'amount' => '40.00', 'opening_date' => null]],
+            array_column($accounts, 'gap', 'name'),
+        );
+    }
+
     /** Операции до даты начального остатка регистр не учитывает — это тоже не устаревший регистр. */
     public function testOperationsBeforeInitialBalanceAreExplained(): void
     {

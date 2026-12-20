@@ -378,19 +378,20 @@ final readonly class CashReportQuery
     /**
      * Обороты по счетам в их валюте за период; `isTransfer` не исключается —
      * оборот счёта следует направлению каждой транзакции.
+     * `$beforeOpeningOnly` — только операции до даты начального остатка счёта: регистр их не учитывает.
      *
      * @param list<string> $accountIds
      *
      * @return array<string, array{inflow: string, outflow: string}>
      */
-    public function sumTurnoversByAccount(string $companyId, array $accountIds, \DateTimeImmutable $from, \DateTimeImmutable $to): array
+    public function sumTurnoversByAccount(string $companyId, array $accountIds, \DateTimeImmutable $from, \DateTimeImmutable $to, bool $beforeOpeningOnly = false): array
     {
         Assert::uuid($companyId);
         if ([] === $accountIds) {
             return [];
         }
 
-        $result = $this->em->createQueryBuilder()
+        $qb = $this->em->createQueryBuilder()
             ->select(
                 'IDENTITY(t.moneyAccount) as accountId',
                 'SUM(CASE WHEN t.direction = :inflow THEN t.amount ELSE 0 END) as inflow',
@@ -409,12 +410,13 @@ final readonly class CashReportQuery
             ->setParameter('from', $from->setTime(0, 0))
             ->setParameter('to', $to->setTime(23, 59, 59))
             ->setParameter('inflow', CashDirection::INFLOW)
-            ->setParameter('outflow', CashDirection::OUTFLOW)
-            ->getQuery()
-            ->getArrayResult();
+            ->setParameter('outflow', CashDirection::OUTFLOW);
+        if ($beforeOpeningOnly) {
+            $qb->andWhere('t.occurredAt < ma.openingBalanceDate');
+        }
 
         $byAccountId = [];
-        foreach ($result as $row) {
+        foreach ($qb->getQuery()->getArrayResult() as $row) {
             $accountId = (string) $row['accountId'];
             $byAccountId[$accountId] = [
                 'inflow' => bcadd((string) ($row['inflow'] ?? '0'), '0', 2),
