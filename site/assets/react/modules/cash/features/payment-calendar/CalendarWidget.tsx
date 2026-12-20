@@ -7,6 +7,7 @@ import { CalendarView } from './CalendarView';
 import { Panels } from './Panels';
 import { change, paymentNotice } from './changes';
 import type { Command } from './changes';
+import { MonthFill } from './MonthFill';
 import './calendar.css';
 
 export function CalendarWidget(props: CalendarProps): JSX.Element {
@@ -18,6 +19,7 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
     const [notice, setNotice] = useState<{ text: string; token?: string | null }>();
     const [problem, setProblem] = useState('');
     const [busy, setBusy] = useState(false);
+    const [fill, setFill] = useState(false);
     const sending = useRef(false);
     async function save(command: Command): Promise<void> {
         if (sending.current || !props.canWrite) return;
@@ -131,6 +133,11 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                             )}
                         </DropdownMenu>
                     )}
+                    {props.canWrite && (
+                        <button className="btn" disabled={!data || busy} onClick={() => setFill(true)}>
+                            Заполнить месяц
+                        </button>
+                    )}
                     <a href="?view=list" className="btn">
                         Списком
                     </a>
@@ -141,6 +148,30 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                     )}
                 </div>
             </div>
+            {fill && props.canWrite && (
+                <MonthFill
+                    today={props.today}
+                    initial={(view.start > props.today ? view.start : props.today).slice(0, 7)}
+                    csrfToken={props.csrfToken}
+                    close={() => setFill(false)}
+                    applied={(result, month) => {
+                        setFill(false);
+                        setProblem('');
+                        update({
+                            start: month + '-01',
+                            rows: 'articles',
+                            scale: 'week',
+                            currency: 'ALL',
+                            accounts: [],
+                            type: 'all',
+                            hidePaid: false,
+                            onlyMoved: false,
+                        });
+                        reload((n) => n + 1);
+                        setNotice({ text: 'Создано платежей · ' + result.created, token: result.undo });
+                    }}
+                />
+            )}
             {notice && (
                 <div className="alert alert-success" role="status">
                     {notice.text}
