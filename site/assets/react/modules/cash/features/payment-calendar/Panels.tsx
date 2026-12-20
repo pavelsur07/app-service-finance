@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDialog } from '@/react/shared/ui/useDialog';
-import { label, lowest, money, overdue, shift, status, sum, title } from './calendar';
+import { gapCandidates, label, lowest, money, overdue, shift, status, sum, title } from './calendar';
 import type { CalendarProps, Panel, Plan, Timeline } from './calendar';
 import { batch } from './changes';
 import type { Command } from './changes';
@@ -205,12 +205,12 @@ function Detail({ panel, data, props, accounts, busy, save, open }: DetailProps)
 function GapPanel({ data, props, accounts, busy, save, open }: Actions): JSX.Element | null {
     const [chosen, pick] = useState<string[]>([]);
     const [date, set] = useState(data.gap?.end ?? shift(data.today, 14));
-    const { gap, today, plans } = data;
+    const { gap, today } = data;
     if (!gap) return null;
-    const due = plans
-        .filter((p) => !data.excluded?.includes(p.currency))
-        .filter((p) => p.type === 'OUTFLOW' && p.status !== 'PAID' && p.date >= today && p.date <= gap.worst.date)
-        .sort((a, b) => Number(b.amount) - Number(a.amount));
+    const plans = gapCandidates(data);
+    const due = plans.filter(
+        (p) => p.type === 'OUTFLOW' && p.status !== 'PAID' && p.date >= today && p.date <= gap.worst.date,
+    );
     const movable = due.filter((p) => !p.frozen && !p.matched),
         fixed = due.filter((p) => p.frozen);
     const selected = movable.filter((p) => chosen.includes(p.id)),

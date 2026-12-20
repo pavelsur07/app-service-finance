@@ -137,6 +137,13 @@ final class PaymentCurrencyTest extends PostgresResetTestCase
         self::assertSame('9500.00', $data['outflow']);
         self::assertSame('9500.00', $data['inflow']);
         self::assertSame('-500.00', $data['fxDifference']);
+
+        $usd->setOpeningBalanceDate($date->modify('+1 day'));
+        $this->em->flush();
+        self::getContainer()->get(DailyBalanceRecalculator::class)->recalcRange($company, $date, $date->modify('+1 day'));
+        $updated = self::getContainer()->get(PaymentTimelineQuery::class)($company, $date, $date, $date->modify('+1 day'));
+        self::assertSame('0.00', $updated['inflow']);
+        self::assertSame('0.00', $updated['fxDifference']);
     }
 
     public function testPreviewIncludesAccountGapWhenOtherAccountCoversPayment(): void
@@ -183,6 +190,6 @@ final class PaymentCurrencyTest extends PostgresResetTestCase
         $confirmed = ['confirmCurrency' => true] + $edit;
         self::assertSame('-200.00', $preview($company, $confirmed, $today)['after']['amount']);
         $change($company, $actor, $confirmed, $today);
-        self::assertSame('USD',$series[1]->getCurrency());
+        self::assertSame('USD', $series[1]->getCurrency());
     }
 }

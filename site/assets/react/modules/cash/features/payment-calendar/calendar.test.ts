@@ -59,3 +59,20 @@ it('предупреждает о минусе счёта при положит�
         'Разрыв закроется',
     );
 });
+
+import { gapCandidates } from './calendar';
+it('сортирует помощь при разрыве по эквиваленту и исключает поступления без курса', () => {
+    const plans = [
+        { currency: 'KZT', amount: '500000.00' },
+        { currency: 'USD', amount: '10000.00' },
+        { currency: 'BTC', amount: '1.00', type: 'INFLOW' },
+    ] as Plan[];
+    expect(
+        gapCandidates({
+            plans,
+            currency: 'ALL',
+            excluded: ['BTC'],
+            rates: { KZT: { rate: '0.17', date: null }, USD: { rate: '90', date: null } },
+        }).map((p) => p.currency),
+    ).toEqual(['USD', 'KZT']);
+});

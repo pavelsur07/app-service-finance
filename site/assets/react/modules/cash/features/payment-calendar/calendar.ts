@@ -175,3 +175,22 @@ export function groups(items: Plan[]): Plan[][] {
     }
     return [...map.values()].sort((a, b) => a[0].day.localeCompare(b[0].day));
 }
+
+export function gapCandidates(data: Pick<Timeline, 'plans' | 'excluded' | 'currency' | 'rates'>): Plan[] {
+    const ranked = data.plans
+        .filter((p) => !data.excluded.includes(p.currency))
+        .map((plan) => {
+            const value =
+                data.currency === 'ALL'
+                    ? equivalent(plan.amount, data.rates[plan.currency]?.rate ?? null)
+                    : plan.amount;
+            return { plan, minor: value === null ? null : BigInt(value.replace('.', '')) };
+        });
+    return ranked
+        .filter((x) => x.minor !== null)
+        .sort((a, b) => {
+            if (a.minor === null || b.minor === null || a.minor === b.minor) return 0;
+            return a.minor > b.minor ? -1 : 1;
+        })
+        .map((x) => x.plan);
+}

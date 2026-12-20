@@ -118,7 +118,7 @@ final readonly class PaymentTimelineQuery
         $view = $snapshot['view'];
         $todayKey = $today->format('Y-m-d');
         $rates = $currencyGaps = $accountGaps = $accountSeries = $excluded = $parts = $plans = [];
-        $groups = [];
+        $groups = $posted = [];
         $ids = $snapshot['selected'] ?: array_keys($accountCurrencies);
         foreach ($ids as $id) {
             $groups[$accountCurrencies[$id]]['accounts'][$id] = $snapshot['accounts'][$id];
@@ -127,11 +127,16 @@ final readonly class PaymentTimelineQuery
             $code = $accountCurrencies[$row['id']];
             if (isset($groups[$code]['accounts'][$row['id']])) {
                 $groups[$code]['rows'][] = $row;
+                // Для перенесённого начала учёта или пропуска в регистре нет оборота,
+                // который можно было бы заменить суммой парной стороны перевода.
+                if (null !== $row['inflow'] || null !== $row['outflow']) {
+                    $posted[$row['id']][$row['date']] = true;
+                }
             }
         }
         foreach ($snapshot['legs'] as $leg) {
             $code = $accountCurrencies[$leg->accountId] ?? null;
-            if (isset($groups[$code]['accounts'][$leg->accountId])) {
+            if (isset($posted[$leg->accountId][$leg->date])) {
                 $groups[$code]['legs'][$leg->date][$leg->direction][] = $leg;
             }
         }
