@@ -27,7 +27,8 @@
     {% set partnerNav = partnerAccessEnabled and not partnerCash and app.user ? partner_navigation() : null %}
     {# До сайдбара: здесь же ActiveCompanyService заменяет недоступную компанию из сессии. #}
     {% set companySwitch = partnerCash ? null : active_company_switch() %}
-    <div class="page">
+    {# Компания страницы: assets/page_company.js добавляет её к изменяющим запросам, сервер сверяет с активной. #}
+    <div class="page"{% if companySwitch and companySwitch.activeId %} data-page-company="{{ companySwitch.activeId }}"{% endif %}>
         <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="light">
             <div class="container-fluid">
                 {% if partnerCash %}
