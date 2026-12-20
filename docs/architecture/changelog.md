@@ -5,7 +5,8 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
-| 2.358 | 2026-12-20 | Company — страница legacy-shell привязана к компании: `assets/page_company.js` называет её в каждом изменяющем запросе (`_page_company` / `X-Page-Company`), `StalePageWriteSubscriber` (бывший `ReplacedCompanyWriteSubscriber`) отклоняет запрос со страницы другой компании — 409 `company_changed` или 303 на главную. |
+| 2.359 | 2026-12-20 | Company — страница legacy-shell привязана к компании: `assets/page_company.js` называет её в каждом изменяющем запросе (`_page_company` / `X-Page-Company`), `StalePageWriteSubscriber` (бывший `ReplacedCompanyWriteSubscriber`) отклоняет запрос со страницы другой компании — 409 `company_changed` или 303 на главную. |
+| 2.358 | 2026-12-20 | Cash — прогноз календаря от факта на сегодня, просроченные платежи вычитаются сегодня, просроченные поступления исключены до переноса. |
 | 2.357 | 2026-12-20 | Company / Shared — изменяющий запрос не выполняется в компании, выбранной взамен недоступной, пока пользователь не видел уведомления (`ReplacedCompanyWriteSubscriber`, 409 `active_company_replaced` или 303 на главную); `POST /company/active` требует CSRF `company_set_active`. |
 | 2.356 | 2026-12-19 | Company / Shared — выбор компании в шапке legacy из доступных компаний (свои и по членству) с реально активной выбранной; `company_set_active` проверяет `userHasAccess()`; `ActiveCompanyService::consumeReplacedNotice()` и уведомление о замене недоступной компании. |
 | 2.355 | 2026-12-19 | Shared — выход из legacy клиентского и административного меню через POST `/logout` со stateless CSRF и редиректом на `/login`. |

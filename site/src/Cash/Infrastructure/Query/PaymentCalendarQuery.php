@@ -26,7 +26,7 @@ final readonly class PaymentCalendarQuery
     /** @param array<string, string> $filters
      * @return array<string, mixed>
      */
-    public function __invoke(Company $company, ?\DateTimeImmutable $from, ?\DateTimeImmutable $to, array $filters): array
+    public function __invoke(Company $company, ?\DateTimeImmutable $from, ?\DateTimeImmutable $to, array $filters, \DateTimeImmutable $today): array
     {
         $plansQuery = null;
         $forecast = new ForecastDTO();
@@ -38,7 +38,7 @@ final readonly class PaymentCalendarQuery
             if ('' !== $filters['account_id'] && null === $account) {
                 $forecast->unavailableReason = 'Счёт недоступен.';
             } else {
-                $forecast = $this->forecasts->buildForecast($company, $from, $to, $account);
+                $forecast = $this->forecasts->buildForecast($company, $from, $to, $account, $today);
             }
         }
         $statuses = [];

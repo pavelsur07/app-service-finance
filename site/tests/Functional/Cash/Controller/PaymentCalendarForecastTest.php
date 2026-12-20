@@ -27,6 +27,8 @@ final class PaymentCalendarForecastTest extends WebTestCaseBase
         $category->setName('Валютная подписка');
         $usdPlan = new PaymentPlan(Uuid::uuid7()->toString(), $company, $category, $day, '10.00');
         $usdPlan->setMoneyAccount($usd);
+        $late = new PaymentPlan(Uuid::uuid7()->toString(), $company, $category, $day->modify('-1 day'), '12.50');
+        $this->em()->persist($late);
         foreach ([$user, $company, $rub, $usd, $category, $usdPlan] as $entity) {
             $this->em()->persist($entity);
         }
@@ -46,7 +48,13 @@ final class PaymentCalendarForecastTest extends WebTestCaseBase
         $crawler = $client->request('GET', $url.'&account_id='.$rub->getId());
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('Прогноз в рублях', $crawler->text());
+        self::assertStringNotContainsString('В прогноз вошли', $crawler->text());
         self::assertStringContainsString('Баланс остаётся неотрицательным', $crawler->text());
+
+        $crawler = $client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('В прогноз вошли просроченные платежи на 12,50', $crawler->text());
+        self::assertStringNotContainsString('Просроченные поступления', $crawler->text());
 
         $crawler = $client->request('GET', $url.'&account_id='.Uuid::uuid7()->toString());
         self::assertResponseIsSuccessful();

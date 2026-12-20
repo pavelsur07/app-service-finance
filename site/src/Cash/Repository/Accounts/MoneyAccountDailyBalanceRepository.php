@@ -83,6 +83,31 @@ class MoneyAccountDailyBalanceRepository extends ServiceEntityRepository
         return \is_array($row) ? (string) $row['closingBalance'] : null;
     }
 
+    /** @return array<string, string> */
+    public function rubClosingsByDay(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?MoneyAccount $account): array
+    {
+        $params = ['company' => $companyId, 'start' => $from->format('Y-m-d'), 'finish' => $to->format('Y-m-d')];
+        $filter = '';
+        if (null !== $account) {
+            $filter = 'AND a.id = :account';
+            $params['account'] = $account->getId();
+        }
+
+        return $this->getEntityManager()->getConnection()->fetchAllKeyValue(<<<SQL
+            SELECT d.day::date, COALESCE(SUM(last_balance.closing_balance), 0.00)
+            FROM generate_series(CAST(:start AS timestamp), CAST(:finish AS timestamp), interval '1 day') d(day)
+            LEFT JOIN money_account a ON a.company_id = :company AND a.currency = 'RUB' {$filter}
+            LEFT JOIN LATERAL (
+                SELECT b.closing_balance
+                FROM money_account_daily_balance b
+                WHERE b.company_id = :company AND b.money_account_id = a.id AND b.currency = a.currency
+                  AND b.date BETWEEN a.opening_balance_date AND d.day::date
+                ORDER BY b.date DESC LIMIT 1
+            ) last_balance ON true
+            GROUP BY d.day
+            SQL, $params);
+    }
+
     public function getOpeningBalanceForDate(
         Company $company,
         \DateTimeInterface $date,
