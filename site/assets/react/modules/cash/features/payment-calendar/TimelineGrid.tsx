@@ -1,0 +1,349 @@
+import { Fragment, useState } from 'react';
+import type { ReactNode } from 'react';
+import {
+    columns,
+    compact,
+    contains,
+    dateOf,
+    label,
+    lowest,
+    mark,
+    money,
+    overdue,
+    status,
+    sum,
+    title,
+    visible,
+} from './calendar';
+import type { Direction, Panel, Period, Plan, Preset, Series, Timeline, View } from './calendar';
+
+export interface GridProps {
+    data: Timeline;
+    view: View;
+    write: boolean;
+    open: (panel: Panel) => void;
+    highlight: string;
+}
+interface Lane {
+    name: string;
+    items: Plan[];
+    preset: Preset;
+}
+function groups(items: Plan[]): Plan[][] {
+    const map = new Map<string, Plan[]>();
+    for (const p of items) {
+        const key = p.day + p.type + String(p.status === 'PAID');
+        map.set(key, [...(map.get(key) ?? []), p]);
+    }
+    return [...map.values()].sort((a, b) => a[0].day.localeCompare(b[0].day));
+}
+export function TimelineGrid({ data, view, write, open, highlight }: GridProps): JSX.Element {
+    const [expanded, setExpanded] = useState(true);
+    const cols = columns(view),
+        week = view.scale === 'week',
+        period = { from: cols[0].from, to: cols[cols.length - 1].to };
+    const { today, plans, accounts, unavailableReason } = data;
+    const shown = visible(plans, view, period);
+    const accountIds = view.accounts.length ? view.accounts : Object.keys(accounts);
+    const unassigned = plans.some((p) => !p.account);
+    const past = cols.filter((c) => c.to < today).length;
+    const style = { gridTemplateColumns: '220px repeat(' + cols.length + ',minmax(' + (week ? 112 : 64) + 'px,1fr))' };
+    const cell = (c: Period) =>
+        'vf-cal-cell ' +
+        (contains(c, today)
+            ? 'is-today'
+            : c.to < today
+              ? 'is-past'
+              : !week && [0, 6].includes(dateOf(c.from).getUTCDay())
+                ? 'is-off'
+                : '') +
+        (contains(c, highlight) ? ' is-hl' : '');
+    function row(key: string, name: ReactNode, kind: string, render: (c: Period, i: number) => ReactNode) {
+        return (
+            <div key={key} className={'vf-cal-row vf-cal-row--' + kind} style={style}>
+                <div className="vf-cal-lab">{name}</div>
+                {cols.map(render)}
+            </div>
+        );
+    }
+    function chip(items: Plan[]) {
+        const p = items[0],
+            paid = items.every((x) => x.status === 'PAID'),
+            incoming = p.type === 'INFLOW';
+        const flag = mark(
+            items.some((x) => overdue(x, today)),
+            paid,
+            items.some((x) => !!x.moves?.length),
+        );
+        const info = items
+            .map((x) =>
+                [
+                    title(x),
+                    money(x.amount),
+                    x.article,
+                    accounts[x.account ?? ''] ?? 'Без счёта',
+                    overdue(x, today) ? 'Просрочено' : status(x),
+                    label(x.day, true),
+                ].join(' · '),
+            )
+            .join('\n');
+        return (
+            <button
+                key={p.id}
+                type="button"
+                className={
+                    'vf-cal-chip is-' + flag + (incoming ? ' is-in' : '') + (items.length > 1 ? ' is-stack' : '')
+                }
+                title={info}
+                aria-label={info}
+                onClick={() => open(items.length > 1 ? { kind: 'group', items } : { kind: 'detail', plan: p })}
+            >
+                {flag && (
+                    <i
+                        aria-hidden
+                        className={
+                            'ti ti-' +
+                            (flag === 'paid' ? 'check' : flag === 'over' ? 'exclamation-mark' : 'arrow-forward-up')
+                        }
+                    />
+                )}
+                {week && dateOf(p.day).getUTCDate() + ' · '}
+                {incoming ? '+' : '−'}
+                {compact(sum(items.map((x) => x.amount)))}
+                {items.length > 1 && <small>×{items.length}</small>}
+            </button>
+        );
+    }
+    function lane({ name, items, preset }: Lane) {
+        const total = sum(items.filter((p) => p.type !== 'INFLOW' || !overdue(p, today)).map((p) => p.amount));
+        return row(
+            preset.account ?? preset.category ?? 'none',
+            <>
+                <span title={name}>{name}</span>
+                {preset.category && (
+                    <small>
+                        {preset.type === 'INFLOW' ? '+' : '−'}
+                        {money(total)}
+                    </small>
+                )}
+            </>,
+            'lane',
+            (c) => {
+                const chips = groups(items.filter((x) => contains(c, x.day)));
+                const date = c.from < today ? today : c.from;
+                return (
+                    <div key={c.from} className={cell(c) + ' vf-cal-slot'}>
+                        {chips.map(chip)}
+                        {write && !chips.length && c.to >= today && (
+                            <button
+                                type="button"
+                                className="vf-cal-add"
+                                aria-label={'Добавить: ' + name + ', ' + label(date)}
+                                onClick={() => open({ kind: 'form', preset: { ...preset, date } })}
+                            >
+                                +
+                            </button>
+                        )}
+                    </div>
+                );
+            },
+        );
+    }
+    function number(c: Period, value: string, small = false, min?: string) {
+        return (
+            <div
+                key={c.from}
+                title={money(value)}
+                className={
+                    cell(c) + ' vf-cal-num' + (small ? ' is-small' : '') + (Number(min ?? value) < 0 ? ' is-neg' : '')
+                }
+            >
+                {compact(value)}
+                {week && min && Number(min) < 0 && min !== value && <small>мин {compact(min)}</small>}
+            </div>
+        );
+    }
+    function balances(series: Series, small = false) {
+        return (c: Period) => number(c, series[c.to], small, series[lowest(series, c)]);
+    }
+    const bars = unavailableReason
+        ? []
+        : cols.map((c) => {
+              const low = Number(data.series[lowest(data.series, c)]);
+              return low < 0 ? low : Number(data.series[c.to]);
+          });
+    const hi = Math.max(0, ...bars),
+        k = 52 / (hi - Math.min(0, ...bars) || 1),
+        zero = 8 + hi * k;
+    const byAccount = [...accountIds, ...(unassigned ? [''] : [])].map((id) => ({
+        name: accounts[id] ?? 'Без счёта',
+        items: shown.filter((p) => (p.account ?? '') === id),
+        preset: { account: id || null },
+    }));
+    const directions: Direction[] = ['INFLOW', 'OUTFLOW'];
+    function flow(c: Period, type: Direction, items = plans) {
+        return sum(
+            items
+                .filter(
+                    (p) =>
+                        p.type === type &&
+                        (!overdue(p, today) || type === 'OUTFLOW') &&
+                        contains(c, overdue(p, today) ? today : p.day),
+                )
+                .map((p) => p.amount),
+        );
+    }
+    return (
+        <>
+            <div className="vf-cal-scroll" tabIndex={0} role="region" aria-label="Платёжный календарь">
+                <div style={{ minWidth: 220 + cols.length * (week ? 112 : 64) }}>
+                    <div className="vf-cal-row vf-cal-band" style={style}>
+                        <div className="vf-cal-lab" />
+                        {past > 0 && <div style={{ gridColumn: 'span ' + past }}>Факт</div>}
+                        {past < cols.length && (
+                            <div className="is-plan" style={{ gridColumn: 'span ' + (cols.length - past) }}>
+                                Прогноз
+                            </div>
+                        )}
+                    </div>
+                    {row('head', 'тыс. ₽', 'head', (c) => (
+                        <div
+                            key={c.from}
+                            className={
+                                cell(c) +
+                                ' vf-cal-head' +
+                                (!week && [0, 6].includes(dateOf(c.from).getUTCDay()) ? ' is-weekend' : '')
+                            }
+                        >
+                            <span>
+                                {contains(c, today)
+                                    ? week
+                                        ? 'эта неделя'
+                                        : 'сегодня'
+                                    : week
+                                      ? 'неделя'
+                                      : dateOf(c.from).toLocaleDateString('ru-RU', {
+                                            weekday: 'short',
+                                            timeZone: 'UTC',
+                                        })}
+                            </span>
+                            <b>{week ? label(c.from) + ' – ' + label(c.to) : dateOf(c.from).getUTCDate()}</b>
+                        </div>
+                    ))}
+                    {!unavailableReason && (
+                        <>
+                            {row('chart', <span className="vf-cal-cap">График остатка</span>, 'plain', (c, i) => (
+                                <div key={c.from} className={cell(c) + ' vf-cal-bars'}>
+                                    <i className="vf-cal-zero" style={{ top: zero }} />
+                                    <i
+                                        className={
+                                            'vf-cal-bar ' + (bars[i] < 0 ? 'is-neg' : c.to < today ? 'is-fact' : '')
+                                        }
+                                        style={{
+                                            height: Math.max(2, Math.abs(bars[i]) * k),
+                                            top: zero - Math.max(0, bars[i]) * k,
+                                        }}
+                                    />
+                                </div>
+                            ))}
+                            {row(
+                                'total',
+                                <button
+                                    className="vf-cal-toggle"
+                                    aria-expanded={expanded}
+                                    onClick={() => setExpanded(!expanded)}
+                                >
+                                    Остаток на конец {week ? 'недели' : 'дня'}
+                                    <i className={'ti ti-chevron-down vf-cal-chev ' + (expanded ? 'is-open' : '')} />
+                                </button>,
+                                'bal',
+                                balances(data.series),
+                            )}
+                            {expanded &&
+                                accountIds.map((id, i) =>
+                                    row(
+                                        id,
+                                        <>
+                                            <i
+                                                className="vf-cal-dot"
+                                                style={{ background: ['#1d4ed8', '#7a2a93', '#1d7a30'][i % 3] }}
+                                            />
+                                            {accounts[id]}
+                                        </>,
+                                        'acc',
+                                        balances(data.accountSeries[id], true),
+                                    ),
+                                )}
+                            {expanded &&
+                                unassigned &&
+                                row('none', 'Без счёта', 'acc', (c) => {
+                                    const items = plans.filter((p) => !p.account);
+                                    return (
+                                        <div key={c.from} className={cell(c) + ' vf-cal-num is-small'}>
+                                            {['INFLOW', 'OUTFLOW'].map((dir) => {
+                                                const v = flow(c, dir as Direction, items);
+                                                return v === '0.00' ? null : (
+                                                    <span key={dir}>
+                                                        {dir === 'INFLOW' ? '+' : '−'}
+                                                        {compact(v)}
+                                                    </span>
+                                                );
+                                            })}
+                                        </div>
+                                    );
+                                })}
+                        </>
+                    )}
+                    {view.rows === 'accounts'
+                        ? byAccount.map(lane)
+                        : directions.map((type) => {
+                              const items = shown.filter((p) => p.type === type);
+                              return items.length ? (
+                                  <Fragment key={type}>
+                                      <div className="vf-cal-group">
+                                          {type === 'INFLOW' ? 'Поступления' : 'Платежи'}
+                                      </div>
+                                      {[...new Set(items.map((p) => p.category))].map((category) => {
+                                          const list = items.filter((p) => p.category === category);
+                                          return lane({
+                                              name: list[0].article,
+                                              items: list,
+                                              preset: { category, type },
+                                          });
+                                      })}
+                                  </Fragment>
+                              ) : null;
+                          })}
+                    {!shown.length && <div className="vf-cal-none">В этом периоде нет платежей с такими фильтрами</div>}
+                    {directions.map((type) =>
+                        row(
+                            type,
+                            (type === 'INFLOW' ? 'Поступит' : 'Спишется') + ' за ' + (week ? 'неделю' : 'день'),
+                            'sum',
+                            (c) => {
+                                const value = flow(c, type);
+                                return (
+                                    <div
+                                        key={c.from}
+                                        className={
+                                            cell(c) +
+                                            ' vf-cal-num ' +
+                                            (Number(value) ? (type === 'INFLOW' ? 'is-in' : '') : 'is-zero')
+                                        }
+                                    >
+                                        {Number(value) ? (type === 'INFLOW' ? '+' : '−') + compact(value) : '—'}
+                                    </div>
+                                );
+                            },
+                        ),
+                    )}
+                </div>
+            </div>
+            <div className="vf-cal-legend">
+                Суммы в тысячах рублей, точные — при наведении <span>! Просрочено</span>
+                <span>✓ Оплачено</span>
+                <span>↪ Переносили</span>
+            </div>
+        </>
+    );
+}
