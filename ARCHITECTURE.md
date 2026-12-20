@@ -1912,6 +1912,26 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
   не обходит) без валидного `X-CSRF-Token` (`cash_api`) — 403
   `cash_invalid_csrf`. Чужая операция — 404.
 
+### Cash: страница «Остатки и счета» и JSON API
+
+- `GET /finance/reports/account-balances-structured` (`report_account_balances_structured_index`, `FINANCE_READ`) —
+  оболочка React-острова `account-balances` (Vite entry `account_balances_page`). Props: `csrfToken` (`cash_api`),
+  `canWrite`, `defaultPeriod`. Период — `from`, `to` в адресе страницы.
+- JSON API (`Controller/Api/Accounts`), даты `Y-m-d` включительно, ошибка периода — 422 `validation_failed`:
+
+| Маршрут | Доступ | Ответ |
+|---|---|---|
+| `GET /api/cash/account-balances?from&to` | `FINANCE_READ` | `AccountBalancesResponse`: `period`, `recalc_from`, `currencies[].{currency,total,accounts[]}` — активные счета, итоги по валютам раздельно |
+| `POST /api/cash/account-balances/recalculate` | `FINANCE_WRITE` | `{from,to}` → 204. Пересчёт регистра всех счетов компании, даты позже сегодня заменяются сегодняшней. Повтор безопасен. Доступен при «только чтение» тарифа |
+
+- Остатки берутся из регистра `MoneyAccountDailyBalance`, обороты — из операций (с переводами), поэтому строка может не
+  сойтись. `accounts[].gap` = на конец − (на начало + поступления − расход), `null` при нуле; `reason`:
+  `initial_balance` (начальный остаток введён внутри периода), `before_opening` (операции до его даты), `mismatch`
+  (регистр разошёлся с операциями, нужен пересчёт).
+- `RecalculateAccountBalancesAction` не открывает общую транзакцию: блокировка и commit — на каждый счёт внутри
+  `AccountBalanceService::recalculateDailyRange()`.
+- Соседняя Twig-страница `/finance/reports/account-balances` и её `POST …/recalc` (модуль Finance) работают отдельно.
+
 ### Cash: страницы автоправил и JSON API
 
 - Все страницы раздела — GET-оболочки с прежними маршрутами и правами (`Controller/Transaction/CashAutoRule*Controller`,

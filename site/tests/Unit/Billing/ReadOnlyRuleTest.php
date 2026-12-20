@@ -29,7 +29,7 @@ final class ReadOnlyRuleTest extends TestCase
 
     public function testAllowedRoutesPassEvenInReadOnly(): void
     {
-        foreach (['company_set_active', 'app_logout', 'app_ui_mode_switch', 'finance_report_preview_recalc', 'company_member_disable', 'settings_api_revoke'] as $route) {
+        foreach (['company_set_active', 'app_logout', 'app_ui_mode_switch', 'finance_report_preview_recalc', 'api_cash_account_balances_recalculate', 'company_member_disable', 'settings_api_revoke'] as $route) {
             self::assertFalse(ReadOnlyRule::blocks('POST', $route, AccessStatus::READ_ONLY), $route);
         }
         self::assertTrue(ReadOnlyRule::blocks('POST', null, AccessStatus::READ_ONLY), 'маршрут неизвестен — блокируется');

@@ -45,6 +45,7 @@ export default defineConfig({
                 budget_page: "./assets/react/entrypoints/budget_page.tsx",
                 documents_page: "./assets/react/entrypoints/documents_page.tsx",
                 cash_transactions_page: "./assets/react/entrypoints/cash_transactions_page.tsx",
+                account_balances_page: "./assets/react/entrypoints/account_balances_page.tsx",
                 cash_calendar_page: "./assets/react/entrypoints/cash_calendar_page.tsx",
                 cash_auto_rules_page: "./assets/react/entrypoints/cash_auto_rules_page.tsx",
                 pl_report_page: "./assets/react/entrypoints/pl_report_page.tsx",

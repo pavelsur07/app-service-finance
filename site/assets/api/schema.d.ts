@@ -191,6 +191,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/account-balances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Остатки и обороты счетов активной компании за период */
+        get: operations["get_api_cash_account_balances"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/account-balances/recalculate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Пересчитать ежедневные остатки всех счетов активной компании */
+        post: operations["post_api_cash_account_balances_recalculate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/auto-rules/candidates/dismiss": {
         parameters: {
             query?: never;
@@ -1435,6 +1469,18 @@ export interface components {
         SelectActiveCompanyRequest: {
             targetCompanyId: string;
         };
+        AccountBalancesPeriodRequest: {
+            /**
+             * Format: date
+             * @default
+             */
+            from: string;
+            /**
+             * Format: date
+             * @default
+             */
+            to: string;
+        };
         CashAutoRuleCandidateDismissRequest: {
             /**
              * @description Ключ кандидата, 64 hex
@@ -2073,6 +2119,46 @@ export interface components {
             warnings: string[];
             /** @description Почему из ячеек нельзя перейти в журнал */
             journal_hint: string | null;
+        };
+        AccountBalancesResponse: {
+            period: {
+                /** Format: date */
+                from: string;
+                /** Format: date */
+                to: string;
+            };
+            /**
+             * Format: date
+             * @description С какой даты предложить пересчёт: закрытый период либо начало года
+             */
+            recalc_from: string;
+            currencies: {
+                currency: string;
+                total: {
+                    opening: string;
+                    inflow: string;
+                    outflow: string;
+                    closing: string;
+                };
+                accounts: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    type_label: string;
+                    opening: string;
+                    inflow: string;
+                    outflow: string;
+                    closing: string;
+                    /** @description Строка не сходится: на конец − (на начало + поступления − расход); null — сходится */
+                    gap: {
+                        /** @enum {string} */
+                        reason: "initial_balance" | "before_opening" | "mismatch";
+                        amount: string;
+                        /** Format: date */
+                        opening_date: string | null;
+                    } | null;
+                }[];
+            }[];
         };
         CashAutoRuleCandidateEvidence: {
             reason: string;
@@ -3834,6 +3920,86 @@ export interface operations {
             };
             /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_account_balances: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Счета и итоги по валютам */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountBalancesResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный период: {error: {code: validation_failed, message, fields}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_account_balances_recalculate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountBalancesPeriodRequest"];
+            };
+        };
+        responses: {
+            /** @description Остатки пересчитаны */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный период или дата начального остатка счёта в будущем */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
