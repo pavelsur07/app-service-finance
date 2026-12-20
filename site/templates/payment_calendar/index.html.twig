@@ -90,6 +90,12 @@
                         </div>
                     </div>
                 </div>
+                {% if forecast.overdueOutflow != '0.00' or forecast.overdueInflow != '0.00' %}
+                    <p class="text-secondary">
+                        {% if forecast.overdueOutflow != '0.00' %}В прогноз вошли просроченные платежи на {{ forecast.overdueOutflow|vf_money(2, '₽') }} (сегодняшним днём).{% endif %}
+                        {% if forecast.overdueInflow != '0.00' %}Просроченные поступления на {{ forecast.overdueInflow|vf_money(2, '₽') }} не учтены.{% endif %}
+                    </p>
+                {% endif %}
             {% endif %}
 
             {% if plans is defined and plans|length == 0 %}

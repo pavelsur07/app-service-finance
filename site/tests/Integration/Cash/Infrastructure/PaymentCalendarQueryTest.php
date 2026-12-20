@@ -26,7 +26,7 @@ final class PaymentCalendarQueryTest extends IntegrationTestCase
         }
         $this->em->flush();
         $filters = ['from' => '', 'to' => '', 'account_id' => '', 'category_id' => '', 'counterparty_id' => '', 'status' => ''];
-        $context = self::getContainer()->get(PaymentCalendarQuery::class)($company, null, null, $filters);
+        $context = self::getContainer()->get(PaymentCalendarQuery::class)($company, null, null, $filters, new \DateTimeImmutable('today'));
         $ids = array_column($context['counterparties'], 'id');
         self::assertContains($ownParty->getId(), $ids);
         self::assertNotContains($foreignParty->getId(), $ids);

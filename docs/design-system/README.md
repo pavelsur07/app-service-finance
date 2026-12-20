@@ -33,6 +33,9 @@ React). Старый `site/ui-kit/` удалён; CSS нового слоя — 
   `docs/tasks/dds-operations-next/TASK.md`, снимки состояний — `screens/ops-refs/`.
   Новые стили — в блоке `НОВОЕ` внутри `<style>`; остальной CSS — выжимка из Tabler и `site/assets/styles`,
   её не переносить.
+- `PaymentCalendarNext.dc.html` — целевой вид «Платёжного календаря» (таймлайн); задача —
+  `docs/tasks/payment-calendar-timeline/TASK.md`, снимки состояний — `screens/cal-refs/`.
+  Новые стили — в блоке `НОВОЕ` внутри `<style>` (`vf-cal-*`); остальной CSS не переносить.
 - `Operations.dc.html`, `Filters.dc.html` — прежний эталон этой страницы (октябрь 2026), для доработки не брать.
 Реальная страница — остров `site/assets/react/modules/cash/features/transactions-list/`
 (оболочка — `site/templates/transaction/index.html.twig`).

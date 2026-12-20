@@ -36,7 +36,7 @@ final class PaymentCalendarPage extends AbstractController
         } else {
             ($this->materializeRecurringPlans)($company, $from, $to);
         }
-        $context = ($this->query)($company, $from, $to, $filters);
+        $context = ($this->query)($company, $from, $to, $filters, $this->today($request));
         $plansQuery = $context['plansQuery'];
         $adapter = $plansQuery instanceof \Doctrine\ORM\QueryBuilder ? new \Pagerfanta\Doctrine\ORM\QueryAdapter($plansQuery) : new \Pagerfanta\Adapter\ArrayAdapter([]);
         $pager = ($this->pagination)($request, $adapter);
@@ -72,7 +72,7 @@ final class PaymentCalendarPage extends AbstractController
      */
     public function extractFilters(Request $request): array
     {
-        $today = new \DateTimeImmutable('today');
+        $today = $this->today($request);
         $defaultFrom = $today->modify('monday this week')->format('Y-m-d');
         $defaultTo = $today->modify('+60 days')->format('Y-m-d');
         $from = (string) $request->query->get('from', '');
@@ -85,6 +85,19 @@ final class PaymentCalendarPage extends AbstractController
         }
 
         return ['limit' => $request->query->has('limit') ? (string) $this->pagination->limit($request) : '', 'from' => $from, 'to' => $to, 'account_id' => $this->uuidFilter($request, 'account_id'), 'category_id' => $this->uuidFilter($request, 'category_id'), 'status' => (string) $request->query->get('status', ''), 'counterparty_id' => $this->uuidFilter($request, 'counterparty_id')];
+    }
+
+    private function today(Request $request): \DateTimeImmutable
+    {
+        $today = $request->attributes->get('_calendar_today');
+        if ($today instanceof \DateTimeImmutable) {
+            return $today;
+        }
+
+        $today = new \DateTimeImmutable('today');
+        $request->attributes->set('_calendar_today', $today);
+
+        return $today;
     }
 
     private function parseDate(?string $value): ?\DateTimeImmutable
