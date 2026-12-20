@@ -99,6 +99,12 @@ function Detail({ panel, data, props, accounts, busy, save, open }: DetailProps)
                     </dd>
                     <dt>Статья</dt>
                     <dd>{p.article}</dd>
+                    {p.source === 'AUTOFILL' && (
+                        <>
+                            <dt>Источник</dt>
+                            <dd>Автозаполнение</dd>
+                        </>
+                    )}
                     <dt>Счёт</dt>
                     <dd>{data.accounts[p.account ?? ''] ?? 'Любой счёт'}</dd>
                     {p.comment && (

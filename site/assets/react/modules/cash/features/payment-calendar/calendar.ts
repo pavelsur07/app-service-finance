@@ -6,6 +6,7 @@ export interface CalendarProps extends Pick<TransactionsPageProps, 'categories' 
 }
 export type Direction = 'INFLOW' | 'OUTFLOW';
 export interface Plan {
+    source?: string;
     currency: string;
     id: string;
     amount: string;

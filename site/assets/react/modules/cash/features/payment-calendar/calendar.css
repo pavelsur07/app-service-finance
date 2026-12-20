@@ -122,3 +122,22 @@
 @media(min-width:1200px){
 .vf-cal .vf-cal-alert.is-danger{flex-basis:575px}
 }
+.vf-cal-panel.vf-cal-fill{width:680px!important}
+.vf-cal-fill footer{padding:16px 20px;border-top:1px solid var(--vf-border)}
+.vf-cal-fill fieldset,.vf-cal-fields label{min-width:0}
+.vf-cal-sources{display:flex;flex-wrap:wrap;gap:8px 16px}
+.vf-cal-option{padding:12px 14px;border:1px solid var(--vf-border);border-radius:8px;margin-bottom:10px;font-variant-numeric:tabular-nums}
+.vf-cal-option.is-selected{border-color:var(--vf-primary)}
+.vf-cal-option summary{color:var(--vf-primary);cursor:pointer}
+.vf-cal-fields,.vf-cal-compare{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:10px;margin-top:12px}
+.vf-cal-compare{grid-template-columns:1fr 1fr}
+.vf-cal-shortfalls{margin-top:4px;font-variant-numeric:tabular-nums}
+.vf-cal-comparison{width:100%;table-layout:fixed;font-variant-numeric:tabular-nums}
+.vf-cal-comparison :is(th,td){text-align:right;padding:8px 0;border-bottom:1px solid var(--vf-border)}
+.vf-cal-comparison :is(th,td):first-child{text-align:left}
+@media(max-width:560px){
+.vf-cal-fields,.vf-cal-compare{grid-template-columns:minmax(0,1fr)}
+.vf-cal-fields input{max-width:100%;min-width:0}
+.vf-cal-fill footer{padding:12px}
+.vf-cal-comparison{font-size:12px}
+}
