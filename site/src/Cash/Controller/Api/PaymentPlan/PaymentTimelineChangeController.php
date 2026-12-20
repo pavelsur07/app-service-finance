@@ -29,7 +29,7 @@ final class PaymentTimelineChangeController extends AbstractController
     #[Route('/preview', name: 'preview', methods: ['POST'])]
     #[OA\Post(summary: 'Минимум и разрыв до и после изменения без записи', tags: ['Cash'])]
     #[OA\RequestBody(required: true, content: new OA\JsonContent(type: 'object', additionalProperties: true))]
-    #[OA\Response(response: 200, description: 'Минимумы, разрывы и лучшая дата', content: new OA\JsonContent(type: 'object', additionalProperties: true))]
+    #[OA\Response(response: 200, description: 'Минимумы, разрывы и лучшая дата. Для move с drag=true, original, ids и versions возвращаются day, balances и excluded.', content: new OA\JsonContent(type: 'object', additionalProperties: true))]
     public function preview(Request $request, PreviewTimelineAction $preview): JsonResponse
     {
         return $this->json($preview($this->active->getActiveCompany(), $request->toArray(), new \DateTimeImmutable('today')));
