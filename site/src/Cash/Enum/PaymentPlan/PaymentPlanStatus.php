@@ -11,4 +11,15 @@ enum PaymentPlanStatus: string
     case APPROVED = 'APPROVED';
     case PAID = 'PAID';
     case CANCELED = 'CANCELED';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::DRAFT => 'Черновик',
+            self::PLANNED => 'Запланировано',
+            self::APPROVED => 'Согласовано',
+            self::PAID => 'Оплачено',
+            self::CANCELED => 'Отменено',
+        };
+    }
 }

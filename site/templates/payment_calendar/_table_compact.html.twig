@@ -41,7 +41,7 @@
             {% set allowApprove = status == 'PLANNED' and is_granted('module.finance.write') %}
             {% set allowPay = status in ['PLANNED', 'APPROVED'] and is_granted('module.finance.write') %}
             {% set allowCancel = status in ['PLANNED', 'APPROVED'] and is_granted('module.finance.write') %}
-            {% set allowPostpone = status in ['PLANNED', 'APPROVED'] and is_granted('module.finance.write') %}
+            {% set allowPostpone = not payment.frozen and status in ['PLANNED', 'APPROVED'] and is_granted('module.finance.write') %}
             <tr>
                 <td class="nowrap">{{ payment.plannedAt|date('d.m.Y') }}</td>
                 <td><span class="badge {{ badgeClass }}">{{ payment.cashflowCategory.name }}</span></td>
@@ -51,10 +51,11 @@
                 <td class="text-truncate">{{ payment.moneyAccount ? payment.moneyAccount.name : '—' }}</td>
                 <td>
                     {% set statusClass = statusClasses[status] ?? 'bg-secondary text-white' %}
-                    <span class="badge {{ statusClass }}">{{ status }}</span>
+                    <span class="badge {{ statusClass }}">{{ status == 'PAID' and paymentType == 'INFLOW' ? 'Получено' : payment.status.label }}</span>
                 </td>
                 <td class="d-none d-lg-table-cell text-truncate">{{ payment.comment is not empty ? payment.comment : '—' }}</td>
                 <td class="text-end">
+                    {% if is_granted('module.finance.write') %}
                     <div class="dropdown position-static {{ loop.last ? 'dropup' : '' }}">
                         <button class="btn btn-link p-0 text-muted" data-bs-toggle="dropdown" aria-label="Действия">
                             <svg xmlns="http://www.w3.org/2000/svg" class="icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
@@ -114,6 +115,7 @@
                             </a>
                         </div>
                     </div>
+                    {% endif %}
                 </td>
             </tr>
         {% else %}

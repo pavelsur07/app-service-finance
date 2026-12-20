@@ -43,7 +43,7 @@ final readonly class PaymentCalendarQuery
         }
         $statuses = [];
         foreach (\App\Cash\Enum\PaymentPlan\PaymentPlanStatus::cases() as $status) {
-            $statuses[$status->value] = $status->value;
+            $statuses[$status->value] = $status->label();
         }
 
         return [

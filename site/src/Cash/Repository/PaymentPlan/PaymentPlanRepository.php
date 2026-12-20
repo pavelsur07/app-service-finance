@@ -7,8 +7,6 @@ namespace App\Cash\Repository\PaymentPlan;
 use App\Cash\Domain\Identifier\CanonicalUuid;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
-use App\Cash\Entity\PaymentPlan\PaymentRecurrenceRule;
-use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Enum\FiatCurrency;
 use App\Cash\Enum\PaymentPlan\PaymentPlanStatus;
 use App\Cash\Enum\PaymentPlan\PaymentPlanType;
@@ -152,38 +150,17 @@ class PaymentPlanRepository extends ServiceEntityRepository
         return $totals;
     }
 
-    public function findTemplateForRecurrenceRuleAndCompanyId(PaymentRecurrenceRule $rule, string $companyId): ?PaymentPlan
+    /** @return list<PaymentPlan> */
+    public function recurringPlans(string $companyId): array
     {
-        return $this->createQueryBuilder('plan')
-            ->where('plan.recurrenceRule = :rule')
-            ->andWhere('IDENTITY(plan.company) = :companyId')
-            ->setParameter('companyId', $companyId)
-            ->orderBy('plan.plannedAt', \SortDirection::Ascending)
-            ->setMaxResults(1)
-            ->setParameter('rule', $rule)
-            ->getQuery()
-            ->getOneOrNullResult();
-    }
-
-    public function existsRecurrenceDuplicate(Company $company, PaymentRecurrenceRule $rule, \DateTimeInterface $plannedAt, string $amount, CashflowCategory $category): bool
-    {
-        $result = $this->createQueryBuilder('plan')
-            ->select('1')
-            ->where('plan.company = :company')
-            ->andWhere('plan.recurrenceRule = :rule')
-            ->andWhere('plan.plannedAt = :plannedAt')
-            ->andWhere('plan.amount = :amount')
-            ->andWhere('plan.cashflowCategory = :category')
-            ->setMaxResults(1)
-            ->setParameter('company', $company)
-            ->setParameter('rule', $rule)
-            ->setParameter('plannedAt', \DateTimeImmutable::createFromInterface($plannedAt), Types::DATE_IMMUTABLE)
-            ->setParameter('amount', $amount)
-            ->setParameter('category', $category)
-            ->getQuery()
-            ->getOneOrNullResult();
-
-        return null !== $result;
+        return $this->createQueryBuilder('p')
+            ->join('p.recurrenceRule', 'r')->addSelect('r')
+            ->where('IDENTITY(p.company) = :company AND IDENTITY(r.company) = :company AND r.active = true')
+            ->setParameter('company', $companyId)
+            ->addSelect('COALESCE(p.originalDate, p.documentDate) AS HIDDEN occurrenceDate')
+            ->orderBy('occurrenceDate', \SortDirection::Ascending)
+            ->addOrderBy('p.plannedAt', \SortDirection::Ascending)
+            ->getQuery()->getResult();
     }
 
     /**

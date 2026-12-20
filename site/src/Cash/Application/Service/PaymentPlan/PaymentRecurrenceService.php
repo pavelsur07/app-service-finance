@@ -33,7 +33,7 @@ final class PaymentRecurrenceService
             }
         }
 
-        $start = $seed->getPlannedAt()->setTime(0, 0);
+        $start = ($seed->getOriginalDate() ?? $seed->getDocumentDate())->setTime(0, 0);
 
         $dates = match ($rule->getFrequency()) {
             PaymentRecurrenceRule::FREQUENCY_WEEKLY => $this->generateWeeklyOccurrences($start, $rule, $rangeStart, $rangeEnd),

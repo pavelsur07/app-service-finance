@@ -33,7 +33,7 @@ final class PaymentCalendarEditController extends AbstractController
     }
 
     #[Route('/{id}/edit', name: 'payment_calendar_edit', requirements: ['id' => Requirement::UUID], methods: ['GET', 'POST'])]
-    public function __invoke(Request $request, string $id): Response
+    public function __invoke(Request $request, string $id, #[\Symfony\Component\Security\Http\Attribute\CurrentUser] \App\Company\Entity\User $user): Response
     {
         $company = $this->activeCompanyService->getActiveCompany();
         if ($request->isMethod('POST')) {
@@ -51,9 +51,13 @@ final class PaymentCalendarEditController extends AbstractController
         $form->handleRequest($request);
         if ($form->isSubmitted() && $form->isValid() && null !== $dto->cashflowCategory) {
             try {
-                ($this->updatePlan)($plan, $company, $dto);
+                ($this->updatePlan)($plan, $company, $dto, (string) $user->getId());
             } catch (PaymentPlanStatusTransitionException) {
                 $this->addFlash('danger', 'Статус платежа изменился или переход недоступен. Проверьте текущий статус.');
+
+                return $this->redirectToRoute('payment_calendar_edit', ['id' => $id] + $this->page->buildFilterQuery($filters));
+            } catch (\DomainException $error) {
+                $this->addFlash('danger', $error->getMessage());
 
                 return $this->redirectToRoute('payment_calendar_edit', ['id' => $id] + $this->page->buildFilterQuery($filters));
             }

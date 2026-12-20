@@ -10,6 +10,7 @@ use App\Cash\Application\PaymentPlan\CreatePaymentPlanAction;
 use App\Cash\Application\PaymentPlan\PostponePaymentPlanAction;
 use App\Cash\Application\PaymentPlan\UpdatePaymentPlanAction;
 use App\Cash\Application\Service\PaymentPlan\PaymentPlanDtoApplier;
+use App\Cash\Application\Service\PaymentPlan\PaymentPlanHistory;
 use App\Cash\Application\Service\PaymentPlan\PaymentPlanService;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
 use App\Cash\Entity\Transaction\CashflowCategory;
@@ -18,6 +19,7 @@ use App\Cash\Enum\PaymentPlan\PaymentPlanType as PaymentPlanTypeEnum;
 use App\Cash\Repository\PaymentPlan\PaymentPlanRepository;
 use App\Company\Entity\Company;
 use App\Company\Entity\User;
+use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use PHPUnit\Framework\TestCase;
@@ -80,7 +82,7 @@ final class PaymentPlanActionsTest extends TestCase
         $company = $this->createCompany();
         $plan = new PaymentPlan(Uuid::uuid4()->toString(), $company, $this->createCategory($company, 'Расходы'), new \DateTimeImmutable('2024-05-01'), '100.00');
         $dto = new PaymentPlanDTO();
-        $dto->plannedAt = new \DateTimeImmutable('2024-06-01');
+        $dto->plannedAt = new \DateTimeImmutable('2099-06-01');
         // expectedAt в сущности — синоним plannedAt; null — берётся plannedAt.
         $dto->expectedAt = null;
         $dto->amount = '200.00';
@@ -89,10 +91,10 @@ final class PaymentPlanActionsTest extends TestCase
         $entityManager->expects(self::never())->method('persist');
         $entityManager->expects(self::once())->method('wrapInTransaction')->willReturnCallback(static fn (callable $work): mixed => $work());
 
-        (new UpdatePaymentPlanAction($entityManager, new PaymentPlanDtoApplier(new PaymentPlanService())))($plan, $company, $dto);
+        (new UpdatePaymentPlanAction($entityManager, new PaymentPlanDtoApplier(new PaymentPlanService()), new PaymentPlanHistory($this->createMock(Connection::class))))($plan, $company, $dto, Uuid::uuid7()->toString());
 
         self::assertSame('200.00', $plan->getAmount());
-        self::assertSame('2024-06-01', $plan->getPlannedAt()?->format('Y-m-d'));
+        self::assertSame('2099-06-01', $plan->getPlannedAt()?->format('Y-m-d'));
         self::assertSame(PaymentPlanStatusEnum::DRAFT, $plan->getStatus());
     }
 
@@ -109,7 +111,7 @@ final class PaymentPlanActionsTest extends TestCase
         $entityManager->expects(self::never())->method('flush');
 
         try {
-            (new UpdatePaymentPlanAction($entityManager, new PaymentPlanDtoApplier(new PaymentPlanService())))($plan, $company, $dto);
+            (new UpdatePaymentPlanAction($entityManager, new PaymentPlanDtoApplier(new PaymentPlanService()), new PaymentPlanHistory($this->createMock(Connection::class))))($plan, $company, $dto, Uuid::uuid7()->toString());
             self::fail('Ожидался отказ в переходе статуса.');
         } catch (\DomainException) {
             self::assertSame(PaymentPlanStatusEnum::PAID, $plan->getStatus());
@@ -133,13 +135,14 @@ final class PaymentPlanActionsTest extends TestCase
     public function testPostponeMovesPlannedDateAndFlushes(): void
     {
         $company = $this->createCompany();
-        $plan = new PaymentPlan(Uuid::uuid4()->toString(), $company, $this->createCategory($company, 'Расходы'), new \DateTimeImmutable('2024-05-01'), '100.00');
+        $plan = new PaymentPlan(Uuid::uuid4()->toString(), $company, $this->createCategory($company, 'Расходы'), new \DateTimeImmutable('2099-05-01'), '100.00');
         $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->method('wrapInTransaction')->willReturnCallback(static fn (callable $work): mixed => $work());
         $entityManager->expects(self::once())->method('flush');
 
-        (new PostponePaymentPlanAction($entityManager))($plan, 7);
+        (new PostponePaymentPlanAction($entityManager, new PaymentPlanHistory($this->createMock(Connection::class))))($plan, 7, Uuid::uuid7()->toString());
 
-        self::assertSame('2024-05-08', $plan->getPlannedAt()?->format('Y-m-d'));
+        self::assertSame('2099-05-08', $plan->getPlannedAt()?->format('Y-m-d'));
     }
 
     public function testChangeStatusAppliesAllowedTransitionAndFlushes(): void
@@ -164,7 +167,7 @@ final class PaymentPlanActionsTest extends TestCase
         $entityManager = $this->createMock(EntityManagerInterface::class);
         $entityManager->expects(self::never())->method('flush');
 
-        (new PostponePaymentPlanAction($entityManager))($plan, 7);
+        (new PostponePaymentPlanAction($entityManager, new PaymentPlanHistory($this->createMock(Connection::class))))($plan, 7, Uuid::uuid7()->toString());
 
         self::assertNull($plan->getPlannedAt());
     }

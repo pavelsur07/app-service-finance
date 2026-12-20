@@ -31,7 +31,7 @@ final class PaymentCalendarPostponeController extends AbstractController
 
     #[Route('/{id}/postpone', name: 'payment_calendar_postpone', requirements: ['id' => Requirement::UUID], methods: ['POST'])]
     #[IsGranted(ModuleAccess::FINANCE_WRITE)]
-    public function __invoke(Request $request, string $id): Response
+    public function __invoke(Request $request, string $id, #[\Symfony\Component\Security\Http\Attribute\CurrentUser] \App\Company\Entity\User $user): Response
     {
         $company = $this->activeCompanyService->getActiveCompany();
         $plan = $this->findPlanOrNotFound($id, $company);
@@ -51,7 +51,13 @@ final class PaymentCalendarPostponeController extends AbstractController
 
             return $this->redirectToRoute('payment_calendar_index', $this->page->buildFilterQuery($filters));
         }
-        ($this->postponePlan)($plan, $days);
+        try {
+            ($this->postponePlan)($plan, $days, (string) $user->getId());
+        } catch (\DomainException $error) {
+            $this->addFlash('danger', $error->getMessage());
+
+            return $this->redirectToRoute('payment_calendar_index', $this->page->buildFilterQuery($filters));
+        }
         $this->addFlash('success', sprintf('Платёж перенесён на %d дн.', $days));
 
         return $this->redirectToRoute('payment_calendar_index', $this->page->buildFilterQuery($filters));

@@ -122,7 +122,7 @@ final class PaymentPlanType extends AbstractType
         $choices = [];
 
         foreach (PaymentPlanStatus::cases() as $status) {
-            $choices[$status->value] = $status->value;
+            $choices[$status->label()] = $status->value;
         }
 
         return $choices;

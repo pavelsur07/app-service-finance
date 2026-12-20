@@ -22,6 +22,7 @@ use Webmozart\Assert\Assert;
 #[ORM\Index(name: 'idx_payment_plan_company_category', columns: ['company_id', 'cashflow_category_id'])]
 #[ORM\Index(name: 'idx_payment_plan_company_account', columns: ['company_id', 'money_account_id'])]
 #[ORM\Index(name: 'idx_payment_plan_external_sync', columns: ['company_id', 'source', 'external_id'])]
+#[ORM\UniqueConstraint(name: 'uniq_payment_occurrence', columns: ['recurrence_rule_id', 'original_date'])]
 #[ORM\HasLifecycleCallbacks]
 class PaymentPlan
 {
@@ -89,6 +90,23 @@ class PaymentPlan
 
     #[ORM\Column(type: 'datetime_immutable')]
     private ?\DateTimeImmutable $updatedAt = null;
+
+    #[ORM\Column(type: 'date_immutable', nullable: true)]
+    private ?\DateTimeImmutable $originalDate = null;
+
+    #[ORM\Version]
+    #[ORM\Column(type: 'integer', options: ['default' => 1])]
+    private int $version = 1;
+
+    public function getVersion(): int
+    {
+        return $this->version;
+    }
+
+    public function getOriginalDate(): ?\DateTimeImmutable
+    {
+        return $this->originalDate;
+    }
 
     public function __construct(string $id, Company $company, CashflowCategory $category, \DateTimeImmutable $plannedAt, string $amount)
     {
@@ -297,6 +315,9 @@ class PaymentPlan
     public function setRecurrenceRule(?PaymentRecurrenceRule $recurrenceRule): self
     {
         $this->recurrenceRule = $recurrenceRule;
+        if (null !== $recurrenceRule) {
+            $this->originalDate ??= $this->plannedAt;
+        }
 
         return $this;
     }

@@ -17,6 +17,10 @@ final class PaymentCalendarDefaultFiltersTest extends WebTestCaseBase
 
         $this->loginWithActiveCompany($client, $user, $company->getId());
         $client->request('GET', '/finance/payment-calendar');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('[data-island="cash-calendar"][data-props]');
+        $client->request('GET', '/finance/payment-calendar?view=list');
+        self::assertSelectorNotExists('#payment-calendar-view-day');
 
         self::assertResponseIsSuccessful();
 
