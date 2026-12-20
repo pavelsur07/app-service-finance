@@ -25,7 +25,8 @@ final class ForecastBalanceService
         Company $company,
         \DateTimeInterface $from,
         \DateTimeInterface $to,
-        ?MoneyAccount $account = null,
+        ?MoneyAccount $account,
+        \DateTimeImmutable $today,
     ): ForecastDTO {
         $dto = new ForecastDTO();
 
@@ -49,49 +50,59 @@ final class ForecastBalanceService
             }
         }
 
+        $today = $today->setTime(0, 0);
         $read = fn (): array => [
-            $this->paymentPlanRepository->sumRubForecastByDay($company, $fromDate, $toDate, $account),
-            $this->dailyBalanceRepository->getOpeningBalanceForDate($company, $fromDate, $account, FiatCurrency::RUB->value),
+            $toDate < $today ? [] : $this->paymentPlanRepository->sumRubForecastByDay($company, $today, $toDate, $account),
+            $fromDate > $today ? null : $this->dailyBalanceRepository->getOpeningBalanceForDate($company, $fromDate, $account, FiatCurrency::RUB->value),
+            $this->dailyBalanceRepository->rubClosingsByDay((string) $company->getId(), min($fromDate, $today), min($toDate, $today), $account),
         ];
         $native = $this->connection->getNativeConnection();
         if ($this->connection->isTransactionActive() || ($native instanceof \PDO && $native->inTransaction())) {
             // Вызывающий уже владеет снимком. В тестах это транзакция DAMA.
-            [$dayTotals, $opening] = $read();
+            [$dayTotals, $opening, $facts] = $read();
         } else {
-            [$dayTotals, $opening] = $this->connection->transactional(function () use ($read): array {
+            [$dayTotals, $opening, $facts] = $this->connection->transactional(function () use ($read): array {
                 $this->connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
 
                 return $read();
             });
         }
-        foreach ($dayTotals as $total) {
+        $todayKey = $today->format('Y-m-d');
+        $startKey = $fromDate->format('Y-m-d');
+        $balance = $facts[$todayKey] ?? '0.00';
+        foreach ($dayTotals as $date => $total) {
             if (bccomp($total['minimum'], '0', 2) < 0) {
                 $dto->unavailableReason = 'В периоде есть плановые платежи с отрицательной суммой.';
 
                 return $dto;
             }
+            if ($date < $todayKey) {
+                $dto->overdueInflow = bcadd($dto->overdueInflow, $total['inflow'], 2);
+                $dto->overdueOutflow = bcadd($dto->overdueOutflow, $total['outflow'], 2);
+            } elseif ($date < $startKey) {
+                $balance = bcsub(bcadd($balance, $total['inflow'], 2), $total['outflow'], 2);
+            }
         }
-        $dto->openingBalance = bcadd($opening, '0', 2);
+
+        $balance = bcsub($balance, $dto->overdueOutflow, 2);
+        $dto->openingBalance = bcadd($opening ?? $balance, '0', 2);
         $dto->hasGap = false;
-        $balance = $dto->openingBalance;
-
-        $current = $fromDate;
-        while ($current <= $toDate) {
+        for ($current = $fromDate; $current <= $toDate; $current = $current->modify('+1 day')) {
             $key = $current->format('Y-m-d');
-            $inflow = $dayTotals[$key]['inflow'] ?? '0';
-            $outflow = $dayTotals[$key]['outflow'] ?? '0';
-
-            $balance = \bcsub(\bcadd($balance, $inflow, 2), $outflow, 2);
-            $dto->series[$key] = $balance;
-
-            if (\bccomp($balance, '0', 2) < 0) {
-                $dto->hasGap = true;
+            if ($current < $today) {
+                $dto->series[$key] = $facts[$key];
+                continue;
             }
 
-            $current = $current->modify('+1 day');
+            $balance = bcadd($balance, $dayTotals[$key]['inflow'] ?? '0', 2);
+            $balance = bcsub($balance, $dayTotals[$key]['outflow'] ?? '0', 2);
+            $dto->series[$key] = $balance;
+            if (bccomp($balance, '0', 2) < 0) {
+                $dto->hasGap = true;
+            }
         }
 
-        $dto->closingForecast = $balance;
+        $dto->closingForecast = $dto->series[$toDate->format('Y-m-d')];
 
         return $dto;
     }

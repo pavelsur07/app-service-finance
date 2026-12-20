@@ -102,14 +102,14 @@ class PaymentPlanRepository extends ServiceEntityRepository
                 PaymentPlanType::OUTFLOW->value
             ))
             ->addSelect(sprintf(
-                "MIN(CASE WHEN plan.type <> '%s' THEN plan.amount ELSE NULL END) AS minimum",
+                "MIN(CASE WHEN plan.type <> '%s' AND (plan.plannedAt >= :from OR plan.type = 'OUTFLOW') THEN plan.amount ELSE NULL END) AS minimum",
                 PaymentPlanType::TRANSFER->value
             ))
             ->leftJoin('plan.moneyAccount', 'account')
             ->where('plan.company = :company')
             ->andWhere('(plan.moneyAccount IS NULL OR (account.company = :company AND account.currency = :currency))')
             ->setParameter('currency', FiatCurrency::RUB->value)
-            ->andWhere('plan.plannedAt BETWEEN :from AND :to')
+            ->andWhere('plan.plannedAt <= :to')
             ->andWhere('plan.status IN (:statuses)')
             ->groupBy('plannedDate')
             ->orderBy('plannedDate', \SortDirection::Ascending)
