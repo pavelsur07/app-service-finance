@@ -59,16 +59,16 @@ final readonly class PaymentTimelineQuery
                 SQL, $params);
             $params['finish'] = max($today->modify('+60 days'), $to)->format('Y-m-d');
             $plans = $this->db->fetchAllAssociative(<<<'SQL'
-                SELECT p.id, p.version, p.original_date AS original, p.amount, p.type, p.status, p.expected_at AS date, p.is_frozen AS frozen,
+                SELECT p.id, p.version, COALESCE(p.original_date,p.document_date) AS original, p.amount, p.type, p.status, p.expected_at AS date, p.is_frozen AS frozen,
                     a.id AS account, a.currency, c.id AS category, c.name AS article,
                     cp.id AS counterparty, cp.name AS party, p.comment, p.recurrence_rule_id AS series,
-                    t.occurred_at AS paid, m.id IS NOT NULL AS matched
+                    t.occurred_at AS paid, m.id IS NOT NULL AS matched, m.id IS NOT NULL AND t.id IS NULL AS "deletedOperation"
                 FROM payment_plan p
                 JOIN cashflow_categories c ON c.id=p.cashflow_category_id AND c.company_id=:company
                 LEFT JOIN counterparty cp ON cp.id=p.counterparty_id AND cp.company_id=:company
                 LEFT JOIN money_account a ON a.id=p.money_account_id AND a.company_id=:company
                 LEFT JOIN payment_plan_match m ON m.plan_id=p.id AND m.company_id=:company
-                LEFT JOIN cash_transaction t ON t.id=m.transaction_id AND t.company_id=:company
+                LEFT JOIN cash_transaction t ON t.id=m.transaction_id AND t.company_id=:company AND t.deleted_at IS NULL
                 WHERE p.company_id=:company AND (p.money_account_id IS NULL OR a.id IS NOT NULL)
                   AND p.type <> 'TRANSFER' AND p.status <> 'CANCELED'
                   AND ((p.status='PAID' AND COALESCE(t.occurred_at,p.expected_at) BETWEEN :start AND :finish)

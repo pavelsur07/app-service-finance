@@ -56,5 +56,6 @@ final class PaymentTimelineApiTest extends WebTestCaseBase
         self::assertResponseStatusCodeSame(404);
         $client->request('GET', $url.'&to=2026-02-31');
         self::assertResponseStatusCodeSame(422);
+        self::assertSame('domain_rule_violated', json_decode((string) $client->getResponse()->getContent(), true)['error']['code'] ?? null);
     }
 }

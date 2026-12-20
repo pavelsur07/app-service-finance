@@ -21,6 +21,7 @@ export interface Plan {
     frozen: boolean;
     series: string | null;
     matched: boolean;
+    deletedOperation?: boolean;
     version: number;
     moves?: { from: string; to: string }[];
 }

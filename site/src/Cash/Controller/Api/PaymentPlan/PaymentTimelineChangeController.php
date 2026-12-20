@@ -32,11 +32,7 @@ final class PaymentTimelineChangeController extends AbstractController
     #[OA\Response(response: 200, description: 'Минимумы, разрывы и лучшая дата', content: new OA\JsonContent(type: 'object', additionalProperties: true))]
     public function preview(Request $request, PreviewTimelineAction $preview): JsonResponse
     {
-        try {
-            return $this->json($preview($this->active->getActiveCompany(), $request->toArray(), new \DateTimeImmutable('today')));
-        } catch (\DomainException $e) {
-            return $this->json(['message' => $e->getMessage()], 422);
-        }
+        return $this->json($preview($this->active->getActiveCompany(), $request->toArray(), new \DateTimeImmutable('today')));
     }
 
     #[Route('/change', name: 'change', methods: ['POST'])]
@@ -47,12 +43,9 @@ final class PaymentTimelineChangeController extends AbstractController
     {
         $company = $this->active->getActiveCompany();
         if ('json' !== $request->getContentTypeFormat()) {
-            return $this->json(['message' => 'Требуется JSON.'], 415);
+            throw new \Symfony\Component\HttpKernel\Exception\UnsupportedMediaTypeHttpException();
         }
-        try {
-            return $this->json($change($company, (string) $user->getId(), $request->toArray(), new \DateTimeImmutable('today')));
-        } catch (\DomainException $e) {
-            return $this->json(['message' => $e->getMessage()], 422);
-        }
+
+        return $this->json($change($company, (string) $user->getId(), $request->toArray(), new \DateTimeImmutable('today')));
     }
 }

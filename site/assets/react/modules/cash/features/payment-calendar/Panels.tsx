@@ -114,7 +114,11 @@ function Detail({ panel, data, props, accounts, busy, save, open }: DetailProps)
                         </>
                     )}
                 </dl>
-                {p.matched && <p>План связан с операцией по счёту. Сначала измените операцию.</p>}
+                {p.deletedOperation ? (
+                    <p>Связанная операция ДДС удалена. План остаётся оплаченным и не входит в прогноз.</p>
+                ) : (
+                    p.matched && <p>План связан с операцией по счёту. Сначала измените операцию.</p>
+                )}
                 {p.frozen && !paid && <p className="vf-cal-note">Срок зафиксирован</p>}
                 {can && !p.frozen && (
                     <div className="vf-cal-move">

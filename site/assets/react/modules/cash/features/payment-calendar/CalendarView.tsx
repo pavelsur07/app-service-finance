@@ -147,6 +147,11 @@ export function CalendarView({ view, update, open, write, data }: Props): JSX.El
                         Разрывов в ближайшие 60 дней нет
                     </div>
                 )}
+                {plans.some((p) => p.deletedOperation) && (
+                    <div className="vf-cal-alert is-warn" role="alert">
+                        Есть оплаченные планы с удалёнными операциями ДДС. Эти планы не входят в прогноз.
+                    </div>
+                )}
                 {!!late.length && (
                     <button className="vf-cal-alert is-warn is-btn" onClick={() => open({ kind: 'late', items: late })}>
                         <i className="ti ti-alert-circle" />

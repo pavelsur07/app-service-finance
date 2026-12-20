@@ -157,7 +157,8 @@ class PaymentPlanRepository extends ServiceEntityRepository
             ->join('p.recurrenceRule', 'r')->addSelect('r')
             ->where('IDENTITY(p.company) = :company AND IDENTITY(r.company) = :company AND r.active = true')
             ->setParameter('company', $companyId)
-            ->orderBy('p.originalDate', \SortDirection::Ascending)
+            ->addSelect('COALESCE(p.originalDate, p.documentDate) AS HIDDEN occurrenceDate')
+            ->orderBy('occurrenceDate', \SortDirection::Ascending)
             ->addOrderBy('p.plannedAt', \SortDirection::Ascending)
             ->getQuery()->getResult();
     }

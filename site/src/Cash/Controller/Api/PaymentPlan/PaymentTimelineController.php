@@ -33,7 +33,7 @@ final class PaymentTimelineController extends AbstractController
         $to = \DateTimeImmutable::createFromFormat('!Y-m-d', $request->query->getString('to'));
         if (!$from || !$to || $from->format('Y-m-d') !== $request->query->get('from') || $to->format('Y-m-d') !== $request->query->get('to')
             || $from > $to || $from->diff($to)->days > 55 || $from->diff($today)->days > 3660) {
-            return $this->json(['message' => 'Укажите период до 56 дней в пределах 10 лет.'], 422);
+            throw new \DomainException('Укажите период до 56 дней в пределах 10 лет.');
         }
         $accounts = $request->query->all('accounts');
         foreach ($accounts as $account) {

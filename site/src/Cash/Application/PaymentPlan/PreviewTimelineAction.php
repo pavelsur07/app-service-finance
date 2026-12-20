@@ -56,7 +56,7 @@ final readonly class PreviewTimelineAction
                     }
                     $item = $this->history->state($outside) + [
                         'series' => $outside->getRecurrenceRule()?->getId(),
-                        'original' => $outside->getOriginalDate()?->format('Y-m-d'),
+                        'original' => ($outside->getOriginalDate() ?? $outside->getDocumentDate())->format('Y-m-d'),
                     ];
                 }
                 if (in_array($item['status'], ['PAID', 'CANCELED'], true) || ($item['matched'] ?? false)) {

@@ -19,6 +19,56 @@ final class PaymentTimelineTest extends PostgresResetTestCase
 {
     use CashTransferFixtures;
 
+    public function testDeletedOperationDoesNotReleaseMatch(): void
+    {
+        [$company, $account] = $this->fixture('RUB', 'RUB', false);
+        $today = new \DateTimeImmutable('2026-10-21');
+        $category = new CashflowCategory(Uuid::uuid7()->toString(), $company);
+        $category->setName('Оплата');
+        $plan = new PaymentPlan(Uuid::uuid7()->toString(), $company, $category, $today, '10.00');
+        $plan->setStatus(\App\Cash\Enum\PaymentPlan\PaymentPlanStatus::PAID);
+        $transaction = new \App\Cash\Entity\Transaction\CashTransaction(Uuid::uuid7()->toString(), $company, $account, \App\Cash\Enum\Transaction\CashDirection::OUTFLOW, '10.00', 'RUB', $today->modify('-1 day'));
+        $match = new \App\Cash\Entity\PaymentPlan\PaymentPlanMatch(Uuid::uuid7()->toString(), $company, $plan, $transaction, $today);
+        foreach ([$category, $plan, $transaction, $match] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $query = self::getContainer()->get(PaymentTimelineQuery::class);
+        self::assertSame('2026-10-20', $query($company, $today->modify('-1 day'), $today, $today)['plans'][0]['day']);
+        $transaction->markDeleted(null);
+        $this->em->flush();
+        $item = $query($company, $today->modify('-1 day'), $today, $today)['plans'][0];
+        self::assertSame('2026-10-21', $item['day']);
+        self::assertTrue($item['matched']);
+        self::assertTrue($item['deletedOperation']);
+        $this->expectException(\DomainException::class);
+        self::getContainer()->get(ChangeTimelineAction::class)($company, (string) $company->getUser()?->getId(), ['action' => 'return', 'ids' => [$plan->getId()]], $today);
+    }
+
+    public function testLegacyMonthlySeedKeepsDocumentDayAfterMoveAndFebruary(): void
+    {
+        [$company] = $this->fixture('RUB', 'RUB', false);
+        $date = new \DateTimeImmutable('2026-01-31');
+        $category = new CashflowCategory(Uuid::uuid7()->toString(), $company);
+        $category->setName('Серия');
+        $rule = new \App\Cash\Entity\PaymentPlan\PaymentRecurrenceRule(Uuid::uuid7()->toString(), $company, 'MONTHLY');
+        $seed = new PaymentPlan(Uuid::uuid7()->toString(), $company, $category, $date, '10.00');
+        $seed->setRecurrenceRule($rule)->setPlannedAt($date->modify('+1 day'));
+        foreach ([$category, $rule, $seed] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+        $db = $this->em->getConnection();
+        $db->executeStatement('UPDATE payment_plan SET original_date=NULL WHERE id=?', [$seed->getId()]);
+        $this->em->refresh($seed);
+        $expand = self::getContainer()->get(\App\Cash\Application\PaymentPlan\MaterializeRecurringPaymentPlansAction::class);
+        foreach (['2026-02-28', '2026-03-31'] as $day) {
+            $end = new \DateTimeImmutable($day);
+            self::assertSame(1, $expand($company, $end->modify('first day of this month'), $end));
+            self::assertSame($day, $db->fetchOne('SELECT MAX(original_date) FROM payment_plan WHERE recurrence_rule_id=?', [$rule->getId()]));
+        }
+    }
+
     public function testTimelineAndGap(): void
     {
         [$company, $a, $b] = $this->fixture('RUB', 'RUB', false);

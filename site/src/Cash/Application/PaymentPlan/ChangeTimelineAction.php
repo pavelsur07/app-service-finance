@@ -71,7 +71,7 @@ final readonly class ChangeTimelineAction
                     $ids = $db->fetchFirstColumn(<<<'SQL'
                         SELECT p.id FROM payment_plan p JOIN payment_plan seed ON seed.recurrence_rule_id=p.recurrence_rule_id
                         WHERE seed.id=? AND seed.company_id=? AND p.company_id=seed.company_id
-                        AND p.original_date >= seed.original_date AND p.status NOT IN ('PAID','CANCELED') ORDER BY p.id
+                        AND COALESCE(p.original_date,p.document_date) >= COALESCE(seed.original_date,seed.document_date) AND p.status NOT IN ('PAID','CANCELED') ORDER BY p.id
                         SQL, [$target, $companyId]);
                     if (!in_array($target, $ids, true)) {
                         throw new NotFoundHttpException();
