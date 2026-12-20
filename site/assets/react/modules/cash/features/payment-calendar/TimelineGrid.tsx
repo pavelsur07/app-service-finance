@@ -183,11 +183,12 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
         preset: { account: id || null },
     }));
     const directions: Direction[] = ['INFLOW', 'OUTFLOW'];
-    function flow(c: Period, type: Direction, items = plans) {
+    function unassignedFlow(c: Period, type: Direction, items: Plan[]) {
         return sum(
             items
                 .filter(
                     (p) =>
+                        p.status !== 'PAID' &&
                         p.type === type &&
                         (!overdue(p, today) || type === 'OUTFLOW') &&
                         contains(c, overdue(p, today) ? today : p.day),
@@ -283,7 +284,7 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
                                     return (
                                         <div key={c.from} className={cell(c) + ' vf-cal-num is-small'}>
                                             {['INFLOW', 'OUTFLOW'].map((dir) => {
-                                                const v = flow(c, dir as Direction, items);
+                                                const v = unassignedFlow(c, dir as Direction, items);
                                                 return v === '0.00' ? null : (
                                                     <span key={dir}>
                                                         {dir === 'INFLOW' ? '+' : '−'}
@@ -317,28 +318,33 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
                               ) : null;
                           })}
                     {!shown.length && <div className="vf-cal-none">В этом периоде нет платежей с такими фильтрами</div>}
-                    {directions.map((type) =>
-                        row(
-                            type,
-                            (type === 'INFLOW' ? 'Поступит' : 'Спишется') + ' за ' + (week ? 'неделю' : 'день'),
-                            'sum',
-                            (c) => {
-                                const value = flow(c, type);
-                                return (
-                                    <div
-                                        key={c.from}
-                                        className={
-                                            cell(c) +
-                                            ' vf-cal-num ' +
-                                            (Number(value) ? (type === 'INFLOW' ? 'is-in' : '') : 'is-zero')
-                                        }
-                                    >
-                                        {Number(value) ? (type === 'INFLOW' ? '+' : '−') + compact(value) : '—'}
-                                    </div>
-                                );
-                            },
-                        ),
-                    )}
+                    {!unavailableReason &&
+                        directions.map((type) =>
+                            row(
+                                type,
+                                (type === 'INFLOW' ? 'Поступит' : 'Спишется') + ' за ' + (week ? 'неделю' : 'день'),
+                                'sum',
+                                (c) => {
+                                    const value = sum(
+                                        Object.entries(data.flows)
+                                            .filter(([date]) => contains(c, date))
+                                            .map(([, row]) => row[type] ?? '0.00'),
+                                    );
+                                    return (
+                                        <div
+                                            key={c.from}
+                                            className={
+                                                cell(c) +
+                                                ' vf-cal-num ' +
+                                                (Number(value) ? (type === 'INFLOW' ? 'is-in' : '') : 'is-zero')
+                                            }
+                                        >
+                                            {Number(value) ? (type === 'INFLOW' ? '+' : '−') + compact(value) : '—'}
+                                        </div>
+                                    );
+                                },
+                            ),
+                        )}
                 </div>
             </div>
             <div className="vf-cal-legend">

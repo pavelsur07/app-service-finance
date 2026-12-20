@@ -46,6 +46,7 @@ export interface Timeline {
     accountGaps: Record<string, Gap | null>;
     series: Series;
     accountSeries: Record<string, Series>;
+    flows: Record<string, Partial<Record<Direction, string>>>;
 }
 export interface View {
     start: string;

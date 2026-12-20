@@ -41,9 +41,14 @@ final class PaymentTimelineTest extends PostgresResetTestCase
         }
         $this->em->flush();
         self::getContainer()->get(DailyBalanceRecalculator::class)->recalcRange($company, $today, $today);
+        $paid = new PaymentPlan(Uuid::uuid7()->toString(), $company, $category, $today, '100.00');
+        $paid->setStatus(\App\Cash\Enum\PaymentPlan\PaymentPlanStatus::PAID);
+        $this->em->persist($paid);
+        $this->em->flush();
         $query = self::getContainer()->get(PaymentTimelineQuery::class);
         $result = $query($company, $today, $today, $today);
         self::assertSame('424910.80', $result['series']['2026-10-21']);
+        self::assertSame('219870.50', $result['flows']['2026-10-21']['OUTFLOW']);
         self::assertSame('644781.30', $result['current']);
         self::assertSame('2026-10-29', $result['gap']['start']);
         self::assertSame('2026-11-03', $result['gap']['end']);
@@ -111,6 +116,26 @@ final class PaymentTimelineTest extends PostgresResetTestCase
         $change($company, $actor, ['action' => 'undo', 'token' => $res['undo']], $today);
     }
 
+    public function testPreviewFollowingWhenFirstOccurrenceMovedOutsideHorizon(): void
+    {
+        [$company] = $this->fixture('RUB', 'RUB', false);
+        $category = new CashflowCategory(Uuid::uuid7()->toString(), $company);
+        $category->setName('Оплата');
+        $this->em->persist($category);
+        $this->em->flush();
+        $today = new \DateTimeImmutable('2026-10-21');
+        $actor = (string) $company->getUser()?->getId();
+        $change = self::getContainer()->get(ChangeTimelineAction::class);
+        $key = Uuid::uuid7()->toString();
+        $input = ['category' => $category->getId(), 'type' => 'OUTFLOW', 'amount' => '100.00', 'date' => '2026-10-21'];
+        $change($company, $actor, ['action' => 'create', 'key' => $key, 'repeat' => 'WEEKLY', 'until' => '2026-10-28'] + $input, $today);
+        $change($company, $actor, ['action' => 'move', 'ids' => [$key], 'date' => '2026-12-30'], $today);
+        $edit = ['action' => 'edit', 'ids' => [$key], 'date' => '2026-12-30', 'amount' => '50.00', 'following' => true] + $input;
+        $effect = self::getContainer()->get(PreviewTimelineAction::class)($company, $edit, $today);
+        self::assertSame('-100.00', $effect['before']['amount']);
+        self::assertSame('-50.00', $effect['after']['amount']);
+    }
+
     public function testEditKeepsHiddenFreezeOnInflow(): void
     {
         [$company] = $this->fixture('RUB', 'RUB', false);
@@ -175,12 +200,14 @@ final class PaymentTimelineTest extends PostgresResetTestCase
         $start = new \DateTimeImmutable('2026-10-19');
         $end = $start->modify('+1 day');
         $account->setOpeningBalanceDate($end)->setOpeningBalance('100.00');
+        $this->em->persist(new \App\Cash\Entity\Transaction\CashTransaction(Uuid::uuid7()->toString(), $company, $account, \App\Cash\Enum\Transaction\CashDirection::OUTFLOW, '10.00', 'RUB', $end));
         $this->em->flush();
         self::getContainer()->get(DailyBalanceRecalculator::class)->recalcRange($company, $start, $end);
         $data = self::getContainer()->get(PaymentTimelineQuery::class)($company, $start, $end, $end->modify('+1 day'));
         self::assertSame('0.00', $data['opening']);
         self::assertSame('0.00', $data['inflow']);
         self::assertSame('100.00', $data['adjustment']);
-        self::assertSame('100.00', $data['closing']);
+        self::assertSame('90.00', $data['closing']);
+        self::assertSame('10.00', $data['flows']['2026-10-20']['OUTFLOW']);
     }
 }

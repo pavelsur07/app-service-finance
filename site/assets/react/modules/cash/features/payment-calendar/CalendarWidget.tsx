@@ -133,7 +133,7 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
             )}
             {error ? (
                 <div role="alert" className="alert alert-danger">
-                    Не удалось загрузить календарь. Платежи не изменены.
+                    Не удалось загрузить календарь.
                     <button className="btn ms-auto" onClick={() => reload(revision + 1)}>
                         Повторить
                     </button>
@@ -148,6 +148,7 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
               !data.foreign &&
               !view.accounts.length &&
               !data.gap &&
+              !Object.values(data.accountGaps ?? {}).some(Boolean) &&
               !data.unavailableReason &&
               !location.search ? (
                 <div className="card vf-cal-empty">

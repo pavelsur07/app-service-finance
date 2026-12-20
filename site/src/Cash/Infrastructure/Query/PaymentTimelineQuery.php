@@ -115,7 +115,7 @@ final readonly class PaymentTimelineQuery
         $start = min($from, $today);
         $horizon = $today->modify('+60 days');
         $ids = $snapshot['selected'] ?: array_keys($snapshot['accounts']);
-        $facts = $totals = $plans = $series = $gaps = [];
+        $flows = $facts = $totals = $plans = $series = $gaps = [];
         $opening = $inflow = $outflow = '0.00';
         foreach ($snapshot['rows'] as $row) {
             if (!in_array($row['id'], $ids, true)) {
@@ -124,6 +124,12 @@ final readonly class PaymentTimelineQuery
             $date = $row['date'];
             $facts[$row['id']][$date] = $row['closing'] ?? '0.00';
             $facts['all'][$date] = bcadd($facts['all'][$date] ?? '0', $row['closing'] ?? '0', 2);
+            if ($date < $now && $date <= $last) {
+                foreach (['inflow', 'outflow'] as $field) {
+                    $key = strtoupper($field);
+                    $flows[$date][$key] = bcadd($flows[$date][$key] ?? '0', $row[$field] ?? '0', 2);
+                }
+            }
             if ($last < $now && $date <= $last) {
                 if ($date === $first) {
                     $opening = bcadd($opening, $row['opening'] ?? '0', 2);
@@ -162,6 +168,7 @@ final readonly class PaymentTimelineQuery
             $gaps[$id] = $this->gap($dto->series, $now, $horizon->format('Y-m-d'));
             if ('all' === $id && $first <= $now && $last >= $now) {
                 $outflow = $dto->overdueOutflow;
+                $flows[$now]['OUTFLOW'] = $outflow;
             }
         }
         $total = $series['all'];
@@ -170,6 +177,8 @@ final readonly class PaymentTimelineQuery
             $opening = $first <= $now ? $current : $total[$from->modify('-1 day')->format('Y-m-d')];
             foreach ($totals['all'] ?? [] as $date => $day) {
                 if ($date >= max($first, $now) && $date <= $last) {
+                    $flows[$date]['INFLOW'] = $day['inflow'];
+                    $flows[$date]['OUTFLOW'] = bcadd($flows[$date]['OUTFLOW'] ?? '0', $day['outflow'], 2);
                     $inflow = bcadd($inflow, $day['inflow'], 2);
                     $outflow = bcadd($outflow, $day['outflow'], 2);
                 }
@@ -178,7 +187,7 @@ final readonly class PaymentTimelineQuery
         $closing = $total[$last];
         $adjustment = bcsub(bcadd($closing, $outflow, 2), bcadd($opening, $inflow, 2), 2);
 
-        return $base + compact('current', 'opening', 'inflow', 'outflow', 'closing', 'adjustment') + [
+        return $base + compact('flows', 'current', 'opening', 'inflow', 'outflow', 'closing', 'adjustment') + [
             'series' => $total, 'accountSeries' => $series, 'gap' => $gaps['all'], 'accountGaps' => array_intersect_key($gaps, $series),
         ];
     }

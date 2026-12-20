@@ -54,7 +54,10 @@ final readonly class PreviewTimelineAction
                     if (!$outside || $outside->getPlannedAt() <= $end || 'RUB' !== ($outside->getMoneyAccount()?->getCurrency() ?? 'RUB') || 'TRANSFER' === $outside->getType()->value) {
                         throw new NotFoundHttpException();
                     }
-                    $item = $this->history->state($outside);
+                    $item = $this->history->state($outside) + [
+                        'series' => $outside->getRecurrenceRule()?->getId(),
+                        'original' => $outside->getOriginalDate()?->format('Y-m-d'),
+                    ];
                 }
                 if (in_array($item['status'], ['PAID', 'CANCELED'], true) || ($item['matched'] ?? false)) {
                     throw new \DomainException('Операция недоступна.');

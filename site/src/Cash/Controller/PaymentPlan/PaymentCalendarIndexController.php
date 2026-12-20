@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Controller\PaymentPlan;
 
-use App\Cash\Application\Service\Category\CashflowCategoryTreeBuilder;
+use App\Cash\Application\Service\PaymentPlan\PaymentPlanService;
 use App\Cash\Infrastructure\Http\CashApiCsrfListener;
 use App\Cash\Repository\Transaction\CashflowCategoryRepository;
 use App\Company\Security\ModuleAccess;
@@ -26,7 +26,7 @@ final class PaymentCalendarIndexController extends AbstractController
     }
 
     #[Route('', name: 'payment_calendar_index', methods: ['GET'])]
-    public function __invoke(Request $request, CashflowCategoryRepository $categories): Response
+    public function __invoke(Request $request, CashflowCategoryRepository $categories, PaymentPlanService $plans): Response
     {
         $company = $this->activeCompanyService->getActiveCompany();
 
@@ -41,9 +41,9 @@ final class PaymentCalendarIndexController extends AbstractController
             'today' => (new \DateTimeImmutable('today'))->format('Y-m-d'),
             'categories' => $write ? array_map(static fn ($category): array => [
                 'id' => (string) $category->getId(), 'name' => $category->getName(),
-                'flow' => CashflowCategoryTreeBuilder::flow($category), 'level' => $category->getLevel(),
+                'flow' => 'INFLOW' === $plans->resolveTypeByCategory($category) ? 'in' : 'out', 'level' => $category->getLevel(),
                 'parentId' => $category->getParent()?->getId(),
-            ], $categories->findTreeByCompany($company)) : [],
+            ], array_values(array_filter($categories->findTreeByCompany($company), static fn ($category): bool => 'TRANSFER' !== $plans->resolveTypeByCategory($category)))) : [],
         ]);
     }
 }
