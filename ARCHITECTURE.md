@@ -2227,7 +2227,7 @@ React-остров `partner_switcher`, группу варианта — из `d
 Страница привязана к своей компании. Shell пишет активную компанию в `data-page-company`, а
 `assets/page_company.js` (entry `legacy_app`) называет её в каждом изменяющем запросе к сайту: поле
 `_page_company` POST-формы (событие `formdata`, в том числе `new FormData(form)`) или заголовок
-`X-Page-Company` у `fetch`. Новым формам и `fetch` ничего добавлять не нужно; запрос в обход обоих
+`X-Page-Company` у `fetch`. До загрузки модуля запрос уходит без неё. Новым формам и `fetch` ничего добавлять не нужно; запрос в обход обоих
 (XHR, `sendBeacon`) должен ставить заголовок сам. `Company/Infrastructure/Http/StalePageWriteSubscriber`
 (`KernelEvents::REQUEST`, firewall `main`) сверяет её с активной и снимает поле до контроллера. Не совпала
 (переключение в соседней вкладке, отзыв доступа) — запрос не выполняется: форме 303 на `/` с сообщением,

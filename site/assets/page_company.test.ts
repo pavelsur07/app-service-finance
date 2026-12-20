@@ -50,7 +50,7 @@ describe('Компания страницы', () => {
         expect(init?.body).toBe('{}');
     });
 
-    it('уходит и с объектом Request (openapi-fetch)', async () => {
+    it('уходит и с объектом Request', async () => {
         const request = new Request('https://app.example.test/api/x', { method: 'DELETE', headers: { 'X-CSRF-Token': 'token' } });
         await opened.page.fetch(request);
         expect(opened.header()).toBe(company);
@@ -65,7 +65,7 @@ describe('Компания страницы', () => {
     });
 
     it('поясняет отказ сервера один раз и отдаёт ответ вызвавшему', async () => {
-        const element = () => ({ dataset: {}, setAttribute: vi.fn(), addEventListener: vi.fn(), append: vi.fn(), textContent: '' });
+        const element = () => ({ dataset: {}, setAttribute: vi.fn(), append: vi.fn(), textContent: '' });
         const shown: unknown[] = [];
         const document = Object.assign(opened.page.document, {
             createElement: vi.fn(element),

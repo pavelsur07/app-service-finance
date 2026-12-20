@@ -99,7 +99,7 @@ final class StalePageWriteTest extends WebTestCaseBase
         self::assertResponseStatusCodeSame(409);
         $error = json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
         self::assertSame('active_company_replaced', $error['error']['code']);
-        self::assertStringContainsString('Обновите страницу', $error['message']);
+        self::assertStringContainsString('Откройте нужный раздел заново', $error['message']);
         self::assertSame(0, $this->counterparties());
     }
 
@@ -170,6 +170,8 @@ final class StalePageWriteTest extends WebTestCaseBase
         self::assertResponseRedirects('/counterparties/');
         self::assertSame(0, $this->counterparties());
         self::assertSame(1, $this->counterparties($this->foreign));
+        $this->client->request('POST', self::FORM_URL, server: ['HTTP_X_PAGE_COMPANY' => $this->foreign->getId(), 'HTTP_SEC_FETCH_DEST' => 'empty']);
+        self::assertResponseIsSuccessful();
     }
 
     public function testFormReopenedWithBackAfterNoticeIsNotSaved(): void
@@ -215,6 +217,9 @@ final class StalePageWriteTest extends WebTestCaseBase
         // Личные настройки от компании не зависят: страница любой компании их меняет.
         $this->client->request('POST', '/settings/ui-mode', ['mode' => 'legacy', '_page_company' => $this->foreign->getId()]);
         self::assertResponseStatusCodeSame(403, 'отказ маршрута (CSRF), а не компании');
+        // Отзыв доступа MCP — по владельцу подключения, а не по активной компании.
+        $this->client->request('POST', '/integrations/mcp/0190f2a4-0000-7000-8000-000000000999/revoke', ['_page_company' => $this->foreign->getId()]);
+        self::assertFalse($this->client->getResponse()->isRedirect('/'), 'отказ маршрута, а не компании');
     }
 
     private function openForm(): Form

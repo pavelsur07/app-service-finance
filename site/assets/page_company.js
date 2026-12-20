@@ -2,15 +2,15 @@
  * Страница помнит, для какой компании открыта (data-page-company, _layout/legacy.html.twig), и называет её
  * в каждом изменяющем запросе к сайту: в POST-форме — полем, в fetch — заголовком. Если активна уже другая
  * компания (соседняя вкладка, закрытый доступ, «Назад»), сервер запрос отклонит — StalePageWriteSubscriber.
- * Отказ скрипту поясняет плашка: экраны показывают свои тексты ошибок, а странице поможет только обновление.
+ * Отказ скрипту поясняет плашка: экраны показывают свои тексты ошибок. Ведёт она на главную, как и отказ форме:
+ * по адресу этой страницы в новой компании может ничего не быть.
  */
 const FIELD = '_page_company';
 const HEADER = 'X-Page-Company';
 const REJECTED = ['company_changed', 'active_company_replaced'];
 const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
 
-function showRejection(page, message) {
-  const { document } = page;
+function showRejection(document, message) {
   if (document.querySelector('[data-page-company-rejected]')) return;
   const box = document.createElement('div');
   box.className = 'toast-container position-fixed top-0 start-50 translate-middle-x p-3';
@@ -20,20 +20,19 @@ function showRejection(page, message) {
   alert.setAttribute('role', 'alert');
   const text = document.createElement('p');
   text.textContent = message;
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'btn btn-danger';
-  button.textContent = 'Обновить страницу';
-  button.addEventListener('click', () => page.location.reload());
-  alert.append(text, button);
+  const link = document.createElement('a');
+  link.href = '/';
+  link.className = 'btn btn-danger';
+  link.textContent = 'На главную';
+  alert.append(text, link);
   box.append(alert);
   document.body.append(box);
 }
 
-async function explainRejection(page, response) {
+async function explainRejection(document, response) {
   if (response.status !== 409) return;
   const error = await response.clone().json().then((data) => data?.error, () => null);
-  if (REJECTED.includes(error?.code)) showRejection(page, error.message);
+  if (REJECTED.includes(error?.code)) showRejection(document, error.message);
 }
 
 export function bindPageToCompany(page) {
@@ -59,7 +58,7 @@ export function bindPageToCompany(page) {
     const headers = new Headers(init?.headers ?? request?.headers);
     headers.set(HEADER, company);
     const response = await send.call(page, input, { ...init, headers });
-    await explainRejection(page, response);
+    await explainRejection(document, response);
     return response;
   };
 }

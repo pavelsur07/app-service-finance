@@ -36,7 +36,7 @@ final class StalePageWriteSubscriber implements EventSubscriberInterface
 
     /**
      * Активную компанию из сессии эти маршруты не используют: компанию называет сам запрос (выбор,
-     * приглашение, назначение партнёра, согласие MCP, `{id}` своей компании), её ещё нет (создание)
+     * приглашение, назначение партнёра, подключение MCP, `{id}` своей компании), её ещё нет (создание)
      * или она ни при чём (личные настройки).
      */
     private const EXPLICIT_COMPANY_ROUTES = [
@@ -53,6 +53,7 @@ final class StalePageWriteSubscriber implements EventSubscriberInterface
         'partner_cash',
         'partner_cash_api',
         'mcp_user_consent',
+        'mcp_user_connection_revoke',
         'app_profile_password',
         'app_ui_mode_switch',
     ];
@@ -105,7 +106,7 @@ final class StalePageWriteSubscriber implements EventSubscriberInterface
         $this->logger->info('Страница другой компании — изменяющий запрос отклонён', ['companyId' => $companyId, 'code' => $code, 'route' => $route, 'method' => $request->getMethod()]);
 
         if (ClientFormat::wantsJson($request) || !ClientFormat::isPageNavigation($request)) {
-            $message .= ' Обновите страницу.';
+            $message .= ' Откройте нужный раздел заново.';
             // `message` верхнего уровня — для legacy-скриптов, читающих data.message.
             $event->setResponse(new JsonResponse(['error' => ['code' => $code, 'message' => $message], 'message' => $message], Response::HTTP_CONFLICT));
 
