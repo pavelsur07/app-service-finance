@@ -58,6 +58,8 @@ final class MonthFillTest extends PostgresResetTestCase
         self::assertSame('USD', $items[0]['currency']);
         $input = ['rows' => [['key' => $items[0]['key'], 'amount' => '110.00', 'date' => '2027-01-15', 'account' => $items[0]['account'], 'until' => '2027-03-15']]];
         $effect = $this->fill($company, ['mode' => 'preview'] + $input);
+        self::assertSame('-110.00', $effect['after']['currencyClosing']['USD']);
+        self::assertSame('-110.00', $effect['after']['accountClosing'][$items[0]['account']]['amount']);
         self::assertSame('-9900.00', $effect['after']['closing']);
         self::assertSame('-110.00', $effect['after']['currencyGaps']['USD']['worst']['amount']);
         $db = $this->em->getConnection();
@@ -154,5 +156,19 @@ final class MonthFillTest extends PostgresResetTestCase
         $result = $this->fill($company, ['mode' => 'apply', 'review' => $preview['review'], 'request' => Uuid::uuid7()->toString()] + $rows);
         self::assertSame(4, $result['created']);
         self::assertSame(3, $db->fetchOne('SELECT COUNT(DISTINCT comment) FROM payment_plan'));
+    }
+
+    public function testMovedOccurrenceAfterRepeatEndIsDetectedDuringPreview(): void
+    {
+        [$company] = $this->seed();
+        $month = ['month' => '2027-03'];
+        $march = $this->fill($company, $month)['items'][0];
+        $march['date'] = '2027-03-20';
+        $input = $month + ['rows' => [$march]];
+        $effect = $this->fill($company, ['mode' => 'preview'] + $input);
+        $this->fill($company, ['mode' => 'apply', 'request' => Uuid::uuid7()->toString(), 'review' => $effect['review']] + $input);
+        $jan = $this->fill($company)['items'][0];
+        $this->expectException(\DomainException::class);
+        $this->fill($company, ['mode' => 'preview', 'rows' => [$jan + ['until' => '2027-03-05']]]);
     }
 }

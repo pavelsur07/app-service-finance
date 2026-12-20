@@ -27,6 +27,8 @@ export interface Suggestions {
     accounts: { id: string; currency: string; name: string }[];
 }
 export interface Projection {
+    currencyClosing: Record<string, string>;
+    accountClosing: Record<string, { amount: string; name: string; currency: string }>;
     opening: string;
     closing: string;
     inflow: string;

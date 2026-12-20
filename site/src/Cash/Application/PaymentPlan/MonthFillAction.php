@@ -124,6 +124,8 @@ final readonly class MonthFillAction
                 }
             }
         }
+        // Уже созданный повтор мог быть перенесён за дату окончания серии.
+        $until = $until->modify('last day of this month');
         $evidence = $this->query->evidence($id, $today, $month, $until);
         $coverage = new MonthCoverage();
         foreach ($evidence->occupied as $existing) {
@@ -236,6 +238,15 @@ final readonly class MonthFillAction
                 && (!isset($result['minimum']) || bccomp($amount, $result['minimum']['amount'], 2) < 0)) {
                 $result['minimum'] = compact('date', 'amount');
             }
+        }
+        $result['currencyClosing'] = $data['currencyClosing'];
+        $result['accountClosing'] = [];
+        foreach ($data['accountSeries'] as $id => $series) {
+            $result['accountClosing'][$id] = [
+                'amount' => $series[$end->format('Y-m-d')],
+                'currency' => $data['accountCurrencies'][$id],
+                'name' => $data['accounts'][$id],
+            ];
         }
         $result['currencyGaps'] = array_filter($data['currencyGaps']);
         $result['accountGaps'] = array_filter($data['accountGaps']);

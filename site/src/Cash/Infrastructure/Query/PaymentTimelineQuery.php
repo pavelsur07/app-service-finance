@@ -167,6 +167,9 @@ final readonly class PaymentTimelineQuery
             }
             $accountGaps += $part['accountGaps'];
             $accountSeries += $part['accountSeries'];
+            if ($periodGaps) {
+                $base['currencyClosing'][$code] = $part['closing'];
+            }
             $currencyGaps[$code] = $part['gap'];
             $parts[$code] = $part + ['legs' => $group['legs'] ?? []];
         }

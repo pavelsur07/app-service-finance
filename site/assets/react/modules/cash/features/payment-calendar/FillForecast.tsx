@@ -1,14 +1,13 @@
 import { label, money } from './calendar';
 import type { Gap } from './calendar';
-import type { Projection, Review, Suggestions } from './monthFill';
+import type { Projection, Review } from './monthFill';
 function gapText(gap: Gap, code: string): string {
     return 'с ' + label(gap.start) + ' · ' + money(gap.worst.amount, code) + ' (' + label(gap.worst.date) + ')';
 }
 interface GapsProps {
     value: Projection;
-    accounts: Suggestions['accounts'];
 }
-function Gaps({ value, accounts }: GapsProps): JSX.Element {
+function Gaps({ value }: GapsProps): JSX.Element {
     return (
         <div className="vf-cal-shortfalls">
             <div>Компания · {value.gap ? gapText(value.gap, 'RUB') : 'без разрыва'}</div>
@@ -18,7 +17,7 @@ function Gaps({ value, accounts }: GapsProps): JSX.Element {
                 </div>
             ))}
             {Object.entries(value.accountGaps).map(([id, gap]) => {
-                const a = accounts.find((a) => a.id === id);
+                const a = value.accountClosing[id];
                 return (
                     <div key={id}>
                         {a?.name ?? 'Счёт'} · {gapText(gap, a?.currency ?? '')}
@@ -33,9 +32,8 @@ function Gaps({ value, accounts }: GapsProps): JSX.Element {
 }
 interface FillForecastProps {
     review: Review;
-    accounts: Suggestions['accounts'];
 }
-export function FillForecast({ review, accounts }: FillForecastProps): JSX.Element {
+export function FillForecast({ review }: FillForecastProps): JSX.Element {
     const { before, after } = review;
     const fields = { opening: 'Начало', inflow: 'Поступит', outflow: 'Спишется', closing: 'Конец' };
     return (
@@ -68,15 +66,42 @@ export function FillForecast({ review, accounts }: FillForecastProps): JSX.Eleme
                     </tr>
                 </tbody>
             </table>
+            <h3>Остатки на конец месяца</h3>
+            <table className="vf-cal-comparison">
+                <thead>
+                    <tr>
+                        <th>Валюта и счёт</th>
+                        <th>До</th>
+                        <th>После</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {Object.entries(after.currencyClosing).map(([code, closing]) => (
+                        <tr key={code}>
+                            <th scope="row">{code}</th>
+                            <td>{money(before.currencyClosing[code] ?? '0', code)}</td>
+                            <td>{money(closing, code)}</td>
+                        </tr>
+                    ))}
+                    {Object.entries(after.accountClosing).map(([id, a]) => (
+                        <tr key={id}>
+                            <td>{a.name}</td>
+                            <td>{money(before.accountClosing[id].amount, a.currency)}</td>
+                            <td>{money(a.amount, a.currency)}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+            <small>Платежи без счёта входят в итог по валюте.</small>
             <h3>Первые кассовые разрывы</h3>
             <div className="vf-cal-compare">
                 <div>
                     <b>До</b>
-                    <Gaps value={before} accounts={accounts} />
+                    <Gaps value={before} />
                 </div>
                 <div>
                     <b>После</b>
-                    <Gaps value={after} accounts={accounts} />
+                    <Gaps value={after} />
                 </div>
             </div>
         </>

@@ -141,7 +141,7 @@ export function MonthFill({ today, initial, csrfToken, close, applied }: Props):
                                 Все счета компании. Прогноз охватывает выбранный период. Число создаваемых платежей
                                 включает и повторы за его пределами.
                             </p>
-                            <FillForecast review={review} accounts={data.accounts} />
+                            <FillForecast review={review} />
                             <h3>Выбрано за месяц · {rows.length}</h3>
                             {rows.map((r) => {
                                 const item = byKey.get(r.key);
