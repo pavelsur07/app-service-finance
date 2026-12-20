@@ -123,7 +123,7 @@
 App\Shared\Service\ActiveCompanyService::getActiveCompany(): Company
 // Снимает одноразовую метку сессии «недоступную компанию заменили на $activeCompanyId» (уведомление legacy-shell)
 App\Shared\Service\ActiveCompanyService::consumeReplacedNotice(string $activeCompanyId): bool
-// Та же метка без снятия: о замене ещё не сказали, запись отклоняет ReplacedCompanyWriteSubscriber (модуль Company)
+// Та же метка без снятия: о замене ещё не сказали, запись отклоняет StalePageWriteSubscriber (модуль Company)
 App\Shared\Service\ActiveCompanyService::isReplacedNoticePending(string $activeCompanyId): bool
 
 // Структурированное логирование (каналы: import.bank1c, recalc, deprecation)
@@ -2226,14 +2226,20 @@ React-остров `partner_switcher`, группу варианта — из `d
 `company_set_active`: поле формы в шапке, остров партнёра берёт его из этой формы, «Мои компании» в
 портфеле — из `data-switch-csrf`; неверный токен — компания прежняя, flash и возврат на страницу.
 
-Запись после отзыва доступа: пока метка замены не снята, `Company/Infrastructure/Http/ReplacedCompanyWriteSubscriber`
-(`KernelEvents::REQUEST`, firewall `main`) не выполняет изменяющие запросы — страница, с которой они
-отправлены, относится к прежней компании. Форме — 303 на `/` с сообщением, скрипту (XHR, JSON, `/api/`,
-`Sec-Fetch-Dest` не `document`) — 409 `active_company_replaced`. Страница, скачанная скриптом, метку не
-снимает. Не блокируются маршруты, не зависящие от активной компании, — список `EXPLICIT_COMPANY_ROUTES`;
-не внесённый туда маршрут отклоняется один раз, до показа уведомления. Граница: страница, открытая до
-уведомления и отправленная после него (другая вкладка, «Назад» в браузере), и обычное переключение в
-соседней вкладке не отслеживаются.
+Страница привязана к своей компании. Shell пишет активную компанию в `data-page-company`, а
+`assets/page_company.js` (entry `legacy_app`) называет её в каждом изменяющем запросе к сайту: поле
+`_page_company` POST-формы (событие `formdata`, в том числе `new FormData(form)`) или заголовок
+`X-Page-Company` у `fetch`. До загрузки модуля запрос уходит без неё. Новым формам и `fetch` ничего добавлять не нужно; запрос в обход обоих
+(XHR, `sendBeacon`) должен ставить заголовок сам. `Company/Infrastructure/Http/StalePageWriteSubscriber`
+(`KernelEvents::REQUEST`, firewall `main`) сверяет её с активной и снимает поле до контроллера. Не совпала
+(переключение в соседней вкладке, отзыв доступа) — запрос не выполняется: форме 303 на `/` с сообщением,
+скрипту (XHR, JSON, `/api/`, `Sec-Fetch-Dest` не `document`) 409 `company_changed` или
+`active_company_replaced`, который `page_company.js` показывает плашкой. Запрос без компании страницы
+отклоняется, только пока не снята метка замены; страница, скачанная скриптом, метку не снимает. Это
+защита от ошибки, а не проверка доступа: доступ по-прежнему определяет активная компания.
+Не сверяются маршруты, не зависящие от активной компании, — `EXPLICIT_COMPANY_ROUTES`; новый такой
+маршрут добавлять туда, иначе со страницы другой компании он недоступен. Экраны `partner_cash`
+`data-page-company` не имеют: компания у них в пути.
 
 ### `CompanyFacade` (`src/Company/Facade/CompanyFacade.php`)
 

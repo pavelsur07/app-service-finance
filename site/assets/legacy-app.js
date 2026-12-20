@@ -22,6 +22,7 @@ import './styles/pages/payment-calendar.css';
 import './styles/pages/money-account-new.css';
 import './styles/pages/marketplace-ads.css';
 import './styles/pages/marketplace-inventory.css';
+import './page_company.js';
 import './bootstrap.js';
 import './project_direction_picker.js';
 import './counterparty_picker.js';

@@ -27,6 +27,8 @@ import type { paths } from './schema';
 export const api = createClient<paths>({
     baseUrl: '',
     credentials: 'include',
+    // fetch берётся при вызове, а не при загрузке модуля: assets/page_company.js добавляет к нему компанию страницы.
+    fetch: (request) => globalThis.fetch(request),
 });
 
 // Публичные импорты и поведение старых островов сохранены.
