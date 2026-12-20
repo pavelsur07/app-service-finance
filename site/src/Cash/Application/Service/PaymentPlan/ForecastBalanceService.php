@@ -84,7 +84,7 @@ final class ForecastBalanceService
 
     /**
      * @param array<string, array{inflow:string,outflow:string,minimum:string}> $dayTotals
-     * @param array<string,string>                                              $facts
+     * @param array<string,string> $facts
      */
     public function project(\DateTimeImmutable $fromDate, \DateTimeImmutable $toDate, \DateTimeImmutable $today, array $dayTotals, ?string $opening, array $facts): ForecastDTO
     {

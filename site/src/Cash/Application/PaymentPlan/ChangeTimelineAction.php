@@ -90,7 +90,7 @@ final readonly class ChangeTimelineAction
                         throw new \DomainException('План изменён или связан с операцией. Обновите календарь.');
                     }
                     if ('undo' === $action) {
-                        $old = json_decode($undo[$id]['previous'], true, 512, JSON_THROW_ON_ERROR);
+                        $old = json_decode($undo[$id]['previous'], true, 512, \JSON_THROW_ON_ERROR);
                         if (!$old) {
                             $plan->setStatus(Status::CANCELED);
                             $plan->getRecurrenceRule()?->setActive(false);

@@ -32,7 +32,7 @@ final readonly class PaymentPlanHistory
             'company_id' => $plan->getCompany()->getId(), 'actor_id' => $actor, 'batch_id' => $batch ?? Uuid::uuid7()->toString(),
             'plan_id' => $plan->getId(), 'version' => $plan->getVersion(), 'old_date' => $previous['date'] ?? null,
             'new_date' => $plan->getPlannedAt()?->format('Y-m-d'), 'created_at' => (new \DateTimeImmutable())->format('Y-m-d H:i:s'),
-            'previous' => json_encode($previous, JSON_THROW_ON_ERROR),
+            'previous' => json_encode($previous, \JSON_THROW_ON_ERROR),
         ]);
     }
 
