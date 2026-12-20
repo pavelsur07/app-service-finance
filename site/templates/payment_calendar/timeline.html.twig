@@ -1,0 +1,13 @@
+{% extends 'base.html.twig' %}
+{% block title %}Платёжный календарь{% endblock %}
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('cash_calendar_page') }}
+{% endblock %}
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('cash_calendar_page') }}
+{% endblock %}
+{% block content %}
+    <div data-island="cash-calendar" data-props="{{ {today: today, canWrite: canWrite, csrfToken: canWrite ? csrf_token(tokenId) : '', categories: categories}|json_encode|e('html_attr') }}"></div>
+{% endblock %}

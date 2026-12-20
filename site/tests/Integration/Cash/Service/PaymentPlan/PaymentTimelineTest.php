@@ -111,6 +111,64 @@ final class PaymentTimelineTest extends PostgresResetTestCase
         $change($company, $actor, ['action' => 'undo', 'token' => $res['undo']], $today);
     }
 
+    public function testEditKeepsHiddenFreezeOnInflow(): void
+    {
+        [$company] = $this->fixture('RUB', 'RUB', false);
+        $category = new CashflowCategory(Uuid::uuid7()->toString(), $company);
+        $category->setName('Выручка');
+        $category->setOperationType(PaymentPlanType::INFLOW);
+        $today = new \DateTimeImmutable('today');
+        $plan = new PaymentPlan(Uuid::uuid7()->toString(), $company, $category, $today, '20.00');
+        $plan->setType(PaymentPlanType::INFLOW)->setIsFrozen(true)->setProbability(70);
+        $this->em->persist($category);
+        $this->em->persist($plan);
+        $this->em->flush();
+        self::getContainer()->get(ChangeTimelineAction::class)($company, (string) $company->getUser()?->getId(), [
+            'action' => 'edit', 'ids' => [$plan->getId()], 'type' => 'INFLOW', 'category' => $category->getId(),
+            'date' => $today->format('Y-m-d'), 'amount' => '40.00',
+        ], $today);
+        self::assertTrue($plan->isFrozen());
+        self::assertSame('40.00', $plan->getAmount());
+        self::assertSame(70, $plan->getProbability());
+        self::assertSame('DRAFT', $plan->getStatus()->value);
+    }
+
+    public function testConcurrentPaymentCannotOverwriteMove(): void
+    {
+        [$company] = $this->fixture('RUB', 'RUB', false);
+        $today = new \DateTimeImmutable('today');
+        $category = new CashflowCategory(Uuid::uuid7()->toString(), $company);
+        $category->setName('Оплата');
+        $plan = new PaymentPlan(Uuid::uuid7()->toString(), $company, $category, $today, '100.00');
+        $this->em->persist($category);
+        $this->em->persist($plan);
+        $this->em->flush();
+        $writer = \Doctrine\DBAL\DriverManager::getConnection($this->connection->getParams());
+        $writer->executeStatement("SET lock_timeout = '250ms'");
+        $this->connection->beginTransaction();
+        $date = $today->modify('+3 days')->format('Y-m-d');
+        $actor = (string) $company->getUser()?->getId();
+        $change = self::getContainer()->get(ChangeTimelineAction::class);
+        try {
+            $change($company, $actor, ['action' => 'move', 'date' => $date, 'ids' => [$plan->getId()]], $today);
+            try {
+                $writer->executeStatement("UPDATE payment_plan SET status = 'PAID' WHERE id = ? AND company_id = ?", [$plan->getId(), $company->getId()]);
+                self::fail('Конкурентная запись прошла до фиксации переноса.');
+            } catch (\Doctrine\DBAL\Exception\DriverException $error) {
+                self::assertSame('55P03', $error->getSQLState());
+            }
+            $this->connection->commit();
+        } finally {
+            $writer->close();
+            if ($this->connection->isTransactionActive()) {
+                $this->connection->rollBack();
+            }
+        }
+        $change($company, $actor, ['action' => 'pay', 'ids' => [$plan->getId()]], $today);
+        self::assertSame($date, $plan->getPlannedAt()?->format('Y-m-d'));
+        self::assertSame('PAID', $plan->getStatus()->value);
+    }
+
     public function testAccountOpeningIsNotIncome(): void
     {
         [$company, $account] = $this->fixture('RUB', 'RUB', false);

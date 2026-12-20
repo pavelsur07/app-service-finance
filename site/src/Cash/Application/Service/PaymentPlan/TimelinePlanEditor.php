@@ -95,7 +95,7 @@ final readonly class TimelinePlanEditor
         $dto->amount = $input['amount'];
         $dto->plannedAt = $dto->expectedAt = $date;
         $dto->comment = $input['comment'] ?? null;
-        $dto->isFrozen = $input['frozen'] ?? false;
+        $dto->isFrozen = $input['frozen'] ?? $plan?->isFrozen() ?? false;
         $dto->probability = $plan?->getProbability() ?? 100;
         $plan ??= new PaymentPlan(self::id($input['key'] ?? null), $company, $dto->cashflowCategory, $date, $dto->amount);
         $this->applier->apply($plan, $company, $dto, $new);

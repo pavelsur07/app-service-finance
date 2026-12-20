@@ -1,3 +1,5 @@
+import { shift } from './calendar';
+import { PlanList } from './Panels';
 import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
@@ -343,6 +345,50 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
                 Суммы в тысячах рублей, точные — при наведении <span>! Просрочено</span>
                 <span>✓ Оплачено</span>
                 <span>↪ Переносили</span>
+            </div>
+            <div className="vf-cal-days">
+                {Array.from({ length: week ? 56 : 14 }, (_, i) => {
+                    const d = shift(period.from, i),
+                        items = shown.filter((p) => p.day === d);
+                    return (
+                        <section key={d}>
+                            <header>
+                                <h3>
+                                    {label(d, true)}
+                                    <span className="vf-cal-wd">
+                                        {d === today
+                                            ? 'сегодня'
+                                            : dateOf(d).toLocaleDateString('ru-RU', {
+                                                  weekday: 'short',
+                                                  timeZone: 'UTC',
+                                              })}
+                                    </span>
+                                </h3>
+                                {!unavailableReason && (
+                                    <span
+                                        className={
+                                            'vf-cal-day__bal ' + (data.series[d].startsWith('-') ? 'is-neg' : '')
+                                        }
+                                    >
+                                        {money(data.series[d])}
+                                    </span>
+                                )}
+                            </header>
+                            {items.length ? (
+                                <PlanList {...{ items, data }} select={(plan) => open({ kind: 'detail', plan })} />
+                            ) : write && d >= today ? (
+                                <button
+                                    className="btn btn-link"
+                                    onClick={() => open({ kind: 'form', preset: { date: d } })}
+                                >
+                                    + Добавить операцию
+                                </button>
+                            ) : (
+                                <p>Нет операций</p>
+                            )}
+                        </section>
+                    );
+                })}
             </div>
         </>
     );

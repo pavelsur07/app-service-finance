@@ -150,7 +150,8 @@ export function CalendarView({ view, update, open, write, data }: Props): JSX.El
                 {!!late.length && (
                     <button className="vf-cal-alert is-warn is-btn" onClick={() => open({ kind: 'late', items: late })}>
                         <i className="ti ti-alert-circle" />
-                        Просроченные операции ({late.length}) <b>Разобрать</b>
+                        <span>{late.length} просрочено</span>
+                        <u>Разобрать</u>
                     </button>
                 )}
             </div>

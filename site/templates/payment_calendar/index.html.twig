@@ -15,14 +15,7 @@
         {% endblock %}
         {% block actions %}
             <div class="btn-list">
-                <div class="btn-group" role="group" aria-label="View switch">
-                    <input type="radio" class="btn-check" name="calendar-view" id="payment-calendar-view-day">
-                    <label class="btn" for="payment-calendar-view-day"><i class="ti ti-calendar-day"></i> День</label>
-                    <input type="radio" class="btn-check" name="calendar-view" id="payment-calendar-view-week" checked>
-                    <label class="btn" for="payment-calendar-view-week"><i class="ti ti-calendar-week"></i> Неделя</label>
-                    <input type="radio" class="btn-check" name="calendar-view" id="payment-calendar-view-month">
-                    <label class="btn" for="payment-calendar-view-month"><i class="ti ti-calendar-month"></i> Месяц</label>
-                </div>
+                <a class="btn" href="{{ path('payment_calendar_index') }}">Таймлайн</a>
                 <a href="#" class="btn" data-bs-toggle="offcanvas" data-bs-target="#payment-calendar-filters">
                     <i class="ti ti-filter"></i> Фильтры
                 </a>

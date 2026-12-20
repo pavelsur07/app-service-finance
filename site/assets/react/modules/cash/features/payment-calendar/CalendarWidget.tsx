@@ -1,27 +1,58 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/api/client';
 import { columns, settings, serialize } from './calendar';
 import type { CalendarProps, Panel, Timeline, View } from './calendar';
 import { CalendarView } from './CalendarView';
+import { Panels } from './Panels';
+import { change, paymentNotice } from './changes';
+import type { Command } from './changes';
 import './calendar.css';
 
 export function CalendarWidget(props: CalendarProps): JSX.Element {
     const [view, setView] = useState(() => settings(location.search, props.today));
-    const [data, setData] = useState<Timeline>();
+    const [loaded, setData] = useState<{ url: string; data: Timeline }>();
     const [error, setError] = useState(false);
     const [revision, reload] = useState(0);
     const [panel, open] = useState<Panel>();
+    const [notice, setNotice] = useState<{ text: string; token?: string | null }>();
+    const [problem, setProblem] = useState('');
+    const [busy, setBusy] = useState(false);
+    const sending = useRef(false);
+    async function save(command: Command): Promise<void> {
+        if (sending.current || !props.canWrite) return;
+        sending.current = true;
+        setBusy(true);
+        setProblem('');
+        try {
+            const result = await change(command, props.csrfToken);
+            setNotice({ text: paymentNotice(command.action), token: result.undo });
+            open(undefined);
+            reload((n) => n + 1);
+        } catch (e) {
+            setProblem(e instanceof Error ? e.message : 'Не удалось сохранить операцию.');
+        } finally {
+            sending.current = false;
+            setBusy(false);
+        }
+    }
+    const refresh = () => {
+        open(undefined);
+        setProblem('');
+        setNotice(undefined);
+        reload((n) => n + 1);
+    };
     const cols = columns(view);
     const query = new URLSearchParams({ from: cols[0].from, to: cols[cols.length - 1].to });
     view.accounts.forEach((id) => query.append('accounts[]', id));
     const url = '/api/cash/payment-calendar?' + query.toString();
+    const data = loaded?.url === url ? loaded.data : undefined;
     useEffect(() => {
         const abort = new AbortController();
         setError(false);
         setData(undefined);
         apiFetch<Timeline>(url, { signal: abort.signal })
             .then((response) => {
-                if (!abort.signal.aborted) setData(response);
+                if (!abort.signal.aborted) setData({ url, data: response });
             })
             .catch(() => {
                 if (!abort.signal.aborted) setError(true);
@@ -65,6 +96,41 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                     )}
                 </div>
             </div>
+            {notice && (
+                <div className="alert alert-success" role="status">
+                    {notice.text}
+                    {notice.token && (
+                        <button
+                            className="btn btn-sm ms-auto"
+                            disabled={busy}
+                            onClick={() => save({ action: 'undo', token: notice.token ?? undefined })}
+                        >
+                            Отменить
+                        </button>
+                    )}
+                    <button aria-label="Скрыть" className="btn-close" onClick={() => setNotice(undefined)} />
+                </div>
+            )}
+            {problem && !panel && (
+                <div className="alert alert-danger" role="alert">
+                    {problem}
+                    <button className="btn btn-sm" onClick={refresh}>
+                        Обновить
+                    </button>
+                </div>
+            )}
+            {panel && data && (
+                <Panels
+                    {...{ panel, data, props, busy, save }}
+                    accounts={view.accounts}
+                    open={(next) => {
+                        setProblem('');
+                        open(next);
+                    }}
+                    refresh={refresh}
+                    error={problem}
+                />
+            )}
             {error ? (
                 <div role="alert" className="alert alert-danger">
                     Не удалось загрузить календарь. Платежи не изменены.

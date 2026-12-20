@@ -91,7 +91,22 @@
 .vf-cal{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .vf-cal .card{min-width:0}
 .vf-cal-filters{width:min(340px,95vw)}
-.vf-cal .vf-cal-kpi dd{font-size:clamp(14px,1.24vw,18px);white-space:normal}
+.vf-cal .vf-cal-kpi dd:not(.vf-cal-kpi__sub){font-size:clamp(14px,1.24vw,18px);white-space:normal}
 .vf-cal .vf-cal-kpi>div{min-width:0}
 .vf-cal .vf-cal-num{overflow:hidden}
 .vf-cal .vf-cal-chip{overflow:hidden;white-space:nowrap}
+.vf-cal-panel{width:440px!important;overflow-wrap:anywhere}
+.vf-cal-panel .offcanvas-body{min-height:0;overflow-y:auto}
+.vf-cal-panel .dropdown-menu{z-index:1100}
+.vf-cal-panel .vf-cal-pair>*{min-width:0}
+.vf-cal-panel .vf-cal-foot__row input{min-width:0}
+.vf-cal-panel .dropdown{width:100%}
+.vf-cal-panel .btn{white-space:normal}
+.vf-cal-filt .vf-cal-filters{max-height:80vh;overflow-y:auto}
+@media(max-width:767.98px){
+.vf-cal button,.vf-cal .btn,.vf-cal .form-control,.vf-cal .form-select,.vf-cal .form-check{min-height:40px}
+.vf-cal .btn-close,.vf-cal .vf-ops-icon{min-width:40px}
+.vf-cal .vf-cal-kpi dd:not(.vf-cal-kpi__sub){font-size:14px}
+.vf-cal .vf-cal-nav strong{font-size:12px}
+}
+.vf-cal .vf-ops-head{margin-bottom:12px}.vf-cal .vf-cal-group{padding-left:16px}.vf-cal .vf-cal-alert.is-btn u{white-space:nowrap}
