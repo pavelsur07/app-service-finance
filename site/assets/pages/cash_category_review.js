@@ -82,11 +82,6 @@ const apply = (root, rowId, page, hadFocus) => {
 
 const decide = async (form, body, rowId) => {
   const response = await fetch(form.getAttribute('action'), { method: 'POST', body });
-  // Доступ к компании закрыт, активна другая — причину покажет сама страница.
-  if (response.status === 409) {
-    reloadWhenIdle = true;
-    return;
-  }
   const page = new DOMParser().parseFromString(await response.text(), 'text/html');
   const root = document.querySelector(ROOT);
   if (!response.ok) throw new Error(String(response.status));
@@ -118,7 +113,7 @@ const onSubmit = (event) => {
     const error = cell.querySelector('[role="alert"]') || cell.appendChild(document.createElement('div'));
     error.setAttribute('role', 'alert');
     error.className = 'vf-ops-sub text-danger';
-    error.textContent = 'Не удалось сохранить. Проверьте соединение и повторите.';
+    error.textContent = 'Не удалось сохранить. Проверьте соединение или обновите страницу.';
   }).finally(() => {
     pending -= 1;
     if (pending === 0 && reloadWhenIdle) window.location.reload();

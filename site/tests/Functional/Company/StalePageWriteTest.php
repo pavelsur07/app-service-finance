@@ -19,10 +19,11 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Component\DomCrawler\Form;
 
 /**
- * Доступ к активной компании отозвали, пока у пользователя открыта её страница. Отправленное
- * с неё изменение не должно выполниться в компании, которую сервис выбрал взамен.
+ * Изменение, отправленное со страницы одной компании, не должно выполниться в другой: доступ к первой
+ * закрыли и сервис выбрал замену, либо пользователь переключился в соседней вкладке.
+ * Компанию страницы (`data-page-company`) к запросу добавляет assets/page_company.js: полем формы или заголовком.
  */
-final class ReplacedCompanyWriteTest extends WebTestCaseBase
+final class StalePageWriteTest extends WebTestCaseBase
 {
     private const FORM_URL = '/counterparties/new';
 
@@ -136,6 +137,62 @@ final class ReplacedCompanyWriteTest extends WebTestCaseBase
         self::assertSame(0, $this->counterparties());
     }
 
+    public function testPageNamesItsCompany(): void
+    {
+        $crawler = $this->client->request('GET', self::FORM_URL);
+        self::assertSame($this->foreign->getId(), $crawler->filter('.page')->attr('data-page-company'));
+    }
+
+    public function testFormOfAnotherCompanyIsNotSavedAfterSwitchInAnotherTab(): void
+    {
+        $values = $this->openForm()->getPhpValues();
+        $this->setClientSessionValue($this->client, 'active_company_id', $this->own->getId());
+        // Соседняя вкладка уже показала страницу новой компании.
+        $this->client->request('GET', self::FORM_URL);
+
+        $this->client->request('POST', self::FORM_URL, $values + ['_page_company' => $this->foreign->getId()]);
+        self::assertResponseRedirects('/', 303);
+        self::assertSame(0, $this->counterparties());
+        $this->client->followRedirect();
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('.toast-body', 'страница открыта для другой компании');
+        self::assertSelectorTextContains('.toast-body', '«Запасная»');
+
+        $this->client->request('POST', self::FORM_URL, $values, server: ['HTTP_X_PAGE_COMPANY' => $this->foreign->getId(), 'HTTP_SEC_FETCH_DEST' => 'empty']);
+        self::assertResponseStatusCodeSame(409);
+        $error = json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertSame('company_changed', $error['error']['code']);
+        self::assertSame(0, $this->counterparties());
+
+        // Вернулся на компанию страницы — та же форма сохраняется в неё.
+        $this->setClientSessionValue($this->client, 'active_company_id', $this->foreign->getId());
+        $this->client->request('POST', self::FORM_URL, $values + ['_page_company' => $this->foreign->getId()]);
+        self::assertResponseRedirects('/counterparties/');
+        self::assertSame(0, $this->counterparties());
+        self::assertSame(1, $this->counterparties($this->foreign));
+    }
+
+    public function testFormReopenedWithBackAfterNoticeIsNotSaved(): void
+    {
+        $values = $this->openForm()->getPhpValues();
+        $this->revoke();
+        $crawler = $this->client->request('GET', self::FORM_URL);
+        self::assertCount(1, $crawler->filter('[data-test="company-replaced-notice"]'));
+
+        $this->client->request('POST', self::FORM_URL, $values + ['_page_company' => $this->foreign->getId()]);
+
+        self::assertResponseRedirects('/', 303);
+        self::assertSame(0, $this->counterparties());
+    }
+
+    public function testPageFieldDoesNotReachController(): void
+    {
+        $this->client->request('POST', self::FORM_URL, ['_page_company' => $this->foreign->getId()]);
+
+        self::assertResponseIsSuccessful();
+        self::assertFalse($this->client->getRequest()->request->has('_page_company'));
+    }
+
     public function testRoutesWithExplicitCompanyAreNotBlocked(): void
     {
         $this->revoke();
@@ -154,6 +211,10 @@ final class ReplacedCompanyWriteTest extends WebTestCaseBase
             'company_id' => $this->own->getId(),
         ], server: ['HTTP_REFERER' => 'http://localhost'.self::FORM_URL]);
         self::assertResponseRedirects('http://localhost'.self::FORM_URL);
+
+        // Личные настройки от компании не зависят: страница любой компании их меняет.
+        $this->client->request('POST', '/settings/ui-mode', ['mode' => 'legacy', '_page_company' => $this->foreign->getId()]);
+        self::assertResponseStatusCodeSame(403, 'отказ маршрута (CSRF), а не компании');
     }
 
     private function openForm(): Form
@@ -172,10 +233,10 @@ final class ReplacedCompanyWriteTest extends WebTestCaseBase
         $this->em()->clear();
     }
 
-    private function counterparties(): int
+    private function counterparties(?Company $company = null): int
     {
         $this->em()->clear();
 
-        return $this->em()->getRepository(Counterparty::class)->count(['company' => $this->own->getId()]);
+        return $this->em()->getRepository(Counterparty::class)->count(['company' => ($company ?? $this->own)->getId()]);
     }
 }

@@ -59,7 +59,7 @@ final class HeaderCompanySwitchTest extends WebTestCaseBase
         $crawler = $client->request('GET', self::FINANCE_URL);
         self::assertResponseIsSuccessful();
 
-        $select = $this->switch($crawler)->filter('select[name="company_id"][aria-label="Компания"]');
+        $select = $this->switch($crawler)->filter('select[name="company_id"][aria-label="Компания"][autocomplete="off"]');
         self::assertCount(1, $select);
         self::assertSame($foreign->getId(), $select->filter('option[selected]')->attr('value'));
         self::assertSame(['Мои компании', 'Участник'], $select->filter('optgroup')->each(static fn (Crawler $group): ?string => $group->attr('label')));

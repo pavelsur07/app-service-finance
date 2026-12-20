@@ -20,7 +20,8 @@
             {% if app.request.attributes.get('_route') == 'company_edit' %}
                 <input type="hidden" name="returnTo" value="company_edit">
             {% endif %}
-            <select name="company_id" class="form-select" aria-label="Компания">
+            {# autocomplete=off: по «Назад» браузер иначе вернёт прежний выбор на странице уже другой компании. #}
+            <select name="company_id" class="form-select" aria-label="Компания" autocomplete="off">
                 {% for group in companySwitch.groups %}
                     {% if group.label %}<optgroup label="{{ group.label }}">{% endif %}
                     {% for company in group.companies %}
