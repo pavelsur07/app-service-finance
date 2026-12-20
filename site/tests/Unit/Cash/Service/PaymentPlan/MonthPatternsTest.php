@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Cash\Service\PaymentPlan;
 
+use App\Cash\Application\Service\PaymentPlan\MonthCoverage;
 use App\Cash\Application\Service\PaymentPlan\MonthPatterns;
 use PHPUnit\Framework\TestCase;
 
@@ -65,5 +66,28 @@ final class MonthPatternsTest extends TestCase
         self::assertFalse($one['selected']);
         self::assertSame([], $this->analyze([$rows[0]]));
         self::assertTrue($this->analyze($this->rows(['100', '100', '100', '100']))[0]['stale']);
+    }
+
+    public function testManualPlanWithoutParty(): void
+    {
+        $coverage = new MonthCoverage();
+        $row = $this->analyze($this->rows(array_fill(0, 6, '100')))[0];
+        $coverage->add(['counterparty' => null, 'purpose' => 'Офис', 'status' => 'PLANNED', 'key' => null] + $row);
+        self::assertNotNull($coverage->conflict($row, $row['date']));
+        self::assertNotNull($coverage->conflict(['counterparty' => null, 'purpose' => 'Аренда офиса по договору'] + $row, $row['date']));
+        $other = new MonthCoverage();
+        $other->add(['counterparty' => 'other', 'status' => 'PLANNED', 'key' => null] + $row);
+        self::assertNull($other->conflict($row, $row['date']));
+    }
+
+    public function testExtraPaymentRequiresReview(): void
+    {
+        $rows = $this->rows(array_fill(0, 6, '100'));
+        $rows[] = ['date' => '2026-12-19', 'amount' => '400'] + $rows[0];
+        $items = $this->analyze($rows);
+        self::assertSame(['monthly', 'once'], array_column($items, 'frequency'));
+        self::assertSame('medium', $items[0]['confidence']);
+        self::assertFalse($items[0]['selected']);
+        self::assertSame('400.00', $items[1]['amount']);
     }
 }

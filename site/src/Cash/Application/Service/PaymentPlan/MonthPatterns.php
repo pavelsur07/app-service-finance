@@ -37,7 +37,27 @@ final class MonthPatterns
                 $result[] = $this->monthly($rows, $today, $month, $key, '1');
                 continue;
             }
-            if (2 === max($counts) && count(array_filter($counts, static fn ($n) => 2 === $n)) >= 3) {
+            $doubleMonths = array_keys($counts, 2, true);
+            if (count($counts) >= 4 && 2 === max($counts) && 1 === count($doubleMonths)) {
+                // Один дополнительный платёж. При равном расстоянии не угадываем.
+                $double = $doubleMonths[0];
+                $regular = array_column(array_diff_key($byMonth, [$double => true]), 0);
+                \assert([] !== $regular);
+                $days = $this->days($regular);
+                sort($days);
+                $usual = $days[intdiv(count($days), 2)];
+                [$earlyDay, $lateDay] = $this->days($byMonth[$double]);
+                $first = abs($usual - $earlyDay);
+                $second = abs($usual - $lateDay);
+                if ($first !== $second) {
+                    $index = $first < $second ? 0 : 1;
+                    $byMonthCopy = $byMonth;
+                    $byMonthCopy[$double] = [$byMonth[$double][$index]];
+                    $result[] = ['confidence' => 'medium', 'selected' => false] + $this->monthly(array_column($byMonthCopy, 0), $today, $month, $key, '1');
+                    $byMonth = [$double => [1 - $index => $byMonth[$double][1 - $index]]];
+                }
+            }
+            if (2 === max($counts) && count($doubleMonths) >= 3) {
                 $pairs = array_filter($byMonth, static fn ($pair) => 2 === count($pair));
                 $early = array_column($pairs, 0);
                 $late = array_column($pairs, 1);

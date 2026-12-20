@@ -202,6 +202,7 @@ final readonly class MonthFillAction
             }
             foreach ($this->editor->expand($seed, $repeat) as $plan) {
                 $state = $this->history->state($plan);
+                $item['amount'] = $state['amount'];
                 $item['key'] = MonthPatterns::occurrenceKey($item['pattern'], $state['date']);
                 if ($item['blocked'] || $coverage->conflict($item, $state['date'])) {
                     throw new \DomainException('Есть совпадение в плане или ДДС. Обновите предложения и проверьте даты повторов.');
