@@ -27,6 +27,9 @@ final readonly class PreviewTimelineAction
     public function __invoke(Company $company, array $input, \DateTimeImmutable $today): array
     {
         $companyId = (string) $company->getId();
+        if ('move' === ($input['action'] ?? null) && true === ($input['drag'] ?? false)) {
+            return $this->drag($companyId, $input, $today);
+        }
         $accounts = $input['accounts'] ?? [];
         if (!is_array($accounts)) {
             throw new \DomainException('Проверьте счета.');
@@ -128,5 +131,67 @@ final readonly class PreviewTimelineAction
         }
 
         return ['amount' => $amount, 'date' => $date, 'gap' => $result['gap'], 'excluded' => $result['excluded'], 'currencyGaps' => $result['currencyGaps'], 'accountGaps' => array_filter($result['accountGaps'])];
+    }
+
+    /**
+     * @param array<string,mixed> $input
+     *
+     * @return array<string,mixed>
+     */
+    private function drag(string $companyId, array $input, \DateTimeImmutable $today): array
+    {
+        $ids = TimelinePlanEditor::ids($input);
+        $id = $ids[0];
+        $date = TimelinePlanEditor::date($input['date'] ?? null);
+        $original = TimelinePlanEditor::date($input['original'] ?? null);
+        $end = max($today, $original, $date);
+        if (1 !== count($ids) || $today->diff($end)->days > 3716) {
+            throw new \DomainException('Выберите один платёж в пределах календаря.');
+        }
+        $snapshot = $this->query->snapshot($companyId, $today, $end, $today, []);
+        $item = $snapshot['items'][$id] ?? throw new NotFoundHttpException();
+        if ('PAID' === $item['status'] || $item['matched'] || $item['date'] !== $input['original']
+            || $item['version'] !== ($input['versions'][$id] ?? null)) {
+            throw new \DomainException('Платёж изменён или недоступен. Обновите календарь.');
+        }
+        TimelinePlanEditor::validateMove($item['frozen'], $date, $today);
+        $currency = $item['currency'];
+        $before = $this->query->calculate($snapshot, $today, $end, $today, detailCurrency: $currency);
+        $snapshot['items'][$id]['date'] = $input['date'];
+        $after = $this->query->calculate($snapshot, $today, $end, $today, detailCurrency: $currency);
+        if (isset($before['unavailableReason']) || isset($after['unavailableReason'])) {
+            throw new \DomainException($before['unavailableReason'] ?? $after['unavailableReason']);
+        }
+        // Просроченный расход уже учтён сегодня, поступление появится только в новую дату.
+        $day = ($original < $today && 'INFLOW' === $item['type'] ? $date : max($today, min($original, $date)))->format('Y-m-d');
+        $balances = [
+            $this->compare('Компания', 'RUB', $day, $before['series'], $after['series']),
+            $this->compare('Все счета '.$currency, $currency, $day, $before['nativeSeries'], $after['nativeSeries']),
+        ];
+        $account = $item['account'];
+        if (null !== $account) {
+            $balances[] = $this->compare($snapshot['accounts'][$account], $currency, $day, $before['accountSeries'][$account], $after['accountSeries'][$account]);
+        }
+
+        return compact('day', 'balances') + ['excluded' => $after['excluded']];
+    }
+
+    /**
+     * @param array<string,string> $before
+     * @param array<string,string> $after
+     *
+     * @return array<string,mixed>
+     */
+    private function compare(string $name, string $currency, string $day, array $before, array $after): array
+    {
+        $warning = null;
+        foreach ($after as $date => $amount) {
+            if (bccomp($amount, '0', 2) < 0 && bccomp($amount, $before[$date], 2) < 0
+                && (!$warning || bccomp($amount, $warning['amount'], 2) < 0)) {
+                $warning = compact('date', 'amount');
+            }
+        }
+
+        return compact('name', 'currency', 'warning') + ['before' => $before[$day], 'after' => $after[$day]];
     }
 }
