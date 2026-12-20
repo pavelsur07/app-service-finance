@@ -44,7 +44,7 @@ export function PlanList({ items, data, select }: ListProps): JSX.Element {
                         </span>
                         <span className={'vf-cal-li__amt ' + (p.type === 'INFLOW' ? 'is-in' : '')}>
                             {p.type === 'INFLOW' ? '+' : '−'}
-                            {money(p.amount)}
+                            {money(p.amount, p.currency)}
                         </span>
                     </button>
                 </li>
@@ -78,7 +78,7 @@ function Detail({ panel, data, props, accounts, busy, save, open }: DetailProps)
                 <h2 className="vf-cal-con">{title(p)}</h2>
                 <div className={'vf-cal-sum ' + (incoming ? 'is-in' : '')}>
                     {incoming ? '+' : '−'}
-                    {money(p.amount)}
+                    {money(p.amount, p.currency)}
                 </div>
                 {late && (
                     <p className="vf-cal-note is-warn">
@@ -148,6 +148,11 @@ function Detail({ panel, data, props, accounts, busy, save, open }: DetailProps)
                             <p className="vf-cal-err">Выберите сегодня или более позднюю дату.</p>
                         )}
                         <Consequence
+                            currency={
+                                data.currency === 'ALL' && data.excluded?.includes(p.currency)
+                                    ? p.currency
+                                    : data.currency
+                            }
                             {...{ props, accounts }}
                             command={ready || (!incoming && !late && !date) ? move : undefined}
                             offer={!incoming && !late ? set : undefined}
@@ -202,23 +207,26 @@ function GapPanel({ data, props, accounts, busy, save, open }: Actions): JSX.Ele
     const { gap, today, plans } = data;
     if (!gap) return null;
     const due = plans
+        .filter((p) => !data.excluded?.includes(p.currency))
         .filter((p) => p.type === 'OUTFLOW' && p.status !== 'PAID' && p.date >= today && p.date <= gap.worst.date)
         .sort((a, b) => Number(b.amount) - Number(a.amount));
     const movable = due.filter((p) => !p.frozen && !p.matched),
         fixed = due.filter((p) => p.frozen);
     const selected = movable.filter((p) => chosen.includes(p.id)),
         late = plans.filter((p) => p.type === 'INFLOW' && overdue(p, today));
-    const source = Object.keys(data.accountSeries).find((id) => {
-        const series = data.accountSeries[id];
-        return Number(series[lowest(series, { from: today, to: gap.worst.date })]) > 0;
-    });
+    const source =
+        data.currency !== 'ALL' &&
+        Object.keys(data.accountSeries).find((id) => {
+            const series = data.accountSeries[id];
+            return Number(series[lowest(series, { from: today, to: gap.worst.date })]) > 0;
+        });
     const command = selected.length && date > today ? batch('move', selected, date) : undefined;
     const select = (plan: Plan) => open({ kind: 'detail', plan, back: { kind: 'gap' } });
     return (
         <>
             <div className="offcanvas-body">
                 <p className="vf-cal-lead">
-                    Не хватит <strong className="is-neg">{money(gap.worst.amount.slice(1))}</strong>{' '}
+                    Не хватит <strong className="is-neg">{money(gap.worst.amount.slice(1), data.currency)}</strong>{' '}
                     {label(gap.worst.date, true)}
                 </p>
                 {!!late.length && (
@@ -272,7 +280,7 @@ function GapPanel({ data, props, accounts, busy, save, open }: Actions): JSX.Ele
                                                 {label(p.date)} · {p.article}
                                             </small>
                                         </span>
-                                        {money(p.amount)}
+                                        {money(p.amount, p.currency)}
                                     </label>
                                 </li>
                             ))}
@@ -288,7 +296,7 @@ function GapPanel({ data, props, accounts, busy, save, open }: Actions): JSX.Ele
             </div>
             {props.canWrite && !!movable.length && (
                 <div className="vf-cal-foot is-col">
-                    <Consequence {...{ props, accounts, command }} />
+                    <Consequence currency={data.currency} {...{ props, accounts, command }} />
                     <div className="vf-cal-foot__row">
                         <input
                             type="date"
@@ -370,7 +378,9 @@ export function Panels({ panel, error, refresh, ...a }: PanelProps): JSX.Element
                             <p>
                                 {panel.kind === 'late'
                                     ? 'Отметьте, что прошло, или укажите новую дату.'
-                                    : label(items[0].day, true) + ' · ' + money(sum(items.map((p) => p.amount)))}
+                                    : label(items[0].day, true) +
+                                      ' · ' +
+                                      money(sum(items.map((p) => p.amount)), items[0].currency)}
                             </p>
                             <PlanList
                                 data={data}

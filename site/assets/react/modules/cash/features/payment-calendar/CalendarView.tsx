@@ -18,7 +18,9 @@ function Filters({
     close,
 }: Pick<Props, 'view' | 'data' | 'update'> & { close: () => void }): JSX.Element {
     const [draft, set] = useState(view);
-    const ids = Object.keys(data.accounts),
+    const ids = Object.keys(data.accounts).filter(
+            (id) => view.currency === 'ALL' || data.accountCurrencies[id] === view.currency,
+        ),
         selected = draft.accounts.length ? draft.accounts : ids;
     return (
         <>
@@ -39,7 +41,7 @@ function Filters({
                                     set({ ...draft, accounts: accounts.length === ids.length ? [] : accounts });
                                 }}
                             />
-                            {data.accounts[id]}
+                            {data.accounts[id]} · {data.accountCurrencies[id]}
                         </label>
                     ))}
                     <p>Меняют остаток, карточки и строки.</p>
@@ -100,9 +102,9 @@ export function CalendarView({ view, update, open, write, data }: Props): JSX.El
         past = period.to < today,
         now = contains(period, today);
     const late = plans.filter((p) => overdue(p, today));
-    const poor = Object.entries(data.accountGaps ?? {})
-        .filter(([, g]) => g)
-        .sort((a, b) => Number(a[1]?.worst.amount) - Number(b[1]?.worst.amount))[0];
+    const negativeAccounts = Object.entries(data.accountGaps ?? {}).filter(([, g]) => g);
+    const negativeCurrencies = Object.entries(data.currencyGaps ?? {}).filter(([, g]) => g);
+    const excluded = data.excluded ?? [];
     const low = unavailableReason ? '' : lowest(data.series, { ...period, from: now ? today : period.from });
     const filters =
         Number(view.type !== 'all') + Number(view.hidePaid) + Number(view.onlyMoved) + Number(!!view.accounts.length);
@@ -122,7 +124,7 @@ export function CalendarView({ view, update, open, write, data }: Props): JSX.El
                     <div className="vf-cal-alert is-danger">
                         <i className="ti ti-alert-triangle" />
                         <div>
-                            <strong>Не хватит {money(gap.worst.amount.slice(1))}.</strong> Минус с{' '}
+                            <strong>Не хватит {money(gap.worst.amount.slice(1), view.currency)}.</strong> Минус с{' '}
                             {label(gap.start, true)}
                             {gap.end ? ' по ' + label(shift(gap.end, -1), true) : ''}, хуже всего{' '}
                             {label(gap.worst.date, true)}.
@@ -136,16 +138,44 @@ export function CalendarView({ view, update, open, write, data }: Props): JSX.El
                             </button>
                         </div>
                     </div>
-                ) : poor?.[1] ? (
-                    <button className="vf-cal-alert is-warn is-btn" onClick={() => show(poor[1]?.worst.date ?? today)}>
-                        На счёте «{data.accounts[poor[0]]}» не хватит {money(poor[1].worst.amount.slice(1))}{' '}
-                        {label(poor[1].worst.date)}
-                    </button>
-                ) : (
+                ) : !negativeAccounts.length && !negativeCurrencies.length && !excluded.length ? (
                     <div className="vf-cal-alert is-ok">
                         <i className="ti ti-check" />
                         Разрывов в ближайшие 60 дней нет
                     </div>
+                ) : null}
+                {!!excluded.length && (
+                    <div className="vf-cal-alert is-warn" role="alert">
+                        В итоге нет {excluded.join(', ')} — отсутствует курс ЦБ за период.
+                    </div>
+                )}
+                {view.currency === 'ALL' &&
+                    Object.keys(data.currencyGaps ?? {}).length > 1 &&
+                    negativeCurrencies.map(
+                        ([code, g]) =>
+                            g && (
+                                <button
+                                    key={code}
+                                    className="vf-cal-alert is-warn is-btn"
+                                    onClick={() =>
+                                        update({
+                                            currency: code,
+                                            accounts: view.accounts.filter((id) => data.accountCurrencies[id] === code),
+                                        })
+                                    }
+                                >
+                                    {label(g.worst.date)} не хватит {money(g.worst.amount.slice(1), code)}
+                                </button>
+                            ),
+                    )}
+                {negativeAccounts.map(
+                    ([id, g]) =>
+                        g && (
+                            <button key={id} className="vf-cal-alert is-warn is-btn" onClick={() => show(g.worst.date)}>
+                                На счёте «{data.accounts[id]}» не хватит{' '}
+                                {money(g.worst.amount.slice(1), data.accountCurrencies[id])} {label(g.worst.date)}
+                            </button>
+                        ),
                 )}
                 {plans.some((p) => p.deletedOperation) && (
                     <div className="vf-cal-alert is-warn" role="alert">
@@ -153,7 +183,10 @@ export function CalendarView({ view, update, open, write, data }: Props): JSX.El
                     </div>
                 )}
                 {!!late.length && (
-                    <button className="vf-cal-alert is-warn is-btn" onClick={() => open({ kind: 'late', items: late })}>
+                    <button
+                        className="vf-cal-alert is-warn is-btn vf-cal-overdue"
+                        onClick={() => open({ kind: 'late', items: late })}
+                    >
                         <i className="ti ti-alert-circle" />
                         <span>{late.length} просрочено</span>
                         <u>Разобрать</u>
@@ -178,13 +211,16 @@ export function CalendarView({ view, update, open, write, data }: Props): JSX.El
                                 <dt>{name}</dt>
                                 <dd className={value.startsWith('-') ? 'is-neg' : i === 1 ? 'is-in' : ''}>
                                     {Number(value) ? (i === 1 ? '+' : i === 2 ? '−' : '') : ''}
-                                    {money(value)}
+                                    {money(value, view.currency)}
                                 </dd>
                                 <dd className="vf-cal-kpi__sub">{sub}</dd>
                             </div>
                         ))}
                     </dl>
-                    {data.adjustment !== '0.00' && <p>Поправка на ввод остатков: {money(data.adjustment)}</p>}
+                    {data.fxDifference !== '0.00' && <p>Курсовая разница с округлением: {money(data.fxDifference)}</p>}
+                    {data.adjustment !== '0.00' && (
+                        <p>Поправка на ввод остатков: {money(data.adjustment, view.currency)}</p>
+                    )}
                 </>
             )}
             <div className="card">
@@ -250,9 +286,6 @@ export function CalendarView({ view, update, open, write, data }: Props): JSX.El
                 </div>
                 <TimelineGrid {...{ view, data, open, write, highlight }} />
             </div>
-            {data.foreign && (
-                <a href={'?view=list&from=' + period.from + '&to=' + period.to}>Платежи валютных счетов — в списке</a>
-            )}
         </>
     );
 }

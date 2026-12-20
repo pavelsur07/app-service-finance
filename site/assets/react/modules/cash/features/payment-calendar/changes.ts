@@ -33,6 +33,8 @@ export function paymentNotice(action: Command['action']): string {
     }[action];
 }
 interface Minimum {
+    excluded: string[];
+    currencyGaps: Record<string, Gap | null>;
     amount: string;
     date: string;
     gap: Gap | null;

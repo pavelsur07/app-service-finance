@@ -5,6 +5,7 @@ import { ListPicker } from '@/react/shared/filters/ListPicker';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
 import { searchCounterparties } from '../transactions-list/transactions.api';
 import type { Direction, Panel } from './calendar';
+import { equivalent, money, unit } from './calendar';
 import { batch, creationKey } from './changes';
 import type { Command } from './changes';
 import type { Actions } from './Panels';
@@ -19,7 +20,22 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
     const [type, setType] = useState<Direction>(preset.type ?? 'OUTFLOW');
     const [date, setDate] = useState(preset.date ?? data.today);
     const [amount, setAmount] = useState(plan?.amount.replace('.', ',') ?? '');
-    const [account, setAccount] = useState(preset.account ?? (accounts.length === 1 ? accounts[0] : ''));
+    const initialCurrency = preset.currency ?? (data.currency === 'ALL' ? 'RUB' : data.currency);
+    const fiat = ['RUB', 'USD', 'EUR', 'KZT'];
+    const [account, setAccount] = useState(
+        preset.account ??
+            (accounts.length === 1
+                ? accounts[0]
+                : !fiat.includes(initialCurrency)
+                  ? (Object.keys(data.accounts).find((id) => data.accountCurrencies[id] === initialCurrency) ?? '')
+                  : ''),
+    );
+    const [freeCurrency, setFreeCurrency] = useState(initialCurrency);
+    const [confirmed, confirm] = useState(false);
+    const currency = data.accountCurrencies[account] ?? freeCurrency;
+    const [enteredIn, setEnteredIn] = useState(initialCurrency);
+    const changed = plan ? plan.currency !== currency : !!amount && enteredIn !== currency;
+    const rate = data.rates[currency];
     const [category, setCategory] = useState(preset.category ?? '');
     const [party, setParty] = useState({ id: plan?.counterparty ?? '', label: plan?.party ?? '' });
     const [comment, setComment] = useState(plan?.comment ?? '');
@@ -29,12 +45,21 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
     const [until, setUntil] = useState('');
     const normalized = amount.replace(/\s/g, '').replace(',', '.');
     const valid = /^\d{1,12}(\.\d{1,2})?$/.test(normalized) && Number(normalized) > 0;
-    const ready = valid && category && date && (date === plan?.date || date >= data.today) && (!repeat || until > date);
+    const rub = valid ? equivalent(normalized, rate?.rate ?? null) : null;
+    const ready =
+        (!changed || confirmed) &&
+        valid &&
+        category &&
+        date &&
+        (date === plan?.date || date >= data.today) &&
+        (!repeat || until > date);
     const command: Command = {
         ...(plan ? batch('edit', [plan]) : { action: 'create', key }),
         type,
         date,
         amount: normalized,
+        currency,
+        confirmCurrency: confirmed,
         account: account || null,
         category,
         counterparty: party.id || null,
@@ -96,15 +121,28 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
                 </div>
                 <div className="vf-cal-pair mb-3">
                     <label className="form-label">
-                        Сумма, ₽
+                        Сумма, {unit(currency)}
                         <input
                             className="form-control"
                             inputMode="decimal"
                             value={amount}
-                            onChange={(e) => setAmount(e.target.value)}
+                            onChange={(e) => {
+                                setAmount(e.target.value);
+                                setEnteredIn(currency);
+                                confirm(false);
+                            }}
                             required
                         />
-                        {amount && !valid && <span className="vf-cal-err">Введите положительную сумму до копеек.</span>}
+                        {currency !== 'RUB' && valid && (
+                            <small className="form-hint">
+                                {rub ? '≈ ' + money(rub) + ' · ЦБ РФ на ' + rate.date : 'Нет курса ЦБ для оценки в ₽'}
+                            </small>
+                        )}
+                        {amount && !valid && (
+                            <span className="vf-cal-err">
+                                Введите положительную сумму до двух знаков после запятой.
+                            </span>
+                        )}
                     </label>
                     <label className="form-label">
                         Дата
@@ -142,15 +180,53 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
                 </div>
                 <label className="form-label mb-3">
                     Счёт
-                    <select className="form-select" value={account} onChange={(e) => setAccount(e.target.value)}>
+                    <select
+                        className="form-select"
+                        value={account}
+                        onChange={(e) => {
+                            setAccount(e.target.value);
+                            setFreeCurrency(fiat.includes(currency) ? currency : 'RUB');
+                            confirm(false);
+                        }}
+                    >
                         <option value="">Любой счёт</option>
                         {Object.entries(data.accounts).map(([id, name]) => (
                             <option key={id} value={id}>
-                                {name}
+                                {name} · {data.accountCurrencies[id]}
                             </option>
                         ))}
                     </select>
                 </label>
+                {!account && (
+                    <label className="form-label mb-3">
+                        Валюта
+                        <select
+                            className="form-select"
+                            value={currency}
+                            onChange={(e) => {
+                                setFreeCurrency(e.target.value);
+                                confirm(false);
+                            }}
+                        >
+                            {fiat.map((code) => (
+                                <option key={code}>{code}</option>
+                            ))}
+                        </select>
+                    </label>
+                )}
+                {changed && (
+                    <label className="form-check">
+                        <input
+                            type="checkbox"
+                            className="form-check-input"
+                            checked={confirmed}
+                            disabled={!valid}
+                            onChange={(e) => confirm(e.target.checked)}
+                        />
+                        Подтверждаю сумму {valid ? money(normalized, currency) : unit(currency)} вместо{' '}
+                        {plan ? money(plan.amount, plan.currency) : unit(enteredIn)}. Автоматического пересчёта нет.
+                    </label>
+                )}
                 {!plan && (
                     <div className="vf-cal-pair mb-3">
                         <label className="form-label">
@@ -216,7 +292,11 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
                 )}
             </div>
             <div className="vf-cal-foot is-col">
-                <Consequence {...{ props, accounts }} command={ready ? command : undefined} />
+                <Consequence
+                    currency={data.currency === 'ALL' && rate?.rate ? 'ALL' : currency}
+                    {...{ props, accounts: account && accounts.includes(account) ? accounts : [] }}
+                    command={ready ? command : undefined}
+                />
                 <div className="vf-cal-foot__row">
                     <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
                         {plan ? 'Сохранить' : 'Добавить'}

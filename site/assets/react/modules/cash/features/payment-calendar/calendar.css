@@ -110,3 +110,15 @@
 .vf-cal .vf-cal-nav strong{font-size:12px}
 }
 .vf-cal .vf-ops-head{margin-bottom:12px}.vf-cal .vf-cal-group{padding-left:16px}.vf-cal .vf-cal-alert.is-btn u{white-space:nowrap}
+.vf-cal .vf-cal-rates{width:min(310px,88vw);line-height:1.65}
+.vf-cal .vf-ops-head .btn-list{flex-wrap:wrap}
+.vf-cal .vf-cal-alert{white-space:normal;overflow-wrap:anywhere}
+.vf-cal .vf-cal-kpi dd{overflow-wrap:anywhere}
+@media(max-width:767.98px){
+.vf-cal .vf-ops-head .btn-list>*{flex:1 1 40%;margin:0}
+.vf-cal .vf-ops-head .btn-list{gap:6px;margin:0;width:100%}
+}
+.vf-cal .vf-cal-alert.vf-cal-overdue{flex:1 1 232px}
+@media(min-width:1200px){
+.vf-cal .vf-cal-alert.is-danger{flex-basis:575px}
+}

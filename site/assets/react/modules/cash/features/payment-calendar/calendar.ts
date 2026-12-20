@@ -6,6 +6,7 @@ export interface CalendarProps extends Pick<TransactionsPageProps, 'categories' 
 }
 export type Direction = 'INFLOW' | 'OUTFLOW';
 export interface Plan {
+    currency: string;
     id: string;
     amount: string;
     date: string;
@@ -35,7 +36,13 @@ export interface Timeline {
     today: string;
     plans: Plan[];
     accounts: Record<string, string>;
-    foreign: boolean;
+    currency: string;
+    currencies: string[];
+    rates: Record<string, { rate: string | null; date: string | null }>;
+    accountCurrencies: Record<string, string>;
+    currencyGaps: Record<string, Gap | null>;
+    excluded: string[];
+    fxDifference: string;
     unavailableReason?: string;
     current: string;
     opening: string;
@@ -50,6 +57,7 @@ export interface Timeline {
     flows: Record<string, Partial<Record<Direction, string>>>;
 }
 export interface View {
+    currency: string;
     start: string;
     scale: 'day' | 'week';
     rows: 'articles' | 'accounts';
@@ -62,7 +70,7 @@ export interface Period {
     from: string;
     to: string;
 }
-export type Preset = Partial<Pick<Plan, 'date' | 'category' | 'type' | 'account'>>;
+export type Preset = Partial<Pick<Plan, 'date' | 'category' | 'type' | 'account' | 'currency'>>;
 export type Panel =
     | { kind: 'form'; preset: Preset; plan?: Plan }
     | { kind: 'detail'; plan: Plan; back?: Panel }
@@ -76,11 +84,23 @@ export const label = (d: string, long = false): string =>
     dateOf(d)
         .toLocaleDateString('ru-RU', { day: 'numeric', month: long ? 'long' : 'short', timeZone: 'UTC' })
         .replace('.', '');
-export const money = (v: string): string => formatDecimal(v, 2) + ' ₽';
+export const unit = (code: string): string => (code === 'RUB' || code === 'ALL' ? '₽' : code);
+export const money = (v: string, code = 'RUB'): string => formatDecimal(v, 2) + ' ' + unit(code);
+export function equivalent(amount: string, rate: string | null): string | null {
+    if (!rate) return null;
+    const [whole, fraction = ''] = amount.split('.');
+    const minor = BigInt(whole + fraction.padEnd(2, '0'));
+    const [integer, decimals = ''] = rate.split('.');
+    const scale = 10n ** BigInt(decimals.length);
+    const cents = ((minor * BigInt(integer + decimals) + scale / 2n) / scale).toString().padStart(3, '0');
+    return cents.slice(0, -2) + '.' + cents.slice(-2);
+}
 export const compact = (v: string): string =>
-    new Intl.NumberFormat('ru-RU', { maximumFractionDigits: Math.abs(Number(v)) >= 100000 ? 0 : 1 }).format(
-        Number(v) / 1000,
-    );
+    Math.abs(Number(v)) < 1000
+        ? formatDecimal(v, 2).replace(/,00$/, '')
+        : new Intl.NumberFormat('ru-RU', { maximumFractionDigits: Math.abs(Number(v)) >= 100000 ? 0 : 1 }).format(
+              Number(v) / 1000,
+          ) + 'к';
 export function sum(values: string[]): string {
     const units = values.reduce((t, v) => t + BigInt(v.replace('.', '')), 0n);
     const digits = (units < 0n ? -units : units).toString().padStart(3, '0');
@@ -89,8 +109,10 @@ export function sum(values: string[]): string {
 export function settings(search: string, today: string): View {
     const q = new URLSearchParams(search),
         start = q.get('start') ?? '',
+        currency = q.get('currency') ?? '',
         type = q.get('type');
     return {
+        currency: /^[A-Z]{3}$/.test(currency) ? currency : 'ALL',
         start: /^\d{4}-\d\d-\d\d$/.test(start) && Number.isFinite(dateOf(start).getTime()) ? start : shift(today, -2),
         scale: q.get('scale') === 'week' ? 'week' : 'day',
         rows: q.get('rows') === 'accounts' ? 'accounts' : 'articles',
@@ -101,7 +123,7 @@ export function settings(search: string, today: string): View {
     };
 }
 export function serialize(v: View): string {
-    const q = new URLSearchParams({ start: v.start, scale: v.scale, rows: v.rows, type: v.type });
+    const q = new URLSearchParams({ currency: v.currency, start: v.start, scale: v.scale, rows: v.rows, type: v.type });
     if (v.hidePaid) q.set('hidePaid', '1');
     if (v.onlyMoved) q.set('onlyMoved', '1');
     v.accounts.forEach((id) => q.append('accounts[]', id));
@@ -143,4 +165,13 @@ export function visible(plans: Plan[], v: View, period: Period): Plan[] {
             (!v.hidePaid || p.status !== 'PAID') &&
             (!v.onlyMoved || p.moves?.length),
     );
+}
+
+export function groups(items: Plan[]): Plan[][] {
+    const map = new Map<string, Plan[]>();
+    for (const p of items) {
+        const key = p.currency + p.day + p.type + String(p.status === 'PAID');
+        map.set(key, [...(map.get(key) ?? []), p]);
+    }
+    return [...map.values()].sort((a, b) => a[0].day.localeCompare(b[0].day));
 }

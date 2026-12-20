@@ -4,13 +4,14 @@ import type { Actions } from './Panels';
 import { preview } from './changes';
 import type { Command, Effect } from './changes';
 interface PreviewProps extends Pick<Actions, 'props' | 'accounts'> {
+    currency: string;
     command?: Command;
     offer?: (d: string) => void;
 }
-export function Consequence({ command, props, accounts, offer }: PreviewProps): JSX.Element | null {
+export function Consequence({ currency, command, props, accounts, offer }: PreviewProps): JSX.Element | null {
     const [effect, set] = useState<Effect>();
     const [error, fail] = useState('');
-    const json = command ? JSON.stringify({ ...command, accounts }) : '';
+    const json = command ? JSON.stringify({ ...command, accounts, viewCurrency: currency }) : '';
     useEffect(() => {
         set(undefined);
         fail('');
@@ -41,13 +42,15 @@ export function Consequence({ command, props, accounts, offer }: PreviewProps): 
         );
     if (!effect) return <small role="status">Считаем последствия…</small>;
     const { before, after, best } = effect;
+    const gaps = Object.entries(after.currencyGaps ?? {}).filter(([, g]) => g);
+    const partial = after.excluded?.length > 0;
     return (
         <>
             <div
                 role="status"
                 className={
                     'vf-cal-effect ' +
-                    (!after.gap
+                    (!after.gap && !partial && !gaps.length
                         ? 'is-good'
                         : Number(after.amount) > Number(before.amount)
                           ? 'is-better'
@@ -58,14 +61,29 @@ export function Consequence({ command, props, accounts, offer }: PreviewProps): 
             >
                 <strong>
                     {after.gap
-                        ? 'Нехватка составит ' + money(after.gap.worst.amount.slice(1))
+                        ? 'Нехватка составит ' + money(after.gap.worst.amount.slice(1), currency)
                         : before.gap
                           ? 'Разрыв закроется'
-                          : 'Разрыва нет'}
+                          : partial
+                            ? 'Оценка неполная'
+                            : gaps.length
+                              ? 'Есть валютный разрыв'
+                              : 'Разрыва нет'}
                 </strong>
+                {partial && <div>Без оценки {after.excluded.join(', ')}</div>}
+                {currency === 'ALL' &&
+                    gaps.map(
+                        ([code, g]) =>
+                            g && (
+                                <div key={code}>
+                                    {label(g.worst.date)} · не хватит {money(g.worst.amount.slice(1), code)}
+                                </div>
+                            ),
+                    )}
                 <div>
-                    Минимальный остаток: {money(before.amount)} ({label(before.date)}) →{' '}
-                    <b className={after.gap ? 'is-neg' : 'is-in'}>{money(after.amount)}</b> ({label(after.date)})
+                    Минимальный остаток: {money(before.amount, currency)} ({label(before.date)}) →{' '}
+                    <b className={after.gap ? 'is-neg' : 'is-in'}>{money(after.amount, currency)}</b> (
+                    {label(after.date)})
                 </div>
             </div>
             {best && offer && (
