@@ -31,11 +31,11 @@
 
             <!-- Деньги -->
             {% if is_granted('module.finance.read') %}
-            {% set operations_active = current_route == 'cash_transaction_auto_rule_apply_page' or (current_route starts with 'cash_transaction_' and not (current_route starts with 'cash_transaction_auto_rule_')) or current_route starts with 'cash_transfer_' %}
-            {% set review_active = current_route starts with 'cash_category_review_' %}
+            {# «Проверка статей ДДС» — вкладка «Операций ДДС», отдельного пункта в меню нет. #}
+            {% set operations_active = current_route == 'cash_transaction_auto_rule_apply_page' or (current_route starts with 'cash_transaction_' and not (current_route starts with 'cash_transaction_auto_rule_')) or current_route starts with 'cash_transfer_' or current_route starts with 'cash_category_review_' %}
             {% set calendar_active = current_route starts with 'payment_calendar_' %}
             {% set balances_active = current_route starts with 'report_account_balances_' %}
-            {% set money_active = operations_active or review_active or calendar_active or balances_active %}
+            {% set money_active = operations_active or calendar_active or balances_active %}
             <li class="nav-item dropdown {{ money_active ? 'show' : '' }}">
                 <a class="nav-link dropdown-toggle {{ money_active ? 'show active' : '' }}" href="#navbar-money" data-bs-toggle="dropdown" data-bs-auto-close="false" role="button" aria-expanded="{{ money_active ? 'true' : 'false' }}">
                     <span class="nav-link-icon"><i class="ti ti-wallet"></i></span>
@@ -47,7 +47,6 @@
                             <a class="dropdown-item {{ operations_active ? 'active' : '' }}" href="{{ path('cash_transaction_index') }}">
                                 Операции ДДС
                             </a>
-                            <a class="dropdown-item {{ review_active ? 'active' : '' }}" href="{{ path('cash_category_review_index') }}">Проверка статей ДДС</a>
                             {#<a class="dropdown-item" href="{{ path('finance_funds_index') }}">Фонды (конверты) </a>#}
                             <a class="dropdown-item {{ calendar_active ? 'active' : '' }}" href="{{ path('payment_calendar_index') }}">Платежный календарь </a>
                             <a class="dropdown-item {{ balances_active ? 'active' : '' }}" href="{{ path('report_account_balances_structured_index') }}">Остатки и счета </a>
