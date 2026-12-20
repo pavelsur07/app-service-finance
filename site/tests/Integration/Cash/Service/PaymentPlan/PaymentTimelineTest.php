@@ -260,4 +260,31 @@ final class PaymentTimelineTest extends PostgresResetTestCase
         self::assertSame('90.00', $data['closing']);
         self::assertSame('10.00', $data['flows']['2026-10-20']['OUTFLOW']);
     }
+
+    public function testDragBeyondTwoMonthsChecksLocalDeficitWithoutWriting(): void
+    {
+        [$company, $account] = $this->fixture('USD', 'RUB', false);
+        $today = new \DateTimeImmutable('2026-10-21');
+        $category = new CashflowCategory(Uuid::uuid7()->toString(), $company);
+        $category->setName('Расходы');
+        $this->em->persist($category);
+        $plan = new PaymentPlan(Uuid::uuid7()->toString(), $company, $category, new \DateTimeImmutable('2027-01-08'), '120.00');
+        $plan->setMoneyAccount($account);
+        $this->em->persist($plan);
+        $this->em->flush();
+        self::getContainer()->get(\App\Cash\Infrastructure\Query\FxRateStore::class)->upsert('USD', ['2026-10-21' => '90']);
+        $preview = self::getContainer()->get(PreviewTimelineAction::class);
+        $id = $plan->getId();
+        $input = ['action' => 'move', 'drag' => true, 'date' => '2027-01-05', 'original' => '2027-01-08', 'ids' => [$id], 'versions' => [$id => $plan->getVersion()]];
+        $effect = $preview($company, $input, $today);
+        self::assertSame('2027-01-05', $effect['day']);
+        self::assertSame(['-10800.00', '-120.00', '-120.00'], array_column($effect['balances'], 'after'));
+        self::assertSame('2027-01-05', $effect['balances'][2]['warning']['date']);
+        self::assertSame('2027-01-08', $plan->getPlannedAt()?->format('Y-m-d'));
+        $input['date'] = '2027-01-11';
+        self::assertSame([], array_filter(array_column($preview($company, $input, $today)['balances'], 'warning')));
+        ++$input['versions'][$id];
+        $this->expectException(\DomainException::class);
+        $preview($company, $input, $today);
+    }
 }

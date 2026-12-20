@@ -4740,7 +4740,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Минимумы, разрывы и лучшая дата */
+            /** @description Минимумы, разрывы и лучшая дата. Для move с drag=true, original, ids и versions возвращаются day, balances и excluded. */
             200: {
                 headers: {
                     [name: string]: unknown;

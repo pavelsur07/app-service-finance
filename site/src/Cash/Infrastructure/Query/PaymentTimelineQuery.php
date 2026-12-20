@@ -112,7 +112,7 @@ final readonly class PaymentTimelineQuery
      *
      * @return array<string,mixed>
      */
-    public function calculate(array $snapshot, \DateTimeImmutable $from, \DateTimeImmutable $to, \DateTimeImmutable $today, bool $periodGaps = false): array
+    public function calculate(array $snapshot, \DateTimeImmutable $from, \DateTimeImmutable $to, \DateTimeImmutable $today, bool $periodGaps = false, ?string $detailCurrency = null): array
     {
         $accountCurrencies = $snapshot['accountCurrencies'];
         $view = $snapshot['view'];
@@ -169,6 +169,9 @@ final readonly class PaymentTimelineQuery
             $accountSeries += $part['accountSeries'];
             if ($periodGaps) {
                 $base['currencyClosing'][$code] = $part['closing'];
+            }
+            if ($code === $detailCurrency) {
+                $base['nativeSeries'] = $part['series'];
             }
             $currencyGaps[$code] = $part['gap'];
             $parts[$code] = $part + ['legs' => $group['legs'] ?? []];

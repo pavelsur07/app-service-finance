@@ -141,3 +141,22 @@
 .vf-cal-fill footer{padding:12px}
 .vf-cal-comparison{font-size:12px}
 }
+.vf-cal-hint{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 16px;font-size:13px;color:var(--vf-text-muted);border-bottom:1px solid var(--vf-border)}
+.vf-cal [aria-grabbed]{cursor:grab;user-select:none;-webkit-touch-callout:none}
+.vf-cal [aria-grabbed=true]{opacity:.4;cursor:grabbing}
+.vf-cal-cell.is-drop{background:var(--vf-primary-lt);box-shadow:inset 2px 0 var(--vf-primary)}
+.vf-cal-head.is-drop{background:var(--vf-primary);color:var(--vf-surface)}
+.vf-cal-drag{position:fixed;z-index:1090;pointer-events:none;width:min(314px,calc(100vw - 16px));background:var(--vf-surface);border:1px solid var(--vf-primary);border-radius:8px;padding:10px 12px;box-shadow:var(--vf-shadow-lg);font-size:13px}
+.vf-cal-drag>b,.vf-cal-impact>div>div:first-child{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vf-cal-drag>strong{display:block;color:var(--vf-primary)}
+.vf-cal-impact{margin-top:8px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.vf-cal-impact>small{color:var(--vf-text-muted)}
+.vf-cal-impact>div{border-top:1px solid var(--vf-border);margin-top:4px;padding-top:4px}
+.vf-cal-strip{display:grid;grid-template-columns:repeat(5,1fr);margin:8px 0;text-align:center}
+.vf-cal-strip span{font-size:12px;padding:4px 0}
+.vf-cal-strip .active{background:var(--vf-primary);color:var(--vf-surface);border-radius:4px}
+.vf-cal-decision{position:fixed;inset:0;display:grid;place-items:center;z-index:1085;background:color-mix(in srgb,var(--vf-text) 40%,transparent)}
+.vf-cal-decision>.card{padding:20px;width:min(420px,95vw);max-height:90vh;overflow:auto;overflow-wrap:anywhere}
+.vf-cal .vf-cal-receipt{position:fixed;z-index:1030;inset:auto 12px 12px auto;width:min(520px,calc(100vw - 24px));margin:0;box-shadow:var(--vf-shadow-md);overflow-wrap:anywhere}
+@media(max-height:400px){.vf-cal-drag{top:4px!important;bottom:auto!important;max-height:calc(100vh - 8px);overflow:hidden}}
+.vf-cal .vf-cal-head.is-drop>*{color:inherit}

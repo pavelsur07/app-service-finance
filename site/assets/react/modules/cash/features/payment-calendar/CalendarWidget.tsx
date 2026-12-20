@@ -12,23 +12,26 @@ import './calendar.css';
 
 export function CalendarWidget(props: CalendarProps): JSX.Element {
     const [view, setView] = useState(() => settings(location.search, props.today));
-    const [loaded, setData] = useState<{ url: string; data: Timeline }>();
+    const [loaded, setData] = useState<{ url: string; data: Timeline; revision: number }>();
     const [error, setError] = useState(false);
     const [revision, reload] = useState(0);
     const [panel, open] = useState<Panel>();
-    const [notice, setNotice] = useState<{ text: string; token?: string | null }>();
+    const [notice, setNotice] = useState<{ text: string; token?: string | null; floating?: boolean }>();
     const [problem, setProblem] = useState('');
+    const [dragError, setDragError] = useState(false);
+    const [separate, setSeparate] = useState(false);
     const [busy, setBusy] = useState(false);
     const [fill, setFill] = useState(false);
     const sending = useRef(false);
-    async function save(command: Command): Promise<void> {
+    async function save(command: Command, notice?: string): Promise<void> {
         if (sending.current || !props.canWrite) return;
         sending.current = true;
+        setDragError(!!notice);
         setBusy(true);
         setProblem('');
         try {
             const result = await change(command, props.csrfToken);
-            setNotice({ text: paymentNotice(command.action), token: result.undo });
+            setNotice({ text: notice ?? paymentNotice(command.action), token: result.undo, floating: !!notice });
             open(undefined);
             reload((n) => n + 1);
         } catch (e) {
@@ -41,7 +44,7 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
     const refresh = () => {
         open(undefined);
         setProblem('');
-        setNotice(undefined);
+        if (!dragError) setNotice(undefined);
         reload((n) => n + 1);
     };
     const cols = columns(view);
@@ -52,10 +55,10 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
     useEffect(() => {
         const abort = new AbortController();
         setError(false);
-        setData(undefined);
+        setData((previous) => (previous?.url === url ? previous : undefined));
         apiFetch<Timeline>(url, { signal: abort.signal })
             .then((response) => {
-                if (!abort.signal.aborted) setData({ url, data: response });
+                if (!abort.signal.aborted) setData({ url, data: response, revision });
             })
             .catch(() => {
                 if (!abort.signal.aborted) setError(true);
@@ -172,8 +175,8 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                     }}
                 />
             )}
-            {notice && (
-                <div className="alert alert-success" role="status">
+            {notice && !(problem && dragError) && (
+                <div className={'alert alert-success' + (notice.floating ? ' vf-cal-receipt' : '')} role="status">
                     {notice.text}
                     {notice.token && (
                         <button
@@ -188,8 +191,15 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                 </div>
             )}
             {problem && !panel && (
-                <div className="alert alert-danger" role="alert">
+                <div className={'alert alert-danger' + (dragError ? ' vf-cal-receipt' : '')} role="alert">
                     {problem}
+                    {dragError && (
+                        <button
+                            className="btn-close ms-auto"
+                            aria-label="Закрыть ошибку"
+                            onClick={() => setProblem('')}
+                        />
+                    )}
                     <button className="btn btn-sm" onClick={refresh}>
                         Обновить
                     </button>
@@ -237,7 +247,14 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                     )}
                 </div>
             ) : (
-                <CalendarView {...{ view, update, data, open }} write={props.canWrite} />
+                <CalendarView
+                    {...{ view, update, data, open, save }}
+                    csrfToken={props.csrfToken}
+                    write={props.canWrite}
+                    separate={separate}
+                    setSeparate={setSeparate}
+                    canMove={!busy && !panel && !fill && loaded?.revision === revision}
+                />
             )}
         </div>
     );
