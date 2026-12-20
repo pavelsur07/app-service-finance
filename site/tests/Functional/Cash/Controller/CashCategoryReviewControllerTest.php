@@ -52,7 +52,9 @@ final class CashCategoryReviewControllerTest extends WebTestCaseBase
         self::assertSame('direction_mismatch', $crawler->filter('#tx-'.$mismatchId.' .vf-review-reason')->attr('data-reason'));
         self::assertNotNull($crawler->filter('.vf-review-close')->attr('disabled'));
         self::assertSame('Проверка', trim($crawler->filter('.vf-category-review .nav-link.active')->text()));
-        self::assertSame('Проверка статей ДДС', trim($crawler->filter('#navbar-money.show .dropdown-item.active')->text()));
+        // В меню отдельного пункта нет: раздел открывается вкладкой, подсвечены «Операции ДДС».
+        self::assertCount(0, $crawler->filter('#sidebar-menu a[href="/finance/cash-transactions/review"]'));
+        self::assertSame('Операции ДДС', trim($crawler->filter('#navbar-money.show .dropdown-item.active')->text()));
 
         $client->submit($crawler->filter('#tx-'.$mismatchId.' .vf-review-confirm')->form());
         self::assertResponseRedirects();
