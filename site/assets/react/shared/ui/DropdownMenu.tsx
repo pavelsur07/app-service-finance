@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { MARGIN, menuLeft } from './menuLeft';
 import { usePopover } from './usePopover';
 
 export interface DropdownMenuProps {
@@ -15,11 +16,11 @@ export interface DropdownMenuProps {
 }
 
 const GAP = 4;
-const MARGIN = 8;
 
 /**
  * Меню действий у правого края кнопки. Положение фиксированное от кнопки: меню строки таблицы
- * не обрезается `.table-responsive`, у нижнего края экрана открывается вверх.
+ * не обрезается `.table-responsive`, у нижнего края экрана открывается вверх, у сайдбара — вправо
+ * от кнопки: сайдбар лежит выше меню и закрыл бы его.
  */
 export function DropdownMenu({ label, buttonClassName, ariaLabel, panelClassName, disabled, firstFocus, children }: DropdownMenuProps): JSX.Element {
     const popover = usePopover(firstFocus);
@@ -36,14 +37,17 @@ export function DropdownMenu({ label, buttonClassName, ariaLabel, panelClassName
         }
         const place = (): void => {
             const rect = button.getBoundingClientRect();
-            const width = Math.min(document.documentElement.clientWidth, document.body.clientWidth);
+            const area = {
+                left: Math.max(0, button.closest('.page-wrapper')?.getBoundingClientRect().left ?? 0),
+                right: Math.min(document.documentElement.clientWidth, document.body.clientWidth),
+            };
             const space = window.innerHeight - rect.bottom - GAP - MARGIN;
             const above = rect.top - GAP - MARGIN;
             const below = space >= menu.offsetHeight || space >= above;
             setStyle({
                 position: 'fixed',
-                left: Math.max(MARGIN, Math.min(rect.right - menu.offsetWidth, width - menu.offsetWidth - MARGIN)),
-                maxWidth: width - 2 * MARGIN,
+                left: menuLeft({ anchor: rect, width: menu.offsetWidth, area }),
+                maxWidth: area.right - area.left - 2 * MARGIN,
                 maxHeight: Math.max(0, below ? space : above),
                 overflowY: 'auto',
                 right: 'auto',
