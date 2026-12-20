@@ -4603,6 +4603,8 @@ export interface operations {
             query: {
                 from: string;
                 to: string;
+                /** @description ALL — оценка в RUB, либо код валюты */
+                currency?: string;
                 "accounts[]"?: string[];
             };
             header?: never;

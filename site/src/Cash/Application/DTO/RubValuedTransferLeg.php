@@ -14,6 +14,9 @@ final readonly class RubValuedTransferLeg
         public string $transactionId,
         public string $amount,
         public string $rubAmount,
+        public ?string $accountId = null,
+        public ?string $date = null,
+        public ?string $direction = null,
     ) {
     }
 }

@@ -52,6 +52,11 @@ final class PaymentTimelineApiTest extends WebTestCaseBase
         $client->request('GET', $url);
         self::assertResponseIsSuccessful();
         self::assertSame('0.00', json_decode((string) $client->getResponse()->getContent(), true)['closing']);
+        $client->request('GET', $url.'&currency=USD');
+        self::assertResponseIsSuccessful();
+        self::assertSame('USD', json_decode((string) $client->getResponse()->getContent(), true)['currency']);
+        $client->request('GET', $url.'&currency=XXX');
+        self::assertResponseStatusCodeSame(422);
         $client->request('GET', $url.'&accounts[]='.Uuid::uuid7()->toString());
         self::assertResponseStatusCodeSame(404);
         $client->request('GET', $url.'&to=2026-02-31');

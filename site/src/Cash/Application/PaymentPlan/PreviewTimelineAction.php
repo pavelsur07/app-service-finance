@@ -33,7 +33,11 @@ final readonly class PreviewTimelineAction
         }
         $accounts = array_values(array_unique(array_map(TimelinePlanEditor::id(...), $accounts)));
         $end = $today->modify('+60 days');
-        $data = $this->query->snapshot($companyId, $today, $end, $today, $accounts);
+        $view = $input['viewCurrency'] ?? 'ALL';
+        if (!is_string($view)) {
+            throw new \DomainException('Проверьте валюту прогноза.');
+        }
+        $data = $this->query->snapshot($companyId, $today, $end, $today, $accounts, $view);
         $before = $this->effect($data, $today, $end);
         $best = null;
         $action = $input['action'] ?? '';
@@ -51,7 +55,7 @@ final readonly class PreviewTimelineAction
                 $item = $data['items'][$id] ?? null;
                 if (!$item) {
                     $outside = $this->plans->findOneByIdAndCompanyId($id, $companyId);
-                    if (!$outside || $outside->getPlannedAt() <= $end || 'RUB' !== ($outside->getMoneyAccount()?->getCurrency() ?? 'RUB') || 'TRANSFER' === $outside->getType()->value) {
+                    if (!$outside || $outside->getPlannedAt() <= $end || 'TRANSFER' === $outside->getType()->value) {
                         throw new NotFoundHttpException();
                     }
                     $item = $this->history->state($outside) + [
@@ -103,7 +107,7 @@ final readonly class PreviewTimelineAction
     }
 
     /** @param array<string,mixed> $data
-     * @return array{amount:string,date:string,gap:mixed}
+     * @return array{amount:string,date:string,gap:mixed,excluded:mixed,currencyGaps:mixed}
      */
     private function effect(array $data, \DateTimeImmutable $today, \DateTimeImmutable $end): array
     {
@@ -120,6 +124,6 @@ final readonly class PreviewTimelineAction
             }
         }
 
-        return ['amount' => $amount, 'date' => $date, 'gap' => $result['gap']];
+        return ['amount' => $amount, 'date' => $date, 'gap' => $result['gap'], 'excluded' => $result['excluded'], 'currencyGaps' => $result['currencyGaps']];
     }
 }

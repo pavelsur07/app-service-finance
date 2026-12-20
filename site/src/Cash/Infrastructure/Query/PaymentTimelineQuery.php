@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace App\Cash\Infrastructure\Query;
 
 use App\Cash\Application\Service\PaymentPlan\ForecastBalanceService;
+use App\Cash\Application\Service\PaymentPlan\TimelineRubValuation;
+use App\Cash\Enum\FiatCurrency;
 use App\Company\Entity\Company;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 final readonly class PaymentTimelineQuery
 {
-    public function __construct(private Connection $db, private ForecastBalanceService $forecast)
+    public function __construct(private Connection $db, private ForecastBalanceService $forecast, private FxRateStore $fx, private TimelineRubValuation $valuation, private CashReportQuery $reports)
     {
     }
 
@@ -20,9 +22,9 @@ final readonly class PaymentTimelineQuery
      *
      * @return array<string,mixed>
      */
-    public function __invoke(Company $company, \DateTimeImmutable $from, \DateTimeImmutable $to, \DateTimeImmutable $today, array $accounts = []): array
+    public function __invoke(Company $company, \DateTimeImmutable $from, \DateTimeImmutable $to, \DateTimeImmutable $today, array $accounts = [], string $view = 'ALL'): array
     {
-        $snapshot = $this->snapshot((string) $company->getId(), $from, $to, $today, $accounts);
+        $snapshot = $this->snapshot((string) $company->getId(), $from, $to, $today, $accounts, $view);
 
         return $this->calculate($snapshot, $from, $to, $today);
     }
@@ -32,18 +34,21 @@ final readonly class PaymentTimelineQuery
      *
      * @return array<string,mixed>
      */
-    public function snapshot(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, \DateTimeImmutable $today, array $selected): array
+    public function snapshot(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, \DateTimeImmutable $today, array $selected, string $view = 'ALL'): array
     {
-        return $this->forecast->snapshot(function () use ($companyId, $from, $to, $today, $selected): array {
+        return $this->forecast->snapshot(function () use ($companyId, $from, $to, $today, $selected, $view): array {
             $params = ['company' => $companyId];
-            $accounts = $this->db->fetchAllKeyValue("SELECT id, name FROM money_account WHERE company_id = :company AND currency = 'RUB' ORDER BY name,id", $params);
+            $catalog = $this->db->fetchAllAssociative('SELECT id, name, currency FROM money_account WHERE company_id = :company ORDER BY name,id', $params);
+            $accounts = array_column($catalog, 'name', 'id');
+            $accountCurrencies = array_column($catalog, 'currency', 'id');
+            $rates = $this->fx->ratesInForce(FiatCurrency::values(), min($from, $today)->modify('-1 day'), $today);
             if (array_diff($selected, array_keys($accounts))) {
                 throw new NotFoundHttpException('Счёт недоступен.');
             }
             $params['start'] = min($from, $today)->format('Y-m-d');
             $params['today'] = $today->format('Y-m-d');
             $rows = $this->db->fetchAllAssociative(<<<'SQL'
-                SELECT a.id, d.day::date AS date, b.closing_balance AS closing,
+                SELECT a.id, a.opening_balance_date, d.day::date AS date, b.closing_balance AS closing,
                     CASE WHEN b.date = d.day THEN b.opening_balance ELSE b.closing_balance END AS opening,
                     CASE WHEN b.date = d.day THEN b.inflow END AS inflow,
                     CASE WHEN b.date = d.day THEN b.outflow END AS outflow
@@ -51,11 +56,11 @@ final readonly class PaymentTimelineQuery
                 CROSS JOIN generate_series(CAST(:start AS timestamp),CAST(:today AS timestamp),interval '1 day') d(day)
                 LEFT JOIN LATERAL (
                     SELECT date, opening_balance, closing_balance, inflow, outflow FROM money_account_daily_balance
-                    WHERE company_id = :company AND money_account_id = a.id AND currency = 'RUB'
+                    WHERE company_id = :company AND money_account_id = a.id AND currency = a.currency
                       AND date BETWEEN a.opening_balance_date AND d.day::date
                     ORDER BY date DESC LIMIT 1
                 ) b ON true
-                WHERE a.company_id = :company AND a.currency = 'RUB'
+                WHERE a.company_id = :company
                 SQL, $params);
             $params['finish'] = max($today->modify('+60 days'), $to)->format('Y-m-d');
             $plans = $this->db->fetchAllAssociative(<<<'SQL'
@@ -75,14 +80,10 @@ final readonly class PaymentTimelineQuery
                     OR (p.status <> 'PAID' AND p.expected_at <= :finish))
                 ORDER BY p.expected_at,p.id
                 SQL, array_diff_key($params, ['today' => true]));
-            $foreign = false;
+
             $items = [];
             foreach ($plans as $plan) {
                 $plan['day'] = 'PAID' === $plan['status'] ? ($plan['paid'] ?? $plan['date']) : $plan['date'];
-                if (null !== $plan['currency'] && 'RUB' !== $plan['currency']) {
-                    $foreign = $foreign || ($plan['day'] >= $from->format('Y-m-d') && $plan['day'] <= $to->format('Y-m-d'));
-                    continue;
-                }
                 $items[$plan['id']] = $plan;
             }
 
@@ -98,7 +99,11 @@ final readonly class PaymentTimelineQuery
                 }
             }
 
-            return compact('accounts', 'selected', 'rows', 'items', 'foreign');
+            $legs = $from < $today && 'ALL' === $view
+                ? $this->reports->listRubValuedTransferLegs($companyId, $from, min($to, $today->modify('-1 day')))
+                : [];
+
+            return compact('legs', 'accounts', 'selected', 'rows', 'items', 'view', 'rates', 'accountCurrencies');
         });
     }
 
@@ -109,18 +114,111 @@ final readonly class PaymentTimelineQuery
      */
     public function calculate(array $snapshot, \DateTimeImmutable $from, \DateTimeImmutable $to, \DateTimeImmutable $today): array
     {
+        $accountCurrencies = $snapshot['accountCurrencies'];
+        $view = $snapshot['view'];
+        $todayKey = $today->format('Y-m-d');
+        $rates = $currencyGaps = $accountGaps = $accountSeries = $excluded = $parts = $plans = [];
+        $groups = [];
+        $ids = $snapshot['selected'] ?: array_keys($accountCurrencies);
+        foreach ($ids as $id) {
+            $groups[$accountCurrencies[$id]]['accounts'][$id] = $snapshot['accounts'][$id];
+        }
+        foreach ($snapshot['rows'] as $row) {
+            $code = $accountCurrencies[$row['id']];
+            if (isset($groups[$code]['accounts'][$row['id']])) {
+                $groups[$code]['rows'][] = $row;
+            }
+        }
+        foreach ($snapshot['legs'] as $leg) {
+            $code = $accountCurrencies[$leg->accountId] ?? null;
+            if (isset($groups[$code]['accounts'][$leg->accountId])) {
+                $groups[$code]['legs'][$leg->date][$leg->direction][] = $leg;
+            }
+        }
+        foreach ($snapshot['items'] as $item) {
+            if ($snapshot['selected'] && !in_array($item['account'], $ids, true)) {
+                continue;
+            }
+            $groups[$item['currency']]['items'][] = $item;
+        }
+        $currencies = array_values(array_unique([...FiatCurrency::values(), ...array_values($accountCurrencies)]));
+        if ('ALL' !== $view && !in_array($view, $currencies, true)) {
+            throw new \DomainException('Валюта недоступна.');
+        }
+        $groups['ALL' === $view ? 'RUB' : $view] ??= [];
+        foreach ($currencies as $code) {
+            $rates[$code] = ['rate' => $snapshot['rates']->rateOn($code, $today), 'date' => $snapshot['rates']->rateDateOn($code, $today)];
+        }
+        $base = ['accounts' => $snapshot['accounts'], 'today' => $todayKey, 'currency' => $view] + compact('rates', 'accountCurrencies', 'currencies');
+        foreach ($groups as $code => $group) {
+            if ('ALL' !== $view && $code !== $view) {
+                continue;
+            }
+            $plans = array_merge($plans, $group['items'] ?? []);
+            $part = $this->native($group + ['accounts' => [], 'rows' => [], 'items' => []], $from, $to, $today);
+            if (isset($part['unavailableReason'])) {
+                $base['unavailableReason'] = $part['unavailableReason'];
+                continue;
+            }
+            $accountGaps += $part['accountGaps'];
+            $accountSeries += $part['accountSeries'];
+            $currencyGaps[$code] = $part['gap'];
+            $parts[$code] = $part + ['legs' => $group['legs'] ?? []];
+        }
+        $base += compact('plans', 'accountGaps', 'accountSeries', 'currencyGaps');
+        if (isset($base['unavailableReason'])) {
+            return $base;
+        }
+        if ('ALL' !== $view) {
+            unset($parts[$view]['legs'], $parts[$view]['inputs']);
+
+            return $base + ['excluded' => [], 'fxDifference' => '0.00'] + $parts[$view];
+        }
+        $result = $parts['RUB'];
+        unset($parts['RUB'], $result['legs'], $result['inputs']);
+        foreach ($parts as $code => $part) {
+            $valued = $this->valuation->convert($part, $code, $snapshot['rates'], $from, $to, $today);
+            if (null === $valued) {
+                $excluded[] = $code;
+                continue;
+            }
+            foreach (['current', 'opening', 'adjustment', 'inflow', 'outflow', 'closing'] as $field) {
+                $result[$field] = bcadd($result[$field], $valued[$field], 2);
+            }
+            foreach ($valued['series'] as $date => $amount) {
+                $result['series'][$date] = bcadd($result['series'][$date], $amount, 2);
+            }
+            foreach ($valued['flows'] as $date => $day) {
+                foreach ($day as $type => $amount) {
+                    $result['flows'][$date][$type] = bcadd($result['flows'][$date][$type] ?? '0', $amount, 2);
+                }
+            }
+        }
+        $result['gap'] = $this->gap($result['series'], $todayKey, $today->modify('+60 days')->format('Y-m-d'));
+        $result['fxDifference'] = bcsub(
+            bcadd($result['closing'], $result['outflow'], 2),
+            bcadd(bcadd($result['opening'], $result['inflow'], 2), $result['adjustment'], 2), 2
+        );
+
+        return $base + compact('excluded') + $result;
+    }
+
+    /**
+     * @param array<string,mixed> $snapshot
+     *
+     * @return array<string,mixed>
+     */
+    private function native(array $snapshot, \DateTimeImmutable $from, \DateTimeImmutable $to, \DateTimeImmutable $today): array
+    {
         $now = $today->format('Y-m-d');
         $first = $from->format('Y-m-d');
         $last = $to->format('Y-m-d');
         $start = min($from, $today);
         $horizon = $today->modify('+60 days');
-        $ids = $snapshot['selected'] ?: array_keys($snapshot['accounts']);
-        $flows = $facts = $totals = $plans = $series = $gaps = [];
+        $ids = array_keys($snapshot['accounts']);
+        $inputs = $flows = $facts = $totals = $series = $gaps = [];
         $opening = $inflow = $outflow = '0.00';
         foreach ($snapshot['rows'] as $row) {
-            if (!in_array($row['id'], $ids, true)) {
-                continue;
-            }
             $date = $row['date'];
             $facts[$row['id']][$date] = $row['closing'] ?? '0.00';
             $facts['all'][$date] = bcadd($facts['all'][$date] ?? '0', $row['closing'] ?? '0', 2);
@@ -131,6 +229,9 @@ final readonly class PaymentTimelineQuery
                 }
             }
             if ($last < $now && $date <= $last) {
+                if ($date > $first && $date === $row['opening_balance_date']) {
+                    $inputs[$date] = bcadd($inputs[$date] ?? '0', $row['opening'] ?? '0', 2);
+                }
                 if ($date === $first) {
                     $opening = bcadd($opening, $row['opening'] ?? '0', 2);
                 }
@@ -139,10 +240,6 @@ final readonly class PaymentTimelineQuery
             }
         }
         foreach ($snapshot['items'] as $plan) {
-            if ($snapshot['selected'] && !in_array($plan['account'], $ids, true)) {
-                continue;
-            }
-            $plans[] = $plan;
             if ('PAID' === $plan['status']) {
                 continue;
             }
@@ -158,11 +255,10 @@ final readonly class PaymentTimelineQuery
             }
         }
         $current = $facts['all'][$now] ?? '0.00';
-        $base = ['accounts' => $snapshot['accounts'], 'plans' => $plans, 'foreign' => $snapshot['foreign'], 'today' => $now];
         foreach (['all', ...$ids] as $id) {
             $dto = $this->forecast->project($start, max($horizon, $to), $today, $totals[$id] ?? [], null, $facts[$id] ?? []);
             if (null !== $dto->unavailableReason) {
-                return $base + ['unavailableReason' => $dto->unavailableReason];
+                return ['unavailableReason' => $dto->unavailableReason];
             }
             $series[$id] = $dto->series;
             $gaps[$id] = $this->gap($dto->series, $now, $horizon->format('Y-m-d'));
@@ -187,7 +283,7 @@ final readonly class PaymentTimelineQuery
         $closing = $total[$last];
         $adjustment = bcsub(bcadd($closing, $outflow, 2), bcadd($opening, $inflow, 2), 2);
 
-        return $base + compact('flows', 'current', 'opening', 'inflow', 'outflow', 'closing', 'adjustment') + [
+        return compact('inputs', 'flows', 'current', 'opening', 'inflow', 'outflow', 'closing', 'adjustment') + [
             'series' => $total, 'accountSeries' => $series, 'gap' => $gaps['all'], 'accountGaps' => array_intersect_key($gaps, $series),
         ];
     }

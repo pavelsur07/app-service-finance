@@ -21,6 +21,7 @@ final class PaymentTimelineController extends AbstractController
     #[OA\Get(summary: 'Платёжный календарь в рублях', tags: ['Cash'])]
     #[OA\Parameter(name: 'from', in: 'query', required: true, schema: new OA\Schema(type: 'string', format: 'date'))]
     #[OA\Parameter(name: 'to', in: 'query', required: true, schema: new OA\Schema(type: 'string', format: 'date'))]
+    #[OA\Parameter(name: 'currency', in: 'query', description: 'ALL — оценка в RUB, либо код валюты', schema: new OA\Schema(type: 'string'))]
     #[OA\Parameter(name: 'accounts[]', in: 'query', schema: new OA\Schema(type: 'array', items: new OA\Items(type: 'string', format: 'uuid')))]
     #[OA\Response(response: 200, description: 'Планы, рублёвые остатки и разрыв за 60 дней', content: new OA\JsonContent(type: 'object', additionalProperties: true))]
     #[OA\Response(response: 404, description: 'Счёт недоступен')]
@@ -43,6 +44,6 @@ final class PaymentTimelineController extends AbstractController
         }
         $materialize($company, min($from, $today), max($today->modify('+60 days'), $to));
 
-        return $this->json($query($company, $from, $to, $today, array_values(array_unique($accounts))));
+        return $this->json($query($company, $from, $to, $today, array_values(array_unique($accounts)), $request->query->getString('currency', 'ALL')));
     }
 }
