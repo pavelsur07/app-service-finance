@@ -33,7 +33,7 @@ use OpenApi\Attributes as OA;
                 new OA\Property(property: 'inflow', type: 'string'),
                 new OA\Property(property: 'outflow', type: 'string'),
                 new OA\Property(property: 'closing', type: 'string'),
-                new OA\Property(property: 'gap', description: 'Строка не сходится: на конец − (на начало + поступления − расход); null — сходится', required: ['reason', 'amount', 'opening_date'], properties: [
+                new OA\Property(property: 'gap', description: 'Строка не сходится: на конец − (на начало + поступления − расход); null — сходится; в mismatch не входит то, что объясняет начальный остаток внутри периода', required: ['reason', 'amount', 'opening_date'], properties: [
                     new OA\Property(property: 'reason', type: 'string', enum: ['initial_balance', 'before_opening', 'mismatch']),
                     new OA\Property(property: 'amount', type: 'string'),
                     new OA\Property(property: 'opening_date', type: 'string', format: 'date', nullable: true),

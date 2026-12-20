@@ -2149,7 +2149,7 @@ export interface components {
                     inflow: string;
                     outflow: string;
                     closing: string;
-                    /** @description Строка не сходится: на конец − (на начало + поступления − расход); null — сходится */
+                    /** @description Строка не сходится: на конец − (на начало + поступления − расход); null — сходится; в mismatch не входит то, что объясняет начальный остаток внутри периода */
                     gap: {
                         /** @enum {string} */
                         reason: "initial_balance" | "before_opening" | "mismatch";

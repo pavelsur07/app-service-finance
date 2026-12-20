@@ -1927,7 +1927,7 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 - Остатки берутся из регистра `MoneyAccountDailyBalance`, обороты — из операций (с переводами), поэтому строка может не
   сойтись. `accounts[].gap` = на конец − (на начало + поступления − расход), `null` при нуле; `reason`:
   `initial_balance` (начальный остаток введён внутри периода), `before_opening` (операции до его даты), `mismatch`
-  (регистр разошёлся с операциями, нужен пересчёт).
+  (регистр разошёлся с операциями, нужен пересчёт; `amount` — без части, объяснённой первыми двумя причинами).
 - `RecalculateAccountBalancesAction` не открывает общую транзакцию: блокировка и commit — на каждый счёт внутри
   `AccountBalanceService::recalculateDailyRange()`.
 - Соседняя Twig-страница `/finance/reports/account-balances` и её `POST …/recalc` (модуль Finance) работают отдельно.
@@ -2081,10 +2081,9 @@ DTO: `CashDailyAmount(date, amount)`, `CashCategoryAmount(categoryId, categoryNa
 // Счета компании; $typeFirst — порядок «тип, название», иначе по названию
 listMoneyAccounts(string $companyId, bool $activeOnly, ?string $currency = null, bool $typeFirst = false): list<MoneyAccountSummary>
 
-// Остаток на начало дня (входящий этого дня либо исходящий последнего дня до него) / на конец дня.
+// Остаток на начало дня (входящий этого дня либо исходящий последнего дня до него).
 // Ключ — id счёта; счета без строк регистра и чужие счета в ответ не попадают
 getOpeningBalancesUpToDate(string $companyId, \DateTimeImmutable $date, list<string> $accountIds): array<string, string>
-getClosingBalancesUpToDate(string $companyId, \DateTimeImmutable $date, list<string> $accountIds): array<string, string>
 
 // Обороты счетов за период в валюте счёта, переводы включены
 sumTurnoversByAccount(string $companyId, list<string> $accountIds, \DateTimeImmutable $from, \DateTimeImmutable $to): array<string, array{inflow: string, outflow: string}>

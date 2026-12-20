@@ -576,18 +576,6 @@ final readonly class CashFacade
     }
 
     /**
-     * Остаток каждого счёта на конец дня. Счета без строк регистра в ответ не попадают.
-     *
-     * @param list<string> $accountIds
-     *
-     * @return array<string, string> accountId => остаток
-     */
-    public function getClosingBalancesUpToDate(string $companyId, \DateTimeImmutable $date, array $accountIds): array
-    {
-        return $this->stringKeys($this->accountBalanceProvider->getClosingBalancesUpToDate($this->requireCompany($companyId), $date, $accountIds));
-    }
-
-    /**
      * Обороты счетов за период в валюте счёта, включая переводы.
      *
      * @param list<string> $accountIds

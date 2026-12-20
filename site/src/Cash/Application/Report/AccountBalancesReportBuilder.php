@@ -80,12 +80,15 @@ final readonly class AccountBalancesReportBuilder
                 return new AccountBalanceGap(AccountBalanceGapReason::INITIAL_BALANCE, $amount, $openingDate);
             }
 
-            // Запрос на счёт, но только для счетов, заведённых внутри периода и не сошедшихся, — это единицы.
+            // Запрос на счёт, но только для не сошедшихся счетов с начальным остатком позже начала периода — это единицы.
             $id = (string) $account->getId();
             $before = $this->reportQuery->sumTurnoversByAccount($companyId, [$id], $from, min($to, $openingDate->modify('-1 day')))[$id] ?? ['inflow' => '0', 'outflow' => '0'];
-            if (0 === bccomp(bcadd($rest, bcsub($before['inflow'], $before['outflow'], 2), 2), '0', 2)) {
+            $rest = bcadd($rest, bcsub($before['inflow'], $before['outflow'], 2), 2);
+            if (0 === bccomp($rest, '0', 2)) {
                 return new AccountBalanceGap(AccountBalanceGapReason::BEFORE_OPENING, $amount, $openingDate);
             }
+            // Объяснимую часть не показываем: пересчёт уберёт только остальное.
+            $amount = $rest;
         }
 
         return new AccountBalanceGap(AccountBalanceGapReason::MISMATCH, $amount);

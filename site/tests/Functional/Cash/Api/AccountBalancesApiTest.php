@@ -132,6 +132,20 @@ final class AccountBalancesApiTest extends WebTestCaseBase
         self::assertSame(['reason' => 'initial_balance', 'amount' => '500.00', 'opening_date' => '2024-01-10'], $row['gap']);
     }
 
+    /** Устаревший регистр у нового счёта: в сумме расхождения нет законного начального остатка. */
+    public function testMismatchAmountExcludesInitialBalanceInsidePeriod(): void
+    {
+        [$client, $company] = $this->signIn(9512);
+        $account = $this->account($company, 'Новый счёт', openingBalance: '500.00', openingDate: '2024-01-10');
+        $this->balance($account, '2024-01-10', '500.00', '0.00', '0.00', '500.00');
+        $this->operation($account, CashDirection::INFLOW, '40.00', '2024-01-05');
+        $this->operation($account, CashDirection::INFLOW, '30.00', '2024-01-12');
+        $this->em()->flush();
+
+        $row = $this->report($client, '2024-01-01', '2024-01-31')['currencies'][0]['accounts'][0];
+        self::assertSame(['reason' => 'mismatch', 'amount' => '-30.00', 'opening_date' => null], $row['gap']);
+    }
+
     /** Операции до даты начального остатка регистр не учитывает — это тоже не устаревший регистр. */
     public function testOperationsBeforeInitialBalanceAreExplained(): void
     {

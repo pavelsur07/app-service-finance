@@ -84,7 +84,6 @@ final class CashFacadeReportReadTest extends IntegrationTestCase
 
         self::assertSame([(string) $this->bank->getId() => '150.00'], $this->facade->getOpeningBalancesUpToDate($id, new \DateTimeImmutable('2026-03-05'), $ids));
         self::assertSame([(string) $this->bank->getId() => '150.00'], $this->facade->getOpeningBalancesUpToDate($id, new \DateTimeImmutable('2026-03-04'), $ids));
-        self::assertSame([(string) $this->bank->getId() => '120.00'], $this->facade->getClosingBalancesUpToDate($id, new \DateTimeImmutable('2026-03-31'), $ids));
         self::assertSame(
             [(string) $this->bank->getId() => ['inflow' => '57.00', 'outflow' => '30.00']],
             $this->facade->sumTurnoversByAccount($id, $ids, new \DateTimeImmutable('2026-03-01'), new \DateTimeImmutable('2026-03-31')),
@@ -215,7 +214,7 @@ final class CashFacadeReportReadTest extends IntegrationTestCase
 
         self::assertSame(
             [(string) $this->bank->getId() => '35.00'],
-            $this->facade->getClosingBalancesUpToDate($id, new \DateTimeImmutable('2026-03-03'), [(string) $this->bank->getId()]),
+            $this->facade->getOpeningBalancesUpToDate($id, new \DateTimeImmutable('2026-03-04'), [(string) $this->bank->getId()]),
         );
     }
 
