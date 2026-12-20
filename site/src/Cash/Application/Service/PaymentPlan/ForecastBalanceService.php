@@ -56,17 +56,39 @@ final class ForecastBalanceService
             $fromDate > $today ? null : $this->dailyBalanceRepository->getOpeningBalanceForDate($company, $fromDate, $account, FiatCurrency::RUB->value),
             $this->dailyBalanceRepository->rubClosingsByDay((string) $company->getId(), min($fromDate, $today), min($toDate, $today), $account),
         ];
+        [$dayTotals, $opening, $facts] = $this->snapshot($read);
+
+        return $this->project($fromDate, $toDate, $today, $dayTotals, $opening, $facts);
+    }
+
+    /**
+     * @template T
+     *
+     * @param callable(): T $read
+     *
+     * @return T
+     */
+    public function snapshot(callable $read): mixed
+    {
         $native = $this->connection->getNativeConnection();
         if ($this->connection->isTransactionActive() || ($native instanceof \PDO && $native->inTransaction())) {
-            // Вызывающий уже владеет снимком. В тестах это транзакция DAMA.
-            [$dayTotals, $opening, $facts] = $read();
-        } else {
-            [$dayTotals, $opening, $facts] = $this->connection->transactional(function () use ($read): array {
-                $this->connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
-
-                return $read();
-            });
+            return $read();
         }
+
+        return $this->connection->transactional(function () use ($read): mixed {
+            $this->connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+
+            return $read();
+        });
+    }
+
+    /**
+     * @param array<string, array{inflow:string,outflow:string,minimum:string}> $dayTotals
+     * @param array<string,string>                                              $facts
+     */
+    public function project(\DateTimeImmutable $fromDate, \DateTimeImmutable $toDate, \DateTimeImmutable $today, array $dayTotals, ?string $opening, array $facts): ForecastDTO
+    {
+        $dto = new ForecastDTO();
         $todayKey = $today->format('Y-m-d');
         $startKey = $fromDate->format('Y-m-d');
         $balance = $facts[$todayKey] ?? '0.00';
@@ -90,7 +112,7 @@ final class ForecastBalanceService
         for ($current = $fromDate; $current <= $toDate; $current = $current->modify('+1 day')) {
             $key = $current->format('Y-m-d');
             if ($current < $today) {
-                $dto->series[$key] = $facts[$key];
+                $dto->series[$key] = $facts[$key] ?? '0.00';
                 continue;
             }
 

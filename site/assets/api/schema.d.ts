@@ -480,6 +480,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/payment-calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Платёжный календарь в рублях */
+        get: operations["get_api_cash_payment_calendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/transactions/{id}/auto-rule": {
         parameters: {
             query?: never;
@@ -4483,6 +4500,46 @@ export interface operations {
                 content?: never;
             };
             /** @description validation_failed {fields}; «Укажите название продавца и действующего контрагента.» (domain_rule_violated) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_payment_calendar: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                "accounts[]"?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Планы, рублёвые остатки и разрыв за 60 дней */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Счёт недоступен */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный период */
             422: {
                 headers: {
                     [name: string]: unknown;
