@@ -72,7 +72,7 @@ final class CompanyDeletionTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertSame($keepId, $client->getRequest()->getSession()->get('active_company_id'));
 
-        $client->request('POST', '/company/active', ['company_id' => $companyId]);
+        $client->request('POST', '/company/active', ['_token' => $this->csrfToken($client, 'company_set_active'), 'company_id' => $companyId]);
         self::assertResponseStatusCodeSame(404);
     }
 

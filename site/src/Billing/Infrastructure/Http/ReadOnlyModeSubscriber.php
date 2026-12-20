@@ -8,6 +8,7 @@ use App\Billing\Domain\ReadOnlyRule;
 use App\Billing\Facade\BillingFacadeInterface;
 use App\Company\Entity\User;
 use App\Company\Facade\CompanyFacade;
+use App\Shared\Infrastructure\Http\ClientFormat;
 use App\Shared\Service\ActiveCompanyService;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -112,7 +113,7 @@ final class ReadOnlyModeSubscriber implements EventSubscriberInterface
 
     private function response(Request $request): Response
     {
-        if ($this->wantsJson($request)) {
+        if (ClientFormat::wantsJson($request)) {
             // `message` верхнего уровня — для legacy-скриптов, читающих data.message.
             return new JsonResponse(['error' => ['code' => self::ERROR_CODE, 'message' => self::MESSAGE], 'message' => self::MESSAGE], Response::HTTP_FORBIDDEN);
         }
@@ -123,13 +124,5 @@ final class ReadOnlyModeSubscriber implements EventSubscriberInterface
         }
 
         return new RedirectResponse($this->urls->generate('company_price_index'), Response::HTTP_SEE_OTHER);
-    }
-
-    private function wantsJson(Request $request): bool
-    {
-        return $request->isXmlHttpRequest()
-            || str_starts_with($request->getPathInfo(), '/api/')
-            || str_contains((string) $request->headers->get('Accept', ''), 'application/json')
-            || 'json' === $request->getContentTypeFormat();
     }
 }

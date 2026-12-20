@@ -11,5 +11,5 @@
 {% endblock %}
 
 {% block content %}
-    <div data-island="partners"></div>
+    <div data-island="partners" data-switch-csrf="{{ csrf_token('company_set_active') }}"></div>
 {% endblock %}

@@ -69,6 +69,13 @@ class CompanyController extends AbstractController
     #[Route('/active', name: 'company_set_active', methods: ['POST'])]
     public function setActive(Request $request, CompanyFacade $companies): Response
     {
+        if (!$this->isCsrfTokenValid('company_set_active', $request->request->getString('_token'))) {
+            // Страница открыта до нового входа или до появления токена: она откроется заново уже со свежим.
+            $this->addFlash('warning', 'Компания не переключена: страница устарела. Выберите компанию ещё раз.');
+
+            return $this->redirectBack($request);
+        }
+
         $raw = $request->request->getString('company_id');
         $user = $this->getUser();
         if (!$user instanceof User || !Uuid::isValid($raw)) {
@@ -94,16 +101,7 @@ class CompanyController extends AbstractController
                 : $this->redirectToRoute('app_home_index');
         }
 
-        $referer = $request->headers->get('referer');
-
-        if (null !== $referer) {
-            $refererHost = parse_url($referer, \PHP_URL_HOST);
-            if ($refererHost === $request->getHost()) {
-                return $this->redirect($referer);
-            }
-        }
-
-        return $this->redirectToRoute('app_home_index');
+        return $this->redirectBack($request);
     }
 
     #[Route('/new', name: 'company_new', methods: ['GET', 'POST'])]
@@ -212,5 +210,15 @@ class CompanyController extends AbstractController
             'cabinetNames' => $cabinetNames,
             'consolidation' => $consolidationRepository->findByCompanies(array_keys($cabinetNames)),
         ]);
+    }
+
+    private function redirectBack(Request $request): Response
+    {
+        $referer = $request->headers->get('referer');
+        if (null !== $referer && parse_url($referer, \PHP_URL_HOST) === $request->getHost()) {
+            return $this->redirect($referer);
+        }
+
+        return $this->redirectToRoute('app_home_index');
     }
 }

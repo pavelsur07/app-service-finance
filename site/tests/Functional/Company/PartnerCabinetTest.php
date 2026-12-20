@@ -114,6 +114,9 @@ final class PartnerCabinetTest extends WebTestCaseBase
         self::assertNotNull($list);
         // Остров монтируется только поверх формы со списком своих компаний — она есть при любом их числе.
         self::assertCount(1, $page->filter('[data-island="partner-switcher"] form[action="/company/active"] select[name="company_id"]'));
+        // Токен переключения читают остров шапки и «Мои компании» в портфеле.
+        self::assertCount(1, $page->filter('[data-island="partner-switcher"] form input[name="_token"]'));
+        self::assertNotEmpty($page->filter('[data-island="partners"]')->attr('data-switch-csrf'));
         self::assertSame([$client->getId()], array_column(json_decode($list, true, 512, \JSON_THROW_ON_ERROR), 'company'));
         $before = $browser->getRequest()->getSession()->get('active_company_id');
         $browser->jsonRequest('POST', '/api/partners/assign', ['operation' => 'assign', 'changes' => [$change]], ['HTTP_X_CSRF_TOKEN' => $data['csrf']]);
