@@ -48,4 +48,18 @@ final class PaymentTimelineChangeController extends AbstractController
 
         return $this->json($change($company, (string) $user->getId(), $request->toArray(), new \DateTimeImmutable('today')));
     }
+
+    #[Route('/fill', name: 'fill', methods: ['POST'])]
+    #[OA\Post(summary: 'Подбор, прогноз и заполнение месяца', tags: ['Cash'])]
+    #[OA\RequestBody(required: true, content: new OA\JsonContent(type: 'object', additionalProperties: true))]
+    #[OA\Response(response: 200, description: 'Предложения, прогноз или ключ отмены', content: new OA\JsonContent(type: 'object', additionalProperties: true))]
+    public function fill(Request $request, \App\Cash\Application\PaymentPlan\MonthFillAction $fill, #[CurrentUser] User $user): JsonResponse
+    {
+        $company = $this->active->getActiveCompany();
+        if ('json' !== $request->getContentTypeFormat()) {
+            throw new \Symfony\Component\HttpKernel\Exception\UnsupportedMediaTypeHttpException();
+        }
+
+        return $this->json($fill($company, (string) $user->getId(), $request->toArray(), new \DateTimeImmutable('today')));
+    }
 }

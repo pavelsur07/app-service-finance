@@ -64,7 +64,7 @@ final readonly class PaymentTimelineQuery
                 SQL, $params);
             $params['finish'] = max($today->modify('+60 days'), $to)->format('Y-m-d');
             $plans = $this->db->fetchAllAssociative(<<<'SQL'
-                SELECT p.id, p.version, COALESCE(p.original_date,p.document_date) AS original, p.amount, p.type, p.status, p.expected_at AS date, p.is_frozen AS frozen,
+                SELECT p.id, p.version, p.source, COALESCE(p.original_date,p.document_date) AS original, p.amount, p.type, p.status, p.expected_at AS date, p.is_frozen AS frozen,
                     a.id AS account, COALESCE(a.currency,p.currency,'RUB') AS currency, c.id AS category, c.name AS article,
                     cp.id AS counterparty, cp.name AS party, p.comment, p.recurrence_rule_id AS series,
                     t.occurred_at AS paid, m.id IS NOT NULL AS matched, m.id IS NOT NULL AND t.id IS NULL AS "deletedOperation"
@@ -112,7 +112,7 @@ final readonly class PaymentTimelineQuery
      *
      * @return array<string,mixed>
      */
-    public function calculate(array $snapshot, \DateTimeImmutable $from, \DateTimeImmutable $to, \DateTimeImmutable $today): array
+    public function calculate(array $snapshot, \DateTimeImmutable $from, \DateTimeImmutable $to, \DateTimeImmutable $today, bool $periodGaps = false): array
     {
         $accountCurrencies = $snapshot['accountCurrencies'];
         $view = $snapshot['view'];
@@ -160,7 +160,7 @@ final readonly class PaymentTimelineQuery
                 continue;
             }
             $plans = array_merge($plans, $group['items'] ?? []);
-            $part = $this->native($group + ['accounts' => [], 'rows' => [], 'items' => []], $from, $to, $today);
+            $part = $this->native($group + ['accounts' => [], 'rows' => [], 'items' => []], $from, $to, $today, $periodGaps);
             if (isset($part['unavailableReason'])) {
                 $base['unavailableReason'] = $part['unavailableReason'];
                 continue;
@@ -199,7 +199,7 @@ final readonly class PaymentTimelineQuery
                 }
             }
         }
-        $result['gap'] = $this->gap($result['series'], $todayKey, $today->modify('+60 days')->format('Y-m-d'));
+        $result['gap'] = $this->gap($result['series'], $periodGaps ? $from->format('Y-m-d') : $todayKey, $periodGaps ? $to->format('Y-m-d') : $today->modify('+60 days')->format('Y-m-d'));
         $result['fxDifference'] = bcsub(
             bcadd($result['closing'], $result['outflow'], 2),
             bcadd(bcadd($result['opening'], $result['inflow'], 2), $result['adjustment'], 2), 2
@@ -213,7 +213,7 @@ final readonly class PaymentTimelineQuery
      *
      * @return array<string,mixed>
      */
-    private function native(array $snapshot, \DateTimeImmutable $from, \DateTimeImmutable $to, \DateTimeImmutable $today): array
+    private function native(array $snapshot, \DateTimeImmutable $from, \DateTimeImmutable $to, \DateTimeImmutable $today, bool $periodGaps = false): array
     {
         $now = $today->format('Y-m-d');
         $first = $from->format('Y-m-d');
@@ -266,7 +266,7 @@ final readonly class PaymentTimelineQuery
                 return ['unavailableReason' => $dto->unavailableReason];
             }
             $series[$id] = $dto->series;
-            $gaps[$id] = $this->gap($dto->series, $now, $horizon->format('Y-m-d'));
+            $gaps[$id] = $this->gap($dto->series, $periodGaps ? $first : $now, $periodGaps ? $last : $horizon->format('Y-m-d'));
             if ('all' === $id && $first <= $now && $last >= $now) {
                 $outflow = $dto->overdueOutflow;
                 $flows[$now]['OUTFLOW'] = $outflow;

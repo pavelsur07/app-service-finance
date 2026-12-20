@@ -23,6 +23,7 @@ use Webmozart\Assert\Assert;
 #[ORM\Index(name: 'idx_payment_plan_company_account', columns: ['company_id', 'money_account_id'])]
 #[ORM\Index(name: 'idx_payment_plan_external_sync', columns: ['company_id', 'source', 'external_id'])]
 #[ORM\UniqueConstraint(name: 'uniq_payment_occurrence', columns: ['recurrence_rule_id', 'original_date'])]
+#[ORM\UniqueConstraint(name: 'uniq_payment_autofill', columns: ['company_id', 'autofill_key'])]
 #[ORM\HasLifecycleCallbacks]
 class PaymentPlan
 {
@@ -83,6 +84,16 @@ class PaymentPlan
     // Комментарий: идентификатор внешнего документа для дедупликации при синхронизации.
     #[ORM\Column(type: 'string', length: 255, nullable: true)]
     private ?string $externalId = null;
+
+    #[ORM\Column(length: 64, nullable: true)]
+    private ?string $autofillKey = null;
+
+    public function markAutofill(string $request, ?string $key): void
+    {
+        $this->source = PaymentPlanSource::AUTOFILL;
+        $this->externalId = $request;
+        $this->autofillKey = $key;
+    }
 
     #[ORM\Column(type: 'decimal', precision: 14, scale: 2)]
     private string $amount;

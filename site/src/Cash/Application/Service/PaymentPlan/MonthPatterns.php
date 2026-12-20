@@ -116,8 +116,14 @@ final class MonthPatterns
         $confidence = $months < 3 ? 'low' : ($months >= 5 && !$stale && $stable && !array_filter($amounts, $outside) ? 'high' : 'medium');
         $selected = 'high' === $confidence && 'OUTFLOW' === $last['type'];
         $history = array_map(static fn ($row) => ['date' => $row['date'], 'amount' => $row['amount']], $rows);
-        $key = hash('sha256', implode('|', [$date->format('Y-m'), $key, $frequency, $slot]));
+        $pattern = hash('sha256', implode('|', [$key, $frequency, $slot]));
+        $key = self::occurrenceKey($pattern, $date->format('Y-m-d'));
 
-        return ['key' => $key, 'date' => $date->format('Y-m-d')] + compact('amount', 'history', 'months', 'stale', 'outlier', 'frequency', 'confidence', 'selected') + array_intersect_key($last, array_flip(['type', 'account', 'currency', 'category', 'article', 'counterparty', 'party']));
+        return ['key' => $key, 'date' => $date->format('Y-m-d')] + compact('pattern', 'amount', 'history', 'months', 'stale', 'outlier', 'frequency', 'confidence', 'selected') + array_intersect_key($last, array_flip(['type', 'account', 'currency', 'category', 'article', 'counterparty', 'party', 'purpose']));
+    }
+
+    public static function occurrenceKey(string $pattern, string $date): string
+    {
+        return hash('sha256', substr($date, 0, 7).'|'.$pattern);
     }
 }

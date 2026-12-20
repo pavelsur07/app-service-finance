@@ -117,6 +117,16 @@ final readonly class TimelinePlanEditor
     public function createSeries(Company $company, array $input, \DateTimeImmutable $today): array
     {
         $seed = $this->apply($company, $input, null, $today);
+
+        return $this->expand($seed, $input);
+    }
+
+    /** @param array<string,mixed> $input
+     * @return list<PaymentPlan>
+     */
+    public function expand(PaymentPlan $seed, array $input): array
+    {
+        $company = $seed->getCompany();
         $plans = [$seed];
         if (!isset($input['repeat'])) {
             return $plans;

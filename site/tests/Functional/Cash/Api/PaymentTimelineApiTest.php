@@ -33,7 +33,15 @@ final class PaymentTimelineApiTest extends WebTestCaseBase
         $body = ['action' => 'pay', 'ids' => [$plan->getId()]];
         $client->jsonRequest('POST', $url, $body, ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')]);
         self::assertResponseStatusCodeSame(404);
+        $fill = '/api/cash/payment-calendar/fill';
+        $suggest = ['mode' => 'suggest', 'month' => date('Y-m')];
+        $client->jsonRequest('POST', $fill, $suggest);
+        self::assertResponseStatusCodeSame(403);
+        $client->jsonRequest('POST', $fill, $suggest, ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')]);
+        self::assertResponseIsSuccessful();
         $this->login($client, $reader, $company);
+        $client->jsonRequest('POST', $fill, $suggest, ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')]);
+        self::assertResponseStatusCodeSame(403);
         $client->jsonRequest('POST', $url, $body, ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')]);
         self::assertResponseStatusCodeSame(403);
     }
