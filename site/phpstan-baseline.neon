@@ -937,12 +937,6 @@ parameters:
 			path: src/Cash/Application/Service/PaymentPlan/PaymentRecurrenceService.php
 
 		-
-			message: '#^Cannot call method setTime\(\) on DateTimeImmutable\|null\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: src/Cash/Application/Service/PaymentPlan/PaymentRecurrenceService.php
-
-		-
 			message: '#^Parameter \#1 \$object of static method DateTimeImmutable\:\:createFromInterface\(\) expects DateTimeInterface, DateTimeImmutable\|null given\.$#'
 			identifier: argument.type
 			count: 1
