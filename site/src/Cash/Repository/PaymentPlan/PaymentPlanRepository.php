@@ -105,7 +105,7 @@ class PaymentPlanRepository extends ServiceEntityRepository
             ))
             ->leftJoin('plan.moneyAccount', 'account')
             ->where('plan.company = :company')
-            ->andWhere('(plan.moneyAccount IS NULL OR (account.company = :company AND account.currency = :currency))')
+            ->andWhere('((plan.moneyAccount IS NULL AND (plan.currency IS NULL OR plan.currency = :currency)) OR (account.company = :company AND account.currency = :currency))')
             ->setParameter('currency', FiatCurrency::RUB->value)
             ->andWhere('plan.plannedAt <= :to')
             ->andWhere('plan.status IN (:statuses)')

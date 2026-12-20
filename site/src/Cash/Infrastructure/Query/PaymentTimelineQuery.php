@@ -60,7 +60,7 @@ final readonly class PaymentTimelineQuery
             $params['finish'] = max($today->modify('+60 days'), $to)->format('Y-m-d');
             $plans = $this->db->fetchAllAssociative(<<<'SQL'
                 SELECT p.id, p.version, COALESCE(p.original_date,p.document_date) AS original, p.amount, p.type, p.status, p.expected_at AS date, p.is_frozen AS frozen,
-                    a.id AS account, a.currency, c.id AS category, c.name AS article,
+                    a.id AS account, COALESCE(a.currency,p.currency,'RUB') AS currency, c.id AS category, c.name AS article,
                     cp.id AS counterparty, cp.name AS party, p.comment, p.recurrence_rule_id AS series,
                     t.occurred_at AS paid, m.id IS NOT NULL AS matched, m.id IS NOT NULL AND t.id IS NULL AS "deletedOperation"
                 FROM payment_plan p

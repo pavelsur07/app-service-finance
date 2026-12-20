@@ -18,7 +18,7 @@ final readonly class PaymentPlanHistory
     public function state(PaymentPlan $plan): array
     {
         return [
-            'date' => $plan->getPlannedAt()?->format('Y-m-d'), 'account' => $plan->getMoneyAccount()?->getId(),
+            'currency' => $plan->getCurrency(), 'date' => $plan->getPlannedAt()?->format('Y-m-d'), 'account' => $plan->getMoneyAccount()?->getId(),
             'counterparty' => $plan->getCounterparty()?->getId(), 'category' => $plan->getCashflowCategory()->getId(),
             'type' => $plan->getType()->value, 'status' => $plan->getStatus()->value, 'amount' => $plan->getAmount(),
             'comment' => $plan->getComment(), 'frozen' => $plan->isFrozen(),

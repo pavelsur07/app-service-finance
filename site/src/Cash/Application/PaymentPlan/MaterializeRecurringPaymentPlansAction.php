@@ -78,7 +78,7 @@ final class MaterializeRecurringPaymentPlansAction
                         $amount
                     );
 
-                    $plan->setMoneyAccount($occurrence->getMoneyAccount());
+                    $plan->setMoneyAccount($occurrence->getMoneyAccount())->setUnassignedCurrency($occurrence->getCurrency());
                     $plan->setCounterparty($occurrence->getCounterparty());
                     $plan->setIsFrozen($occurrence->isFrozen());
                     $plan->setComment($occurrence->getComment());

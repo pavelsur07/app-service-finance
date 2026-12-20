@@ -32,7 +32,17 @@ final readonly class PaymentPlanDtoApplier
         if (1 !== preg_match('/^\d{1,12}(?:\.\d{1,2})?$/D', $dto->amount)) {
             throw new \DomainException('Укажите сумму с точностью до двух знаков после запятой.');
         }
-        $amount = Money::fromString($dto->amount, 'RUB');
+        $currency = $dto->moneyAccount?->getCurrency() ?? $dto->currency;
+        if (null === $dto->moneyAccount && null === \App\Cash\Enum\FiatCurrency::tryFrom($currency)) {
+            throw new \DomainException('Для этой валюты выберите кошелёк.');
+        }
+        if (!$isNew && $currency !== $plan->getCurrency() && (!$dto->confirmCurrency || PaymentPlanStatusEnum::PAID === $plan->getStatus())) {
+            throw new \DomainException('Подтвердите сумму в новой валюте в календаре.');
+        }
+        if (!preg_match('/^[A-Z]{3}$/D', $currency)) {
+            throw new \DomainException('Проверьте код валюты счёта.');
+        }
+        $amount = Money::fromString($dto->amount, $currency);
         if (!$amount->isPositive()) {
             throw new \DomainException('Укажите положительную сумму.');
         }
@@ -46,7 +56,7 @@ final readonly class PaymentPlanDtoApplier
         $expectedAt = $dto->expectedAt ?? $dto->plannedAt;
         $plan->setExpectedAt(\DateTimeImmutable::createFromInterface($expectedAt));
         $plan->setAmount($amount->toDecimalString());
-        $plan->setMoneyAccount($dto->moneyAccount);
+        $plan->setMoneyAccount($dto->moneyAccount)->setUnassignedCurrency($currency);
         $plan->setCounterparty($dto->counterparty);
         $plan->setComment($dto->comment);
         $plan->setProbability($dto->probability);

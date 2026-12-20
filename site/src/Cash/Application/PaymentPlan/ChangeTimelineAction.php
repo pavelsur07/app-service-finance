@@ -82,7 +82,7 @@ final readonly class ChangeTimelineAction
                 foreach ($ids as $id) {
                     $plan = $this->plans->findOneByIdAndCompanyId($id, $companyId) ?? throw new NotFoundHttpException();
                     $this->em->refresh($plan, LockMode::PESSIMISTIC_WRITE);
-                    if (PaymentPlanType::TRANSFER === $plan->getType() || 'RUB' !== ($plan->getMoneyAccount()?->getCurrency() ?? 'RUB')) {
+                    if (PaymentPlanType::TRANSFER === $plan->getType()) {
                         throw new NotFoundHttpException();
                     }
                     $expected = $undo[$id]['version'] ?? $input['versions'][$id] ?? null;
