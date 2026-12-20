@@ -8,7 +8,7 @@
             <th>Категория ДДС</th>
             <th class="text-truncate">Контрагент</th>
             {# DS-Money: «₽» в заголовке — только если все платежи по рублёвым счетам; иначе валюта в строке. #}
-            {% set amounts_in_rub = payments|filter(p => p.moneyAccount and p.moneyAccount.currency != 'RUB')|length == 0 %}
+            {% set amounts_in_rub = payments|filter(p => p.currency != 'RUB')|length == 0 %}
             <th class="text-end nowrap u-w-140">Сумма{% if amounts_in_rub %}, ₽{% endif %}</th>
             <th class="text-truncate u-w-160">Счёт</th>
             <th class="u-w-140">Статус</th>
@@ -28,10 +28,10 @@
             {% set paymentType = payment.type.value %}
             {% set amountValue = payment.amount ?? 0 %}
             {% if paymentType == 'INFLOW' %}
-                {% set totalInflow = totalInflow + amountValue %}
+                {% if amounts_in_rub %}{% set totalInflow = totalInflow + amountValue %}{% endif %}
                 {% set badgeClass = 'bg-green-lt text-green' %}
             {% elseif paymentType == 'OUTFLOW' %}
-                {% set totalOutflow = totalOutflow + amountValue %}
+                {% if amounts_in_rub %}{% set totalOutflow = totalOutflow + amountValue %}{% endif %}
                 {# DS-Money: расход — не красный. #}
                 {% set badgeClass = 'bg-secondary-lt' %}
             {% else %}
@@ -46,7 +46,7 @@
                 <td class="nowrap">{{ payment.plannedAt|date('d.m.Y') }}</td>
                 <td><span class="badge {{ badgeClass }}">{{ payment.cashflowCategory.name }}</span></td>
                 <td class="text-truncate">{{ payment.counterparty ? payment.counterparty.name : '—' }}</td>
-                {% set rowCurrency = payment.moneyAccount ? payment.moneyAccount.currency : 'RUB' %}
+                {% set rowCurrency = payment.currency %}
                 <td class="text-end nowrap">{{ amountValue|vf_amount(2, paymentType == 'INFLOW' ? 'income' : null, signed: paymentType in ['INFLOW', 'OUTFLOW'], currency: amounts_in_rub or rowCurrency != 'RUB' ? rowCurrency : '₽', negate: paymentType == 'OUTFLOW') }}</td>
                 <td class="text-truncate">{{ payment.moneyAccount ? payment.moneyAccount.name : '—' }}</td>
                 <td>
@@ -124,14 +124,16 @@
             </tr>
         {% endfor %}
         </tbody>
+        {% if amounts_in_rub %}
         <tfoot>
         {% set netTotal = totalInflow - totalOutflow %}
         <tr>
             <td colspan="3" class="text-end fw-bold">Итого на странице:</td>
             {# DS-Money: в итогах символ валюты указан всегда, знак — только у отрицательных. #}
-            <td class="text-end fw-bold nowrap">{{ amounts_in_rub ? netTotal|vf_money(2, '₽') : netTotal|vf_number(2) }}</td>
+            <td class="text-end fw-bold nowrap">{{ netTotal|vf_money(2, '₽') }}</td>
             <td colspan="4"></td>
         </tr>
         </tfoot>
+        {% endif %}
     </table>
 </div>

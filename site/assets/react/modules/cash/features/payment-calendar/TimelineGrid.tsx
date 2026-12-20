@@ -1,4 +1,4 @@
-import { shift } from './calendar';
+import { shift, groups, unit } from './calendar';
 import { PlanList } from './Panels';
 import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -31,14 +31,6 @@ interface Lane {
     items: Plan[];
     preset: Preset;
 }
-function groups(items: Plan[]): Plan[][] {
-    const map = new Map<string, Plan[]>();
-    for (const p of items) {
-        const key = p.day + p.type + String(p.status === 'PAID');
-        map.set(key, [...(map.get(key) ?? []), p]);
-    }
-    return [...map.values()].sort((a, b) => a[0].day.localeCompare(b[0].day));
-}
 export function TimelineGrid({ data, view, write, open, highlight }: GridProps): JSX.Element {
     const [expanded, setExpanded] = useState(true);
     const cols = columns(view),
@@ -46,8 +38,10 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
         period = { from: cols[0].from, to: cols[cols.length - 1].to };
     const { today, plans, accounts, unavailableReason } = data;
     const shown = visible(plans, view, period);
-    const accountIds = view.accounts.length ? view.accounts : Object.keys(accounts);
-    const unassigned = plans.some((p) => !p.account);
+    const accountIds = (view.accounts.length ? view.accounts : Object.keys(accounts)).filter(
+        (id) => view.currency === 'ALL' || data.accountCurrencies[id] === view.currency,
+    );
+    const unassigned = [...new Set(plans.filter((p) => !p.account).map((p) => p.currency))];
     const past = cols.filter((c) => c.to < today).length;
     const style = { gridTemplateColumns: '220px repeat(' + cols.length + ',minmax(' + (week ? 112 : 64) + 'px,1fr))' };
     const cell = (c: Period) =>
@@ -81,7 +75,7 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
             .map((x) =>
                 [
                     title(x),
-                    money(x.amount),
+                    money(x.amount, x.currency),
                     x.article,
                     accounts[x.account ?? ''] ?? 'Без счёта',
                     overdue(x, today) ? 'Просрочено' : status(x),
@@ -119,13 +113,13 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
     function lane({ name, items, preset }: Lane) {
         const total = sum(items.filter((p) => p.type !== 'INFLOW' || !overdue(p, today)).map((p) => p.amount));
         return row(
-            preset.account ?? preset.category ?? 'none',
+            (preset.account ?? preset.category ?? 'none') + preset.currency,
             <>
                 <span title={name}>{name}</span>
                 {preset.category && (
                     <small>
                         {preset.type === 'INFLOW' ? '+' : '−'}
-                        {money(total)}
+                        {money(total, preset.currency)}
                     </small>
                 )}
             </>,
@@ -151,11 +145,11 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
             },
         );
     }
-    function number(c: Period, value: string, small = false, min?: string) {
+    function number(c: Period, value: string, small = false, min?: string, currency = view.currency) {
         return (
             <div
                 key={c.from}
-                title={money(value)}
+                title={money(value, currency)}
                 className={
                     cell(c) + ' vf-cal-num' + (small ? ' is-small' : '') + (Number(min ?? value) < 0 ? ' is-neg' : '')
                 }
@@ -165,8 +159,8 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
             </div>
         );
     }
-    function balances(series: Series, small = false) {
-        return (c: Period) => number(c, series[c.to], small, series[lowest(series, c)]);
+    function balances(series: Series, small = false, currency = view.currency) {
+        return (c: Period) => number(c, series[c.to], small, series[lowest(series, c)], currency);
     }
     const bars = unavailableReason
         ? []
@@ -177,10 +171,13 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
     const hi = Math.max(0, ...bars),
         k = 52 / (hi - Math.min(0, ...bars) || 1),
         zero = 8 + hi * k;
-    const byAccount = [...accountIds, ...(unassigned ? [''] : [])].map((id) => ({
-        name: accounts[id] ?? 'Без счёта',
-        items: shown.filter((p) => (p.account ?? '') === id),
-        preset: { account: id || null },
+    const byAccount = [
+        ...accountIds.map((id) => ({ id, currency: data.accountCurrencies[id] })),
+        ...unassigned.map((currency) => ({ id: '', currency })),
+    ].map(({ id, currency }) => ({
+        name: (accounts[id] ?? 'Без счёта') + ' · ' + unit(currency),
+        items: shown.filter((p) => (p.account ?? '') === id && p.currency === currency),
+        preset: { account: id || null, currency },
     }));
     const directions: Direction[] = ['INFLOW', 'OUTFLOW'];
     function unassignedFlow(c: Period, type: Direction, items: Plan[]) {
@@ -209,7 +206,7 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
                             </div>
                         )}
                     </div>
-                    {row('head', 'тыс. ₽', 'head', (c) => (
+                    {row('head', 'Итого · ' + unit(view.currency), 'head', (c) => (
                         <div
                             key={c.from}
                             className={
@@ -271,30 +268,31 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
                                                 className="vf-cal-dot"
                                                 style={{ background: ['#1d4ed8', '#7a2a93', '#1d7a30'][i % 3] }}
                                             />
-                                            {accounts[id]}
+                                            {accounts[id]} · {unit(data.accountCurrencies[id])}
                                         </>,
                                         'acc',
-                                        balances(data.accountSeries[id], true),
+                                        balances(data.accountSeries[id], true, data.accountCurrencies[id]),
                                     ),
                                 )}
                             {expanded &&
-                                unassigned &&
-                                row('none', 'Без счёта', 'acc', (c) => {
-                                    const items = plans.filter((p) => !p.account);
-                                    return (
-                                        <div key={c.from} className={cell(c) + ' vf-cal-num is-small'}>
-                                            {['INFLOW', 'OUTFLOW'].map((dir) => {
-                                                const v = unassignedFlow(c, dir as Direction, items);
-                                                return v === '0.00' ? null : (
-                                                    <span key={dir}>
-                                                        {dir === 'INFLOW' ? '+' : '−'}
-                                                        {compact(v)}
-                                                    </span>
-                                                );
-                                            })}
-                                        </div>
-                                    );
-                                })}
+                                unassigned.map((currency) =>
+                                    row('none' + currency, 'Без счёта · ' + unit(currency), 'acc', (c) => {
+                                        const items = plans.filter((p) => !p.account && p.currency === currency);
+                                        return (
+                                            <div key={c.from} className={cell(c) + ' vf-cal-num is-small'}>
+                                                {['INFLOW', 'OUTFLOW'].map((dir) => {
+                                                    const v = unassignedFlow(c, dir as Direction, items);
+                                                    return v === '0.00' ? null : (
+                                                        <span key={dir}>
+                                                            {dir === 'INFLOW' ? '+' : '−'}
+                                                            {compact(v)}
+                                                        </span>
+                                                    );
+                                                })}
+                                            </div>
+                                        );
+                                    }),
+                                )}
                         </>
                     )}
                     {view.rows === 'accounts'
@@ -306,12 +304,13 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
                                       <div className="vf-cal-group">
                                           {type === 'INFLOW' ? 'Поступления' : 'Платежи'}
                                       </div>
-                                      {[...new Set(items.map((p) => p.category))].map((category) => {
-                                          const list = items.filter((p) => p.category === category);
+                                      {[...new Set(items.map((p) => p.category + p.currency))].map((key) => {
+                                          const list = items.filter((p) => p.category + p.currency === key);
+                                          const { category, currency } = list[0];
                                           return lane({
-                                              name: list[0].article,
+                                              name: list[0].article + ' · ' + unit(currency),
                                               items: list,
-                                              preset: { category, type },
+                                              preset: { category, type, currency },
                                           });
                                       })}
                                   </Fragment>
@@ -348,7 +347,7 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
                 </div>
             </div>
             <div className="vf-cal-legend">
-                Суммы в тысячах рублей, точные — при наведении <span>! Просрочено</span>
+                к — тысячи, точные суммы при наведении <span>! Просрочено</span>
                 <span>✓ Оплачено</span>
                 <span>↪ Переносили</span>
             </div>
@@ -376,7 +375,7 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
                                             'vf-cal-day__bal ' + (data.series[d].startsWith('-') ? 'is-neg' : '')
                                         }
                                     >
-                                        {money(data.series[d])}
+                                        {money(data.series[d], view.currency)}
                                     </span>
                                 )}
                             </header>

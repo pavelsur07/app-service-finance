@@ -24,6 +24,10 @@ final class PaymentPlanDTO
 
     public ?MoneyAccount $moneyAccount = null;
 
+    public string $currency = 'RUB';
+
+    public bool $confirmCurrency = false;
+
     public ?Counterparty $counterparty = null;
 
     public ?string $comment = null;
@@ -51,6 +55,7 @@ final class PaymentPlanDTO
         $dto->amount = $plan->getAmount();
         $dto->cashflowCategory = $plan->getCashflowCategory();
         $dto->moneyAccount = $plan->getMoneyAccount();
+        $dto->currency = $plan->getCurrency();
         $dto->counterparty = $plan->getCounterparty();
         $dto->comment = $plan->getComment();
         $dto->status = $plan->getStatus()->value;

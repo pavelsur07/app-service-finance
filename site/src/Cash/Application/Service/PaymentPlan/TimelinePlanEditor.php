@@ -82,10 +82,13 @@ final readonly class TimelinePlanEditor
         $dto->cashflowCategory = $this->categories->findOneByIdAndCompanyId(self::id($input['category'] ?? null), $companyId) ?? throw new NotFoundHttpException();
         if (isset($input['account'])) {
             $dto->moneyAccount = $this->accounts->findOneByIdAndCompanyId(self::id($input['account']), $companyId) ?? throw new NotFoundHttpException();
-            if ('RUB' !== $dto->moneyAccount->getCurrency()) {
-                throw new NotFoundHttpException();
-            }
         }
+        $currency = $input['currency'] ?? $dto->moneyAccount?->getCurrency() ?? ($restore ? 'RUB' : ($plan?->getCurrency() ?? 'RUB'));
+        if (!is_string($currency) || (null !== $dto->moneyAccount && $dto->moneyAccount->getCurrency() !== $currency)) {
+            throw new \DomainException('Валюта должна совпадать с валютой счёта.');
+        }
+        $dto->currency = $currency;
+        $dto->confirmCurrency = $restore || true === ($input['confirmCurrency'] ?? false);
         if (isset($input['counterparty'])) {
             $dto->counterparty = $this->parties->findEntityByIdAndCompany(self::id($input['counterparty']), $companyId) ?? throw new NotFoundHttpException();
         }
@@ -130,7 +133,7 @@ final readonly class TimelinePlanEditor
             $date = $copy->getPlannedAt();
             \assert(null !== $date);
             $item = new PaymentPlan(Uuid::uuid7()->toString(), $company, $seed->getCashflowCategory(), $date, $seed->getAmount());
-            $item->setMoneyAccount($seed->getMoneyAccount())->setCounterparty($seed->getCounterparty())
+            $item->setMoneyAccount($seed->getMoneyAccount())->setUnassignedCurrency($seed->getCurrency())->setCounterparty($seed->getCounterparty())
                 ->setComment($seed->getComment())->setIsFrozen($seed->isFrozen())->setType($seed->getType())
                 ->setStatus($seed->getStatus())->setRecurrenceRule($rule);
             $plans[] = $item;

@@ -38,6 +38,21 @@ class PaymentPlan
     #[ORM\JoinColumn(onDelete: 'SET NULL')]
     private ?MoneyAccount $moneyAccount = null;
 
+    #[ORM\Column(length: 3, nullable: true)]
+    private ?string $currency = null;
+
+    public function getCurrency(): string
+    {
+        return $this->moneyAccount?->getCurrency() ?? $this->currency ?? 'RUB';
+    }
+
+    public function setUnassignedCurrency(string $currency): self
+    {
+        $this->currency = null === $this->moneyAccount && 'RUB' !== $currency ? \App\Cash\Enum\FiatCurrency::from($currency)->value : null;
+
+        return $this;
+    }
+
     #[ORM\ManyToOne(targetEntity: CashflowCategory::class)]
     #[ORM\JoinColumn(nullable: false, onDelete: 'RESTRICT')]
     private CashflowCategory $cashflowCategory;
@@ -146,6 +161,9 @@ class PaymentPlan
     public function setMoneyAccount(?MoneyAccount $moneyAccount): self
     {
         $this->moneyAccount = $moneyAccount;
+        if (null !== $moneyAccount) {
+            $this->currency = null;
+        }
 
         return $this;
     }

@@ -278,12 +278,15 @@ final readonly class CashReportQuery
     {
         Assert::uuid($companyId);
 
-        /** @var list<array{source_id: string, source_amount: string, source_currency: string, target_id: string, target_amount: string}> $rows */
+        /** @var list<array{source_id: string, source_amount: string, source_currency: string, target_id: string, target_amount: string, source_account: string, target_account: string, transfer_date: \DateTimeImmutable}> $rows */
         $rows = $this->em->createQueryBuilder()
             ->select(
                 'source.id AS source_id',
                 'source.amount AS source_amount',
                 'source.currency AS source_currency',
+                'IDENTITY(source.moneyAccount) AS source_account',
+                'IDENTITY(target.moneyAccount) AS target_account',
+                'source.occurredAt AS transfer_date',
                 'target.id AS target_id',
                 'target.amount AS target_amount',
             )
@@ -305,8 +308,8 @@ final readonly class CashReportQuery
             ->getArrayResult();
 
         return array_map(static fn (array $row): RubValuedTransferLeg => FiatCurrency::RUB->value === $row['source_currency']
-            ? new RubValuedTransferLeg($row['target_id'], $row['target_amount'], $row['source_amount'])
-            : new RubValuedTransferLeg($row['source_id'], $row['source_amount'], $row['target_amount']), $rows);
+            ? new RubValuedTransferLeg($row['target_id'], $row['target_amount'], $row['source_amount'], $row['target_account'], $row['transfer_date']->format('Y-m-d'), CashDirection::INFLOW->value)
+            : new RubValuedTransferLeg($row['source_id'], $row['source_amount'], $row['target_amount'], $row['source_account'], $row['transfer_date']->format('Y-m-d'), CashDirection::OUTFLOW->value), $rows);
     }
 
     /**

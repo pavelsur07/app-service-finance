@@ -74,7 +74,7 @@ final class PaymentPlanMatcher
 
         // Целые минорные единицы, не float: и допуск 5%, и выбор кандидата по
         // разнице сумм сравниваются точно — равные разницы не расходятся в
-        // последнем знаке. Сверка только для RUB (проверено выше), план — RUB-only.
+        // последнем знаке. Сверка только для RUB (проверено выше), валюта плана проверяется повторно под блокировкой.
         $txAmount = Money::fromString($transaction->getAmount(), FiatCurrency::RUB->value)->amountMinor();
         if ($txAmount <= 0) {
             return null;
@@ -171,6 +171,9 @@ final class PaymentPlanMatcher
 
     private function eligibleAmountDifference(PaymentPlan $plan, int $transactionAmount): ?int
     {
+        if (FiatCurrency::RUB->value !== $plan->getCurrency()) {
+            return null;
+        }
         $planAmount = Money::fromString($plan->getAmount(), FiatCurrency::RUB->value)->amountMinor();
         if ($planAmount <= 0) {
             return null;

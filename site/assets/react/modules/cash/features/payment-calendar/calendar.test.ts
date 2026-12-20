@@ -29,3 +29,50 @@ it('создаёт ключ UUIDv7 и объясняет, когда измен�
     expect(creationKey()).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][0-9a-f]{3}-[a-f0-9]{12}$/);
     expect(paymentNotice('pay')).toBe('Отмечено оплаченным. Остаток изменится, когда появится операция по счёту.');
 });
+
+import { money, equivalent, groups, compact } from './calendar';
+import type { Plan } from './calendar';
+it('сохраняет валюту в URL и по умолчанию открывает общий прогноз', () => {
+    expect(settings('', '2026-10-21').currency).toBe('ALL');
+    expect(serialize(settings('?currency=USD', '2026-10-21'))).toContain('currency=USD');
+    expect(money('10.00', 'USD')).toContain('USD');
+    expect(compact('0.01')).toBe('0,01');
+});
+it('округляет эквивалент до копейки и не заменяет неизвестный курс', () => {
+    expect(equivalent('0.01', '90.50000000')).toBe('0.91');
+    expect(equivalent('999999999999.99', '90')).toBe('89999999999999.10');
+    expect(equivalent('1.23', null)).toBeNull();
+});
+it('группирует только платежи одной валюты', () => {
+    const sample = ['RUB', 'USD', 'USD'].map(
+        (currency) => ({ currency, day: '2026-10-21', type: 'OUTFLOW', status: 'PLANNED' }) as Plan,
+    );
+    expect(groups(sample).map((g) => g.length)).toEqual([1, 2]);
+});
+
+import { previewMessage } from './changes';
+it('предупреждает о минусе счёта при положительном общем остатке', () => {
+    expect(previewMessage({ wasGap: false, partial: false, currencyGap: false, accountGap: true })).toBe(
+        'Не хватит денег на отдельном счёте',
+    );
+    expect(previewMessage({ wasGap: true, partial: false, currencyGap: false, accountGap: true })).not.toBe(
+        'Разрыв закроется',
+    );
+});
+
+import { gapCandidates } from './calendar';
+it('сортирует помощь при разрыве по эквиваленту и исключает поступления без курса', () => {
+    const plans = [
+        { currency: 'KZT', amount: '500000.00' },
+        { currency: 'USD', amount: '10000.00' },
+        { currency: 'BTC', amount: '1.00', type: 'INFLOW' },
+    ] as Plan[];
+    expect(
+        gapCandidates({
+            plans,
+            currency: 'ALL',
+            excluded: ['BTC'],
+            rates: { KZT: { rate: '0.17', date: null }, USD: { rate: '90', date: null } },
+        }).map((p) => p.currency),
+    ).toEqual(['USD', 'KZT']);
+});

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
 import { apiFetch } from '@/api/client';
 import { columns, settings, serialize } from './calendar';
 import type { CalendarProps, Panel, Timeline, View } from './calendar';
@@ -42,7 +43,7 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
         reload((n) => n + 1);
     };
     const cols = columns(view);
-    const query = new URLSearchParams({ from: cols[0].from, to: cols[cols.length - 1].to });
+    const query = new URLSearchParams({ currency: view.currency, from: cols[0].from, to: cols[cols.length - 1].to });
     view.accounts.forEach((id) => query.append('accounts[]', id));
     const url = '/api/cash/payment-calendar?' + query.toString();
     const data = loaded?.url === url ? loaded.data : undefined;
@@ -86,6 +87,50 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                     <h1>Платёжный календарь</h1>
                 </div>
                 <div className="btn-list">
+                    <select
+                        className="form-select w-auto"
+                        aria-label="Валюта прогноза"
+                        value={view.currency}
+                        onChange={(e) => update({ currency: e.target.value, accounts: [] })}
+                    >
+                        <option value="ALL">Все валюты</option>
+                        {(data?.currencies ?? [view.currency])
+                            .filter((c) => c !== 'ALL')
+                            .map((code) => (
+                                <option key={code}>{code}</option>
+                            ))}
+                    </select>
+                    {data && (
+                        <DropdownMenu
+                            label="Курсы ЦБ"
+                            buttonClassName="btn dropdown-toggle"
+                            panelClassName="vf-cal-rates"
+                        >
+                            {() => (
+                                <div className="p-3">
+                                    <strong>Курс за единицу в рублях</strong>
+                                    {Object.entries(data.rates)
+                                        .filter(([code]) => code !== 'RUB')
+                                        .map(([code, r]) => (
+                                            <div key={code}>
+                                                {code} ·{' '}
+                                                {r.rate
+                                                    ? Number(r.rate).toLocaleString('ru-RU', {
+                                                          maximumFractionDigits: 8,
+                                                      }) +
+                                                      ' ₽ · ' +
+                                                      r.date
+                                                    : 'нет курса'}
+                                            </div>
+                                        ))}
+                                    <small>
+                                        Для прошлых дней используем курсы на дату. Для прогноза фиксируем курс на
+                                        сегодня.
+                                    </small>
+                                </div>
+                            )}
+                        </DropdownMenu>
+                    )}
                     <a href="?view=list" className="btn">
                         Списком
                     </a>
@@ -145,7 +190,7 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                     ))}
                 </div>
             ) : !data.plans.length &&
-              !data.foreign &&
+              !Object.keys(data.accounts).length &&
               !view.accounts.length &&
               !data.gap &&
               !Object.values(data.accountGaps ?? {}).some(Boolean) &&
