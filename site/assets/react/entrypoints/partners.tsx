@@ -14,7 +14,7 @@ function mount(): void {
     createRoot(element).render(
         <StrictMode>
             <ErrorBoundary widgetName="Клиенты и доступы">
-                <CabinetPage />
+                <CabinetPage switchCsrf={element.dataset.switchCsrf ?? ''} />
             </ErrorBoundary>
         </StrictMode>,
     );

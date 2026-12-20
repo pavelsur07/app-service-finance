@@ -18,9 +18,10 @@ interface Props {
     action: string;
     edit: boolean;
     csrf: string;
+    switchCsrf: string;
 }
 
-export function Switcher({ own, member, clients, active, action, edit, csrf }: Props) {
+export function Switcher({ own, member, clients, active, action, edit, csrf, switchCsrf }: Props) {
     const [busy, setBusy] = useState(false);
     const [error, fail] = useState(false);
     async function select(client: ClientCompany) {
@@ -41,6 +42,7 @@ export function Switcher({ own, member, clients, active, action, edit, csrf }: P
     }
     return (
         <form action={action} method="post">
+            <input type="hidden" name="_token" value={switchCsrf} />
             {edit && <input type="hidden" name="returnTo" value="company_edit" />}
             <select
                 className="form-select"

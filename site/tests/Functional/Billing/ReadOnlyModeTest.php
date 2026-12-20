@@ -88,7 +88,7 @@ final class ReadOnlyModeTest extends WebTestCaseBase
         $this->client->request('POST', '/settings/ui-mode', ['mode' => 'legacy']);
         self::assertFalse($this->redirectedToTariff());
 
-        $this->client->request('POST', '/company/active', ['company_id' => $this->company->getId()]);
+        $this->client->request('POST', '/company/active', ['_token' => $this->csrfToken($this->client, 'company_set_active'), 'company_id' => $this->company->getId()]);
         self::assertFalse($this->redirectedToTariff());
     }
 

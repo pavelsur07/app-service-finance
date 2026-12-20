@@ -82,6 +82,11 @@ const apply = (root, rowId, page, hadFocus) => {
 
 const decide = async (form, body, rowId) => {
   const response = await fetch(form.getAttribute('action'), { method: 'POST', body });
+  // Доступ к компании закрыт, активна другая — причину покажет сама страница.
+  if (response.status === 409) {
+    reloadWhenIdle = true;
+    return;
+  }
   const page = new DOMParser().parseFromString(await response.text(), 'text/html');
   const root = document.querySelector(ROOT);
   if (!response.ok) throw new Error(String(response.status));

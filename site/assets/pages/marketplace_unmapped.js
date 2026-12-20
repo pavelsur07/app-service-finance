@@ -90,7 +90,7 @@ export function initMarketplaceUnmapped() {
       if (response.ok) {
         window.location.reload();
       } else {
-        fail(data.error || 'Не удалось привязать листинг');
+        fail(data.error?.message || data.error || 'Не удалось привязать листинг');
       }
     } catch {
       fail('Ошибка сети');
