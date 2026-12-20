@@ -1,10 +1,11 @@
+import type { GridActions } from './drag.types';
 import { useState } from 'react';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
 import { columns, contains, label, lowest, money, overdue, shift } from './calendar';
 import type { Timeline, View, Panel } from './calendar';
 import { TimelineGrid } from './TimelineGrid';
 
-interface Props {
+interface Props extends GridActions {
     data: Timeline;
     view: View;
     write: boolean;
@@ -93,7 +94,18 @@ function Filters({
         </>
     );
 }
-export function CalendarView({ view, update, open, write, data }: Props): JSX.Element {
+export function CalendarView({
+    view,
+    update,
+    open,
+    write,
+    data,
+    save,
+    csrfToken,
+    canMove,
+    separate,
+    setSeparate,
+}: Props): JSX.Element {
     const [highlight, setHighlight] = useState('');
     const { today, gap, unavailableReason, plans } = data;
     const cols = columns(view),
@@ -284,7 +296,9 @@ export function CalendarView({ view, update, open, write, data }: Props): JSX.El
                         </DropdownMenu>
                     </div>
                 </div>
-                <TimelineGrid {...{ view, data, open, write, highlight }} />
+                <TimelineGrid
+                    {...{ view, data, open, write, highlight, save, csrfToken, canMove, separate, setSeparate }}
+                />
             </div>
         </>
     );

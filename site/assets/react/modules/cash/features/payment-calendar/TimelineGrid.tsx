@@ -1,3 +1,6 @@
+import type { GridActions } from './drag.types';
+import { usePlanDrag } from './usePlanDrag';
+import { MoveOverlay } from './MoveOverlay';
 import { shift, groups, unit } from './calendar';
 import { PlanList } from './Panels';
 import { Fragment, useState } from 'react';
@@ -19,7 +22,7 @@ import {
 } from './calendar';
 import type { Direction, Panel, Period, Plan, Preset, Series, Timeline, View } from './calendar';
 
-export interface GridProps {
+export interface GridProps extends GridActions {
     data: Timeline;
     view: View;
     write: boolean;
@@ -31,12 +34,25 @@ interface Lane {
     items: Plan[];
     preset: Preset;
 }
-export function TimelineGrid({ data, view, write, open, highlight }: GridProps): JSX.Element {
+export function TimelineGrid({
+    data,
+    view,
+    write,
+    open,
+    highlight,
+    save,
+    csrfToken,
+    canMove,
+    separate,
+    setSeparate,
+}: GridProps): JSX.Element {
     const [expanded, setExpanded] = useState(true);
     const cols = columns(view),
         week = view.scale === 'week',
         period = { from: cols[0].from, to: cols[cols.length - 1].to };
     const { today, plans, accounts, unavailableReason } = data;
+    const { drag, bind, cancel } = usePlanDrag(today, week, write && canMove);
+
     const shown = visible(plans, view, period);
     const accountIds = (view.accounts.length ? view.accounts : Object.keys(accounts)).filter(
         (id) => view.currency === 'ALL' || data.accountCurrencies[id] === view.currency,
@@ -53,7 +69,8 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
               : !week && [0, 6].includes(dateOf(c.from).getUTCDay())
                 ? 'is-off'
                 : '') +
-        (contains(c, highlight) ? ' is-hl' : '');
+        (contains(c, highlight) ? ' is-hl' : '') +
+        (drag?.date && contains(c, drag.date) ? ' is-drop' : '');
     function row(key: string, name: ReactNode, kind: string, render: (c: Period, i: number) => ReactNode) {
         return (
             <div key={key} className={'vf-cal-row vf-cal-row--' + kind} style={style}>
@@ -85,6 +102,7 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
             .join('\n');
         return (
             <button
+                {...(items.length === 1 ? bind(p) : {})}
                 key={p.id}
                 type="button"
                 className={
@@ -129,7 +147,7 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
                 const date = c.from < today ? today : c.from;
                 return (
                     <div key={c.from} className={cell(c) + ' vf-cal-slot'}>
-                        {chips.map(chip)}
+                        {separate ? chips.flat().map((p) => chip([p])) : chips.map(chip)}
                         {write && !chips.length && c.to >= today && (
                             <button
                                 type="button"
@@ -195,6 +213,22 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
     }
     return (
         <>
+            {drag && <MoveOverlay key={drag.plan.id + drag.date} {...{ drag, cancel, save, csrfToken }} />}
+            {write && (
+                <div className="vf-cal-hint">
+                    <span className="d-none d-md-inline">Перетащите платёж по горизонтали для смены даты.</span>
+                    <span className="d-md-none">Удерживайте платёж и сдвиньте вбок для смены даты.</span>
+                    <label className="d-none d-md-inline">
+                        <input
+                            type="checkbox"
+                            className="form-check-input me-2"
+                            checked={separate}
+                            onChange={(e) => setSeparate(e.target.checked)}
+                        />
+                        Показывать платежи по отдельности
+                    </label>
+                </div>
+            )}
             <div className="vf-cal-scroll" tabIndex={0} role="region" aria-label="Платёжный календарь">
                 <div style={{ minWidth: 220 + cols.length * (week ? 112 : 64) }}>
                     <div className="vf-cal-row vf-cal-band" style={style}>
@@ -209,6 +243,7 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
                     {row('head', 'Итого · ' + unit(view.currency), 'head', (c) => (
                         <div
                             key={c.from}
+                            data-from={c.from}
                             className={
                                 cell(c) +
                                 ' vf-cal-head' +
@@ -380,7 +415,10 @@ export function TimelineGrid({ data, view, write, open, highlight }: GridProps):
                                 )}
                             </header>
                             {items.length ? (
-                                <PlanList {...{ items, data }} select={(plan) => open({ kind: 'detail', plan })} />
+                                <PlanList
+                                    {...{ items, data, bind }}
+                                    select={(plan) => open({ kind: 'detail', plan })}
+                                />
                             ) : write && d >= today ? (
                                 <button
                                     className="btn btn-link"

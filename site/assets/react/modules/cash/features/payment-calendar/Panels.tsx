@@ -1,3 +1,4 @@
+import type { DragBindings } from './usePlanDrag';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDialog } from '@/react/shared/ui/useDialog';
@@ -22,16 +23,17 @@ interface PanelProps extends Actions {
     refresh: () => void;
 }
 interface ListProps {
+    bind?: DragBindings;
     items: Plan[];
     data: Timeline;
     select: (plan: Plan) => void;
 }
-export function PlanList({ items, data, select }: ListProps): JSX.Element {
+export function PlanList({ items, data, select, bind }: ListProps): JSX.Element {
     return (
         <ul className="vf-cal-list">
             {items.map((p) => (
                 <li key={p.id}>
-                    <button className="vf-cal-li" onClick={() => select(p)}>
+                    <button {...bind?.(p)} className="vf-cal-li" onClick={() => select(p)}>
                         <span className="vf-cal-li__main">
                             <b>{title(p)}</b>
                             <small>
