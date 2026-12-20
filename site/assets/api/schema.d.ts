@@ -521,7 +521,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Платёжный календарь в рублях */
+        /** Платёжный календарь по валютам и в рублёвом эквиваленте */
         get: operations["get_api_cash_payment_calendar"];
         put?: never;
         post?: never;
@@ -4613,7 +4613,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Планы, рублёвые остатки и разрыв за 60 дней */
+            /** @description Планы, остатки, курсы, исключённые валюты и разрывы по валютам и счетам на 60 дней */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4631,7 +4631,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Неверный период */
+            /** @description Неверный период или недоступная валюта */
             422: {
                 headers: {
                     [name: string]: unknown;

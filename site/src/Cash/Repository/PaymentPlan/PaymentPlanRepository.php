@@ -150,6 +150,19 @@ class PaymentPlanRepository extends ServiceEntityRepository
         return $totals;
     }
 
+    public function hasFollowingInOtherCurrency(string $companyId, string $seedId, string $currency): bool
+    {
+        return false !== $this->getEntityManager()->getConnection()->fetchOne(<<<'SQL'
+            SELECT 1 FROM payment_plan p
+            JOIN payment_plan seed ON seed.recurrence_rule_id=p.recurrence_rule_id AND seed.company_id=p.company_id
+            LEFT JOIN money_account a ON a.id=p.money_account_id AND a.company_id=p.company_id
+            WHERE seed.company_id=? AND seed.id=? AND p.status NOT IN ('PAID','CANCELED')
+              AND COALESCE(p.original_date,p.document_date) > COALESCE(seed.original_date,seed.document_date)
+              AND COALESCE(a.currency,p.currency,'RUB') <> ?
+            LIMIT 1
+            SQL, [$companyId, $seedId, $currency]);
+    }
+
     /** @return list<PaymentPlan> */
     public function recurringPlans(string $companyId): array
     {

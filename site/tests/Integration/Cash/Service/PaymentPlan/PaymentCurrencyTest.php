@@ -138,4 +138,51 @@ final class PaymentCurrencyTest extends PostgresResetTestCase
         self::assertSame('9500.00', $data['inflow']);
         self::assertSame('-500.00', $data['fxDifference']);
     }
+
+    public function testPreviewIncludesAccountGapWhenOtherAccountCoversPayment(): void
+    {
+        [$company, $a, $b] = $this->fixture('USD', 'USD', false);
+        $today = new \DateTimeImmutable('2026-10-21');
+        $a->setOpeningBalanceDate($today)->setOpeningBalance('10.00');
+        $b->setOpeningBalanceDate($today)->setOpeningBalance('200.00');
+        $category = new CashflowCategory(Uuid::uuid7()->toString(), $company);
+        $category->setName('Оплата');
+        $this->em->persist($category);
+        $this->em->flush();
+        self::getContainer()->get(DailyBalanceRecalculator::class)->recalcRange($company, $today, $today);
+        $input = ['action' => 'create', 'key' => Uuid::uuid7()->toString(), 'category' => $category->getId(), 'account' => $a->getId(), 'amount' => '100.00', 'date' => '2026-10-21', 'type' => 'OUTFLOW', 'viewCurrency' => 'USD'];
+        $after = self::getContainer()->get(PreviewTimelineAction::class)($company, $input, $today)['after'];
+        self::assertSame('110.00', $after['amount']);
+        self::assertNull($after['gap']);
+        self::assertSame('-90.00', $after['accountGaps'][$a->getId()]['worst']['amount']);
+    }
+
+    public function testPreviewOfMixedSeriesNeedsConfirmation(): void
+    {
+        [$company] = $this->fixture('USD', 'EUR', false);
+        $category = new CashflowCategory(Uuid::uuid7()->toString(), $company);
+        $category->setName('Серия');
+        $this->em->persist($category);
+        $this->em->flush();
+        $today = new \DateTimeImmutable('2026-10-21');
+        $actor = (string) $company->getUser()?->getId();
+        $change = self::getContainer()->get(ChangeTimelineAction::class);
+        $preview = self::getContainer()->get(PreviewTimelineAction::class);
+        $key = Uuid::uuid7()->toString();
+        $input = ['category' => $category->getId(), 'type' => 'OUTFLOW', 'amount' => '100.00', 'date' => '2026-10-21', 'currency' => 'USD'];
+        $change($company, $actor, ['action' => 'create', 'key' => $key, 'repeat' => 'WEEKLY', 'until' => '2026-10-28'] + $input, $today);
+        $series = self::getContainer()->get(PaymentPlanRepository::class)->recurringPlans((string) $company->getId());
+        $change($company, $actor, ['action' => 'edit', 'ids' => [$series[1]->getId()], 'currency' => 'EUR', 'date' => '2026-10-28', 'confirmCurrency' => true] + $input, $today);
+        $edit = ['action' => 'edit', 'ids' => [$key], 'viewCurrency' => 'USD', 'following' => true] + $input;
+        try {
+            $preview($company, $edit, $today);
+            self::fail('Подтверждение обязательно');
+        } catch (\DomainException $error) {
+            self::assertStringContainsString('Подтвердите', $error->getMessage());
+        }
+        $confirmed = ['confirmCurrency' => true] + $edit;
+        self::assertSame('-200.00', $preview($company, $confirmed, $today)['after']['amount']);
+        $change($company, $actor, $confirmed, $today);
+        self::assertSame('USD',$series[1]->getCurrency());
+    }
 }

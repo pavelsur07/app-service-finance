@@ -47,7 +47,7 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
     const valid = /^\d{1,12}(\.\d{1,2})?$/.test(normalized) && Number(normalized) > 0;
     const rub = valid ? equivalent(normalized, rate?.rate ?? null) : null;
     const ready =
-        (!changed || confirmed) &&
+        (!(changed || following) || confirmed) &&
         valid &&
         category &&
         date &&
@@ -214,7 +214,7 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
                         </select>
                     </label>
                 )}
-                {changed && (
+                {(changed || following) && (
                     <label className="form-check">
                         <input
                             type="checkbox"
@@ -223,8 +223,11 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
                             disabled={!valid}
                             onChange={(e) => confirm(e.target.checked)}
                         />
-                        Подтверждаю сумму {valid ? money(normalized, currency) : unit(currency)} вместо{' '}
-                        {plan ? money(plan.amount, plan.currency) : unit(enteredIn)}. Автоматического пересчёта нет.
+                        Подтверждаю сумму {valid ? money(normalized, currency) : unit(currency)}
+                        {following
+                            ? ' для этого и всех следующих неоплаченных платежей серии, включая платежи в других валютах'
+                            : ' вместо ' + (plan ? money(plan.amount, plan.currency) : unit(enteredIn))}
+                        . Автоматического пересчёта нет.
                     </label>
                 )}
                 {!plan && (
@@ -259,7 +262,10 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
                         <select
                             className="form-select"
                             value={following ? 'all' : 'one'}
-                            onChange={(e) => setFollowing(e.target.value === 'all')}
+                            onChange={(e) => {
+                                setFollowing(e.target.value === 'all');
+                                confirm(false);
+                            }}
                         >
                             <option value="one">Только этот</option>
                             <option value="all">Этот и следующие</option>
@@ -293,6 +299,7 @@ export function PlanForm({ panel, props, data, accounts, open, save, busy }: For
             </div>
             <div className="vf-cal-foot is-col">
                 <Consequence
+                    data={data}
                     currency={data.currency === 'ALL' && rate?.rate ? 'ALL' : currency}
                     {...{ props, accounts: account && accounts.includes(account) ? accounts : [] }}
                     command={ready ? command : undefined}

@@ -71,6 +71,9 @@ final readonly class PreviewTimelineAction
                     $plan = $this->editor->apply($company, $input, clone $original, $today);
                     $data['items'][$id] = $this->history->state($plan);
                     if (($input['following'] ?? false) && isset($item['series'])) {
+                        if (true !== ($input['confirmCurrency'] ?? false) && $this->plans->hasFollowingInOtherCurrency($companyId, $id, $plan->getCurrency())) {
+                            throw new \DomainException('Подтвердите сумму и валюту следующих платежей серии.');
+                        }
                         foreach ($data['items'] as $key => $other) {
                             if (($other['series'] ?? null) === $item['series'] && $other['original'] > $item['original'] && 'PAID' !== $other['status']) {
                                 $data['items'][$key] = ['date' => $other['date']] + $data['items'][$id];
@@ -107,7 +110,7 @@ final readonly class PreviewTimelineAction
     }
 
     /** @param array<string,mixed> $data
-     * @return array{amount:string,date:string,gap:mixed,excluded:mixed,currencyGaps:mixed}
+     * @return array{amount:string,date:string,gap:mixed,excluded:mixed,currencyGaps:mixed,accountGaps:mixed}
      */
     private function effect(array $data, \DateTimeImmutable $today, \DateTimeImmutable $end): array
     {
@@ -124,6 +127,6 @@ final readonly class PreviewTimelineAction
             }
         }
 
-        return ['amount' => $amount, 'date' => $date, 'gap' => $result['gap'], 'excluded' => $result['excluded'], 'currencyGaps' => $result['currencyGaps']];
+        return ['amount' => $amount, 'date' => $date, 'gap' => $result['gap'], 'excluded' => $result['excluded'], 'currencyGaps' => $result['currencyGaps'], 'accountGaps' => array_filter($result['accountGaps'])];
     }
 }

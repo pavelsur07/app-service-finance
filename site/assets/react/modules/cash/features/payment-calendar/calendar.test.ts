@@ -49,3 +49,13 @@ it('группирует только платежи одной валюты', (
     );
     expect(groups(sample).map((g) => g.length)).toEqual([1, 2]);
 });
+
+import { previewMessage } from './changes';
+it('предупреждает о минусе счёта при положительном общем остатке', () => {
+    expect(previewMessage({ wasGap: false, partial: false, currencyGap: false, accountGap: true })).toBe(
+        'Не хватит денег на отдельном счёте',
+    );
+    expect(previewMessage({ wasGap: true, partial: false, currencyGap: false, accountGap: true })).not.toBe(
+        'Разрыв закроется',
+    );
+});

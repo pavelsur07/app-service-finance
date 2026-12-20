@@ -32,7 +32,21 @@ export function paymentNotice(action: Command['action']): string {
         undo: 'Действие отменено.',
     }[action];
 }
+interface PreviewWarnings {
+    wasGap: boolean;
+    partial: boolean;
+    currencyGap: boolean;
+    accountGap: boolean;
+}
+export function previewMessage({ wasGap, partial, currencyGap, accountGap }: PreviewWarnings): string {
+    if (partial) return 'Оценка неполная';
+    if (currencyGap) return 'Есть валютный разрыв';
+    if (accountGap) return 'Не хватит денег на отдельном счёте';
+    return wasGap ? 'Разрыв закроется' : 'Разрыва нет';
+}
 interface Minimum {
+    accountGaps: Record<string, Gap>;
+
     excluded: string[];
     currencyGaps: Record<string, Gap | null>;
     amount: string;

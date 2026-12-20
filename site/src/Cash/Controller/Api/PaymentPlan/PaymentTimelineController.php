@@ -18,14 +18,14 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[Route('/api/cash/payment-calendar', name: 'api_cash_payment_calendar', methods: ['GET'])]
 final class PaymentTimelineController extends AbstractController
 {
-    #[OA\Get(summary: 'Платёжный календарь в рублях', tags: ['Cash'])]
+    #[OA\Get(summary: 'Платёжный календарь по валютам и в рублёвом эквиваленте', tags: ['Cash'])]
     #[OA\Parameter(name: 'from', in: 'query', required: true, schema: new OA\Schema(type: 'string', format: 'date'))]
     #[OA\Parameter(name: 'to', in: 'query', required: true, schema: new OA\Schema(type: 'string', format: 'date'))]
     #[OA\Parameter(name: 'currency', in: 'query', description: 'ALL — оценка в RUB, либо код валюты', schema: new OA\Schema(type: 'string'))]
     #[OA\Parameter(name: 'accounts[]', in: 'query', schema: new OA\Schema(type: 'array', items: new OA\Items(type: 'string', format: 'uuid')))]
-    #[OA\Response(response: 200, description: 'Планы, рублёвые остатки и разрыв за 60 дней', content: new OA\JsonContent(type: 'object', additionalProperties: true))]
+    #[OA\Response(response: 200, description: 'Планы, остатки, курсы, исключённые валюты и разрывы по валютам и счетам на 60 дней', content: new OA\JsonContent(type: 'object', additionalProperties: true))]
     #[OA\Response(response: 404, description: 'Счёт недоступен')]
-    #[OA\Response(response: 422, description: 'Неверный период')]
+    #[OA\Response(response: 422, description: 'Неверный период или недоступная валюта')]
     public function __invoke(Request $request, ActiveCompanyService $active, MaterializeRecurringPaymentPlansAction $materialize, PaymentTimelineQuery $query): JsonResponse
     {
         $company = $active->getActiveCompany();

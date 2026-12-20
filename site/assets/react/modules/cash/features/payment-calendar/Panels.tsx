@@ -148,6 +148,7 @@ function Detail({ panel, data, props, accounts, busy, save, open }: DetailProps)
                             <p className="vf-cal-err">Выберите сегодня или более позднюю дату.</p>
                         )}
                         <Consequence
+                            data={data}
                             currency={
                                 data.currency === 'ALL' && data.excluded?.includes(p.currency)
                                     ? p.currency
@@ -296,7 +297,7 @@ function GapPanel({ data, props, accounts, busy, save, open }: Actions): JSX.Ele
             </div>
             {props.canWrite && !!movable.length && (
                 <div className="vf-cal-foot is-col">
-                    <Consequence currency={data.currency} {...{ props, accounts, command }} />
+                    <Consequence data={data} currency={data.currency} {...{ props, accounts, command }} />
                     <div className="vf-cal-foot__row">
                         <input
                             type="date"
