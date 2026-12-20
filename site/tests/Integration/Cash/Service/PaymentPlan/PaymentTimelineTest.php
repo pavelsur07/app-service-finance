@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Cash\Service\PaymentPlan;
 
+use App\Cash\Application\PaymentPlan\ChangeTimelineAction;
+use App\Cash\Application\PaymentPlan\PreviewTimelineAction;
 use App\Cash\Application\Service\Accounts\DailyBalanceRecalculator;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
 use App\Cash\Entity\Transaction\CashflowCategory;
@@ -48,6 +50,14 @@ final class PaymentTimelineTest extends PostgresResetTestCase
         self::assertSame(['date' => '2026-10-30', 'amount' => '-364889.20'], $result['gap']['worst']);
         self::assertSame($result['closing'], bcsub(bcadd($result['opening'], $result['inflow'], 2), $result['outflow'], 2));
         self::assertNull($query($company, $today, $today, $today, [(string) $b->getId()])['gap']);
+        $preview = self::getContainer()->get(PreviewTimelineAction::class);
+        foreach ([[[11], '2026-11-03', '-216389.20'], [[3, 4, 5, 7, 9, 11], '2026-11-03', '-26589.20'], [[1], '2026-10-21', '-124889.20']] as [$indices, $date, $minimum]) {
+            $input = ['action' => 'move', 'date' => $date, 'ids' => array_map(static fn (int $n) => $plans[$n]->getId(), $indices)];
+            $effect = $preview($company, $input, $today);
+            self::assertSame('-364889.20', $effect['before']['amount']);
+            self::assertSame($minimum, $effect['after']['amount']);
+        }
+        self::assertSame('2026-10-29', $plans[11]->getPlannedAt()?->format('Y-m-d'));
         $queries = self::getContainer()->get('doctrine.debug_data_holder');
         $counts = [];
         foreach ([14, 56] as $days) {
@@ -58,6 +68,47 @@ final class PaymentTimelineTest extends PostgresResetTestCase
         }
         self::assertGreaterThan(0, $counts[0]);
         self::assertSame($counts[0], $counts[1]);
+    }
+
+    public function testChangesAndUndo(): void
+    {
+        [$company] = $this->fixture('RUB', 'RUB', false);
+        $today = new \DateTimeImmutable('2026-10-21');
+        $category = new CashflowCategory(Uuid::uuid7()->toString(), $company);
+        $category->setName('Расходы');
+        $plan = new PaymentPlan(Uuid::uuid7()->toString(), $company, $category, $today, '100.00');
+        $this->em->persist($category);
+        $this->em->persist($plan);
+        $this->em->flush();
+        $change = self::getContainer()->get(ChangeTimelineAction::class);
+        $actor = (string) $company->getUser()?->getId();
+        $ids = ['ids' => [$plan->getId()]];
+        foreach (['move', 'pay', 'cancel'] as $action) {
+            $res = $change($company, $actor, $ids + ['action' => $action, 'date' => $today->modify('+3 days')->format('Y-m-d')], $today);
+            self::assertSame(match ($action) {
+                'move' => 'DRAFT', 'pay' => 'PAID', default => 'CANCELED',
+            }, $plan->getStatus()->value);
+            $change($company, $actor, ['action' => 'undo', 'token' => $res['undo']], $today);
+            self::assertSame('DRAFT', $plan->getStatus()->value);
+            self::assertEquals($today, $plan->getPlannedAt());
+        }
+        $input = ['action' => 'create', 'key' => Uuid::uuid7()->toString(), 'category' => $category->getId(), 'amount' => '20.00',
+            'type' => 'OUTFLOW', 'date' => '2027-01-31', 'repeat' => 'MONTHLY', 'until' => '2027-03-31'];
+        $change($company, $actor, $input, $today);
+        $change($company, $actor, $input, $today);
+        self::assertSame(['2027-01-31', '2027-02-28', '2027-03-31'], $this->connection->fetchFirstColumn('SELECT expected_at FROM payment_plan WHERE recurrence_rule_id IS NOT NULL AND company_id = ? ORDER BY expected_at', [$company->getId()]));
+        $query = self::getContainer()->get(PaymentTimelineQuery::class);
+        $data = $query($company, $today, new \DateTimeImmutable('2027-03-31'), $today);
+        self::assertEmpty($data['plans'][0]['moves'] ?? []);
+        $edit = ['action' => 'edit', 'ids' => [$input['key']], 'following' => true, 'amount' => '35.00'] + $input;
+        $change($company, $actor, $edit, $today);
+        self::getContainer()->get(\App\Cash\Application\PaymentPlan\MaterializeRecurringPaymentPlansAction::class)($company, $today, new \DateTimeImmutable('2027-03-31'));
+        self::assertSame(['35.00', '35.00', '35.00'], $this->connection->fetchFirstColumn('SELECT amount FROM payment_plan WHERE recurrence_rule_id IS NOT NULL AND company_id = ? ORDER BY expected_at', [$company->getId()]));
+        $res = $change($company, $actor, $ids + ['action' => 'pay'], $today);
+        $plan->setComment('Изменение');
+        $this->em->flush();
+        $this->expectException(\DomainException::class);
+        $change($company, $actor, ['action' => 'undo', 'token' => $res['undo']], $today);
     }
 
     public function testAccountOpeningIsNotIncome(): void

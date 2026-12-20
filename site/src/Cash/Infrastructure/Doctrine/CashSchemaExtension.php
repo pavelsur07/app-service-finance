@@ -19,6 +19,21 @@ final readonly class CashSchemaExtension implements SchemaExtension
 {
     public function extend(Schema $schema): void
     {
+        $history = $schema->createTable('payment_plan_change');
+        foreach (['company_id', 'batch_id', 'plan_id', 'actor_id'] as $name) {
+            $history->addColumn($name, Types::GUID);
+        }
+        $history->addColumn('created_at', Types::DATETIME_IMMUTABLE);
+        $history->addColumn('old_date', Types::DATE_IMMUTABLE, ['notnull' => false]);
+        $history->addColumn('new_date', Types::DATE_IMMUTABLE, ['notnull' => false]);
+        $history->addColumn('previous', Types::JSON);
+        $history->addColumn('version', Types::INTEGER);
+        $history->addColumn('undone', Types::BOOLEAN, ['default' => false]);
+        $history->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('company_id', 'batch_id', 'plan_id')->create());
+        $history->addIndex(['company_id', 'actor_id', 'batch_id'], 'idx_payment_change_actor');
+        $history->addIndex(['plan_id'], 'idx_payment_change_plan');
+        $history->addForeignKeyConstraint('payment_plan', ['plan_id'], ['id'], ['onDelete' => 'CASCADE']);
+
         $run = $schema->createTable('cash_auto_rule_run');
         $run->addColumn('company_id', Types::GUID);
         $run->addColumn('id', Types::GUID);

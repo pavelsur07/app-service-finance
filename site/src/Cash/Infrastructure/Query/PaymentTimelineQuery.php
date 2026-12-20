@@ -59,7 +59,7 @@ final readonly class PaymentTimelineQuery
                 SQL, $params);
             $params['finish'] = max($today->modify('+60 days'), $to)->format('Y-m-d');
             $plans = $this->db->fetchAllAssociative(<<<'SQL'
-                SELECT p.id, p.amount, p.type, p.status, p.expected_at AS date, p.is_frozen AS frozen,
+                SELECT p.id, p.version, p.original_date AS original, p.amount, p.type, p.status, p.expected_at AS date, p.is_frozen AS frozen,
                     a.id AS account, a.currency, c.id AS category, c.name AS article,
                     cp.id AS counterparty, cp.name AS party, p.comment, p.recurrence_rule_id AS series,
                     t.occurred_at AS paid, m.id IS NOT NULL AS matched
@@ -84,6 +84,18 @@ final readonly class PaymentTimelineQuery
                     continue;
                 }
                 $items[$plan['id']] = $plan;
+            }
+
+            $moves = $this->db->fetchAllAssociative(<<<'SQL'
+                SELECT h.plan_id, h.old_date, h.new_date FROM payment_plan_change h
+                JOIN payment_plan p ON p.id=h.plan_id AND p.company_id=h.company_id
+                WHERE h.company_id=? AND NOT h.undone AND h.old_date <> h.new_date AND p.status <> 'CANCELED'
+                ORDER BY h.created_at, h.batch_id
+                SQL, [$companyId]);
+            foreach ($moves as $move) {
+                if (isset($items[$move['plan_id']])) {
+                    $items[$move['plan_id']]['moves'][] = ['from' => $move['old_date'], 'to' => $move['new_date']];
+                }
             }
 
             return compact('accounts', 'selected', 'rows', 'items', 'foreign');

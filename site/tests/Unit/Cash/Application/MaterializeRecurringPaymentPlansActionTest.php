@@ -56,28 +56,9 @@ final class MaterializeRecurringPaymentPlansActionTest extends TestCase
             ->willReturn([$rule]);
 
         $planRepository = $this->createMock(PaymentPlanRepository::class);
-        $planRepository->expects($this->once())
-            ->method('findTemplateForRecurrenceRuleAndCompanyId')
-            ->with($rule, $company->getId())
-            ->willReturn($plan);
-        $duplicateDates = [];
-        $planRepository->expects($this->exactly(2))
-            ->method('existsRecurrenceDuplicate')
-            ->willReturnCallback(static function (
-                Company $actualCompany,
-                PaymentRecurrenceRule $actualRule,
-                \DateTimeInterface $date,
-                string $amount,
-                CashflowCategory $actualCategory,
-            ) use ($company, $rule, $category, &$duplicateDates): bool {
-                self::assertSame($company, $actualCompany);
-                self::assertSame($rule, $actualRule);
-                self::assertSame('100.00', $amount);
-                self::assertSame($category, $actualCategory);
-                $duplicateDates[] = $date->format('Y-m-d');
-
-                return '2024-03-01' === $date->format('Y-m-d');
-            });
+        $moved = new PaymentPlan(Uuid::uuid4()->toString(), $company, $category, new \DateTimeImmutable('2024-03-01'), '200.00');
+        $moved->setRecurrenceRule($rule)->setPlannedAt(new \DateTimeImmutable('2024-03-10'));
+        $planRepository->expects($this->once())->method('recurringPlans')->with($company->getId())->willReturn([$plan, $moved]);
 
         $recurrenceService = new PaymentRecurrenceService();
         $planService = new PaymentPlanService();
@@ -99,7 +80,7 @@ final class MaterializeRecurringPaymentPlansActionTest extends TestCase
 
                 return true;
             }));
-        $entityManager->expects($this->once())->method('flush');
+        $entityManager->method('wrapInTransaction')->willReturnCallback(static fn (callable $work): mixed => $work());
 
         $materializer = new MaterializeRecurringPaymentPlansAction(
             $ruleRepository,
@@ -116,7 +97,6 @@ final class MaterializeRecurringPaymentPlansActionTest extends TestCase
         );
 
         self::assertSame(1, $createdCount);
-        self::assertSame(['2024-02-01', '2024-03-01'], $duplicateDates);
     }
 
     public function testMaterializeSkipsWhenRangeInvalid(): void
@@ -127,8 +107,7 @@ final class MaterializeRecurringPaymentPlansActionTest extends TestCase
         $ruleRepository->expects($this->never())->method('findActiveByCompany');
 
         $planRepository = $this->createMock(PaymentPlanRepository::class);
-        $planRepository->expects($this->never())->method('findTemplateForRecurrenceRuleAndCompanyId');
-        $planRepository->expects($this->never())->method('existsRecurrenceDuplicate');
+        $planRepository->expects($this->never())->method('recurringPlans');
 
         $recurrenceService = new PaymentRecurrenceService();
         $planService = new PaymentPlanService();

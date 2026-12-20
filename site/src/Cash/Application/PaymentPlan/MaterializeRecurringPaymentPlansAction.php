@@ -17,7 +17,7 @@ use Ramsey\Uuid\Uuid;
 
 /**
  * Создаёт плановые платежи повторяющихся правил на период календаря. Вызывается
- * при открытии календаря; дубли отсекает existsRecurrenceDuplicate().
+ * при открытии календаря; ключ экземпляра — правило и исходная дата.
  */
 final class MaterializeRecurringPaymentPlansAction
 {
@@ -44,54 +44,58 @@ final class MaterializeRecurringPaymentPlansAction
             return 0;
         }
 
-        $created = 0;
-
-        foreach ($rules as $rule) {
-            $seed = $this->paymentPlanRepository->findTemplateForRecurrenceRuleAndCompanyId($rule, (string) $company->getId());
-
-            if (!$seed instanceof PaymentPlan) {
-                continue;
+        return $this->entityManager->wrapInTransaction(function () use ($company, $rangeStart, $rangeEnd, $rules): int {
+            $this->entityManager->getConnection()->executeQuery('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', ['recurrence:'.$company->getId()]);
+            $existing = $seeds = [];
+            foreach ($this->paymentPlanRepository->recurringPlans((string) $company->getId()) as $item) {
+                $id = $item->getRecurrenceRule()?->getId();
+                $seeds[$id] ??= $item;
+                $existing[$id][($item->getOriginalDate() ?? $item->getDocumentDate())->format('Y-m-d')] = true;
             }
-
-            $occurrences = $this->paymentRecurrenceService->expandOccurrences($seed, $rangeStart, $rangeEnd);
-
-            foreach ($occurrences as $occurrence) {
-                $plannedAt = \DateTimeImmutable::createFromInterface($occurrence->getPlannedAt())->setTime(0, 0);
-                $amount = (string) $occurrence->getAmount();
-                $category = $occurrence->getCashflowCategory();
-
-                if ($this->paymentPlanRepository->existsRecurrenceDuplicate($company, $rule, $plannedAt, $amount, $category)) {
+            $created = 0;
+            foreach ($rules as $rule) {
+                $seed = $seeds[$rule->getId()] ?? null;
+                if (!$seed) {
                     continue;
                 }
 
-                $plan = new PaymentPlan(
-                    Uuid::uuid4()->toString(),
-                    $company,
-                    $category,
-                    $plannedAt,
-                    $amount
-                );
+                $occurrences = $this->paymentRecurrenceService->expandOccurrences($seed, $rangeStart, $rangeEnd);
 
-                $plan->setMoneyAccount($occurrence->getMoneyAccount());
-                $plan->setCounterparty($occurrence->getCounterparty());
-                $plan->setComment($occurrence->getComment());
-                $plan->setRecurrenceRule($rule);
-                $plan->setPlannedAt($plannedAt);
-                $plan->setAmount($amount);
+                foreach ($occurrences as $occurrence) {
+                    $plannedAt = \DateTimeImmutable::createFromInterface($occurrence->getPlannedAt())->setTime(0, 0);
+                    $amount = (string) $occurrence->getAmount();
+                    $category = $occurrence->getCashflowCategory();
 
-                $resolvedType = $this->paymentPlanService->resolveTypeByCategory($category);
-                $plan->setType(PaymentPlanTypeEnum::from($resolvedType));
-                $plan->setStatus(PaymentPlanStatusEnum::PLANNED);
+                    if (isset($existing[$rule->getId()][$plannedAt->format('Y-m-d')])) {
+                        continue;
+                    }
 
-                $this->entityManager->persist($plan);
-                ++$created;
+                    $plan = new PaymentPlan(
+                        Uuid::uuid4()->toString(),
+                        $company,
+                        $category,
+                        $plannedAt,
+                        $amount
+                    );
+
+                    $plan->setMoneyAccount($occurrence->getMoneyAccount());
+                    $plan->setCounterparty($occurrence->getCounterparty());
+                    $plan->setIsFrozen($occurrence->isFrozen());
+                    $plan->setComment($occurrence->getComment());
+                    $plan->setRecurrenceRule($rule);
+                    $plan->setPlannedAt($plannedAt);
+                    $plan->setAmount($amount);
+
+                    $resolvedType = $this->paymentPlanService->resolveTypeByCategory($category);
+                    $plan->setType(PaymentPlanTypeEnum::from($resolvedType));
+                    $plan->setStatus(PaymentPlanStatusEnum::PLANNED);
+
+                    $this->entityManager->persist($plan);
+                    ++$created;
+                }
             }
-        }
 
-        if ($created > 0) {
-            $this->entityManager->flush();
-        }
-
-        return $created;
+            return $created;
+        });
     }
 }

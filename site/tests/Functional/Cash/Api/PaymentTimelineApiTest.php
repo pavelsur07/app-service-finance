@@ -6,11 +6,38 @@ namespace App\Tests\Functional\Cash\Api;
 
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
+use App\Tests\Functional\Cash\Api\AutoRule\AutoRuleApiTestTrait;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Ramsey\Uuid\Uuid;
 
 final class PaymentTimelineApiTest extends WebTestCaseBase
 {
+    use AutoRuleApiTestTrait;
+
+    public function testWriteScope(): void
+    {
+        $client = static::createClient();
+        $user = UserBuilder::aUser()->withId(Uuid::uuid7()->toString())->asCompanyOwner()->build();
+        $company = CompanyBuilder::aCompany()->withId(Uuid::uuid7()->toString())->withOwner($user)->build();
+        $other = CompanyBuilder::aCompany()->withId(Uuid::uuid7()->toString())->withOwner($user)->build();
+        $category = new \App\Cash\Entity\Transaction\CashflowCategory(Uuid::uuid7()->toString(), $other);
+        $category->setName('Расходы');
+        $plan = new \App\Cash\Entity\PaymentPlan\PaymentPlan(Uuid::uuid7()->toString(), $other, $category, new \DateTimeImmutable('today'), '10.00');
+        foreach ([$user, $company, $other, $category, $plan] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $reader = $this->member($company, 89001, 'read');
+        $this->login($client, $user, $company);
+        $url = '/api/cash/payment-calendar/change';
+        $body = ['action' => 'pay', 'ids' => [$plan->getId()]];
+        $client->jsonRequest('POST', $url, $body, ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')]);
+        self::assertResponseStatusCodeSame(404);
+        $this->login($client, $reader, $company);
+        $client->jsonRequest('POST', $url, $body, ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'cash_api')]);
+        self::assertResponseStatusCodeSame(403);
+    }
+
     public function testRead(): void
     {
         $client = static::createClient();
