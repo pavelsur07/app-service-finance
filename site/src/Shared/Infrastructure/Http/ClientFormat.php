@@ -21,10 +21,10 @@ final class ClientFormat
 
     /**
      * Ответ откроется страницей. `fetch` без своих заголовков узнаётся только по `Sec-Fetch-Dest`;
-     * браузер без этого заголовка считается открывающим страницу.
+     * браузер без этого заголовка считается открывающим страницу. У ответа на HEAD тела нет — показать нечего.
      */
     public static function isPageNavigation(Request $request): bool
     {
-        return !$request->isXmlHttpRequest() && 'document' === $request->headers->get('Sec-Fetch-Dest', 'document');
+        return !$request->isXmlHttpRequest() && !$request->isMethod('HEAD') && 'document' === $request->headers->get('Sec-Fetch-Dest', 'document');
     }
 }

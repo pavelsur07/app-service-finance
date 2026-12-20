@@ -115,6 +115,8 @@ final class ReplacedCompanyWriteTest extends WebTestCaseBase
         $crawler = $this->client->request('GET', self::FORM_URL, server: $script);
         self::assertResponseIsSuccessful();
         self::assertCount(0, $crawler->filter('[data-test="company-replaced-notice"]'));
+        // HEAD рендерит ту же страницу, но тело ответа не уходит.
+        $this->client->request('HEAD', self::FORM_URL);
         $this->client->request('POST', self::FORM_URL, server: $script);
         self::assertResponseStatusCodeSame(409);
 
