@@ -67,6 +67,10 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         $client->jsonRequest('POST', self::URL, ['items' => [['quantity' => 0] + $item]], $headers);
         self::assertResponseStatusCodeSame(422);
         self::assertSame('validation_failed', $this->json($client)['error']['code']);
+        foreach ([[null], ['x']] as $items) {
+            $client->jsonRequest('POST', self::URL, ['items' => $items], $headers);
+            self::assertResponseStatusCodeSame(422, 'элемент пакета не объект — 422, а не 500');
+        }
         $client->jsonRequest('POST', self::URL, ['items' => [['agent_fee' => '100000000'] + $item]], $headers);
         self::assertResponseStatusCodeSame(422, 'вознаграждение больше 99 999 999,99 ₽');
         $client->request('GET', self::URL, ['from' => '2026-11-30', 'to' => '2026-11-01']);

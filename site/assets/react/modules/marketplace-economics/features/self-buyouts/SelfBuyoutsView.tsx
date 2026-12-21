@@ -143,9 +143,11 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                                                     <td>{row.goods_returned ? 'да' : 'нет'}</td>
                                                     {canWrite && (
                                                         <td className="text-nowrap">
-                                                            <button type="button" className="btn btn-sm btn-ghost-secondary" aria-label={`Изменить: ${title}, ${day(row.date)}`} onClick={() => props.onEdit(row)}>
-                                                                <i className="ti ti-pencil" aria-hidden="true" />
-                                                            </button>
+                                                            {row.listing !== null && (
+                                                                <button type="button" className="btn btn-sm btn-ghost-secondary" aria-label={`Изменить: ${title}, ${day(row.date)}`} onClick={() => props.onEdit(row)}>
+                                                                    <i className="ti ti-pencil" aria-hidden="true" />
+                                                                </button>
+                                                            )}
                                                             <button type="button" className="btn btn-sm btn-ghost-secondary" aria-label={`Удалить: ${title}, ${day(row.date)}`} onClick={() => props.onDelete(row)}>
                                                                 <i className="ti ti-trash" aria-hidden="true" />
                                                             </button>

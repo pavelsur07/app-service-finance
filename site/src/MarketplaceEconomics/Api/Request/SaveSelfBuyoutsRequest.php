@@ -28,7 +28,7 @@ final class SaveSelfBuyoutsRequest
             new OA\Property(property: 'goods_returned', description: 'Товар вернулся на склад (по умолчанию да)', type: 'boolean'),
         ]))]
         #[Assert\Count(min: 1, max: SaveSelfBuyoutsAction::MAX_BATCH)]
-        #[Assert\All([new Assert\Collection(fields: [
+        #[Assert\All([new Assert\NotNull(), new Assert\Type('array'), new Assert\Collection(fields: [
             'listing_id' => [new Assert\NotBlank(), new Assert\Uuid()],
             'date' => [new Assert\NotBlank(), new Assert\Type('string'), new Assert\Date()],
             'quantity' => [new Assert\NotNull(), new Assert\Type('int'), new Assert\Range(min: 1, max: SelfBuyoutInput::MAX_QUANTITY)],

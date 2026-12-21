@@ -52,17 +52,19 @@ final class WeeklyEconomicsSummaryTest extends TestCase
     public function testSkuWithSelfBuyoutShareAboveThreshold(): void
     {
         $rows = [];
-        // продано органически 4 шт., самовыкупов 1 (20 % — не выше порога) и 2 (33,3 % — выше)
-        foreach ([['A', 1], ['B', 2], ['C', 0]] as [$sku, $selfBuyouts]) {
+        // органически 4 шт.: самовыкупов 1 (20 % — не выше порога), 2 (33,3 % — выше), 0;
+        // органически 403 шт. и 101 самовыкуп — 20,04 %, округлённая доля 20,0 — всё равно выше
+        foreach ([['A', 1, 4], ['B', 2, 4], ['C', 0, 4], ['D', 101, 403]] as [$sku, $selfBuyouts, $organic]) {
             $m = self::metrics(100_00, 10_00, 0);
-            $m->add('sale', L::REVENUE, 0, 4);
+            $m->add('sale', L::REVENUE, 0, $organic);
             $m->add('self_buyout', L::EXTERNAL, -100_00 * $selfBuyouts, $selfBuyouts, 'self_buyout');
             $rows[] = new SkuEconomicsRow($sku, $sku, null, null, $m, new SkuMetrics(), AbcClass::A, AbcClass::A);
         }
         $report = new SkuEconomicsReport(new \DateTimeImmutable('2026-11-02'), new \DateTimeImmutable('2026-11-08'), new \DateTimeImmutable('2026-10-26'), new \DateTimeImmutable('2026-11-01'),
             $rows, new SkuMetrics(), $rows[0]->current, new SkuMetrics(), ['c1'], 7, 0);
 
-        self::assertSame(1, WeeklyEconomicsSummary::fromReport($report)->highSelfBuyout);
+        self::assertSame(20.0, $rows[3]->current->selfBuyoutShare());
+        self::assertSame(2, WeeklyEconomicsSummary::fromReport($report)->highSelfBuyout);
     }
 
     public function testEmptyWeek(): void

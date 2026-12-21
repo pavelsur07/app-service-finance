@@ -51,7 +51,8 @@ final readonly class WeeklyEconomicsSummary
         usort($losses, static fn (array $a, array $b): int => $a['value'] <=> $b['value'] ?: strcmp($a['sku'], $b['sku']));
 
         $highDrr = \count(array_filter($report->rows, static fn (SkuEconomicsRow $r): bool => ($r->current->drr() ?? 0.0) > self::HIGH_DRR));
-        $highSelfBuyout = \count(array_filter($report->rows, static fn (SkuEconomicsRow $r): bool => ($r->current->selfBuyoutShare() ?? 0.0) > self::HIGH_SELF_BUYOUT_SHARE));
+        // по штукам, а не по округлённой доле: 20,04 % — уже выше порога
+        $highSelfBuyout = \count(array_filter($report->rows, static fn (SkuEconomicsRow $r): bool => $r->current->selfBuyoutQty * 100 > self::HIGH_SELF_BUYOUT_SHARE * ($r->current->salesQty + $r->current->selfBuyoutQty)));
 
         return new self($report, $report->total, $report->previousTotal, $report->total->md2() - $report->previousTotal->md2(),
             $growth, $fall, \count($losses), \array_slice($losses, 0, $top), $highDrr, $byChannel, $highSelfBuyout);
