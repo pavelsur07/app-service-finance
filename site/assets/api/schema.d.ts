@@ -4,6 +4,58 @@
  */
 
 export interface paths {
+    "/api/onec/v1/handshake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Подключить базу и узнать разрешённые организации
+         * @description Первый запрос закрепляет base_id за подключением. Сохраните этот UUID при обновлениях обработки.
+         *     Для копии базы создайте новое подключение и новый UUID. При каждом запросе передавайте все
+         *     организации базы. Если чтение прервалось, отмените отправку. ИНН физлиц не передавайте.
+         *     При support.level=unsupported остановитесь, при warning покажите сообщение пользователю.
+         *     Для выгрузки используйте только организации с export_allowed=true. Лимит на подключение — 60 рукопожатий в минуту.
+         */
+        post: operations["onecHandshake"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onec/v1/packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отправить часть выгрузки счетов покупателям с позициями
+         * @description Соберите все счета за период включительно. Передавайте в items товары и услуги в порядке
+         *     строк счёта. Для каждой позиции укажите наименование или содержание, единицу измерения,
+         *     количество, цену и сумму. Десятичные значения передавайте строками с точкой.
+         *     Если строк действительно нет, передайте []. При сбое чтения остановите выгрузку.
+         *
+         *     Лимиты на подключение — 120 частей в минуту, до 500 документов и 10 МиБ на часть. Один package_id на выгрузку.
+         *     Во всех частях меняются только part, documents и warnings. Время snapshot_at фиксируйте
+         *     в начале чтения со смещением UTC. Для выгрузки за период передайте include_open_outside_period=false.
+         *     После потери ответа повторите те же байты. Для исправленной выгрузки создайте новый package_id.
+         */
+        post: operations["onecPackages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/v1/companies": {
         parameters: {
             query?: never;
@@ -1094,6 +1146,39 @@ export interface components {
              * @example /api/marketplaceanalytics
              */
             instance?: string;
+        };
+        /** @description Позиция счёта в порядке исходного документа. Передавайте значения из 1С без пересчёта и округления. */
+        OneCInvoiceItem: {
+            /** @description Номер строки */
+            line_no?: number;
+            nomenclature?: {
+                /** Format: uuid */
+                guid: string;
+                /** @description Наименование товара или услуги */
+                name: string;
+                article?: string | null;
+                /** @description goods или service */
+                kind?: string | null;
+            } | null;
+            /** @description Содержание строки по документу */
+            content?: string | null;
+            unit?: {
+                /** @description Единица измерения */
+                name?: string | null;
+                /** @description Код единицы */
+                code?: string | null;
+            } | null;
+            /** @description Количество */
+            quantity?: string | null;
+            /** @description Цена за единицу */
+            price?: string | null;
+            /** @description Сумма строки */
+            amount?: string | null;
+            /** @description Ставка НДС */
+            vat_rate?: string | null;
+            /** @description Сумма НДС */
+            vat_amount?: string | null;
+            comment?: string | null;
         };
         PartnerScope: {
             id: string;
@@ -3490,6 +3575,333 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    onecHandshake: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "base_id": "26c4bc0e-58e8-4411-84f8-e434b7387894",
+                 *       "config_name": "БухгалтерияПредприятия",
+                 *       "config_version": "3.0.100.1",
+                 *       "platform_version": "8.3.24.1",
+                 *       "processor_version": "1.0",
+                 *       "organizations": [
+                 *         {
+                 *           "guid": "23c15967-e31e-49bb-afa7-8441c7784b63",
+                 *           "name": "Тестовая организация"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    /** Format: uuid */
+                    base_id: string;
+                    config_name: string;
+                    config_version: string;
+                    platform_version: string;
+                    processor_version: string;
+                    organizations: {
+                        /** Format: uuid */
+                        guid: string;
+                        name: string;
+                        inn?: string | null;
+                        kpp?: string | null;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Проверьте совместимость и разрешения перед отправкой пакетов. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "connection_id": "01949708-b318-75a3-a4f6-aa776cba619a",
+                     *       "status": "connected",
+                     *       "server_time": "2026-11-25T12:00:00+00:00",
+                     *       "support": {
+                     *         "level": "supported",
+                     *         "message": "Поддерживаемая редакция БП 3.0."
+                     *       },
+                     *       "organizations": [
+                     *         {
+                     *           "guid": "23c15967-e31e-49bb-afa7-8441c7784b63",
+                     *           "mapped": false,
+                     *           "company_name": null,
+                     *           "export_allowed": true
+                     *         }
+                     *       ],
+                     *       "messages": [],
+                     *       "settings": {
+                     *         "open_outside_period_months": 12
+                     *       }
+                     *     }
+                     */
+                    "application/json": unknown;
+                };
+            };
+            /** @description Остановите отправку и проверьте токен подключения. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "invalid_token",
+                     *       "message": "Неверный токен подключения."
+                     *     }
+                     */
+                    "application/json": unknown;
+                };
+            };
+            /** @description disabled — подключение отключено. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description base_conflict — проверьте соответствие базы и подключения. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description payload_too_large — запрос больше 10 МиБ или содержит более 65 536 открывающих скобок и запятых вне строк. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invalid_handshake — исправьте поля по сообщению ошибки. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description rate_limited — повторите через число секунд из Retry-After. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    onecPackages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "base_id": "26c4bc0e-58e8-4411-84f8-e434b7387894",
+                 *       "package_id": "01949708-b318-75a3-a4f6-aa776cba619b",
+                 *       "kind": "invoices",
+                 *       "processor_version": "1.0",
+                 *       "period_from": "2026-11-01",
+                 *       "period_to": "2026-11-30",
+                 *       "snapshot_at": "2026-12-01T10:00:00+03:00",
+                 *       "organization_guids": [
+                 *         "23c15967-e31e-49bb-afa7-8441c7784b63"
+                 *       ],
+                 *       "include_open_outside_period": false,
+                 *       "part": 1,
+                 *       "parts_total": 1,
+                 *       "documents": [
+                 *         {
+                 *           "guid": "29b49210-1111-4000-8000-000000000001",
+                 *           "type": "customer_invoice",
+                 *           "organization_guid": "23c15967-e31e-49bb-afa7-8441c7784b63",
+                 *           "number": "000017",
+                 *           "date": "2026-11-12",
+                 *           "amount": "120000.00",
+                 *           "currency": "RUB",
+                 *           "counterparty": {
+                 *             "guid": "29b49210-1111-4000-8000-000000000002",
+                 *             "name": "Тестовый покупатель"
+                 *           },
+                 *           "vat_amount": "20000.00",
+                 *           "paid_amount": "50000.00",
+                 *           "status": "partially_paid",
+                 *           "amounts_include_vat": true,
+                 *           "posted": true,
+                 *           "deletion_mark": false,
+                 *           "items": [
+                 *             {
+                 *               "line_no": 1,
+                 *               "nomenclature": {
+                 *                 "guid": "7c0e1f3a-3333-4000-8000-000000000021",
+                 *                 "name": "Кофе зерновой 1 кг",
+                 *                 "kind": "goods"
+                 *               },
+                 *               "unit": {
+                 *                 "name": "шт",
+                 *                 "code": "796"
+                 *               },
+                 *               "quantity": "40",
+                 *               "price": "2400.00",
+                 *               "amount": "96000.00",
+                 *               "vat_rate": "20%",
+                 *               "vat_amount": "16000.00"
+                 *             },
+                 *             {
+                 *               "line_no": 2,
+                 *               "content": "Доставка",
+                 *               "unit": {
+                 *                 "name": "усл"
+                 *               },
+                 *               "quantity": "1",
+                 *               "price": "24000.00",
+                 *               "amount": "24000.00",
+                 *               "vat_rate": "20%",
+                 *               "vat_amount": "4000.00"
+                 *             }
+                 *           ]
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    /** Format: uuid */
+                    package_id: string;
+                    /** Format: uuid */
+                    base_id: string;
+                    /** @enum {string} */
+                    kind: "invoices";
+                    processor_version: string;
+                    /** Format: date */
+                    period_from: string;
+                    /** Format: date */
+                    period_to: string;
+                    include_open_outside_period: boolean;
+                    /** Format: date-time */
+                    snapshot_at: string;
+                    organization_guids: string[];
+                    part: number;
+                    parts_total: number;
+                    warnings?: string[];
+                    documents: {
+                        /** Format: uuid */
+                        guid: string;
+                        /** @enum {string} */
+                        type: "customer_invoice";
+                        /** Format: uuid */
+                        organization_guid: string;
+                        number?: string;
+                        /** Format: date */
+                        date: string;
+                        amount: string;
+                        counterparty?: {
+                            /** Format: uuid */
+                            guid: string;
+                            name: string;
+                            inn?: string | null;
+                            kpp?: string | null;
+                        } | null;
+                        currency?: string | null;
+                        vat_amount?: string | null;
+                        /** Format: date */
+                        due_date?: string | null;
+                        /** @description Оплачено по данным источника */
+                        paid_amount?: string | null;
+                        /** @enum {string|null} */
+                        status?: "not_paid" | "partially_paid" | "paid" | "cancelled" | null;
+                        status_raw?: string | null;
+                        comment?: string | null;
+                        /** @description Включён ли НДС в цену и сумму строк */
+                        amounts_include_vat?: boolean | null;
+                        posted: boolean;
+                        deletion_mark: boolean;
+                        /** @description Новая обработка передаёт все позиции массивом. В старых пакетах null или отсутствие поля означает, что состав неизвестен. */
+                        items: components["schemas"]["OneCInvoiceItem"][] | null;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description stored — часть сохранена. Повтор тех же байтов вернёт duplicate=true. Ответ не подтверждает разбор документов. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "accepted": true,
+                     *       "package_id": "01949708-b318-75a3-a4f6-aa776cba619b",
+                     *       "part": 1,
+                     *       "status": "stored",
+                     *       "duplicate": false
+                     *     }
+                     */
+                    "application/json": unknown;
+                };
+            };
+            /** @description Остановите отправку и проверьте токен подключения. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "invalid_token",
+                     *       "message": "Неверный токен подключения."
+                     *     }
+                     */
+                    "application/json": unknown;
+                };
+            };
+            /** @description base_conflict — проверьте базу и рукопожатие. package_conflict — часть или общие поля выгрузки изменились. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description payload_too_large — лимит 10 МиБ и 200 000 открывающих скобок и запятых вне строк. Уменьшите части и присвойте новый package_id. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invalid_package или unsupported — проверьте поля и разрешения организаций, повторите рукопожатие. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description rate_limited — повторите через число секунд из Retry-After. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_spa_account_companies: {
         parameters: {
             query?: {
