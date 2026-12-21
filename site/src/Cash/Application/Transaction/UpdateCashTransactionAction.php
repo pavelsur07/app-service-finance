@@ -73,6 +73,9 @@ final class UpdateCashTransactionAction
                 throw new \App\Cash\Exception\CashTransactionMultiSplitException();
             }
 
+            // Поля, по которым план сопоставляется с фактом; правка остального (описание, статья,
+            // контрагент) связь не перепроверяет — иначе снялись бы и связи, созданные по прежним правилам.
+            $matchFieldsChanged = !$currentMoney->equals($newMoney) || $tx->getMoneyAccount()->getId() !== $account->getId() || $tx->getDirection() !== $dto->direction || $tx->getOccurredAt()->format('Y-m-d') !== $dto->occurredAt->format('Y-m-d');
             $materialChange = !$currentMoney->equals($newMoney) || $tx->getMoneyAccount()->getId() !== $account->getId() || $tx->getDirection() !== $dto->direction || $tx->getOccurredAt()->format('Y-m-d') !== $dto->occurredAt->format('Y-m-d') || $tx->getCounterparty()?->getId() !== $dto->counterpartyId;
             $this->settlementLifecycle->changing($tx, $materialChange);
 
@@ -135,14 +138,17 @@ final class UpdateCashTransactionAction
                 $this->recalculator->recalcRange($company, $from, $to, [(string) $account->getId()]);
             }
 
-            // Платёжный календарь: связь, переставшая подходить после правки, снимается (план снова
-            // ждёт оплату), затем операция сопоставляется заново — как при создании. План блокируется
-            // после пересчёта счёта, в том же порядке, что в AddCashTransactionAction. flush() после
-            // снятия обязателен: кандидаты и занятость плана читаются из БД.
-            if ($this->paymentPlanMatcher->releaseIfStale($tx)) {
+            // Платёжный календарь: связь, переставшая подходить после правки сумм, счёта, направления
+            // или даты, снимается (план снова ждёт оплату), затем операция сопоставляется заново — как
+            // при создании. План блокируется после пересчёта счёта, в том же порядке, что в
+            // AddCashTransactionAction. flush() после снятия обязателен: кандидаты и занятость плана
+            // читаются из БД. Пока держим блокировку снятого плана, занятых кандидатов не ждём —
+            // иначе две блокировки планов в произвольном порядке дают дедлок с календарём.
+            $released = $matchFieldsChanged && $this->paymentPlanMatcher->releaseIfStale($tx);
+            if ($released) {
                 $this->entityManager->flush();
             }
-            if (null !== $this->paymentPlanMatcher->matchForTransaction($tx)) {
+            if (null !== $this->paymentPlanMatcher->matchForTransaction($tx, skipLockedPlans: $released)) {
                 $this->entityManager->flush();
             }
 

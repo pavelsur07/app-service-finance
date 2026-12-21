@@ -9,10 +9,12 @@ use App\Cash\Application\DTO\CashTransactionDTO;
 use App\Cash\Application\Transaction\UpdateCashTransactionAction;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
+use App\Cash\Entity\PaymentPlan\PaymentPlanMatch;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\Accounts\MoneyAccountType;
 use App\Cash\Enum\PaymentPlan\PaymentPlanStatus;
+use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Company\Entity\Company;
 use App\Company\Entity\FinancialResponsibilityCenter;
@@ -80,6 +82,27 @@ final class UpdateCashTransactionPlanMatchTest extends IntegrationTestCase
         self::assertSame($plan->getId(), $this->matchedPlanId($tx));
 
         $dto = $this->dto(CashDirection::OUTFLOW, '510.00', $this->rubAccount);
+        $dto->description = 'Уточнили назначение';
+        $this->update($tx, $dto);
+
+        self::assertSame($plan->getId(), $this->matchedPlanId($tx));
+        self::assertSame(PaymentPlanStatus::PAID, $this->planStatus($plan));
+    }
+
+    /**
+     * Связь, созданная по прежним правилам (до 17.12.2026 направление и счёт не сверялись),
+     * правкой описания не перепроверяется: план не должен молча вернуться в «Запланировано».
+     */
+    public function testEditOfUnrelatedFieldsKeepsLegacyMatch(): void
+    {
+        $tx = $this->add($this->dto(CashDirection::OUTFLOW, '500.00', $this->rubAccount));
+        $plan = $this->plan('500.00', $this->rubAccount);
+        $plan->setType(PaymentPlanType::INFLOW);
+        $plan->setStatus(PaymentPlanStatus::PAID);
+        $this->em->persist(new PaymentPlanMatch(Uuid::uuid4()->toString(), $this->company, $plan, $tx, new \DateTimeImmutable()));
+        $this->em->flush();
+
+        $dto = $this->dto(CashDirection::OUTFLOW, '500.00', $this->rubAccount);
         $dto->description = 'Уточнили назначение';
         $this->update($tx, $dto);
 

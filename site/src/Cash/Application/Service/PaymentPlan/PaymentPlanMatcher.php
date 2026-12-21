@@ -33,7 +33,11 @@ final class PaymentPlanMatcher
     ) {
     }
 
-    public function matchForTransaction(CashTransaction $transaction): ?PaymentPlan
+    /**
+     * @param bool $skipLockedPlans кандидат, заблокированный другой транзакцией, пропускается без
+     *                              ожидания — для вызывающего, который уже держит блокировку другого плана
+     */
+    public function matchForTransaction(CashTransaction $transaction, bool $skipLockedPlans = false): ?PaymentPlan
     {
         $existingMatch = $this->paymentPlanMatchRepository->findOneByTransactionAndCompanyId(
             $transaction,
@@ -132,7 +136,7 @@ final class PaymentPlanMatcher
             $connection->createSavepoint('cash_plan_candidate');
             try {
                 $plan = $candidate['plan'];
-                if (!$this->paymentPlanRepository->lockIfAvailableForMatch((string) $plan->getId(), (string) $company->getId())) {
+                if (!$this->paymentPlanRepository->lockIfAvailableForMatch((string) $plan->getId(), (string) $company->getId(), $skipLockedPlans)) {
                     continue;
                 }
 

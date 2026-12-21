@@ -281,10 +281,15 @@ final class PaymentPlanMatcherTest extends IntegrationTestCase
         $companyId = (string) $transaction->getCompany()->getId();
         self::assertNull($this->matchRepository->findOneByTransactionAndCompanyId($transaction, $companyId));
         self::assertSame(PaymentPlanStatusEnum::PLANNED, $plan->getStatus(), 'Связь снята — план снова ждёт оплату.');
-        self::assertSame(1, (int) $this->em->getConnection()->fetchOne(
-            "SELECT COUNT(*) FROM audit_log WHERE company_id = ? AND entity_id = ? AND diff::text LIKE '%paymentPlanMatch%'",
+        $audit = $this->em->getConnection()->fetchFirstColumn(
+            "SELECT diff FROM audit_log WHERE company_id = ? AND entity_id = ? AND diff::text LIKE '%paymentPlanMatch%'",
             [$companyId, $transaction->getId()],
-        ));
+        );
+        self::assertCount(1, $audit);
+        self::assertSame([
+            'paymentPlanMatch' => ['before' => (string) $plan->getId(), 'after' => null],
+            'paymentPlanStatus' => ['PAID', 'PLANNED'],
+        ], json_decode((string) $audit[0], true, 512, \JSON_THROW_ON_ERROR));
     }
 
     /**

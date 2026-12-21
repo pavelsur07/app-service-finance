@@ -10,10 +10,10 @@ use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleService;
 use App\Cash\Application\Transaction\SaveCashTransactionSplitsAction;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
 use App\Cash\Entity\PaymentPlan\PaymentPlanMatch;
-use App\Cash\Enum\PaymentPlan\PaymentPlanStatus;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionSplit;
+use App\Cash\Enum\PaymentPlan\PaymentPlanStatus;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
 use App\Cash\Exception\FinancePeriodLockedException;
@@ -216,7 +216,7 @@ final class SaveCashTransactionSplitsActionTest extends IntegrationTestCase
         $this->action()($transaction, $this->input([[$this->category($company, 'Реклама')->getId(), '1000.00']]));
 
         self::assertNull($this->em->getRepository(PaymentPlanMatch::class)->find($match->getId()));
-        self::assertSame(PaymentPlanStatus::PLANNED, $match->getPlan()->getStatus(), 'Связь снята — план снова ждёт оплату, а не остаётся «Оплачено».');
+        self::assertSame(PaymentPlanStatus::PLANNED->value, $this->planStatus($match), 'Связь снята — план снова ждёт оплату, а не остаётся «Оплачено».');
     }
 
     public function testPaymentPlanMatchIsDroppedOnMultiSplit(): void
@@ -232,6 +232,12 @@ final class SaveCashTransactionSplitsActionTest extends IntegrationTestCase
         ]));
 
         self::assertNull($this->em->getRepository(PaymentPlanMatch::class)->find($match->getId()));
+        self::assertSame(PaymentPlanStatus::PLANNED->value, $this->planStatus($match));
+    }
+
+    private function planStatus(PaymentPlanMatch $match): string
+    {
+        return (string) $this->em->getConnection()->fetchOne('SELECT status FROM payment_plan WHERE id = ?', [$match->getPlan()->getId()]);
     }
 
     private function matchPlan(Company $company, CashTransaction $transaction, CashflowCategory $category): PaymentPlanMatch

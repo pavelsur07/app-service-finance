@@ -76,7 +76,7 @@ final class PaymentPlanMatchConcurrencyTest extends PostgresResetTestCase
                 parent::__construct($registry);
             }
 
-            public function lockIfAvailableForMatch(string $planId, string $companyId): bool
+            public function lockIfAvailableForMatch(string $planId, string $companyId, bool $skipLocked = false): bool
             {
                 // Параллельная транзакция успела сопоставить лучший план между выборкой
                 // кандидатов и блокировкой.
@@ -91,7 +91,7 @@ final class PaymentPlanMatchConcurrencyTest extends PostgresResetTestCase
                     ]);
                 }
 
-                return parent::lockIfAvailableForMatch($planId, $companyId);
+                return parent::lockIfAvailableForMatch($planId, $companyId, $skipLocked);
             }
         };
 
@@ -131,7 +131,7 @@ final class PaymentPlanMatchConcurrencyTest extends PostgresResetTestCase
                 parent::__construct($registry);
             }
 
-            public function lockIfAvailableForMatch(string $planId, string $companyId): bool
+            public function lockIfAvailableForMatch(string $planId, string $companyId, bool $skipLocked = false): bool
             {
                 // Перед первым захватом меняем рейтинг. Перед вторым та же запись
                 // проверяет, что блокировка отвергнутого кандидата уже отпущена.
@@ -140,7 +140,7 @@ final class PaymentPlanMatchConcurrencyTest extends PostgresResetTestCase
                     [$this->edited->getId(), $companyId],
                 );
 
-                return parent::lockIfAvailableForMatch($planId, $companyId);
+                return parent::lockIfAvailableForMatch($planId, $companyId, $skipLocked);
             }
         };
         $matcher = new PaymentPlanMatcher(
@@ -159,6 +159,44 @@ final class PaymentPlanMatchConcurrencyTest extends PostgresResetTestCase
         } finally {
             $writer->close();
         }
+    }
+
+    /**
+     * Правка операции держит блокировку снятого плана; новый кандидат, занятый другой
+     * транзакцией (календарь блокирует планы пакета по возрастанию UUID), не ждётся —
+     * иначе две блокировки планов в произвольном порядке дают дедлок.
+     */
+    public function testRematchAfterReleaseSkipsPlanLockedElsewhere(): void
+    {
+        $old = $this->plan('100.00');
+        $other = $this->plan('150.00');
+        $transaction = $this->transaction('100.00');
+        $this->em->flush();
+        $matcher = self::getContainer()->get(PaymentPlanMatcher::class);
+        self::assertSame($old, $this->em->wrapInTransaction(static fn (): ?PaymentPlan => $matcher->matchForTransaction($transaction)));
+
+        $writer = DriverManager::getConnection($this->connection->getParams());
+        $writer->beginTransaction();
+        $writer->fetchOne('SELECT id FROM payment_plan WHERE id = ? FOR UPDATE', [$other->getId()]);
+        // Ожидание блокировки вместо пропуска превратится в ошибку, а не в зависший тест.
+        $this->connection->executeStatement("SET lock_timeout = '250ms'");
+        try {
+            $transaction->setAmount('150.00');
+            $result = $this->em->wrapInTransaction(function () use ($matcher, $transaction): ?PaymentPlan {
+                self::assertTrue($matcher->releaseIfStale($transaction));
+                $this->em->flush();
+
+                return $matcher->matchForTransaction($transaction, skipLockedPlans: true);
+            });
+        } finally {
+            $this->connection->executeStatement('SET lock_timeout = 0');
+            $writer->rollBack();
+            $writer->close();
+        }
+
+        self::assertNull($result);
+        self::assertSame(PaymentPlanStatus::PLANNED->value, $this->connection->fetchOne('SELECT status FROM payment_plan WHERE id = ?', [$old->getId()]));
+        self::assertSame(PaymentPlanStatus::APPROVED->value, $this->connection->fetchOne('SELECT status FROM payment_plan WHERE id = ?', [$other->getId()]));
     }
 
     public function testDatabaseRejectsSecondMatchOfPlan(): void
