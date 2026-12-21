@@ -22,6 +22,8 @@ final readonly class BankStatementLineInput
         public ?string $currency,
         public \DateTimeImmutable $occurredAt,
         public ?string $description,
+        public ?string $counterpartyInn = null,
+        public ?string $counterpartyName = null,
     ) {
     }
 }

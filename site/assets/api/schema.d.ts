@@ -38,8 +38,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Отправить часть выгрузки счетов покупателям с позициями
-         * @description Соберите все счета за период включительно. Передавайте в items товары и услуги в порядке
+         * Отправить часть выписки или счетов покупателям с позициями
+         * @description Для выписок передайте kind=bank_statements и balances для каждого счёта организации,
+         *     включая счета без движений. Укажите остатки на начало и конец периода во всех частях.
+         *     В ДДС попадут проведённые движения привязанных счетов без пометки удаления и без
+         *     явного отказа банка (bank_confirmed=false). Повтор документа с тем же GUID не изменит ДДС.
+         *
+         *     Для счетов покупателям передайте kind=invoices. Соберите все счета за период включительно. Передавайте в items товары и услуги в порядке
          *     строк счёта. Для каждой позиции укажите наименование или содержание, единицу измерения,
          *     количество, цену и сумму. Десятичные значения передавайте строками с точкой.
          *     Если строк действительно нет, передайте []. При сбое чтения остановите выгрузку.
@@ -1146,6 +1151,66 @@ export interface components {
              * @example /api/marketplaceanalytics
              */
             instance?: string;
+        };
+        OneCStatement: {
+            /** Format: uuid */
+            guid: string;
+            /** Format: uuid */
+            bank_account_guid: string;
+            /** Format: uuid */
+            organization_guid: string;
+            /** Format: date */
+            date: string;
+            number?: string | null;
+            /** @enum {string} */
+            direction: "inflow" | "outflow";
+            /** @description Положительная сумма в валюте счёта с точностью до копеек */
+            amount: string;
+            currency?: string | null;
+            posted: boolean;
+            bank_confirmed?: boolean | null;
+            deletion_mark: boolean;
+            purpose?: string | null;
+            counterparty?: {
+                name?: string;
+                inn?: string | null;
+            } | null;
+        };
+        /** @description Обязательные поля для новой обработки. Сервер пока проверяет только оболочку пакета. */
+        OneCInvoice: {
+            /** Format: uuid */
+            guid: string;
+            /** @enum {string} */
+            type: "customer_invoice";
+            /** Format: uuid */
+            organization_guid: string;
+            number?: string;
+            /** Format: date */
+            date: string;
+            amount: string;
+            counterparty?: {
+                /** Format: uuid */
+                guid: string;
+                name: string;
+                inn?: string | null;
+                kpp?: string | null;
+            } | null;
+            currency?: string | null;
+            vat_amount?: string | null;
+            /** Format: date */
+            due_date?: string | null;
+            /** @description Оплачено по данным источника */
+            paid_amount?: string | null;
+            /** @enum {string|null} */
+            status?: "not_paid" | "partially_paid" | "paid" | "cancelled" | null;
+            status_raw?: string | null;
+            comment?: string | null;
+            /** @description Включён ли НДС в цену и сумму строк */
+            amounts_include_vat?: boolean | null;
+            posted: boolean;
+            deletion_mark: boolean;
+            /** @description Новая обработка передаёт все позиции массивом. В старых пакетах null или отсутствие поля означает, что состав неизвестен. */
+            items: components["schemas"]["OneCInvoiceItem"][] | null;
         };
         /** @description Позиция счёта в порядке исходного документа. Передавайте значения из 1С без пересчёта и округления. */
         OneCInvoiceItem: {
@@ -3729,129 +3794,32 @@ export interface operations {
         };
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "base_id": "26c4bc0e-58e8-4411-84f8-e434b7387894",
-                 *       "package_id": "01949708-b318-75a3-a4f6-aa776cba619b",
-                 *       "kind": "invoices",
-                 *       "processor_version": "1.0",
-                 *       "period_from": "2026-11-01",
-                 *       "period_to": "2026-11-30",
-                 *       "snapshot_at": "2026-12-01T10:00:00+03:00",
-                 *       "organization_guids": [
-                 *         "23c15967-e31e-49bb-afa7-8441c7784b63"
-                 *       ],
-                 *       "include_open_outside_period": false,
-                 *       "part": 1,
-                 *       "parts_total": 1,
-                 *       "documents": [
-                 *         {
-                 *           "guid": "29b49210-1111-4000-8000-000000000001",
-                 *           "type": "customer_invoice",
-                 *           "organization_guid": "23c15967-e31e-49bb-afa7-8441c7784b63",
-                 *           "number": "000017",
-                 *           "date": "2026-11-12",
-                 *           "amount": "120000.00",
-                 *           "currency": "RUB",
-                 *           "counterparty": {
-                 *             "guid": "29b49210-1111-4000-8000-000000000002",
-                 *             "name": "Тестовый покупатель"
-                 *           },
-                 *           "vat_amount": "20000.00",
-                 *           "paid_amount": "50000.00",
-                 *           "status": "partially_paid",
-                 *           "amounts_include_vat": true,
-                 *           "posted": true,
-                 *           "deletion_mark": false,
-                 *           "items": [
-                 *             {
-                 *               "line_no": 1,
-                 *               "nomenclature": {
-                 *                 "guid": "7c0e1f3a-3333-4000-8000-000000000021",
-                 *                 "name": "Кофе зерновой 1 кг",
-                 *                 "kind": "goods"
-                 *               },
-                 *               "unit": {
-                 *                 "name": "шт",
-                 *                 "code": "796"
-                 *               },
-                 *               "quantity": "40",
-                 *               "price": "2400.00",
-                 *               "amount": "96000.00",
-                 *               "vat_rate": "20%",
-                 *               "vat_amount": "16000.00"
-                 *             },
-                 *             {
-                 *               "line_no": 2,
-                 *               "content": "Доставка",
-                 *               "unit": {
-                 *                 "name": "усл"
-                 *               },
-                 *               "quantity": "1",
-                 *               "price": "24000.00",
-                 *               "amount": "24000.00",
-                 *               "vat_rate": "20%",
-                 *               "vat_amount": "4000.00"
-                 *             }
-                 *           ]
-                 *         }
-                 *       ]
-                 *     }
-                 */
                 "application/json": {
                     /** Format: uuid */
                     package_id: string;
                     /** Format: uuid */
                     base_id: string;
                     /** @enum {string} */
-                    kind: "invoices";
+                    kind: "invoices" | "bank_statements";
                     processor_version: string;
                     /** Format: date */
                     period_from: string;
                     /** Format: date */
                     period_to: string;
-                    include_open_outside_period: boolean;
+                    include_open_outside_period?: boolean;
                     /** Format: date-time */
                     snapshot_at: string;
                     organization_guids: string[];
                     part: number;
                     parts_total: number;
                     warnings?: string[];
-                    documents: {
+                    balances?: {
                         /** Format: uuid */
-                        guid: string;
-                        /** @enum {string} */
-                        type: "customer_invoice";
-                        /** Format: uuid */
-                        organization_guid: string;
-                        number?: string;
-                        /** Format: date */
-                        date: string;
-                        amount: string;
-                        counterparty?: {
-                            /** Format: uuid */
-                            guid: string;
-                            name: string;
-                            inn?: string | null;
-                            kpp?: string | null;
-                        } | null;
-                        currency?: string | null;
-                        vat_amount?: string | null;
-                        /** Format: date */
-                        due_date?: string | null;
-                        /** @description Оплачено по данным источника */
-                        paid_amount?: string | null;
-                        /** @enum {string|null} */
-                        status?: "not_paid" | "partially_paid" | "paid" | "cancelled" | null;
-                        status_raw?: string | null;
-                        comment?: string | null;
-                        /** @description Включён ли НДС в цену и сумму строк */
-                        amounts_include_vat?: boolean | null;
-                        posted: boolean;
-                        deletion_mark: boolean;
-                        /** @description Новая обработка передаёт все позиции массивом. В старых пакетах null или отсутствие поля означает, что состав неизвестен. */
-                        items: components["schemas"]["OneCInvoiceItem"][] | null;
+                        bank_account_guid: string;
+                        opening: string;
+                        closing: string;
                     }[];
+                    documents: (components["schemas"]["OneCStatement"] | components["schemas"]["OneCInvoice"])[];
                 };
             };
         };

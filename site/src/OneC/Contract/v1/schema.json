@@ -99,11 +99,11 @@
         "package_part": {
             "description": "Тело POST /api/onec/v1/packages — одна часть выгрузки. Оболочка (всё, кроме part, warnings, documents) одинакова во всех частях одного package_id.",
             "type": "object",
-            "required": ["package_id", "base_id", "kind", "processor_version", "period_from", "period_to", "include_open_outside_period", "snapshot_at", "organization_guids", "part", "parts_total", "documents"],
+            "required": ["package_id", "base_id", "kind", "processor_version", "period_from", "period_to", "snapshot_at", "organization_guids", "part", "parts_total", "documents"],
             "properties": {
                 "package_id": {"$ref": "#/$defs/uuid"},
                 "base_id": {"$ref": "#/$defs/uuid"},
-                "kind": {"const": "invoices"},
+                "kind": {"enum": ["invoices", "bank_statements"]},
                 "processor_version": {"$ref": "#/$defs/version"},
                 "period_from": {"$ref": "#/$defs/date"},
                 "period_to": {"$ref": "#/$defs/date"},
@@ -115,7 +115,37 @@
                 "parts_total": {"type": "integer", "minimum": 1, "maximum": 10000},
                 "warnings": {"type": "array", "items": {"type": "string"}},
                 "coverage": {"type": "array", "items": {"$ref": "#/$defs/coverage"}},
-                "documents": {"type": "array", "maxItems": 500, "items": {"$ref": "#/$defs/invoice"}}
+                "balances": {"type": "array", "items": {"$ref": "#/$defs/balance"}},
+                "documents": {"type": "array", "maxItems": 500}
+            },
+            "if": {"properties": {"kind": {"const": "bank_statements"}}},
+            "then": {"required": ["balances"], "properties": {"documents": {"items": {"$ref": "#/$defs/statement"}}}},
+            "else": {"properties": {"documents": {"items": {"$ref": "#/$defs/invoice"}}}}
+        },
+        "balance": {
+            "type": "object",
+            "required": ["bank_account_guid", "opening", "closing"],
+            "properties": {
+                "bank_account_guid": {"$ref": "#/$defs/uuid"},
+                "opening": {"$ref": "#/$defs/decimal"},
+                "closing": {"$ref": "#/$defs/decimal"}
+            }
+        },
+        "statement": {
+            "type": "object",
+            "required": ["guid", "bank_account_guid", "organization_guid", "date", "direction", "amount", "posted", "deletion_mark"],
+            "properties": {
+                "guid": {"$ref": "#/$defs/uuid"},
+                "bank_account_guid": {"$ref": "#/$defs/uuid"},
+                "organization_guid": {"$ref": "#/$defs/uuid"},
+                "date": {"$ref": "#/$defs/date"},
+                "direction": {"enum": ["inflow", "outflow"]},
+                "amount": {"type": "string", "pattern": "^[0-9]{1,16}([.][0-9]{1,2}0*)?$"},
+                "currency": {"$ref": "#/$defs/string_or_null"},
+                "purpose": {"$ref": "#/$defs/string_or_null"},
+                "posted": {"type": "boolean"},
+                "deletion_mark": {"type": "boolean"},
+                "bank_confirmed": {"type": ["boolean", "null"]}
             }
         },
         "coverage": {

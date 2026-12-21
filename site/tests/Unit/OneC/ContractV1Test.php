@@ -41,6 +41,14 @@ final class ContractV1Test extends TestCase
         self::assertFalse($this->validate($body, 'handshake_request'));
     }
 
+    public function testStatementRequiresBalancesAndNoLegacyFlag(): void
+    {
+        $body = $this->example('bank_statements');
+        self::assertTrue($this->validate($body, 'package_part'));
+        unset($body->balances);
+        self::assertFalse($this->validate($body, 'package_part'));
+    }
+
     public function testServerAcceptsExamples(): void
     {
         $handshake = HandshakeSnapshot::parse((string) file_get_contents(self::DIR.'/examples/handshake_request.json'));

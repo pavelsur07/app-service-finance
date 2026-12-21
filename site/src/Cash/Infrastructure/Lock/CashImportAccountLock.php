@@ -26,6 +26,15 @@ final readonly class CashImportAccountLock
         );
     }
 
+    /** Импорт одним пакетом удерживает тот же ключ до commit или отката. */
+    public function tryAcquireUntilCommit(string $companyId, string $moneyAccountId): bool
+    {
+        return (bool) $this->connection->fetchOne(
+            'SELECT pg_try_advisory_xact_lock(hashtext(:namespace), hashtext(:key))',
+            ['namespace' => 'cash_import_account', 'key' => $companyId.':'.$moneyAccountId],
+        );
+    }
+
     public function release(string $companyId, string $moneyAccountId): void
     {
         $this->connection->fetchOne(

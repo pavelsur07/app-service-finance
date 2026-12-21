@@ -28,6 +28,41 @@ final class ReceivePackageRaceTest extends PostgresResetTestCase
     private string $token;
     private string $baseId;
 
+    public function testImportDoesNotConflictWithConcurrentPackageReceipt(): void
+    {
+        $package = Uuid::uuid7()->toString();
+        $body = json_decode($this->body($package), true, flags: \JSON_THROW_ON_ERROR);
+        $body['kind'] = 'bank_statements';
+        $body['balances'] = [];
+        self::getContainer()->get(ReceivePackageAction::class)($this->token, static fn (): string => json_encode($body, \JSON_THROW_ON_ERROR));
+        $company = $this->writer->fetchOne('SELECT company_id FROM onec_connection WHERE id = ?', [$this->connectionId]);
+        $this->writer->beginTransaction();
+        try {
+            $this->writer->executeQuery('SELECT id FROM onec_connection WHERE id = ? FOR NO KEY UPDATE', [$this->connectionId]);
+            $this->connection->executeStatement("SET lock_timeout = '500ms'");
+            $handler = self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class);
+            $handler(new \App\OneC\Message\ImportPackage($company, $this->connectionId, $package));
+            self::assertNotNull($this->connection->fetchOne('SELECT import_result FROM onec_package WHERE package_id = ?', [$package]));
+        } finally {
+            $this->writer->rollBack();
+            $this->connection->executeStatement('RESET lock_timeout');
+        }
+    }
+
+    public function testBusyAccountIsRetryable(): void
+    {
+        $account = Uuid::uuid7()->toString();
+        $company = Uuid::uuid7()->toString();
+        $lock = new \App\Cash\Infrastructure\Lock\CashImportAccountLock($this->writer);
+        self::assertTrue($lock->tryAcquire($company, $account));
+        try {
+            $this->expectException(\Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException::class);
+            self::getContainer()->get(\App\Cash\Facade\CashFacade::class)->lockStatementImportUntilCommit($company, $account);
+        } finally {
+            $lock->release($company, $account);
+        }
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

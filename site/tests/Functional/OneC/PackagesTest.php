@@ -19,6 +19,37 @@ final class PackagesTest extends WebTestCaseBase
     private const ORG2 = '5b1d7a2e-9c4f-4e21-8a3b-6d0f2c9e7b14';
     private const UNSET = "\0unset";
 
+    private function pipeline(): \Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport
+    {
+        $transport = self::getContainer()->get('messenger.transport.async_pipeline');
+        self::assertInstanceOf(\Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport::class, $transport);
+
+        return $transport;
+    }
+
+    public function testOnlyCompleteStatementIsQueuedAndBalancesMustMatch(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        $part = [
+            'kind' => 'bank_statements', 'package_id' => Uuid::uuid7()->toString(),
+            'include_open_outside_period' => self::UNSET, 'documents' => [],
+            'balances' => [['bank_account_guid' => Uuid::uuid7()->toString(), 'opening' => '100.00', 'closing' => '100.00']],
+        ];
+        $this->send($client, $token, $this->body($base, $part));
+        self::assertResponseIsSuccessful();
+        self::assertCount(0, $this->pipeline()->getSent());
+        $part['part'] = 2;
+        $changed = $part;
+        $changed['balances'][0]['closing'] = '200.00';
+        $this->send($client, $token, $this->body($base, $changed));
+        self::assertResponseStatusCodeSame(409);
+        $this->send($client, $token, $this->body($base, $part));
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $this->pipeline()->getSent());
+        self::assertTrue($this->send($client, $token, $this->body($base, $part))['duplicate']);
+        self::assertCount(0, $this->pipeline()->getSent());
+    }
+
     public function testPartIsStoredOnceAndRepeatReturnsSameAnswer(): void
     {
         [$client, $token, $baseId] = $this->connected();

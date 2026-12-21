@@ -13,8 +13,8 @@
 | Рукопожатие, организации, `export_allowed` | работает | — |
 | Конфигурация УНФ 3.0 | рукопожатие отвечает `unsupported`, пакеты — 422 | после подтверждения имени |
 | `bank_accounts` в рукопожатии | сохраняется по организации | 1 |
-| `kind=bank_statements`, `balances` | 422 | 2 |
-| `kind=invoices` | хранится без разбора; требует `include_open_outside_period` | 2–3 |
+| `kind=bank_statements`, `balances` | приём, разбор и сверка | 2 |
+| `kind=invoices` | хранится без разбора, `include_open_outside_period` необязателен | 2–3 |
 | Ответ рукопожатия `settings.open_outside_period_months` | отдаётся | обработка его не использует |
 
 В [Swagger](https://app.vashfindir.ru/api/doc) после входа откройте раздел **API 1С**. В нём приведены запросы к действующему серверу. Ниже описан целевой обмен MVP.

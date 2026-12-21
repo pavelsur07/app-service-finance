@@ -187,6 +187,13 @@ final readonly class CashFacade
         return $this->importAccountLock->tryAcquire($companyId, $moneyAccountId);
     }
 
+    public function lockStatementImportUntilCommit(string $companyId, string $moneyAccountId): void
+    {
+        if (!$this->importAccountLock->tryAcquireUntilCommit($companyId, $moneyAccountId)) {
+            throw new \Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException('Выписка этого счёта уже загружается.', retryDelay: 30000);
+        }
+    }
+
     public function releaseAccountStatementImportLock(string $companyId, string $moneyAccountId): void
     {
         $this->importAccountLock->release($companyId, $moneyAccountId);
