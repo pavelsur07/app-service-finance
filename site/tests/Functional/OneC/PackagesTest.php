@@ -19,6 +19,30 @@ final class PackagesTest extends WebTestCaseBase
     private const ORG2 = '5b1d7a2e-9c4f-4e21-8a3b-6d0f2c9e7b14';
     private const UNSET = "\0unset";
 
+    public function testPublishedExamplesAreAcceptedWithoutKind(): void
+    {
+        $client = self::createClient();
+        $generator = self::getContainer()->get('nelmio_api_doc.generator.default');
+        $api = json_decode($generator->generate()->toJson(), true, flags: \JSON_THROW_ON_ERROR);
+        $root = '/api/onec/v1/';
+        $paths = $api['paths'];
+        $base = $paths[$root.'handshake']['post']['requestBody']['content']['application/json']['example']['base_id'];
+        [, $token] = $this->connected($client, $base);
+        foreach (['bank-statements', 'customer-invoices'] as $path) {
+            self::assertArrayHasKey($root.$path, $paths);
+            $post = $paths[$root.$path]['post'];
+            self::assertSame([['OneCBearer' => []]], $post['security']);
+            $body = $post['requestBody']['content']['application/json']['example'];
+            self::assertArrayNotHasKey('kind', $body);
+            $client->jsonRequest('POST', $root.$path, $body, ['HTTP_AUTHORIZATION' => 'Bearer '.$token]);
+            self::assertResponseIsSuccessful();
+        }
+        foreach (['imports', 'imports/{id}', 'imports/{id}/errors'] as $path) {
+            self::assertSame([['OneCBearer' => []]], $paths[$root.$path]['get']['security']);
+        }
+        self::assertTrue($paths[$root.'packages']['post']['deprecated']);
+    }
+
     public function testImportMonitoringIsScopedAndSeparatesStorageFromProcessing(): void
     {
         [$client, $token, $base] = $this->connected();

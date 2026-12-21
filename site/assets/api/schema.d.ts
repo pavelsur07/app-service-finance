@@ -28,6 +28,137 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/onec/v1/bank-statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Загрузить банковскую выписку
+         * @description Для выписок передайте balances для каждого счёта организации,
+         *     включая счета без движений. Укажите остатки на начало и конец периода во всех частях.
+         *     В ДДС попадут проведённые движения привязанных счетов без пометки удаления и без
+         *     явного отказа банка (bank_confirmed=false). Повтор документа с тем же GUID не изменит ДДС.
+         *
+         *     Лимиты на подключение — 120 частей в минуту, до 500 документов и 10 МиБ на часть. Один package_id на выгрузку.
+         *     Во всех частях меняются только part, documents и warnings. Время snapshot_at фиксируйте
+         *     в начале чтения со смещением UTC.
+         *     После потери ответа повторите те же байты. Для исправленной выгрузки создайте новый package_id.
+         */
+        post: operations["onecBankStatements"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onec/v1/customer-invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Загрузить счета на оплату с позициями
+         * @description Соберите все счета за период включительно. Передавайте в items товары и услуги в порядке
+         *     строк счёта. Для каждой позиции укажите наименование или содержание, единицу измерения,
+         *     количество, цену и сумму. Десятичные значения передавайте строками с точкой.
+         *     Если строк действительно нет, передайте []. При сбое чтения остановите выгрузку.
+         *     Новый полный снимок заменяет позиции целиком. Счета, отсутствующие в снимке за указанный
+         *     период и организации, будут отменены. Не отправляйте частичную выборку как полную.
+         *
+         *     Лимиты на подключение — 120 частей в минуту, до 500 документов и 10 МиБ на часть. Один package_id на выгрузку.
+         *     Во всех частях меняются только part, documents и warnings. Время snapshot_at фиксируйте
+         *     в начале чтения со смещением UTC. Пропустите include_open_outside_period или передайте false. При true сервер не отменяет отсутствующие счета. Счета вне периода не импортируются.
+         *     После потери ответа повторите те же байты. Для исправленной выгрузки создайте новый package_id.
+         */
+        post: operations["onecCustomerInvoices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onec/v1/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Получить историю загрузок текущего подключения
+         * @description До 25 пакетов на страницу, новые по времени получения последней части идут первыми. Для следующей страницы проверьте has_more.
+         */
+        get: operations["onecImports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onec/v1/imports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Проверить состояние и итоги пакета
+         * @description receiving — получены не все части. stored — все части сохранены без подтверждения очереди,
+         *     проверьте отправку, при необходимости повторите последнюю часть с теми же байтами.
+         *     queued — обработка запланирована или выполняется. completed — обработка завершена.
+         *     При completed_with_errors или failed запросите /imports/{id}/errors.
+         *     До завершения или при полном отказе result равен null.
+         */
+        get: operations["onecImport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onec/v1/imports/{id}/errors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Найти ошибочные документы в пакете
+         * @description part и document — номер части и позиция в её documents, начиная с 1. Для общей ошибки
+         *     или неизвестной позиции возвращается null. Смотрите status, пока идёт обработка список пуст.
+         *     До 100 записей. При truncated=true подробности неполные, в том числе у старых загрузок.
+         *
+         *     invalid_invoice — проверьте поля, строки, период и организацию счёта. duplicate_invoice — повтор GUID.
+         *     invalid_movement — проверьте движение, дату и банковский счёт. account_unlinked — привяжите счёт в кабинете.
+         *     currency_mismatch — валюта отличается от валюты счёта. account_mismatch — обновите список счетов.
+         *     account_unavailable — проверьте активность и привязку. organization_unavailable — проверьте разрешение.
+         *     processing_failed или import_failed — обратитесь в поддержку с package_id. Исправленные данные
+         *     отправьте полным пакетом с новым package_id.
+         */
+        get: operations["onecImportErrors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/onec/v1/packages": {
         parameters: {
             query?: never;
@@ -39,22 +170,9 @@ export interface paths {
         put?: never;
         /**
          * Отправить часть выписки или счетов покупателям с позициями
-         * @description Для выписок передайте kind=bank_statements и balances для каждого счёта организации,
-         *     включая счета без движений. Укажите остатки на начало и конец периода во всех частях.
-         *     В ДДС попадут проведённые движения привязанных счетов без пометки удаления и без
-         *     явного отказа банка (bank_confirmed=false). Повтор документа с тем же GUID не изменит ДДС.
-         *
-         *     Для счетов покупателям передайте kind=invoices. Соберите все счета за период включительно. Передавайте в items товары и услуги в порядке
-         *     строк счёта. Для каждой позиции укажите наименование или содержание, единицу измерения,
-         *     количество, цену и сумму. Десятичные значения передавайте строками с точкой.
-         *     Если строк действительно нет, передайте []. При сбое чтения остановите выгрузку.
-         *     Новый полный снимок заменяет позиции целиком. Счета, отсутствующие в снимке за указанный
-         *     период и организации, будут отменены. Не отправляйте частичную выборку как полную.
-         *
-         *     Лимиты на подключение — 120 частей в минуту, до 500 документов и 10 МиБ на часть. Один package_id на выгрузку.
-         *     Во всех частях меняются только part, documents и warnings. Время snapshot_at фиксируйте
-         *     в начале чтения со смещением UTC. Пропустите include_open_outside_period или передайте false. При true сервер не отменяет отсутствующие счета. Счета вне периода не импортируются.
-         *     После потери ответа повторите те же байты. Для исправленной выгрузки создайте новый package_id.
+         * @deprecated
+         * @description Для совместимости укажите kind=bank_statements или kind=invoices.
+         *     Сохраните тот же маршрут и исходные байты при повторе.
          */
         post: operations["onecPackages"];
         delete?: never;
@@ -1153,6 +1271,92 @@ export interface components {
              * @example /api/marketplaceanalytics
              */
             instance?: string;
+        };
+        OneCStored: {
+            accepted: boolean;
+            /** Format: uuid */
+            package_id: string;
+            part: number;
+            /** @enum {string} */
+            status: "stored";
+            duplicate: boolean;
+        };
+        /** @enum {string} */
+        OneCImportStatus: "receiving" | "stored" | "queued" | "completed" | "completed_with_errors" | "failed";
+        OneCImport: {
+            /** Format: uuid */
+            package_id: string;
+            /** @enum {string} */
+            kind: "bank_statements" | "invoices";
+            /** Format: date */
+            period_from: string;
+            /** Format: date */
+            period_to: string;
+            /** @description Время приёма последней части */
+            received_at: string;
+            parts_received: number;
+            parts_total: number;
+            status: components["schemas"]["OneCImportStatus"];
+            result: {
+                /** @description Применено счетов */
+                applied?: number;
+                /** @description Отменено по отсутствию в полном снимке */
+                cancelled?: number;
+                /** @description Создано операций */
+                created?: number;
+                /** @description Повторные операции */
+                duplicates?: number;
+                /** @description Непроведённые или неподтверждённые операции и пометки удаления */
+                skipped?: number;
+                /** @description Движения без привязки счёта */
+                unlinked?: number;
+                /** @description Привязано счетов */
+                matched?: number;
+                /** @description Ошибки документов без учёта unlinked */
+                errors?: number;
+            } | null;
+        };
+        OneCBankStatements: {
+            /** Format: uuid */
+            package_id: string;
+            /** Format: uuid */
+            base_id: string;
+            processor_version: string;
+            /** Format: date */
+            period_from: string;
+            /** Format: date */
+            period_to: string;
+            /** Format: date-time */
+            snapshot_at: string;
+            organization_guids: string[];
+            part: number;
+            parts_total: number;
+            warnings?: string[];
+            balances: {
+                /** Format: uuid */
+                bank_account_guid: string;
+                opening: string;
+                closing: string;
+            }[];
+            documents: components["schemas"]["OneCStatement"][];
+        };
+        OneCCustomerInvoices: {
+            /** Format: uuid */
+            package_id: string;
+            /** Format: uuid */
+            base_id: string;
+            processor_version: string;
+            /** Format: date */
+            period_from: string;
+            /** Format: date */
+            period_to: string;
+            /** Format: date-time */
+            snapshot_at: string;
+            organization_guids: string[];
+            part: number;
+            parts_total: number;
+            warnings?: string[];
+            documents: components["schemas"]["OneCInvoice"][];
         };
         OneCStatement: {
             /** Format: uuid */
@@ -3777,6 +3981,497 @@ export interface operations {
             };
             /** @description invalid_handshake — исправьте поля по сообщению ошибки. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description rate_limited — повторите через число секунд из Retry-After. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    onecBankStatements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "base_id": "26c4bc0e-58e8-4411-84f8-e434b7387894",
+                 *       "package_id": "01949708-b318-75a3-a4f6-aa776cba619c",
+                 *       "processor_version": "1.0",
+                 *       "period_from": "2026-11-01",
+                 *       "period_to": "2026-11-30",
+                 *       "snapshot_at": "2026-12-01T10:00:00+03:00",
+                 *       "organization_guids": [
+                 *         "23c15967-e31e-49bb-afa7-8441c7784b63"
+                 *       ],
+                 *       "part": 1,
+                 *       "parts_total": 1,
+                 *       "balances": [
+                 *         {
+                 *           "bank_account_guid": "29b49210-1111-4000-8000-000000000004",
+                 *           "opening": "0.00",
+                 *           "closing": "105.50"
+                 *         }
+                 *       ],
+                 *       "documents": [
+                 *         {
+                 *           "guid": "5d1c2a10-2222-4000-8000-000000000011",
+                 *           "bank_account_guid": "29b49210-1111-4000-8000-000000000004",
+                 *           "organization_guid": "23c15967-e31e-49bb-afa7-8441c7784b63",
+                 *           "date": "2026-11-12",
+                 *           "direction": "inflow",
+                 *           "amount": "105.50",
+                 *           "currency": "RUB",
+                 *           "posted": true,
+                 *           "bank_confirmed": true,
+                 *           "deletion_mark": false
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["OneCBankStatements"];
+            };
+        };
+        responses: {
+            /** @description stored — часть сохранена. Повтор тех же байтов вернёт duplicate=true. Ответ не подтверждает разбор документов. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "accepted": true,
+                     *       "package_id": "01949708-b318-75a3-a4f6-aa776cba619c",
+                     *       "part": 1,
+                     *       "status": "stored",
+                     *       "duplicate": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["OneCStored"];
+                };
+            };
+            /** @description Остановите отправку и проверьте токен подключения. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "invalid_token",
+                     *       "message": "Неверный токен подключения."
+                     *     }
+                     */
+                    "application/json": unknown;
+                };
+            };
+            /** @description base_conflict — проверьте базу и рукопожатие. package_conflict — часть или общие поля выгрузки изменились. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description payload_too_large — лимит 10 МиБ и 200 000 открывающих скобок и запятых вне строк. Уменьшите части и присвойте новый package_id. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invalid_package или unsupported — проверьте поля и разрешения организаций, повторите рукопожатие. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description rate_limited — повторите через число секунд из Retry-After. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    onecCustomerInvoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "base_id": "26c4bc0e-58e8-4411-84f8-e434b7387894",
+                 *       "package_id": "01949708-b318-75a3-a4f6-aa776cba619b",
+                 *       "processor_version": "1.0",
+                 *       "period_from": "2026-11-01",
+                 *       "period_to": "2026-11-30",
+                 *       "snapshot_at": "2026-12-01T10:00:00+03:00",
+                 *       "organization_guids": [
+                 *         "23c15967-e31e-49bb-afa7-8441c7784b63"
+                 *       ],
+                 *       "part": 1,
+                 *       "parts_total": 1,
+                 *       "documents": [
+                 *         {
+                 *           "guid": "29b49210-1111-4000-8000-000000000001",
+                 *           "type": "customer_invoice",
+                 *           "organization_guid": "23c15967-e31e-49bb-afa7-8441c7784b63",
+                 *           "number": "000017",
+                 *           "date": "2026-11-12",
+                 *           "amount": "120000.00",
+                 *           "currency": "RUB",
+                 *           "counterparty": {
+                 *             "guid": "29b49210-1111-4000-8000-000000000002",
+                 *             "name": "Тестовый покупатель"
+                 *           },
+                 *           "vat_amount": "20000.00",
+                 *           "paid_amount": "50000.00",
+                 *           "status": "partially_paid",
+                 *           "amounts_include_vat": true,
+                 *           "posted": true,
+                 *           "deletion_mark": false,
+                 *           "items": [
+                 *             {
+                 *               "line_no": 1,
+                 *               "nomenclature": {
+                 *                 "guid": "7c0e1f3a-3333-4000-8000-000000000021",
+                 *                 "name": "Кофе зерновой 1 кг",
+                 *                 "kind": "goods"
+                 *               },
+                 *               "unit": {
+                 *                 "name": "шт",
+                 *                 "code": "796"
+                 *               },
+                 *               "quantity": "40",
+                 *               "price": "2400.00",
+                 *               "amount": "96000.00",
+                 *               "vat_rate": "20%",
+                 *               "vat_amount": "16000.00"
+                 *             },
+                 *             {
+                 *               "line_no": 2,
+                 *               "content": "Доставка",
+                 *               "unit": {
+                 *                 "name": "усл"
+                 *               },
+                 *               "quantity": "1",
+                 *               "price": "24000.00",
+                 *               "amount": "24000.00",
+                 *               "vat_rate": "20%",
+                 *               "vat_amount": "4000.00"
+                 *             }
+                 *           ]
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["OneCCustomerInvoices"];
+            };
+        };
+        responses: {
+            /** @description stored — часть сохранена. Повтор тех же байтов вернёт duplicate=true. Ответ не подтверждает разбор документов. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "accepted": true,
+                     *       "package_id": "01949708-b318-75a3-a4f6-aa776cba619b",
+                     *       "part": 1,
+                     *       "status": "stored",
+                     *       "duplicate": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["OneCStored"];
+                };
+            };
+            /** @description Остановите отправку и проверьте токен подключения. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "invalid_token",
+                     *       "message": "Неверный токен подключения."
+                     *     }
+                     */
+                    "application/json": unknown;
+                };
+            };
+            /** @description base_conflict — проверьте базу и рукопожатие. package_conflict — часть или общие поля выгрузки изменились. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description payload_too_large — лимит 10 МиБ и 200 000 открывающих скобок и запятых вне строк. Уменьшите части и присвойте новый package_id. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invalid_package или unsupported — проверьте поля и разрешения организаций, повторите рукопожатие. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description rate_limited — повторите через число секунд из Retry-After. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    onecImports: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Список загрузок */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "page": 1,
+                     *       "has_more": false,
+                     *       "items": [
+                     *         {
+                     *           "package_id": "01949708-b318-75a3-a4f6-aa776cba619b",
+                     *           "kind": "invoices",
+                     *           "period_from": "2026-11-01",
+                     *           "period_to": "2026-11-30",
+                     *           "received_at": "2026-12-01 07:00:05",
+                     *           "parts_received": 1,
+                     *           "parts_total": 1,
+                     *           "status": "completed",
+                     *           "result": {
+                     *             "applied": 1,
+                     *             "cancelled": 0,
+                     *             "errors": 0
+                     *           }
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": {
+                        page: number;
+                        has_more: boolean;
+                        items: components["schemas"]["OneCImport"][];
+                    };
+                };
+            };
+            /** @description Остановите отправку и проверьте токен подключения. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "invalid_token",
+                     *       "message": "Неверный токен подключения."
+                     *     }
+                     */
+                    "application/json": unknown;
+                };
+            };
+            /** @description invalid_page — укажите положительный номер страницы до 8 цифр. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description rate_limited — повторите через число секунд из Retry-After. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    onecImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description package_id из ответа на загрузку
+                 * @example 01949708-b318-75a3-a4f6-aa776cba619b
+                 */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Состояние пакета и счётчики соответствующего вида */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "package_id": "01949708-b318-75a3-a4f6-aa776cba619b",
+                     *       "kind": "invoices",
+                     *       "period_from": "2026-11-01",
+                     *       "period_to": "2026-11-30",
+                     *       "received_at": "2026-12-01 07:00:05",
+                     *       "parts_received": 1,
+                     *       "parts_total": 1,
+                     *       "status": "completed",
+                     *       "result": {
+                     *         "applied": 1,
+                     *         "cancelled": 0,
+                     *         "errors": 0
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["OneCImport"];
+                };
+            };
+            /** @description Остановите отправку и проверьте токен подключения. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "invalid_token",
+                     *       "message": "Неверный токен подключения."
+                     *     }
+                     */
+                    "application/json": unknown;
+                };
+            };
+            /** @description import_not_found — нет такого пакета у текущего подключения. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description rate_limited — повторите через число секунд из Retry-After. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    onecImportErrors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description package_id из ответа на загрузку
+                 * @example 01949708-b318-75a3-a4f6-aa776cba619b
+                 */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Количество ошибок с учётом непривязанных движений и доступные подробности */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "package_id": "01949708-b318-75a3-a4f6-aa776cba619b",
+                     *       "status": "completed_with_errors",
+                     *       "total": 1,
+                     *       "truncated": false,
+                     *       "items": [
+                     *         {
+                     *           "part": 1,
+                     *           "document": 2,
+                     *           "code": "invalid_invoice"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": {
+                        /** Format: uuid */
+                        package_id: string;
+                        status: components["schemas"]["OneCImportStatus"];
+                        total: number;
+                        truncated: boolean;
+                        items: {
+                            part: number | null;
+                            document: number | null;
+                            code: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Остановите отправку и проверьте токен подключения. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "invalid_token",
+                     *       "message": "Неверный токен подключения."
+                     *     }
+                     */
+                    "application/json": unknown;
+                };
+            };
+            /** @description import_not_found — нет такого пакета у текущего подключения. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
