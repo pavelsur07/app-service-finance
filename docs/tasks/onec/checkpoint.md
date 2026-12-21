@@ -1,9 +1,7 @@
-# checkpoint — onec
+# Приёмка 1С после выпуска
 
-Ветка `feat/onec-invoices-intake` (worktree `../app-service-finance-onec`). Тестовая среда: контейнеры `onec-pg`, `onec-redis` в сети `app-service-finance_default`.
+В отчётах нет подтверждения следующих проверок.
 
-- [x] Stage 1 — приём частей пакета
-- [x] Stage 2 — кабинет: список, карточка, перевыпуск, отключение, скачивание
-- [x] Stage 3 — README, ARCHITECTURE, handoff
-- [x] Stage 4 — подключение принадлежит компании (stages/stage-4-company-scope.md)
-- [ ] Stage 5 — «Загружать», organization_guids, путь сырья (stages/stage-5-export-allowed.md); smoke после деплоя
+- [ ] Проверить, что после `Version20261127090000` у обоих исходных подключений `company_id` совпадает с компанией из `audit_log`, а колонки `owner_id` нет.
+- [ ] Подтвердить применение `Version20261127120000` и результат `tools/onec-smoke/smoke.py` на подключении A с флагом «Загружать».
+- [ ] Подтвердить ручную проверку от 27.11.2026 — карточка подключения, SHA-256 скачанной части, бакет и регион, доступ из другой компании и перевыпуск токена.
