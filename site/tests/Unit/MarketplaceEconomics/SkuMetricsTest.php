@@ -65,6 +65,9 @@ final class SkuMetricsTest extends TestCase
         self::assertSame([-45000, 1, -45000, 0, 0], [$m->selfBuyout, $m->selfBuyoutQty, $m->ads, $m->advertising, $m->otherPromotion()]);
         self::assertSame([170000, 110000, 70000, 25000], [$m->revenueNet(), $m->gross(), $m->md1(), $m->md2()]);
         self::assertSame(22.5, $m->drr());
+        // стоимость одного самовыкупа 450 ₽; доля — 1 из 3 проданных штук
+        self::assertSame([45000, 33.3], [$m->selfBuyoutPerUnit(), $m->selfBuyoutShare()]);
+        self::assertSame([null, null], [(new SkuMetrics())->selfBuyoutPerUnit(), (new SkuMetrics())->selfBuyoutShare()]);
         self::assertSame(-45000, $m->costDetails()['self_buyout']);
         self::assertSame('Самовыкупы', SkuMetrics::costLabel('self_buyout'));
     }

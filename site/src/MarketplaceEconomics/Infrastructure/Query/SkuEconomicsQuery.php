@@ -31,9 +31,9 @@ final readonly class SkuEconomicsQuery
      *
      * @return array<string, SkuMetrics> listingId (`''` — без SKU) => показатели
      */
-    public function byListing(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?string $connectionRef = null, ?string $channel = null, array $vatRates = [], bool $allocated = true): array
+    public function byListing(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?string $connectionRef = null, ?string $channel = null, array $vatRates = [], bool $allocated = true, bool $selfBuyouts = true): array
     {
-        [$where, $params, $types] = $this->where($companyId, $from, $to, $connectionRef, $channel, null, $allocated);
+        [$where, $params, $types] = $this->where($companyId, $from, $to, $connectionRef, $channel, null, $allocated, $selfBuyouts);
 
         return $this->collect("COALESCE(listing_id::text, '')", $where, $params, $types, $vatRates);
     }
@@ -47,7 +47,7 @@ final readonly class SkuEconomicsQuery
      *
      * @return array<string, SkuMetrics> начало шага Y-m-d => показатели
      */
-    public function byStep(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, string $step, ?string $connectionRef = null, ?array $listingIds = null, ?string $channel = null, array $vatRates = [], bool $allocated = true): array
+    public function byStep(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, string $step, ?string $connectionRef = null, ?array $listingIds = null, ?string $channel = null, array $vatRates = [], bool $allocated = true, bool $selfBuyouts = true): array
     {
         if (!\in_array($step, ['day', 'week', 'month'], true)) {
             throw new \InvalidArgumentException('step: '.$step);
@@ -55,7 +55,7 @@ final readonly class SkuEconomicsQuery
         if ([] === $listingIds) {
             return [];
         }
-        [$where, $params, $types] = $this->where($companyId, $from, $to, $connectionRef, $channel, $listingIds, $allocated);
+        [$where, $params, $types] = $this->where($companyId, $from, $to, $connectionRef, $channel, $listingIds, $allocated, $selfBuyouts);
 
         return $this->collect("to_char(date_trunc('$step', operation_date), 'YYYY-MM-DD')", $where, $params, $types, $vatRates);
     }
@@ -65,9 +65,13 @@ final readonly class SkuEconomicsQuery
      *
      * @return array{0: string, 1: array<string, mixed>, 2: array<string, ArrayParameterType>}
      */
-    private function where(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?string $connectionRef, ?string $channel, ?array $listingIds, bool $allocated): array
+    private function where(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?string $connectionRef, ?string $channel, ?array $listingIds, bool $allocated, bool $selfBuyouts): array
     {
         $where = 'company_id = :company AND operation_date BETWEEN :from AND :to';
+        if (!$selfBuyouts) {
+            // как в отчёте МП: без переноса самовыкупов (его строки — только с ключом self_buyout)
+            $where .= " AND allocation_key IS DISTINCT FROM '".DayEconomicsCalculator::KEY_SELF_BUYOUT."'";
+        }
         if (!$allocated) {
             // строки разнесения идут парой (доля на SKU + обратная без SKU) и дают 0 — без них итог тот же;
             // перенос самовыкупа — не разнесение, остаётся

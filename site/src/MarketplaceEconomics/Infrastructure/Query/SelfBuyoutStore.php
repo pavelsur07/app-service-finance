@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace App\MarketplaceEconomics\Infrastructure\Query;
 
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutInput;
+use App\MarketplaceEconomics\Application\DTO\SelfBuyoutRow;
+use App\MarketplaceEconomics\Domain\DayEconomicsCalculator;
+use App\MarketplaceEconomics\Domain\EconomicsLevel;
 use App\MarketplaceEconomics\Domain\SelfBuyoutMark;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Query\QueryBuilder;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\Clock\ClockInterface;
 
@@ -73,6 +77,33 @@ final readonly class SelfBuyoutStore
                 $params,
             );
         }
+    }
+
+    /**
+     * Отметки компании за период для списка под Pagerfanta, новые даты сверху: учтённые витриной штуки
+     * и «день ждёт пересчёта» (версия правил дня витрины не текущая). Строку собирает {@see self::row()}.
+     */
+    public function listQuery(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, string $rulesVersion): QueryBuilder
+    {
+        return $this->connection->createQueryBuilder()
+            ->select('s.id::text AS id', 's.listing_id::text AS listing_id', 's.buyout_date::text AS buyout_date', 's.quantity', 's.agent_fee_minor', 's.goods_returned',
+                'COALESCE((SELECT SUM(l.quantity) FROM me_day_line l WHERE l.company_id = s.company_id AND l.operation_date = s.buyout_date
+                    AND l.listing_id = s.listing_id AND l.measure = :measure AND l.level = :level), 0) AS matched',
+                'EXISTS (SELECT 1 FROM me_day d WHERE d.company_id = s.company_id AND d.operation_date = s.buyout_date AND d.rules_version <> :rules) AS pending')
+            ->from('me_self_buyout', 's')
+            ->where('s.company_id = :company')
+            ->andWhere('s.buyout_date BETWEEN :from AND :to')
+            ->orderBy('s.buyout_date', 'DESC')
+            ->addOrderBy('s.id')
+            ->setParameters(['company' => $companyId, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d'), 'rules' => $rulesVersion,
+                'measure' => DayEconomicsCalculator::SELF_BUYOUT, 'level' => EconomicsLevel::EXTERNAL->value]);
+    }
+
+    /** @param array<string, mixed> $row строка {@see self::listQuery()} */
+    public static function row(array $row): SelfBuyoutRow
+    {
+        return new SelfBuyoutRow((string) $row['id'], (string) $row['listing_id'], (string) $row['buyout_date'], (int) $row['quantity'], (int) $row['matched'],
+            (int) $row['agent_fee_minor'], (bool) $row['goods_returned'], (bool) $row['pending']);
     }
 
     /** Дата отметки компании (Y-m-d); `null` — отметки нет. */

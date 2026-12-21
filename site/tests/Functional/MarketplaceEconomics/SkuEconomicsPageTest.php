@@ -117,6 +117,36 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         self::assertSame($m['total_costs'], $this->api($client, $period + ['group' => 'category'])['groups'][0]['metrics']['total_costs']);
     }
 
+    public function testSelfBuyoutsAreSeparatedByDefaultAndShownAsMarketplaceReportOnRequest(): void
+    {
+        $client = static::createClient();
+        [$owner, $id] = $this->seed();
+        $this->day('2026-11-10');
+        $this->line('2026-11-10', $id, 'sale', 'revenue', 300000, 3);
+        $this->line('2026-11-10', $id, 'commission', 'md1', -60000);
+        $this->line('2026-11-10', $id, 'cost_price', 'cost_price', -90000, 3);
+        // самовыкуп 1 из 3 — строки витрины с ключом self_buyout
+        $this->line('2026-11-10', $id, 'sale', 'revenue', -100000, -1, 'self_buyout');
+        $this->line('2026-11-10', $id, 'commission', 'md1', 20000, null, 'self_buyout');
+        $this->line('2026-11-10', $id, 'self_buyout', 'md2', 80000, null, 'self_buyout');
+        $this->line('2026-11-10', $id, 'self_buyout', 'external', -100000, 1, 'self_buyout');
+        $this->line('2026-11-10', $id, 'cost_price', 'cost_price', 30000, -1, 'self_buyout');
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+        $period = ['from' => '2026-11-10', 'to' => '2026-11-10'];
+
+        $m = $this->api($client, $period)['total'];
+        self::assertSame([2, '2000.00', 1, '-200.00', '200.00', 33.3], [$m['sales_qty'], $m['revenue'], $m['self_buyout_qty'], $m['self_buyout'], $m['self_buyout_per_unit'], $m['self_buyout_share']]);
+        self::assertSame(['-200.00', '800.00'], [$m['ads'], $m['md2']]);
+
+        $mp = $this->api($client, $period + ['self_buyouts' => '0'])['total'];
+        self::assertSame([3, '3000.00', 0, '0.00', null, '1500.00'], [$mp['sales_qty'], $mp['revenue'], $mp['self_buyout_qty'], $mp['self_buyout'], $mp['self_buyout_per_unit'], $mp['md2']]);
+        // без разнесения перенос самовыкупа остаётся
+        self::assertSame(1, $this->api($client, $period + ['alloc' => '0'])['total']['self_buyout_qty']);
+        self::assertSame(1, $this->api($client, $period + ['sort' => 'selfBuyoutShare'])['total_rows']);
+        $this->api($client, $period + ['self_buyouts' => '2'], 422);
+    }
+
     public function testShowsSkuLevelsUnallocatedAndCabinetTotal(): void
     {
         $client = static::createClient();

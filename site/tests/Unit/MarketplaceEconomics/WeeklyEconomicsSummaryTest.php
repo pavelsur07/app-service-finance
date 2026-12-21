@@ -7,6 +7,7 @@ namespace App\Tests\Unit\MarketplaceEconomics;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsReport;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsRow;
 use App\MarketplaceEconomics\Application\DTO\WeeklyEconomicsSummary;
+use App\MarketplaceEconomics\Domain\EconomicsLevel as L;
 use App\MarketplaceEconomics\Domain\SkuMetrics;
 use App\Shared\Domain\AbcClass;
 use PHPUnit\Framework\TestCase;
@@ -46,6 +47,22 @@ final class WeeklyEconomicsSummaryTest extends TestCase
 
         self::assertSame('wildberries', $summary->growth[0]['channel']);
         self::assertSame($byChannel, $summary->byChannel);
+    }
+
+    public function testSkuWithSelfBuyoutShareAboveThreshold(): void
+    {
+        $rows = [];
+        // продано органически 4 шт., самовыкупов 1 (20 % — не выше порога) и 2 (33,3 % — выше)
+        foreach ([['A', 1], ['B', 2], ['C', 0]] as [$sku, $selfBuyouts]) {
+            $m = self::metrics(100_00, 10_00, 0);
+            $m->add('sale', L::REVENUE, 0, 4);
+            $m->add('self_buyout', L::EXTERNAL, -100_00 * $selfBuyouts, $selfBuyouts, 'self_buyout');
+            $rows[] = new SkuEconomicsRow($sku, $sku, null, null, $m, new SkuMetrics(), AbcClass::A, AbcClass::A);
+        }
+        $report = new SkuEconomicsReport(new \DateTimeImmutable('2026-11-02'), new \DateTimeImmutable('2026-11-08'), new \DateTimeImmutable('2026-10-26'), new \DateTimeImmutable('2026-11-01'),
+            $rows, new SkuMetrics(), $rows[0]->current, new SkuMetrics(), ['c1'], 7, 0);
+
+        self::assertSame(1, WeeklyEconomicsSummary::fromReport($report)->highSelfBuyout);
     }
 
     public function testEmptyWeek(): void

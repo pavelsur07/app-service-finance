@@ -6127,6 +6127,26 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   `EconomicsStore::invalidateDays` (блокировки дней витрины `me:…` по возрастанию ключа, `rules_version = 'stale'`) —
   одна транзакция; cron пересчитывает такие дни через `staleDays`. Пересчёт берёт блокировку дня витрины до чтения
   отметок. День, впервые создаваемый пересчётом во время правки отметки, догоняет ночной `--recent=45`.
+- API отметок самовыкупа (`Controller\Api\SelfBuyout*`, чтение — `ROLE_COMPANY_USER`, запись —
+  `ModuleAccess::MARKETPLACE_WRITE`): `GET /api/marketplace-economics/self-buyouts?from&to&page&limit` — отметки
+  периода (≤ 366 дней, Pagerfanta ≤ 200, `SelfBuyoutStore::listQuery`) с товаром, `matched_quantity` (штук,
+  учтённых витриной дня: строки `self_buyout` уровня `external`) и `pending` (версия правил дня витрины не
+  текущая); `POST …/self-buyouts` `{items: [{listing_id, date, quantity, agent_fee?, goods_returned?}]}` →
+  `SaveSelfBuyoutsAction`; `DELETE …/self-buyouts/{id}` → `DeleteSelfBuyoutAction`; `GET …/self-buyouts/listings?q=`
+  — активные товары компании (SKU, артикул продавца, название; ≤ 20); `POST …/self-buyouts/import` (xlsx ≤ 10 МБ,
+  поле `file`) — предпросмотр без записи: `SelfBuyoutXlsxReader` (колонки по заголовку: «Дата», «Артикул», «Штук»,
+  необязательные «Маркетплейс», «Вознаграждение, ₽», «Товар вернулся») → `SelfBuyoutImportParser` (артикул — SKU
+  маркетплейса или артикул продавца, неоднозначный — ошибка строки; дата ДД.ММ.ГГГГ, ГГГГ-ММ-ДД или ячейка-дата),
+  исправные строки остров отправляет в `POST …/self-buyouts`. Товары — через `SelfBuyoutListings`
+  (`MarketplaceFacade`, свой DTO `SelfBuyoutListing`). CSRF изменяющих запросов — заголовок `X-CSRF-Token`, id
+  `marketplace_self_buyouts` (`SelfBuyoutApiCsrfListener` по имени маршрута `api_marketplace_economics_self_buyouts*`;
+  токен — `csrfToken` в props страницы R1). Ошибки: 422 `invalid_self_buyout` / `validation_failed`,
+  404 `self_buyout_not_found`, 403 `invalid_csrf`.
+- Вид отчётов R1/R2/xlsx: `self_buyouts=1` (по умолчанию, «Управленческий») — самовыкупы вынесены из продаж в
+  продвижение; `self_buyouts=0` («Как в отчёте МП», `SkuEconomicsFilter::$selfBuyouts = false`) — запрос без строк
+  с `allocation_key = 'self_buyout'`, самовыкупы — обычные продажи. Показатели `self_buyout_qty`, `self_buyout`,
+  `self_buyout_per_unit` (`SkuMetrics::selfBuyoutPerUnit()`, расход «+»), `self_buyout_share` (% от органики +
+  самовыкупов, `selfBuyoutShare()`) — в ответе, сортировке и xlsx.
 - R1/R2 «Не разносить» (`alloc=0`, `SkuEconomicsFilter::$allocated = false`) — запрос без строк с
   `allocation_key` (пары разнесения дают 0), кроме `self_buyout`: у SKU только свои затраты, затраты без SKU — в
   «Нераспределено», итог кабинета тот же.
@@ -6192,7 +6212,7 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 - API отчёта R1 — `GET /api/marketplace-economics/sku` (`Controller\Api\SkuEconomicsReportController`) и
   `GET /api/marketplace-economics/sku/export` (`SkuEconomicsExportController`, xlsx). Вход у обоих один —
   `Api\Request\SkuEconomicsRequest` (`MapQueryString`; имена как в адресе страницы: `from`, `to`, `q`, `channel`,
-  `connection`, `category[]`, `tags[]`, `tags_mode`, `group`, `alloc`, `sort`, `dir`, `page`, `limit`; период по
+  `connection`, `category[]`, `tags[]`, `tags_mode`, `group`, `alloc`, `self_buyouts`, `sort`, `dir`, `page`, `limit`; период по
   умолчанию — 30 дней по вчера), поэтому таблица и файл читают один набор. Выход —
   `Api\Response\SkuEconomicsResponse` (snake_case): строки страницы (Pagerfanta ≤ 200) либо группы целиком,
   «Нераспределено», «Итого», кабинеты (`connections` — id, `connection_labels` — их подписи
@@ -6221,7 +6241,8 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 - Отчёт R3 «Неделя» — `app:marketplace-economics:weekly-report` (cron `0 9 * * 1` МСК; `--week`, `--company`,
   `--dry-run`): за прошлую неделю R1 (`SkuEconomicsReportBuilder`, с разнесением) → сводка
   `WeeklyEconomicsSummary` (итог против прошлой недели, топ-5 роста и падения СМ2 — SKU с меткой канала, SKU в
-  минусе, ДРР > 20 %, при двух каналах — выручка и СМ2 каждого = R1 с фильтром канала)
+  минусе, ДРР > 20 %, самовыкупы недели и SKU с долей самовыкупов > 20 % (`HIGH_SELF_BUYOUT_SHARE`), при двух
+  каналах — выручка и СМ2 каждого = R1 с фильтром канала)
   и xlsx R1 владельцу компании на почту (`NotificationRouter`, синхронно) и привязанным пользователям в
   Telegram (`TelegramFacadeInterface::sendDocumentToCompany`). Включение — `ECONOMICS_WEEKLY_REPORT_COMPANIES`
   (UUID через запятую, `*` — все, пусто — выключено). Журнал `me_weekly_report` (ключ

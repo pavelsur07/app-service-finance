@@ -20,6 +20,7 @@ use OpenApi\Attributes as OA;
         'stock_qty', 'stock_value', 'sales_qty', 'returns_qty', 'revenue', 'revenue_with_spp', 'spp', 'vat', 'revenue_net', 'cost_price', 'gross',
         'commission', 'logistics_to', 'logistics_back', 'acquiring', 'other_md1', 'md1', 'md1_pct', 'ads', 'drr',
         'md2', 'md2_pct', 'overhead', 'full', 'full_pct', 'cost_price_per_unit', 'logistics_per_unit', 'cac_per_unit', 'average_check',
+        'self_buyout_qty', 'self_buyout', 'self_buyout_per_unit', 'self_buyout_share',
     ],
     properties: [
         new OA\Property(property: 'returns_amount', description: 'Возвраты уже учтены в выручке, ₽', type: 'string'),
@@ -70,6 +71,10 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'logistics_per_unit', description: 'Логистика на единицу, ₽', type: 'string', nullable: true),
         new OA\Property(property: 'cac_per_unit', description: 'Реклама на единицу, ₽', type: 'string', nullable: true),
         new OA\Property(property: 'average_check', description: 'Средний чек, ₽', type: 'string', nullable: true),
+        new OA\Property(property: 'self_buyout_qty', description: 'Самовыкупы, шт. (учтённые в продажах дня); в виде «как в отчёте МП» — 0', type: 'integer'),
+        new OA\Property(property: 'self_buyout', description: 'Стоимость самовыкупов (входит в продвижение), ₽', type: 'string'),
+        new OA\Property(property: 'self_buyout_per_unit', description: 'Стоимость одного самовыкупа, ₽ (расход — «+»); без самовыкупов — null', type: 'string', nullable: true),
+        new OA\Property(property: 'self_buyout_share', description: 'Доля самовыкупов в проданных штуках, %', type: 'number', format: 'float', nullable: true),
     ],
 )]
 final readonly class SkuEconomicsMetricsResponse
@@ -130,6 +135,10 @@ final readonly class SkuEconomicsMetricsResponse
             'logistics_per_unit' => self::rub($m->logisticsPerUnit()),
             'cac_per_unit' => self::rub($m->cacPerUnit()),
             'average_check' => self::rub($m->averageCheck()),
+            'self_buyout_qty' => $m->selfBuyoutQty,
+            'self_buyout' => self::rub($m->selfBuyout),
+            'self_buyout_per_unit' => self::rub($m->selfBuyoutPerUnit()),
+            'self_buyout_share' => $m->selfBuyoutShare(),
         ];
     }
 

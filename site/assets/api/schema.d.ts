@@ -1059,6 +1059,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/marketplace-economics/self-buyouts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить отметку самовыкупа */
+        delete: operations["delete_api_marketplace_economics_self_buyouts_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace-economics/self-buyouts/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Разобрать файл отметок самовыкупа */
+        post: operations["post_api_marketplace_economics_self_buyouts_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace-economics/self-buyouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Отметки самовыкупа за период */
+        get: operations["get_api_marketplace_economics_self_buyouts"];
+        put?: never;
+        /** Записать отметки самовыкупа */
+        post: operations["post_api_marketplace_economics_self_buyouts_save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace-economics/self-buyouts/listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Товары для отметки самовыкупа */
+        get: operations["get_api_marketplace_economics_self_buyouts_listings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/marketplace-economics/sku/export": {
         parameters: {
             query?: never;
@@ -1926,6 +1995,33 @@ export interface components {
             /** @example Аналитика за Q1 2026 */
             title: string;
         };
+        SelfBuyoutListRequest: {
+            /** @default  */
+            from: string;
+            /** @default  */
+            to: string;
+            /** @default 1 */
+            page: number;
+            /** @default 50 */
+            limit: number;
+        };
+        SaveSelfBuyoutsRequest: {
+            /** @default [] */
+            items: {
+                /** Format: uuid */
+                listing_id: string;
+                /** Format: date */
+                date: string;
+                quantity: number;
+                /**
+                 * @description Вознаграждение агента за все штуки, ₽
+                 * @example 1500.00
+                 */
+                agent_fee?: string;
+                /** @description Товар вернулся на склад (по умолчанию да) */
+                goods_returned?: boolean;
+            }[];
+        };
         SkuEconomicsRequest: {
             /** @default null */
             from: string | null;
@@ -1958,10 +2054,16 @@ export interface components {
              */
             alloc: "0" | "1";
             /**
+             * `0` — как в отчёте маркетплейса (самовыкупы — продажи); иначе — управленческий вид.
+             * @default 1
+             * @enum {string}
+             */
+            self_buyouts: "0" | "1";
+            /**
              * @default md2
              * @enum {string}
              */
-            sort: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck";
+            sort: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck" | "selfBuyoutQty" | "selfBuyout" | "selfBuyoutPerUnit" | "selfBuyoutShare";
             /**
              * @default desc
              * @enum {string}
@@ -3369,6 +3471,54 @@ export interface components {
             data: components["schemas"]["SnapshotResponse"][];
             meta: components["schemas"]["PaginationMeta"];
         };
+        SelfBuyoutListingResponse: {
+            /** Format: uuid */
+            id: string;
+            /** @description SKU маркетплейса */
+            sku: string;
+            /** @description Артикул продавца */
+            supplier_sku: string | null;
+            title: string | null;
+            /** @example ozon */
+            channel: string;
+            size: string | null;
+        };
+        SelfBuyoutPreviewRowResponse: {
+            /** @description Номер строки в файле */
+            row: number;
+            /** @description Артикул как в файле */
+            article: string;
+            /** Format: date */
+            date: string | null;
+            /** @description Найденный товар */
+            listing: components["schemas"]["SelfBuyoutListingResponse"] | null;
+            quantity: number | null;
+            /** @description Вознаграждение агента, ₽ */
+            agent_fee: string | null;
+            goods_returned: boolean;
+            /** @description Почему строку нельзя записать; исправная — null */
+            error: string | null;
+        };
+        SelfBuyoutResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            /** Format: uuid */
+            listing_id: string;
+            /** @description Товар; удалён из каталога — null */
+            listing: components["schemas"]["SelfBuyoutListingResponse"] | null;
+            /** @description Отмечено штук */
+            quantity: number;
+            /** @description Учтено в экономике: не больше проданных за день штук товара */
+            matched_quantity: number;
+            /** @description Вознаграждение агента за все штуки, ₽ */
+            agent_fee: string;
+            /** @description Товар вернулся на склад */
+            goods_returned: boolean;
+            /** @description Экономика дня ещё пересчитывается с этой отметкой */
+            pending: boolean;
+        };
         SkuEconomicsMetricsResponse: {
             /** @description Возвраты уже учтены в выручке, ₽ */
             returns_amount: string;
@@ -3468,6 +3618,17 @@ export interface components {
             cac_per_unit: string | null;
             /** @description Средний чек, ₽ */
             average_check: string | null;
+            /** @description Самовыкупы, шт. (учтённые в продажах дня); в виде «как в отчёте МП» — 0 */
+            self_buyout_qty: number;
+            /** @description Стоимость самовыкупов (входит в продвижение), ₽ */
+            self_buyout: string;
+            /** @description Стоимость одного самовыкупа, ₽ (расход — «+»); без самовыкупов — null */
+            self_buyout_per_unit: string | null;
+            /**
+             * Format: float
+             * @description Доля самовыкупов в проданных штуках, %
+             */
+            self_buyout_share: number | null;
         };
         SkuEconomicsRowResponse: {
             /** Format: uuid */
@@ -6481,6 +6642,189 @@ export interface operations {
             };
         };
     };
+    delete_api_marketplace_economics_self_buyouts_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Удалено */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Отметка не найдена */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_marketplace_economics_self_buyouts_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description xlsx: «Дата», «Артикул», «Штук»; необязательно «Маркетплейс», «Вознаграждение, ₽», «Товар вернулся»
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Строки файла */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        rows: components["schemas"]["SelfBuyoutPreviewRowResponse"][];
+                        valid: number;
+                        invalid: number;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Файл не загружен, не xlsx, больше 10 МБ или без нужных колонок */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_marketplace_economics_self_buyouts: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница отметок */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["SelfBuyoutResponse"][];
+                        page: number;
+                        limit: number;
+                        total: number;
+                    };
+                };
+            };
+            /** @description Неверный период или страница */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_marketplace_economics_self_buyouts_save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveSelfBuyoutsRequest"];
+            };
+        };
+        responses: {
+            /** @description Записано */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        saved: number;
+                    };
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные отметки: товар не найден, дата в будущем, повтор товара за день */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_marketplace_economics_self_buyouts_listings: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Товары */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["SelfBuyoutListingResponse"][];
+                    };
+                };
+            };
+        };
+    };
     get_api_marketplace_economics_sku_export: {
         parameters: {
             query?: {
@@ -6494,7 +6838,8 @@ export interface operations {
                 q?: string;
                 group?: "" | "category" | "tag";
                 alloc?: "0" | "1";
-                sort?: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck";
+                self_buyouts?: "0" | "1";
+                sort?: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck" | "selfBuyoutQty" | "selfBuyout" | "selfBuyoutPerUnit" | "selfBuyoutShare";
                 dir?: "asc" | "desc";
                 page?: number;
                 limit?: number;
@@ -6558,7 +6903,8 @@ export interface operations {
                 q?: string;
                 group?: "" | "category" | "tag";
                 alloc?: "0" | "1";
-                sort?: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck";
+                self_buyouts?: "0" | "1";
+                sort?: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck" | "selfBuyoutQty" | "selfBuyout" | "selfBuyoutPerUnit" | "selfBuyoutShare";
                 dir?: "asc" | "desc";
                 page?: number;
                 limit?: number;
@@ -6676,3 +7022,8 @@ export interface operations {
         };
     };
 }
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice

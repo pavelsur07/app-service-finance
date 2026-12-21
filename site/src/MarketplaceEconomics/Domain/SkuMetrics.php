@@ -258,6 +258,20 @@ final class SkuMetrics
         return 0 === $quantity ? null : Money::fromMinor($amount, 'RUB')->multiplyByRatio($multiplier, (string) $quantity)->amountMinor();
     }
 
+    /** Стоимость одного самовыкупа, ₽ в копейках (положительная — расход); без самовыкупов — null. */
+    public function selfBuyoutPerUnit(): ?int
+    {
+        return 0 === $this->selfBuyoutQty ? null : Money::fromMinor($this->selfBuyout, 'RUB')->multiplyByRatio('-1', (string) $this->selfBuyoutQty)->amountMinor();
+    }
+
+    /** Доля самовыкупов в проданных штуках (органика + самовыкупы), %; нет продаж — null. */
+    public function selfBuyoutShare(): ?float
+    {
+        $all = $this->salesQty + $this->selfBuyoutQty;
+
+        return $all > 0 ? round($this->selfBuyoutQty * 100 / $all, 1) : null;
+    }
+
     /** ДРР, % — реклама к выручке. */
     public function drr(): ?float
     {

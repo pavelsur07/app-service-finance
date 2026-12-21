@@ -19,6 +19,12 @@
 {% if s.losses %}
 В минусе по СМ2: {{ s.losses }} SKU, худший — {{ _self.sku(s.worst[0], channels) }} ({{ s.worst[0].value|vf_minor|vf_money(0, rub) }})
 {% endif %}
+{% if s.total.selfBuyoutQty %}
+Самовыкупы: {{ s.total.selfBuyoutQty }} шт. на {{ (-s.total.selfBuyout)|vf_minor|vf_money(0, rub) }} — в продвижении, не в продажах
+{% endif %}
+{% if s.highSelfBuyout %}
+Доля самовыкупов выше {{ constant('App\\MarketplaceEconomics\\Application\\DTO\\WeeklyEconomicsSummary::HIGH_SELF_BUYOUT_SHARE') }} %: {{ s.highSelfBuyout }} SKU
+{% endif %}
 {% if s.highDrr %}
 ДРР выше {{ constant('App\\MarketplaceEconomics\\Application\\DTO\\WeeklyEconomicsSummary::HIGH_DRR') }} %: {{ s.highDrr }} SKU
 {% endif %}

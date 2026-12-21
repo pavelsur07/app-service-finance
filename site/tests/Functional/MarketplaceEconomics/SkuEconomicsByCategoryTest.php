@@ -65,6 +65,9 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         self::assertSame([
             'api' => self::API_URL,
             'export' => self::API_URL.'/export',
+            'selfBuyouts' => '/api/marketplace-economics/self-buyouts',
+            'selfBuyoutListings' => '/api/marketplace-economics/self-buyouts/listings',
+            'selfBuyoutImport' => '/api/marketplace-economics/self-buyouts/import',
             'dynamics' => '/marketplace/economics/dynamics',
             'plProjection' => '/marketplace/economics/pl',
             'quality' => '/marketplace/economics/quality',
@@ -72,6 +75,8 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
             'listings' => '/marketplace/listings',
             'connections' => '/marketplace/connections',
         ], $props['routes']);
+        // токен изменяющих запросов отметок самовыкупа
+        self::assertNotSame('', $props['csrfToken']);
     }
 
     public function testGroupsFiltersAndListingColumns(): void
@@ -271,7 +276,7 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
             self::assertIsInt($index);
             self::assertSame($expected, $last[$index]);
         }
-        self::assertSame(['CAC/ед., ₽', 'Ср. чек, ₽'], \array_slice($rows[1], -2));
+        self::assertSame(['CAC/ед., ₽', 'Ср. чек, ₽', 'Самовыкупы, шт.', 'Самовыкупы, ₽', 'Самовыкуп/ед., ₽', 'Доля самовыкупов, %'], \array_slice($rows[1], -6));
         foreach (['Себест./ед., ₽' => 40, 'Логист./ед., ₽' => 10, 'CAC/ед., ₽' => 6, 'Ср. чек, ₽' => 833.33] as $header => $expected) {
             $index = array_search($header, $rows[1], true);
             self::assertIsInt($index);
@@ -298,8 +303,9 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         self::assertSame(['OZ-2', 'Носки', 'B', 'Ozon'], \array_slice($rows[2], 0, 4));
         self::assertSame('Итого', $rows[3][0]);
         self::assertSame('', $rows[3][2]);
-        self::assertSame(['Ср. чек, ₽'], \array_slice($rows[1], -1));
-        self::assertSame([500], \array_slice($rows[2], -1));
+        self::assertSame(['Ср. чек, ₽', 'Самовыкупы, шт.', 'Самовыкупы, ₽', 'Самовыкуп/ед., ₽', 'Доля самовыкупов, %'], \array_slice($rows[1], -5));
+        // без самовыкупов: 0 штук, 0 ₽, на единицу — пусто, доля — 0 % при продажах
+        self::assertSame([500, 0, 0, '', 0], \array_slice($rows[2], -5));
     }
 
     /** @return list<array<int, mixed>> */

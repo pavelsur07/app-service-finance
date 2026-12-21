@@ -55,6 +55,7 @@ final class EconomicsDynamicsController extends AbstractController
             'tagIds' => array_values(array_filter(array_map('strval', $query->all('tags')))),
             'search' => trim((string) $query->get('q', '')),
             'allocated' => '0' !== $query->get('alloc'),
+            'selfBuyouts' => '0' !== $query->get('self_buyouts'),
             'allTags' => $this->tags->list($companyId),
             'report' => null,
             'connectionLabels' => [],
@@ -64,7 +65,7 @@ final class EconomicsDynamicsController extends AbstractController
         try {
             $filter = new SkuEconomicsFilter(
                 $this->date($from), $this->date($to), '' === $view['connection'] ? null : $view['connection'],
-                $view['tagIds'], $view['search'], channel: '' === $view['channel'] ? null : $view['channel'], allocated: $view['allocated'],
+                $view['tagIds'], $view['search'], channel: '' === $view['channel'] ? null : $view['channel'], allocated: $view['allocated'], selfBuyouts: $view['selfBuyouts'],
             );
             $report = $this->reports->build($companyId, $filter, $view['step']);
             if ('xlsx' === $query->get('format')) {

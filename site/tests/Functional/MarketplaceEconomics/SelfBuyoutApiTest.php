@@ -1,0 +1,223 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Functional\MarketplaceEconomics;
+
+use App\Company\Entity\Company;
+use App\Company\Entity\CompanyRole;
+use App\Company\Security\AccessLevel;
+use App\Company\Security\Module;
+use App\Marketplace\Enum\MarketplaceType;
+use App\MarketplaceEconomics\Application\Action\RefreshEconomicsDayAction;
+use App\MarketplaceEconomics\Infrastructure\Http\SelfBuyoutApiCsrfListener;
+use App\Tests\Builders\Company\CompanyBuilder;
+use App\Tests\Builders\Company\CompanyMemberBuilder;
+use App\Tests\Builders\Company\UserBuilder;
+use App\Tests\Builders\Marketplace\MarketplaceListingBuilder;
+use App\Tests\Support\Kernel\WebTestCaseBase;
+use Doctrine\DBAL\Connection;
+use OpenSpout\Common\Entity\Cell;
+use OpenSpout\Common\Entity\Row;
+use OpenSpout\Writer\XLSX\Writer;
+use Ramsey\Uuid\Uuid;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
+
+final class SelfBuyoutApiTest extends WebTestCaseBase
+{
+    private const URL = '/api/marketplace-economics/self-buyouts';
+    private const PERIOD = ['from' => '2026-11-01', 'to' => '2026-11-30'];
+
+    public function testSaveListDeleteRequireCsrfAndStayInCompany(): void
+    {
+        $client = static::createClient();
+        [$company, $listingId] = $this->login($client);
+        $foreign = $this->foreignCompany();
+        $foreignListing = $this->listing($foreign, 'FOREIGN', 'ART-F');
+        $foreignMark = Uuid::uuid7()->toString();
+        $this->db()->insert('me_self_buyout', ['id' => $foreignMark, 'company_id' => $foreign->getId(), 'listing_id' => $foreignListing, 'buyout_date' => '2026-11-10',
+            'quantity' => 1, 'agent_fee_minor' => 0, 'goods_returned' => 'true', 'updated_at' => '2026-11-11 10:00:00']);
+        // день витрины уже посчитан и перенёс одну штуку
+        $this->db()->insert('me_day', ['company_id' => $company->getId(), 'channel' => 'ozon', 'connection_ref' => 'cabinet-1', 'operation_date' => '2026-11-10',
+            'rules_version' => RefreshEconomicsDayAction::RULES_VERSION, 'canon_minor' => 0, 'unallocated_minor' => 0, 'cost_price_minor' => 0, 'without_cost_price' => 0,
+            'line_count' => 0, 'currency' => 'RUB', 'refreshed_at' => '2026-11-14 10:00:00']);
+        $this->db()->insert('me_day_line', ['id' => Uuid::uuid7()->toString(), 'company_id' => $company->getId(), 'channel' => 'ozon', 'connection_ref' => 'cabinet-1',
+            'operation_date' => '2026-11-10', 'listing_id' => $listingId, 'measure' => 'self_buyout', 'level' => 'external', 'amount_minor' => -10000, 'quantity' => 1,
+            'allocation_key' => 'self_buyout']);
+        $item = ['listing_id' => $listingId, 'date' => '2026-11-10', 'quantity' => 2, 'agent_fee' => '150.50'];
+
+        $client->jsonRequest('POST', self::URL, ['items' => [$item]]);
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame('invalid_csrf', $this->json($client)['error']['code']);
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, SelfBuyoutApiCsrfListener::TOKEN_ID)];
+        $client->jsonRequest('POST', self::URL, ['items' => [$item]], $headers);
+        self::assertResponseIsSuccessful();
+        self::assertSame(['saved' => 1], $this->json($client));
+
+        $list = $this->list($client);
+        self::assertSame(1, $list['total']);
+        $mark = $list['items'][0];
+        self::assertSame(['2026-11-10', 2, 1, '150.50', true, true, 'SB-1', 'ART-1'],
+            [$mark['date'], $mark['quantity'], $mark['matched_quantity'], $mark['agent_fee'], $mark['goods_returned'], $mark['pending'], $mark['listing']['sku'], $mark['listing']['supplier_sku']]);
+
+        $client->jsonRequest('POST', self::URL, ['items' => [['listing_id' => $foreignListing] + $item]], $headers);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame('invalid_self_buyout', $this->json($client)['error']['code']);
+        $client->jsonRequest('POST', self::URL, ['items' => [['quantity' => 0] + $item]], $headers);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame('validation_failed', $this->json($client)['error']['code']);
+        $client->jsonRequest('POST', self::URL, ['items' => [['agent_fee' => '100000000'] + $item]], $headers);
+        self::assertResponseStatusCodeSame(422, 'вознаграждение больше 99 999 999,99 ₽');
+        $client->request('GET', self::URL, ['from' => '2026-11-30', 'to' => '2026-11-01']);
+        self::assertResponseStatusCodeSame(422);
+
+        $client->request('DELETE', self::URL.'/'.$foreignMark, [], [], $headers);
+        self::assertResponseStatusCodeSame(404);
+        self::assertSame(1, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM me_self_buyout WHERE id = ?', [$foreignMark]));
+        $client->request('DELETE', self::URL.'/'.$mark['id']);
+        self::assertResponseStatusCodeSame(403);
+        $client->request('DELETE', self::URL.'/'.$mark['id'], [], [], $headers);
+        self::assertResponseStatusCodeSame(204);
+        self::assertSame(0, $this->list($client)['total']);
+    }
+
+    public function testReadOnlyMemberSeesMarksButCannotChangeThem(): void
+    {
+        $client = static::createClient();
+        [$company, $listingId] = $this->login($client);
+        $member = UserBuilder::aUser()->withIndex(random_int(10000, 99999))->withRoles(['ROLE_COMPANY_USER'])->build();
+        $role = new CompanyRole(Uuid::uuid4()->toString(), 'Read Marketplace', [Module::MARKETPLACE->value => AccessLevel::READ->value], $company);
+        $this->em()->persist($member);
+        $this->em()->persist($role);
+        $this->em()->persist(CompanyMemberBuilder::aMember()->withId(Uuid::uuid4()->toString())->withCompany($company)->withUser($member)->withAccessRole($role)->build());
+        $this->em()->flush();
+        $client->loginUser($member);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, SelfBuyoutApiCsrfListener::TOKEN_ID)];
+
+        self::assertSame(0, $this->list($client)['total']);
+        $client->request('GET', self::URL.'/listings', ['q' => 'sb-1']);
+        self::assertResponseIsSuccessful();
+        $client->jsonRequest('POST', self::URL, ['items' => [['listing_id' => $listingId, 'date' => '2026-11-10', 'quantity' => 1]]], $headers);
+        self::assertResponseStatusCodeSame(403);
+        $client->request('DELETE', self::URL.'/'.Uuid::uuid7()->toString(), [], [], $headers);
+        self::assertResponseStatusCodeSame(403);
+        $client->request('POST', self::URL.'/import', [], ['file' => $this->xlsx([['Дата', 'Артикул', 'Штук']])], $headers);
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testListingSearchAndImportPreviewWithoutWriting(): void
+    {
+        $client = static::createClient();
+        [$company] = $this->login($client);
+        $ozon = $this->listing($company, 'OZ-2', 'ART-2');
+        $wb = $this->listing($company, 'WB-2', 'ART-2', MarketplaceType::WILDBERRIES);
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, SelfBuyoutApiCsrfListener::TOKEN_ID)];
+
+        $client->request('GET', self::URL.'/listings', ['q' => 'art-2']);
+        self::assertSame([$ozon, $wb], array_column($this->json($client)['items'], 'id'));
+
+        $future = (new \DateTimeImmutable('+10 days'))->format('d.m.Y');
+        $file = $this->xlsx([
+            ['Свой столбец', 'Артикул', 'Дата', 'Штук', 'Маркетплейс', 'Вознаграждение, ₽', 'Товар вернулся'],
+            ['x', 'art-1', new \DateTimeImmutable('2026-11-10'), 3, '', '1 500,50', 'нет'],
+            ['', 'ART-2', '11.11.2026', 1, 'WB', '', ''],
+            ['', 'ART-2', '11.11.2026', 1, '', '', ''],
+            ['', 'NOPE', '11.11.2026', 1, '', '', ''],
+            ['', 'SB-1', $future, 1, '', '', ''],
+            ['', '', '', '', '', '', ''],
+            ['', 'SB-1', '10.11.2026', 2, 'Ozon', '', ''],
+        ]);
+        $client->request('POST', self::URL.'/import', [], ['file' => $file], $headers);
+        self::assertResponseIsSuccessful();
+        $preview = $this->json($client);
+        self::assertSame([2, 4], [$preview['valid'], $preview['invalid']]);
+        $rows = $preview['rows'];
+        self::assertSame([2, 'SB-1', '2026-11-10', 3, '1500.50', false, null],
+            [$rows[0]['row'], $rows[0]['listing']['sku'], $rows[0]['date'], $rows[0]['quantity'], $rows[0]['agent_fee'], $rows[0]['goods_returned'], $rows[0]['error']]);
+        self::assertSame([$wb, true, null], [$rows[1]['listing']['id'], $rows[1]['goods_returned'], $rows[1]['error']]);
+        self::assertStringContainsString('есть у 2 товаров', (string) $rows[2]['error']);
+        self::assertStringContainsString('не найден', (string) $rows[3]['error']);
+        self::assertStringContainsString('в будущем', (string) $rows[4]['error']);
+        self::assertSame(8, $rows[5]['row'], 'пустая строка пропущена, номер — как в Excel');
+        self::assertStringContainsString('Повтор строки 2', (string) $rows[5]['error']);
+        self::assertSame(0, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM me_self_buyout WHERE company_id = ?', [$company->getId()]), 'предпросмотр не пишет');
+
+        $client->request('POST', self::URL.'/import', [], ['file' => $this->xlsx([['Артикул', 'Штук']])], $headers);
+        self::assertResponseStatusCodeSame(422);
+        self::assertStringContainsString('«Дата»', $this->json($client)['error']['message']);
+        $client->request('POST', self::URL.'/import', [], ['file' => $this->xlsx([['Дата', 'Артикул', 'Штук']], 'marks.csv')], $headers);
+        self::assertResponseStatusCodeSame(422);
+    }
+
+    /** @return array{0: Company, 1: string} */
+    private function login(KernelBrowser $client): array
+    {
+        $user = UserBuilder::aUser()->withIndex(random_int(10000, 99999))->asCompanyOwner()->build();
+        $company = CompanyBuilder::aCompany()->withIndex(random_int(10000, 99999))->withOwner($user)->build();
+        $this->em()->persist($user);
+        $this->em()->persist($company);
+        $this->em()->flush();
+        $listingId = $this->listing($company, 'SB-1', 'ART-1');
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+
+        return [$company, $listingId];
+    }
+
+    private function foreignCompany(): Company
+    {
+        $user = UserBuilder::aUser()->withIndex(random_int(10000, 99999))->asCompanyOwner()->build();
+        $company = CompanyBuilder::aCompany()->withIndex(random_int(10000, 99999))->withOwner($user)->build();
+        $this->em()->persist($user);
+        $this->em()->persist($company);
+        $this->em()->flush();
+
+        return $company;
+    }
+
+    private function listing(Company $company, string $sku, string $supplierSku, MarketplaceType $marketplace = MarketplaceType::OZON): string
+    {
+        $listing = MarketplaceListingBuilder::aListing()->forCompany($company)->withMarketplace($marketplace)->withMarketplaceSku($sku)
+            ->withSupplierSku($supplierSku)->withName('Товар '.$sku)->build();
+        $this->em()->persist($listing);
+        $this->em()->flush();
+
+        return (string) $listing->getId();
+    }
+
+    /** @param list<list<mixed>> $rows */
+    private function xlsx(array $rows, string $name = 'marks.xlsx'): UploadedFile
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'sb-');
+        $writer = new Writer();
+        $writer->openToFile($path);
+        foreach ($rows as $row) {
+            $writer->addRow(new Row(array_map(static fn (mixed $v): Cell => Cell::fromValue($v), $row)));
+        }
+        $writer->close();
+
+        return new UploadedFile($path, $name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+    }
+
+    /** @return array<string, mixed> */
+    private function list(KernelBrowser $client): array
+    {
+        $client->request('GET', self::URL, self::PERIOD);
+        self::assertResponseIsSuccessful();
+
+        return $this->json($client);
+    }
+
+    /** @return array<string, mixed> */
+    private function json(KernelBrowser $client): array
+    {
+        return json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+    }
+
+    private function db(): Connection
+    {
+        return static::getContainer()->get(Connection::class);
+    }
+}

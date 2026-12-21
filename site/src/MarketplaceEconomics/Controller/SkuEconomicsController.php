@@ -8,12 +8,14 @@ use App\Marketplace\Facade\ListingCategoryFacadeInterface;
 use App\Marketplace\Facade\ListingTagFacade;
 use App\MarketplaceEconomics\Api\Request\SkuEconomicsRequest;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsFilter;
+use App\MarketplaceEconomics\Infrastructure\Http\SelfBuyoutApiCsrfListener;
 use App\Shared\Service\ActiveCompanyService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 /**
@@ -30,6 +32,7 @@ final class SkuEconomicsController extends AbstractController
         private readonly ListingTagFacade $tags,
         private readonly ListingCategoryFacadeInterface $categories,
         private readonly ClockInterface $clock,
+        private readonly CsrfTokenManagerInterface $csrf,
     ) {
     }
 
@@ -57,9 +60,14 @@ final class SkuEconomicsController extends AbstractController
             'categories' => array_map(static fn ($category): array => ['id' => $category->id, 'name' => $category->name], $this->categories->list($companyId)),
             'tags' => array_map(static fn ($tag): array => ['id' => $tag->id, 'name' => $tag->name], $this->tags->list($companyId)),
             'channelLabels' => SkuEconomicsFilter::CHANNELS,
+            // токен изменяющих запросов отметок самовыкупа: заголовок X-CSRF-Token
+            'csrfToken' => $this->csrf->getToken(SelfBuyoutApiCsrfListener::TOKEN_ID)->getValue(),
             'routes' => [
                 'api' => $this->generateUrl('api_marketplace_economics_sku'),
                 'export' => $this->generateUrl('api_marketplace_economics_sku_export'),
+                'selfBuyouts' => $this->generateUrl('api_marketplace_economics_self_buyouts'),
+                'selfBuyoutListings' => $this->generateUrl('api_marketplace_economics_self_buyouts_listings'),
+                'selfBuyoutImport' => $this->generateUrl('api_marketplace_economics_self_buyouts_import'),
                 'dynamics' => $this->generateUrl('marketplace_economics_dynamics'),
                 'plProjection' => $this->generateUrl('marketplace_pl_projection'),
                 'quality' => $this->generateUrl('marketplace_economics_quality'),

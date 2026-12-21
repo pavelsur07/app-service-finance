@@ -55,7 +55,8 @@ final readonly class SkuEconomicsXlsxExporter
             if ($allocated) {
                 array_push($extra, 'СМ3/ед., ₽', 'ROI, %');
             }
-            $writer->addRow(Row::fromValues([...$lead, 'SKU', 'Название', ...$abcHeaders, 'Канал', 'Категория', 'Теги', 'Артикул', ...self::metricHeaders($allocated, 'Всего продвижение, ₽'), ...$extra, 'Себест./ед., ₽', 'Логист./ед., ₽', 'CAC/ед., ₽', 'Ср. чек, ₽']));
+            $writer->addRow(Row::fromValues([...$lead, 'SKU', 'Название', ...$abcHeaders, 'Канал', 'Категория', 'Теги', 'Артикул', ...self::metricHeaders($allocated, 'Всего продвижение, ₽'), ...$extra, 'Себест./ед., ₽', 'Логист./ед., ₽', 'CAC/ед., ₽', 'Ср. чек, ₽',
+                'Самовыкупы, шт.', 'Самовыкупы, ₽', 'Самовыкуп/ед., ₽', 'Доля самовыкупов, %']));
             $sections = $byCategory
                 ? array_map(static fn (SkuEconomicsGroup $g): array => [[$g->name], $g->rows], $report->groups)
                 : [[[], $report->rows]];
@@ -137,6 +138,11 @@ final readonly class SkuEconomicsXlsxExporter
         foreach ([$metrics->costPricePerUnit(), $metrics->logisticsPerUnit(), $metrics->cacPerUnit(), $metrics->averageCheck()] as $minor) {
             $row->addCell(Cell::fromValue(null === $minor ? null : $minor / 100));
         }
+        $perUnit = $metrics->selfBuyoutPerUnit();
+        $row->addCell(Cell::fromValue($metrics->selfBuyoutQty));
+        $row->addCell(Cell::fromValue($metrics->selfBuyout / 100));
+        $row->addCell(Cell::fromValue(null === $perUnit ? null : $perUnit / 100));
+        $row->addCell(Cell::fromValue($metrics->selfBuyoutShare()));
 
         return $row;
     }
