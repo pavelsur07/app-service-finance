@@ -40,6 +40,7 @@
                     {label: 'Динамика', href: path('marketplace_economics_dynamics', params), active: true},
                     {label: 'ОПиУ', href: path('marketplace_pl_projection'), active: false},
                     {label: 'Качество данных', href: path('marketplace_economics_quality'), active: false},
+                    {label: 'Самовыкупы', href: path('marketplace_economics_self_buyouts'), active: false},
                 ]} only %}
             </nav>
         </div>
@@ -58,6 +59,7 @@
             tagIds: tagIds,
             allTags: allTags,
             allocated: allocated,
+            selfBuyouts: selfBuyouts,
             segment: {name: 'step', label: 'Шаг', value: step, options: stepOptions},
         } only %}
     </div>
@@ -107,7 +109,8 @@
                         <th class="text-end">Выручка, ₽</th>
                         <th class="text-end">НДС к уплате, ₽</th>
                         <th class="text-end">СМ1, ₽</th>
-                        <th class="text-end">Реклама, ₽</th>
+                        <th class="text-end" title="Реклама, подписки, прочее продвижение{{ selfBuyouts ? ' и самовыкупы' }}">Продвижение, ₽</th>
+                        {% if selfBuyouts %}<th class="text-end" title="Стоимость самовыкупов — входит в продвижение">Самовыкупы, ₽</th>{% endif %}
                         <th class="text-end">ДРР, %</th>
                         <th class="text-end">СМ2, ₽</th>
                         {% if allocated %}<th class="text-end">СМ3, ₽</th>{% endif %}
@@ -132,6 +135,7 @@
                             <td class="text-end">{{ ui.money(m.vat) }}</td>
                             <td class="text-end">{{ ui.money(m.md1) }}</td>
                             <td class="text-end">{{ ui.money(m.ads) }}</td>
+                            {% if selfBuyouts %}<td class="text-end">{{ ui.money(m.selfBuyout) }}</td>{% endif %}
                             <td class="text-end">{{ ui.pct(m.drr) }}</td>
                             <td class="text-end">{{ ui.money(m.md2) }}</td>
                             {% if allocated %}<td class="text-end">{{ ui.money(m.full) }}</td>{% endif %}

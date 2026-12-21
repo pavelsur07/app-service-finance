@@ -16,6 +16,7 @@
     tagIds, allTags        выбранные теги и справочник; tagsMode — 'any' | 'all', без него выбора режима нет
     categories, allCategories    выбранные категории (uuid | 'none') и справочник; без справочника пилюли нет
     allocated     затраты без товара разнесены на товары
+    selfBuyouts   самовыкупы вынесены из продаж в продвижение (управленческий вид); false — как в отчёте МП, `self_buyouts=0`
     segment       {name, label, value, options: [{value, label}]} — сегмент вида; value '' снимает параметр
 #}
 {% import 'document/_list_macros.html.twig' as ui %}
@@ -247,6 +248,17 @@
             </label>
             <noscript><button type="submit" class="btn btn-sm">Применить</button></noscript>
         </form>
+        {% if selfBuyouts is defined %}
+            {# Вид самовыкупов — как разнесение: включённый флажок — «как в отчёте МП», self_buyouts=0. #}
+            <form method="get" action="{{ path(route) }}" data-autosubmit autocomplete="off">
+                {{ ui.hidden(base|filter((v, k) => k != 'self_buyouts')) }}
+                <label class="form-check form-switch" title="Самовыкупы — обычные продажи, как в отчёте маркетплейса">
+                    <input class="form-check-input" type="checkbox" role="switch" name="self_buyouts" value="0"{{ not selfBuyouts ? ' checked' }}>
+                    <span class="form-check-label">Как в отчёте МП</span>
+                </label>
+                <noscript><button type="submit" class="btn btn-sm">Применить</button></noscript>
+            </form>
+        {% endif %}
     </div>
 </div>
 

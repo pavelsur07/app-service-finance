@@ -38,6 +38,7 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
         { label: 'Динамика', href: props.dynamicsHref, active: false },
         { label: 'ОПиУ', href: routes.plProjection, active: false },
         { label: 'Качество данных', href: routes.quality, active: false },
+        { label: 'Самовыкупы', href: routes.selfBuyouts, active: false },
     ];
 
     return (
@@ -128,10 +129,11 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
                     }}
                 >
                     <SkuKpi report={report} allocated={props.allocated} />
-                    <Notes report={report} allocated={props.allocated} listingsHref={routes.listings} />
+                    <Notes report={report} allocated={props.allocated} selfBuyouts={props.selfBuyouts} listingsHref={routes.listings} selfBuyoutsHref={routes.selfBuyouts} />
                     <SkuTable
                         report={report}
                         allocated={props.allocated}
+                        selfBuyouts={props.selfBuyouts}
                         state={state}
                         hidden={props.hidden}
                         channelLabels={props.refs.channelLabels}
@@ -153,11 +155,13 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
 interface NotesProps {
     report: SkuReport;
     allocated: boolean;
+    selfBuyouts: boolean;
     listingsHref: string;
+    selfBuyoutsHref: string;
 }
 
 /** Пояснения над таблицей: как разнесены затраты без товара и что входит в цифры. */
-function Notes({ report, allocated, listingsHref }: NotesProps): JSX.Element {
+function Notes({ report, allocated, selfBuyouts, listingsHref, selfBuyoutsHref }: NotesProps): JSX.Element {
     return (
         <div className="mb-3">
             <details className="mb-1">
@@ -181,6 +185,17 @@ function Notes({ report, allocated, listingsHref }: NotesProps): JSX.Element {
                     НДС рассчитан с выручки с СПП по ставке каждого месяца. Уровни СМ — без НДС, проценты — от выручки до СПП.
                     Подписки и прочее продвижение входят в СМ2, хранение и штрафы — в СМ3. ДРР и CAC учитывают всё продвижение.
                     Нажмите на сумму в колонке «Затраты МП», чтобы увидеть статьи.
+                </p>
+                <p className="small mb-1">
+                    {selfBuyouts ? (
+                        <>
+                            Самовыкупы вынесены из продаж: их штуки, выручка, себестоимость и расходы площадки не входят в продажи товара,
+                            а стоимость самовыкупа учтена в продвижении и СМ2. Отметить самовыкупы — на вкладке{' '}
+                            <a href={selfBuyoutsHref}>«Самовыкупы»</a>.
+                        </>
+                    ) : (
+                        <>Вид «Как в отчёте МП»: самовыкупы учтены как обычные продажи.</>
+                    )}
                 </p>
             </details>
             <p className="text-secondary small mb-0">

@@ -11,6 +11,7 @@ use App\MarketplaceAds\Facade\MarketplaceAdsFacade;
 use App\MarketplaceEconomics\Domain\DayEconomics;
 use App\MarketplaceEconomics\Domain\DayEconomicsCalculator;
 use App\MarketplaceEconomics\Infrastructure\Query\EconomicsStore;
+use App\MarketplaceEconomics\Infrastructure\Query\SelfBuyoutStore;
 use App\MarketplaceOperations\Application\DTO\DayWindow;
 use App\MarketplaceOperations\Enum\CascadeLevel;
 use App\MarketplaceOperations\Enum\OperationKind;
@@ -18,12 +19,13 @@ use App\MarketplaceOperations\Facade\MarketplaceOperationsFacadeInterface;
 
 /**
  * Пересчёт витрины одного дня кабинета. Транзакцией владеет вызывающая команда: `takeDay`
- * блокирует день канона и снимает отметку «грязный» в той же транзакции, что запись витрины.
+ * блокирует день канона и снимает отметку «грязный» в той же транзакции, что запись витрины. Блокировка дня
+ * витрины берётся до чтения отметок самовыкупа (порядок: день канона → день витрины).
  */
 final readonly class RefreshEconomicsDayAction
 {
     /** Меняется при смене правил расчёта витрины — команда пересчитает все дни с прежней версией сама. */
-    public const RULES_VERSION = 'economics-7';
+    public const RULES_VERSION = 'economics-8';
 
     public function __construct(
         private MarketplaceOperationsFacadeInterface $operations,
@@ -31,6 +33,7 @@ final readonly class RefreshEconomicsDayAction
         private MarketplaceAdsFacade $ads,
         private InventoryFacade $inventory,
         private EconomicsStore $store,
+        private SelfBuyoutStore $selfBuyouts,
         private DayEconomicsCalculator $calculator,
     ) {
     }
@@ -38,6 +41,9 @@ final readonly class RefreshEconomicsDayAction
     public function __invoke(DayWindow $day): DayEconomics
     {
         $operations = $this->operations->takeDay($day);
+        // дата отметок самовыкупа, затем день витрины — тот же порядок, что у правки отметок
+        $this->store->lockSelfBuyoutDates($day->companyId, [$day->date]);
+        $this->store->lockDay($day);
         $date = new \DateTimeImmutable($day->date);
 
         $sold = $needStock = false;
@@ -67,7 +73,9 @@ final readonly class RefreshEconomicsDayAction
         }
         $stock = $needStock ? $this->inventory->getStockQtyByListingOnReportDate($day->companyId, $date, $day->channel)->qtyByListingId : [];
 
-        $economics = $this->calculator->calculate($operations, $costPrices, $adSpend, $stock);
+        $selfBuyouts = $sold ? $this->selfBuyouts->forDay($day->companyId, $day->date, array_keys($listingIds)) : [];
+
+        $economics = $this->calculator->calculate($operations, $costPrices, $adSpend, $stock, $selfBuyouts);
         $this->store->replaceDay($day, $economics, self::RULES_VERSION);
 
         return $economics;

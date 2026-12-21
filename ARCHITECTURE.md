@@ -6100,7 +6100,8 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 |---|---|---|
 | `me_day_line` | строка витрины: `listing_id` (пусто — без SKU), `measure` (вид канона или `cost_price` / `cost_price_return` / `ads_allocated` / `storage_share` / `overhead_share`), `level` (`revenue` / `cost_price` / `md1` / `md2` / `overhead` / `info`), `amount_minor`, `quantity`, `allocation_key` | `id`; индекс `(company_id, operation_date)` |
 | `me_weekly_report` | отметка отправки недельного отчёта: `delivery` (`email` / `telegram`), `sent_at` | `(company_id, week_start, delivery)` |
-| `me_day` | пересчитанный день: `canon_minor` (Σ канона без справочных), `unallocated_minor`, `cost_price_minor`, листингов без себестоимости, версия правил | `(company_id, channel, connection_ref, operation_date)` |
+| `me_day` | пересчитанный день: `canon_minor` (Σ канона без справочных), `unallocated_minor`, `cost_price_minor`, листингов без себестоимости, версия правил (`stale` — изменилась отметка самовыкупа) | `(company_id, channel, connection_ref, operation_date)` |
+| `me_self_buyout` | отметка самовыкупа «N штук SKU в дату»: `quantity` (> 0), `agent_fee_minor` (вознаграждение агента за N штук, ≥ 0), `goods_returned`, `updated_at`, `updated_by`; сущность-схема `SelfBuyout`, запись — `SelfBuyoutStore` (DBAL) | `id`; unique `(company_id, listing_id, buyout_date)`, индекс `(company_id, buyout_date)` |
 
 - Расчёт дня — `DayEconomicsCalculator` (чистая функция): себестоимость — цена на дату (D5) × штуки двумя строками уровня
   `cost_price`: продано (`cost_price`, минус) и возвращено (`cost_price_return`, плюс), их сумма — `me_day.cost_price_minor`; реклама без SKU из канона — каждый вид по долям SKU в статистике легаси своего вида (клики —
@@ -6110,9 +6111,57 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   (СМ1) без SKU — по выручке SKU за день (`revenue_share`, D3); прямые — на СМ1 с `measure` своего вида (у SKU —
   та же статья и уровень, что в итоге кабинета); общие без SKU — по выручке на «общие». Разнесение — пара строк (доля на SKU и обратная без SKU), поэтому
   Σ строк без `cost_price`/`info` = `canon_minor`, строки без SKU — нераспределённое.
+- Самовыкупы (`DayEconomicsCalculator::selfBuyouts`, ключ `self_buyout`, `SelfBuyoutMark`): номер заказа неизвестен,
+  отметка — штуки SKU за день. n = min(отмечено, продано `sale` SKU за день); доля n / продано строк SKU видов
+  `sale`, `spp`, `coinvestment`, `commission*`, `logistics_to*`, `acquiring` — минусом в своей статье, плюсом (кроме
+  справочных) одной строкой `self_buyout` уровня `md2`; разнесённые на SKU суммы без SKU не переносятся. Вне канона —
+  уровень `external`, строка `self_buyout` с n штук: оплата за товар = −(доля продажи − доля СПП и соинвестирования),
+  вознаграждение × n / отмечено, себестоимость не вернувшегося товара. Себестоимость n штук сторнируется строкой
+  `cost_price` с ключом; `me_day.cost_price_minor` и `costPrice()` её не видят — ОПиУ считает самовыкуп продажей.
+  Отметка без продаж в этот день (n = 0) ничего не переносит. Уровни `cost_price`, `info`, `external` — вне тождества
+  с каноном (`EconomicsLevel::OUT_OF_CANON_SQL`); затраты гейта и `daySums()` — без строк `self_buyout`.
+- `SkuMetrics::$selfBuyout` (входит в `ads`, СМ2; ДРР и CAC — с ним) и `$selfBuyoutQty`; НДС с выручки самовыкупа
+  (НДС со всей выручки − с органической, `SkuEconomicsQuery`) — в `selfBuyout`, итог НДС прежний.
+- Запись отметок — `SaveSelfBuyoutsAction(companyId, list<SelfBuyoutInput>, ?userId)`: пакет ≤ 5000 целиком или ничего,
+  значение заменяет прежнее для листинга и дня (повтор ничего не меняет); листинг — компании
+  (`MarketplaceFacade::getListingsMetaByIds`), дата не в будущем, без дублей в пакете (`InvalidSelfBuyoutException`).
+  `DeleteSelfBuyoutAction(companyId, id)` (`SelfBuyoutNotFoundException`). Транзакцией владеет Action: отметки и
+  `EconomicsStore::invalidateDays` (`rules_version = 'stale'`) — одна транзакция; cron пересчитывает такие дни через
+  `staleDays` первыми, раньше дней прежней версии правил. Порядок блокировок модуля: день канона (`mo:…`, только
+  пересчёт) → дата отметок компании `me-sb:{company}:{date}` (`lockSelfBuyoutDates`, несколько — по возрастанию;
+  есть и у дня, которого в витрине ещё нет) → день витрины `me:…` (по возрастанию ключа) → строки `me_self_buyout`.
+  Правка отметок блокирует производный день витрины раньше строки-источника — осознанно: пересчёт строки отметок не
+  блокирует, а дата отметок держит и первый пересчёт дня, поэтому правка во время пересчёта не теряется.
+- API отметок самовыкупа (`Controller\Api\SelfBuyout*`, чтение — `ROLE_COMPANY_USER`, запись —
+  `ModuleAccess::MARKETPLACE_WRITE`): `GET /api/marketplace-economics/self-buyouts?from&to&page&limit` — отметки
+  периода (≤ 366 дней, Pagerfanta ≤ 200, `SelfBuyoutStore::listQuery`) с товаром, `matched_quantity` (штук,
+  учтённых витриной дня: строки `self_buyout` уровня `external`) и `pending` (версия правил дня витрины не
+  текущая); `POST …/self-buyouts` `{items: [{listing_id, date, quantity, agent_fee?, goods_returned?}]}` →
+  `SaveSelfBuyoutsAction`; `DELETE …/self-buyouts/{id}` → `DeleteSelfBuyoutAction`; `GET …/self-buyouts/listings?q=`
+  — активные товары компании (SKU, артикул продавца, название; ≤ 20; поиск — в памяти по всем активным листингам); `POST …/self-buyouts/import` (xlsx ≤ 10 МБ,
+  поле `file`) — предпросмотр без записи: `SelfBuyoutXlsxReader` (колонки по заголовку: «Дата», «Артикул», «Штук»,
+  необязательные «Маркетплейс», «Вознаграждение, ₽», «Товар вернулся») → `SelfBuyoutImportParser` (артикул — SKU
+  маркетплейса или артикул продавца, неоднозначный — ошибка строки; дата ДД.ММ.ГГГГ, ГГГГ-ММ-ДД или ячейка-дата),
+  исправные строки остров отправляет в `POST …/self-buyouts`. Товары — через `SelfBuyoutListings`
+  (`MarketplaceFacade`, свой DTO `SelfBuyoutListing`). CSRF изменяющих запросов — заголовок `X-CSRF-Token`, id
+  `marketplace_self_buyouts` (`SelfBuyoutApiCsrfListener` по имени маршрута `api_marketplace_economics_self_buyouts*`;
+  токен — `csrfToken` в props вкладки «Самовыкупы»). В списке `day_counted` — день есть в витрине (иначе «ещё не
+  посчитан», а не «нет продаж»). Ошибки: 422 `invalid_self_buyout` / `validation_failed`,
+  404 `self_buyout_not_found`, 403 `invalid_csrf`.
+- Вкладка «Самовыкупы» — `GET /marketplace/economics/self-buyouts` (`SelfBuyoutsController`, shell острова
+  `marketplace-economics-self-buyouts`, `features/self-buyouts`): отметки периода со статусом «учтено n из N»,
+  добавить / изменить (штуки, вознаграждение, «вернулся»; товар и дата — ключ) / удалить, загрузка xlsx с
+  предпросмотром. Props: `canWrite` (`MARKETPLACE_WRITE`, без него — только просмотр), `csrfToken`, `today`.
+  Вкладка есть у всех страниц раздела; «Динамика» — переключатель «Как в отчёте МП» (`self_buyouts=0`).
+- Вид отчётов R1/R2/xlsx: `self_buyouts=1` (по умолчанию, «Управленческий») — самовыкупы вынесены из продаж в
+  продвижение; `self_buyouts=0` («Как в отчёте МП», `SkuEconomicsFilter::$selfBuyouts = false`) — запрос без строк
+  с `allocation_key = 'self_buyout'`, самовыкупы — обычные продажи. Показатели `self_buyout_qty`, `self_buyout`,
+  `self_buyout_per_unit` (`SkuMetrics::selfBuyoutPerUnit()`, расход «+»), `self_buyout_share` (% от органики +
+  самовыкупов, `selfBuyoutShare()`) — в ответе, сортировке и xlsx (в виде «как в отчёте МП» колонок нет). R2
+  «Динамика» и её xlsx — колонка «Продвижение» (всё продвижение) и «Самовыкупы» в управленческом виде.
 - R1/R2 «Не разносить» (`alloc=0`, `SkuEconomicsFilter::$allocated = false`) — запрос без строк с
-  `allocation_key` (пары разнесения дают 0): у SKU только свои затраты, затраты без SKU — в «Нераспределено»,
-  итог кабинета тот же.
+  `allocation_key` (пары разнесения дают 0), кроме `self_buyout`: у SKU только свои затраты, затраты без SKU — в
+  «Нераспределено», итог кабинета тот же.
 - `app:marketplace-economics:refresh` (cron `*/15` со сдвигом 5 мин после перевода; `--recent=45` ночью;
   `--from/--to` вручную; дни с прежней `RULES_VERSION` пересчитываются сами) — точка входа и владелец транзакций: день — одна транзакция,
   `RefreshEconomicsDayAction` → `takeDay` (блокировка дня канона, снятие отметки) → замена дня витрины
@@ -6175,7 +6224,7 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 - API отчёта R1 — `GET /api/marketplace-economics/sku` (`Controller\Api\SkuEconomicsReportController`) и
   `GET /api/marketplace-economics/sku/export` (`SkuEconomicsExportController`, xlsx). Вход у обоих один —
   `Api\Request\SkuEconomicsRequest` (`MapQueryString`; имена как в адресе страницы: `from`, `to`, `q`, `channel`,
-  `connection`, `category[]`, `tags[]`, `tags_mode`, `group`, `alloc`, `sort`, `dir`, `page`, `limit`; период по
+  `connection`, `category[]`, `tags[]`, `tags_mode`, `group`, `alloc`, `self_buyouts`, `sort`, `dir`, `page`, `limit`; период по
   умолчанию — 30 дней по вчера), поэтому таблица и файл читают один набор. Выход —
   `Api\Response\SkuEconomicsResponse` (snake_case): строки страницы (Pagerfanta ≤ 200) либо группы целиком,
   «Нераспределено», «Итого», кабинеты (`connections` — id, `connection_labels` — их подписи
@@ -6204,7 +6253,8 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 - Отчёт R3 «Неделя» — `app:marketplace-economics:weekly-report` (cron `0 9 * * 1` МСК; `--week`, `--company`,
   `--dry-run`): за прошлую неделю R1 (`SkuEconomicsReportBuilder`, с разнесением) → сводка
   `WeeklyEconomicsSummary` (итог против прошлой недели, топ-5 роста и падения СМ2 — SKU с меткой канала, SKU в
-  минусе, ДРР > 20 %, при двух каналах — выручка и СМ2 каждого = R1 с фильтром канала)
+  минусе, ДРР > 20 %, самовыкупы недели и SKU с долей самовыкупов > 20 % (`HIGH_SELF_BUYOUT_SHARE`), при двух
+  каналах — выручка и СМ2 каждого = R1 с фильтром канала)
   и xlsx R1 владельцу компании на почту (`NotificationRouter`, синхронно) и привязанным пользователям в
   Telegram (`TelegramFacadeInterface::sendDocumentToCompany`). Включение — `ECONOMICS_WEEKLY_REPORT_COMPANIES`
   (UUID через запятую, `*` — все, пусто — выключено). Журнал `me_weekly_report` (ключ

@@ -36,6 +36,12 @@ final class SkuMetrics
     public int $spp = 0;
     /** НДС к уплате с выручки с СПП, знак затраты (возвраты больше продаж — «+»); считает `SkuEconomicsQuery`. */
     public int $vat = 0;
+    /**
+     * Самовыкупы — продвижение (входят в `ads`): перенесённая доля продаж и затрат на них, оплата агенту за товар и
+     * вознаграждение, себестоимость не вернувшегося товара, НДС с выручки самовыкупов.
+     */
+    public int $selfBuyout = 0;
+    public int $selfBuyoutQty = 0;
 
     // Остаток — на конец периода. Суммируются только известные значения, в тысячных долях штуки.
     private int $stockMilli = 0;
@@ -82,14 +88,18 @@ final class SkuMetrics
                 $this->subscriptions += $amount;
             }
         }
-        if (\in_array($level, [EconomicsLevel::MD1, EconomicsLevel::MD2, EconomicsLevel::OVERHEAD], true)) {
+        if (DayEconomicsCalculator::SELF_BUYOUT === $measure) {
+            $this->selfBuyout += $amount;
+            $this->selfBuyoutQty += EconomicsLevel::EXTERNAL === $level ? $quantity : 0;
+        }
+        if (\in_array($level, [EconomicsLevel::MD1, EconomicsLevel::MD2, EconomicsLevel::OVERHEAD, EconomicsLevel::EXTERNAL], true)) {
             $this->costs[$measure] = ($this->costs[$measure] ?? 0) + $amount;
         }
 
         match ($level) {
             EconomicsLevel::REVENUE => $this->revenue += $amount,
             EconomicsLevel::COST_PRICE => $this->costPrice += $amount,
-            EconomicsLevel::MD2 => $this->ads += $amount,
+            EconomicsLevel::MD2, EconomicsLevel::EXTERNAL => $this->ads += $amount,
             EconomicsLevel::OVERHEAD => $this->overhead += $amount,
             // удержание WB за рекламу (`ads_settlement`) — тоже справочное, но не скидка покупателю
             EconomicsLevel::INFO => \in_array($measure, [OperationKind::SPP->value, OperationKind::COINVESTMENT->value], true) ? $this->spp += $amount : null,
@@ -106,6 +116,16 @@ final class SkuMetrics
         } elseif ('return' === $measure) {
             $this->returnsQty += $quantity;
             $this->returnsAmount += $amount;
+        }
+    }
+
+    /** НДС с выручки самовыкупов (знак затраты): стоимость самовыкупа, а не органических продаж. */
+    public function addSelfBuyoutVat(int $vat): void
+    {
+        $this->selfBuyout += $vat;
+        $this->ads += $vat;
+        if (0 !== $vat) {
+            $this->costs[DayEconomicsCalculator::SELF_BUYOUT] = ($this->costs[DayEconomicsCalculator::SELF_BUYOUT] ?? 0) + $vat;
         }
     }
 
@@ -136,13 +156,14 @@ final class SkuMetrics
             DayEconomicsCalculator::ADS_ALLOCATED => 'Доля рекламы',
             DayEconomicsCalculator::STORAGE_SHARE => 'Доля хранения',
             DayEconomicsCalculator::OVERHEAD_SHARE => 'Доля общих расходов МП',
+            DayEconomicsCalculator::SELF_BUYOUT => 'Самовыкупы',
             default => OperationKind::tryFrom($measure)?->label() ?? $measure,
         };
     }
 
     public function otherPromotion(): int
     {
-        return $this->ads - $this->advertising - $this->subscriptions;
+        return $this->ads - $this->advertising - $this->subscriptions - $this->selfBuyout;
     }
 
     /** Цена покупателя: выручка за вычетом СПП и соинвестирования (`DATA.md` §9.2). */
@@ -235,6 +256,20 @@ final class SkuMetrics
         $quantity = $this->salesQty - $this->returnsQty;
 
         return 0 === $quantity ? null : Money::fromMinor($amount, 'RUB')->multiplyByRatio($multiplier, (string) $quantity)->amountMinor();
+    }
+
+    /** Стоимость одного самовыкупа, ₽ в копейках (положительная — расход); без самовыкупов — null. */
+    public function selfBuyoutPerUnit(): ?int
+    {
+        return 0 === $this->selfBuyoutQty ? null : Money::fromMinor($this->selfBuyout, 'RUB')->multiplyByRatio('-1', (string) $this->selfBuyoutQty)->amountMinor();
+    }
+
+    /** Доля самовыкупов в проданных штуках (органика + самовыкупы), %; нет продаж — null. */
+    public function selfBuyoutShare(): ?float
+    {
+        $all = $this->salesQty + $this->selfBuyoutQty;
+
+        return $all > 0 ? round($this->selfBuyoutQty * 100 / $all, 1) : null;
     }
 
     /** ДРР, % — реклама к выручке. */

@@ -205,7 +205,7 @@ final class EconomicsDynamicsPageTest extends WebTestCaseBase
         $href = $crawler->filter('nav[aria-label="Отчёт"] a')->first()->attr('href');
         parse_str((string) parse_url((string) $href, \PHP_URL_QUERY), $query);
         self::assertSame(array_diff_key($params, array_flip(['step', 'page'])), $query);
-        self::assertSame('/marketplace/economics/quality', $crawler->filter('nav[aria-label="Отчёт"] a')->last()->attr('href'));
+        self::assertSame(['/marketplace/economics/quality', '/marketplace/economics/self-buyouts'], \array_slice($crawler->filter('nav[aria-label="Отчёт"] a')->each(static fn ($a): string => (string) $a->attr('href')), -2));
     }
 
     /** Кабинет — подписью: название магазина, иначе площадка с Client-Id; по площадкам; id остаётся только в ссылке. */

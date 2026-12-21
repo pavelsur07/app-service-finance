@@ -30,6 +30,14 @@ describe('columnsFor', () => {
         expect(columns.find((column) => column.id === 'md2Pct')?.required).toBe(true);
     });
 
+    it('колонки самовыкупов — только в управленческом виде, необязательные', () => {
+        const sb = ['selfBuyoutQty', 'selfBuyout', 'selfBuyoutPerUnit', 'selfBuyoutShare'];
+        expect(ids(columnsFor(true)).filter((id) => sb.includes(id))).toEqual(sb);
+        expect(ids(columnsFor(false, false)).filter((id) => sb.includes(id))).toEqual([]);
+        expect(columnsFor(true).filter((column) => sb.includes(column.id) && column.required)).toEqual([]);
+        expect(isSortId('selfBuyoutShare')).toBe(true);
+    });
+
     it('с разнесением итоговый уровень — СМ3, «СМ2, %» можно скрыть', () => {
         const columns = columnsFor(true);
         expect(ids(columns)).toEqual(expect.arrayContaining(['abcProfit', 'overhead', 'full', 'fullPct']));

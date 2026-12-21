@@ -18,6 +18,10 @@ services:
         public: true
     App\MoySklad\Infrastructure\Query\MoySkladListingMappingsQuery:
         public: true
+    App\MarketplaceEconomics\Application\Action\SaveSelfBuyoutsAction:
+        public: true
+    App\MarketplaceEconomics\Application\Action\DeleteSelfBuyoutAction:
+        public: true
     _defaults:
         autowire: true
         autoconfigure: true

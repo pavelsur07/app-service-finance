@@ -19,6 +19,7 @@ final readonly class SkuEconomicsFilter
         'commission', 'logisticsTo', 'logisticsBack', 'acquiring', 'otherMd1', 'md1', 'md1Pct',
         'ads', 'drr', 'md2', 'md2Pct', 'overhead', 'full', 'fullPct',
         'costPricePerUnit', 'logisticsPerUnit', 'cacPerUnit', 'averageCheck',
+        'selfBuyoutQty', 'selfBuyout', 'selfBuyoutPerUnit', 'selfBuyoutShare',
     ];
     /** Колонки листинга: у группы (категория, тег) их нет — группы идут по названию. */
     public const LISTING_SORTS = ['supplierSku', 'sku', 'title', 'category', 'tags', 'abcRevenue', 'abcProfit'];
@@ -49,6 +50,8 @@ final readonly class SkuEconomicsFilter
         public bool $tagsMatchAll = false,
         /** true — строки отчёта сгруппированы по тегам листингов (листинг в каждой своей группе). */
         public bool $byTag = false,
+        /** true — управленческий вид: самовыкупы вынесены из продаж в продвижение; false — как в отчёте МП. */
+        public bool $selfBuyouts = true,
     ) {
         if ($byCategory && $byTag) {
             throw new InvalidEconomicsPeriodException('Группировка — по категориям или по тегам.');

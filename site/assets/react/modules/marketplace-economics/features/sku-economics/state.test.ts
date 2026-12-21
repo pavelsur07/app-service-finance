@@ -50,10 +50,19 @@ describe('readState', () => {
         expect(toSearch(readState('?alloc=0&sort=md2PerUnit&dir=asc'))).toBe('?alloc=0&sort=md2PerUnit&dir=asc');
     });
 
+    it('вид «как в отчёте МП» — self_buyouts=0, сортировка по колонкам самовыкупов сбрасывается', () => {
+        expect(toSearch(readState('?self_buyouts=0'))).toBe('?self_buyouts=0');
+        expect(toSearch(readState('?self_buyouts=1'))).toBe('');
+        expect(toSearch(readState('?sort=selfBuyoutShare'))).toBe('?sort=selfBuyoutShare');
+        const state = readState('?self_buyouts=0&sort=selfBuyoutShare&dir=asc');
+        expect([state.sort, state.dir, state.selfBuyouts]).toEqual(['md2', 'desc', false]);
+        expect(dynamicsSearch(readState('?self_buyouts=0&alloc=0'))).toBe('?alloc=0&self_buyouts=0');
+    });
+
     it('пустой адрес — вид по умолчанию', () => {
         expect(readState('')).toEqual({
             from: '', to: '', q: '', channel: '', connection: '', category: [], tags: [], tagsAll: false,
-            group: '', alloc: true, sort: 'md2', dir: 'desc', page: 1, limit: '',
+            group: '', alloc: true, selfBuyouts: true, sort: 'md2', dir: 'desc', page: 1, limit: '',
         });
     });
 

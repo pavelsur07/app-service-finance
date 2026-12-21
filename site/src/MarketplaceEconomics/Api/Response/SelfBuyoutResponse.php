@@ -1,0 +1,51 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\MarketplaceEconomics\Api\Response;
+
+use App\MarketplaceEconomics\Application\DTO\SelfBuyoutListing;
+use App\MarketplaceEconomics\Application\DTO\SelfBuyoutRow;
+use App\Shared\Domain\ValueObject\Money;
+use Nelmio\ApiDocBundle\Attribute\Model;
+use OpenApi\Attributes as OA;
+
+#[OA\Schema(
+    schema: 'SelfBuyoutResponse',
+    required: ['id', 'date', 'listing_id', 'listing', 'quantity', 'matched_quantity', 'agent_fee', 'goods_returned', 'pending', 'day_counted'],
+    properties: [
+        new OA\Property(property: 'id', type: 'string', format: 'uuid'),
+        new OA\Property(property: 'date', type: 'string', format: 'date'),
+        new OA\Property(property: 'listing_id', type: 'string', format: 'uuid'),
+        new OA\Property(property: 'listing', description: 'Товар; удалён из каталога — null', nullable: true, oneOf: [new OA\Schema(ref: new Model(type: SelfBuyoutListingResponse::class))]),
+        new OA\Property(property: 'quantity', description: 'Отмечено штук', type: 'integer'),
+        new OA\Property(property: 'matched_quantity', description: 'Учтено в экономике: не больше проданных за день штук товара', type: 'integer'),
+        new OA\Property(property: 'agent_fee', description: 'Вознаграждение агента за все штуки, ₽', type: 'string'),
+        new OA\Property(property: 'goods_returned', description: 'Товар вернулся на склад', type: 'boolean'),
+        new OA\Property(property: 'pending', description: 'Экономика дня ещё пересчитывается с этой отметкой', type: 'boolean'),
+        new OA\Property(property: 'day_counted', description: 'День есть в экономике: данные маркетплейса за дату загружены', type: 'boolean'),
+    ],
+)]
+final readonly class SelfBuyoutResponse
+{
+    public function __construct(private SelfBuyoutRow $row, private ?SelfBuyoutListing $listing)
+    {
+    }
+
+    /** @return array<string, mixed> */
+    public function toArray(): array
+    {
+        return [
+            'id' => $this->row->id,
+            'date' => $this->row->date,
+            'listing_id' => $this->row->listingId,
+            'listing' => null === $this->listing ? null : (new SelfBuyoutListingResponse($this->listing))->toArray(),
+            'quantity' => $this->row->quantity,
+            'matched_quantity' => $this->row->matchedQuantity,
+            'agent_fee' => Money::fromMinor($this->row->agentFeeMinor, 'RUB')->toDecimalString(),
+            'goods_returned' => $this->row->goodsReturned,
+            'pending' => $this->row->pending,
+            'day_counted' => $this->row->counted,
+        ];
+    }
+}

@@ -43,6 +43,6 @@ final class SkuEconomicsExportController extends AbstractController
         $request->assertCompany($companyId);
         $filter = $request->filter($this->clock->now()->setTime(0, 0));
 
-        return $this->exporter->response($this->reports->build($companyId, $filter, includeStock: true), $filter->allocated);
+        return $this->exporter->response($this->reports->build($companyId, $filter, includeStock: true), $filter->allocated, $filter->selfBuyouts);
     }
 }

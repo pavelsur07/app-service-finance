@@ -20,11 +20,13 @@ export interface Column {
     label: string;
     hint?: string;
     /** Поле показателя в ответе API (money, percent). */
-    metric?: Exclude<keyof SkuMetrics, 'sales_qty' | 'returns_qty' | 'stock_qty' | 'cost_details'>;
+    metric?: Exclude<keyof SkuMetrics, 'sales_qty' | 'returns_qty' | 'stock_qty' | 'self_buyout_qty' | 'cost_details'>;
     /** Не скрывается окном «Колонки». */
     required?: boolean;
     /** Только при разнесении затрат без товара. */
     allocatedOnly?: boolean;
+    /** Только в управленческом виде: «как в отчёте МП» самовыкупы — обычные продажи. */
+    selfBuyoutOnly?: boolean;
 }
 
 /** Колонки отчёта по порядку; колонки одной группы идут подряд. */
@@ -72,17 +74,21 @@ const COLUMNS: readonly Column[] = [
     { id: 'logisticsPerUnit', kind: 'money', metric: 'logistics_per_unit', group: 'На единицу', short: 'Логист./ед.', label: 'Доставка туда и обратно на единицу, ₽' },
     { id: 'cacPerUnit', kind: 'money', metric: 'cac_per_unit', group: 'На единицу', short: 'CAC/ед.', label: 'Продвижение на единицу (CAC), ₽' },
     { id: 'averageCheck', kind: 'money', metric: 'average_check', group: 'На единицу', short: 'Ср. чек', label: 'Средний чек на единицу, ₽', hint: 'Выручка до СПП с учётом возвратов на проданную единицу за вычетом возвратов' },
+    { id: 'selfBuyoutQty', kind: 'quantity', group: 'Самовыкупы', short: 'шт.', label: 'Самовыкупы, шт.', hint: 'Отмеченные штуки, учтённые в продажах дня. Не входят в «Продано»', selfBuyoutOnly: true },
+    { id: 'selfBuyout', kind: 'money', metric: 'self_buyout', group: 'Самовыкупы', short: '₽', label: 'Стоимость самовыкупов, ₽', hint: 'Входит в продвижение и СМ2: комиссия и логистика выкупа, разница оплаты, НДС, вознаграждение агента', selfBuyoutOnly: true },
+    { id: 'selfBuyoutPerUnit', kind: 'money', metric: 'self_buyout_per_unit', group: 'Самовыкупы', short: '₽/шт.', label: 'Стоимость одного самовыкупа, ₽', selfBuyoutOnly: true },
+    { id: 'selfBuyoutShare', kind: 'percent', metric: 'self_buyout_share', group: 'Самовыкупы', short: 'Доля %', label: 'Доля самовыкупов, %', hint: 'Самовыкупы от всех проданных штук, включая самовыкупы', selfBuyoutOnly: true },
     { id: 'stockQty', kind: 'quantity', group: 'Остатки', short: 'шт.', label: 'Остаток на конец периода, шт.' },
     { id: 'stockValue', kind: 'money', metric: 'stock_value', group: 'Остатки', short: '₽', label: 'Стоимость остатка, ₽', hint: 'Остаток × себестоимость на конец периода. Итоги по известным ценам' },
 ];
 
 /**
  * Колонки вида. Без разнесения затрат нет СМ3 и ABC по прибыли, а «СМ2, %» — процент
- * итогового уровня и не скрывается.
+ * итогового уровня и не скрывается. «Как в отчёте МП» (`selfBuyouts = false`) — без колонок самовыкупов.
  */
-export function columnsFor(allocated: boolean): Column[] {
+export function columnsFor(allocated: boolean, selfBuyouts = true): Column[] {
     return COLUMNS
-        .filter((column) => allocated || !column.allocatedOnly)
+        .filter((column) => (allocated || !column.allocatedOnly) && (selfBuyouts || !column.selfBuyoutOnly))
         .map((column) => (column.id === 'md2Pct' ? { ...column, required: !allocated } : column));
 }
 

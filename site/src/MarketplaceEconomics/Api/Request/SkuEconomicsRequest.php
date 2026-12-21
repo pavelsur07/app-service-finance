@@ -46,6 +46,10 @@ final readonly class SkuEconomicsRequest
         /** `0` — без разнесения затрат без товара; иначе — с разнесением. */
         #[Assert\Choice(['0', '1'])]
         public string $alloc = '1',
+        /** `0` — как в отчёте маркетплейса (самовыкупы — продажи); иначе — управленческий вид. */
+        #[Assert\Choice(['0', '1'])]
+        #[SerializedName('self_buyouts')]
+        public string $selfBuyouts = '1',
         #[Assert\Choice(choices: SkuEconomicsFilter::SORTS)]
         public string $sort = 'md2',
         #[Assert\Choice(['asc', 'desc'])]
@@ -100,6 +104,7 @@ final readonly class SkuEconomicsRequest
             'category' === $this->group,
             'all' === $this->tagsMode,
             'tag' === $this->group,
+            '0' !== $this->selfBuyouts,
         );
     }
 }

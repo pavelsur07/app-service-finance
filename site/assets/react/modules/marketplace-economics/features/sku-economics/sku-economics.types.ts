@@ -20,6 +20,8 @@ export interface SkuEconomicsRoutes {
     dynamics: string;
     plProjection: string;
     quality: string;
+    /** Вкладка «Самовыкупы»: отметки «N штук SKU в дату». */
+    selfBuyouts: string;
     /** Прежний отчёт «Unit — Экономика». */
     legacyReport: string;
     /** Реестр листингов: там назначают категории и теги. */
