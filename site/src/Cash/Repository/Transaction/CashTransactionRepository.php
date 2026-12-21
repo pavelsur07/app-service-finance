@@ -788,6 +788,9 @@ SQL,
         if ($filters['dateTo'] ?? null) {
             $qb->andWhere('t.occurredAt <= :dt')->setParameter('dt', new \DateTimeImmutable($filters['dateTo']));
         }
+        if ('onec' === ($filters['importSource'] ?? null)) {
+            $qb->andWhere('t.importSource = :importSource')->setParameter('importSource', 'onec');
+        }
         if ($filters['accountId'] ?? null) {
             $qb->andWhere('t.moneyAccount = :acc')->setParameter('acc', $filters['accountId']);
         }

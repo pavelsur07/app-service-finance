@@ -70,6 +70,12 @@ final class ImportBankStatementDayTest extends IntegrationTestCase
             $result = json_decode($this->em->getConnection()->fetchOne('SELECT import_result FROM onec_package WHERE package_id = ?', [$package]), true, flags: \JSON_THROW_ON_ERROR);
             self::assertSame(1 === $i ? 1 : 0, $result['created']);
             self::assertSame(2 === $i ? 1 : 0, $result['duplicates']);
+            $repo = self::getContainer()->get(\App\OneC\Infrastructure\Repository\OneCConnectionRepository::class);
+            $connection = $repo->getForCompany($id, $this->companyId());
+            self::assertCount(1, $repo->bankAccounts($connection));
+            $entry = array_column($repo->packages($connection), null, 'packageId')[$package];
+            self::assertSame($result, $entry->result);
+            self::assertSame('105.50', $entry->balances[$bank]['closing']);
         }
         self::assertNotEmpty($this->em->getConnection()->fetchOne("SELECT counterparty_id FROM cash_transaction WHERE company_id = ? AND import_source = 'onec'", [$this->companyId()]));
     }

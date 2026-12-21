@@ -91,4 +91,57 @@ final readonly class CustomerInvoiceFacade
 
         return compact('applied', 'cancelled', 'errors');
     }
+
+    /**
+     * @return array{rows:list<array<string,mixed>>,totals:list<array<string,mixed>>,more:bool}
+     */
+    public function page(string $companyId, string $source, string $connectionId, string $today, string $status, bool $showCancelled, int $page): array
+    {
+        $scope = 'company_id = :company AND source = :source AND connection_id = :connection';
+        $params = ['company' => $companyId, 'source' => $source, 'connection' => $connectionId];
+        if ('' !== $status) {
+            $scope .= " AND payload->>'status' = :status";
+            $params['status'] = $status;
+        }
+        $totals = $this->db->fetchAllAssociative(<<<SQL
+            WITH amounts AS (
+                SELECT payload->>'currency' AS currency, (payload->>'amount')::numeric AS amount,
+                    (payload->>'paid_amount')::numeric AS paid, (payload->>'due_date')::date AS due
+                FROM customer_invoice WHERE $scope AND NOT cancelled
+                    AND (payload->>'posted')::boolean AND NOT (payload->>'deletion_mark')::boolean
+                    AND NULLIF(payload->>'currency', '') IS NOT NULL
+            )
+            SELECT currency, SUM(amount) AS issued, SUM(paid) AS paid,
+                SUM(GREATEST(0, amount - paid)) FILTER (WHERE paid IS NOT NULL) AS outstanding,
+                SUM(CASE WHEN due < :today THEN GREATEST(0, amount - paid) ELSE 0 END) FILTER (WHERE paid IS NOT NULL) AS overdue,
+                COUNT(*) FILTER (WHERE paid IS NULL) AS unknown
+            FROM amounts GROUP BY currency ORDER BY currency
+            SQL, $params + ['today' => $today]);
+        if (!$showCancelled) {
+            $scope .= ' AND NOT cancelled';
+        }
+        $rows = $this->db->fetchAllAssociative(
+            "SELECT external_id, organization_id, invoice_date, cancelled, payload - 'items' AS data
+             FROM customer_invoice WHERE ".$scope.' ORDER BY invoice_date DESC, organization_id, external_id LIMIT 26 OFFSET '.(25 * max(0, $page - 1)),
+            $params,
+        );
+        $more = \count($rows) > 25;
+        $rows = array_slice($rows, 0, 25);
+        foreach ($rows as $i => $row) {
+            $rows[$i]['data'] = json_decode($row['data'], true, flags: \JSON_THROW_ON_ERROR);
+        }
+
+        return compact('rows', 'totals', 'more');
+    }
+
+    /** @return array<string,mixed>|null */
+    public function detail(string $companyId, string $source, string $connectionId, string $organization, string $id): ?array
+    {
+        $row = $this->db->fetchAssociative(
+            'SELECT payload, cancelled FROM customer_invoice WHERE company_id = ? AND source = ? AND connection_id = ? AND organization_id = ? AND external_id = ?',
+            [$companyId, $source, $connectionId, $organization, $id],
+        );
+
+        return false === $row ? null : ['cancelled' => $row['cancelled'], 'data' => json_decode($row['payload'], true, flags: \JSON_THROW_ON_ERROR)];
+    }
 }

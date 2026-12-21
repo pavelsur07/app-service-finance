@@ -6,6 +6,7 @@ namespace App\OneC\Infrastructure\Repository;
 
 use App\OneC\Application\DTO\PackagePart;
 use App\OneC\Application\DTO\PackageSummary;
+use App\OneC\Entity\OneCBankAccount;
 use App\OneC\Entity\OneCConnection;
 use App\OneC\Entity\OneCOrganization;
 use App\OneC\Exception\ConnectionNotFoundException;
@@ -50,6 +51,12 @@ final readonly class OneCConnectionRepository
         return $this->em->getRepository(OneCOrganization::class)->findBy(['connection' => $connection], ['present' => 'DESC', 'name' => 'ASC']);
     }
 
+    /** @return list<OneCBankAccount> */
+    public function bankAccounts(OneCConnection $connection): array
+    {
+        return $this->em->getRepository(OneCBankAccount::class)->findBy(['connection' => $connection], ['present' => 'DESC', 'number' => 'ASC']);
+    }
+
     public function organization(OneCConnection $connection, string $guid): ?OneCOrganization
     {
         return Uuid::isValid($guid) ? $this->em->find(OneCOrganization::class, ['connection' => $connection->id, 'guid' => Uuid::fromString($guid)->toString()]) : null;
@@ -66,8 +73,8 @@ final readonly class OneCConnectionRepository
         $db = $this->em->getConnection();
         $recent = 'SELECT package_id FROM onec_package WHERE connection_id = :c GROUP BY package_id ORDER BY MAX(received_at) DESC LIMIT '.self::MAX_PACKAGES;
         $rows = $db->fetchAllAssociative(
-            'SELECT id, package_id, part, parts_total, kind, period_from, period_to, document_count, byte_size, received_at, received
-             FROM (SELECT id, package_id, part, parts_total, kind, period_from, period_to, document_count, byte_size, received_at,
+            'SELECT id, package_id, part, parts_total, kind, period_from, period_to, document_count, byte_size, received_at, received, import_result, balances
+             FROM (SELECT id, package_id, part, parts_total, kind, period_from, period_to, document_count, byte_size, received_at, import_result, CASE WHEN part = 1 THEN balances END AS balances,
                      ROW_NUMBER() OVER (PARTITION BY package_id ORDER BY part) AS n, COUNT(*) OVER (PARTITION BY package_id) AS received
                    FROM onec_package WHERE connection_id = :c AND package_id IN ('.$recent.')) p
              WHERE n <= '.self::MAX_PARTS_SHOWN.' ORDER BY received_at DESC, part',
@@ -88,6 +95,9 @@ final readonly class OneCConnectionRepository
         $groups = [];
         foreach ($rows as $row) {
             $groups[$row['package_id']] ??= ['row' => $row, 'parts' => []];
+            if (1 === $row['part']) {
+                $groups[$row['package_id']]['row'] = $row;
+            }
             $groups[$row['package_id']]['parts'][] = new PackagePart($row['id'], $row['part'], $row['document_count'], $row['byte_size'], new \DateTimeImmutable($row['received_at']));
         }
 
@@ -95,7 +105,9 @@ final readonly class OneCConnectionRepository
             $row = $group['row'];
             usort($group['parts'], static fn (PackagePart $a, PackagePart $b): int => $a->part <=> $b->part);
 
-            return new PackageSummary($row['package_id'], $row['kind'], $row['period_from'], $row['period_to'], $row['parts_total'], $row['received'], $group['parts'], array_keys($warnings[$row['package_id']] ?? []));
+            return new PackageSummary($row['package_id'], $row['kind'], $row['period_from'], $row['period_to'], $row['parts_total'], $row['received'], $group['parts'], array_keys($warnings[$row['package_id']] ?? []),
+                json_decode($row['import_result'] ?? 'null', true, flags: \JSON_THROW_ON_ERROR),
+                array_column(json_decode($row['balances'] ?? '[]', true, flags: \JSON_THROW_ON_ERROR), null, 'bank_account_guid'));
         }, $groups));
     }
 

@@ -19,6 +19,33 @@ final class PackagesTest extends WebTestCaseBase
     private const ORG2 = '5b1d7a2e-9c4f-4e21-8a3b-6d0f2c9e7b14';
     private const UNSET = "\0unset";
 
+    public function testTotalsAreSeparatedByCurrencyAndUnknownPaymentDoesNotIncreaseDebt(): void
+    {
+        [$client, , $base] = $this->connected();
+        $row = $this->em()->getConnection()->fetchAssociative('SELECT id, company_id FROM onec_connection WHERE base_id = ?', [$base]);
+        self::assertIsArray($row);
+        $registry = self::getContainer()->get(\App\Finance\Facade\CustomerInvoiceFacade::class);
+        $docs = [];
+        foreach ([['RUB', '40.00', true], ['RUB', null, true], ['USD', '110.00', true], ['USD', null, false]] as [$currency, $paid, $posted]) {
+            $docs[] = (object) [
+                'guid' => Uuid::uuid7()->toString(), 'organization_guid' => self::ORG, 'date' => '2026-10-01',
+                'amount' => '100.00', 'paid_amount' => $paid, 'currency' => $currency,
+                'posted' => $posted, 'deletion_mark' => false, 'due_date' => '2026-10-02', 'items' => [],
+            ];
+        }
+        $this->em()->wrapInTransaction(fn () => $registry->applySnapshot($row['company_id'], 'onec', $row['id'], [self::ORG],
+            '2026-10-01', '2026-10-31', '2026-11-01T10:00:00Z', [$docs], true));
+        $page = $registry->page($row['company_id'], 'onec', $row['id'], '2026-10-03', '', false, 1);
+        $totals = array_column($page['totals'], null, 'currency');
+        self::assertSame('200.00', $totals['RUB']['issued']);
+        self::assertSame('60.00', $totals['RUB']['outstanding']);
+        self::assertSame('60.00', $totals['RUB']['overdue']);
+        self::assertSame(1, $totals['RUB']['unknown']);
+        self::assertSame('100.00', $totals['USD']['issued']);
+        self::assertSame(0, bccomp('0', $totals['USD']['outstanding'], 2));
+        self::assertSame([], $registry->page(Uuid::uuid4()->toString(), 'onec', $row['id'], '2026-10-03', '', true, 1)['rows']);
+    }
+
     public function testFullInvoiceSnapshotsReplaceItemsAndProtectAgainstLateOrIncompleteData(): void
     {
         [$client, $token, $base] = $this->connected();

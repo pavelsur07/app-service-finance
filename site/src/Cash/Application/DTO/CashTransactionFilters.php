@@ -67,6 +67,8 @@ final readonly class CashTransactionFilters
             throw new \InvalidArgumentException('Неверная сортировка.');
         }
 
+        $filters['importSource'] = 'onec' === ($query['importSource'] ?? null) ? 'onec' : null;
+
         return $filters;
     }
 

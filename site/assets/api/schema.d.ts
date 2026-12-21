@@ -1987,6 +1987,11 @@ export interface components {
             page: number;
             /** @default 20 */
             limit: number;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            importSource: "onec" | "" | null;
         };
         /** @description Тело запроса на создание маркетплейс-аналитики */
         CreateMarketplaceAnalyticsRequest: {
@@ -5620,6 +5625,7 @@ export interface operations {
                 centerIds?: string | null;
                 page?: number;
                 limit?: number;
+                importSource?: "onec" | "" | null;
             };
             header?: never;
             path?: never;
@@ -5684,6 +5690,7 @@ export interface operations {
                 centerIds?: string | null;
                 page?: number;
                 limit?: number;
+                importSource?: "onec" | "" | null;
             };
             header?: never;
             path?: never;
