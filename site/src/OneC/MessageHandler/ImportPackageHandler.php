@@ -27,7 +27,7 @@ final readonly class ImportPackageHandler
         $db = $this->em->getConnection();
         $ids = [$message->connectionId, $message->packageId, $message->companyId];
         $parts = $db->fetchAllAssociative(<<<'SQL'
-            SELECT p.part, p.parts_total, p.storage_path, p.sha256, p.kind
+            SELECT p.part, p.parts_total, p.storage_path, p.sha256, p.document_count
             FROM onec_package p JOIN onec_connection c ON c.id = p.connection_id
             WHERE p.connection_id = ? AND p.package_id = ? AND c.company_id = ? AND c.status = 'connected'
             ORDER BY p.part
@@ -47,11 +47,11 @@ final readonly class ImportPackageHandler
             $lengths[] = \strlen($bytes);
         }
         $file->rewind();
-        $this->em->wrapInTransaction(function () use ($db, $file, $lengths, $ids, $message): void {
+        $this->em->wrapInTransaction(function () use ($db, $file, $lengths, $ids, $message, $parts): void {
             $header = $db->fetchAssociative(<<<'SQL'
                 SELECT p.* FROM onec_package p JOIN onec_connection c ON c.id = p.connection_id
                 WHERE p.connection_id = ? AND p.package_id = ? AND c.company_id = ? AND c.status = 'connected'
-                  AND p.part = 1 AND (p.import_result IS NULL OR CAST(? AS boolean))
+                  AND p.part = 1 AND (p.import_result IS NULL OR p.import_result->>'code' = 'processing_failed' OR CAST(? AS boolean))
                 FOR KEY SHARE OF c FOR UPDATE OF p
                 SQL, [...$ids, $message->reprocess ? 'true' : 'false']);
             if (false === $header) {
@@ -60,11 +60,18 @@ final readonly class ImportPackageHandler
             $allowed = $db->fetchFirstColumn('SELECT guid FROM onec_organization WHERE connection_id = ? AND export_allowed AND present FOR SHARE', [$message->connectionId]);
             $organizations = json_decode($header['organization_guids'] ?? '[]', true, flags: \JSON_THROW_ON_ERROR);
             if ([] === $organizations || [] !== array_diff($organizations, $allowed)) {
-                $result = ['error' => 'Загрузка организации недоступна'];
+                $result = ['code' => 'organization_unavailable', 'error' => 'Загрузка организации недоступна'];
             } elseif ('invoices' === $header['kind']) {
-                $result = ($this->invoices)($message, $header, $this->documents($file, $lengths));
+                $result = ($this->invoices)($message, $header, $this->documents($file, $lengths, $header['kind']));
+                // Маркер старого coverage добавлен после реальных документов части.
+                foreach ($result['issues'] as $index => $issue) {
+                    if ($issue['document'] > $parts[$issue['part'] - 1]['document_count']) {
+                        $result['issues'][$index]['document'] = null;
+                        $result['issues'][$index]['code'] = 'partial_snapshot';
+                    }
+                }
             } else {
-                $result = ($this->statements)($message, $header, $this->documents($file, $lengths));
+                $result = ($this->statements)($message, $header, $this->documents($file, $lengths, $header['kind']));
             }
             $db->executeStatement('UPDATE onec_package SET import_result = CAST(? AS jsonb) WHERE connection_id = ? AND package_id = ? AND part = 1',
                 [json_encode($result, \JSON_THROW_ON_ERROR), $message->connectionId, $message->packageId]);
@@ -76,7 +83,7 @@ final readonly class ImportPackageHandler
      *
      * @return \Generator<int, list<mixed>>
      */
-    private function documents(\SplTempFileObject $file, array $lengths): \Generator
+    private function documents(\SplTempFileObject $file, array $lengths, string $kind): \Generator
     {
         foreach ($lengths as $length) {
             $json = $file->fread($length);
@@ -85,7 +92,7 @@ final readonly class ImportPackageHandler
             }
             $part = json_decode($json, false, 64, \JSON_THROW_ON_ERROR);
             $documents = $part->documents;
-            if ('invoices' === $part->kind && property_exists($part, 'coverage')) {
+            if ('invoices' === $kind && property_exists($part, 'coverage')) {
                 // Частичный снимок прежней версии не подтверждает отмену по отсутствию.
                 $documents[] = null;
             }

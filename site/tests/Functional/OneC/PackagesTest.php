@@ -19,6 +19,184 @@ final class PackagesTest extends WebTestCaseBase
     private const ORG2 = '5b1d7a2e-9c4f-4e21-8a3b-6d0f2c9e7b14';
     private const UNSET = "\0unset";
 
+    public function testAcceptedGuidAndLegacyCoverageCanBeInspected(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        $id = '11111111-1111-1111-1111-1111111111ab';
+        $this->send($client, $token, $this->body($base, ['package_id' => $id, 'parts_total' => 1, 'coverage' => [], 'documents' => []]));
+        self::assertResponseIsSuccessful();
+        $message = $this->pipeline()->getSent()[0]->getMessage();
+        self::assertInstanceOf(\App\OneC\Message\ImportPackage::class, $message);
+        self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)($message);
+        $url = '/api/onec/v1/imports/';
+        $headers = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $client->request('GET', $url.$id, server: $headers);
+        self::assertResponseIsSuccessful();
+        $client->request('GET', $url.strtoupper($id).'/errors', server: $headers);
+        self::assertResponseIsSuccessful();
+        $response = json_decode($client->getInternalResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertNull($response['items'][0]['document']);
+        self::assertSame('partial_snapshot', $response['items'][0]['code']);
+    }
+
+    public function testPublishedExamplesAreAcceptedWithoutKind(): void
+    {
+        $client = self::createClient();
+        $generator = self::getContainer()->get('nelmio_api_doc.generator.default');
+        $api = json_decode($generator->generate()->toJson(), true, flags: \JSON_THROW_ON_ERROR);
+        $root = '/api/onec/v1/';
+        $paths = $api['paths'];
+        $base = $paths[$root.'handshake']['post']['requestBody']['content']['application/json']['example']['base_id'];
+        [, $token] = $this->connected($client, $base);
+        foreach (['bank-statements', 'customer-invoices'] as $path) {
+            self::assertArrayHasKey($root.$path, $paths);
+            $post = $paths[$root.$path]['post'];
+            self::assertSame([['OneCBearer' => []]], $post['security']);
+            $body = $post['requestBody']['content']['application/json']['example'];
+            self::assertArrayNotHasKey('kind', $body);
+            $client->jsonRequest('POST', $root.$path, $body, ['HTTP_AUTHORIZATION' => 'Bearer '.$token]);
+            self::assertResponseIsSuccessful();
+        }
+        foreach (['imports', 'imports/{id}', 'imports/{id}/errors'] as $path) {
+            self::assertSame([['OneCBearer' => []]], $paths[$root.$path]['get']['security']);
+        }
+        self::assertTrue($paths[$root.'packages']['post']['deprecated']);
+    }
+
+    public function testImportMonitoringIsScopedAndSeparatesStorageFromProcessing(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        $id = Uuid::uuid7()->toString();
+        $root = '/api/onec/v1/imports';
+        $url = $root.'/'.$id;
+        $auth = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $client->request('GET', $root);
+        self::assertResponseStatusCodeSame(401);
+        $client->request('GET', $root, server: ['HTTP_AUTHORIZATION' => 'Bearer '.str_repeat('f', 64)]);
+        self::assertResponseStatusCodeSame(401);
+        $client->request('GET', $root.'?page=-1', server: $auth);
+        self::assertResponseStatusCodeSame(422);
+        $this->send($client, $token, $this->body($base, ['package_id' => $id, 'part' => 2]));
+        $client->request('GET', $root, server: $auth);
+        self::assertResponseIsSuccessful();
+        self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('no-store'));
+        $read = static fn () => json_decode($client->getInternalResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame($id, $read()['items'][0]['package_id']);
+        self::assertSame('receiving', $read()['items'][0]['status']);
+        $this->send($client, $token, $this->body($base, ['package_id' => $id]));
+        $client->request('GET', $url, server: $auth);
+        self::assertSame('queued', $read()['status']);
+        self::assertSame(2, $read()['parts_received']);
+        self::assertNull(json_decode($client->getInternalResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR)['result']);
+        $connection = $this->em()->getConnection()->fetchAssociative('SELECT id, company_id FROM onec_connection WHERE base_id = ?', [$base]);
+        self::assertIsArray($connection);
+        $message = new \App\OneC\Message\ImportPackage($connection['company_id'], $connection['id'], $id);
+        self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)($message);
+        $client->request('GET', $url, server: $auth);
+        self::assertSame('completed_with_errors', $read()['status']);
+        self::assertSame(2, $read()['result']['errors']);
+        self::assertArrayNotHasKey('issues', $read()['result']);
+        $client->request('GET', $url.'/errors', server: $auth);
+        self::assertSame(2, $read()['total']);
+        self::assertEquals(['part' => 2, 'document' => 1, 'code' => 'invalid_invoice'], $read()['items'][1]);
+        self::assertFalse($read()['truncated']);
+        $client->request('GET', $root.'?page=2', server: $auth);
+        self::assertSame([], $read()['items']);
+        [, $foreign] = $this->connected($client);
+        $other = ['HTTP_AUTHORIZATION' => 'Bearer '.$foreign];
+        $client->request('GET', $root, server: $other);
+        self::assertSame([], $read()['items']);
+        foreach ([$url, $url.'/errors'] as $path) {
+            $client->request('GET', $path, server: $other);
+            self::assertResponseStatusCodeSame(404);
+        }
+    }
+
+    public function testErrorSamplesAreBoundedAndLegacyCountsStayVisible(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        $id = Uuid::uuid7()->toString();
+        $auth = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $this->send($client, $token, $this->body($base, ['package_id' => $id, 'parts_total' => 1, 'documents' => array_fill(0, 101, null)]));
+        $message = $this->pipeline()->getSent()[0]->getMessage();
+        self::assertInstanceOf(\App\OneC\Message\ImportPackage::class, $message);
+        self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)($message);
+        $url = '/api/onec/v1/imports/'.$id.'/errors';
+        $client->request('GET', $url, server: $auth);
+        $errors = json_decode($client->getInternalResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertTrue($errors['truncated']);
+        self::assertSame(101, $errors['total']);
+        self::assertCount(100, $errors['items']);
+        $this->em()->getConnection()->executeStatement("UPDATE onec_package SET import_result = import_result - 'issues' WHERE package_id = ?", [$id]);
+        $client->request('GET', $url, server: $auth);
+        $legacy = json_decode($client->getInternalResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame(101, $legacy['total']);
+        self::assertTrue($legacy['truncated']);
+        self::assertSame([], $legacy['items']);
+    }
+
+    public function testOnlyFinalFailureChangesImportStatusAndRedeliveryCanRecover(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        $id = Uuid::uuid7()->toString();
+        $auth = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $this->send($client, $token, $this->body($base, ['package_id' => $id, 'parts_total' => 1, 'documents' => []]));
+        $envelope = $this->pipeline()->getSent()[0];
+        $failure = new \Symfony\Component\Messenger\Event\WorkerMessageFailedEvent($envelope, 'async_pipeline', new \RuntimeException('private payload'));
+        $subscriber = self::getContainer()->get(\App\OneC\MessageHandler\ImportFailureSubscriber::class);
+        $retry = clone $failure;
+        $retry->setForRetry();
+        $subscriber->onFailure($retry);
+        $url = '/api/onec/v1/imports/'.$id;
+        $client->request('GET', $url, server: $auth);
+        $read = static fn () => json_decode($client->getInternalResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame('queued', $read()['status']);
+        $subscriber->onFailure($failure);
+        $client->request('GET', $url.'/errors', server: $auth);
+        self::assertSame('failed', $read()['status']);
+        self::assertSame('processing_failed', $read()['items'][0]['code']);
+        self::assertStringNotContainsString('private payload', $client->getInternalResponse()->getContent());
+        $message = $envelope->getMessage();
+        self::assertInstanceOf(\App\OneC\Message\ImportPackage::class, $message);
+        self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)($message);
+        $client->request('GET', $url, server: $auth);
+        self::assertSame('completed', $read()['status']);
+    }
+
+    public function testResourceRoutesInferKindAndPreserveBytes(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        $headers = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $invoice = '/api/onec/v1/customer-invoices';
+        $statement = '/api/onec/v1/bank-statements';
+        $id = Uuid::uuid7()->toString();
+        $part = ['kind' => self::UNSET, 'package_id' => $id, 'parts_total' => 1, 'include_open_outside_period' => self::UNSET, 'documents' => []];
+        $body = $this->body($base, $part);
+        $client->request('POST', $invoice, content: 'bad');
+        self::assertResponseStatusCodeSame(401);
+        $client->request('POST', $invoice, server: $headers, content: $body);
+        self::assertResponseIsSuccessful();
+        $db = $this->em()->getConnection();
+        self::assertSame(['kind' => 'invoices', 'sha256' => hash('sha256', $body)], $db->fetchAssociative('SELECT kind, sha256 FROM onec_package WHERE package_id = ?', [$id]));
+        $client->request('POST', $invoice, server: $headers, content: $body);
+        self::assertTrue(json_decode($client->getInternalResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR)['duplicate']);
+        $client->request('POST', self::URL, server: $headers, content: $body);
+        self::assertResponseStatusCodeSame(422);
+        $client->request('POST', $statement, server: $headers, content: $body);
+        self::assertResponseStatusCodeSame(422);
+        $part['balances'] = [['bank_account_guid' => Uuid::uuid7()->toString(), 'opening' => '0.00', 'closing' => '1.00']];
+        $client->request('POST', $statement, server: $headers, content: $this->body($base, $part));
+        self::assertResponseStatusCodeSame(409);
+        $part['package_id'] = Uuid::uuid7()->toString();
+        $client->request('POST', $invoice, server: $headers, content: $this->body($base, $part));
+        self::assertResponseStatusCodeSame(422);
+        $client->request('POST', $statement, server: $headers, content: $this->body($base, ['kind' => 'invoices'] + $part));
+        self::assertResponseStatusCodeSame(422);
+        $client->request('POST', $statement, server: $headers, content: $this->body($base, $part));
+        self::assertResponseIsSuccessful();
+        self::assertSame('bank_statements', $db->fetchOne('SELECT kind FROM onec_package WHERE package_id = ?', [$part['package_id']]));
+    }
+
     public function testTotalsAreSeparatedByCurrencyAndUnknownPaymentDoesNotIncreaseDebt(): void
     {
         [$client, , $base] = $this->connected();

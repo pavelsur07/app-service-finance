@@ -17,7 +17,7 @@ final readonly class CustomerInvoiceFacade
      * @param list<string> $organizations
      * @param iterable<list<\stdClass|null>> $parts null означает ошибку документа
      *
-     * @return array{applied:int, cancelled:int, errors:int}
+     * @return array{applied:int, cancelled:int, errors:int, issues:list<array{part:int,document:int,code:string}>}
      */
     public function applySnapshot(
         string $companyId,
@@ -39,30 +39,47 @@ final readonly class CustomerInvoiceFacade
         // До пяти миллионов документов. Индекс повтора живёт в БД до конца транзакции.
         $this->db->executeStatement('CREATE TEMP TABLE IF NOT EXISTS customer_invoice_seen (organization uuid, invoice uuid, PRIMARY KEY (organization, invoice)) ON COMMIT DROP');
         $this->db->executeStatement('TRUNCATE pg_temp.customer_invoice_seen');
+        $issues = [];
+        $part = 0;
         foreach ($parts as $documents) {
+            ++$part;
+            $positions = [];
             $valid = [];
-            foreach ($documents as $doc) {
+            foreach ($documents as $index => $doc) {
                 if (null === $doc || !\in_array($doc->organization_guid, $organizations, true) || $doc->date < $from || $doc->date > $to) {
                     ++$errors;
+                    if (\count($issues) < 100) {
+                        $issues[] = ['part' => $part, 'document' => $index + 1, 'code' => 'invalid_invoice'];
+                    }
                     continue;
                 }
                 $key = $doc->organization_guid.':'.$doc->guid;
                 if (isset($valid[$key])) {
                     ++$errors;
+                    if (\count($issues) < 100) {
+                        $issues[] = ['part' => $part, 'document' => $index + 1, 'code' => 'duplicate_invoice'];
+                    }
                     continue;
                 }
+                $positions[$key] = $index + 1;
                 $valid[$key] = $doc;
             }
             if ([] === $valid) {
                 continue;
             }
             $json = json_encode(array_values($valid), \JSON_THROW_ON_ERROR);
-            $unique = $this->db->executeStatement(<<<'SQL'
+            $unique = $this->db->fetchFirstColumn(<<<'SQL'
                 INSERT INTO pg_temp.customer_invoice_seen
                 SELECT (d->>'organization_guid')::uuid, (d->>'guid')::uuid
                 FROM jsonb_array_elements(CAST(? AS jsonb)) d ON CONFLICT DO NOTHING
+                RETURNING organization::text || ':' || invoice::text
                 SQL, [$json]);
-            $errors += \count($valid) - (int) $unique;
+            foreach (array_diff_key($positions, array_flip($unique)) as $position) {
+                ++$errors;
+                if (\count($issues) < 100) {
+                    $issues[] = ['part' => $part, 'document' => $position, 'code' => 'duplicate_invoice'];
+                }
+            }
             // Пустой новый снимок защищает от поздней вставки ранее неизвестного счёта.
             $applied += (int) $this->db->executeStatement(<<<'SQL'
                 INSERT INTO customer_invoice AS i
@@ -99,7 +116,7 @@ final readonly class CustomerInvoiceFacade
                 SQL, $params);
         }
 
-        return compact('applied', 'cancelled', 'errors');
+        return compact('applied', 'cancelled', 'errors', 'issues');
     }
 
     /**

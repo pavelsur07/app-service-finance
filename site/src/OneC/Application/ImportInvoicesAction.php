@@ -18,7 +18,7 @@ final readonly class ImportInvoicesAction
      * @param array<string,mixed> $header
      * @param iterable<list<mixed>> $parts
      *
-     * @return array<string,int>
+     * @return array<string,mixed>
      */
     public function __invoke(ImportPackage $message, array $header, iterable $parts): array
     {
