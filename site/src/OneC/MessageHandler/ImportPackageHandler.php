@@ -51,7 +51,7 @@ final readonly class ImportPackageHandler
             $header = $db->fetchAssociative(<<<'SQL'
                 SELECT p.* FROM onec_package p JOIN onec_connection c ON c.id = p.connection_id
                 WHERE p.connection_id = ? AND p.package_id = ? AND c.company_id = ? AND c.status = 'connected'
-                  AND p.part = 1 AND (p.import_result IS NULL OR CAST(? AS boolean))
+                  AND p.part = 1 AND (p.import_result IS NULL OR p.import_result->>'code' = 'processing_failed' OR CAST(? AS boolean))
                 FOR KEY SHARE OF c FOR UPDATE OF p
                 SQL, [...$ids, $message->reprocess ? 'true' : 'false']);
             if (false === $header) {
@@ -60,7 +60,7 @@ final readonly class ImportPackageHandler
             $allowed = $db->fetchFirstColumn('SELECT guid FROM onec_organization WHERE connection_id = ? AND export_allowed AND present FOR SHARE', [$message->connectionId]);
             $organizations = json_decode($header['organization_guids'] ?? '[]', true, flags: \JSON_THROW_ON_ERROR);
             if ([] === $organizations || [] !== array_diff($organizations, $allowed)) {
-                $result = ['error' => 'Загрузка организации недоступна'];
+                $result = ['code' => 'organization_unavailable', 'error' => 'Загрузка организации недоступна'];
             } elseif ('invoices' === $header['kind']) {
                 $result = ($this->invoices)($message, $header, $this->documents($file, $lengths, $header['kind']));
             } else {

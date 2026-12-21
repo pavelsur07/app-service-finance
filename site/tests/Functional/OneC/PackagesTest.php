@@ -19,6 +19,106 @@ final class PackagesTest extends WebTestCaseBase
     private const ORG2 = '5b1d7a2e-9c4f-4e21-8a3b-6d0f2c9e7b14';
     private const UNSET = "\0unset";
 
+    public function testImportMonitoringIsScopedAndSeparatesStorageFromProcessing(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        $id = Uuid::uuid7()->toString();
+        $root = '/api/onec/v1/imports';
+        $url = $root.'/'.$id;
+        $auth = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $client->request('GET', $root);
+        self::assertResponseStatusCodeSame(401);
+        $client->request('GET', $root, server: ['HTTP_AUTHORIZATION' => 'Bearer '.str_repeat('f', 64)]);
+        self::assertResponseStatusCodeSame(401);
+        $client->request('GET', $root.'?page=-1', server: $auth);
+        self::assertResponseStatusCodeSame(422);
+        $this->send($client, $token, $this->body($base, ['package_id' => $id, 'part' => 2]));
+        $client->request('GET', $root, server: $auth);
+        self::assertResponseIsSuccessful();
+        self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('no-store'));
+        $read = static fn () => json_decode($client->getInternalResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame($id, $read()['items'][0]['package_id']);
+        self::assertSame('receiving', $read()['items'][0]['status']);
+        $this->send($client, $token, $this->body($base, ['package_id' => $id]));
+        $client->request('GET', $url, server: $auth);
+        self::assertSame('queued', $read()['status']);
+        self::assertSame(2, $read()['parts_received']);
+        self::assertNull(json_decode($client->getInternalResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR)['result']);
+        $connection = $this->em()->getConnection()->fetchAssociative('SELECT id, company_id FROM onec_connection WHERE base_id = ?', [$base]);
+        self::assertIsArray($connection);
+        $message = new \App\OneC\Message\ImportPackage($connection['company_id'], $connection['id'], $id);
+        self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)($message);
+        $client->request('GET', $url, server: $auth);
+        self::assertSame('completed_with_errors', $read()['status']);
+        self::assertSame(2, $read()['result']['errors']);
+        self::assertArrayNotHasKey('issues', $read()['result']);
+        $client->request('GET', $url.'/errors', server: $auth);
+        self::assertSame(2, $read()['total']);
+        self::assertEquals(['part' => 2, 'document' => 1, 'code' => 'invalid_invoice'], $read()['items'][1]);
+        self::assertFalse($read()['truncated']);
+        $client->request('GET', $root.'?page=2', server: $auth);
+        self::assertSame([], $read()['items']);
+        [, $foreign] = $this->connected($client);
+        $other = ['HTTP_AUTHORIZATION' => 'Bearer '.$foreign];
+        $client->request('GET', $root, server: $other);
+        self::assertSame([], $read()['items']);
+        foreach ([$url, $url.'/errors'] as $path) {
+            $client->request('GET', $path, server: $other);
+            self::assertResponseStatusCodeSame(404);
+        }
+    }
+
+    public function testErrorSamplesAreBoundedAndLegacyCountsStayVisible(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        $id = Uuid::uuid7()->toString();
+        $auth = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $this->send($client, $token, $this->body($base, ['package_id' => $id, 'parts_total' => 1, 'documents' => array_fill(0, 101, null)]));
+        $message = $this->pipeline()->getSent()[0]->getMessage();
+        self::assertInstanceOf(\App\OneC\Message\ImportPackage::class, $message);
+        self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)($message);
+        $url = '/api/onec/v1/imports/'.$id.'/errors';
+        $client->request('GET', $url, server: $auth);
+        $errors = json_decode($client->getInternalResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertTrue($errors['truncated']);
+        self::assertSame(101, $errors['total']);
+        self::assertCount(100, $errors['items']);
+        $this->em()->getConnection()->executeStatement("UPDATE onec_package SET import_result = import_result - 'issues' WHERE package_id = ?", [$id]);
+        $client->request('GET', $url, server: $auth);
+        $legacy = json_decode($client->getInternalResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame(101, $legacy['total']);
+        self::assertTrue($legacy['truncated']);
+        self::assertSame([], $legacy['items']);
+    }
+
+    public function testOnlyFinalFailureChangesImportStatusAndRedeliveryCanRecover(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        $id = Uuid::uuid7()->toString();
+        $auth = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $this->send($client, $token, $this->body($base, ['package_id' => $id, 'parts_total' => 1, 'documents' => []]));
+        $envelope = $this->pipeline()->getSent()[0];
+        $failure = new \Symfony\Component\Messenger\Event\WorkerMessageFailedEvent($envelope, 'async_pipeline', new \RuntimeException('private payload'));
+        $subscriber = self::getContainer()->get(\App\OneC\MessageHandler\ImportFailureSubscriber::class);
+        $retry = clone $failure;
+        $retry->setForRetry();
+        $subscriber->onFailure($retry);
+        $url = '/api/onec/v1/imports/'.$id;
+        $client->request('GET', $url, server: $auth);
+        $read = static fn () => json_decode($client->getInternalResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame('queued', $read()['status']);
+        $subscriber->onFailure($failure);
+        $client->request('GET', $url.'/errors', server: $auth);
+        self::assertSame('failed', $read()['status']);
+        self::assertSame('processing_failed', $read()['items'][0]['code']);
+        self::assertStringNotContainsString('private payload', $client->getInternalResponse()->getContent());
+        $message = $envelope->getMessage();
+        self::assertInstanceOf(\App\OneC\Message\ImportPackage::class, $message);
+        self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)($message);
+        $client->request('GET', $url, server: $auth);
+        self::assertSame('completed', $read()['status']);
+    }
+
     public function testResourceRoutesInferKindAndPreserveBytes(): void
     {
         [$client, $token, $base] = $this->connected();

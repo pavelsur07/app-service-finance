@@ -35,12 +35,12 @@ final readonly class ImportStatementsAction
             SQL, [$message->connectionId, $header['organization_guids']]);
         $balances = array_column(json_decode($header['balances'], true, flags: \JSON_THROW_ON_ERROR), null, 'bank_account_guid');
         if (array_diff_key($balances, $accounts) || array_diff_key($accounts, $balances)) {
-            return ['error' => 'Состав счетов не совпадает с остатками. Повторите рукопожатие и выгрузку.'];
+            return ['code' => 'account_mismatch', 'error' => 'Состав счетов не совпадает с остатками. Повторите рукопожатие и выгрузку.'];
         }
         foreach ($accounts as $account) {
             $id = $account['money_account_id'];
             if (null !== $id && !$this->cash->lockAvailableStatementTarget($company, $id, $account['currency'])) {
-                return ['error' => 'Проверьте активность, валюту и источник привязанного денежного счёта.'];
+                return ['code' => 'account_unavailable', 'error' => 'Проверьте активность, валюту и источник привязанного денежного счёта.'];
             }
         }
         $log = $this->cash->startStatementImportLog($company, 'onec');
@@ -48,13 +48,19 @@ final readonly class ImportStatementsAction
         $matched = \count(array_filter(array_column($accounts, 'money_account_id')));
         try {
             $this->em->flush();
+            $issues = [];
+            $part = 0;
             foreach ($parts as $documents) {
+                ++$part;
                 $days = [];
-                foreach ($documents as $doc) {
+                foreach ($documents as $index => $doc) {
                     $bank = \is_string($doc->bank_account_guid ?? null) ? strtolower($doc->bank_account_guid) : '';
                     $account = $accounts[$bank] ?? null;
                     if (!$doc instanceof \stdClass || null === $account || !$this->valid($doc, $account['organization_guid'], $header['period_from'], $header['period_to'])) {
                         ++$errors;
+                        if (\count($issues) < 100) {
+                            $issues[] = ['part' => $part, 'document' => $index + 1, 'code' => 'invalid_movement'];
+                        }
                         continue;
                     }
                     if (!$doc->posted || $doc->deletion_mark || false === ($doc->bank_confirmed ?? null)) {
@@ -64,6 +70,9 @@ final readonly class ImportStatementsAction
                     $target = $account['money_account_id'];
                     if (null === $target) {
                         ++$unlinked;
+                        if (\count($issues) < 100) {
+                            $issues[] = ['part' => $part, 'document' => $index + 1, 'code' => 'account_unlinked'];
+                        }
                         continue;
                     }
                     $days[$target][$doc->date][] = new BankStatementLineInput(
@@ -83,6 +92,9 @@ final readonly class ImportStatementsAction
                         $created += $result->created;
                         $duplicates += $result->skippedDuplicates;
                         $errors += $result->errors;
+                        for ($i = 0; $i < $result->errors && \count($issues) < 100; ++$i) {
+                            $issues[] = ['part' => $part, 'document' => null, 'code' => 'currency_mismatch'];
+                        }
                     }
                 }
                 $this->em->clear();
@@ -107,7 +119,7 @@ final readonly class ImportStatementsAction
             ];
         }
 
-        return compact('reconciliation', 'created', 'duplicates', 'errors', 'skipped', 'unlinked', 'matched');
+        return compact('reconciliation', 'created', 'duplicates', 'errors', 'skipped', 'unlinked', 'matched', 'issues');
     }
 
     private function validText(mixed $value, int $limit): bool
