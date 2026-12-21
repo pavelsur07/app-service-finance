@@ -48,6 +48,8 @@ export interface paths {
          *     строк счёта. Для каждой позиции укажите наименование или содержание, единицу измерения,
          *     количество, цену и сумму. Десятичные значения передавайте строками с точкой.
          *     Если строк действительно нет, передайте []. При сбое чтения остановите выгрузку.
+         *     Новый полный снимок заменяет позиции целиком. Счета, отсутствующие в снимке за указанный
+         *     период и организации, будут отменены. Не отправляйте частичную выборку как полную.
          *
          *     Лимиты на подключение — 120 частей в минуту, до 500 документов и 10 МиБ на часть. Один package_id на выгрузку.
          *     Во всех частях меняются только part, documents и warnings. Время snapshot_at фиксируйте
@@ -1176,7 +1178,7 @@ export interface components {
                 inn?: string | null;
             } | null;
         };
-        /** @description Обязательные поля для новой обработки. Сервер пока проверяет только оболочку пакета. */
+        /** @description Счёт проверяется при разборе полного пакета. Передайте все позиции в порядке документа. */
         OneCInvoice: {
             /** Format: uuid */
             guid: string;
@@ -1209,13 +1211,13 @@ export interface components {
             amounts_include_vat?: boolean | null;
             posted: boolean;
             deletion_mark: boolean;
-            /** @description Новая обработка передаёт все позиции массивом. В старых пакетах null или отсутствие поля означает, что состав неизвестен. */
-            items: components["schemas"]["OneCInvoiceItem"][] | null;
+            /** @description Полный массив позиций. Без него счёт пропускается, отмена по отсутствию отключается. */
+            items: components["schemas"]["OneCInvoiceItem"][];
         };
         /** @description Позиция счёта в порядке исходного документа. Передавайте значения из 1С без пересчёта и округления. */
         OneCInvoiceItem: {
             /** @description Номер строки */
-            line_no?: number;
+            line_no: number;
             nomenclature?: {
                 /** Format: uuid */
                 guid: string;
@@ -1227,18 +1229,18 @@ export interface components {
             } | null;
             /** @description Содержание строки по документу */
             content?: string | null;
-            unit?: {
+            unit: {
                 /** @description Единица измерения */
                 name?: string | null;
                 /** @description Код единицы */
                 code?: string | null;
             } | null;
             /** @description Количество */
-            quantity?: string | null;
+            quantity: string | null;
             /** @description Цена за единицу */
-            price?: string | null;
+            price: string | null;
             /** @description Сумма строки */
-            amount?: string | null;
+            amount: string | null;
             /** @description Ставка НДС */
             vat_rate?: string | null;
             /** @description Сумма НДС */

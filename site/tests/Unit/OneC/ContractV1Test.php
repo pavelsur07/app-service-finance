@@ -55,7 +55,7 @@ final class ContractV1Test extends TestCase
         $part = PackageEnvelope::parse((string) file_get_contents(self::DIR.'/examples/package_part.json'));
 
         self::assertSame('26c4bc0e-58e8-4411-84f8-e434b7387894', $handshake->baseId);
-        self::assertSame(2, $part->documentCount);
+        self::assertSame(1, $part->documentCount);
     }
 
     public function testInvoiceWithoutAmountOrWithFloatAmountIsRejected(): void

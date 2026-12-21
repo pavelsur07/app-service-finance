@@ -2874,6 +2874,8 @@ enum CounterpartyDisplayNameSource: string
 
 ## Модуль Finance
 
+`CustomerInvoiceFacade::applySnapshot()` хранит внешний реестр счетов покупателей отдельно от документов ОПиУ. Ключ — компания, источник, подключение, организация и GUID. Содержимое и упорядоченные позиции сохраняются в JSONB. Полные снимки по периоду в `customer_invoice_snapshot` защищают от запоздавших вставок даже после пустой выборки.
+
 ### Finance: Ingestion P&L projection is disabled
 
 - Ingestion canonical transactions are not projected into `PLDailyTotal`, `PLMonthlySnapshot`, `Document`, or `DocumentOperation`.
@@ -6996,9 +6998,9 @@ diagnostic/main pagers. Версии назначений/подтвержден
 
 `OneCBankAccount` принадлежит организации подключения. Поле `bank_accounts` обновляет полный список, отсутствие поля сохраняет список. Исчезновение счёта сохраняет привязку. Для привязки `SetBankAccountLinkAction` проверяет компанию, активность, валюту и отсутствие банка под блокировкой `CashFacade::lockAvailableStatementTarget()`. BankSync после блокировки той же строки проверяет `OneCFacade::hasStatementLink()`. Частичный unique запрещает две привязки 1С к одному денежному счёту.
 
-Полный пакет выписок запускает `ImportPackage` на `async_pipeline`. После проверки SHA-256 и разрешений загрузка создаёт операции по дням через CashFacade с источником onec. `lockStatementImportUntilCommit()` удерживает ключ импорта до commit пакета. В первой части хранятся результат и сверка. Команда `app:onec:reprocess <company> <connection> <package>` ставит полный пакет в очередь повторно.
+Полный пакет счетов или выписок запускает `ImportPackage` на `async_pipeline`. После проверки SHA-256 и разрешений загрузка создаёт операции по дням через CashFacade с источником onec. `lockStatementImportUntilCommit()` удерживает ключ импорта до commit пакета. В первой части хранятся результат и сверка. Команда `app:onec:reprocess <company> <connection> <package>` ставит полный пакет в очередь повторно.
 
-Рукопожатие отдаёт `settings.open_outside_period_months` (`HandshakeAction::OPEN_OUTSIDE_PERIOD_MONTHS`). JSON Schema контракта — `src/OneC/Contract/v1/schema.json` с примерами; сервер её не исполняет, разбор — `HandshakeSnapshot` и `PackageEnvelope`. `ContractV1Test` проверяет, что примеры проходят схему и разбор сервера.
+Рукопожатие отдаёт `settings.open_outside_period_months` (`HandshakeAction::OPEN_OUTSIDE_PERIOD_MONTHS`). JSON Schema контракта — `src/OneC/Contract/v1/schema.json` с примерами; счета проверяются по ней при разборе, проверка оболочки — `HandshakeSnapshot` и `PackageEnvelope`. `ContractV1Test` проверяет, что примеры проходят схему и разбор сервера.
 
 ## Модуль ServiceGateway
 

@@ -41,7 +41,7 @@ final class ReprocessPackageCommand extends Command
             SELECT count(*) = max(p.parts_total) FROM onec_package p
             JOIN onec_connection c ON c.id = p.connection_id
             WHERE c.company_id = ? AND c.id = ? AND p.package_id = ? AND c.status = 'connected'
-              AND p.kind = 'bank_statements' AND p.organization_guids IS NOT NULL
+              AND p.organization_guids IS NOT NULL AND p.snapshot_at IS NOT NULL
             SQL, [$company, $connection, $package]);
         if (!$ready) {
             $output->writeln('<error>Полный пакет не найден или подключение недоступно.</error>');

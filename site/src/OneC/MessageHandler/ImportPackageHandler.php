@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\OneC\MessageHandler;
 
+use App\OneC\Application\ImportInvoicesAction;
 use App\OneC\Application\ImportStatementsAction;
 use App\OneC\Message\ImportPackage;
 use App\Shared\Service\Storage\ObjectStorageInterface;
@@ -17,6 +18,7 @@ final readonly class ImportPackageHandler
         private EntityManagerInterface $em,
         private ObjectStorageInterface $storage,
         private ImportStatementsAction $statements,
+        private ImportInvoicesAction $invoices,
     ) {
     }
 
@@ -30,7 +32,7 @@ final readonly class ImportPackageHandler
             WHERE p.connection_id = ? AND p.package_id = ? AND c.company_id = ? AND c.status = 'connected'
             ORDER BY p.part
             SQL, $ids);
-        if ([] === $parts || 'bank_statements' !== $parts[0]['kind'] || \count($parts) !== (int) $parts[0]['parts_total']) {
+        if ([] === $parts || \count($parts) !== (int) $parts[0]['parts_total']) {
             return;
         }
 
@@ -59,6 +61,8 @@ final readonly class ImportPackageHandler
             $organizations = json_decode($header['organization_guids'] ?? '[]', true, flags: \JSON_THROW_ON_ERROR);
             if ([] === $organizations || [] !== array_diff($organizations, $allowed)) {
                 $result = ['error' => 'Загрузка организации недоступна'];
+            } elseif ('invoices' === $header['kind']) {
+                $result = ($this->invoices)($message, $header, $this->documents($file, $lengths));
             } else {
                 $result = ($this->statements)($message, $header, $this->documents($file, $lengths));
             }
@@ -79,7 +83,13 @@ final readonly class ImportPackageHandler
             if (false === $json || \strlen($json) !== $length) {
                 throw new \RuntimeException('Не удалось прочитать часть пакета 1С.');
             }
-            yield json_decode($json, false, 64, \JSON_THROW_ON_ERROR)->documents;
+            $part = json_decode($json, false, 64, \JSON_THROW_ON_ERROR);
+            $documents = $part->documents;
+            if ('invoices' === $part->kind && property_exists($part, 'coverage')) {
+                // Частичный снимок прежней версии не подтверждает отмену по отсутствию.
+                $documents[] = null;
+            }
+            yield $documents;
         }
     }
 }

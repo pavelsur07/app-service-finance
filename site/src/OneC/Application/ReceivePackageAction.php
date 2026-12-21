@@ -135,9 +135,6 @@ final readonly class ReceivePackageAction
     /** После commit. Если Redis недоступен, повтор запроса повторит постановку в очередь. */
     private function queueComplete(string $companyId, string $connectionId, PackageEnvelope $part): void
     {
-        if (PackageEnvelope::KIND_STATEMENTS !== $part->kind) {
-            return;
-        }
         $db = $this->em->getConnection();
         $db->transactional(function () use ($db, $companyId, $connectionId, $part): void {
             $ids = [$connectionId, $part->packageId];

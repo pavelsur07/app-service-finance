@@ -19,6 +19,53 @@ final class PackagesTest extends WebTestCaseBase
     private const ORG2 = '5b1d7a2e-9c4f-4e21-8a3b-6d0f2c9e7b14';
     private const UNSET = "\0unset";
 
+    public function testFullInvoiceSnapshotsReplaceItemsAndProtectAgainstLateOrIncompleteData(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        $db = $this->em()->getConnection();
+        $connection = $db->fetchAssociative('SELECT id, company_id FROM onec_connection WHERE base_id = ?', [$base]);
+        self::assertIsArray($connection);
+        $invoice = json_decode((string) file_get_contents(__DIR__.'/../../../src/OneC/Contract/v1/examples/package_part.json'), true, flags: \JSON_THROW_ON_ERROR)['documents'][0];
+        $apply = function (int $day, array $docs) use ($client, $token, $base, $connection): void {
+            $id = Uuid::uuid7()->toString();
+            $this->send($client, $token, $this->body($base, [
+                'package_id' => $id, 'parts_total' => 1, 'documents' => $docs, 'warnings' => [],
+                'include_open_outside_period' => self::UNSET,
+                'snapshot_at' => sprintf('2026-12-%02dT10:00:00+03:00', $day),
+            ]));
+            self::assertResponseIsSuccessful();
+            $handler = self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class);
+            $handler(new \App\OneC\Message\ImportPackage($connection['company_id'], $connection['id'], $id));
+        };
+        $read = static fn () => $db->fetchAssociative('SELECT cancelled, payload FROM customer_invoice WHERE company_id = ? AND connection_id = ?', [$connection['company_id'], $connection['id']]);
+        $apply(2, []);
+        $apply(1, [$invoice]);
+        self::assertFalse($read());
+        $apply(3, [$invoice]);
+        $row = $read();
+        self::assertIsArray($row);
+        self::assertCount(2, json_decode($row['payload'], true, flags: \JSON_THROW_ON_ERROR)['items']);
+        $changed = $invoice;
+        $changed['items'] = [$invoice['items'][1]];
+        $apply(5, [$changed]);
+        $apply(4, [$invoice]);
+        $invalid = $invoice;
+        $invalid['items'] = null;
+        $apply(6, [$invalid]);
+        $invalid['guid'] = Uuid::uuid4()->toString();
+        $apply(7, [$invalid]);
+        $row = $read();
+        self::assertIsArray($row);
+        self::assertFalse($row['cancelled']);
+        $items = json_decode($row['payload'], true, flags: \JSON_THROW_ON_ERROR)['items'];
+        self::assertCount(1, $items);
+        self::assertSame('24000.00', $items[0]['price']);
+        $apply(8, []);
+        $row = $read();
+        self::assertIsArray($row);
+        self::assertTrue($row['cancelled']);
+    }
+
     private function pipeline(): \Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport
     {
         $transport = self::getContainer()->get('messenger.transport.async_pipeline');

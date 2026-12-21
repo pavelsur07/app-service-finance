@@ -91,6 +91,7 @@ Definition of Done:
 - команда повторного разбора пакета
 
 ## Stage 3: счета покупателям и их позиции в общем реестре
+stage_base_commit: 55c4bf45f
 Risk: HIGH-LOCAL (миграция, интеграция)
 Definition of Done:
 - хранить шапку и упорядоченные строки `items` из [контракта](../../integrations/onec/api-contract.md#документ-invoices)
