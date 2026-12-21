@@ -3,7 +3,8 @@ nelmio_api_doc:
         info:
             title: 'VashFinDir API'
             description: |
-                Внутренний API приложения VashFinDir.
+                Для обмена с 1С откройте раздел «API 1С» и используйте токен подключения.
+                Ниже описаны настройки внутренних методов приложения.
 
                 **Аутентификация:** session cookie `PHPSESSID`, устанавливается после логина через `/login`.
 
@@ -74,8 +75,262 @@ nelmio_api_doc:
     areas:
         default:
             documentation:
+                tags:
+                    - name: API 1С
+                      description: |
+                          **Обмен с 1С Бухгалтерией предприятия 3.0.** В кабинете откройте «Компания → Подключения 1С»,
+                          создайте подключение для тестовой базы и сохраните токен. Он показывается один раз.
+                          В Authorize выберите OneCBearer и вставьте только токен. Из обработки отправляйте
+                          `Authorization: Bearer <токен подключения>` и JSON в UTF-8 по HTTPS.
+                          Cookie, ключ External API и X-Company-Id для этих запросов не нужны.
+
+                          1. Вызовите handshake с полным списком организаций.
+                          2. В карточке подключения отметьте «Загружать» и повторите handshake.
+                          3. Отправьте счета методом packages. Сейчас сервер хранит части без разбора.
+                             УНФ 3.0 и банковские выписки пока не поддерживаются.
+
+                          **Try it out записывает данные.** Используйте отдельное тестовое подключение.
+                          Замените UUID примеров своими. Не публикуйте токен и тела запросов в журналах.
+                paths:
+                    /api/onec/v1/handshake:
+                        post:
+                            tags: [API 1С]
+                            operationId: onecHandshake
+                            security: [{ OneCBearer: [] }]
+                            summary: Подключить базу и узнать разрешённые организации
+                            description: |
+                                Первый запрос закрепляет base_id за подключением. Сохраните этот UUID при обновлениях обработки.
+                                Для копии базы создайте новое подключение и новый UUID. При каждом запросе передавайте все
+                                организации базы. Если чтение прервалось, отмените отправку. ИНН физлиц не передавайте.
+                                При support.level=unsupported остановитесь, при warning покажите сообщение пользователю.
+                                Для выгрузки используйте только организации с export_allowed=true. Лимит на подключение — 60 рукопожатий в минуту.
+                            requestBody:
+                                required: true
+                                content:
+                                    application/json:
+                                        schema:
+                                            type: object
+                                            required: [base_id, config_name, config_version, platform_version, processor_version, organizations]
+                                            properties:
+                                                base_id: { type: string, format: uuid }
+                                                config_name: { type: string }
+                                                config_version: { type: string }
+                                                platform_version: { type: string }
+                                                processor_version: { type: string }
+                                                organizations:
+                                                    type: array
+                                                    items:
+                                                        type: object
+                                                        required: [guid, name]
+                                                        properties:
+                                                            guid: { type: string, format: uuid }
+                                                            name: { type: string }
+                                                            inn: { type: string, nullable: true }
+                                                            kpp: { type: string, nullable: true }
+                                        example:
+                                            base_id: &base '26c4bc0e-58e8-4411-84f8-e434b7387894'
+                                            config_name: БухгалтерияПредприятия
+                                            config_version: '3.0.100.1'
+                                            platform_version: '8.3.24.1'
+                                            processor_version: '1.0'
+                                            organizations:
+                                                - guid: &org '23c15967-e31e-49bb-afa7-8441c7784b63'
+                                                  name: Тестовая организация
+                            responses:
+                                '200':
+                                    description: Проверьте совместимость и разрешения перед отправкой пакетов.
+                                    content:
+                                        application/json:
+                                            example:
+                                                connection_id: '01949708-b318-75a3-a4f6-aa776cba619a'
+                                                status: connected
+                                                server_time: '2026-11-25T12:00:00+00:00'
+                                                support: { level: supported, message: Поддерживаемая редакция БП 3.0. }
+                                                organizations: [{ guid: *org, mapped: false, company_name: null, export_allowed: true }]
+                                                messages: []
+                                                settings: { open_outside_period_months: 12 }
+                                '401': &unauthorized
+                                    description: Остановите отправку и проверьте токен подключения.
+                                    content:
+                                        application/json:
+                                            example: { error: invalid_token, message: Неверный токен подключения. }
+                                '403': { description: 'disabled — подключение отключено.' }
+                                '409': { description: 'base_conflict — проверьте соответствие базы и подключения.' }
+                                '413': { description: 'payload_too_large — запрос больше 10 МиБ или содержит более 65 536 открывающих скобок и запятых вне строк.' }
+                                '422': { description: 'invalid_handshake — исправьте поля по сообщению ошибки.' }
+                                '429': &limited
+                                    description: 'rate_limited — повторите через число секунд из Retry-After.'
+                                    headers:
+                                        Retry-After:
+                                            schema: { type: integer, example: 60 }
+                    /api/onec/v1/packages:
+                        post:
+                            tags: [API 1С]
+                            operationId: onecPackages
+                            security: [{ OneCBearer: [] }]
+                            summary: Отправить часть выгрузки счетов покупателям с позициями
+                            description: |
+                                Соберите все счета за период включительно. Передавайте в items товары и услуги в порядке
+                                строк счёта. Для каждой позиции укажите наименование или содержание, единицу измерения,
+                                количество, цену и сумму. Десятичные значения передавайте строками с точкой.
+                                Если строк действительно нет, передайте []. При сбое чтения остановите выгрузку.
+
+                                Лимиты на подключение — 120 частей в минуту, до 500 документов и 10 МиБ на часть. Один package_id на выгрузку.
+                                Во всех частях меняются только part, documents и warnings. Время snapshot_at фиксируйте
+                                в начале чтения со смещением UTC. Для выгрузки за период передайте include_open_outside_period=false.
+                                После потери ответа повторите те же байты. Для исправленной выгрузки создайте новый package_id.
+                            requestBody:
+                                required: true
+                                content:
+                                    application/json:
+                                        schema:
+                                            type: object
+                                            required: [package_id, base_id, kind, processor_version, period_from, period_to, include_open_outside_period, snapshot_at, organization_guids, part, parts_total, documents]
+                                            properties:
+                                                package_id: { type: string, format: uuid }
+                                                base_id: { type: string, format: uuid }
+                                                kind: { type: string, enum: [invoices] }
+                                                processor_version: { type: string }
+                                                period_from: { type: string, format: date }
+                                                period_to: { type: string, format: date }
+                                                include_open_outside_period: { type: boolean }
+                                                snapshot_at: { type: string, format: date-time }
+                                                organization_guids:
+                                                    type: array
+                                                    minItems: 1
+                                                    maxItems: 1000
+                                                    uniqueItems: true
+                                                    items: { type: string, format: uuid }
+                                                part: { type: integer, minimum: 1 }
+                                                parts_total: { type: integer, minimum: 1, maximum: 10000 }
+                                                warnings: { type: array, items: { type: string } }
+                                                documents:
+                                                    type: array
+                                                    maxItems: 500
+                                                    items:
+                                                        type: object
+                                                        description: Обязательные поля для новой обработки. Сервер пока проверяет только оболочку пакета.
+                                                        required: [guid, type, date, organization_guid, amount, posted, deletion_mark, items]
+                                                        properties:
+                                                            guid: { type: string, format: uuid }
+                                                            type: { type: string, enum: [customer_invoice] }
+                                                            organization_guid: { type: string, format: uuid }
+                                                            number: { type: string }
+                                                            date: { type: string, format: date }
+                                                            amount: { type: string }
+                                                            counterparty:
+                                                                type: object
+                                                                nullable: true
+                                                                required: [guid, name]
+                                                                properties:
+                                                                    guid: { type: string, format: uuid }
+                                                                    name: { type: string }
+                                                                    inn: { type: string, nullable: true }
+                                                                    kpp: { type: string, nullable: true }
+                                                            currency: { type: string, nullable: true }
+                                                            vat_amount: { type: string, nullable: true }
+                                                            due_date: { type: string, format: date, nullable: true }
+                                                            paid_amount: { type: string, nullable: true, description: Оплачено по данным источника }
+                                                            status: { type: string, nullable: true, enum: [not_paid, partially_paid, paid, cancelled, null] }
+                                                            status_raw: { type: string, nullable: true }
+                                                            comment: { type: string, nullable: true }
+                                                            amounts_include_vat: { type: boolean, nullable: true, description: Включён ли НДС в цену и сумму строк }
+                                                            posted: { type: boolean }
+                                                            deletion_mark: { type: boolean }
+                                                            items:
+                                                                type: array
+                                                                nullable: true
+                                                                description: Новая обработка передаёт все позиции массивом. В старых пакетах null или отсутствие поля означает, что состав неизвестен.
+                                                                items: { $ref: '#/components/schemas/OneCInvoiceItem' }
+                                        example:
+                                            base_id: *base
+                                            package_id: &package '01949708-b318-75a3-a4f6-aa776cba619b'
+                                            kind: invoices
+                                            processor_version: '1.0'
+                                            period_from: '2026-11-01'
+                                            period_to: '2026-11-30'
+                                            snapshot_at: '2026-12-01T10:00:00+03:00'
+                                            organization_guids: [*org]
+                                            include_open_outside_period: false
+                                            part: 1
+                                            parts_total: 1
+                                            documents:
+                                                - guid: '29b49210-1111-4000-8000-000000000001'
+                                                  type: customer_invoice
+                                                  organization_guid: *org
+                                                  number: '000017'
+                                                  date: '2026-11-12'
+                                                  amount: '120000.00'
+                                                  currency: RUB
+                                                  counterparty: { guid: '29b49210-1111-4000-8000-000000000002', name: Тестовый покупатель }
+                                                  vat_amount: '20000.00'
+                                                  paid_amount: '50000.00'
+                                                  status: partially_paid
+                                                  amounts_include_vat: true
+                                                  posted: true
+                                                  deletion_mark: false
+                                                  items:
+                                                      - line_no: 1
+                                                        nomenclature: { guid: '7c0e1f3a-3333-4000-8000-000000000021', name: Кофе зерновой 1 кг, kind: goods }
+                                                        unit: { name: шт, code: '796' }
+                                                        quantity: '40'
+                                                        price: '2400.00'
+                                                        amount: '96000.00'
+                                                        vat_rate: '20%'
+                                                        vat_amount: '16000.00'
+                                                      - line_no: 2
+                                                        content: Доставка
+                                                        unit: { name: усл }
+                                                        quantity: '1'
+                                                        price: '24000.00'
+                                                        amount: '24000.00'
+                                                        vat_rate: '20%'
+                                                        vat_amount: '4000.00'
+                            responses:
+                                '200':
+                                    description: 'stored — часть сохранена. Повтор тех же байтов вернёт duplicate=true. Ответ не подтверждает разбор документов.'
+                                    content:
+                                        application/json:
+                                            example: { accepted: true, package_id: *package, part: 1, status: stored, duplicate: false }
+                                '401': *unauthorized
+                                '409': { description: 'base_conflict — проверьте базу и рукопожатие. package_conflict — часть или общие поля выгрузки изменились.' }
+                                '413': { description: 'payload_too_large — лимит 10 МиБ и 200 000 открывающих скобок и запятых вне строк. Уменьшите части и присвойте новый package_id.' }
+                                '422': { description: 'invalid_package или unsupported — проверьте поля и разрешения организаций, повторите рукопожатие.' }
+                                '429': *limited
                 components:
+                    securitySchemes:
+                        OneCBearer:
+                            type: http
+                            scheme: bearer
+                            description: Токен подключения 1С из карточки компании. Введите 64 шестнадцатеричных символа без префикса Bearer.
                     schemas:
+                        OneCInvoiceItem:
+                            type: object
+                            description: Позиция счёта в порядке исходного документа. Передавайте значения из 1С без пересчёта и округления.
+                            properties:
+                                line_no: { type: integer, minimum: 1, description: Номер строки }
+                                nomenclature:
+                                    type: object
+                                    nullable: true
+                                    required: [guid, name]
+                                    properties:
+                                        guid: { type: string, format: uuid }
+                                        name: { type: string, description: Наименование товара или услуги }
+                                        article: { type: string, nullable: true }
+                                        kind: { type: string, nullable: true, description: goods или service }
+                                content: { type: string, nullable: true, description: Содержание строки по документу }
+                                unit:
+                                    type: object
+                                    nullable: true
+                                    properties:
+                                        name: { type: string, nullable: true, description: Единица измерения }
+                                        code: { type: string, nullable: true, description: Код единицы }
+                                quantity: { type: string, nullable: true, description: Количество }
+                                price: { type: string, nullable: true, description: Цена за единицу }
+                                amount: { type: string, nullable: true, description: Сумма строки }
+                                vat_rate: { type: string, nullable: true, description: Ставка НДС }
+                                vat_amount: { type: string, nullable: true, description: Сумма НДС }
+                                comment: { type: string, nullable: true }
                         PartnerScope:
                             type: object
                             required:
