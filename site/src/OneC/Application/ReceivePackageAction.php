@@ -33,7 +33,7 @@ final readonly class ReceivePackageAction
      *
      * @return array{accepted: true, package_id: string, part: int, status: string, duplicate: bool}
      */
-    public function __invoke(#[\SensitiveParameter] string $token, callable $readBody): array
+    public function __invoke(#[\SensitiveParameter] string $token, callable $readBody, ?string $kind = null): array
     {
         $db = $this->em->getConnection();
         $tokenHash = hash('sha256', $token);
@@ -45,7 +45,7 @@ final readonly class ReceivePackageAction
             throw new OneCApiException(429, 'rate_limited', 'Повторите отправку через минуту.');
         }
         $body = $readBody();
-        $envelope = PackageEnvelope::parse($body);
+        $envelope = PackageEnvelope::parse($body, $kind);
         // Снимок «из будущего» навсегда выиграл бы у последующих выгрузок.
         if ($envelope->snapshotAt > $this->clock->now()->modify('+1 day')) {
             throw new OneCApiException(422, 'invalid_package', 'snapshot_at позже текущего времени больше чем на сутки: проверьте часы рабочей станции.');
@@ -181,7 +181,7 @@ final readonly class ReceivePackageAction
     private function existing(string $connectionId, PackageEnvelope $envelope): ?array
     {
         $row = $this->em->getConnection()->fetchAssociative(
-            'SELECT sha256, status FROM onec_package WHERE connection_id = ? AND package_id = ? AND part = ?',
+            'SELECT sha256, status, kind FROM onec_package WHERE connection_id = ? AND package_id = ? AND part = ?',
             [$connectionId, $envelope->packageId, $envelope->part],
         );
 
@@ -195,7 +195,7 @@ final readonly class ReceivePackageAction
      */
     private static function repeat(?array $existing, string $sha256, PackageEnvelope $envelope): array
     {
-        if (null === $existing || $existing['sha256'] !== $sha256) {
+        if (null === $existing || $existing['kind'] !== $envelope->kind || $existing['sha256'] !== $sha256) {
             throw self::conflict();
         }
 

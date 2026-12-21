@@ -44,7 +44,7 @@ final readonly class PackageEnvelope
     ) {
     }
 
-    public static function parse(string $json): self
+    public static function parse(string $json, ?string $kind = null): self
     {
         if (JsonComplexity::exceeds($json, self::MAX_JSON_ELEMENTS)) {
             throw new OneCApiException(413, 'payload_too_large', 'Слишком много элементов JSON в части.');
@@ -56,6 +56,15 @@ final readonly class PackageEnvelope
         }
         if (!$data instanceof \stdClass) {
             throw self::invalid('Ожидается JSON-объект.');
+        }
+        if (null !== $kind) {
+            if (property_exists($data, 'kind') && $data->kind !== $kind) {
+                throw self::invalid('Поле kind не соответствует адресу загрузки.');
+            }
+            if (self::KIND_INVOICES === $kind && property_exists($data, 'balances')) {
+                throw self::invalid('Остатки передаются только с банковской выпиской.');
+            }
+            $data->kind = $kind;
         }
         if (!\in_array($data->kind ?? null, [self::KIND_INVOICES, self::KIND_STATEMENTS], true)) {
             throw self::invalid('Ожидается invoices или bank_statements.');

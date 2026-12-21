@@ -19,6 +19,40 @@ final class PackagesTest extends WebTestCaseBase
     private const ORG2 = '5b1d7a2e-9c4f-4e21-8a3b-6d0f2c9e7b14';
     private const UNSET = "\0unset";
 
+    public function testResourceRoutesInferKindAndPreserveBytes(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        $headers = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $invoice = '/api/onec/v1/customer-invoices';
+        $statement = '/api/onec/v1/bank-statements';
+        $id = Uuid::uuid7()->toString();
+        $part = ['kind' => self::UNSET, 'package_id' => $id, 'parts_total' => 1, 'include_open_outside_period' => self::UNSET, 'documents' => []];
+        $body = $this->body($base, $part);
+        $client->request('POST', $invoice, content: 'bad');
+        self::assertResponseStatusCodeSame(401);
+        $client->request('POST', $invoice, server: $headers, content: $body);
+        self::assertResponseIsSuccessful();
+        $db = $this->em()->getConnection();
+        self::assertSame(['kind' => 'invoices', 'sha256' => hash('sha256', $body)], $db->fetchAssociative('SELECT kind, sha256 FROM onec_package WHERE package_id = ?', [$id]));
+        $client->request('POST', $invoice, server: $headers, content: $body);
+        self::assertTrue(json_decode($client->getInternalResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR)['duplicate']);
+        $client->request('POST', self::URL, server: $headers, content: $body);
+        self::assertResponseStatusCodeSame(422);
+        $client->request('POST', $statement, server: $headers, content: $body);
+        self::assertResponseStatusCodeSame(422);
+        $part['balances'] = [['bank_account_guid' => Uuid::uuid7()->toString(), 'opening' => '0.00', 'closing' => '1.00']];
+        $client->request('POST', $statement, server: $headers, content: $this->body($base, $part));
+        self::assertResponseStatusCodeSame(409);
+        $part['package_id'] = Uuid::uuid7()->toString();
+        $client->request('POST', $invoice, server: $headers, content: $this->body($base, $part));
+        self::assertResponseStatusCodeSame(422);
+        $client->request('POST', $statement, server: $headers, content: $this->body($base, ['kind' => 'invoices'] + $part));
+        self::assertResponseStatusCodeSame(422);
+        $client->request('POST', $statement, server: $headers, content: $this->body($base, $part));
+        self::assertResponseIsSuccessful();
+        self::assertSame('bank_statements', $db->fetchOne('SELECT kind FROM onec_package WHERE package_id = ?', [$part['package_id']]));
+    }
+
     public function testTotalsAreSeparatedByCurrencyAndUnknownPaymentDoesNotIncreaseDebt(): void
     {
         [$client, , $base] = $this->connected();

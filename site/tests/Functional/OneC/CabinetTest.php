@@ -53,7 +53,9 @@ final class CabinetTest extends WebTestCaseBase
         $db->executeStatement('UPDATE onec_organization SET export_allowed = TRUE WHERE connection_id = ?', [$id]);
         $company = $db->fetchOne('SELECT company_id FROM onec_connection WHERE id = ?', [$id]);
         $body = (string) file_get_contents($examples.'package_part.json');
-        $client->request('POST', '/api/onec/v1/packages', server: $headers, content: $body);
+        $upload = json_decode($body, true, flags: \JSON_THROW_ON_ERROR);
+        unset($upload['kind']);
+        $client->jsonRequest('POST', '/api/onec/v1/customer-invoices', $upload, $headers);
         self::assertResponseIsSuccessful();
         $package = json_decode($body, true, flags: \JSON_THROW_ON_ERROR);
         self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)(new \App\OneC\Message\ImportPackage($company, $id, $package['package_id']));
@@ -63,7 +65,9 @@ final class CabinetTest extends WebTestCaseBase
         $client->clickLink('Выписки');
         self::assertSelectorTextContains('[data-onec-statements]', 'Выписок пока нет');
         $statement = (string) file_get_contents($examples.'bank_statements.json');
-        $client->request('POST', '/api/onec/v1/packages', server: $headers, content: $statement);
+        $upload = json_decode($statement, true, flags: \JSON_THROW_ON_ERROR);
+        unset($upload['kind']);
+        $client->jsonRequest('POST', '/api/onec/v1/bank-statements', $upload, $headers);
         self::assertResponseIsSuccessful();
         $statementId = json_decode($statement, true, flags: \JSON_THROW_ON_ERROR)['package_id'];
         self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)(new \App\OneC\Message\ImportPackage($company, $id, $statementId));

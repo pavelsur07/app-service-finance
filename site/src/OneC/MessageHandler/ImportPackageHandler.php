@@ -62,9 +62,9 @@ final readonly class ImportPackageHandler
             if ([] === $organizations || [] !== array_diff($organizations, $allowed)) {
                 $result = ['error' => 'Загрузка организации недоступна'];
             } elseif ('invoices' === $header['kind']) {
-                $result = ($this->invoices)($message, $header, $this->documents($file, $lengths));
+                $result = ($this->invoices)($message, $header, $this->documents($file, $lengths, $header['kind']));
             } else {
-                $result = ($this->statements)($message, $header, $this->documents($file, $lengths));
+                $result = ($this->statements)($message, $header, $this->documents($file, $lengths, $header['kind']));
             }
             $db->executeStatement('UPDATE onec_package SET import_result = CAST(? AS jsonb) WHERE connection_id = ? AND package_id = ? AND part = 1',
                 [json_encode($result, \JSON_THROW_ON_ERROR), $message->connectionId, $message->packageId]);
@@ -76,7 +76,7 @@ final readonly class ImportPackageHandler
      *
      * @return \Generator<int, list<mixed>>
      */
-    private function documents(\SplTempFileObject $file, array $lengths): \Generator
+    private function documents(\SplTempFileObject $file, array $lengths, string $kind): \Generator
     {
         foreach ($lengths as $length) {
             $json = $file->fread($length);
@@ -85,7 +85,7 @@ final readonly class ImportPackageHandler
             }
             $part = json_decode($json, false, 64, \JSON_THROW_ON_ERROR);
             $documents = $part->documents;
-            if ('invoices' === $part->kind && property_exists($part, 'coverage')) {
+            if ('invoices' === $kind && property_exists($part, 'coverage')) {
                 // Частичный снимок прежней версии не подтверждает отмену по отсутствию.
                 $documents[] = null;
             }
