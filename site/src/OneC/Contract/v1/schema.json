@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://vashfindir.ru/contracts/onec/v1/schema.json",
     "title": "Обмен 1С v1",
-    "description": "Машинная форма контракта docs/integrations/onec/api-contract.md: рукопожатие, часть пакета invoices, документ счёта, ответы и ошибка. Изменения v1 только добавляющие; неизвестные поля приёмник игнорирует.",
+    "description": "Машинная форма контракта docs/integrations/onec/api-contract.md: рукопожатие, отдельные загрузки банковских выписок и счетов покупателям, ответы и ошибка. Изменения v1 только добавляющие; неизвестные поля приёмник игнорирует.",
     "$defs": {
         "uuid": {"type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},
         "date": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "ГГГГ-ММ-ДД"},
@@ -13,8 +13,7 @@
         "string_or_null": {"type": ["string", "null"]},
         "inn": {"anyOf": [{"type": "string", "pattern": "^\\d{10}$"}, {"type": "null"}], "description": "ИНН юрлица; ИНН физлица (12 цифр) не передаётся"},
         "kpp": {"anyOf": [{"type": "string", "pattern": "^\\d{4}[0-9A-Z]{2}\\d{3}$"}, {"type": "null"}]},
-        "invoice_type": {"enum": ["customer_invoice", "supplier_invoice"]},
-        "coverage_state": {"enum": ["complete", "partial", "not_selected"]},
+        "invoice_type": {"enum": ["customer_invoice"]},
 
         "handshake_request": {
             "description": "Тело POST /api/onec/v1/handshake — полный снимок справочника организаций.",
@@ -36,7 +35,21 @@
                             "guid": {"$ref": "#/$defs/uuid"},
                             "name": {"$ref": "#/$defs/text"},
                             "inn": {"$ref": "#/$defs/inn"},
-                            "kpp": {"$ref": "#/$defs/kpp"}
+                            "kpp": {"$ref": "#/$defs/kpp"},
+                            "bank_accounts": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "required": ["guid", "number", "bik", "bank_name", "currency"],
+                                    "properties": {
+                                        "guid": {"$ref": "#/$defs/uuid"},
+                                        "number": {"type": "string", "pattern": "^[0-9]{20}$"},
+                                        "bik": {"type": "string", "pattern": "^[0-9]{9}$"},
+                                        "bank_name": {"$ref": "#/$defs/text"},
+                                        "currency": {"type": "string", "pattern": "^[A-Z]{3}$"}
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -76,49 +89,93 @@
                     "type": "object",
                     "description": "Параметры выгрузки от сервера. Отсутствующий ключ — значение по умолчанию из контракта.",
                     "properties": {
-                        "open_outside_period_months": {"type": "integer", "minimum": 1, "description": "Открытые счета вне периода — не старше стольких месяцев от даты начала чтения"}
+                        "open_outside_period_months": {"type": "integer", "minimum": 1, "description": "Устаревшая настройка v1. Не используется в выгрузке за период"}
                     }
                 }
             }
         },
 
-        "package_part": {
-            "description": "Тело POST /api/onec/v1/packages — одна часть выгрузки. Оболочка (всё, кроме part, warnings, documents) одинакова во всех частях одного package_id.",
+        "package_envelope": {
+            "description": "Общие поля — одна часть выгрузки. Оболочка (всё, кроме part, warnings, documents) одинакова во всех частях одного package_id.",
             "type": "object",
-            "required": ["package_id", "base_id", "kind", "processor_version", "period_from", "period_to", "include_open_outside_period", "snapshot_at", "organization_guids", "part", "parts_total", "documents"],
+            "required": ["package_id", "base_id", "processor_version", "period_from", "period_to", "snapshot_at", "organization_guids", "part", "parts_total", "documents"],
             "properties": {
                 "package_id": {"$ref": "#/$defs/uuid"},
                 "base_id": {"$ref": "#/$defs/uuid"},
-                "kind": {"const": "invoices"},
+                "kind": {"enum": ["invoices", "bank_statements"]},
                 "processor_version": {"$ref": "#/$defs/version"},
                 "period_from": {"$ref": "#/$defs/date"},
                 "period_to": {"$ref": "#/$defs/date"},
-                "include_open_outside_period": {"type": "boolean"},
+                "include_open_outside_period": {"type": "boolean", "deprecated": true, "description": "Пропустите или передайте false. При true снимок считается неполным и отсутствующие счета не отменяются"},
                 "snapshot_at": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(Z|[+-]([01]\\d|2[0-3]):[0-5]\\d)$", "description": "Время начала чтения в 1С, RFC 3339 со смещением, до секунды. Одно на все части выгрузки, при повторе не меняется"},
-                "open_outside_period_months": {"type": "integer", "minimum": 1, "description": "Глубина, с которой обработка отобрала открытые счета вне периода (из рукопожатия). Без поля сервер не закрывает счета вне периода по отсутствию"},
-                "organization_guids": {"type": "array", "minItems": 1, "maxItems": 1000, "uniqueItems": true, "items": {"$ref": "#/$defs/uuid"}, "description": "Организации, по которым выгрузка полная; у каждой export_allowed=true. Отмена по отсутствию и coverage — только в их пределах"},
+                "organization_guids": {"type": "array", "minItems": 1, "maxItems": 1000, "uniqueItems": true, "items": {"$ref": "#/$defs/uuid"}, "description": "Организации, по которым выгрузка полная; у каждой export_allowed=true. Отмена по отсутствию — только в их пределах"},
                 "part": {"type": "integer", "minimum": 1, "maximum": 10000},
                 "parts_total": {"type": "integer", "minimum": 1, "maximum": 10000},
                 "warnings": {"type": "array", "items": {"type": "string"}},
-                "coverage": {"type": "array", "items": {"$ref": "#/$defs/coverage"}},
-                "documents": {"type": "array", "maxItems": 500, "items": {"$ref": "#/$defs/invoice"}}
+                "balances": {"type": "array", "items": {"$ref": "#/$defs/balance"}},
+                "documents": {"type": "array", "maxItems": 500}
             }
         },
-        "coverage": {
-            "description": "Полнота выборки пары «организация + вид счёта». Отсутствующая пара или поле — partial.",
-            "type": "object",
-            "required": ["organization_guid", "type", "state"],
+        "package_part": {
+            "$ref": "#/$defs/package_envelope",
+            "required": ["kind"],
+            "if": {"properties": {"kind": {"const": "bank_statements"}}},
+            "then": {"$ref": "#/$defs/bank_statements"},
+            "else": {"properties": {"documents": {"items": {"$ref": "#/$defs/invoice"}}}}
+        },
+        "bank_statements": {
+            "$ref": "#/$defs/package_envelope",
+            "required": ["balances"],
             "properties": {
+                "kind": {"const": "bank_statements"},
+                "documents": {"items": {"$ref": "#/$defs/statement"}}
+            }
+        },
+        "customer_invoices": {
+            "$ref": "#/$defs/package_envelope",
+            "not": {"required": ["balances"]},
+            "properties": {
+                "kind": {"const": "invoices"},
+                "documents": {"items": {"$ref": "#/$defs/invoice"}}
+            }
+        },
+        "balance": {
+            "type": "object",
+            "required": ["bank_account_guid", "opening", "closing"],
+            "properties": {
+                "bank_account_guid": {"$ref": "#/$defs/uuid"},
+                "opening": {"$ref": "#/$defs/decimal"},
+                "closing": {"$ref": "#/$defs/decimal"}
+            }
+        },
+        "statement": {
+            "type": "object",
+            "required": ["guid", "bank_account_guid", "organization_guid", "date", "direction", "amount", "posted", "deletion_mark"],
+            "properties": {
+                "guid": {"$ref": "#/$defs/uuid"},
+                "bank_account_guid": {"$ref": "#/$defs/uuid"},
                 "organization_guid": {"$ref": "#/$defs/uuid"},
-                "type": {"$ref": "#/$defs/invoice_type"},
-                "state": {"$ref": "#/$defs/coverage_state", "description": "Счета пары с датой в периоде"},
-                "outside_period_state": {"$ref": "#/$defs/coverage_state", "description": "Открытые счета пары вне периода по критерию контракта; при include_open_outside_period=false — not_selected"}
+                "date": {"$ref": "#/$defs/date"},
+                "direction": {"enum": ["inflow", "outflow"]},
+                "amount": {"type": "string", "pattern": "^[0-9]{1,16}([.][0-9]{1,2}0*)?$"},
+                "currency": {"$ref": "#/$defs/string_or_null"},
+                "purpose": {"type": ["string", "null"], "maxLength": 1024},
+                "counterparty": {
+                    "type": ["object", "null"],
+                    "properties": {
+                        "name": {"type": ["string", "null"], "maxLength": 255},
+                        "inn": {"type": ["string", "null"], "maxLength": 64}
+                    }
+                },
+                "posted": {"type": "boolean"},
+                "deletion_mark": {"type": "boolean"},
+                "bank_confirmed": {"type": ["boolean", "null"]}
             }
         },
         "invoice": {
-            "description": "Счёт на оплату. Обязательный минимум — guid, type, date, organization_guid, amount; неизвестное значение — null.",
+            "description": "Счёт на оплату. Обязательный минимум — guid, type, date, organization_guid, amount, posted, deletion_mark, items; неизвестное значение — null.",
             "type": "object",
-            "required": ["guid", "type", "date", "organization_guid", "amount"],
+            "required": ["guid", "type", "date", "organization_guid", "amount", "posted", "deletion_mark", "items"],
             "properties": {
                 "guid": {"$ref": "#/$defs/uuid"},
                 "type": {"$ref": "#/$defs/invoice_type"},
@@ -154,14 +211,19 @@
                 "status_raw": {"$ref": "#/$defs/string_or_null"},
                 "paid_amount": {"$ref": "#/$defs/decimal_or_null"},
                 "comment": {"$ref": "#/$defs/string_or_null"},
-                "posted": {"type": ["boolean", "null"]},
-                "deletion_mark": {"type": ["boolean", "null"]},
-                "items": {"anyOf": [{"type": "null"}, {"type": "array", "items": {"$ref": "#/$defs/invoice_item"}}], "description": "[] — строк нет; null — строки не прочитаны (с предупреждением)"}
+                "posted": {"type": "boolean"},
+                "deletion_mark": {"type": "boolean"},
+                "items": {"type": "array", "items": {"$ref": "#/$defs/invoice_item"}, "description": "Все позиции в исходном порядке. [] — строк нет."}
             }
         },
         "invoice_item": {
             "description": "Строка табличной части счёта. Включают ли price и amount НДС — по amounts_include_vat документа.",
             "type": "object",
+            "required": ["line_no", "unit", "quantity", "price", "amount"],
+            "anyOf": [
+                {"required": ["nomenclature"], "properties": {"nomenclature": {"type": "object", "properties": {"name": {"type": "string", "pattern": "[^ ]"}}}}},
+                {"required": ["content"], "properties": {"content": {"type": "string", "pattern": "[^ ]"}}}
+            ],
             "properties": {
                 "line_no": {"type": "integer", "minimum": 1},
                 "nomenclature": {

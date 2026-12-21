@@ -25,7 +25,7 @@
 - [x] список / запись / удаление / поиск / импорт с предпросмотром; IDOR (чужая отметка — 404, чужой товар — 422), CSRF, право записи
 - [x] переключатель вида и колонки в R1/R2/xlsx
 - [x] R3: строка и порог 20 %
-- [x] функциональные тесты, ARCHITECTURE.md, changelog 2.372
+- [x] функциональные тесты, ARCHITECTURE.md, changelog 2.379
 
 #### Checks
 - module: `phpunit tests/{Unit,Integration,Functional}/MarketplaceEconomics tests/Integration/Company/Security tests/Architecture` — OK (83 tests, 779 assertions)

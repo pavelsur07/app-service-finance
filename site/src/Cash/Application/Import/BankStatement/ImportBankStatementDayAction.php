@@ -15,7 +15,10 @@ use App\Cash\Exception\StatementImportTargetNotFoundException;
 use App\Cash\Repository\Accounts\MoneyAccountRepository;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Cash\Service\Accounts\AccountBalanceService;
+use App\Company\Domain\Service\CounterpartyNameNormalizer;
 use App\Company\Entity\ProjectDirection;
+use App\Company\Enum\CounterpartyType;
+use App\Company\Facade\CounterpartyFacade;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Ramsey\Uuid\Uuid;
@@ -38,6 +41,8 @@ final readonly class ImportBankStatementDayAction
         private AccountBalanceService $accountBalanceService,
         private LoggerInterface $logger,
         private CardPurchasePayeePolicy $cardPurchasePayeePolicy,
+        private CounterpartyFacade $counterparties,
+        private CounterpartyNameNormalizer $names,
     ) {
     }
 
@@ -69,6 +74,7 @@ final readonly class ImportBankStatementDayAction
         $errors = 0;
         $firstDate = null;
 
+        $payees = [];
         foreach ($day->lines as $line) {
             if (isset($alreadyImported[$line->externalId])) {
                 ++$duplicates;
@@ -97,6 +103,12 @@ final readonly class ImportBankStatementDayAction
                 ->setProjectDirection($project)
                 ->setResponsibilityCenterId($responsibility->responsibilityCenterId)
                 ->setDescription($line->description);
+            $inn = $line->counterpartyInn;
+            $name = trim((string) $line->counterpartyName);
+            if (null !== $inn && preg_match('/^[0-9]{10}$/D', $inn) && '' !== $name && !$this->cardPurchasePayeePolicy->isBankStandIn($line->description, $name)) {
+                $payees[$inn] ??= $this->counterparties->findOrCreateByInn($company, $inn, $this->names->normalize($name), CounterpartyType::LEGAL_ENTITY);
+                $transaction->setCounterparty($payees[$inn]);
+            }
             if ('alfa' === $source) {
                 $transaction->setCardPayment($this->cardPurchasePayeePolicy->extract($line->description, $transaction->getDirection(), alfaOnly: true));
             }

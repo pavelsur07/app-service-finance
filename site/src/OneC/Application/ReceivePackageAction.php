@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\OneC\Application;
 
 use App\OneC\Exception\OneCApiException;
+use App\OneC\Message\ImportPackage;
 use App\Shared\Service\Storage\ObjectStorageInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 
 /**
@@ -22,6 +24,7 @@ final readonly class ReceivePackageAction
         private ObjectStorageInterface $storage,
         private ClockInterface $clock,
         private RateLimiterFactory $onecPackagesLimiter,
+        private MessageBusInterface $bus,
     ) {
     }
 
@@ -30,11 +33,11 @@ final readonly class ReceivePackageAction
      *
      * @return array{accepted: true, package_id: string, part: int, status: string, duplicate: bool}
      */
-    public function __invoke(#[\SensitiveParameter] string $token, callable $readBody): array
+    public function __invoke(#[\SensitiveParameter] string $token, callable $readBody, ?string $kind = null): array
     {
         $db = $this->em->getConnection();
         $tokenHash = hash('sha256', $token);
-        $connection = $db->fetchAssociative('SELECT id, status, base_id, versions FROM onec_connection WHERE token_hash = ?', [$tokenHash]);
+        $connection = $db->fetchAssociative('SELECT id, company_id, status, base_id, versions FROM onec_connection WHERE token_hash = ?', [$tokenHash]);
         if (false === $connection) {
             throw new OneCApiException(401, 'invalid_token', 'Неверный токен подключения.');
         }
@@ -42,7 +45,7 @@ final readonly class ReceivePackageAction
             throw new OneCApiException(429, 'rate_limited', 'Повторите отправку через минуту.');
         }
         $body = $readBody();
-        $envelope = PackageEnvelope::parse($body);
+        $envelope = PackageEnvelope::parse($body, $kind);
         // Снимок «из будущего» навсегда выиграл бы у последующих выгрузок.
         if ($envelope->snapshotAt > $this->clock->now()->modify('+1 day')) {
             throw new OneCApiException(422, 'invalid_package', 'snapshot_at позже текущего времени больше чем на сутки: проверьте часы рабочей станции.');
@@ -51,7 +54,10 @@ final readonly class ReceivePackageAction
         $sha256 = hash('sha256', $body);
         $existing = $this->existing($connection['id'], $envelope);
         if (null !== $existing) {
-            return self::repeat($existing, $sha256, $envelope);
+            $response = self::repeat($existing, $sha256, $envelope);
+            $this->queueComplete($connection['company_id'], $connection['id'], $envelope);
+
+            return $response;
         }
         // До записи объекта, чтобы отклонённая часть не оставила сырья; повторно — под блокировкой.
         $this->assertSiblings($connection['id'], $envelope);
@@ -79,10 +85,10 @@ final readonly class ReceivePackageAction
             $id = $db->fetchOne(<<<'SQL'
                 INSERT INTO onec_package (id, connection_id, package_id, part, parts_total, kind, period_from, period_to,
                     include_open_outside_period, processor_version, versions, warnings, document_count, storage_path,
-                    sha256, byte_size, status, received_at, snapshot_at, organization_guids)
+                    sha256, byte_size, status, received_at, snapshot_at, organization_guids, balances)
                 VALUES (:id, :connection, :package, :part, :total, :kind, :from, :to, :open, :processor,
                     CAST(:versions AS jsonb), CAST(:warnings AS jsonb), :documents, :path, :sha, :size, 'stored', :now,
-                    CAST(:snapshot AS timestamptz), CAST(:organizations AS jsonb))
+                    CAST(:snapshot AS timestamptz), CAST(:organizations AS jsonb), CAST(:balances AS jsonb))
                 ON CONFLICT (connection_id, package_id, part) DO NOTHING
                 RETURNING id
                 SQL, [
@@ -93,6 +99,7 @@ final readonly class ReceivePackageAction
                 'versions' => $connection['versions'], 'warnings' => json_encode($envelope->warnings, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE),
                 'documents' => $envelope->documentCount, 'path' => $path, 'sha' => $sha256, 'size' => \strlen($body), 'now' => $now,
                 'snapshot' => $envelope->snapshotAt->format(\DATE_ATOM),
+                'balances' => null === $envelope->balances ? null : json_encode($envelope->balances, \JSON_THROW_ON_ERROR),
                 'organizations' => json_encode($envelope->organizationGuids, \JSON_THROW_ON_ERROR),
             ]);
             if (false === $id) {
@@ -103,6 +110,7 @@ final readonly class ReceivePackageAction
             return true;
         });
 
+        $this->queueComplete($connection['company_id'], $connection['id'], $envelope);
         if (!$inserted) {
             return self::repeat($this->existing($connection['id'], $envelope), $sha256, $envelope);
         }
@@ -124,18 +132,34 @@ final readonly class ReceivePackageAction
         }
     }
 
+    /** После commit. Если Redis недоступен, повтор запроса повторит постановку в очередь. */
+    private function queueComplete(string $companyId, string $connectionId, PackageEnvelope $part): void
+    {
+        $db = $this->em->getConnection();
+        $db->transactional(function () use ($db, $companyId, $connectionId, $part): void {
+            $ids = [$connectionId, $part->packageId];
+            if (!$db->fetchOne('SELECT 1 FROM onec_package WHERE connection_id = ? AND package_id = ? AND part = 1 AND queued_at IS NULL FOR UPDATE', $ids)
+                || $part->partsTotal !== (int) $db->fetchOne('SELECT COUNT(*) FROM onec_package WHERE connection_id = ? AND package_id = ?', $ids)) {
+                return;
+            }
+            $this->bus->dispatch(new ImportPackage($companyId, $connectionId, $part->packageId));
+            $db->executeStatement('UPDATE onec_package SET queued_at = CURRENT_TIMESTAMP WHERE connection_id = ? AND package_id = ? AND part = 1', $ids);
+        });
+    }
+
     /** Части одной выгрузки совпадают по оболочке. */
     private function assertSiblings(string $connectionId, PackageEnvelope $envelope): void
     {
         $sibling = $this->em->getConnection()->fetchAssociative(
             'SELECT kind, period_from, period_to, include_open_outside_period, parts_total,
                 snapshot_at IS NOT DISTINCT FROM CAST(? AS timestamptz) AS same_snapshot,
-                organization_guids IS NOT DISTINCT FROM CAST(? AS jsonb) AS same_organizations
+                organization_guids IS NOT DISTINCT FROM CAST(? AS jsonb) AS same_organizations,
+                balances IS NOT DISTINCT FROM CAST(? AS jsonb) AS same_balances, processor_version
             FROM onec_package WHERE connection_id = ? AND package_id = ? AND part <> ? LIMIT 1',
-            [$envelope->snapshotAt->format(\DATE_ATOM), json_encode($envelope->organizationGuids, \JSON_THROW_ON_ERROR), $connectionId, $envelope->packageId, $envelope->part],
+            [$envelope->snapshotAt->format(\DATE_ATOM), json_encode($envelope->organizationGuids, \JSON_THROW_ON_ERROR), null === $envelope->balances ? null : json_encode($envelope->balances, \JSON_THROW_ON_ERROR), $connectionId, $envelope->packageId, $envelope->part],
         );
-        if (false !== $sibling && [$sibling['kind'], $sibling['period_from'], $sibling['period_to'], (bool) $sibling['include_open_outside_period'], (int) $sibling['parts_total'], (bool) $sibling['same_snapshot'], (bool) $sibling['same_organizations']]
-            !== [$envelope->kind, $envelope->periodFrom, $envelope->periodTo, $envelope->includeOpenOutsidePeriod, $envelope->partsTotal, true, true]) {
+        if (false !== $sibling && [$sibling['kind'], $sibling['period_from'], $sibling['period_to'], (bool) $sibling['include_open_outside_period'], (int) $sibling['parts_total'], (bool) $sibling['same_snapshot'], (bool) $sibling['same_organizations'], (bool) $sibling['same_balances'], $sibling['processor_version']]
+            !== [$envelope->kind, $envelope->periodFrom, $envelope->periodTo, $envelope->includeOpenOutsidePeriod, $envelope->partsTotal, true, true, true, $envelope->processorVersion]) {
             throw self::conflict();
         }
     }
@@ -157,7 +181,7 @@ final readonly class ReceivePackageAction
     private function existing(string $connectionId, PackageEnvelope $envelope): ?array
     {
         $row = $this->em->getConnection()->fetchAssociative(
-            'SELECT sha256, status FROM onec_package WHERE connection_id = ? AND package_id = ? AND part = ?',
+            'SELECT sha256, status, kind FROM onec_package WHERE connection_id = ? AND package_id = ? AND part = ?',
             [$connectionId, $envelope->packageId, $envelope->part],
         );
 
@@ -171,7 +195,7 @@ final readonly class ReceivePackageAction
      */
     private static function repeat(?array $existing, string $sha256, PackageEnvelope $envelope): array
     {
-        if (null === $existing || $existing['sha256'] !== $sha256) {
+        if (null === $existing || $existing['kind'] !== $envelope->kind || $existing['sha256'] !== $sha256) {
             throw self::conflict();
         }
 

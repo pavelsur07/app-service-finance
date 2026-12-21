@@ -187,6 +187,13 @@ final readonly class CashFacade
         return $this->importAccountLock->tryAcquire($companyId, $moneyAccountId);
     }
 
+    public function lockStatementImportUntilCommit(string $companyId, string $moneyAccountId): void
+    {
+        if (!$this->importAccountLock->tryAcquireUntilCommit($companyId, $moneyAccountId)) {
+            throw new \Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException('Выписка этого счёта уже загружается.', retryDelay: 30000);
+        }
+    }
+
     public function releaseAccountStatementImportLock(string $companyId, string $moneyAccountId): void
     {
         $this->importAccountLock->release($companyId, $moneyAccountId);
@@ -307,6 +314,14 @@ final readonly class CashFacade
         return $this->moneyAccountRepository->findOneByIdAndCompanyId($moneyAccountId, $companyId);
     }
 
+    /** В транзакции привязки внешнего источника. BankSync захватывает ту же строку. */
+    public function lockAvailableStatementTarget(string $companyId, string $moneyAccountId, string $currency): bool
+    {
+        $account = $this->lockMoneyAccount($companyId, $moneyAccountId);
+
+        return null !== $account && $account->isActive() && $currency === $account->getCurrency() && null === $account->getBankApiSource();
+    }
+
     private function lockMoneyAccount(string $companyId, string $moneyAccountId): ?MoneyAccount
     {
         if (!Uuid::isValid($companyId) || !Uuid::isValid($moneyAccountId)) {
@@ -413,7 +428,7 @@ final readonly class CashFacade
      */
     public function sumClosingBalancesUpToDate(string $companyId, \DateTimeImmutable $date, array $accountIds): string
     {
-        $balances = $this->accountBalanceProvider->getClosingBalancesUpToDate($this->requireCompany($companyId), $date, $accountIds);
+        $balances = $this->getClosingBalancesUpToDate($companyId, $date, $accountIds);
 
         $sum = '0.00';
         foreach ($balances as $balance) {
@@ -560,6 +575,16 @@ final readonly class CashFacade
         }
 
         return $this->externalRead->transactions($companyId, $from, $to, $accountId, $categoryId, $direction, $after, $fetchLimit);
+    }
+
+    /**
+     * @param list<string> $accountIds
+     *
+     * @return array<string, string>
+     */
+    public function getClosingBalancesUpToDate(string $companyId, \DateTimeImmutable $date, array $accountIds): array
+    {
+        return $this->stringKeys($this->accountBalanceProvider->getClosingBalancesUpToDate($this->requireCompany($companyId), $date, $accountIds));
     }
 
     /**

@@ -86,6 +86,7 @@ framework:
             'App\MoySklad\Message\ValueStoreStocksMessage': async_sync
 
             # --- async_pipeline: local CPU/DB processing of already-fetched data ---
+            'App\OneC\Message\ImportPackage': async_pipeline
             'App\MoySklad\Message\DiagnoseMappingsMessage': async_pipeline
             'App\MoySklad\Message\ApplyMappingBulkJobMessage': async_pipeline
             'App\MoySklad\Message\UndoMappingBulkJobMessage': async_pipeline

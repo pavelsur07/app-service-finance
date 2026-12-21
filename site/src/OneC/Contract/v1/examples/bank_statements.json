@@ -1,0 +1,29 @@
+{
+  "base_id": "26c4bc0e-58e8-4411-84f8-e434b7387894",
+  "package_id": "01949708-b318-75a3-a4f6-aa776cba619c",
+  "kind": "bank_statements",
+  "processor_version": "1.0",
+  "period_from": "2026-11-01",
+  "period_to": "2026-11-30",
+  "snapshot_at": "2026-12-01T10:00:00+03:00",
+  "organization_guids": ["23c15967-e31e-49bb-afa7-8441c7784b63"],
+  "part": 1,
+  "parts_total": 1,
+  "balances": [
+    {"bank_account_guid": "29b49210-1111-4000-8000-000000000004", "opening": "0.00", "closing": "105.50"}
+  ],
+  "documents": [
+    {
+      "guid": "5d1c2a10-2222-4000-8000-000000000011",
+      "date": "2026-11-12",
+      "organization_guid": "23c15967-e31e-49bb-afa7-8441c7784b63",
+      "bank_account_guid": "29b49210-1111-4000-8000-000000000004",
+      "direction": "inflow",
+      "amount": "105.50",
+      "currency": "RUB",
+      "posted": true,
+      "bank_confirmed": true,
+      "deletion_mark": false
+    }
+  ]
+}

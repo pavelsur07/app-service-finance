@@ -14,7 +14,7 @@
 - `site/templates/marketplace_economics/*`, вкладки в `marketplace_pl_projection`, `marketplace_quality`, письмо `economics_weekly_report.txt.twig`
 - `site/assets/react/modules/marketplace-economics/**`, entry `marketplace_economics_self_buyouts_page`, `vite.config.js`, `assets/api/schema.d.ts`
 - тесты: `tests/{Unit,Integration,Functional}/MarketplaceEconomics`
-- `ARCHITECTURE.md` (раздел MarketplaceEconomics), `docs/architecture/changelog.md` 2.371–2.374, `CLAUDE.frontend.md`
+- `ARCHITECTURE.md` (раздел MarketplaceEconomics), `docs/architecture/changelog.md` 2.378–2.381, `CLAUDE.frontend.md`
 
 ## Migrations
 - `Version20261221120000` — новая таблица `me_self_buyout` (unique `(company_id, listing_id, buyout_date)`, индекс `(company_id, buyout_date)`, CHECK). Существующие данные не затрагиваются. Обратима: `down()` удаляет таблицу и отказывает, если в ней есть отметки. Release — по `docs/workflow/release.md` (backup → миграция → deploy).

@@ -162,6 +162,7 @@ final class CashTransactionListApiTest extends WebTestCaseBase
         $a->setDescription('аренда офиса');
         $a->setCounterparty($counterparty);
         $a->setProjectDirection($project);
+        $a->setImportSource('onec')->setExternalId('onec-external-1');
         $b = $this->tx($company, $usd, 2, '500.00', '2026-10-15', null, CashDirection::INFLOW);
         $c = $this->tx($company, $rub, 3, '1000.00', '2026-11-20', $parent);
 
@@ -176,6 +177,7 @@ final class CashTransactionListApiTest extends WebTestCaseBase
         $id = static fn (CashTransaction $tx): string => (string) $tx->getId();
 
         self::assertSame(['RUB', 'USD'], array_column($this->getJson($client, self::URL)['totals'], 'currency'));
+        self::assertSame([$id($a)], $ids('importSource=onec'));
         self::assertEqualsCanonicalizing([$id($a), $id($b), $id($c)], $ids(''));
         self::assertSame([$id($b), $id($a)], $ids('dateFrom=2026-10-01&dateTo=2026-10-31'));
         self::assertSame([$id($b)], $ids('accountId=39102000-0000-4000-8000-000000000002'));

@@ -1,0 +1,25 @@
+<section class="card">
+    <div class="card-body">
+        <h2>Счёт {{ doc.number|default('без номера') }} от {{ doc.date|date('d.m.Y') }}</h2>
+        <p>{{ doc.counterparty.name ?? 'Покупатель не указан' }} · {{ cancelled ? 'Отменён' : (statuses[doc.status ?? ''] ?? 'Статус неизвестен') }}</p>
+        Итого {{ doc.amount }} {{ doc.currency ?? '—' }} · НДС {{ doc.vat_amount ?? '—' }} · Оплачено {{ doc.paid_amount ?? '—' }}
+    </div>
+    <div class="table-responsive">
+        <table class="table" data-onec-items>
+            <thead><tr><th>№</th><th>Наименование и содержание</th><th>Ед.</th><th>Количество</th><th>Цена</th><th>Сумма</th><th>Ставка НДС</th><th>НДС</th></tr></thead>
+            <tbody>
+            {% for item in doc.items %}
+                <tr>
+                    <td>{{ item.line_no }}</td>
+                    <td>{{ item.nomenclature.name ?? '' }}<div class="text-secondary">{{ item.content ?? '' }}</div></td>
+                    <td>{{ item.unit.name ?? '—' }}</td><td>{{ item.quantity ?? '—' }}</td>
+                    <td>{{ item.price ?? '—' }}</td><td>{{ item.amount }}</td>
+                    <td>{{ item.vat_rate ?? '—' }}</td><td>{{ item.vat_amount ?? '—' }}</td>
+                </tr>
+            {% else %}
+                <tr><td colspan="8">В документе нет позиций.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>

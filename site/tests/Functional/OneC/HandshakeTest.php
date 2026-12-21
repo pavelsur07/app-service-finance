@@ -14,6 +14,42 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class HandshakeTest extends WebTestCaseBase
 {
+    public function testBankAccountSnapshotIsScopedAndDistinguishesOmittedFromEmpty(): void
+    {
+        [$client, $token] = $this->createConnection();
+        $body = $this->payload();
+        $headers = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $url = '/api/onec/v1/handshake';
+        $account = ['guid' => Uuid::uuid4()->toString(), 'number' => '40702810900000000001', 'bik' => '044525593', 'bank_name' => 'Банк', 'currency' => 'RUB'];
+        $body['organizations'][0]['bank_accounts'] = [$account, $account];
+        $client->jsonRequest('POST', $url, $body, $headers);
+        self::assertResponseStatusCodeSame(422);
+        foreach (['number' => '123', 'bik' => '123', 'currency' => ''] as $key => $invalid) {
+            $body['organizations'][0]['bank_accounts'] = [array_replace($account, [$key => $invalid])];
+            $client->jsonRequest('POST', $url, $body, $headers);
+            self::assertResponseStatusCodeSame(422);
+        }
+        $body['organizations'][0]['bank_accounts'] = [$account];
+        $client->jsonRequest('POST', $url, $body, $headers);
+        self::assertResponseIsSuccessful();
+        $db = $this->em()->getConnection();
+        $sql = 'SELECT present FROM onec_bank_account WHERE guid = ?';
+        self::assertTrue($db->fetchOne($sql, [$account['guid']]));
+        unset($body['organizations'][0]['bank_accounts']);
+        $client->jsonRequest('POST', $url, $body, $headers);
+        self::assertResponseIsSuccessful();
+        self::assertTrue($db->fetchOne($sql, [$account['guid']]));
+        $body['organizations'][0]['bank_accounts'] = [];
+        $client->jsonRequest('POST', $url, $body, $headers);
+        self::assertResponseIsSuccessful();
+        self::assertSame(1, $db->fetchOne('SELECT COUNT(*) FROM onec_bank_account WHERE guid = ? AND NOT present', [$account['guid']]));
+        $newOrg = Uuid::uuid4()->toString();
+        $body['organizations'][] = ['guid' => $newOrg, 'name' => 'Другая организация', 'bank_accounts' => [$account]];
+        $client->jsonRequest('POST', $url, $body, $headers);
+        self::assertResponseIsSuccessful();
+        self::assertSame($newOrg, $db->fetchOne('SELECT organization_guid FROM onec_bank_account WHERE guid = ?', [$account['guid']]));
+    }
+
     public function testHandshakeBindsBaseAndPreservesMapping(): void
     {
         [$client, $token] = $this->createConnection();

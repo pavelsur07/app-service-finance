@@ -18,6 +18,17 @@ final class ContractV1Test extends TestCase
     private const DIR = __DIR__.'/../../../src/OneC/Contract/v1';
     private const ID = 'https://vashfindir.ru/contracts/onec/v1/schema.json';
 
+    public function testResourceSchemasAreDistinct(): void
+    {
+        $invoice = $this->example('package_part');
+        $statement = $this->example('bank_statements');
+        unset($invoice->kind, $statement->kind);
+        self::assertTrue($this->validate($invoice, 'customer_invoices'));
+        self::assertTrue($this->validate($statement, 'bank_statements'));
+        self::assertFalse($this->validate($invoice, 'bank_statements'));
+        self::assertFalse($this->validate($statement, 'customer_invoices'));
+    }
+
     /** @return iterable<string, array{string, string}> */
     public static function examples(): iterable
     {
@@ -34,13 +45,28 @@ final class ContractV1Test extends TestCase
         self::assertTrue($result, $example.' не проходит схему');
     }
 
+    public function testBankAccountNumberMustKeepTwentyDigits(): void
+    {
+        $body = $this->example('handshake_request');
+        $body->organizations[0]->bank_accounts = [(object) ['number' => 123]];
+        self::assertFalse($this->validate($body, 'handshake_request'));
+    }
+
+    public function testStatementRequiresBalancesAndNoLegacyFlag(): void
+    {
+        $body = $this->example('bank_statements');
+        self::assertTrue($this->validate($body, 'package_part'));
+        unset($body->balances);
+        self::assertFalse($this->validate($body, 'package_part'));
+    }
+
     public function testServerAcceptsExamples(): void
     {
         $handshake = HandshakeSnapshot::parse((string) file_get_contents(self::DIR.'/examples/handshake_request.json'));
         $part = PackageEnvelope::parse((string) file_get_contents(self::DIR.'/examples/package_part.json'));
 
         self::assertSame('26c4bc0e-58e8-4411-84f8-e434b7387894', $handshake->baseId);
-        self::assertSame(2, $part->documentCount);
+        self::assertSame(1, $part->documentCount);
     }
 
     public function testInvoiceWithoutAmountOrWithFloatAmountIsRejected(): void

@@ -86,11 +86,25 @@ nelmio_api_doc:
 
                           1. Вызовите handshake с полным списком организаций.
                           2. В карточке подключения отметьте «Загружать» и повторите handshake.
-                          3. Отправьте счета методом packages. Сейчас сервер хранит части без разбора.
-                             УНФ 3.0 и банковские выписки пока не поддерживаются.
+                          3. Привяжите банковские счета в кабинете. Выписки отправляйте в bank-statements,
+                             счета покупателям в customer-invoices. Поле kind в корне запроса не нужно.
+                          4. После отправки проверьте результат через GET /api/onec/v1/imports/{id}.
+                             Подставьте package_id вашей выгрузки вместо {id}.
+                             Выписки разбираются после получения всех частей. УНФ 3.0 пока не поддерживается.
 
                           **Try it out записывает данные.** Используйте отдельное тестовое подключение.
                           Замените UUID примеров своими. Не публикуйте токен и тела запросов в журналах.
+                    - name: API 1С · Банковские выписки
+                      description: Передача движений по банковским счетам и остатков для сверки.
+                    - name: API 1С · Счета покупателям
+                      description: Передача полных снимков счетов с товарами и услугами.
+                    - name: API 1С · Контроль загрузок
+                      description: |
+                          Используйте токен того же подключения после рукопожатия. Лимит чтения — 120 запросов в минуту
+                          на подключение отдельно от отправки. Проверяйте результат после последней части с паузой
+                          между запросами. При 429 подождите 60 секунд.
+                    - name: API 1С · Совместимость
+                      description: Для ранее выпущенных обработок с полем kind. Новые интеграции используют отдельные адреса.
                 paths:
                     /api/onec/v1/handshake:
                         post:
@@ -127,6 +141,18 @@ nelmio_api_doc:
                                                             name: { type: string }
                                                             inn: { type: string, nullable: true }
                                                             kpp: { type: string, nullable: true }
+                                                            bank_accounts:
+                                                                type: array
+                                                                description: Полный список счетов организации. Пустой массив помечает все счета исчезнувшими. Без поля список не меняется.
+                                                                items:
+                                                                    type: object
+                                                                    required: [guid, number, bik, bank_name, currency]
+                                                                    properties:
+                                                                        guid: { type: string, format: uuid }
+                                                                        number: { type: string, pattern: '^[0-9]{20}$' }
+                                                                        bik: { type: string, pattern: '^[0-9]{9}$' }
+                                                                        bank_name: { type: string, minLength: 1, maxLength: 255 }
+                                                                        currency: { type: string, pattern: '^[A-Z]{3}$' }
                                         example:
                                             base_id: &base '26c4bc0e-58e8-4411-84f8-e434b7387894'
                                             config_name: БухгалтерияПредприятия
@@ -136,6 +162,8 @@ nelmio_api_doc:
                                             organizations:
                                                 - guid: &org '23c15967-e31e-49bb-afa7-8441c7784b63'
                                                   name: Тестовая организация
+                                                  bank_accounts:
+                                                      - { guid: '29b49210-1111-4000-8000-000000000004', number: '40702810900000000001', bik: '044525593', bank_name: Тестовый банк, currency: RUB }
                             responses:
                                 '200':
                                     description: Проверьте совместимость и разрешения перед отправкой пакетов.
@@ -163,95 +191,93 @@ nelmio_api_doc:
                                     headers:
                                         Retry-After:
                                             schema: { type: integer, example: 60 }
-                    /api/onec/v1/packages:
+                    /api/onec/v1/bank-statements:
                         post:
-                            tags: [API 1С]
-                            operationId: onecPackages
+                            tags: [API 1С · Банковские выписки]
+                            operationId: onecBankStatements
                             security: [{ OneCBearer: [] }]
-                            summary: Отправить часть выгрузки счетов покупателям с позициями
+                            summary: Загрузить банковскую выписку
                             description: |
-                                Соберите все счета за период включительно. Передавайте в items товары и услуги в порядке
-                                строк счёта. Для каждой позиции укажите наименование или содержание, единицу измерения,
-                                количество, цену и сумму. Десятичные значения передавайте строками с точкой.
-                                Если строк действительно нет, передайте []. При сбое чтения остановите выгрузку.
+                                Для выписок передайте balances для каждого счёта организации,
+                                включая счета без движений. Укажите остатки на начало и конец периода во всех частях.
+                                В ДДС попадут проведённые движения привязанных счетов без пометки удаления и без
+                                явного отказа банка (bank_confirmed=false). Повтор документа с тем же GUID не изменит ДДС.
 
                                 Лимиты на подключение — 120 частей в минуту, до 500 документов и 10 МиБ на часть. Один package_id на выгрузку.
                                 Во всех частях меняются только part, documents и warnings. Время snapshot_at фиксируйте
-                                в начале чтения со смещением UTC. Для выгрузки за период передайте include_open_outside_period=false.
+                                в начале чтения со смещением UTC.
                                 После потери ответа повторите те же байты. Для исправленной выгрузки создайте новый package_id.
                             requestBody:
                                 required: true
                                 content:
                                     application/json:
-                                        schema:
-                                            type: object
-                                            required: [package_id, base_id, kind, processor_version, period_from, period_to, include_open_outside_period, snapshot_at, organization_guids, part, parts_total, documents]
-                                            properties:
-                                                package_id: { type: string, format: uuid }
-                                                base_id: { type: string, format: uuid }
-                                                kind: { type: string, enum: [invoices] }
-                                                processor_version: { type: string }
-                                                period_from: { type: string, format: date }
-                                                period_to: { type: string, format: date }
-                                                include_open_outside_period: { type: boolean }
-                                                snapshot_at: { type: string, format: date-time }
-                                                organization_guids:
-                                                    type: array
-                                                    minItems: 1
-                                                    maxItems: 1000
-                                                    uniqueItems: true
-                                                    items: { type: string, format: uuid }
-                                                part: { type: integer, minimum: 1 }
-                                                parts_total: { type: integer, minimum: 1, maximum: 10000 }
-                                                warnings: { type: array, items: { type: string } }
-                                                documents:
-                                                    type: array
-                                                    maxItems: 500
-                                                    items:
-                                                        type: object
-                                                        description: Обязательные поля для новой обработки. Сервер пока проверяет только оболочку пакета.
-                                                        required: [guid, type, date, organization_guid, amount, posted, deletion_mark, items]
-                                                        properties:
-                                                            guid: { type: string, format: uuid }
-                                                            type: { type: string, enum: [customer_invoice] }
-                                                            organization_guid: { type: string, format: uuid }
-                                                            number: { type: string }
-                                                            date: { type: string, format: date }
-                                                            amount: { type: string }
-                                                            counterparty:
-                                                                type: object
-                                                                nullable: true
-                                                                required: [guid, name]
-                                                                properties:
-                                                                    guid: { type: string, format: uuid }
-                                                                    name: { type: string }
-                                                                    inn: { type: string, nullable: true }
-                                                                    kpp: { type: string, nullable: true }
-                                                            currency: { type: string, nullable: true }
-                                                            vat_amount: { type: string, nullable: true }
-                                                            due_date: { type: string, format: date, nullable: true }
-                                                            paid_amount: { type: string, nullable: true, description: Оплачено по данным источника }
-                                                            status: { type: string, nullable: true, enum: [not_paid, partially_paid, paid, cancelled, null] }
-                                                            status_raw: { type: string, nullable: true }
-                                                            comment: { type: string, nullable: true }
-                                                            amounts_include_vat: { type: boolean, nullable: true, description: Включён ли НДС в цену и сумму строк }
-                                                            posted: { type: boolean }
-                                                            deletion_mark: { type: boolean }
-                                                            items:
-                                                                type: array
-                                                                nullable: true
-                                                                description: Новая обработка передаёт все позиции массивом. В старых пакетах null или отсутствие поля означает, что состав неизвестен.
-                                                                items: { $ref: '#/components/schemas/OneCInvoiceItem' }
-                                        example:
+                                        schema: { $ref: '#/components/schemas/OneCBankStatements' }
+                                        example: &statementBody
                                             base_id: *base
-                                            package_id: &package '01949708-b318-75a3-a4f6-aa776cba619b'
-                                            kind: invoices
+                                            package_id: '01949708-b318-75a3-a4f6-aa776cba619c'
                                             processor_version: '1.0'
                                             period_from: '2026-11-01'
                                             period_to: '2026-11-30'
                                             snapshot_at: '2026-12-01T10:00:00+03:00'
                                             organization_guids: [*org]
-                                            include_open_outside_period: false
+                                            part: 1
+                                            parts_total: 1
+                                            balances:
+                                                - { bank_account_guid: &bank '29b49210-1111-4000-8000-000000000004', opening: '0.00', closing: '105.50' }
+                                            documents:
+                                                - guid: '5d1c2a10-2222-4000-8000-000000000011'
+                                                  bank_account_guid: *bank
+                                                  organization_guid: *org
+                                                  date: '2026-11-12'
+                                                  direction: inflow
+                                                  amount: '105.50'
+                                                  currency: RUB
+                                                  posted: true
+                                                  bank_confirmed: true
+                                                  deletion_mark: false
+                            responses:
+                                '200':
+                                    description: 'stored — часть сохранена. Повтор тех же байтов вернёт duplicate=true. Ответ не подтверждает разбор документов.'
+                                    content:
+                                        application/json:
+                                            schema: { $ref: '#/components/schemas/OneCStored' }
+                                            example: { accepted: true, package_id: '01949708-b318-75a3-a4f6-aa776cba619c', part: 1, status: stored, duplicate: false }
+                                '401': *unauthorized
+                                '409': { description: 'base_conflict — проверьте базу и рукопожатие. package_conflict — часть или общие поля выгрузки изменились.' }
+                                '413': { description: 'payload_too_large — лимит 10 МиБ и 200 000 открывающих скобок и запятых вне строк. Уменьшите части и присвойте новый package_id.' }
+                                '422': { description: 'invalid_package или unsupported — проверьте поля и разрешения организаций, повторите рукопожатие.' }
+                                '429': *limited
+                    /api/onec/v1/customer-invoices:
+                        post:
+                            tags: [API 1С · Счета покупателям]
+                            operationId: onecCustomerInvoices
+                            security: [{ OneCBearer: [] }]
+                            summary: Загрузить счета на оплату с позициями
+                            description: |
+                                Соберите все счета за период включительно. Передавайте в items товары и услуги в порядке
+                                строк счёта. Для каждой позиции укажите наименование или содержание, единицу измерения,
+                                количество, цену и сумму. Десятичные значения передавайте строками с точкой.
+                                Если строк действительно нет, передайте []. При сбое чтения остановите выгрузку.
+                                Новый полный снимок заменяет позиции целиком. Счета, отсутствующие в снимке за указанный
+                                период и организации, будут отменены. Не отправляйте частичную выборку как полную.
+
+                                Лимиты на подключение — 120 частей в минуту, до 500 документов и 10 МиБ на часть. Один package_id на выгрузку.
+                                Во всех частях меняются только part, documents и warnings. Время snapshot_at фиксируйте
+                                в начале чтения со смещением UTC. Пропустите include_open_outside_period или передайте false. При true сервер не отменяет отсутствующие счета. Счета вне периода не импортируются.
+                                После потери ответа повторите те же байты. Для исправленной выгрузки создайте новый package_id.
+                            requestBody:
+                                required: true
+                                content:
+                                    application/json:
+                                        schema: { $ref: '#/components/schemas/OneCCustomerInvoices' }
+                                        example: &invoiceBody
+                                            base_id: *base
+                                            package_id: &package '01949708-b318-75a3-a4f6-aa776cba619b'
+                                            processor_version: '1.0'
+                                            period_from: '2026-11-01'
+                                            period_to: '2026-11-30'
+                                            snapshot_at: '2026-12-01T10:00:00+03:00'
+                                            organization_guids: [*org]
                                             part: 1
                                             parts_total: 1
                                             documents:
@@ -291,6 +317,194 @@ nelmio_api_doc:
                                     description: 'stored — часть сохранена. Повтор тех же байтов вернёт duplicate=true. Ответ не подтверждает разбор документов.'
                                     content:
                                         application/json:
+                                            schema: { $ref: '#/components/schemas/OneCStored' }
+                                            example: { accepted: true, package_id: *package, part: 1, status: stored, duplicate: false }
+                                '401': *unauthorized
+                                '409': { description: 'base_conflict — проверьте базу и рукопожатие. package_conflict — часть или общие поля выгрузки изменились.' }
+                                '413': { description: 'payload_too_large — лимит 10 МиБ и 200 000 открывающих скобок и запятых вне строк. Уменьшите части и присвойте новый package_id.' }
+                                '422': { description: 'invalid_package или unsupported — проверьте поля и разрешения организаций, повторите рукопожатие.' }
+                                '429': *limited
+                    /api/onec/v1/imports:
+                        get:
+                            tags: [API 1С · Контроль загрузок]
+                            operationId: onecImports
+                            security: [{ OneCBearer: [] }]
+                            summary: Получить историю загрузок текущего подключения
+                            description: До 25 пакетов на страницу, новые по времени получения последней части идут первыми. Для следующей страницы проверьте has_more.
+                            parameters:
+                                - { in: query, name: page, schema: { type: integer, minimum: 1, maximum: 99999999, default: 1 } }
+                            responses:
+                                '200':
+                                    description: Список загрузок
+                                    content:
+                                        application/json:
+                                            schema:
+                                                type: object
+                                                required: [page, has_more, items]
+                                                properties:
+                                                    page: { type: integer }
+                                                    has_more: { type: boolean }
+                                                    items: { type: array, items: { $ref: '#/components/schemas/OneCImport' } }
+                                            example:
+                                                page: 1
+                                                has_more: false
+                                                items:
+                                                    - &importExample
+                                                        package_id: *package
+                                                        kind: invoices
+                                                        period_from: '2026-11-01'
+                                                        period_to: '2026-11-30'
+                                                        received_at: '2026-12-01T07:00:05+00:00'
+                                                        parts_received: 1
+                                                        parts_total: 1
+                                                        status: completed
+                                                        result: { applied: 1, cancelled: 0, errors: 0 }
+                                '401': *unauthorized
+                                '422': { description: 'invalid_page — укажите положительный номер страницы до 8 цифр.' }
+                                '429': *limited
+                    /api/onec/v1/imports/{id}:
+                        get:
+                            tags: [API 1С · Контроль загрузок]
+                            operationId: onecImport
+                            security: [{ OneCBearer: [] }]
+                            summary: Проверить состояние и итоги пакета
+                            description: |
+                                receiving — получены не все части. stored — все части сохранены без подтверждения очереди,
+                                проверьте отправку, при необходимости повторите последнюю часть с теми же байтами.
+                                queued — обработка запланирована или выполняется. completed — обработка завершена.
+                                При completed_with_errors или failed запросите /imports/{id}/errors.
+                                До завершения или при полном отказе result равен null.
+                                При повторном разборе после сбоя прежний статус отображается до записи нового результата.
+                            parameters: &importId
+                                - { in: path, name: id, required: true, description: 'package_id из ответа на загрузку', schema: { type: string, format: uuid }, example: *package }
+                            responses:
+                                '200':
+                                    description: Состояние пакета и счётчики соответствующего вида
+                                    content:
+                                        application/json:
+                                            schema: { $ref: '#/components/schemas/OneCImport' }
+                                            example: *importExample
+                                '401': *unauthorized
+                                '404': &missingImport { description: 'import_not_found — нет такого пакета у текущего подключения.' }
+                                '429': *limited
+                    /api/onec/v1/imports/{id}/errors:
+                        get:
+                            tags: [API 1С · Контроль загрузок]
+                            operationId: onecImportErrors
+                            security: [{ OneCBearer: [] }]
+                            summary: Найти ошибочные документы в пакете
+                            parameters: *importId
+                            description: |
+                                part и document — номер части и позиция в её documents, начиная с 1. Для общей ошибки
+                                или неизвестной позиции возвращается null. Смотрите status, пока идёт обработка список пуст.
+                                До 100 записей. При truncated=true подробности неполные, в том числе у старых загрузок.
+
+                                invalid_invoice — проверьте поля, строки, период и организацию счёта. duplicate_invoice — повтор GUID.
+                                partial_snapshot — пришёл старый частичный снимок с coverage, отправьте полный снимок без coverage.
+                                invalid_movement — проверьте движение, дату и банковский счёт. account_unlinked — привяжите счёт в кабинете.
+                                currency_mismatch — валюта отличается от валюты счёта. account_mismatch — обновите список счетов.
+                                account_unavailable — проверьте активность и привязку. organization_unavailable — проверьте разрешение.
+                                processing_failed или import_failed — обратитесь в поддержку с package_id. Исправленные данные
+                                отправьте полным пакетом с новым package_id.
+                            responses:
+                                '200':
+                                    description: Количество ошибок с учётом непривязанных движений и доступные подробности
+                                    content:
+                                        application/json:
+                                            schema:
+                                                type: object
+                                                required: [package_id, status, total, truncated, items]
+                                                properties:
+                                                    package_id: { type: string, format: uuid }
+                                                    status: { $ref: '#/components/schemas/OneCImportStatus' }
+                                                    total: { type: integer }
+                                                    truncated: { type: boolean }
+                                                    items:
+                                                        type: array
+                                                        maxItems: 100
+                                                        items:
+                                                            type: object
+                                                            required: [part, document, code]
+                                                            properties:
+                                                                part: { type: integer, nullable: true }
+                                                                document: { type: integer, nullable: true }
+                                                                code: { type: string }
+                                            example:
+                                                package_id: *package
+                                                status: completed_with_errors
+                                                total: 1
+                                                truncated: false
+                                                items: [{ part: 1, document: 2, code: invalid_invoice }]
+                                '401': *unauthorized
+                                '404': *missingImport
+                                '429': *limited
+                    /api/onec/v1/packages:
+                        post:
+                            tags: [API 1С · Совместимость]
+                            deprecated: true
+                            operationId: onecPackages
+                            security: [{ OneCBearer: [] }]
+                            summary: Отправить часть выписки или счетов покупателям с позициями
+                            description: |
+                                Для совместимости укажите kind=bank_statements или kind=invoices.
+                                Сохраните тот же маршрут и исходные байты при повторе.
+                            requestBody:
+                                required: true
+                                content:
+                                    application/json:
+                                        schema:
+                                            type: object
+                                            required: [package_id, base_id, kind, processor_version, period_from, period_to, snapshot_at, organization_guids, part, parts_total, documents]
+                                            properties:
+                                                package_id: { type: string, format: uuid }
+                                                base_id: { type: string, format: uuid }
+                                                kind: { type: string, enum: [invoices, bank_statements] }
+                                                processor_version: { type: string }
+                                                period_from: { type: string, format: date }
+                                                period_to: { type: string, format: date }
+                                                include_open_outside_period: { type: boolean, deprecated: true }
+                                                snapshot_at: { type: string, format: date-time }
+                                                organization_guids:
+                                                    type: array
+                                                    minItems: 1
+                                                    maxItems: 1000
+                                                    uniqueItems: true
+                                                    items: { type: string, format: uuid }
+                                                part: { type: integer, minimum: 1 }
+                                                parts_total: { type: integer, minimum: 1, maximum: 10000 }
+                                                warnings: { type: array, items: { type: string } }
+                                                balances:
+                                                    type: array
+                                                    items:
+                                                        type: object
+                                                        required: [bank_account_guid, opening, closing]
+                                                        properties:
+                                                            bank_account_guid: { type: string, format: uuid }
+                                                            opening: { type: string }
+                                                            closing: { type: string }
+                                                documents:
+                                                    type: array
+                                                    maxItems: 500
+                                                    items:
+                                                        oneOf:
+                                                            - $ref: '#/components/schemas/OneCStatement'
+                                                            - $ref: '#/components/schemas/OneCInvoice'
+                                        examples:
+                                            statement:
+                                                summary: Банковская выписка
+                                                value:
+                                                    <<: *statementBody
+                                                    kind: bank_statements
+                                            invoices:
+                                                summary: Счёт с позициями
+                                                value:
+                                                    <<: *invoiceBody
+                                                    kind: invoices
+                            responses:
+                                '200':
+                                    description: 'stored — часть сохранена. Повтор тех же байтов вернёт duplicate=true. Ответ не подтверждает разбор документов.'
+                                    content:
+                                        application/json:
                                             example: { accepted: true, package_id: *package, part: 1, status: stored, duplicate: false }
                                 '401': *unauthorized
                                 '409': { description: 'base_conflict — проверьте базу и рукопожатие. package_conflict — часть или общие поля выгрузки изменились.' }
@@ -304,8 +518,157 @@ nelmio_api_doc:
                             scheme: bearer
                             description: Токен подключения 1С из карточки компании. Введите 64 шестнадцатеричных символа без префикса Bearer.
                     schemas:
+                        OneCStored:
+                            type: object
+                            required: [accepted, package_id, part, status, duplicate]
+                            properties:
+                                accepted: { type: boolean }
+                                package_id: { type: string, format: uuid }
+                                part: { type: integer }
+                                status: { type: string, enum: [stored] }
+                                duplicate: { type: boolean }
+                        OneCImportStatus:
+                            type: string
+                            enum: [receiving, stored, queued, completed, completed_with_errors, failed]
+                        OneCImport:
+                            type: object
+                            required: [package_id, kind, period_from, period_to, received_at, parts_received, parts_total, status, result]
+                            properties:
+                                package_id: { type: string, format: uuid }
+                                kind: { type: string, enum: [bank_statements, invoices] }
+                                period_from: { type: string, format: date }
+                                period_to: { type: string, format: date }
+                                received_at: { type: string, format: date-time, description: Время приёма последней части }
+                                parts_received: { type: integer }
+                                parts_total: { type: integer }
+                                status: { $ref: '#/components/schemas/OneCImportStatus' }
+                                result:
+                                    type: object
+                                    nullable: true
+                                    properties:
+                                        applied: { type: integer, description: Применено счетов }
+                                        cancelled: { type: integer, description: Отменено по отсутствию в полном снимке }
+                                        created: { type: integer, description: Создано операций }
+                                        duplicates: { type: integer, description: Повторные операции }
+                                        skipped: { type: integer, description: Непроведённые или неподтверждённые операции и пометки удаления }
+                                        unlinked: { type: integer, description: Движения без привязки счёта }
+                                        matched: { type: integer, description: Привязано счетов }
+                                        errors: { type: integer, description: Ошибки документов без учёта unlinked }
+                        OneCBankStatements:
+                            type: object
+                            required: [package_id, base_id, balances, processor_version, period_from, period_to, snapshot_at, organization_guids, part, parts_total, documents]
+                            properties:
+                                package_id: { type: string, format: uuid }
+                                base_id: { type: string, format: uuid }
+                                processor_version: { type: string }
+                                period_from: { type: string, format: date }
+                                period_to: { type: string, format: date }
+                                snapshot_at: { type: string, format: date-time }
+                                organization_guids:
+                                    type: array
+                                    minItems: 1
+                                    maxItems: 1000
+                                    uniqueItems: true
+                                    items: { type: string, format: uuid }
+                                part: { type: integer, minimum: 1 }
+                                parts_total: { type: integer, minimum: 1, maximum: 10000 }
+                                warnings: { type: array, items: { type: string } }
+                                balances:
+                                    type: array
+                                    items:
+                                        type: object
+                                        required: [bank_account_guid, opening, closing]
+                                        properties:
+                                            bank_account_guid: { type: string, format: uuid }
+                                            opening: { type: string }
+                                            closing: { type: string }
+                                documents:
+                                    type: array
+                                    maxItems: 500
+                                    items: { $ref: '#/components/schemas/OneCStatement' }
+                        OneCCustomerInvoices:
+                            type: object
+                            required: [package_id, base_id, processor_version, period_from, period_to, snapshot_at, organization_guids, part, parts_total, documents]
+                            properties:
+                                package_id: { type: string, format: uuid }
+                                base_id: { type: string, format: uuid }
+                                processor_version: { type: string }
+                                period_from: { type: string, format: date }
+                                period_to: { type: string, format: date }
+                                include_open_outside_period: { type: boolean, deprecated: true }
+                                snapshot_at: { type: string, format: date-time }
+                                organization_guids:
+                                    type: array
+                                    minItems: 1
+                                    maxItems: 1000
+                                    uniqueItems: true
+                                    items: { type: string, format: uuid }
+                                part: { type: integer, minimum: 1 }
+                                parts_total: { type: integer, minimum: 1, maximum: 10000 }
+                                warnings: { type: array, items: { type: string } }
+                                documents:
+                                    type: array
+                                    maxItems: 500
+                                    items: { $ref: '#/components/schemas/OneCInvoice' }
+                        OneCStatement:
+                            type: object
+                            required: [guid, bank_account_guid, organization_guid, date, direction, amount, posted, deletion_mark]
+                            properties:
+                                guid: { type: string, format: uuid }
+                                bank_account_guid: { type: string, format: uuid }
+                                organization_guid: { type: string, format: uuid }
+                                date: { type: string, format: date }
+                                number: { type: string, nullable: true }
+                                direction: { type: string, enum: [inflow, outflow] }
+                                amount: { type: string, description: Положительная сумма в валюте счёта с точностью до копеек }
+                                currency: { type: string, nullable: true }
+                                posted: { type: boolean }
+                                bank_confirmed: { type: boolean, nullable: true }
+                                deletion_mark: { type: boolean }
+                                purpose: { type: string, nullable: true, maxLength: 1024 }
+                                counterparty:
+                                    type: object
+                                    nullable: true
+                                    properties:
+                                        name: { type: string, nullable: true, maxLength: 255 }
+                                        inn: { type: string, nullable: true, maxLength: 64 }
+                        OneCInvoice:
+                            type: object
+                            description: Счёт проверяется при разборе полного пакета. Передайте все позиции в порядке документа.
+                            required: [guid, type, date, organization_guid, amount, posted, deletion_mark, items]
+                            properties:
+                                guid: { type: string, format: uuid }
+                                type: { type: string, enum: [customer_invoice] }
+                                organization_guid: { type: string, format: uuid }
+                                number: { type: string }
+                                date: { type: string, format: date }
+                                amount: { type: string }
+                                counterparty:
+                                    type: object
+                                    nullable: true
+                                    required: [guid, name]
+                                    properties:
+                                        guid: { type: string, format: uuid }
+                                        name: { type: string }
+                                        inn: { type: string, nullable: true }
+                                        kpp: { type: string, nullable: true }
+                                currency: { type: string, nullable: true }
+                                vat_amount: { type: string, nullable: true }
+                                due_date: { type: string, format: date, nullable: true }
+                                paid_amount: { type: string, nullable: true, description: Оплачено по данным источника }
+                                status: { type: string, nullable: true, enum: [not_paid, partially_paid, paid, cancelled, null] }
+                                status_raw: { type: string, nullable: true }
+                                comment: { type: string, nullable: true }
+                                amounts_include_vat: { type: boolean, nullable: true, description: Включён ли НДС в цену и сумму строк }
+                                posted: { type: boolean }
+                                deletion_mark: { type: boolean }
+                                items:
+                                    type: array
+                                    description: Полный массив позиций. Без него счёт пропускается, отмена по отсутствию отключается.
+                                    items: { $ref: '#/components/schemas/OneCInvoiceItem' }
                         OneCInvoiceItem:
                             type: object
+                            required: [line_no, unit, quantity, price, amount]
                             description: Позиция счёта в порядке исходного документа. Передавайте значения из 1С без пересчёта и округления.
                             properties:
                                 line_no: { type: integer, minimum: 1, description: Номер строки }

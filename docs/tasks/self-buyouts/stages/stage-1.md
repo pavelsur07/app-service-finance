@@ -10,7 +10,7 @@
 - `SaveSelfBuyoutsAction` / `DeleteSelfBuyoutAction`, `EconomicsStore::lockDay` / `invalidateDays`; пересчёт берёт блокировку дня витрины до чтения отметок.
 - `SkuMetrics::$selfBuyout` / `$selfBuyoutQty`, НДС самовыкупа в `SkuEconomicsQuery`; `alloc=0` сохраняет перенос.
 - Гейты (`unbalancedDays`, `unallocatedTotals`) и `daySums()` исключают `external` и перенос самовыкупа из затрат.
-- ARCHITECTURE.md (модуль MarketplaceEconomics), changelog 2.371.
+- ARCHITECTURE.md (модуль MarketplaceEconomics), changelog 2.378.
 
 #### Files changed
 - site/migrations/Version20261221120000.php — new

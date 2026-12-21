@@ -68,6 +68,11 @@ describe('appliedChips — «Применено», как в Twig', () => {
             { label: 'Поиск: «кофе»', keys: ['q'] },
         ]);
     });
+    it('сохраняет источник 1С при переходе из сверки', () => {
+        const { filters } = readFilters('?importSource=onec');
+        expect(toSearch(filters, 1)).toBe('?importSource=onec');
+        expect(appliedChips(filters, refs)).toEqual([{ label: 'Источник: 1С', keys: ['importSource'] }]);
+    });
     it('неизвестный id показывается как есть', () => {
         expect(appliedChips({ accountId: 'zz', centerIds: 'x' }, refs)).toEqual([
             { label: 'Счёт: zz', keys: ['accountId'] },
