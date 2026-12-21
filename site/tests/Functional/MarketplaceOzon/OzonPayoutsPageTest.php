@@ -51,6 +51,69 @@ final class OzonPayoutsPageTest extends WebTestCaseBase
         self::assertSelectorTextContains('.dropdown-item.active', 'Выплаты Ozon');
     }
 
+    public function testBalanceOnSelectedDate(): void
+    {
+        $client = static::createClient();
+        $owner = $this->seed();
+        $yesterday = (new \DateTimeImmutable('today', new \DateTimeZone('Europe/Moscow')))->modify('-1 day');
+        $date = $yesterday->modify('-1 day');
+        $this->day(self::COMPANY_ID, $date->modify('-1 day'), 1000, 0, 1000);
+        $this->day(self::COMPANY_ID, $date, 0, 777.5, 0);
+        $this->day(self::COMPANY_ID, $yesterday, 777.5, 0, 777.5); // после выбранной даты
+        $this->day(self::OTHER_ID, $date, 0, 99999, 0);
+
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+        $crawler = $client->request('GET', self::URL.'?date='.$date->format('Y-m-d'));
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorCount(1, '[data-ozon-cabinet]', 'чужой кабинет не виден');
+        self::assertSame($date->format('Y-m-d'), $crawler->filter('input[name="date"]')->attr('value'));
+        self::assertStringContainsString($date->format('d.m.Y'), $crawler->filter('[data-ozon-cabinet] dt')->first()->text());
+        self::assertMatchesRegularExpression('/777,50/u', $crawler->filter('[data-ozon-debt]')->text());
+        self::assertStringContainsString($date->modify('-1 day')->format('d.m.Y'), $crawler->filter('[data-ozon-last]')->text(), 'выплата после даты не последняя');
+        self::assertSelectorCount(1, '[data-ozon-cabinet] tbody tr');
+    }
+
+    public function testDateWithoutLoadedDataShowsLoadedRange(): void
+    {
+        $client = static::createClient();
+        $owner = $this->seed();
+        $yesterday = (new \DateTimeImmutable('today', new \DateTimeZone('Europe/Moscow')))->modify('-1 day');
+        $this->day(self::COMPANY_ID, $yesterday->modify('-3 days'), 0, 100, 0);
+        $this->day(self::COMPANY_ID, $yesterday, 100, 4242, 0);
+
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+        foreach ([$yesterday->modify('-1 day'), $yesterday->modify('+2 days')] as $date) {
+            $crawler = $client->request('GET', self::URL.'?date='.$date->format('Y-m-d'));
+
+            self::assertResponseIsSuccessful();
+            self::assertSelectorNotExists('[data-ozon-debt]');
+            $text = $crawler->filter('[data-ozon-no-data]')->text();
+            self::assertStringContainsString($date->format('d.m.Y'), $text);
+            self::assertStringContainsString($yesterday->modify('-3 days')->format('d.m.Y'), $text, 'с какого дня есть данные');
+            self::assertStringContainsString($yesterday->format('d.m.Y'), $text, 'по какой день есть данные');
+            self::assertSame(self::URL.'?date='.$yesterday->format('Y-m-d'), $crawler->filter('[data-ozon-last-loaded]')->attr('href'));
+            self::assertDoesNotMatchRegularExpression('/4\s242/u', $crawler->filter('[data-ozon-cabinet]')->text(), 'соседний день не подставляется');
+        }
+    }
+
+    public function testInvalidDateIsUnprocessable(): void
+    {
+        $client = static::createClient();
+        $client->loginUser($this->seed());
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+
+        foreach (['2026-02-30', 'вчера', '2026-1-5'] as $value) {
+            $client->request('GET', self::URL, ['date' => $value]);
+
+            self::assertResponseStatusCodeSame(422);
+            self::assertSelectorTextContains('[data-ozon-date-error]', 'ГГГГ-ММ-ДД');
+            self::assertSelectorNotExists('[data-ozon-cabinet]');
+        }
+    }
+
     public function testBrokenContinuityHidesAmounts(): void
     {
         $client = static::createClient();
@@ -66,7 +129,7 @@ final class OzonPayoutsPageTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('[data-ozon-broken]');
         self::assertSelectorNotExists('[data-ozon-debt]');
-        self::assertStringNotContainsString('4 242', $crawler->filter('[data-ozon-cabinet]')->text(), 'недостоверная сумма не показана');
+        self::assertDoesNotMatchRegularExpression('/4\s242/u', $crawler->filter('[data-ozon-cabinet]')->text(), 'недостоверная сумма не показана');
     }
 
     public function testMemberWithoutMarketplaceAccessIsForbidden(): void

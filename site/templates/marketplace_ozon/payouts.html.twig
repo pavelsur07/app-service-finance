@@ -9,23 +9,44 @@
         <h1 class="page-title">Выплаты Ozon</h1>
     </div>
     <p class="text-secondary small">
-        Долг Ozon — баланс кабинета на конец дня из раздела «Финансы → Баланс». Выплаты — за {{ window_days }} дней.
+        Долг Ozon — баланс кабинета на конец выбранного дня из раздела «Финансы → Баланс». Выплаты — за {{ windowDays }} дней по этот день.
         Дату следующей выплаты Ozon не сообщает: она рассчитана по интервалу прошлых выплат.
     </p>
 
-    {% if cabinets is empty %}
+    <form method="get" class="row g-2 align-items-end mb-3">
+        <div class="col-auto">
+            <label class="form-label" for="ozon-payouts-date">Баланс на дату</label>
+            <input id="ozon-payouts-date" type="date" name="date" class="form-control{{ dateError is null ? '' : ' is-invalid' }}" value="{{ date }}" max="{{ maxDate }}">
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-primary">Показать</button>
+        </div>
+    </form>
+
+    {% if dateError is not null %}
+        <div class="alert alert-danger" role="alert" data-ozon-date-error>{{ dateError }}</div>
+    {% elseif cabinets is empty %}
         <section class="card card-body">
             <p class="mb-0">Данных о балансе Ozon пока нет: они загружаются ночью за вчерашний день.</p>
         </section>
     {% endif %}
 
-    {% for c in cabinets %}
-        {% set label = labels[c.connectionRef] ?? null %}
+    {% for cabinet in cabinets %}
+        {% set label = labels[cabinet.connectionRef] ?? null %}
+        {% set c = cabinet.history %}
         <section class="card mb-3" data-ozon-cabinet>
             <div class="card-header">
                 <h2 class="card-title">{{ label is null ? 'Ozon' : label.label }}</h2>
             </div>
-            {% if c.brokenDays > 0 %}
+            {% if c is null %}
+                <div class="card-body">
+                    {% set lastDay = cabinet.lastDay|date('Y-m-d') %}
+                    <p class="mb-0 text-secondary" data-ozon-no-data>
+                        Нет загруженных данных на {{ selectedDate|date('d.m.Y') }}. Загружены дни с {{ cabinet.firstDay|date('d.m.Y') }} по {{ cabinet.lastDay|date('d.m.Y') }}, возможны пропуски.
+                        {% if lastDay != date %}<a href="{{ path('marketplace_ozon_payouts', {date: lastDay}) }}" data-ozon-last-loaded>Показать на {{ cabinet.lastDay|date('d.m.Y') }}</a>{% endif %}
+                    </p>
+                </div>
+            {% elseif c.brokenDays > 0 %}
                 <div class="card-body">
                     <div class="alert alert-warning mb-0" role="alert" data-ozon-broken>
                         Данные Ozon за {{ c.brokenDays }} дн. не сходятся (остаток дня не равен остатку предыдущего или выплата в другой
@@ -33,13 +54,13 @@
                     </div>
                 </div>
             {% else %}
-                {% set last_payout = c.payouts|first %}
+                {% set lastPayout = c.payouts|first %}
                 <div class="card-body">
                     <dl class="row mb-0">
                         <dt class="col-sm-4">{{ c.debtMinor < 0 ? 'Вы должны Ozon' : 'Ozon должен' }} на {{ c.asOf|date('d.m.Y') }}</dt>
                         <dd class="col-sm-8" data-ozon-debt>{{ ui.money(c.debtMinor|abs, c.currency) }}</dd>
                         <dt class="col-sm-4">Последняя выплата</dt>
-                        <dd class="col-sm-8" data-ozon-last>{% if last_payout is empty %}—{% else %}{{ last_payout.date|date('d.m.Y') }}, {{ ui.money(last_payout.amountMinor, c.currency) }}{% endif %}</dd>
+                        <dd class="col-sm-8" data-ozon-last>{% if lastPayout is empty %}—{% else %}{{ lastPayout.date|date('d.m.Y') }}, {{ ui.money(lastPayout.amountMinor, c.currency) }}{% endif %}</dd>
                         <dt class="col-sm-4">Следующая выплата (прогноз)</dt>
                         <dd class="col-sm-8" data-ozon-expected>
                             {% if c.expectedPayout is null %}—{% else %}~{{ c.expectedPayout|date('d.m.Y') }}{% if c.payoutOverdue %} <span class="text-secondary">— ожидалась, выплаты ещё нет</span>{% endif %}{% endif %}
