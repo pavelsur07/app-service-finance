@@ -6,13 +6,14 @@ namespace App\OneC\Infrastructure\Query;
 
 use App\OneC\Exception\OneCApiException;
 use Doctrine\DBAL\Connection;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 
 final readonly class ImportQuery
 {
     private const PAGE_SIZE = 25;
 
-    public function __construct(private Connection $db, private RateLimiterFactory $onecImportsLimiter)
+    public function __construct(private Connection $db, private RateLimiterFactory $onecImportsLimiter, private ClockInterface $clock)
     {
     }
 
@@ -50,7 +51,9 @@ final readonly class ImportQuery
             ORDER BY r.received_at DESC, r.package_id DESC
             SQL, $params);
         $items = [];
+        $timezone = $this->clock->now()->getTimezone();
         foreach ($rows as $row) {
+            $row['received_at'] = (new \DateTimeImmutable($row['received_at'], $timezone))->format(\DATE_ATOM);
             $result = json_decode($row['result'] ?? 'null', true, flags: \JSON_THROW_ON_ERROR);
             $status = match (true) {
                 isset($result['error']) => 'failed',

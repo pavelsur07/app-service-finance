@@ -120,6 +120,7 @@ export interface paths {
          *     queued — обработка запланирована или выполняется. completed — обработка завершена.
          *     При completed_with_errors или failed запросите /imports/{id}/errors.
          *     До завершения или при полном отказе result равен null.
+         *     При повторном разборе после сбоя прежний статус отображается до записи нового результата.
          */
         get: operations["onecImport"];
         put?: never;
@@ -144,6 +145,7 @@ export interface paths {
          *     До 100 записей. При truncated=true подробности неполные, в том числе у старых загрузок.
          *
          *     invalid_invoice — проверьте поля, строки, период и организацию счёта. duplicate_invoice — повтор GUID.
+         *     partial_snapshot — пришёл старый частичный снимок с coverage, отправьте полный снимок без coverage.
          *     invalid_movement — проверьте движение, дату и банковский счёт. account_unlinked — привяжите счёт в кабинете.
          *     currency_mismatch — валюта отличается от валюты счёта. account_mismatch — обновите список счетов.
          *     account_unavailable — проверьте активность и привязку. organization_unavailable — проверьте разрешение.
@@ -1292,7 +1294,10 @@ export interface components {
             period_from: string;
             /** Format: date */
             period_to: string;
-            /** @description Время приёма последней части */
+            /**
+             * Format: date-time
+             * @description Время приёма последней части
+             */
             received_at: string;
             parts_received: number;
             parts_total: number;
@@ -1350,6 +1355,8 @@ export interface components {
             period_from: string;
             /** Format: date */
             period_to: string;
+            /** @deprecated */
+            include_open_outside_period?: boolean;
             /** Format: date-time */
             snapshot_at: string;
             organization_guids: string[];
@@ -4280,7 +4287,7 @@ export interface operations {
                      *           "kind": "invoices",
                      *           "period_from": "2026-11-01",
                      *           "period_to": "2026-11-30",
-                     *           "received_at": "2026-12-01 07:00:05",
+                     *           "received_at": "2026-12-01T07:00:05+00:00",
                      *           "parts_received": 1,
                      *           "parts_total": 1,
                      *           "status": "completed",
@@ -4359,7 +4366,7 @@ export interface operations {
                      *       "kind": "invoices",
                      *       "period_from": "2026-11-01",
                      *       "period_to": "2026-11-30",
-                     *       "received_at": "2026-12-01 07:00:05",
+                     *       "received_at": "2026-12-01T07:00:05+00:00",
                      *       "parts_received": 1,
                      *       "parts_total": 1,
                      *       "status": "completed",

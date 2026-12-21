@@ -19,6 +19,26 @@ final class PackagesTest extends WebTestCaseBase
     private const ORG2 = '5b1d7a2e-9c4f-4e21-8a3b-6d0f2c9e7b14';
     private const UNSET = "\0unset";
 
+    public function testAcceptedGuidAndLegacyCoverageCanBeInspected(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        $id = '11111111-1111-1111-1111-1111111111ab';
+        $this->send($client, $token, $this->body($base, ['package_id' => $id, 'parts_total' => 1, 'coverage' => [], 'documents' => []]));
+        self::assertResponseIsSuccessful();
+        $message = $this->pipeline()->getSent()[0]->getMessage();
+        self::assertInstanceOf(\App\OneC\Message\ImportPackage::class, $message);
+        self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)($message);
+        $url = '/api/onec/v1/imports/';
+        $headers = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $client->request('GET', $url.$id, server: $headers);
+        self::assertResponseIsSuccessful();
+        $client->request('GET', $url.strtoupper($id).'/errors', server: $headers);
+        self::assertResponseIsSuccessful();
+        $response = json_decode($client->getInternalResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertNull($response['items'][0]['document']);
+        self::assertSame('partial_snapshot', $response['items'][0]['code']);
+    }
+
     public function testPublishedExamplesAreAcceptedWithoutKind(): void
     {
         $client = self::createClient();

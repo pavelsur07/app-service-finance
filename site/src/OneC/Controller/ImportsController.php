@@ -16,8 +16,8 @@ use Symfony\Component\Routing\Requirement\Requirement;
 final class ImportsController
 {
     #[Route('/api/onec/v1/imports', name: 'onec_imports', methods: ['GET'])]
-    #[Route('/api/onec/v1/imports/{id}', name: 'onec_import', requirements: ['id' => Requirement::UUID], methods: ['GET'])]
-    #[Route('/api/onec/v1/imports/{id}/errors', name: 'onec_import_errors', requirements: ['id' => Requirement::UUID], methods: ['GET'])]
+    #[Route('/api/onec/v1/imports/{id}', name: 'onec_import', requirements: ['id' => '(?i:'.Requirement::UID_RFC9562.')'], methods: ['GET'])]
+    #[Route('/api/onec/v1/imports/{id}/errors', name: 'onec_import_errors', requirements: ['id' => '(?i:'.Requirement::UID_RFC9562.')'], methods: ['GET'])]
     public function __invoke(Request $request, ImportQuery $imports, ?string $id = null): JsonResponse
     {
         $headers = ['Cache-Control' => 'private, no-store'];
