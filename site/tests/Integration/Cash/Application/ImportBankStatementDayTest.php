@@ -58,21 +58,37 @@ final class ImportBankStatementDayTest extends IntegrationTestCase
             $json = json_encode([
                 'package_id' => $package, 'base_id' => $body['base_id'], 'processor_version' => '1.0',
                 'organization_guids' => [$org], 'kind' => 'bank_statements', 'period_from' => $date, 'period_to' => $date,
-                'part' => 1, 'parts_total' => 1, 'snapshot_at' => date(\DATE_ATOM),
+                'part' => 1, 'parts_total' => 2, 'snapshot_at' => date(\DATE_ATOM),
                 'balances' => [['bank_account_guid' => $bank, 'opening' => '0.00', 'closing' => '105.50']],
                 'documents' => [$doc + ['bank_confirmed' => $confirmed]],
             ], \JSON_THROW_ON_ERROR);
             $receive($token, static fn (): string => $json);
+            $second = json_decode($json, true, flags: \JSON_THROW_ON_ERROR);
+            $second['part'] = 2;
+            $second['documents'] = [
+                array_replace($doc, ['guid' => Uuid::uuid7()->toString(), 'posted' => false]),
+                array_replace($doc, ['guid' => Uuid::uuid7()->toString(), 'deletion_mark' => true]),
+                array_replace($doc, ['guid' => Uuid::uuid7()->toString(), 'purpose' => str_repeat('а', 1025)]),
+                array_replace($doc, ['guid' => Uuid::uuid7()->toString(), 'purpose' => "a\0b"]),
+                array_replace($doc, ['guid' => Uuid::uuid7()->toString(), 'counterparty' => ['name' => str_repeat('а', 256), 'inn' => '7701234567']]),
+            ];
+            $receive($token, static fn (): string => json_encode($second, \JSON_THROW_ON_ERROR));
             $message = new \App\OneC\Message\ImportPackage($this->companyId(), $id, $package);
             $handler($message);
             $handler($message);
             self::assertSame(0 === $i ? 0 : 1, $this->countTransactions());
-            $result = json_decode($this->em->getConnection()->fetchOne('SELECT import_result FROM onec_package WHERE package_id = ?', [$package]), true, flags: \JSON_THROW_ON_ERROR);
+            $result = json_decode($this->em->getConnection()->fetchOne('SELECT import_result FROM onec_package WHERE package_id = ? AND part = 1', [$package]), true, flags: \JSON_THROW_ON_ERROR);
+            self::assertSame(3, $result['errors']);
+            self::assertSame($confirmed ? 2 : 3, $result['skipped']);
+            if ($confirmed) {
+                self::assertSame('0.00', $result['reconciliation'][$bank]['closing_delta']);
+            }
             self::assertSame(1 === $i ? 1 : 0, $result['created']);
             self::assertSame(2 === $i ? 1 : 0, $result['duplicates']);
             $repo = self::getContainer()->get(\App\OneC\Infrastructure\Repository\OneCConnectionRepository::class);
             $connection = $repo->getForCompany($id, $this->companyId());
             self::assertCount(1, $repo->bankAccounts($connection));
+            self::assertSame([], $repo->packages($connection, 'invoices'));
             $entry = array_column($repo->packages($connection), null, 'packageId')[$package];
             self::assertSame($result, $entry->result);
             self::assertSame('105.50', $entry->balances[$bank]['closing']);

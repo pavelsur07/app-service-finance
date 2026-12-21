@@ -428,7 +428,7 @@ final readonly class CashFacade
      */
     public function sumClosingBalancesUpToDate(string $companyId, \DateTimeImmutable $date, array $accountIds): string
     {
-        $balances = $this->accountBalanceProvider->getClosingBalancesUpToDate($this->requireCompany($companyId), $date, $accountIds);
+        $balances = $this->getClosingBalancesUpToDate($companyId, $date, $accountIds);
 
         $sum = '0.00';
         foreach ($balances as $balance) {
@@ -575,6 +575,16 @@ final readonly class CashFacade
         }
 
         return $this->externalRead->transactions($companyId, $from, $to, $accountId, $categoryId, $direction, $after, $fetchLimit);
+    }
+
+    /**
+     * @param list<string> $accountIds
+     *
+     * @return array<string, string>
+     */
+    public function getClosingBalancesUpToDate(string $companyId, \DateTimeImmutable $date, array $accountIds): array
+    {
+        return $this->stringKeys($this->accountBalanceProvider->getClosingBalancesUpToDate($this->requireCompany($companyId), $date, $accountIds));
     }
 
     /**

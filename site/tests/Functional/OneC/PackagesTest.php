@@ -72,6 +72,24 @@ final class PackagesTest extends WebTestCaseBase
         $row = $read();
         self::assertIsArray($row);
         self::assertCount(2, json_decode($row['payload'], true, flags: \JSON_THROW_ON_ERROR)['items']);
+        $reordered = $invoice;
+        [$goods, $service] = $invoice['items'];
+        $reordered['items'] = [
+            array_replace($service, ['line_no' => 1, 'nomenclature' => null]),
+            array_replace($goods, ['line_no' => 2, 'quantity' => '1.00001', 'price' => '11.123450']),
+            array_replace($goods, ['line_no' => 3]),
+        ];
+        $apply(4, [$reordered]);
+        $apply(4, [$reordered]);
+        $row = $read();
+        self::assertIsArray($row);
+        $stored = json_decode($row['payload'], true, flags: \JSON_THROW_ON_ERROR)['items'];
+        self::assertSame([1, 2, 3], array_column($stored, 'line_no'));
+        self::assertNull($stored[0]['nomenclature']);
+        self::assertSame($service['content'], $stored[0]['content']);
+        self::assertSame('11.123450', $stored[1]['price']);
+        self::assertSame('1.00001', $stored[1]['quantity']);
+        self::assertSame($stored[1]['nomenclature'], $stored[2]['nomenclature']);
         $changed = $invoice;
         $changed['items'] = [$invoice['items'][1]];
         $apply(5, [$changed]);
@@ -87,7 +105,19 @@ final class PackagesTest extends WebTestCaseBase
         $items = json_decode($row['payload'], true, flags: \JSON_THROW_ON_ERROR)['items'];
         self::assertCount(1, $items);
         self::assertSame('24000.00', $items[0]['price']);
-        $apply(8, []);
+        $other = array_replace($invoice, ['guid' => Uuid::uuid4()->toString()]);
+        $id = Uuid::uuid7()->toString();
+        foreach ([1, 2] as $part) {
+            $this->send($client, $token, $this->body($base, [
+                'package_id' => $id, 'part' => $part, 'parts_total' => 2, 'include_open_outside_period' => false, 'documents' => [$other], 'warnings' => [],
+                'snapshot_at' => '2026-12-08T10:00:00+03:00',
+            ]));
+            self::assertResponseIsSuccessful();
+        }
+        self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)(new \App\OneC\Message\ImportPackage($connection['company_id'], $connection['id'], $id));
+        self::assertSame('1', $db->fetchOne("SELECT import_result->>'errors' FROM onec_package WHERE package_id = ? AND part = 1", [$id]));
+        self::assertFalse($db->fetchOne('SELECT cancelled FROM customer_invoice WHERE connection_id = ? AND external_id = ?', [$connection['id'], $invoice['guid']]));
+        $apply(9, []);
         $row = $read();
         self::assertIsArray($row);
         self::assertTrue($row['cancelled']);

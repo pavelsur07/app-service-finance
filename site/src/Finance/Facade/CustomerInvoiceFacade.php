@@ -36,6 +36,9 @@ final readonly class CustomerInvoiceFacade
         $this->db->executeQuery('SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))', ['customer_invoice', $companyId.':'.$source.':'.$connectionId]);
         $scope = ['company' => $companyId, 'source' => $source, 'connection' => $connectionId, 'at' => $snapshot];
         $applied = $errors = $cancelled = 0;
+        // До пяти миллионов документов. Индекс повтора живёт в БД до конца транзакции.
+        $this->db->executeStatement('CREATE TEMP TABLE IF NOT EXISTS customer_invoice_seen (organization uuid, invoice uuid, PRIMARY KEY (organization, invoice)) ON COMMIT DROP');
+        $this->db->executeStatement('TRUNCATE pg_temp.customer_invoice_seen');
         foreach ($parts as $documents) {
             $valid = [];
             foreach ($documents as $doc) {
@@ -53,6 +56,13 @@ final readonly class CustomerInvoiceFacade
             if ([] === $valid) {
                 continue;
             }
+            $json = json_encode(array_values($valid), \JSON_THROW_ON_ERROR);
+            $unique = $this->db->executeStatement(<<<'SQL'
+                INSERT INTO pg_temp.customer_invoice_seen
+                SELECT (d->>'organization_guid')::uuid, (d->>'guid')::uuid
+                FROM jsonb_array_elements(CAST(? AS jsonb)) d ON CONFLICT DO NOTHING
+                SQL, [$json]);
+            $errors += \count($valid) - (int) $unique;
             // Пустой новый снимок защищает от поздней вставки ранее неизвестного счёта.
             $applied += (int) $this->db->executeStatement(<<<'SQL'
                 INSERT INTO customer_invoice AS i
@@ -70,7 +80,7 @@ final readonly class CustomerInvoiceFacade
                     invoice_date = EXCLUDED.invoice_date, snapshot_at = EXCLUDED.snapshot_at,
                     cancelled = EXCLUDED.cancelled, payload = EXCLUDED.payload
                 WHERE i.snapshot_at < EXCLUDED.snapshot_at
-                SQL, $scope + ['documents' => json_encode(array_values($valid), \JSON_THROW_ON_ERROR)]);
+                SQL, $scope + ['documents' => $json]);
         }
         if ($complete && 0 === $errors) {
             $params = $scope + ['start' => $from, 'end' => $to, 'orgs' => json_encode($organizations, \JSON_THROW_ON_ERROR)];

@@ -43,6 +43,11 @@ final class HandshakeTest extends WebTestCaseBase
         $client->jsonRequest('POST', $url, $body, $headers);
         self::assertResponseIsSuccessful();
         self::assertSame(1, $db->fetchOne('SELECT COUNT(*) FROM onec_bank_account WHERE guid = ? AND NOT present', [$account['guid']]));
+        $newOrg = Uuid::uuid4()->toString();
+        $body['organizations'][] = ['guid' => $newOrg, 'name' => 'Другая организация', 'bank_accounts' => [$account]];
+        $client->jsonRequest('POST', $url, $body, $headers);
+        self::assertResponseIsSuccessful();
+        self::assertSame($newOrg, $db->fetchOne('SELECT organization_guid FROM onec_bank_account WHERE guid = ?', [$account['guid']]));
     }
 
     public function testHandshakeBindsBaseAndPreservesMapping(): void

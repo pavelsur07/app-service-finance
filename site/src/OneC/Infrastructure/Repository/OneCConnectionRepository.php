@@ -68,17 +68,23 @@ final readonly class OneCConnectionRepository
      *
      * @return list<PackageSummary>
      */
-    public function packages(OneCConnection $connection): array
+    public function packages(OneCConnection $connection, ?string $kind = null): array
     {
         $db = $this->em->getConnection();
-        $recent = 'SELECT package_id FROM onec_package WHERE connection_id = :c GROUP BY package_id ORDER BY MAX(received_at) DESC LIMIT '.self::MAX_PACKAGES;
+        $params = ['c' => $connection->id];
+        $condition = '';
+        if (null !== $kind) {
+            $params['kind'] = $kind;
+            $condition = ' AND kind = :kind';
+        }
+        $recent = 'SELECT package_id FROM onec_package WHERE connection_id = :c'.$condition.' GROUP BY package_id ORDER BY MAX(received_at) DESC LIMIT '.self::MAX_PACKAGES;
         $rows = $db->fetchAllAssociative(
             'SELECT id, package_id, part, parts_total, kind, period_from, period_to, document_count, byte_size, received_at, received, import_result, balances
              FROM (SELECT id, package_id, part, parts_total, kind, period_from, period_to, document_count, byte_size, received_at, import_result, CASE WHEN part = 1 THEN balances END AS balances,
                      ROW_NUMBER() OVER (PARTITION BY package_id ORDER BY part) AS n, COUNT(*) OVER (PARTITION BY package_id) AS received
                    FROM onec_package WHERE connection_id = :c AND package_id IN ('.$recent.')) p
              WHERE n <= '.self::MAX_PARTS_SHOWN.' ORDER BY received_at DESC, part',
-            ['c' => $connection->id],
+            $params,
         );
         $warnings = [];
         foreach ($db->fetchAllAssociative(
@@ -88,7 +94,7 @@ final readonly class OneCConnectionRepository
                  FROM onec_package p CROSS JOIN LATERAL jsonb_array_elements(p.warnings) w
                  WHERE p.connection_id = :c AND p.package_id IN ('.$recent.')) x
              WHERE n <= '.self::MAX_WARNINGS_SHOWN,
-            ['c' => $connection->id],
+            $params,
         ) as $row) {
             $warnings[$row['package_id']][$row['warning']] = true;
         }

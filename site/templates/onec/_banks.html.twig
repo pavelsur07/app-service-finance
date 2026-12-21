@@ -10,7 +10,7 @@
                     <input type="hidden" name="_token" value="{{ csrf_token('onec_link_' ~ connection.id) }}">
                     <select class="form-select" name="money_account_id" aria-label="Денежный счёт для {{ bank.number }}">
                         {% if bank.moneyAccountId and bank.moneyAccountId not in candidates[bank.currency]|map(c => c.moneyAccountId) %}
-                            <option selected disabled>Привязанный счёт недоступен</option>
+                            <option value="{{ bank.moneyAccountId }}" selected>Привязанный счёт недоступен</option>
                         {% endif %}
                         <option value="">Без привязки</option>
                         {% for candidate in candidates[bank.currency] %}

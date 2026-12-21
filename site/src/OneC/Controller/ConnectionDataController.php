@@ -54,11 +54,11 @@ final class ConnectionDataController extends AbstractController
         } else {
             $registry = $invoices->page($company, 'onec', $id, $clock->now()->format('Y-m-d'), $status, $cancelled, $page);
         }
-        $packages = array_filter($connections->packages($connection), static fn ($p) => $p->kind === ($statements ? 'bank_statements' : 'invoices'));
+        $packages = $connections->packages($connection, $statements ? 'bank_statements' : 'invoices');
 
         return $this->render('onec/data.html.twig', [
             'connection' => $connection, 'statements' => $statements, 'banks' => $banks,
-            'packages' => array_values($packages), 'detail' => $detail, 'registry' => $registry,
+            'packages' => $packages, 'detail' => $detail, 'registry' => $registry,
             'statuses' => self::STATUSES, 'filters' => compact('id', 'status', 'page', 'cancelled'),
         ], new Response(headers: ['Cache-Control' => 'private, no-store']));
     }

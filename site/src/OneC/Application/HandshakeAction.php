@@ -111,19 +111,25 @@ final readonly class HandshakeAction
                 WHERE o.guid = a.organization_guid AND o.bank_accounts IS NULL
             )
             SQL, $params);
-        $written = $db->executeStatement(<<<'SQL'
+        $written = $db->fetchFirstColumn(<<<'SQL'
             INSERT INTO onec_bank_account AS a (connection_id, guid, organization_guid, number, bik, bank_name, currency, present)
             SELECT :id, b.guid, o.guid, b.number, b.bik, b.bank_name, b.currency, TRUE
             FROM jsonb_to_recordset(CAST(:orgs AS jsonb)) o(guid uuid, bank_accounts jsonb)
             CROSS JOIN LATERAL jsonb_to_recordset(o.bank_accounts) b(guid uuid, number text, bik text, bank_name text, currency text)
             ON CONFLICT (connection_id, guid) DO UPDATE SET
-                number = EXCLUDED.number, bik = EXCLUDED.bik, bank_name = EXCLUDED.bank_name,
+                organization_guid = EXCLUDED.organization_guid, number = EXCLUDED.number, bik = EXCLUDED.bik, bank_name = EXCLUDED.bank_name,
                 currency = EXCLUDED.currency, present = TRUE
-            WHERE a.organization_guid = EXCLUDED.organization_guid AND
-                (a.money_account_id IS NULL OR (a.number = EXCLUDED.number AND a.currency = EXCLUDED.currency))
+            WHERE a.money_account_id IS NULL OR
+                (a.organization_guid = EXCLUDED.organization_guid AND a.number = EXCLUDED.number AND a.currency = EXCLUDED.currency)
+            RETURNING guid
             SQL, $params);
-        if ($written !== array_sum(array_map(\count(...), array_column($snapshot->organizations, 'bank_accounts')))) {
-            throw new \InvalidArgumentException('Изменилась организация счёта или реквизиты привязанного счёта. Проверьте привязку.');
+        $accepted = array_flip($written);
+        foreach ($snapshot->organizations as $organization) {
+            foreach ($organization['bank_accounts'] ?? [] as $account) {
+                if (!isset($accepted[$account['guid']])) {
+                    throw new \InvalidArgumentException(sprintf('Изменились реквизиты привязанного счёта %s. Проверьте и снимите привязку перед повтором.', $account['guid']));
+                }
+            }
         }
     }
 }

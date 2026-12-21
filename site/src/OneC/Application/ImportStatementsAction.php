@@ -95,7 +95,7 @@ final readonly class ImportStatementsAction
 
         $targets = array_values(array_filter(array_column($accounts, 'money_account_id')));
         $opening = $this->cash->getOpeningBalancesUpToDate($company, new \DateTimeImmutable($header['period_from']), $targets);
-        $closing = $this->cash->getOpeningBalancesUpToDate($company, (new \DateTimeImmutable($header['period_to']))->modify('+1 day'), $targets);
+        $closing = $this->cash->getClosingBalancesUpToDate($company, new \DateTimeImmutable($header['period_to']), $targets);
         $reconciliation = [];
         foreach ($accounts as $guid => $account) {
             $target = $account['money_account_id'];
@@ -110,6 +110,11 @@ final readonly class ImportStatementsAction
         return compact('reconciliation', 'created', 'duplicates', 'errors', 'skipped', 'unlinked', 'matched');
     }
 
+    private function validText(mixed $value, int $limit): bool
+    {
+        return null === $value || (\is_string($value) && mb_strlen($value) <= $limit && !str_contains($value, "\0"));
+    }
+
     private function valid(\stdClass $doc, string $organization, string $from, string $to): bool
     {
         $date = \is_string($doc->date ?? null) && preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/D', $doc->date) ? \DateTimeImmutable::createFromFormat('!Y-m-d', $doc->date) : false;
@@ -120,7 +125,9 @@ final readonly class ImportStatementsAction
             && \in_array($doc->direction ?? null, ['inflow', 'outflow'], true)
             && \is_bool($doc->posted ?? null) && \is_bool($doc->deletion_mark ?? null)
             && (!isset($doc->bank_confirmed) || \is_bool($doc->bank_confirmed))
-            && (!isset($doc->purpose) || \is_string($doc->purpose))
+            && $this->validText($doc->purpose ?? null, 1024)
+            && $this->validText($doc->counterparty->name ?? null, 255)
+            && $this->validText($doc->counterparty->inn ?? null, 64)
             && (!isset($doc->currency) || \is_string($doc->currency))
             && \is_string($doc->amount ?? null) && preg_match('/^[0-9]{1,16}(?:\.[0-9]{1,2}0*)?$/D', $doc->amount)
             && bccomp($doc->amount, '0', 2) > 0;

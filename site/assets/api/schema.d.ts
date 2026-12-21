@@ -53,7 +53,7 @@ export interface paths {
          *
          *     Лимиты на подключение — 120 частей в минуту, до 500 документов и 10 МиБ на часть. Один package_id на выгрузку.
          *     Во всех частях меняются только part, documents и warnings. Время snapshot_at фиксируйте
-         *     в начале чтения со смещением UTC. Для выгрузки за период передайте include_open_outside_period=false.
+         *     в начале чтения со смещением UTC. Пропустите include_open_outside_period или передайте false. При true сервер не отменяет отсутствующие счета. Счета вне периода не импортируются.
          *     После потери ответа повторите те же байты. Для исправленной выгрузки создайте новый package_id.
          */
         post: operations["onecPackages"];
@@ -1174,7 +1174,7 @@ export interface components {
             deletion_mark: boolean;
             purpose?: string | null;
             counterparty?: {
-                name?: string;
+                name?: string | null;
                 inn?: string | null;
             } | null;
         };
@@ -3813,6 +3813,7 @@ export interface operations {
                     period_from: string;
                     /** Format: date */
                     period_to: string;
+                    /** @deprecated */
                     include_open_outside_period?: boolean;
                     /** Format: date-time */
                     snapshot_at: string;

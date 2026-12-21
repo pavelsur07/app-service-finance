@@ -198,7 +198,7 @@ nelmio_api_doc:
 
                                 Лимиты на подключение — 120 частей в минуту, до 500 документов и 10 МиБ на часть. Один package_id на выгрузку.
                                 Во всех частях меняются только part, documents и warnings. Время snapshot_at фиксируйте
-                                в начале чтения со смещением UTC. Для выгрузки за период передайте include_open_outside_period=false.
+                                в начале чтения со смещением UTC. Пропустите include_open_outside_period или передайте false. При true сервер не отменяет отсутствующие счета. Счета вне периода не импортируются.
                                 После потери ответа повторите те же байты. Для исправленной выгрузки создайте новый package_id.
                             requestBody:
                                 required: true
@@ -214,7 +214,7 @@ nelmio_api_doc:
                                                 processor_version: { type: string }
                                                 period_from: { type: string, format: date }
                                                 period_to: { type: string, format: date }
-                                                include_open_outside_period: { type: boolean }
+                                                include_open_outside_period: { type: boolean, deprecated: true }
                                                 snapshot_at: { type: string, format: date-time }
                                                 organization_guids:
                                                     type: array
@@ -347,13 +347,13 @@ nelmio_api_doc:
                                 posted: { type: boolean }
                                 bank_confirmed: { type: boolean, nullable: true }
                                 deletion_mark: { type: boolean }
-                                purpose: { type: string, nullable: true }
+                                purpose: { type: string, nullable: true, maxLength: 1024 }
                                 counterparty:
                                     type: object
                                     nullable: true
                                     properties:
-                                        name: { type: string }
-                                        inn: { type: string, nullable: true }
+                                        name: { type: string, nullable: true, maxLength: 255 }
+                                        inn: { type: string, nullable: true, maxLength: 64 }
                         OneCInvoice:
                             type: object
                             description: Счёт проверяется при разборе полного пакета. Передайте все позиции в порядке документа.
