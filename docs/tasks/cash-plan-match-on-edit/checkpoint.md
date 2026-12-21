@@ -1,21 +1,22 @@
 ## Current checkpoint
 
-**Phase:** Stage 1 / Work item 1.1
-**Status:** implementing
-**Stage base commit:** e15c146909d00252879c0ac09f00516583ec4709
+**Phase:** handoff
+**Status:** checking
+**Stage base commit:** 302d376ed
 
 ### Completed
-- Phase 0: plan.md, baseline
+- Stage 1 (302d376ed), Stage 2
 
 ### Checks and baseline
-- phpunit PaymentPlanMatcherTest|PaymentPlanMatchConcurrencyTest|SaveCashTransactionSplitsActionTest|CashTransactionActionsTest — OK 41/117
+- baseline OK 41/117; Stage 1 OK 46/133; Stage 2 UpdateCashTransactionPlanMatchTest 5/5
+- Cash|Settlement: 76 падений storage (окружение)
 
 ### Review status
-- internal: not started
-- external: pending (handoff)
+- internal: Stage 1, 2 — open: none
+- external: pending
 
 ### Exact next action
-- красные тесты валют в PaymentPlanMatcherTest
+- full gates, external review, PR
 
 ### Files to inspect first on resume
-- site/src/Cash/Application/Service/PaymentPlan/PaymentPlanMatcher.php
+- site/src/Cash/Application/Transaction/UpdateCashTransactionAction.php
