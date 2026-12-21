@@ -6,6 +6,9 @@ namespace App\Tests\Integration\Cash\Application;
 
 use App\Cash\Application\AddCashTransactionAction;
 use App\Cash\Application\DTO\CashTransactionDTO;
+use App\Cash\Application\DTO\CashTransactionSplitInput;
+use App\Cash\Application\DTO\CashTransactionSplitsInput;
+use App\Cash\Application\Transaction\SaveCashTransactionSplitsAction;
 use App\Cash\Application\Transaction\UpdateCashTransactionAction;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
@@ -108,6 +111,37 @@ final class UpdateCashTransactionPlanMatchTest extends IntegrationTestCase
 
         self::assertSame($plan->getId(), $this->matchedPlanId($tx));
         self::assertSame(PaymentPlanStatus::PAID, $this->planStatus($plan));
+    }
+
+    /**
+     * Связь, снятая правкой разбивки (смена единственной статьи, решение D2), не возвращается
+     * следующей правкой описания: статья влияет только на ранг кандидата, не на допуск.
+     */
+    public function testDescriptionEditDoesNotRestoreMatchDroppedBySplitEdit(): void
+    {
+        $plan = $this->plan('500.00', $this->rubAccount);
+        $tx = $this->add($this->dto(CashDirection::OUTFLOW, '500.00', $this->rubAccount));
+        self::assertSame($plan->getId(), $this->matchedPlanId($tx));
+        $other = new CashflowCategory(Uuid::uuid4()->toString(), $this->company);
+        $other->setName('Реклама');
+        $this->em->persist($other);
+        $this->em->flush();
+
+        $row = new CashTransactionSplitInput();
+        $row->cashflowCategoryId = $other->getId();
+        $row->amount = '500.00';
+        $input = new CashTransactionSplitsInput();
+        $input->rows = [$row];
+        self::getContainer()->get(SaveCashTransactionSplitsAction::class)($tx, $input);
+        self::assertNull($this->matchedPlanId($tx));
+
+        $dto = $this->dto(CashDirection::OUTFLOW, '500.00', $this->rubAccount);
+        $dto->cashflowCategoryId = $other->getId();
+        $dto->description = 'Уточнили назначение';
+        $this->update($tx, $dto);
+
+        self::assertNull($this->matchedPlanId($tx));
+        self::assertSame(PaymentPlanStatus::PLANNED, $this->planStatus($plan));
     }
 
     public function testEditThatBreaksMatchReopensPlan(): void

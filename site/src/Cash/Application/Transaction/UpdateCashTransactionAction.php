@@ -74,9 +74,10 @@ final class UpdateCashTransactionAction
             }
 
             // Поля, по которым план сопоставляется с фактом; правка остального (описание, статья,
-            // контрагент) связь не перепроверяет — иначе снялись бы и связи, созданные по прежним правилам.
+            // контрагент) связь не перепроверяет и заново не сопоставляет — иначе снялись бы связи,
+            // созданные по прежним правилам, а снятая правкой разбивки (решение D2) вернулась бы.
             $matchFieldsChanged = !$currentMoney->equals($newMoney) || $tx->getMoneyAccount()->getId() !== $account->getId() || $tx->getDirection() !== $dto->direction || $tx->getOccurredAt()->format('Y-m-d') !== $dto->occurredAt->format('Y-m-d');
-            $materialChange = !$currentMoney->equals($newMoney) || $tx->getMoneyAccount()->getId() !== $account->getId() || $tx->getDirection() !== $dto->direction || $tx->getOccurredAt()->format('Y-m-d') !== $dto->occurredAt->format('Y-m-d') || $tx->getCounterparty()?->getId() !== $dto->counterpartyId;
+            $materialChange = $matchFieldsChanged || $tx->getCounterparty()?->getId() !== $dto->counterpartyId;
             $this->settlementLifecycle->changing($tx, $materialChange);
 
             // Обновляем поля
@@ -144,12 +145,14 @@ final class UpdateCashTransactionAction
             // AddCashTransactionAction. flush() после снятия обязателен: кандидаты и занятость плана
             // читаются из БД. Пока держим блокировку снятого плана, занятых кандидатов не ждём —
             // иначе две блокировки планов в произвольном порядке дают дедлок с календарём.
-            $released = $matchFieldsChanged && $this->paymentPlanMatcher->releaseIfStale($tx);
-            if ($released) {
-                $this->entityManager->flush();
-            }
-            if (null !== $this->paymentPlanMatcher->matchForTransaction($tx, skipLockedPlans: $released)) {
-                $this->entityManager->flush();
+            if ($matchFieldsChanged) {
+                $released = $this->paymentPlanMatcher->releaseIfStale($tx);
+                if ($released) {
+                    $this->entityManager->flush();
+                }
+                if (null !== $this->paymentPlanMatcher->matchForTransaction($tx, skipLockedPlans: $released)) {
+                    $this->entityManager->flush();
+                }
             }
 
             // Документы ОПиУ валютной операции стоят в регистре по курсу ЦБ на дату оплаты, а направление
