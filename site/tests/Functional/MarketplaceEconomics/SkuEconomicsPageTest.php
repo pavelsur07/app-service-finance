@@ -145,6 +145,15 @@ final class SkuEconomicsPageTest extends WebTestCaseBase
         self::assertSame(1, $this->api($client, $period + ['alloc' => '0'])['total']['self_buyout_qty']);
         self::assertSame(1, $this->api($client, $period + ['sort' => 'selfBuyoutShare'])['total_rows']);
         $this->api($client, $period + ['self_buyouts' => '2'], 422);
+
+        // «Динамика»: самовыкупы отдельной колонкой внутри продвижения; итог СМ2 — как у R1 в том же виде
+        $crawler = $client->request('GET', '/marketplace/economics/dynamics', $period + ['step' => 'day']);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('th:contains("Самовыкупы, ₽")');
+        self::assertMatchesRegularExpression('/−200,00.*−200,00.*800,00/u', $crawler->filter('tr.me-totals')->text());
+        $crawler = $client->request('GET', '/marketplace/economics/dynamics', $period + ['step' => 'day', 'self_buyouts' => '0']);
+        self::assertSelectorNotExists('th:contains("Самовыкупы, ₽")');
+        self::assertMatchesRegularExpression('/^Итого 3 3\s000,00 .* 1\s500,00 1\s500,00 50,0 %$/u', $crawler->filter('tr.me-totals')->text(), 'самовыкуп — обычная продажа, СМ2 как у R1');
     }
 
     public function testShowsSkuLevelsUnallocatedAndCabinetTotal(): void

@@ -58,8 +58,8 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         $list = $this->list($client);
         self::assertSame(1, $list['total']);
         $mark = $list['items'][0];
-        self::assertSame(['2026-11-10', 2, 1, '150.50', true, true, 'SB-1', 'ART-1'],
-            [$mark['date'], $mark['quantity'], $mark['matched_quantity'], $mark['agent_fee'], $mark['goods_returned'], $mark['pending'], $mark['listing']['sku'], $mark['listing']['supplier_sku']]);
+        self::assertSame(['2026-11-10', 2, 1, '150.50', true, true, true, 'SB-1', 'ART-1'],
+            [$mark['date'], $mark['quantity'], $mark['matched_quantity'], $mark['agent_fee'], $mark['goods_returned'], $mark['pending'], $mark['day_counted'], $mark['listing']['sku'], $mark['listing']['supplier_sku']]);
 
         $client->jsonRequest('POST', self::URL, ['items' => [['listing_id' => $foreignListing] + $item]], $headers);
         self::assertResponseStatusCodeSame(422);
@@ -74,6 +74,8 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
 
         $client->request('DELETE', self::URL.'/'.$foreignMark, [], [], $headers);
         self::assertResponseStatusCodeSame(404);
+        $client->request('DELETE', self::URL.'/'.str_repeat('-', 36), [], [], $headers);
+        self::assertResponseStatusCodeSame(404, 'не UUID — не найдено, а не 500');
         self::assertSame(1, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM me_self_buyout WHERE id = ?', [$foreignMark]));
         $client->request('DELETE', self::URL.'/'.$mark['id']);
         self::assertResponseStatusCodeSame(403);
@@ -113,6 +115,7 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         $client = static::createClient();
         [$company] = $this->login($client);
         $ozon = $this->listing($company, 'OZ-2', 'ART-2');
+        $long = $this->listing($company, '123456789012345', 'ART-L');
         $wb = $this->listing($company, 'WB-2', 'ART-2', MarketplaceType::WILDBERRIES);
         $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, SelfBuyoutApiCsrfListener::TOKEN_ID)];
 
@@ -129,11 +132,13 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
             ['', 'SB-1', $future, 1, '', '', ''],
             ['', '', '', '', '', '', ''],
             ['', 'SB-1', '10.11.2026', 2, 'Ozon', '', ''],
+            ['', 'SB-1', '12.11.2026', 1, '', '100000000', ''],
+            ['', 123456789012345, '12.11.2026', 1, '', '', ''],
         ]);
         $client->request('POST', self::URL.'/import', [], ['file' => $file], $headers);
         self::assertResponseIsSuccessful();
         $preview = $this->json($client);
-        self::assertSame([2, 4], [$preview['valid'], $preview['invalid']]);
+        self::assertSame([3, 5], [$preview['valid'], $preview['invalid']]);
         $rows = $preview['rows'];
         self::assertSame([2, 'SB-1', '2026-11-10', 3, '1500.50', false, null],
             [$rows[0]['row'], $rows[0]['listing']['sku'], $rows[0]['date'], $rows[0]['quantity'], $rows[0]['agent_fee'], $rows[0]['goods_returned'], $rows[0]['error']]);
@@ -143,6 +148,8 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         self::assertStringContainsString('в будущем', (string) $rows[4]['error']);
         self::assertSame(8, $rows[5]['row'], 'пустая строка пропущена, номер — как в Excel');
         self::assertStringContainsString('Повтор строки 2', (string) $rows[5]['error']);
+        self::assertStringContainsString('Вознаграждение', (string) $rows[6]['error'], 'сумма больше 99 999 999,99 ₽ — ошибка строки, а не отказ всего пакета');
+        self::assertSame([$long, null], [$rows[7]['listing']['id'] ?? null, $rows[7]['error']], 'длинный числовой артикул из ячейки — без экспоненты');
         self::assertSame(0, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM me_self_buyout WHERE company_id = ?', [$company->getId()]), 'предпросмотр не пишет');
 
         $client->request('POST', self::URL.'/import', [], ['file' => $this->xlsx([['Артикул', 'Штук']])], $headers);

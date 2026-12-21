@@ -20,9 +20,10 @@ use Symfony\Component\HttpFoundation\ResponseHeaderBag;
 /** Отчёт R1 в xlsx: те же строки и итоги, что на экране; суммы — рубли числом. */
 final readonly class SkuEconomicsXlsxExporter
 {
-    public function response(SkuEconomicsReport $report, bool $allocated): BinaryFileResponse
+    /** @param bool $selfBuyouts управленческий вид: колонки самовыкупов; «как в отчёте МП» — без них */
+    public function response(SkuEconomicsReport $report, bool $allocated, bool $selfBuyouts = true): BinaryFileResponse
     {
-        $path = $this->writeFile($report, $allocated);
+        $path = $this->writeFile($report, $allocated, $selfBuyouts);
         $response = new BinaryFileResponse($path);
         $response->setContentDisposition(ResponseHeaderBag::DISPOSITION_ATTACHMENT, sprintf('economics-sku-%s-%s.xlsx', $report->from->format('Ymd'), $report->to->format('Ymd')));
         $response->headers->set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -32,7 +33,7 @@ final readonly class SkuEconomicsXlsxExporter
     }
 
     /** Временный xlsx-файл отчёта; удаляет вызывающий. */
-    public function writeFile(SkuEconomicsReport $report, bool $allocated): string
+    public function writeFile(SkuEconomicsReport $report, bool $allocated, bool $selfBuyouts = true): string
     {
         $path = (string) tempnam(sys_get_temp_dir(), 'me-sku-');
         $writer = new Writer();
@@ -56,7 +57,7 @@ final readonly class SkuEconomicsXlsxExporter
                 array_push($extra, 'СМ3/ед., ₽', 'ROI, %');
             }
             $writer->addRow(Row::fromValues([...$lead, 'SKU', 'Название', ...$abcHeaders, 'Канал', 'Категория', 'Теги', 'Артикул', ...self::metricHeaders($allocated, 'Всего продвижение, ₽'), ...$extra, 'Себест./ед., ₽', 'Логист./ед., ₽', 'CAC/ед., ₽', 'Ср. чек, ₽',
-                'Самовыкупы, шт.', 'Самовыкупы, ₽', 'Самовыкуп/ед., ₽', 'Доля самовыкупов, %']));
+                ...($selfBuyouts ? ['Самовыкупы, шт.', 'Самовыкупы, ₽', 'Самовыкуп/ед., ₽', 'Доля самовыкупов, %'] : [])]));
             $sections = $byCategory
                 ? array_map(static fn (SkuEconomicsGroup $g): array => [[$g->name], $g->rows], $report->groups)
                 : [[[], $report->rows]];
@@ -66,13 +67,13 @@ final readonly class SkuEconomicsXlsxExporter
                     if ($allocated) {
                         $classes[] = $row->abcProfit->value ?? '';
                     }
-                    $writer->addRow($this->skuRow([...$prefix, $row->sku, (string) $row->title, ...$classes, SkuEconomicsFilter::CHANNELS[(string) $row->channel] ?? '', (string) $row->category, implode(', ', $row->tags), (string) $row->supplierSku], $row->current, $allocated));
+                    $writer->addRow($this->skuRow([...$prefix, $row->sku, (string) $row->title, ...$classes, SkuEconomicsFilter::CHANNELS[(string) $row->channel] ?? '', (string) $row->category, implode(', ', $row->tags), (string) $row->supplierSku], $row->current, $allocated, $selfBuyouts));
                 }
             }
             if (null !== $report->unallocated) {
-                $writer->addRow($this->skuRow(['Нераспределено', ...$emptyLabels], $report->unallocated, $allocated));
+                $writer->addRow($this->skuRow(['Нераспределено', ...$emptyLabels], $report->unallocated, $allocated, $selfBuyouts));
             }
-            $writer->addRow($this->skuRow(['Итого', ...$emptyLabels], $report->total, $allocated));
+            $writer->addRow($this->skuRow(['Итого', ...$emptyLabels], $report->total, $allocated, $selfBuyouts));
         } finally {
             $writer->close();
         }
@@ -80,18 +81,20 @@ final readonly class SkuEconomicsXlsxExporter
         return $path;
     }
 
-    public function dynamicsResponse(EconomicsDynamicsReport $report, bool $allocated): BinaryFileResponse
+    /** @param bool $selfBuyouts управленческий вид: колонки самовыкупов после метрик */
+    public function dynamicsResponse(EconomicsDynamicsReport $report, bool $allocated, bool $selfBuyouts = true): BinaryFileResponse
     {
         $path = (string) tempnam(sys_get_temp_dir(), 'me-dyn-');
         $writer = new Writer();
         $writer->openToFile($path);
         try {
             $writer->addRow(new Row([Cell::fromValue(sprintf('Динамика · %s – %s', $report->from->format('d.m.Y'), $report->to->format('d.m.Y')))]));
-            $writer->addRow(new Row(array_map(static fn (string $h): Cell => Cell::fromValue($h), ['С', 'По', ...self::metricHeaders($allocated)])));
+            $headers = ['С', 'По', ...self::metricHeaders($allocated, 'Всего продвижение'), ...($selfBuyouts ? ['Самовыкупы, шт.', 'Самовыкупы'] : [])];
+            $writer->addRow(new Row(array_map(static fn (string $h): Cell => Cell::fromValue($h), $headers)));
             foreach ($report->steps as $step) {
-                $writer->addRow($this->row([$step['from']->format('d.m.Y'), $step['to']->format('d.m.Y')], $step['metrics'], $allocated));
+                $writer->addRow($this->dynamicsRow([$step['from']->format('d.m.Y'), $step['to']->format('d.m.Y')], $step['metrics'], $allocated, $selfBuyouts));
             }
-            $writer->addRow($this->row(['Итого', ''], $report->total, $allocated));
+            $writer->addRow($this->dynamicsRow(['Итого', ''], $report->total, $allocated, $selfBuyouts));
         } finally {
             $writer->close();
         }
@@ -114,7 +117,19 @@ final readonly class SkuEconomicsXlsxExporter
     }
 
     /** @param list<string> $label первые колонки строки */
-    private function skuRow(array $label, SkuMetrics $metrics, bool $allocated): Row
+    private function dynamicsRow(array $label, SkuMetrics $metrics, bool $allocated, bool $selfBuyouts): Row
+    {
+        $row = $this->row($label, $metrics, $allocated);
+        if ($selfBuyouts) {
+            $row->addCell(Cell::fromValue($metrics->selfBuyoutQty));
+            $row->addCell(Cell::fromValue($metrics->selfBuyout / 100));
+        }
+
+        return $row;
+    }
+
+    /** @param list<string> $label первые колонки строки */
+    private function skuRow(array $label, SkuMetrics $metrics, bool $allocated, bool $selfBuyouts): Row
     {
         $row = $this->row($label, $metrics, $allocated);
         $row->addCell(Cell::fromValue($metrics->returnsAmount / 100));
@@ -138,11 +153,13 @@ final readonly class SkuEconomicsXlsxExporter
         foreach ([$metrics->costPricePerUnit(), $metrics->logisticsPerUnit(), $metrics->cacPerUnit(), $metrics->averageCheck()] as $minor) {
             $row->addCell(Cell::fromValue(null === $minor ? null : $minor / 100));
         }
-        $perUnit = $metrics->selfBuyoutPerUnit();
-        $row->addCell(Cell::fromValue($metrics->selfBuyoutQty));
-        $row->addCell(Cell::fromValue($metrics->selfBuyout / 100));
-        $row->addCell(Cell::fromValue(null === $perUnit ? null : $perUnit / 100));
-        $row->addCell(Cell::fromValue($metrics->selfBuyoutShare()));
+        if ($selfBuyouts) {
+            $perUnit = $metrics->selfBuyoutPerUnit();
+            $row->addCell(Cell::fromValue($metrics->selfBuyoutQty));
+            $row->addCell(Cell::fromValue($metrics->selfBuyout / 100));
+            $row->addCell(Cell::fromValue(null === $perUnit ? null : $perUnit / 100));
+            $row->addCell(Cell::fromValue($metrics->selfBuyoutShare()));
+        }
 
         return $row;
     }

@@ -12,7 +12,7 @@ use OpenApi\Attributes as OA;
 
 #[OA\Schema(
     schema: 'SelfBuyoutResponse',
-    required: ['id', 'date', 'listing_id', 'listing', 'quantity', 'matched_quantity', 'agent_fee', 'goods_returned', 'pending'],
+    required: ['id', 'date', 'listing_id', 'listing', 'quantity', 'matched_quantity', 'agent_fee', 'goods_returned', 'pending', 'day_counted'],
     properties: [
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'date', type: 'string', format: 'date'),
@@ -23,6 +23,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'agent_fee', description: 'Вознаграждение агента за все штуки, ₽', type: 'string'),
         new OA\Property(property: 'goods_returned', description: 'Товар вернулся на склад', type: 'boolean'),
         new OA\Property(property: 'pending', description: 'Экономика дня ещё пересчитывается с этой отметкой', type: 'boolean'),
+        new OA\Property(property: 'day_counted', description: 'День есть в экономике: данные маркетплейса за дату загружены', type: 'boolean'),
     ],
 )]
 final readonly class SelfBuyoutResponse
@@ -44,6 +45,7 @@ final readonly class SelfBuyoutResponse
             'agent_fee' => Money::fromMinor($this->row->agentFeeMinor, 'RUB')->toDecimalString(),
             'goods_returned' => $this->row->goodsReturned,
             'pending' => $this->row->pending,
+            'day_counted' => $this->row->counted,
         ];
     }
 }

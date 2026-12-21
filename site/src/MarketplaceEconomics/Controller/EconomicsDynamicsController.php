@@ -69,7 +69,7 @@ final class EconomicsDynamicsController extends AbstractController
             );
             $report = $this->reports->build($companyId, $filter, $view['step']);
             if ('xlsx' === $query->get('format')) {
-                return $this->exporter->dynamicsResponse($report, $view['allocated']);
+                return $this->exporter->dynamicsResponse($report, $view['allocated'], $view['selfBuyouts']);
             }
             $view['report'] = $report;
             // выбранный кабинет — и без витрины за период (старая ссылка, другой период)

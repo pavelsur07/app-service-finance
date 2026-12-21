@@ -116,7 +116,10 @@ export function importItems(rows: readonly SelfBuyoutPreviewRow[]): SaveItem[] {
 }
 
 /** Сколько отмеченных штук попало в экономику дня. */
-export function matchedText(row: Pick<SelfBuyout, 'quantity' | 'matched_quantity' | 'pending'>): { text: string; warn: boolean } {
+export function matchedText(row: Pick<SelfBuyout, 'quantity' | 'matched_quantity' | 'pending' | 'day_counted'>): { text: string; warn: boolean } {
+    if (!row.day_counted) {
+        return { text: 'День ещё не посчитан', warn: false };
+    }
     if (row.pending) {
         return { text: 'Пересчитывается', warn: false };
     }

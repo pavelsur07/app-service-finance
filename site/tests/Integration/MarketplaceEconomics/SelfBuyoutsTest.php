@@ -179,6 +179,29 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         self::assertSame(RefreshEconomicsDayAction::RULES_VERSION, $this->connection->fetchOne('SELECT rules_version FROM me_day WHERE company_id = ?', [$this->companyId]));
     }
 
+    public function testSaveWaitsForFirstRefreshOfDayNotYetInMart(): void
+    {
+        // дня в витрине ещё нет: пересчёт создаёт его впервые и держит дату отметок с чтения отметок до коммита
+        $other = DriverManager::getConnection($this->connection->getParams());
+        $other->beginTransaction();
+        try {
+            $other->executeStatement("SET LOCAL lock_timeout = '5s'");
+            $other->executeStatement('SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))', ['key' => 'me-sb:'.$this->companyId.':'.self::DATE]);
+            $this->connection->executeStatement("SET lock_timeout = '300ms'");
+            try {
+                $this->save(new SelfBuyoutInput($this->listingId, new \DateTimeImmutable(self::DATE), 1));
+                self::fail('отметка записана, пока пересчёт впервые создаёт день, — пересчёт её не увидит');
+            } catch (DriverException $e) {
+                self::assertSame('55P03', $e->getSQLState(), 'ждёт блокировку даты отметок');
+            }
+        } finally {
+            $other->rollBack();
+            $other->close();
+            $this->connection->executeStatement('SET lock_timeout = 0');
+        }
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT count(*) FROM me_self_buyout WHERE company_id = ?', [$this->companyId]));
+    }
+
     public function testDeleteTakesDayLockBeforeDeletingMark(): void
     {
         $this->save(new SelfBuyoutInput($this->listingId, new \DateTimeImmutable(self::DATE), 1));

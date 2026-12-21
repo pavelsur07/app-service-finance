@@ -118,7 +118,9 @@ export function SelfBuyoutFormModal({ initial, editing, today, channelLabels, se
                                 onChange={(event) => set({ date: event.target.value })}
                             />
                         )}
-                        {errors.date !== undefined && <div className="invalid-feedback">{errors.date}</div>}
+                        {errors.date !== undefined
+                            ? <div className="invalid-feedback">{errors.date}</div>
+                            : !editing && <div className="form-hint">Если отметка за этот товар и день уже есть, она заменится этой.</div>}
                     </div>
                     <div className="col-sm-6 mb-3">
                         <label className="form-label" htmlFor="self-buyout-qty">Штук</label>

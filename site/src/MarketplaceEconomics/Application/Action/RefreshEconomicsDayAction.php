@@ -41,6 +41,8 @@ final readonly class RefreshEconomicsDayAction
     public function __invoke(DayWindow $day): DayEconomics
     {
         $operations = $this->operations->takeDay($day);
+        // дата отметок самовыкупа, затем день витрины — тот же порядок, что у правки отметок
+        $this->store->lockSelfBuyoutDates($day->companyId, [$day->date]);
         $this->store->lockDay($day);
         $date = new \DateTimeImmutable($day->date);
 

@@ -19,6 +19,8 @@ final readonly class SelfBuyoutRow
         public bool $goodsReturned,
         /** День витрины ещё не пересчитан с текущими отметками. */
         public bool $pending,
+        /** День есть в витрине (данные маркетплейса за дату загружены и посчитаны). */
+        public bool $counted = true,
     ) {
     }
 }

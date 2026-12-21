@@ -116,6 +116,8 @@ final readonly class SelfBuyoutXlsxReader
         return match (true) {
             \is_string($value) => trim($value),
             \is_int($value) => (string) $value,
+            // целое число из ячейки (длинный артикул) — без экспоненты
+            \is_float($value) && floor($value) === $value && abs($value) < 1e15 => sprintf('%.0f', $value),
             \is_float($value) => sprintf('%.14G', $value),
             \is_bool($value) => $value ? 'да' : 'нет',
             $value instanceof \DateTimeInterface => $value->format('Y-m-d'),

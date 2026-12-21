@@ -11,13 +11,14 @@ use OpenApi\Attributes as OA;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Routing\Requirement\Requirement;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 /** Удалить отметку самовыкупа компании; чужая или удалённая — 404. CSRF — `X-CSRF-Token`. */
 #[OA\Tag(name: 'MarketplaceEconomics')]
 #[IsGranted('ROLE_COMPANY_USER')]
 #[IsGranted(ModuleAccess::MARKETPLACE_WRITE)]
-#[Route('/api/marketplace-economics/self-buyouts/{id}', name: 'api_marketplace_economics_self_buyouts_delete', requirements: ['id' => '[0-9a-fA-F-]{36}'], methods: ['DELETE'])]
+#[Route('/api/marketplace-economics/self-buyouts/{id}', name: 'api_marketplace_economics_self_buyouts_delete', requirements: ['id' => Requirement::UUID], methods: ['DELETE'])]
 final class SelfBuyoutDeleteController extends AbstractController
 {
     public function __construct(

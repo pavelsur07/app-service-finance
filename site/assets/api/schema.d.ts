@@ -3518,6 +3518,8 @@ export interface components {
             goods_returned: boolean;
             /** @description Экономика дня ещё пересчитывается с этой отметкой */
             pending: boolean;
+            /** @description День есть в экономике: данные маркетплейса за дату загружены */
+            day_counted: boolean;
         };
         SkuEconomicsMetricsResponse: {
             /** @description Возвраты уже учтены в выручке, ₽ */

@@ -96,7 +96,8 @@ final readonly class SelfBuyoutImportParser
         if ('' === $value) {
             return 0;
         }
-        if (1 !== preg_match('/^\d{1,9}(\.\d{1,2})?$/', $value)) {
+        // не больше 99 999 999,99 ₽ — как у записи (`SaveSelfBuyoutsRequest`)
+        if (1 !== preg_match('/^\d{1,8}(\.\d{1,2})?$/', $value)) {
             return null;
         }
         $minor = Money::fromString($value, 'RUB')->amountMinor();

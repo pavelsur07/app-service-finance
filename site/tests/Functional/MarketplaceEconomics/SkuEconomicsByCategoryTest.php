@@ -300,6 +300,9 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         self::assertSame('Итого', $rows[3][0]);
         self::assertSame('', $rows[3][2]);
         self::assertSame(['Ср. чек, ₽', 'Самовыкупы, шт.', 'Самовыкупы, ₽', 'Самовыкуп/ед., ₽', 'Доля самовыкупов, %'], \array_slice($rows[1], -5));
+        $marketplaceView = $this->readXlsx($container->get(SkuEconomicsXlsxExporter::class)->writeFile($report, false, false));
+        self::assertSame(['Ср. чек, ₽'], \array_slice($marketplaceView[1], -1), '«как в отчёте МП» — без колонок самовыкупов');
+        self::assertCount(\count($marketplaceView[1]), $marketplaceView[2]);
         // без самовыкупов: 0 штук, 0 ₽, на единицу — пусто, доля — 0 % при продажах
         self::assertSame([500, 0, 0, '', 0], \array_slice($rows[2], -5));
     }

@@ -38,7 +38,7 @@ describe('validateForm', () => {
     });
 
     it('правка: сумма с запятой, ноль — пустое поле', () => {
-        const row: SelfBuyout = { id: 'x', date: '2026-11-10', listing_id: 'l1', listing, quantity: 3, matched_quantity: 3, agent_fee: '0.00', goods_returned: true, pending: false };
+        const row: SelfBuyout = { id: 'x', date: '2026-11-10', listing_id: 'l1', listing, quantity: 3, matched_quantity: 3, agent_fee: '0.00', goods_returned: true, pending: false, day_counted: true };
         expect(formFromRow(row).agentFee).toBe('');
         expect(formFromRow({ ...row, agent_fee: '99.90' }).agentFee).toBe('99,90');
     });
@@ -54,9 +54,10 @@ describe('importItems', () => {
 
 describe('matchedText', () => {
     it('учтено, частично, нет продаж, пересчёт', () => {
-        expect(matchedText({ quantity: 2, matched_quantity: 2, pending: false })).toEqual({ text: 'Учтено', warn: false });
-        expect(matchedText({ quantity: 3, matched_quantity: 1, pending: false })).toEqual({ text: 'Учтено 1 из 3: продаж меньше', warn: true });
-        expect(matchedText({ quantity: 3, matched_quantity: 0, pending: false }).warn).toBe(true);
-        expect(matchedText({ quantity: 3, matched_quantity: 0, pending: true }).text).toBe('Пересчитывается');
+        expect(matchedText({ quantity: 2, matched_quantity: 2, pending: false, day_counted: true })).toEqual({ text: 'Учтено', warn: false });
+        expect(matchedText({ quantity: 3, matched_quantity: 1, pending: false, day_counted: true })).toEqual({ text: 'Учтено 1 из 3: продаж меньше', warn: true });
+        expect(matchedText({ quantity: 3, matched_quantity: 0, pending: false, day_counted: true }).warn).toBe(true);
+        expect(matchedText({ quantity: 3, matched_quantity: 0, pending: true, day_counted: true }).text).toBe('Пересчитывается');
+        expect(matchedText({ quantity: 3, matched_quantity: 0, pending: false, day_counted: false })).toEqual({ text: 'День ещё не посчитан', warn: false });
     });
 });

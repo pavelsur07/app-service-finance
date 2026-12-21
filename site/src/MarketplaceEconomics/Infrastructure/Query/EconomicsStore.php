@@ -70,8 +70,7 @@ final readonly class EconomicsStore
     }
 
     /**
-     * Блокировка дня витрины до конца транзакции. Пересчёт берёт её до чтения отметок самовыкупа, правка
-     * отметок — до пометки дня: правка, закоммиченная во время пересчёта, не теряется.
+     * Блокировка дня витрины до конца транзакции (пересчёт, пометка дня к пересчёту).
      */
     public function lockDay(DayWindow $day): void
     {
@@ -79,8 +78,25 @@ final readonly class EconomicsStore
     }
 
     /**
+     * Блокировка отметок самовыкупа компании за даты до конца транзакции — по дате, а не по дню витрины: день,
+     * которого в витрине ещё нет, тоже закрыт. Пересчёт берёт её до блокировки дня витрины и до чтения отметок,
+     * правка отметок — до пометки дней (`invalidateDays`): правка, закоммиченная во время первого пересчёта
+     * дня, не теряется. Порядок: дата отметок → день витрины; несколько дат — по возрастанию.
+     *
+     * @param list<string> $dates Y-m-d
+     */
+    public function lockSelfBuyoutDates(string $companyId, array $dates): void
+    {
+        $dates = array_values(array_unique($dates));
+        sort($dates);
+        foreach ($dates as $date) {
+            $this->connection->executeStatement('SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))', ['key' => 'me-sb:'.$companyId.':'.$date]);
+        }
+    }
+
+    /**
      * Пометить посчитанные дни компании к пересчёту (cron подберёт через `staleDays`). Внутри транзакции
-     * вызывающего: дни витрины блокируются по возрастанию ключа.
+     * вызывающего: сначала даты отметок (`lockSelfBuyoutDates`), затем дни витрины по возрастанию ключа.
      *
      * @param list<string> $dates Y-m-d
      */
@@ -92,6 +108,7 @@ final readonly class EconomicsStore
         if ([] === $dates) {
             return;
         }
+        $this->lockSelfBuyoutDates($companyId, $dates);
         $params = ['company' => $companyId, 'dates' => array_values(array_unique($dates))];
         $types = ['dates' => ArrayParameterType::STRING];
         $days = array_map(static fn (array $r): DayWindow => new DayWindow($companyId, (string) $r['channel'], (string) $r['connection_ref'], (string) $r['operation_date']), $this->connection->fetchAllAssociative(
@@ -120,8 +137,9 @@ final readonly class EconomicsStore
     public function staleDays(string $rulesVersion, int $limit): array
     {
         return array_map(static fn (array $r): DayWindow => new DayWindow((string) $r['company_id'], (string) $r['channel'], (string) $r['connection_ref'], (string) $r['operation_date']), $this->connection->fetchAllAssociative(
-            'SELECT company_id, channel, connection_ref, operation_date FROM me_day WHERE rules_version <> :rules ORDER BY operation_date LIMIT :limit',
-            ['rules' => $rulesVersion, 'limit' => max(1, $limit)],
+            // дни с изменёнными отметками самовыкупа — первыми: после смены правил очередь — вся история
+            'SELECT company_id, channel, connection_ref, operation_date FROM me_day WHERE rules_version <> :rules ORDER BY (rules_version = :stale) DESC, operation_date LIMIT :limit',
+            ['rules' => $rulesVersion, 'stale' => self::STALE, 'limit' => max(1, $limit)],
         ));
     }
 
