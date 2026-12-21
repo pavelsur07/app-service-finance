@@ -93,7 +93,7 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         $client = static::createClient();
         [$company, $listingId] = $this->login($client);
         $member = UserBuilder::aUser()->withIndex(random_int(10000, 99999))->withRoles(['ROLE_COMPANY_USER'])->build();
-        $role = new CompanyRole(Uuid::uuid4()->toString(), 'Read Marketplace', [Module::MARKETPLACE->value => AccessLevel::READ->value], $company);
+        $role = new CompanyRole(Uuid::uuid4()->toString(), 'Read Marketplace', [Module::MARKETPLACE->value => AccessLevel::READ->value, Module::SELF_BUYOUTS->value => AccessLevel::READ->value], $company);
         $this->em()->persist($member);
         $this->em()->persist($role);
         $this->em()->persist(CompanyMemberBuilder::aMember()->withId(Uuid::uuid4()->toString())->withCompany($company)->withUser($member)->withAccessRole($role)->build());
@@ -112,6 +112,112 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         self::assertResponseStatusCodeSame(403);
         $client->request('POST', self::URL.'/import', [], ['file' => $this->xlsx([['Дата', 'Артикул', 'Штук']])], $headers);
         self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testMemberWithoutSelfBuyoutRightSeesOnlyMarketplaceView(): void
+    {
+        $client = static::createClient();
+        [$company, $listingId] = $this->login($client);
+        // в витрине: продано 3 штуки по 1 000 ₽, одна — самовыкуп (строка переноса с ключом self_buyout)
+        $this->db()->insert('me_day', ['company_id' => $company->getId(), 'channel' => 'ozon', 'connection_ref' => 'cabinet-1', 'operation_date' => '2026-11-10',
+            'rules_version' => RefreshEconomicsDayAction::RULES_VERSION, 'canon_minor' => 300000, 'unallocated_minor' => 0, 'cost_price_minor' => 0, 'without_cost_price' => 0,
+            'line_count' => 2, 'currency' => 'RUB', 'refreshed_at' => '2026-11-14 10:00:00']);
+        foreach ([[300000, 3, null], [-100000, -1, 'self_buyout']] as [$amount, $qty, $key]) {
+            $this->db()->insert('me_day_line', ['id' => Uuid::uuid7()->toString(), 'company_id' => $company->getId(), 'channel' => 'ozon', 'connection_ref' => 'cabinet-1',
+                'operation_date' => '2026-11-10', 'listing_id' => $listingId, 'measure' => 'sale', 'level' => 'revenue', 'amount_minor' => $amount, 'quantity' => $qty, 'allocation_key' => $key]);
+        }
+        $member = UserBuilder::aUser()->withIndex(random_int(10000, 99999))->withRoles(['ROLE_COMPANY_USER'])->build();
+        $role = new CompanyRole(Uuid::uuid4()->toString(), 'Marketplace manager', [Module::MARKETPLACE->value => AccessLevel::WRITE->value], $company);
+        $this->em()->persist($member);
+        $this->em()->persist($role);
+        $this->em()->persist(CompanyMemberBuilder::aMember()->withId(Uuid::uuid4()->toString())->withCompany($company)->withUser($member)->withAccessRole($role)->build());
+        $this->em()->flush();
+
+        $revenue = function () use ($client): string {
+            $client->request('GET', '/api/marketplace-economics/sku', self::PERIOD + ['self_buyouts' => '1']);
+            self::assertResponseIsSuccessful();
+
+            return $this->json($client)['total']['revenue'];
+        };
+        self::assertSame('2000.00', $revenue(), 'владелец: управленческий вид — самовыкуп вынесен из продаж');
+
+        $client->loginUser($member);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, SelfBuyoutApiCsrfListener::TOKEN_ID)];
+        self::assertSame('3000.00', $revenue(), 'без права «Самовыкупы» — только вид «как в отчёте МП», даже с self_buyouts=1');
+        $client->request('GET', '/marketplace/economics/self-buyouts');
+        self::assertResponseStatusCodeSame(403);
+        foreach (['', '/history', '/template', '/listings'] as $path) {
+            $client->request('GET', self::URL.$path, self::PERIOD);
+            self::assertResponseStatusCodeSame(403, 'GET '.$path);
+        }
+        $client->jsonRequest('POST', self::URL, ['items' => [['listing_id' => $listingId, 'date' => '2026-11-10', 'quantity' => 1]]], $headers);
+        self::assertResponseStatusCodeSame(403);
+        $crawler = $client->request('GET', '/marketplace/economics/dynamics', ['self_buyouts' => '1']);
+        self::assertResponseIsSuccessful();
+        self::assertCount(0, $crawler->filter('a[href="/marketplace/economics/self-buyouts"]'), 'вкладки нет');
+        self::assertCount(0, $crawler->filter('input[name="self_buyouts"][type="checkbox"]'), 'переключателя вида нет');
+        $crawler = $client->request('GET', '/marketplace/economics');
+        $props = json_decode((string) $crawler->filter('[data-island="marketplace-economics-sku"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertFalse($props['selfBuyoutsAllowed']);
+    }
+
+    public function testChangesAreJournaledWithAuthorOnlyWhenValueChanges(): void
+    {
+        $client = static::createClient();
+        [$company, $listingId] = $this->login($client);
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, SelfBuyoutApiCsrfListener::TOKEN_ID)];
+        $item = ['listing_id' => $listingId, 'date' => '2026-11-10', 'quantity' => 2, 'agent_fee' => '150.50'];
+        foreach ([$item, $item, ['quantity' => 3] + $item] as $payload) {
+            $client->jsonRequest('POST', self::URL, ['items' => [$payload]], $headers);
+            self::assertResponseIsSuccessful();
+        }
+        $id = $this->list($client)['items'][0]['id'];
+        $client->request('DELETE', self::URL.'/'.$id, [], [], $headers);
+        self::assertResponseStatusCodeSame(204);
+
+        $client->request('GET', self::URL.'/history', ['limit' => 10]);
+        self::assertResponseIsSuccessful();
+        $history = $this->json($client);
+        // повтор того же значения журнал не пишет: создание, изменение, удаление
+        self::assertSame(3, $history['total']);
+        [$deleted, $updated, $created] = $history['items'];
+        $owner = (string) $company->getUser()?->getEmail();
+        self::assertSame(['delete', $owner, 'SB-1', '2026-11-10', ['before' => 3, 'after' => null], ['before' => '150.50', 'after' => null]],
+            [$deleted['action'], $deleted['actor'], $deleted['listing']['sku'], $deleted['date'], $deleted['quantity'], $deleted['agent_fee']]);
+        self::assertSame(['update', ['before' => 2, 'after' => 3], null, null], [$updated['action'], $updated['quantity'], $updated['agent_fee'], $updated['goods_returned']]);
+        self::assertSame(['create', ['before' => null, 'after' => 2], ['before' => null, 'after' => true]], [$created['action'], $created['quantity'], $created['goods_returned']]);
+        self::assertSame([$listingId, $listingId, $listingId], array_column($history['items'], 'listing_id'));
+        self::assertSame(3, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM audit_log WHERE company_id = ? AND entity_id = ?', [$company->getId(), $id]));
+    }
+
+    public function testTemplateIsReadByImportAndListsCompanyGoods(): void
+    {
+        $client = static::createClient();
+        [$company] = $this->login($client);
+        $foreign = $this->foreignCompany();
+        $this->listing($foreign, 'FOREIGN', 'ART-F');
+
+        $client->request('GET', self::URL.'/template');
+        self::assertResponseIsSuccessful();
+        $path = (string) tempnam(sys_get_temp_dir(), 'sb-tpl-');
+        self::assertInstanceOf(\Symfony\Component\HttpFoundation\BinaryFileResponse::class, $client->getResponse());
+        file_put_contents($path, (string) $client->getInternalResponse()->getContent());
+
+        // первый лист — заголовки импорта без строк: загрузка пустого шаблона не даёт отметок
+        self::assertSame([], static::getContainer()->get(\App\MarketplaceEconomics\Infrastructure\Xlsx\SelfBuyoutXlsxReader::class)->read($path));
+        $sheets = [];
+        $reader = new \OpenSpout\Reader\XLSX\Reader();
+        $reader->open($path);
+        foreach ($reader->getSheetIterator() as $sheet) {
+            foreach ($sheet->getRowIterator() as $row) {
+                $sheets[$sheet->getName()][] = $row->toArray();
+            }
+        }
+        $reader->close();
+        self::assertSame(['Самовыкупы', 'Товары', 'Как заполнить'], array_keys($sheets));
+        self::assertSame(['Ozon', 'SB-1', 'ART-1', 'Товар SB-1'], \array_slice($sheets['Товары'][1], 0, 4));
+        self::assertCount(2, $sheets['Товары'], 'только товары своей компании');
     }
 
     public function testListingSearchAndImportPreviewWithoutWriting(): void

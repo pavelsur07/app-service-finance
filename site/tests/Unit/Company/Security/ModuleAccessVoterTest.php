@@ -33,7 +33,7 @@ final class ModuleAccessVoterTest extends TestCase
     {
         $constants = (new \ReflectionClass(ModuleAccess::class))
             ->getConstants(\ReflectionClassConstant::IS_PUBLIC);
-        self::assertCount(10, $constants);
+        self::assertCount(12, $constants);
 
         $voter = new ModuleAccessVoter($this->createResolver(true));
         $token = $this->createMock(TokenInterface::class);

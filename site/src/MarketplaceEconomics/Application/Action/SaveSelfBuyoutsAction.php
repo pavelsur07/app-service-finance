@@ -8,6 +8,7 @@ use App\Marketplace\Facade\MarketplaceFacade;
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutInput;
 use App\MarketplaceEconomics\Exception\InvalidSelfBuyoutException;
 use App\MarketplaceEconomics\Infrastructure\Query\EconomicsStore;
+use App\MarketplaceEconomics\Infrastructure\Query\SelfBuyoutAudit;
 use App\MarketplaceEconomics\Infrastructure\Query\SelfBuyoutStore;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\Clock\ClockInterface;
@@ -16,8 +17,9 @@ use Webmozart\Assert\Assert;
 /**
  * Записать отметки самовыкупа пакетом (форма — одна, импорт файла — много): значение заменяет прежнее для
  * листинга и дня, повтор пакета ничего не меняет. Пакет целиком или ничего. Транзакцией владеет Action:
- * отметки и пометка дней витрины к пересчёту — в одной транзакции. Порядок блокировок: дни витрины (по ключу),
- * затем строки отметок (по листингу и дате) — так же, как у удаления.
+ * отметки, пометка дней витрины к пересчёту и журнал изменений (`SelfBuyoutAudit`, только изменившиеся значения) —
+ * в одной транзакции. Порядок блокировок: дни витрины (по ключу), затем строки отметок (по листингу и дате) — так же,
+ * как у удаления.
  */
 final readonly class SaveSelfBuyoutsAction
 {
@@ -27,6 +29,7 @@ final readonly class SaveSelfBuyoutsAction
         private MarketplaceFacade $marketplace,
         private SelfBuyoutStore $selfBuyouts,
         private EconomicsStore $economics,
+        private SelfBuyoutAudit $audit,
         private Connection $connection,
         private ClockInterface $clock,
     ) {
@@ -66,7 +69,16 @@ final readonly class SaveSelfBuyoutsAction
         usort($inputs, static fn (SelfBuyoutInput $a, SelfBuyoutInput $b): int => strcmp($a->key(), $b->key()));
         $this->connection->transactional(function () use ($companyId, $inputs, $userId, $dates): void {
             $this->economics->invalidateDays($companyId, array_keys($dates));
-            $this->selfBuyouts->upsert($companyId, $inputs, $userId);
+            $before = $this->selfBuyouts->lockExisting($companyId, $inputs);
+            $ids = $this->selfBuyouts->upsert($companyId, $inputs, $userId);
+            $entries = [];
+            foreach ($inputs as $input) {
+                $change = SelfBuyoutAudit::change($before[$input->key()] ?? null, $input);
+                if (null !== $change) {
+                    $entries[] = ['id' => $ids[$input->key()], ...$change];
+                }
+            }
+            $this->audit->record($companyId, $entries, $userId);
         });
     }
 }

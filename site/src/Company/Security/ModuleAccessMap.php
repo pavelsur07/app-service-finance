@@ -19,6 +19,14 @@ use App\Company\Controller\Deletion\RestoreCompanyController;
 use App\Company\Controller\FinancialResponsibilityCenterController;
 use App\Company\Controller\ProfileController;
 use App\Company\Controller\ProjectDirectionController;
+use App\MarketplaceEconomics\Controller\Api\SelfBuyoutDeleteController;
+use App\MarketplaceEconomics\Controller\Api\SelfBuyoutHistoryController;
+use App\MarketplaceEconomics\Controller\Api\SelfBuyoutImportPreviewController;
+use App\MarketplaceEconomics\Controller\Api\SelfBuyoutListController;
+use App\MarketplaceEconomics\Controller\Api\SelfBuyoutListingsController;
+use App\MarketplaceEconomics\Controller\Api\SelfBuyoutSaveController;
+use App\MarketplaceEconomics\Controller\Api\SelfBuyoutTemplateController;
+use App\MarketplaceEconomics\Controller\SelfBuyoutsController;
 use App\MarketplaceOzon\Controller\OzonPayoutsController;
 use App\MarketplaceWb\Controller\WbBalanceController;
 use App\ServiceGateway\Controller\Api\Admin\SetCompanyAiAccessController;
@@ -51,6 +59,15 @@ final class ModuleAccessMap
         // Экран «Выплаты Ozon»; админские экраны MarketplaceOzon — под ROLE_SUPER_ADMIN, без модуля.
         OzonPayoutsController::class => Module::MARKETPLACE,
         WbBalanceController::class => Module::MARKETPLACE,
+        // Самовыкупы — внутри экономики SKU, но под своим правом: чувствительные данные.
+        SelfBuyoutsController::class => Module::SELF_BUYOUTS,
+        SelfBuyoutListController::class => Module::SELF_BUYOUTS,
+        SelfBuyoutSaveController::class => Module::SELF_BUYOUTS,
+        SelfBuyoutDeleteController::class => Module::SELF_BUYOUTS,
+        SelfBuyoutListingsController::class => Module::SELF_BUYOUTS,
+        SelfBuyoutImportPreviewController::class => Module::SELF_BUYOUTS,
+        SelfBuyoutHistoryController::class => Module::SELF_BUYOUTS,
+        SelfBuyoutTemplateController::class => Module::SELF_BUYOUTS,
     ];
 
     /**

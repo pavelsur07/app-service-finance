@@ -383,7 +383,7 @@ Login throttling: 5 попыток / 15 мин (`security.yaml`, firewall `main`
 
 | Класс | Роль |
 |---|---|
-| `Module` (enum) | 5 групп модулей — единственный источник списка |
+| `Module` (enum) | 6 групп модулей — единственный источник списка (`self_buyouts` — подраздел «Маркетплейсов» под своим правом) |
 | `AccessLevel` (enum) | `none/read/write` + `atLeast()` |
 | `ModuleAccess` | Константы атрибутов `module.<group>.read|write` + `parse()` |
 | `ModuleAccessMap` | Карта FQCN/namespace-префиксов контроллеров → `Module`; побеждает самый длинный префикс |
@@ -452,6 +452,7 @@ enum Module: string
     case DEALS = 'deals';
     case CATALOG = 'catalog';
     case ADMIN = 'admin';              // Company (прочее), Billing, Telegram (пользовательские интеграции)
+    case SELF_BUYOUTS = 'self_buyouts'; // самовыкупы MarketplaceEconomics: отметки, журнал, управленческий вид отчётов
 }
 ```
 Группы `system` нет: `Admin`, `/admin/*` и debug-роуты в exempt-зоне под
@@ -6136,8 +6137,18 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   есть и у дня, которого в витрине ещё нет) → день витрины `me:…` (по возрастанию ключа) → строки `me_self_buyout`.
   Правка отметок блокирует производный день витрины раньше строки-источника — осознанно: пересчёт строки отметок не
   блокирует, а дата отметок держит и первый пересчёт дня, поэтому правка во время пересчёта не теряется.
-- API отметок самовыкупа (`Controller\Api\SelfBuyout*`, чтение — `ROLE_COMPANY_USER`, запись —
-  `ModuleAccess::MARKETPLACE_WRITE`): `GET /api/marketplace-economics/self-buyouts?from&to&page&limit` — отметки
+- Право «Самовыкупы» (`Module::SELF_BUYOUTS`, `ModuleAccess::SELF_BUYOUTS_READ|WRITE`): контроллеры `SelfBuyout*` — в
+  `ModuleAccessMap::EXACT` под этим модулем (read-гейт), запись, удаление и импорт — `SELF_BUYOUTS_WRITE`. Системные
+  «Владелец» и «Полный доступ» — запись (миграция `Version20261221170000`), прочие шаблоны — «нет», владелец выдаёт своим
+  шаблоном. Без права чтения R1, R2 и xlsx — только вид «как в отчёте МП» (`SkuEconomicsRequest::filter(…, $selfBuyoutsAllowed)`,
+  `selfBuyoutsAllowed` в props R1 и view «Динамики»): ни вкладки «Самовыкупы» (во всех вкладках раздела — `is_granted`),
+  ни переключателя, ни колонок. Недельный отчёт R3 идёт как прежде (управленческий вид).
+- Журнал изменений отметок — общий `audit_log` (`SelfBuyoutAudit`, `entity_class` = `SelfBuyout`): `SaveSelfBuyoutsAction`
+  читает прежние значения под `FOR UPDATE` (`SelfBuyoutStore::lockExisting`) и пишет CREATE / UPDATE только для
+  изменившихся (повтор пакета журнал не пишет), `DeleteSelfBuyoutAction(companyId, id, ?userId)` — DELETE с прежним
+  значением; в транзакции записи. `diff` — поле → [было, стало]: `listing_id`, `buyout_date` всегда, `quantity`,
+  `agent_fee_minor`, `goods_returned` — изменившиеся.
+- API отметок самовыкупа (`Controller\Api\SelfBuyout*`, право «Самовыкупы»): `GET /api/marketplace-economics/self-buyouts?from&to&page&limit` — отметки
   периода (≤ 366 дней, Pagerfanta ≤ 200, `SelfBuyoutStore::listQuery`) с товаром, `matched_quantity` (штук,
   учтённых витриной дня: строки `self_buyout` уровня `external`) и `pending` (версия правил дня витрины не
   текущая); `POST …/self-buyouts` `{items: [{listing_id, date, quantity, agent_fee?, goods_returned?}]}` →
@@ -6146,7 +6157,10 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   поле `file`) — предпросмотр без записи: `SelfBuyoutXlsxReader` (колонки по заголовку: «Дата», «Артикул», «Штук»,
   необязательные «Маркетплейс», «Вознаграждение, ₽», «Товар вернулся») → `SelfBuyoutImportParser` (артикул — SKU
   маркетплейса или артикул продавца, неоднозначный — ошибка строки; дата ДД.ММ.ГГГГ, ГГГГ-ММ-ДД или ячейка-дата),
-  исправные строки остров отправляет в `POST …/self-buyouts`. Товары — через `SelfBuyoutListings`
+  исправные строки остров отправляет в `POST …/self-buyouts`. `GET …/self-buyouts/template` — шаблон xlsx
+  (`SelfBuyoutTemplateXlsx`): лист «Самовыкупы» — заголовки ридера без строк, «Товары» — активные товары компании,
+  «Как заполнить». `GET …/self-buyouts/history?page&limit` — журнал изменений (`SelfBuyoutHistoryResponse`: когда, кто —
+  e-mail участника через `CompanyFacade::listMembers`, действие, товар, дата, было/стало штук, вознаграждения, «вернулся»). Товары — через `SelfBuyoutListings`
   (`MarketplaceFacade`, свой DTO `SelfBuyoutListing`). CSRF изменяющих запросов — заголовок `X-CSRF-Token`, id
   `marketplace_self_buyouts` (`SelfBuyoutApiCsrfListener` по имени маршрута `api_marketplace_economics_self_buyouts*`;
   токен — `csrfToken` в props вкладки «Самовыкупы»). В списке `day_counted` — день есть в витрине (иначе «ещё не

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Controller;
 
+use App\Company\Security\ModuleAccess;
 use App\Marketplace\Facade\ListingTagFacade;
 use App\Marketplace\Facade\MarketplaceFacade;
 use App\MarketplaceEconomics\Application\DTO\EconomicsDynamicsReport;
@@ -45,6 +46,8 @@ final class EconomicsDynamicsController extends AbstractController
         $from = (string) $query->get('from', $today->modify('-90 days')->format('Y-m-d'));
         $to = (string) $query->get('to', $today->modify('-1 day')->format('Y-m-d'));
         $step = (string) $query->get('step', 'week');
+        // без права «Самовыкупы» — только вид «как в отчёте МП»
+        $selfBuyoutsAllowed = $this->isGranted(ModuleAccess::SELF_BUYOUTS_READ);
 
         $view = [
             'from' => $from,
@@ -55,7 +58,8 @@ final class EconomicsDynamicsController extends AbstractController
             'tagIds' => array_values(array_filter(array_map('strval', $query->all('tags')))),
             'search' => trim((string) $query->get('q', '')),
             'allocated' => '0' !== $query->get('alloc'),
-            'selfBuyouts' => '0' !== $query->get('self_buyouts'),
+            'selfBuyouts' => $selfBuyoutsAllowed && '0' !== $query->get('self_buyouts'),
+            'selfBuyoutsAllowed' => $selfBuyoutsAllowed,
             'allTags' => $this->tags->list($companyId),
             'report' => null,
             'connectionLabels' => [],

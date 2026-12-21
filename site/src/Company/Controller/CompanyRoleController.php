@@ -16,6 +16,7 @@ use App\Company\Form\CompanyRoleType;
 use App\Company\Repository\CompanyInviteRepository;
 use App\Company\Repository\CompanyMemberRepository;
 use App\Company\Repository\CompanyRoleRepository;
+use App\Company\Security\AccessLevel;
 use App\Company\Security\Module;
 use App\Shared\Service\ActiveCompanyService;
 use Psr\Log\LoggerInterface;
@@ -282,7 +283,9 @@ final class CompanyRoleController extends AbstractController
         $permissions = [];
         $permissionsForm = $form->get('permissions');
         foreach (Module::cases() as $module) {
-            $permissions[$module->value] = (string) $permissionsForm->get($module->value)->getData();
+            // не выбран (новый модуль, старая форма в браузере) — «Нет», а не 500 на неизвестном уровне
+            $level = (string) $permissionsForm->get($module->value)->getData();
+            $permissions[$module->value] = '' === $level ? AccessLevel::NONE->value : $level;
         }
 
         return $permissions;

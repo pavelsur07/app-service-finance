@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Controller;
 
+use App\Company\Security\ModuleAccess;
 use App\Marketplace\Facade\ListingCategoryFacadeInterface;
 use App\Marketplace\Facade\ListingTagFacade;
 use App\MarketplaceEconomics\Api\Request\SkuEconomicsRequest;
@@ -57,6 +58,8 @@ final class SkuEconomicsController extends AbstractController
             'categories' => array_map(static fn ($category): array => ['id' => $category->id, 'name' => $category->name], $this->categories->list($companyId)),
             'tags' => array_map(static fn ($tag): array => ['id' => $tag->id, 'name' => $tag->name], $this->tags->list($companyId)),
             'channelLabels' => SkuEconomicsFilter::CHANNELS,
+            // без права «Самовыкупы» — только вид «как в отчёте МП»: ни вкладки, ни переключателя, ни колонок
+            'selfBuyoutsAllowed' => $this->isGranted(ModuleAccess::SELF_BUYOUTS_READ),
             'routes' => [
                 'api' => $this->generateUrl('api_marketplace_economics_sku'),
                 'export' => $this->generateUrl('api_marketplace_economics_sku_export'),

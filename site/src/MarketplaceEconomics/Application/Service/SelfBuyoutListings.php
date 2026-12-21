@@ -28,7 +28,7 @@ final readonly class SelfBuyoutListings
     public function search(string $companyId, string $query, int $limit = 20): array
     {
         $needle = mb_strtolower(trim($query));
-        $found = array_values(array_filter($this->all($companyId), static function (SelfBuyoutListing $meta) use ($needle): bool {
+        $found = array_values(array_filter($this->active($companyId), static function (SelfBuyoutListing $meta) use ($needle): bool {
             foreach ([$meta->sku, $meta->supplierSku, $meta->title] as $value) {
                 if (null !== $value && ('' === $needle || str_contains(mb_strtolower($value), $needle))) {
                     return true;
@@ -52,7 +52,7 @@ final readonly class SelfBuyoutListings
     public function resolve(string $companyId, array $articles): array
     {
         $index = [];
-        foreach ($this->all($companyId) as $meta) {
+        foreach ($this->active($companyId) as $meta) {
             foreach (array_unique(array_filter([$meta->sku, $meta->supplierSku])) as $code) {
                 $index[mb_strtolower(trim((string) $code))][$meta->id] = $meta;
             }
@@ -96,7 +96,7 @@ final readonly class SelfBuyoutListings
     }
 
     /** @return list<SelfBuyoutListing> активные товары компании */
-    private function all(string $companyId): array
+    public function active(string $companyId): array
     {
         $ids = array_map(static fn ($listing): string => $listing->id, $this->marketplace->getActiveListings($companyId, null));
 

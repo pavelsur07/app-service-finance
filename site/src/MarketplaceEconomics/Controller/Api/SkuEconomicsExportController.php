@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Controller\Api;
 
+use App\Company\Security\ModuleAccess;
 use App\MarketplaceEconomics\Api\Request\SkuEconomicsRequest;
 use App\MarketplaceEconomics\Application\Service\SkuEconomicsReportBuilder;
 use App\MarketplaceEconomics\Infrastructure\Export\SkuEconomicsXlsxExporter;
@@ -41,7 +42,7 @@ final class SkuEconomicsExportController extends AbstractController
     ): BinaryFileResponse {
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
         $request->assertCompany($companyId);
-        $filter = $request->filter($this->clock->now()->setTime(0, 0));
+        $filter = $request->filter($this->clock->now()->setTime(0, 0), $this->isGranted(ModuleAccess::SELF_BUYOUTS_READ));
 
         return $this->exporter->response($this->reports->build($companyId, $filter, includeStock: true), $filter->allocated, $filter->selfBuyouts);
     }

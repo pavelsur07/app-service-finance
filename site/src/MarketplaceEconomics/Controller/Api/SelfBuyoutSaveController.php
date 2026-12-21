@@ -23,7 +23,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
  */
 #[OA\Tag(name: 'MarketplaceEconomics')]
 #[IsGranted('ROLE_COMPANY_USER')]
-#[IsGranted(ModuleAccess::MARKETPLACE_WRITE)]
+#[IsGranted(ModuleAccess::SELF_BUYOUTS_WRITE)]
 #[Route('/api/marketplace-economics/self-buyouts', name: 'api_marketplace_economics_self_buyouts_save', methods: ['POST'])]
 final class SelfBuyoutSaveController extends AbstractController
 {

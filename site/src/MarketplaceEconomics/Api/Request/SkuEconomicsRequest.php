@@ -86,7 +86,8 @@ final readonly class SkuEconomicsRequest
         return ['from' => $today->modify('-30 days')->format('Y-m-d'), 'to' => $today->modify('-1 day')->format('Y-m-d')];
     }
 
-    public function filter(\DateTimeImmutable $today): SkuEconomicsFilter
+    /** @param bool $selfBuyoutsAllowed право «Самовыкупы»: без него — только вид «как в отчёте МП» */
+    public function filter(\DateTimeImmutable $today, bool $selfBuyoutsAllowed = true): SkuEconomicsFilter
     {
         $default = self::defaultPeriod($today);
 
@@ -104,7 +105,7 @@ final readonly class SkuEconomicsRequest
             'category' === $this->group,
             'all' === $this->tagsMode,
             'tag' === $this->group,
-            '0' !== $this->selfBuyouts,
+            $selfBuyoutsAllowed && '0' !== $this->selfBuyouts,
         );
     }
 }

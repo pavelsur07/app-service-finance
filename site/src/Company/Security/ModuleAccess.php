@@ -19,8 +19,10 @@ final class ModuleAccess
     public const CATALOG_WRITE = 'module.catalog.write';
     public const ADMIN_READ = 'module.admin.read';
     public const ADMIN_WRITE = 'module.admin.write';
+    public const SELF_BUYOUTS_READ = 'module.self_buyouts.read';
+    public const SELF_BUYOUTS_WRITE = 'module.self_buyouts.write';
 
-    private const PATTERN = '/^module\.([a-z]+)\.(read|write)$/';
+    private const PATTERN = '/^module\.([a-z_]+)\.(read|write)$/';
 
     public static function isModuleAttribute(string $attribute): bool
     {
