@@ -1,0 +1,23 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Данные 1С — {{ connection.name }}{% endblock %}
+
+{% block content %}
+    {% include 'partials/_page_header.html.twig' with {title: 'Данные 1С · ' ~ connection.name, container: false} only %}
+    <p><a href="{{ path('onec_connection_card', {id: connection.id}) }}">← Настройки и журнал подключения</a></p>
+    <p class="text-secondary">Выгрузка запускается в 1С. Последняя загрузка {{ connection.lastSuccessAt ? connection.lastSuccessAt|date('d.m.Y H:i') : '—' }}.
+        {% if packages %}Последний пакет за {{ packages[0].periodFrom|date('d.m.Y') }}–{{ packages[0].periodTo|date('d.m.Y') }}.{% endif %}
+    </p>
+    <nav class="nav nav-tabs mb-3">
+        <a class="nav-link{{ not statements ? ' active' : '' }}" href="{{ path('onec_data', {id: connection.id}) }}">Счета</a>
+        <a class="nav-link{{ statements ? ' active' : '' }}" href="{{ path('onec_data', {id: connection.id, tab: 'statements'}) }}">Выписки</a>
+    </nav>
+    {% if statements %}
+        {% include 'onec/_statements.html.twig' with {packages: packages, banks: banks} only %}
+    {% elseif detail %}
+        <p><a href="{{ path('onec_data', filters) }}">← К списку счетов</a></p>
+        {% include 'onec/_invoice.html.twig' with {doc: detail.data, cancelled: detail.cancelled, statuses: statuses} only %}
+    {% else %}
+        {% include 'onec/_registry.html.twig' with {registry: registry, filters: filters, statuses: statuses} only %}
+    {% endif %}
+{% endblock %}

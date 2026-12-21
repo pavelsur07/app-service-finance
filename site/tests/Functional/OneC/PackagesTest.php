@@ -19,6 +19,141 @@ final class PackagesTest extends WebTestCaseBase
     private const ORG2 = '5b1d7a2e-9c4f-4e21-8a3b-6d0f2c9e7b14';
     private const UNSET = "\0unset";
 
+    public function testTotalsAreSeparatedByCurrencyAndUnknownPaymentDoesNotIncreaseDebt(): void
+    {
+        [$client, , $base] = $this->connected();
+        $row = $this->em()->getConnection()->fetchAssociative('SELECT id, company_id FROM onec_connection WHERE base_id = ?', [$base]);
+        self::assertIsArray($row);
+        $registry = self::getContainer()->get(\App\Finance\Facade\CustomerInvoiceFacade::class);
+        $docs = [];
+        foreach ([['RUB', '40.00', true], ['RUB', null, true], ['USD', '110.00', true], ['USD', null, false]] as [$currency, $paid, $posted]) {
+            $docs[] = (object) [
+                'guid' => Uuid::uuid7()->toString(), 'organization_guid' => self::ORG, 'date' => '2026-10-01',
+                'amount' => '100.00', 'paid_amount' => $paid, 'currency' => $currency,
+                'posted' => $posted, 'deletion_mark' => false, 'due_date' => '2026-10-02', 'items' => [],
+            ];
+        }
+        $this->em()->wrapInTransaction(fn () => $registry->applySnapshot($row['company_id'], 'onec', $row['id'], [self::ORG],
+            '2026-10-01', '2026-10-31', '2026-11-01T10:00:00Z', [$docs], true));
+        $page = $registry->page($row['company_id'], 'onec', $row['id'], '2026-10-03', '', false, 1);
+        $totals = array_column($page['totals'], null, 'currency');
+        self::assertSame('200.00', $totals['RUB']['issued']);
+        self::assertSame('60.00', $totals['RUB']['outstanding']);
+        self::assertSame('60.00', $totals['RUB']['overdue']);
+        self::assertSame(1, $totals['RUB']['unknown']);
+        self::assertSame('100.00', $totals['USD']['issued']);
+        self::assertSame(0, bccomp('0', $totals['USD']['outstanding'], 2));
+        self::assertSame([], $registry->page(Uuid::uuid4()->toString(), 'onec', $row['id'], '2026-10-03', '', true, 1)['rows']);
+    }
+
+    public function testFullInvoiceSnapshotsReplaceItemsAndProtectAgainstLateOrIncompleteData(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        $db = $this->em()->getConnection();
+        $connection = $db->fetchAssociative('SELECT id, company_id FROM onec_connection WHERE base_id = ?', [$base]);
+        self::assertIsArray($connection);
+        $invoice = json_decode((string) file_get_contents(__DIR__.'/../../../src/OneC/Contract/v1/examples/package_part.json'), true, flags: \JSON_THROW_ON_ERROR)['documents'][0];
+        $apply = function (int $day, array $docs) use ($client, $token, $base, $connection): void {
+            $id = Uuid::uuid7()->toString();
+            $this->send($client, $token, $this->body($base, [
+                'package_id' => $id, 'parts_total' => 1, 'documents' => $docs, 'warnings' => [],
+                'include_open_outside_period' => self::UNSET,
+                'snapshot_at' => sprintf('2026-12-%02dT10:00:00+03:00', $day),
+            ]));
+            self::assertResponseIsSuccessful();
+            $handler = self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class);
+            $handler(new \App\OneC\Message\ImportPackage($connection['company_id'], $connection['id'], $id));
+        };
+        $read = static fn () => $db->fetchAssociative('SELECT cancelled, payload FROM customer_invoice WHERE company_id = ? AND connection_id = ?', [$connection['company_id'], $connection['id']]);
+        $apply(2, []);
+        $apply(1, [$invoice]);
+        self::assertFalse($read());
+        $apply(3, [$invoice]);
+        $row = $read();
+        self::assertIsArray($row);
+        self::assertCount(2, json_decode($row['payload'], true, flags: \JSON_THROW_ON_ERROR)['items']);
+        $reordered = $invoice;
+        [$goods, $service] = $invoice['items'];
+        $reordered['items'] = [
+            array_replace($service, ['line_no' => 1, 'nomenclature' => null]),
+            array_replace($goods, ['line_no' => 2, 'quantity' => '1.00001', 'price' => '11.123450']),
+            array_replace($goods, ['line_no' => 3]),
+        ];
+        $apply(4, [$reordered]);
+        $apply(4, [$reordered]);
+        $row = $read();
+        self::assertIsArray($row);
+        $stored = json_decode($row['payload'], true, flags: \JSON_THROW_ON_ERROR)['items'];
+        self::assertSame([1, 2, 3], array_column($stored, 'line_no'));
+        self::assertNull($stored[0]['nomenclature']);
+        self::assertSame($service['content'], $stored[0]['content']);
+        self::assertSame('11.123450', $stored[1]['price']);
+        self::assertSame('1.00001', $stored[1]['quantity']);
+        self::assertSame($stored[1]['nomenclature'], $stored[2]['nomenclature']);
+        $changed = $invoice;
+        $changed['items'] = [$invoice['items'][1]];
+        $apply(5, [$changed]);
+        $apply(4, [$invoice]);
+        $invalid = $invoice;
+        $invalid['items'] = null;
+        $apply(6, [$invalid]);
+        $invalid['guid'] = Uuid::uuid4()->toString();
+        $apply(7, [$invalid]);
+        $row = $read();
+        self::assertIsArray($row);
+        self::assertFalse($row['cancelled']);
+        $items = json_decode($row['payload'], true, flags: \JSON_THROW_ON_ERROR)['items'];
+        self::assertCount(1, $items);
+        self::assertSame('24000.00', $items[0]['price']);
+        $other = array_replace($invoice, ['guid' => Uuid::uuid4()->toString()]);
+        $id = Uuid::uuid7()->toString();
+        foreach ([1, 2] as $part) {
+            $this->send($client, $token, $this->body($base, [
+                'package_id' => $id, 'part' => $part, 'parts_total' => 2, 'include_open_outside_period' => false, 'documents' => [$other], 'warnings' => [],
+                'snapshot_at' => '2026-12-08T10:00:00+03:00',
+            ]));
+            self::assertResponseIsSuccessful();
+        }
+        self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)(new \App\OneC\Message\ImportPackage($connection['company_id'], $connection['id'], $id));
+        self::assertSame('1', $db->fetchOne("SELECT import_result->>'errors' FROM onec_package WHERE package_id = ? AND part = 1", [$id]));
+        self::assertFalse($db->fetchOne('SELECT cancelled FROM customer_invoice WHERE connection_id = ? AND external_id = ?', [$connection['id'], $invoice['guid']]));
+        $apply(9, []);
+        $row = $read();
+        self::assertIsArray($row);
+        self::assertTrue($row['cancelled']);
+    }
+
+    private function pipeline(): \Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport
+    {
+        $transport = self::getContainer()->get('messenger.transport.async_pipeline');
+        self::assertInstanceOf(\Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport::class, $transport);
+
+        return $transport;
+    }
+
+    public function testOnlyCompleteStatementIsQueuedAndBalancesMustMatch(): void
+    {
+        [$client, $token, $base] = $this->connected();
+        $part = [
+            'kind' => 'bank_statements', 'package_id' => Uuid::uuid7()->toString(),
+            'include_open_outside_period' => self::UNSET, 'documents' => [],
+            'balances' => [['bank_account_guid' => Uuid::uuid7()->toString(), 'opening' => '100.00', 'closing' => '100.00']],
+        ];
+        $this->send($client, $token, $this->body($base, $part));
+        self::assertResponseIsSuccessful();
+        self::assertCount(0, $this->pipeline()->getSent());
+        $part['part'] = 2;
+        $changed = $part;
+        $changed['balances'][0]['closing'] = '200.00';
+        $this->send($client, $token, $this->body($base, $changed));
+        self::assertResponseStatusCodeSame(409);
+        $this->send($client, $token, $this->body($base, $part));
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $this->pipeline()->getSent());
+        self::assertTrue($this->send($client, $token, $this->body($base, $part))['duplicate']);
+        self::assertCount(0, $this->pipeline()->getSent());
+    }
+
     public function testPartIsStoredOnceAndRepeatReturnsSameAnswer(): void
     {
         [$client, $token, $baseId] = $this->connected();

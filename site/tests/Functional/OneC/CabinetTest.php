@@ -37,6 +37,51 @@ final class CabinetTest extends WebTestCaseBase
         self::assertSelectorTextContains('[data-onec-package="'.$packageId.'"]', 'частей 2 из 2');
     }
 
+    public function testDataShowsBankMappingTotalsAndOriginalLines(): void
+    {
+        $client = self::createClient();
+        [, $token, $id] = $this->owner($client);
+        $examples = __DIR__.'/../../../src/OneC/Contract/v1/examples/';
+        $headers = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $client->request('POST', '/api/onec/v1/handshake', server: $headers, content: (string) file_get_contents($examples.'handshake_request.json'));
+        self::assertResponseIsSuccessful();
+        $url = '/onec/connections/'.$id;
+        $client->request('GET', $url);
+        self::assertSelectorTextContains('[data-onec-bank]', '40702810900000000001');
+        self::assertSelectorExists('[data-onec-bank] form input[name="_token"]');
+        $db = $this->em()->getConnection();
+        $db->executeStatement('UPDATE onec_organization SET export_allowed = TRUE WHERE connection_id = ?', [$id]);
+        $company = $db->fetchOne('SELECT company_id FROM onec_connection WHERE id = ?', [$id]);
+        $body = (string) file_get_contents($examples.'package_part.json');
+        $client->request('POST', '/api/onec/v1/packages', server: $headers, content: $body);
+        self::assertResponseIsSuccessful();
+        $package = json_decode($body, true, flags: \JSON_THROW_ON_ERROR);
+        self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)(new \App\OneC\Message\ImportPackage($company, $id, $package['package_id']));
+        $client->request('GET', $url.'/data');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('[data-onec-totals]', '70000.00');
+        $client->clickLink('Выписки');
+        self::assertSelectorTextContains('[data-onec-statements]', 'Выписок пока нет');
+        $statement = (string) file_get_contents($examples.'bank_statements.json');
+        $client->request('POST', '/api/onec/v1/packages', server: $headers, content: $statement);
+        self::assertResponseIsSuccessful();
+        $statementId = json_decode($statement, true, flags: \JSON_THROW_ON_ERROR)['package_id'];
+        self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)(new \App\OneC\Message\ImportPackage($company, $id, $statementId));
+        $client->request('GET', $url.'/data?tab=statements');
+        self::assertSelectorTextContains('[data-onec-statements]', '105.50');
+        self::assertSelectorTextContains('[data-onec-statements]', 'Без привязки');
+        self::assertSelectorNotExists('[data-onec-statements] a');
+        $client->request('GET', $url.'/data');
+        $client->clickLink('00БП-000017');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('[data-onec-items]', 'Кофе зерновой');
+        self::assertSelectorTextContains('[data-onec-items]', '2400.00');
+        self::assertSelectorTextContains('[data-onec-items]', 'Доставка до склада');
+        $this->owner($client);
+        $client->request('GET', $url.'/data');
+        self::assertResponseStatusCodeSame(404);
+    }
+
     public function testRawPartIsDownloadableByOwnerAndAdminOnly(): void
     {
         $client = self::createClient();

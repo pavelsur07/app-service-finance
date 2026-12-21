@@ -85,4 +85,15 @@ class OneCPackage
      */
     #[ORM\Column(type: 'jsonb', nullable: true)]
     public private(set) ?array $organizationGuids;
+
+    /** @var list<array<string,string>>|null */
+    #[ORM\Column(type: 'jsonb', nullable: true)]
+    public private(set) ?array $balances;
+
+    #[ORM\Column(nullable: true)]
+    public private(set) ?\DateTimeImmutable $queuedAt;
+
+    /** @var array<string,mixed>|null */
+    #[ORM\Column(type: 'jsonb', nullable: true)]
+    public private(set) ?array $importResult;
 }

@@ -1,0 +1,14 @@
+{% if package.result.error is defined %}
+    <p class="text-danger">{{ package.result.error }}</p>
+{% elseif package.result %}
+    <p class="mb-1">
+        {% if package.kind == 'invoices' %}
+            Загружено {{ package.result.applied }}, отменено {{ package.result.cancelled }}
+        {% else %}
+            Создано {{ package.result.created }}, повторов {{ package.result.duplicates }}, пропущено {{ package.result.skipped }}, без привязки {{ package.result.unlinked }}
+        {% endif %}
+        <span class="{{ package.result.errors ? 'text-danger' : 'text-secondary' }}">Ошибок {{ package.result.errors }}</span>
+    </p>
+{% else %}
+    <p class="text-secondary">{{ package.partsReceived < package.partsTotal ? 'Ждём остальные части' : 'Результата обработки пока нет' }}</p>
+{% endif %}

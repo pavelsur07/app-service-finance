@@ -5,6 +5,7 @@
 {% block content %}
     {% include 'partials/_page_header.html.twig' with {title: connection.name, container: false} only %}
     <p><a href="{{ path('onec_connections') }}">← Все подключения 1С</a></p>
+    <a class="btn btn-primary mb-3" href="{{ path('onec_data', {id: connection.id}) }}">Данные 1С</a>
 
     {% if secret %}
         <section class="card mb-3"><div class="card-body">
@@ -76,6 +77,7 @@
         {% endif %}
     </section>
 
+    {% include 'onec/_banks.html.twig' with {banks: banks, candidates: candidates, connection: connection, can_write: can_write} only %}
     <section class="card" data-onec-packages>
         <div class="card-header"><h3 class="card-title">Пакеты</h3></div>
         {% if packages is empty %}
@@ -85,10 +87,11 @@
                 {% for package in packages %}
                     <div class="list-group-item" data-onec-package="{{ package.packageId }}">
                         <div>
-                            <strong>Счета на оплату</strong>, {{ package.periodFrom|date('d.m.Y') }}–{{ package.periodTo|date('d.m.Y') }},
+                            <strong>{{ package.kind == 'invoices' ? 'Счета на оплату' : 'Выписки' }}</strong>, {{ package.periodFrom|date('d.m.Y') }}–{{ package.periodTo|date('d.m.Y') }},
                             частей {{ package.partsReceived }} из {{ package.partsTotal }}
                             <span class="text-secondary small">{{ package.packageId }}</span>
                         </div>
+                        {% include 'onec/_result.html.twig' with {package: package} only %}
                         <ul class="list-inline mb-1">
                             {% for part in package.parts %}
                                 <li class="list-inline-item">

@@ -5,30 +5,13 @@
   "processor_version": "1.0",
   "period_from": "2026-11-01",
   "period_to": "2026-11-30",
-  "include_open_outside_period": true,
-  "open_outside_period_months": 12,
   "snapshot_at": "2026-11-26T10:15:00+03:00",
-  "organization_guids": ["23c15967-e31e-49bb-afa7-8441c7784b63"],
+  "organization_guids": [
+    "23c15967-e31e-49bb-afa7-8441c7784b63"
+  ],
   "part": 1,
   "parts_total": 1,
-  "warnings": [
-    "Счёт А-0457: неизвестный статус «Ожидает согласования»",
-    "Счёт А-0457: табличная часть не прочитана"
-  ],
-  "coverage": [
-    {
-      "organization_guid": "23c15967-e31e-49bb-afa7-8441c7784b63",
-      "type": "customer_invoice",
-      "state": "complete",
-      "outside_period_state": "complete"
-    },
-    {
-      "organization_guid": "23c15967-e31e-49bb-afa7-8441c7784b63",
-      "type": "supplier_invoice",
-      "state": "partial",
-      "outside_period_state": "partial"
-    }
-  ],
+  "warnings": [],
   "documents": [
     {
       "guid": "29b49210-1111-4000-8000-000000000001",
@@ -42,11 +25,6 @@
         "inn": "7701234567",
         "kpp": "770101001"
       },
-      "contract": {
-        "guid": "29b49210-1111-4000-8000-000000000003",
-        "name": "Договор поставки № 15 от 01.02.2026"
-      },
-      "bank_account_guid": "29b49210-1111-4000-8000-000000000004",
       "amount": "120000.00",
       "vat_amount": "20000.00",
       "amounts_include_vat": true,
@@ -100,33 +78,6 @@
           "comment": "Срочная"
         }
       ]
-    },
-    {
-      "guid": "5a1c7e02-2222-4000-8000-000000000011",
-      "type": "supplier_invoice",
-      "number": "А-0457",
-      "date": "2026-11-05",
-      "organization_guid": "23c15967-e31e-49bb-afa7-8441c7784b63",
-      "counterparty": {
-        "guid": "5a1c7e02-2222-4000-8000-000000000012",
-        "name": "ИП Иванов И. И.",
-        "inn": null,
-        "kpp": null
-      },
-      "contract": null,
-      "bank_account_guid": null,
-      "amount": "8400.00",
-      "vat_amount": null,
-      "amounts_include_vat": null,
-      "currency": "RUB",
-      "due_date": null,
-      "status": null,
-      "status_raw": "Ожидает согласования",
-      "paid_amount": null,
-      "comment": null,
-      "posted": true,
-      "deletion_mark": false,
-      "items": null
     }
   ]
 }

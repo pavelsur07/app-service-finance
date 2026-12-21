@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\OneC\Http;
 
+use App\Cash\Facade\CashFacade;
 use App\Company\Security\ModuleAccess;
 use App\OneC\Infrastructure\Repository\OneCConnectionRepository;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -17,6 +18,7 @@ final readonly class ConnectionCardPage
 {
     public function __construct(
         private OneCConnectionRepository $connections,
+        private CashFacade $cash,
         private Environment $twig,
         private ClockInterface $clock,
         private Security $security,
@@ -28,8 +30,16 @@ final readonly class ConnectionCardPage
     {
         $connection = $this->connections->getForCompany($connectionId, $companyId);
 
+        $banks = $this->connections->bankAccounts($connection);
+        $candidates = [];
+        foreach ($banks as $bank) {
+            $candidates[$bank->currency] ??= $this->cash->listStatementLinkCandidates($companyId, $bank->currency);
+        }
+
         return new Response($this->twig->render('onec/card.html.twig', [
             'connection' => $connection,
+            'banks' => $banks,
+            'candidates' => $candidates,
             'organizations' => $this->connections->organizations($connection),
             'packages' => $this->connections->packages($connection),
             'secret' => $secret,

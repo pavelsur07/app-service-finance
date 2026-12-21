@@ -6,6 +6,10 @@
   "platform_version": "8.3.24.1",
   "processor_version": "1.0",
   "organizations": [
-    {"guid": "23c15967-e31e-49bb-afa7-8441c7784b63", "name": "Тестовая организация", "inn": null, "kpp": null}
+    {"guid": "23c15967-e31e-49bb-afa7-8441c7784b63", "name": "Тестовая организация", "inn": null, "kpp": null,
+      "bank_accounts": [
+        {"guid": "29b49210-1111-4000-8000-000000000004", "number": "40702810900000000001", "bik": "044525593", "bank_name": "Тестовый банк", "currency": "RUB"}
+      ]
+    }
   ]
 }

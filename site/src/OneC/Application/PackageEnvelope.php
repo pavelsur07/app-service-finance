@@ -14,6 +14,7 @@ use Ramsey\Uuid\Uuid;
 final readonly class PackageEnvelope
 {
     public const KIND_INVOICES = 'invoices';
+    public const KIND_STATEMENTS = 'bank_statements';
     private const MAX_DOCUMENTS = 500;
     private const MAX_PARTS = 10000;
     private const MAX_ORGANIZATIONS = 1000;
@@ -21,6 +22,7 @@ final readonly class PackageEnvelope
     private const MAX_JSON_ELEMENTS = 200000;
 
     /**
+     * @param list<array<string,string>>|null $balances
      * @param list<mixed> $warnings
      * @param list<string> $organizationGuids отсортированы, в нижнем регистре
      */
@@ -38,6 +40,7 @@ final readonly class PackageEnvelope
         public array $warnings,
         public int $documentCount,
         public array $organizationGuids,
+        public ?array $balances,
     ) {
     }
 
@@ -54,8 +57,8 @@ final readonly class PackageEnvelope
         if (!$data instanceof \stdClass) {
             throw self::invalid('Ожидается JSON-объект.');
         }
-        if (self::KIND_INVOICES !== ($data->kind ?? null)) {
-            throw self::invalid('Поддерживается только kind=invoices.');
+        if (!\in_array($data->kind ?? null, [self::KIND_INVOICES, self::KIND_STATEMENTS], true)) {
+            throw self::invalid('Ожидается invoices или bank_statements.');
         }
         $processorVersion = $data->processor_version ?? null;
         if (!\is_string($processorVersion) || \strlen($processorVersion) > 255 || !preg_match('/^\d+(?:\.\d+)*$/D', $processorVersion)) {
@@ -72,7 +75,7 @@ final readonly class PackageEnvelope
             throw self::invalid('Номер части — целое от 1 до parts_total, частей не больше 10 000.');
         }
         $snapshotAt = self::snapshotAt($data->snapshot_at ?? null);
-        if (!\is_bool($data->include_open_outside_period ?? null)) {
+        if (property_exists($data, 'include_open_outside_period') && !\is_bool($data->include_open_outside_period)) {
             throw self::invalid('include_open_outside_period — true или false.');
         }
         $warnings = $data->warnings ?? [];
@@ -88,17 +91,18 @@ final readonly class PackageEnvelope
         return new self(
             self::uuid($data->package_id ?? null),
             self::uuid($data->base_id ?? null),
-            self::KIND_INVOICES,
+            $data->kind,
             $processorVersion,
             $from,
             $to,
-            $data->include_open_outside_period,
+            $data->include_open_outside_period ?? false,
             $part,
             $total,
             $snapshotAt,
             self::warnings($warnings),
             \count($documents),
             $organizationGuids,
+            self::KIND_STATEMENTS === $data->kind ? self::balances($data->balances ?? null) : null,
         );
     }
 
@@ -137,6 +141,30 @@ final readonly class PackageEnvelope
         sort($guids);
 
         return $guids;
+    }
+
+    /** @return list<array<string,string>> */
+    private static function balances(mixed $value): array
+    {
+        if (!\is_array($value)) {
+            throw self::invalid('Передайте остатки по счетам.');
+        }
+        $rows = [];
+        foreach ($value as $row) {
+            $id = self::uuid($row->bank_account_guid ?? null);
+            if (isset($rows[$id])) {
+                throw self::invalid('Остатки счёта переданы дважды.');
+            }
+            foreach (['opening', 'closing'] as $key) {
+                if (!\is_string($row->$key ?? null) || !preg_match('/^-?[0-9]{1,16}(?:\.[0-9]{1,2}0*)?$/D', $row->$key)) {
+                    throw self::invalid('Передайте остатки десятичными строками.');
+                }
+            }
+            $rows[$id] = ['bank_account_guid' => $id, 'opening' => $row->opening, 'closing' => $row->closing];
+        }
+        ksort($rows);
+
+        return array_values($rows);
     }
 
     private static function uuid(mixed $value): string

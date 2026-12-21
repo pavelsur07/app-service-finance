@@ -1,0 +1,49 @@
+<form class="d-flex flex-wrap gap-3 align-items-center mb-3" method="get">
+    <select name="status" class="form-select w-auto" aria-label="Статус оплаты">
+        <option value="">Все статусы</option>
+        {% for key, label in statuses %}
+            <option value="{{ key }}"{% if filters.status == key %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    </select>
+    <label class="form-check mb-0"><input type="checkbox" class="form-check-input" name="cancelled" value="1"{% if filters.cancelled %} checked{% endif %}> Показать отменённые</label>
+    <button class="btn btn-primary" type="submit">Применить</button>
+</form>
+{% for total in registry.totals %}
+    <section class="card mb-3" data-onec-totals>
+        <div class="card-body">
+            <h3>Проведённые счета · {{ total.currency }}</h3>
+            <dl class="row mb-0">
+                <div class="col-6 col-lg-3"><dt>Выставлено</dt><dd>{{ total.issued }}</dd></div>
+                <div class="col-6 col-lg-3"><dt>Оплачено</dt><dd>{{ total.paid ?? '—' }}</dd></div>
+                <div class="col-6 col-lg-3"><dt>К получению</dt><dd>{{ total.outstanding ?? '—' }}</dd></div>
+                <div class="col-6 col-lg-3"><dt>Просрочено</dt><dd>{{ total.overdue ?? '—' }}</dd></div>
+            </dl>
+            {% if total.unknown %}<p class="text-warning mb-0">Оплата неизвестна у {{ total.unknown }} счетов. Они учтены только в выставленной сумме.</p>{% endif %}
+        </div>
+    </section>
+{% endfor %}
+<div class="card table-responsive">
+    <table class="table table-vcenter">
+        <thead><tr><th>Номер</th><th>Дата</th><th>Покупатель</th><th>Срок</th><th>Сумма</th><th>Оплачено</th><th>Статус</th></tr></thead>
+        <tbody>
+        {% for row in registry.rows %}
+            {% set doc = row.data %}
+            <tr>
+                <td><a href="{{ path('onec_data', filters|merge({organization: row.organization_id, invoice: row.external_id})) }}">{{ doc.number|default('Без номера') }}</a></td>
+                <td>{{ row.invoice_date|date('d.m.Y') }}</td><td>{{ doc.counterparty.name ?? '—' }}</td>
+                <td>{{ doc.due_date is defined and doc.due_date ? doc.due_date|date('d.m.Y') : '—' }}</td>
+                <td>{{ doc.amount }} {{ doc.currency ?? 'Без валюты' }}</td><td>{{ doc.paid_amount ?? '—' }}</td>
+                <td><span class="badge bg-blue-lt">{{ row.cancelled ? 'Отменён' : (statuses[doc.status ?? ''] ?? 'Неизвестно') }}</span>
+                    {% if not doc.posted %}<span class="badge bg-secondary-lt">Не проведён</span>{% endif %}
+                </td>
+            </tr>
+        {% else %}
+            <tr><td colspan="7">Счетов по этим условиям нет.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+<nav class="d-flex gap-3 mt-3">
+    {% if filters.page > 1 %}<a href="{{ path('onec_data', filters|merge({page: filters.page - 1})) }}">Назад</a>{% endif %}
+    {% if registry.more %}<a href="{{ path('onec_data', filters|merge({page: filters.page + 1})) }}">Далее</a>{% endif %}
+</nav>

@@ -54,6 +54,8 @@ final readonly class CashTransactionListRequest
         public int $page = 1,
         #[Assert\Range(min: 1, max: 200)]
         public int $limit = 20,
+        #[Assert\Choice(['onec', ''])]
+        public ?string $importSource = null,
     ) {
     }
 
@@ -91,6 +93,7 @@ final readonly class CashTransactionListRequest
             'dateFrom' => $this->dateFrom,
             'dateTo' => $this->dateTo,
             'accountId' => $this->accountId,
+            'importSource' => $this->importSource,
             'categoryId' => $this->categoryId,
             'includeChildren' => '1' === $this->includeChildren ? '1' : null,
             'counterpartyId' => $this->counterpartyId,

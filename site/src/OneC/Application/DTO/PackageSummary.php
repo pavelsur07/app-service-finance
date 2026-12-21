@@ -10,6 +10,8 @@ final readonly class PackageSummary
     /**
      * @param list<PackagePart> $parts первые части выгрузки для ссылок на сырьё
      * @param list<string> $warnings
+     * @param array<string,mixed>|null $result
+     * @param array<string,array<string,string>> $balances
      */
     public function __construct(
         public string $packageId,
@@ -20,6 +22,8 @@ final readonly class PackageSummary
         public int $partsReceived,
         public array $parts,
         public array $warnings,
+        public ?array $result,
+        public array $balances,
     ) {
     }
 }
