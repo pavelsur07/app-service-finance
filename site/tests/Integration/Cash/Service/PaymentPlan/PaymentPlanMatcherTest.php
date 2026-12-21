@@ -220,6 +220,105 @@ final class PaymentPlanMatcherTest extends IntegrationTestCase
     }
 
     /**
+     * Валюта факта и плана должна совпадать; сумма сравнивается в минорных единицах этой валюты,
+     * курсы не пересчитываются.
+     *
+     * @return iterable<string, array{string, bool, bool}>
+     */
+    public static function currencyProvider(): iterable
+    {
+        yield 'USD-план на том же USD-счёте' => ['USD', true, true];
+        yield 'USD-план без счёта' => ['USD', false, true];
+        yield 'EUR-план без счёта к USD-операции — нет' => ['EUR', false, false];
+    }
+
+    #[DataProvider('currencyProvider')]
+    public function testMatchesPlanOnlyInSameCurrency(string $planCurrency, bool $planOnAccount, bool $matches): void
+    {
+        [$transaction, $plan] = $this->usdFixture($planCurrency, $planOnAccount);
+
+        $result = $this->match($transaction);
+
+        if (!$matches) {
+            self::assertNull($result);
+            self::assertSame(PaymentPlanStatusEnum::PLANNED, $plan->getStatus());
+
+            return;
+        }
+        self::assertSame($plan->getId(), $result?->getId());
+        $this->em->flush();
+        $planId = (string) $plan->getId();
+        $this->em->clear();
+        self::assertSame(PaymentPlanStatusEnum::PAID, $this->em->find(PaymentPlan::class, $planId)?->getStatus());
+    }
+
+    public function testReleaseIfStaleKeepsMatchThatStillFits(): void
+    {
+        [$transaction, $plan] = $this->usdFixture('USD', true);
+        self::assertNotNull($this->match($transaction));
+        $this->em->flush();
+
+        $transaction->setDescription('Подписка');
+        $released = $this->em->wrapInTransaction(fn (): bool => $this->matcher->releaseIfStale($transaction));
+
+        self::assertFalse($released);
+        self::assertSame(PaymentPlanStatusEnum::PAID, $plan->getStatus());
+        self::assertNotNull($this->matchRepository->findOneByTransactionAndCompanyId($transaction, (string) $transaction->getCompany()->getId()));
+    }
+
+    public function testReleaseIfStaleUnmatchesAndReopensPlan(): void
+    {
+        [$transaction, $plan] = $this->usdFixture('USD', true);
+        self::assertNotNull($this->match($transaction));
+        $this->em->flush();
+
+        $transaction->setDirection(CashDirection::INFLOW);
+        $this->em->wrapInTransaction(function () use ($transaction): void {
+            self::assertTrue($this->matcher->releaseIfStale($transaction));
+            $this->em->flush();
+        });
+
+        $companyId = (string) $transaction->getCompany()->getId();
+        self::assertNull($this->matchRepository->findOneByTransactionAndCompanyId($transaction, $companyId));
+        self::assertSame(PaymentPlanStatusEnum::PLANNED, $plan->getStatus(), 'Связь снята — план снова ждёт оплату.');
+        self::assertSame(1, (int) $this->em->getConnection()->fetchOne(
+            "SELECT COUNT(*) FROM audit_log WHERE company_id = ? AND entity_id = ? AND diff::text LIKE '%paymentPlanMatch%'",
+            [$companyId, $transaction->getId()],
+        ));
+    }
+
+    /**
+     * Расход 114 USD на USD-счёте 21.12 и план-расход той же даты.
+     *
+     * @return array{CashTransaction, PaymentPlan}
+     */
+    private function usdFixture(string $planCurrency, bool $planOnAccount): array
+    {
+        $user = UserBuilder::aUser()->withId(Uuid::uuid4()->toString())->withEmail(Uuid::uuid4()->toString().'@example.test')->build();
+        $company = CompanyBuilder::aCompany()->withId(Uuid::uuid4()->toString())->withOwner($user)->withName('FX match company')->build();
+        $account = new MoneyAccount(Uuid::uuid4()->toString(), $company, MoneyAccountType::EWALLET, 'USD wallet', 'USD');
+        $category = new CashflowCategory(Uuid::uuid4()->toString(), $company);
+        $category->setName('Подписки');
+        $occurredAt = new \DateTimeImmutable('2026-12-21');
+        $transaction = new CashTransaction(Uuid::uuid4()->toString(), $company, $account, CashDirection::OUTFLOW, '114.00', 'USD', $occurredAt);
+        $transaction->setCashflowCategory($category);
+        $plan = new PaymentPlan(Uuid::uuid4()->toString(), $company, $category, $occurredAt, '114.00');
+        $plan->setStatus(PaymentPlanStatusEnum::PLANNED);
+        if ($planOnAccount) {
+            $plan->setMoneyAccount($account);
+        } else {
+            $plan->setUnassignedCurrency($planCurrency);
+        }
+
+        foreach ([$user, $company, $account, $category, $transaction, $plan] as $entity) {
+            $this->em->persist($entity);
+        }
+        $this->em->flush();
+
+        return [$transaction, $plan];
+    }
+
+    /**
      * Сопоставление берёт план под блокировкой: как в AddCashTransactionAction — в транзакции.
      */
     private function match(CashTransaction $transaction): ?PaymentPlan

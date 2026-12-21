@@ -10,6 +10,7 @@ use App\Cash\Application\Service\AutoRule\CashTransactionAutoRuleService;
 use App\Cash\Application\Transaction\SaveCashTransactionSplitsAction;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
 use App\Cash\Entity\PaymentPlan\PaymentPlanMatch;
+use App\Cash\Enum\PaymentPlan\PaymentPlanStatus;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionSplit;
@@ -215,6 +216,7 @@ final class SaveCashTransactionSplitsActionTest extends IntegrationTestCase
         $this->action()($transaction, $this->input([[$this->category($company, 'Реклама')->getId(), '1000.00']]));
 
         self::assertNull($this->em->getRepository(PaymentPlanMatch::class)->find($match->getId()));
+        self::assertSame(PaymentPlanStatus::PLANNED, $match->getPlan()->getStatus(), 'Связь снята — план снова ждёт оплату, а не остаётся «Оплачено».');
     }
 
     public function testPaymentPlanMatchIsDroppedOnMultiSplit(): void
@@ -235,6 +237,7 @@ final class SaveCashTransactionSplitsActionTest extends IntegrationTestCase
     private function matchPlan(Company $company, CashTransaction $transaction, CashflowCategory $category): PaymentPlanMatch
     {
         $plan = new PaymentPlan(Uuid::uuid4()->toString(), $company, $category, new \DateTimeImmutable('2026-01-15'), '1000.00');
+        $plan->setStatus(PaymentPlanStatus::PAID);
         $match = new PaymentPlanMatch(Uuid::uuid4()->toString(), $company, $plan, $transaction, new \DateTimeImmutable('2026-01-15'));
         $this->em->persist($plan);
         $this->em->persist($match);

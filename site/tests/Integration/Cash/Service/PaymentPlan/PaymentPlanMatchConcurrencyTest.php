@@ -16,6 +16,7 @@ use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Repository\PaymentPlan\PaymentPlanMatchRepository;
 use App\Cash\Repository\PaymentPlan\PaymentPlanRepository;
 use App\Company\Entity\Company;
+use App\Shared\Audit\AuditContextProvider;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\PostgresResetTestCase;
@@ -99,6 +100,7 @@ final class PaymentPlanMatchConcurrencyTest extends PostgresResetTestCase
             $planRepository,
             self::getContainer()->get(PaymentPlanMatchRepository::class),
             self::getContainer()->get(PaymentPlanService::class),
+            self::getContainer()->get(AuditContextProvider::class),
         );
 
         try {
@@ -146,6 +148,7 @@ final class PaymentPlanMatchConcurrencyTest extends PostgresResetTestCase
             $repository,
             self::getContainer()->get(PaymentPlanMatchRepository::class),
             self::getContainer()->get(PaymentPlanService::class),
+            self::getContainer()->get(AuditContextProvider::class),
         );
 
         try {
