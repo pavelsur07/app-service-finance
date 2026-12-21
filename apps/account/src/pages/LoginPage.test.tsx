@@ -141,6 +141,7 @@ describe('LoginPage', () => {
             deals: 'none',
             catalog: 'none',
             admin: 'none',
+            self_buyouts: 'none',
           },
         },
       };

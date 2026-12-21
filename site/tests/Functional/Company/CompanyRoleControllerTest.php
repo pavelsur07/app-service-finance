@@ -92,6 +92,7 @@ final class CompanyRoleControllerTest extends WebTestCaseBase
         self::assertCount(1, $roles);
         self::assertSame('Бухгалтер', $roles[0]->getName());
         self::assertSame(AccessLevel::WRITE->value, $roles[0]->getPermissions()[Module::FINANCE->value]);
+        self::assertSame(AccessLevel::NONE->value, $roles[0]->getPermissions()[Module::SELF_BUYOUTS->value], 'не присланный модуль — «Нет»');
     }
 
     public function testOwnerCanEditOwnRole(): void

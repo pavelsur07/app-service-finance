@@ -1,4 +1,5 @@
-import type { SaveItem, SelfBuyout, SelfBuyoutListing, SelfBuyoutPreviewRow } from './self-buyouts.types';
+import { formatDecimal } from '@/react/shared/format/amount';
+import type { SaveItem, SelfBuyout, SelfBuyoutHistory, SelfBuyoutListing, SelfBuyoutPreviewRow } from './self-buyouts.types';
 
 /** Состояние списка в адресе страницы. */
 export interface ListState {
@@ -141,4 +142,32 @@ export function listingTitle(listing: SelfBuyoutListing | null, channelLabels: R
     const meta = [channelLabels[listing.channel] ?? listing.channel, listing.sku, listing.supplier_sku, listing.size].filter((part): part is string => part !== null && part !== '');
 
     return { title: listing.title ?? listing.sku, meta: meta.join(' · ') };
+}
+
+const ACTIONS: Readonly<Record<SelfBuyoutHistory['action'], string>> = { create: 'Добавлена', update: 'Изменена', delete: 'Удалена' };
+
+/** Действие записи журнала по-русски. */
+export function historyAction(entry: Pick<SelfBuyoutHistory, 'action'>): string {
+    return ACTIONS[entry.action];
+}
+
+/**
+ * Что изменилось, одной строкой: у добавления — новое значение, у удаления — прежнее, у изменения — «было → стало»
+ * только по изменившимся полям.
+ */
+export function historyChanges(entry: Pick<SelfBuyoutHistory, 'action' | 'quantity' | 'agent_fee' | 'goods_returned'>): string {
+    const rub = (value: string | null | undefined): string => (value === null || value === undefined ? '—' : `${formatDecimal(value, 2)} ₽`);
+    const yes = (value: boolean | null | undefined): string => (value === null || value === undefined ? '—' : value ? 'да' : 'нет');
+    const qty = (value: number | null | undefined): string => (value === null || value === undefined ? '—' : `${value} шт.`);
+    const fields: Array<[string, string, string] | null> = [
+        entry.quantity === null ? null : ['Штук', qty(entry.quantity.before), qty(entry.quantity.after)],
+        entry.agent_fee === null ? null : ['Вознаграждение', rub(entry.agent_fee.before), rub(entry.agent_fee.after)],
+        entry.goods_returned === null ? null : ['Товар вернулся', yes(entry.goods_returned.before), yes(entry.goods_returned.after)],
+    ];
+    const present = fields.filter((field): field is [string, string, string] => field !== null);
+    if (entry.action === 'update') {
+        return present.map(([label, before, after]) => `${label}: ${before} → ${after}`).join('; ');
+    }
+
+    return present.map(([label, before, after]) => `${label}: ${entry.action === 'delete' ? before : after}`).join('; ');
 }

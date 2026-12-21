@@ -21,6 +21,8 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
  * период по умолчанию, токен изменяющих запросов и право записи.
  */
 #[IsGranted('ROLE_COMPANY_USER')]
+// подраздел «Маркетплейсов»: своё право «Самовыкупы» (ModuleAccessMap) и чтение маркетплейсов
+#[IsGranted(ModuleAccess::MARKETPLACE_READ)]
 final class SelfBuyoutsController extends AbstractController
 {
     public function __construct(
@@ -40,13 +42,15 @@ final class SelfBuyoutsController extends AbstractController
             'defaultFrom' => $today->modify('-30 days')->format('Y-m-d'),
             'defaultTo' => $today->format('Y-m-d'),
             'today' => $today->format('Y-m-d'),
-            'canWrite' => $this->isGranted(ModuleAccess::MARKETPLACE_WRITE),
+            'canWrite' => $this->isGranted(ModuleAccess::SELF_BUYOUTS_WRITE),
             'csrfToken' => $this->csrf->getToken(SelfBuyoutApiCsrfListener::TOKEN_ID)->getValue(),
             'channelLabels' => SkuEconomicsFilter::CHANNELS,
             'routes' => [
                 'list' => $this->generateUrl('api_marketplace_economics_self_buyouts'),
                 'listings' => $this->generateUrl('api_marketplace_economics_self_buyouts_listings'),
                 'import' => $this->generateUrl('api_marketplace_economics_self_buyouts_import'),
+                'history' => $this->generateUrl('api_marketplace_economics_self_buyouts_history'),
+                'template' => $this->generateUrl('api_marketplace_economics_self_buyouts_template'),
                 'sku' => $this->generateUrl('marketplace_economics_sku'),
                 'dynamics' => $this->generateUrl('marketplace_economics_dynamics'),
                 'plProjection' => $this->generateUrl('marketplace_pl_projection'),

@@ -40,8 +40,8 @@
                     {label: 'Динамика', href: path('marketplace_economics_dynamics', params), active: true},
                     {label: 'ОПиУ', href: path('marketplace_pl_projection'), active: false},
                     {label: 'Качество данных', href: path('marketplace_economics_quality'), active: false},
-                    {label: 'Самовыкупы', href: path('marketplace_economics_self_buyouts'), active: false},
-                ]} only %}
+                    {label: 'Самовыкупы', href: is_granted('module.self_buyouts.read') ? path('marketplace_economics_self_buyouts') : null, active: false},
+                ]|filter(tab => tab.href is not null)} only %}
             </nav>
         </div>
 
@@ -59,9 +59,8 @@
             tagIds: tagIds,
             allTags: allTags,
             allocated: allocated,
-            selfBuyouts: selfBuyouts,
             segment: {name: 'step', label: 'Шаг', value: step, options: stepOptions},
-        } only %}
+        }|merge(selfBuyoutsAllowed ? {selfBuyouts: selfBuyouts} : {}) only %}
     </div>
 
     {% if error %}

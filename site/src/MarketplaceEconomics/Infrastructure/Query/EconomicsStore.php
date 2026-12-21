@@ -179,7 +179,7 @@ final readonly class EconomicsStore
     {
         $params = ['from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d')];
         $outOfCanon = EconomicsLevel::OUT_OF_CANON_SQL;
-        $selfBuyout = DayEconomicsCalculator::KEY_SELF_BUYOUT;
+        $selfBuyout = DayEconomicsCalculator::SELF_BUYOUT_KEYS_SQL;
         $company = '';
         if (null !== $companyId) {
             $company = ' AND d.company_id = :company';
@@ -190,7 +190,7 @@ final readonly class EconomicsStore
             "SELECT d.company_id::text AS company_id, SUM(ABS(d.unallocated_minor))::bigint AS unallocated_minor,
                     COALESCE((SELECT SUM(-l.amount_minor) FROM me_day_line l WHERE l.company_id = d.company_id AND l.operation_date BETWEEN :from AND :to
                               AND l.amount_minor < 0 AND l.level NOT IN $outOfCanon
-                              AND l.allocation_key IS DISTINCT FROM '$selfBuyout'), 0)::bigint AS costs_minor
+                              AND (l.allocation_key IS NULL OR l.allocation_key NOT IN $selfBuyout)), 0)::bigint AS costs_minor
              FROM me_day d WHERE d.operation_date BETWEEN :from AND :to".$company.'
              GROUP BY d.company_id ORDER BY d.company_id',
             $params,

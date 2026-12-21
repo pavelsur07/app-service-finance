@@ -8,13 +8,15 @@ import type { SaveItem, SelfBuyoutPreview } from './self-buyouts.types';
 
 export interface SelfBuyoutImportModalProps {
     channelLabels: Readonly<Record<string, string>>;
+    /** Шаблон xlsx: заголовки и список товаров компании. */
+    templateHref: string;
     preview: (file: File) => Promise<SelfBuyoutPreview>;
     onSave: (items: SaveItem[]) => Promise<void>;
     onClose: () => void;
 }
 
 /** Загрузка отметок из xlsx: проверка файла с ошибками по строкам, запись только исправных строк. */
-export function SelfBuyoutImportModal({ channelLabels, preview, onSave, onClose }: SelfBuyoutImportModalProps): JSX.Element {
+export function SelfBuyoutImportModal({ channelLabels, templateHref, preview, onSave, onClose }: SelfBuyoutImportModalProps): JSX.Element {
     const [file, setFile] = useState<File | null>(null);
     const [result, setResult] = useState<SelfBuyoutPreview | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
@@ -72,6 +74,7 @@ export function SelfBuyoutImportModal({ channelLabels, preview, onSave, onClose 
                     <p className="mb-2">
                         Первая строка — заголовки. Обязательные колонки: «Дата», «Артикул» (SKU маркетплейса или артикул продавца), «Штук».
                         Необязательные: «Маркетплейс» (Ozon или WB — если артикул есть на обоих), «Вознаграждение, ₽», «Товар вернулся» (да / нет, по умолчанию да).
+                        {' '}<a href={templateHref} download>Скачать шаблон</a> — с колонками и списком ваших товаров.
                     </p>
                     <p className="text-secondary small mb-3">Отметка за тот же товар и день заменяет прежнюю. Ничего не записывается до подтверждения.</p>
                     <input

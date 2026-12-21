@@ -1203,6 +1203,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/marketplace-economics/self-buyouts/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Журнал изменений отметок самовыкупа */
+        get: operations["get_api_marketplace_economics_self_buyouts_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/marketplace-economics/self-buyouts/import": {
         parameters: {
             query?: never;
@@ -1247,6 +1264,23 @@ export interface paths {
         };
         /** Товары для отметки самовыкупа */
         get: operations["get_api_marketplace_economics_self_buyouts_listings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace-economics/self-buyouts/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Шаблон файла отметок самовыкупа */
+        get: operations["get_api_marketplace_economics_self_buyouts_template"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2278,6 +2312,12 @@ export interface components {
             /** @example Аналитика за Q1 2026 */
             title: string;
         };
+        SelfBuyoutHistoryRequest: {
+            /** @default 1 */
+            page: number;
+            /** @default 50 */
+            limit: number;
+        };
         SelfBuyoutListRequest: {
             /** @default  */
             from: string;
@@ -2416,6 +2456,11 @@ export interface components {
                 catalog: "none" | "read" | "write";
                 /** @enum {string} */
                 admin: "none" | "read" | "write";
+                /**
+                 * @description Самовыкупы (подраздел маркетплейсов, своё право)
+                 * @enum {string}
+                 */
+                self_buyouts: "none" | "read" | "write";
             };
         };
         DocumentJournalForeign: {
@@ -3765,6 +3810,43 @@ export interface components {
             /** @example ozon */
             channel: string;
             size: string | null;
+        };
+        SelfBuyoutHistoryResponse: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date-time
+             * @description Когда изменено
+             */
+            at: string;
+            /** @enum {string} */
+            action: "create" | "update" | "delete";
+            /** @description Кто изменил: e-mail участника; не участник компании или система — null */
+            actor: string | null;
+            /** Format: uuid */
+            listing_id: string;
+            /** @description Товар; удалён из каталога — null */
+            listing: components["schemas"]["SelfBuyoutListingResponse"] | null;
+            /**
+             * Format: date
+             * @description Дата самовыкупа
+             */
+            date: string;
+            /** @description Штук: было и стало; не менялось — null */
+            quantity: {
+                before: number | null;
+                after: number | null;
+            } | null;
+            /** @description Вознаграждение агента, ₽: было и стало; не менялось — null */
+            agent_fee: {
+                before: string | null;
+                after: string | null;
+            } | null;
+            /** @description Товар вернулся: было и стало; не менялось — null */
+            goods_returned: {
+                before: boolean | null;
+                after: boolean | null;
+            } | null;
         };
         SelfBuyoutPreviewRowResponse: {
             /** @description Номер строки в файле */
@@ -7376,6 +7458,41 @@ export interface operations {
             };
         };
     };
+    get_api_marketplace_economics_self_buyouts_history: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница журнала */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["SelfBuyoutHistoryResponse"][];
+                        page: number;
+                        limit: number;
+                        total: number;
+                    };
+                };
+            };
+            /** @description Неверная страница */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     post_api_marketplace_economics_self_buyouts_import: {
         parameters: {
             query?: never;
@@ -7521,6 +7638,26 @@ export interface operations {
                     "application/json": {
                         items: components["schemas"]["SelfBuyoutListingResponse"][];
                     };
+                };
+            };
+        };
+    };
+    get_api_marketplace_economics_self_buyouts_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Файл xlsx */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
                 };
             };
         };

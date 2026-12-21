@@ -9,10 +9,14 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Защита от дрейфа между SystemCompanyRoles::definitions() и SQL-сидером миграции.
- * Миграция Version20260811120000 дублирует значения definitions; этот тест проверяет идентичность.
+ * Миграция Version20260811120000 дублирует значения definitions, следующие миграции из PATCHES дописывают права
+ * системным шаблонам; этот тест проверяет, что сид с дописками совпадает с definitions.
  */
 final class CompanyRoleMigrationParityTest extends TestCase
 {
+    /** Миграции, дописывающие права системным шаблонам: `permissions::jsonb || '{…}'::jsonb … id IN (…)`. */
+    private const PATCHES = ['Version20261221170000'];
+
     public function testMigrationSeedMatchesSystemCompanyRolesDefinitions(): void
     {
         $migrationPath = \dirname(__DIR__, 4).'/migrations/Version20260811120000.php';
@@ -23,6 +27,9 @@ final class CompanyRoleMigrationParityTest extends TestCase
 
         $rows = $this->extractSeedRows($migrationSource);
         self::assertCount(5, $rows, 'Ожидается 5 системных шаблонов в миграции.');
+        foreach (self::PATCHES as $patch) {
+            $rows = $this->applyPatch($rows, \dirname(__DIR__, 4).'/migrations/'.$patch.'.php');
+        }
 
         $expected = SystemCompanyRoles::definitions();
         self::assertCount(5, $expected);
@@ -34,6 +41,27 @@ final class CompanyRoleMigrationParityTest extends TestCase
             self::assertSame($definition['name'], $row['name'], sprintf('Имя шаблона %s не совпадает.', $id));
             self::assertSame($definition['permissions'], $row['permissions'], sprintf('Права шаблона %s не совпадают.', $id));
         }
+    }
+
+    /**
+     * @param array<string, array{name: string, permissions: array<string, string>}> $rows
+     *
+     * @return array<string, array{name: string, permissions: array<string, string>}>
+     */
+    private function applyPatch(array $rows, string $path): array
+    {
+        $source = file_get_contents($path);
+        self::assertIsString($source, $path);
+        self::assertSame(1, preg_match("/permissions::jsonb \\|\\| '(\\{[^']+\\})'::jsonb\\)::json\\s+WHERE company_id IS NULL AND id IN \\(([^)]+)\\)/", $source, $m), 'Не найдена дописка прав в '.$path);
+        $added = json_decode($m[1], true, 512, \JSON_THROW_ON_ERROR);
+        self::assertIsArray($added);
+        preg_match_all("/'([0-9a-f-]+)'/", $m[2], $ids);
+        foreach ($ids[1] as $id) {
+            self::assertArrayHasKey($id, $rows);
+            $rows[$id]['permissions'] = [...$rows[$id]['permissions'], ...$added];
+        }
+
+        return $rows;
     }
 
     /**

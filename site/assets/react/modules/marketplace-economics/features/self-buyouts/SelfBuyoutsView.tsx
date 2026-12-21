@@ -12,6 +12,7 @@ export interface SelfBuyoutsViewProps extends Pick<SelfBuyoutsState, 'period' | 
     channelLabels: Readonly<Record<string, string>>;
     onAdd: () => void;
     onImport: () => void;
+    onHistory: () => void;
     onEdit: (row: SelfBuyout) => void;
     onDelete: (row: SelfBuyout) => void;
 }
@@ -42,18 +43,28 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                     <h1>Экономика SKU</h1>
                     <p className="vf-page-head__lead">Прибыль по каждому товару на маркетплейсах: выручка, себестоимость, расходы площадки и реклама — от СМ1 до СМ3.</p>
                 </div>
-                {canWrite && (
-                    <div className="btn-list d-print-none">
-                        <button type="button" className="btn" onClick={props.onImport}>
-                            <i className="ti ti-upload me-1" aria-hidden="true" />
-                            Загрузить файл
-                        </button>
-                        <button type="button" className="btn btn-primary" onClick={props.onAdd}>
-                            <i className="ti ti-plus me-1" aria-hidden="true" />
-                            Добавить
-                        </button>
-                    </div>
-                )}
+                <div className="btn-list d-print-none">
+                    <button type="button" className="btn" onClick={props.onHistory}>
+                        <i className="ti ti-history me-1" aria-hidden="true" />
+                        Журнал изменений
+                    </button>
+                    {canWrite && (
+                        <>
+                            <a className="btn" href={routes.template} download>
+                                <i className="ti ti-file-spreadsheet me-1" aria-hidden="true" />
+                                Шаблон xlsx
+                            </a>
+                            <button type="button" className="btn" onClick={props.onImport}>
+                                <i className="ti ti-upload me-1" aria-hidden="true" />
+                                Загрузить файл
+                            </button>
+                            <button type="button" className="btn btn-primary" onClick={props.onAdd}>
+                                <i className="ti ti-plus me-1" aria-hidden="true" />
+                                Добавить
+                            </button>
+                        </>
+                    )}
+                </div>
             </div>
 
             <div className="card mb-3">
@@ -84,6 +95,10 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                     выручки, СПП, комиссии, логистики и эквайринга, а себестоимость сторнируется. Стоимость самовыкупа — расходы площадки
                     по выкупу, разница оплаты, НДС и вознаграждение агента, а если товар не вернулся — его себестоимость. Она входит
                     в продвижение и СМ2. Учитывается не больше штук, чем продано в этот день.
+                </p>
+                <p className="small mb-1">
+                    Расходы без товара, разнесённые на него (реклама, подписки, логистика, хранение), делятся по штукам: доля
+                    самовыкупленных штук тоже входит в стоимость самовыкупа. СМ3 товара от этого не меняется.
                 </p>
                 <p className="small mb-0">
                     Вид «Как в отчёте МП» во вкладке «По SKU» показывает самовыкупы обычными продажами. ОПиУ компании не меняется.

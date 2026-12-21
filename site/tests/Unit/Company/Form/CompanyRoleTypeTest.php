@@ -43,6 +43,7 @@ final class CompanyRoleTypeTest extends TestCase
                 Module::DEALS->value => AccessLevel::NONE->value,
                 Module::CATALOG->value => AccessLevel::READ->value,
                 Module::ADMIN->value => AccessLevel::NONE->value,
+                Module::SELF_BUYOUTS->value => AccessLevel::READ->value,
             ],
         ]);
 
@@ -61,6 +62,7 @@ final class CompanyRoleTypeTest extends TestCase
         self::assertSame(AccessLevel::NONE->value, $role->getPermissions()[Module::DEALS->value]);
         self::assertSame(AccessLevel::READ->value, $role->getPermissions()[Module::CATALOG->value]);
         self::assertSame(AccessLevel::NONE->value, $role->getPermissions()[Module::ADMIN->value]);
+        self::assertSame(AccessLevel::READ->value, $role->getPermissions()[Module::SELF_BUYOUTS->value]);
     }
 
     public function testPreSetDataFillsExistingPermissions(): void

@@ -38,9 +38,6 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
  */
 final class ModuleWriteGateCoverageTest extends KernelTestCase
 {
-    /** Модули, мутации которых обязаны быть закрыты (Stage 3 — четыре группы, Stage 4 — marketplace). */
-    private const COVERED_MODULES = ['finance', 'deals', 'catalog', 'admin', 'marketplace'];
-
     /**
      * Мутирующие маршруты, закрытые не модульным write-гейтом. Каждая запись называет и политику,
      * и ожидаемый `Class::method`, поэтому переназначение имени маршрута на другой контроллер
@@ -178,6 +175,8 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
         // В admin модульный write-гейт остался только у telegram-интеграции: остальные мутации
         // группы закрыты строже и перечислены в ROUTE_POLICY.
         'admin' => 1,
+        // запись, удаление и разбор файла отметок самовыкупа
+        'self_buyouts' => 3,
     ];
 
     private const MUTATING_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
@@ -201,7 +200,8 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
         $map = new ModuleAccessMap();
 
         $problems = [];
-        $perModule = array_fill_keys(self::COVERED_MODULES, 0);
+        // мутации закрыты у всех модулей: новый модуль без порога в MIN_MUTATING_PER_MODULE — падение ниже
+        $perModule = array_fill_keys(array_map(static fn (Module $module): string => $module->value, Module::cases()), 0);
         $mutatingByClass = [];
         $readByClass = [];
         $usedRoutePolicies = [];
@@ -230,7 +230,7 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
 
             // Read-маршруты интересны только как контекст для проверки class-level write-гейта.
             if (!$isMutating) {
-                if (!$exempt && null !== $module && \in_array($module->value, self::COVERED_MODULES, true)) {
+                if (!$exempt && null !== $module) {
                     $readByClass[$className][] = $routeName;
                 }
 
@@ -275,10 +275,6 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
                 // Иначе перенос контроллера в нераспознанный namespace снимает с него надзор.
                 $problems[] = sprintf('%s (%s::%s) — не классифицирован в ModuleAccessMap', $routeName, $className, $methodName);
 
-                continue;
-            }
-
-            if (!\in_array($module->value, self::COVERED_MODULES, true)) {
                 continue;
             }
 
@@ -332,6 +328,7 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
         $stale = array_diff(array_keys(self::ROUTE_POLICY), array_keys($usedRoutePolicies));
         self::assertSame([], array_values($stale), 'ROUTE_POLICY описывает маршруты, которых больше нет: '.implode(', ', $stale));
 
+        self::assertEqualsCanonicalizing(array_keys($perModule), array_keys(self::MIN_MUTATING_PER_MODULE), 'у каждого модуля — порог мутирующих маршрутов');
         foreach (self::MIN_MUTATING_PER_MODULE as $moduleValue => $minimum) {
             self::assertGreaterThanOrEqual(
                 $minimum,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formFromRow, importItems, listSearch, matchedText, parseRub, readListState, validateForm } from './selfBuyouts';
-import type { SelfBuyout, SelfBuyoutListing, SelfBuyoutPreviewRow } from './self-buyouts.types';
+import { formFromRow, historyAction, historyChanges, importItems, listSearch, matchedText, parseRub, readListState, validateForm } from './selfBuyouts';
+import type { SelfBuyout, SelfBuyoutHistory, SelfBuyoutListing, SelfBuyoutPreviewRow } from './self-buyouts.types';
 
 const listing: SelfBuyoutListing = { id: 'l1', sku: '123', supplier_sku: 'ART-1', title: 'Платье', channel: 'ozon', size: null };
 
@@ -59,5 +59,26 @@ describe('matchedText', () => {
         expect(matchedText({ quantity: 3, matched_quantity: 0, pending: false, day_counted: true }).warn).toBe(true);
         expect(matchedText({ quantity: 3, matched_quantity: 0, pending: true, day_counted: true }).text).toBe('Пересчитывается');
         expect(matchedText({ quantity: 3, matched_quantity: 0, pending: false, day_counted: false })).toEqual({ text: 'День ещё не посчитан', warn: false });
+    });
+});
+
+describe('журнал изменений', () => {
+    const entry = (patch: Partial<SelfBuyoutHistory>): SelfBuyoutHistory => ({
+        id: 'h1', at: '2026-12-21T18:05:00+03:00', action: 'update', actor: 'owner@example.test', listing_id: 'l1', listing, date: '2026-11-10',
+        quantity: null, agent_fee: null, goods_returned: null, ...patch,
+    });
+
+    it('изменение — только изменившиеся поля «было → стало»', () => {
+        const text = historyChanges(entry({ quantity: { before: 2, after: 3 }, goods_returned: { before: true, after: false } }));
+        expect(text).toBe('Штук: 2 шт. → 3 шт.; Товар вернулся: да → нет');
+        expect(historyAction(entry({}))).toBe('Изменена');
+    });
+
+    it('добавление — новые значения, удаление — прежние', () => {
+        const created = entry({ action: 'create', quantity: { before: null, after: 1 }, agent_fee: { before: null, after: '1500.50' }, goods_returned: { before: null, after: true } });
+        expect(historyChanges(created)).toMatch(/^Штук: 1 шт\.; Вознаграждение: 1\s500,50 ₽; Товар вернулся: да$/u);
+        const deleted = entry({ action: 'delete', quantity: { before: 4, after: null }, agent_fee: { before: '0.00', after: null }, goods_returned: { before: false, after: null } });
+        expect(historyChanges(deleted)).toMatch(/^Штук: 4 шт\.; Вознаграждение: 0,00 ₽; Товар вернулся: нет$/u);
+        expect(historyAction(deleted)).toBe('Удалена');
     });
 });

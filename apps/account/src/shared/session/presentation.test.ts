@@ -60,6 +60,7 @@ it('records prior-auth 401 before notifying React subscribers', async () => {
         deals: 'none',
         catalog: 'none',
         admin: 'none',
+        self_buyouts: 'none',
       },
     },
   });
@@ -82,6 +83,7 @@ it('an explicit logout 401 is not expiry, nor is a later login error', async () 
         deals: 'none',
         catalog: 'none',
         admin: 'none',
+        self_buyouts: 'none',
       },
     },
   });
@@ -103,6 +105,7 @@ it('preserves expiry across intermediate loading without leaking it after cancel
         deals: 'none',
         catalog: 'none',
         admin: 'none',
+        self_buyouts: 'none',
       },
     },
   });

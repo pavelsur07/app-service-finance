@@ -26,7 +26,9 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
  */
 #[OA\Tag(name: 'MarketplaceEconomics')]
 #[IsGranted('ROLE_COMPANY_USER')]
-#[IsGranted(ModuleAccess::MARKETPLACE_WRITE)]
+// подраздел «Маркетплейсов»: своё право «Самовыкупы» (ModuleAccessMap) и чтение маркетплейсов
+#[IsGranted(ModuleAccess::MARKETPLACE_READ)]
+#[IsGranted(ModuleAccess::SELF_BUYOUTS_WRITE)]
 #[Route('/api/marketplace-economics/self-buyouts/import', name: 'api_marketplace_economics_self_buyouts_import', methods: ['POST'])]
 final class SelfBuyoutImportPreviewController extends AbstractController
 {

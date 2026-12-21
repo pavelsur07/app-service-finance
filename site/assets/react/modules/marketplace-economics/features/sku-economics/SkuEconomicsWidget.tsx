@@ -17,6 +17,7 @@ export function SkuEconomicsWidget(props: SkuEconomicsPageProps): JSX.Element {
             refs={refs}
             exportHref={`${props.routes.export}${exportSearch(economics.state, economics.period, props.companyId)}`}
             dynamicsHref={`${props.routes.dynamics}${dynamicsSearch(economics.state)}`}
+            selfBuyoutsAllowed={props.selfBuyoutsAllowed}
         />
     );
 }

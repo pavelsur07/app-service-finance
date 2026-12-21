@@ -13,6 +13,7 @@ const identity = {
     deals: 'none',
     catalog: 'none',
     admin: 'none',
+    self_buyouts: 'none',
   },
   access: { admin: true },
 };

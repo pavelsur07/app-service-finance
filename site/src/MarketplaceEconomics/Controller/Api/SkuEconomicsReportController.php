@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Controller\Api;
 
+use App\Company\Security\ModuleAccess;
 use App\Marketplace\Facade\MarketplaceFacade;
 use App\MarketplaceEconomics\Api\Request\SkuEconomicsRequest;
 use App\MarketplaceEconomics\Api\Response\SkuEconomicsResponse;
@@ -48,7 +49,7 @@ final class SkuEconomicsReportController extends AbstractController
     ): JsonResponse {
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
         $request->assertCompany($companyId);
-        $filter = $request->filter($this->clock->now()->setTime(0, 0));
+        $filter = $request->filter($this->clock->now()->setTime(0, 0), $this->isGranted(ModuleAccess::SELF_BUYOUTS_READ));
         $report = $this->reports->build($companyId, $filter, includeStock: true);
 
         // По категориям и тегам — все группы разом: их немного, листинги — по ссылке группы.

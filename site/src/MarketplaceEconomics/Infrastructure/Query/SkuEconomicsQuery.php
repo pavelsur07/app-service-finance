@@ -69,12 +69,12 @@ final readonly class SkuEconomicsQuery
     {
         $where = 'company_id = :company AND operation_date BETWEEN :from AND :to';
         if (!$selfBuyouts) {
-            // как в отчёте МП: без переноса самовыкупов (его строки — только с ключом self_buyout)
-            $where .= " AND allocation_key IS DISTINCT FROM '".DayEconomicsCalculator::KEY_SELF_BUYOUT."'";
+            // как в отчёте МП: без переноса самовыкупов (его строки — только с ключами self_buyout и self_buyout_pool)
+            $where .= ' AND (allocation_key IS NULL OR allocation_key NOT IN '.DayEconomicsCalculator::SELF_BUYOUT_KEYS_SQL.')';
         }
         if (!$allocated) {
             // строки разнесения идут парой (доля на SKU + обратная без SKU) и дают 0 — без них итог тот же;
-            // перенос самовыкупа — не разнесение, остаётся
+            // перенос самовыкупа — не разнесение, остаётся; перенос доли пулов (self_buyout_pool) уходит вместе с пулами
             $where .= " AND (allocation_key IS NULL OR allocation_key = '".DayEconomicsCalculator::KEY_SELF_BUYOUT."')";
         }
         $params = ['company' => $companyId, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d')];

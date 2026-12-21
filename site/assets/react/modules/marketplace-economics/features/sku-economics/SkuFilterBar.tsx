@@ -22,6 +22,8 @@ export interface SkuFilterBarProps {
     connectionLabels: ConnectionLabels;
     /** Страница «Подключения» — задать названия кабинетов. */
     connectionsHref: string;
+    /** Право «Самовыкупы»: без него переключателя вида нет. */
+    selfBuyoutsAllowed: boolean;
     onChange: (patch: Partial<ReportState>) => void;
     hrefWith: (patch: Partial<ReportState>) => string;
 }
@@ -32,7 +34,7 @@ const toItems = (refs: readonly { id: string; name: string }[]): PickerItem[] =>
  * Строка фильтров отчёта, как `marketplace_economics/_filters.html.twig`: пресеты периода и сегмент
  * вида, диапазон дат и поиск, пилюли и переключатель разнесения.
  */
-export function SkuFilterBar({ state, period, refs, channels, connections, connectionLabels, connectionsHref, onChange, hrefWith }: SkuFilterBarProps): JSX.Element {
+export function SkuFilterBar({ state, period, refs, channels, connections, connectionLabels, connectionsHref, selfBuyoutsAllowed, onChange, hrefWith }: SkuFilterBarProps): JSX.Element {
     const groups: { value: GroupBy; label: string }[] = [
         { value: '', label: 'По SKU' },
         ...(refs.categories.length > 0 ? [{ value: 'category' as const, label: 'По категориям' }] : []),
@@ -139,10 +141,12 @@ export function SkuFilterBar({ state, period, refs, channels, connections, conne
                     <span className="form-check-label">Разнести затраты без товара</span>
                 </label>
                 {/* Вид самовыкупов: по умолчанию управленческий, флажок — самовыкупы как обычные продажи. */}
-                <label className="form-check form-switch" title="Самовыкупы — обычные продажи, как в отчёте маркетплейса">
-                    <input className="form-check-input" type="checkbox" role="switch" checked={!state.selfBuyouts} onChange={(event) => onChange({ selfBuyouts: !event.target.checked })} />
-                    <span className="form-check-label">Как в отчёте МП</span>
-                </label>
+                {selfBuyoutsAllowed && (
+                    <label className="form-check form-switch" title="Самовыкупы — обычные продажи, как в отчёте маркетплейса">
+                        <input className="form-check-input" type="checkbox" role="switch" checked={!state.selfBuyouts} onChange={(event) => onChange({ selfBuyouts: !event.target.checked })} />
+                        <span className="form-check-label">Как в отчёте МП</span>
+                    </label>
+                )}
             </div>
         </div>
     );

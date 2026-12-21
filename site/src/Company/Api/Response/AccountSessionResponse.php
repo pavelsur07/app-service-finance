@@ -9,12 +9,13 @@ use OpenApi\Attributes as OA;
 #[OA\Schema(schema: 'AccountSessionResponse', required: ['user', 'active_company', 'permissions'], properties: [
     new OA\Property(property: 'user', type: 'object', required: ['id', 'email'], properties: [new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'email', type: 'string', format: 'email')]),
     new OA\Property(property: 'active_company', type: 'object', nullable: true, required: ['id', 'name'], properties: [new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'name', type: 'string')]),
-    new OA\Property(property: 'permissions', type: 'object', required: ['finance', 'marketplace', 'deals', 'catalog', 'admin'], properties: [
+    new OA\Property(property: 'permissions', type: 'object', required: ['finance', 'marketplace', 'deals', 'catalog', 'admin', 'self_buyouts'], properties: [
         new OA\Property(property: 'finance', type: 'string', enum: ['none', 'read', 'write']),
         new OA\Property(property: 'marketplace', type: 'string', enum: ['none', 'read', 'write']),
         new OA\Property(property: 'deals', type: 'string', enum: ['none', 'read', 'write']),
         new OA\Property(property: 'catalog', type: 'string', enum: ['none', 'read', 'write']),
         new OA\Property(property: 'admin', type: 'string', enum: ['none', 'read', 'write']),
+        new OA\Property(property: 'self_buyouts', description: 'Самовыкупы (подраздел маркетплейсов, своё право)', type: 'string', enum: ['none', 'read', 'write']),
     ]),
 ])]
 final readonly class AccountSessionResponse

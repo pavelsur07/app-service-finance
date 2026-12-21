@@ -11,6 +11,8 @@ enum Module: string
     case DEALS = 'deals';
     case CATALOG = 'catalog';
     case ADMIN = 'admin';
+    /** Самовыкупы — чувствительные данные внутри «Маркетплейсов»: отметки, журнал, управленческий вид экономики SKU. */
+    case SELF_BUYOUTS = 'self_buyouts';
 
     public function label(): string
     {
@@ -20,6 +22,7 @@ enum Module: string
             self::DEALS => 'Сделки',
             self::CATALOG => 'Каталог',
             self::ADMIN => 'Администрирование',
+            self::SELF_BUYOUTS => 'Самовыкупы',
         };
     }
 }

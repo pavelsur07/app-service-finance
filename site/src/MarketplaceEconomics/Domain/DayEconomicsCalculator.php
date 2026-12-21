@@ -32,6 +32,8 @@ use App\MarketplaceOperations\Enum\OperationKind;
  * Вне канона (`external`): оплата за товар = −(доля продажи − доля СПП и соинвестирования), вознаграждение
  * агента × n / отмечено, себестоимость не вернувшегося товара. Себестоимость n штук сторнируется строкой
  * `cost_price` с ключом; `costPriceMinor` дня (ОПиУ) не меняется — юридически это продажа.
+ * Доли пулов, разнесённые на SKU (`POOL_KEYS`), делятся пропорционально штукам: n / продано — обратной строкой той же
+ * статьи и уровня и плюсом в `self_buyout` СМ2, ключ `self_buyout_pool`; СМ3 SKU не меняется.
  */
 final class DayEconomicsCalculator
 {
@@ -42,6 +44,10 @@ final class DayEconomicsCalculator
     public const OVERHEAD_SHARE = 'overhead_share';
     public const SELF_BUYOUT = 'self_buyout';
     public const KEY_SELF_BUYOUT = 'self_buyout';
+    /** Доля пулов, разнесённых на SKU, которая приходится на штуки самовыкупа (пара: обратная строка + `self_buyout` СМ2). */
+    public const KEY_SELF_BUYOUT_POOL = 'self_buyout_pool';
+    /** Ключи строк переноса самовыкупа для SQL: вид «как в отчёте МП» и затраты гейта их не видят. */
+    public const SELF_BUYOUT_KEYS_SQL = "('self_buyout', 'self_buyout_pool')";
 
     /** Виды канона SKU, доля которых у самовыкупа уходит из продаж: сама продажа и затраты на неё. */
     private const SELF_BUYOUT_KINDS = [
@@ -58,6 +64,8 @@ final class DayEconomicsCalculator
     public const KEY_REVENUE = 'revenue_share';
     /** Отгруженные штуки SKU за день (продажи без вычета возвратов) — для платы за отправление. */
     public const KEY_SALES_QTY = 'sales_qty_share';
+    /** Ключи разнесения пулов без SKU на SKU: доля самовыкупа в них — стоимость самовыкупа. */
+    private const POOL_KEYS = ['legacy_clicks_share', 'legacy_order_share', self::KEY_STOCK, self::KEY_REVENUE, self::KEY_SALES_QTY];
 
     /**
      * @param list<OperationRecord> $operations
@@ -140,8 +148,6 @@ final class DayEconomicsCalculator
             }
         }
 
-        array_push($lines, ...$this->selfBuyouts($selfBuyouts, $groups, $shippedQty, $costPrices));
-
         $revenueWeights = array_map('strval', array_filter($revenue, static fn (int $r): bool => $r > 0));
         $stockWeights = array_map(static fn (float $q): string => (string) $q, array_filter($stock, static fn (float $q): bool => $q > 0));
 
@@ -170,6 +176,14 @@ final class DayEconomicsCalculator
             ...$this->allocate($overheadPool, $revenueWeights, self::OVERHEAD_SHARE, EconomicsLevel::OVERHEAD, self::KEY_REVENUE),
         );
 
+        $pools = [];
+        foreach ($lines as $line) {
+            if (null !== $line->listingId && \in_array($line->allocationKey, self::POOL_KEYS, true)) {
+                $pools[$line->listingId][] = $line;
+            }
+        }
+        array_push($lines, ...$this->selfBuyouts($selfBuyouts, $groups, $shippedQty, $costPrices, $pools));
+
         $unallocated = 0;
         foreach ($lines as $line) {
             if (null === $line->listingId && EconomicsLevel::INFO !== $line->level) {
@@ -185,10 +199,11 @@ final class DayEconomicsCalculator
      * @param array<string, array{listing: ?string, kind: OperationKind, amount: int, qty: ?int}> $groups
      * @param array<string, int> $shippedQty
      * @param array<string, string> $costPrices
+     * @param array<string, list<EconomicsLine>> $pools listingId => доли пулов, разнесённые на SKU
      *
      * @return list<EconomicsLine>
      */
-    private function selfBuyouts(array $marks, array $groups, array $shippedQty, array $costPrices): array
+    private function selfBuyouts(array $marks, array $groups, array $shippedQty, array $costPrices, array $pools): array
     {
         ksort($marks, \SORT_STRING);
         $lines = [];
@@ -218,6 +233,21 @@ final class DayEconomicsCalculator
             }
             if (0 !== $moved) {
                 $lines[] = new EconomicsLine($listingId, self::SELF_BUYOUT, EconomicsLevel::MD2, $moved, null, self::KEY_SELF_BUYOUT);
+            }
+            // доли пулов — пропорционально штукам: n из проданных за день
+            $pooled = 0;
+            foreach ($pools[$listingId] ?? [] as $pool) {
+                $part = self::part($pool->amountMinor, $n, $sold);
+                if (0 === $part) {
+                    continue;
+                }
+                // реклама записана общим видом ads_allocated, ключ называет вид — обратная строка сразу в своём виде
+                $measure = self::ADS_ALLOCATED === $pool->measure ? (string) (array_search($pool->allocationKey, self::KEY_ADS, true) ?: $pool->measure) : $pool->measure;
+                $lines[] = new EconomicsLine($listingId, $measure, $pool->level, -$part, null, self::KEY_SELF_BUYOUT_POOL);
+                $pooled += $part;
+            }
+            if (0 !== $pooled) {
+                $lines[] = new EconomicsLine($listingId, self::SELF_BUYOUT, EconomicsLevel::MD2, $pooled, null, self::KEY_SELF_BUYOUT_POOL);
             }
 
             $external = -$buyerPrice - self::part($mark->agentFeeMinor, $n, $mark->quantity);
