@@ -10,7 +10,7 @@ final readonly class HandshakeSnapshot
 {
     /**
      * @param array<string, string> $versions
-     * @param list<array{guid: string, name: string, inn: ?string, kpp: ?string}> $organizations
+     * @param list<array{guid: string, name: string, inn: ?string, kpp: ?string, bank_accounts?: list<array<string,string>>}> $organizations
      */
     private function __construct(public string $baseId, public array $versions, public array $organizations)
     {
@@ -35,6 +35,7 @@ final readonly class HandshakeSnapshot
             $versions['config_synonym'] = self::text($data->config_synonym);
         }
         $organizations = [];
+        $seen = [];
         foreach ($data->organizations as $row) {
             if (!$row instanceof \stdClass) {
                 throw new \InvalidArgumentException('Некорректная запись организации.');
@@ -44,12 +45,38 @@ final readonly class HandshakeSnapshot
                 throw new \InvalidArgumentException('GUID организации повторяется.');
             }
             $inn = self::taxId($row->inn ?? null, '/^(?:\d{10}|\d{12})$/D');
-            $organizations[$guid] = [
+            $organization = [
                 'guid' => $guid,
                 'name' => self::text($row->name ?? null),
                 'inn' => null !== $inn && 10 === \strlen($inn) ? $inn : null,
                 'kpp' => self::taxId($row->kpp ?? null, '/^\d{4}[0-9A-Z]{2}\d{3}$/D'),
             ];
+            if (!property_exists($row, 'bank_accounts')) {
+                $organizations[$guid] = $organization;
+                continue;
+            }
+            if (!\is_array($row->bank_accounts)) {
+                throw new \InvalidArgumentException('Ожидается список банковских счетов.');
+            }
+            $accounts = [];
+            foreach ($row->bank_accounts as $account) {
+                if (!$account instanceof \stdClass) {
+                    throw new \InvalidArgumentException('Некорректная запись банковского счёта.');
+                }
+                $id = self::uuid($account->guid ?? null);
+                $number = self::text($account->number ?? null);
+                $bik = self::text($account->bik ?? null);
+                $currency = self::text($account->currency ?? null);
+                if (isset($seen[$id]) || !preg_match('/^[0-9]{20}$/D', $number) || !preg_match('/^[0-9]{9}$/D', $bik) || !preg_match('/^[A-Z]{3}$/D', $currency)) {
+                    throw new \InvalidArgumentException('Повтор GUID или некорректные реквизиты банковского счёта.');
+                }
+                $seen[$id] = true;
+                $accounts[] = [
+                    'guid' => $id, 'number' => $number, 'bik' => $bik,
+                    'bank_name' => self::text($account->bank_name ?? null), 'currency' => $currency,
+                ];
+            }
+            $organizations[$guid] = $organization + ['bank_accounts' => $accounts];
         }
 
         return new self($baseId, $versions, array_values($organizations));
@@ -65,7 +92,7 @@ final readonly class HandshakeSnapshot
     private static function uuid(mixed $value): string
     {
         if (!\is_string($value) || !Uuid::isValid($value)) {
-            throw new \InvalidArgumentException('Некорректный UUID базы или организации.');
+            throw new \InvalidArgumentException('Некорректный UUID базы, организации или счёта.');
         }
 
         return Uuid::fromString($value)->toString();

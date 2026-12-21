@@ -34,6 +34,13 @@ final class ContractV1Test extends TestCase
         self::assertTrue($result, $example.' не проходит схему');
     }
 
+    public function testBankAccountNumberMustKeepTwentyDigits(): void
+    {
+        $body = $this->example('handshake_request');
+        $body->organizations[0]->bank_accounts = [(object) ['number' => 123]];
+        self::assertFalse($this->validate($body, 'handshake_request'));
+    }
+
     public function testServerAcceptsExamples(): void
     {
         $handshake = HandshakeSnapshot::parse((string) file_get_contents(self::DIR.'/examples/handshake_request.json'));

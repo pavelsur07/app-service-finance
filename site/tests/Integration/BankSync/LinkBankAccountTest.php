@@ -37,6 +37,50 @@ final class LinkBankAccountTest extends IntegrationTestCase
     private BankAccount $bankAccount;
     private MoneyAccount $moneyAccount;
 
+    public function testBankCannotReplaceOneCSource(): void
+    {
+        [$connection, $guid, $actor] = $this->oneCAccount();
+        $set = self::getContainer()->get(\App\OneC\Application\SetBankAccountLinkAction::class);
+        $set($connection, $this->id($this->company), $guid, $this->id($this->moneyAccount), $actor);
+        $set($connection, $this->id($this->company), $guid, $this->id($this->moneyAccount), $actor);
+        self::assertSame($this->id($this->moneyAccount), $this->em->getConnection()->fetchOne('SELECT money_account_id FROM onec_bank_account WHERE connection_id = ?', [$connection]));
+        $this->expectException(MoneyAccountAlreadyLinkedException::class);
+        $this->link($this->bankAccount, $this->moneyAccount);
+    }
+
+    public function testOneCCannotReplaceBankSource(): void
+    {
+        [$connection, $guid, $actor] = $this->oneCAccount();
+        $this->link($this->bankAccount, $this->moneyAccount);
+        $set = self::getContainer()->get(\App\OneC\Application\SetBankAccountLinkAction::class);
+        $this->expectException(\DomainException::class);
+        $set($connection, $this->id($this->company), $guid, $this->id($this->moneyAccount), $actor);
+    }
+
+    public function testOneCCannotLinkAnotherCompanyMoneyAccount(): void
+    {
+        [$connection, $guid, $actor] = $this->oneCAccount();
+        $foreign = $this->createMoneyAccount($this->createCompany(), 'RUB');
+        $this->em->flush();
+        $set = self::getContainer()->get(\App\OneC\Application\SetBankAccountLinkAction::class);
+        $this->expectException(\DomainException::class);
+        $set($connection, $this->id($this->company), $guid, $this->id($foreign), $actor);
+    }
+
+    /** @return array{string,string,string} */
+    private function oneCAccount(): array
+    {
+        $id = Uuid::uuid7()->toString();
+        $actor = (string) $this->company->getUser()?->getId();
+        $token = self::getContainer()->get(\App\OneC\Application\CreateConnectionAction::class)($id, $this->id($this->company), $actor, 'БП');
+        $body = json_decode((string) file_get_contents(__DIR__.'/../../../src/OneC/Contract/v1/examples/handshake_request.json'), true, flags: \JSON_THROW_ON_ERROR);
+        $guid = Uuid::uuid7()->toString();
+        $body['organizations'][0]['bank_accounts'] = [['guid' => $guid, 'number' => '40702810900000000001', 'bik' => '044525593', 'currency' => 'RUB', 'bank_name' => 'Банк']];
+        self::getContainer()->get(\App\OneC\Application\HandshakeAction::class)($token, json_encode($body, \JSON_THROW_ON_ERROR));
+
+        return [$id, $guid, $actor];
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -232,6 +276,7 @@ final class LinkBankAccountTest extends IntegrationTestCase
             self::getContainer()->get(CashFacade::class),
             $this->em,
             new NullLogger(),
+            self::getContainer()->get(\App\OneC\Facade\OneCFacade::class),
         );
     }
 

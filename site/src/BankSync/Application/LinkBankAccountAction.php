@@ -10,6 +10,7 @@ use App\BankSync\Exception\MoneyAccountNotLinkableException;
 use App\BankSync\Repository\BankAccountRepository;
 use App\BankSync\Repository\BankConnectionRepository;
 use App\Cash\Facade\CashFacade;
+use App\OneC\Facade\OneCFacade;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -31,6 +32,7 @@ final readonly class LinkBankAccountAction
         private CashFacade $cashFacade,
         private EntityManagerInterface $entityManager,
         private LoggerInterface $logger,
+        private OneCFacade $oneC,
     ) {
     }
 
@@ -80,6 +82,10 @@ final readonly class LinkBankAccountAction
                 ksort($changes, \SORT_STRING);
                 foreach ($changes as $change) {
                     $change();
+                }
+                // markBankApiStatementSource уже удерживает строку денежного счёта.
+                if ($this->oneC->hasStatementLink($companyId, $moneyAccountId)) {
+                    throw new MoneyAccountAlreadyLinkedException($moneyAccountId);
                 }
             });
         } catch (UniqueConstraintViolationException) {

@@ -307,6 +307,14 @@ final readonly class CashFacade
         return $this->moneyAccountRepository->findOneByIdAndCompanyId($moneyAccountId, $companyId);
     }
 
+    /** В транзакции привязки внешнего источника. BankSync захватывает ту же строку. */
+    public function lockAvailableStatementTarget(string $companyId, string $moneyAccountId, string $currency): bool
+    {
+        $account = $this->lockMoneyAccount($companyId, $moneyAccountId);
+
+        return null !== $account && $account->isActive() && $currency === $account->getCurrency() && null === $account->getBankApiSource();
+    }
+
     private function lockMoneyAccount(string $companyId, string $moneyAccountId): ?MoneyAccount
     {
         if (!Uuid::isValid($companyId) || !Uuid::isValid($moneyAccountId)) {

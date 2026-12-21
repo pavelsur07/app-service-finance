@@ -84,6 +84,7 @@ final readonly class HandshakeAction
                 name = EXCLUDED.name, inn = EXCLUDED.inn, kpp = EXCLUDED.kpp, present = TRUE
             RETURNING guid, enabled, export_allowed
             SQL, ['id' => $connection->id, 'organizations' => json_encode($snapshot->organizations, \JSON_THROW_ON_ERROR)]);
+        $this->syncAccounts($connection, $snapshot);
         // Организация привязывается только к компании своего подключения; имя чужих компаний не раскрывается.
         $name = null;
         if (\in_array(true, array_column($rows, 'enabled'), true)) {
@@ -96,5 +97,33 @@ final readonly class HandshakeAction
 
             return ['guid' => (string) $row['guid'], 'mapped' => $mapped, 'company_name' => $mapped ? $name : null, 'export_allowed' => (bool) $row['export_allowed']];
         }, $rows);
+    }
+
+    private function syncAccounts(OneCConnection $connection, HandshakeSnapshot $snapshot): void
+    {
+        $db = $this->em->getConnection();
+        $params = ['id' => $connection->id, 'orgs' => json_encode($snapshot->organizations, \JSON_THROW_ON_ERROR)];
+        // Отсутствие bank_accounts в старой обработке сохраняет список. [] снимает present.
+        $db->executeStatement(<<<'SQL'
+            UPDATE onec_bank_account a SET present = FALSE
+            WHERE a.connection_id = :id AND a.present AND NOT EXISTS (
+                SELECT 1 FROM jsonb_to_recordset(CAST(:orgs AS jsonb)) o(guid uuid, bank_accounts jsonb)
+                WHERE o.guid = a.organization_guid AND o.bank_accounts IS NULL
+            )
+            SQL, $params);
+        $written = $db->executeStatement(<<<'SQL'
+            INSERT INTO onec_bank_account AS a (connection_id, guid, organization_guid, number, bik, bank_name, currency, present)
+            SELECT :id, b.guid, o.guid, b.number, b.bik, b.bank_name, b.currency, TRUE
+            FROM jsonb_to_recordset(CAST(:orgs AS jsonb)) o(guid uuid, bank_accounts jsonb)
+            CROSS JOIN LATERAL jsonb_to_recordset(o.bank_accounts) b(guid uuid, number text, bik text, bank_name text, currency text)
+            ON CONFLICT (connection_id, guid) DO UPDATE SET
+                number = EXCLUDED.number, bik = EXCLUDED.bik, bank_name = EXCLUDED.bank_name,
+                currency = EXCLUDED.currency, present = TRUE
+            WHERE a.organization_guid = EXCLUDED.organization_guid AND
+                (a.money_account_id IS NULL OR (a.number = EXCLUDED.number AND a.currency = EXCLUDED.currency))
+            SQL, $params);
+        if ($written !== array_sum(array_map(\count(...), array_column($snapshot->organizations, 'bank_accounts')))) {
+            throw new \InvalidArgumentException('Изменилась организация счёта или реквизиты привязанного счёта. Проверьте привязку.');
+        }
     }
 }

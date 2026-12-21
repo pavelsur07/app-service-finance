@@ -36,7 +36,21 @@
                             "guid": {"$ref": "#/$defs/uuid"},
                             "name": {"$ref": "#/$defs/text"},
                             "inn": {"$ref": "#/$defs/inn"},
-                            "kpp": {"$ref": "#/$defs/kpp"}
+                            "kpp": {"$ref": "#/$defs/kpp"},
+                            "bank_accounts": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "required": ["guid", "number", "bik", "bank_name", "currency"],
+                                    "properties": {
+                                        "guid": {"$ref": "#/$defs/uuid"},
+                                        "number": {"type": "string", "pattern": "^[0-9]{20}$"},
+                                        "bik": {"type": "string", "pattern": "^[0-9]{9}$"},
+                                        "bank_name": {"$ref": "#/$defs/text"},
+                                        "currency": {"type": "string", "pattern": "^[A-Z]{3}$"}
+                                    }
+                                }
+                            }
                         }
                     }
                 }

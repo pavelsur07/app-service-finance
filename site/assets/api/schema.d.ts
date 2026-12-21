@@ -3594,7 +3594,16 @@ export interface operations {
                  *       "organizations": [
                  *         {
                  *           "guid": "23c15967-e31e-49bb-afa7-8441c7784b63",
-                 *           "name": "Тестовая организация"
+                 *           "name": "Тестовая организация",
+                 *           "bank_accounts": [
+                 *             {
+                 *               "guid": "29b49210-1111-4000-8000-000000000004",
+                 *               "number": "40702810900000000001",
+                 *               "bik": "044525593",
+                 *               "bank_name": "Тестовый банк",
+                 *               "currency": "RUB"
+                 *             }
+                 *           ]
                  *         }
                  *       ]
                  *     }
@@ -3612,6 +3621,15 @@ export interface operations {
                         name: string;
                         inn?: string | null;
                         kpp?: string | null;
+                        /** @description Полный список счетов организации. Пустой массив помечает все счета исчезнувшими. Без поля список не меняется. */
+                        bank_accounts?: {
+                            /** Format: uuid */
+                            guid: string;
+                            number: string;
+                            bik: string;
+                            bank_name: string;
+                            currency: string;
+                        }[];
                     }[];
                 };
             };
