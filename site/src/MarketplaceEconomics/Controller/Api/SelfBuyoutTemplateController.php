@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Controller\Api;
 
+use App\Company\Security\ModuleAccess;
 use App\MarketplaceEconomics\Application\Service\SelfBuyoutListings;
 use App\MarketplaceEconomics\Infrastructure\Xlsx\SelfBuyoutTemplateXlsx;
 use App\Shared\Service\ActiveCompanyService;
@@ -16,6 +17,8 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 /** Шаблон xlsx для загрузки отметок самовыкупа: заголовки, активные товары компании, подсказка. */
 #[OA\Tag(name: 'MarketplaceEconomics')]
 #[IsGranted('ROLE_COMPANY_USER')]
+// подраздел «Маркетплейсов»: своё право «Самовыкупы» (ModuleAccessMap) и чтение маркетплейсов
+#[IsGranted(ModuleAccess::MARKETPLACE_READ)]
 #[Route('/api/marketplace-economics/self-buyouts/template', name: 'api_marketplace_economics_self_buyouts_template', methods: ['GET'])]
 final class SelfBuyoutTemplateController extends AbstractController
 {

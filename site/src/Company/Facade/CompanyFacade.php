@@ -85,6 +85,28 @@ final class CompanyFacade
     }
 
     /**
+     * E-mail пользователей по id — подписи авторов в журналах изменений, в том числе ушедших из компании.
+     * Компанию не проверяет: id берутся из записей журнала самой компании.
+     *
+     * @param list<string> $userIds
+     *
+     * @return array<string, string> id → e-mail
+     */
+    public function userEmails(array $userIds): array
+    {
+        $userIds = array_values(array_unique(array_filter($userIds, static fn (string $id): bool => Uuid::isValid($id))));
+        if ([] === $userIds) {
+            return [];
+        }
+        $emails = [];
+        foreach ($this->userRepository->findBy(['id' => $userIds]) as $user) {
+            $emails[(string) $user->getId()] = (string) $user->getEmail();
+        }
+
+        return $emails;
+    }
+
+    /**
      * Fresh financial rights, optionally serialized with membership/role changes.
      * Lock order for callers: company first, then module-specific resources.
      *

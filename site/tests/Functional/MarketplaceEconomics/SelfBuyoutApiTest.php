@@ -145,6 +145,21 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
         $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, SelfBuyoutApiCsrfListener::TOKEN_ID)];
         self::assertSame('3000.00', $revenue(), 'без права «Самовыкупы» — только вид «как в отчёте МП», даже с self_buyouts=1');
+        $client->request('GET', '/api/marketplace-economics/sku/export', self::PERIOD + ['self_buyouts' => '1']);
+        self::assertResponseIsSuccessful();
+        $export = (string) tempnam(sys_get_temp_dir(), 'sb-exp-');
+        file_put_contents($export, (string) $client->getInternalResponse()->getContent());
+        $reader = new \OpenSpout\Reader\XLSX\Reader();
+        $reader->open($export);
+        $cells = [];
+        foreach ($reader->getSheetIterator() as $sheet) {
+            foreach ($sheet->getRowIterator() as $row) {
+                $cells = [...$cells, ...$row->toArray()];
+            }
+            break;
+        }
+        $reader->close();
+        self::assertSame([], array_filter($cells, static fn (mixed $cell): bool => \is_string($cell) && str_starts_with($cell, 'Самовыкуп')), 'экспорт без права — без колонок самовыкупов');
         $client->request('GET', '/marketplace/economics/self-buyouts');
         self::assertResponseStatusCodeSame(403);
         foreach (['', '/history', '/template', '/listings'] as $path) {
@@ -189,6 +204,12 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         self::assertSame(['create', ['before' => null, 'after' => 2], ['before' => null, 'after' => true]], [$created['action'], $created['quantity'], $created['goods_returned']]);
         self::assertSame([$listingId, $listingId, $listingId], array_column($history['items'], 'listing_id'));
         self::assertSame(3, (int) $this->db()->fetchOne('SELECT COUNT(*) FROM audit_log WHERE company_id = ? AND entity_id = ?', [$company->getId(), $id]));
+
+        // журнал чужой компании не виден
+        [$other] = $this->login($client);
+        $client->request('GET', self::URL.'/history');
+        self::assertResponseIsSuccessful();
+        self::assertSame(0, $this->json($client)['total'], 'компания '.$other->getId().' не видит журнал другой компании');
     }
 
     public function testTemplateIsReadByImportAndListsCompanyGoods(): void
@@ -197,6 +218,7 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         [$company] = $this->login($client);
         $foreign = $this->foreignCompany();
         $this->listing($foreign, 'FOREIGN', 'ART-F');
+        $this->listing($company, '=HYPERLINK("http://x","y")', 'ART-Z');
 
         $client->request('GET', self::URL.'/template');
         self::assertResponseIsSuccessful();
@@ -216,8 +238,10 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         }
         $reader->close();
         self::assertSame(['Самовыкупы', 'Товары', 'Как заполнить'], array_keys($sheets));
-        self::assertSame(['Ozon', 'SB-1', 'ART-1', 'Товар SB-1'], \array_slice($sheets['Товары'][1], 0, 4));
-        self::assertCount(2, $sheets['Товары'], 'только товары своей компании');
+        $goods = array_column(\array_slice($sheets['Товары'], 1), null, 2);
+        self::assertSame(['Ozon', 'SB-1', 'ART-1', 'Товар SB-1'], \array_slice($goods['ART-1'], 0, 4));
+        self::assertSame('=HYPERLINK("http://x","y")', $goods['ART-Z'][1], 'текст маркетплейса — строкой, не формулой');
+        self::assertCount(3, $sheets['Товары'], 'только товары своей компании');
     }
 
     public function testListingSearchAndImportPreviewWithoutWriting(): void

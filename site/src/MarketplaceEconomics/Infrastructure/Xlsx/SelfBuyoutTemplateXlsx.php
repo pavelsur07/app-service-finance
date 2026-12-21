@@ -7,6 +7,7 @@ namespace App\MarketplaceEconomics\Infrastructure\Xlsx;
 use App\MarketplaceEconomics\Application\Action\SaveSelfBuyoutsAction;
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutListing;
 use App\MarketplaceEconomics\Application\DTO\SkuEconomicsFilter;
+use OpenSpout\Common\Entity\Cell\StringCell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\XLSX\Writer;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -34,7 +35,9 @@ final readonly class SelfBuyoutTemplateXlsx
             $writer->addNewSheetAndMakeItCurrent()->setName('Товары');
             $writer->addRow(Row::fromValues(['Маркетплейс', 'SKU маркетплейса', 'Артикул продавца', 'Название', 'Размер']));
             foreach ($listings as $listing) {
-                $writer->addRow(Row::fromValues([SkuEconomicsFilter::CHANNELS[$listing->channel] ?? $listing->channel, $listing->sku, (string) $listing->supplierSku, (string) $listing->title, (string) $listing->size]));
+                // тексты маркетплейса — только строкой: «=…» в названии не должно стать формулой
+                $writer->addRow(new Row(array_map(static fn (string $value): StringCell => new StringCell($value, null),
+                    [SkuEconomicsFilter::CHANNELS[$listing->channel] ?? $listing->channel, $listing->sku, (string) $listing->supplierSku, (string) $listing->title, (string) $listing->size])));
             }
 
             $writer->addNewSheetAndMakeItCurrent()->setName('Как заполнить');

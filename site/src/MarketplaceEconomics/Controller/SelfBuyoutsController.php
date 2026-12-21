@@ -21,6 +21,8 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
  * период по умолчанию, токен изменяющих запросов и право записи.
  */
 #[IsGranted('ROLE_COMPANY_USER')]
+// подраздел «Маркетплейсов»: своё право «Самовыкупы» (ModuleAccessMap) и чтение маркетплейсов
+#[IsGranted(ModuleAccess::MARKETPLACE_READ)]
 final class SelfBuyoutsController extends AbstractController
 {
     public function __construct(

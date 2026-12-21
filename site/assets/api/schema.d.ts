@@ -2456,6 +2456,11 @@ export interface components {
                 catalog: "none" | "read" | "write";
                 /** @enum {string} */
                 admin: "none" | "read" | "write";
+                /**
+                 * @description Самовыкупы (подраздел маркетплейсов, своё право)
+                 * @enum {string}
+                 */
+                self_buyouts: "none" | "read" | "write";
             };
         };
         DocumentJournalForeign: {

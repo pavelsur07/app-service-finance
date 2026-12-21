@@ -925,6 +925,8 @@ manage — только владелец. Новые права автомати
 `CompanyFacade::listMembers(string $companyId): list<array{id:string,label:string}>`
 возвращает владельца и активных участников для выбора прав. Авторизация выполняется
 вызывающим контроллером; финансовых данных этот инфраструктурный контракт не передает.
+`CompanyFacade::userEmails(list<string> $userIds): array<string,string>` — e-mail по id для подписи
+авторов журналов изменений (в том числе ушедших участников); id берутся из журнала активной компании.
 
 `CompanyFacade::financialAccess(string $companyId, string $userId, bool $lock = false)`
 возвращает owner/read/write из актуальных членства и шаблона прав. При lock=true требует
@@ -6138,7 +6140,8 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   Правка отметок блокирует производный день витрины раньше строки-источника — осознанно: пересчёт строки отметок не
   блокирует, а дата отметок держит и первый пересчёт дня, поэтому правка во время пересчёта не теряется.
 - Право «Самовыкупы» (`Module::SELF_BUYOUTS`, `ModuleAccess::SELF_BUYOUTS_READ|WRITE`): контроллеры `SelfBuyout*` — в
-  `ModuleAccessMap::EXACT` под этим модулем (read-гейт), запись, удаление и импорт — `SELF_BUYOUTS_WRITE`. Системные
+  `ModuleAccessMap::EXACT` под этим модулем (read-гейт) и дополнительно `MARKETPLACE_READ` (подраздел «Маркетплейсов»),
+  запись, удаление и импорт — `SELF_BUYOUTS_WRITE`; журнал подписывает авторов `CompanyFacade::userEmails`. Системные
   «Владелец» и «Полный доступ» — запись (миграция `Version20261221170000`), прочие шаблоны — «нет», владелец выдаёт своим
   шаблоном. Без права чтения R1, R2 и xlsx — только вид «как в отчёте МП» (`SkuEconomicsRequest::filter(…, $selfBuyoutsAllowed)`,
   `selfBuyoutsAllowed` в props R1 и view «Динамики»): ни вкладки «Самовыкупы» (во всех вкладках раздела — `is_granted`),

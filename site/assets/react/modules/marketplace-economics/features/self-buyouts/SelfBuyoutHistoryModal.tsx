@@ -21,6 +21,13 @@ function moment(value: string): string {
     return Number.isNaN(date.getTime()) ? value : date.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+/** Склейка страниц: новые записи между запросами сдвигают смещение — повтор по id не дублируем. */
+function mergeById(prev: SelfBuyoutHistory[], next: readonly SelfBuyoutHistory[]): SelfBuyoutHistory[] {
+    const seen = new Set(prev.map((entry) => entry.id));
+
+    return [...prev, ...next.filter((entry) => !seen.has(entry.id))];
+}
+
 /** Журнал изменений отметок самовыкупа: кто, когда и что изменил; новые сверху, дальше — «Показать ещё». */
 export function SelfBuyoutHistoryModal({ href, channelLabels, onClose }: SelfBuyoutHistoryModalProps): JSX.Element {
     const [items, setItems] = useState<SelfBuyoutHistory[]>([]);
@@ -35,7 +42,7 @@ export function SelfBuyoutHistoryModal({ href, channelLabels, onClose }: SelfBuy
         setLoading(true);
         apiFetch<SelfBuyoutHistoryPage>(`${href}?${new URLSearchParams({ page: String(page), limit: String(PER_PAGE) }).toString()}`, { signal: controller.signal }).then(
             (data) => {
-                setItems((prev) => (page === 1 ? data.items : [...prev, ...data.items]));
+                setItems((prev) => (page === 1 ? data.items : mergeById(prev, data.items)));
                 setTotal(data.total);
                 setError(null);
                 setLoading(false);
@@ -81,7 +88,7 @@ export function SelfBuyoutHistoryModal({ href, channelLabels, onClose }: SelfBuy
                     })}
                 </ul>
             )}
-            {total !== null && items.length < total && (
+            {total !== null && error === null && items.length < total && (
                 <button type="button" className="btn w-100 mt-2" disabled={loading} onClick={() => setPage((p) => p + 1)}>
                     {loading ? 'Загрузка…' : 'Показать ещё'}
                 </button>

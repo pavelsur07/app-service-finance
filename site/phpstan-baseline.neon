@@ -8496,11 +8496,6 @@ parameters:
 			count: 1
 			path: tests/Integration/Company/SaveCounterpartyActionTest.php
 
-		-
-			message: '#^Call to function in_array\(\) with arguments ''admin''\|''catalog''\|''deals''\|''finance''\|''marketplace'', array\{''finance'', ''deals'', ''catalog'', ''admin'', ''marketplace''\} and true will always evaluate to true\.$#'
-			identifier: function.alreadyNarrowedType
-			count: 2
-			path: tests/Integration/Company/Security/ModuleWriteGateCoverageTest.php
 
 		-
 			message: '#^Method App\\Tests\\Integration\\Company\\Security\\ModuleWriteGateCoverageTest\:\:grantedAttributes\(\) has parameter \$target with generic class ReflectionClass but does not specify its types\: T$#'

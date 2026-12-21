@@ -87,7 +87,7 @@ final readonly class SkuEconomicsRequest
     }
 
     /** @param bool $selfBuyoutsAllowed право «Самовыкупы»: без него — только вид «как в отчёте МП» */
-    public function filter(\DateTimeImmutable $today, bool $selfBuyoutsAllowed = true): SkuEconomicsFilter
+    public function filter(\DateTimeImmutable $today, bool $selfBuyoutsAllowed): SkuEconomicsFilter
     {
         $default = self::defaultPeriod($today);
 

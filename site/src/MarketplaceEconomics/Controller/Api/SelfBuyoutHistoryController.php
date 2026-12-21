@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\MarketplaceEconomics\Controller\Api;
 
 use App\Company\Facade\CompanyFacade;
+use App\Company\Security\ModuleAccess;
 use App\MarketplaceEconomics\Api\Request\SelfBuyoutHistoryRequest;
 use App\MarketplaceEconomics\Api\Response\SelfBuyoutHistoryResponse;
 use App\MarketplaceEconomics\Application\Service\SelfBuyoutListings;
@@ -24,6 +25,8 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 /** Журнал изменений отметок самовыкупа компании: кто, когда, что изменил; новые сверху. */
 #[OA\Tag(name: 'MarketplaceEconomics')]
 #[IsGranted('ROLE_COMPANY_USER')]
+// подраздел «Маркетплейсов»: своё право «Самовыкупы» (ModuleAccessMap) и чтение маркетплейсов
+#[IsGranted(ModuleAccess::MARKETPLACE_READ)]
 #[Route('/api/marketplace-economics/self-buyouts/history', name: 'api_marketplace_economics_self_buyouts_history', methods: ['GET'])]
 final class SelfBuyoutHistoryController extends AbstractController
 {
@@ -55,7 +58,7 @@ final class SelfBuyoutHistoryController extends AbstractController
         /** @var list<array{id: string, entity_id: string, action: string, diff: ?string, actor_user_id: ?string, created_at: string}> $rows */
         $rows = iterator_to_array($pager->getCurrentPageResults(), false);
         $listings = $this->listings->byIds($companyId, array_values(array_filter(array_map(static fn (array $row): ?string => SelfBuyoutHistoryResponse::listingId($row['diff']), $rows))));
-        $actors = array_column($this->companies->listMembers($companyId), 'label', 'id');
+        $actors = $this->companies->userEmails(array_values(array_filter(array_column($rows, 'actor_user_id'))));
 
         return $this->json([
             'items' => array_map(static fn (array $row): array => (new SelfBuyoutHistoryResponse($row, $listings, $actors))->toArray(), $rows),

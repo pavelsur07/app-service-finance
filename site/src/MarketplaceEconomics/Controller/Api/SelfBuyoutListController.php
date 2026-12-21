@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Controller\Api;
 
+use App\Company\Security\ModuleAccess;
 use App\MarketplaceEconomics\Api\Request\SelfBuyoutListRequest;
 use App\MarketplaceEconomics\Api\Response\SelfBuyoutResponse;
 use App\MarketplaceEconomics\Application\Action\RefreshEconomicsDayAction;
@@ -27,6 +28,8 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
  */
 #[OA\Tag(name: 'MarketplaceEconomics')]
 #[IsGranted('ROLE_COMPANY_USER')]
+// подраздел «Маркетплейсов»: своё право «Самовыкупы» (ModuleAccessMap) и чтение маркетплейсов
+#[IsGranted(ModuleAccess::MARKETPLACE_READ)]
 #[Route('/api/marketplace-economics/self-buyouts', name: 'api_marketplace_economics_self_buyouts', methods: ['GET'])]
 final class SelfBuyoutListController extends AbstractController
 {
