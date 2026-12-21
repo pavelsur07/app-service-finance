@@ -44,6 +44,8 @@ final class SystemCompanyRoles
                 'permissions' => [
                     Module::MARKETPLACE->value => AccessLevel::WRITE->value,
                     Module::CATALOG->value => AccessLevel::READ->value,
+                    // самовыкупы — подраздел маркетплейсов: тот же уровень
+                    Module::SELF_BUYOUTS->value => AccessLevel::WRITE->value,
                 ],
             ],
             self::SALES_ID => [
@@ -52,6 +54,7 @@ final class SystemCompanyRoles
                     Module::DEALS->value => AccessLevel::WRITE->value,
                     Module::CATALOG->value => AccessLevel::READ->value,
                     Module::MARKETPLACE->value => AccessLevel::READ->value,
+                    Module::SELF_BUYOUTS->value => AccessLevel::READ->value,
                 ],
             ],
         ];

@@ -14,8 +14,8 @@ use PHPUnit\Framework\TestCase;
  */
 final class CompanyRoleMigrationParityTest extends TestCase
 {
-    /** Миграции, дописывающие права системным шаблонам: `permissions::jsonb || '{…}'::jsonb … id IN (…)`. */
-    private const PATCHES = ['Version20261221170000'];
+    /** Миграции, дописывающие права системным шаблонам: `permissions::jsonb || '{…}'::jsonb … id IN (…)`, по одной или несколько. */
+    private const PATCHES = ['Version20261221170000', 'Version20261221190000'];
 
     public function testMigrationSeedMatchesSystemCompanyRolesDefinitions(): void
     {
@@ -52,13 +52,15 @@ final class CompanyRoleMigrationParityTest extends TestCase
     {
         $source = file_get_contents($path);
         self::assertIsString($source, $path);
-        self::assertSame(1, preg_match("/permissions::jsonb \\|\\| '(\\{[^']+\\})'::jsonb\\)::json\\s+WHERE company_id IS NULL AND id IN \\(([^)]+)\\)/", $source, $m), 'Не найдена дописка прав в '.$path);
-        $added = json_decode($m[1], true, 512, \JSON_THROW_ON_ERROR);
-        self::assertIsArray($added);
-        preg_match_all("/'([0-9a-f-]+)'/", $m[2], $ids);
-        foreach ($ids[1] as $id) {
-            self::assertArrayHasKey($id, $rows);
-            $rows[$id]['permissions'] = [...$rows[$id]['permissions'], ...$added];
+        self::assertGreaterThan(0, preg_match_all("/permissions::jsonb \\|\\| '(\\{[^']+\\})'::jsonb\\)::json\\s+WHERE company_id IS NULL AND id IN \\(([^)]+)\\)/", $source, $patches, \PREG_SET_ORDER), 'Не найдена дописка прав в '.$path);
+        foreach ($patches as $m) {
+            $added = json_decode($m[1], true, 512, \JSON_THROW_ON_ERROR);
+            self::assertIsArray($added);
+            preg_match_all("/'([0-9a-f-]+)'/", $m[2], $ids);
+            foreach ($ids[1] as $id) {
+                self::assertArrayHasKey($id, $rows);
+                $rows[$id]['permissions'] = [...$rows[$id]['permissions'], ...$added];
+            }
         }
 
         return $rows;
