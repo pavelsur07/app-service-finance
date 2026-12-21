@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.373 | 2026-12-21 | MarketplaceEconomics — вкладка «Самовыкупы» (`/marketplace/economics/self-buyouts`, остров `marketplace-economics-self-buyouts`), переключатель «Как в отчёте МП» и колонки самовыкупов в R1 и «Динамике»; токен отметок перенесён из props R1 в props вкладки. |
 | 2.372 | 2026-12-21 | MarketplaceEconomics — API отметок самовыкупа (`/api/marketplace-economics/self-buyouts`: список, запись, удаление, поиск товара, предпросмотр xlsx; CSRF `marketplace_self_buyouts`), вид `self_buyouts=0|1` в R1/R2/xlsx, показатели самовыкупа, строка самовыкупов и порог доли 20 % в R3. |
 | 2.371 | 2026-12-21 | MarketplaceEconomics — самовыкупы: `me_self_buyout`, `SaveSelfBuyoutsAction` / `DeleteSelfBuyoutAction`, перенос доли SKU × день в `self_buyout` (СМ2), уровень витрины `external`, `SkuMetrics::$selfBuyout`, НДС самовыкупа; `RULES_VERSION` `economics-8`. |
 | 2.370 | 2026-12-21 | MarketplaceOzon — «Выплаты Ozon» на выбранную дату: `OzonPayoutsQuery::onDate`, DTO `OzonCabinetOnDate`, `?date=`, «нет данных» с загруженным диапазоном. |

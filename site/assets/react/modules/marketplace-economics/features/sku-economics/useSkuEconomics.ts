@@ -26,6 +26,7 @@ export interface SkuEconomicsState {
     report: SkuReport | null;
     /** Вид, с которым загружен отчёт: колонки таблицы не опережают данные. */
     allocated: boolean;
+    selfBuyouts: boolean;
     loading: boolean;
     error: string | null;
     /** Сервер отверг параметры (422): повтор не поможет, поможет сброс. */
@@ -48,7 +49,7 @@ export interface SkuEconomicsState {
  */
 export function useSkuEconomics({ companyId, defaultFrom, defaultTo, routes }: SkuEconomicsPageProps): SkuEconomicsState {
     const { state, navigate, hrefFor } = useUrlState(readState, toSearch);
-    const [loaded, setLoaded] = useState<{ report: SkuReport; allocated: boolean } | null>(null);
+    const [loaded, setLoaded] = useState<{ report: SkuReport; allocated: boolean; selfBuyouts: boolean } | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<{ text: string; invalidFilters: boolean } | null>(null);
     const [reloadKey, setReloadKey] = useState(0);
@@ -61,7 +62,7 @@ export function useSkuEconomics({ companyId, defaultFrom, defaultTo, routes }: S
         setLoading(true);
         apiFetch<SkuReport>(`${routes.api}${query}`, { signal: controller.signal }).then(
             (report) => {
-                setLoaded({ report, allocated: state.alloc });
+                setLoaded({ report, allocated: state.alloc, selfBuyouts: state.selfBuyouts });
                 setError(null);
                 setLoading(false);
             },
@@ -101,6 +102,7 @@ export function useSkuEconomics({ companyId, defaultFrom, defaultTo, routes }: S
         period,
         report: loaded?.report ?? null,
         allocated: loaded?.allocated ?? state.alloc,
+        selfBuyouts: loaded?.selfBuyouts ?? state.selfBuyouts,
         loading,
         error: error?.text ?? null,
         invalidFilters: error?.invalidFilters ?? false,

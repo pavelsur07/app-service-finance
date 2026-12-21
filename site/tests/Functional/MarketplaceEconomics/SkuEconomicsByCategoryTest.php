@@ -65,18 +65,14 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         self::assertSame([
             'api' => self::API_URL,
             'export' => self::API_URL.'/export',
-            'selfBuyouts' => '/api/marketplace-economics/self-buyouts',
-            'selfBuyoutListings' => '/api/marketplace-economics/self-buyouts/listings',
-            'selfBuyoutImport' => '/api/marketplace-economics/self-buyouts/import',
             'dynamics' => '/marketplace/economics/dynamics',
             'plProjection' => '/marketplace/economics/pl',
             'quality' => '/marketplace/economics/quality',
+            'selfBuyouts' => '/marketplace/economics/self-buyouts',
             'legacyReport' => '/marketplace-analytics/unit-extended',
             'listings' => '/marketplace/listings',
             'connections' => '/marketplace/connections',
         ], $props['routes']);
-        // токен изменяющих запросов отметок самовыкупа
-        self::assertNotSame('', $props['csrfToken']);
     }
 
     public function testGroupsFiltersAndListingColumns(): void

@@ -138,6 +138,11 @@ export function SkuFilterBar({ state, period, refs, channels, connections, conne
                     <input className="form-check-input" type="checkbox" role="switch" checked={state.alloc} onChange={(event) => onChange({ alloc: event.target.checked })} />
                     <span className="form-check-label">Разнести затраты без товара</span>
                 </label>
+                {/* Вид самовыкупов: по умолчанию управленческий, флажок — самовыкупы как обычные продажи. */}
+                <label className="form-check form-switch" title="Самовыкупы — обычные продажи, как в отчёте маркетплейса">
+                    <input className="form-check-input" type="checkbox" role="switch" checked={!state.selfBuyouts} onChange={(event) => onChange({ selfBuyouts: !event.target.checked })} />
+                    <span className="form-check-label">Как в отчёте МП</span>
+                </label>
             </div>
         </div>
     );

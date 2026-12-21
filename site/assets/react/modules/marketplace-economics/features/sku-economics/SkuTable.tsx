@@ -18,6 +18,8 @@ export interface SkuTableProps {
     report: SkuReport;
     /** Вид, с которым загружен отчёт. */
     allocated: boolean;
+    /** Управленческий вид: колонки самовыкупов. */
+    selfBuyouts: boolean;
     state: ReportState;
     hidden: readonly string[];
     channelLabels: Readonly<Record<string, string>>;
@@ -39,8 +41,8 @@ const ABC = {
 } as const;
 
 /** Таблица отчёта: двухуровневая шапка с сортировкой, группы или SKU, строки итогов. */
-export function SkuTable({ report, allocated, state, hidden, channelLabels, onChange, hrefWith, onToggleColumn }: SkuTableProps): JSX.Element {
-    const columns = columnsFor(allocated);
+export function SkuTable({ report, allocated, selfBuyouts, state, hidden, channelLabels, onChange, hrefWith, onToggleColumn }: SkuTableProps): JSX.Element {
+    const columns = columnsFor(allocated, selfBuyouts);
     const visible = visibleColumns(columns, hidden);
     const groups = report.groups;
     // Колонок перед показателями: у групп одна, у листингов — SKU и наименование.
@@ -221,6 +223,10 @@ function cell(column: Column, metrics: SkuMetrics, row: SkuRow | undefined): Rea
     if (column.kind === 'quantity') {
         if (column.id === 'stockQty') {
             return stockQty(metrics.stock_qty);
+        }
+
+        if (column.id === 'selfBuyoutQty') {
+            return num(metrics.self_buyout_qty);
         }
 
         return num(column.id === 'returnsQty' ? metrics.returns_qty : metrics.sales_qty);

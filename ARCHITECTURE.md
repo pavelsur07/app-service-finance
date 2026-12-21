@@ -6140,8 +6140,13 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   исправные строки остров отправляет в `POST …/self-buyouts`. Товары — через `SelfBuyoutListings`
   (`MarketplaceFacade`, свой DTO `SelfBuyoutListing`). CSRF изменяющих запросов — заголовок `X-CSRF-Token`, id
   `marketplace_self_buyouts` (`SelfBuyoutApiCsrfListener` по имени маршрута `api_marketplace_economics_self_buyouts*`;
-  токен — `csrfToken` в props страницы R1). Ошибки: 422 `invalid_self_buyout` / `validation_failed`,
+  токен — `csrfToken` в props вкладки «Самовыкупы»). Ошибки: 422 `invalid_self_buyout` / `validation_failed`,
   404 `self_buyout_not_found`, 403 `invalid_csrf`.
+- Вкладка «Самовыкупы» — `GET /marketplace/economics/self-buyouts` (`SelfBuyoutsController`, shell острова
+  `marketplace-economics-self-buyouts`, `features/self-buyouts`): отметки периода со статусом «учтено n из N»,
+  добавить / изменить (штуки, вознаграждение, «вернулся»; товар и дата — ключ) / удалить, загрузка xlsx с
+  предпросмотром. Props: `canWrite` (`MARKETPLACE_WRITE`, без него — только просмотр), `csrfToken`, `today`.
+  Вкладка есть у всех страниц раздела; «Динамика» — переключатель «Как в отчёте МП» (`self_buyouts=0`).
 - Вид отчётов R1/R2/xlsx: `self_buyouts=1` (по умолчанию, «Управленческий») — самовыкупы вынесены из продаж в
   продвижение; `self_buyouts=0` («Как в отчёте МП», `SkuEconomicsFilter::$selfBuyouts = false`) — запрос без строк
   с `allocation_key = 'self_buyout'`, самовыкупы — обычные продажи. Показатели `self_buyout_qty`, `self_buyout`,

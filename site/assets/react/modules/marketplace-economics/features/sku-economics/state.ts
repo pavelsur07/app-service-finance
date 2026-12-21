@@ -24,6 +24,8 @@ export interface ReportState {
     group: GroupBy;
     /** Затраты без товара разнесены на товары; `alloc=0` — нет. */
     alloc: boolean;
+    /** Управленческий вид: самовыкупы вынесены из продаж в продвижение; `self_buyouts=0` — как в отчёте МП. */
+    selfBuyouts: boolean;
     sort: SortId;
     dir: SortDir;
     page: number;
@@ -50,10 +52,13 @@ function list(params: URLSearchParams, name: string): string[] {
 }
 
 const allocatedSorts = new Set<SortId>(columnsFor(true).filter((column) => column.allocatedOnly).map((column) => column.id));
+const selfBuyoutSorts = new Set<SortId>(columnsFor(true).filter((column) => column.selfBuyoutOnly).map((column) => column.id));
 
-/** При отключении разнесения скрытая колонка не должна определять порядок строк и xlsx. */
+/** При отключении разнесения или самовыкупов скрытая колонка не должна определять порядок строк и xlsx. */
 export function withAvailableSort(state: ReportState): ReportState {
-    return !state.alloc && allocatedSorts.has(state.sort) ? { ...state, sort: DEFAULT_SORT, dir: 'desc' } : state;
+    const hidden = (!state.alloc && allocatedSorts.has(state.sort)) || (!state.selfBuyouts && selfBuyoutSorts.has(state.sort));
+
+    return hidden ? { ...state, sort: DEFAULT_SORT, dir: 'desc' } : state;
 }
 
 /** Неизвестные сортировка и группировка — по умолчанию, как на прежней странице. */
@@ -75,6 +80,7 @@ export function readState(search: string): ReportState {
         tagsAll: params.get('tags_mode') === 'all',
         group: group === 'category' || group === 'tag' ? group : '',
         alloc: params.get('alloc') !== '0',
+        selfBuyouts: params.get('self_buyouts') !== '0',
         sort: isSortId(sort) ? sort : DEFAULT_SORT,
         dir: params.get('dir') === 'asc' ? 'asc' : 'desc',
         page: Number.isFinite(page) && page > 0 ? page : 1,
@@ -103,6 +109,9 @@ export function toSearch(state: ReportState): string {
     set('group', state.group);
     if (!state.alloc) {
         params.set('alloc', '0');
+    }
+    if (!state.selfBuyouts) {
+        params.set('self_buyouts', '0');
     }
     if (state.sort !== DEFAULT_SORT) {
         params.set('sort', state.sort);
@@ -214,7 +223,7 @@ export function hasUnnamedConnections(connections: readonly string[], labels: Co
     return connections.some((ref) => labels[ref] !== undefined && labels[ref].marketplace !== null && !labels[ref].named);
 }
 
-/** «Применено»: группировка и разнесение — вид отчёта, а не фильтр, сюда не попадают. */
+/** «Применено»: группировка, разнесение и вид самовыкупов — вид отчёта, а не фильтр, сюда не попадают. */
 export function appliedChips(state: ReportState, refs: FilterRefs, labels: ConnectionLabels = {}): Chip[] {
     const chips: Chip[] = [];
     if (state.q !== '') {

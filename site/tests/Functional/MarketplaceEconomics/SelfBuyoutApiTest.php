@@ -96,6 +96,7 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
         $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, SelfBuyoutApiCsrfListener::TOKEN_ID)];
 
+        self::assertFalse($this->pageProps($client)['canWrite'], 'без права записи остров прячет кнопки');
         self::assertSame(0, $this->list($client)['total']);
         $client->request('GET', self::URL.'/listings', ['q' => 'sb-1']);
         self::assertResponseIsSuccessful();
@@ -149,6 +150,31 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         self::assertStringContainsString('«Дата»', $this->json($client)['error']['message']);
         $client->request('POST', self::URL.'/import', [], ['file' => $this->xlsx([['Дата', 'Артикул', 'Штук']], 'marks.csv')], $headers);
         self::assertResponseStatusCodeSame(422);
+    }
+
+    public function testPageGivesIslandRoutesTokenAndWriteAccess(): void
+    {
+        $client = static::createClient();
+        [$company] = $this->login($client);
+
+        $props = $this->pageProps($client);
+        self::assertSame([$company->getId(), true, self::URL], [$props['companyId'], $props['canWrite'], $props['routes']['list']]);
+        self::assertNotSame('', $props['csrfToken']);
+        self::assertSame((new \DateTimeImmutable('today'))->format('Y-m-d'), $props['today']);
+        // вкладка есть и у Twig-страниц раздела, вид самовыкупов — переключатель «Динамики»
+        $crawler = $client->request('GET', '/marketplace/economics/dynamics', ['self_buyouts' => '0']);
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $crawler->filter('a[href="/marketplace/economics/self-buyouts"]'));
+        self::assertCount(1, $crawler->filter('input[name="self_buyouts"][value="0"][checked]'));
+    }
+
+    /** @return array<string, mixed> */
+    private function pageProps(KernelBrowser $client): array
+    {
+        $crawler = $client->request('GET', '/marketplace/economics/self-buyouts');
+        self::assertResponseIsSuccessful();
+
+        return json_decode((string) $crawler->filter('[data-island="marketplace-economics-self-buyouts"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
     }
 
     /** @return array{0: Company, 1: string} */

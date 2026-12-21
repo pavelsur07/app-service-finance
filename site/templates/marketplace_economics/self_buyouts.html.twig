@@ -1,0 +1,17 @@
+{% extends 'base.html.twig' %}
+{% block title %}Самовыкупы{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('marketplace_economics_self_buyouts_page') }}
+{% endblock %}
+{% block javascripts %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('marketplace_economics_self_buyouts_page') }}
+{% endblock %}
+
+{% block content %}
+    {# Shell React-острова: шапка, вкладки, отметки и импорт —
+       assets/react/modules/marketplace-economics/features/self-buyouts. Данные — /api/marketplace-economics/self-buyouts. #}
+    <div data-island="marketplace-economics-self-buyouts" data-props="{{ props|json_encode|e('html_attr') }}"></div>
+{% endblock %}
