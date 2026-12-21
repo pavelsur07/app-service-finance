@@ -6,7 +6,7 @@
 
 Пакеты двух видов: `bank_statements` — банковские выписки и `invoices` — счета на оплату покупателям, выписанные организациями базы (в MVP только из БП).
 
-**Сервер сейчас и по этапам** ([план](../../tasks/onec-mvp/plan.md)). Машинная форма — JSON Schema [`site/src/OneC/Contract/v1/schema.json`](../../../site/src/OneC/Contract/v1/schema.json) с примерами; она описывает сервер на проде и догоняет этот текст вместе с этапами:
+**Сервер сейчас и по этапам** ([план](../../tasks/onec-mvp/plan.md)). Машинная форма — JSON Schema [`site/src/OneC/Contract/v1/schema.json`](../../../site/src/OneC/Contract/v1/schema.json) с примерами; для этой версии сервера.
 
 | Что | Сейчас | Этап |
 |---|---|---|

@@ -1,0 +1,38 @@
+<div data-onec-statements>
+    {% for package in packages %}
+        <section class="card mb-3">
+            <div class="card-body">
+                <h3>{{ package.periodFrom|date('d.m.Y') }}–{{ package.periodTo|date('d.m.Y') }}</h3>
+                {% include 'onec/_result.html.twig' with {package: package} only %}
+                <p class="text-secondary">Остатки на начало и конец периода при загрузке. Разница рассчитана как остаток в 1С за вычетом остатка в ДДС.</p>
+            </div>
+            <div class="table-responsive">
+                <table class="table">
+                    <thead><tr><th>Счёт</th><th>1С</th><th>ДДС</th><th>Разница</th><th>Операции</th></tr></thead>
+                    <tbody>
+                    {% for guid, balance in package.balances %}
+                        {% set local = package.result.reconciliation[guid] ?? null %}
+                        <tr>
+                            <td>{{ banks[guid].number ?? guid }} {{ banks[guid].currency ?? '' }}</td>
+                            <td>{{ balance.opening }} → {{ balance.closing }}</td>
+                            <td>{{ local.opening ?? '—' }} → {{ local.closing ?? '—' }}</td>
+                            <td>{{ local.opening_delta ?? '—' }} → {{ local.closing_delta ?? '—' }}</td>
+                            <td>
+                                {% if local.money_account_id ?? false %}
+                                    <a href="{{ path('cash_transaction_index', {accountId: local.money_account_id, importSource: 'onec', dateFrom: package.periodFrom, dateTo: package.periodTo}) }}">Операции ДДС</a>
+                                {% elseif local %}
+                                    Без привязки
+                                {% else %}
+                                    —
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    {% else %}
+        <p class="text-secondary">Выписок пока нет. Проверьте привязки в настройках и запустите выгрузку в 1С.</p>
+    {% endfor %}
+</div>

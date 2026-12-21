@@ -1,0 +1,31 @@
+<section class="card mb-3">
+    <div class="card-header"><h3 class="card-title">Банковские счета</h3></div>
+    {% for bank in banks %}
+        <div class="card-body" data-onec-bank>
+            <strong>{{ bank.number }}</strong> · {{ bank.bankName }} · {{ bank.currency }}
+            {% if not bank.present %}<span class="badge bg-secondary-lt">нет в 1С</span>{% endif %}
+            {% if not bank.moneyAccountId %}<span class="badge bg-warning-lt">Не привязан, выписка не загружается</span>{% endif %}
+            {% if can_write and (bank.present or bank.moneyAccountId) %}
+                <form method="post" class="d-flex gap-2 mt-2" action="{{ path('onec_bank_account_link', {id: connection.id, guid: bank.guid}) }}">
+                    <input type="hidden" name="_token" value="{{ csrf_token('onec_link_' ~ connection.id) }}">
+                    <select class="form-select" name="money_account_id" aria-label="Денежный счёт для {{ bank.number }}">
+                        {% if bank.moneyAccountId and bank.moneyAccountId not in candidates[bank.currency]|map(c => c.moneyAccountId) %}
+                            <option selected disabled>Привязанный счёт недоступен</option>
+                        {% endif %}
+                        <option value="">Без привязки</option>
+                        {% for candidate in candidates[bank.currency] %}
+                            <option value="{{ candidate.moneyAccountId }}"{% if bank.moneyAccountId == candidate.moneyAccountId %} selected{% endif %}>{{ candidate.name }} {{ candidate.accountNumberDigits }}{% if candidate.accountNumberDigits == bank.number %} · номер совпадает{% endif %}</option>
+                        {% endfor %}
+                    </select>
+                    <button class="btn btn-primary" type="submit">Сохранить</button>
+                </form>
+            {% elseif bank.moneyAccountId %}
+                {% for candidate in candidates[bank.currency] %}
+                    {% if bank.moneyAccountId == candidate.moneyAccountId %} · {{ candidate.name }}{% endif %}
+                {% endfor %}
+            {% endif %}
+        </div>
+    {% else %}
+        <div class="card-body text-secondary">1С ещё не передала банковские счета.</div>
+    {% endfor %}
+</section>

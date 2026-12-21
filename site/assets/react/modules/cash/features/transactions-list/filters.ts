@@ -3,7 +3,7 @@ import { formatDateRu } from '@/react/shared/period/periodPresets';
 
 /** Параметры адреса — те же имена, что у `CashTransactionFilters::fromQuery` и API списка. */
 export const FILTER_KEYS = [
-    'dateFrom', 'dateTo', 'accountId', 'categoryId', 'includeChildren', 'projectIds', 'centerIds',
+    'dateFrom', 'dateTo', 'accountId', 'importSource', 'categoryId', 'includeChildren', 'projectIds', 'centerIds',
     'counterpartyId', 'direction', 'currency', 'amountMin', 'amountMax', 'q', 'onlyUnallocated', 'sort', 'dir',
 ] as const;
 
@@ -108,6 +108,9 @@ export function appliedChips(f: Filters, refs: FilterRefs): AppliedChip[] {
 
     if (f.dateFrom || f.dateTo) {
         chips.push({ label: `Период: ${periodLabel(f)}`, keys: ['dateFrom', 'dateTo'] });
+    }
+    if (f.importSource === 'onec') {
+        chips.push({ label: 'Источник: 1С', keys: ['importSource'] });
     }
     if (f.accountId) {
         chips.push({ label: `Счёт: ${nameOf(refs.accounts, f.accountId)}`, keys: ['accountId'] });
