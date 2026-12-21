@@ -6142,8 +6142,9 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 - Право «Самовыкупы» (`Module::SELF_BUYOUTS`, `ModuleAccess::SELF_BUYOUTS_READ|WRITE`): контроллеры `SelfBuyout*` — в
   `ModuleAccessMap::EXACT` под этим модулем (read-гейт) и дополнительно `MARKETPLACE_READ` (подраздел «Маркетплейсов»),
   запись, удаление и импорт — `SELF_BUYOUTS_WRITE`; журнал подписывает авторов `CompanyFacade::userEmails`. Системные
-  «Владелец» и «Полный доступ» — запись (миграция `Version20261221170000`), прочие шаблоны — «нет», владелец выдаёт своим
-  шаблоном. Без права чтения R1, R2 и xlsx — только вид «как в отчёте МП» (`SkuEconomicsRequest::filter(…, $selfBuyoutsAllowed)`,
+  шаблоны — уровнем «Маркетплейсов»: «Владелец», «Полный доступ» и «Менеджер маркетплейсов» — запись, «Менеджер по продажам» —
+  чтение, «Финансист» — «нет» (миграции `Version20261221170000`, `Version20261221190000`); своим шаблонам владелец выдаёт
+  право сам. Без права чтения R1, R2 и xlsx — только вид «как в отчёте МП» (`SkuEconomicsRequest::filter(…, $selfBuyoutsAllowed)`,
   `selfBuyoutsAllowed` в props R1 и view «Динамики»): ни вкладки «Самовыкупы» (во всех вкладках раздела — `is_granted`),
   ни переключателя, ни колонок. Недельный отчёт R3 идёт как прежде (управленческий вид).
 - Журнал изменений отметок — общий `audit_log` (`SelfBuyoutAudit`, `entity_class` = `SelfBuyout`): `SaveSelfBuyoutsAction`

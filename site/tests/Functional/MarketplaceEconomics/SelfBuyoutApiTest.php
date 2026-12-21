@@ -8,6 +8,7 @@ use App\Company\Entity\Company;
 use App\Company\Entity\CompanyRole;
 use App\Company\Security\AccessLevel;
 use App\Company\Security\Module;
+use App\Company\Security\SystemCompanyRoles;
 use App\Marketplace\Enum\MarketplaceType;
 use App\MarketplaceEconomics\Application\Action\RefreshEconomicsDayAction;
 use App\MarketplaceEconomics\Infrastructure\Http\SelfBuyoutApiCsrfListener;
@@ -175,6 +176,34 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         $crawler = $client->request('GET', '/marketplace/economics');
         $props = json_decode((string) $crawler->filter('[data-island="marketplace-economics-sku"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
         self::assertFalse($props['selfBuyoutsAllowed']);
+    }
+
+    public function testSystemMarketplaceManagerWritesAndSalesManagerOnlyReadsMarks(): void
+    {
+        $client = static::createClient();
+        [$company, $listingId] = $this->login($client);
+        $member = function (string $roleId) use ($client, $company): array {
+            $user = UserBuilder::aUser()->withIndex(random_int(10000, 99999))->withRoles(['ROLE_COMPANY_USER'])->build();
+            $this->em()->persist($user);
+            $this->em()->persist(CompanyMemberBuilder::aMember()->withId(Uuid::uuid4()->toString())->withCompany($company)->withUser($user)
+                ->withAccessRole($this->em()->getReference(CompanyRole::class, $roleId))->build());
+            $this->em()->flush();
+            $client->loginUser($user);
+            $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+
+            return ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, SelfBuyoutApiCsrfListener::TOKEN_ID)];
+        };
+        $item = ['items' => [['listing_id' => $listingId, 'date' => '2026-11-10', 'quantity' => 1]]];
+
+        $headers = $member(SystemCompanyRoles::MARKETPLACE_ID);
+        $client->jsonRequest('POST', self::URL, $item, $headers);
+        self::assertResponseIsSuccessful('«Менеджер маркетплейсов» пишет отметки');
+
+        $headers = $member(SystemCompanyRoles::SALES_ID);
+        $client->request('GET', self::URL, self::PERIOD);
+        self::assertResponseIsSuccessful('«Менеджер по продажам» видит отметки');
+        $client->jsonRequest('POST', self::URL, $item, $headers);
+        self::assertResponseStatusCodeSame(403);
     }
 
     public function testChangesAreJournaledWithAuthorOnlyWhenValueChanges(): void
