@@ -311,6 +311,54 @@ final class DayEconomicsCalculatorTest extends TestCase
         $this->assertBalanced($day);
     }
 
+    public function testSelfBuyoutTakesUnitShareOfPoolsAllocatedToSku(): void
+    {
+        $ops = [
+            $this->op(self::A, K::SALE, 300000, 3),
+            $this->op(self::B, K::SALE, 100000, 1),
+            $this->op(null, K::ADS_CPC, -1200),
+            $this->op(null, K::SUBSCRIPTION, -400),
+            $this->op(null, K::LOGISTICS_TO, -800),
+            $this->op(null, K::STORAGE, -400),
+        ];
+        $ads = ['ads_cpc' => [self::A => '1.00', self::B => '1.00']];
+        $stock = [self::A => 1.0, self::B => 1.0];
+        $plain = $this->calc($ops, [], $ads, $stock);
+        $day = $this->calc($ops, [], $ads, $stock, selfBuyouts: [self::A => new SelfBuyoutMark(self::A, 1, 0, true)]);
+
+        $pool = $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT_POOL);
+        // доли A: клики 600, подписка 300 (выручка 3 : 1), логистика 600 (штуки 3 : 1), хранение 200 (остаток 1 : 1);
+        // самовыкуп 1 из 3 проданных штук забирает треть каждой — обратной строкой той же статьи и уровня
+        self::assertSame([200, EconomicsLevel::MD2], [$pool['ads_cpc']->amountMinor, $pool['ads_cpc']->level]);
+        self::assertSame([100, EconomicsLevel::MD2], [$pool[K::SUBSCRIPTION->value]->amountMinor, $pool[K::SUBSCRIPTION->value]->level]);
+        self::assertSame([200, EconomicsLevel::MD1], [$pool[K::LOGISTICS_TO->value]->amountMinor, $pool[K::LOGISTICS_TO->value]->level]);
+        self::assertSame([67, EconomicsLevel::OVERHEAD], [$pool[Calc::STORAGE_SHARE]->amountMinor, $pool[Calc::STORAGE_SHARE]->level]);
+        self::assertSame([-567, EconomicsLevel::MD2], [$pool['self_buyout|md2']->amountMinor, $pool['self_buyout|md2']->level]);
+        // СМ3 SKU не меняется переносом пулов: меняется только разбивка затрат
+        $costs = fn (DayEconomics $d): int => $this->sum($d, self::A, EconomicsLevel::MD1) + $this->sum($d, self::A, EconomicsLevel::MD2) + $this->sum($d, self::A, EconomicsLevel::OVERHEAD);
+        $revenue = fn (DayEconomics $d): int => $this->sum($d, self::A, EconomicsLevel::REVENUE);
+        self::assertSame($revenue($plain) + $costs($plain), $revenue($day) + $costs($day));
+        self::assertSame($this->sum($plain, self::A, EconomicsLevel::OVERHEAD) + 67, $this->sum($day, self::A, EconomicsLevel::OVERHEAD));
+        // у SKU без отметки перенос не появляется, нераспределённое прежнее
+        self::assertSame([], $this->linesByKey($day, self::B, Calc::KEY_SELF_BUYOUT_POOL));
+        self::assertSame($plain->unallocatedMinor, $day->unallocatedMinor);
+        $this->assertBalanced($day);
+    }
+
+    public function testSelfBuyoutWithoutSalesTakesNoPoolShare(): void
+    {
+        $day = $this->calc([
+            $this->op(self::A, K::RETURN, -50000, 1),
+            $this->op(self::B, K::SALE, 100000, 1),
+            $this->op(null, K::STORAGE, -400),
+        ], [], [], [self::A => 1.0, self::B => 1.0], [self::A => new SelfBuyoutMark(self::A, 1, 0, true)]);
+
+        // у A есть доля хранения, но продаж в день отметки нет: n = 0, переносить нечего
+        self::assertSame(-200, $this->sum($day, self::A, EconomicsLevel::OVERHEAD));
+        self::assertSame([], $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT_POOL));
+        $this->assertBalanced($day);
+    }
+
     /**
      * @param list<OperationRecord> $ops
      * @param array<string, string> $prices

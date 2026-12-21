@@ -99,6 +99,31 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         }
     }
 
+    public function testSelfBuyoutTakesUnitShareOfPoolOnlyInManagerialAllocatedView(): void
+    {
+        // хранение без SKU 900 ₽ — целиком на единственный SKU (по выручке: остатков нет)
+        $this->canon(3, 90000);
+        $this->refresh();
+        $sumsBefore = $this->facade()->daySums($this->companyId, ...$this->period());
+        $this->save(new SelfBuyoutInput($this->listingId, new \DateTimeImmutable(self::DATE), 1));
+        $this->refresh();
+
+        $report = fn (bool $allocated, bool $selfBuyouts) => $this->container(SkuEconomicsQuery::class)->byListing($this->companyId, ...[...$this->period(), null, null, [], $allocated, $selfBuyouts])[$this->listingId];
+        // управленческий вид: треть хранения (1 из 3 штук) — в «Самовыкупах»; СМ3 SKU — как без переноса
+        $managerial = $report(true, true);
+        $marketplace = $report(true, false);
+        self::assertSame([-60000, 85000 - 100000 - 30000], [$managerial->overhead, $managerial->selfBuyout]);
+        self::assertSame([-90000, 0], [$marketplace->overhead, $marketplace->selfBuyout]);
+        $full = static fn ($m): int => $m->revenue + $m->commission + $m->ads + $m->overhead;
+        self::assertSame($full($marketplace) - 100000, $full($managerial), 'СМ3 меньше только на оплату за товар вне канона');
+        // без разнесения нет ни пула, ни его переноса
+        $unallocated = $report(false, true);
+        self::assertSame([0, 85000 - 100000], [$unallocated->overhead, $unallocated->selfBuyout]);
+        // затраты дня для гейта и R10 — прежние, гейт зелёный
+        self::assertEquals($sumsBefore, $this->facade()->daySums($this->companyId, ...$this->period()));
+        self::assertSame(Command::SUCCESS, $this->health());
+    }
+
     public function testRepeatedSaveReplacesValueAndDeleteRestoresDay(): void
     {
         $this->canon(3);
@@ -243,10 +268,10 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         self::assertSame(2, $this->selfBuyoutLines()['external'][1]);
     }
 
-    private function canon(int $sales): void
+    private function canon(int $sales, int $storageMinor = 0): void
     {
         $money = static fn (int $minor): Money => Money::fromMinor($minor, 'RUB');
-        $ops = [];
+        $ops = 0 === $storageMinor ? [] : [new OperationInput(OperationKind::STORAGE, 'ozon:field:storage', $money(-$storageMinor), ['st'], null)];
         for ($i = 0; $i < $sales; ++$i) {
             $ops[] = new OperationInput(OperationKind::SALE, 'ozon:field:sale_amount', $money(100000), ['p'.$i], $this->listingId, 1);
             $ops[] = new OperationInput(OperationKind::COMMISSION, 'ozon:field:sale_commission', $money(-15000), ['p'.$i], $this->listingId);

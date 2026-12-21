@@ -19,7 +19,7 @@ final readonly class MarketplaceEconomicsFacade implements MarketplaceEconomicsF
     public function daySums(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): array
     {
         $outOfCanon = EconomicsLevel::OUT_OF_CANON_SQL;
-        $selfBuyout = DayEconomicsCalculator::KEY_SELF_BUYOUT;
+        $selfBuyout = DayEconomicsCalculator::SELF_BUYOUT_KEYS_SQL;
 
         return array_map(static fn (array $r): EconomicsDaySum => new EconomicsDaySum(
             (string) $r['connection_ref'],
@@ -31,7 +31,7 @@ final readonly class MarketplaceEconomicsFacade implements MarketplaceEconomicsF
             "SELECT d.connection_ref, d.operation_date, d.unallocated_minor,
                     COALESCE(SUM(l.amount_minor) FILTER (WHERE l.level NOT IN $outOfCanon), 0)::bigint AS lines_minor,
                     COALESCE(SUM(-l.amount_minor) FILTER (WHERE l.amount_minor < 0 AND l.level NOT IN $outOfCanon
-                        AND l.allocation_key IS DISTINCT FROM '$selfBuyout'), 0)::bigint AS costs_minor
+                        AND (l.allocation_key IS NULL OR l.allocation_key NOT IN $selfBuyout)), 0)::bigint AS costs_minor
              FROM me_day d
              LEFT JOIN me_day_line l ON l.company_id = d.company_id AND l.channel = d.channel AND l.connection_ref = d.connection_ref AND l.operation_date = d.operation_date
              WHERE d.company_id = :company AND d.operation_date BETWEEN :from AND :to

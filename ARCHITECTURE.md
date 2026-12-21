@@ -6114,12 +6114,16 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 - Самовыкупы (`DayEconomicsCalculator::selfBuyouts`, ключ `self_buyout`, `SelfBuyoutMark`): номер заказа неизвестен,
   отметка — штуки SKU за день. n = min(отмечено, продано `sale` SKU за день); доля n / продано строк SKU видов
   `sale`, `spp`, `coinvestment`, `commission*`, `logistics_to*`, `acquiring` — минусом в своей статье, плюсом (кроме
-  справочных) одной строкой `self_buyout` уровня `md2`; разнесённые на SKU суммы без SKU не переносятся. Вне канона —
+  справочных) одной строкой `self_buyout` уровня `md2`. Доли пулов, разнесённые на SKU (ключи `legacy_clicks_share`,
+  `legacy_order_share`, `revenue_share`, `sales_qty_share`, `stock_share`), делятся пропорционально штукам: n / продано —
+  обратной строкой той же статьи и уровня (реклама — в своём виде `ads_cpc` / `ads_pay_per_order`) и плюсом в `self_buyout`
+  `md2`, ключ `self_buyout_pool`; СМ3 SKU от этого не меняется, СМ2 уменьшается на долю пулов СМ3. Вне канона —
   уровень `external`, строка `self_buyout` с n штук: оплата за товар = −(доля продажи − доля СПП и соинвестирования),
   вознаграждение × n / отмечено, себестоимость не вернувшегося товара. Себестоимость n штук сторнируется строкой
   `cost_price` с ключом; `me_day.cost_price_minor` и `costPrice()` её не видят — ОПиУ считает самовыкуп продажей.
   Отметка без продаж в этот день (n = 0) ничего не переносит. Уровни `cost_price`, `info`, `external` — вне тождества
-  с каноном (`EconomicsLevel::OUT_OF_CANON_SQL`); затраты гейта и `daySums()` — без строк `self_buyout`.
+  с каноном (`EconomicsLevel::OUT_OF_CANON_SQL`); затраты гейта и `daySums()` — без строк с ключами
+  `DayEconomicsCalculator::SELF_BUYOUT_KEYS_SQL` (`self_buyout`, `self_buyout_pool`).
 - `SkuMetrics::$selfBuyout` (входит в `ads`, СМ2; ДРР и CAC — с ним) и `$selfBuyoutQty`; НДС с выручки самовыкупа
   (НДС со всей выручки − с органической, `SkuEconomicsQuery`) — в `selfBuyout`, итог НДС прежний.
 - Запись отметок — `SaveSelfBuyoutsAction(companyId, list<SelfBuyoutInput>, ?userId)`: пакет ≤ 5000 целиком или ничего,
@@ -6155,12 +6159,12 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   Вкладка есть у всех страниц раздела; «Динамика» — переключатель «Как в отчёте МП» (`self_buyouts=0`).
 - Вид отчётов R1/R2/xlsx: `self_buyouts=1` (по умолчанию, «Управленческий») — самовыкупы вынесены из продаж в
   продвижение; `self_buyouts=0` («Как в отчёте МП», `SkuEconomicsFilter::$selfBuyouts = false`) — запрос без строк
-  с `allocation_key = 'self_buyout'`, самовыкупы — обычные продажи. Показатели `self_buyout_qty`, `self_buyout`,
+  с ключами `self_buyout` и `self_buyout_pool`, самовыкупы — обычные продажи. Показатели `self_buyout_qty`, `self_buyout`,
   `self_buyout_per_unit` (`SkuMetrics::selfBuyoutPerUnit()`, расход «+»), `self_buyout_share` (% от органики +
   самовыкупов, `selfBuyoutShare()`) — в ответе, сортировке и xlsx (в виде «как в отчёте МП» колонок нет). R2
   «Динамика» и её xlsx — колонка «Продвижение» (всё продвижение) и «Самовыкупы» в управленческом виде.
 - R1/R2 «Не разносить» (`alloc=0`, `SkuEconomicsFilter::$allocated = false`) — запрос без строк с
-  `allocation_key` (пары разнесения дают 0), кроме `self_buyout`: у SKU только свои затраты, затраты без SKU — в
+  `allocation_key` (пары разнесения дают 0), кроме `self_buyout` (перенос доли пулов `self_buyout_pool` уходит вместе с пулами): у SKU только свои затраты, затраты без SKU — в
   «Нераспределено», итог кабинета тот же.
 - `app:marketplace-economics:refresh` (cron `*/15` со сдвигом 5 мин после перевода; `--recent=45` ночью;
   `--from/--to` вручную; дни с прежней `RULES_VERSION` пересчитываются сами) — точка входа и владелец транзакций: день — одна транзакция,
