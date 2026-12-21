@@ -1,22 +1,15 @@
 ## Current checkpoint
 
 **Phase:** handoff
-**Status:** checking
-**Stage base commit:** 302d376ed
+**Status:** done
+**Stage base commit:** 7f5f3e831
 
 ### Completed
-- Stage 1 (302d376ed), Stage 2
-
-### Checks and baseline
-- baseline OK 41/117; Stage 1 OK 46/133; Stage 2 UpdateCashTransactionPlanMatchTest 5/5
-- Cash|Settlement: 76 падений storage (окружение)
+- Stage 1 (302d376ed), Stage 2 (7f5f3e831), review fixes (50bbd4f40, cc6288849), handoff.md
 
 ### Review status
-- internal: Stage 1, 2 — open: none
-- external: pending
+- internal: open none
+- external: round 2, fixed without re-run
 
 ### Exact next action
-- full gates, external review, PR
-
-### Files to inspect first on resume
-- site/src/Cash/Application/Transaction/UpdateCashTransactionAction.php
+- ждать «merge and deploy»
