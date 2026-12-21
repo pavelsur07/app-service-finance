@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ApiError } from '@/api/client';
 import { Modal } from '@/react/shared/ui/Modal';
 import { SelfBuyoutFormModal } from './SelfBuyoutFormModal';
+import { SelfBuyoutHistoryModal } from './SelfBuyoutHistoryModal';
 import { SelfBuyoutImportModal } from './SelfBuyoutImportModal';
 import { SelfBuyoutsView } from './SelfBuyoutsView';
 import { day } from './format';
@@ -9,7 +10,7 @@ import { formFromRow, listingTitle } from './selfBuyouts';
 import type { SelfBuyout, SelfBuyoutsPageProps } from './self-buyouts.types';
 import { useSelfBuyouts } from './useSelfBuyouts';
 
-type Dialog = { kind: 'add' } | { kind: 'edit'; row: SelfBuyout } | { kind: 'delete'; row: SelfBuyout } | { kind: 'import' } | null;
+type Dialog = { kind: 'add' } | { kind: 'edit'; row: SelfBuyout } | { kind: 'delete'; row: SelfBuyout } | { kind: 'import' } | { kind: 'history' } | null;
 
 /** Остров «Самовыкупы»: данные и запись — в `useSelfBuyouts`, окна — здесь, разметка списка — во View. */
 export function SelfBuyoutsWidget(props: SelfBuyoutsPageProps): JSX.Element {
@@ -34,6 +35,7 @@ export function SelfBuyoutsWidget(props: SelfBuyoutsPageProps): JSX.Element {
                 channelLabels={props.channelLabels}
                 onAdd={() => setDialog({ kind: 'add' })}
                 onImport={() => setDialog({ kind: 'import' })}
+                onHistory={() => setDialog({ kind: 'history' })}
                 onEdit={(row) => setDialog({ kind: 'edit', row })}
                 onDelete={(row) => setDialog({ kind: 'delete', row })}
             />
@@ -49,8 +51,9 @@ export function SelfBuyoutsWidget(props: SelfBuyoutsPageProps): JSX.Element {
                 />
             )}
             {canWrite && dialog?.kind === 'import' && (
-                <SelfBuyoutImportModal channelLabels={props.channelLabels} preview={data.preview} onSave={data.save} onClose={close} />
+                <SelfBuyoutImportModal channelLabels={props.channelLabels} templateHref={props.routes.template} preview={data.preview} onSave={data.save} onClose={close} />
             )}
+            {dialog?.kind === 'history' && <SelfBuyoutHistoryModal href={props.routes.history} channelLabels={props.channelLabels} onClose={close} />}
             {canWrite && dialog?.kind === 'delete' && (
                 <DeleteDialog row={dialog.row} channelLabels={props.channelLabels} onDelete={() => data.remove(dialog.row.id)} onClose={close} />
             )}

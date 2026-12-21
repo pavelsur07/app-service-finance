@@ -42,5 +42,7 @@ export interface SkuEconomicsPageProps {
     tags: NamedRef[];
     /** Код канала → подпись (`SkuEconomicsFilter::CHANNELS`). */
     channelLabels: Record<string, string>;
+    /** Право «Самовыкупы»: без него — только вид «как в отчёте МП», без вкладки и переключателя. */
+    selfBuyoutsAllowed: boolean;
     routes: SkuEconomicsRoutes;
 }

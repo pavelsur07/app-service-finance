@@ -18,6 +18,8 @@ export interface SkuEconomicsViewProps extends SkuEconomicsState {
     exportHref: string;
     /** Вкладка «Динамика» с теми же фильтрами. */
     dynamicsHref: string;
+    /** Право «Самовыкупы»: вкладка, переключатель вида и пояснение о самовыкупах. */
+    selfBuyoutsAllowed: boolean;
 }
 
 /** Страница «Экономика SKU», вкладка «По SKU»: шапка, вкладки, фильтры, пояснения, таблица. */
@@ -38,7 +40,7 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
         { label: 'Динамика', href: props.dynamicsHref, active: false },
         { label: 'ОПиУ', href: routes.plProjection, active: false },
         { label: 'Качество данных', href: routes.quality, active: false },
-        { label: 'Самовыкупы', href: routes.selfBuyouts, active: false },
+        ...(props.selfBuyoutsAllowed ? [{ label: 'Самовыкупы', href: routes.selfBuyouts, active: false }] : []),
     ];
 
     return (
@@ -86,6 +88,7 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
                     connections={report?.connections ?? []}
                     connectionLabels={connectionLabels}
                     connectionsHref={routes.connections}
+                    selfBuyoutsAllowed={props.selfBuyoutsAllowed}
                     onChange={change}
                     hrefWith={hrefWith}
                 />
@@ -129,7 +132,7 @@ export function SkuEconomicsView(props: SkuEconomicsViewProps): JSX.Element {
                     }}
                 >
                     <SkuKpi report={report} allocated={props.allocated} />
-                    <Notes report={report} allocated={props.allocated} selfBuyouts={props.selfBuyouts} listingsHref={routes.listings} selfBuyoutsHref={routes.selfBuyouts} />
+                    <Notes report={report} allocated={props.allocated} selfBuyouts={props.selfBuyouts} selfBuyoutsAllowed={props.selfBuyoutsAllowed} listingsHref={routes.listings} selfBuyoutsHref={routes.selfBuyouts} />
                     <SkuTable
                         report={report}
                         allocated={props.allocated}
@@ -156,12 +159,13 @@ interface NotesProps {
     report: SkuReport;
     allocated: boolean;
     selfBuyouts: boolean;
+    selfBuyoutsAllowed: boolean;
     listingsHref: string;
     selfBuyoutsHref: string;
 }
 
 /** Пояснения над таблицей: как разнесены затраты без товара и что входит в цифры. */
-function Notes({ report, allocated, selfBuyouts, listingsHref, selfBuyoutsHref }: NotesProps): JSX.Element {
+function Notes({ report, allocated, selfBuyouts, selfBuyoutsAllowed, listingsHref, selfBuyoutsHref }: NotesProps): JSX.Element {
     return (
         <div className="mb-3">
             <details className="mb-1">
@@ -186,17 +190,20 @@ function Notes({ report, allocated, selfBuyouts, listingsHref, selfBuyoutsHref }
                     Подписки и прочее продвижение входят в СМ2, хранение и штрафы — в СМ3. ДРР и CAC учитывают всё продвижение.
                     Нажмите на сумму в колонке «Затраты МП», чтобы увидеть статьи.
                 </p>
-                <p className="small mb-1">
-                    {selfBuyouts ? (
-                        <>
-                            Самовыкупы вынесены из продаж: их штуки, выручка, себестоимость и расходы площадки не входят в продажи товара,
-                            а стоимость самовыкупа учтена в продвижении и СМ2. Отметить самовыкупы — на вкладке{' '}
-                            <a href={selfBuyoutsHref}>«Самовыкупы»</a>.
-                        </>
-                    ) : (
-                        <>Вид «Как в отчёте МП»: самовыкупы учтены как обычные продажи.</>
-                    )}
-                </p>
+                {selfBuyoutsAllowed && (
+                    <p className="small mb-1">
+                        {selfBuyouts ? (
+                            <>
+                                Самовыкупы вынесены из продаж: их штуки, выручка, себестоимость и расходы площадки не входят в продажи товара,
+                                а стоимость самовыкупа учтена в продвижении и СМ2. Доля разнесённых на товар расходов без товара делится
+                                по штукам и тоже входит в стоимость самовыкупа. Отметить самовыкупы — на вкладке{' '}
+                                <a href={selfBuyoutsHref}>«Самовыкупы»</a>.
+                            </>
+                        ) : (
+                            <>Вид «Как в отчёте МП»: самовыкупы учтены как обычные продажи.</>
+                        )}
+                    </p>
+                )}
             </details>
             <p className="text-secondary small mb-0">
                 Дней в витрине — {num(report.days)}.{' '}

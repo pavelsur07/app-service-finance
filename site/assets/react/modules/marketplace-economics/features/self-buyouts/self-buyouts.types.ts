@@ -3,6 +3,8 @@ import type { components, operations } from '@/api/schema';
 export type SelfBuyout = components['schemas']['SelfBuyoutResponse'];
 export type SelfBuyoutListing = components['schemas']['SelfBuyoutListingResponse'];
 export type SelfBuyoutPreviewRow = components['schemas']['SelfBuyoutPreviewRowResponse'];
+export type SelfBuyoutHistory = components['schemas']['SelfBuyoutHistoryResponse'];
+export type SelfBuyoutHistoryPage = operations['get_api_marketplace_economics_self_buyouts_history']['responses'][200]['content']['application/json'];
 export type SelfBuyoutPage = operations['get_api_marketplace_economics_self_buyouts']['responses'][200]['content']['application/json'];
 export type SelfBuyoutPreview = operations['post_api_marketplace_economics_self_buyouts_import']['responses'][200]['content']['application/json'];
 export type SaveSelfBuyouts = NonNullable<operations['post_api_marketplace_economics_self_buyouts_save']['requestBody']>['content']['application/json'];
@@ -14,6 +16,10 @@ export interface SelfBuyoutsRoutes {
     list: string;
     listings: string;
     import: string;
+    /** Журнал изменений отметок: кто, когда, что. */
+    history: string;
+    /** Шаблон xlsx для загрузки отметок. */
+    template: string;
     sku: string;
     dynamics: string;
     plProjection: string;
@@ -28,7 +34,7 @@ export interface SelfBuyoutsPageProps {
     defaultTo: string;
     /** Сегодня (Y-m-d) по часам сервера: дата самовыкупа не позже. */
     today: string;
-    /** Право записи модуля «Маркетплейсы»: без него — только просмотр. */
+    /** Право записи «Самовыкупы»: без него — только просмотр. */
     canWrite: boolean;
     /** Заголовок `X-CSRF-Token` изменяющих запросов. */
     csrfToken: string;

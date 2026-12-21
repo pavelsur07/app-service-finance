@@ -47,8 +47,10 @@ export interface SkuEconomicsState {
  * Отчёт «Экономика SKU»: состояние в адресе, данные — с API. Ответ устаревшего запроса
  * отбрасывается; страница за концом списка — на первую.
  */
-export function useSkuEconomics({ companyId, defaultFrom, defaultTo, routes }: SkuEconomicsPageProps): SkuEconomicsState {
-    const { state, navigate, hrefFor } = useUrlState(readState, toSearch);
+export function useSkuEconomics({ companyId, defaultFrom, defaultTo, selfBuyoutsAllowed, routes }: SkuEconomicsPageProps): SkuEconomicsState {
+    const { state: urlState, navigate, hrefFor } = useUrlState(readState, toSearch);
+    // без права «Самовыкупы» сервер отдаёт только вид «как в отчёте МП» — колонки и пояснения под него
+    const state = selfBuyoutsAllowed ? urlState : { ...urlState, selfBuyouts: false };
     const [loaded, setLoaded] = useState<{ report: SkuReport; allocated: boolean; selfBuyouts: boolean } | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<{ text: string; invalidFilters: boolean } | null>(null);
