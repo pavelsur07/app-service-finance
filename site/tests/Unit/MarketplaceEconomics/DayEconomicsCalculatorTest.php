@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\MarketplaceEconomics;
 
+use App\MarketplaceEconomics\Application\DTO\SelfBuyoutInput;
 use App\MarketplaceEconomics\Domain\DayEconomics;
 use App\MarketplaceEconomics\Domain\DayEconomicsCalculator as Calc;
 use App\MarketplaceEconomics\Domain\EconomicsLevel;
+use App\MarketplaceEconomics\Domain\SelfBuyoutMark;
 use App\MarketplaceOperations\Application\DTO\OperationRecord;
 use App\MarketplaceOperations\Enum\OperationKind as K;
 use PHPUnit\Framework\TestCase;
@@ -32,7 +34,7 @@ final class DayEconomicsCalculatorTest extends TestCase
         self::assertSame(300000 - 100000 - 30000 - 5000 + 100000 - 9000, $day->canonMinor);
         // A: продано 3 − 1 = 2 шт. × 400,50; у B цены нет
         self::assertSame([-80100, 1], [$day->costPriceMinor, $day->withoutCostPrice]);
-        self::assertSame(['revenue' => 200000, 'cost_price' => -80100, 'md1' => -30000, 'md2' => -5000 - 6000, 'overhead' => 0, 'info' => 20000], $this->byLevel($day, self::A));
+        self::assertSame(['revenue' => 200000, 'cost_price' => -80100, 'md1' => -30000, 'md2' => -5000 - 6000, 'overhead' => 0, 'info' => 20000, 'external' => 0], $this->byLevel($day, self::A));
         // подписка — продвижение (СМ2) по выручке 200 000 : 100 000, в своей статье
         self::assertSame(-3000, $this->sum($day, self::B, EconomicsLevel::MD2));
         self::assertSame([-3000, Calc::KEY_REVENUE], [$this->line($day, self::B, K::SUBSCRIPTION->value)?->amountMinor, $this->line($day, self::B, K::SUBSCRIPTION->value)?->allocationKey]);
@@ -192,15 +194,133 @@ final class DayEconomicsCalculatorTest extends TestCase
         (new Calc())->calculate([new OperationRecord(self::A, K::SALE, 'ozon:field:sale_amount', 100, 'KZT', 1)], [], [], []);
     }
 
+    public function testSelfBuyoutMovesShareOfSkuDayToPromotionAndKeepsCanonIdentity(): void
+    {
+        $day = $this->calc([
+            $this->op(self::A, K::SALE, 300000, 3),
+            $this->op(self::A, K::RETURN, -100000, 1),
+            $this->op(self::A, K::SPP, 30000),
+            $this->op(self::A, K::COMMISSION, -60000),
+            $this->op(self::A, K::LOGISTICS_TO, -15000),
+            $this->op(self::A, K::ACQUIRING, -3000),
+            $this->op(self::A, K::LOGISTICS_BACK, -7000),
+            $this->op(self::B, K::SALE, 100000, 1),
+        ], [self::A => '400.50'], selfBuyouts: [self::A => new SelfBuyoutMark(self::A, 1, 20000, true)]);
+
+        $sb = $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT);
+        // доля 1 / 3: продажа, СПП, комиссия, логистика до покупателя, эквайринг; обратная логистика и возврат — нет
+        self::assertSame([-100000, -1], [$sb['sale']->amountMinor, $sb['sale']->quantity]);
+        self::assertSame([-10000, 20000, 5000, 1000], [$sb['spp']->amountMinor, $sb['commission']->amountMinor, $sb['logistics_to']->amountMinor, $sb['acquiring']->amountMinor]);
+        self::assertArrayNotHasKey('logistics_back', $sb);
+        self::assertArrayNotHasKey('return', $sb);
+        // СМ2 «Самовыкупы» из канона: 100 000 − 20 000 − 5 000 − 1 000
+        self::assertSame([74000, EconomicsLevel::MD2], [$sb['self_buyout|md2']->amountMinor, $sb['self_buyout|md2']->level]);
+        // вне канона: оплата за товар = цена покупателя −(100 000 − 10 000), вознаграждение агента −20 000; 1 шт.
+        self::assertSame([-110000, 1, EconomicsLevel::EXTERNAL], [$sb['self_buyout|external']->amountMinor, $sb['self_buyout|external']->quantity, $sb['self_buyout|external']->level]);
+        // товар вернулся: себестоимость 1 шт. сторнирована, но контрольный итог себестоимости дня (ОПиУ) прежний
+        self::assertSame([40050, -1], [$sb['cost_price']->amountMinor, $sb['cost_price']->quantity]);
+        self::assertSame(-120150 + 40050, $day->costPriceMinor);
+        // итог самовыкупа: комиссия, логистика, эквайринг − 26 000, СПП +10 000, агент −20 000
+        self::assertSame(-36000, $sb['self_buyout|md2']->amountMinor + $sb['self_buyout|external']->amountMinor);
+        self::assertSame([], $this->linesByKey($day, self::B, Calc::KEY_SELF_BUYOUT));
+        $this->assertBalanced($day);
+    }
+
+    public function testSelfBuyoutAboveSoldQuantityIsCappedAndLostGoodsCostGoesToSelfBuyout(): void
+    {
+        $day = $this->calc([
+            $this->op(self::A, K::SALE, 200000, -2),
+            $this->op(self::A, K::COMMISSION, -40000),
+        ], [self::A => '100.00'], selfBuyouts: [self::A => new SelfBuyoutMark(self::A, 5, 50000, false)]);
+
+        $sb = $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT);
+        // отмечено 5, продано 2 (WB — штуки со знаком): переносится всё, вознаграждение × 2 / 5
+        self::assertSame([-200000, -2], [$sb['sale']->amountMinor, $sb['sale']->quantity]);
+        self::assertSame(160000, $sb['self_buyout|md2']->amountMinor);
+        // товар не вернулся: себестоимость 2 × 100 уходит из валовой в «Самовыкупы»
+        self::assertSame([20000, -2], [$sb['cost_price']->amountMinor, $sb['cost_price']->quantity]);
+        self::assertSame([-200000 - 20000 - 20000, 2], [$sb['self_buyout|external']->amountMinor, $sb['self_buyout|external']->quantity]);
+        self::assertSame(-20000, $day->costPriceMinor);
+        $this->assertBalanced($day);
+    }
+
+    public function testSelfBuyoutWithoutSalesOrCostPriceAndRounding(): void
+    {
+        $c = '0192f0a0-0000-7000-8000-00000000000c';
+        $day = $this->calc([
+            $this->op(self::A, K::SALE, 100000, 3),
+            $this->op(self::A, K::COMMISSION, -10001),
+            $this->op(self::B, K::RETURN, -50000, 1),
+        ], [], selfBuyouts: [
+            self::A => new SelfBuyoutMark(self::A, 1, 0, true),
+            self::B => new SelfBuyoutMark(self::B, 2, 1000, true),
+            $c => new SelfBuyoutMark($c, 1, 1000, true),
+        ]);
+
+        $sb = $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT);
+        // 100 000 / 3 и 10 001 / 3 — до копейки, половина от нуля
+        self::assertSame([-33333, 3334], [$sb['sale']->amountMinor, $sb['commission']->amountMinor]);
+        self::assertSame(33333 - 3334, $sb['self_buyout|md2']->amountMinor);
+        self::assertSame([-33333, 1], [$sb['self_buyout|external']->amountMinor, $sb['self_buyout|external']->quantity]);
+        // без себестоимости — строки себестоимости нет
+        self::assertArrayNotHasKey('cost_price', $sb);
+        // нет продаж в день отметки (только возврат) или нет операций — ничего не переносится
+        self::assertSame([], $this->linesByKey($day, self::B, Calc::KEY_SELF_BUYOUT));
+        self::assertSame([], $this->linesByKey($day, $c, Calc::KEY_SELF_BUYOUT));
+        $this->assertBalanced($day);
+    }
+
+    public function testSelfBuyoutOfWholeDayMovesEverySaleAndCoinvestment(): void
+    {
+        $day = $this->calc([
+            $this->op(self::A, K::SALE, 150000, 1),
+            $this->op(self::A, K::COINVESTMENT, 5000),
+            $this->op(self::A, K::COMMISSION_BRAND, -1500),
+            $this->op(self::A, K::LOGISTICS_TO_LAST_MILE, -2500),
+        ], [self::A => '10.00'], selfBuyouts: [self::A => new SelfBuyoutMark(self::A, 1, 0, true)]);
+
+        $sb = $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT);
+        self::assertSame([-150000, -5000, 1500, 2500], [$sb['sale']->amountMinor, $sb['coinvestment']->amountMinor, $sb['commission_brand']->amountMinor, $sb['logistics_to_last_mile']->amountMinor]);
+        self::assertSame(-145000, $sb['self_buyout|external']->amountMinor);
+        // органическая выручка SKU за день — ноль
+        self::assertSame(0, $this->sum($day, self::A, EconomicsLevel::REVENUE));
+        $this->assertBalanced($day);
+    }
+
+    public function testSelfBuyoutMovesSoldQuantityEvenWhenMoneyShareRoundsToZero(): void
+    {
+        $day = $this->calc([$this->op(self::A, K::SALE, 1, 3)], selfBuyouts: [self::A => new SelfBuyoutMark(self::A, 1, 0, true)]);
+
+        $sb = $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT);
+        // 1 копейка / 3 → 0, но 1 из 3 штук — самовыкуп
+        self::assertSame([0, -1], [$sb['sale']->amountMinor, $sb['sale']->quantity]);
+        self::assertSame(1, $sb['self_buyout|external']->quantity);
+        $this->assertBalanced($day);
+    }
+
+    public function testSelfBuyoutShareOfLargeAmountsDoesNotOverflow(): void
+    {
+        $day = $this->calc([
+            $this->op(self::A, K::SALE, 9_000_000_000_000_000, 99999),
+        ], selfBuyouts: [self::A => new SelfBuyoutMark(self::A, 100000, SelfBuyoutInput::MAX_AGENT_FEE_MINOR, true)]);
+
+        $sb = $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT);
+        // продано 99 999 из отмеченных 100 000: продажа целиком, вознаграждение × 99 999 / 100 000
+        self::assertSame(-9_000_000_000_000_000, $sb['sale']->amountMinor);
+        self::assertSame(-9_000_000_000_000_000 - 9_999_900_000, $sb['self_buyout|external']->amountMinor);
+        $this->assertBalanced($day);
+    }
+
     /**
      * @param list<OperationRecord> $ops
      * @param array<string, string> $prices
      * @param array<string, array<string, string>> $ads
      * @param array<string, float> $stock
+     * @param array<string, SelfBuyoutMark> $selfBuyouts
      */
-    private function calc(array $ops, array $prices = [], array $ads = [], array $stock = []): DayEconomics
+    private function calc(array $ops, array $prices = [], array $ads = [], array $stock = [], array $selfBuyouts = []): DayEconomics
     {
-        return (new Calc())->calculate($ops, $prices, $ads, $stock);
+        return (new Calc())->calculate($ops, $prices, $ads, $stock, $selfBuyouts);
     }
 
     private function op(?string $listing, K $kind, int $amount, ?int $qty = null): OperationRecord
@@ -212,7 +332,7 @@ final class DayEconomicsCalculatorTest extends TestCase
     {
         $sum = 0;
         foreach ($day->lines as $line) {
-            if (!\in_array($line->level, [EconomicsLevel::COST_PRICE, EconomicsLevel::INFO], true)) {
+            if (!\in_array($line->level, [EconomicsLevel::COST_PRICE, EconomicsLevel::INFO, EconomicsLevel::EXTERNAL], true)) {
                 $sum += $line->amountMinor;
             }
         }
@@ -240,6 +360,25 @@ final class DayEconomicsCalculatorTest extends TestCase
         }
 
         return $sum;
+    }
+
+    /**
+     * Строки ключа листинга по показателю; `self_buyout` — с уровнем через «|».
+     *
+     * @return array<string, \App\MarketplaceEconomics\Domain\EconomicsLine>
+     */
+    private function linesByKey(DayEconomics $day, string $listing, string $key): array
+    {
+        $lines = [];
+        foreach ($day->lines as $line) {
+            if ($line->listingId === $listing && $line->allocationKey === $key) {
+                $name = Calc::SELF_BUYOUT === $line->measure ? $line->measure.'|'.$line->level->value : $line->measure;
+                self::assertArrayNotHasKey($name, $lines, 'одна строка на показатель');
+                $lines[$name] = $line;
+            }
+        }
+
+        return $lines;
     }
 
     private function lineByKey(DayEconomics $day, string $listing, string $key): ?\App\MarketplaceEconomics\Domain\EconomicsLine

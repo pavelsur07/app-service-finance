@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\MarketplaceEconomics\Infrastructure\Query;
 
 use App\MarketplaceEconomics\Domain\DayEconomics;
+use App\MarketplaceEconomics\Domain\DayEconomicsCalculator;
+use App\MarketplaceEconomics\Domain\EconomicsLevel;
 use App\MarketplaceOperations\Application\DTO\DayWindow;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\Clock\ClockInterface;
@@ -16,6 +19,8 @@ use Symfony\Component\Clock\ClockInterface;
 final readonly class EconomicsStore
 {
     private const CHUNK = 500;
+    /** Версия правил «день требует пересчёта» (изменилась отметка самовыкупа): `staleDays` её подберёт. */
+    public const STALE = 'stale';
     private const COLUMNS = ['id', 'company_id', 'channel', 'connection_ref', 'operation_date', 'listing_id', 'measure', 'level', 'amount_minor', 'quantity', 'allocation_key'];
 
     public function __construct(
@@ -28,7 +33,7 @@ final readonly class EconomicsStore
     {
         $window = ['company' => $day->companyId, 'channel' => $day->channel, 'connection' => $day->connectionRef, 'date' => $day->date];
         // порядок блокировок: день канона (takeDay) раньше дня витрины
-        $this->connection->executeStatement('SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))', ['key' => 'me:'.$day->key()]);
+        $this->lockDay($day);
         $this->connection->executeStatement(
             'DELETE FROM me_day_line WHERE company_id = :company AND channel = :channel AND connection_ref = :connection AND operation_date = :date',
             $window,
@@ -65,6 +70,47 @@ final readonly class EconomicsStore
     }
 
     /**
+     * Блокировка дня витрины до конца транзакции. Пересчёт берёт её до чтения отметок самовыкупа, правка
+     * отметок — до пометки дня: правка, закоммиченная во время пересчёта, не теряется.
+     */
+    public function lockDay(DayWindow $day): void
+    {
+        $this->connection->executeStatement('SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))', ['key' => 'me:'.$day->key()]);
+    }
+
+    /**
+     * Пометить посчитанные дни компании к пересчёту (cron подберёт через `staleDays`). Внутри транзакции
+     * вызывающего: дни витрины блокируются по возрастанию ключа.
+     *
+     * @param list<string> $dates Y-m-d
+     */
+    public function invalidateDays(string $companyId, array $dates): void
+    {
+        if (!$this->connection->isTransactionActive()) {
+            throw new \LogicException('EconomicsStore::invalidateDays — только внутри транзакции вызывающего.');
+        }
+        if ([] === $dates) {
+            return;
+        }
+        $params = ['company' => $companyId, 'dates' => array_values(array_unique($dates))];
+        $types = ['dates' => ArrayParameterType::STRING];
+        $days = array_map(static fn (array $r): DayWindow => new DayWindow($companyId, (string) $r['channel'], (string) $r['connection_ref'], (string) $r['operation_date']), $this->connection->fetchAllAssociative(
+            'SELECT channel, connection_ref, operation_date::text AS operation_date FROM me_day WHERE company_id = :company AND operation_date IN (:dates)',
+            $params,
+            $types,
+        ));
+        usort($days, static fn (DayWindow $a, DayWindow $b): int => strcmp($a->key(), $b->key()));
+        foreach ($days as $day) {
+            $this->lockDay($day);
+        }
+        $this->connection->executeStatement(
+            'UPDATE me_day SET rules_version = :stale WHERE company_id = :company AND operation_date IN (:dates)',
+            $params + ['stale' => self::STALE],
+            $types,
+        );
+    }
+
+    /**
      * Дни, посчитанные по другой версии правил витрины, — пересчитать после смены правил.
      *
      * @companyScopeExempt пересчёт обходит все компании (cron)
@@ -88,14 +134,15 @@ final readonly class EconomicsStore
      */
     public function unbalancedDays(): array
     {
+        $outOfCanon = EconomicsLevel::OUT_OF_CANON_SQL;
         /** @var list<array{company_id: string, operation_date: string, diff_minor: int}> $rows */
         $rows = $this->connection->fetchAllAssociative(
             "SELECT d.company_id::text AS company_id, d.operation_date::text AS operation_date,
-                    (COALESCE(SUM(l.amount_minor) FILTER (WHERE l.level NOT IN ('cost_price', 'info')), 0) - d.canon_minor)::bigint AS diff_minor
+                    (COALESCE(SUM(l.amount_minor) FILTER (WHERE l.level NOT IN $outOfCanon), 0) - d.canon_minor)::bigint AS diff_minor
              FROM me_day d
              LEFT JOIN me_day_line l ON l.company_id = d.company_id AND l.channel = d.channel AND l.connection_ref = d.connection_ref AND l.operation_date = d.operation_date
              GROUP BY d.company_id, d.channel, d.connection_ref, d.operation_date, d.canon_minor
-             HAVING COALESCE(SUM(l.amount_minor) FILTER (WHERE l.level NOT IN ('cost_price', 'info')), 0) <> d.canon_minor
+             HAVING COALESCE(SUM(l.amount_minor) FILTER (WHERE l.level NOT IN $outOfCanon), 0) <> d.canon_minor
              ORDER BY d.operation_date LIMIT 100",
         );
 
@@ -103,7 +150,8 @@ final readonly class EconomicsStore
     }
 
     /**
-     * По компаниям за окно: Σ |нераспределённого дня| и Σ затрат витрины (без себестоимости и справочных).
+     * По компаниям за окно: Σ |нераспределённого дня| и Σ затрат витрины (без себестоимости, справочных,
+     * внешних и переноса самовыкупов — он не меняет затраты кабинета).
      *
      * @companyScopeExempt без `$companyId` — системный гейт по всем компаниям
      *
@@ -112,6 +160,8 @@ final readonly class EconomicsStore
     public function unallocatedTotals(\DateTimeImmutable $from, \DateTimeImmutable $to, ?string $companyId = null): array
     {
         $params = ['from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d')];
+        $outOfCanon = EconomicsLevel::OUT_OF_CANON_SQL;
+        $selfBuyout = DayEconomicsCalculator::KEY_SELF_BUYOUT;
         $company = '';
         if (null !== $companyId) {
             $company = ' AND d.company_id = :company';
@@ -121,7 +171,8 @@ final readonly class EconomicsStore
         return array_map(static fn (array $r): array => ['company_id' => (string) $r['company_id'], 'unallocated_minor' => (int) $r['unallocated_minor'], 'costs_minor' => (int) $r['costs_minor']], $this->connection->fetchAllAssociative(
             "SELECT d.company_id::text AS company_id, SUM(ABS(d.unallocated_minor))::bigint AS unallocated_minor,
                     COALESCE((SELECT SUM(-l.amount_minor) FROM me_day_line l WHERE l.company_id = d.company_id AND l.operation_date BETWEEN :from AND :to
-                              AND l.amount_minor < 0 AND l.level NOT IN ('cost_price', 'info')), 0)::bigint AS costs_minor
+                              AND l.amount_minor < 0 AND l.level NOT IN $outOfCanon
+                              AND l.allocation_key IS DISTINCT FROM '$selfBuyout'), 0)::bigint AS costs_minor
              FROM me_day d WHERE d.operation_date BETWEEN :from AND :to".$company.'
              GROUP BY d.company_id ORDER BY d.company_id',
             $params,

@@ -46,6 +46,29 @@ final class SkuMetricsTest extends TestCase
         self::assertSame([56.0, 51.0, 5.0], [$m->percentOfRevenue($m->md1()), $m->percentOfRevenue($m->md2()), $m->drr()]);
     }
 
+    public function testSelfBuyoutIsPromotionWithItsVatAndLeavesOrganicSales(): void
+    {
+        $m = new SkuMetrics();
+        foreach ([
+            ['sale', L::REVENUE, 300000, 3, null], ['spp', L::INFO, 30000, 0, null], ['commission', L::MD1, -60000, 0, null], ['cost_price', L::COST_PRICE, -90000, 3, null],
+            // самовыкуп 1 из 3 (ключ self_buyout): доля продажи, СПП и комиссии, СМ2 +80 000, вне канона −110 000, сторно себестоимости
+            ['sale', L::REVENUE, -100000, -1, 'self_buyout'], ['spp', L::INFO, -10000, 0, 'self_buyout'], ['commission', L::MD1, 20000, 0, 'self_buyout'],
+            ['self_buyout', L::MD2, 80000, 0, 'self_buyout'], ['self_buyout', L::EXTERNAL, -110000, 1, 'self_buyout'], ['cost_price', L::COST_PRICE, 30000, -1, 'self_buyout'],
+        ] as [$measure, $level, $amount, $qty, $key]) {
+            $m->add($measure, $level, $amount, $qty, $key);
+        }
+        // НДС 20 %: органический с 180 000 — 30 000, со всей выручки с СПП 270 000 — 45 000; разница — самовыкупу
+        $m->vat = -30000;
+        $m->addSelfBuyoutVat(-15000);
+
+        self::assertSame([2, 200000, 20000, -40000, -60000], [$m->salesQty, $m->revenue, $m->spp, $m->commission, $m->costPrice]);
+        self::assertSame([-45000, 1, -45000, 0, 0], [$m->selfBuyout, $m->selfBuyoutQty, $m->ads, $m->advertising, $m->otherPromotion()]);
+        self::assertSame([170000, 110000, 70000, 25000], [$m->revenueNet(), $m->gross(), $m->md1(), $m->md2()]);
+        self::assertSame(22.5, $m->drr());
+        self::assertSame(-45000, $m->costDetails()['self_buyout']);
+        self::assertSame('Самовыкупы', SkuMetrics::costLabel('self_buyout'));
+    }
+
     public function testCostPriceOfReturnsNetsIntoCostPriceAndPerUnit(): void
     {
         $m = new SkuMetrics();

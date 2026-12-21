@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Infrastructure\Query;
 
+use App\MarketplaceEconomics\Domain\DayEconomicsCalculator;
 use App\MarketplaceEconomics\Domain\EconomicsLevel;
 use App\MarketplaceEconomics\Domain\SkuMetrics;
 use Doctrine\DBAL\ArrayParameterType;
@@ -14,7 +15,8 @@ use Doctrine\DBAL\Connection;
  *
  * НДС к уплате (`SkuMetrics::$vat`) — в SQL точной арифметикой: выручка с СПП (выручка − СПП −
  * соинвестирование) × ставка / (100 + ставка), округление по листингу × дню. День — общий делитель R1
- * (листинг × период) и R2 (любой шаг), поэтому их итоги совпадают.
+ * (листинг × период) и R2 (любой шаг), поэтому их итоги совпадают. НДС с выручки самовыкупов (разница НДС со всей
+ * выручки и с органической) — стоимость самовыкупа (`SkuMetrics::addSelfBuyoutVat`), итог НДС прежний.
  */
 final readonly class SkuEconomicsQuery
 {
@@ -67,8 +69,9 @@ final readonly class SkuEconomicsQuery
     {
         $where = 'company_id = :company AND operation_date BETWEEN :from AND :to';
         if (!$allocated) {
-            // строки разнесения идут парой (доля на SKU + обратная без SKU) и дают 0 — без них итог тот же
-            $where .= ' AND allocation_key IS NULL';
+            // строки разнесения идут парой (доля на SKU + обратная без SKU) и дают 0 — без них итог тот же;
+            // перенос самовыкупа — не разнесение, остаётся
+            $where .= " AND (allocation_key IS NULL OR allocation_key = '".DayEconomicsCalculator::KEY_SELF_BUYOUT."')";
         }
         $params = ['company' => $companyId, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d')];
         $types = [];
@@ -112,9 +115,12 @@ final readonly class SkuEconomicsQuery
             return $metrics;
         }
         $discounts = self::DISCOUNT_MEASURES;
-        $vatSql = "SELECT bucket, SUM(vat)::bigint AS vat FROM (
+        $selfBuyout = DayEconomicsCalculator::KEY_SELF_BUYOUT;
+        $base = "(CASE WHEN level = 'revenue' THEN amount_minor ELSE -amount_minor END)";
+        $vatSql = "SELECT bucket, SUM(vat)::bigint AS vat, SUM(vat_all)::bigint AS vat_all FROM (
                     SELECT $bucket AS bucket,
-                           ROUND(SUM(CASE WHEN level = 'revenue' THEN amount_minor ELSE -amount_minor END)::numeric * ($rate) / (100 + ($rate))) AS vat
+                           ROUND(SUM($base)::numeric * ($rate) / (100 + ($rate))) AS vat,
+                           ROUND(COALESCE(SUM($base) FILTER (WHERE allocation_key IS DISTINCT FROM '$selfBuyout'), 0)::numeric * ($rate) / (100 + ($rate))) AS vat_all
                     FROM me_day_line WHERE $where AND (level = 'revenue' OR measure IN $discounts)
                     GROUP BY 1, listing_id, operation_date
                 ) d GROUP BY 1";
@@ -122,6 +128,7 @@ final readonly class SkuEconomicsQuery
             $key = (string) $row['bucket'];
             $metrics[$key] ??= new SkuMetrics();
             $metrics[$key]->vat = -(int) $row['vat'];
+            $metrics[$key]->addSelfBuyoutVat((int) $row['vat'] - (int) $row['vat_all']);
         }
 
         return $metrics;

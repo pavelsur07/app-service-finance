@@ -25,7 +25,13 @@ use App\MarketplaceOperations\Enum\OperationKind;
  * - общие (OVERHEAD) без SKU — по выручке SKU за день (`revenue_share`).
  *
  * Разнесение пишется парой: доля на SKU и обратная строка без SKU, поэтому Σ строк (без
- * себестоимости и справочных) = Σ канона, а строки без SKU — нераспределённый остаток.
+ * себестоимости, справочных и внешних) = Σ канона, а строки без SKU — нераспределённый остаток.
+ *
+ * Самовыкуп (`SelfBuyoutMark`, ключ `self_buyout`): n = min(отмечено, продано SKU за день); доля n / продано
+ * строк SKU видов `SELF_BUYOUT_KINDS` — минусом в своей статье, плюсом (кроме справочных) в `self_buyout` СМ2.
+ * Вне канона (`external`): оплата за товар = −(доля продажи − доля СПП и соинвестирования), вознаграждение
+ * агента × n / отмечено, себестоимость не вернувшегося товара. Себестоимость n штук сторнируется строкой
+ * `cost_price` с ключом; `costPriceMinor` дня (ОПиУ) не меняется — юридически это продажа.
  */
 final class DayEconomicsCalculator
 {
@@ -34,6 +40,15 @@ final class DayEconomicsCalculator
     public const ADS_ALLOCATED = 'ads_allocated';
     public const STORAGE_SHARE = 'storage_share';
     public const OVERHEAD_SHARE = 'overhead_share';
+    public const SELF_BUYOUT = 'self_buyout';
+    public const KEY_SELF_BUYOUT = 'self_buyout';
+
+    /** Виды канона SKU, доля которых у самовыкупа уходит из продаж: сама продажа и затраты на неё. */
+    private const SELF_BUYOUT_KINDS = [
+        OperationKind::SALE, OperationKind::SPP, OperationKind::COINVESTMENT, OperationKind::COMMISSION,
+        OperationKind::COMMISSION_BRAND, OperationKind::LOGISTICS_TO, OperationKind::LOGISTICS_TO_LAST_MILE,
+        OperationKind::LOGISTICS_TO_DROPOFF, OperationKind::LOGISTICS_TO_HANDOVER, OperationKind::ACQUIRING,
+    ];
 
     public const KEY_ADS = [
         'ads_cpc' => 'legacy_clicks_share',
@@ -49,8 +64,9 @@ final class DayEconomicsCalculator
      * @param array<string, string> $costPrices listingId => цена за штуку, десятичная строка
      * @param array<string, array<string, string>> $adSpend вид канона (`ads_cpc`, `ads_pay_per_order`) => listingId => реклама SKU в статистике легаси (только доли)
      * @param array<string, float> $stock listingId => остаток, шт
+     * @param array<string, SelfBuyoutMark> $selfBuyouts listingId => отметка самовыкупа дня
      */
-    public function calculate(array $operations, array $costPrices, array $adSpend, array $stock): DayEconomics
+    public function calculate(array $operations, array $costPrices, array $adSpend, array $stock, array $selfBuyouts = []): DayEconomics
     {
         $currency = 'RUB';
         /** @var array<string, array{listing: ?string, kind: OperationKind, amount: int, qty: ?int}> $groups */
@@ -124,6 +140,8 @@ final class DayEconomicsCalculator
             }
         }
 
+        array_push($lines, ...$this->selfBuyouts($selfBuyouts, $groups, $shippedQty, $costPrices));
+
         $revenueWeights = array_map('strval', array_filter($revenue, static fn (int $r): bool => $r > 0));
         $stockWeights = array_map(static fn (float $q): string => (string) $q, array_filter($stock, static fn (float $q): bool => $q > 0));
 
@@ -160,6 +178,71 @@ final class DayEconomicsCalculator
         }
 
         return new DayEconomics($lines, $canon, $unallocated, $costPriceMinor, $withoutCostPrice, $currency);
+    }
+
+    /**
+     * @param array<string, SelfBuyoutMark> $marks
+     * @param array<string, array{listing: ?string, kind: OperationKind, amount: int, qty: ?int}> $groups
+     * @param array<string, int> $shippedQty
+     * @param array<string, string> $costPrices
+     *
+     * @return list<EconomicsLine>
+     */
+    private function selfBuyouts(array $marks, array $groups, array $shippedQty, array $costPrices): array
+    {
+        ksort($marks, \SORT_STRING);
+        $lines = [];
+        foreach ($marks as $listingId => $mark) {
+            $listingId = (string) $listingId;
+            $sold = $shippedQty[$listingId] ?? 0;
+            $n = min($mark->quantity, $sold);
+            if (0 === $n) {
+                continue;
+            }
+            $moved = $buyerPrice = 0;
+            foreach (self::SELF_BUYOUT_KINDS as $kind) {
+                $part = self::part($groups[$listingId.'|'.$kind->value]['amount'] ?? 0, $n, $sold);
+                // штуки продажи переносятся и при нулевой денежной доле
+                if (0 === $part && OperationKind::SALE !== $kind) {
+                    continue;
+                }
+                $info = CascadeLevel::INFO === $kind->level();
+                $lines[] = new EconomicsLine($listingId, $kind->value, EconomicsLevel::fromCascade($kind->level()), -$part, OperationKind::SALE === $kind ? -$n : null, self::KEY_SELF_BUYOUT);
+                $moved += $info ? 0 : $part;
+                // цена покупателя: продажа за вычетом СПП и соинвестирования
+                $buyerPrice += match (true) {
+                    OperationKind::SALE === $kind => $part,
+                    $info => -$part,
+                    default => 0,
+                };
+            }
+            if (0 !== $moved) {
+                $lines[] = new EconomicsLine($listingId, self::SELF_BUYOUT, EconomicsLevel::MD2, $moved, null, self::KEY_SELF_BUYOUT);
+            }
+
+            $external = -$buyerPrice - self::part($mark->agentFeeMinor, $n, $mark->quantity);
+            $price = $costPrices[$listingId] ?? null;
+            if (null !== $price) {
+                $cost = (int) bcmul(bcmul($price, '100', 2), (string) $n, 0);
+                $lines[] = new EconomicsLine($listingId, self::COST_PRICE, EconomicsLevel::COST_PRICE, $cost, -$n, self::KEY_SELF_BUYOUT);
+                $external -= $mark->goodsReturned ? 0 : $cost;
+            }
+            $lines[] = new EconomicsLine($listingId, self::SELF_BUYOUT, EconomicsLevel::EXTERNAL, $external, $n, self::KEY_SELF_BUYOUT);
+        }
+
+        return $lines;
+    }
+
+    /** amount × n / of (n ≤ of) до копейки, половина — от нуля; произведение — BCMath, без переполнения int. */
+    private static function part(int $amount, int $n, int $of): int
+    {
+        if ($n === $of) {
+            return $amount;
+        }
+        // знак после запятой отброшен к нулю: «≥ ,5» не меняется, поэтому ±0,5 и усечение — округление от нуля
+        $exact = bcdiv(bcmul((string) $amount, (string) $n, 0), (string) $of, 1);
+
+        return (int) bcadd($exact, $amount < 0 ? '-0.5' : '0.5', 0);
     }
 
     /**

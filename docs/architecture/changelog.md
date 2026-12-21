@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.371 | 2026-12-21 | MarketplaceEconomics — самовыкупы: `me_self_buyout`, `SaveSelfBuyoutsAction` / `DeleteSelfBuyoutAction`, перенос доли SKU × день в `self_buyout` (СМ2), уровень витрины `external`, `SkuMetrics::$selfBuyout`, НДС самовыкупа; `RULES_VERSION` `economics-8`. |
 | 2.370 | 2026-12-21 | MarketplaceOzon — «Выплаты Ozon» на выбранную дату: `OzonPayoutsQuery::onDate`, DTO `OzonCabinetOnDate`, `?date=`, «нет данных» с загруженным диапазоном. |
 | 2.369 | 2026-12-21 | OneC — целевой MVP включает общий реестр счетов покупателям с позициями `items`. В Swagger выделен раздел «API 1С» для действующих методов. |
 | 2.368 | 2026-12-20 | Cash — предпросмотр горизонтального переноса по компании, валюте и счёту. |
