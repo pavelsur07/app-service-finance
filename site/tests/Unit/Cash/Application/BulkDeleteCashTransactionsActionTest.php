@@ -217,9 +217,14 @@ final class BulkDeleteCashTransactionsActionTest extends TestCase
     {
         $matches = $this->createMock(PaymentPlanMatchRepository::class);
         if (null !== $expectedIds && null !== $company) {
+            sort($expectedIds);
             $matches->expects(self::once())
                 ->method('findByTransactionIdsAndCompanyId')
-                ->with($expectedIds, $company->getId())
+                ->with(self::callback(static function (array $ids) use ($expectedIds): bool {
+                    sort($ids);
+
+                    return $expectedIds === $ids;
+                }), $company->getId())
                 ->willReturn([]);
         } else {
             $matches->method('findByTransactionIdsAndCompanyId')->willReturn([]);

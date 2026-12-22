@@ -69,12 +69,11 @@ final readonly class RestoreCashTransactionsAction
             // Удаление сняло связи с планами — восстановленные операции сопоставляются заново.
             // Планы пакета блокируются в порядке операций, а не UUID плана: занятый другой
             // транзакцией кандидат пропускается без ожидания, иначе возможен дедлок с календарём.
-            $matched = false;
+            // flush() после каждой связи: занятость плана следующая операция читает из БД.
             foreach ($rows as $tx) {
-                $matched = null !== $this->paymentPlanMatcher->matchForTransaction($tx, skipLockedPlans: true) || $matched;
-            }
-            if ($matched) {
-                $this->guard->suppress(fn () => $this->em->flush());
+                if (null !== $this->paymentPlanMatcher->matchForTransaction($tx, skipLockedPlans: true)) {
+                    $this->guard->suppress(fn () => $this->em->flush());
+                }
             }
         });
         $this->events->dispatch(new CashTransactionsChanged($companyId));

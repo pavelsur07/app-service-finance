@@ -12,6 +12,7 @@ use App\Cash\Application\Transaction\RestoreCashTransactionAction;
 use App\Cash\Application\Transaction\RestoreCashTransactionsAction;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
+use App\Cash\Entity\PaymentPlan\PaymentPlanMatch;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\Accounts\MoneyAccountType;
@@ -145,6 +146,62 @@ final class DeleteCashTransactionPlanMatchTest extends IntegrationTestCase
         self::assertSame($second->getId(), $this->matchedPlanId($b));
         self::assertSame(PaymentPlanStatus::PAID, $this->planStatus($first));
         self::assertSame(PaymentPlanStatus::PAID, $this->planStatus($second));
+    }
+
+    /**
+     * Две восстановленные операции подходят к одному плану: план достаётся одной, пакет не
+     * падает на уникальности связи (сопоставление читает занятость плана из БД).
+     */
+    public function testBulkRestoreOfTwoFittingPaymentsMatchesPlanOnce(): void
+    {
+        $plan = $this->plan('500.00');
+        $a = $this->add('500.00');
+        $b = $this->add('500.00');
+        self::getContainer()->get(BulkDeleteCashTransactionsAction::class)($this->company, [$a->getId(), $b->getId()], null);
+
+        $restored = self::getContainer()->get(RestoreCashTransactionsAction::class)($this->company, [(string) $a->getId(), (string) $b->getId()]);
+
+        self::assertSame(2, $restored);
+        self::assertSame(1, $this->matchCount());
+        self::assertSame(PaymentPlanStatus::PAID, $this->planStatus($plan));
+    }
+
+    /** План, который за время удаления закрыла другая операция, восстановленная не забирает. */
+    public function testRestoreLeavesPlanClosedByAnotherPayment(): void
+    {
+        $plan = $this->plan('500.00');
+        $wrong = $this->add('500.00');
+        self::getContainer()->get(DeleteCashTransactionAction::class)($wrong);
+        $fixed = $this->add('500.00');
+
+        self::getContainer()->get(RestoreCashTransactionAction::class)($wrong);
+
+        self::assertNull($this->matchedPlanId($wrong));
+        self::assertSame($plan->getId(), $this->matchedPlanId($fixed));
+    }
+
+    /** Давняя связь с планом не в статусе «Оплачено» снимается, статус плана не меняется. */
+    public function testDeleteReleasesLegacyMatchOfUnpaidPlanWithoutStatusChange(): void
+    {
+        $plan = $this->plan('500.00');
+        $tx = $this->add('3000.00');
+        $plan->setStatus(PaymentPlanStatus::APPROVED);
+        $this->em->persist(new PaymentPlanMatch(Uuid::uuid4()->toString(), $this->company, $plan, $tx, new \DateTimeImmutable()));
+        $this->em->flush();
+
+        self::getContainer()->get(DeleteCashTransactionAction::class)($tx);
+
+        self::assertNull($this->matchedPlanId($tx));
+        self::assertSame(PaymentPlanStatus::APPROVED, $this->planStatus($plan));
+        $diff = $this->connection->fetchOne(
+            "SELECT diff FROM audit_log WHERE entity_id = ? AND diff::text LIKE '%paymentPlanMatch%'",
+            [$tx->getId()],
+        );
+        self::assertIsString($diff);
+        self::assertSame(
+            ['paymentPlanMatch' => ['before' => $plan->getId(), 'after' => null]],
+            json_decode($diff, true, 512, \JSON_THROW_ON_ERROR),
+        );
     }
 
     /**
