@@ -217,6 +217,31 @@ final class PaymentPlanMatcher
         $this->releaseLocked($match, $this->lockPlan($match->getPlan()));
     }
 
+    /**
+     * Снимает связи удаляемых операций: оплата держалась на удалённом факте, план возвращается
+     * в «Запланировано». Планы блокируются по возрастанию UUID — в том же порядке, что календарь
+     * (`ChangeTimelineAction`), иначе пакет из нескольких планов дал бы с ним дедлок.
+     * Требует активной транзакции вызывающего, сам не коммитит; возвращает число снятых связей.
+     *
+     * @param list<CashTransaction> $transactions
+     */
+    public function releaseForTransactions(string $companyId, array $transactions): int
+    {
+        $matches = $this->paymentPlanMatchRepository->findByTransactionIdsAndCompanyId(
+            array_map(static fn (CashTransaction $transaction): string => (string) $transaction->getId(), $transactions),
+            $companyId,
+        );
+        usort($matches, static fn (PaymentPlanMatch $a, PaymentPlanMatch $b): int => strcmp(
+            (string) $a->getPlan()->getId(),
+            (string) $b->getPlan()->getId(),
+        ));
+        foreach ($matches as $match) {
+            $this->release($match);
+        }
+
+        return \count($matches);
+    }
+
     private function lockPlan(PaymentPlan $plan): PaymentPlan
     {
         if (!$this->em->getConnection()->isTransactionActive()) {

@@ -7,6 +7,7 @@ namespace App\Cash\Application\Transaction;
 use App\Cash\Application\Service\Accounts\DailyBalanceRecalculator;
 use App\Cash\Application\Service\AutoRule\AutoRuleDispatchGuard;
 use App\Cash\Application\Service\CashSettlementSourceLifecycle;
+use App\Cash\Application\Service\PaymentPlan\PaymentPlanMatcher;
 use App\Cash\Domain\Event\CashTransactionsChanged;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
@@ -28,6 +29,7 @@ final readonly class RestoreCashTransactionsAction
         private DailyBalanceRecalculator $balances,
         private AutoRuleDispatchGuard $guard,
         private AuditContextProvider $audit,
+        private PaymentPlanMatcher $paymentPlanMatcher,
     ) {
     }
 
@@ -62,6 +64,17 @@ final readonly class RestoreCashTransactionsAction
             ksort($from);
             foreach ($from as $account => $date) {
                 $this->balances->recalcRange($company, $date->setTime(0, 0), new \DateTimeImmutable('today'), [$account]);
+            }
+
+            // Удаление сняло связи с планами — восстановленные операции сопоставляются заново.
+            // Планы пакета блокируются в порядке операций, а не UUID плана: занятый другой
+            // транзакцией кандидат пропускается без ожидания, иначе возможен дедлок с календарём.
+            $matched = false;
+            foreach ($rows as $tx) {
+                $matched = null !== $this->paymentPlanMatcher->matchForTransaction($tx, skipLockedPlans: true) || $matched;
+            }
+            if ($matched) {
+                $this->guard->suppress(fn () => $this->em->flush());
             }
         });
         $this->events->dispatch(new CashTransactionsChanged($companyId));

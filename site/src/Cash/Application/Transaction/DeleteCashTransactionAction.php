@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Application\Transaction;
 
 use App\Cash\Application\Service\Accounts\DailyBalanceRecalculator;
+use App\Cash\Application\Service\PaymentPlan\PaymentPlanMatcher;
 use App\Cash\Application\Service\Transaction\CashTransactionService;
 use App\Cash\Domain\Event\CashTransactionsChanged;
 use App\Cash\Entity\Transaction\CashTransaction;
@@ -19,6 +20,7 @@ final class DeleteCashTransactionAction
         private readonly CashTransactionService $transactions,
         private readonly DailyBalanceRecalculator $recalculator,
         private readonly EventDispatcherInterface $eventDispatcher,
+        private readonly PaymentPlanMatcher $paymentPlanMatcher,
     ) {
     }
 
@@ -57,6 +59,12 @@ final class DeleteCashTransactionAction
             // что новый cache key укажет на уже актуальное состояние регистров и остатков.
             // Пересчёт по счёту
             $this->recalculator->recalcRange($company, $from, $to, [(string) $account->getId()]);
+
+            // Оплата плана держалась на этой операции: связь снимается, план снова ждёт оплату.
+            // План блокируется последним — порядок как при создании и правке операции.
+            if ($this->paymentPlanMatcher->releaseForTransactions((string) $company->getId(), [$tx]) > 0) {
+                $this->entityManager->flush();
+            }
         });
         $this->eventDispatcher->dispatch(new CashTransactionsChanged((string) $tx->getCompany()->getId()));
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Application\Transaction;
 
 use App\Cash\Application\Service\Accounts\DailyBalanceRecalculator;
+use App\Cash\Application\Service\PaymentPlan\PaymentPlanMatcher;
 use App\Cash\Domain\Event\CashTransactionsChanged;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Exception\FinancePeriodLockedException;
@@ -26,6 +27,7 @@ final class BulkDeleteCashTransactionsAction
         private readonly \App\Cash\Application\Service\CashSettlementSourceLifecycle $settlementLifecycle,
         private readonly DailyBalanceRecalculator $recalculator,
         private readonly EventDispatcherInterface $eventDispatcher,
+        private readonly PaymentPlanMatcher $paymentPlanMatcher,
     ) {
     }
 
@@ -87,6 +89,11 @@ final class BulkDeleteCashTransactionsAction
                 (new \DateTimeImmutable('today'))->setTime(0, 0),
                 array_keys($accountIds),
             );
+
+            // Связи удалённых операций с планами снимаются, планы — по возрастанию UUID.
+            if ($this->paymentPlanMatcher->releaseForTransactions($companyId, $transactions) > 0) {
+                $this->entityManager->flush();
+            }
 
             return \count($transactions);
         });

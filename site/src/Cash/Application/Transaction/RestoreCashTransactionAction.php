@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Application\Transaction;
 
 use App\Cash\Application\Service\Accounts\DailyBalanceRecalculator;
+use App\Cash\Application\Service\PaymentPlan\PaymentPlanMatcher;
 use App\Cash\Application\Service\Transaction\CashTransactionService;
 use App\Cash\Entity\Transaction\CashTransaction;
 use Doctrine\ORM\EntityManagerInterface;
@@ -17,6 +18,7 @@ final class RestoreCashTransactionAction
         private readonly CashTransactionService $transactions,
         private readonly DailyBalanceRecalculator $recalculator,
         private readonly \Symfony\Contracts\EventDispatcher\EventDispatcherInterface $events,
+        private readonly PaymentPlanMatcher $paymentPlanMatcher,
     ) {
     }
 
@@ -43,6 +45,12 @@ final class RestoreCashTransactionAction
 
             // Пересчёт по счёту
             $this->recalculator->recalcRange($company, $from, $to, [(string) $account->getId()]);
+
+            // Удаление сняло связь с планом — восстановленная операция сопоставляется заново,
+            // как при создании.
+            if (null !== $this->paymentPlanMatcher->matchForTransaction($tx)) {
+                $this->entityManager->flush();
+            }
         });
         $this->events->dispatch(new \App\Cash\Domain\Event\CashTransactionsChanged((string) $tx->getCompany()->getId()));
     }
