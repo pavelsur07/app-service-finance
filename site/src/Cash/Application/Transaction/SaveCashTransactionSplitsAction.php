@@ -7,6 +7,7 @@ namespace App\Cash\Application\Transaction;
 use App\Cash\Application\DTO\CashTransactionSplitInput;
 use App\Cash\Application\DTO\CashTransactionSplitsInput;
 use App\Cash\Application\Service\Category\CashflowSystemCategoryService;
+use App\Cash\Application\Service\PaymentPlan\PaymentPlanMatcher;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Entity\Transaction\CashTransactionSplit;
@@ -33,6 +34,7 @@ final class SaveCashTransactionSplitsAction
         private readonly AuditContextProvider $auditContextProvider,
         private readonly CashTransferRepository $cashTransferRepository,
         private readonly \App\Cash\Application\Service\CashSettlementSourceLifecycle $settlementLifecycle,
+        private readonly PaymentPlanMatcher $paymentPlanMatcher,
     ) {
     }
 
@@ -151,16 +153,8 @@ final class SaveCashTransactionSplitsAction
             return;
         }
 
-        $this->entityManager->persist(new AuditLog(
-            (string) $transaction->getCompany()->getId(),
-            CashTransaction::class,
-            (string) $transaction->getId(),
-            AuditLogAction::UPDATE,
-            ['paymentPlanMatch' => ['before' => (string) $match->getPlan()->getId(), 'after' => null]],
-            $this->resolveActorUserId(),
-        ));
-
-        $this->entityManager->remove($match);
+        // Снятие связи возвращает план в «Запланировано» и пишет аудит.
+        $this->paymentPlanMatcher->release($match);
     }
 
     private function requireCategory(?string $categoryId, CashTransaction $transaction): CashflowCategory

@@ -12,8 +12,12 @@ use App\Cash\Enum\PaymentPlan\PaymentPlanStatus as PaymentPlanStatusEnum;
 use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Cash\Repository\PaymentPlan\PaymentPlanMatchRepository;
 use App\Cash\Repository\PaymentPlan\PaymentPlanRepository;
+use App\Shared\Audit\AuditContextProvider;
 use App\Shared\Domain\ValueObject\Money;
+use App\Shared\Entity\AuditLog;
+use App\Shared\Enum\AuditLogAction;
 use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use Ramsey\Uuid\Uuid;
@@ -25,10 +29,15 @@ final class PaymentPlanMatcher
         private PaymentPlanRepository $paymentPlanRepository,
         private PaymentPlanMatchRepository $paymentPlanMatchRepository,
         private PaymentPlanService $paymentPlanService,
+        private AuditContextProvider $auditContextProvider,
     ) {
     }
 
-    public function matchForTransaction(CashTransaction $transaction): ?PaymentPlan
+    /**
+     * @param bool $skipLockedPlans кандидат, заблокированный другой транзакцией, пропускается без
+     *                              ожидания — для вызывающего, который уже держит блокировку другого плана
+     */
+    public function matchForTransaction(CashTransaction $transaction, bool $skipLockedPlans = false): ?PaymentPlan
     {
         $existingMatch = $this->paymentPlanMatchRepository->findOneByTransactionAndCompanyId(
             $transaction,
@@ -38,7 +47,8 @@ final class PaymentPlanMatcher
             return $existingMatch->getPlan();
         }
 
-        if (FiatCurrency::RUB->value !== $transaction->getCurrency()
+        $currency = $transaction->getCurrency();
+        if (null === FiatCurrency::tryFrom($currency)
             || $transaction->isTransfer() || $transaction->isDeleted() || $transaction->getSplits()->count() > 1) {
             return null;
         }
@@ -74,8 +84,9 @@ final class PaymentPlanMatcher
 
         // Целые минорные единицы, не float: и допуск 5%, и выбор кандидата по
         // разнице сумм сравниваются точно — равные разницы не расходятся в
-        // последнем знаке. Сверка только для RUB (проверено выше), валюта плана проверяется повторно под блокировкой.
-        $txAmount = Money::fromString($transaction->getAmount(), FiatCurrency::RUB->value)->amountMinor();
+        // последнем знаке. Валюта плана должна совпасть с валютой факта (курсы не
+        // пересчитываются) и проверяется повторно под блокировкой.
+        $txAmount = Money::fromString($transaction->getAmount(), $currency)->amountMinor();
         if ($txAmount <= 0) {
             return null;
         }
@@ -86,7 +97,7 @@ final class PaymentPlanMatcher
         $ranked = [];
 
         foreach ($candidates as $plan) {
-            $amountDiff = $this->eligibleAmountDifference($plan, $txAmount);
+            $amountDiff = $this->eligibleAmountDifference($plan, $currency, $txAmount);
             if (null === $amountDiff || null === $plan->getPlannedAt()) {
                 continue;
             }
@@ -125,7 +136,7 @@ final class PaymentPlanMatcher
             $connection->createSavepoint('cash_plan_candidate');
             try {
                 $plan = $candidate['plan'];
-                if (!$this->paymentPlanRepository->lockIfAvailableForMatch((string) $plan->getId(), (string) $company->getId())) {
+                if (!$this->paymentPlanRepository->lockIfAvailableForMatch((string) $plan->getId(), (string) $company->getId(), $skipLockedPlans)) {
                     continue;
                 }
 
@@ -136,7 +147,7 @@ final class PaymentPlanMatcher
                     || $planDate !== $candidate['date']
                     || $plan->getCashflowCategory()->getId() !== $candidate['categoryId']
                     || $plan->getCounterparty()?->getId() !== $candidate['counterpartyId']
-                    || $this->eligibleAmountDifference($plan, $txAmount) !== $candidate['amountDiff']) {
+                    || $this->eligibleAmountDifference($plan, $currency, $txAmount) !== $candidate['amountDiff']) {
                     continue;
                 }
 
@@ -169,12 +180,113 @@ final class PaymentPlanMatcher
         return $bestPlan;
     }
 
-    private function eligibleAmountDifference(PaymentPlan $plan, int $transactionAmount): ?int
+    /**
+     * Снимает связь, переставшую подходить после правки операции, по тем же правилам, что и
+     * сопоставление: направление, счёт, дата ±1 день, валюта, сумма в пределах 5%, одна статья.
+     * План берётся под FOR UPDATE (порядок: операция и счёт раньше плана, как при создании).
+     * Требует активной транзакции вызывающего, сам не коммитит; true — связь снята, и перед
+     * новым сопоставлением вызывающий делает flush(): кандидаты читаются из БД.
+     */
+    public function releaseIfStale(CashTransaction $transaction): bool
     {
-        if (FiatCurrency::RUB->value !== $plan->getCurrency()) {
+        $match = $this->paymentPlanMatchRepository->findOneByTransactionAndCompanyId(
+            $transaction,
+            (string) $transaction->getCompany()->getId(),
+        );
+        if (null === $match) {
+            return false;
+        }
+
+        $plan = $this->lockPlan($match->getPlan());
+        if ($this->stillFits($plan, $transaction)) {
+            return false;
+        }
+
+        $this->releaseLocked($match, $plan);
+
+        return true;
+    }
+
+    /**
+     * Снимает связь безусловно (правка разбивки решает сама, что связь ложная): удаляет
+     * сопоставление, оплаченный план возвращает в «Запланировано» — он снова ждёт оплату.
+     * Требует активной транзакции вызывающего, сам не коммитит.
+     */
+    public function release(PaymentPlanMatch $match): void
+    {
+        $this->releaseLocked($match, $this->lockPlan($match->getPlan()));
+    }
+
+    private function lockPlan(PaymentPlan $plan): PaymentPlan
+    {
+        if (!$this->em->getConnection()->isTransactionActive()) {
+            throw new \LogicException('Payment plan match release requires an active transaction.');
+        }
+        $this->em->refresh($plan, LockMode::PESSIMISTIC_WRITE);
+
+        return $plan;
+    }
+
+    private function releaseLocked(PaymentPlanMatch $match, PaymentPlan $plan): void
+    {
+        $transaction = $match->getTransaction();
+        $diff = ['paymentPlanMatch' => ['before' => (string) $plan->getId(), 'after' => null]];
+        $this->em->remove($match);
+
+        // Переход из PAID общими правилами запрещён (оплата — конечный статус); здесь оплату
+        // отменяет само снятие факта, поэтому статус возвращается напрямую.
+        if (PaymentPlanStatusEnum::PAID === $plan->getStatus()) {
+            $plan->setStatus(PaymentPlanStatusEnum::PLANNED);
+            $diff['paymentPlanStatus'] = [PaymentPlanStatusEnum::PAID->value, PaymentPlanStatusEnum::PLANNED->value];
+        }
+
+        $this->em->persist(new AuditLog(
+            (string) $transaction->getCompany()->getId(),
+            CashTransaction::class,
+            (string) $transaction->getId(),
+            AuditLogAction::UPDATE,
+            $diff,
+            $this->resolveActorUserId(),
+        ));
+    }
+
+    private function stillFits(PaymentPlan $plan, CashTransaction $transaction): bool
+    {
+        $currency = $transaction->getCurrency();
+        if (null === FiatCurrency::tryFrom($currency)
+            || $transaction->isTransfer() || $transaction->isDeleted() || $transaction->getSplits()->count() > 1) {
+            return false;
+        }
+
+        $planDate = $plan->getPlannedAt();
+        $planAccountId = $plan->getMoneyAccount()?->getId();
+        if (null === $planDate
+            || $plan->getType() !== PaymentPlanType::from($transaction->getDirection()->value)
+            || (null !== $planAccountId && $planAccountId !== $transaction->getMoneyAccount()->getId())
+            || (int) $planDate->setTime(0, 0)->diff($transaction->getOccurredAt()->setTime(0, 0))->format('%a') > 1) {
+            return false;
+        }
+
+        $txAmount = Money::fromString($transaction->getAmount(), $currency)->amountMinor();
+
+        return $txAmount > 0 && null !== $this->eligibleAmountDifference($plan, $currency, $txAmount);
+    }
+
+    private function resolveActorUserId(): ?string
+    {
+        try {
+            return $this->auditContextProvider->getActorUserId();
+        } catch (\Throwable) {
             return null;
         }
-        $planAmount = Money::fromString($plan->getAmount(), FiatCurrency::RUB->value)->amountMinor();
+    }
+
+    private function eligibleAmountDifference(PaymentPlan $plan, string $currency, int $transactionAmount): ?int
+    {
+        if ($currency !== $plan->getCurrency()) {
+            return null;
+        }
+        $planAmount = Money::fromString($plan->getAmount(), $currency)->amountMinor();
         if ($planAmount <= 0) {
             return null;
         }

@@ -8,6 +8,7 @@ use App\Cash\Application\DTO\CashTransactionDTO;
 use App\Cash\Application\Service\Accounts\DailyBalanceRecalculator;
 use App\Cash\Application\Service\CashTransactionResponsibilityCenterResolver;
 use App\Cash\Application\Service\Document\CashTransactionToDocumentService;
+use App\Cash\Application\Service\PaymentPlan\PaymentPlanMatcher;
 use App\Cash\Application\Service\Transaction\CashTransactionService;
 use App\Cash\Application\Service\Transaction\CashTransactionSplitSynchronizer;
 use App\Cash\Domain\Event\CashTransactionsChanged;
@@ -29,6 +30,7 @@ final class UpdateCashTransactionAction
         private readonly CashTransactionResponsibilityCenterResolver $responsibilityCenterResolver,
         private readonly CashTransactionSplitSynchronizer $splitSynchronizer,
         private readonly CashTransactionToDocumentService $documents,
+        private readonly PaymentPlanMatcher $paymentPlanMatcher,
     ) {
     }
 
@@ -71,7 +73,11 @@ final class UpdateCashTransactionAction
                 throw new \App\Cash\Exception\CashTransactionMultiSplitException();
             }
 
-            $materialChange = !$currentMoney->equals($newMoney) || $tx->getMoneyAccount()->getId() !== $account->getId() || $tx->getDirection() !== $dto->direction || $tx->getOccurredAt()->format('Y-m-d') !== $dto->occurredAt->format('Y-m-d') || $tx->getCounterparty()?->getId() !== $dto->counterpartyId;
+            // Поля, по которым план сопоставляется с фактом; правка остального (описание, статья,
+            // контрагент) связь не перепроверяет и заново не сопоставляет — иначе снялись бы связи,
+            // созданные по прежним правилам, а снятая правкой разбивки (решение D2) вернулась бы.
+            $matchFieldsChanged = !$currentMoney->equals($newMoney) || $tx->getMoneyAccount()->getId() !== $account->getId() || $tx->getDirection() !== $dto->direction || $tx->getOccurredAt()->format('Y-m-d') !== $dto->occurredAt->format('Y-m-d');
+            $materialChange = $matchFieldsChanged || $tx->getCounterparty()?->getId() !== $dto->counterpartyId;
             $this->settlementLifecycle->changing($tx, $materialChange);
 
             // Обновляем поля
@@ -131,6 +137,22 @@ final class UpdateCashTransactionAction
             // Если счёт изменили — пересчитываем и по новому счёту
             if ($oldAccount->getId() !== $account->getId()) {
                 $this->recalculator->recalcRange($company, $from, $to, [(string) $account->getId()]);
+            }
+
+            // Платёжный календарь: связь, переставшая подходить после правки сумм, счёта, направления
+            // или даты, снимается (план снова ждёт оплату), затем операция сопоставляется заново — как
+            // при создании. План блокируется после пересчёта счёта, в том же порядке, что в
+            // AddCashTransactionAction. flush() после снятия обязателен: кандидаты и занятость плана
+            // читаются из БД. Пока держим блокировку снятого плана, занятых кандидатов не ждём —
+            // иначе две блокировки планов в произвольном порядке дают дедлок с календарём.
+            if ($matchFieldsChanged) {
+                $released = $this->paymentPlanMatcher->releaseIfStale($tx);
+                if ($released) {
+                    $this->entityManager->flush();
+                }
+                if (null !== $this->paymentPlanMatcher->matchForTransaction($tx, skipLockedPlans: $released)) {
+                    $this->entityManager->flush();
+                }
             }
 
             // Документы ОПиУ валютной операции стоят в регистре по курсу ЦБ на дату оплаты, а направление

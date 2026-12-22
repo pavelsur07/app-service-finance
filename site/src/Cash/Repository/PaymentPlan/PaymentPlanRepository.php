@@ -179,9 +179,10 @@ class PaymentPlanRepository extends ServiceEntityRepository
     /**
      * Строка плана компании под `FOR UPDATE` (до конца транзакции вызывающего) и проверка, что
      * план имеет статус PLANNED или APPROVED, сопоставления нет. Параллельное
-     * сопоставление того же плана ждёт commit первого и видит его сопоставление.
+     * сопоставление того же плана ждёт commit первого и видит его сопоставление. С $skipLocked
+     * занятая другой транзакцией строка не ждётся, а считается недоступной (SKIP LOCKED).
      */
-    public function lockIfAvailableForMatch(string $planId, string $companyId): bool
+    public function lockIfAvailableForMatch(string $planId, string $companyId, bool $skipLocked = false): bool
     {
         $connection = $this->getEntityManager()->getConnection();
         if (!$connection->isTransactionActive()) {
@@ -189,7 +190,7 @@ class PaymentPlanRepository extends ServiceEntityRepository
         }
 
         $status = $connection->fetchOne(
-            'SELECT status FROM payment_plan WHERE id = :id AND company_id = :company_id FOR UPDATE',
+            'SELECT status FROM payment_plan WHERE id = :id AND company_id = :company_id FOR UPDATE'.($skipLocked ? ' SKIP LOCKED' : ''),
             ['id' => $planId, 'company_id' => $companyId],
         );
         if (!\in_array($status, [PaymentPlanStatus::PLANNED->value, PaymentPlanStatus::APPROVED->value], true)) {
