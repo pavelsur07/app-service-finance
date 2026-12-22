@@ -6,6 +6,7 @@ namespace App\Tests\Integration\Cash\Service\PaymentPlan;
 
 use App\Cash\Application\Service\PaymentPlan\PaymentPlanMatcher;
 use App\Cash\Application\Service\PaymentPlan\PaymentPlanService;
+use App\Cash\Application\Transaction\RestoreCashTransactionsAction;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
 use App\Cash\Entity\Transaction\CashflowCategory;
@@ -197,6 +198,41 @@ final class PaymentPlanMatchConcurrencyTest extends PostgresResetTestCase
         self::assertNull($result);
         self::assertSame(PaymentPlanStatus::PLANNED->value, $this->connection->fetchOne('SELECT status FROM payment_plan WHERE id = ?', [$old->getId()]));
         self::assertSame(PaymentPlanStatus::APPROVED->value, $this->connection->fetchOne('SELECT status FROM payment_plan WHERE id = ?', [$other->getId()]));
+    }
+
+    /**
+     * Массовое восстановление сопоставляет операции заново и блокирует планы в порядке операций,
+     * а не UUID плана: кандидат, занятый другой транзакцией, пропускается без ожидания — иначе
+     * возможен дедлок с календарём. Остальные операции пакета сопоставляются.
+     */
+    public function testBulkRestoreSkipsPlanLockedElsewhere(): void
+    {
+        $free = $this->plan('100.00');
+        $busy = $this->plan('150.00');
+        $first = $this->transaction('100.00');
+        $second = $this->transaction('150.00');
+        $first->markDeleted(null);
+        $second->markDeleted(null);
+        $this->em->flush();
+
+        $writer = DriverManager::getConnection($this->connection->getParams());
+        $writer->beginTransaction();
+        $writer->fetchOne('SELECT id FROM payment_plan WHERE id = ? FOR UPDATE', [$busy->getId()]);
+        $this->connection->executeStatement("SET lock_timeout = '250ms'");
+        try {
+            self::getContainer()->get(RestoreCashTransactionsAction::class)($this->company, [(string) $first->getId(), (string) $second->getId()]);
+        } finally {
+            $this->connection->executeStatement('SET lock_timeout = 0');
+            $writer->rollBack();
+            $writer->close();
+        }
+
+        $matchOf = fn (CashTransaction $transaction): mixed => $this->connection->fetchOne('SELECT plan_id FROM payment_plan_match WHERE transaction_id = ?', [$transaction->getId()]);
+        self::assertSame($free->getId(), $matchOf($first));
+        self::assertFalse($matchOf($second));
+        self::assertSame(PaymentPlanStatus::PAID->value, $this->connection->fetchOne('SELECT status FROM payment_plan WHERE id = ?', [$free->getId()]));
+        self::assertSame(PaymentPlanStatus::APPROVED->value, $this->connection->fetchOne('SELECT status FROM payment_plan WHERE id = ?', [$busy->getId()]));
+        self::assertNull($this->connection->fetchOne('SELECT deleted_at FROM cash_transaction WHERE id = ?', [$second->getId()]));
     }
 
     public function testDatabaseRejectsSecondMatchOfPlan(): void

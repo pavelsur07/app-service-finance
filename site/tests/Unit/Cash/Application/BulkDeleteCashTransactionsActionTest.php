@@ -5,14 +5,19 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Cash\Application;
 
 use App\Cash\Application\Service\Accounts\DailyBalanceRecalculator;
+use App\Cash\Application\Service\PaymentPlan\PaymentPlanMatcher;
+use App\Cash\Application\Service\PaymentPlan\PaymentPlanService;
 use App\Cash\Application\Transaction\BulkDeleteCashTransactionsAction;
 use App\Cash\Domain\Event\CashTransactionsChanged;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Exception\FinancePeriodLockedException;
+use App\Cash\Repository\PaymentPlan\PaymentPlanMatchRepository;
+use App\Cash\Repository\PaymentPlan\PaymentPlanRepository;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Company\Entity\Company;
+use App\Shared\Audit\AuditContextProvider;
 use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use Doctrine\ORM\EntityManagerInterface;
@@ -47,6 +52,7 @@ final class BulkDeleteCashTransactionsActionTest extends TestCase
             $this->lifecycle($entityManager, $repository),
             $recalculator,
             $this->dispatcher(),
+            $this->matcher(),
         );
 
         $this->expectException(\DomainException::class);
@@ -112,6 +118,7 @@ final class BulkDeleteCashTransactionsActionTest extends TestCase
             $this->lifecycle($entityManager, $repository),
             $recalculator,
             $this->dispatcher(),
+            $this->matcher($company, $ids),
         ))($company, $ids, '22222222-2222-2222-2222-222222222222');
 
         self::assertSame(2, $deletedCount);
@@ -133,7 +140,7 @@ final class BulkDeleteCashTransactionsActionTest extends TestCase
             }
         });
         $em->expects(self::never())->method('persist');
-        $action = new BulkDeleteCashTransactionsAction($repository, $em, $this->lifecycle($em, $repository), $this->createMock(DailyBalanceRecalculator::class), $this->dispatcher());
+        $action = new BulkDeleteCashTransactionsAction($repository, $em, $this->lifecycle($em, $repository), $this->createMock(DailyBalanceRecalculator::class), $this->dispatcher(), $this->matcher());
         $this->expectException(\DomainException::class);
         $action($company, [$row->getId()], null);
     }
@@ -159,6 +166,7 @@ final class BulkDeleteCashTransactionsActionTest extends TestCase
             $this->lifecycle($entityManager, $repository),
             $recalculator,
             $this->dispatcher(),
+            $this->matcher(),
         );
 
         try {
@@ -190,12 +198,45 @@ final class BulkDeleteCashTransactionsActionTest extends TestCase
             $this->lifecycle($entityManager, $repository),
             $recalculator,
             $this->dispatcher(),
+            $this->matcher(),
         );
 
         $this->expectException(\DomainException::class);
         $this->expectExceptionMessage('Операции перевода нельзя удалить отдельно.');
 
         $action($company, $ids, null);
+    }
+
+    /**
+     * Матчер на заглушках: связей с планами у операций нет. С `$expectedIds` проверяет, что
+     * связи ищутся ровно у удаляемых операций этой компании.
+     *
+     * @param list<string|null>|null $expectedIds
+     */
+    private function matcher(?Company $company = null, ?array $expectedIds = null): PaymentPlanMatcher
+    {
+        $matches = $this->createMock(PaymentPlanMatchRepository::class);
+        if (null !== $expectedIds && null !== $company) {
+            sort($expectedIds);
+            $matches->expects(self::once())
+                ->method('findByTransactionIdsAndCompanyId')
+                ->with(self::callback(static function (array $ids) use ($expectedIds): bool {
+                    sort($ids);
+
+                    return $expectedIds === $ids;
+                }), $company->getId())
+                ->willReturn([]);
+        } else {
+            $matches->method('findByTransactionIdsAndCompanyId')->willReturn([]);
+        }
+
+        return new PaymentPlanMatcher(
+            $this->createStub(EntityManagerInterface::class),
+            $this->createStub(PaymentPlanRepository::class),
+            $matches,
+            new PaymentPlanService(),
+            $this->createStub(AuditContextProvider::class),
+        );
     }
 
     private function dispatcher(): EventDispatcher
