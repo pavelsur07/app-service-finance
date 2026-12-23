@@ -15,6 +15,8 @@ export interface BudgetRulePanelProps {
     /** Сетка ещё не обновлена: правила в списке прежние, правка вернула бы старый процент. */
     outdated: boolean;
     onChanged: (message: string) => void;
+    /** Обёртка запроса с записью: на время записи блокирует сетку, потом перечитывает её. */
+    write: <T>(request: () => Promise<T>) => Promise<T>;
     onClose: () => void;
 }
 
@@ -46,7 +48,7 @@ export function BudgetRulePanel(props: BudgetRulePanelProps): JSX.Element {
         setError(null);
         setSending(true);
         try {
-            await apiFetch<unknown>(url, { method: 'POST', csrfToken: props.csrfToken, body });
+            await props.write(() => apiFetch<unknown>(url, { method: 'POST', csrfToken: props.csrfToken, body }));
             if (seq === seqRef.current) {
                 props.onChanged(message);
             }
@@ -124,7 +126,7 @@ export function BudgetRulePanel(props: BudgetRulePanelProps): JSX.Element {
 
             {error !== null && <div className="text-danger mt-2" role="alert">{error}</div>}
             {props.busy && <div className="text-secondary mt-2" role="status">Дождитесь сохранения правок в сетке.</div>}
-            {props.outdated && <div className="text-secondary mt-2" role="status">Правила могли измениться: сначала обновите план.</div>}
+            {props.outdated && !sending && <div className="text-secondary mt-2" role="status">Правила могли измениться: они доступны после обновления плана.</div>}
 
             {ruled.length > 0 && (
                 <ul className="list-unstyled small mt-3 mb-0" data-budget-rule-list>

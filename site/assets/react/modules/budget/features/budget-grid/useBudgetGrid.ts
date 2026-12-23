@@ -11,7 +11,7 @@ export interface UseBudgetGridResult {
     data: BudgetGridData | null;
     loading: boolean;
     loadError: string | null;
-    /** В `data` прежние суммы: сервер их изменил или обновить сетку не удалось. До успешного ответа. */
+    /** В `data` прежние суммы: сервер их меняет, изменил или обновить сетку не удалось. До успешного ответа. */
     outdated: boolean;
     saveState: SaveState;
     saveError: string | null;
@@ -27,6 +27,8 @@ export interface UseBudgetGridResult {
     flushNow: (keepalive: boolean) => void;
     /** Сервер сам изменил ячейки пары (помощник): отправленные правки поверх ответа больше не держим. */
     reloadAfterServerWrite: () => void;
+    /** Запись помощника: до ответа сетка не правится, после любого исхода перечитывается. */
+    serverWrite: <T>(request: () => Promise<T>) => Promise<T>;
 }
 
 export const pendingKey = (cell: PendingCell): string =>
@@ -49,6 +51,8 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [outdated, setOutdated] = useState(false);
+    /** Сколько записей помощников сейчас в пути. */
+    const [serverWrites, setServerWrites] = useState(0);
     const [overlay, setOverlay] = useState<Map<string, PendingCell>>(() => new Map());
     const [saveState, setSaveState] = useState<SaveState>('saved');
     const [saveError, setSaveError] = useState<string | null>(null);
@@ -300,9 +304,22 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
         });
         // До ответа на экране суммы до записи: сохранённый с ними комментарий вернул бы их на сервер.
         setOutdated(true);
+        setLoadError(null);
         setLoading(true);
-        void load();
-    }, [load, pair, updateOverlay]);
+        // Не `load`: пока шла запись, могли выбрать другую пару.
+        void loadRef.current();
+    }, [pair, updateOverlay]);
 
-    return { data, outdated: outdated && data !== null, loading, loadError, saveState, saveError, lockedMessage, unsaved, setCells, retry, reload, hasPending, flushNow, reloadAfterServerWrite };
+    const serverWrite = useCallback(async <T>(request: () => Promise<T>): Promise<T> => {
+        setServerWrites((count) => count + 1);
+        try {
+            return await request();
+        } finally {
+            // И при ошибке: обрыв связи не значит, что сервер не записал.
+            setServerWrites((count) => count - 1);
+            reloadAfterServerWrite();
+        }
+    }, [reloadAfterServerWrite]);
+
+    return { data, outdated: (outdated || serverWrites > 0) && data !== null, loading, loadError, saveState, saveError, lockedMessage, unsaved, setCells, retry, reload, hasPending, flushNow, reloadAfterServerWrite, serverWrite };
 }
