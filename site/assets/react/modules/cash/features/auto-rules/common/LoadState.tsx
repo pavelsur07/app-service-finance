@@ -23,7 +23,8 @@ export function LoadState<T>({ resource, skeleton, resetHref, children }: LoadSt
 
     if (resource.error !== null) {
         return (
-            <div className="alert alert-danger" role="alert">
+            // `key`: иначе React отдаст ошибке узел с данными, а на нём остался `inert`, и «Повторить» не нажать.
+            <div key="error" className="alert alert-danger" role="alert">
                 <div>{resource.error}</div>
                 <div className="mt-2">
                     {resource.notFound
