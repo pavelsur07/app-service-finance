@@ -498,8 +498,8 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             onApplied={(changed) => {
                 setFillOpen(false);
                 setFillMessage(changed === 0 ? 'План остался без изменений.' : `Заполнено ${changed} ${plural(changed, 'ячейка', 'ячейки', 'ячеек')}.`);
-                grid.reloadAfterServerWrite();
             }}
+            write={grid.serverWrite}
             onClose={() => setFillOpen(false)}
         />
     ) : null;

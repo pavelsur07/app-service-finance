@@ -25,8 +25,6 @@ export interface UseBudgetGridResult {
     reload: () => void;
     hasPending: () => boolean;
     flushNow: (keepalive: boolean) => void;
-    /** Сервер сам изменил ячейки пары (помощник): отправленные правки поверх ответа больше не держим. */
-    reloadAfterServerWrite: () => void;
     /** Запись помощника: до ответа сетка не правится, после любого исхода перечитывается. */
     serverWrite: <T>(request: () => Promise<T>) => Promise<T>;
 }
@@ -291,6 +289,7 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
         [overlay, saveState, lockedMessage],
     );
 
+    /** Сервер сам изменил ячейки пары (помощник): отправленные правки поверх ответа больше не держим. */
     const reloadAfterServerWrite = useCallback((): void => {
         updateOverlay((current) => {
             const next = new Map(current);
@@ -321,5 +320,5 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
         }
     }, [reloadAfterServerWrite]);
 
-    return { data, outdated: (outdated || serverWrites > 0) && data !== null, loading, loadError, saveState, saveError, lockedMessage, unsaved, setCells, retry, reload, hasPending, flushNow, reloadAfterServerWrite, serverWrite };
+    return { data, outdated: (outdated || serverWrites > 0) && data !== null, loading, loadError, saveState, saveError, lockedMessage, unsaved, setCells, retry, reload, hasPending, flushNow, serverWrite };
 }
