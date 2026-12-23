@@ -182,6 +182,7 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
                         maxLength={500}
                         autoFocus
                         value={props.comment.text}
+                        aria-describedby={props.commentBlocked === null ? undefined : 'budget-comment-blocked'}
                         onChange={(event) => props.onCommentChange(event.target.value)}
                         onKeyDown={(event) => {
                             if (event.key === 'Escape') {
@@ -197,7 +198,7 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
                         <span>Enter — сохранить, Shift+Enter — новая строка, Esc — закрыть</span>
                         <span>{props.comment.text.length}/500</span>
                     </div>
-                    {props.commentBlocked !== null && <div className="text-danger small mt-2" role="alert">{props.commentBlocked}</div>}
+                    {props.commentBlocked !== null && <div id="budget-comment-blocked" className="text-danger small mt-2" role="alert">{props.commentBlocked}</div>}
                     <div className="d-flex justify-content-end gap-2 mt-2">
                         <button type="button" className="btn btn-sm" onClick={props.onCommentCancel}>Отмена</button>
                         <button type="button" className="btn btn-sm btn-primary" disabled={props.outdated || props.commentBlocked !== null} onClick={props.onCommentSave}>Сохранить</button>

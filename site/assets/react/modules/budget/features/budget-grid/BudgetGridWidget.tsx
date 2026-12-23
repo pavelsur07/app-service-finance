@@ -232,7 +232,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     let commentBlocked: string | null = null;
     if (comment !== null) {
         const row = grid.data?.rows.find((candidate) => candidate.id === comment.rowId);
-        if (row !== undefined && row.rule !== null) {
+        if (canEdit && row !== undefined && row.rule !== null) {
             commentBlocked = 'Статья теперь считается по правилу «% от строки». Чтобы сохранить комментарий, снимите правило.';
         } else if (!canEdit || row === undefined || !row.editable) {
             commentBlocked = 'Статью больше нельзя править, комментарий не сохранится.';
