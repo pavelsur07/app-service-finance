@@ -15,7 +15,7 @@ import { BudgetVersionHeader } from './BudgetVersionHeader';
 import type { VersionPageProps } from '../../shared/budget-page.types';
 import type { BudgetSlice } from './slice';
 import { initialSlice, sliceKey, sliceParams, sliceSumLabel, sliceToPair } from './slice';
-import { useBudgetGrid } from './useBudgetGrid';
+import { pendingKey, useBudgetGrid } from './useBudgetGrid';
 
 const COLLAPSED_STORAGE_KEY = 'vf.budget.collapsed';
 const MONTH_NAMES = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
@@ -43,6 +43,8 @@ interface EditState {
     position: CellPosition;
     text: string;
     selectAll: boolean;
+    /** Пользователь что-то ввёл, а не только открыл ячейку. */
+    touched: boolean;
 }
 
 interface PendingTarget extends SelectedPair {
@@ -154,10 +156,20 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     };
 
     /** Записать ввод в ячейку; false — значение не число (ячейка помечена ошибкой). */
-    const commitText = (position: CellPosition, text: string): boolean => {
+    const commitText = (position: CellPosition, text: string, touched = true): boolean => {
         const row = rowAt(position);
         const month = months[position.col];
-        if (row === undefined || month === undefined || !cellEditable(position)) {
+        if (row === undefined || month === undefined) {
+            return true;
+        }
+        if (!cellEditable(position)) {
+            // Статья стала недоступной, пока поле было открыто: ввод не теряется молча.
+            const amount = parseAmountInput(text);
+            const lost = canEdit && touched && amount !== null ? pendingFor(row, month, inputToStored(amount, row.flow), null) : null;
+            if (lost !== null) {
+                grid.addRejected([{ ...lost, name: row.name, flow: row.flow }]);
+            }
+
             return true;
         }
         const key = `${row.id}|${month}`;
@@ -191,7 +203,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             return;
         }
         setActive(position);
-        setEditing({ position, text: text ?? storedToInput(row.values[month] ?? '0', row.flow), selectAll: text === undefined });
+        setEditing({ position, text: text ?? storedToInput(row.values[month] ?? '0', row.flow), selectAll: text === undefined, touched: text !== undefined });
     };
 
     const finishEdit = (rowDelta: number, colDelta: number): void => {
@@ -200,7 +212,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             return;
         }
         setEditing(null);
-        const ok = commitText(current.position, current.text);
+        const ok = commitText(current.position, current.text, current.touched);
         setActive(ok ? move(current.position, rowDelta, colDelta) : current.position);
         focusGrid();
     };
@@ -212,7 +224,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             return;
         }
         setEditing(null);
-        commitText(current.position, current.text);
+        commitText(current.position, current.text, current.touched);
     };
 
     const openComment = (position: CellPosition): void => {
@@ -267,7 +279,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             const current = editingRef.current;
             if (current !== null) {
                 setEditing(null);
-                commitTextRef.current(current.position, current.text);
+                commitTextRef.current(current.position, current.text, current.touched);
             }
             if (!hasPending()) {
                 return;
@@ -431,13 +443,15 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
 
         return `${names.get(cell.rowId) ?? 'статья'} · ${MONTH_NAMES[monthIndex] ?? cell.month}`;
     });
-    const rejectedLabels = grid.rejected.map((cell) => {
+    const rejected = grid.rejected.map((cell) => {
         const pairLabel = props.pairs.length > 1 ? props.pairs.find((item) => pairValueOf(item) === pairValueOf(cell))?.label : undefined;
         const month = MONTH_NAMES[Number(cell.month.slice(5, 7)) - 1] ?? cell.month;
         // Как ввели, с копейками: по этому списку правку повторяют.
         const amount = storedToInput(cell.amount, cell.flow) || '0';
 
-        return `${cell.name} · ${month}${pairLabel === undefined ? '' : ` · ${pairLabel}`}: ${amount}${cell.comment === null ? '' : `, комментарий «${cell.comment}»`}`;
+        const label = `${cell.name} · ${month}${pairLabel === undefined ? '' : ` · ${pairLabel}`}: ${amount}${cell.comment === null ? '' : `, комментарий «${cell.comment}»`}`;
+
+        return { key: pendingKey(cell), label };
     });
     const noLeaves = grid.data !== null && !grid.data.rows.some((row) => row.editable);
 
@@ -565,7 +579,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                     unsavedLabels={unsavedLabels}
                     comment={comment}
                     commentBlocked={commentBlocked}
-                    rejectedLabels={rejectedLabels}
+                    rejected={rejected}
                     onRejectedClose={grid.clearRejected}
                     toolbar={toolbar}
                     fillPanel={fillPanel}
@@ -583,7 +597,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                     onEditChange={(text) => {
                         const current = editingRef.current;
                         if (current !== null) {
-                            setEditing({ ...current, text });
+                            setEditing({ ...current, text, touched: true });
                         }
                     }}
                     onEditKeyDown={onEditKeyDown}

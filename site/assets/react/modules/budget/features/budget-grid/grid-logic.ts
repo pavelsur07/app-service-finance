@@ -81,8 +81,11 @@ export function planPaste(
     return { cells, skipped };
 }
 
-/** Правки к статьям, которые по свежей сетке их пары править нельзя (появилось правило, статьи нет). */
-export function rejectedCells(cells: PendingCell[], grids: { pair: SelectedPair; rows: BudgetGridRow[] }[]): RejectedCell[] {
+/**
+ * Правки к статьям, которые по свежей сетке их пары править нельзя (появилось правило, статьи нет).
+ * `known` — строки прежней сетки: из них название пропавшей статьи.
+ */
+export function rejectedCells(cells: PendingCell[], grids: { pair: SelectedPair; rows: BudgetGridRow[] }[], known: BudgetGridRow[] = []): RejectedCell[] {
     return cells.flatMap((cell) => {
         const grid = grids.find(({ pair }) => pair.projectDirectionId === cell.projectDirectionId && pair.responsibilityCenterId === cell.responsibilityCenterId);
         const row = grid?.rows.find((candidate) => candidate.id === cell.rowId);
@@ -90,6 +93,8 @@ export function rejectedCells(cells: PendingCell[], grids: { pair: SelectedPair;
             return [];
         }
 
-        return [{ ...cell, name: row?.name ?? 'статья', flow: row?.flow ?? 'none' }];
+        const described = row ?? known.find((candidate) => candidate.id === cell.rowId);
+
+        return [{ ...cell, name: described?.name ?? 'статья', flow: described?.flow ?? 'none' }];
     });
 }

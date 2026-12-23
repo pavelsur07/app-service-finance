@@ -88,6 +88,12 @@ describe('rejectedCells', () => {
         expect(result.map(({ rowId, name, flow }) => [rowId, name, flow])).toEqual([['ruled', 'ruled', 'expense'], ['gone', 'статья', 'none']]);
     });
 
+    it('название пропавшей статьи берёт из прежней сетки', () => {
+        const [result] = rejectedCells([cell('stock')], [grid([])], [row('stock', 1, 'expense')]);
+
+        expect([result.name, result.flow]).toEqual(['stock', 'expense']);
+    });
+
     it('правки пары, сетку которой не проверяли, не трогает', () => {
         expect(rejectedCells([cell('ruled', 'other')], [grid([row('ruled', 1, 'expense', false)])])).toEqual([]);
     });
