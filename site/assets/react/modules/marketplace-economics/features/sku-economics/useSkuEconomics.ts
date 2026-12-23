@@ -96,7 +96,7 @@ export function useSkuEconomics({ companyId, defaultFrom, defaultTo, selfBuyouts
         );
 
         return () => controller.abort();
-        // `query` несёт всё состояние, от которого зависит запрос.
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- `query` несёт всё состояние, от которого зависит запрос
     }, [routes.api, query, reloadKey]);
 
     return {

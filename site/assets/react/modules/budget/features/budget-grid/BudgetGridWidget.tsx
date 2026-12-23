@@ -62,6 +62,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     const [slice, setSlice] = useState<BudgetSlice>(() => initialSlice(props.pairs, window.location.search));
     const pair = useMemo(() => sliceToPair(slice), [slice]);
     const grid = useBudgetGrid(props, slice);
+    const { hasPending, flushNow } = grid;
     const [collapsed, setCollapsed] = useState<Set<string>>(readCollapsed);
     const [active, setActive] = useState<CellPosition | null>(null);
     const [editing, setEditingState] = useState<EditState | null>(null);
@@ -254,17 +255,17 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                 setEditing(null);
                 commitTextRef.current(current.position, current.text);
             }
-            if (!grid.hasPending()) {
+            if (!hasPending()) {
                 return;
             }
-            grid.flushNow(true);
+            flushNow(true);
             event.preventDefault();
             event.returnValue = '';
         };
         window.addEventListener('beforeunload', onBeforeUnload);
 
         return () => window.removeEventListener('beforeunload', onBeforeUnload);
-    }, [grid.hasPending, grid.flushNow]);
+    }, [hasPending, flushNow]);
 
     const onGridKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
         if (editing !== null || event.target !== event.currentTarget) {
