@@ -1,5 +1,17 @@
 /* eslint-env node */
+const fs = require('fs');
 const path = require('path');
+
+const modulesDir = path.resolve(__dirname, 'assets/react/modules');
+// Новая папка в modules/ попадает под правило сама.
+const moduleZones = fs.readdirSync(modulesDir, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map(({ name }) => ({
+    target: path.join(modulesDir, name),
+    from: modulesDir,
+    except: [`./${name}`],
+    message: 'Модуль не импортирует другой модуль. Общее вынесите в shared/.',
+  }));
 
 module.exports = {
   root: true,
@@ -36,6 +48,18 @@ module.exports = {
           target: path.resolve(__dirname, 'assets/react/shared'),
           from: path.resolve(__dirname, 'assets/react/_legacy'),
           message: 'shared/ не зависит от _legacy/. Если нужна утилита из legacy — перепишите её в shared/ заново.',
+        },
+        // modules/ изолированы друг от друга, shared/ и ui-kit/ о них не знают
+        ...moduleZones,
+        {
+          target: path.resolve(__dirname, 'assets/react/shared'),
+          from: modulesDir,
+          message: 'shared/ не зависит от modules/.',
+        },
+        {
+          target: path.resolve(__dirname, 'assets/react/ui-kit'),
+          from: modulesDir,
+          message: 'UI Kit не зависит от modules/.',
         },
         // _legacy/ не питается новым кодом
         {

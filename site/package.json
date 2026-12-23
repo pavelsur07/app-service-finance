@@ -6,6 +6,7 @@
         "build": "vite build",
         "api:types": "openapi-typescript var/openapi.json -o assets/api/schema.d.ts",
         "api:types:check": "openapi-typescript var/openapi.json -o /tmp/schema.check.d.ts && diff /tmp/schema.check.d.ts assets/api/schema.d.ts",
+        "typecheck": "tsc --noEmit",
         "lint": "eslint 'assets/**/*.{ts,tsx,js,jsx}' --max-warnings=0",
         "test:unit": "vitest run"
     },
