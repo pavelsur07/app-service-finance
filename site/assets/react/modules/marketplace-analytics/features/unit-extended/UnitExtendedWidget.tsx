@@ -30,12 +30,15 @@ interface Filters {
  */
 function getFiltersFromUrl(): Filters {
     const params = new URLSearchParams(window.location.search);
-    const fallback = defaultPeriod();
+    const from = params.get('dateFrom') ?? params.get('from');
+    const to = params.get('dateTo') ?? params.get('to');
+    // Без одной из границ период по умолчанию берётся целиком: смесь дала бы начало позже конца.
+    const period = from && to ? { from, to } : defaultPeriod();
 
     return {
         marketplace: params.get('marketplace') ?? 'ozon',
-        dateFrom: params.get('dateFrom') || params.get('from') || fallback.from,
-        dateTo: params.get('dateTo') || params.get('to') || fallback.to,
+        dateFrom: period.from,
+        dateTo: period.to,
     };
 }
 
@@ -143,7 +146,7 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
                 />
             </ErrorBoundary>
 
-            {error !== null && <LoadError text={error} loading={isLoading} invalid={invalid} onRetry={reload} />}
+            {!isLoading && error !== null && <LoadError text={error} invalid={invalid} onRetry={reload} />}
 
             {!isLoading && totals !== null && totals.sppMissingRows > 0 && (
                 <div className="alert alert-warning mb-3" role="status">
@@ -169,7 +172,7 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
                         </label>
                     </div>
                 </div>
-                {showTagSummary && error === null && (
+                {showTagSummary && (isLoading || error === null) && (
                     <TagSummaryTable rows={tagSummary} isLoading={isLoading} />
                 )}
             </div>
@@ -201,7 +204,6 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
                             periodTo={filters.dateTo}
                             tagIds={selectedTagIds}
                             tagsMatchAll={tagsMatchAll}
-                            disabled={!filters.dateFrom || !filters.dateTo}
                         />
                         {!isLoading && items.length > 0 && (
                             <span className="text-muted ms-3">

@@ -40,9 +40,8 @@ const WidgetCardSkeleton: React.FC = () => (
  * Сетка из 8 виджетов (9 — у плательщика НДС) + детализация под выбранным виджетом.
  *
  * Состояния:
- *  - error                       → alert с повтором, остаётся до ответа
- *  - isLoading                   → 8 skeleton-карточек
- *  - !summary && !isLoading      → пусто (initial state до первого fetch)
+ *  - isLoading                   → 8 skeleton-карточек; ошибка прежнего запроса скрыта
+ *  - error                       → alert с повтором
  *  - summary                     → карточки + опционально WidgetDetailPanel
  */
 const WidgetsGrid: React.FC<WidgetsGridProps> = ({
@@ -64,10 +63,6 @@ const WidgetsGrid: React.FC<WidgetsGridProps> = ({
         detailsHeadingRef.current?.focus();
     }, [expandedKey]);
 
-    if (error !== null) {
-        return <LoadError text={error} loading={isLoading} invalid={invalid} onRetry={onRetry} />;
-    }
-
     if (isLoading) {
         return (
             <>
@@ -81,6 +76,10 @@ const WidgetsGrid: React.FC<WidgetsGridProps> = ({
                 </div>
             </>
         );
+    }
+
+    if (error !== null) {
+        return <LoadError text={error} invalid={invalid} onRetry={onRetry} />;
     }
 
     if (!summary) {

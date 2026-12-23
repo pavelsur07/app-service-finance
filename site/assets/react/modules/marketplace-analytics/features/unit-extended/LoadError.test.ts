@@ -2,19 +2,31 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { LoadError } from './LoadError';
+import WidgetsGrid from './widgets/WidgetsGrid';
 
-const render = (props: { loading?: boolean; invalid?: boolean } = {}): string =>
-    renderToStaticMarkup(createElement(LoadError, { text: 'Сбой', loading: false, invalid: false, onRetry: () => undefined, ...props }));
+const noop = (): void => undefined;
 
 describe('LoadError', () => {
-    it('после сбоя предлагает повтор, во время запроса кнопка неактивна', () => {
-        expect(render()).toMatch(/role="alert".*Сбой.*<button[^>]*>Повторить/);
-        expect(render()).not.toContain('disabled');
-        expect(render({ loading: true })).toMatch(/<button[^>]*disabled=""[^>]*>Повторить/);
+    const render = (invalid: boolean): string => renderToStaticMarkup(createElement(LoadError, { text: 'Сбой', invalid, onRetry: noop }));
+
+    it('после сбоя предлагает повтор', () => {
+        expect(render(false)).toMatch(/role="alert".*Сбой.*<button[^>]*>Повторить/);
     });
 
     it('неверные параметры: повтор не поможет — кнопки нет', () => {
-        expect(render({ invalid: true })).toContain('Сбой');
-        expect(render({ invalid: true })).not.toContain('Повторить');
+        expect(render(true)).toContain('Сбой');
+        expect(render(true)).not.toContain('Повторить');
+    });
+});
+
+describe('WidgetsGrid', () => {
+    const render = (isLoading: boolean): string => renderToStaticMarkup(createElement(WidgetsGrid, {
+        summary: null, marketplace: 'ozon', isLoading, error: 'Сбой', invalid: false, onRetry: noop, expandedKey: null, expandedGroups: [], onToggle: noop,
+    }));
+
+    it('ошибка прежнего отбора не видна, пока грузится новый', () => {
+        expect(render(false)).toContain('Сбой');
+        expect(render(true)).not.toContain('Сбой');
+        expect(render(true)).toContain('Загрузка показателей');
     });
 });

@@ -7,7 +7,6 @@ interface ExportXlsButtonProps {
     periodTo: string;
     tagIds?: string[];
     tagsMatchAll?: boolean;
-    disabled?: boolean;
 }
 
 function triggerDownload(blob: Blob, filename: string): void {
@@ -27,7 +26,6 @@ const ExportXlsButton: React.FC<ExportXlsButtonProps> = ({
     periodTo,
     tagIds = [],
     tagsMatchAll = false,
-    disabled = false,
 }) => {
     const [isLoading, setIsLoading] = useState(false);
 
@@ -51,7 +49,7 @@ const ExportXlsButton: React.FC<ExportXlsButtonProps> = ({
             type="button"
             className="btn btn-sm btn-ghost-secondary"
             onClick={handleClick}
-            disabled={disabled || isLoading}
+            disabled={isLoading}
         >
             {isLoading ? (
                 <>
