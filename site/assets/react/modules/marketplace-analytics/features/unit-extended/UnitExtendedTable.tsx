@@ -6,6 +6,7 @@ import SppAmount from './SppAmount';
 import { formatMoney, formatQty } from '@/react/shared/format/number';
 import { useFixedHeader } from './useFixedHeader';
 import { cn } from '@/react/shared/lib/cn';
+import { SortHeader } from '@/react/shared/ui/SortHeader';
 import styles from './UnitExtendedTable.module.css';
 
 type SortField =
@@ -434,11 +435,13 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                 {HEADERS.map((h, i) => {
                     const isFrozen = h.field === 'sku' || h.field === 'title';
                     return (
-                        <th
+                        <SortHeader
                             key={h.field}
-                            className={`${h.align ?? ''} ${h.className ?? ''} ${frozenClass(h.field)}`}
+                            active={sortField === h.field}
+                            dir={sortDir}
+                            focusable={widths === undefined}
+                            className={cn(h.align, h.className, frozenClass(h.field))}
                             style={{
-                                cursor: 'pointer',
                                 ...getWidthStyle(i),
                                 ...(widths !== undefined && isFrozen
                                     ? {
@@ -452,13 +455,10 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                     : {}),
                             }}
                             title={h.tooltip}
-                            onClick={() => handleSort(h.field)}
+                            onSort={() => handleSort(h.field)}
                         >
                             {h.label}
-                            {sortField === h.field && (
-                                <i className={`ti ti-chevron-${sortDir === 'asc' ? 'up' : 'down'} ms-1`} />
-                            )}
-                        </th>
+                        </SortHeader>
                     );
                 })}
                 <th className="text-end" style={getWidthStyle(HEADERS.length)}>
@@ -575,6 +575,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                                 className={`btn btn-sm ${isOtherExpanded ? 'btn-primary' : 'btn-ghost-primary'} p-1`}
                                                 onClick={() => handleExpandToggle(row.listingId, 'other')}
                                                 title="Показать детали прочих затрат"
+                                                aria-expanded={isOtherExpanded}
                                             >
                                                 {formatMoney(row.otherCosts)}
                                                 <i className={`ti ti-chevron-${isOtherExpanded ? 'up' : 'down'} ms-1`} />
@@ -605,6 +606,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                                 className={`btn btn-sm ${isAllExpanded ? 'btn-primary' : 'btn-ghost-secondary'} p-1`}
                                                 onClick={() => handleExpandToggle(row.listingId, 'all')}
                                                 title="Показать все затраты"
+                                                aria-expanded={isAllExpanded}
                                             >
                                                 <i className={`ti ti-list-details`} />
                                             </button>

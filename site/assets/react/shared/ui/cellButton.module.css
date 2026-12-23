@@ -1,0 +1,27 @@
+/* Кнопка внутри ячейки таблицы: выглядит как текст, нажимается вся ячейка. */
+.cell {
+    position: relative;
+}
+.button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+}
+.button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+}
+.button:focus-visible {
+    outline: none;
+}
+.button:focus-visible::after {
+    outline: 2px solid var(--tblr-primary);
+    outline-offset: -2px;
+}
