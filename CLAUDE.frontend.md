@@ -34,6 +34,7 @@ Fast Path / Small / Large, STOP-список §3.4, политика ревью 
 
 ```bash
 npm run lint                        # eslint, --max-warnings=0
+npm run typecheck                   # tsc --noEmit
 npm run build                       # vite build
 npm run api:types:check             # schema.d.ts синхронна с OpenAPI
 npm run test:unit                   # vitest: чистые функции, assets/**/*.test.ts
@@ -47,9 +48,9 @@ make site-cs-twig                   # twigcs (site/.twigcs.php) + lint:twig, CI 
 ветвлениями, вынесенную из компонента, покрывать тестом в том же PR. Тестов
 компонентов (jsdom, Testing Library) нет — не ставить без отдельного решения.
 
-Скрипта `typecheck` нет: типы проверяются только тем, что `tsc` делает внутри
-`vite build`. Не писать в отчётах, что он прогнан. Обязательная проверка
-фронтового изменения — `lint`, `build`, `test:unit` (плюс `api:types:check`,
+Типы проверяет только `typecheck` (CI — job `eslint-boundaries`): `vite build` их
+вырезает, не проверяя. Обязательная проверка фронтового изменения — `lint`,
+`typecheck`, `build`, `test:unit` (плюс `api:types:check`,
 если менялся контракт API) и ручной smoke затронутой страницы. Проверок
 `check:ui-kit` и `check:uikit-react-mapping` больше нет: удалены вместе со
 старым UI Kit 2026-10-11, замена не ставилась.
@@ -205,7 +206,8 @@ _legacy        ← карантин, импортируется только и�
 ```
 
 Зоны заданы машинно в `site/.eslintrc.cjs` через `import/no-restricted-paths`;
-читать конфиг, а не копию в документации. Общее между модулями выносится в
+читать конфиг, а не копию в документации. Зона каждого модуля создаётся по папке в
+`modules/`. Общее между модулями выносится в
 `shared/`, а не импортируется напрямую.
 
 `assets/react/_legacy/` — карантин. Правка legacy-файла означает задачу на
