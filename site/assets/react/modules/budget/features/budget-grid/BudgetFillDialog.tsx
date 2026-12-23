@@ -3,6 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ApiError, apiFetch } from '@/api/client';
 import { Amount } from '@/react/shared/ui/Amount';
+import { useDialog } from '@/react/shared/ui/useDialog';
 import { formatValue, isZero } from './amount';
 import type { BudgetFillHelper, BudgetFillResult, BudgetGridRow, SelectedPair } from './budget-grid.types';
 import {
@@ -29,10 +30,6 @@ import {
     usesMonthPicker,
 } from './fill-logic';
 import styles from './BudgetGrid.module.css';
-
-const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
-/** Кнопка «Помощники ▾» в шапке — туда возвращается фокус после закрытия окна. */
-const RETURN_FOCUS = '[data-budget-dropdown="helpers"] > button';
 
 export interface BudgetFillDialogProps {
     fillUrl: string;
@@ -84,61 +81,18 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
     const seqRef = useRef(0);
     /** Идёт запись: окно не закрывается и «Назад» неактивна — иначе ответ потеряется и сетка не перечитается. */
     const applyingRef = useRef(false);
-    const dialogRef = useRef<HTMLDivElement>(null);
     const cardsRef = useRef<HTMLDivElement>(null);
 
-    // Окно открыто: страница под ним не прокручивается; фокус — на выбранного помощника.
-    // Закрыто: поздний ответ отбрасывается, фокус — на «Помощники ▾».
-    useEffect(() => {
-        const overflow = document.body.style.overflow;
-        document.body.style.overflow = 'hidden';
-        cardsRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+    const close = (): void => {
+        if (!applyingRef.current) {
+            props.onClose();
+        }
+    };
+    const dialogRef = useDialog(close);
 
-        return () => {
-            seqRef.current += 1;
-            document.body.style.overflow = overflow;
-            document.querySelector<HTMLElement>(RETURN_FOCUS)?.focus();
-        };
-    }, []);
-
-    // Esc и Tab — на уровне документа: после смены шага нажатая кнопка исчезает и фокус может
-    // оказаться на body, окно всё равно должно закрываться и держать фокус внутри.
-    const onCloseRef = useRef<() => void>(() => undefined);
-    useEffect(() => {
-        const onKeyDown = (event: KeyboardEvent): void => {
-            const dialog = dialogRef.current;
-            if (dialog === null) {
-                return;
-            }
-            if (event.key === 'Escape') {
-                event.preventDefault();
-                event.stopPropagation();
-                onCloseRef.current();
-
-                return;
-            }
-            if (event.key !== 'Tab') {
-                return;
-            }
-            const focusable = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)];
-            if (focusable.length === 0) {
-                return;
-            }
-            const first = focusable[0];
-            const last = focusable[focusable.length - 1];
-            // Сам контейнер (фокус после перехода на шаг 2) — тоже граница: Shift+Tab ведёт на последний элемент.
-            const inside = dialog.contains(document.activeElement) && document.activeElement !== dialog;
-            if (event.shiftKey && (document.activeElement === first || !inside)) {
-                event.preventDefault();
-                last.focus();
-            } else if (!event.shiftKey && (document.activeElement === last || !inside)) {
-                event.preventDefault();
-                first.focus();
-            }
-        };
-        document.addEventListener('keydown', onKeyDown, true);
-
-        return () => document.removeEventListener('keydown', onKeyDown, true);
+    // Окно закрыто: поздний ответ отбрасывается.
+    useEffect(() => () => {
+        seqRef.current += 1;
     }, []);
 
     // Смена шага: шаг 2 — фокус на окно (читается итог), назад — на выбранного помощника.
@@ -154,7 +108,7 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
         } else {
             cardsRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
         }
-    }, [step]);
+    }, [step, dialogRef]);
 
     const fromMonth = helper === 'fact_month';
     const [factYear, sourceNumber] = (factMonth || `${props.year}-`).split('-');
@@ -215,13 +169,6 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
         }, false, false);
     };
 
-    const close = (): void => {
-        if (!applyingRef.current) {
-            props.onClose();
-        }
-    };
-    onCloseRef.current = close;
-
     const back = (): void => {
         if (applyingRef.current) {
             return;
@@ -263,6 +210,7 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
                         tabIndex={item.value === helper ? 0 : -1}
                         className={styles.fillCard}
                         data-budget-fill-helper={item.value}
+                        data-autofocus={item.value === helper || undefined}
                         onClick={() => setHelper(item.value)}
                     >
                         <b>{item.label}</b>
