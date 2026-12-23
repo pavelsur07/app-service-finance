@@ -32,6 +32,8 @@ export interface BudgetGridViewProps {
     fillPanel: ReactNode;
     loading: boolean;
     loadError: string | null;
+    /** Суммы прежние: обновить сетку не удалось. */
+    outdated: boolean;
     onReload: () => void;
     scrollerRef: RefObject<HTMLDivElement>;
     inputRef: RefObject<HTMLInputElement>;
@@ -122,6 +124,7 @@ function Skeleton(): JSX.Element {
 /** Сетка «статьи × 12 месяцев» (BUDGET-SPEC §5, refs 10, 11, 16–18). Только разметка: состояние и клавиатура — в BudgetGridWidget. */
 export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
     const { months, rows, active, editing } = props;
+    const canEdit = props.canEdit && !props.outdated;
     const showSkeleton = props.loading && rows.length === 0 && props.loadError === null;
 
     return (
@@ -156,10 +159,14 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
             {props.loadError !== null && (
                 <div className="alert alert-danger m-3 d-flex flex-wrap align-items-center gap-3" role="alert" data-budget-load-error>
                     <div>
-                        <strong>Не удалось загрузить план.</strong> {props.loadError}
+                        <strong>{props.outdated ? 'Не удалось обновить план.' : 'Не удалось загрузить план.'}</strong> {props.loadError}
+                        {props.outdated && ` Показаны прежние суммы${props.canEdit ? ', правка недоступна до обновления' : ''}.`}
                     </div>
                     <button type="button" className="btn btn-sm" onClick={props.onReload}>Повторить</button>
                 </div>
+            )}
+            {props.outdated && props.loadError === null && (
+                <div className="text-secondary px-3 py-2" role="status">Обновляю план…</div>
             )}
             {showSkeleton && <Skeleton />}
 
@@ -190,7 +197,7 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
                     </div>
                     <div className="d-flex justify-content-end gap-2 mt-2">
                         <button type="button" className="btn btn-sm" onClick={props.onCommentCancel}>Отмена</button>
-                        <button type="button" className="btn btn-sm btn-primary" onClick={props.onCommentSave}>Сохранить</button>
+                        <button type="button" className="btn btn-sm btn-primary" disabled={props.outdated} onClick={props.onCommentSave}>Сохранить</button>
                     </div>
                 </div>
             )}
@@ -198,7 +205,8 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
             {rows.length > 0 && (
                 <div
                     ref={props.scrollerRef}
-                    className={styles.scroller}
+                    className={cn(styles.scroller, props.outdated && 'opacity-50')}
+                    aria-busy={props.outdated && props.loading}
                     tabIndex={0}
                     role="grid"
                     aria-label="План по статьям ОПиУ и месяцам"
@@ -253,7 +261,7 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
                                         const isActive = active?.row === rowIndex && active.col === colIndex;
                                         const isEditing = editing?.position.row === rowIndex && editing.position.col === colIndex;
                                         const comment = row.comments[month];
-                                        const editableCell = row.editable && props.canEdit;
+                                        const editableCell = row.editable && canEdit;
                                         const unsaved = props.unsavedKeys.has(key);
 
                                         return (
@@ -308,7 +316,7 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
                     {props.inputError !== null && <div className="text-danger" role="alert" data-budget-input-error>{props.inputError}</div>}
                     {props.pasteMessage !== null && <div role="status" data-budget-paste-message>{props.pasteMessage}</div>}
                     {props.warnings.map((warning) => <div key={warning} className="text-warning">{warning}</div>)}
-                    {props.canEdit && <div className={styles.hotkeys}>{HOTKEYS}</div>}
+                    {canEdit && <div className={styles.hotkeys}>{HOTKEYS}</div>}
                 </div>
             )}
         </div>

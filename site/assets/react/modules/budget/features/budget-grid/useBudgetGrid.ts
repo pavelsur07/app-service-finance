@@ -11,6 +11,8 @@ export interface UseBudgetGridResult {
     data: BudgetGridData | null;
     loading: boolean;
     loadError: string | null;
+    /** Обновить сетку не удалось: в `data` прежние суммы, пока не придёт успешный ответ. */
+    outdated: boolean;
     saveState: SaveState;
     saveError: string | null;
     /** Сервер отказал в правке (вариант утвердили в другой вкладке) — дальше только чтение. */
@@ -46,6 +48,7 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
     const [server, setServer] = useState<BudgetGridData | null>(null);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
+    const [outdated, setOutdated] = useState(false);
     const [overlay, setOverlay] = useState<Map<string, PendingCell>>(() => new Map());
     const [saveState, setSaveState] = useState<SaveState>('saved');
     const [saveError, setSaveError] = useState<string | null>(null);
@@ -83,6 +86,7 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
                 return;
             }
             setServer(data);
+            setOutdated(false);
             setLoadError(null);
             // Правки этой пары, которые сервер уже вернул, больше не нужны поверх ответа.
             updateOverlay((current) => {
@@ -104,6 +108,7 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
             });
         } catch (error) {
             if (seq === loadSeqRef.current) {
+                setOutdated(true);
                 setLoadError(error instanceof ApiError ? error.message : 'Не удалось загрузить сетку.');
             }
         } finally {
@@ -116,6 +121,7 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
     // Смена пары: данные прежней пары не показываются и не правятся, пока не придут новые.
     useEffect(() => {
         setServer(null);
+        setOutdated(false);
         setLoading(true);
         void load();
     }, [load]);
@@ -295,5 +301,5 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
         void load();
     }, [load, pair, updateOverlay]);
 
-    return { data, loading, loadError, saveState, saveError, lockedMessage, unsaved, setCells, retry, reload, hasPending, flushNow, reloadAfterServerWrite };
+    return { data, outdated: outdated && data !== null, loading, loadError, saveState, saveError, lockedMessage, unsaved, setCells, retry, reload, hasPending, flushNow, reloadAfterServerWrite };
 }
