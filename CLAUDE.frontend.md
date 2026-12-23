@@ -6,7 +6,7 @@ Symfony + Twig + React + Vite. Workflow — `AGENTS.md`. Правила ниже
 ## Гейты
 
 ```bash
-npm run lint             # eslint: границы модулей, any, «!», @ts-ignore, прямой fetch
+npm run lint             # eslint: границы модулей, any, «!», @ts-ignore, прямой fetch, правила хуков
 npm run typecheck        # tsc --noEmit; vite build типы не проверяет
 npm run test:unit        # vitest, чистые функции без DOM: assets/**/*.test.ts
 npm run build
