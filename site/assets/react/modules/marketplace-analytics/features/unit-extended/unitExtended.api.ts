@@ -58,6 +58,7 @@ export interface ExportFile {
 
 /** XLS — файл, не JSON, поэтому мимо `apiFetch`. Редирект на вход — ошибка, а не файл. */
 export async function downloadUnitExtendedExport(filter: UnitExtendedFilter): Promise<ExportFile> {
+    // eslint-disable-next-line no-restricted-globals -- файл, не JSON
     const response = await fetch(`${API_UNIT_EXTENDED_EXPORT}?${filterQuery(filter).toString()}`, {
         credentials: 'same-origin',
     });

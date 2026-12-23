@@ -28,6 +28,7 @@ export const api = createClient<paths>({
     baseUrl: '',
     credentials: 'include',
     // fetch берётся при вызове, а не при загрузке модуля: assets/page_company.js добавляет к нему компанию страницы.
+    // eslint-disable-next-line no-restricted-syntax -- сам клиент API
     fetch: (request) => globalThis.fetch(request),
 });
 

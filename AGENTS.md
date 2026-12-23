@@ -6,7 +6,7 @@ linked documents — read the one your task touches, not all of them:
 | Document | Contents | When to read |
 |---|---|---|
 | `CLAUDE.md` | Backend PHP/Symfony rules, quality gates | always (auto-loaded) |
-| `CLAUDE.frontend.md` | React / TypeScript / design-system rules | frontend task |
+| `CLAUDE.frontend.md` | React / TypeScript / styling rules | frontend task |
 | `site/src/CLAUDE.md` | Backend detail: Messenger transports, error handling, logging, performance | task touching `site/src` |
 | `PATTERNS.md` | Code patterns, numbered sections | only the section the task needs |
 | `ARCHITECTURE.md` | Live contracts: cross-cutting sections first, then one `## Модуль <Name>` section per module; map — `grep -n '^## ' ARCHITECTURE.md` | only the section the task needs, never the whole file |
