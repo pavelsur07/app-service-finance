@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { CostGroupBreakdown } from './unitExtended.types';
 import { formatMoney } from '@/react/shared/format/number';
+import cellButton from '@/react/shared/ui/cellButton.module.css';
 
 interface CostsBreakdownProps {
     groups: CostGroupBreakdown[];
@@ -43,14 +44,17 @@ const CostsBreakdown: React.FC<CostsBreakdownProps> = ({ groups, title }) => {
                         const isExpanded = expandedGroups.has(group.serviceGroup);
                         return (
                             <React.Fragment key={group.serviceGroup}>
-                                <tr
-                                    style={{ cursor: 'pointer' }}
-                                    onClick={() => toggleGroup(group.serviceGroup)}
-                                    className="fw-semibold"
-                                >
-                                    <td>
-                                        <i className={`ti ti-chevron-${isExpanded ? 'down' : 'right'} me-1`} />
-                                        {group.serviceGroup}
+                                <tr className="fw-semibold">
+                                    <td className={cellButton.cell}>
+                                        <button
+                                            type="button"
+                                            className={cellButton.button}
+                                            aria-expanded={isExpanded}
+                                            onClick={() => toggleGroup(group.serviceGroup)}
+                                        >
+                                            <i className={`ti ti-chevron-${isExpanded ? 'down' : 'right'} me-1`} aria-hidden="true" />
+                                            {group.serviceGroup}
+                                        </button>
                                     </td>
                                     <td className="text-end">{formatMoney(group.costsAmount)}</td>
                                     <td className="text-end">{formatMoney(group.stornoAmount)}</td>

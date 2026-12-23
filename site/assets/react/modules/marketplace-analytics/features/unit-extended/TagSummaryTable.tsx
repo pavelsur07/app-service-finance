@@ -4,6 +4,7 @@ import SppAmount from './SppAmount';
 import { sortTagSummary } from './tagSummarySort';
 import type { TagSummarySortDirection, TagSummarySortField } from './tagSummarySort';
 import { formatMoney } from '@/react/shared/format/number';
+import { SortHeader } from '@/react/shared/ui/SortHeader';
 
 interface TagSummaryTableProps {
     rows: TagSummaryRow[];
@@ -54,7 +55,8 @@ const TagSummaryTable: React.FC<TagSummaryTableProps> = ({ rows, isLoading }) =>
         }
     };
 
-    if (isLoading && rows.length === 0) {
+    // Прежние строки не показываем: они от прошлого отбора.
+    if (isLoading) {
         return (
             <div className="card-body text-center text-muted py-4">
                 <span className="spinner-border spinner-border-sm me-2" role="status" />
@@ -81,20 +83,16 @@ const TagSummaryTable: React.FC<TagSummaryTableProps> = ({ rows, isLoading }) =>
                     <thead>
                         <tr>
                             {HEADERS.map((header) => (
-                                <th
+                                <SortHeader
                                     key={header.field}
-                                    className={`cursor-pointer${header.field === 'name' ? '' : ' text-end'}`}
+                                    active={sortField === header.field}
+                                    dir={sortDirection}
+                                    className={header.field === 'name' ? undefined : 'text-end'}
                                     title={header.tooltip}
-                                    aria-sort={sortField === header.field
-                                        ? (sortDirection === 'asc' ? 'ascending' : 'descending')
-                                        : 'none'}
-                                    onClick={() => handleSort(header.field)}
+                                    onSort={() => handleSort(header.field)}
                                 >
                                     {header.label}
-                                    {sortField === header.field && (
-                                        <i className={`ti ti-chevron-${sortDirection === 'asc' ? 'up' : 'down'} ms-1`} />
-                                    )}
-                                </th>
+                                </SortHeader>
                             ))}
                         </tr>
                     </thead>

@@ -153,7 +153,7 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
                 </div>
             )}
 
-            {totals !== null && totals.sppMissingRows > 0 && (
+            {!isLoading && totals !== null && totals.sppMissingRows > 0 && (
                 <div className="alert alert-warning mb-3" role="status">
                     Операций без цены с СПП: {totals.sppMissingRows.toLocaleString('ru-RU')} — маркетплейс её не передал.
                     {' '}{totals.vatMissingRows > 0
@@ -211,7 +211,7 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
                             tagsMatchAll={tagsMatchAll}
                             disabled={!filters.dateFrom || !filters.dateTo}
                         />
-                        {items.length > 0 && (
+                        {!isLoading && items.length > 0 && (
                             <span className="text-muted ms-3">
                                 Товаров: {items.length.toLocaleString('ru-RU')}
                             </span>
