@@ -78,7 +78,7 @@ nelmio_api_doc:
                 tags:
                     - name: API 1С
                       description: |
-                          **Обмен с 1С Бухгалтерией предприятия 3.0.** В кабинете откройте «Компания → Подключения 1С»,
+                          **Обмен с 1С.** Выписки 2.0 доступны для любой конфигурации. В кабинете откройте «Компания → Подключения 1С»,
                           создайте подключение для тестовой базы и сохраните токен. Он показывается один раз.
                           В Authorize выберите OneCBearer и вставьте только токен. Из обработки отправляйте
                           `Authorization: Bearer <токен подключения>` и JSON в UTF-8 по HTTPS.
@@ -90,7 +90,7 @@ nelmio_api_doc:
                              счета покупателям в customer-invoices. Поле kind в корне запроса не нужно.
                           4. После отправки проверьте результат через GET /api/onec/v1/imports/{id}.
                              Подставьте package_id вашей выгрузки вместо {id}.
-                             Выписки разбираются после получения всех частей. УНФ 3.0 пока не поддерживается.
+                             Выписки разбираются после получения всех частей. Счета покупателям и выписки v1 доступны только БП 3.0.
 
                           **Try it out записывает данные.** Используйте отдельное тестовое подключение.
                           Замените UUID примеров своими. Не публикуйте токен и тела запросов в журналах.
@@ -113,6 +113,10 @@ nelmio_api_doc:
                             security: [{ OneCBearer: [] }]
                             summary: Подключить базу и узнать разрешённые организации
                             description: |
+                                Для выписок 2.0 передайте `statement_schema_version: "2.0"` и полный список своих банковских счетов.
+                                Дождитесь status=connected и подтверждения версии в settings.statement_schema_version.
+                                Укажите имя конфигурации из метаданных. Для старой обработки БП 3.0 поле версии выписок можно опустить.
+
                                 Первый запрос закрепляет base_id за подключением. Сохраните этот UUID при обновлениях обработки.
                                 Для копии базы создайте новое подключение и новый UUID. При каждом запросе передавайте все
                                 организации базы. Если чтение прервалось, отмените отправку. ИНН физлиц не передавайте.
@@ -127,6 +131,7 @@ nelmio_api_doc:
                                             required: [base_id, config_name, config_version, platform_version, processor_version, organizations]
                                             properties:
                                                 base_id: { type: string, format: uuid }
+                                                statement_schema_version: &statementVersion { type: string, enum: ['2.0'] }
                                                 config_name: { type: string }
                                                 config_version: { type: string }
                                                 platform_version: { type: string }
@@ -155,6 +160,7 @@ nelmio_api_doc:
                                                                         currency: { type: string, pattern: '^[A-Z]{3}$' }
                                         example:
                                             base_id: &base '26c4bc0e-58e8-4411-84f8-e434b7387894'
+                                            statement_schema_version: '2.0'
                                             config_name: БухгалтерияПредприятия
                                             config_version: '3.0.100.1'
                                             platform_version: '8.3.24.1'
@@ -169,6 +175,35 @@ nelmio_api_doc:
                                     description: Проверьте совместимость и разрешения перед отправкой пакетов.
                                     content:
                                         application/json:
+                                            schema:
+                                                type: object
+                                                required: [connection_id, status, server_time, support, organizations, messages]
+                                                properties:
+                                                    connection_id: { type: string, format: uuid }
+                                                    status: { type: string, enum: [connected, error] }
+                                                    server_time: { type: string, format: date-time }
+                                                    support:
+                                                        type: object
+                                                        required: [level, message]
+                                                        properties:
+                                                            level: { type: string, enum: [supported, warning, unsupported] }
+                                                            message: { type: string }
+                                                    organizations:
+                                                        type: array
+                                                        items:
+                                                            type: object
+                                                            required: [guid, mapped, company_name, export_allowed]
+                                                            properties:
+                                                                guid: { type: string, format: uuid }
+                                                                mapped: { type: boolean }
+                                                                company_name: { type: string, nullable: true }
+                                                                export_allowed: { type: boolean }
+                                                    messages: { type: array, items: { type: string } }
+                                                    settings:
+                                                        type: object
+                                                        properties:
+                                                            statement_schema_version: *statementVersion
+                                                            open_outside_period_months: { type: integer, minimum: 1, deprecated: true }
                                             example:
                                                 connection_id: '01949708-b318-75a3-a4f6-aa776cba619a'
                                                 status: connected
@@ -176,7 +211,7 @@ nelmio_api_doc:
                                                 support: { level: supported, message: Поддерживаемая редакция БП 3.0. }
                                                 organizations: [{ guid: *org, mapped: false, company_name: null, export_allowed: true }]
                                                 messages: []
-                                                settings: { open_outside_period_months: 12 }
+                                                settings: { statement_schema_version: '2.0', open_outside_period_months: 12 }
                                 '401': &unauthorized
                                     description: Остановите отправку и проверьте токен подключения.
                                     content:
@@ -196,52 +231,134 @@ nelmio_api_doc:
                             tags: [API 1С · Банковские выписки]
                             operationId: onecBankStatements
                             security: [{ OneCBearer: [] }]
-                            summary: Загрузить банковскую выписку
+                            summary: Загрузить банковскую выписку 2.0 или v1
                             description: |
-                                Для выписок передайте balances для каждого счёта организации,
-                                включая счета без движений. Укажите остатки на начало и конец периода во всех частях.
-                                В ДДС попадут проведённые движения привязанных счетов без пометки удаления и без
-                                явного отказа банка (bank_confirmed=false). Повтор документа с тем же GUID не изменит ДДС.
+                                **Для новых обработок используйте 2.0.** Согласуйте версию в handshake. Адрес API остаётся прежним.
+                                Передайте `schema_version: "2.0"`, источник, период включительно и `organizations[].statements[].operations[]`.
+                                Включите все счета разрешённых организаций, даже если operations пуст. Номер, валюта и владелец
+                                счёта должны совпадать с рукопожатием. Проверьте `opening + incoming − outgoing = closing`.
 
-                                Лимиты на подключение — 120 частей в минуту, до 500 документов и 10 МиБ на часть. Один package_id на выгрузку.
-                                Во всех частях меняются только part, documents и warnings. Время snapshot_at фиксируйте
-                                в начале чтения со смещением UTC.
-                                После потери ответа повторите те же байты. Для исправленной выгрузки создайте новый package_id.
+                                **Какие счета оплачены.** В allocations передайте по строке на каждый счёт.
+                                settlement_document.id — UUID счёта в 1С, amount строки — часть платежа в валюте операции.
+                                Укажите supplier_invoice для счёта поставщика или customer_invoice для счёта покупателю.
+                                При авансе без распределения опустите allocations. Расшифровка сохраняется в исходном пакете.
+                                Она не закрывает счета автоматически и не разбивает движение ДДС.
+
+                                В ДДС допускаются posted=true, deletion_mark=false и confirmation=confirmed или unknown.
+                                Повтор движения определяется по базе и id в пределах компании. При расхождении с ДДС
+                                проверьте movement_changed в /errors. Автоматической перезаписи нет.
+
+                                До 500 движений суммарно и 10 МиБ на часть, 120 частей в минуту на подключение.
+                                Повторяйте во всех частях один package_id, snapshot_at со смещением, период, источник,
+                                организации, счета и balances за весь период. Меняйте part и списки операций.
+                                Повторяйте запрос теми же байтами. Для исправленной выгрузки создайте новый package_id.
+
+                                **Совместимость v1 для БП 3.0.** Передавайте плоские documents и balances без schema_version.
+                                При bank_confirmed=false движение не попадает в ДДС. Не смешивайте форматы в одном пакете.
                             requestBody:
                                 required: true
                                 content:
                                     application/json:
-                                        schema: { $ref: '#/components/schemas/OneCBankStatements' }
-                                        example: &statementBody
-                                            base_id: *base
-                                            package_id: '01949708-b318-75a3-a4f6-aa776cba619c'
-                                            processor_version: '1.0'
-                                            period_from: '2026-11-01'
-                                            period_to: '2026-11-30'
-                                            snapshot_at: '2026-12-01T10:00:00+03:00'
-                                            organization_guids: [*org]
-                                            part: 1
-                                            parts_total: 1
-                                            balances:
-                                                - { bank_account_guid: &bank '29b49210-1111-4000-8000-000000000004', opening: '0.00', closing: '105.50' }
-                                            documents:
-                                                - guid: '5d1c2a10-2222-4000-8000-000000000011'
-                                                  bank_account_guid: *bank
-                                                  organization_guid: *org
-                                                  date: '2026-11-12'
-                                                  direction: inflow
-                                                  amount: '105.50'
-                                                  currency: RUB
-                                                  posted: true
-                                                  bank_confirmed: true
-                                                  deletion_mark: false
+                                        schema:
+                                            oneOf:
+                                                - $ref: '#/components/schemas/OneCBankStatementsV2'
+                                                - $ref: '#/components/schemas/OneCBankStatements'
+                                        examples:
+                                            v2:
+                                                summary: '2.0 · Поступление по счёту покупателю'
+                                                value: &statementV2
+                                                    schema_version: '2.0'
+                                                    package_id: &statementV2Id '01949708-b318-75a3-a4f6-aa776cba619d'
+                                                    snapshot_at: '2026-12-01T10:00:00+03:00'
+                                                    part: 1
+                                                    parts_total: 1
+                                                    source: { system: 1c, base_id: *base, configuration: BP, configuration_version: '3.0', processor_version: '1.0' }
+                                                    period: { from: '2026-11-01', to: '2026-11-30' }
+                                                    organizations:
+                                                        - id: *org
+                                                          name: Тестовая организация
+                                                          statements:
+                                                              - account: &ownAccount
+                                                                    id: '29b49210-1111-4000-8000-000000000004'
+                                                                    number: '40702810900000000001'
+                                                                    currency: RUB
+                                                                    bank: { bik: '044525593', name: Тестовый банк }
+                                                                balances: { opening: '100000.00', incoming: '25000.00', outgoing: '0.00', closing: '125000.00' }
+                                                                operations:
+                                                                    - id: &receipt '5d1c2a10-2222-4000-8000-000000000011'
+                                                                      direction: incoming
+                                                                      operation_date: '2026-11-15'
+                                                                      amount: '25000.00'
+                                                                      currency: RUB
+                                                                      purpose: 'Оплата по договору №123'
+                                                                      document: { id: *receipt, type: ПоступлениеНаРасчетныйСчет, number: '00БП-000123', date: '2026-11-15' }
+                                                                      bank_document: { number: '456', date: '2026-11-14' }
+                                                                      operation_type: { code: customer_payment, source_code: ОплатаПокупателя, source_name: Оплата от покупателя }
+                                                                      status: &confirmed { posted: true, deletion_mark: false, confirmation: confirmed }
+                                                                      counterparty: { type: legal_entity, name: Тестовый покупатель, inn: '7701234567', account: '40702810000000000002' }
+                                                                      contract: { id: &contractId '29b49210-1111-4000-8000-000000000003', name: Договор поставки, number: '123', date: '2026-11-01' }
+                                                                      allocations:
+                                                                          - amount: '25000.00'
+                                                                            contract_id: *contractId
+                                                                            settlement_document: { id: '29b49210-1111-4000-8000-000000000001', type: customer_invoice, number: '00БП-000017', date: '2026-11-12' }
+                                            supplier:
+                                                summary: '2.0 · Оплата двух счетов поставщика одним платежом'
+                                                value:
+                                                    <<: *statementV2
+                                                    package_id: '01949708-b318-75a3-a4f6-aa776cba619e'
+                                                    organizations:
+                                                        - id: *org
+                                                          name: Тестовая организация
+                                                          statements:
+                                                              - account: *ownAccount
+                                                                balances: { opening: '100000.00', incoming: '0.00', outgoing: '25000.00', closing: '75000.00' }
+                                                                operations:
+                                                                    - id: &payment '5d1c2a10-2222-4000-8000-000000000012'
+                                                                      direction: outgoing
+                                                                      operation_date: '2026-11-16'
+                                                                      amount: '25000.00'
+                                                                      currency: RUB
+                                                                      purpose: 'Оплата по счетам №101 и №102'
+                                                                      document: { id: *payment, type: СписаниеСРасчетногоСчета, number: '00БП-000124', date: '2026-11-16' }
+                                                                      operation_type: { code: supplier_payment, source_name: Оплата поставщику }
+                                                                      status: *confirmed
+                                                                      allocations:
+                                                                          - amount: '15000.00'
+                                                                            settlement_document: { id: '29b49210-1111-4000-8000-000000000005', type: supplier_invoice, number: '101', date: '2026-11-01' }
+                                                                          - amount: '10000.00'
+                                                                            settlement_document: { id: '29b49210-1111-4000-8000-000000000006', type: supplier_invoice, number: '102', date: '2026-11-02' }
+                                            v1:
+                                                summary: 'v1 · Плоская выписка БП 3.0'
+                                                value: &statementBody
+                                                    base_id: *base
+                                                    package_id: '01949708-b318-75a3-a4f6-aa776cba619c'
+                                                    processor_version: '1.0'
+                                                    period_from: '2026-11-01'
+                                                    period_to: '2026-11-30'
+                                                    snapshot_at: '2026-12-01T10:00:00+03:00'
+                                                    organization_guids: [*org]
+                                                    part: 1
+                                                    parts_total: 1
+                                                    balances:
+                                                        - { bank_account_guid: &bank '29b49210-1111-4000-8000-000000000004', opening: '0.00', closing: '105.50' }
+                                                    documents:
+                                                        - guid: '5d1c2a10-2222-4000-8000-000000000013'
+                                                          bank_account_guid: *bank
+                                                          organization_guid: *org
+                                                          date: '2026-11-12'
+                                                          direction: inflow
+                                                          amount: '105.50'
+                                                          currency: RUB
+                                                          posted: true
+                                                          bank_confirmed: true
+                                                          deletion_mark: false
                             responses:
                                 '200':
                                     description: 'stored — часть сохранена. Повтор тех же байтов вернёт duplicate=true. Ответ не подтверждает разбор документов.'
                                     content:
                                         application/json:
                                             schema: { $ref: '#/components/schemas/OneCStored' }
-                                            example: { accepted: true, package_id: '01949708-b318-75a3-a4f6-aa776cba619c', part: 1, status: stored, duplicate: false }
+                                            example: { accepted: true, package_id: *statementV2Id, part: 1, status: stored, duplicate: false }
                                 '401': *unauthorized
                                 '409': { description: 'base_conflict — проверьте базу и рукопожатие. package_conflict — часть или общие поля выгрузки изменились.' }
                                 '413': { description: 'payload_too_large — лимит 10 МиБ и 200 000 открывающих скобок и запятых вне строк. Уменьшите части и присвойте новый package_id.' }
@@ -254,7 +371,7 @@ nelmio_api_doc:
                             security: [{ OneCBearer: [] }]
                             summary: Загрузить счета на оплату с позициями
                             description: |
-                                Соберите все счета за период включительно. Передавайте в items товары и услуги в порядке
+                                Только БП 3.0. Соберите все счета за период включительно. Передавайте в items товары и услуги в порядке
                                 строк счёта. Для каждой позиции укажите наименование или содержание, единицу измерения,
                                 количество, цену и сумму. Десятичные значения передавайте строками с точкой.
                                 Если строк действительно нет, передайте []. При сбое чтения остановите выгрузку.
@@ -395,13 +512,16 @@ nelmio_api_doc:
                             summary: Найти ошибочные документы в пакете
                             parameters: *importId
                             description: |
-                                part и document — номер части и позиция в её documents, начиная с 1. Для общей ошибки
+                                part и document — номер части и позиция в ней с единицы. В 2.0 считайте движения подряд
+                                в порядке organizations → statements → operations, в v1 используйте documents. Для общей ошибки
                                 или неизвестной позиции возвращается null. Смотрите status, пока идёт обработка список пуст.
                                 До 100 записей. При truncated=true подробности неполные, в том числе у старых загрузок.
 
                                 invalid_invoice — проверьте поля, строки, период и организацию счёта. duplicate_invoice — повтор GUID.
                                 partial_snapshot — пришёл старый частичный снимок с coverage, отправьте полный снимок без coverage.
                                 invalid_movement — проверьте движение, дату и банковский счёт. account_unlinked — привяжите счёт в кабинете.
+                                movement_changed — движение отличается от действующей операции ДДС или перестало проходить отбор по статусу.
+                                Сверьте операцию вручную. Исходные данные ДДС сохранены.
                                 currency_mismatch — валюта отличается от валюты счёта. account_mismatch — обновите список счетов.
                                 account_unavailable — проверьте активность и привязку. organization_unavailable — проверьте разрешение.
                                 processing_failed или import_failed — обратитесь в поддержку с package_id. Исправленные данные
@@ -446,7 +566,7 @@ nelmio_api_doc:
                             security: [{ OneCBearer: [] }]
                             summary: Отправить часть выписки или счетов покупателям с позициями
                             description: |
-                                Для совместимости укажите kind=bank_statements или kind=invoices.
+                                Только БП 3.0 и формат v1. Для совместимости укажите kind=bank_statements или kind=invoices.
                                 Сохраните тот же маршрут и исходные байты при повторе.
                             requestBody:
                                 required: true
@@ -554,7 +674,173 @@ nelmio_api_doc:
                                         unlinked: { type: integer, description: Движения без привязки счёта }
                                         matched: { type: integer, description: Привязано счетов }
                                         errors: { type: integer, description: Ошибки документов без учёта unlinked }
+                        OneCBankStatementsV2:
+                            type: object
+                            required: [schema_version, package_id, snapshot_at, part, parts_total, source, period, organizations]
+                            properties:
+                                schema_version: { type: string, enum: ['2.0'] }
+                                package_id: { type: string, format: uuid }
+                                snapshot_at: { type: string, format: 'date-time' }
+                                part: { type: integer, minimum: 1, maximum: 10000 }
+                                parts_total: { type: integer, minimum: 1, maximum: 10000 }
+                                source: { $ref: '#/components/schemas/OneCSourceV2' }
+                                period:
+                                    type: object
+                                    required: [from, to]
+                                    properties:
+                                        from: { type: string, format: date }
+                                        to: { type: string, format: date }
+                                organizations:
+                                    type: array
+                                    items: { $ref: '#/components/schemas/OneCOrganizationV2' }
+                                    maxItems: 1000
+                                    minItems: 1
+                            title: 'Выписка 2.0 для любой конфигурации 1С'
+                        OneCSourceV2:
+                            type: object
+                            required: [system, base_id, configuration, processor_version]
+                            properties:
+                                system: { type: string, enum: ['1c'] }
+                                base_id: { type: string, format: uuid }
+                                configuration: { type: string, minLength: 1, maxLength: 255 }
+                                configuration_version: { type: string, nullable: true, maxLength: 255 }
+                                processor_version: { type: string, pattern: '^[0-9]+(?:\.[0-9]+)*$' }
+                        OneCOrganizationV2:
+                            type: object
+                            required: [id, name, statements]
+                            properties:
+                                id: { type: string, format: uuid }
+                                name: { type: string, minLength: 1, maxLength: 255 }
+                                inn: { type: string, nullable: true, maxLength: 64 }
+                                kpp: { type: string, nullable: true, maxLength: 255 }
+                                statements:
+                                    type: array
+                                    items: { $ref: '#/components/schemas/OneCStatementV2' }
+                        OneCStatementV2:
+                            type: object
+                            required: [account, balances, operations]
+                            properties:
+                                account: { $ref: '#/components/schemas/OneCAccountV2' }
+                                balances:
+                                    type: object
+                                    required: [opening, incoming, outgoing, closing]
+                                    properties:
+                                        opening: { type: string, pattern: '^-?[0-9]{1,16}(?:\.[0-9]{1,2})?$' }
+                                        incoming: { type: string, pattern: '^[0-9]{1,16}(?:\.[0-9]{1,2})?$' }
+                                        outgoing: { type: string, pattern: '^[0-9]{1,16}(?:\.[0-9]{1,2})?$' }
+                                        closing: { type: string, pattern: '^-?[0-9]{1,16}(?:\.[0-9]{1,2})?$' }
+                                    description: 'Остатки и обороты за весь период. opening + incoming − outgoing = closing.'
+                                operations:
+                                    type: array
+                                    items: { $ref: '#/components/schemas/OneCOperationV2' }
+                                    maxItems: 500
+                                    description: 'Передайте пустой массив для счёта без движений. До 500 движений суммарно на часть.'
+                        OneCAccountV2:
+                            type: object
+                            required: [id, number, currency]
+                            properties:
+                                id: { type: string, format: uuid }
+                                number: { type: string, pattern: '^[0-9]{20}$' }
+                                currency: { type: string, pattern: '^[A-Z]{3}$' }
+                                bank: { $ref: '#/components/schemas/OneCBankV2' }
+                        OneCBankV2:
+                            type: object
+                            properties:
+                                name: { type: string, nullable: true, maxLength: 255 }
+                                bik: { type: string, nullable: true, maxLength: 255 }
+                                correspondent_account: { type: string, nullable: true, maxLength: 255 }
+                            nullable: true
+                        OneCOperationV2:
+                            type: object
+                            required: [id, direction, operation_date, amount, currency, document, operation_type, status]
+                            properties:
+                                id: { type: string, format: uuid, description: 'Постоянный UUID движения в базе. Разные движения одного документа получают разные UUID.' }
+                                direction: { type: string, enum: [incoming, outgoing], description: 'Относительно банковского счёта организации.' }
+                                operation_date: { type: string, format: date, description: 'Дата движения денег в пределах периода. Определяет дату ДДС.' }
+                                amount: { $ref: '#/components/schemas/OneCPositiveV2' }
+                                currency: { type: string, pattern: '^[A-Z]{3}$' }
+                                purpose: { type: string, nullable: true, description: 'Полное назначение в исходном пакете. В ДДС сохраняются первые 1024 символа.' }
+                                document:
+                                    type: object
+                                    required: [type, number, date]
+                                    properties:
+                                        id: { type: string, format: uuid }
+                                        number: { type: string, minLength: 1, maxLength: 255 }
+                                        date: { type: string, format: date }
+                                        type: { type: string, minLength: 1, maxLength: 255 }
+                                bank_document: { $ref: '#/components/schemas/OneCBankDocumentV2' }
+                                operation_type: { $ref: '#/components/schemas/OneCOperationTypeV2' }
+                                status:
+                                    type: object
+                                    required: [posted, deletion_mark, confirmation]
+                                    properties:
+                                        posted: { type: boolean, nullable: true }
+                                        deletion_mark: { type: boolean, nullable: true }
+                                        confirmation: { type: string, enum: [confirmed, unconfirmed, unknown] }
+                                    description: 'Передайте null для недоступного признака проведения или удаления. В ДДС допускаются только posted=true, deletion_mark=false и confirmation=confirmed или unknown.'
+                                counterparty: { $ref: '#/components/schemas/OneCCounterpartyV2' }
+                                contract: { $ref: '#/components/schemas/OneCContractV2' }
+                                allocations:
+                                    type: array
+                                    items: { $ref: '#/components/schemas/OneCAllocationV2' }
+                                    description: 'Распределение одного платежа по счетам или договорам. Для аванса без распределения поле можно опустить.'
+                                updated_at: { type: string, format: 'date-time' }
+                        OneCPositiveV2:
+                            type: string
+                            pattern: '^[0-9]{1,16}(?:\.[0-9]{1,2})?$'
+                            not: { type: string, pattern: '^0+(?:\.0+)?$' }
+                            description: 'Положительная сумма в валюте счёта. В allocations укажите часть платежа по конкретному документу.'
+                        OneCBankDocumentV2:
+                            type: object
+                            properties:
+                                number: { type: string, nullable: true, maxLength: 255 }
+                                date: { type: string, nullable: true, format: date }
+                            nullable: true
+                        OneCOperationTypeV2:
+                            type: object
+                            required: [code]
+                            properties:
+                                code:
+                                    type: string
+                                    enum: [customer_payment, supplier_payment, customer_refund, supplier_refund, internal_transfer, cash_deposit, cash_withdrawal, salary_payment, employee_payment, tax_payment, insurance_payment, bank_fee, acquiring_payment, loan_received, loan_repayment, loan_issued, loan_returned, interest_payment, interest_received, currency_exchange, dividend_payment, other, unknown]
+                                    description: 'Общий вид операции. Если нет точного соответствия, укажите unknown.'
+                                source_code: { type: string, nullable: true, maxLength: 255 }
+                                source_name: { type: string, nullable: true, maxLength: 255 }
+                        OneCCounterpartyV2:
+                            type: object
+                            properties:
+                                id: { type: string, format: uuid }
+                                type: { type: string, enum: [legal_entity, individual_entrepreneur, individual, government, bank, unknown] }
+                                name: { type: string, nullable: true, maxLength: 255 }
+                                inn: { type: string, nullable: true, maxLength: 64 }
+                                kpp: { type: string, nullable: true, maxLength: 255 }
+                                account: { type: string, nullable: true, maxLength: 255 }
+                                bank: { $ref: '#/components/schemas/OneCBankV2' }
+                            nullable: true
+                        OneCContractV2:
+                            type: object
+                            properties:
+                                id: { type: string, format: uuid }
+                                number: { type: string, nullable: true, maxLength: 255 }
+                                date: { type: string, nullable: true, format: date }
+                                name: { type: string, nullable: true, maxLength: 255 }
+                            nullable: true
+                        OneCAllocationV2:
+                            type: object
+                            required: [amount]
+                            properties:
+                                amount: { $ref: '#/components/schemas/OneCPositiveV2' }
+                                contract_id: { type: string, format: uuid }
+                                settlement_document:
+                                    type: object
+                                    properties:
+                                        id: { type: string, format: uuid }
+                                        number: { type: string, nullable: true, maxLength: 255 }
+                                        date: { type: string, nullable: true, format: date }
+                                        type: { type: string, minLength: 1, maxLength: 255 }
+                                    description: 'Оплаченный счёт. id соответствует UUID документа 1С. Укажите supplier_invoice для счёта поставщика или customer_invoice для счёта покупателю.'
                         OneCBankStatements:
+                            title: Плоская выписка v1 для БП 3.0
                             type: object
                             required: [package_id, base_id, balances, processor_version, period_from, period_to, snapshot_at, organization_guids, part, parts_total, documents]
                             properties:
