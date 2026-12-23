@@ -6,7 +6,7 @@ import type { RuleList, RuleListItem } from '../common/autoRules.api';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import type { Notice } from '../common/Notice';
 import { pageParam, patchParams } from '../common/params';
-import { useResource } from '../common/useResource';
+import { useResource } from '@/react/shared/lib/useResource';
 import type { ListPageProps } from '../types';
 import { appliedChips, listParams, RULE_TEXTS } from './filters';
 import type { ListKey, ListParams } from './filters';

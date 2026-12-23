@@ -13,7 +13,7 @@ import type { Notice } from '../common/Notice';
 import { PageHeader } from '../common/PageHeader';
 import { PreviewImpact } from '../common/PreviewImpact';
 import { ROUTES } from '../common/routes';
-import type { Resource } from '../common/useResource';
+import type { Resource } from '@/react/shared/lib/useResource';
 
 const COLUMNS = ['Название в выписке', 'Контрагент', 'Распознавание'] as const;
 const NO_ITEMS: readonly PickerItem[] = [];

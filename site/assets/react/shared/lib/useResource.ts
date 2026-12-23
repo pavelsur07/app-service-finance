@@ -1,0 +1,89 @@
+import { useCallback, useEffect, useReducer, useState } from 'react';
+import { ApiError, apiFetch } from '@/api/client';
+
+export interface Resource<T> {
+    /** Последний успешный ответ; при перечитывании остаётся на экране до нового. */
+    data: T | null;
+    loading: boolean;
+    error: string | null;
+    /** Неверный адрес (422/400): повтор не поможет, поможет сброс параметров. */
+    invalid: boolean;
+    /** 404: запись исчезла — повтор не поможет. */
+    notFound: boolean;
+    reload: () => void;
+}
+
+export interface ResourceError {
+    text: string;
+    invalid: boolean;
+    notFound: boolean;
+}
+
+export interface ResourceState<T> {
+    data: T | null;
+    loading: boolean;
+    error: ResourceError | null;
+}
+
+export type ResourceAction<T> =
+    | { type: 'started' }
+    | { type: 'loaded'; data: T }
+    | { type: 'failed'; error: ResourceError };
+
+export const INITIAL_RESOURCE: ResourceState<never> = { data: null, loading: true, error: null };
+
+/** Переходы загрузки. Ошибка убирает данные: они от прежнего адреса. */
+export function resourceReducer<T>(state: ResourceState<T>, action: ResourceAction<T>): ResourceState<T> {
+    switch (action.type) {
+        case 'started':
+            return { ...state, loading: true };
+        case 'loaded':
+            return { data: action.data, loading: false, error: null };
+        case 'failed':
+            return { data: null, loading: false, error: action.error };
+    }
+}
+
+export function toResourceError(error: unknown): ResourceError {
+    if (!(error instanceof ApiError)) {
+        return { text: 'Не удалось загрузить данные.', invalid: false, notFound: false };
+    }
+
+    return { text: error.message, invalid: error.status === 422 || error.status === 400, notFound: error.status === 404 };
+}
+
+/**
+ * GET по адресу API: новый адрес отменяет прежний запрос (AbortController), на экран попадает
+ * только последний ответ. Прежние данные остаются до ответа — экран показывает их бледными.
+ */
+export function useResource<T>(url: string): Resource<T> {
+    const [state, dispatch] = useReducer(resourceReducer<T>, INITIAL_RESOURCE);
+    const [reloadKey, setReloadKey] = useState(0);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        const settle = (action: ResourceAction<T>): void => {
+            if (!controller.signal.aborted) {
+                dispatch(action);
+            }
+        };
+        dispatch({ type: 'started' });
+        apiFetch<T>(url, { signal: controller.signal }).then(
+            (data) => settle({ type: 'loaded', data }),
+            (error: unknown) => settle({ type: 'failed', error: toResourceError(error) }),
+        );
+
+        return () => controller.abort();
+    }, [url, reloadKey]);
+
+    const reload = useCallback((): void => setReloadKey((key) => key + 1), []);
+
+    return {
+        data: state.data,
+        loading: state.loading,
+        error: state.error?.text ?? null,
+        invalid: state.error?.invalid ?? false,
+        notFound: state.error?.notFound ?? false,
+        reload,
+    };
+}

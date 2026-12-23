@@ -12,7 +12,7 @@ import { LoadState } from '../common/LoadState';
 import { PageHeader } from '../common/PageHeader';
 import { paramCodec } from '../common/params';
 import { ROUTES } from '../common/routes';
-import { useResource } from '../common/useResource';
+import { useResource } from '@/react/shared/lib/useResource';
 
 const periodParams = paramCodec(['from', 'to'] as const);
 const COVERAGE_COLUMNS = ['Валюта и направление', 'Допустимые операции', 'Статья от автоправила', 'Доля операций', 'Доля суммы', 'Источник неясен'] as const;

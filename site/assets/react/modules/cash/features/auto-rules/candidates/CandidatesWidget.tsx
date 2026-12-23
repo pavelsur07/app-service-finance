@@ -7,7 +7,7 @@ import type { Notice } from '../common/Notice';
 import { PageHeader } from '../common/PageHeader';
 import { paramCodec } from '../common/params';
 import { ROUTES } from '../common/routes';
-import { useResource } from '../common/useResource';
+import { useResource } from '@/react/shared/lib/useResource';
 import { useScrollToHash } from '../common/useScrollToHash';
 import type { CandidatesPageProps } from '../types';
 import { CandidatesView } from './CandidatesView';

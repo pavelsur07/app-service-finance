@@ -8,7 +8,7 @@ import { OPERATIONS_COLUMNS, OperationsTable } from '../common/OperationsTable';
 import { PageHeader } from '../common/PageHeader';
 import { pageParam, paramCodec, patchParams } from '../common/params';
 import { ROUTES } from '../common/routes';
-import { useResource } from '../common/useResource';
+import { useResource } from '@/react/shared/lib/useResource';
 import type { CoveragePageProps } from '../types';
 
 const coverageParams = paramCodec(['from', 'to', 'currency', 'direction', 'page'] as const);

@@ -10,7 +10,7 @@ import { BlockSkeleton, LoadState } from '../common/LoadState';
 import { paramCodec } from '../common/params';
 import type { Params } from '../common/params';
 import { ROUTES } from '../common/routes';
-import { useResource } from '../common/useResource';
+import { useResource } from '@/react/shared/lib/useResource';
 import type { CheckPageProps } from '../types';
 import { CHECK_COLUMNS, CheckView } from './CheckView';
 
