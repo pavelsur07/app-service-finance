@@ -6,6 +6,7 @@ namespace App\Cash\Infrastructure\Doctrine;
 
 use App\Cash\Message\ApplyAutoRulesForTransaction;
 use App\Cash\Message\EnqueueAutoRulesForRange;
+use App\Cash\Message\ReconcilePaymentPlansMessage;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
@@ -18,7 +19,7 @@ final readonly class CashAutoRuleCommitBarrier
     {
     }
 
-    public function canProcess(Connection $connection, ApplyAutoRulesForTransaction|EnqueueAutoRulesForRange $message): bool
+    public function canProcess(Connection $connection, ApplyAutoRulesForTransaction|EnqueueAutoRulesForRange|ReconcilePaymentPlansMessage $message): bool
     {
         if (null === $message->producerTransactionId) {
             return true;

@@ -124,9 +124,14 @@ function Detail({ panel, data, props, accounts, busy, save, open }: DetailProps)
                 </dl>
                 {p.deletedOperation ? (
                     <p>Связанная операция ДДС удалена. План остаётся оплаченным и не входит в прогноз.</p>
-                ) : (
-                    p.matched && <p>План связан с операцией по счёту. Сначала измените операцию.</p>
-                )}
+                ) : p.transactionId ? (
+                    <p>
+                        {p.confirmed ? 'Оплата подтверждена при сверке.' : 'Оплата найдена автоматически.'}{' '}
+                        <a href={'/finance/cash-transactions/' + p.transactionId}>Открыть операцию ДДС</a>
+                    </p>
+                ) : paid && !p.matched ? (
+                    <p>Оплата отмечена вручную без привязки к операции ДДС.</p>
+                ) : null}
                 {p.frozen && !paid && <p className="vf-cal-note">Срок зафиксирован</p>}
                 {can && !p.frozen && (
                     <div className="vf-cal-move">

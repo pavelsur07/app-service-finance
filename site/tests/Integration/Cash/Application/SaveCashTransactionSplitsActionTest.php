@@ -189,6 +189,19 @@ final class SaveCashTransactionSplitsActionTest extends IntegrationTestCase
         $this->action()($transaction, $this->input([[$parent->getId(), '1000.00']]));
     }
 
+    public function testConfirmedMatchSurvivesResavingDifferentArticle(): void
+    {
+        $company = $this->company();
+        $tx = $this->transaction($company, '1000.00');
+        $category = $this->category($company, 'Реклама');
+        $tx->replaceSplits([new CashTransactionSplit($tx, $category, '1000.00', CashTransactionSplitSource::AUTO)]);
+        $match = $this->matchPlan($company, $tx, $this->category($company, 'Аренда'), true);
+        $this->action()($tx, $this->input([[$category->getId(), '1000.00']]));
+        self::assertSame(PaymentPlanStatus::PAID->value, $this->planStatus($match));
+        self::assertFalse($match->getPlan()->hasRejected((string) $tx->getId()));
+        self::assertNotNull($this->em->getRepository(PaymentPlanMatch::class)->find($match->getId()));
+    }
+
     public function testPaymentPlanMatchSurvivesWhenCategoryUnchanged(): void
     {
         $company = $this->company();
@@ -215,6 +228,7 @@ final class SaveCashTransactionSplitsActionTest extends IntegrationTestCase
         // транзакцией, которая ему больше не соответствует.
         $this->action()($transaction, $this->input([[$this->category($company, 'Реклама')->getId(), '1000.00']]));
 
+        self::assertTrue($match->getPlan()->hasRejected((string) $transaction->getId()));
         self::assertNull($this->em->getRepository(PaymentPlanMatch::class)->find($match->getId()));
         self::assertSame(PaymentPlanStatus::PLANNED->value, $this->planStatus($match), 'Связь снята — план снова ждёт оплату, а не остаётся «Оплачено».');
     }
@@ -240,11 +254,11 @@ final class SaveCashTransactionSplitsActionTest extends IntegrationTestCase
         return (string) $this->em->getConnection()->fetchOne('SELECT status FROM payment_plan WHERE id = ?', [$match->getPlan()->getId()]);
     }
 
-    private function matchPlan(Company $company, CashTransaction $transaction, CashflowCategory $category): PaymentPlanMatch
+    private function matchPlan(Company $company, CashTransaction $transaction, CashflowCategory $category, bool $confirmed = false): PaymentPlanMatch
     {
         $plan = new PaymentPlan(Uuid::uuid4()->toString(), $company, $category, new \DateTimeImmutable('2026-01-15'), '1000.00');
         $plan->setStatus(PaymentPlanStatus::PAID);
-        $match = new PaymentPlanMatch(Uuid::uuid4()->toString(), $company, $plan, $transaction, new \DateTimeImmutable('2026-01-15'));
+        $match = new PaymentPlanMatch(Uuid::uuid4()->toString(), $company, $plan, $transaction, new \DateTimeImmutable('2026-01-15'), $confirmed);
         $this->em->persist($plan);
         $this->em->persist($match);
         $this->em->flush();

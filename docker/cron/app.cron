@@ -414,6 +414,8 @@
 # (первый запуск — история с 01.01.2020). ЦБ недоступен (в том числе заглушка вместо XML) — WARNING и exit 0,
 # повтор — следующий запуск; XML не по контракту, курсов нет вовсе или последний курс старше 14 дней — один ERROR (GlitchTip) и exit 1.
 17 */6 * * * cd /app && php bin/console app:cash:fx-rates:sync --no-interaction --quiet >> /proc/1/fd/1 2>> /proc/1/fd/2
+# Повторная сверка открытых планов за 90 дней. Только точные однозначные пары.
+23 3 * * * cd /app && php bin/console app:cash:reconcile-payment-plans --nightly --execute --no-interaction --quiet >> /proc/1/fd/1 2>> /proc/1/fd/2
 # Гейт «тишины» ИИ (docs/workflow/health-gates.md): компания без запуска > 3 ч или половина результатов failed — ERROR и exit 1.
 50 * * * * cd /app && php bin/console app:ai-service:health-check --no-interaction >> /proc/1/fd/1 2>> /proc/1/fd/2
 

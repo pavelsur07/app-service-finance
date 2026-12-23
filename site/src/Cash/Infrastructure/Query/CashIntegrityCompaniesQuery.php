@@ -56,4 +56,13 @@ final readonly class CashIntegrityCompaniesQuery
             'SELECT DISTINCT company_id::text FROM cash_transaction WHERE deleted_at IS NULL ORDER BY 1',
         ));
     }
+
+    /** @return list<string> */
+    public function withOpenPlans(string $from, string $to): array
+    {
+        return array_map('strval', $this->db->fetchFirstColumn(
+            "SELECT DISTINCT company_id::text FROM payment_plan WHERE type <> 'TRANSFER' AND status IN ('PLANNED','APPROVED') AND expected_at BETWEEN ? AND ? ORDER BY 1",
+            [$from, $to],
+        ));
+    }
 }
