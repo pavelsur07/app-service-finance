@@ -62,7 +62,7 @@ export function useSelfBuyouts({ defaultFrom, defaultTo, csrfToken, routes }: Se
         );
 
         return () => controller.abort();
-        // `query` несёт всё состояние запроса.
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- `query` несёт всё состояние запроса
     }, [routes.list, query, reloadKey]);
 
     const reload = useCallback((): void => setReloadKey((key) => key + 1), []);

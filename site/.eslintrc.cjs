@@ -21,7 +21,7 @@ module.exports = {
     sourceType: 'module',
     ecmaFeatures: { jsx: true },
   },
-  plugins: ['import'],
+  plugins: ['import', 'react-hooks'],
   settings: {
     'import/resolver': {
       typescript: {
@@ -76,6 +76,14 @@ module.exports = {
     }],
   },
   overrides: [
+    {
+      // Включая _legacy/: нарушений там нет, а ошибка хука ломает экран.
+      files: ['assets/react/**/*.{ts,tsx}'],
+      rules: {
+        'react-hooks/rules-of-hooks': 'error',
+        'react-hooks/exhaustive-deps': 'error',
+      },
+    },
     {
       // _legacy/ заморожен и правил не выполняет — цель его удалить, а не чинить.
       files: ['assets/react/**/*.{ts,tsx}', 'assets/api/**/*.{ts,tsx}'],

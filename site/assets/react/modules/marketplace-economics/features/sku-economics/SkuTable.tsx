@@ -165,6 +165,7 @@ function SkuValue({ value }: SkuValueProps): JSX.Element | null {
     // Раскрытие — только обрезанному значению: иначе каждая ячейка — лишняя остановка Tab.
     // Мерим после каждого рендера (метка канала и набор колонок меняют место под текст); раскрытое не трогаем.
     // ponytail: поворот экрана через границу 575px без нового рендера не перемеряется — ResizeObserver, если понадобится.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- замер нужен после каждого рендера, повтор того же значения рендер не вызывает
     useLayoutEffect(() => {
         const el = ref.current;
         if (el !== null && el.closest('details')?.open !== true) {
