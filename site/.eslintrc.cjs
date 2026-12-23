@@ -75,6 +75,26 @@ module.exports = {
       ],
     }],
   },
+  overrides: [
+    {
+      // _legacy/ заморожен и правил не выполняет — цель его удалить, а не чинить.
+      files: ['assets/react/**/*.{ts,tsx}', 'assets/api/**/*.{ts,tsx}'],
+      excludedFiles: ['assets/react/_legacy/**'],
+      // Селекторы вместо @typescript-eslint/eslint-plugin: он не установлен, парсера достаточно.
+      rules: {
+        'no-restricted-syntax': ['error',
+          { selector: 'TSAnyKeyword', message: 'any запрещён: опишите тип или возьмите unknown и сузьте его.' },
+          { selector: 'TSNonNullExpression', message: 'Non-null «!» запрещён: сузьте тип проверкой.' },
+          {
+            selector: "MemberExpression[object.name=/^(window|globalThis|self)$/][property.name='fetch']",
+            message: 'Запросы — через apiFetch из @/api/client.',
+          },
+        ],
+        'no-restricted-globals': ['error', { name: 'fetch', message: 'Запросы — через apiFetch из @/api/client.' }],
+        'no-warning-comments': ['error', { terms: ['@ts-ignore', '@ts-nocheck'], location: 'anywhere' }],
+      },
+    },
+  ],
   ignorePatterns: [
     'node_modules/',
     'public/build/',

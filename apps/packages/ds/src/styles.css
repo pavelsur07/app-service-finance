@@ -1,4 +1,4 @@
-/* DS v3.5 light preset; reference: docs/design-system/v3/tailwind/app.css. */
+/* DS v3.5 light preset. */
 @import './tokens.css';
 @import 'tailwindcss' source(none);
 

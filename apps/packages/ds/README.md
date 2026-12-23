@@ -19,10 +19,9 @@ Inter 100–900 (variable, woff2) подключён локально, кири�
 
 ## Источник и обновление
 
-`tokens/ds-v3.tokens.json` — **точная копия**
-`docs/design-system/v3/tokens/ds-v3.tokens.json` из PR #3022,
-commit `3882c5dd9238005d16ba661fea78024400da45f8`.
-Сначала обновляется эталон, затем копия, затем generated output.
+`tokens/ds-v3.tokens.json` — источник токенов (выгрузка из PR #3022,
+commit `3882c5dd9238005d16ba661fea78024400da45f8`).
+Сначала обновляется он, затем generated output.
 `tests/fixtures/light-css-values.json` — независимый снимок всех переменных
 первого светлого `:root` из `v3/sheets/ds-kit.css` того же commit. Не получен
 из JSON токенов или генератора. Он позволяет проверить CSS-эталон даже до
