@@ -4,14 +4,18 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Cash\Service\PaymentPlan;
 
+use App\Cash\Application\PaymentPlan\ReconcilePaymentPlansAction;
 use App\Cash\Application\Service\PaymentPlan\PaymentPlanMatcher;
 use App\Cash\Entity\Accounts\MoneyAccount;
 use App\Cash\Entity\PaymentPlan\PaymentPlan;
 use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
+use App\Cash\Entity\Transaction\CashTransactionSplit;
 use App\Cash\Enum\Accounts\MoneyAccountType;
 use App\Cash\Enum\PaymentPlan\PaymentPlanStatus as PaymentPlanStatusEnum;
 use App\Cash\Enum\Transaction\CashDirection;
+use App\Cash\Enum\Transaction\CashTransactionSplitSource;
+use App\Cash\Infrastructure\Query\PaymentPlanReconciliationQuery;
 use App\Cash\Repository\PaymentPlan\PaymentPlanMatchRepository;
 use App\Company\Domain\Service\CounterpartyNameNormalizer;
 use App\Company\Entity\Company;
@@ -34,6 +38,120 @@ final class PaymentPlanMatcherTest extends IntegrationTestCase
 
         $this->matcher = self::getContainer()->get(PaymentPlanMatcher::class);
         $this->matchRepository = self::getContainer()->get(PaymentPlanMatchRepository::class);
+    }
+
+    public function testTwoFactsCannotAutoPayOnePlanAndExcludedFactsDoNotCount(): void
+    {
+        [$tx, $plan, $query, $action, $company] = $this->reconciliationFixture();
+        $day = '2026-12-21';
+        $other = new CashTransaction(Uuid::uuid7()->toString(), $tx->getCompany(), $tx->getMoneyAccount(), CashDirection::OUTFLOW, '114.00', 'USD', $tx->getOccurredAt());
+        $other->setCounterparty($tx->getCounterparty());
+        $other->setCashflowCategory($plan->getCashflowCategory());
+        $other->replaceSplits([new CashTransactionSplit($other, $plan->getCashflowCategory(), '114.00', CashTransactionSplitSource::MANUAL)]);
+        $this->em->persist($other);
+        $this->em->flush();
+        self::assertSame(['ambiguous', 'ambiguous'], array_column($query->preview($company, $day, $day), 'kind'));
+        self::assertSame(0, $action->automatic($company, $day, $day));
+
+        $other->setIsTransfer(true);
+        $tx->markDeleted(null);
+        $this->em->flush();
+        self::assertSame('missing', $query->preview($company, $day, $day)[0]->kind);
+        $plan->setStatus(PaymentPlanStatusEnum::PAID);
+        $this->em->flush();
+        self::assertSame([], $query->preview($company, $day, $day));
+    }
+
+    public function testMissingCounterpartyNeverAutoPays(): void
+    {
+        [$tx, $plan, $query, $action, $company] = $this->reconciliationFixture();
+        $day = '2026-12-21';
+        $plan->setCounterparty(null);
+        $tx->setCounterparty(null);
+        $this->em->flush();
+        self::assertSame('probable', $query->preview($company, $day, $day)[0]->kind);
+        self::assertSame(0, $action->automatic($company, $day, $day));
+        $plan->setAmount('120.01');
+        $this->em->flush();
+        self::assertSame('missing', $query->preview($company, $day, $day)[0]->kind);
+    }
+
+    public function testConcurrentRunIsSerializedOnlyForSameCompany(): void
+    {
+        [, , , $action, $company] = $this->reconciliationFixture();
+        $worker = \Doctrine\DBAL\DriverManager::getConnection($this->connection->getParams());
+        $this->connection->beginTransaction();
+        try {
+            self::assertSame(1, $action->automatic($company, '2026-12-21', '2026-12-21'));
+            $sql = 'SELECT pg_try_advisory_xact_lock(hashtextextended(?, 0))';
+            self::assertFalse($worker->fetchOne($sql, ['payment-reconciliation/'.$company]));
+            self::assertTrue($worker->fetchOne($sql, ['payment-reconciliation/'.Uuid::uuid7()]));
+        } finally {
+            $this->connection->rollBack();
+            $worker->close();
+        }
+    }
+
+    public function testReconcileUsdOnceWithoutChangingCash(): void
+    {
+        [$tx, $plan, $query, $action, $company] = $this->reconciliationFixture();
+        $rows = $query->preview($company, '2026-12-21', '2026-12-21');
+        self::assertCount(1, $rows);
+        self::assertSame('exact', $rows[0]->kind);
+        self::assertSame(PaymentPlanStatusEnum::PLANNED, $plan->getStatus());
+        self::assertSame(1, $action->automatic($company, '2026-12-21', '2026-12-21'));
+        self::assertSame(0, $action->automatic($company, '2026-12-21', '2026-12-21'));
+        self::assertSame(PaymentPlanStatusEnum::PAID, $plan->getStatus());
+        self::assertSame('114.00', $tx->getAmount());
+        self::assertSame($plan, $this->matchRepository->findOneByTransactionAndCompanyId($tx, $company)?->getPlan());
+    }
+
+    public function testAmbiguityOutsidePeriodAndPersistentRejection(): void
+    {
+        [$tx, $plan, $query, $action, $company] = $this->reconciliationFixture();
+        $other = new PaymentPlan(Uuid::uuid7()->toString(), $tx->getCompany(), $plan->getCashflowCategory(), new \DateTimeImmutable('2026-12-22'), '114.00');
+        $other->setMoneyAccount($plan->getMoneyAccount())->setCounterparty($plan->getCounterparty())->setStatus(PaymentPlanStatusEnum::PLANNED);
+        $this->em->persist($other);
+        $this->em->flush();
+        $day = '2026-12-21';
+        $row = $query->preview($company, $day, $day)[0];
+        self::assertSame('ambiguous', $row->kind);
+        self::assertSame(0, $action->automatic($company, $day, $day));
+        self::assertSame(0, $action->decide(Uuid::uuid7()->toString(), $day, $day, [$row->key => 'confirm']));
+        self::assertSame(1, $action->decide($company, $day, $day, [$row->key => 'reject']));
+        self::assertSame('missing', $query->preview($company, $day, $day)[0]->kind);
+        self::assertSame($other, $this->match($tx));
+    }
+
+    public function testProbableNeedsFreshExplicitConfirmation(): void
+    {
+        [$tx, $plan, $query, $action, $company] = $this->reconciliationFixture();
+        $day = '2026-12-21';
+        $key = $query->preview($company, $day, $day)[0]->key;
+        $plan->setAmount('120.00');
+        $this->em->flush();
+        self::assertSame(0, $action->decide($company, $day, $day, [$key => 'confirm']));
+        self::assertSame(0, $action->automatic($company, $day, $day));
+        $row = $query->preview($company, $day, $day)[0];
+        self::assertSame('probable', $row->kind);
+        self::assertSame(1, $action->decide($company, $day, $day, [$row->key => 'confirm']));
+        self::assertSame(PaymentPlanStatusEnum::PAID, $plan->getStatus());
+    }
+
+    /** @return array{CashTransaction, PaymentPlan, PaymentPlanReconciliationQuery, ReconcilePaymentPlansAction, string} */
+    private function reconciliationFixture(): array
+    {
+        [$tx, $plan] = $this->usdFixture('USD', true);
+        $party = new Counterparty(Uuid::uuid7()->toString(), $tx->getCompany(), (new CounterpartyNameNormalizer())->normalize('Party'), CounterpartyType::LEGAL_ENTITY);
+        $this->em->persist($party);
+        $tx->setCounterparty($party);
+        $plan->setCounterparty($party);
+        $tx->replaceSplits([new CashTransactionSplit($tx, $plan->getCashflowCategory(), '114.00', CashTransactionSplitSource::MANUAL)]);
+        $this->em->flush();
+
+        $query = new PaymentPlanReconciliationQuery($this->em->getConnection());
+
+        return [$tx, $plan, $query, new ReconcilePaymentPlansAction($this->em, $query, $this->matcher), (string) $tx->getCompany()->getId()];
     }
 
     public function testDoesNotMatchPlansFromAnotherCompany(): void

@@ -37,7 +37,10 @@ class PaymentPlanMatch
     #[ORM\Column(type: 'datetime_immutable')]
     private \DateTimeImmutable $matchedAt;
 
-    public function __construct(string $id, Company $company, PaymentPlan $plan, CashTransaction $transaction, \DateTimeImmutable $matchedAt)
+    #[ORM\Column(options: ['default' => false])]
+    private bool $confirmed = false;
+
+    public function __construct(string $id, Company $company, PaymentPlan $plan, CashTransaction $transaction, \DateTimeImmutable $matchedAt, bool $confirmed = false)
     {
         Assert::uuid($id);
         $this->id = $id;
@@ -45,6 +48,7 @@ class PaymentPlanMatch
         $this->plan = $plan;
         $this->transaction = $transaction;
         $this->matchedAt = $matchedAt;
+        $this->confirmed = $confirmed;
     }
 
     public function getId(): ?string

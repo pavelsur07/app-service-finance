@@ -42,6 +42,23 @@ class PaymentPlan
     #[ORM\Column(length: 3, nullable: true)]
     private ?string $currency = null;
 
+    /** @var list<string>|null */
+    #[ORM\Column(type: 'json', nullable: true)]
+    private ?array $rejectedTransactions = null;
+
+    public function rejectTransaction(string $transactionId): void
+    {
+        Assert::uuid($transactionId);
+        if (!$this->hasRejected($transactionId)) {
+            $this->rejectedTransactions[] = $transactionId;
+        }
+    }
+
+    public function hasRejected(string $transactionId): bool
+    {
+        return \in_array($transactionId, $this->rejectedTransactions ?? [], true);
+    }
+
     public function getCurrency(): string
     {
         return $this->moneyAccount?->getCurrency() ?? $this->currency ?? 'RUB';

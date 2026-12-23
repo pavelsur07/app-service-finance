@@ -143,7 +143,7 @@ final class PaymentPlanMatcher
                 $this->em->refresh($plan);
                 $planDate = $plan->getPlannedAt()?->format('Y-m-d');
                 $planAccountId = $plan->getMoneyAccount()?->getId();
-                if ($plan->getType() !== $type || (null !== $planAccountId && $accountId !== $planAccountId)
+                if ($plan->hasRejected((string) $transaction->getId()) || $plan->getType() !== $type || (null !== $planAccountId && $accountId !== $planAccountId)
                     || $planDate !== $candidate['date']
                     || $plan->getCashflowCategory()->getId() !== $candidate['categoryId']
                     || $plan->getCounterparty()?->getId() !== $candidate['counterpartyId']
@@ -165,19 +165,30 @@ final class PaymentPlanMatcher
             return null;
         }
 
+        $this->link($bestPlan, $transaction, false);
+
+        return $bestPlan;
+    }
+
+    /** Вызывающий проверил пару под блокировкой и отвечает за flush. */
+    public function link(PaymentPlan $bestPlan, CashTransaction $transaction, bool $confirmed): void
+    {
+        $company = $bestPlan->getCompany();
+        if (!$this->em->getConnection()->isTransactionActive() || $company->getId() !== $transaction->getCompany()->getId() || $bestPlan->hasRejected((string) $transaction->getId())) {
+            throw new \LogicException('Invalid payment plan match.');
+        }
         $match = new PaymentPlanMatch(
             Uuid::uuid4()->toString(),
             $company,
             $bestPlan,
             $transaction,
             new \DateTimeImmutable(),
+            $confirmed,
         );
 
         // Без flush(): совпадение и статус плана сохраняет вызывающий Action.
         $this->em->persist($match);
         $this->paymentPlanService->transitionStatus($bestPlan, PaymentPlanStatusEnum::PAID->value);
-
-        return $bestPlan;
     }
 
     /**
@@ -214,7 +225,9 @@ final class PaymentPlanMatcher
      */
     public function release(PaymentPlanMatch $match): void
     {
-        $this->releaseLocked($match, $this->lockPlan($match->getPlan()));
+        $plan = $this->lockPlan($match->getPlan());
+        $plan->rejectTransaction((string) $match->getTransaction()->getId());
+        $this->releaseLocked($match, $plan);
     }
 
     /**
@@ -236,7 +249,7 @@ final class PaymentPlanMatcher
             (string) $b->getPlan()->getId(),
         ));
         foreach ($matches as $match) {
-            $this->release($match);
+            $this->releaseLocked($match, $this->lockPlan($match->getPlan()));
         }
 
         return \count($matches);

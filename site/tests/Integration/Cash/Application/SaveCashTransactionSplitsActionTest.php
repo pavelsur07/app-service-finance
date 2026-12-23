@@ -215,6 +215,7 @@ final class SaveCashTransactionSplitsActionTest extends IntegrationTestCase
         // транзакцией, которая ему больше не соответствует.
         $this->action()($transaction, $this->input([[$this->category($company, 'Реклама')->getId(), '1000.00']]));
 
+        self::assertTrue($match->getPlan()->hasRejected((string) $transaction->getId()));
         self::assertNull($this->em->getRepository(PaymentPlanMatch::class)->find($match->getId()));
         self::assertSame(PaymentPlanStatus::PLANNED->value, $this->planStatus($match), 'Связь снята — план снова ждёт оплату, а не остаётся «Оплачено».');
     }
