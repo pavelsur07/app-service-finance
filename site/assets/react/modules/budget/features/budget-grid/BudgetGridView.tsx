@@ -29,6 +29,9 @@ export interface BudgetGridViewProps {
     comment: CommentDraft | null;
     /** Почему открытый комментарий не сохранить; `null` — можно. */
     commentBlocked: string | null;
+    /** Правки, которые сервер не принял: «статья · месяц: значение». */
+    rejectedLabels: string[];
+    onRejectedClose: () => void;
     /** Панель над сеткой: разрез и итог помощника; панель загрузки из Excel или правила. */
     toolbar: ReactNode;
     fillPanel: ReactNode;
@@ -151,6 +154,16 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
                         <div className="mt-1">Несохранённые ячейки: {props.unsavedLabels.join('; ')}.</div>
                     )}
                     <button type="button" className="btn btn-sm mt-2" onClick={() => window.location.reload()}>Обновить страницу</button>
+                </div>
+            )}
+
+            {props.rejectedLabels.length > 0 && (
+                <div className="alert alert-warning alert-dismissible m-3" role="alert" data-budget-rejected>
+                    <div><strong>Эти правки не сохранены.</strong> Статьи теперь считаются по правилу «% от строки» или недоступны для ввода.</div>
+                    <ul className="mb-0 mt-1">
+                        {props.rejectedLabels.map((label) => <li key={label}>{label}</li>)}
+                    </ul>
+                    <button type="button" className="btn-close" aria-label="Закрыть" onClick={props.onRejectedClose} />
                 </div>
             )}
 

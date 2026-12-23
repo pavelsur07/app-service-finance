@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BudgetGridRow } from './budget-grid.types';
-import { planPaste, visibleRows } from './grid-logic';
+import { planPaste, rejectedCells, visibleRows } from './grid-logic';
 
 const row = (id: string, level: number, flow: BudgetGridRow['flow'] = 'income', editable = true): BudgetGridRow => ({
     id,
@@ -75,5 +75,20 @@ describe('planPaste', () => {
 
     it('пустой буфер — ничего', () => {
         expect(planPaste('', { row: 0, col: 0 }, rows, MONTHS, editable)).toEqual({ cells: [], skipped: 0 });
+    });
+});
+
+describe('rejectedCells', () => {
+    const cell = (rowId: string, projectDirectionId = 'p') => ({ rowId, month: '2027-01', amount: '-5.00', comment: null, projectDirectionId, responsibilityCenterId: 'c' });
+    const grid = (rows: BudgetGridRow[]) => ({ pair: { projectDirectionId: 'p', responsibilityCenterId: 'c' }, rows });
+
+    it('отбирает статьи, которые больше нельзя править, и пропавшие', () => {
+        const result = rejectedCells([cell('stock'), cell('ruled'), cell('gone')], [grid([row('stock', 1), row('ruled', 1, 'expense', false)])]);
+
+        expect(result.map(({ rowId, name, flow }) => [rowId, name, flow])).toEqual([['ruled', 'ruled', 'expense'], ['gone', 'статья', 'none']]);
+    });
+
+    it('правки пары, сетку которой не проверяли, не трогает', () => {
+        expect(rejectedCells([cell('ruled', 'other')], [grid([row('ruled', 1, 'expense', false)])])).toEqual([]);
     });
 });

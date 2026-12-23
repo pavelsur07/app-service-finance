@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '@/api/client';
 import { addAmounts } from './amount';
-import type { BudgetGridData, BudgetGridProps, PendingCell, SaveState, SelectedPair } from './budget-grid.types';
+import type { BudgetGridData, BudgetGridProps, PendingCell, RejectedCell, SaveState, SelectedPair } from './budget-grid.types';
+import { rejectedCells } from './grid-logic';
 import type { BudgetSlice } from './slice';
 import { sliceParams, sliceToPair } from './slice';
 
@@ -19,6 +20,9 @@ export interface UseBudgetGridResult {
     lockedMessage: string | null;
     /** Правки, не дошедшие до сервера (показываются после ошибки или блокировки). */
     unsaved: PendingCell[];
+    /** Правки, убранные из очереди: их статьи больше нельзя править. */
+    rejected: RejectedCell[];
+    clearRejected: () => void;
     setCells: (cells: PendingCell[]) => void;
     retry: () => void;
     /** Перечитать сетку после ошибки загрузки. */
@@ -54,6 +58,7 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
     const [overlay, setOverlay] = useState<Map<string, PendingCell>>(() => new Map());
     const [saveState, setSaveState] = useState<SaveState>('saved');
     const [saveError, setSaveError] = useState<string | null>(null);
+    const [rejected, setRejected] = useState<RejectedCell[]>([]);
     const [lockedMessage, setLockedMessage] = useState<string | null>(null);
 
     const overlayRef = useRef(overlay);
@@ -131,6 +136,43 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
     const loadRef = useRef(load);
     loadRef.current = load;
 
+    /**
+     * Сервер отклонил пачку целиком: найти в очереди правки к статьям, которые больше нельзя
+     * править (правило создали в другой вкладке), и убрать их. false — таких нет.
+     */
+    const dropRejected = useCallback(async (failed: PendingCell[]): Promise<boolean> => {
+        const pairs = new Map(failed.map((cell) => [
+            `${cell.projectDirectionId}|${cell.responsibilityCenterId}`,
+            { projectDirectionId: cell.projectDirectionId, responsibilityCenterId: cell.responsibilityCenterId },
+        ]));
+        let grids: { pair: SelectedPair; rows: BudgetGridData['rows'] }[];
+        try {
+            grids = await Promise.all([...pairs.values()].map(async (cellPair) => {
+                const params = sliceParams({ project: cellPair.projectDirectionId, center: cellPair.responsibilityCenterId });
+
+                return { pair: cellPair, rows: (await apiFetch<BudgetGridData>(`${props.gridUrl}?${new URLSearchParams(params).toString()}`)).rows };
+            }));
+        } catch {
+            return false;
+        }
+        // Очередь — на момент ответа: за это время могли добавить правки к тем же статьям.
+        const queued = [...unsentRef.current]
+            .map((key) => overlayRef.current.get(key))
+            .filter((cell): cell is PendingCell => cell !== undefined);
+        const dropped = rejectedCells(queued, grids);
+        if (dropped.length === 0) {
+            return false;
+        }
+        const keys = new Set(dropped.map(pendingKey));
+        for (const key of keys) {
+            unsentRef.current.delete(key);
+        }
+        updateOverlay((current) => new Map([...current].filter(([key]) => !keys.has(key))));
+        setRejected((current) => [...current.filter((cell) => !keys.has(pendingKey(cell))), ...dropped]);
+
+        return true;
+    }, [props.gridUrl, updateOverlay]);
+
     const flush = useCallback(async (keepalive = false): Promise<void> => {
         if (savingRef.current || lockedRef.current || unsentRef.current.size === 0) {
             return;
@@ -142,7 +184,8 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
         unsentRef.current = new Set();
         savingRef.current = true;
         setSaveState('saving');
-        let succeeded = false;
+        // Остаток очереди можно отправлять сразу: пачка принята или из неё убрано отклонённое.
+        let proceed = false;
         try {
             await apiFetch<{ saved: number }>(props.cellsUrl, {
                 method: 'POST',
@@ -159,7 +202,7 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
                     })),
                 },
             });
-            succeeded = true;
+            proceed = true;
             setSaveError(null);
             setSaveState('saved');
             // Отправленные правки чужих пар подтверждать нечем — убрать сразу.
@@ -182,20 +225,32 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
             for (const key of keys) {
                 unsentRef.current.add(key);
             }
-            setSaveState('failed');
-            if (error instanceof ApiError && error.status === 409) {
-                lockedRef.current = true;
-                setLockedMessage(error.message);
+            if (!keepalive && error instanceof ApiError && error.status === 422) {
+                proceed = await dropRejected(cells);
             }
-            setSaveError(error instanceof ApiError ? error.message : 'Не удалось сохранить.');
+            if (proceed) {
+                setSaveError(null);
+                setSaveState('saved');
+                // Статья на экране ещё выглядит доступной для правки.
+                setOutdated(true);
+                setLoading(true);
+                void loadRef.current();
+            } else {
+                setSaveState('failed');
+                if (error instanceof ApiError && error.status === 409) {
+                    lockedRef.current = true;
+                    setLockedMessage(error.message);
+                }
+                setSaveError(error instanceof ApiError ? error.message : 'Не удалось сохранить.');
+            }
         } finally {
             savingRef.current = false;
         }
         // Правки, пришедшие во время отправки, уходят следующей пачкой сразу.
-        if (succeeded && unsentRef.current.size > 0) {
+        if (proceed && unsentRef.current.size > 0) {
             void flushRef.current();
         }
-    }, [props.cellsUrl, props.csrfToken, updateOverlay]);
+    }, [props.cellsUrl, props.csrfToken, updateOverlay, dropRejected]);
 
     const flushRef = useRef(flush);
     flushRef.current = flush;
@@ -233,6 +288,8 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
     const retry = useCallback((): void => {
         void flushRef.current();
     }, []);
+
+    const clearRejected = useCallback((): void => setRejected([]), []);
 
     /** Есть правки, которые ещё не подтвердил сервер (очередь или запрос в пути). */
     const hasPending = useCallback((): boolean => unsentRef.current.size > 0 || savingRef.current, []);
@@ -320,5 +377,5 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
         }
     }, [reloadAfterServerWrite]);
 
-    return { data, outdated: (outdated || serverWrites > 0) && data !== null, loading, loadError, saveState, saveError, lockedMessage, unsaved, setCells, retry, reload, hasPending, flushNow, serverWrite };
+    return { data, outdated: (outdated || serverWrites > 0) && data !== null, loading, loadError, saveState, saveError, lockedMessage, unsaved, rejected, clearRejected, setCells, retry, reload, hasPending, flushNow, serverWrite };
 }

@@ -431,6 +431,14 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
 
         return `${names.get(cell.rowId) ?? 'статья'} · ${MONTH_NAMES[monthIndex] ?? cell.month}`;
     });
+    const rejectedLabels = grid.rejected.map((cell) => {
+        const pairLabel = props.pairs.length > 1 ? props.pairs.find((item) => pairValueOf(item) === pairValueOf(cell))?.label : undefined;
+        const month = MONTH_NAMES[Number(cell.month.slice(5, 7)) - 1] ?? cell.month;
+        // Как ввели, с копейками: по этому списку правку повторяют.
+        const amount = storedToInput(cell.amount, cell.flow) || '0';
+
+        return `${cell.name} · ${month}${pairLabel === undefined ? '' : ` · ${pairLabel}`}: ${amount}${cell.comment === null ? '' : `, комментарий «${cell.comment}»`}`;
+    });
     const noLeaves = grid.data !== null && !grid.data.rows.some((row) => row.editable);
 
     // Помощники — только в черновике, с правом записи и выбранной парой (ui-ux.md, экран 4).
@@ -557,6 +565,8 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                     unsavedLabels={unsavedLabels}
                     comment={comment}
                     commentBlocked={commentBlocked}
+                    rejectedLabels={rejectedLabels}
+                    onRejectedClose={grid.clearRejected}
                     toolbar={toolbar}
                     fillPanel={fillPanel}
                     loading={grid.loading}

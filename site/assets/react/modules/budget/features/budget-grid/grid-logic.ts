@@ -1,5 +1,5 @@
 import { inputToStored, parseAmountInput } from './amount';
-import type { BudgetGridRow, CellPosition } from './budget-grid.types';
+import type { BudgetGridRow, CellPosition, PendingCell, RejectedCell, SelectedPair } from './budget-grid.types';
 
 export interface VisibleRow<T = BudgetGridRow> {
     row: T;
@@ -79,4 +79,17 @@ export function planPaste(
     });
 
     return { cells, skipped };
+}
+
+/** Правки к статьям, которые по свежей сетке их пары править нельзя (появилось правило, статьи нет). */
+export function rejectedCells(cells: PendingCell[], grids: { pair: SelectedPair; rows: BudgetGridRow[] }[]): RejectedCell[] {
+    return cells.flatMap((cell) => {
+        const grid = grids.find(({ pair }) => pair.projectDirectionId === cell.projectDirectionId && pair.responsibilityCenterId === cell.responsibilityCenterId);
+        const row = grid?.rows.find((candidate) => candidate.id === cell.rowId);
+        if (grid === undefined || row?.editable === true) {
+            return [];
+        }
+
+        return [{ ...cell, name: row?.name ?? 'статья', flow: row?.flow ?? 'none' }];
+    });
 }
