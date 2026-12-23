@@ -1,6 +1,6 @@
-import { apiFetch } from '@/api/client';
 import { useEffect, useState } from 'react';
 import { groupClients, levels, visibleIds, type Cabinet, type Command, type Scope } from './model';
+import { useResource } from '@/react/shared/lib/useResource';
 import { Modal } from '@/react/shared/ui/Modal';
 import { Confirm, History } from './Shared';
 import { AddContact, Invitations, Requests, Team } from './Team';
@@ -57,22 +57,9 @@ interface PortfolioProps {
     switchCsrf: string;
 }
 function ClientHistory({ id }: { id: string }) {
-    const [rows, set] = useState<Cabinet['events'] | null>(null);
-    const [failed, fail] = useState(false);
-    useEffect(() => {
-        const controller = new AbortController();
-        const { signal } = controller;
-        apiFetch<Cabinet>('/api/partners?client=' + encodeURIComponent(id), { signal })
-            .then((d) => {
-                if (!signal.aborted) set(d.events);
-            })
-            .catch(() => {
-                if (!signal.aborted) fail(true);
-            });
-        return () => controller.abort();
-    }, [id]);
-    if (failed) return <p role="alert">История недоступна</p>;
-    return rows ? <History rows={rows} /> : <p role="status">Загрузка…</p>;
+    const { data, error } = useResource<Cabinet>('/api/partners?client=' + encodeURIComponent(id));
+    if (error !== null) return <p role="alert">История недоступна</p>;
+    return data ? <History rows={data.events} /> : <p role="status">Загрузка…</p>;
 }
 export function Portfolio({ data, run, switchCsrf }: PortfolioProps) {
     const params = new URLSearchParams(location.search);
