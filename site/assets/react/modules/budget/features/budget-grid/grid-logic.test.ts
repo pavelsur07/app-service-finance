@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BudgetGridRow } from './budget-grid.types';
-import { planPaste, rejectedCells, visibleRows } from './grid-logic';
+import { planPaste, rejectedCells, settleRejected, visibleRows } from './grid-logic';
 
 const row = (id: string, level: number, flow: BudgetGridRow['flow'] = 'income', editable = true): BudgetGridRow => ({
     id,
@@ -96,5 +96,19 @@ describe('rejectedCells', () => {
 
     it('правки пары, сетку которой не проверяли, не трогает', () => {
         expect(rejectedCells([cell('ruled', 'other')], [grid([row('ruled', 1, 'expense', false)])])).toEqual([]);
+    });
+});
+
+describe('settleRejected', () => {
+    const cell = (rowId: string, comment: string | null) => ({ rowId, month: '2027-01', amount: '5.00', comment, projectDirectionId: 'p', responsibilityCenterId: 'c' });
+    const lost = (rowId: string, comment: string | null) => ({ ...cell(rowId, comment), name: rowId, flow: 'income' as const });
+
+    it('сохранённые ячейки уходят, остальные остаются', () => {
+        expect(settleRejected([lost('a', null), lost('b', null)], [cell('a', null)]).map(({ rowId }) => rowId)).toEqual(['b']);
+    });
+
+    it('сохранили только сумму — комментарий остаётся в списке', () => {
+        expect(settleRejected([lost('a', 'важно')], [cell('a', null)])).toEqual([{ ...lost('a', 'важно'), amountSaved: true }]);
+        expect(settleRejected([lost('a', 'важно')], [cell('a', 'важно')])).toEqual([]);
     });
 });

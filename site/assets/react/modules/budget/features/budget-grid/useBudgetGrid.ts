@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '@/api/client';
 import { addAmounts } from './amount';
 import type { BudgetGridData, BudgetGridProps, PendingCell, RejectedCell, SaveState, SelectedPair } from './budget-grid.types';
-import { rejectedCells } from './grid-logic';
+import { pendingKey, rejectedCells, settleRejected } from './grid-logic';
 import type { BudgetSlice } from './slice';
 import { sliceParams, sliceToPair } from './slice';
 
@@ -33,9 +33,6 @@ export interface UseBudgetGridResult {
     /** Запись помощника: до ответа сетка не правится, после любого исхода перечитывается. */
     serverWrite: <T>(request: () => Promise<T>) => Promise<T>;
 }
-
-export const pendingKey = (cell: PendingCell): string =>
-    `${cell.rowId}|${cell.month}|${cell.projectDirectionId}|${cell.responsibilityCenterId}`;
 
 const samePair = (cell: PendingCell, pair: SelectedPair | null): boolean =>
     pair !== null && cell.projectDirectionId === pair.projectDirectionId && cell.responsibilityCenterId === pair.responsibilityCenterId;
@@ -219,7 +216,7 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
             proceed = true;
             setSaveError(null);
             setSaveState('saved');
-            setRejected((current) => current.filter((cell) => !keys.includes(pendingKey(cell))));
+            setRejected((current) => settleRejected(current, cells));
             // Отправленные правки чужих пар подтверждать нечем — убрать сразу.
             updateOverlay((current) => {
                 const next = new Map(current);

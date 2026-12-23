@@ -8,14 +8,14 @@ import { BudgetRulePanel } from './BudgetRulePanel';
 import { BudgetGridView } from './BudgetGridView';
 import type { CommentDraft } from './BudgetGridView';
 import { plural } from './fill-logic';
-import { planPaste, visibleRows } from './grid-logic';
+import { pendingKey, planPaste, visibleRows } from './grid-logic';
 import { BudgetSlicePills } from './BudgetSlicePills';
 import { HelpersMenu, SaveIndicator } from './BudgetHeadControls';
 import { BudgetVersionHeader } from './BudgetVersionHeader';
 import type { VersionPageProps } from '../../shared/budget-page.types';
 import type { BudgetSlice } from './slice';
 import { initialSlice, sliceKey, sliceParams, sliceSumLabel, sliceToPair } from './slice';
-import { pendingKey, useBudgetGrid } from './useBudgetGrid';
+import { useBudgetGrid } from './useBudgetGrid';
 
 const COLLAPSED_STORAGE_KEY = 'vf.budget.collapsed';
 const MONTH_NAMES = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
@@ -68,7 +68,8 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     const grid = useBudgetGrid(props, slice);
     const { hasPending, flushNow } = grid;
     const [collapsed, setCollapsed] = useState<Set<string>>(readCollapsed);
-    const [active, setActive] = useState<CellPosition | null>(null);
+    /** Выделение держится за статью, а не за номер строки: при обновлении сетки строки сдвигаются. */
+    const [activeCell, setActiveCell] = useState<{ rowId: string; col: number } | null>(null);
     const [editing, setEditingState] = useState<EditState | null>(null);
     /** Синхронная копия: blur приходит раньше, чем React применит setState. */
     const editingRef = useRef(editing);
@@ -99,6 +100,13 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     }
 
     const rowAt = (position: CellPosition): BudgetGridRow | undefined => rows[position.row]?.row;
+    const activeRow = activeCell === null ? -1 : rows.findIndex((visible) => visible.row.id === activeCell.rowId);
+    const active: CellPosition | null = activeCell === null || activeRow < 0 ? null : { row: activeRow, col: activeCell.col };
+    const activeCol = active?.col ?? -1;
+    const setActive = (position: CellPosition | null): void => {
+        const row = position === null ? undefined : rowAt(position);
+        setActiveCell(position === null || row === undefined ? null : { rowId: row.id, col: position.col });
+    };
     const cellEditable = (position: CellPosition): boolean => canEdit && (rowAt(position)?.editable ?? false);
     /** Начать правку. Поверх прежних сумм нельзя, но уже открытый ввод сохраняется: его пускает `cellEditable`. */
     const canStart = (position: CellPosition): boolean => !grid.outdated && cellEditable(position);
@@ -119,12 +127,12 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
 
     // Активная ячейка остаётся видимой при перемещении клавиатурой.
     useEffect(() => {
-        if (active === null) {
+        if (activeRow < 0) {
             return;
         }
-        const cell = scrollerRef.current?.querySelector<HTMLElement>(`tbody tr:nth-child(${active.row + 1}) td:nth-child(${active.col + 2})`);
+        const cell = scrollerRef.current?.querySelector<HTMLElement>(`tbody tr:nth-child(${activeRow + 1}) td:nth-child(${activeCol + 2})`);
         cell?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }, [active]);
+    }, [activeRow, activeCol]);
 
     const focusGrid = (): void => {
         scrollerRef.current?.focus({ preventScroll: true });
@@ -188,7 +196,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     /** Где сейчас статья открытого поля; -1 — её больше нет в сетке. */
     const editRow = (edit: EditState): number => rows.findIndex((visible) => visible.row.id === edit.row.id);
 
-    /** Записать открытое поле. Статья стала недоступной, пока оно было открыто, — ввод уходит в список несохранённых. */
+    /** Записать открытое поле. Статья или вариант стали недоступны, пока оно было открыто, — ввод уходит в список несохранённых. */
     const commitEdit = (edit: EditState): boolean => {
         const position = { row: editRow(edit), col: edit.position.col };
         const month = months[position.col];
@@ -198,11 +206,11 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
 
             return true;
         }
-        if (rowAt(position)?.editable === true) {
+        if (cellEditable(position)) {
             return commitText(position, edit.text);
         }
         const amount = parseAmountInput(edit.text);
-        const lost = canEdit && month !== undefined && amount !== null
+        const lost = month !== undefined && amount !== null
             ? pendingFor(edit.row, month, inputToStored(amount, edit.row.flow), null)
             : null;
         if (lost !== null) {
@@ -479,8 +487,12 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         const month = MONTH_NAMES[Number(cell.month.slice(5, 7)) - 1] ?? cell.month;
         // Как ввели, с копейками: по этому списку правку повторяют.
         const amount = storedToInput(cell.amount, cell.flow) || '0';
+        const parts = [
+            ...(cell.amountSaved === true ? [] : [amount]),
+            ...(cell.comment === null ? [] : [`комментарий «${cell.comment}»`]),
+        ];
 
-        const label = `${cell.name} · ${month}${pairLabel === undefined ? '' : ` · ${pairLabel}`}: ${amount}${cell.comment === null ? '' : `, комментарий «${cell.comment}»`}`;
+        const label = `${cell.name} · ${month}${pairLabel === undefined ? '' : ` · ${pairLabel}`}: ${parts.join(', ')}`;
 
         return { key: pendingKey(cell), label };
     });
@@ -621,7 +633,13 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                     inputRef={inputRef}
                     onToggle={onToggle}
                     onCellMouseDown={onCellMouseDown}
-                    onCellDoubleClick={(position) => startEdit(position)}
+                    onCellDoubleClick={(position) => {
+                        // Двойной клик внутри открытого поля выделяет слово, а не начинает правку заново.
+                        const current = editingRef.current;
+                        if (current === null || editRow(current) !== position.row || current.position.col !== position.col) {
+                            startEdit(position);
+                        }
+                    }}
                     onCellContextMenu={onCellContextMenu}
                     onGridKeyDown={onGridKeyDown}
                     onPaste={onPaste}
