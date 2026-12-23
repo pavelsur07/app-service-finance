@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useReducer } from 'react';
 import { ApiError } from '@/api/client';
 import { fetchUnitExtended } from './unitExtended.api';
-import type { UnitExtendedItem, UnitExtendedTotals, UnitExtendedResponse, TagSummaryRow, UnallocatedCosts } from './unitExtended.types';
+import type { UnitExtendedItem, UnitExtendedTotals, TagSummaryRow, UnallocatedCosts } from './unitExtended.types';
+import { INITIAL_LOAD_STATE, unitExtendedLoadReducer } from './unitExtendedLoad';
 
 interface UseUnitExtendedParams {
     marketplace: string;
@@ -25,9 +26,7 @@ interface UseUnitExtendedResult {
 
 /** Таблица страницы. Смена параметров отменяет прежний запрос; ответ отменённого не применяется. */
 export function useUnitExtended(params: UseUnitExtendedParams): UseUnitExtendedResult {
-    const [data, setData] = useState<UnitExtendedResponse | null>(null);
-    const [isLoading, setIsLoading] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const [{ data, isLoading, error }, dispatch] = useReducer(unitExtendedLoadReducer, INITIAL_LOAD_STATE);
     const { marketplace, periodFrom, periodTo, search, tagIds, tagsMatchAll, withTagSummary } = params;
 
     useEffect(() => {
@@ -35,8 +34,7 @@ export function useUnitExtended(params: UseUnitExtendedParams): UseUnitExtendedR
             return undefined;
         }
         const ac = new AbortController();
-        setIsLoading(true);
-        setError(null);
+        dispatch({ type: 'started' });
 
         fetchUnitExtended(
             { marketplace, periodFrom, periodTo, tagIds: tagIds ?? [], tagsMatchAll: tagsMatchAll ?? false },
@@ -46,16 +44,14 @@ export function useUnitExtended(params: UseUnitExtendedParams): UseUnitExtendedR
         )
             .then((response) => {
                 if (!ac.signal.aborted) {
-                    setData(response);
-                    setIsLoading(false);
+                    dispatch({ type: 'loaded', data: response });
                 }
             })
             .catch((e: unknown) => {
                 if (ac.signal.aborted) {
                     return;
                 }
-                setError(e instanceof ApiError ? e.message : 'Не удалось загрузить данные. Повторите попытку.');
-                setIsLoading(false);
+                dispatch({ type: 'failed', error: e instanceof ApiError ? e.message : 'Не удалось загрузить данные. Повторите попытку.' });
             });
 
         return () => ac.abort();
