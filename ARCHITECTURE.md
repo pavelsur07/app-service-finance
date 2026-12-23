@@ -24,7 +24,7 @@
 | `Loan` | Кредиты и займы | legacy |
 | `Telegram` | Telegram-бот, вебхуки | — |
 | `MoySklad` | Интеграция с МойСклад | `string $companyId` ✅ |
-| `OneC` | Подключение 1С: Бухгалтерия предприятия 3.0, приём пакетов счетов | `string $companyId` ✅ |
+| `OneC` | Универсальные банковские выписки 2.0, счета покупателей БП 3.0 | `string $companyId` ✅ |
 | `Api` | Внешние Bearer-ключи API компании и подготовленные права (api-management) | `string $companyId` ✅ |
 | `Settlement` | Ядро взаиморасчётов с контрагентами: основания расчётов, распределения, погашения | `string $companyId` ✅ |
 | `Analytics` | Аналитические запросы и дашборды | — |
@@ -2030,6 +2030,7 @@ finishStatementImportLog(string $companyId, string $importLogId, StatementImport
 abandonStatementImportLog(string $importLogId): void
 // Строки дня → ДДС и пересчёт остатков; только внутри транзакции вызывающего, коммитит он
 importBankStatementDay(string $companyId, string $moneyAccountId, string $source, BankStatementDayInput $day): BankStatementDayResult
+findStatementMovements(string $companyId, string $source, array $externalIds): array
 
 // Черновик MCP, без проводки и разбора текста. Доверенный контекст предоставляет MCP.
 createMcpCashDraft(CreateMcpCashDraft $command): McpCashDraftResult
@@ -7071,7 +7072,9 @@ diagnostic/main pagers. Версии назначений/подтвержден
 
 ## Модуль OneC
 
-### OneC — подключение Бухгалтерии предприятия 3.0 и приём пакетов
+### OneC — подключение баз и приём пакетов
+
+[Выписки 2.0](docs/integrations/onec/bank-statements-v2.md) используют POST `/api/onec/v1/bank-statements` после согласования `statement_schema_version` в рукопожатии. Для конфигураций вне БП 3.0 подключение ограничено этим форматом. Вложенное тело проверяется по `Contract/v2/schema.json` при приёме, `StatementV2` приводит строки к общему формату. Остатки с оборотами, валютой, номером счёта и организацией сверяются между частями. Ключ новых операций onec в компании — base_id:UUID движения, проверяются и прежние UUID. Изменение импортированной суммы, валюты, направления, описания, даты, счёта или потеря допуска к импорту в 2.0 даёт movement_changed без перезаписи ДДС.
 
 Экран `onec_data` доступен с FINANCE_READ в пределах активной компании и подключения. Итоги до пагинации по валютам, без отменённых и непроведённых. Сверка на дату импорта ведёт в ДДС с фильтром `importSource=onec`.
 Контроль загрузок через GET `/api/onec/v1/imports`, `/{id}` и `/{id}/errors` использует Bearer подключённой базы, id равен package_id. Изоляция по токену, подключению и компании. До 100 причин в import_result первой части. Окончательный сбой WorkerMessageFailedEvent сохраняется без текста исключения и не мешает повторной доставке.

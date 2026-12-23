@@ -43,7 +43,7 @@
             "properties": {
                 "id": {"type":"string","format":"uuid"},
                 "name": {"type":"string","minLength":1,"maxLength":255},
-                "inn": {"type":["string","null"],"maxLength":255},
+                "inn": {"type":["string","null"],"maxLength":64},
                 "kpp": {"type":["string","null"],"maxLength":255},
                 "statements": {"type":"array","items":{"$ref":"#/$defs/statement"}}
             }
@@ -152,7 +152,7 @@
                     "enum": ["legal_entity","individual_entrepreneur","individual","government","bank","unknown"]
                 },
                 "name": {"type":["string","null"],"maxLength":255},
-                "inn": {"type":["string","null"],"maxLength":255},
+                "inn": {"type":["string","null"],"maxLength":64},
                 "kpp": {"type":["string","null"],"maxLength":255},
                 "account": {"type":["string","null"],"maxLength":255},
                 "bank": {"anyOf":[{"$ref":"#/$defs/bank"},{"type":"null"}]}

@@ -401,6 +401,25 @@ SQL,
     }
 
     /**
+     * @param list<string> $externalIds
+     *
+     * @return array<string,array<string,mixed>>
+     */
+    public function findStatementMovements(string $companyId, string $source, array $externalIds): array
+    {
+        if ([] === $externalIds) {
+            return [];
+        }
+
+        return $this->getEntityManager()->getConnection()->fetchAllAssociativeIndexed(
+            'SELECT external_id, money_account_id, occurred_at, direction, amount, currency, description
+             FROM cash_transaction WHERE company_id = :company AND import_source = :source AND external_id IN (:ids)',
+            ['company' => $companyId, 'source' => $source, 'ids' => $externalIds],
+            ['ids' => ArrayParameterType::STRING],
+        );
+    }
+
+    /**
      * Какие из внешних идентификаторов источника уже загружены, включая удалённые
      * пользователем строки: уникальный индекс `uniq_cashflow_import` удалённые тоже держит.
      *

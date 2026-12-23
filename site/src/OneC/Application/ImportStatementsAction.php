@@ -29,7 +29,7 @@ final readonly class ImportStatementsAction
         $company = $message->companyId;
         $db = $this->em->getConnection();
         $accounts = $db->fetchAllAssociativeIndexed(<<<'SQL'
-            SELECT guid, organization_guid, money_account_id, currency FROM onec_bank_account
+            SELECT guid, organization_guid, money_account_id, currency, number FROM onec_bank_account
             WHERE connection_id = ? AND present AND organization_guid IN
                 (SELECT CAST(jsonb_array_elements_text(CAST(? AS jsonb)) AS uuid)) ORDER BY money_account_id FOR SHARE
             SQL, [$message->connectionId, $header['organization_guids']]);
@@ -37,7 +37,12 @@ final readonly class ImportStatementsAction
         if (array_diff_key($balances, $accounts) || array_diff_key($accounts, $balances)) {
             return ['code' => 'account_mismatch', 'error' => 'Состав счетов не совпадает с остатками. Повторите рукопожатие и выгрузку.'];
         }
-        foreach ($accounts as $account) {
+        foreach ($accounts as $guid => $account) {
+            $balance = $balances[$guid];
+            if (isset($balance['organization_guid']) && ($balance['organization_guid'] !== $account['organization_guid']
+                || $balance['number'] !== $account['number'] || $balance['currency'] !== $account['currency'])) {
+                return ['code' => 'account_mismatch', 'error' => 'Реквизиты счёта отличаются от рукопожатия.'];
+            }
             $id = $account['money_account_id'];
             if (null !== $id && !$this->cash->lockAvailableStatementTarget($company, $id, $account['currency'])) {
                 return ['code' => 'account_unavailable', 'error' => 'Проверьте активность, валюту и источник привязанного денежного счёта.'];
@@ -53,6 +58,15 @@ final readonly class ImportStatementsAction
             foreach ($parts as $documents) {
                 ++$part;
                 $days = [];
+                $ids = [];
+                foreach ($documents as $doc) {
+                    if (\is_string($doc->guid ?? null) && Uuid::isValid($doc->guid)) {
+                        $guid = Uuid::fromString($doc->guid)->toString();
+                        $ids[] = $header['base_id'].':'.$guid;
+                        $ids[] = $guid; // До появления 2.0 ключ не содержал базу.
+                    }
+                }
+                $existing = $this->cash->findStatementMovements($company, 'onec', $ids);
                 foreach ($documents as $index => $doc) {
                     $bank = \is_string($doc->bank_account_guid ?? null) ? strtolower($doc->bank_account_guid) : '';
                     $account = $accounts[$bank] ?? null;
@@ -63,11 +77,25 @@ final readonly class ImportStatementsAction
                         }
                         continue;
                     }
-                    if (!$doc->posted || $doc->deletion_mark || false === ($doc->bank_confirmed ?? null)) {
+                    $target = $account['money_account_id'];
+                    $guid = Uuid::fromString($doc->guid)->toString();
+                    $externalId = $header['base_id'].':'.$guid;
+                    $previous = $existing[$externalId] ?? $existing[$guid] ?? null;
+                    $skip = !$doc->posted || $doc->deletion_mark || false === ($doc->bank_confirmed ?? null);
+                    if (null !== $previous && null !== $target && isset($balances[$bank]['incoming'])
+                        && ($skip || $previous['money_account_id'] !== $target || $previous['occurred_at'] !== $doc->date
+                            || $previous['currency'] !== $doc->currency || $previous['direction'] !== strtoupper($doc->direction)
+                            || 0 !== bccomp($previous['amount'], $doc->amount, 2) || $previous['description'] !== ($doc->purpose ?? null))) {
+                        ++$errors;
+                        if (\count($issues) < 100) {
+                            $issues[] = ['part' => $part, 'document' => $index + 1, 'code' => 'movement_changed'];
+                        }
+                        continue;
+                    }
+                    if ($skip) {
                         ++$skipped;
                         continue;
                     }
-                    $target = $account['money_account_id'];
                     if (null === $target) {
                         ++$unlinked;
                         if (\count($issues) < 100) {
@@ -75,8 +103,12 @@ final readonly class ImportStatementsAction
                         }
                         continue;
                     }
+                    if (null !== $previous) {
+                        ++$duplicates;
+                        continue;
+                    }
                     $days[$target][$doc->date][] = new BankStatementLineInput(
-                        Uuid::fromString($doc->guid)->toString(), 'inflow' === $doc->direction,
+                        $externalId, 'inflow' === $doc->direction,
                         bcadd($doc->amount, '0', 2), $doc->currency ?? $account['currency'],
                         new \DateTimeImmutable($doc->date), $doc->purpose ?? null,
                         \is_string($doc->counterparty->inn ?? null) ? $doc->counterparty->inn : null,

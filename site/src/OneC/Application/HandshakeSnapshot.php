@@ -25,6 +25,12 @@ final readonly class HandshakeSnapshot
         }
         $baseId = self::uuid($data->base_id ?? null);
         $versions = [];
+        if (property_exists($data, 'statement_schema_version')) {
+            if ('2.0' !== $data->statement_schema_version) {
+                throw new \InvalidArgumentException('Неизвестная версия выписок.');
+            }
+            $versions['statement_schema_version'] = '2.0';
+        }
         foreach (['config_name', 'config_version', 'platform_version', 'processor_version'] as $key) {
             $versions[$key] = self::text($data->{$key} ?? null);
             if ('config_name' !== $key && !preg_match('/^\d+(?:\.\d+)*$/D', $versions[$key])) {
