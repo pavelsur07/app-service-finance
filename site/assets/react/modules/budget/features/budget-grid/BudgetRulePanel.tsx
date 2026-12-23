@@ -12,7 +12,7 @@ export interface BudgetRulePanelProps {
     rows: BudgetGridRow[];
     /** Есть неотправленные правки или идёт сохранение — правило ждёт. */
     busy: boolean;
-    /** Сетку не удалось обновить: правила в списке прежние, правка вернула бы старый процент. */
+    /** Сетка ещё не обновлена: правила в списке прежние, правка вернула бы старый процент. */
     outdated: boolean;
     onChanged: (message: string) => void;
     onClose: () => void;

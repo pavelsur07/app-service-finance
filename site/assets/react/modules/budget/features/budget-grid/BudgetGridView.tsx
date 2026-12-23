@@ -32,7 +32,7 @@ export interface BudgetGridViewProps {
     fillPanel: ReactNode;
     loading: boolean;
     loadError: string | null;
-    /** Суммы прежние: обновить сетку не удалось. */
+    /** Суммы прежние, пока сетка не обновится. */
     outdated: boolean;
     onReload: () => void;
     scrollerRef: RefObject<HTMLDivElement>;

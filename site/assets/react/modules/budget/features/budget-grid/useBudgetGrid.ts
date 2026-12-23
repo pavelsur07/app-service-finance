@@ -11,7 +11,7 @@ export interface UseBudgetGridResult {
     data: BudgetGridData | null;
     loading: boolean;
     loadError: string | null;
-    /** Обновить сетку не удалось: в `data` прежние суммы, пока не придёт успешный ответ. */
+    /** В `data` прежние суммы: сервер их изменил или обновить сетку не удалось. До успешного ответа. */
     outdated: boolean;
     saveState: SaveState;
     saveError: string | null;
@@ -298,6 +298,9 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
 
             return next;
         });
+        // До ответа на экране суммы до записи: сохранённый с ними комментарий вернул бы их на сервер.
+        setOutdated(true);
+        setLoading(true);
         void load();
     }, [load, pair, updateOverlay]);
 
