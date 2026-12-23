@@ -96,6 +96,8 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
 
     const rowAt = (position: CellPosition): BudgetGridRow | undefined => rows[position.row]?.row;
     const cellEditable = (position: CellPosition): boolean => canEdit && (rowAt(position)?.editable ?? false);
+    /** Начать правку. Поверх прежних сумм нельзя, но уже открытый ввод сохраняется: его пускает `cellEditable`. */
+    const canStart = (position: CellPosition): boolean => !grid.outdated && cellEditable(position);
 
     // Enter/F2/двойной клик выделяют значение целиком; начатый с цифры ввод продолжает её.
     useEffect(() => {
@@ -185,7 +187,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     const startEdit = (position: CellPosition, text?: string): void => {
         const row = rowAt(position);
         const month = months[position.col];
-        if (row === undefined || month === undefined || !cellEditable(position)) {
+        if (row === undefined || month === undefined || !canStart(position)) {
             return;
         }
         setActive(position);
@@ -216,7 +218,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     const openComment = (position: CellPosition): void => {
         const row = rowAt(position);
         const month = months[position.col];
-        if (row === undefined || month === undefined || !cellEditable(position)) {
+        if (row === undefined || month === undefined || !canStart(position)) {
             return;
         }
         if (pair === null) {
@@ -227,7 +229,8 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     };
 
     const saveComment = (): void => {
-        if (comment === null) {
+        // Вместе с комментарием уходит сумма ячейки: прежняя затёрла бы записанную сервером.
+        if (comment === null || grid.outdated) {
             return;
         }
         const row = grid.data?.rows.find((candidate) => candidate.id === comment.rowId);
@@ -303,7 +306,9 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         }
         if (event.key === 'Delete' || event.key === 'Backspace') {
             event.preventDefault();
-            commitText(position, '0');
+            if (canStart(position)) {
+                commitText(position, '0');
+            }
 
             return;
         }
@@ -334,7 +339,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     };
 
     const onPaste = (event: ClipboardEvent<HTMLDivElement>): void => {
-        if (editing !== null || active === null || !canEdit) {
+        if (editing !== null || active === null || !canEdit || grid.outdated) {
             return;
         }
         const text = event.clipboardData.getData('text/plain');
@@ -364,7 +369,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     };
 
     const onCellContextMenu = (position: CellPosition, event: MouseEvent): void => {
-        if (!cellEditable(position)) {
+        if (!canStart(position)) {
             return;
         }
         event.preventDefault();
@@ -528,7 +533,8 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                 <BudgetGridView
                     months={months}
                     rows={rows}
-                    canEdit={canEdit}
+                    canEdit={canEdit && !grid.outdated}
+                    outdated={grid.outdated}
                     readOnlyHint={readOnlyHint}
                     active={active}
                     editing={editing}

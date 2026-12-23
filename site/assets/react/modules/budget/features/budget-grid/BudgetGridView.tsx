@@ -32,6 +32,8 @@ export interface BudgetGridViewProps {
     fillPanel: ReactNode;
     loading: boolean;
     loadError: string | null;
+    /** Суммы прежние: обновить сетку не удалось. */
+    outdated: boolean;
     onReload: () => void;
     scrollerRef: RefObject<HTMLDivElement>;
     inputRef: RefObject<HTMLInputElement>;
@@ -156,10 +158,14 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
             {props.loadError !== null && (
                 <div className="alert alert-danger m-3 d-flex flex-wrap align-items-center gap-3" role="alert" data-budget-load-error>
                     <div>
-                        <strong>Не удалось загрузить план.</strong> {props.loadError}
+                        <strong>{props.outdated ? 'Не удалось обновить план.' : 'Не удалось загрузить план.'}</strong> {props.loadError}
+                        {props.outdated && ' Показаны прежние суммы, правка недоступна до обновления.'}
                     </div>
                     <button type="button" className="btn btn-sm" onClick={props.onReload}>Повторить</button>
                 </div>
+            )}
+            {props.outdated && props.loadError === null && (
+                <div className="text-secondary px-3 py-2" role="status">Обновляю план…</div>
             )}
             {showSkeleton && <Skeleton />}
 
@@ -190,7 +196,7 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
                     </div>
                     <div className="d-flex justify-content-end gap-2 mt-2">
                         <button type="button" className="btn btn-sm" onClick={props.onCommentCancel}>Отмена</button>
-                        <button type="button" className="btn btn-sm btn-primary" onClick={props.onCommentSave}>Сохранить</button>
+                        <button type="button" className="btn btn-sm btn-primary" disabled={props.outdated} onClick={props.onCommentSave}>Сохранить</button>
                     </div>
                 </div>
             )}
@@ -198,7 +204,8 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
             {rows.length > 0 && (
                 <div
                     ref={props.scrollerRef}
-                    className={styles.scroller}
+                    className={cn(styles.scroller, props.outdated && 'opacity-50')}
+                    aria-busy={props.outdated && props.loading}
                     tabIndex={0}
                     role="grid"
                     aria-label="План по статьям ОПиУ и месяцам"
