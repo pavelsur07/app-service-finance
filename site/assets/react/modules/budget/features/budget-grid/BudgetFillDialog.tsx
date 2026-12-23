@@ -47,6 +47,8 @@ export interface BudgetFillDialogProps {
     /** Есть неотправленные правки или идёт сохранение — применение ждёт. */
     busy: boolean;
     onApplied: (changed: number) => void;
+    /** Обёртка запроса с записью: на время записи блокирует сетку, потом перечитывает её. */
+    write: <T>(request: () => Promise<T>) => Promise<T>;
     onClose: () => void;
 }
 
@@ -129,11 +131,12 @@ export function BudgetFillDialog(props: BudgetFillDialogProps): JSX.Element {
         setError(null);
         setSending(true);
         try {
-            const result = await apiFetch<BudgetFillResult>(props.fillUrl, {
+            const send = (): Promise<BudgetFillResult> => apiFetch<BudgetFillResult>(props.fillUrl, {
                 method: 'POST',
                 csrfToken: props.csrfToken,
                 body: { ...body, apply, confirmOverwrite },
             });
+            const result = await (apply ? props.write(send) : send());
             if (seq !== seqRef.current) {
                 return;
             }

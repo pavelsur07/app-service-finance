@@ -16,6 +16,8 @@ export interface BudgetImportPanelProps {
     /** Есть неотправленные правки или идёт сохранение — загрузка ждёт. */
     busy: boolean;
     onApplied: (changed: number) => void;
+    /** Обёртка запроса с записью: на время записи блокирует сетку, потом перечитывает её. */
+    write: <T>(request: () => Promise<T>) => Promise<T>;
     onClose: () => void;
 }
 
@@ -32,8 +34,8 @@ export function BudgetImportPanel(props: BudgetImportPanelProps): JSX.Element {
     const [error, setError] = useState<string | null>(null);
     const [sending, setSending] = useState(false);
     const seqRef = useRef(0);
-    // Панель размонтирована (сменили пару, закрыли): поздний ответ не должен вызвать onApplied —
-    // его замыкание перечитало бы сетку прежней пары под выбранной новой.
+    // Панель размонтирована (сменили пару, закрыли): поздний ответ не должен вызвать onApplied.
+    // Сетку после записи перечитает `write`.
     useEffect(() => () => {
         seqRef.current += 1;
     }, []);
@@ -60,7 +62,8 @@ export function BudgetImportPanel(props: BudgetImportPanelProps): JSX.Element {
         setError(null);
         setSending(true);
         try {
-            const result = await apiFetch<BudgetImportResult>(props.importUrl, { method: 'POST', csrfToken: props.csrfToken, body });
+            const send = (): Promise<BudgetImportResult> => apiFetch<BudgetImportResult>(props.importUrl, { method: 'POST', csrfToken: props.csrfToken, body });
+            const result = await (apply ? props.write(send) : send());
             if (seq !== seqRef.current) {
                 return;
             }

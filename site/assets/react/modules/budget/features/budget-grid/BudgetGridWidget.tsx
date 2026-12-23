@@ -458,8 +458,8 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             onApplied={(changed) => {
                 setImportOpen(false);
                 setFillMessage(`Загружено ${changed} ${plural(changed, 'ячейка', 'ячейки', 'ячеек')}.`);
-                grid.reloadAfterServerWrite();
             }}
+            write={grid.serverWrite}
             onClose={() => setImportOpen(false)}
         />
     ) : null;
@@ -473,10 +473,8 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             rows={grid.data.rows}
             busy={grid.saveState === 'saving' || grid.hasPending()}
             outdated={grid.outdated}
-            onChanged={(message) => {
-                setFillMessage(message);
-                grid.reloadAfterServerWrite();
-            }}
+            onChanged={setFillMessage}
+            write={grid.serverWrite}
             onClose={() => setRulesOpen(false)}
         />
     ) : null;
@@ -500,8 +498,8 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             onApplied={(changed) => {
                 setFillOpen(false);
                 setFillMessage(changed === 0 ? 'План остался без изменений.' : `Заполнено ${changed} ${plural(changed, 'ячейка', 'ячейки', 'ячеек')}.`);
-                grid.reloadAfterServerWrite();
             }}
+            write={grid.serverWrite}
             onClose={() => setFillOpen(false)}
         />
     ) : null;
