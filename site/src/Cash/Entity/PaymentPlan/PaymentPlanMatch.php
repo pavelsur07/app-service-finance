@@ -71,6 +71,11 @@ class PaymentPlanMatch
         return $this->transaction;
     }
 
+    public function isConfirmed(): bool
+    {
+        return $this->confirmed;
+    }
+
     public function getMatchedAt(): \DateTimeImmutable
     {
         return $this->matchedAt;

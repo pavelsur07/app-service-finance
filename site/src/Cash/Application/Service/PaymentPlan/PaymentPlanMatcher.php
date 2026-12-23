@@ -209,7 +209,7 @@ final class PaymentPlanMatcher
         }
 
         $plan = $this->lockPlan($match->getPlan());
-        if ($this->stillFits($plan, $transaction)) {
+        if ($this->stillFits($plan, $transaction, $match->isConfirmed() ? 7 : 1)) {
             return false;
         }
 
@@ -288,7 +288,7 @@ final class PaymentPlanMatcher
         ));
     }
 
-    private function stillFits(PaymentPlan $plan, CashTransaction $transaction): bool
+    private function stillFits(PaymentPlan $plan, CashTransaction $transaction, int $days): bool
     {
         $currency = $transaction->getCurrency();
         if (null === FiatCurrency::tryFrom($currency)
@@ -301,7 +301,7 @@ final class PaymentPlanMatcher
         if (null === $planDate
             || $plan->getType() !== PaymentPlanType::from($transaction->getDirection()->value)
             || (null !== $planAccountId && $planAccountId !== $transaction->getMoneyAccount()->getId())
-            || (int) $planDate->setTime(0, 0)->diff($transaction->getOccurredAt()->setTime(0, 0))->format('%a') > 1) {
+            || (int) $planDate->setTime(0, 0)->diff($transaction->getOccurredAt()->setTime(0, 0))->format('%a') > $days) {
             return false;
         }
 

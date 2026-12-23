@@ -69,9 +69,12 @@ final class SaveCashTransactionSplitsAction
             $transaction->composeSplitsManually($splits);
 
             $this->projectLegacyColumn($transaction);
-            $this->dropStalePaymentPlanMatch($transaction);
 
             $after = $transaction->splitsAuditSnapshot();
+            // При сохранении без правок источник меняется на MANUAL. Это не отказ от оплаты.
+            if (array_column($before, 'amount', 'category') !== array_column($after, 'amount', 'category')) {
+                $this->dropStalePaymentPlanMatch($transaction);
+            }
             if ($before !== $after) {
                 $this->entityManager->persist(new AuditLog(
                     (string) $transaction->getCompany()->getId(),

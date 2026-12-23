@@ -473,6 +473,23 @@ final class PaymentPlanMatcherTest extends IntegrationTestCase
         self::assertSame(PaymentPlanStatusEnum::PAID, $this->em->find(PaymentPlan::class, $planId)?->getStatus());
     }
 
+    public function testConfirmedMatchKeepsSevenDayToleranceOnCorrection(): void
+    {
+        [$tx, $plan, $query, $action, $company] = $this->reconciliationFixture();
+        $day = '2026-12-21';
+        $tx->setOccurredAt(new \DateTimeImmutable('2026-12-16'));
+        $this->em->flush();
+        $key = $query->preview($company, $day, $day)[0]->key;
+        self::assertSame(1, $action->decide($company, $day, $day, [$key => 'confirm']));
+        $tx->setAmount('114.01');
+        $tx->replaceSplits([new CashTransactionSplit($tx, $plan->getCashflowCategory(), '114.01', CashTransactionSplitSource::MANUAL)]);
+        self::assertFalse($this->em->wrapInTransaction(fn (): bool => $this->matcher->releaseIfStale($tx)));
+        self::assertSame(PaymentPlanStatusEnum::PAID, $plan->getStatus());
+        $tx->setOccurredAt(new \DateTimeImmutable('2026-12-13'));
+        self::assertTrue($this->em->wrapInTransaction(fn (): bool => $this->matcher->releaseIfStale($tx)));
+        self::assertSame(PaymentPlanStatusEnum::PLANNED, $plan->getStatus());
+    }
+
     public function testReleaseIfStaleKeepsMatchThatStillFits(): void
     {
         [$transaction, $plan] = $this->usdFixture('USD', true);
