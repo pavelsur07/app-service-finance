@@ -82,10 +82,8 @@ final readonly class ImportStatementsAction
                     $externalId = $header['base_id'].':'.$guid;
                     $previous = $existing[$externalId] ?? $existing[$guid] ?? null;
                     $skip = !$doc->posted || $doc->deletion_mark || false === ($doc->bank_confirmed ?? null);
-                    if (null !== $previous && null !== $target && isset($balances[$bank]['incoming'])
-                        && ($skip || $previous['money_account_id'] !== $target || $previous['occurred_at'] !== $doc->date
-                            || $previous['currency'] !== $doc->currency || $previous['direction'] !== strtoupper($doc->direction)
-                            || 0 !== bccomp($previous['amount'], $doc->amount, 2) || $previous['description'] !== ($doc->purpose ?? null))) {
+                    if (null !== $previous && null === $previous['deleted_at'] && null !== $target && isset($balances[$bank]['incoming'])
+                        && ($skip || self::changed($previous, $target, $doc))) {
                         ++$errors;
                         if (\count($issues) < 100) {
                             $issues[] = ['part' => $part, 'document' => $index + 1, 'code' => 'movement_changed'];
@@ -152,6 +150,20 @@ final readonly class ImportStatementsAction
         }
 
         return compact('reconciliation', 'created', 'duplicates', 'errors', 'skipped', 'unlinked', 'matched', 'issues');
+    }
+
+    /** @param array<string,mixed> $previous */
+    private static function changed(array $previous, string $target, \stdClass $doc): bool
+    {
+        return $previous['money_account_id'] !== $target || $previous['occurred_at'] !== $doc->date
+            || $previous['currency'] !== $doc->currency || $previous['direction'] !== strtoupper($doc->direction)
+            || 0 !== bccomp($previous['amount'], $doc->amount, 2)
+            || (!$previous['imported_description_overridden'] && self::purpose($previous['description']) !== self::purpose($doc->purpose ?? null));
+    }
+
+    private static function purpose(?string $value): string
+    {
+        return trim(str_replace(["\r\n", "\r"], "\n", (string) $value));
     }
 
     private function validText(mixed $value, int $limit): bool

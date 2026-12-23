@@ -412,7 +412,7 @@ SQL,
         }
 
         return $this->getEntityManager()->getConnection()->fetchAllAssociativeIndexed(
-            'SELECT external_id, money_account_id, occurred_at, direction, amount, currency, description
+            'SELECT external_id, money_account_id, occurred_at, direction, amount, currency, description, imported_description_overridden, deleted_at
              FROM cash_transaction WHERE company_id = :company AND import_source = :source AND external_id IN (:ids)',
             ['company' => $companyId, 'source' => $source, 'ids' => $externalIds],
             ['ids' => ArrayParameterType::STRING],

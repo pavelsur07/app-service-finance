@@ -124,15 +124,15 @@ final readonly class ReceivePackageAction
         if (null !== $connection['base_id'] && $connection['base_id'] !== $envelope->baseId) {
             throw new OneCApiException(409, 'base_conflict', 'Подключение привязано к другой базе.');
         }
-        $versions = json_decode($connection['versions'], true, flags: \JSON_THROW_ON_ERROR);
-        if (($envelope->universal && !isset($versions['statement_schema_version'])) || (!$envelope->universal && isset($versions['statements_only']))) {
-            throw new OneCApiException(422, 'unsupported', 'Проверьте версию выписок в рукопожатии.');
-        }
         if ('error' === $connection['status']) {
             throw new OneCApiException(422, 'unsupported', 'Конфигурация или обработка не поддерживается, см. ответ рукопожатия.');
         }
         if ('connected' !== $connection['status']) {
             throw new OneCApiException(409, 'base_conflict', 'Сначала выполните рукопожатие.');
+        }
+        $versions = json_decode($connection['versions'], true, flags: \JSON_THROW_ON_ERROR);
+        if (($envelope->universal && !isset($versions['statement_schema_version'])) || (!$envelope->universal && isset($versions['statements_only']))) {
+            throw new OneCApiException(422, 'unsupported', 'Проверьте версию выписок в рукопожатии.');
         }
     }
 

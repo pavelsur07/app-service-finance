@@ -58,7 +58,7 @@ final readonly class PackageEnvelope
         if (!$data instanceof \stdClass) {
             throw self::invalid('Ожидается JSON-объект.');
         }
-        $universal = self::KIND_STATEMENTS === $kind && property_exists($data, 'schema_version');
+        $universal = self::KIND_STATEMENTS === $kind && '2.0' === ($data->schema_version ?? null);
         if (!$universal && '2.0' === ($data->schema_version ?? null)) {
             throw self::invalid('Формат 2.0 доступен только на маршруте выписок.');
         }
