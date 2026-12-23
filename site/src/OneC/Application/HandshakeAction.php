@@ -55,7 +55,15 @@ final readonly class HandshakeAction
             }
             $now = $this->clock->now();
             $support = $this->support->evaluate($snapshot);
-            $connection->handshake($snapshot->baseId, $snapshot->versions, 'unsupported' !== $support['level'], $now);
+            $versions = $snapshot->versions;
+            $settings = ['open_outside_period_months' => self::OPEN_OUTSIDE_PERIOD_MONTHS];
+            if (isset($versions['statement_schema_version']) && 'unsupported' !== $support['level']) {
+                $settings['statement_schema_version'] = $versions['statement_schema_version'];
+                if (!$this->support->supportsLegacy($snapshot)) {
+                    $versions['statements_only'] = '2.0';
+                }
+            }
+            $connection->handshake($snapshot->baseId, $versions, 'unsupported' !== $support['level'], $now);
             $this->em->flush();
             $organizations = $this->syncOrganizations($connection, $snapshot);
 
@@ -66,7 +74,7 @@ final readonly class HandshakeAction
                 'support' => $support,
                 'organizations' => $organizations,
                 'messages' => [],
-                'settings' => ['open_outside_period_months' => self::OPEN_OUTSIDE_PERIOD_MONTHS],
+                'settings' => $settings,
             ];
         });
     }

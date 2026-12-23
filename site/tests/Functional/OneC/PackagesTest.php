@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\OneC;
 
+use App\Company\Entity\Company;
+use App\Company\Entity\FinancialResponsibilityCenter;
+use App\Company\Entity\FinancialResponsibilityCenterProject;
+use App\Company\Entity\ProjectDirection;
 use App\OneC\Application\CreateConnectionAction;
 use App\Shared\Service\Storage\ObjectStorageInterface;
 use App\Tests\Builders\Company\CompanyBuilder;
@@ -18,6 +22,111 @@ final class PackagesTest extends WebTestCaseBase
     private const ORG = '23c15967-e31e-49bb-afa7-8441c7784b63';
     private const ORG2 = '5b1d7a2e-9c4f-4e21-8a3b-6d0f2c9e7b14';
     private const UNSET = "\0unset";
+
+    public function testUniversalStatementRequiresHandshakeFirst(): void
+    {
+        [$client, $token] = $this->connection();
+        $body = (string) file_get_contents(__DIR__.'/../../../src/OneC/Contract/v2/examples/bank_statements.json');
+        $client->request('POST', '/api/onec/v1/bank-statements', server: ['HTTP_AUTHORIZATION' => 'Bearer '.$token], content: $body);
+        self::assertResponseStatusCodeSame(409);
+    }
+
+    public function testUniversalStatementsAreNegotiatedAndProcessedWithoutGrantingInvoiceAccess(): void
+    {
+        [$client, $token] = $this->connection();
+        $headers = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $dir = __DIR__.'/../../../src/OneC/Contract/';
+        $hello = json_decode((string) file_get_contents($dir.'v1/examples/handshake_request.json'), true, flags: \JSON_THROW_ON_ERROR);
+        $hello['config_name'] = 'ДругойПрофиль';
+        $hello['statement_schema_version'] = '2.0';
+        $client->jsonRequest('POST', '/api/onec/v1/handshake', $hello, $headers);
+        $response = $this->decode($client);
+        self::assertSame('connected', $response['status']);
+        self::assertSame('2.0', $response['settings']['statement_schema_version']);
+        $id = $response['connection_id'];
+        $db = $this->em()->getConnection();
+        $db->executeStatement('UPDATE onec_organization SET export_allowed = TRUE WHERE connection_id = ?', [$id]);
+        $company = $db->fetchOne('SELECT company_id FROM onec_connection WHERE id = ?', [$id]);
+        $owner = $this->em()->getReference(Company::class, $company);
+        self::assertNotNull($owner);
+        $project = new ProjectDirection(Uuid::uuid7()->toString(), $owner, 'Общий', ProjectDirection::CODE_GENERAL);
+        $center = new FinancialResponsibilityCenter($company, FinancialResponsibilityCenter::CODE_GENERAL, FinancialResponsibilityCenter::NAME_GENERAL);
+        $this->em()->persist($project);
+        $this->em()->persist($center);
+        $this->em()->persist(new FinancialResponsibilityCenterProject($company, $project, $center));
+        $account = \App\Tests\Builders\Cash\MoneyAccountBuilder::aMoneyAccount()->forCompany($owner)->build();
+        $this->em()->persist($account);
+        $this->em()->flush();
+        $db->executeStatement('UPDATE onec_bank_account SET money_account_id = ? WHERE connection_id = ?', [$account->getId(), $id]);
+        $client->request('POST', '/api/onec/v1/customer-invoices', server: $headers, content: (string) file_get_contents($dir.'v1/examples/package_part.json'));
+        self::assertResponseStatusCodeSame(422);
+
+        $url = '/api/onec/v1/bank-statements';
+        $package = json_decode((string) file_get_contents($dir.'v2/examples/bank_statements.json'), true, flags: \JSON_THROW_ON_ERROR);
+        $package['source']['configuration'] = 'custom';
+        $package['parts_total'] = 2;
+        $statement = &$package['organizations'][0]['statements'][0];
+        $statement['balances']['closing'] = '0.00';
+        $client->jsonRequest('POST', $url, $package, $headers);
+        self::assertResponseStatusCodeSame(422);
+        $statement['balances']['closing'] = '125000.00';
+        $client->jsonRequest('POST', $url, $package, $headers);
+        self::assertResponseIsSuccessful();
+        $client->jsonRequest('POST', $url, $package, $headers);
+        self::assertTrue($this->decode($client)['duplicate']);
+        $package['part'] = 2;
+        $statement['operations'][0]['id'] = Uuid::uuid7()->toString();
+        $statement['operations'][0]['status']['confirmation'] = 'unconfirmed';
+        $statement['operations'][1] = $statement['operations'][0];
+        $statement['operations'][1]['id'] = Uuid::uuid7()->toString();
+        $statement['operations'][1]['status']['confirmation'] = 'unknown';
+        $statement['operations'][1]['status']['posted'] = null;
+        $client->jsonRequest('POST', $url, $package, $headers);
+        self::assertResponseIsSuccessful();
+        self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)(new \App\OneC\Message\ImportPackage($company, $id, $package['package_id']));
+        $result = json_decode($db->fetchOne('SELECT import_result FROM onec_package WHERE connection_id = ? AND part = 1', [$id]), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame(1, $result['created']);
+        self::assertSame(2, $result['skipped']);
+        $balance = $result['reconciliation'][$statement['account']['id']];
+        self::assertSame($balance['opening_delta'], $balance['closing_delta']);
+        $movement = $db->fetchAssociative("SELECT external_id, amount FROM cash_transaction WHERE company_id = ? AND import_source = 'onec'", [$company]);
+        self::assertNotFalse($movement);
+        $guid = '5d1c2a10-2222-4000-8000-000000000011';
+        self::assertSame($hello['base_id'].':'.$guid, $movement['external_id']);
+
+        $package['package_id'] = Uuid::uuid7()->toString();
+        $package['part'] = $package['parts_total'] = 1;
+        $statement['operations'] = [$statement['operations'][0]];
+        $statement['operations'][0]['id'] = $guid;
+        $statement['operations'][0]['status']['confirmation'] = 'confirmed';
+        $repeat = function () use ($client, $url, &$package, $headers, $company, $id, $db): array {
+            $package['package_id'] = Uuid::uuid7()->toString();
+            $client->jsonRequest('POST', $url, $package, $headers);
+            self::assertResponseIsSuccessful();
+            self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)(new \App\OneC\Message\ImportPackage($company, $id, $package['package_id']));
+
+            return json_decode($db->fetchOne('SELECT import_result FROM onec_package WHERE connection_id = ? AND package_id = ?', [$id, $package['package_id']]), true, flags: \JSON_THROW_ON_ERROR);
+        };
+        $same = $repeat();
+        self::assertSame([0, 1, 0], [$same['created'], $same['duplicates'], $same['errors']]);
+        $db->executeStatement("UPDATE cash_transaction SET external_id = ? WHERE company_id = ? AND import_source = 'onec'", [$guid, $company]);
+        $statement['operations'][0]['purpose'] .= "\r\n";
+        $legacy = $repeat();
+        self::assertSame([0, 1, 0], [$legacy['created'], $legacy['duplicates'], $legacy['errors']]);
+
+        $statement['operations'][0]['amount'] = '26000.00';
+        $statement['balances']['incoming'] = '26000.00';
+        $statement['balances']['closing'] = '126000.00';
+        $repeat();
+        $client->request('GET', '/api/onec/v1/imports/'.$package['package_id'].'/errors', server: $headers);
+        self::assertSame('movement_changed', $this->decode($client)['items'][0]['code']);
+        self::assertSame(['25000.00'], $db->fetchFirstColumn("SELECT amount FROM cash_transaction WHERE company_id = ? AND import_source = 'onec'", [$company]));
+
+        $db->executeStatement("UPDATE cash_transaction SET deleted_at = CURRENT_TIMESTAMP WHERE company_id = ? AND import_source = 'onec'", [$company]);
+        $statement['operations'][0]['status']['deletion_mark'] = true;
+        $cancelled = $repeat();
+        self::assertSame([0, 1, 0], [$cancelled['created'], $cancelled['skipped'], $cancelled['errors']]);
+    }
 
     public function testAcceptedGuidAndLegacyCoverageCanBeInspected(): void
     {

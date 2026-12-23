@@ -73,7 +73,7 @@ final readonly class ReceivePackageAction
             // Части одного подключения идут по очереди: строка подключения под
             // FOR NO KEY UPDATE (не FOR SHARE — тот с UPDATE last_success_at даёт
             // взаимную блокировку). Перевыпуск и отключение ждут её же.
-            $locked = $db->fetchAssociative('SELECT status, base_id FROM onec_connection WHERE id = ? AND token_hash = ? FOR NO KEY UPDATE', [$connection['id'], $tokenHash]);
+            $locked = $db->fetchAssociative('SELECT status, base_id, versions FROM onec_connection WHERE id = ? AND token_hash = ? FOR NO KEY UPDATE', [$connection['id'], $tokenHash]);
             if (false === $locked) {
                 throw new OneCApiException(401, 'invalid_token', 'Неверный токен подключения.');
             }
@@ -96,7 +96,7 @@ final readonly class ReceivePackageAction
                 'part' => $envelope->part, 'total' => $envelope->partsTotal, 'kind' => $envelope->kind,
                 'from' => $envelope->periodFrom, 'to' => $envelope->periodTo,
                 'open' => $envelope->includeOpenOutsidePeriod ? 'true' : 'false', 'processor' => $envelope->processorVersion,
-                'versions' => $connection['versions'], 'warnings' => json_encode($envelope->warnings, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE),
+                'versions' => $locked['versions'], 'warnings' => json_encode($envelope->warnings, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE),
                 'documents' => $envelope->documentCount, 'path' => $path, 'sha' => $sha256, 'size' => \strlen($body), 'now' => $now,
                 'snapshot' => $envelope->snapshotAt->format(\DATE_ATOM),
                 'balances' => null === $envelope->balances ? null : json_encode($envelope->balances, \JSON_THROW_ON_ERROR),
@@ -129,6 +129,10 @@ final readonly class ReceivePackageAction
         }
         if ('connected' !== $connection['status']) {
             throw new OneCApiException(409, 'base_conflict', 'Сначала выполните рукопожатие.');
+        }
+        $versions = json_decode($connection['versions'], true, flags: \JSON_THROW_ON_ERROR);
+        if (($envelope->universal && !isset($versions['statement_schema_version'])) || (!$envelope->universal && isset($versions['statements_only']))) {
+            throw new OneCApiException(422, 'unsupported', 'Проверьте версию выписок в рукопожатии.');
         }
     }
 

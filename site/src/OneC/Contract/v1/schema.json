@@ -22,6 +22,7 @@
             "properties": {
                 "base_id": {"$ref": "#/$defs/uuid"},
                 "config_name": {"$ref": "#/$defs/text"},
+                "statement_schema_version": {"const": "2.0"},
                 "config_synonym": {"$ref": "#/$defs/text"},
                 "config_version": {"$ref": "#/$defs/version"},
                 "platform_version": {"$ref": "#/$defs/version"},
@@ -89,6 +90,7 @@
                     "type": "object",
                     "description": "Параметры выгрузки от сервера. Отсутствующий ключ — значение по умолчанию из контракта.",
                     "properties": {
+                        "statement_schema_version": {"const": "2.0"},
                         "open_outside_period_months": {"type": "integer", "minimum": 1, "description": "Устаревшая настройка v1. Не используется в выгрузке за период"}
                     }
                 }

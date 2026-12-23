@@ -6,6 +6,7 @@ namespace App\OneC\MessageHandler;
 
 use App\OneC\Application\ImportInvoicesAction;
 use App\OneC\Application\ImportStatementsAction;
+use App\OneC\Application\StatementV2;
 use App\OneC\Message\ImportPackage;
 use App\Shared\Service\Storage\ObjectStorageInterface;
 use Doctrine\ORM\EntityManagerInterface;
@@ -49,7 +50,7 @@ final readonly class ImportPackageHandler
         $file->rewind();
         $this->em->wrapInTransaction(function () use ($db, $file, $lengths, $ids, $message, $parts): void {
             $header = $db->fetchAssociative(<<<'SQL'
-                SELECT p.* FROM onec_package p JOIN onec_connection c ON c.id = p.connection_id
+                SELECT p.*, c.base_id FROM onec_package p JOIN onec_connection c ON c.id = p.connection_id
                 WHERE p.connection_id = ? AND p.package_id = ? AND c.company_id = ? AND c.status = 'connected'
                   AND p.part = 1 AND (p.import_result IS NULL OR p.import_result->>'code' = 'processing_failed' OR CAST(? AS boolean))
                 FOR KEY SHARE OF c FOR UPDATE OF p
@@ -91,7 +92,7 @@ final readonly class ImportPackageHandler
                 throw new \RuntimeException('Не удалось прочитать часть пакета 1С.');
             }
             $part = json_decode($json, false, 64, \JSON_THROW_ON_ERROR);
-            $documents = $part->documents;
+            $documents = 'bank_statements' === $kind && !property_exists($part, 'documents') ? StatementV2::documents($part) : $part->documents;
             if ('invoices' === $kind && property_exists($part, 'coverage')) {
                 // Частичный снимок прежней версии не подтверждает отмену по отсутствию.
                 $documents[] = null;

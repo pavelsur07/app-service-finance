@@ -8,7 +8,7 @@ use App\OneC\Exception\OneCApiException;
 use Ramsey\Uuid\Uuid;
 
 /**
- * Оболочка части пакета. Документы на этапе приёма не разбираются:
+ * Оболочка части пакета. Документы v1 на этапе приёма не разбираются:
  * проверяется только, что это список не длиннее MAX_DOCUMENTS.
  */
 final readonly class PackageEnvelope
@@ -41,6 +41,7 @@ final readonly class PackageEnvelope
         public int $documentCount,
         public array $organizationGuids,
         public ?array $balances,
+        public bool $universal,
     ) {
     }
 
@@ -56,6 +57,22 @@ final readonly class PackageEnvelope
         }
         if (!$data instanceof \stdClass) {
             throw self::invalid('Ожидается JSON-объект.');
+        }
+        $universal = self::KIND_STATEMENTS === $kind && '2.0' === ($data->schema_version ?? null);
+        if (!$universal && '2.0' === ($data->schema_version ?? null)) {
+            throw self::invalid('Формат 2.0 доступен только на маршруте выписок.');
+        }
+        if ($universal) {
+            if (property_exists($data, 'documents') || property_exists($data, 'balances') || property_exists($data, 'include_open_outside_period')) {
+                throw self::invalid('Не смешивайте поля выписок v1 и 2.0.');
+            }
+            $balances = StatementV2::balances($data);
+            $data->organization_guids = array_column($data->organizations, 'id');
+            $data->base_id = $data->source->base_id;
+            $data->processor_version = $data->source->processor_version;
+            $data->period_from = $data->period->from;
+            $data->period_to = $data->period->to;
+            $data->documents = StatementV2::documents($data);
         }
         if (null !== $kind) {
             if (property_exists($data, 'kind') && $data->kind !== $kind) {
@@ -111,7 +128,8 @@ final readonly class PackageEnvelope
             self::warnings($warnings),
             \count($documents),
             $organizationGuids,
-            self::KIND_STATEMENTS === $data->kind ? self::balances($data->balances ?? null) : null,
+            $balances ?? (self::KIND_STATEMENTS === $data->kind ? self::balances($data->balances ?? null) : null),
+            $universal,
         );
     }
 

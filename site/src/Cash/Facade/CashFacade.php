@@ -246,6 +246,16 @@ final readonly class CashFacade
     }
 
     /**
+     * @param list<string> $externalIds
+     *
+     * @return array<string,array<string,mixed>>
+     */
+    public function findStatementMovements(string $companyId, string $source, array $externalIds): array
+    {
+        return $this->cashTransactionRepository->findStatementMovements($companyId, $source, $externalIds);
+    }
+
+    /**
      * Строки выписки за день → операции ДДС, пересчёт остатков счёта. Только внутри
      * транзакции вызывающего (`wrapInTransaction()`): коммитит он, вместе со своим курсором.
      *
