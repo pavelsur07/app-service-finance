@@ -140,8 +140,15 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
     loadRef.current = load;
 
     const addRejected = useCallback((cells: RejectedCell[]): void => {
-        const keys = new Set(cells.map(pendingKey));
-        setRejected((current) => [...current.filter((cell) => !keys.has(pendingKey(cell))), ...cells]);
+        setRejected((current) => {
+            const next = new Map(current.map((cell) => [pendingKey(cell), cell]));
+            for (const cell of cells) {
+                // Новая сумма не стирает из списка несохранённый комментарий той же ячейки.
+                next.set(pendingKey(cell), { ...cell, comment: cell.comment ?? next.get(pendingKey(cell))?.comment ?? null });
+            }
+
+            return [...next.values()];
+        });
     }, []);
 
     /**

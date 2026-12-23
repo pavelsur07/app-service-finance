@@ -40,11 +40,13 @@ function writeCollapsed(ids: Set<string>): void {
 }
 
 interface EditState {
+    /** Строка — на момент открытия: после обновления сетки статья может сдвинуться, место ищется по `row.id`. */
     position: CellPosition;
+    row: BudgetGridRow;
     text: string;
+    /** Текст поля без правки: по нему видно, вводил ли пользователь что-то. */
+    initial: string;
     selectAll: boolean;
-    /** Пользователь что-то ввёл, а не только открыл ячейку. */
-    touched: boolean;
 }
 
 interface PendingTarget extends SelectedPair {
@@ -113,7 +115,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         } else {
             input.setSelectionRange(input.value.length, input.value.length);
         }
-    }, [editing?.position.row, editing?.position.col]);
+    }, [editing?.row.id, editing?.position.col]);
 
     // Активная ячейка остаётся видимой при перемещении клавиатурой.
     useEffect(() => {
@@ -156,20 +158,10 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     };
 
     /** Записать ввод в ячейку; false — значение не число (ячейка помечена ошибкой). */
-    const commitText = (position: CellPosition, text: string, touched = true): boolean => {
+    const commitText = (position: CellPosition, text: string): boolean => {
         const row = rowAt(position);
         const month = months[position.col];
-        if (row === undefined || month === undefined) {
-            return true;
-        }
-        if (!cellEditable(position)) {
-            // Статья стала недоступной, пока поле было открыто: ввод не теряется молча.
-            const amount = parseAmountInput(text);
-            const lost = canEdit && touched && amount !== null ? pendingFor(row, month, inputToStored(amount, row.flow), null) : null;
-            if (lost !== null) {
-                grid.addRejected([{ ...lost, name: row.name, flow: row.flow }]);
-            }
-
+        if (row === undefined || month === undefined || !cellEditable(position)) {
             return true;
         }
         const key = `${row.id}|${month}`;
@@ -193,8 +185,39 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         return true;
     };
 
-    const commitTextRef = useRef(commitText);
-    commitTextRef.current = commitText;
+    /** Где сейчас статья открытого поля; -1 — её больше нет в сетке. */
+    const editRow = (edit: EditState): number => rows.findIndex((visible) => visible.row.id === edit.row.id);
+
+    /** Записать открытое поле. Статья стала недоступной, пока оно было открыто, — ввод уходит в список несохранённых. */
+    const commitEdit = (edit: EditState): boolean => {
+        const position = { row: editRow(edit), col: edit.position.col };
+        if (rowAt(position)?.editable === true) {
+            return commitText(position, edit.text);
+        }
+        const month = months[position.col];
+        const amount = parseAmountInput(edit.text);
+        const lost = canEdit && month !== undefined && amount !== null && edit.text !== edit.initial
+            ? pendingFor(edit.row, month, inputToStored(amount, edit.row.flow), null)
+            : null;
+        if (lost !== null) {
+            grid.addRejected([{ ...lost, name: edit.row.name, flow: edit.row.flow }]);
+        }
+
+        return true;
+    };
+
+    const commitEditRef = useRef(commitEdit);
+    commitEditRef.current = commitEdit;
+
+    // Статья пропала из сетки вместе с полем: blur не придёт, ввод разобрать здесь.
+    const editGone = editing !== null && grid.data !== null && editRow(editing) < 0;
+    useEffect(() => {
+        const current = editingRef.current;
+        if (editGone && current !== null) {
+            setEditing(null);
+            commitEditRef.current(current);
+        }
+    }, [editGone]);
 
     const startEdit = (position: CellPosition, text?: string): void => {
         const row = rowAt(position);
@@ -203,7 +226,8 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             return;
         }
         setActive(position);
-        setEditing({ position, text: text ?? storedToInput(row.values[month] ?? '0', row.flow), selectAll: text === undefined, touched: text !== undefined });
+        const initial = storedToInput(row.values[month] ?? '0', row.flow);
+        setEditing({ position, row, text: text ?? initial, initial, selectAll: text === undefined });
     };
 
     const finishEdit = (rowDelta: number, colDelta: number): void => {
@@ -212,8 +236,9 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             return;
         }
         setEditing(null);
-        const ok = commitText(current.position, current.text, current.touched);
-        setActive(ok ? move(current.position, rowDelta, colDelta) : current.position);
+        const ok = commitEdit(current);
+        const position = { row: Math.max(editRow(current), 0), col: current.position.col };
+        setActive(ok ? move(position, rowDelta, colDelta) : position);
         focusGrid();
     };
 
@@ -224,7 +249,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             return;
         }
         setEditing(null);
-        commitText(current.position, current.text, current.touched);
+        commitEdit(current);
     };
 
     const openComment = (position: CellPosition): void => {
@@ -279,7 +304,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             const current = editingRef.current;
             if (current !== null) {
                 setEditing(null);
-                commitTextRef.current(current.position, current.text, current.touched);
+                commitEditRef.current(current);
             }
             if (!hasPending()) {
                 return;
@@ -345,7 +370,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         const current = editingRef.current;
         if (event.key === 'Enter' && event.shiftKey && current !== null) {
             event.preventDefault();
-            const position = current.position;
+            const position = { row: editRow(current), col: current.position.col };
             finishEdit(0, 0);
             openComment(position);
         } else if (event.key === 'Enter') {
@@ -385,7 +410,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
 
     const onCellMouseDown = (position: CellPosition): void => {
         const current = editingRef.current;
-        if (current !== null && current.position.row === position.row && current.position.col === position.col) {
+        if (current !== null && editRow(current) === position.row && current.position.col === position.col) {
             return;
         }
         setActive(position);
@@ -569,7 +594,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                     outdated={grid.outdated}
                     readOnlyHint={readOnlyHint}
                     active={active}
-                    editing={editing}
+                    editing={editing === null ? null : { ...editing, position: { row: editRow(editing), col: editing.position.col } }}
                     invalidKeys={new Set(invalid.keys())}
                     unsavedKeys={unsavedForPair}
                     inputError={[...invalid.values()].at(-1) ?? null}
@@ -597,7 +622,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                     onEditChange={(text) => {
                         const current = editingRef.current;
                         if (current !== null) {
-                            setEditing({ ...current, text, touched: true });
+                            setEditing({ ...current, text });
                         }
                     }}
                     onEditKeyDown={onEditKeyDown}
