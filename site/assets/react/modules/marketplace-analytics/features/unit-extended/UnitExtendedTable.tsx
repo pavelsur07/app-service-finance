@@ -416,8 +416,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
 
     // Renders header row for both the real thead and the portal clone.
     // When `widths` are provided (clone mode), each th gets a fixed pixel width.
-    // The frozen first column uses a counter-transform to stay visible despite the
-    // table's translateX(-scrollLeft) shift.
+    // Frozen columns of the clone are anchored by `.clone` in the CSS module.
     const renderHeaderCells = (widths?: number[]) => {
         const getWidthStyle = (i: number): React.CSSProperties => {
             const w = widths?.[i];
@@ -433,7 +432,6 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
         return (
             <tr>
                 {HEADERS.map((h, i) => {
-                    const isFrozen = h.field === 'sku' || h.field === 'title';
                     return (
                         <SortHeader
                             key={h.field}
@@ -441,19 +439,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                             dir={sortDir}
                             focusable={widths === undefined}
                             className={cn(h.align, h.className, frozenClass(h.field))}
-                            style={{
-                                ...getWidthStyle(i),
-                                ...(widths !== undefined && isFrozen
-                                    ? {
-                                        position: 'relative' as const,
-                                        zIndex: 10,
-                                        background: 'var(--tblr-bg-surface)',
-                                        // Counter-act the table's translateX(-scrollLeft) so the
-                                        // frozen columns stay anchored at the left edge of the clone.
-                                        transform: `translateX(${scrollLeft}px)`,
-                                      }
-                                    : {}),
-                            }}
+                            style={getWidthStyle(i)}
                             title={h.tooltip}
                             onSort={() => handleSort(h.field)}
                         >
@@ -507,7 +493,8 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                     borderBottom: '2px solid var(--tblr-border-color)',
                     boxShadow: '0 2px 4px rgba(0,0,0,0.08)',
                 }}>
-                    <table className="table table-vcenter card-table" style={{
+                    <table className={`table table-vcenter card-table ${styles.clone}`} style={{
+                        ['--unit-scroll-left' as string]: `${scrollLeft}px`,
                         borderCollapse: 'separate',
                         borderSpacing: 0,
                         width: 'max-content',
@@ -641,9 +628,11 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                             {unallocated && (
                                 <>
                                     <tr>
-                                        <td className={`${styles.frozen} ${styles.frozenSku}`}></td>
+                                        <td className={`${styles.frozen} ${styles.frozenSku}`}>
+                                            <span className="d-md-none">Не распре&shy;делено</span>
+                                        </td>
                                         <td className={`${styles.frozen} ${styles.frozenTitle}`}>
-                                            Не распределено по товарам
+                                            <span className="d-none d-md-inline">Не распределено по товарам</span>
                                             <div className="text-muted small">
                                                 Общие затраты кабинета без привязки к товару
                                             </div>
@@ -704,8 +693,12 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                 </>
                             )}
                             <tr className="fw-bold">
-                                <td className={`${styles.frozen} ${styles.frozenSku}`}></td>
-                                <td className={`${styles.frozen} ${styles.frozenTitle}`}>Итого</td>
+                                <td className={`${styles.frozen} ${styles.frozenSku}`}>
+                                    <span className="d-md-none">Итого</span>
+                                </td>
+                                <td className={`${styles.frozen} ${styles.frozenTitle}`}>
+                                    <span className="d-none d-md-inline">Итого</span>
+                                </td>
                                 <td></td>
                                 <td className={styles.tags}></td>
                                 <td></td>

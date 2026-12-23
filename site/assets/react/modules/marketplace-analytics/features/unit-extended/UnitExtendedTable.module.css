@@ -64,6 +64,32 @@
     background: linear-gradient(to right, rgba(0,0,0,0.08), transparent);
     pointer-events: none;
 }
+/* Копия шапки сдвинута на прокрутку таблицы: закреплённые колонки возвращаются на место. */
+.clone th.frozen {
+    z-index: 10;
+    background: var(--vf-surface);
+    transform: translateX(var(--unit-scroll-left));
+}
+/* Узкий экран: две закреплённые колонки (380px) закрыли бы остальные — остаётся SKU. */
+@media (max-width: 767.98px) {
+    .scroll {
+        scroll-padding-left: 140px;
+    }
+    .table tbody td.frozenTitle,
+    .table thead th.frozenTitle,
+    .table tfoot td.frozenTitle {
+        position: relative;
+        left: auto;
+        z-index: auto;
+    }
+    .table .frozenTitle::after {
+        content: none;
+    }
+    .clone th.frozenTitle {
+        z-index: auto;
+        transform: none;
+    }
+}
 .table td.tags,
 .table th.tags {
     min-width: 180px;
