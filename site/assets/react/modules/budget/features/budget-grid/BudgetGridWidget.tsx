@@ -228,9 +228,20 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         setComment({ ...pair, rowId: row.id, month, title: `${row.name}, ${MONTH_NAMES[position.col]}`, text: row.comments[month] ?? '' });
     };
 
+    // Статья могла стать недоступной, пока комментарий открыт: сервер отклонил бы всю очередь правок.
+    let commentBlocked: string | null = null;
+    if (comment !== null) {
+        const row = grid.data?.rows.find((candidate) => candidate.id === comment.rowId);
+        if (canEdit && row !== undefined && row.rule !== null) {
+            commentBlocked = 'Статья теперь считается по правилу «% от строки». Чтобы сохранить комментарий, снимите правило.';
+        } else if (!canEdit || row === undefined || !row.editable) {
+            commentBlocked = 'Статью больше нельзя править, комментарий не сохранится.';
+        }
+    }
+
     const saveComment = (): void => {
         // Вместе с комментарием уходит сумма ячейки: прежняя затёрла бы записанную сервером.
-        if (comment === null || grid.outdated) {
+        if (comment === null || grid.outdated || commentBlocked !== null) {
             return;
         }
         const row = grid.data?.rows.find((candidate) => candidate.id === comment.rowId);
@@ -545,6 +556,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                     lockedMessage={grid.lockedMessage}
                     unsavedLabels={unsavedLabels}
                     comment={comment}
+                    commentBlocked={commentBlocked}
                     toolbar={toolbar}
                     fillPanel={fillPanel}
                     loading={grid.loading}

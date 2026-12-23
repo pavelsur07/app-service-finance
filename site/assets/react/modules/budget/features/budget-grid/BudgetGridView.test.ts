@@ -13,7 +13,7 @@ const noop = (): void => undefined;
 const render = (props: Partial<ComponentProps<typeof BudgetGridView>>): string => renderToStaticMarkup(createElement(BudgetGridView, {
     months: ['2026-01'], rows: [{ row, hasChildren: false, collapsed: false }], canEdit: true, outdated: false, readOnlyHint: null,
     active: null, editing: null, invalidKeys: new Set<string>(), unsavedKeys: new Set<string>(), inputError: null, pasteMessage: null,
-    warnings: [], lockedMessage: null, unsavedLabels: [], comment: null, toolbar: null, fillPanel: null, loading: false, loadError: null,
+    warnings: [], lockedMessage: null, unsavedLabels: [], comment: null, commentBlocked: null, toolbar: null, fillPanel: null, loading: false, loadError: null,
     scrollerRef: createRef<HTMLDivElement>(), inputRef: createRef<HTMLInputElement>(), onReload: noop, onToggle: noop, onCellMouseDown: noop,
     onCellDoubleClick: noop, onCellContextMenu: noop, onGridKeyDown: noop, onPaste: noop, onEditChange: noop, onEditKeyDown: noop,
     onEditBlur: noop, onCommentChange: noop, onCommentSave: noop, onCommentCancel: noop, ...props,
@@ -44,6 +44,14 @@ describe('BudgetGridView: неудачное обновление', () => {
 
         expect(render({ outdated: true, comment })).toMatch(/<button[^>]*disabled=""[^>]*>Сохранить/);
         expect(render({ comment })).not.toMatch(/disabled=""[^>]*>Сохранить/);
+    });
+
+    it('комментарий к статье, ставшей недоступной, не сохранить: причина и черновик на экране', () => {
+        const html = render({ comment: { title: 'Продажи', text: 'черновик' }, commentBlocked: 'Статья считается по правилу.' });
+
+        expect(html).toContain('Статья считается по правилу.');
+        expect(html).toContain('черновик');
+        expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Сохранить/);
     });
 
     it('актуальная сетка обычная', () => {

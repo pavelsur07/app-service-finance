@@ -133,7 +133,7 @@ export function BudgetRulePanel(props: BudgetRulePanelProps): JSX.Element {
                     {ruled.map((row) => row.rule !== null && (
                         <li key={row.id} className="d-flex flex-wrap align-items-center gap-2 mb-1">
                             <span>{row.name} — {formatPercent(row.rule.percent)} от «{row.rule.baseName}»</span>
-                            <button type="button" className="btn btn-link btn-sm p-0" disabled={sending} onClick={() => edit(row)}>изменить</button>
+                            <button type="button" className="btn btn-link btn-sm p-0" disabled={sending || props.outdated} onClick={() => edit(row)}>изменить</button>
                             <button
                                 type="button"
                                 className="btn btn-link btn-sm p-0 text-danger"
