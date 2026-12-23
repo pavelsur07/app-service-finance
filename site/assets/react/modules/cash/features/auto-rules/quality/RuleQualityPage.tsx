@@ -8,7 +8,7 @@ import { OPERATIONS_COLUMNS, OperationsTable } from '../common/OperationsTable';
 import { PageHeader } from '../common/PageHeader';
 import { pageParam, paramCodec, patchParams } from '../common/params';
 import { ROUTES } from '../common/routes';
-import { useResource } from '../common/useResource';
+import { useResource } from '@/react/shared/lib/useResource';
 import type { QualityPageProps } from '../types';
 
 const qualityParams = paramCodec(['from', 'to', 'page'] as const);

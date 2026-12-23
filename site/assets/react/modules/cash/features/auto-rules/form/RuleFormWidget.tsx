@@ -9,7 +9,7 @@ import { LoadState } from '../common/LoadState';
 import { errorText } from '../common/Notice';
 import { PageHeader } from '../common/PageHeader';
 import { qs, ROUTES } from '../common/routes';
-import { useResource } from '../common/useResource';
+import { useResource } from '@/react/shared/lib/useResource';
 import type { FormPageProps } from '../types';
 import {
     apiValues, categoryAfterDirection, categoryDirection, errorsByKey, formState, newCondition, normalizeCondition, summaryLines, updateCondition,

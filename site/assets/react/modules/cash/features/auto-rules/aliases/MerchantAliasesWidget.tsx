@@ -6,7 +6,7 @@ import type { AliasChange, AliasPreviewResult, MerchantAlias, MerchantAliases } 
 import { errorText } from '../common/Notice';
 import type { Notice } from '../common/Notice';
 import { pageParam, paramCodec, patchParams } from '../common/params';
-import { useResource } from '../common/useResource';
+import { useResource } from '@/react/shared/lib/useResource';
 import type { AliasesPageProps } from '../types';
 import { aliasKey, MerchantAliasesView } from './MerchantAliasesView';
 import type { AliasBusy } from './MerchantAliasesView';

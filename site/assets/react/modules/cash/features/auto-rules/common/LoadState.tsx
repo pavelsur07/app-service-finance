@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useDelayedBusy } from '@/react/shared/lib/useDelayedBusy';
 import { SkeletonBar } from '@/react/shared/ui/Skeleton';
-import type { Resource } from './useResource';
+import type { Resource } from '@/react/shared/lib/useResource';
 import { ROUTES } from './routes';
 
 export interface LoadStateProps<T> {

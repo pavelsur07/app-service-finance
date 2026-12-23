@@ -19,7 +19,7 @@ import { NoticeBar } from '../common/Notice';
 import type { Notice } from '../common/Notice';
 import { PageHeader } from '../common/PageHeader';
 import { ROUTES } from '../common/routes';
-import type { Resource } from '../common/useResource';
+import type { Resource } from '@/react/shared/lib/useResource';
 import type { CategoryRef } from '../types';
 import type { ListParams, Option } from './filters';
 
