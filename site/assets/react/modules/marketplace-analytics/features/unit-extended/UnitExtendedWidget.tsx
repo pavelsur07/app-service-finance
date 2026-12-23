@@ -86,9 +86,11 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
     });
 
     const isSearchActive = searchQuery.trim() !== '';
-    const tableEmptyMessage = isSearchActive
-        ? 'Ничего не найдено'
-        : 'Нет данных за выбранный период';
+    let tableEmptyMessage = isSearchActive ? 'Ничего не найдено' : 'Нет данных за выбранный период';
+    if (isError) {
+        // Пусто не потому, что продаж нет: причина — в плашке ошибки выше.
+        tableEmptyMessage = 'Данные не загружены';
+    }
 
     const handleMarketplaceChange = useCallback((mp: string) => {
         setFilters((prev) => ({ ...prev, marketplace: mp }));
@@ -175,7 +177,7 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
                         </label>
                     </div>
                 </div>
-                {showTagSummary && (
+                {showTagSummary && !isError && (
                     <TagSummaryTable rows={tagSummary} isLoading={isLoading} />
                 )}
             </div>
