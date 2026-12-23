@@ -59,6 +59,9 @@ describe('BudgetGridView: неудачное обновление', () => {
 
         expect(html).toContain('data-budget-rejected');
         expect(html).toContain('Продажи · январь: 700');
+        expect(html).toContain('по правилу');
+        // Вариант закрыт целиком: причина — в сообщении о блокировке, правило ни при чём.
+        expect(render({ rejected: [{ key: 'a', label: 'Продажи · январь: 700' }], lockedMessage: 'Вариант утверждён.' })).not.toContain('по правилу');
         expect(render({})).not.toContain('data-budget-rejected');
     });
 

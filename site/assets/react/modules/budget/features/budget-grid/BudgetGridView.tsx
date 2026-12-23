@@ -160,7 +160,8 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
             {props.rejected.length > 0 && (
                 <div className="alert alert-warning alert-dismissible m-3" role="alert" data-budget-rejected>
                     <div>
-                        <strong>Эти правки не сохранены.</strong> Статьи теперь считаются по правилу «% от строки» или недоступны для ввода.
+                        <strong>Эти правки не сохранены.</strong>
+                        {props.lockedMessage === null && ' Статьи теперь считаются по правилу «% от строки» или недоступны для ввода.'}
                         <ul className="mb-0 mt-1 overflow-auto" style={{ maxHeight: '12rem' }}>
                             {props.rejected.map(({ key, label }) => <li key={key}>{label}</li>)}
                         </ul>

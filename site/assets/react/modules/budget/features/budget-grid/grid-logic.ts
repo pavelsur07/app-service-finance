@@ -81,6 +81,23 @@ export function planPaste(
     return { cells, skipped };
 }
 
+export const pendingKey = (cell: PendingCell): string =>
+    `${cell.rowId}|${cell.month}|${cell.projectDirectionId}|${cell.responsibilityCenterId}`;
+
+/** Список несохранённого после удачной записи: сохранённые ячейки уходят, но комментарий, которого в записи не было, остаётся. */
+export function settleRejected(rejected: RejectedCell[], saved: PendingCell[]): RejectedCell[] {
+    const byKey = new Map(saved.map((cell) => [pendingKey(cell), cell]));
+
+    return rejected.flatMap((cell) => {
+        const written = byKey.get(pendingKey(cell));
+        if (written === undefined) {
+            return [cell];
+        }
+
+        return cell.comment === null || cell.comment === written.comment ? [] : [{ ...cell, amountSaved: true }];
+    });
+}
+
 /**
  * Правки к статьям, которые по свежей сетке их пары править нельзя (появилось правило, статьи нет).
  * `known` — строки прежней сетки: из них название пропавшей статьи.

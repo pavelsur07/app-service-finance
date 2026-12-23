@@ -85,6 +85,8 @@ export interface PendingCell extends SelectedPair {
 export interface RejectedCell extends PendingCell {
     name: string;
     flow: BudgetFlow;
+    /** Сумму потом сохранили, не сохранён только комментарий. */
+    amountSaved?: boolean;
 }
 
 export type SaveState = 'saved' | 'saving' | 'failed';
