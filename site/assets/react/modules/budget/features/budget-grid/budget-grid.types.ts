@@ -81,6 +81,12 @@ export interface PendingCell extends SelectedPair {
     comment: string | null;
 }
 
+/** Правка, которую сервер не принял: статью больше нельзя править вручную. */
+export interface RejectedCell extends PendingCell {
+    name: string;
+    flow: BudgetFlow;
+}
+
 export type SaveState = 'saved' | 'saving' | 'failed';
 
 export interface CellPosition {

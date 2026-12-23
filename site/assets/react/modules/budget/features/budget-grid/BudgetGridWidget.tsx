@@ -15,7 +15,7 @@ import { BudgetVersionHeader } from './BudgetVersionHeader';
 import type { VersionPageProps } from '../../shared/budget-page.types';
 import type { BudgetSlice } from './slice';
 import { initialSlice, sliceKey, sliceParams, sliceSumLabel, sliceToPair } from './slice';
-import { useBudgetGrid } from './useBudgetGrid';
+import { pendingKey, useBudgetGrid } from './useBudgetGrid';
 
 const COLLAPSED_STORAGE_KEY = 'vf.budget.collapsed';
 const MONTH_NAMES = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
@@ -40,8 +40,12 @@ function writeCollapsed(ids: Set<string>): void {
 }
 
 interface EditState {
+    /** Строка — на момент открытия: после обновления сетки статья может сдвинуться, место ищется по `row.id`. */
     position: CellPosition;
+    row: BudgetGridRow;
     text: string;
+    /** Текст поля без правки: по нему видно, вводил ли пользователь что-то. */
+    initial: string;
     selectAll: boolean;
 }
 
@@ -111,7 +115,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         } else {
             input.setSelectionRange(input.value.length, input.value.length);
         }
-    }, [editing?.position.row, editing?.position.col]);
+    }, [editing?.row.id, editing?.position.col]);
 
     // Активная ячейка остаётся видимой при перемещении клавиатурой.
     useEffect(() => {
@@ -181,8 +185,45 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         return true;
     };
 
-    const commitTextRef = useRef(commitText);
-    commitTextRef.current = commitText;
+    /** Где сейчас статья открытого поля; -1 — её больше нет в сетке. */
+    const editRow = (edit: EditState): number => rows.findIndex((visible) => visible.row.id === edit.row.id);
+
+    /** Записать открытое поле. Статья стала недоступной, пока оно было открыто, — ввод уходит в список несохранённых. */
+    const commitEdit = (edit: EditState): boolean => {
+        const position = { row: editRow(edit), col: edit.position.col };
+        const month = months[position.col];
+        // Ничего не ввели: сохранять нечего, а сумма под полем могла обновиться.
+        if (edit.text === edit.initial) {
+            clearInvalid(`${edit.row.id}|${month}`);
+
+            return true;
+        }
+        if (rowAt(position)?.editable === true) {
+            return commitText(position, edit.text);
+        }
+        const amount = parseAmountInput(edit.text);
+        const lost = canEdit && month !== undefined && amount !== null
+            ? pendingFor(edit.row, month, inputToStored(amount, edit.row.flow), null)
+            : null;
+        if (lost !== null) {
+            grid.addRejected([{ ...lost, name: edit.row.name, flow: edit.row.flow }]);
+        }
+
+        return true;
+    };
+
+    const commitEditRef = useRef(commitEdit);
+    commitEditRef.current = commitEdit;
+
+    // Статья пропала из сетки вместе с полем: blur не придёт, ввод разобрать здесь.
+    const editGone = editing !== null && grid.data !== null && editRow(editing) < 0;
+    useEffect(() => {
+        const current = editingRef.current;
+        if (editGone && current !== null) {
+            setEditing(null);
+            commitEditRef.current(current);
+        }
+    }, [editGone]);
 
     const startEdit = (position: CellPosition, text?: string): void => {
         const row = rowAt(position);
@@ -191,7 +232,8 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             return;
         }
         setActive(position);
-        setEditing({ position, text: text ?? storedToInput(row.values[month] ?? '0', row.flow), selectAll: text === undefined });
+        const initial = storedToInput(row.values[month] ?? '0', row.flow);
+        setEditing({ position, row, text: text ?? initial, initial, selectAll: text === undefined });
     };
 
     const finishEdit = (rowDelta: number, colDelta: number): void => {
@@ -200,8 +242,9 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             return;
         }
         setEditing(null);
-        const ok = commitText(current.position, current.text);
-        setActive(ok ? move(current.position, rowDelta, colDelta) : current.position);
+        const ok = commitEdit(current);
+        const position = { row: Math.max(editRow(current), 0), col: current.position.col };
+        setActive(ok ? move(position, rowDelta, colDelta) : position);
         focusGrid();
     };
 
@@ -212,7 +255,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             return;
         }
         setEditing(null);
-        commitText(current.position, current.text);
+        commitEdit(current);
     };
 
     const openComment = (position: CellPosition): void => {
@@ -267,7 +310,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             const current = editingRef.current;
             if (current !== null) {
                 setEditing(null);
-                commitTextRef.current(current.position, current.text);
+                commitEditRef.current(current);
             }
             if (!hasPending()) {
                 return;
@@ -333,7 +376,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         const current = editingRef.current;
         if (event.key === 'Enter' && event.shiftKey && current !== null) {
             event.preventDefault();
-            const position = current.position;
+            const position = { row: editRow(current), col: current.position.col };
             finishEdit(0, 0);
             openComment(position);
         } else if (event.key === 'Enter') {
@@ -373,7 +416,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
 
     const onCellMouseDown = (position: CellPosition): void => {
         const current = editingRef.current;
-        if (current !== null && current.position.row === position.row && current.position.col === position.col) {
+        if (current !== null && editRow(current) === position.row && current.position.col === position.col) {
             return;
         }
         setActive(position);
@@ -430,6 +473,16 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         const monthIndex = Number(cell.month.slice(5, 7)) - 1;
 
         return `${names.get(cell.rowId) ?? 'статья'} · ${MONTH_NAMES[monthIndex] ?? cell.month}`;
+    });
+    const rejected = grid.rejected.map((cell) => {
+        const pairLabel = props.pairs.length > 1 ? props.pairs.find((item) => pairValueOf(item) === pairValueOf(cell))?.label : undefined;
+        const month = MONTH_NAMES[Number(cell.month.slice(5, 7)) - 1] ?? cell.month;
+        // Как ввели, с копейками: по этому списку правку повторяют.
+        const amount = storedToInput(cell.amount, cell.flow) || '0';
+
+        const label = `${cell.name} · ${month}${pairLabel === undefined ? '' : ` · ${pairLabel}`}: ${amount}${cell.comment === null ? '' : `, комментарий «${cell.comment}»`}`;
+
+        return { key: pendingKey(cell), label };
     });
     const noLeaves = grid.data !== null && !grid.data.rows.some((row) => row.editable);
 
@@ -547,7 +600,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                     outdated={grid.outdated}
                     readOnlyHint={readOnlyHint}
                     active={active}
-                    editing={editing}
+                    editing={editing === null ? null : { ...editing, position: { row: editRow(editing), col: editing.position.col } }}
                     invalidKeys={new Set(invalid.keys())}
                     unsavedKeys={unsavedForPair}
                     inputError={[...invalid.values()].at(-1) ?? null}
@@ -557,6 +610,8 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                     unsavedLabels={unsavedLabels}
                     comment={comment}
                     commentBlocked={commentBlocked}
+                    rejected={rejected}
+                    onRejectedClose={grid.clearRejected}
                     toolbar={toolbar}
                     fillPanel={fillPanel}
                     loading={grid.loading}
