@@ -75,8 +75,9 @@
     .scroll {
         scroll-padding-left: 140px;
     }
-    .table td.frozenTitle,
-    .table th.frozenTitle {
+    .table tbody td.frozenTitle,
+    .table thead th.frozenTitle,
+    .table tfoot td.frozenTitle {
         position: relative;
         left: auto;
         z-index: auto;

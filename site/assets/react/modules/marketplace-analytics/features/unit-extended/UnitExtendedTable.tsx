@@ -632,7 +632,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                             <span className="d-md-none">Не распре&shy;делено</span>
                                         </td>
                                         <td className={`${styles.frozen} ${styles.frozenTitle}`}>
-                                            Не распределено по товарам
+                                            <span className="d-none d-md-inline">Не распределено по товарам</span>
                                             <div className="text-muted small">
                                                 Общие затраты кабинета без привязки к товару
                                             </div>
