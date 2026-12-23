@@ -12,6 +12,8 @@ export interface BudgetRulePanelProps {
     rows: BudgetGridRow[];
     /** Есть неотправленные правки или идёт сохранение — правило ждёт. */
     busy: boolean;
+    /** Сетку не удалось обновить: правила в списке прежние, правка вернула бы старый процент. */
+    outdated: boolean;
     onChanged: (message: string) => void;
     onClose: () => void;
 }
@@ -114,7 +116,7 @@ export function BudgetRulePanel(props: BudgetRulePanelProps): JSX.Element {
                     <input id="budget-rule-percent" className="form-control form-control-sm" inputMode="decimal" value={percent} onChange={(event) => { setPercent(event.target.value); setError(null); }} />
                 </div>
                 <div className="col-6 col-md-2">
-                    <button type="button" className="btn btn-sm btn-primary w-100" disabled={props.busy || targetId === '' || baseId === ''} onClick={save}>
+                    <button type="button" className="btn btn-sm btn-primary w-100" disabled={props.busy || props.outdated || targetId === '' || baseId === ''} onClick={save}>
                         Сохранить правило
                     </button>
                 </div>
@@ -122,6 +124,7 @@ export function BudgetRulePanel(props: BudgetRulePanelProps): JSX.Element {
 
             {error !== null && <div className="text-danger mt-2" role="alert">{error}</div>}
             {props.busy && <div className="text-secondary mt-2" role="status">Дождитесь сохранения правок в сетке.</div>}
+            {props.outdated && <div className="text-secondary mt-2" role="status">Правила могли измениться: сначала обновите план.</div>}
 
             {ruled.length > 0 && (
                 <ul className="list-unstyled small mt-3 mb-0" data-budget-rule-list>
@@ -132,7 +135,7 @@ export function BudgetRulePanel(props: BudgetRulePanelProps): JSX.Element {
                             <button
                                 type="button"
                                 className="btn btn-link btn-sm p-0 text-danger"
-                                disabled={sending || props.busy}
+                                disabled={sending || props.busy || props.outdated}
                                 onClick={() => void send(props.rulesDeleteUrl, { project: props.pair.projectDirectionId, center: props.pair.responsibilityCenterId, categoryId: row.id }, 'Правило снято, суммы остались как введённые.')}
                             >
                                 снять

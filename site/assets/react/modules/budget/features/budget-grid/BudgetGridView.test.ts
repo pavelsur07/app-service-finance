@@ -27,6 +27,11 @@ describe('BudgetGridView: неудачное обновление', () => {
         expect(html).toContain('opacity-50');
     });
 
+    it('в режиме просмотра правку не обещает', () => {
+        expect(render({ outdated: true, loadError: 'Нет связи.', canEdit: false })).not.toContain('правка недоступна');
+        expect(render({ outdated: true, loadError: 'Нет связи.' })).toContain('правка недоступна');
+    });
+
     it('во время повтора суммы всё ещё прежние', () => {
         const html = render({ outdated: true, loading: true });
 

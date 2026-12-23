@@ -472,6 +472,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             pair={pair}
             rows={grid.data.rows}
             busy={grid.saveState === 'saving' || grid.hasPending()}
+            outdated={grid.outdated}
             onChanged={(message) => {
                 setFillMessage(message);
                 grid.reloadAfterServerWrite();
@@ -533,7 +534,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                 <BudgetGridView
                     months={months}
                     rows={rows}
-                    canEdit={canEdit && !grid.outdated}
+                    canEdit={canEdit}
                     outdated={grid.outdated}
                     readOnlyHint={readOnlyHint}
                     active={active}
