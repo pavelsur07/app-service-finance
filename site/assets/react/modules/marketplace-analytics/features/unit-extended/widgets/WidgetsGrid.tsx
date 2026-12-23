@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { formatMoney } from '@/react/shared/format/number';
+import { LoadError } from '../LoadError';
 import type { CostGroupBreakdown } from '../unitExtended.types';
 import OrderAdsDetailPanel from './OrderAdsDetailPanel';
 import WidgetCard from './WidgetCard';
@@ -12,6 +13,8 @@ interface WidgetsGridProps {
     marketplace: string;
     isLoading: boolean;
     error: string | null;
+    invalid: boolean;
+    onRetry: () => void;
     expandedKey: string | null;
     expandedGroups: CostGroupBreakdown[];
     onToggle: (key: string) => void;
@@ -37,9 +40,8 @@ const WidgetCardSkeleton: React.FC = () => (
  * Сетка из 8 виджетов (9 — у плательщика НДС) + детализация под выбранным виджетом.
  *
  * Состояния:
- *  - error                       → alert
- *  - isLoading                   → 8 skeleton-карточек
- *  - !summary && !isLoading      → пусто (initial state до первого fetch)
+ *  - isLoading                   → 8 skeleton-карточек; ошибка прежнего запроса скрыта
+ *  - error                       → alert с повтором
  *  - summary                     → карточки + опционально WidgetDetailPanel
  */
 const WidgetsGrid: React.FC<WidgetsGridProps> = ({
@@ -47,6 +49,8 @@ const WidgetsGrid: React.FC<WidgetsGridProps> = ({
     marketplace,
     isLoading,
     error,
+    invalid,
+    onRetry,
     expandedKey,
     expandedGroups,
     onToggle,
@@ -58,14 +62,6 @@ const WidgetsGrid: React.FC<WidgetsGridProps> = ({
     useEffect(() => {
         detailsHeadingRef.current?.focus();
     }, [expandedKey]);
-
-    if (error) {
-        return (
-            <div className="alert alert-danger mb-3" role="alert">
-                {error}
-            </div>
-        );
-    }
 
     if (isLoading) {
         return (
@@ -80,6 +76,10 @@ const WidgetsGrid: React.FC<WidgetsGridProps> = ({
                 </div>
             </>
         );
+    }
+
+    if (error !== null) {
+        return <LoadError text={error} invalid={invalid} onRetry={onRetry} />;
     }
 
     if (!summary) {

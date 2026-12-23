@@ -1,7 +1,3 @@
-import { apiFetch } from '@/api/client';
-import type { UnitExtendedResponse } from './unitExtended.types';
-import type { WidgetsApiResponse } from './widgets/widgets.types';
-
 const API_UNIT_EXTENDED = '/api/marketplace-analytics/unit-extended';
 const API_UNIT_EXTENDED_WIDGETS = '/api/marketplace-analytics/unit-extended/widgets';
 const API_UNIT_EXTENDED_EXPORT = '/api/marketplace-analytics/unit-extended/export';
@@ -30,26 +26,20 @@ export function filterQuery(filter: UnitExtendedFilter): URLSearchParams {
     return query;
 }
 
-export function fetchUnitExtended(
-    filter: UnitExtendedFilter,
-    search: string,
-    withTagSummary: boolean,
-    signal: AbortSignal,
-): Promise<UnitExtendedResponse> {
+export function unitExtendedUrl(filter: UnitExtendedFilter, search: string, withTagSummary: boolean): string {
     const query = filterQuery(filter);
-    if (search !== '') {
-        query.set('search', search);
+    const trimmed = search.trim();
+    if (trimmed !== '') {
+        query.set('search', trimmed);
     }
     if (withTagSummary) {
         query.set('withTagSummary', '1');
     }
 
-    return apiFetch<UnitExtendedResponse>(`${API_UNIT_EXTENDED}?${query.toString()}`, { signal });
+    return `${API_UNIT_EXTENDED}?${query.toString()}`;
 }
 
-export function fetchWidgetsSummary(filter: UnitExtendedFilter, signal: AbortSignal): Promise<WidgetsApiResponse> {
-    return apiFetch<WidgetsApiResponse>(`${API_UNIT_EXTENDED_WIDGETS}?${filterQuery(filter).toString()}`, { signal });
-}
+export const widgetsUrl = (filter: UnitExtendedFilter): string => `${API_UNIT_EXTENDED_WIDGETS}?${filterQuery(filter).toString()}`;
 
 export interface ExportFile {
     blob: Blob;

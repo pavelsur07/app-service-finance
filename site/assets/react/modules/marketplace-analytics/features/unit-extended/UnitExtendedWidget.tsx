@@ -5,6 +5,7 @@ import WidgetsGrid from './widgets/WidgetsGrid';
 import { ErrorBoundary } from '@/react/shared/ui/ErrorBoundary';
 import { defaultPeriod } from '@/react/shared/period/periodPresets';
 import type { ListingTag, MarketplaceOption } from './unitExtended.types';
+import { LoadError } from './LoadError';
 import UnitExtendedFilters from './UnitExtendedFilters';
 import UnitExtendedTable from './UnitExtendedTable';
 import TagSummaryTable from './TagSummaryTable';
@@ -29,12 +30,15 @@ interface Filters {
  */
 function getFiltersFromUrl(): Filters {
     const params = new URLSearchParams(window.location.search);
-    const fallback = defaultPeriod();
+    const from = params.get('dateFrom') ?? params.get('from');
+    const to = params.get('dateTo') ?? params.get('to');
+    // Без одной из границ период по умолчанию берётся целиком: смесь дала бы начало позже конца.
+    const period = from && to ? { from, to } : defaultPeriod();
 
     return {
         marketplace: params.get('marketplace') ?? 'ozon',
-        dateFrom: params.get('dateFrom') ?? params.get('from') ?? fallback.from,
-        dateTo: params.get('dateTo') ?? params.get('to') ?? fallback.to,
+        dateFrom: period.from,
+        dateTo: period.to,
     };
 }
 
@@ -67,27 +71,20 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
         return () => window.clearTimeout(timerId);
     }, [searchQuery]);
 
-    const { items, totals, unallocated, tagSummary, isLoading, isError, errorMessage } = useUnitExtended({
-        marketplace: filters.marketplace,
-        periodFrom: filters.dateFrom,
-        periodTo: filters.dateTo,
-        search: debouncedSearchQuery,
-        tagIds: selectedTagIds,
-        tagsMatchAll,
-        withTagSummary: showTagSummary,
-    });
-
-    const widgets = useWidgets({
+    // Таблица, карточки и XLS считают один и тот же отбор.
+    const filter = {
         marketplace: filters.marketplace,
         periodFrom: filters.dateFrom,
         periodTo: filters.dateTo,
         tagIds: selectedTagIds,
         tagsMatchAll,
-    });
+    };
+    const { items, totals, unallocated, tagSummary, isLoading, error, invalid, reload } = useUnitExtended(filter, debouncedSearchQuery, showTagSummary);
+    const widgets = useWidgets(filter);
 
     const isSearchActive = searchQuery.trim() !== '';
     let tableEmptyMessage = isSearchActive ? 'Ничего не найдено' : 'Нет данных за выбранный период';
-    if (isError) {
+    if (error !== null) {
         // Пусто не потому, что продаж нет: причина — в плашке ошибки выше.
         tableEmptyMessage = 'Данные не загружены';
     }
@@ -141,17 +138,15 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
                     marketplace={filters.marketplace}
                     isLoading={widgets.isLoading}
                     error={widgets.error}
+                    invalid={widgets.invalid}
+                    onRetry={widgets.reload}
                     expandedKey={widgets.expandedKey}
                     expandedGroups={widgets.expandedGroups}
                     onToggle={widgets.toggleWidget}
                 />
             </ErrorBoundary>
 
-            {isError && (
-                <div className="alert alert-danger mb-3">
-                    {errorMessage ?? 'Не удалось загрузить данные'}
-                </div>
-            )}
+            {!isLoading && error !== null && <LoadError text={error} invalid={invalid} onRetry={reload} />}
 
             {!isLoading && totals !== null && totals.sppMissingRows > 0 && (
                 <div className="alert alert-warning mb-3" role="status">
@@ -177,7 +172,7 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
                         </label>
                     </div>
                 </div>
-                {showTagSummary && !isError && (
+                {showTagSummary && (isLoading || error === null) && (
                     <TagSummaryTable rows={tagSummary} isLoading={isLoading} />
                 )}
             </div>
@@ -209,7 +204,6 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
                             periodTo={filters.dateTo}
                             tagIds={selectedTagIds}
                             tagsMatchAll={tagsMatchAll}
-                            disabled={!filters.dateFrom || !filters.dateTo}
                         />
                         {!isLoading && items.length > 0 && (
                             <span className="text-muted ms-3">
