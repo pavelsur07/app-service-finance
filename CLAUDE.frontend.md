@@ -57,8 +57,9 @@ make site-cs-twig        # если менялись шаблоны
   переименованием класса найти всех потребителей.
 - Цвета и размеры — только токенами, не литералами. Свои копии кнопок, карточек и
   статусов не заводить.
-- Деньги в Twig — `vf_money`/`vf_amount`/`vf_money_short`, числа — `vf_number`; в React —
-  `shared/format` и `Amount`.
+- Деньги в Twig — `vf_money`/`vf_amount`/`vf_money_short`, числа — `vf_number`; копейки
+  учёта — `minor|vf_minor(vf_currency_digits(cur))`, иначе валюта без копеек покажет
+  сумму в 100 раз меньше. В React — `shared/format` и `Amount`.
 
 ## Naming
 

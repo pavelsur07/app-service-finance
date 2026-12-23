@@ -44,7 +44,7 @@ flash и шапку раздела. Новый shell не создаётся.
 | `confirm()`, `onclick=`, `onsubmit=` | `partials/_confirm_modal.html.twig` + `data-confirm-*`, Stimulus `data-action` | DS-диалог, один на страницу |
 | `<style>` и `style="…"` со значениями | `assets/styles/pages/<page>.css`, токены `--vf-*` / semantic | DS: цвета и размеры только из токенов |
 | `{% set statusLabels = {…} %}` | `label()` Enum в PHP или поле DTO | один источник подписи, тесты в PHP |
-| `number_format`, `₽` литералом | `vf_money` / `vf_amount` / `vf_number` | лист DS-Money |
+| `number_format`, `₽` литералом | `vf_money` / `vf_amount` / `vf_number` | единый вид денег, `VfMoneyExtension` |
 | свой рендер `app.flashes` | `partials/_flash` (клиентские страницы), `admin/_toasts` (админка) | один маппинг `label → variant` |
 
 Исключения: `_layout/*`, `admin/base` (подключение бандлов), `notifications/email`

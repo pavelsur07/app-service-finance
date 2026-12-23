@@ -91,7 +91,7 @@ module.exports = {
           },
         ],
         'no-restricted-globals': ['error', { name: 'fetch', message: 'Запросы — через apiFetch из @/api/client.' }],
-        'no-warning-comments': ['error', { terms: ['@ts-ignore', '@ts-nocheck'], location: 'anywhere' }],
+        'no-warning-comments': ['error', { terms: ['@ts-ignore', '@ts-nocheck', '@ts-expect-error'], location: 'anywhere' }],
       },
     },
   ],

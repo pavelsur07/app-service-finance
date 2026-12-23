@@ -20,7 +20,7 @@ npm run lint && npm run typecheck && npm run build && npm run test:unit
 ## Структура и границы
 
 - [ ] Изменения строго в рамках цели Stage
-- [ ] Naming по таблице `CLAUDE.frontend.md`
+- [ ] Naming по разделу `CLAUDE.frontend.md`
 - [ ] Нет импорта фичи одного модуля из другого, общее через `shared/`
 - [ ] Нет импорта из `_legacy/` в `modules/`, `shared/` или `ui-kit/`
 - [ ] В entry-файле только монтирование, без бизнес-логики
@@ -47,7 +47,7 @@ npm run lint && npm run typecheck && npm run build && npm run test:unit
 - [ ] Модалки и дропдауны управляются React-состоянием
 - [ ] CSS Module только для локального отступа или раскладки, без
       переопределения классов кита
-- [ ] Затронута обёртка в `assets/react/ui-kit/`: JSDoc ссылается на CSS кита и лист DS
+- [ ] Затронута обёртка в `assets/react/ui-kit/`: JSDoc ссылается на CSS кита
 
 ## Данные и контракт
 
