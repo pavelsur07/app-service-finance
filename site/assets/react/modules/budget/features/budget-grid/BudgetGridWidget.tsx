@@ -354,6 +354,10 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
 
             return;
         }
+        // Выделения нет (или его статья исчезла): Delete и ввод попали бы в первую строку. Enter только открывает поле.
+        if (active === null && (event.shiftKey || (event.key !== 'Enter' && event.key !== 'F2'))) {
+            return;
+        }
         if (event.key === 'Enter' && event.shiftKey) {
             event.preventDefault();
             openComment(position);
