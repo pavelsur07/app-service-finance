@@ -107,9 +107,8 @@ Backend и frontend — в разных Stage.
 
 Чеклист перед заполнением — `docs/workflow/stage-report-frontend.md`. В блоке
 Checks перечислять реально существующие команды. Для `site/`: `npm run lint`,
-`npm run build`, `npm run test:unit`, при изменении контракта
-`npm run api:types:check`; скрипта `typecheck` и тестов компонентов нет, их
-прогон не заявлять. Для `apps/`: `make front-typecheck front-lint front-test
+`npm run typecheck`, `npm run build`, `npm run test:unit`, при изменении контракта
+`npm run api:types:check`; тестов компонентов нет, их прогон не заявлять. Для `apps/`: `make front-typecheck front-lint front-test
 front-build`. Плюс записать, что именно проверено ручным smoke. Дополнительно указать новые Vite entry и точки
 монтирования, изменения CSS кита или DS-слоя легаси и размер бандла до и
 после.

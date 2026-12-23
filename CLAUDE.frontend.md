@@ -284,7 +284,7 @@ import * as Icons from '@tabler/icons-react';
 `apps/account/` и `apps/admin/` — отдельные React 19 SPA, выкатываются в прод вместе
 с релизом. Команды, структура, сессии, e2e и CI — `apps/README.md`; здесь только
 правила, которых там нет. Всё выше в этом файле (React 18, Tabler,
-`assets/styles/kit`, листы `sheets/*.dc.html`, отсутствие typecheck, список
+`assets/styles/kit`, листы `sheets/*.dc.html`, список
 библиотек) относится к `site/` и к apps не применяется — и наоборот.
 
 - Эталон визуала — ДС v3.5 (структура v3.4, цвета и шрифт v3.5): листы
