@@ -28,7 +28,7 @@ final readonly class ReconcilePaymentPlansAction
     {
         $scope = array_fill_keys($ids, true);
         $decisions = [];
-        foreach ($this->query->preview($companyId, $from, $to) as $row) {
+        foreach ($this->query->preview($companyId, $from, $to, true) as $row) {
             if ('exact' === $row->kind && ([] === $scope || isset($scope[$row->plan]) || isset($scope[$row->transaction]))) {
                 $decisions[$row->key] = 'auto';
             }
@@ -48,8 +48,9 @@ final readonly class ReconcilePaymentPlansAction
         return $this->em->wrapInTransaction(function () use ($companyId, $from, $to, $decisions, $actor): int {
             $db = $this->em->getConnection();
             $db->executeQuery('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', ['payment-reconciliation/'.$companyId]);
+            $exactOnly = null === $actor && !array_diff($decisions, ['auto']);
             $plans = $facts = [];
-            foreach ($this->query->preview($companyId, $from, $to) as $row) {
+            foreach ($this->query->preview($companyId, $from, $to, $exactOnly) as $row) {
                 if (isset($decisions[$row->key]) && null !== $row->transaction) {
                     $plans[$row->plan] = true;
                     $facts[$row->transaction] = true;
@@ -72,7 +73,7 @@ final readonly class ReconcilePaymentPlansAction
                 ->setParameter('company', $companyId)->setParameter('ids', array_keys($facts))->getResult();
             $count = 0;
             $usedPlans = $usedFacts = [];
-            $rows = $this->query->preview($companyId, $from, $to);
+            $rows = $this->query->preview($companyId, $from, $to, $exactOnly);
             if (null !== $actor) {
                 $available = array_column($rows, null, 'key');
                 foreach ($decisions as $key => $choice) {

@@ -17,6 +17,7 @@ final readonly class ReconciliationRow
         public string $article,
         public ?string $party,
         public ?string $account,
+        public ?string $comment,
         public ?string $transaction,
         public ?string $paid,
         public ?string $actual,

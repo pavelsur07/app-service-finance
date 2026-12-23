@@ -71,8 +71,7 @@ final class ReconcilePaymentPlansCommand extends Command
 
             return Command::INVALID;
         }
-        $rows = $this->query->preview($company, $period->from, $period->to);
-        $counts = array_count_values(array_column($rows, 'kind'));
+        $counts = $this->query->counts($company, $period->from, $period->to);
         $matched = $execute ? $this->action->automatic($company, $period->from, $period->to) : 0;
         $output->writeln(sprintf('exact=%d probable=%d ambiguous_pairs=%d missing=%d matched=%d',
             $counts['exact'] ?? 0, $counts['probable'] ?? 0, $counts['ambiguous'] ?? 0, $counts['missing'] ?? 0, $matched));

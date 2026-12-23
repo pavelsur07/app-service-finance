@@ -42,6 +42,41 @@ final class PaymentPlanMatcherTest extends IntegrationTestCase
         $this->matchRepository = self::getContainer()->get(PaymentPlanMatchRepository::class);
     }
 
+    public function testReportExcludesTransfersAndExplainsSimilarPlans(): void
+    {
+        [, $plan, $query, , $company] = $this->reconciliationFixture();
+        $day = '2026-12-21';
+        $plan->setType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::TRANSFER);
+        $this->em->flush();
+        self::assertSame([], $query->preview($company, $day, $day));
+        $plan->setType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::OUTFLOW)->setComment('Подписка 1')->setAmount('120.00');
+        $this->em->flush();
+        self::assertSame('Подписка 1', $query->preview($company, $day, $day)[0]->comment);
+        self::assertSame([], $query->preview($company, $day, $day, true));
+    }
+
+    public function testCommandCountsLargeAmbiguityWithoutLoadingPreview(): void
+    {
+        [$tx, $plan, $query, , $company] = $this->reconciliationFixture();
+        for ($i = 1; $i < 32; ++$i) {
+            $other = new CashTransaction(Uuid::uuid7()->toString(), $tx->getCompany(), $tx->getMoneyAccount(), CashDirection::OUTFLOW, '114.00', 'USD', $tx->getOccurredAt());
+            $other->setCounterparty($tx->getCounterparty());
+            $other->replaceSplits([new CashTransactionSplit($other, $plan->getCashflowCategory(), '114.00', CashTransactionSplitSource::MANUAL)]);
+            $this->em->persist($other);
+            $another = new PaymentPlan(Uuid::uuid7()->toString(), $tx->getCompany(), $plan->getCashflowCategory(), $tx->getOccurredAt(), '114.00');
+            $another->setMoneyAccount($plan->getMoneyAccount())->setCounterparty($plan->getCounterparty())->setStatus(PaymentPlanStatusEnum::PLANNED);
+            $this->em->persist($another);
+        }
+        $this->em->flush();
+        self::assertNotNull(self::$kernel);
+        $command = new \Symfony\Component\Console\Tester\CommandTester((new \Symfony\Bundle\FrameworkBundle\Console\Application(self::$kernel))->find('app:cash:reconcile-payment-plans'));
+        self::assertSame(0, $command->execute(['--company-id' => $company, '--from' => '2026-12-21', '--to' => '2026-12-21', '--execute' => true]));
+        self::assertStringContainsString('ambiguous_pairs=1024', $command->getDisplay());
+        self::assertSame(PaymentPlanStatusEnum::PLANNED, $plan->getStatus());
+        $this->expectException(\DomainException::class);
+        $query->preview($company, '2026-12-21', '2026-12-21');
+    }
+
     public function testNightlySchedulesNinetyDaysWithoutApplyingInScheduler(): void
     {
         [, $plan, , , $company] = $this->reconciliationFixture();
