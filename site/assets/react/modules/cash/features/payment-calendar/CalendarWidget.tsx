@@ -8,6 +8,7 @@ import { Panels } from './Panels';
 import { change, paymentNotice } from './changes';
 import type { Command } from './changes';
 import { MonthFill } from './MonthFill';
+import { Reconciliation } from './Reconciliation';
 import './calendar.css';
 
 export function CalendarWidget(props: CalendarProps): JSX.Element {
@@ -21,6 +22,7 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
     const [dragError, setDragError] = useState(false);
     const [separate, setSeparate] = useState(false);
     const [busy, setBusy] = useState(false);
+    const [reconcile, setReconcile] = useState(false);
     const [fill, setFill] = useState(false);
     const sending = useRef(false);
     async function save(command: Command, notice?: string): Promise<void> {
@@ -137,6 +139,11 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                         </DropdownMenu>
                     )}
                     {props.canWrite && (
+                        <button className="btn" disabled={!data || busy} onClick={() => setReconcile(true)}>
+                            Сверить с фактом
+                        </button>
+                    )}
+                    {props.canWrite && (
                         <button className="btn" disabled={!data || busy} onClick={() => setFill(true)}>
                             Заполнить месяц
                         </button>
@@ -151,6 +158,18 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                     )}
                 </div>
             </div>
+            {reconcile && props.canWrite && (
+                <Reconciliation
+                    initial={{ from: cols[0].from, to: cols[cols.length - 1].to }}
+                    csrfToken={props.csrfToken}
+                    close={() => setReconcile(false)}
+                    applied={(count) => {
+                        setReconcile(false);
+                        refresh();
+                        setNotice({ text: 'Сверка завершена. Применено решений — ' + count });
+                    }}
+                />
+            )}
             {fill && props.canWrite && (
                 <MonthFill
                     today={props.today}
@@ -253,7 +272,7 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                     write={props.canWrite}
                     separate={separate}
                     setSeparate={setSeparate}
-                    canMove={!busy && !panel && !fill && loaded?.revision === revision}
+                    canMove={!busy && !panel && !fill && !reconcile && loaded?.revision === revision}
                 />
             )}
         </div>

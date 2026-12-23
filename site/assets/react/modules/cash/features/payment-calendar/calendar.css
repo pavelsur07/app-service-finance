@@ -160,3 +160,8 @@
 .vf-cal .vf-cal-receipt{position:fixed;z-index:1030;inset:auto 12px 12px auto;width:min(520px,calc(100vw - 24px));margin:0;box-shadow:var(--vf-shadow-md);overflow-wrap:anywhere}
 @media(max-height:400px){.vf-cal-drag{top:4px!important;bottom:auto!important;max-height:calc(100vh - 8px);overflow:hidden}}
 .vf-cal .vf-cal-head.is-drop>*{color:inherit}
+.vf-cal-reconciliation-rows{display:grid;gap:12px}
+.vf-cal-reconciliation-row{min-width:0;padding:14px;border:1px solid var(--vf-border);border-radius:8px;overflow-wrap:anywhere}
+.vf-cal-reconciliation-row__amounts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0;font-variant-numeric:tabular-nums}
+.vf-cal-reconciliation-row__amounts label{min-width:0}
+@media(max-width:480px){.vf-cal-reconciliation-row__amounts{grid-template-columns:minmax(0,1fr)}}
