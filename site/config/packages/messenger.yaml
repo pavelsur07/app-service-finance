@@ -102,6 +102,7 @@ framework:
             'App\Cash\Message\ApplyAutoRulesForTransaction': async_pipeline
             'App\Cash\Message\EnqueueCashAutoRuleRun': async_pipeline
             'App\Cash\Message\ApplyCashAutoRuleRunItem': async_pipeline
+            'App\Cash\Message\ReconcilePaymentPlansMessage': async_pipeline
             'App\Cash\Message\EnqueueAutoRulesForRange': async_pipeline
             'App\Cash\Message\RequestCashCategoryAiCheckMessage': async_pipeline
             'App\MarketplaceAnalytics\Message\RecalcSnapshotsMessage': async_pipeline

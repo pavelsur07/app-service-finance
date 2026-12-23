@@ -16,6 +16,8 @@ use App\Cash\Enum\PaymentPlan\PaymentPlanStatus as PaymentPlanStatusEnum;
 use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
 use App\Cash\Infrastructure\Query\PaymentPlanReconciliationQuery;
+use App\Cash\Message\ReconcilePaymentPlansMessage;
+use App\Cash\MessageHandler\ReconcilePaymentPlansHandler;
 use App\Cash\Repository\PaymentPlan\PaymentPlanMatchRepository;
 use App\Company\Domain\Service\CounterpartyNameNormalizer;
 use App\Company\Entity\Company;
@@ -38,6 +40,70 @@ final class PaymentPlanMatcherTest extends IntegrationTestCase
 
         $this->matcher = self::getContainer()->get(PaymentPlanMatcher::class);
         $this->matchRepository = self::getContainer()->get(PaymentPlanMatchRepository::class);
+    }
+
+    public function testNightlySchedulesNinetyDaysWithoutApplyingInScheduler(): void
+    {
+        [, $plan, , , $company] = $this->reconciliationFixture();
+        $today = new \DateTimeImmutable('today');
+        $plan->setPlannedAt($today);
+        $this->em->flush();
+        $transport = self::getContainer()->get('messenger.transport.async_pipeline');
+        self::assertInstanceOf(\Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport::class, $transport);
+        $transport->reset();
+        self::assertNotNull(self::$kernel);
+        $command = new \Symfony\Component\Console\Tester\CommandTester((new \Symfony\Bundle\FrameworkBundle\Console\Application(self::$kernel))->find('app:cash:reconcile-payment-plans'));
+        self::assertSame(0, $command->execute(['--nightly' => true, '--execute' => true]));
+        $messages = array_filter($transport->getSent(), static fn ($e) => ($m = $e->getMessage()) instanceof ReconcilePaymentPlansMessage && $m->companyId === $company);
+        self::assertCount(1, $messages);
+        $message = array_values($messages)[0]->getMessage();
+        self::assertInstanceOf(ReconcilePaymentPlansMessage::class, $message);
+        self::assertSame($today->modify('-89 days')->format('Y-m-d'), $message->from);
+        self::assertSame($today->format('Y-m-d'), $message->to);
+        self::assertSame(PaymentPlanStatusEnum::PLANNED, $plan->getStatus());
+    }
+
+    public function testCommandDefaultsToPreviewAndOnlyExecutesExplicitly(): void
+    {
+        [, $plan, , , $company] = $this->reconciliationFixture();
+        self::assertNotNull(self::$kernel);
+        $command = new \Symfony\Component\Console\Tester\CommandTester((new \Symfony\Bundle\FrameworkBundle\Console\Application(self::$kernel))->find('app:cash:reconcile-payment-plans'));
+        $args = ['--company-id' => $company, '--from' => '2026-12-21', '--to' => '2026-12-21'];
+        self::assertSame(0, $command->execute($args));
+        self::assertStringContainsString('exact=1', $command->getDisplay());
+        self::assertSame(2, $command->execute($args + ['--dry-run' => true, '--execute' => true]));
+        self::assertSame(2, $command->execute(['--execute' => true]));
+        self::assertSame(PaymentPlanStatusEnum::PLANNED, $plan->getStatus());
+        self::assertSame(0, $command->execute($args + ['--execute' => true]));
+        self::assertSame(PaymentPlanStatusEnum::PAID, $plan->getStatus());
+    }
+
+    public function testNewPlanAndImportedSplitScheduleScopedReconciliation(): void
+    {
+        [$tx, $plan] = $this->usdFixture('USD', true);
+        $company = (string) $tx->getCompany()->getId();
+        $transport = self::getContainer()->get('messenger.transport.async_pipeline');
+        self::assertInstanceOf(\Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport::class, $transport);
+        $messages = static fn (): array => array_values(array_filter(array_map(static fn ($e) => $e->getMessage(), $transport->getSent()), static fn ($m) => $m instanceof ReconcilePaymentPlansMessage));
+        self::assertContains($plan->getId(), $messages()[0]->ids);
+        $transport->reset();
+        $party = new Counterparty(Uuid::uuid7()->toString(), $tx->getCompany(), (new CounterpartyNameNormalizer())->normalize('Party'), CounterpartyType::LEGAL_ENTITY);
+        $this->em->persist($party);
+        $plan->setCounterparty($party);
+        $tx->setCounterparty($party);
+        $this->em->flush();
+        self::assertContains($plan->getId(), $messages()[0]->ids);
+        $transport->reset();
+        $tx->setImportSource('test');
+        $tx->replaceSplits([new CashTransactionSplit($tx, $plan->getCashflowCategory(), '114.00', CashTransactionSplitSource::IMPORT)]);
+        $this->em->flush();
+        self::assertCount(1, $messages());
+        $message = $messages()[0];
+        self::assertSame($company, $message->companyId);
+        self::assertContains($tx->getId(), $message->ids);
+        $handler = self::getContainer()->get(ReconcilePaymentPlansHandler::class);
+        $handler(new ReconcilePaymentPlansMessage($company, $message->from, $message->to, $message->ids));
+        self::assertSame(PaymentPlanStatusEnum::PAID, $plan->getStatus());
     }
 
     public function testTwoFactsCannotAutoPayOnePlanAndExcludedFactsDoNotCount(): void
@@ -134,6 +200,8 @@ final class PaymentPlanMatcherTest extends IntegrationTestCase
         self::assertSame(0, $action->automatic($company, $day, $day));
         $row = $query->preview($company, $day, $day)[0];
         self::assertSame('probable', $row->kind);
+        self::assertSame(0, $action->decide($company, $day, $day, [$row->key => 'confirm', $key => 'reject'], Uuid::uuid7()->toString()));
+        self::assertSame(PaymentPlanStatusEnum::PLANNED, $plan->getStatus());
         self::assertSame(1, $action->decide($company, $day, $day, [$row->key => 'confirm']));
         self::assertSame(PaymentPlanStatusEnum::PAID, $plan->getStatus());
     }

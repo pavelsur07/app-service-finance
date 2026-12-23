@@ -67,7 +67,7 @@ final readonly class PaymentTimelineQuery
                 SELECT p.id, p.version, p.source, COALESCE(p.original_date,p.document_date) AS original, p.amount, p.type, p.status, p.expected_at AS date, p.is_frozen AS frozen,
                     a.id AS account, COALESCE(a.currency,p.currency,'RUB') AS currency, c.id AS category, c.name AS article,
                     cp.id AS counterparty, cp.name AS party, p.comment, p.recurrence_rule_id AS series,
-                    t.occurred_at AS paid, m.id IS NOT NULL AS matched, m.id IS NOT NULL AND t.id IS NULL AS "deletedOperation"
+                    t.id AS "transactionId", m.confirmed IS TRUE AS confirmed, t.occurred_at AS paid, m.id IS NOT NULL AS matched, m.id IS NOT NULL AND t.id IS NULL AS "deletedOperation"
                 FROM payment_plan p
                 JOIN cashflow_categories c ON c.id=p.cashflow_category_id AND c.company_id=:company
                 LEFT JOIN counterparty cp ON cp.id=p.counterparty_id AND cp.company_id=:company

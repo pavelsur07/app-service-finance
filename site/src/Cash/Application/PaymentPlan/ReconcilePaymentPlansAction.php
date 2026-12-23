@@ -23,11 +23,13 @@ final readonly class ReconcilePaymentPlansAction
     ) {
     }
 
-    public function automatic(string $companyId, string $from, string $to): int
+    /** @param list<string> $ids */
+    public function automatic(string $companyId, string $from, string $to, array $ids = []): int
     {
+        $scope = array_fill_keys($ids, true);
         $decisions = [];
         foreach ($this->query->preview($companyId, $from, $to) as $row) {
-            if ('exact' === $row->kind) {
+            if ('exact' === $row->kind && ([] === $scope || isset($scope[$row->plan]) || isset($scope[$row->transaction]))) {
                 $decisions[$row->key] = 'auto';
             }
         }
@@ -70,7 +72,16 @@ final readonly class ReconcilePaymentPlansAction
                 ->setParameter('company', $companyId)->setParameter('ids', array_keys($facts))->getResult();
             $count = 0;
             $usedPlans = $usedFacts = [];
-            foreach ($this->query->preview($companyId, $from, $to) as $row) {
+            $rows = $this->query->preview($companyId, $from, $to);
+            if (null !== $actor) {
+                $available = array_column($rows, null, 'key');
+                foreach ($decisions as $key => $choice) {
+                    if (!isset($available[$key]->transaction) || ('auto' === $choice && 'exact' !== $available[$key]->kind)) {
+                        return 0;
+                    }
+                }
+            }
+            foreach ($rows as $row) {
                 $decision = $decisions[$row->key] ?? null;
                 if (null === $row->transaction || !isset($locked[$row->plan], $transactions[$row->transaction])
                     || !\in_array($decision, ['auto', 'confirm', 'reject'], true)
