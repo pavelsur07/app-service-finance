@@ -191,12 +191,18 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     /** Записать открытое поле. Статья стала недоступной, пока оно было открыто, — ввод уходит в список несохранённых. */
     const commitEdit = (edit: EditState): boolean => {
         const position = { row: editRow(edit), col: edit.position.col };
+        const month = months[position.col];
+        // Ничего не ввели: сохранять нечего, а сумма под полем могла обновиться.
+        if (edit.text === edit.initial) {
+            clearInvalid(`${edit.row.id}|${month}`);
+
+            return true;
+        }
         if (rowAt(position)?.editable === true) {
             return commitText(position, edit.text);
         }
-        const month = months[position.col];
         const amount = parseAmountInput(edit.text);
-        const lost = canEdit && month !== undefined && amount !== null && edit.text !== edit.initial
+        const lost = canEdit && month !== undefined && amount !== null
             ? pendingFor(edit.row, month, inputToStored(amount, edit.row.flow), null)
             : null;
         if (lost !== null) {
