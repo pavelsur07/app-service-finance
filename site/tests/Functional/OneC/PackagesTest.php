@@ -151,21 +151,50 @@ final class PackagesTest extends WebTestCaseBase
     public function testPublishedExamplesAreAcceptedWithoutKind(): void
     {
         $client = self::createClient();
-        $generator = self::getContainer()->get('nelmio_api_doc.generator.default');
-        $api = json_decode($generator->generate()->toJson(), true, flags: \JSON_THROW_ON_ERROR);
+        $user = UserBuilder::aUser()->build();
+        $this->em()->persist($user);
+        $this->em()->flush();
+        $client->loginUser($user);
+        $client->request('GET', '/api/doc');
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('OneCBankStatementsV2', $client->getInternalResponse()->getContent());
+        $client->request('GET', '/api/doc.json');
+        self::assertResponseIsSuccessful();
+        $api = $this->decode($client);
         $root = '/api/onec/v1/';
         $paths = $api['paths'];
-        $base = $paths[$root.'handshake']['post']['requestBody']['content']['application/json']['example']['base_id'];
-        [, $token] = $this->connected($client, $base);
-        foreach (['bank-statements', 'customer-invoices'] as $path) {
-            self::assertArrayHasKey($root.$path, $paths);
-            $post = $paths[$root.$path]['post'];
-            self::assertSame([['OneCBearer' => []]], $post['security']);
-            $body = $post['requestBody']['content']['application/json']['example'];
-            self::assertArrayNotHasKey('kind', $body);
-            $client->jsonRequest('POST', $root.$path, $body, ['HTTP_AUTHORIZATION' => 'Bearer '.$token]);
+        $handshake = $paths[$root.'handshake']['post'];
+        $hello = $handshake['requestBody']['content']['application/json']['example'];
+        self::assertSame('2.0', $hello['statement_schema_version'] ?? null);
+        [, $token] = $this->connected($client, $hello['base_id']);
+        $headers = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $client->jsonRequest('POST', $root.'handshake', $hello, $headers);
+        self::assertResponseIsSuccessful();
+        self::assertSame('2.0', $this->decode($client)['settings']['statement_schema_version']);
+        self::assertSame('2.0', $handshake['responses'][200]['content']['application/json']['example']['settings']['statement_schema_version']);
+
+        $statements = $paths[$root.'bank-statements']['post'];
+        $invoices = $paths[$root.'customer-invoices']['post'];
+        self::assertSame([['OneCBearer' => []]], $statements['security']);
+        self::assertSame([['OneCBearer' => []]], $invoices['security']);
+        $media = $statements['requestBody']['content']['application/json'];
+        self::assertSame(['#/components/schemas/OneCBankStatementsV2', '#/components/schemas/OneCBankStatements'], array_column($media['schema']['oneOf'], '$ref'));
+        $examples = $media['examples'];
+        $published = json_decode((string) file_get_contents(__DIR__.'/../../../src/OneC/Contract/v2/examples/bank_statements.json'), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertEquals($published, $examples['v2']['value']);
+        $payment = $examples['supplier']['value']['organizations'][0]['statements'][0]['operations'][0];
+        self::assertSame('outgoing', $payment['direction']);
+        self::assertSame(['supplier_invoice', 'supplier_invoice'], array_column(array_column($payment['allocations'], 'settlement_document'), 'type'));
+        self::assertArrayHasKey('documents', $examples['v1']['value']);
+        foreach ($examples as $example) {
+            self::assertArrayNotHasKey('kind', $example['value']);
+            $client->jsonRequest('POST', $root.'bank-statements', $example['value'], $headers);
             self::assertResponseIsSuccessful();
         }
+        $invoice = $invoices['requestBody']['content']['application/json']['example'];
+        self::assertArrayNotHasKey('kind', $invoice);
+        $client->jsonRequest('POST', $root.'customer-invoices', $invoice, $headers);
+        self::assertResponseIsSuccessful();
         foreach (['imports', 'imports/{id}', 'imports/{id}/errors'] as $path) {
             self::assertSame([['OneCBearer' => []]], $paths[$root.$path]['get']['security']);
         }

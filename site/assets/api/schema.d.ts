@@ -15,7 +15,11 @@ export interface paths {
         put?: never;
         /**
          * Подключить базу и узнать разрешённые организации
-         * @description Первый запрос закрепляет base_id за подключением. Сохраните этот UUID при обновлениях обработки.
+         * @description Для выписок 2.0 передайте `statement_schema_version: "2.0"` и полный список своих банковских счетов.
+         *     Дождитесь status=connected и подтверждения версии в settings.statement_schema_version.
+         *     Укажите имя конфигурации из метаданных. Для старой обработки БП 3.0 поле версии выписок можно опустить.
+         *
+         *     Первый запрос закрепляет base_id за подключением. Сохраните этот UUID при обновлениях обработки.
          *     Для копии базы создайте новое подключение и новый UUID. При каждом запросе передавайте все
          *     организации базы. Если чтение прервалось, отмените отправку. ИНН физлиц не передавайте.
          *     При support.level=unsupported остановитесь, при warning покажите сообщение пользователю.
@@ -38,16 +42,29 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Загрузить банковскую выписку
-         * @description Для выписок передайте balances для каждого счёта организации,
-         *     включая счета без движений. Укажите остатки на начало и конец периода во всех частях.
-         *     В ДДС попадут проведённые движения привязанных счетов без пометки удаления и без
-         *     явного отказа банка (bank_confirmed=false). Повтор документа с тем же GUID не изменит ДДС.
+         * Загрузить банковскую выписку 2.0 или v1
+         * @description **Для новых обработок используйте 2.0.** Согласуйте версию в handshake. Адрес API остаётся прежним.
+         *     Передайте `schema_version: "2.0"`, источник, период включительно и `organizations[].statements[].operations[]`.
+         *     Включите все счета разрешённых организаций, даже если operations пуст. Номер, валюта и владелец
+         *     счёта должны совпадать с рукопожатием. Проверьте `opening + incoming − outgoing = closing`.
          *
-         *     Лимиты на подключение — 120 частей в минуту, до 500 документов и 10 МиБ на часть. Один package_id на выгрузку.
-         *     Во всех частях меняются только part, documents и warnings. Время snapshot_at фиксируйте
-         *     в начале чтения со смещением UTC.
-         *     После потери ответа повторите те же байты. Для исправленной выгрузки создайте новый package_id.
+         *     **Какие счета оплачены.** В allocations передайте по строке на каждый счёт.
+         *     settlement_document.id — UUID счёта в 1С, amount строки — часть платежа в валюте операции.
+         *     Укажите supplier_invoice для счёта поставщика или customer_invoice для счёта покупателю.
+         *     При авансе без распределения опустите allocations. Расшифровка сохраняется в исходном пакете.
+         *     Она не закрывает счета автоматически и не разбивает движение ДДС.
+         *
+         *     В ДДС допускаются posted=true, deletion_mark=false и confirmation=confirmed или unknown.
+         *     Повтор движения определяется по базе и id в пределах компании. При расхождении с ДДС
+         *     проверьте movement_changed в /errors. Автоматической перезаписи нет.
+         *
+         *     До 500 движений суммарно и 10 МиБ на часть, 120 частей в минуту на подключение.
+         *     Повторяйте во всех частях один package_id, snapshot_at со смещением, период, источник,
+         *     организации, счета и balances за весь период. Меняйте part и списки операций.
+         *     Повторяйте запрос теми же байтами. Для исправленной выгрузки создайте новый package_id.
+         *
+         *     **Совместимость v1 для БП 3.0.** Передавайте плоские documents и balances без schema_version.
+         *     При bank_confirmed=false движение не попадает в ДДС. Не смешивайте форматы в одном пакете.
          */
         post: operations["onecBankStatements"];
         delete?: never;
@@ -67,7 +84,7 @@ export interface paths {
         put?: never;
         /**
          * Загрузить счета на оплату с позициями
-         * @description Соберите все счета за период включительно. Передавайте в items товары и услуги в порядке
+         * @description Только БП 3.0. Соберите все счета за период включительно. Передавайте в items товары и услуги в порядке
          *     строк счёта. Для каждой позиции укажите наименование или содержание, единицу измерения,
          *     количество, цену и сумму. Десятичные значения передавайте строками с точкой.
          *     Если строк действительно нет, передайте []. При сбое чтения остановите выгрузку.
@@ -140,13 +157,16 @@ export interface paths {
         };
         /**
          * Найти ошибочные документы в пакете
-         * @description part и document — номер части и позиция в её documents, начиная с 1. Для общей ошибки
+         * @description part и document — номер части и позиция в ней с единицы. В 2.0 считайте движения подряд
+         *     в порядке organizations → statements → operations, в v1 используйте documents. Для общей ошибки
          *     или неизвестной позиции возвращается null. Смотрите status, пока идёт обработка список пуст.
          *     До 100 записей. При truncated=true подробности неполные, в том числе у старых загрузок.
          *
          *     invalid_invoice — проверьте поля, строки, период и организацию счёта. duplicate_invoice — повтор GUID.
          *     partial_snapshot — пришёл старый частичный снимок с coverage, отправьте полный снимок без coverage.
          *     invalid_movement — проверьте движение, дату и банковский счёт. account_unlinked — привяжите счёт в кабинете.
+         *     movement_changed — движение отличается от действующей операции ДДС или перестало проходить отбор по статусу.
+         *     Сверьте операцию вручную. Исходные данные ДДС сохранены.
          *     currency_mismatch — валюта отличается от валюты счёта. account_mismatch — обновите список счетов.
          *     account_unavailable — проверьте активность и привязку. organization_unavailable — проверьте разрешение.
          *     processing_failed или import_failed — обратитесь в поддержку с package_id. Исправленные данные
@@ -173,7 +193,7 @@ export interface paths {
         /**
          * Отправить часть выписки или счетов покупателям с позициями
          * @deprecated
-         * @description Для совместимости укажите kind=bank_statements или kind=invoices.
+         * @description Только БП 3.0 и формат v1. Для совместимости укажите kind=bank_statements или kind=invoices.
          *     Сохраните тот же маршрут и исходные байты при повторе.
          */
         post: operations["onecPackages"];
@@ -1441,6 +1461,160 @@ export interface components {
                 errors?: number;
             } | null;
         };
+        /** Выписка 2.0 для любой конфигурации 1С */
+        OneCBankStatementsV2: {
+            /** @enum {string} */
+            schema_version: "2.0";
+            /** Format: uuid */
+            package_id: string;
+            /** Format: date-time */
+            snapshot_at: string;
+            part: number;
+            parts_total: number;
+            source: components["schemas"]["OneCSourceV2"];
+            period: {
+                /** Format: date */
+                from: string;
+                /** Format: date */
+                to: string;
+            };
+            organizations: components["schemas"]["OneCOrganizationV2"][];
+        };
+        OneCSourceV2: {
+            /** @enum {string} */
+            system: "1c";
+            /** Format: uuid */
+            base_id: string;
+            configuration: string;
+            configuration_version?: string | null;
+            processor_version: string;
+        };
+        OneCOrganizationV2: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            inn?: string | null;
+            kpp?: string | null;
+            statements: components["schemas"]["OneCStatementV2"][];
+        };
+        OneCStatementV2: {
+            account: components["schemas"]["OneCAccountV2"];
+            /** @description Остатки и обороты за весь период. opening + incoming − outgoing = closing. */
+            balances: {
+                opening: string;
+                incoming: string;
+                outgoing: string;
+                closing: string;
+            };
+            /** @description Передайте пустой массив для счёта без движений. До 500 движений суммарно на часть. */
+            operations: components["schemas"]["OneCOperationV2"][];
+        };
+        OneCAccountV2: {
+            /** Format: uuid */
+            id: string;
+            number: string;
+            currency: string;
+            bank?: components["schemas"]["OneCBankV2"];
+        };
+        OneCBankV2: {
+            name?: string | null;
+            bik?: string | null;
+            correspondent_account?: string | null;
+        } | null;
+        OneCOperationV2: {
+            /**
+             * Format: uuid
+             * @description Постоянный UUID движения в базе. Разные движения одного документа получают разные UUID.
+             */
+            id: string;
+            /**
+             * @description Относительно банковского счёта организации.
+             * @enum {string}
+             */
+            direction: "incoming" | "outgoing";
+            /**
+             * Format: date
+             * @description Дата движения денег в пределах периода. Определяет дату ДДС.
+             */
+            operation_date: string;
+            amount: components["schemas"]["OneCPositiveV2"];
+            currency: string;
+            /** @description Полное назначение в исходном пакете. В ДДС сохраняются первые 1024 символа. */
+            purpose?: string | null;
+            document: {
+                /** Format: uuid */
+                id?: string;
+                number: string;
+                /** Format: date */
+                date: string;
+                type: string;
+            };
+            bank_document?: components["schemas"]["OneCBankDocumentV2"];
+            operation_type: components["schemas"]["OneCOperationTypeV2"];
+            /** @description Передайте null для недоступного признака проведения или удаления. В ДДС допускаются только posted=true, deletion_mark=false и confirmation=confirmed или unknown. */
+            status: {
+                posted: boolean | null;
+                deletion_mark: boolean | null;
+                /** @enum {string} */
+                confirmation: "confirmed" | "unconfirmed" | "unknown";
+            };
+            counterparty?: components["schemas"]["OneCCounterpartyV2"];
+            contract?: components["schemas"]["OneCContractV2"];
+            /** @description Распределение одного платежа по счетам или договорам. Для аванса без распределения поле можно опустить. */
+            allocations?: components["schemas"]["OneCAllocationV2"][];
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        /** @description Положительная сумма в валюте счёта. В allocations укажите часть платежа по конкретному документу. */
+        OneCPositiveV2: string;
+        OneCBankDocumentV2: {
+            number?: string | null;
+            /** Format: date */
+            date?: string | null;
+        } | null;
+        OneCOperationTypeV2: {
+            /**
+             * @description Общий вид операции. Если нет точного соответствия, укажите unknown.
+             * @enum {string}
+             */
+            code: "customer_payment" | "supplier_payment" | "customer_refund" | "supplier_refund" | "internal_transfer" | "cash_deposit" | "cash_withdrawal" | "salary_payment" | "employee_payment" | "tax_payment" | "insurance_payment" | "bank_fee" | "acquiring_payment" | "loan_received" | "loan_repayment" | "loan_issued" | "loan_returned" | "interest_payment" | "interest_received" | "currency_exchange" | "dividend_payment" | "other" | "unknown";
+            source_code?: string | null;
+            source_name?: string | null;
+        };
+        OneCCounterpartyV2: {
+            /** Format: uuid */
+            id?: string;
+            /** @enum {string} */
+            type?: "legal_entity" | "individual_entrepreneur" | "individual" | "government" | "bank" | "unknown";
+            name?: string | null;
+            inn?: string | null;
+            kpp?: string | null;
+            account?: string | null;
+            bank?: components["schemas"]["OneCBankV2"];
+        } | null;
+        OneCContractV2: {
+            /** Format: uuid */
+            id?: string;
+            number?: string | null;
+            /** Format: date */
+            date?: string | null;
+            name?: string | null;
+        } | null;
+        OneCAllocationV2: {
+            amount: components["schemas"]["OneCPositiveV2"];
+            /** Format: uuid */
+            contract_id?: string;
+            /** @description Оплаченный счёт. id соответствует UUID документа 1С. Укажите supplier_invoice для счёта поставщика или customer_invoice для счёта покупателю. */
+            settlement_document?: {
+                /** Format: uuid */
+                id?: string;
+                number?: string | null;
+                /** Format: date */
+                date?: string | null;
+                type?: string;
+            };
+        };
+        /** Плоская выписка v1 для БП 3.0 */
         OneCBankStatements: {
             /** Format: uuid */
             package_id: string;
@@ -4132,6 +4306,7 @@ export interface operations {
                 /**
                  * @example {
                  *       "base_id": "26c4bc0e-58e8-4411-84f8-e434b7387894",
+                 *       "statement_schema_version": "2.0",
                  *       "config_name": "БухгалтерияПредприятия",
                  *       "config_version": "3.0.100.1",
                  *       "platform_version": "8.3.24.1",
@@ -4156,6 +4331,8 @@ export interface operations {
                 "application/json": {
                     /** Format: uuid */
                     base_id: string;
+                    /** @enum {string} */
+                    statement_schema_version?: "2.0";
                     config_name: string;
                     config_version: string;
                     platform_version: string;
@@ -4205,11 +4382,38 @@ export interface operations {
                      *       ],
                      *       "messages": [],
                      *       "settings": {
+                     *         "statement_schema_version": "2.0",
                      *         "open_outside_period_months": 12
                      *       }
                      *     }
                      */
-                    "application/json": unknown;
+                    "application/json": {
+                        /** Format: uuid */
+                        connection_id: string;
+                        /** @enum {string} */
+                        status: "connected" | "error";
+                        /** Format: date-time */
+                        server_time: string;
+                        support: {
+                            /** @enum {string} */
+                            level: "supported" | "warning" | "unsupported";
+                            message: string;
+                        };
+                        organizations: {
+                            /** Format: uuid */
+                            guid: string;
+                            mapped: boolean;
+                            company_name: string | null;
+                            export_allowed: boolean;
+                        }[];
+                        messages: string[];
+                        settings?: {
+                            /** @enum {string} */
+                            statement_schema_version?: "2.0";
+                            /** @deprecated */
+                            open_outside_period_months?: number;
+                        };
+                    };
                 };
             };
             /** @description Остановите отправку и проверьте токен подключения. */
@@ -4274,43 +4478,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "base_id": "26c4bc0e-58e8-4411-84f8-e434b7387894",
-                 *       "package_id": "01949708-b318-75a3-a4f6-aa776cba619c",
-                 *       "processor_version": "1.0",
-                 *       "period_from": "2026-11-01",
-                 *       "period_to": "2026-11-30",
-                 *       "snapshot_at": "2026-12-01T10:00:00+03:00",
-                 *       "organization_guids": [
-                 *         "23c15967-e31e-49bb-afa7-8441c7784b63"
-                 *       ],
-                 *       "part": 1,
-                 *       "parts_total": 1,
-                 *       "balances": [
-                 *         {
-                 *           "bank_account_guid": "29b49210-1111-4000-8000-000000000004",
-                 *           "opening": "0.00",
-                 *           "closing": "105.50"
-                 *         }
-                 *       ],
-                 *       "documents": [
-                 *         {
-                 *           "guid": "5d1c2a10-2222-4000-8000-000000000011",
-                 *           "bank_account_guid": "29b49210-1111-4000-8000-000000000004",
-                 *           "organization_guid": "23c15967-e31e-49bb-afa7-8441c7784b63",
-                 *           "date": "2026-11-12",
-                 *           "direction": "inflow",
-                 *           "amount": "105.50",
-                 *           "currency": "RUB",
-                 *           "posted": true,
-                 *           "bank_confirmed": true,
-                 *           "deletion_mark": false
-                 *         }
-                 *       ]
-                 *     }
-                 */
-                "application/json": components["schemas"]["OneCBankStatements"];
+                "application/json": components["schemas"]["OneCBankStatementsV2"] | components["schemas"]["OneCBankStatements"];
             };
         };
         responses: {
@@ -4323,7 +4491,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "accepted": true,
-                     *       "package_id": "01949708-b318-75a3-a4f6-aa776cba619c",
+                     *       "package_id": "01949708-b318-75a3-a4f6-aa776cba619d",
                      *       "part": 1,
                      *       "status": "stored",
                      *       "duplicate": false
