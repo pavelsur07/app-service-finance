@@ -19,6 +19,17 @@ final readonly class CashSchemaExtension implements SchemaExtension
 {
     public function extend(Schema $schema): void
     {
+        $refund = $schema->createTable('cash_refund');
+        foreach (['company_id', 'original_id', 'refund_id'] as $name) {
+            $refund->addColumn($name, Types::GUID);
+        }
+        $refund->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('refund_id')->create());
+        $refund->addIndex(['company_id'], 'idx_cash_refund_company');
+        $refund->addIndex(['original_id', 'company_id'], 'idx_cash_refund_original');
+        foreach (['company_id' => 'companies', 'original_id' => 'cash_transaction', 'refund_id' => 'cash_transaction'] as $column => $target) {
+            $refund->addForeignKeyConstraint($target, [$column], ['id'], ['onDelete' => 'CASCADE'], 'cash_refund_'.$column.'_fkey');
+        }
+
         $history = $schema->createTable('payment_plan_change');
         foreach (['company_id', 'batch_id', 'plan_id', 'actor_id'] as $name) {
             $history->addColumn($name, Types::GUID);

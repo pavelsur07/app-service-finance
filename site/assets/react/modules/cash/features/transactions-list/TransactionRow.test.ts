@@ -43,3 +43,7 @@ describe('Иконки ОПиУ в строке операции', () => {
         expect(render('unavailable')).toContain('title="ОПиУ недоступна">—</span>');
     });
 });
+
+it('открывает возвраты в карточке операции из журнала', () => {
+    expect(render('done')).toContain('href="/finance/cash-transactions/operation#refunds"');
+});

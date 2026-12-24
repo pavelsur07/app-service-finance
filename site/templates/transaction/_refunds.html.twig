@@ -1,0 +1,69 @@
+{# tx — текущая операция, links — подтверждённые пары, candidates — возможные оплаты, canLink — право записи, page и more — пагинация. #}
+<section id="refunds" class="card mt-3">
+    <div class="card-header">
+        <h2 class="card-title">Возвраты</h2>
+    </div>
+    <div class="card-body">
+        {% if links is not empty %}
+            {% set original = links[0].original_id == tx.id %}
+            {% if original %}
+                <p class="fw-semibold">
+                    {% if links[0].remaining == 0 %}
+                        Возвращено полностью
+                    {% else %}
+                        Частичный возврат. Осталось вернуть {{ links[0].remaining|vf_money(2, tx.currency) }}
+                    {% endif %}
+                </p>
+            {% endif %}
+            {% for pair in links %}
+                <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-2">
+                    <a href="{{ path('cash_transaction_show', {id: original ? pair.refund_id : pair.original_id, _fragment: 'refunds'}) }}">
+                        {{ original ? 'Возврат' : 'Исходная оплата' }} от {{ pair.day|date('d.m.Y') }}
+                        · {{ (original ? pair.amount : pair.original_amount)|vf_money(2, tx.currency) }}
+                    </a>
+                    {% if canLink and not pair.locked %}
+                        <form method="post" action="{{ path('cash_transaction_refund', {id: pair.refund_id, original: pair.original_id, mode: 'unlink'}) }}">
+                            <input type="hidden" name="_token" value="{{ csrf_token('refund_unlink_' ~ pair.refund_id ~ '_' ~ pair.original_id) }}">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">Снять связь</button>
+                        </form>
+                    {% endif %}
+                </div>
+            {% endfor %}
+        {% elseif not canLink %}
+            <p>Связанных операций нет.</p>
+        {% elseif not tx.counterparty %}
+            <p>Для подбора исходной оплаты укажите контрагента.</p>
+        {% elseif candidates is empty %}
+            <p>Нет подходящих оплат в открытом периоде. Проверьте контрагента, валюту, дату и доступный остаток.</p>
+        {% else %}
+            <p>Если эта операция — возврат, выберите исходную оплату. Сверьте назначение и статью обеих операций.</p>
+            {% for item in candidates %}
+                <div class="border-top py-3 d-flex align-items-center flex-wrap gap-3 justify-content-between">
+                    <div class="text-break">
+                        <a class="fw-semibold" href="{{ path('cash_transaction_show', {id: item.id}) }}">
+                            {{ item.day|date('d.m.Y') }} · {{ item.amount|vf_money(2, tx.currency) }} · {{ item.account }}
+                        </a>
+                        <div>{{ item.category ?: 'Без статьи' }} · Доступно {{ item.available|vf_money(2, tx.currency) }}</div>
+                        <div class="text-muted">{{ item.description }}</div>
+                    </div>
+                    <form method="post" action="{{ path('cash_transaction_refund', {id: tx.id, original: item.id, mode: 'link'}) }}">
+                        <input type="hidden" name="version" value="{{ item.version }}">
+                        <input type="hidden" name="_token" value="{{ csrf_token('refund_link_' ~ tx.id ~ '_' ~ item.id ~ item.version) }}">
+                        <button type="submit" class="btn btn-outline-primary">Подтвердить возврат {{ tx.amount|vf_money(2, tx.currency) }}</button>
+                    </form>
+                </div>
+            {% endfor %}
+        {% endif %}
+        {% if canLink and links is empty and (more or page > 1) %}
+            <nav aria-label="Подбор оплаты" class="d-flex gap-3 mb-3">
+                {% if page > 1 %}
+                    <a rel="prev" href="{{ path('cash_transaction_show', {id: tx.id, refundPage: page - 1, _fragment: 'refunds'}) }}">Предыдущие оплаты</a>
+                {% endif %}
+                {% if more %}
+                    <a rel="next" href="{{ path('cash_transaction_show', {id: tx.id, refundPage: page + 1, _fragment: 'refunds'}) }}">Следующие оплаты</a>
+                {% endif %}
+            </nav>
+        {% endif %}
+        <p class="text-muted mb-0">Связь не меняет статьи ДДС и документы ОПиУ. При изменении суммы, даты, направления, счёта, валюты, контрагента или удалении операции связь снимается.</p>
+    </div>
+</section>
