@@ -9,6 +9,7 @@ use App\Finance\Enum\PLCategoryType as PLCategoryTypeEnum;
 use App\Finance\Enum\PLExpenseType;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Enum\PLValueFormat;
+use App\Finance\Formula\Tokenizer;
 use App\Finance\Report\PlFormulaVariables;
 use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Form\AbstractType;
@@ -46,12 +47,15 @@ class PLCategoryFormType extends AbstractType
             ->add('code', TextType::class, [
                 'label' => 'Код (уникален в компании)',
                 'required' => false,
-                'help' => 'Уникален в компании, используется в формулах',
+                'help' => 'Латинские буквы, цифры и _. Уникален в компании, используется в формулах.',
                 'attr' => ['placeholder' => 'REV_WB, COGS, EBITDA ...'],
                 'constraints' => [new Regex(
                     pattern: '/^\s*('.implode('|', PlFormulaVariables::NAMES).')\s*$/i',
                     message: 'Код зарезервирован под переменную формул.',
                     match: false,
+                ), new Regex(
+                    pattern: '/^\s*'.Tokenizer::IDENT_PATTERN.'\s*$/',
+                    message: 'Код может содержать только латинские буквы, цифры и _ и не может начинаться с цифры.',
                 )],
             ])
             ->add('type', ChoiceType::class, [

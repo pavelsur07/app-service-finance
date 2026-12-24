@@ -10,8 +10,11 @@ use App\Finance\Enum\PLCategoryType;
 use App\Finance\Enum\PLExpenseType;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Enum\PLValueFormat;
+use App\Finance\Formula\Tokenizer;
+use App\Finance\Formula\TokenType;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Finance\PLCategoryBuilder;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class PLCategoryTreeFileReaderTest extends TestCase
@@ -159,6 +162,42 @@ final class PLCategoryTreeFileReaderTest extends TestCase
 
         self::assertSame('EXP', $read[0]->code);
         self::assertNull($read[1]->code);
+    }
+
+    #[DataProvider('codesFormulaCannotRead')]
+    public function testRejectsCodeThatFormulaCannotRead(string $code): void
+    {
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessageMatches('/Код ".+" категории "Расходы \/ Реклама" .*латинские буквы/u');
+
+        (new PLCategoryTreeFileReader())->read($this->file([
+            $this->category('Расходы', ['children' => [$this->category('Реклама', ['code' => $code])]]),
+        ]));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function codesFormulaCannotRead(): iterable
+    {
+        yield 'дефис читается как вычитание' => ['NET-PROFIT'];
+        yield 'кириллица' => ['ВЫРУЧКА'];
+        yield 'пробел внутри' => ['NET PROFIT'];
+        yield 'точка' => ['GROSS.PROFIT'];
+        yield 'начинается с цифры' => ['1C_COSTS'];
+    }
+
+    /**
+     * Правило кода и разбор формулы обязаны совпадать: принятый код — ровно один токен-имя.
+     */
+    public function testAcceptedCodeIsSingleFormulaToken(): void
+    {
+        foreach (['EXP', '_exp', 'Rev_2026', 'A'] as $code) {
+            $read = (new PLCategoryTreeFileReader())->read($this->file([$this->category('Расходы', ['code' => $code])]));
+            $tokens = (new Tokenizer())->tokenize((string) $read[0]->code);
+
+            self::assertCount(1, $tokens, $code);
+            self::assertSame(TokenType::IDENT, $tokens[0]->type, $code);
+            self::assertSame($read[0]->code, $tokens[0]->lexeme, $code);
+        }
     }
 
     public function testReadsFlatDfsPreOrderWithParentLinks(): void

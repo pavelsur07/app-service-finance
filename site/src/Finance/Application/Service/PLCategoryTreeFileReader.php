@@ -9,6 +9,7 @@ use App\Finance\Enum\PLCategoryType;
 use App\Finance\Enum\PLExpenseType;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Enum\PLValueFormat;
+use App\Finance\Formula\Tokenizer;
 
 /**
  * Чтение файла выгрузки категорий ОПиУ в дерево-источник импорта.
@@ -266,6 +267,10 @@ final class PLCategoryTreeFileReader
 
         if (null !== $code && mb_strlen($code) > self::MAX_CODE_LENGTH) {
             throw new \DomainException(sprintf('Код категории "%s" длиннее %d символов.', $path, self::MAX_CODE_LENGTH));
+        }
+
+        if (null !== $code && 1 !== preg_match('/^'.Tokenizer::IDENT_PATTERN.'$/D', $code)) {
+            throw new \DomainException(sprintf('Код "%s" категории "%s" может содержать только латинские буквы, цифры и _ и не может начинаться с цифры — иначе формулы его не прочитают.', $code, $path));
         }
 
         return $code;
