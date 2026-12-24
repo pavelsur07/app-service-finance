@@ -83,9 +83,11 @@ export interface PendingCell extends SelectedPair {
     commentOnly?: boolean;
     /** Комментарий стёрли: пустой `comment` — правка, а не его отсутствие. */
     commentDeleted?: boolean;
+    /** Порядок ввода сумм: запись более ранней не закрывает более поздний ввод в той же ячейке. */
+    seq?: number;
 }
 
-/** Правка, которую сервер не принял: статью больше нельзя править вручную. */
+/** Незаписанная правка: сервер не принял, статью больше нельзя править вручную или ввели не число. */
 export interface RejectedCell extends PendingCell {
     name: string;
     flow: BudgetFlow;
@@ -93,6 +95,8 @@ export interface RejectedCell extends PendingCell {
     amountSaved?: boolean;
     /** Ввод, который не разобрали как число: в списке вместо суммы. */
     rawText?: string;
+    /** Статья доступна: не записан только нечисловой ввод, проект или ЦФО сменили раньше исправления. */
+    inputOnly?: boolean;
 }
 
 export type SaveState = 'saved' | 'saving' | 'failed';

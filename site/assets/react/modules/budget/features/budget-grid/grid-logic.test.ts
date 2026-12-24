@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BudgetGridRow } from './budget-grid.types';
-import { mergePending, mergeRejected, planPaste, rejectedCells, settleRejected, visibleRows } from './grid-logic';
+import { lostInput, mergePending, mergeRejected, planPaste, rejectedCells, settleRejected, visibleRows } from './grid-logic';
 
 const row = (id: string, level: number, flow: BudgetGridRow['flow'] = 'income', editable = true): BudgetGridRow => ({
     id,
@@ -96,6 +96,65 @@ describe('rejectedCells', () => {
 
     it('правки пары, сетку которой не проверяли, не трогает', () => {
         expect(rejectedCells([cell('ruled', 'other')], [grid([row('ruled', 1, 'expense', false)])])).toEqual([]);
+    });
+});
+
+describe('lostInput', () => {
+    const pair = { projectDirectionId: 'p', responsibilityCenterId: 'c' };
+
+    it('нечисловой ввод хранится текстом, число — суммой в знаке отчёта', () => {
+        expect(lostInput(row('stock', 1, 'expense'), '2027-01', ' 12 тыс ', pair)).toMatchObject({ rowId: 'stock', name: 'stock', rawText: '12 тыс', ...pair });
+        const amount = lostInput(row('stock', 1, 'expense'), '2027-01', '700', pair);
+        expect(amount.amount).toBe('-700.00');
+        expect(amount.rawText).toBeUndefined();
+    });
+
+    it('уходит из списка, когда в ту же ячейку записали сумму', () => {
+        const lost = lostInput(row('a', 1), '2027-01', 'абв', pair);
+        const saved = { rowId: 'a', month: '2027-01', amount: '5.00', comment: null, ...pair };
+        expect(settleRejected([lost], [{ ...saved, projectDirectionId: 'other' }])).toEqual([lost]);
+        expect(settleRejected([lost], [saved])).toEqual([]);
+    });
+});
+
+describe('порядок правок одной ячейки', () => {
+    const pair = { projectDirectionId: 'p', responsibilityCenterId: 'c' };
+    const text = { ...lostInput(row('a', 1), '2027-01', 'абв', pair), inputOnly: true, seq: 2 };
+    const sum = (seq: number) => ({ rowId: 'a', month: '2027-01', amount: '500.00', comment: null, ...pair, seq });
+
+    it('сохранённая сумма снимает только более ранний текст', () => {
+        expect(settleRejected([text], [sum(1)])).toEqual([text]);
+        expect(settleRejected([text], [sum(3)])).toEqual([]);
+    });
+
+    it('отклонённая сумма заменяет только более ранний текст, комментарий не теряется', () => {
+        const blocked = (seq: number) => ({ ...sum(seq), comment: 'важно', name: 'a', flow: 'income' as const });
+        expect(mergeRejected([text], [blocked(1)])).toMatchObject([{ rawText: 'абв', comment: 'важно', seq: 2 }]);
+        const [newer] = mergeRejected([text], [blocked(3)]);
+        expect([newer.amount, newer.rawText]).toEqual(['500.00', undefined]);
+    });
+
+    it('комментарий поверх ранней суммы не делает её новее текста', () => {
+        const merged = mergePending(sum(1), { ...sum(3), comment: 'важно', commentOnly: true });
+        expect(settleRejected([text], [merged])).toEqual([text]);
+    });
+
+    it('с ранней суммой записали комментарий: он уходит, текст остаётся', () => {
+        expect(settleRejected([{ ...text, comment: 'важно' }], [{ ...sum(1), comment: 'важно' }])).toEqual([text]);
+    });
+
+    it('комментарий ранней суммы новее унаследованного текстом', () => {
+        const blocked = { ...sum(1), name: 'a', flow: 'income' as const };
+        const before = { ...text, comment: 'старый' };
+        expect(mergeRejected([before], [{ ...blocked, comment: 'новый' }])).toMatchObject([{ rawText: 'абв', comment: 'новый' }]);
+        expect(mergeRejected([before], [{ ...blocked, commentDeleted: true }])).toMatchObject([{ rawText: 'абв', comment: null, commentDeleted: true }]);
+        expect(mergeRejected([before], [blocked])).toMatchObject([{ rawText: 'абв', comment: 'старый' }]);
+    });
+
+    it('статья стала недоступной: запись больше не только про нечисловой ввод', () => {
+        const comment = { ...sum(3), comment: 'важно', commentOnly: true, name: 'a', flow: 'income' as const };
+        expect(mergeRejected([text], [comment])[0].inputOnly).toBeUndefined();
+        expect(mergeRejected([text], [{ ...comment, commentOnly: false, seq: 1 }])[0].inputOnly).toBeUndefined();
     });
 });
 

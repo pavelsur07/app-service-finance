@@ -2,20 +2,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, KeyboardEvent, MouseEvent } from 'react';
 import { ReportToolbar } from '@/react/shared/report/ReportToolbar';
 import { inputToStored, isZero, parseAmountInput, storedToInput } from './amount';
-import type { BudgetFillHelper, BudgetGridRow, CellPosition, PendingCell, SelectedPair } from './budget-grid.types';
+import type { BudgetFillHelper, BudgetGridRow, CellPosition, PendingCell, RejectedCell, SelectedPair } from './budget-grid.types';
 import { BudgetFillDialog } from './BudgetFillDialog';
 import { BudgetImportPanel } from './BudgetImportPanel';
 import { BudgetRulePanel } from './BudgetRulePanel';
 import { BudgetGridView } from './BudgetGridView';
 import type { CommentDraft } from './BudgetGridView';
 import { plural } from './fill-logic';
-import { pendingKey, planPaste, visibleRows } from './grid-logic';
+import { lostInput, pendingKey, planPaste, visibleRows } from './grid-logic';
 import { BudgetSlicePills } from './BudgetSlicePills';
 import { HelpersMenu, SaveIndicator } from './BudgetHeadControls';
 import { BudgetVersionHeader } from './BudgetVersionHeader';
 import type { VersionPageProps } from '../../shared/budget-page.types';
 import type { BudgetSlice } from './slice';
-import { initialSlice, sliceKey, sliceParams, sliceSumLabel, sliceToPair } from './slice';
+import { initialSlice, sliceKey, sliceParams, sliceScope, sliceSumLabel, sliceToPair } from './slice';
 import { useBudgetGrid } from './useBudgetGrid';
 
 const COLLAPSED_STORAGE_KEY = 'vf.budget.collapsed';
@@ -78,7 +78,14 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         editingRef.current = value;
         setEditingState(value);
     };
-    const [invalid, setInvalid] = useState<Map<string, string>>(() => new Map());
+    /** Нечисловой ввод выбранной пары по ячейкам: ждёт исправления. */
+    const [invalid, setInvalidState] = useState<ReadonlyMap<string, RejectedCell>>(() => new Map());
+    /** Синхронная копия: при смене разреза открытое поле разбирается в том же обработчике. */
+    const invalidRef = useRef(invalid);
+    const setInvalid = (value: ReadonlyMap<string, RejectedCell>): void => {
+        invalidRef.current = value;
+        setInvalidState(value);
+    };
     const [pasteMessage, setPasteMessage] = useState<string | null>(null);
     /** Черновик комментария привязан к статье, месяцу и паре, а не к номеру видимой строки. */
     const [comment, setComment] = useState<(CommentDraft & PendingTarget) | null>(null);
@@ -166,28 +173,23 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     };
 
     const clearInvalid = (key: string): void => {
-        setInvalid((current) => {
-            if (!current.has(key)) {
-                return current;
-            }
-            const next = new Map(current);
-            next.delete(key);
-
-            return next;
-        });
+        const next = new Map(invalidRef.current);
+        if (next.delete(key)) {
+            setInvalid(next);
+        }
     };
 
     /** Записать ввод в ячейку; false — значение не число (ячейка помечена ошибкой). */
     const commitText = (position: CellPosition, text: string): boolean => {
         const row = rowAt(position);
         const month = months[position.col];
-        if (row === undefined || month === undefined || !cellEditable(position)) {
+        if (row === undefined || month === undefined || pair === null || !cellEditable(position)) {
             return true;
         }
         const key = `${row.id}|${month}`;
         const parsed = parseAmountInput(text);
         if (parsed === null) {
-            setInvalid((current) => new Map(current).set(key, `Не удалось разобрать «${text.trim()}» (${row.name}, ${MONTH_NAMES[position.col]}). Введите число: 600000, 600 000 или 600000,50. Значение не сохранено.`));
+            setInvalid(new Map(invalidRef.current).set(key, lostInput(row, month, text, pair)));
 
             return false;
         }
@@ -221,10 +223,8 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         if (cellEditable(position)) {
             return commitText(position, edit.text);
         }
-        const amount = parseAmountInput(edit.text);
-        const lost = month === undefined ? null : pendingFor(edit.row, month, inputToStored(amount ?? '0', edit.row.flow), null);
-        if (lost !== null) {
-            grid.addRejected([{ ...lost, name: edit.row.name, flow: edit.row.flow, ...(amount === null ? { rawText: edit.text.trim() } : {}) }]);
+        if (month !== undefined && pair !== null) {
+            grid.addRejected([lostInput(edit.row, month, edit.text, pair)]);
         }
 
         return true;
@@ -474,6 +474,8 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
 
     const onSliceChange = (next: BudgetSlice): void => {
         onEditBlur();
+        // Пометки ошибок относятся к прежней паре: сам ввод остаётся в списке несохранённого.
+        grid.addRejected([...invalidRef.current.values()].map((cell) => ({ ...cell, inputOnly: true })));
         setSlice(next);
         setActive(null);
         setComment(null);
@@ -515,6 +517,9 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
 
         return { key: pendingKey(cell), label };
     });
+    const lastInvalid = [...invalid.values()].at(-1);
+    const inputError = lastInvalid === undefined ? null
+        : `Не удалось разобрать «${lastInvalid.rawText}» (${lastInvalid.name}, ${MONTH_NAMES[Number(lastInvalid.month.slice(5, 7)) - 1]}). Введите число: 600000, 600 000 или 600000,50. Значение не сохранено.`;
     const noLeaves = grid.data !== null && !grid.data.rows.some((row) => row.editable);
 
     // Помощники — только в черновике, с правом записи и выбранной парой (ui-ux.md, экран 4).
@@ -610,6 +615,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                     onImport={() => openPanel('import')}
                 />}
             />
+            {props.pairs.length > 1 && <div className="d-none d-print-block mb-2">{sliceScope(props.pairs, slice)}</div>}
             {viewport !== null && (
                 <ReportToolbar
                     viewport={viewport}
@@ -635,7 +641,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                 editing={editing === null ? null : { ...editing, position: { row: editRow(editing), col: editing.position.col } }}
                 invalidKeys={new Set(invalid.keys())}
                 unsavedKeys={unsavedForPair}
-                inputError={[...invalid.values()].at(-1) ?? null}
+                inputError={inputError}
                 pasteMessage={pasteMessage}
                 warnings={grid.data?.warnings ?? []}
                 lockedMessage={grid.lockedMessage}
@@ -643,6 +649,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                 comment={comment}
                 commentBlocked={commentBlocked}
                 rejected={rejected}
+                rejectedBlocked={grid.rejected.some((cell) => cell.inputOnly !== true)}
                 onRejectedClose={grid.clearRejected}
                 notice={(
                     <>
