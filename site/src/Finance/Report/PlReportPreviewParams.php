@@ -13,7 +13,7 @@ final readonly class PlReportPreviewParams
     /**
      * @param 'day'|'week'|'month'|'quarter' $grouping
      * @param 'periods'|'projects' $layout
-     * @param bool $plural отбор задан списками, а не прежними одиночными параметрами
+     * @param bool $plural отбор задан списками или `projectFiltersPresent=all`, а не прежними одиночными параметрами
      * @param list<ProjectDirection> $projects проекты компании в порядке справочника
      * @param list<FinancialResponsibilityCenterDTO> $responsibilityCenters
      * @param list<string>|null $selectedProjectIds null — без ограничения

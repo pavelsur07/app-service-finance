@@ -35,7 +35,7 @@ final readonly class PlReportPreviewParamsResolver
         $allProjects = 'all' === $query->get('projectFiltersPresent');
         $projectListPresent = !$allProjects && ($bothPresent || $query->getBoolean('projectFiltersPresent') || $query->has('projectDirectionIds'));
         $centerListPresent = $bothPresent || $query->getBoolean('responsibilityCenterFiltersPresent') || $query->has('responsibilityCenterIds');
-        $plural = $projectListPresent || $centerListPresent || ($allProjects && [] !== $projects);
+        $plural = $projectListPresent || $centerListPresent || ($allProjects && ([] !== $projects || [] !== $centers));
 
         $singleProjectId = $allProjects ? '' : (string) $query->get('projectDirectionId', '');
         $selectedProjectIds = $projectListPresent
