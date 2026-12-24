@@ -21,9 +21,9 @@
                         {{ original ? 'Возврат' : 'Исходная оплата' }} от {{ pair.day|date('d.m.Y') }}
                         · {{ (original ? pair.amount : pair.original_amount)|vf_money(2, tx.currency) }}
                     </a>
-                    {% if canLink and not pair.locked %}
+                    {% if not pair.locked %}
                         <a class="btn btn-sm btn-outline-primary" href="{{ path('cash_refund_pl', {id: pair.refund_id}) }}">
-                            {{ pair.decision ? 'Решение по ОПиУ' : 'Как учесть в ОПиУ' }}
+                            {{ pair.decision or not canLink ? 'Решение по ОПиУ' : 'Как учесть в ОПиУ' }}
                         </a>
                     {% endif %}
                     {% if canLink and not pair.locked and not pair.protected %}

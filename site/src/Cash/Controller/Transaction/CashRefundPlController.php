@@ -20,16 +20,19 @@ use Symfony\Component\Security\Http\Attribute\CurrentUser;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[IsGranted('ROLE_USER')]
-#[IsGranted(ModuleAccess::FINANCE_WRITE)]
+#[IsGranted(ModuleAccess::FINANCE_READ)]
 final class CashRefundPlController extends AbstractController
 {
     #[Route('/finance/cash-transactions/{id}/refund-pl', name: 'cash_refund_pl', requirements: ['id' => Requirement::UUID], methods: ['GET', 'POST'])]
     public function __invoke(string $id, Request $request, ActiveCompanyService $companies, RefundPlReview $review, DecideRefundPlAction $decide, LoggerInterface $logger, #[CurrentUser] User $user): Response
     {
+        if ($request->isMethod('POST')) {
+            $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_WRITE);
+        }
         $companyId = (string) $companies->getActiveCompany()->getId();
         try {
-            if ($request->isMethod('GET')) {
-                return $this->render('transaction/refund_pl.html.twig', ['plan' => $review->plan($companyId, $id)]);
+            if ($request->isMethodSafe()) {
+                return $this->render('transaction/refund_pl.html.twig', ['plan' => $review->plan($companyId, $id), 'canDecide' => $this->isGranted(ModuleAccess::FINANCE_WRITE)]);
             }
             $version = $request->request->getString('version');
             if (!$this->isCsrfTokenValid('refund_pl_'.$id.'_'.$version, $request->request->getString('_token'))) {
