@@ -20,10 +20,15 @@ const fields = {
 /** ДДС клиента. Новый ключ — экран с нуля: после сохранения и после возврата из кеша браузера. */
 export function PartnerCash() {
     const [visit, reopen] = useReducer((n: number) => n + 1, 0);
+    const [notice, setNotice] = useState<string | null>(null);
     const [away, setAway] = useState(false);
     useEffect(() => {
         // Уходя, убираем операции клиента с экрана: в кеше браузера страница их не хранит.
-        const leave = () => flushSync(() => setAway(true));
+        const leave = () =>
+            flushSync(() => {
+                setAway(true);
+                setNotice(null);
+            });
         const comeBack = () => setAway(false);
         window.addEventListener('pagehide', leave);
         window.addEventListener('pageshow', comeBack);
@@ -32,14 +37,20 @@ export function PartnerCash() {
             window.removeEventListener('pageshow', comeBack);
         };
     }, []);
-    return away ? null : <CashPage key={visit} onSaved={reopen} />;
+    const finish = (text: string | null) => {
+        setNotice(text);
+        reopen();
+    };
+    return away ? null : <CashPage key={visit} notice={notice} onSaved={finish} />;
 }
 
 interface CashPageProps {
-    onSaved: () => void;
+    /** Что сказать о предыдущей отправке. */
+    notice: string | null;
+    onSaved: (notice: string | null) => void;
 }
 
-function CashPage({ onSaved }: CashPageProps) {
+function CashPage({ notice, onSaved }: CashPageProps) {
     const url = '/api' + location.pathname + location.search;
     const { data, loading, error, denied, notFound, reload } = useResource<Cash>(url);
     const [direction, choose] = useState('');
@@ -61,9 +72,11 @@ function CashPage({ onSaved }: CashPageProps) {
                 csrfToken: form.csrf,
                 body: { ...Object.fromEntries(input), idempotencyKey: form.key },
             });
-            onSaved();
+            onSaved(null);
         } catch (e) {
-            fail(saveFailure(e));
+            const next = saveFailure(e);
+            if (next.recorded) onSaved(next.text);
+            else fail(next);
         } finally {
             pending.current = false;
             lock(false);
@@ -72,6 +85,11 @@ function CashPage({ onSaved }: CashPageProps) {
     return (
         <section className="partners">
             <a href="/partners?view=companies">← К компаниям</a>
+            {notice !== null && failure === null && !busy && !closed && (
+                <p className="alert alert-warning mt-3" role="alert">
+                    {notice}
+                </p>
+            )}
             {failure && (
                 <p className="alert alert-danger mt-3" role="alert">
                     {failure.text}

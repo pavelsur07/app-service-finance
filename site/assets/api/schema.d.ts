@@ -7001,6 +7001,20 @@ export interface operations {
                     };
                 };
             };
+            /** @description Операция с этим ключом уже записана с другими данными */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error?: {
+                            code?: string;
+                            message?: string;
+                        };
+                    };
+                };
+            };
             /** @description Ошибка заполнения или периода */
             422: {
                 headers: {

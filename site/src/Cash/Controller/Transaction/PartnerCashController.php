@@ -48,6 +48,7 @@ final class PartnerCashController extends AbstractController
     #[OA\Get(summary: 'ДДС выбранной компании партнёра', responses: [new OA\Response(response: 200, description: 'Операции', content: new OA\JsonContent(ref: '#/components/schemas/PartnerCash'))])]
     #[OA\Post(summary: 'Ввод ДДС', requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/PartnerCashInput')), responses: [
         new OA\Response(response: 200, description: 'Сохранено', content: new OA\JsonContent(properties: [new OA\Property(property: 'saved', type: 'boolean')])),
+        new OA\Response(response: 409, description: 'Операция с этим ключом уже записана с другими данными', content: new OA\JsonContent(properties: [new OA\Property(property: 'error', type: 'object', properties: [new OA\Property(property: 'code', type: 'string'), new OA\Property(property: 'message', type: 'string')])])),
         new OA\Response(response: 422, description: 'Ошибка заполнения или периода', content: new OA\JsonContent(properties: [new OA\Property(property: 'error', type: 'object', properties: [new OA\Property(property: 'code', type: 'string'), new OA\Property(property: 'message', type: 'string')])]))])]
     public function __invoke(Request $request, string $scopeId, ActiveCompanyService $active, CashTransactionListQuery $list, AddPartnerTransactionAction $add, \App\Company\Facade\PartnerAccessFacade $partners): Response
     {
