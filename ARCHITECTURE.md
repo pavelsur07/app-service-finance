@@ -2933,7 +2933,9 @@ enum CounterpartyDisplayNameSource: string
 - Параметры разбирает `Infrastructure\Http\PlReportPreviewParamsResolver`, отчёт строит `Report\PlReportPreviewBuilder` —
   одни и те же у API, `/json` и `/xlsx`, поэтому выгрузка совпадает с экраном. Отбор `null` — без ограничения (входят
   суммы без ЦФО), пустой список при маркере `projectFiltersPresent` / `responsibilityCenterFiltersPresent` — ничего не
-  выбрано; старые одиночные `projectDirectionId` и `responsibilityCenterId` действуют.
+  выбрано; `projectFiltersPresent=all` — все проекты без перечня id: ссылка включает и созданные позже, «Итого» по проектам
+  — по их объединению, как у списков; остров пишет его вместо полного списка, а для всех ЦФО не пишет ничего. Старые
+  одиночные `projectDirectionId` и `responsibilityCenterId` действуют.
 
 ### Finance: уровень строки отчёта ОПиУ
 

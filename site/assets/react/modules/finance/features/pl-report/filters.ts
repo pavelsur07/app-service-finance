@@ -23,23 +23,21 @@ export function toggleId(selected: readonly string[] | null, id: string, all: re
 export const isFiltered = (filters: PlReportFilters): boolean => filters.project_ids !== null || filters.center_ids !== null || filters.show_meta;
 
 /**
- * Адрес с прежними именами параметров: по нему же строятся XLSX и JSON. Списки пишутся целиком,
- * потому что маркер `*FiltersPresent` без id для сервера значит «не выбрано ничего».
+ * Адрес с прежними именами параметров: по нему же строятся XLSX и JSON. «Все» — без перечня id, иначе в старой
+ * ссылке новый проект или ЦФО оказался бы не выбран. Маркер `=1` без id для сервера значит «не выбрано ничего»;
+ * проектам нужен `=all`: без него «Итого» по проектам — сумма колонок, где вложенные посчитаны дважды.
  */
-export function toSearch(filters: PlReportFilters, projects: readonly NamedRef[], centers: readonly NamedRef[]): string {
+export function toSearch(filters: PlReportFilters): string {
     const params = new URLSearchParams({ from: filters.from, to: filters.to, grouping: filters.grouping, layout: filters.layout });
     if (filters.show_meta) {
         params.set('show_meta', '1');
     }
-    const list = (marker: string, name: string, selected: readonly string[] | null, all: readonly NamedRef[]): void => {
-        if (selected === null && all.length === 0) {
-            return;
-        }
-        params.set(marker, '1');
-        (selected ?? all.map((item) => item.id)).forEach((id) => params.append(`${name}[]`, id));
-    };
-    list('projectFiltersPresent', 'projectDirectionIds', filters.project_ids, projects);
-    list('responsibilityCenterFiltersPresent', 'responsibilityCenterIds', filters.center_ids, centers);
+    params.set('projectFiltersPresent', filters.project_ids === null ? 'all' : '1');
+    filters.project_ids?.forEach((id) => params.append('projectDirectionIds[]', id));
+    if (filters.center_ids !== null) {
+        params.set('responsibilityCenterFiltersPresent', '1');
+        filters.center_ids.forEach((id) => params.append('responsibilityCenterIds[]', id));
+    }
 
     return `?${params.toString()}`;
 }
@@ -48,7 +46,9 @@ export function toSearch(filters: PlReportFilters, projects: readonly NamedRef[]
 export function withoutDimensions(search: string): string {
     const params = new URLSearchParams(search);
 
-    return `?${new URLSearchParams([...params].filter(([name]) => ['from', 'to', 'grouping', 'layout', 'show_meta'].includes(name))).toString()}`;
+    const kept = [...params].filter(([name]) => ['from', 'to', 'grouping', 'layout', 'show_meta'].includes(name));
+
+    return `?${new URLSearchParams([...kept, ['projectFiltersPresent', 'all']]).toString()}`;
 }
 
 /** Адрес выгрузки — с датами экрана: период по умолчанию сервер считает от «сегодня», и завтра он будет другим. */
