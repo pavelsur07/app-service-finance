@@ -16,6 +16,7 @@ use App\Finance\Application\DeletePLCategoryAction;
 use App\Finance\Application\DTO\ImportPLCategoryTreeResult;
 use App\Finance\Application\DTO\PLCategoryTreeNode;
 use App\Finance\Application\SavePLCategoryAction;
+use App\Finance\Application\Service\PLCategoryFormulas;
 use App\Finance\Application\Service\PLCategoryTreeExporter;
 use App\Finance\Application\Service\PLCategoryTreeFileReader;
 use App\Finance\Entity\PLCategory;
@@ -354,7 +355,7 @@ class PLCategoryController extends AbstractController
     }
 
     #[Route('/{id}/edit', name: 'pl_category_edit', methods: ['GET', 'POST'])]
-    public function edit(Request $request, string $id, SavePLCategoryAction $saveCategory, ActiveCompanyService $companyService, PLCategoryUsageQuery $usageQuery, PLCategoryExitLinks $exitLinks): Response
+    public function edit(Request $request, string $id, SavePLCategoryAction $saveCategory, ActiveCompanyService $companyService, PLCategoryUsageQuery $usageQuery, PLCategoryExitLinks $exitLinks, PLCategoryFormulas $formulas): Response
     {
         $company = $companyService->getActiveCompany();
 
@@ -409,6 +410,7 @@ class PLCategoryController extends AbstractController
             'available_categories' => $availableCategories,
             'usage' => $usage,
             'usage_links' => null === $usage ? [] : $exitLinks->build($categoryId, $usage, true),
+            'used_in_formulas' => $formulas->usedIn($availableCategories)[$category->getCode() ?? ''] ?? [],
         ]);
     }
 

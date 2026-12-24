@@ -30,7 +30,7 @@ export function CategoryRow({ row, searching, canWrite, onToggle, onMove, onDele
     const bad = item.unknownCodes.length > 0;
 
     return (
-        <tr className={cn('vf-pl-row', `is-${item.type.toLowerCase()}`, row.hit && 'is-hit')}>
+        <tr data-category={item.id} className={cn('vf-pl-row', `is-${item.type.toLowerCase()}`, row.hit && 'is-hit')}>
             <td>
                 <div className="vf-pl-cell" style={{ paddingLeft: 12 + row.depth * 24 }}>
                     {row.childCount > 0 && !searching ? (

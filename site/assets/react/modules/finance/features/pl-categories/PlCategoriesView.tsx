@@ -19,6 +19,8 @@ export interface PlCategoriesViewProps {
     rows: readonly TreeRow[];
     query: string;
     onQuery: (query: string) => void;
+    /** Есть что раскрывать: хотя бы у одной статьи есть вложенные. */
+    hasBranches: boolean;
     allOpen: boolean;
     onToggleAll: () => void;
     onToggle: (id: string) => void;
@@ -125,9 +127,9 @@ export function PlCategoriesView(props: PlCategoriesViewProps): JSX.Element {
                                 onChange={(e) => props.onQuery(e.target.value)}
                             />
                         </div>
-                        <button type="button" className="btn" disabled={searching} onClick={props.onToggleAll}>
-                            <i className={`ti ${props.allOpen ? 'ti-chevrons-up' : 'ti-chevrons-down'} me-1`} aria-hidden="true" />
-                            {props.allOpen ? 'Свернуть все' : 'Развернуть все'}
+                        <button type="button" className="btn" disabled={searching || !props.hasBranches} onClick={props.onToggleAll}>
+                            <i className={`ti ${props.hasBranches && props.allOpen ? 'ti-chevrons-up' : 'ti-chevrons-down'} me-1`} aria-hidden="true" />
+                            {props.hasBranches && props.allOpen ? 'Свернуть все' : 'Развернуть все'}
                         </button>
                         <span className="vf-pl-total" role="status">{searching ? `Найдено: ${rows.filter((row) => row.hit).length}` : totalText(items)}</span>
                     </div>

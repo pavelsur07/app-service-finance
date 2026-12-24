@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { useResource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
@@ -27,8 +27,18 @@ export function PlCategoriesWidget({ companyId, canWrite, csrfToken }: PlCategor
     const parents = useMemo(() => parentIds(items), [items]);
     const allOpen = parents.every((id) => open.has(id));
 
+    // Меню и окно закрыты, таблица на время запроса недоступна: после перечитывания фокус возвращается сам.
+    const focusAfter = useRef<string | null>(null);
+    useEffect(() => {
+        if (list.data !== null && focusAfter.current !== null) {
+            document.querySelector<HTMLElement>(focusAfter.current)?.focus();
+            focusAfter.current = null;
+        }
+    }, [list.data]);
+
     const move = (item: Category, direction: MoveDirection): void => {
         setMoving(true);
+        focusAfter.current = `[data-category="${item.id}"] .vf-pl-more`;
         setNotice(null);
         moveCategory(item.id, direction, csrfToken)
             .then(
@@ -56,6 +66,7 @@ export function PlCategoriesWidget({ companyId, canWrite, csrfToken }: PlCategor
                 rows={rows}
                 query={query}
                 onQuery={(next) => navigate(next, true)}
+                hasBranches={parents.length > 0}
                 allOpen={allOpen}
                 onToggleAll={() => branches.set(allOpen ? [] : parents)}
                 onToggle={(id) => branches.set(open.has(id) ? [...open].filter((openId) => openId !== id) : [...open, id])}
@@ -68,10 +79,13 @@ export function PlCategoriesWidget({ companyId, canWrite, csrfToken }: PlCategor
             {deleting !== null && (
                 <DeleteCategoryDialog
                     item={deleting}
-                    onDelete={() => deleteCategory(deleting.id, csrfToken).then(() => {
-                        setNotice({ variant: 'success', text: `Статья «${deleting.name}» удалена` });
-                        list.reload();
-                    })}
+                    onDelete={() => deleteCategory(deleting.id, csrfToken)
+                        .then(() => {
+                            focusAfter.current = '.vf-pl-search input';
+                            setNotice({ variant: 'success', text: `Статья «${deleting.name}» удалена` });
+                        })
+                        // И при отказе: статью могли удалить или занять в другой вкладке.
+                        .finally(list.reload)}
                     onClose={() => setDeleting(null)}
                 />
             )}

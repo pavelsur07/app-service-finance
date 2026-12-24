@@ -30,7 +30,6 @@ final class PLFormulaCodeCheckerTest extends TestCase
         yield 'дефис как вычитание' => ['REVENUE-COGS', ['REVENUE'], ['COGS']];
         yield 'короткий код не съедает часть длинного' => ['NET_PROFIT', ['NET'], ['NET_PROFIT']];
         yield 'кириллица и повтор' => ['ВЫРУЧКА + COGS + ВЫРУЧКА', [], ['COGS', 'ВЫРУЧКА']];
-        yield 'функции известны, если их передали' => ['SAFE_DIV(REVENUE, SUM(COGS, X))', ['REVENUE', 'COGS', ...PLFormulaCodeChecker::FUNCTIONS], ['X']];
         yield 'число в научной записи' => ['REVENUE * 1E10', ['REVENUE'], []];
     }
 

@@ -75,6 +75,34 @@ final class PLCategoryListApiTest extends WebTestCaseBase
         self::assertSame([], $items[3]['unknownCodes']);
     }
 
+    public function testFormulasAreReadAsReportReadsThem(): void
+    {
+        $client = static::createClient();
+        $company = $this->login($client);
+        $this->category($company, 'Продажи', 10, code: 'REVENUE');
+        $this->category($company, 'Сумма', 20, code: 'SUM');
+        // Регистр отчёту не важен; имя функции — не код, но только перед скобкой.
+        $this->category($company, 'Маржа', 30, type: PLCategoryType::KPI)->setFormula('Sum(revenue, old)');
+        $this->category($company, 'Доля', 40, type: PLCategoryType::KPI)->setFormula('REVENUE - IF');
+        $this->em()->flush();
+
+        $client->request('GET', self::URL);
+        $items = $this->json($client)['items'];
+
+        self::assertSame('Sum(revenue, old)', $items[2]['formula']);
+        self::assertSame(['OLD'], $items[2]['unknownCodes']);
+        self::assertSame(['IF'], $items[3]['unknownCodes']);
+        self::assertSame(['Маржа', 'Доля'], $items[0]['usedInFormulas']);
+        self::assertSame([], $items[1]['usedInFormulas']);
+
+        // То же предупреждение — в диалоге карточки.
+        $crawler = $client->request('GET', '/pl-categories/'.$items[0]['id'].'/edit');
+        self::assertStringContainsString(
+            'Код REVENUE используется в формулах: «Маржа», «Доля».',
+            (string) $crawler->filter('[data-confirm-title="Удалить статью?"]')->first()->attr('data-confirm-body'),
+        );
+    }
+
     public function testQueryCountDoesNotGrowWithNumberOfCategories(): void
     {
         $client = static::createClient();

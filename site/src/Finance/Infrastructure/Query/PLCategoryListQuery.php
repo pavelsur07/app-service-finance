@@ -7,7 +7,7 @@ namespace App\Finance\Infrastructure\Query;
 use App\Company\Entity\Company;
 use App\Finance\Api\Response\PLCategoryList;
 use App\Finance\Api\Response\PLCategoryListItem;
-use App\Finance\Application\Service\PLFormulaCodeChecker;
+use App\Finance\Application\Service\PLCategoryFormulas;
 use App\Finance\Entity\PLCategory;
 use App\Finance\Enum\PLCategoryType;
 use App\Finance\Infrastructure\Http\PLCategoryExitLinks;
@@ -22,7 +22,7 @@ final readonly class PLCategoryListQuery
     public function __construct(
         private PLCategoryRepository $categories,
         private PLCategoryUsageQuery $usage,
-        private PLFormulaCodeChecker $formulaCodes,
+        private PLCategoryFormulas $formulas,
         private PLCategoryExitLinks $exitLinks,
     ) {
     }
@@ -32,21 +32,12 @@ final readonly class PLCategoryListQuery
         $tree = $this->categories->findTreeByCompany($company);
         $usage = ($this->usage)((string) $company->getId());
 
-        $codes = array_values(array_filter(array_map(static fn (PLCategory $c): ?string => $c->getCode(), $tree)));
-        $knownCodes = [...$codes, ...PLFormulaCodeChecker::FUNCTIONS];
-        $usedIn = [];
-        foreach ($tree as $category) {
-            foreach ($this->formulaCodes->usedCodes((string) self::formula($category), $codes) as $code) {
-                if ($code !== $category->getCode()) {
-                    $usedIn[$code][] = $category->getName();
-                }
-            }
-        }
+        $codes = PLCategoryFormulas::codes($tree);
+        $usedIn = $this->formulas->usedIn($tree);
 
         $items = [];
         foreach ($tree as $category) {
             $id = (string) $category->getId();
-            $formula = self::formula($category);
             $used = $usage[$id] ?? null;
             $blocked = null !== $used && $used->isUsed();
             $items[] = new PLCategoryListItem(
@@ -56,8 +47,8 @@ final readonly class PLCategoryListQuery
                 type: $category->getType(),
                 flow: $category->getFlow(),
                 code: $category->getCode(),
-                formula: $formula,
-                unknownCodes: null === $formula ? [] : $this->formulaCodes->unknownCodes([$formula], $knownCodes),
+                formula: $this->formulas->formula($category),
+                unknownCodes: $this->formulas->unknownCodes($category, $codes),
                 subtracted: (float) $category->getWeightInParent() < 0,
                 canHaveChildren: PLCategoryType::KPI !== $category->getType() && $category->getLevel() < PLCategory::MAX_LEVEL,
                 documentOperations: $used->documentOperations ?? 0,
@@ -69,12 +60,5 @@ final readonly class PLCategoryListQuery
         }
 
         return new PLCategoryList($items);
-    }
-
-    private static function formula(PLCategory $category): ?string
-    {
-        $formula = trim((string) $category->getFormula());
-
-        return '' === $formula || PLCategoryType::LEAF_INPUT === $category->getType() ? null : $formula;
     }
 }

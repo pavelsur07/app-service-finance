@@ -1,7 +1,8 @@
 {#
   Кнопка «Удалить» статьи ОПиУ: открывает #pl-category-confirm (partials/_confirm_modal).
   Используемую статью удалить нельзя — диалог объясняет почему и у каждой причины даёт ссылку-выход.
-  Параметры: category, usage (PLCategoryUsage|null), links (PLCategoryExitLinks), class, label.
+  Параметры: category, usage (PLCategoryUsage|null), links (PLCategoryExitLinks),
+  used_in_formulas — названия статей с её кодом в формуле, class, label.
 #}
 {% set in_use = usage is not null and usage.used %}
 <button type="button" class="{{ class }}"
@@ -15,7 +16,7 @@
         data-confirm-links="{{ links|json_encode }}"
         {% else %}
         data-confirm-title="Удалить статью?"
-        data-confirm-body="«{{ category.name }}» будет удалена без возможности восстановления. Её суммы в отчёте перейдут в «Без категории»."
+        data-confirm-body="«{{ category.name }}» будет удалена без возможности восстановления. Её суммы в отчёте перейдут в «Без категории».{% if used_in_formulas %} Код {{ category.code }} используется в формулах: «{{ used_in_formulas|join('», «') }}». После удаления там появится неизвестный код.{% endif %}"
         data-confirm-submit="Удалить"
         data-confirm-variant="danger"
         {% endif %}>{{ label|raw }}</button>
