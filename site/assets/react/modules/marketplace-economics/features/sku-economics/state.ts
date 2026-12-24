@@ -139,6 +139,13 @@ export function apiSearch(state: ReportState, period: Period, companyId: string)
     return forCompany(toSearch({ ...state, ...period }), companyId);
 }
 
+/** Вид, с которым загружен отчёт: колонки таблицы не опережают данные. Отчёта нет — вид из состояния. */
+export function loadedView(dataUrl: string | null, state: ReportState): { allocated: boolean; selfBuyouts: boolean } {
+    const view = dataUrl === null ? state : readState(dataUrl.slice(dataUrl.indexOf('?')));
+
+    return { allocated: view.alloc, selfBuyouts: view.selfBuyouts };
+}
+
 /** xlsx — весь отбор, без страницы. */
 export function exportSearch(state: ReportState, period: Period, companyId: string): string {
     return forCompany(toSearch({ ...state, ...period, page: 1, limit: '' }), companyId);

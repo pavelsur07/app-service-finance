@@ -6,7 +6,7 @@ import { listingTitle, matchedText } from './selfBuyouts';
 import type { SelfBuyout, SelfBuyoutsRoutes } from './self-buyouts.types';
 import type { SelfBuyoutsState } from './useSelfBuyouts';
 
-export interface SelfBuyoutsViewProps extends Pick<SelfBuyoutsState, 'period' | 'page' | 'loading' | 'error' | 'setPeriod' | 'setPage' | 'hrefForPage' | 'reload'> {
+export interface SelfBuyoutsViewProps extends Pick<SelfBuyoutsState, 'period' | 'page' | 'loading' | 'error' | 'invalid' | 'setPeriod' | 'setPage' | 'hrefForPage' | 'reload'> {
     routes: SelfBuyoutsRoutes;
     canWrite: boolean;
     channelLabels: Readonly<Record<string, string>>;
@@ -108,7 +108,7 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
             {props.error !== null && (
                 <div className="alert alert-danger mb-3 d-flex align-items-center justify-content-between gap-2" role="alert">
                     <span>{props.error}</span>
-                    <button type="button" className="btn btn-sm" disabled={props.loading} onClick={props.reload}>Повторить</button>
+                    {!props.invalid && <button type="button" className="btn btn-sm" disabled={props.loading} onClick={props.reload}>Повторить</button>}
                 </div>
             )}
 

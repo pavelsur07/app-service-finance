@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useReducer, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '@/api/client';
 
 export interface Resource<T> {
     /** Последний успешный ответ; при перечитывании остаётся на экране до нового. */
     data: T | null;
+    /** Адрес, с которого загружены `data`: пока идёт новый запрос, отличается от текущего. */
+    dataUrl: string | null;
     loading: boolean;
     error: string | null;
     /** Неверный адрес (422/400): повтор не поможет, поможет сброс параметров. */
@@ -21,16 +23,17 @@ export interface ResourceError {
 
 export interface ResourceState<T> {
     data: T | null;
+    dataUrl: string | null;
     loading: boolean;
     error: ResourceError | null;
 }
 
 export type ResourceAction<T> =
     | { type: 'started' }
-    | { type: 'loaded'; data: T }
+    | { type: 'loaded'; data: T; url: string }
     | { type: 'failed'; error: ResourceError };
 
-export const INITIAL_RESOURCE: ResourceState<never> = { data: null, loading: true, error: null };
+export const INITIAL_RESOURCE: ResourceState<never> = { data: null, dataUrl: null, loading: true, error: null };
 
 /** Переходы загрузки. Ошибка убирает данные: они от прежнего адреса. */
 export function resourceReducer<T>(state: ResourceState<T>, action: ResourceAction<T>): ResourceState<T> {
@@ -38,9 +41,9 @@ export function resourceReducer<T>(state: ResourceState<T>, action: ResourceActi
         case 'started':
             return { ...state, loading: true };
         case 'loaded':
-            return { data: action.data, loading: false, error: null };
+            return { data: action.data, dataUrl: action.url, loading: false, error: null };
         case 'failed':
-            return { data: null, loading: false, error: action.error };
+            return { data: null, dataUrl: null, loading: false, error: action.error };
     }
 }
 
@@ -55,10 +58,19 @@ export function toResourceError(error: unknown): ResourceError {
 /**
  * GET по адресу API: новый адрес отменяет прежний запрос (AbortController), на экран попадает
  * только последний ответ. Прежние данные остаются до ответа — экран показывает их бледными.
+ *
+ * `onError` — для кодов, на которые экран отвечает сам (страница за концом списка, сменили
+ * компанию): вернул `true` — ошибка не показывается, загрузка продолжается до нового адреса.
  */
-export function useResource<T>(url: string): Resource<T> {
+export function useResource<T>(url: string, onError?: (error: ApiError) => boolean): Resource<T> {
     const [state, dispatch] = useReducer(resourceReducer<T>, INITIAL_RESOURCE);
     const [reloadKey, setReloadKey] = useState(0);
+
+    // Последний обработчик без перезапроса: он меняется каждый рендер вместе с состоянием экрана.
+    const errorHandler = useRef(onError);
+    useEffect(() => {
+        errorHandler.current = onError;
+    });
 
     useEffect(() => {
         const controller = new AbortController();
@@ -69,8 +81,13 @@ export function useResource<T>(url: string): Resource<T> {
         };
         dispatch({ type: 'started' });
         apiFetch<T>(url, { signal: controller.signal }).then(
-            (data) => settle({ type: 'loaded', data }),
-            (error: unknown) => settle({ type: 'failed', error: toResourceError(error) }),
+            (data) => settle({ type: 'loaded', data, url }),
+            (error: unknown) => {
+                const handled = !controller.signal.aborted && error instanceof ApiError && errorHandler.current?.(error) === true;
+                if (!handled) {
+                    settle({ type: 'failed', error: toResourceError(error) });
+                }
+            },
         );
 
         return () => controller.abort();
@@ -80,6 +97,7 @@ export function useResource<T>(url: string): Resource<T> {
 
     return {
         data: state.data,
+        dataUrl: state.dataUrl,
         loading: state.loading,
         error: state.error?.text ?? null,
         invalid: state.error?.invalid ?? false,

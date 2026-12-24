@@ -26,6 +26,7 @@ export function SelfBuyoutsWidget(props: SelfBuyoutsPageProps): JSX.Element {
                 page={data.page}
                 loading={data.loading}
                 error={data.error}
+                invalid={data.invalid}
                 setPeriod={data.setPeriod}
                 setPage={data.setPage}
                 hrefForPage={data.hrefForPage}
