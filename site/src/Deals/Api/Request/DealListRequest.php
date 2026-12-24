@@ -24,7 +24,8 @@ final readonly class DealListRequest
         public ?string $status = null,
         #[Assert\Choice(callback: 'channels')]
         public ?string $channel = null,
-        #[Assert\Positive]
+        // Верхняя граница — чтобы смещение (page - 1) * limit не вышло за int.
+        #[Assert\Range(min: 1, max: 1_000_000)]
         public int $page = 1,
         #[Assert\Range(min: 1, max: 200)]
         public int $limit = 20,

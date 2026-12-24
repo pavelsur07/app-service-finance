@@ -5,12 +5,17 @@ declare(strict_types=1);
 namespace App\Tests\Functional\Deals;
 
 use App\Company\Entity\Company;
+use App\Company\Entity\CompanyMember;
+use App\Company\Entity\CompanyRole;
 use App\Company\Entity\User;
 use App\Company\Facade\CompanyModules;
+use App\Company\Security\AccessLevel;
+use App\Company\Security\Module;
 use App\Deals\Entity\Deal;
 use App\Deals\Enum\DealChannel;
 use App\Deals\Enum\DealStatus;
 use App\Tests\Builders\Company\CompanyBuilder;
+use App\Tests\Builders\Company\CompanyMemberBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Builders\Deals\DealBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
@@ -60,6 +65,7 @@ final class DealListApiTest extends WebTestCaseBase
     {
         $client = static::createClient();
         [$owner, $company] = $this->seedCompany(9503);
+        $this->deal($company, 6, '2026-10-31');
         $this->deal($company, 1, '2026-11-01');
         $this->deal($company, 2, '2026-11-30');
         $this->deal($company, 3, '2026-12-01');
@@ -73,7 +79,7 @@ final class DealListApiTest extends WebTestCaseBase
 
         // Пустые значения — «без фильтра», как после отправки прежней формы.
         $body = $this->getJson($client, self::URL.'?dateFrom=&dateTo=&status=&channel=');
-        self::assertSame(5, $body['total']);
+        self::assertSame(6, $body['total']);
     }
 
     public function testPagesDoNotOverlapAndPageBeyondEndIsEmpty(): void
@@ -121,6 +127,7 @@ final class DealListApiTest extends WebTestCaseBase
         yield 'статус' => ['status=unknown', 'status'];
         yield 'канал' => ['channel=unknown', 'channel'];
         yield 'страница' => ['page=0', 'page'];
+        yield 'страница за пределом int в смещении' => ['page=1000000000000000000', 'page'];
         yield 'размер страницы' => ['limit=201', 'limit'];
     }
 
@@ -136,6 +143,29 @@ final class DealListApiTest extends WebTestCaseBase
 
         self::assertResponseStatusCodeSame(403);
         self::assertSame('access_denied', json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['error']['code']);
+    }
+
+    public function testReadOnlyMemberSeesListWithoutCreateButton(): void
+    {
+        $client = static::createClient();
+        [, $company] = $this->seedCompany(9508);
+        $member = UserBuilder::aUser()->withIndex(9509)->withRoles(['ROLE_COMPANY_USER'])->build();
+        $role = new CompanyRole('77777777-7777-4777-8777-777777779508', 'Чтение сделок', [Module::DEALS->value => AccessLevel::READ->value], $company);
+        $this->em()->persist($member);
+        $this->em()->persist($role);
+        $this->em()->persist(CompanyMemberBuilder::aMember()
+            ->withCompany($company)
+            ->withUser($member)
+            ->withRole(CompanyMember::ROLE_OPERATOR)
+            ->withStatus(CompanyMember::STATUS_ACTIVE)
+            ->withAccessRole($role)
+            ->build());
+        $this->em()->flush();
+        $this->login($client, $member, $company);
+
+        self::assertSame(0, $this->getJson($client, self::URL)['total']);
+        $props = $client->request('GET', '/deals')->filter('[data-island="deals-list"]')->attr('data-props');
+        self::assertFalse(json_decode((string) $props, true, 512, \JSON_THROW_ON_ERROR)['canWrite']);
     }
 
     public function testPageIsIslandShellWithOptions(): void
