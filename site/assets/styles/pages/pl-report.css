@@ -31,8 +31,7 @@
     --pl-total: 150px;
 }
 .table.report-table.pl-table .pl-cell-total { min-width: var(--pl-total); }
-.table.report-table.pl-table th.pl-meta-code,
-.table.report-table.pl-table th.pl-meta-code + th { min-width: 110px; }
+.table.report-table.pl-table .pl-meta { min-width: 110px; }
 .pl-heading {
     display: block;
     margin-left: auto;
@@ -52,7 +51,7 @@
     .table.report-table.pl-projects:has([data-report-total]) {
         --report-name-width: clamp(140px, var(--report-column, var(--report-name)), 100cqw - var(--report-col-period) - var(--pl-total));
     }
-    [data-report-scroll]:not([data-total-wide]) .table.pl-table .pl-cell-total {
+    [data-report-scroll]:where(:not([data-total-wide])) .table.pl-table .pl-cell-total {
         position: sticky;
         right: 0;
         z-index: 2;

@@ -27,7 +27,7 @@ export function PlReportTable({ report, showMeta, expanded, onExpandedChange, jo
     const projects = report.filters.layout === 'projects';
     const headers = (
         <>
-            {showMeta && <><th scope="col" className="pl-meta-code">Код</th><th scope="col">Тип</th></>}
+            {showMeta && <><th scope="col" className="pl-meta">Код</th><th scope="col" className="pl-meta">Тип</th></>}
             {columns.map(column => {
                 const label = column.label + (column.is_shared ? ' (Shared)' : '');
 
@@ -52,7 +52,7 @@ export function PlReportTable({ report, showMeta, expanded, onExpandedChange, jo
                         result && row.code === 'NET_PROFIT' && 'report-closing')}>
                         <ReportArticle name={row.name} level={row.level} expanded={expanded.has(row.id)}
                             onToggle={hasChildren ? () => onExpandedChange(toggleRow(rows, expanded, row.id)) : undefined} />
-                        {showMeta && <><td><code>{row.code ?? '—'}</code></td><td>{row.type}</td></>}
+                        {showMeta && <><td className="pl-meta"><code>{row.code ?? '—'}</code></td><td className="pl-meta">{row.type}</td></>}
                         {columns.map((column) => {
                             const cell = parseCell(row.values[column.id], row.format);
 

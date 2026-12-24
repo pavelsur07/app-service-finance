@@ -28,6 +28,7 @@ it('выделяет только корневую чистую прибыль �
     expect(html).toContain('Распределение');
     expect(html).toContain('(1 250,00)');
     expect(html).toContain('data-report-total');
+    expect(html.match(/class="pl-meta"/g)).toHaveLength(6);
     expect(html).toContain('Изменить ширину столбца');
     expect(render([last])).not.toContain('report-closing');
     expect(render([])).toContain('Нет строк отчёта');
