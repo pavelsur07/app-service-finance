@@ -11,7 +11,7 @@ use Symfony\Component\HttpFoundation\InputBag;
 
 /**
  * Адрес отчёта ОПиУ → параметры. Списки (`projectDirectionIds[]`, `responsibilityCenterIds[]` с маркерами
- * `*FiltersPresent`) и прежние одиночные `projectDirectionId` / `responsibilityCenterId`; чужие и
+ * `*FiltersPresent`), `projectFiltersPresent=all` — все проекты, и прежние одиночные `projectDirectionId` / `responsibilityCenterId`; чужие и
  * неизвестные id отбрасываются, неверные даты и режимы заменяются значениями по умолчанию.
  */
 final readonly class PlReportPreviewParamsResolver
@@ -31,11 +31,13 @@ final readonly class PlReportPreviewParamsResolver
         $centerIds = array_map(static fn ($center): string => $center->id, $centers);
 
         $bothPresent = $query->getBoolean('dimensionFiltersPresent');
-        $projectListPresent = $bothPresent || $query->getBoolean('projectFiltersPresent') || $query->has('projectDirectionIds');
+        // «Все» без перечня id: ссылка включает и проекты, созданные позже, а «Итого» по проектам не удваивает вложенные.
+        $allProjects = 'all' === $query->get('projectFiltersPresent');
+        $projectListPresent = !$allProjects && ($bothPresent || $query->getBoolean('projectFiltersPresent') || $query->has('projectDirectionIds'));
         $centerListPresent = $bothPresent || $query->getBoolean('responsibilityCenterFiltersPresent') || $query->has('responsibilityCenterIds');
-        $plural = $projectListPresent || $centerListPresent;
+        $plural = $projectListPresent || $centerListPresent || ($allProjects && ([] !== $projects || [] !== $centers));
 
-        $singleProjectId = (string) $query->get('projectDirectionId', '');
+        $singleProjectId = $allProjects ? '' : (string) $query->get('projectDirectionId', '');
         $selectedProjectIds = $projectListPresent
             ? $this->selectedIds($query, 'projectDirectionIds', $projectIds)
             : $this->singleChoice($singleProjectId, $projectIds);

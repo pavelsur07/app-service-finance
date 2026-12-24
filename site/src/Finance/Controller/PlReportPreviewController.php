@@ -276,7 +276,9 @@ final class PlReportPreviewController extends AbstractController
         if ($request->request->getBoolean('dimensionFiltersPresent')) {
             $parameters['dimensionFiltersPresent'] = 1;
         }
-        if ($request->request->getBoolean('projectFiltersPresent')) {
+        if ('all' === $request->request->get('projectFiltersPresent')) {
+            $parameters['projectFiltersPresent'] = 'all';
+        } elseif ($request->request->getBoolean('projectFiltersPresent')) {
             $parameters['projectFiltersPresent'] = 1;
         }
         if ($request->request->getBoolean('responsibilityCenterFiltersPresent')) {
