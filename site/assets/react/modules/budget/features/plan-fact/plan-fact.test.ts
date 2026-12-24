@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMetric, periodLabel, selectionRows, selectedQuery, tableMetrics, totalLabel } from './plan-fact';
+import { formatMetric, periodLabel, printScope, selectionRows, selectedQuery, tableMetrics, totalLabel } from './plan-fact';
 import type { FilterOption, PlanFactCell } from './plan-fact.types';
 
 const options: FilterOption[] = [
@@ -10,6 +10,13 @@ const options: FilterOption[] = [
 const cell: PlanFactCell = { plan: '1000.00', fact: '525.00', diff: '-475.00', percent: '-47.5', significant: true };
 
 describe('план–факт', () => {
+    it('подпись для печати: вариант, проект и ЦФО, если есть из чего выбирать', () => {
+        const version = { id: 'v', name: 'План', status: 'approved' as const, statusLabel: 'Утверждён', year: 2027, copiedFromId: null, updatedAt: '' };
+        const data = { version, projectOptions: options, projectLabel: 'Другой', centerOptions: options, centerLabel: 'Все' };
+        expect(printScope(data)).toBe('Вариант: План · Утверждён · Проект: Другой · ЦФО: Все');
+        expect(printScope({ ...data, projectOptions: [], centerOptions: [] })).toBe('Вариант: План · Утверждён');
+    });
+
     it('сохраняет знак прибыли, точность и отсутствие сравнения', () => {
         expect(formatMetric(cell, 'MONEY', 'diff')).toBe('−475');
         expect(formatMetric({ ...cell, diff: '0.5000' }, 'PERCENT', 'diff')).toBe('+0,5 п. п.');

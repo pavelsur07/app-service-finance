@@ -6,7 +6,7 @@ import { useNarrow } from '@/react/shared/report/useReportScreen';
 import { visibleRows } from '../budget-grid/grid-logic';
 import { PlanFactTable } from './PlanFactTable';
 import { PlanFactToolbar } from './PlanFactToolbar';
-import { totalLabel } from './plan-fact';
+import { printScope, totalLabel } from './plan-fact';
 import type { PlanFactPageProps } from './plan-fact.types';
 
 export function PlanFactWidget(data: PlanFactPageProps): JSX.Element {
@@ -66,6 +66,7 @@ export function PlanFactWidget(data: PlanFactPageProps): JSX.Element {
                 </div>
             ) : (
                 <>
+                    <div className="d-none d-print-block mb-2">{printScope(data)}</div>
                     {viewport !== null && (
                         <ReportToolbar
                             viewport={viewport}

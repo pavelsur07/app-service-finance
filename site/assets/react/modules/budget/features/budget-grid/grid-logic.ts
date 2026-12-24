@@ -84,6 +84,23 @@ export function planPaste(
 export const pendingKey = (cell: PendingCell): string =>
     `${cell.rowId}|${cell.month}|${cell.projectDirectionId}|${cell.responsibilityCenterId}`;
 
+/** Ввод, который не записали в ячейку: сумма, а если это не число — текст как есть. */
+export function lostInput(row: BudgetGridRow, month: string, text: string, pair: SelectedPair): RejectedCell {
+    const amount = parseAmountInput(text);
+
+    return {
+        rowId: row.id,
+        month,
+        amount: inputToStored(amount ?? '0', row.flow),
+        comment: null,
+        projectDirectionId: pair.projectDirectionId,
+        responsibilityCenterId: pair.responsibilityCenterId,
+        name: row.name,
+        flow: row.flow,
+        ...(amount === null ? { rawText: text.trim() } : {}),
+    };
+}
+
 /** Комментарий поверх ещё не подтверждённой суммы: вместе с ним уходит и её правка. */
 export function mergePending(current: PendingCell | undefined, next: PendingCell): PendingCell {
     if (current === undefined) {

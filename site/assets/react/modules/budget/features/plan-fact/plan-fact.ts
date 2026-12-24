@@ -1,6 +1,6 @@
 import { splitAmount } from '@/react/shared/format/amount';
 import type { BudgetValueFormat } from '../budget-grid/budget-grid.types';
-import type { FilterOption, Layout, Metric, Period, PlanFactCell, PlanFactColumn, Show } from './plan-fact.types';
+import type { FilterOption, Layout, Metric, Period, PlanFactCell, PlanFactColumn, PlanFactPageProps, Show } from './plan-fact.types';
 
 const MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 const monthName = (key: string): string => MONTHS[Number(key.slice(5, 7)) - 1];
@@ -66,4 +66,13 @@ export function explicitIds(rows: SelectionRow[]): string[] {
 
 export function selectedQuery(rows: SelectionRow[]): string[] {
     return rows.every((row) => row.checked) ? [] : explicitIds(rows);
+}
+
+/** Что показано — для распечатки: панель фильтров там скрыта. */
+export function printScope(data: Pick<PlanFactPageProps, 'version' | 'projectOptions' | 'projectLabel' | 'centerOptions' | 'centerLabel'>): string {
+    return [
+        ...(data.version === null ? [] : [`Вариант: ${data.version.name} · ${data.version.statusLabel}`]),
+        ...(data.projectOptions.length > 1 ? [`Проект: ${data.projectLabel}`] : []),
+        ...(data.centerOptions.length > 1 ? [`ЦФО: ${data.centerLabel}`] : []),
+    ].join(' · ');
 }

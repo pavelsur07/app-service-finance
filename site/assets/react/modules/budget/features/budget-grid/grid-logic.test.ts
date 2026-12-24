@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BudgetGridRow } from './budget-grid.types';
-import { mergePending, mergeRejected, planPaste, rejectedCells, settleRejected, visibleRows } from './grid-logic';
+import { lostInput, mergePending, mergeRejected, planPaste, rejectedCells, settleRejected, visibleRows } from './grid-logic';
 
 const row = (id: string, level: number, flow: BudgetGridRow['flow'] = 'income', editable = true): BudgetGridRow => ({
     id,
@@ -96,6 +96,24 @@ describe('rejectedCells', () => {
 
     it('правки пары, сетку которой не проверяли, не трогает', () => {
         expect(rejectedCells([cell('ruled', 'other')], [grid([row('ruled', 1, 'expense', false)])])).toEqual([]);
+    });
+});
+
+describe('lostInput', () => {
+    const pair = { projectDirectionId: 'p', responsibilityCenterId: 'c' };
+
+    it('нечисловой ввод хранится текстом, число — суммой в знаке отчёта', () => {
+        expect(lostInput(row('stock', 1, 'expense'), '2027-01', ' 12 тыс ', pair)).toMatchObject({ rowId: 'stock', name: 'stock', rawText: '12 тыс', ...pair });
+        const amount = lostInput(row('stock', 1, 'expense'), '2027-01', '700', pair);
+        expect(amount.amount).toBe('-700.00');
+        expect(amount.rawText).toBeUndefined();
+    });
+
+    it('уходит из списка, когда в ту же ячейку записали сумму', () => {
+        const lost = lostInput(row('a', 1), '2027-01', 'абв', pair);
+        const saved = { rowId: 'a', month: '2027-01', amount: '5.00', comment: null, ...pair };
+        expect(settleRejected([lost], [{ ...saved, projectDirectionId: 'other' }])).toEqual([lost]);
+        expect(settleRejected([lost], [saved])).toEqual([]);
     });
 });
 
