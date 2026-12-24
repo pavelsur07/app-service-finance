@@ -2,30 +2,30 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/client';
 import { INITIAL_RESOURCE, resourceReducer, toResourceError } from './useResource';
 
-const loaded = resourceReducer<number>(INITIAL_RESOURCE, { type: 'loaded', data: 1 });
+const loaded = resourceReducer<number>(INITIAL_RESOURCE, { type: 'loaded', data: 1, url: '/a' });
 const failure = { text: 'Сбой', invalid: false, notFound: false };
 
 describe('resourceReducer', () => {
     it('первая загрузка — без данных', () => {
-        expect(INITIAL_RESOURCE).toEqual({ data: null, loading: true, error: null });
+        expect(INITIAL_RESOURCE).toEqual({ data: null, dataUrl: null, loading: true, error: null });
     });
 
     it('перечитывание оставляет прежние данные', () => {
-        expect(resourceReducer(loaded, { type: 'started' })).toEqual({ data: 1, loading: true, error: null });
+        expect(resourceReducer(loaded, { type: 'started' })).toEqual({ data: 1, dataUrl: '/a', loading: true, error: null });
     });
 
     it('ошибка убирает данные прежнего адреса', () => {
         const loading = resourceReducer(loaded, { type: 'started' });
 
-        expect(resourceReducer(loading, { type: 'failed', error: failure })).toEqual({ data: null, loading: false, error: failure });
+        expect(resourceReducer(loading, { type: 'failed', error: failure })).toEqual({ data: null, dataUrl: null, loading: false, error: failure });
     });
 
     it('ошибка остаётся до ответа на повтор, успех её снимает', () => {
         const failed = resourceReducer(loaded, { type: 'failed', error: failure });
         const retrying = resourceReducer(failed, { type: 'started' });
 
-        expect(retrying).toEqual({ data: null, loading: true, error: failure });
-        expect(resourceReducer(retrying, { type: 'loaded', data: 2 })).toEqual({ data: 2, loading: false, error: null });
+        expect(retrying).toEqual({ data: null, dataUrl: null, loading: true, error: failure });
+        expect(resourceReducer(retrying, { type: 'loaded', data: 2, url: '/b' })).toEqual({ data: 2, dataUrl: '/b', loading: false, error: null });
     });
 });
 

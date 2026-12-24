@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
-import { ApiError, apiFetch } from '@/api/client';
+import { useState } from 'react';
+import { useResource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
 import { toggleHidden } from './columns';
-import { apiSearch, readState, toSearch, withAvailableSort } from './state';
+import { apiSearch, loadedView, readState, toSearch, withAvailableSort } from './state';
 import type { Period, ReportState } from './state';
 import type { SkuEconomicsPageProps, SkuReport } from './sku-economics.types';
 
@@ -29,7 +29,7 @@ export interface SkuEconomicsState {
     selfBuyouts: boolean;
     loading: boolean;
     error: string | null;
-    /** Сервер отверг параметры (422): повтор не поможет, поможет сброс. */
+    /** Сервер отверг параметры (400/422): повтор не поможет, поможет сброс. */
     invalidFilters: boolean;
     /** id скрытых колонок (localStorage). */
     hidden: string[];
@@ -51,69 +51,41 @@ export function useSkuEconomics({ companyId, defaultFrom, defaultTo, selfBuyouts
     const { state: urlState, navigate, hrefFor } = useUrlState(readState, toSearch);
     // без права «Самовыкупы» сервер отдаёт только вид «как в отчёте МП» — колонки и пояснения под него
     const state = selfBuyoutsAllowed ? urlState : { ...urlState, selfBuyouts: false };
-    const [loaded, setLoaded] = useState<{ report: SkuReport; allocated: boolean; selfBuyouts: boolean } | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<{ text: string; invalidFilters: boolean } | null>(null);
-    const [reloadKey, setReloadKey] = useState(0);
     const [hidden, setHidden] = useState(readHidden);
     const period: Period = { from: state.from || defaultFrom, to: state.to || defaultTo };
     const query = apiSearch(state, period, companyId);
 
-    useEffect(() => {
-        const controller = new AbortController();
-        setLoading(true);
-        apiFetch<SkuReport>(`${routes.api}${query}`, { signal: controller.signal }).then(
-            (report) => {
-                setLoaded({ report, allocated: state.alloc, selfBuyouts: state.selfBuyouts });
-                setError(null);
-                setLoading(false);
-            },
-            (e: unknown) => {
-                if (controller.signal.aborted) {
-                    return;
-                }
-                // Активную компанию сменили в другой вкладке: страница перечитывается целиком — шапка,
-                // справочники и отчёт снова одной компании.
-                if (e instanceof ApiError && e.code === 'company_changed') {
-                    window.location.reload();
+    const { data, dataUrl, loading, error, invalid, reload } = useResource<SkuReport>(`${routes.api}${query}`, ({ code }) => {
+        // Активную компанию сменили в другой вкладке: страница перечитывается целиком — шапка,
+        // справочники и отчёт снова одной компании.
+        if (code === 'company_changed') {
+            window.location.reload();
 
-                    return;
-                }
-                if (e instanceof ApiError && e.code === 'page_out_of_range' && state.page > 1) {
-                    navigate({ ...state, page: 1 }, true);
+            return true;
+        }
+        if (code === 'page_out_of_range' && state.page > 1) {
+            navigate({ ...state, page: 1 }, true);
 
-                    return;
-                }
-                // Таблицу под ошибкой не показываем: она от прежнего отбора.
-                setLoaded(null);
-                const invalidFilters = e instanceof ApiError && e.status === 422;
-                setError({
-                    text: e instanceof ApiError ? e.message : 'Не удалось загрузить отчёт.',
-                    invalidFilters,
-                });
-                setLoading(false);
-            },
-        );
+            return true;
+        }
 
-        return () => controller.abort();
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- `query` несёт всё состояние, от которого зависит запрос
-    }, [routes.api, query, reloadKey]);
+        return false;
+    });
 
     return {
         state,
         period,
-        report: loaded?.report ?? null,
-        allocated: loaded?.allocated ?? state.alloc,
-        selfBuyouts: loaded?.selfBuyouts ?? state.selfBuyouts,
+        report: data,
+        ...loadedView(dataUrl, state),
         loading,
-        error: error?.text ?? null,
-        invalidFilters: error?.invalidFilters ?? false,
+        error,
+        invalidFilters: invalid,
         hidden,
         change: (patch) => navigate(withAvailableSort({ ...state, ...patch, page: 1 })),
         hrefWith: (patch) => hrefFor(withAvailableSort({ ...state, ...patch, page: 1 })),
         setPage: (page) => navigate({ ...state, page }),
         hrefForPage: (page) => hrefFor({ ...state, page }),
-        reload: () => setReloadKey((key) => key + 1),
+        reload,
         toggleColumn: (id) => {
             const next = toggleHidden(hidden, id);
             setHidden(next);

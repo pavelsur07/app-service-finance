@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apiSearch, appliedChips, categoryLabel, connectionItems, dynamicsSearch, exportSearch, hasUnnamedConnections, readState, tagsLabel, toSearch } from './state';
+import { apiSearch, appliedChips, categoryLabel, connectionItems, dynamicsSearch, exportSearch, hasUnnamedConnections, loadedView, readState, tagsLabel, toSearch } from './state';
 import type { ConnectionLabels } from './sku-economics.types';
 import type { FilterRefs } from './state';
 
@@ -136,5 +136,20 @@ describe('подписи фильтров', () => {
         // «0» — тоже запрос: условие и плашка не теряются
         expect(appliedChips(readState('?q=0'), refs).map((chip) => chip.label)).toEqual(['Поиск: 0']);
         expect(apiSearch(readState('?q=0'), { from: '2026-11-01', to: '2026-11-30' }, 'c-1')).toContain('q=0');
+    });
+});
+
+describe('loadedView', () => {
+    const period = { from: '2026-12-01', to: '2026-12-24' };
+
+    it('вид таблицы — от адреса загруженного отчёта, а не от нового выбора', () => {
+        const loaded = readState('?alloc=0&self_buyouts=0');
+
+        expect(loadedView(`/api/sku${apiSearch(loaded, period, 'c1')}`, readState(''))).toEqual({ allocated: false, selfBuyouts: false });
+        expect(loadedView(`/api/sku${apiSearch(readState(''), period, 'c1')}`, loaded)).toEqual({ allocated: true, selfBuyouts: true });
+    });
+
+    it('отчёта ещё нет — вид из состояния', () => {
+        expect(loadedView(null, readState('?alloc=0'))).toEqual({ allocated: false, selfBuyouts: true });
     });
 });
