@@ -11,10 +11,10 @@ export interface ReportQuery {
     currency?: string;
 }
 
-/** База нормализована сервером. Маркер без ключей означает явный пустой выбор. */
+/** База нормализована сервером. Нет ключа — выбраны все, маркер без ключей — явный пустой выбор. */
 export function reportUrl(base: ReportQuery, change: Partial<ReportQuery>): string {
     const next = { ...base, ...change };
-    if (change.responsibilityCenterIds) {
+    if ('responsibilityCenterIds' in change) {
         delete next.responsibilityCenterId;
     }
     const query = new URLSearchParams();
@@ -30,6 +30,7 @@ export function reportUrl(base: ReportQuery, change: Partial<ReportQuery>): stri
     return '?' + query.toString();
 }
 
-export function isSelectionActive(ids: readonly string[] | undefined, available: number): boolean {
-    return ids !== undefined && (ids.length === 0 || ids.length !== available);
+/** Выбор из списка для адреса: все — без перечня id, иначе старая ссылка не включала бы новые проекты и ЦФО. */
+export function picked(ids: string[], available: number): string[] | undefined {
+    return ids.length === available ? undefined : ids;
 }

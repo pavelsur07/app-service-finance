@@ -6,7 +6,7 @@ import { CheckListPicker } from '@/react/shared/filters/CheckListPicker';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
 import { Amount } from '@/react/shared/ui/Amount';
-import { isSelectionActive, type ReportQuery } from './reportUrl';
+import { picked, type ReportQuery } from './reportUrl';
 
 interface Row {
     label: string;
@@ -61,17 +61,15 @@ export function ReportFilters({ query, projects, centers, rubSwitch, resetUrl, h
             {!query.reconcile && (
                 <div className="vf-ops-filterbar__row">
                     {dimensions.map(({ key, label, items, ids }) => {
-                        const active = isSelectionActive(ids, items.length) || (key === 'responsibilityCenterIds' && Boolean(query.responsibilityCenterId));
-
-                        const caption = label + ' · ' + (active ? ids?.length ?? 0 : 'Все');
+                        const caption = label + ' · ' + (ids?.length ?? 'Все');
 
                         return (
-                            <DropdownMenu key={key} ariaLabel={caption} buttonClassName={cn('vf-ops-pill', active && 'active')} panelClassName="vf-ops-pop"
+                            <DropdownMenu key={key} ariaLabel={caption} buttonClassName={cn('vf-ops-pill', ids && 'active')} panelClassName="vf-ops-pop"
                                 label={<><span className="vf-ops-pill__label">{caption}</span><i className="ti ti-chevron-down" aria-hidden="true" /></>}>
                                 {close => items.length === 0 ? <div className="text-secondary p-3">Нет доступных значений</div> : (
-                                    <CheckListPicker selectAll items={items} selectedIds={ids ?? []} onApply={values => {
+                                    <CheckListPicker selectAll items={items} selectedIds={ids ?? items.map(item => item.id)} onApply={values => {
                                         close();
-                                        window.location.assign(href({ [key]: values }));
+                                        window.location.assign(href({ [key]: picked(values, items.length) }));
                                     }} />
                                 )}
                             </DropdownMenu>

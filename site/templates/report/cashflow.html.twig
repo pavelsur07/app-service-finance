@@ -15,7 +15,6 @@
 {# Уведомления прокручиваются вместе с отчётом и не отнимают высоту у закреплённых строк. #}
 {% block company_notices %}{% endblock %}
 {% block content %}
-{% set available_project_ids = [] %}
 {% set dashboard_reconciliation = dashboardReconciliation|default(null) %}
 {% set dashboard_reconciliation_active = dashboard_reconciliation is not null %}
 {% set dashboard_activity_labels = {
@@ -24,17 +23,7 @@
     'investing': 'Инвестиционная деятельность',
     'all': 'Все виды деятельности'
 } %}
-{% for project_direction in projectDirections|default([]) %}
-    {% set available_project_ids = available_project_ids|merge([project_direction.id]) %}
-{% endfor %}
-{% set available_responsibility_center_ids = [] %}
-{% for responsibility_center in responsibilityCenters|default([]) %}
-    {% set available_responsibility_center_ids = available_responsibility_center_ids|merge([responsibility_center.id]) %}
-{% endfor %}
-{% set submitted_project_ids = selectedProjectDirectionIds ?? available_project_ids %}
-{% set submitted_responsibility_center_ids = selectedResponsibilityCenterIds ?? available_responsibility_center_ids %}
-{% set project_filter_tracked = not dashboard_reconciliation_active and (available_project_ids is not empty or selectedProjectDirectionIds is not null) %}
-{% set responsibility_center_filter_tracked = not dashboard_reconciliation_active and (available_responsibility_center_ids is not empty or selectedResponsibilityCenterIds is not null) %}
+{# Выбраны все (null) — в адрес ничего не пишем: с перечнем id старая ссылка не включала бы новые проекты и ЦФО. #}
 {% set project_filter_active = not dashboard_reconciliation_active and selectedProjectDirectionIds is not null %}
 {% set responsibility_center_filter_active = not dashboard_reconciliation_active and selectedResponsibilityCenterIds is not null %}
 {% set filters_active = project_filter_active or responsibility_center_filter_active %}
@@ -48,18 +37,6 @@
     'to': date_to|date('Y-m-d'),
     'group': group
 } %}
-{% if not dashboard_reconciliation_active and available_project_ids is not empty %}
-    {% set reset_state = reset_state|merge({
-        'projectFiltersPresent': 1,
-        'projectDirectionIds': available_project_ids
-    }) %}
-{% endif %}
-{% if not dashboard_reconciliation_active and available_responsibility_center_ids is not empty %}
-    {% set reset_state = reset_state|merge({
-        'responsibilityCenterFiltersPresent': 1,
-        'responsibilityCenterIds': available_responsibility_center_ids
-    }) %}
-{% endif %}
 {% if not rub_requested and not dashboard_reconciliation_active %}
     {% set reset_state = reset_state|merge({'view': 'currencies'}) %}
 {% endif %}
@@ -75,20 +52,20 @@
         'activity': dashboard_reconciliation.activity,
         'currency': dashboard_reconciliation.currency
     }) %}
-{% elseif project_filter_tracked %}
+{% elseif project_filter_active %}
     {% set export_state = export_state|merge({
         'projectFiltersPresent': 1,
-        'projectDirectionIds': submitted_project_ids
+        'projectDirectionIds': selectedProjectDirectionIds
     }) %}
 {% endif %}
 {% if not dashboard_reconciliation_active and legacy_responsibility_center_filter %}
     {% set export_state = export_state|merge({
         'responsibilityCenterId': selectedResponsibilityCenterId
     }) %}
-{% elseif responsibility_center_filter_tracked %}
+{% elseif responsibility_center_filter_active %}
     {% set export_state = export_state|merge({
         'responsibilityCenterFiltersPresent': 1,
-        'responsibilityCenterIds': submitted_responsibility_center_ids
+        'responsibilityCenterIds': selectedResponsibilityCenterIds
     }) %}
 {% endif %}
 
