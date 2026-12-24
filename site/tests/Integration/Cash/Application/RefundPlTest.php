@@ -98,6 +98,11 @@ final class RefundPlTest extends IntegrationTestCase
         $this->em->clear();
         $plan = $this->review->plan($this->company, $this->refund);
         self::assertFalse($plan->differentAnalytics);
+        $plan->refund->setProjectDirection(null);
+        $this->em->flush();
+        $this->em->clear();
+        $plan = $this->review->plan($this->company, $this->refund);
+        self::assertFalse($plan->differentAnalytics);
         $this->decide('reverse', $plan->version);
         self::assertFalse($this->review->plan($this->company, $this->refund)->differentAnalytics);
     }

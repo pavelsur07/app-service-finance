@@ -78,7 +78,7 @@ final readonly class RefundPlReview
             && bccomp($recognized, '0', 2) > 0 && bccomp($recognized, $recognition, 2) <= 0;
         $center = null === $source ? $original->getResponsibilityCenterId() : ($line?->getResponsibilityCenterId() ?? $source->getResponsibilityCenterId());
         $different = $category !== $refund->getSingleSplitCategory()?->getPlCategory()
-            || $project !== $refund->getProjectDirection() || $center !== $refund->getResponsibilityCenterId();
+            || $project !== $this->documents->resolveProjectDirection($refund) || $center !== $refund->getResponsibilityCenterId();
         $matches = null === $back
             ? (bool) $refund->getSingleSplitCategory()?->isAllowPlDocument()
             : $category === $back->getCategory() && 0 === bccomp($amount, $back->getAmount(), 2)

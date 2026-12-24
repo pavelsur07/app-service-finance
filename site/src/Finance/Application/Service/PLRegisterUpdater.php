@@ -198,7 +198,7 @@ final class PLRegisterUpdater
     /**
      * Суммы — в рублях: документ с валютным основанием ДДС пересчитывается по курсу ЦБ на дату оплаты.
      *
-     * @param list<Document>    $documents
+     * @param list<Document> $documents
      * @param list<string>|null $categoryIds только эти статьи; null — все
      *
      * @return array<string, array{
