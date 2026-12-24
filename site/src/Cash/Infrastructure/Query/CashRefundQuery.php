@@ -1,0 +1,83 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Cash\Infrastructure\Query;
+
+use Doctrine\DBAL\Connection;
+
+/**
+ * @phpstan-type Candidate array{id:string,day:string,amount:string,available:string,account:string,category:?string,description:?string}
+ * @phpstan-type Link array{original_id:string,refund_id:string,day:string,amount:string,original_amount:string}
+ */
+final readonly class CashRefundQuery
+{
+    public function __construct(private Connection $db)
+    {
+    }
+
+    /**
+     * @phpstan-impure
+     *
+     * @return list<Candidate>
+     */
+    public function candidates(string $companyId, string $refundId, ?string $originalId = null): array
+    {
+        $params = ['company' => $companyId, 'refund' => $refundId];
+        $filter = '';
+        if (null !== $originalId) {
+            $filter = 'AND p.id = :original';
+            $params['original'] = $originalId;
+        }
+
+        /** @var list<Candidate> $rows */
+        $rows = $this->db->fetchAllAssociative(<<<SQL
+            SELECT p.id, p.occurred_at::date AS day, p.amount, p.amount - used.total AS available,
+                   a.name AS account, f.name AS category, p.description
+            FROM cash_transaction r
+            JOIN companies c ON c.id = r.company_id
+            JOIN cash_transaction p ON p.company_id = r.company_id AND p.counterparty_id = r.counterparty_id
+                AND p.currency = r.currency AND p.direction <> r.direction AND p.occurred_at::date <= r.occurred_at::date
+            JOIN money_account a ON a.company_id = p.company_id AND a.id = p.money_account_id
+            LEFT JOIN cashflow_categories f ON f.company_id = p.company_id AND f.id = p.cashflow_category_id
+            CROSS JOIN LATERAL (
+                SELECT COALESCE(SUM(t.amount), 0) AS total FROM cash_refund l
+                JOIN cash_transaction t ON t.company_id = l.company_id AND t.id = l.refund_id
+                WHERE l.company_id = p.company_id AND l.original_id = p.id
+            ) used
+            WHERE r.company_id = :company AND r.id = :refund $filter
+              AND r.deleted_at IS NULL AND p.deleted_at IS NULL AND NOT r.is_transfer AND NOT p.is_transfer
+              AND r.amount > 0 AND p.amount - used.total >= r.amount
+              AND (c.finance_lock_before IS NULL OR p.occurred_at::date >= c.finance_lock_before::date)
+              AND NOT EXISTS (SELECT 1 FROM cash_transfer tr WHERE tr.company_id = r.company_id
+                  AND (tr.source_transaction_id IN (r.id,p.id) OR tr.target_transaction_id IN (r.id,p.id)))
+              AND NOT EXISTS (SELECT 1 FROM cash_refund l WHERE l.company_id = r.company_id
+                  AND (l.refund_id IN (r.id,p.id) OR l.original_id = r.id))
+            ORDER BY (p.amount - used.total = r.amount) DESC, p.occurred_at DESC, p.id
+            LIMIT 30
+            SQL, $params);
+
+        return $rows;
+    }
+
+    /**
+     * @phpstan-impure
+     *
+     * @return list<Link>
+     */
+    public function links(string $companyId, string $id): array
+    {
+        /** @var list<Link> $rows */
+        $rows = $this->db->fetchAllAssociative(<<<'SQL'
+            SELECT l.original_id, l.refund_id, p.amount AS original_amount,
+                   CASE WHEN p.id = :id THEN r.occurred_at ELSE p.occurred_at END::date AS day, r.amount
+            FROM cash_refund l
+            JOIN cash_transaction p ON p.company_id = l.company_id AND p.id = l.original_id
+            JOIN cash_transaction r ON r.company_id = l.company_id AND r.id = l.refund_id
+            WHERE l.company_id = :company AND (l.original_id = :id OR l.refund_id = :id)
+            ORDER BY r.occurred_at, r.id
+            SQL, ['company' => $companyId, 'id' => $id]);
+
+        return $rows;
+    }
+}
