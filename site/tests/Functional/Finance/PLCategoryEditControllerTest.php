@@ -41,7 +41,8 @@ final class PLCategoryEditControllerTest extends WebTestCaseBase
 
         $client->submit($crawler->filter('#pl-category-edit-form')->form(['pl_category_form[code]' => 'NET-PROFIT']));
 
-        self::assertStringContainsString('Код может содержать только латинские буквы', (string) $client->getResponse()->getContent());
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('#pl-category-edit-form .invalid-feedback', 'Код может содержать только латинские буквы');
         $this->em()->clear();
         self::assertSame('NET_PROFIT', $this->em()->find(PLCategory::class, $category->getId())?->getCode());
     }

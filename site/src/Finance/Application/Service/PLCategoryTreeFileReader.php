@@ -10,6 +10,7 @@ use App\Finance\Enum\PLExpenseType;
 use App\Finance\Enum\PLFlow;
 use App\Finance\Enum\PLValueFormat;
 use App\Finance\Formula\Tokenizer;
+use App\Finance\Report\PlFormulaVariables;
 
 /**
  * Чтение файла выгрузки категорий ОПиУ в дерево-источник импорта.
@@ -271,6 +272,10 @@ final class PLCategoryTreeFileReader
 
         if (null !== $code && 1 !== preg_match('/^'.Tokenizer::IDENT_PATTERN.'$/D', $code)) {
             throw new \DomainException(sprintf('Код "%s" категории "%s" может содержать только латинские буквы, цифры и _ и не может начинаться с цифры — иначе формулы его не прочитают.', $code, $path));
+        }
+
+        if (null !== $code && PlFormulaVariables::isVariable($code)) {
+            throw new \DomainException(sprintf('Код "%s" категории "%s" зарезервирован под переменную формул — задайте другой.', $code, $path));
         }
 
         return $code;
