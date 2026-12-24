@@ -12,6 +12,7 @@ use App\Finance\Enum\PLFlow;
 use App\Finance\Enum\PLValueFormat;
 use App\Finance\Formula\Tokenizer;
 use App\Finance\Formula\TokenType;
+use App\Finance\Report\PlFormulaVariables;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Finance\PLCategoryBuilder;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -183,6 +184,21 @@ final class PLCategoryTreeFileReaderTest extends TestCase
         yield 'пробел внутри' => ['NET PROFIT'];
         yield 'точка' => ['GROSS.PROFIT'];
         yield 'начинается с цифры' => ['1C_COSTS'];
+    }
+
+    /**
+     * Формула подставит вместо такой статьи системную ставку: переменную код не перекрывает.
+     */
+    public function testRejectsCodeReservedForFormulaVariable(): void
+    {
+        foreach (PlFormulaVariables::NAMES as $name) {
+            try {
+                (new PLCategoryTreeFileReader())->read($this->file([$this->category('Налог', ['code' => ' '.strtolower($name).' '])]));
+                self::fail(sprintf('Код "%s" должен отвергаться', $name));
+            } catch (\DomainException $e) {
+                self::assertStringContainsString(sprintf('Код "%s" категории "Налог" зарезервирован', $name), $e->getMessage());
+            }
+        }
     }
 
     /**
