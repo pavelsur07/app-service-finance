@@ -15,6 +15,7 @@ export const ROUTES = {
     importFile: '/cash/import/file',
     mcpDrafts: '/finance/cash-transactions/mcp-drafts',
     review: '/finance/cash-transactions/review',
+    refunds: (id: string): string => `/finance/cash-transactions/${id}#refunds`,
     edit: (id: string): string => `/finance/cash-transactions/${id}/edit`,
     splits: (id: string): string => `/finance/cash-transactions/${id}/splits`,
     transfer: (id: string): string => `/finance/cash-transfers/${id}`,
