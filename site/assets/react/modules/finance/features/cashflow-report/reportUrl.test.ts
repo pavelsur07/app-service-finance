@@ -22,6 +22,16 @@ describe('Адрес отчёта ДДС', () => {
             .toBe('?from=2026-02-10&to=2026-07-15&group=quarter');
     });
 
+    it('«Все» по одному измерению: признак отбора от сервера не остаётся без списка, второй отбор на месте', () => {
+        const server = { ...base, projectFiltersPresent: 1, projectDirectionIds: ['a'], responsibilityCenterFiltersPresent: 1, responsibilityCenterIds: ['c'] };
+        const query = new URLSearchParams(reportUrl(server, { projectDirectionIds: undefined }));
+        expect(query.has('projectFiltersPresent')).toBe(false);
+        expect(query.getAll('responsibilityCenterIds[]')).toEqual(['c']);
+        expect(query.getAll('responsibilityCenterFiltersPresent')).toEqual(['1']);
+        expect(reportUrl({ ...base, projectFiltersPresent: 1, projectDirectionIds: [] }, { projectDirectionIds: undefined }))
+            .toBe('?from=2026-02-10&to=2026-07-15&group=quarter');
+    });
+
     it('передаёт пустой выбор проектов отдельно от отсутствующего фильтра', () => {
         expect(reportUrl(base, { projectDirectionIds: [] })).toContain('projectFiltersPresent=1');
         expect(reportUrl({ ...base, reconcile: 'dashboard', activity: 'all', currency: 'USD' }, { group: 'year' }))
