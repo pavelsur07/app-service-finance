@@ -25,6 +25,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 final class CashflowJsonExportControllerTest extends WebTestCaseBase
 {
+    use CashflowPageProps;
+
     private const INDEX_URL = '/finance/reports/cashflow';
     private const EXPORT_URL = '/finance/reports/cashflow/export.json';
 
@@ -152,7 +154,7 @@ final class CashflowJsonExportControllerTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertSame(
             '24.07.2026 – 22.08.2026',
-            trim($crawler->filter('.page-header .text-secondary')->text()),
+            trim($crawler->filter('.vf-page-head .text-secondary')->text()),
         );
         $reconciliation = $crawler->filter('[data-cashflow-reconciliation]');
         self::assertCount(1, $reconciliation);
@@ -175,15 +177,7 @@ final class CashflowJsonExportControllerTest extends WebTestCaseBase
             ->filter('[data-cashflow-reconciliation-kpi="net"]')
             ->attr('data-value'));
 
-        foreach ($expectedQuery as $name => $value) {
-            self::assertSame(
-                $value,
-                $crawler->filter(sprintf('#cashflow-filter-form input[name="%s"]', $name))->attr('value'),
-            );
-        }
-        self::assertCount(0, $crawler->filter('.pl-preview-filters-row'));
-        self::assertCount(0, $crawler->filter('input[name="projectFiltersPresent"]'));
-        self::assertCount(0, $crawler->filter('input[name="responsibilityCenterFiltersPresent"]'));
+        self::assertSame($expectedQuery, $this->reportProps($crawler)['query']);
 
         $exportQuery = $this->queryFromHref((string) $crawler
             ->filter('a[title="Скачать отчёт в формате JSON для проверки"]')
@@ -292,19 +286,9 @@ final class CashflowJsonExportControllerTest extends WebTestCaseBase
         self::assertStringContainsString('Ростов', $content);
         // DS-Money: в отчёте знак только у отрицательных, приход — зелёный (vf-amount--income).
         self::assertStringContainsString('<span class="vf-amount vf-amount--income">250<span class="vf-amount__minor">,00</span></span>', $content);
-        self::assertSame(
-            $center->getId(),
-            $crawler->filter('input[data-pl-filter-name="responsibilityCenterIds[]"][checked]')->attr('value'),
-        );
-        self::assertSame(
-            $center->getId(),
-            $crawler->filter('input[data-pl-legacy-filter="responsibility-centers"]')->attr('value'),
-        );
-        self::assertCount(0, $crawler->filter('input[name="responsibilityCenterFiltersPresent"]:not([disabled])'));
-        self::assertStringContainsString(
-            'ЦФО: 1',
-            $crawler->filter('.pl-preview-filters-row details')->eq(1)->filter('summary')->text(),
-        );
+        $query = $this->reportProps($crawler)['query'];
+        self::assertSame($center->getId(), $query['responsibilityCenterId']);
+        self::assertArrayNotHasKey('responsibilityCenterFiltersPresent', $query);
 
         $exportQuery = $this->queryFromHref((string) $crawler
             ->filter('a[title="Скачать отчёт в формате JSON для проверки"]')
@@ -343,47 +327,17 @@ final class CashflowJsonExportControllerTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertSame(
             'Отчёт о движении денежных средств',
-            trim($crawler->filter('.page-header h2.page-title')->text()),
+            trim($crawler->filter('.vf-page-head h1')->text()),
         );
-        $cashflowTables = $crawler->filter('table.cf-table');
-        self::assertCount(1, $cashflowTables);
-        self::assertSame(
-            'Сальдо на начало',
-            trim($cashflowTables->first()->filter('tbody tr')->first()->filter('td')->first()->text()),
-        );
-        // Шапка матрицы остаётся; запрещена только шапка карточки основной таблицы ДДС.
-        self::assertCount(0, $crawler->filterXPath(
-            '//div[contains(concat(" ", normalize-space(@class), " "), " card ")]'
-            .'[.//table[contains(concat(" ", normalize-space(@class), " "), " cf-table ")]]'
-            .'/div[contains(concat(" ", normalize-space(@class), " "), " card-header ")]',
-        ));
-        self::assertSame('Февраль – Июль 2026', trim($crawler->filter('.page-header .text-secondary')->text()));
-        self::assertCount(1, $crawler->filter('.pl-preview-controls-card #cashflow-filter-form'));
-        self::assertCount(1, $crawler->filter('[role="group"][aria-label="Режим отображения"]'));
-        self::assertSame('2026-02-10', $crawler->filter('#cashflow-filter-form [data-pl-exact-from]')->attr('value'));
-        self::assertSame('2026-07-15', $crawler->filter('#cashflow-filter-form [data-pl-exact-to]')->attr('value'));
-        self::assertSame('quarter', $crawler->filter('#cashflow-filter-form [data-pl-group]')->attr('value'));
-        self::assertSame('2026-02', $crawler->filter('#cashflow-filter-form [data-pl-month-from]')->attr('value'));
-        self::assertSame('2026-07', $crawler->filter('#cashflow-filter-form [data-pl-month-to]')->attr('value'));
-        self::assertCount(3, $crawler->filter('button[data-pl-set="group"]'));
-        self::assertCount(1, $crawler->filter('button[data-pl-set="group"][data-pl-value="month"]'));
-        self::assertCount(1, $crawler->filter('button[data-pl-set="group"][data-pl-value="quarter"].is-active'));
-        self::assertCount(1, $crawler->filter('button[data-pl-set="group"][data-pl-value="year"]'));
-        self::assertCount(0, $crawler->filter('button[data-pl-value="day"], button[data-pl-value="week"]'));
-        self::assertCount(4, $crawler->filter('button[data-pl-period-from][data-pl-period-to]'));
-        self::assertCount(1, $crawler->filter('input[name="projectFiltersPresent"][value="1"]'));
-        self::assertCount(1, $crawler->filter('input[name="responsibilityCenterFiltersPresent"][value="1"]'));
-        self::assertCount(1, $crawler->filter('input[name="projectDirectionIds[]"][checked]'));
-        self::assertSame(
-            $projectA->getId(),
-            $crawler->filter('input[name="projectDirectionIds[]"][checked]')->attr('value'),
-        );
-        self::assertCount(1, $crawler->filter('input[name="responsibilityCenterIds[]"][checked]'));
-        self::assertSame(
-            $centerA->getId(),
-            $crawler->filter('input[name="responsibilityCenterIds[]"][checked]')->attr('value'),
-        );
-        self::assertCount(0, $crawler->filter('select[name="responsibilityCenterId"]'));
+        $props = $this->reportProps($crawler);
+        self::assertCount(1, $props['tables']);
+        self::assertSame('Сальдо на начало', $props['tables'][0]['rows'][0]['label']);
+        self::assertSame('Февраль – Июль 2026', trim($crawler->filter('.vf-page-head .text-secondary')->text()));
+        self::assertSame('2026-02-10', $props['query']['from']);
+        self::assertSame('2026-07-15', $props['query']['to']);
+        self::assertSame('quarter', $props['query']['group']);
+        self::assertSame([$projectA->getId()], $props['query']['projectDirectionIds']);
+        self::assertSame([$centerA->getId()], $props['query']['responsibilityCenterIds']);
         self::assertCount(1, $crawler->filter('.alert-info'));
 
         $jsonQuery = $this->queryFromHref((string) $crawler
@@ -397,7 +351,7 @@ final class CashflowJsonExportControllerTest extends WebTestCaseBase
         self::assertSame([$projectA->getId()], $jsonQuery['projectDirectionIds']);
         self::assertSame([$centerA->getId()], $jsonQuery['responsibilityCenterIds']);
 
-        $resetQuery = $this->queryFromHref((string) $crawler->filter('a.pl-preview-reset')->attr('href'));
+        $resetQuery = $this->queryFromHref((string) $this->reportProps($crawler)['resetUrl']);
         self::assertSame('quarter', $resetQuery['group']);
         self::assertEqualsCanonicalizing(
             [$projectA->getId(), $projectB->getId()],
@@ -414,16 +368,8 @@ final class CashflowJsonExportControllerTest extends WebTestCaseBase
         ]);
 
         self::assertResponseIsSuccessful();
-        self::assertStringContainsString(
-            'Проекты: 0',
-            $noneSelected->filter('.pl-preview-filters-row details')->eq(0)->filter('summary')->text(),
-        );
-        self::assertStringContainsString(
-            'ЦФО: 0',
-            $noneSelected->filter('.pl-preview-filters-row details')->eq(1)->filter('summary')->text(),
-        );
-        self::assertCount(0, $noneSelected->filter('input[name="projectDirectionIds[]"][checked]'));
-        self::assertCount(0, $noneSelected->filter('input[name="responsibilityCenterIds[]"][checked]'));
+        self::assertSame([], $this->reportProps($noneSelected)['query']['projectDirectionIds']);
+        self::assertSame([], $this->reportProps($noneSelected)['query']['responsibilityCenterIds']);
         $noneSelectedJsonQuery = $this->queryFromHref((string) $noneSelected
             ->filter('a[title="Скачать отчёт в формате JSON для проверки"]')
             ->attr('href'));
@@ -439,9 +385,7 @@ final class CashflowJsonExportControllerTest extends WebTestCaseBase
         ]);
 
         self::assertResponseIsSuccessful();
-        self::assertSame('week', $legacy->filter('#cashflow-filter-form [data-pl-group]')->attr('value'));
-        self::assertCount(0, $legacy->filter('button[data-pl-set="group"].is-active'));
-        self::assertCount(3, $legacy->filter('button[data-pl-set="group"]'));
+        self::assertSame('week', $this->reportProps($legacy)['query']['group']);
         $legacyJsonQuery = $this->queryFromHref((string) $legacy
             ->filter('a[title="Скачать отчёт в формате JSON для проверки"]')
             ->attr('href'));
@@ -472,12 +416,10 @@ final class CashflowJsonExportControllerTest extends WebTestCaseBase
         ]);
 
         self::assertResponseIsSuccessful();
-        self::assertCount(0, $crawler->filter('input[name="projectFiltersPresent"]'));
-        self::assertCount(0, $crawler->filter('input[name="responsibilityCenterFiltersPresent"]'));
-        self::assertCount(0, $crawler->filter('input[name="projectDirectionIds[]"]'));
-        self::assertCount(0, $crawler->filter('input[name="responsibilityCenterIds[]"]'));
-        self::assertCount(2, $crawler->filter('.pl-preview-filter-menu-empty'));
-        self::assertCount(0, $crawler->filter('a.pl-preview-reset'));
+        $props = $this->reportProps($crawler);
+        self::assertSame([], $props['projects']);
+        self::assertSame([], $props['centers']);
+        self::assertNull($props['resetUrl']);
         self::assertCount(0, $crawler->filter('.alert-info'));
         self::assertCount(0, $crawler->filter('[data-cashflow-reconciliation]'));
         self::assertCount(0, $crawler->filter('[data-cashflow-reconciliation-kpi]'));

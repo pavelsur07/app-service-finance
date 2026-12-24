@@ -28,6 +28,8 @@ use Symfony\Component\DomCrawler\Crawler;
  */
 final class CashflowReportRubViewTest extends WebTestCaseBase
 {
+    use CashflowPageProps;
+
     private KernelBrowser $client;
     private Company $company;
     private CashflowCategory $technical;
@@ -66,7 +68,7 @@ final class CashflowReportRubViewTest extends WebTestCaseBase
 
         $crawler = $this->report();
 
-        self::assertSame(['RUB'], $crawler->filter('[data-cashflow-currency]')->each(static fn (Crawler $card): string => (string) $card->attr('data-cashflow-currency')));
+        self::assertSame(['RUB'], array_column($this->reportProps($crawler)['tables'], 'currency'));
         self::assertCount(0, $crawler->filter('[data-cashflow-currencies-note]'));
         self::assertStringContainsString('по курсу ЦБ РФ', $crawler->filter('[data-cashflow-rub-note]')->text());
         // 1 000 + 100 $ × 80; 10 $ × 82 − 200; 800 + 110 $ × 85; курсовая разница 10 150 − 9 000 − 620.
@@ -78,10 +80,14 @@ final class CashflowReportRubViewTest extends WebTestCaseBase
             'Курсовая разница' => '530,00',
             'Сальдо на конец' => '10150,00',
         ], $this->tableRows($crawler));
-        self::assertCount(1, $crawler->filter('[data-cashflow-report] tr[data-cf-fx-difference]'));
+
+        self::assertSame(['Сальдо на начало', 'Переводы и конвертации', 'Сальдо на конец'], array_column(
+            array_filter($this->reportProps($crawler)['tables'][0]['rows'], static fn (array $row): bool => $row['strong']),
+            'label',
+        ));
 
         // Ссылка ячейки ведёт в операции всех валют: в рублёвой сумме статьи есть и доллары.
-        $drill = (string) $crawler->filter('[data-cashflow-report] a[data-cf-drill]')->first()->attr('href');
+        $drill = (string) $this->reportProps($crawler)['tables'][0]['rows'][1]['cells'][0]['href'];
         self::assertStringContainsString('categoryId='.$this->sales->getId(), $drill);
         self::assertStringNotContainsString('currency=', $drill);
 
@@ -95,8 +101,8 @@ final class CashflowReportRubViewTest extends WebTestCaseBase
         self::assertCount(1, $crawler->filter('[data-cashflow-control-ok]'));
         self::assertCount(0, $crawler->filter('[data-cashflow-control-transfers], [data-cashflow-control-discrepancy], [data-cashflow-rub-unavailable]'));
 
-        self::assertSame('rub', $crawler->filter('#cashflow-filter-form input[name="view"]')->attr('value'));
-        self::assertSame(['В рублях'], $crawler->filter('[data-pl-set="view"].is-active')->each(static fn (Crawler $button): string => trim($button->text())));
+        self::assertSame('rub', $this->reportProps($crawler)['query']['view']);
+        self::assertTrue($this->reportProps($crawler)['rubSwitch']);
     }
 
     public function testCurrenciesViewKeepsATablePerCurrencyAndOffersTheSwitch(): void
@@ -107,12 +113,12 @@ final class CashflowReportRubViewTest extends WebTestCaseBase
 
         $crawler = $this->report(['view' => 'currencies']);
 
-        self::assertSame(['RUB', 'USD'], $crawler->filter('[data-cashflow-currency]')->each(static fn (Crawler $card): string => (string) $card->attr('data-cashflow-currency')));
+        self::assertSame(['RUB', 'USD'], array_column($this->reportProps($crawler)['tables'], 'currency'));
         self::assertCount(1, $crawler->filter('[data-cashflow-currencies-note]'));
-        self::assertCount(0, $crawler->filter('[data-cashflow-rub-note], [data-cf-fx-difference], [data-cashflow-accounts], [data-cashflow-rub-unavailable]'));
-        self::assertStringContainsString('currency=USD', (string) $crawler->filter('[data-cashflow-currency="USD"] a[data-cf-drill]')->attr('href'));
-        self::assertSame('currencies', $crawler->filter('#cashflow-filter-form input[name="view"]')->attr('value'));
-        self::assertSame(['По валютам'], $crawler->filter('[data-pl-set="view"].is-active')->each(static fn (Crawler $button): string => trim($button->text())));
+        self::assertCount(0, $crawler->filter('[data-cashflow-rub-note], [data-cashflow-accounts], [data-cashflow-rub-unavailable]'));
+        self::assertStringContainsString('currency=USD', (string) $this->reportProps($crawler)['tables'][1]['rows'][1]['cells'][0]['href']);
+        self::assertSame('currencies', $this->reportProps($crawler)['query']['view']);
+        self::assertTrue($this->reportProps($crawler)['rubSwitch']);
     }
 
     public function testWithoutRateReportStaysPerCurrencyAndSaysWhy(): void
@@ -125,10 +131,10 @@ final class CashflowReportRubViewTest extends WebTestCaseBase
         $reason = $crawler->filter('[data-cashflow-rub-unavailable]')->text();
         self::assertStringContainsString('USD', $reason);
         self::assertStringContainsString('12.01.2026', $reason);
-        self::assertSame(['RUB', 'USD'], $crawler->filter('[data-cashflow-currency]')->each(static fn (Crawler $card): string => (string) $card->attr('data-cashflow-currency')));
-        self::assertCount(0, $crawler->filter('[data-cashflow-rub-note], [data-cf-fx-difference], [data-cashflow-accounts]'));
+        self::assertSame(['RUB', 'USD'], array_column($this->reportProps($crawler)['tables'], 'currency'));
+        self::assertCount(0, $crawler->filter('[data-cashflow-rub-note], [data-cashflow-accounts]'));
         // Выбор «в рублях» не теряется: отчёт пересчитается, как только курс появится.
-        self::assertSame('rub', $crawler->filter('#cashflow-filter-form input[name="view"]')->attr('value'));
+        self::assertSame('rub', $this->reportProps($crawler)['query']['view']);
     }
 
     public function testUnbalancedConversionAndOperationsOutsideCategoriesAreSpelledOutOnThePage(): void
@@ -156,9 +162,9 @@ final class CashflowReportRubViewTest extends WebTestCaseBase
         // В периоде нет валюты — переключателя нет, но выбор «по валютам» едет дальше: в форме и в сбросе фильтров.
         $crawler = $this->report(['view' => 'currencies', 'projectFiltersPresent' => '1']);
 
-        self::assertCount(0, $crawler->filter('[data-pl-set="view"]'));
-        self::assertSame('currencies', $crawler->filter('#cashflow-filter-form input[name="view"]')->attr('value'));
-        self::assertStringContainsString('view=currencies', (string) $crawler->filter('a.pl-preview-reset')->attr('href'));
+        self::assertFalse($this->reportProps($crawler)['rubSwitch']);
+        self::assertSame('currencies', $this->reportProps($crawler)['query']['view']);
+        self::assertStringContainsString('view=currencies', (string) $this->reportProps($crawler)['resetUrl']);
     }
 
     public function testFilterResetKeepsTheChosenViewAndTheDefaultOneNeedsNoParameter(): void
@@ -168,10 +174,10 @@ final class CashflowReportRubViewTest extends WebTestCaseBase
         $this->em()->flush();
 
         $byCurrencies = $this->report(['view' => 'currencies', 'projectFiltersPresent' => '1']);
-        self::assertStringContainsString('view=currencies', (string) $byCurrencies->filter('a.pl-preview-reset')->attr('href'));
+        self::assertStringContainsString('view=currencies', (string) $this->reportProps($byCurrencies)['resetUrl']);
 
         $inRubles = $this->report(['projectFiltersPresent' => '1']);
-        self::assertStringNotContainsString('view=', (string) $inRubles->filter('a.pl-preview-reset')->attr('href'));
+        self::assertStringNotContainsString('view=', (string) $this->reportProps($inRubles)['resetUrl']);
     }
 
     public function testRubleOnlyCompanyPageHasNoSwitchAndNoRubleBlocks(): void
@@ -182,9 +188,9 @@ final class CashflowReportRubViewTest extends WebTestCaseBase
 
         $crawler = $this->report();
 
-        self::assertCount(0, $crawler->filter('[data-pl-set="view"], #cashflow-filter-form input[name="view"]'));
-        self::assertCount(0, $crawler->filter('[data-cashflow-rub-note], [data-cf-fx-difference], [data-cashflow-accounts], [data-cashflow-rub-unavailable]'));
-        self::assertSame(['RUB'], $crawler->filter('[data-cashflow-currency]')->each(static fn (Crawler $card): string => (string) $card->attr('data-cashflow-currency')));
+        self::assertFalse($this->reportProps($crawler)['rubSwitch']);
+        self::assertCount(0, $crawler->filter('[data-cashflow-rub-note], [data-cashflow-accounts], [data-cashflow-rub-unavailable]'));
+        self::assertSame(['RUB'], array_column($this->reportProps($crawler)['tables'], 'currency'));
     }
 
     /**
@@ -204,10 +210,9 @@ final class CashflowReportRubViewTest extends WebTestCaseBase
     private function tableRows(Crawler $crawler): array
     {
         $rows = [];
-        $crawler->filter('[data-cashflow-report] tbody tr')->each(function (Crawler $row) use (&$rows): void {
-            $cells = $row->filter('td');
-            $rows[trim($cells->eq(0)->text())] = $this->compact($cells->eq(1)->text());
-        });
+        foreach ($this->reportProps($crawler)['tables'][0]['rows'] as $row) {
+            $rows[$row['label']] = isset($row['cells'][0]) ? number_format((float) $row['cells'][0]['value'], 2, ',', '') : '';
+        }
 
         return $rows;
     }

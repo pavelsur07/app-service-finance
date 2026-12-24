@@ -1,14 +1,15 @@
 {% extends 'base.html.twig' %}
+{% block title %}Отчёт ДДС{% endblock %}
 
-{#{% block breadcrumbs %}
-    {% include 'partials/_breadcrumbs.html.twig' with {
-        breadcrumbs: [
-            {'label': 'Главная', 'path': 'app_home_index'},
-            {'label': 'Финансы'},
-            {'label': 'Отчет ДДС', 'path': 'report_cashflow_index'}
-        ]
-    } %}
-{% endblock %}#}
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('cashflow_report') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('cashflow_report') }}
+{% endblock %}
 
 {% block content %}
 {% set available_project_ids = [] %}
@@ -110,50 +111,34 @@
     {% set report_period_label = date_from|date('d.m.Y') ~ ' – ' ~ date_to|date('d.m.Y') %}
 {% endif %}
 
-<div class="page-header mb-3">
-    <div class="row g-2 align-items-start">
-        <div class="col">
-            <h2 class="page-title">Отчёт о движении денежных средств</h2>
-            <div class="text-secondary">{{ report_period_label }}</div>
-            {% include 'company/_tax_profile_line.html.twig' %}
-        </div>
-        <div class="col-auto ms-auto d-print-none">
-            <a href="{{ path('report_cashflow_group') }}" class="btn btn-outline-secondary" title="Консолидированный отчёт по группе компаний">
-                ДДС группы
-            </a>
-            <a
-                href="{{ path('report_cashflow_export_json', export_state) }}"
-                class="btn btn-outline-secondary"
-                title="Скачать отчёт в формате JSON для проверки"
-            >
-                <i class="ti ti-download" aria-hidden="true"></i>
-                JSON
-            </a>
-        </div>
+<div class="vf-page-head mb-3">
+    <div class="vf-page-head__title">
+        <nav aria-label="Путь">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item">Отчёты</li>
+                <li class="breadcrumb-item active" aria-current="page">ДДС</li>
+            </ol>
+        </nav>
+        <h1>Отчёт о движении денежных средств</h1>
+        <div class="text-secondary">{{ report_period_label }}</div>
+        {% include 'company/_tax_profile_line.html.twig' %}
+    </div>
+    <div class="btn-list d-print-none">
+        <a href="{{ path('report_cashflow_group') }}" class="btn" title="Консолидированный отчёт по группе компаний">
+            ДДС группы
+        </a>
+        <a
+            href="{{ path('report_cashflow_export_json', export_state) }}"
+            class="btn"
+            title="Скачать отчёт в формате JSON для проверки"
+        >
+            <i class="ti ti-download" aria-hidden="true"></i>
+            Экспорт JSON
+        </a>
     </div>
 </div>
 
-{% include 'report/cashflow/_filters.html.twig' with {
-    date_from: date_from,
-    date_to: date_to,
-    group: group,
-    dashboard_reconciliation_active: dashboard_reconciliation_active,
-    dashboard_reconciliation: dashboard_reconciliation,
-    project_filter_tracked: project_filter_tracked,
-    project_filter_active: project_filter_active,
-    selectedProjectDirectionIds: selectedProjectDirectionIds,
-    projectDirections: projectDirections|default([]),
-    responsibility_center_filter_tracked: responsibility_center_filter_tracked,
-    responsibility_center_filter_active: responsibility_center_filter_active,
-    selectedResponsibilityCenterIds: selectedResponsibilityCenterIds,
-    selectedResponsibilityCenterId: selectedResponsibilityCenterId|default(null),
-    responsibilityCenters: responsibilityCenters|default([]),
-    legacy_responsibility_center_filter: legacy_responsibility_center_filter,
-    filters_active: filters_active,
-    reset_state: reset_state,
-    rubSwitch: rub_switch,
-    rubRequested: rub_requested
-} only %}
+<div data-cashflow-filters></div>
 
 {% if rubUnavailable|default(null) is not null %}
     <div class="alert alert-warning" data-cashflow-rub-unavailable>
@@ -178,20 +163,34 @@
     </div>
 {% endif %}
 
-{% set periodCount = periods|length %}
-
-{% include 'report/cashflow/_table.html.twig' with {
-    visibleCurrencies: visibleCurrencies,
-    openings: openings,
-    closings: closings,
-    periods: periods,
-    periodCount: periodCount,
-    categories: categories,
-    categoryTotals: categoryTotals,
-    drilldown: drilldown ?? null,
-    date_from: date_from,
-    rub: rub|default(null)
-} only %}
+{% set multiCurrency = visibleCurrencies|length > 1 %}
+{% if multiCurrency %}
+    <div class="alert alert-info" data-cashflow-currencies-note>
+        Учёт ведётся в нескольких валютах: отчёт построен по каждой отдельно, суммы в разных валютах не складываются. Конвертация видна в разделе «Переводы и конвертации» — выбытием в одной валюте и поступлением в другой.
+    </div>
+{% endif %}
+{% if rub is not null %}
+    <div class="alert alert-info" data-cashflow-rub-note>
+        Отчёт в рублях по курсу ЦБ РФ: операции в валюте пересчитаны по курсу на дату операции, остатки — по курсу на дату остатка. Переводы между своими счетами в разных валютах учтены по курсу сделки, разница с курсом ЦБ — в строке «Курсовая разница».
+    </div>
+{% endif %}
+{% set query = export_state %}
+{% if rub_switch or (not rub_requested and not dashboard_reconciliation_active) %}
+    {% set query = query|merge({view: rub_requested ? 'rub' : 'currencies'}) %}
+{% endif %}
+{% set props = {
+    query: query,
+    rubSwitch: rub_switch,
+    projects: dashboard_reconciliation_active ? [] : projectDirections|map(item => {id: item.id, label: item.name}),
+    centers: dashboard_reconciliation_active ? [] : responsibilityCenters|map(item => {id: item.id, label: item.name}),
+    resetUrl: filters_active ? path('report_cashflow_index', reset_state) : null,
+    periods: periods|map(period => period.label),
+    tables: tables,
+    importUrl: path('cash_bank1c_import_upload')
+} %}
+<div data-island="cashflow-report" data-props="{{ props|json_encode|e('html_attr') }}">
+    <div role="status" class="text-secondary">Загрузка отчёта…</div>
+</div>
 
 {% if rub|default(null) is not null %}
     {% include 'report/cashflow/_balances.html.twig' with {rub: rub, date_to: date_to} only %}

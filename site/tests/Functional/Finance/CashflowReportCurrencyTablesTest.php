@@ -25,6 +25,8 @@ use Symfony\Component\DomCrawler\Crawler;
  */
 final class CashflowReportCurrencyTablesTest extends WebTestCaseBase
 {
+    use CashflowPageProps;
+
     private KernelBrowser $client;
     private Company $company;
     private CashflowCategory $technical;
@@ -61,11 +63,7 @@ final class CashflowReportCurrencyTablesTest extends WebTestCaseBase
 
         $crawler = $this->report();
 
-        $cards = $crawler->filter('[data-cashflow-currency]');
-        self::assertSame(['RUB', 'USD'], $cards->each(static fn (Crawler $card): string => (string) $card->attr('data-cashflow-currency')));
-        self::assertStringContainsString('RUB', $cards->eq(0)->filter('.card-title')->text());
-        self::assertStringContainsString('USD', $cards->eq(1)->filter('.card-title')->text());
-        self::assertCount(2, $crawler->filter('[data-cashflow-report]'));
+        self::assertSame(['RUB', 'USD'], array_column($this->reportProps($crawler)['tables'], 'currency'));
         self::assertStringContainsString('не складываются', $crawler->filter('[data-cashflow-currencies-note]')->text());
     }
 
@@ -78,21 +76,17 @@ final class CashflowReportCurrencyTablesTest extends WebTestCaseBase
 
         $crawler = $this->report();
 
-        $rows = $crawler->filter('[data-cashflow-report] tbody tr')->each(static fn (Crawler $row): string => match (true) {
-            null !== $row->attr('data-cf-transfers') => 'section:'.trim($row->filter('td')->first()->text()),
-            null !== $row->attr('data-id') => 'category:'.$row->attr('data-id'),
-            default => 'balance:'.trim($row->filter('td')->first()->text()),
-        });
+        $rows = $this->reportProps($crawler)['tables'][0]['rows'];
         self::assertSame([
-            'balance:Сальдо на начало',
-            'category:'.$this->sales->getId(),
-            'section:Переводы и конвертации',
-            'category:'.$this->technical->getId(),
-            'balance:Сальдо на конец',
-        ], $rows);
+            'Сальдо на начало',
+            $this->sales->getId(),
+            'Переводы и конвертации',
+            $this->technical->getId(),
+            'Сальдо на конец',
+        ], array_map(static fn (array $row): string => $row['id'] ?? $row['label'], $rows));
         // Одна валюта — ни пояснения, ни шапки карточки (её убрали намеренно, #2349).
         self::assertCount(0, $crawler->filter('[data-cashflow-currencies-note]'));
-        self::assertCount(0, $crawler->filter('[data-cashflow-currency] .card-header'));
+        self::assertSame(['RUB'], array_column($this->reportProps($crawler)['tables'], 'currency'));
     }
 
     public function testSingleForeignCurrencyTableKeepsItsCaption(): void
@@ -104,9 +98,7 @@ final class CashflowReportCurrencyTablesTest extends WebTestCaseBase
 
         $crawler = $this->report();
 
-        $cards = $crawler->filter('[data-cashflow-currency]');
-        self::assertSame(['USD'], $cards->each(static fn (Crawler $card): string => (string) $card->attr('data-cashflow-currency')));
-        self::assertStringContainsString('USD', $cards->filter('.card-title')->text());
+        self::assertSame(['USD'], array_column($this->reportProps($crawler)['tables'], 'currency'));
         self::assertCount(0, $crawler->filter('[data-cashflow-currencies-note]'));
     }
 

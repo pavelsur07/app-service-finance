@@ -52,7 +52,6 @@ const server = http.createServer((req, res) => {
     try { r = await fn(); } catch (e) { r = e.message; }
     if (r === true) { passed += 1; console.log('OK  ', name); } else { failed += 1; console.log('FAIL', name, r); }
   };
-  const submits = () => p.evaluate(() => window.submits.slice());
 
   // tax profile fields
   await t('tax: VAT options limited by regime on init', async () => {
@@ -103,17 +102,6 @@ const server = http.createServer((req, res) => {
       links: [...document.querySelectorAll('#import-body a')].map((a) => a.getAttribute('href')).join(),
     }));
     return (s.badge === 'Завершён' && s.created === '2' && s.msg === '<img src=x onerror="window.pwned=1">' && !s.img && !s.pwned && s.links === '/import,/products') || JSON.stringify(s);
-  });
-  // report filters
-  await t('report filters: month-from change sets exact dates and submits', async () => {
-    await p.$eval('[data-pl-month-from]', (n) => { n.value = '2026-03'; n.dispatchEvent(new Event('change', { bubbles: true })); });
-    const s = await p.evaluate(() => `${document.querySelector('[data-pl-exact-from]').value}|${document.querySelector('[data-pl-exact-to]').value}|${document.querySelector('[data-pl-month-to]').value}`);
-    return (s === '2026-03-01|2026-03-31|2026-03' && (await submits()).join() === 'rf') || `${s} ${(await submits()).join()}`;
-  });
-  await t('report filters: plural filter activation renames inputs, drops legacy, submits', async () => {
-    await p.click('[data-pl-filter-input="project"][value="2"]');
-    const s = await p.evaluate(() => `${!!document.querySelector('[data-pl-legacy-filter]')}|${document.querySelector('[data-pl-filter-marker]').disabled}|${[...document.querySelectorAll('[data-pl-filter-input]')].map((i) => i.name).join()}`);
-    return (s === 'false|false|projects[],projects[]' && (await submits()).length === 2) || `${s} ${(await submits()).join()}`;
   });
   await t('no page errors', async () => errs.length === 0 || errs.join('; '));
 

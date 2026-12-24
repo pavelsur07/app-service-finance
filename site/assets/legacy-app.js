@@ -38,7 +38,6 @@ import { initCashTransfer } from './pages/cash_transfer.js';
 import { initMoneyAccountForm } from './pages/money_account.js';
 import { initPlCategoryEdit } from './pages/pl_category_edit.js';
 import { initProductImportStatus } from './pages/product_import_status.js';
-import { initReportFilters } from './pages/report_filters.js';
 import { initTaxProfileFields } from './tax_profile_fields.js';
 import { initMonthClose } from './pages/month_close.js';
 import { initMarketplaceIndex } from './pages/marketplace_index.js';
@@ -93,7 +92,6 @@ const initDds = () => {
   initMoneyAccountForm();
   initPlCategoryEdit();
   initProductImportStatus();
-  initReportFilters();
   initTaxProfileFields();
   initMonthClose();
   initMarketplaceIndex();

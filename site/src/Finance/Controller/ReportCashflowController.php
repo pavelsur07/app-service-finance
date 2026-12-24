@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Finance\Controller;
 
+use App\Cash\Application\DTO\CashflowCategoryNode;
+use App\Cash\Enum\Transaction\CashflowFlowKind;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
 use App\Company\Repository\ProjectDirectionRepository;
 use App\Finance\Infrastructure\Normalizer\CashflowReportJsonFormatter;
@@ -80,7 +82,8 @@ class ReportCashflowController extends AbstractController
             $selectedResponsibilityCenterIds = [$params->responsibilityCenterId];
         }
 
-        return $this->render('finance/report/cashflow.html.twig', $payload + [
+        return $this->render('report/cashflow.html.twig', $payload + [
+            'tables' => $this->tables($payload),
             'projectDirections' => $projectDirections,
             'responsibilityCenters' => $responsibilityCenters,
             'selectedProjectDirectionIds' => $params->projectDirectionIds,
@@ -90,5 +93,75 @@ class ReportCashflowController extends AbstractController
             // Выбранный вид: остаётся «в рублях» и тогда, когда отчёт откатился к валютам из-за курса.
             'rubRequested' => $params->inRub,
         ]);
+    }
+
+    /**
+     * Строки в порядке показа. Ссылки формируем на сервере, как в отчёте до переноса.
+     *
+     * @param array<string, mixed> $report
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function tables(array $report): array
+    {
+        $tables = [];
+        foreach ($report['visibleCurrencies'] as $currency) {
+            $rows = [];
+            $append = function (string $label, array $values, ?CashflowCategoryNode $category = null, bool $strong = false) use (&$rows, $report, $currency): void {
+                $cells = [];
+                foreach ($report['periods'] as $i => $period) {
+                    $value = $values[$i] ?? 0;
+                    $href = null;
+                    if (null !== $category && null !== $report['drilldown'] && 0 != $value) {
+                        $href = $this->generateUrl('cash_transaction_index', $report['drilldown'] + [
+                            'categoryId' => $category->id,
+                            'dateFrom' => max($period['start'], $report['date_from'])->format('Y-m-d'),
+                            'dateTo' => $period['end']->format('Y-m-d'),
+                            'currency' => null === $report['rub'] ? $currency : null,
+                            'includeChildren' => $category->children ? 1 : null,
+                        ]);
+                    }
+                    // Как VfMoneyExtension::normalize для float, без экспоненциальной записи.
+                    $cells[] = ['value' => number_format($value, 6, '.', ''), 'href' => $href];
+                }
+                $rows[] = [
+                    'label' => $label,
+                    'strong' => $strong,
+                    'id' => $category?->id,
+                    'parent' => $category?->parentId,
+                    'level' => $category?->level,
+                    'expandable' => !empty($category->children),
+                    'cells' => $cells,
+                ];
+            };
+            $append('Сальдо на начало', $report['openings'][$currency], strong: true);
+            $visit = static function (CashflowCategoryNode $node) use (&$visit, $append, $report, $currency): void {
+                $append($node->name, $report['categoryTotals'][$node->id]['totals'][$currency] ?? [], $node);
+                foreach ($node->children as $child) {
+                    $visit($child);
+                }
+            };
+            $technical = [];
+            foreach ($report['categories'] as $root) {
+                if (CashflowFlowKind::TECHNICAL === $root->flowKind) {
+                    $technical[] = $root;
+                } else {
+                    $visit($root);
+                }
+            }
+            if ($technical) {
+                $rows[] = ['label' => 'Переводы и конвертации', 'strong' => true, 'cells' => []];
+                foreach ($technical as $root) {
+                    $visit($root);
+                }
+            }
+            if (null !== $report['rub']) {
+                $append('Курсовая разница', $report['rub']['fxDifference']);
+            }
+            $append('Сальдо на конец', $report['closings'][$currency], strong: true);
+            $tables[] = ['currency' => $currency, 'rows' => $rows];
+        }
+
+        return $tables;
     }
 }
