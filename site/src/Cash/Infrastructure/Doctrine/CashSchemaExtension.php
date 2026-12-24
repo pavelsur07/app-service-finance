@@ -19,6 +19,22 @@ final readonly class CashSchemaExtension implements SchemaExtension
 {
     public function extend(Schema $schema): void
     {
+        $decision = $schema->createTable('cash_refund_pl');
+        foreach (['refund_id', 'company_id', 'actor_id', 'original_document_id', 'refund_document_id'] as $name) {
+            $decision->addColumn($name, Types::GUID, ['notnull' => !str_ends_with($name, '_document_id')]);
+        }
+        $decision->addColumn('decision', Types::STRING, ['length' => 12]);
+        $decision->addColumn('decided_at', Types::DATETIME_IMMUTABLE);
+        $decision->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('refund_id')->create());
+        $decision->addIndex(['company_id'], 'idx_cash_refund_pl_company');
+        $decision->addIndex(['original_document_id'], 'idx_cash_refund_pl_original');
+        $decision->addUniqueIndex(['refund_document_id'], 'cash_refund_pl_refund_document_id_key');
+        $decision->addForeignKeyConstraint('cash_refund', ['refund_id'], ['refund_id'], ['onDelete' => 'RESTRICT']);
+        $decision->addForeignKeyConstraint('companies', ['company_id'], ['id'], ['onDelete' => 'CASCADE']);
+        foreach (['original_document_id', 'refund_document_id'] as $name) {
+            $decision->addForeignKeyConstraint('documents', [$name], ['id'], ['onDelete' => 'RESTRICT']);
+        }
+
         $refund = $schema->createTable('cash_refund');
         foreach (['company_id', 'original_id', 'refund_id'] as $name) {
             $refund->addColumn($name, Types::GUID);

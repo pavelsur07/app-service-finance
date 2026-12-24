@@ -7,6 +7,7 @@ namespace App\Cash\Controller\Api\Transaction;
 use App\Cash\Api\Request\CashTransactionCreateFromRequest;
 use App\Cash\Application\Document\CreateDocumentFromTransactionAction;
 use App\Cash\Exception\CashTransactionNotFoundException;
+use App\Cash\Infrastructure\Query\CashRefundQuery;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Service\ActiveCompanyService;
@@ -32,6 +33,7 @@ final class CashTransactionCreateFromApiController extends AbstractController
     public function __construct(
         private readonly ActiveCompanyService $companyService,
         private readonly CashTransactionRepository $transactions,
+        private readonly CashRefundQuery $refunds,
         private readonly CreateDocumentFromTransactionAction $create,
     ) {
     }
@@ -52,6 +54,13 @@ final class CashTransactionCreateFromApiController extends AbstractController
         $companyId = (string) $this->companyService->getActiveCompany()->getId();
         // Чужая и несуществующая операция неразличимы: 404 не раскрывает чужой id.
         $tx = $this->transactions->findOneByIdAndCompanyId($id, $companyId) ?? throw new CashTransactionNotFoundException();
+
+        $links = $request->confirmed ? [] : $this->refunds->links($companyId, $id);
+        if ([] !== $links) {
+            return $this->json(['redirect' => 1 === count($links)
+                ? $this->generateUrl('cash_refund_pl', ['id' => $links[0]['refund_id']])
+                : $this->generateUrl('cash_transaction_show', ['id' => $id, '_fragment' => 'refunds'])]);
+        }
 
         $result = ($this->create)($tx, $request->confirmed);
         if ($result->needsConfirmation) {

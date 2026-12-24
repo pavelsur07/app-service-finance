@@ -34,6 +34,10 @@ final readonly class LinkCashRefundAction
             }
             $pair = ['company_id' => $companyId, 'original_id' => $originalId, 'refund_id' => $refundId];
             if (!$link) {
+                if ($this->query->hasPlProtection($companyId, $refundId)) {
+                    return false;
+                }
+
                 return 1 === $this->db->delete('cash_refund', $pair);
             }
             if ($this->db->fetchOne('SELECT 1 FROM cash_refund WHERE company_id = ? AND original_id = ? AND refund_id = ?', array_values($pair))) {

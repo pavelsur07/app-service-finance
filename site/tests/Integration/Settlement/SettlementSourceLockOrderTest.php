@@ -78,6 +78,11 @@ final class SettlementSourceLockOrderTest extends IntegrationTestCase
         try {
             $db->executeStatement('SET search_path TO '.$schema);
             $db->executeStatement('CREATE TABLE cash_transaction (id UUID PRIMARY KEY, company_id UUID NOT NULL, money_account_id UUID NOT NULL, counterparty_id UUID, amount NUMERIC(18,2), currency VARCHAR(3), occurred_at DATE, direction VARCHAR(16), deleted_at TIMESTAMP, is_transfer BOOLEAN)');
+            $db->executeStatement('CREATE TABLE cash_refund (company_id UUID, original_id UUID, refund_id UUID)');
+            $db->executeStatement('CREATE TABLE cash_refund_pl (company_id UUID, refund_id UUID)');
+            $db->executeStatement('CREATE TABLE documents (id UUID, type VARCHAR(32), company_id UUID, cash_transaction_id UUID, deleted_at TIMESTAMP, status VARCHAR(16))');
+            $db->executeStatement('CREATE TABLE document_operations (document_id UUID, category_id UUID, amount NUMERIC)');
+            $db->executeStatement('CREATE TABLE pl_categories (company_id UUID, id UUID, flow VARCHAR(16))');
             $db->executeStatement('CREATE TABLE settlement_source_links (company_id UUID, source_type VARCHAR(16), source_id UUID, active_document_id UUID)');
             $db->insert('cash_transaction', ['id' => $source, 'company_id' => $company, 'money_account_id' => $account, 'counterparty_id' => Uuid::uuid7()->toString(), 'amount' => '40000.00', 'currency' => 'RUB', 'occurred_at' => '2026-11-01', 'direction' => 'OUTFLOW', 'is_transfer' => false], ['is_transfer' => \Doctrine\DBAL\ParameterType::BOOLEAN]);
             $db->beginTransaction();

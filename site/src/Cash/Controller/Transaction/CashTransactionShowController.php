@@ -47,7 +47,7 @@ final class CashTransactionShowController extends AbstractController
         return $this->render('transaction/show.html.twig', [
             'tx' => $tx,
             'transfer' => $transfer,
-            'canCreatePnlDocument' => null === $transfer && $this->page->canCreatePnlDocument($tx),
+            'canCreatePnlDocument' => [] === $links && null === $transfer && $this->page->canCreatePnlDocument($tx),
             'pnlDocuments' => $this->page->getDocumentsForTransaction($tx),
             'showRefunds' => $visible,
             'canLink' => $canLink,

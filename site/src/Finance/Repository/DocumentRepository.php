@@ -33,6 +33,40 @@ class DocumentRepository extends ServiceEntityRepository
         parent::__construct($registry, Document::class);
     }
 
+    /** @param string[] $categoryIds */
+    public function hasRefundConflictForFlows(string $companyId, array $categoryIds): bool
+    {
+        return (bool) $this->getEntityManager()->getConnection()->fetchOne(<<<'SQL'
+            SELECT 1 FROM documents d
+            JOIN document_operations o ON o.document_id = d.id
+            JOIN pl_categories c ON c.company_id = d.company_id AND c.id = o.category_id
+            JOIN cash_transaction t ON t.company_id = d.company_id AND t.id = d.cash_transaction_id
+            WHERE d.company_id = ? AND d.deleted_at IS NULL AND d.status = 'ACTIVE'
+              AND d.type <> 'marketplace_pl' AND c.id IN (?)
+              AND (EXISTS (SELECT 1 FROM cash_refund r WHERE r.company_id = d.company_id AND t.id IN (r.original_id, r.refund_id))
+                OR (o.amount > 0 AND
+                    ((t.direction = 'INFLOW' AND c.flow = 'EXPENSE') OR (t.direction = 'OUTFLOW' AND c.flow = 'INCOME'))))
+            LIMIT 1
+            SQL, [$companyId, $categoryIds], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ArrayParameterType::STRING]);
+    }
+
+    public function hasStoredRefund(string $companyId, string $documentId): bool
+    {
+        return (bool) $this->createQueryBuilder('d')
+            ->select('COUNT(sumOp.id)')
+            ->innerJoin('d.cashTransaction', 'ct', Join::WITH, 'IDENTITY(ct.company) = :companyId')
+            ->innerJoin('d.operations', 'sumOp')
+            ->innerJoin('sumOp.category', 'sumCategory', Join::WITH, 'IDENTITY(sumCategory.company) = :companyId')
+            ->where('IDENTITY(d.company) = :companyId AND d.id = :id AND d.type <> :marketplace')
+            ->andWhere(self::IS_REFUND)
+            ->setParameter('companyId', $companyId)
+            ->setParameter('id', $documentId)
+            ->setParameter('marketplace', DocumentType::MARKETPLACE_PL)
+            ->setParameter('income', PLFlow::INCOME)
+            ->setParameter('expense', PLFlow::EXPENSE)
+            ->getQuery()->getSingleScalarResult();
+    }
+
     /**
      * @return Pagerfanta<Document>
      */

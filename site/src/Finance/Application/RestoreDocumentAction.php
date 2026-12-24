@@ -39,6 +39,9 @@ final readonly class RestoreDocumentAction
             }
 
             $this->settlementLifecycle->changing($document);
+            if (Service\DocumentPlContribution::hasRefund($document)) {
+                throw new \DomainException('Восстановить сторно отдельно нельзя. Проверьте оплату и подтвердите сторно в карточке возврата ДДС.');
+            }
             $documentAmount = $document->getTotalAmount();
             if (null !== $cashTransaction && $documentAmount > 0.0) {
                 $cashTransaction->assertCanAllocateAmount($documentAmount);

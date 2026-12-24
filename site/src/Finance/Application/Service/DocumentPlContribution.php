@@ -5,12 +5,10 @@ declare(strict_types=1);
 namespace App\Finance\Application\Service;
 
 use App\Cash\Enum\FiatCurrency;
-use App\Cash\Enum\Transaction\CashDirection;
 use App\Finance\Application\DTO\DocumentRubRates;
 use App\Finance\Entity\Document;
 use App\Finance\Entity\DocumentOperation;
 use App\Finance\Enum\DocumentType;
-use App\Finance\Enum\PLFlow;
 use App\Finance\Enum\PlNature;
 
 /**
@@ -125,11 +123,7 @@ final readonly class DocumentPlContribution
             return false;
         }
 
-        return match ($operation->getPlCategory()?->getFlow()) {
-            PLFlow::EXPENSE => CashDirection::INFLOW === $direction,
-            PLFlow::INCOME => CashDirection::OUTFLOW === $direction,
-            default => false,
-        };
+        return $operation->getPlCategory()?->getFlow()->isRefundFor($direction) ?? false;
     }
 
     public static function hasRefund(Document $document): bool

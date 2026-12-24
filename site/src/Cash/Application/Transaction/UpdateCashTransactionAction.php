@@ -16,6 +16,7 @@ use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\FiatCurrency;
 use App\Cash\Enum\Transaction\CashTransactionSplitSource;
 use App\Finance\Enum\DocumentStatus;
+use App\Finance\Enum\DocumentType;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -79,6 +80,19 @@ final class UpdateCashTransactionAction
             $matchFieldsChanged = !$currentMoney->equals($newMoney) || $tx->getMoneyAccount()->getId() !== $account->getId() || $tx->getDirection() !== $dto->direction || $tx->getOccurredAt()->format('Y-m-d') !== $dto->occurredAt->format('Y-m-d');
             $materialChange = $matchFieldsChanged || $tx->getCounterparty()?->getId() !== $dto->counterpartyId;
             $this->settlementLifecycle->changing($tx, $materialChange);
+
+            if ($oldDirection !== $dto->direction) {
+                foreach ($tx->getDocuments() as $document) {
+                    if ($document->isDeleted() || DocumentStatus::ACTIVE !== $document->getStatus() || DocumentType::MARKETPLACE_PL === $document->getType()) {
+                        continue;
+                    }
+                    foreach ($document->getOperations() as $line) {
+                        if (bccomp($line->getAmount(), '0', 2) > 0 && $line->getCategory()?->getFlow()->isRefundFor($dto->direction)) {
+                            throw new \DomainException('Смена направления создаст отдельное сторно. Сначала проверьте документ ОПиУ и связь с оплатой.');
+                        }
+                    }
+                }
+            }
 
             // Обновляем поля
             $tx->setMoneyAccount($account)

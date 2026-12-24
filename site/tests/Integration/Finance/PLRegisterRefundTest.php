@@ -80,14 +80,29 @@ final class PLRegisterRefundTest extends IntegrationTestCase
         $this->assertRegisterAndTotals('100.00', '20.00');
     }
 
-    public function testChangingThePaymentDirectionRecalculatesTheRegister(): void
+    public function testChangingFlowCannotCreateStandaloneReversalForOtherType(): void
+    {
+        $document = $this->persistDocument('OTHER', project: $this->project, operations: [[$this->hosting, '1990.00']], currency: 'RUB', date: self::DAY);
+        $document->setType(\App\Finance\Enum\DocumentType::OTHER);
+        $this->em->flush();
+        $this->hosting->setFlow(PLFlow::INCOME);
+        $this->expectException(\App\Finance\Exception\PLCategoryFlowChangeException::class);
+        self::getContainer()->get(\App\Finance\Application\SavePLCategoryAction::class)($this->hosting, PLFlow::EXPENSE);
+    }
+
+    public function testChangingThePaymentDirectionCannotCreateStandaloneReversal(): void
     {
         $document = $this->persistDocument('PAY', project: $this->project, operations: [[$this->hosting, '1990.00']], currency: 'RUB', date: self::DAY);
         $this->assertRegisterAndTotals('0.00', '1990.00');
 
-        $this->receiveInstead($document);
+        try {
+            $this->receiveInstead($document);
+            self::fail('Смена направления создала одиночное сторно.');
+        } catch (\DomainException $e) {
+            self::assertStringContainsString('сторно', $e->getMessage());
+        }
 
-        self::assertSame(['0.00', '-1990.00'], $this->register());
+        self::assertSame(['0.00', '1990.00'], $this->register());
     }
 
     public function testOnlyActiveDocumentsOfAClosedPeriodForbidTheChange(): void
