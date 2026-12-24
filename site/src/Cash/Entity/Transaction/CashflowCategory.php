@@ -24,6 +24,8 @@ use Webmozart\Assert\Assert;
 #[UniqueEntity(fields: ['company', 'systemCode'], message: 'Код уже используется в этой компании.')]
 class CashflowCategory
 {
+    public const MAX_LEVEL = 5;
+
     public const SYSTEM_UNALLOCATED = 'UNALLOCATED';
     public const CODE_OPERATING = 'CF_OP';
     public const CODE_FINANCING = 'CF_FIN';
@@ -373,6 +375,12 @@ class CashflowCategory
         ], true);
     }
 
+    /** Можно ли завести под статьёй ещё одну: и по виду статьи, и по глубине дерева. */
+    public function canHaveRegularChildren(): bool
+    {
+        return $this->acceptsRegularChildren() && $this->getLevel() < self::MAX_LEVEL;
+    }
+
     public function getEffectiveFlowKind(): CashflowFlowKind
     {
         return $this->parent?->getEffectiveFlowKind() ?? $this->flowKind;
@@ -416,17 +424,21 @@ class CashflowCategory
 
     public function assertCanDelete(): void
     {
-        if ($this->isSystem) {
-            throw new \DomainException('Системную категорию нельзя удалить.');
+        $refusal = $this->deleteRefusal();
+        if (null !== $refusal) {
+            throw new \DomainException($refusal);
         }
+    }
 
-        if (null !== $this->groupCode) {
-            throw new \DomainException('Статью базового дерева нельзя удалить: по ней строится консолидированная отчётность. Её можно переименовать.');
-        }
-
-        if (!$this->children->isEmpty()) {
-            throw new \DomainException('Нельзя удалить категорию, у которой есть дочерние статьи.');
-        }
+    /** Почему нельзя удалить саму статью; null — можно, если на неё не ссылаются другие записи. */
+    public function deleteRefusal(): ?string
+    {
+        return match (true) {
+            $this->isSystem => 'Системную категорию нельзя удалить.',
+            null !== $this->groupCode => 'Статью базового дерева нельзя удалить: по ней строится консолидированная отчётность. Её можно переименовать.',
+            !$this->children->isEmpty() => 'Нельзя удалить категорию, у которой есть дочерние статьи.',
+            default => null,
+        };
     }
 
     public function getGroupCode(): ?string

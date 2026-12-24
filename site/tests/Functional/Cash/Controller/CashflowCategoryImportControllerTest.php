@@ -49,18 +49,6 @@ final class CashflowCategoryImportControllerTest extends WebTestCaseBase
         $this->setClientSessionValue($this->client, 'active_company_id', self::COMPANY);
     }
 
-    public function testIndexOffersJsonDropdownWithExportAndImport(): void
-    {
-        $crawler = $this->client->request('GET', '/cashflow-categories/');
-
-        self::assertResponseIsSuccessful();
-        $menu = $crawler->filter('[data-test="cashflow-category-json"] .dropdown-menu');
-        self::assertSame(
-            ['/cashflow-categories/export/json', '/cashflow-categories/import'],
-            $menu->filter('a.dropdown-item')->each(static fn (Crawler $link): ?string => $link->attr('href')),
-        );
-    }
-
     public function testUnchangedExportHasNothingToApply(): void
     {
         $crawler = $this->upload($this->export());
@@ -226,9 +214,6 @@ final class CashflowCategoryImportControllerTest extends WebTestCaseBase
         $this->client->loginUser($reader);
         $this->setClientSessionValue($this->client, 'active_company_id', self::COMPANY);
 
-        $crawler = $this->client->request('GET', '/cashflow-categories/');
-        self::assertResponseIsSuccessful();
-        self::assertSame(['/cashflow-categories/export/json'], $crawler->filter('[data-test="cashflow-category-json"] a.dropdown-item')->each(static fn (Crawler $link): ?string => $link->attr('href')));
         $this->client->request('POST', '/cashflow-categories/import');
         self::assertResponseStatusCodeSame(403);
         $this->client->request('POST', '/cashflow-categories/import/apply');

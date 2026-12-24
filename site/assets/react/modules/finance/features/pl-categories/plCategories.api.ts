@@ -1,5 +1,5 @@
 import { apiFetch } from '@/api/client';
-import type { MoveDirection } from './plCategories.types';
+import type { MoveDirection } from '@/react/shared/category-tree/useCategoryTree';
 
 export const LIST_URL = '/api/finance/pl-categories';
 

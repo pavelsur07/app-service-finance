@@ -1,4 +1,4 @@
-import '@/styles/pages/pl-categories.css';
+import '@/styles/components/category-tree.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PlCategoriesWidget } from '@/react/modules/finance/features/pl-categories/PlCategoriesWidget';

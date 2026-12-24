@@ -764,6 +764,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/cashflow-categories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить статью ДДС */
+        delete: operations["delete_api_cash_cashflow_categories_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/cashflow-categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Статьи ДДС активной компании */
+        get: operations["get_api_cash_cashflow_categories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/cashflow-categories/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Поднять или опустить статью ДДС среди соседних */
+        post: operations["post_api_cash_cashflow_categories_move"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/payment-calendar/preview": {
         parameters: {
             query?: never;
@@ -2443,6 +2494,11 @@ export interface components {
              */
             transaction: string | null;
         };
+        /** @enum {string} */
+        CashflowCategoryMoveDirection: "up" | "down";
+        MoveCashflowCategoryRequest: {
+            direction: components["schemas"]["CashflowCategoryMoveDirection"];
+        };
         CashAutoRuleApplyRequest: {
             /**
              * Format: uuid
@@ -3720,6 +3776,31 @@ export interface components {
             /** @description Страница вне диапазона нормализована */
             page: number;
             limit: number;
+        };
+        /** @enum {string} */
+        CashflowFlowKind: "OPERATING" | "INVESTING" | "FINANCING" | "TECHNICAL";
+        CashflowCategoryListItem: {
+            id: string;
+            parentId: string | null;
+            name: string;
+            /** @enum {string} */
+            flow: "in" | "out" | "both";
+            flowKind: components["schemas"]["CashflowFlowKind"];
+            code: string | null;
+            system: boolean;
+            disabled: boolean;
+            allowPlDocument: boolean;
+            plCategoryName: string | null;
+            canHaveChildren: boolean;
+            canMoveUp: boolean;
+            canMoveDown: boolean;
+            transactions: number;
+            deletedTransactions: number;
+            links: number;
+            blockedReason: string | null;
+        };
+        CashflowCategoryList: {
+            items: components["schemas"]["CashflowCategoryListItem"][];
         };
         CashAutoRuleExplanation: {
             /** Format: uuid */
@@ -6456,6 +6537,119 @@ export interface operations {
                 content?: never;
             };
             /** @description validation_failed {fields}; «Укажите название продавца и действующего контрагента.» (domain_rule_violated) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_api_cash_cashflow_categories_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Статья удалена */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой статьи у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статья системная, базового дерева, с вложенными или используется */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_cashflow_categories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Дерево статей в порядке обхода */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashflowCategoryList"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_cashflow_categories_move: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveCashflowCategoryRequest"];
+            };
+        };
+        responses: {
+            /** @description Порядок изменён */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой статьи у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статья системная, крайняя, рядом системная или неверное направление */
             422: {
                 headers: {
                     [name: string]: unknown;
