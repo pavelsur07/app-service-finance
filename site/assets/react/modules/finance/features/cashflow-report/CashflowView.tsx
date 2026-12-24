@@ -1,3 +1,4 @@
+import { columnHover } from '@/react/shared/report/highlightColumn';
 import { ColumnResize } from '@/react/shared/report/ColumnResize';
 import { cn } from '@/react/shared/lib/cn';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
@@ -105,13 +106,7 @@ export function CashflowView({ tables, periods, importUrl, expanded, toggle }: V
                     {(tables.length > 1 || currency !== 'RUB') && <div className="card-header"><h2 className="card-title">Движение денежных средств · {currency}</h2></div>}
                     <div className="cf-grid">
                         <table className="table table-vcenter card-table cf-table"
-                            onPointerOver={event => {
-                                const cell = event.target instanceof Element ? event.target.closest('td, th') : null;
-                                if (cell instanceof HTMLTableCellElement && event.pointerType === 'mouse') {
-                                    highlightColumn(event.currentTarget, cell.cellIndex);
-                                }
-                            }}
-                            onPointerLeave={event => highlightColumn(event.currentTarget, -1)}
+                            {...columnHover}
                             aria-label={'ДДС ' + currency}
                             style={{ minWidth: 'calc(var(--cf-col-name) + ' + periods.length + ' * var(--cf-col-period))' }}>
                             <colgroup>
@@ -162,15 +157,6 @@ export function CashflowView({ tables, periods, importUrl, expanded, toggle }: V
             ))}
         </>
     );
-}
-
-// Фон col проходит через прозрачные ячейки. Движение мыши не перерисовывает дерево React.
-function highlightColumn(table: HTMLTableElement, index: number): void {
-    const current = table.querySelector('.cf-highlight');
-    const next = index > 0 ? table.querySelector('colgroup')?.children[index] : null;
-    if (current === next) return;
-    current?.classList.remove('cf-highlight');
-    next?.classList.add('cf-highlight');
 }
 
 interface DrillProps {

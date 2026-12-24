@@ -21,7 +21,7 @@
 .table.cf-table col.cf-col-name { width: var(--cf-col-name); }
 .table.cf-table.card-table :is(td, th):not(:first-child) { min-width: var(--cf-col-period); }
 .table.cf-table.card-table :is(td, th):first-child { max-width: var(--cf-col-name); }
-.table.cf-table col.cf-highlight { background: var(--vf-primary-lt); }
+.table.cf-table col.report-highlight { background: var(--vf-primary-lt); }
 .table.cf-table.card-table :is(th, td) {
     padding: 0 var(--vf-space-2);
     height: var(--cf-row);

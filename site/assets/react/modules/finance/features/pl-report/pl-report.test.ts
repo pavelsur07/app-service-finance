@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { journalHref, parseCell } from './cell';
 import { exportSearch, periodLabel, toggleId, toSearch, withoutDimensions } from './filters';
 import type { PlReportFilters } from './pl-report.types';
-import { toggleRow, visibleRows } from './tree';
+import { branchIds, toggleRow, visibleRows } from './tree';
 
 const refs = (...ids: string[]): { id: string; name: string }[] => ids.map((id) => ({ id, name: id }));
 const filters: PlReportFilters = {
@@ -104,4 +104,10 @@ describe('фильтры', () => {
         expect(exportSearch('', filters)).toBe('?from=2026-02-10&to=2026-07-15');
         expect(exportSearch('?projectDirectionId=p1&from=bad', filters)).toBe('?projectDirectionId=p1&from=2026-02-10&to=2026-07-15');
     });
+});
+
+it('раскрывает все уровни, включая скрытые ветки, без листовых статей', () => {
+    expect(branchIds([
+        { id: 'a', level: 1 }, { id: 'b', level: 2 }, { id: 'c', level: 3 }, { id: 'd', level: 1 },
+    ])).toEqual(['a', 'b']);
 });
