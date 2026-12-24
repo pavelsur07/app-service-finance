@@ -92,6 +92,9 @@
         <a href="{{ path('cash_transaction_index') }}" class="btn btn-secondary">Назад к списку</a>
     </div>
 </div>
+{% if showRefunds %}
+    {{ include('transaction/_refunds.html.twig', {tx: tx, links: refundLinks, candidates: candidates, canLink: canLink}, with_context=false) }}
+{% endif %}
 <div class="card mt-3">
     <div class="card-header">
         <div class="card-title mb-0">Документы ОПиУ на основании транзакции</div>

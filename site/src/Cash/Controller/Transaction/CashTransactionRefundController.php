@@ -22,11 +22,12 @@ final class CashTransactionRefundController extends AbstractController
     public function __invoke(Request $request, string $id, string $original, string $mode, ActiveCompanyService $companies, LinkCashRefundAction $action): Response
     {
         $company = $companies->getActiveCompany();
-        if (!$this->isCsrfTokenValid('refund_'.$mode.'_'.$id.'_'.$original, $request->request->getString('_token'))) {
+        $version = $request->request->getString('version');
+        if (!$this->isCsrfTokenValid('refund_'.$mode.'_'.$id.'_'.$original.$version, $request->request->getString('_token'))) {
             throw $this->createAccessDeniedException();
         }
         $link = 'link' === $mode;
-        if ($action((string) $company->getId(), $original, $id, $link)) {
+        if ($action((string) $company->getId(), $original, $id, $link, $version)) {
             $this->addFlash('success', $link ? 'Возврат связан с оплатой. Документы ОПиУ не изменились.' : 'Связь с оплатой снята.');
         } else {
             $this->addFlash('warning', 'Проверьте реквизиты операций, остаток и закрытие периода. Связь не изменена.');

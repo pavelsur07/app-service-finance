@@ -54,6 +54,7 @@ export function TransactionRow({ row, tree, chooseCategory, allRub, selected, ca
             </td>}
             <td>
                 <div className="vf-ops-date">{date}</div>
+                {transferHref === null && <a className="vf-ops-sub" href={ROUTES.refunds(row.id)}>Возвраты</a>}
                 <div className="vf-ops-sub vf-ops-clip" title={row.account.name}>{row.account.name}</div>
             </td>
             <td className="text-end vf-ops-amount">

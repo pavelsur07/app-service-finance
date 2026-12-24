@@ -14,13 +14,13 @@ final readonly class LinkCashRefundAction
     {
     }
 
-    public function __invoke(string $companyId, string $originalId, string $refundId, bool $link): bool
+    public function __invoke(string $companyId, string $originalId, string $refundId, bool $link, string $version): bool
     {
         if (!Uuid::isValid($originalId) || !Uuid::isValid($refundId)) {
             return false;
         }
 
-        return $this->db->transactional(function () use ($companyId, $originalId, $refundId, $link): bool {
+        return $this->db->transactional(function () use ($companyId, $originalId, $refundId, $link, $version): bool {
             $this->db->fetchOne('SELECT id FROM companies WHERE id = ? FOR SHARE', [$companyId]);
             // Единый порядок блокировки для двух встречных запросов. Остаток читаем новым запросом после ожидания.
             $ids = $this->db->fetchFirstColumn(<<<'SQL'
@@ -39,7 +39,8 @@ final readonly class LinkCashRefundAction
             if ($this->db->fetchOne('SELECT 1 FROM cash_refund WHERE company_id = ? AND original_id = ? AND refund_id = ?', array_values($pair))) {
                 return true;
             }
-            if ([] === $this->query->candidates($companyId, $refundId, $originalId)) {
+            $candidate = $this->query->candidates($companyId, $refundId, $originalId)[0] ?? null;
+            if (null === $candidate || $version !== $candidate['version']) {
                 return false;
             }
             $this->db->insert('cash_refund', $pair);

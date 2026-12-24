@@ -31,13 +31,28 @@ final class CashRefundTest extends WebTestCaseBase
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
         $path = '/finance/cash-transactions/'.$refund->getId();
         $url = $path.'/refund/'.$payment->getId();
+        $client->request('GET', $path);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('#refunds', 'Подтвердить возврат');
         $client->request('POST', $url.'/link');
         self::assertResponseStatusCodeSame(403);
+        $form = $client->request('GET', $path)->filter('#refunds form')->form();
+        $this->em()->getConnection()->update('cash_transaction', ['amount' => '900.00'], ['id' => $refund->getId()]);
+        $client->submit($form);
+        self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM cash_refund WHERE company_id = ?', [$company->getId()]));
+        $this->em()->getConnection()->update('cash_transaction', ['amount' => '1000.00'], ['id' => $refund->getId()]);
         foreach (['link', 'unlink'] as $mode) {
-            $token = $this->csrfToken($client, 'refund_'.$mode.'_'.$refund->getId().'_'.$payment->getId());
-            $client->request('POST', $url.'/'.$mode, ['_token' => $token]);
+            $client->submit($client->request('GET', $path)->filter('#refunds form')->form());
             self::assertResponseRedirects($path.'#refunds');
+            $client->followRedirect();
+            self::assertSelectorTextContains('#refunds', 'link' === $mode ? 'Снять связь' : 'Подтвердить возврат');
             self::assertSame('link' === $mode ? 1 : 0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM cash_refund WHERE company_id = ?', [$company->getId()]));
+            if ('link' === $mode) {
+                $client->request('GET', '/finance/cash-transactions/'.$payment->getId());
+                self::assertSelectorTextContains('#refunds', 'Возвращено полностью');
+                self::assertSelectorTextContains('#refunds', 'Снять связь');
+                self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM documents WHERE company_id = ?', [$company->getId()]));
+            }
         }
     }
 }

@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Cash\Controller\Transaction;
 
+use App\Cash\Infrastructure\Query\CashRefundQuery;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Cash\Repository\Transfer\CashTransferRepository;
+use App\Company\Security\ModuleAccess;
 use App\Shared\Service\ActiveCompanyService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
@@ -19,6 +21,7 @@ final class CashTransactionShowController extends AbstractController
 {
     public function __construct(
         private readonly ActiveCompanyService $companyService,
+        private readonly CashRefundQuery $refunds,
         private readonly CashTransactionRepository $txRepo,
         private readonly CashTransferRepository $transferRepository,
         private readonly \App\Cash\Http\CashTransactionPage $page,
@@ -32,6 +35,20 @@ final class CashTransactionShowController extends AbstractController
         $tx = $this->txRepo->findOneByIdAndCompanyId($id, (string) $company->getId()) ?? throw $this->createNotFoundException();
         $transfer = $this->transferRepository->findOneByTransactionAndCompanyId($tx, (string) $company->getId());
 
-        return $this->render('transaction/show.html.twig', ['tx' => $tx, 'transfer' => $transfer, 'canCreatePnlDocument' => null === $transfer && $this->page->canCreatePnlDocument($tx), 'pnlDocuments' => $this->page->getDocumentsForTransaction($tx)]);
+        $visible = null === $transfer && !$tx->isTransfer() && !$tx->isDeleted() && $this->isGranted(ModuleAccess::FINANCE_READ);
+        $canLink = $visible && $this->isGranted(ModuleAccess::FINANCE_WRITE);
+        $links = $visible ? $this->refunds->links((string) $company->getId(), $id) : [];
+
+        return $this->render('transaction/show.html.twig', [
+            'tx' => $tx,
+            'transfer' => $transfer,
+            'canCreatePnlDocument' => null === $transfer && $this->page->canCreatePnlDocument($tx),
+            'pnlDocuments' => $this->page->getDocumentsForTransaction($tx),
+            'showRefunds' => $visible,
+            'canLink' => $canLink,
+            'refundLinks' => $links,
+            'candidates' => $canLink && [] === $links && null !== $tx->getCounterparty()
+                ? $this->refunds->candidates((string) $company->getId(), $id) : [],
+        ]);
     }
 }

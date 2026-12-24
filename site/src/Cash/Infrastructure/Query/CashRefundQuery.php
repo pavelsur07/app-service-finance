@@ -7,8 +7,8 @@ namespace App\Cash\Infrastructure\Query;
 use Doctrine\DBAL\Connection;
 
 /**
- * @phpstan-type Candidate array{id:string,day:string,amount:string,available:string,account:string,category:?string,description:?string}
- * @phpstan-type Link array{original_id:string,refund_id:string,day:string,amount:string,original_amount:string}
+ * @phpstan-type Candidate array{id:string,day:string,amount:string,available:string,account:string,category:?string,description:?string,version:string}
+ * @phpstan-type Link array{original_id:string,refund_id:string,day:string,amount:string,original_amount:string,remaining:string,locked:bool}
  */
 final readonly class CashRefundQuery
 {
@@ -33,7 +33,12 @@ final readonly class CashRefundQuery
         /** @var list<Candidate> $rows */
         $rows = $this->db->fetchAllAssociative(<<<SQL
             SELECT p.id, p.occurred_at::date AS day, p.amount, p.amount - used.total AS available,
-                   a.name AS account, f.name AS category, p.description
+                   a.name AS account, f.name AS category, p.description,
+                   encode(sha256(convert_to(jsonb_build_array(
+                       r.amount, p.amount, used.total, r.currency, p.counterparty_id, r.direction,
+                       r.occurred_at, p.occurred_at, r.money_account_id, p.money_account_id,
+                       r.cashflow_category_id, p.cashflow_category_id, r.description, p.description
+                   )::text, 'UTF8')), 'hex') AS version
             FROM cash_transaction r
             JOIN companies c ON c.id = r.company_id
             JOIN cash_transaction p ON p.company_id = r.company_id AND p.counterparty_id = r.counterparty_id
@@ -70,8 +75,11 @@ final readonly class CashRefundQuery
         /** @var list<Link> $rows */
         $rows = $this->db->fetchAllAssociative(<<<'SQL'
             SELECT l.original_id, l.refund_id, p.amount AS original_amount,
+                   p.amount - SUM(r.amount) OVER (PARTITION BY p.id) AS remaining,
+                   COALESCE(p.occurred_at < c.finance_lock_before, false) AS locked,
                    CASE WHEN p.id = :id THEN r.occurred_at ELSE p.occurred_at END::date AS day, r.amount
             FROM cash_refund l
+            JOIN companies c ON c.id = l.company_id
             JOIN cash_transaction p ON p.company_id = l.company_id AND p.id = l.original_id
             JOIN cash_transaction r ON r.company_id = l.company_id AND r.id = l.refund_id
             WHERE l.company_id = :company AND (l.original_id = :id OR l.refund_id = :id)
