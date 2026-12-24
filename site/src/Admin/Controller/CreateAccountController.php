@@ -43,7 +43,9 @@ final class CreateAccountController extends AbstractController
         /** @var BusinessProfile $businessProfile */
         $businessProfile = $accountForm->get('businessProfile')->getData();
 
-        $createAccount($account, $plainPassword, $companyName, $businessProfile);
+        $actor = $this->getUser();
+        \assert($actor instanceof User);
+        $createAccount($account, $plainPassword, $companyName, $businessProfile, $accountForm->get('modules')->getData(), (string) $actor->getId());
 
         $this->addFlash('success', 'Аккаунт и компания успешно созданы.');
 

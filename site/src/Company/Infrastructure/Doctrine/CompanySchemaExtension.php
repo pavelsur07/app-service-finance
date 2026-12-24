@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Company\Infrastructure\Doctrine;
 
 use App\Shared\Infrastructure\Doctrine\Schema\SchemaExtension;
+use Doctrine\DBAL\Schema\DefaultExpression\CurrentTimestamp;
 use Doctrine\DBAL\Schema\PrimaryKeyConstraint;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\DBAL\Types\Types;
@@ -19,6 +20,16 @@ final readonly class CompanySchemaExtension implements SchemaExtension
 {
     public function extend(Schema $schema): void
     {
+        $modules = $schema->createTable('company_disabled_modules');
+        $modules->addColumn('id', Types::GUID);
+        $modules->addColumn('company_id', Types::GUID);
+        $modules->addColumn('module_code', Types::STRING, ['length' => 32]);
+        $modules->addColumn('disabled_at', Types::DATETIMETZ_IMMUTABLE, ['default' => new CurrentTimestamp()]);
+        $modules->addColumn('disabled_by', Types::GUID);
+        $modules->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create());
+        $modules->addUniqueIndex(['company_id', 'module_code'], 'company_disabled_modules_company_id_module_code_key');
+        $modules->addForeignKeyConstraint('companies', ['company_id'], ['id'], ['onDelete' => 'CASCADE']);
+
         // Компании нумеруются от 100000 (Company::$publicId, default nextval).
         $schema->createSequence('companies_public_id_seq', 1, 100000);
 

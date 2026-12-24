@@ -18,6 +18,8 @@ final readonly class MarketplaceSchemaExtension implements SchemaExtension
 {
     public function extend(Schema $schema): void
     {
+        $schema->getTable('marketplace_connections')->addColumn('paused_by_module', 'boolean', ['default' => false]);
+
         $table = $schema->createTable('marketplace_listing_tag_assignments');
         $table->addColumn('listing_id', 'guid');
         $table->addColumn('tag_id', 'guid');

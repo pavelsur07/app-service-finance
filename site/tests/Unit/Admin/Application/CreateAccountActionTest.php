@@ -75,6 +75,7 @@ final class CreateAccountActionTest extends TestCase
             $bus,
             new CompanyOwnerMembershipCreator($entityManager, $this->createMock(CompanyRoleRepository::class)),
             $this->createMock(EventDispatcherInterface::class),
+            new \App\Company\Facade\CompanyModules($this->createStub(\Doctrine\DBAL\Connection::class), $this->createStub(EventDispatcherInterface::class)),
         );
         $companyFacade = new CompanyFacade(
             $this->createMock(CompanyRepository::class),

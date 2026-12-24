@@ -20,7 +20,7 @@ final class Version20261224090000 extends AbstractMigration
             id UUID PRIMARY KEY,
             company_id UUID NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
             module_code VARCHAR(32) NOT NULL,
-            disabled_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            disabled_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             disabled_by UUID NOT NULL,
             UNIQUE (company_id, module_code)
         )');

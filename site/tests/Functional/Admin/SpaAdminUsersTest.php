@@ -246,6 +246,19 @@ final class SpaAdminUsersTest extends SpaWebTestCase
         self::assertSame(['state' => 'off'], $this->body($client)['ai']);
     }
 
+    public function testModuleSelectionIsExplicitAndValidated(): void
+    {
+        $client = static::createClient();
+        $tokens = $this->login($client, $this->user(['ROLE_ADMIN']), 'admin');
+        $payload = ['email' => 'modules@example.test', 'password' => 'temporary-pass', 'companyName' => 'Новая компания', 'businessProfile' => 'UNIVERSAL'];
+        $this->mutate($client, 'POST', 'users', $payload + ['modules' => ['unknown']], $tokens['account_create']);
+        $this->assertProblem($client, 422, 'validation_failed');
+        $this->mutate($client, 'POST', 'users', $payload + ['modules' => []], $tokens['account_create']);
+        self::assertResponseStatusCodeSame(201);
+        $id = $this->body($client)['cabinets'][0]['id'];
+        self::assertSame(5, $this->em()->getConnection()->fetchOne('SELECT count(*) FROM company_disabled_modules WHERE company_id = ?', [$id]));
+    }
+
     public function testCreateAccountValidatesAndRejectsDuplicate(): void
     {
         $client = static::createClient();
@@ -262,6 +275,7 @@ final class SpaAdminUsersTest extends SpaWebTestCase
         self::assertSame($payload['email'], $account['email']);
         self::assertSame($payload['companyName'], $account['cabinets'][0]['name']);
         self::assertTrue($account['cabinets'][0]['owner']);
+        self::assertSame(0, $this->em()->getConnection()->fetchOne('SELECT count(*) FROM company_disabled_modules WHERE company_id = ?', [$account['cabinets'][0]['id']]));
         self::assertSame('UNIVERSAL', $this->em()->getConnection()->fetchOne('SELECT business_profile FROM companies WHERE id = ?', [$account['cabinets'][0]['id']]));
 
         $this->mutate($client, 'POST', 'users', $payload, $tokens['account_create']);
@@ -292,8 +306,8 @@ final class SpaAdminUsersTest extends SpaWebTestCase
     }
 
     /**
-     * @param array<string, scalar|null> $payload
-     * @param array<string, string> $tokens
+     * @param array<string, scalar|list<string>|null> $payload
+     * @param array<string, string>                   $tokens
      */
     private function assertMutationGuards(KernelBrowser $client, string $method, string $path, array $payload, array $tokens): void
     {
@@ -310,7 +324,7 @@ final class SpaAdminUsersTest extends SpaWebTestCase
         self::assertSame($code, $this->body($client)['error']['code']);
     }
 
-    /** @param array<string, scalar|null> $payload */
+    /** @param array<string, scalar|list<string>|null> $payload */
     private function mutate(KernelBrowser $client, string $method, string $path, array $payload, string $token, string $origin = self::ORIGIN): void
     {
         $client->jsonRequest($method, self::PREFIX.$path, $payload, ['HTTP_ORIGIN' => $origin, 'HTTP_X_CSRF_TOKEN' => $token]);

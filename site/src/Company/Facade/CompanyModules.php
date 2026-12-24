@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Company\Facade;
 
 use App\Company\Enum\CompanyModule;
+use App\Company\Event\CompanyModuleChanged;
 use Doctrine\DBAL\Connection;
 use Ramsey\Uuid\Uuid;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 final readonly class CompanyModules
 {
-    public function __construct(private Connection $db)
+    public function __construct(private Connection $db, private EventDispatcherInterface $events)
     {
     }
 
@@ -35,9 +37,11 @@ final readonly class CompanyModules
                     'module_code' => CompanyModule::from($code)->value,
                     'disabled_by' => $actorId,
                 ]);
+                $this->events->dispatch(new CompanyModuleChanged($companyId, CompanyModule::from($code), false));
             }
             foreach (array_diff($current, $disabled) as $code) {
                 $this->db->delete('company_disabled_modules', ['company_id' => $companyId, 'module_code' => $code]);
+                $this->events->dispatch(new CompanyModuleChanged($companyId, CompanyModule::from($code), true));
             }
         });
     }
