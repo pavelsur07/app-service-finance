@@ -12,7 +12,8 @@ import type { PlanFactPageProps } from './plan-fact.types';
 export function PlanFactWidget(data: PlanFactPageProps): JSX.Element {
     const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
     const [summary, setSummary] = useState((data.ytd?.months.length ?? 0) > 0);
-    const narrow = useNarrow();
+    // Телефон на боку: высоты мало, но периоды помещаются.
+    const narrow = useNarrow('(max-width: 767px)');
     const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
     const rows = useMemo(() => visibleRows(data.view?.rows ?? [], collapsed), [data.view, collapsed]);
     const groups = useMemo(

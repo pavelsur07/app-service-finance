@@ -24,7 +24,7 @@ export function ReportToolbar({ viewport, title, filtered, canExpand, allExpande
     const screenLabel = screen.fullscreen ? 'Выйти из полноэкранного режима' : 'На весь экран';
 
     return (
-        <div className="card vf-card report-tools">
+        <div className="card vf-card report-tools d-print-none">
             <button className="btn btn-sm report-sidebar-toggle" type="button" aria-expanded={!menuHidden}
                 onClick={() => setMenuHidden(!menuHidden)}>
                 {menuHidden ? 'Показать меню' : 'Скрыть меню'}

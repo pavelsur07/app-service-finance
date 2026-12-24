@@ -81,6 +81,8 @@ export interface PendingCell extends SelectedPair {
     comment: string | null;
     /** Меняли только комментарий: сумма уходит вместе с ним прежняя. */
     commentOnly?: boolean;
+    /** Комментарий стёрли: пустой `comment` — правка, а не его отсутствие. */
+    commentDeleted?: boolean;
 }
 
 /** Правка, которую сервер не принял: статью больше нельзя править вручную. */

@@ -64,16 +64,18 @@ interface ValueProps {
     row: BudgetGridRow;
     /** Пустая ячейка вместо нуля (лист без плана). */
     blankZero: boolean;
+    /** Закрыта полем ввода — не читать экранному диктору. */
+    hidden?: boolean;
 }
 
-function Value({ value, row, blankZero }: ValueProps): JSX.Element | null {
+function Value({ value, row, blankZero, hidden }: ValueProps): JSX.Element | null {
     const formatted = formatValue(value, row.format);
     if (formatted.zero && blankZero) {
         return null;
     }
 
     return (
-        <span className={cn('vf-amount', formatted.zero && 'vf-amount--zero')}>
+        <span className={cn('vf-amount', formatted.zero && 'vf-amount--zero')} aria-hidden={hidden || undefined}>
             {formatted.whole}
             {formatted.minor !== null && <span className="vf-amount__minor">{formatted.minor}</span>}
         </span>
@@ -279,7 +281,7 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
                                             />
                                         ) : null}
                                         {/* Под полем ввода сумма остаётся: по ней держится ширина столбца. */}
-                                        <Value value={row.values[month] ?? '0'} row={row} blankZero={row.editable || row.rule !== null} />
+                                        <Value value={row.values[month] ?? '0'} row={row} blankZero={row.editable || row.rule !== null} hidden={isEditing} />
                                     </td>
                                 );
                             })}

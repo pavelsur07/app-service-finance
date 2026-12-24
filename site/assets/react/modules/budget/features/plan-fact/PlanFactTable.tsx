@@ -148,7 +148,7 @@ export function PlanFactTable({ data, rows, brief, onToggle }: TableProps): JSX.
                             note={line === null || brief ? undefined : METRIC_LABELS[line]}
                         />
                     ) : (
-                        <td>
+                        <td role="rowheader">
                             <div className="d-flex">
                                 <span className="visually-hidden">{row.name}</span>
                                 <span className="report-note">{line !== null && METRIC_LABELS[line]}</span>
@@ -167,7 +167,7 @@ export function PlanFactTable({ data, rows, brief, onToggle }: TableProps): JSX.
                                 className={cn(
                                     'text-end',
                                     start(group, index),
-                                    metric === 'plan' && all && 'budget-plan',
+                                    metric === 'plan' && (all || group.key === 'total' || group.key === data.ytd?.key) && 'budget-plan',
                                     filled && cell.significant && metric !== 'plan' && group.key !== 'total' && 'budget-highlight',
                                 )}
                             >

@@ -136,4 +136,17 @@ describe('settleRejected', () => {
         expect(mergeRejected([lost('a', null)], [comment])[0].amountSaved).toBeUndefined();
         expect(mergeRejected([lost('a', 'важно')], [{ ...lost('a', null), amount: '7.00' }])).toMatchObject([{ amount: '7.00', comment: 'важно' }]);
     });
+
+    it('отклонённое удаление комментария остаётся в списке, пока его не сохранят', () => {
+        const erase = { ...cell('a', null), commentOnly: true, commentDeleted: true };
+        const [rejected] = rejectedCells([erase], [{ pair: erase, rows: [] }]);
+        expect(settleRejected([rejected], [cell('a', 'прежний')])).toHaveLength(1);
+        expect(settleRejected([rejected], [cell('a', null)])).toEqual([]);
+        expect(mergeRejected([lost('a', 'новый')], [rejected])).toMatchObject([{ amount: '5.00', comment: null, commentDeleted: true }]);
+        expect(mergeRejected([rejected], [lost('a', null)])).toMatchObject([{ comment: null, commentDeleted: true }]);
+        expect(mergeRejected([rejected], [lost('a', 'новый')])[0].commentDeleted).toBe(false);
+        // Сумму ввели после удаления, до отправки: уходит одной правкой, удаление не забыто.
+        expect(mergePending(erase, cell('a', null)).commentDeleted).toBe(true);
+        expect(mergePending(erase, cell('a', 'новый')).commentDeleted).toBeUndefined();
+    });
 });

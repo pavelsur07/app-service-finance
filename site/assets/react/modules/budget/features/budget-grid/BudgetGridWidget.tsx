@@ -70,7 +70,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     const { hasPending, flushNow } = grid;
     const [collapsed, setCollapsed] = useState<Set<string>>(readCollapsed);
     /** Выделение держится за статью, а не за номер строки: при обновлении сетки строки сдвигаются. */
-    const [activeCell, setActiveCell] = useState<{ rowId: string; col: number } | null>(null);
+    const [activeCell, setActiveCell] = useState<{ rowId: string; col: number; scroll: boolean } | null>(null);
     const [editing, setEditingState] = useState<EditState | null>(null);
     /** Синхронная копия: blur приходит раньше, чем React применит setState. */
     const editingRef = useRef(editing);
@@ -92,6 +92,9 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     const [rulesOpen, setRulesOpen] = useState(false);
 
     const months = grid.data?.months ?? [];
+    /** Сетку перечитывают после каждой записи; панель отчёта измеряет таблицу заново, только когда сменились месяцы. */
+    const monthsKey = months.join();
+    const columns = useMemo(() => monthsKey.split(','), [monthsKey]);
     const rows = useMemo(() => visibleRows(grid.data?.rows ?? [], collapsed), [grid.data, collapsed]);
 
     const canEdit = props.editable && props.canWrite && pair !== null && grid.lockedMessage === null;
@@ -105,9 +108,11 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     const activeRow = activeCell === null ? -1 : rows.findIndex((visible) => visible.row.id === activeCell.rowId);
     const active: CellPosition | null = activeCell === null || activeRow < 0 ? null : { row: activeRow, col: activeCell.col };
     const activeCol = active?.col ?? -1;
-    const setActive = (position: CellPosition | null): void => {
+    const scrollToActive = activeCell?.scroll === true;
+    /** `scroll` — показать ячейку целиком. От мыши нельзя: строка уехала бы между нажатиями двойного клика. */
+    const setActive = (position: CellPosition | null, scroll = true): void => {
         const row = position === null ? undefined : rowAt(position);
-        setActiveCell(position === null || row === undefined ? null : { rowId: row.id, col: position.col });
+        setActiveCell(position === null || row === undefined ? null : { rowId: row.id, col: position.col, scroll });
     };
     const cellEditable = (position: CellPosition): boolean => canEdit && (rowAt(position)?.editable ?? false);
     /** Начать правку. Поверх прежних сумм нельзя, но уже открытый ввод сохраняется: его пускает `cellEditable`. */
@@ -129,7 +134,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
 
     // Активная ячейка остаётся видимой при перемещении клавиатурой.
     useEffect(() => {
-        if (activeRow < 0) {
+        if (activeRow < 0 || !scrollToActive) {
             return;
         }
         const row = viewport?.querySelector(`tbody tr:nth-child(${activeRow + 1})`);
@@ -139,7 +144,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             viewport.style.scrollPaddingLeft = `${article.offsetWidth}px`;
         }
         row?.querySelector(`td:nth-child(${activeCol + 2})`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }, [viewport, activeRow, activeCol]);
+    }, [viewport, activeRow, activeCol, scrollToActive]);
 
     const focusGrid = (): void => {
         viewport?.focus({ preventScroll: true });
@@ -310,6 +315,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                 amount: row.values[comment.month] ?? '0.00',
                 comment: text === '' ? null : text,
                 commentOnly: true,
+                ...(text === '' && row.comments[comment.month] !== undefined ? { commentDeleted: true } : {}),
                 projectDirectionId: comment.projectDirectionId,
                 responsibilityCenterId: comment.responsibilityCenterId,
             }]);
@@ -437,7 +443,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         if (current !== null && editRow(current) === position.row && current.position.col === position.col) {
             return;
         }
-        setActive(position);
+        setActive(position, false);
     };
 
     const onCellContextMenu = (position: CellPosition, event: MouseEvent): void => {
@@ -502,6 +508,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         const parts = [
             ...(cell.amountSaved === true ? [] : [amount]),
             ...(cell.comment === null ? [] : [`комментарий «${cell.comment}»`]),
+            ...(cell.commentDeleted === true ? ['удаление комментария'] : []),
         ];
 
         const label = `${cell.name} · ${month}${pairLabel === undefined ? '' : ` · ${pairLabel}`}: ${parts.join(', ')}`;
@@ -611,7 +618,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                     canExpand={groups.length > 0}
                     allExpanded={allExpanded}
                     toggleAll={() => collapse(new Set(allExpanded ? groups : []))}
-                    columns={grid.data?.months}
+                    columns={columns}
                     moreLabel="Ещё месяцы справа"
                 >
                     {props.pairs.length > 1 ? <BudgetSlicePills pairs={props.pairs} slice={slice} onChange={onSliceChange} /> : null}

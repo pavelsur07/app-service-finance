@@ -50,7 +50,7 @@ export function ReportArticle({ name, level, expanded, onToggle, indent = true, 
     const label = <span className="text-truncate" title={name}>{name}</span>;
 
     return (
-        <td>
+        <td role="rowheader">
             <div className="d-flex align-items-center" style={{ paddingLeft: `calc(var(--vf-space-4) * ${level - 1})` }}>
                 {onToggle ? (
                     <button className="report-toggle" type="button" aria-expanded={expanded} onClick={event => {

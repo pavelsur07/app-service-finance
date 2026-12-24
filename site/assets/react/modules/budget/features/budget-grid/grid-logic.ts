@@ -86,7 +86,15 @@ export const pendingKey = (cell: PendingCell): string =>
 
 /** Комментарий поверх ещё не подтверждённой суммы: вместе с ним уходит и её правка. */
 export function mergePending(current: PendingCell | undefined, next: PendingCell): PendingCell {
-    return next.commentOnly === true && current !== undefined && current.commentOnly !== true ? { ...next, commentOnly: false } : next;
+    if (current === undefined) {
+        return next;
+    }
+
+    return {
+        ...next,
+        ...(next.commentOnly === true && current.commentOnly !== true ? { commentOnly: false } : {}),
+        ...(next.comment === null && current.commentDeleted === true ? { commentDeleted: true } : {}),
+    };
 }
 
 /** Добавить в список несохранённого: новая правка заменяет в ячейке только то, что в ней меняли. */
@@ -95,8 +103,12 @@ export function mergeRejected(current: RejectedCell[], added: RejectedCell[]): R
     for (const cell of added) {
         const before = next.get(pendingKey(cell));
         next.set(pendingKey(cell), before !== undefined && cell.commentOnly === true
-            ? { ...before, comment: cell.comment }
-            : { ...cell, comment: cell.comment ?? before?.comment ?? null });
+            ? { ...before, comment: cell.comment, commentDeleted: cell.commentDeleted }
+            : {
+                ...cell,
+                comment: cell.commentDeleted === true ? null : cell.comment ?? before?.comment ?? null,
+                ...(before?.commentDeleted === true ? { commentDeleted: cell.comment === null } : {}),
+            });
     }
 
     return [...next.values()];
@@ -114,11 +126,13 @@ export function settleRejected(rejected: RejectedCell[], saved: PendingCell[]): 
         const amountSaved = cell.amountSaved === true || written.commentOnly !== true
             || (cell.rawText === undefined && addAmounts([cell.amount]) === addAmounts([written.amount]));
         const comment = cell.comment === written.comment ? null : cell.comment;
+        const deleting = cell.commentDeleted === true && written.comment !== null;
+        const rest = { ...cell, comment, ...(cell.commentDeleted === undefined ? {} : { commentDeleted: deleting }) };
         if (!amountSaved) {
-            return [{ ...cell, comment }];
+            return [rest];
         }
 
-        return comment === null ? [] : [{ ...cell, comment, amountSaved }];
+        return comment === null && !deleting ? [] : [{ ...rest, amountSaved }];
     });
 }
 

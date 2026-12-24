@@ -15,15 +15,15 @@ const DENSITY = 'vf.report.density';
 const MOBILE = '(max-width: 767px), (max-height: 540px)';
 
 /** Узкий экран отчёта: фильтры в окне, компактные строки. */
-export function useNarrow(): boolean {
-    const [narrow, setNarrow] = useState(() => window.matchMedia(MOBILE).matches);
+export function useNarrow(query = MOBILE): boolean {
+    const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
     useEffect(() => {
-        const media = window.matchMedia(MOBILE);
+        const media = window.matchMedia(query);
         const update = (): void => setNarrow(media.matches);
         media.addEventListener('change', update);
 
         return () => media.removeEventListener('change', update);
-    }, []);
+    }, [query]);
 
     return narrow;
 }

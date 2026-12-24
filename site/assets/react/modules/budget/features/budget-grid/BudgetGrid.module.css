@@ -17,10 +17,6 @@
     cursor: cell;
 }
 
-.grid td.editable:hover {
-    background: var(--vf-cell-hover-bg);
-}
-
 /* Лист, который сейчас не правится (режим суммы, не черновик, чтение). */
 .grid td.readonlyCell {
     background: var(--vf-table-readonly-bg);
