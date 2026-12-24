@@ -84,6 +84,23 @@ export function planPaste(
 export const pendingKey = (cell: PendingCell): string =>
     `${cell.rowId}|${cell.month}|${cell.projectDirectionId}|${cell.responsibilityCenterId}`;
 
+/** Ввод, который не записали в ячейку: сумма, а если это не число — текст как есть. */
+export function lostInput(row: BudgetGridRow, month: string, text: string, pair: SelectedPair): RejectedCell {
+    const amount = parseAmountInput(text);
+
+    return {
+        rowId: row.id,
+        month,
+        amount: inputToStored(amount ?? '0', row.flow),
+        comment: null,
+        projectDirectionId: pair.projectDirectionId,
+        responsibilityCenterId: pair.responsibilityCenterId,
+        name: row.name,
+        flow: row.flow,
+        ...(amount === null ? { rawText: text.trim() } : {}),
+    };
+}
+
 /** Комментарий поверх ещё не подтверждённой суммы: вместе с ним уходит и её правка. */
 export function mergePending(current: PendingCell | undefined, next: PendingCell): PendingCell {
     if (current === undefined) {
@@ -92,18 +109,26 @@ export function mergePending(current: PendingCell | undefined, next: PendingCell
 
     return {
         ...next,
-        ...(next.commentOnly === true && current.commentOnly !== true ? { commentOnly: false } : {}),
+        ...(next.commentOnly === true && current.commentOnly !== true ? { commentOnly: false, seq: current.seq } : {}),
         ...(next.comment === null && current.commentDeleted === true ? { commentDeleted: true } : {}),
     };
 }
+
+const seqOf = (cell: PendingCell): number => cell.seq ?? 0;
 
 /** Добавить в список несохранённого: новая правка заменяет в ячейке только то, что в ней меняли. */
 export function mergeRejected(current: RejectedCell[], added: RejectedCell[]): RejectedCell[] {
     const next = new Map(current.map((cell) => [pendingKey(cell), cell]));
     for (const cell of added) {
         const before = next.get(pendingKey(cell));
+        if (before !== undefined && cell.commentOnly !== true && seqOf(before) > seqOf(cell)) {
+            // Отклонили сумму, поверх которой уже ввели другое: от неё нужен только комментарий.
+            const own = cell.comment !== null || cell.commentDeleted === true ? cell : before;
+            next.set(pendingKey(cell), { ...before, comment: own.comment, commentDeleted: own.commentDeleted, inputOnly: cell.inputOnly });
+            continue;
+        }
         next.set(pendingKey(cell), before !== undefined && cell.commentOnly === true
-            ? { ...before, comment: cell.comment, commentDeleted: cell.commentDeleted }
+            ? { ...before, comment: cell.comment, commentDeleted: cell.commentDeleted, inputOnly: cell.inputOnly }
             : {
                 ...cell,
                 comment: cell.commentDeleted === true ? null : cell.comment ?? before?.comment ?? null,
@@ -123,7 +148,7 @@ export function settleRejected(rejected: RejectedCell[], saved: PendingCell[]): 
         if (written === undefined) {
             return [cell];
         }
-        const amountSaved = cell.amountSaved === true || written.commentOnly !== true
+        const amountSaved = cell.amountSaved === true || (written.commentOnly !== true && seqOf(written) >= seqOf(cell))
             || (cell.rawText === undefined && addAmounts([cell.amount]) === addAmounts([written.amount]));
         const comment = cell.comment === written.comment ? null : cell.comment;
         const deleting = cell.commentDeleted === true && written.comment !== null;

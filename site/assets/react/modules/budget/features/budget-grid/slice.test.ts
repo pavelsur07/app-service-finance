@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BudgetPair } from './budget-grid.types';
-import { centerOptions, initialSlice, projectOptions, sliceKey, sliceParams, sliceSumLabel, sliceToPair } from './slice';
+import { centerOptions, initialSlice, projectOptions, sliceKey, sliceParams, sliceScope, sliceSumLabel, sliceToPair } from './slice';
 
 const pair = (project: string, center: string, system = false): BudgetPair => ({
     projectDirectionId: project,
@@ -15,9 +15,8 @@ const pair = (project: string, center: string, system = false): BudgetPair => ({
 const PAIRS = [pair('wb', 'gen'), pair('gen', 'gen', true), pair('wb', 'stock'), pair('site', 'stock')];
 
 describe('initialSlice', () => {
-    it('по умолчанию — системная пара, иначе первая', () => {
-        expect(initialSlice(PAIRS, '')).toEqual({ project: 'gen', center: 'gen' });
-        expect(initialSlice([pair('a', 'b'), pair('c', 'd')], '')).toEqual({ project: 'a', center: 'b' });
+    it('по умолчанию — все проекты и ЦФО', () => {
+        expect(initialSlice(PAIRS, '')).toEqual({ project: null, center: null });
     });
 
     it('пара и одно измерение из адреса', () => {
@@ -31,10 +30,10 @@ describe('initialSlice', () => {
         expect(initialSlice(PAIRS, '?all=1')).toEqual({ project: null, center: null });
     });
 
-    it('недопустимое — пара по умолчанию', () => {
-        expect(initialSlice(PAIRS, '?project=site&center=gen')).toEqual({ project: 'gen', center: 'gen' });
-        expect(initialSlice(PAIRS, '?project=nope&center=all')).toEqual({ project: 'gen', center: 'gen' });
-        expect(initialSlice(PAIRS, '?project=wb')).toEqual({ project: 'gen', center: 'gen' });
+    it('недопустимое — все проекты и ЦФО', () => {
+        for (const search of ['?project=site&center=gen', '?project=nope&center=all', '?project=wb']) {
+            expect(initialSlice(PAIRS, search)).toEqual({ project: null, center: null });
+        }
     });
 
     it('одна пара — она, адрес не читается; пар нет — сумма', () => {
@@ -64,6 +63,12 @@ describe('разрез → пара, адрес, подпись', () => {
     it('«все» — all в адресе и ключе', () => {
         expect(sliceParams({ project: null, center: 'gen' })).toEqual({ project: 'all', center: 'gen' });
         expect(sliceKey({ project: 'wb', center: null })).toBe('wb|all');
+    });
+
+    it('подпись для печати называет проект и ЦФО', () => {
+        expect(sliceScope(PAIRS, { project: 'wb', center: 'stock' })).toBe('Проект: Проект wb · ЦФО: ЦФО stock');
+        expect(sliceScope(PAIRS, { project: 'wb', center: null })).toBe('Проект: Проект wb · ЦФО: Все ЦФО');
+        expect(sliceScope(PAIRS, { project: null, center: null })).toBe('Проект: Все проекты · ЦФО: Все ЦФО');
     });
 
     it('подпись суммы', () => {

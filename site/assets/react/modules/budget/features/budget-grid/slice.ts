@@ -37,37 +37,31 @@ export const centerOptions = (pairs: BudgetPair[], project: string | null): Slic
     unique(pairs.filter((pair) => project === null || pair.projectDirectionId === project)
         .map((pair) => ({ id: pair.responsibilityCenterId, name: pair.centerName })));
 
-const defaultSlice = (pairs: BudgetPair[]): BudgetSlice => {
-    const chosen = pairs.find((pair) => pair.system) ?? pairs[0];
-
-    return chosen === undefined
-        ? { project: null, center: null }
-        : { project: chosen.projectDirectionId, center: chosen.responsibilityCenterId };
-};
+const ALL: BudgetSlice = { project: null, center: null };
 
 /**
- * Разрез из адреса (`?project=…&center=…`, `all` — все): обе части должны быть допустимы, иначе
- * пара по умолчанию — системная «Общий × Общий» или первая. У компании с одной парой — она.
- * Старый адрес `?all=1` — сумма всех пар.
+ * Разрез из адреса (`?project=…&center=…`, `all` — все): обе части должны быть допустимы, иначе,
+ * как и без параметров, — все проекты и ЦФО. У компании с одной парой — она: ввод открыт сразу.
  */
 export function initialSlice(pairs: BudgetPair[], search: string): BudgetSlice {
-    if (pairs.length <= 1) {
-        return defaultSlice(pairs);
+    const [first] = pairs;
+    if (first === undefined) {
+        return ALL;
+    }
+    if (pairs.length === 1) {
+        return { project: first.projectDirectionId, center: first.responsibilityCenterId };
     }
     const query = new URLSearchParams(search);
-    if (query.get('all') === '1') {
-        return { project: null, center: null };
-    }
     const project = query.get('project');
     const center = query.get('center');
     if (project === null || center === null) {
-        return defaultSlice(pairs);
+        return ALL;
     }
     const slice: BudgetSlice = { project: project === 'all' ? null : project, center: center === 'all' ? null : center };
     const valid = pairs.some((pair) => (slice.project === null || pair.projectDirectionId === slice.project)
         && (slice.center === null || pair.responsibilityCenterId === slice.center));
 
-    return valid ? slice : defaultSlice(pairs);
+    return valid ? slice : ALL;
 }
 
 /** Параметры адреса и запроса сетки: `all` — все по измерению. */
@@ -77,6 +71,14 @@ export const sliceParams = (slice: BudgetSlice): Record<string, string> => ({
 });
 
 export const sliceKey = (slice: BudgetSlice): string => `${slice.project ?? 'all'}|${slice.center ?? 'all'}`;
+
+/** Подпись разреза на распечатке: пилюли там скрыты. */
+export function sliceScope(pairs: BudgetPair[], slice: BudgetSlice): string {
+    const project = slice.project === null ? 'Все проекты' : pairs.find((pair) => pair.projectDirectionId === slice.project)?.projectName ?? '';
+    const center = slice.center === null ? 'Все ЦФО' : pairs.find((pair) => pair.responsibilityCenterId === slice.center)?.centerName ?? '';
+
+    return `Проект: ${project} · ЦФО: ${center}`;
+}
 
 /** Подпись суммы для подсказки режима просмотра. */
 export function sliceSumLabel(pairs: BudgetPair[], slice: BudgetSlice): string {

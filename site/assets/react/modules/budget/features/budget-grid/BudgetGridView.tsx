@@ -33,6 +33,8 @@ export interface BudgetGridViewProps {
     commentBlocked: string | null;
     /** Правки, которые сервер не принял: «статья · месяц: значение». */
     rejected: { key: string; label: string }[];
+    /** Среди них есть правки к недоступным статьям, а не только нечисловой ввод. */
+    rejectedBlocked: boolean;
     onRejectedClose: () => void;
     /** Сообщения страницы над сеткой. */
     notice: ReactNode;
@@ -153,7 +155,7 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
                 <div className="alert alert-warning alert-dismissible mb-2" role="alert" data-budget-rejected>
                     <div>
                         <strong>Эти правки не сохранены.</strong>
-                        {props.lockedMessage === null && ' Статьи теперь считаются по правилу «% от строки» или недоступны для ввода.'}
+                        {props.lockedMessage === null && props.rejectedBlocked && ' Статьи теперь считаются по правилу «% от строки» или недоступны для ввода.'}
                         <ul className="mb-0 mt-1 overflow-auto" style={{ maxHeight: '12rem' }}>
                             {props.rejected.map(({ key, label }) => <li key={key}>{label}</li>)}
                         </ul>
