@@ -377,6 +377,8 @@ Login throttling: 5 попыток / 15 мин (`security.yaml`, firewall `main`
 
 ## Модульные роли доступа (`src/Company/Security/`)
 
+Перед доступом к разделам действует дополнительный фильтр кабинета. `CompanyModule` задаёт marketplace, moysklad, onec, deals, loans. `CompanyModules::disabled/replace` читает и меняет только отключения в `company_disabled_modules` под блокировкой компании при записи. Нет строки — модуль включён. `ModuleAccessSubscriber` проверяет модуль дополнительно к роли, включая владельца. МойСклад независим от Маркетплейсов при общей роли. API 1С проверяет компанию токена.
+
 Владелец компании раздаёт участникам доступ к группам модулей через **шаблоны ролей**
 (`company_role`). Per-member override отсутствует по решению владельца: нестандартный
 доступ = копия шаблона. Уровни — `none | read | write`, `write ⊃ read`.

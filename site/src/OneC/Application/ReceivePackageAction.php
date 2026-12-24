@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\OneC\Application;
 
+use App\Company\Enum\CompanyModule;
+use App\Company\Facade\CompanyModules;
 use App\OneC\Exception\OneCApiException;
 use App\OneC\Message\ImportPackage;
 use App\Shared\Service\Storage\ObjectStorageInterface;
@@ -20,6 +22,7 @@ use Symfony\Component\RateLimiter\RateLimiterFactory;
 final readonly class ReceivePackageAction
 {
     public function __construct(
+        private CompanyModules $modules,
         private EntityManagerInterface $em,
         private ObjectStorageInterface $storage,
         private ClockInterface $clock,
@@ -40,6 +43,9 @@ final readonly class ReceivePackageAction
         $connection = $db->fetchAssociative('SELECT id, company_id, status, base_id, versions FROM onec_connection WHERE token_hash = ?', [$tokenHash]);
         if (false === $connection) {
             throw new OneCApiException(401, 'invalid_token', 'Неверный токен подключения.');
+        }
+        if (\in_array(CompanyModule::ONEC->value, $this->modules->disabled($connection['company_id']), true)) {
+            throw new OneCApiException(403, 'disabled', 'Модуль 1С отключён.');
         }
         if (!$this->onecPackagesLimiter->create($connection['id'])->consume()->isAccepted()) {
             throw new OneCApiException(429, 'rate_limited', 'Повторите отправку через минуту.');

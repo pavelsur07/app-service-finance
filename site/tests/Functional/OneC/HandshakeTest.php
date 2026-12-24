@@ -14,6 +14,15 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class HandshakeTest extends WebTestCaseBase
 {
+    public function testDisabledCompanyRejectsExistingToken(): void
+    {
+        [$client, $token, $companyId] = $this->createConnection();
+        $db = $this->em()->getConnection();
+        $db->executeStatement("INSERT INTO company_disabled_modules (id, company_id, module_code, disabled_by) SELECT ?, id, 'onec', user_id FROM companies WHERE id = ?", [Uuid::uuid7()->toString(), $companyId]);
+        $client->jsonRequest('POST', '/api/onec/v1/handshake', $this->payload(), ['HTTP_AUTHORIZATION' => 'Bearer '.$token]);
+        self::assertResponseStatusCodeSame(403);
+    }
+
     public function testBankAccountSnapshotIsScopedAndDistinguishesOmittedFromEmpty(): void
     {
         [$client, $token] = $this->createConnection();
