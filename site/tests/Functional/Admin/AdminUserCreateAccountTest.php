@@ -56,6 +56,29 @@ final class AdminUserCreateAccountTest extends WebTestCaseBase
         self::assertSelectorNotExists('dialog#account-create-dialog[data-admin-dialog-autoopen]');
     }
 
+    public function testUncheckingAllModulesIsDifferentFromOmittedSelection(): void
+    {
+        $client = static::createClient();
+        $client->loginUser($this->persistAdmin(), 'admin');
+        $page = $client->request('GET', '/admin/users');
+        $form = $page->selectButton('Создать аккаунт')->form([
+            'admin_account_create[email]' => 'empty-modules@example.test',
+            'admin_account_create[plainPassword]' => 'secret-password',
+            'admin_account_create[companyName]' => 'Новый кабинет',
+        ]);
+        self::assertCount(5, $form->getPhpValues()['admin_account_create']['modules']);
+        $checkboxes = $form['admin_account_create[modules]'];
+        self::assertIsArray($checkboxes);
+        self::assertCount(5, $checkboxes);
+        foreach ($checkboxes as $checkbox) {
+            self::assertInstanceOf(\Symfony\Component\DomCrawler\Field\ChoiceFormField::class, $checkbox);
+            $checkbox->untick();
+        }
+        $client->submit($form);
+        self::assertResponseRedirects('/admin/users');
+        self::assertSame(5, $this->em()->getConnection()->fetchOne('SELECT count(*) FROM company_disabled_modules'));
+    }
+
     public function testValidPostCreatesUserCompanyAndOwnerCompanyMemberWithoutAdminRole(): void
     {
         $client = static::createClient();

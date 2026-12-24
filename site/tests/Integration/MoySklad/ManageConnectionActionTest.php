@@ -131,6 +131,24 @@ final class ManageConnectionActionTest extends WebTestCaseBase
         self::assertSame('replacement', static::getContainer()->get(ConnectionTokenCodec::class)->accessTokenFor($connection));
     }
 
+    public function testStaleEnableIsRejectedBeforeHttp(): void
+    {
+        $connection = $this->existing();
+        $version = $connection->getVersion();
+        $connection->setIsActive(false);
+        $this->em()->flush();
+        $http = new MockHttpClient();
+        try {
+            ($this->action(http: $http))(new ManageConnectionCommand(self::COMPANY, 'actor', 'enable', $connection->getId(), version: $version));
+            self::fail('Устаревшая форма не должна включать подключение.');
+        } catch (ConnectionOperationException $e) {
+            self::assertSame('stale_connection', $e->reason);
+            self::assertSame(0, $http->getRequestsCount());
+            $this->em()->refresh($connection);
+            self::assertFalse($connection->isActive());
+        }
+    }
+
     public function testStaleHttpResponseCannotUndoConcurrentDisable(): void
     {
         $connection = $this->existing();

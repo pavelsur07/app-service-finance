@@ -137,6 +137,7 @@ final class ModuleWriteGateCoverageTest extends KernelTestCase
         'spa_admin_company_ai_access' => ['firewall', 'App\\ServiceGateway\\Controller\\Api\\Admin\\SetCompanyAiAccessController::__invoke'],
         // Админка: отдельный firewall и access_control.
         'admin_auth_login' => ['firewall', 'App\Admin\Controller\Security\AdminAuthController::login'],
+        'admin_company_modules' => ['firewall', 'App\Admin\Controller\CompanyModulesController::__invoke'],
         'admin_user_create_account' => ['firewall', 'App\Admin\Controller\CreateAccountController::__invoke'],
         'admin_user_update_roles' => ['firewall', 'App\Admin\Controller\UserController::updateRoles'],
         'admin_telegram_bot_new' => ['firewall', 'App\Telegram\Controller\Admin\TelegramBotController::new'],
