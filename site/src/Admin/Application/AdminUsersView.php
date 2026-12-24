@@ -20,7 +20,7 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 /**
  * @phpstan-type Tariff array{status: string, name: string|null, paid_until: string|null, label: string}
- * @phpstan-type Cabinet array{id: string, name: string, inn: string|null, owner: bool, tariff: Tariff, ai: array{state: string, monthly_limit_rub?: float}, links: array{billing: string, ai: string}}
+ * @phpstan-type Cabinet array{id: string, name: string, inn: string|null, owner: bool, tariff: Tariff, ai: array{state: string, monthly_limit_rub?: float}, links: array{modules: string, billing: string, ai: string}}
  */
 final readonly class AdminUsersView
 {
@@ -144,6 +144,7 @@ final readonly class AdminUsersView
             ],
             'ai' => ['state' => $state->value] + (null !== $limit ? ['monthly_limit_rub' => $limit] : []),
             'links' => [
+                'modules' => rtrim($this->legacyOrigin, '/').$this->urls->generate('admin_company_modules', $params),
                 'billing' => rtrim($this->legacyOrigin, '/').$this->urls->generate('admin_billing_company', $params),
                 'ai' => rtrim($this->legacyOrigin, '/').$this->urls->generate('admin_ai_company', $params),
             ],

@@ -13,6 +13,35 @@ use Ramsey\Uuid\Uuid;
 
 final class CompanyModulesTest extends SpaWebTestCase
 {
+    public function testAdminEditsOnlyTargetCompany(): void
+    {
+        $client = self::createClient();
+        $owner = $this->user(['ROLE_COMPANY_OWNER']);
+        $id = (string) $this->company($owner, 'Первый')->getId();
+        $other = (string) $this->company($owner, 'Второй')->getId();
+        $admin = $this->user(['ROLE_ADMIN']);
+        $url = '/admin/companies/'.$id.'/modules';
+        $client->loginUser($owner, 'admin');
+        $client->request('GET', $url);
+        self::assertResponseStatusCodeSame(403);
+        $client->loginUser($admin, 'admin');
+        $page = $client->request('GET', $url);
+        self::assertResponseIsSuccessful();
+        self::assertCount(5, $page->filter('input[type=checkbox][checked]'));
+        $form = $page->selectButton('Сохранить изменения')->form();
+        $payload = $form->getPhpValues();
+        $payload['form']['modules'] = ['loans', 'deals'];
+        $client->request('POST', '/admin/companies/'.$other.'/modules', $payload);
+        self::assertResponseStatusCodeSame(422);
+        $client->request('POST', $url, $payload);
+        self::assertResponseRedirects($url);
+        $page = $client->followRedirect();
+        self::assertCount(2, $page->filter('input[type=checkbox][checked]'));
+        $modules = static::getContainer()->get(CompanyModules::class);
+        self::assertSame(['marketplace', 'moysklad', 'onec'], $modules->disabled($id));
+        self::assertSame([], $modules->disabled($other));
+    }
+
     public function testOnlyPreviouslyActiveConnectionsResume(): void
     {
         self::createClient();
@@ -57,6 +86,9 @@ final class CompanyModulesTest extends SpaWebTestCase
         self::assertResponseStatusCodeSame(403);
         $client->request('GET', '/moy-sklad/connections');
         self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('a[href="/marketplace"]');
+        self::assertSelectorExists('a[href="/loans"]');
+        self::assertSelectorExists('a[href="/deals"]');
         $modules->replace($id, ['moysklad', 'loans', 'deals', 'onec'], (string) $owner->getId());
         foreach (['/loans', '/deals', '/onec/connections', '/moy-sklad/connections'] as $path) {
             $client->request('GET', $path);

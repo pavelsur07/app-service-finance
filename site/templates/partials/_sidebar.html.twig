@@ -82,7 +82,7 @@
             <!-- ОПиУ -->
             {% endif %}
 
-            {#  <!-- Сделки -->
+            {% if is_granted('module.deals.read') and company_module_enabled('deals') %}
             {% set deals_path = app.request ? app.request.pathinfo : '' %}
             {% set deals_active = deals_path starts with '/deals' %}
             <li class="nav-item dropdown {{ deals_active ? 'show' : '' }}">
@@ -97,18 +97,20 @@
                         <a class="dropdown-item {{ deal_index_active ? 'active' : '' }}" href="{{ path('deal_index') }}">
                             <span>Реестр сделок</span>
                         </a>
+                        {% if is_granted('module.deals.write') %}
                         {% set deal_new_active = current_route == 'deal_new' %}
                         <a class="dropdown-item {{ deal_new_active ? 'active' : '' }}" href="{{ path('deal_new') }}">
                             <span>Создать сделку</span>
                         </a>
+                        {% endif %}
                         {% set deal_charge_types_active = deals_path == '/deals/charge-types' %}
-                        <a class="dropdown-item {{ deal_charge_types_active ? 'active' : '' }}" href="/deals/charge-types">
+                        <a class="dropdown-item {{ deal_charge_types_active ? 'active' : '' }}" href="{{ path('deal_charge_type_index') }}">
                             <span>Типы расходов</span>
                         </a>
                     </div>
                 </div>
             </li>
-            #} <!-- Сделки -->
+            {% endif %}
 
             {#{% set cash_transactions_active = current_route == 'cash_transaction_index' %}
             <li class="nav-item {{ cash_transactions_active ? 'active' : '' }}">
@@ -143,7 +145,7 @@
             </li>#}
 
 
-            {# <!-- Кредиты -->
+            {% if is_granted('module.finance.read') and company_module_enabled('loans') %}
             {% set loans_active = current_route starts with 'loan_' %}
             <li class="nav-item {{ loans_active ? 'active' : '' }}">
                 <a class="nav-link {{ loans_active ? 'active' : '' }}" href="{{ path('loan_index') }}" title="Кредиты">
@@ -151,12 +153,12 @@
                     <span class="nav-link-title hide-when-collapsed">Кредиты</span>
                 </a>
             </li>
-            <!-- Кредиты --> #}
+            {% endif %}
 
 
             {% include "partials/_sidebar_marketplace.html.twig" %}
 
-            {% if is_granted('module.marketplace.read') %}
+            {% if is_granted('module.marketplace.read') and company_module_enabled('moysklad') %}
                 {% set moysklad_active = current_route starts with 'moysklad_' %}
                 <li class="nav-item dropdown {{ moysklad_active ? 'show' : '' }}">
                     <a class="nav-link dropdown-toggle {{ moysklad_active ? 'show active' : '' }}" href="#navbar-moysklad" data-bs-toggle="dropdown" data-bs-auto-close="false" role="button" aria-expanded="{{ moysklad_active ? 'true' : 'false' }}">
@@ -262,7 +264,7 @@
 
 
             {# Блок смешанный: Telegram — admin, банки — finance, маркетплейс — marketplace. #}
-            {% if is_granted('module.admin.read') or is_granted('module.finance.read') or is_granted('module.marketplace.read') %}
+            {% if is_granted('module.admin.read') or is_granted('module.finance.read') or is_granted('module.marketplace.read') and company_module_enabled('marketplace') %}
             {% set integrations_active = current_route starts with 'ozon_' or current_route starts with 'wildberries_' or current_route starts with 'telegram_integration_' or current_route starts with 'bank_sync_connection_' or current_route starts with 'integrations_marketplace_' %}
             <li class="nav-item dropdown {{ integrations_active ? 'show' : '' }}">
                 <a class="nav-link dropdown-toggle {{ integrations_active ? 'show active' : '' }}" href="#" data-bs-toggle="dropdown" data-bs-auto-close="false" role="button" aria-expanded="{{ integrations_active ? 'true' : 'false' }}">
@@ -285,7 +287,7 @@
                             </a>
                             {% endif %}
 
-                            {% if is_granted('module.marketplace.read') %}
+                            {% if is_granted('module.marketplace.read') and company_module_enabled('marketplace') %}
                             {% set marketplace_active = current_route starts with 'integrations_marketplace_' %}
                             <a class="dropdown-item {{ marketplace_active ? 'active' : '' }}" href="{{ path('integrations_marketplace_index') }}">
                                 <span>Маркетплейс интеграций</span>
@@ -341,7 +343,9 @@
 
                         {% if active_company and active_company.user.id == app.user.id %}
                         <a class="dropdown-item" aria-current="{{ current_route starts with 'settings_api_' ? 'page' : 'false' }}" href="{{ path('settings_api_index') }}"><span>API</span></a>
+                        {% if company_module_enabled('onec') %}
                         <a class="dropdown-item" href="{{ path('onec_connections') }}"><span>Подключения 1С</span></a>
+                        {% endif %}
                         {% endif %}
 
                         {% set report_api_key_active = current_route starts with 'settings_report_api_key_' %}

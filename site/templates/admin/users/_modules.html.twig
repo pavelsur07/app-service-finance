@@ -1,0 +1,11 @@
+<fieldset class="form-field">
+  <legend class="form-label">Подключённые модули</legend>
+  {% for choice in modules %}
+    <label class="checkbox-label">
+      {{ form_widget(choice, {attr: {class: 'checkbox'}}) }}
+      {{ choice.vars.label }}
+    </label>
+  {% endfor %}
+  {{ form_errors(modules) }}
+  <div class="form-hint">Отключение скрывает раздел и останавливает новые синхронизации. Данные сохраняются.</div>
+</fieldset>
