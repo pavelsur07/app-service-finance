@@ -33,6 +33,23 @@ class DocumentRepository extends ServiceEntityRepository
         parent::__construct($registry, Document::class);
     }
 
+    public function hasStoredRefund(string $companyId, string $documentId): bool
+    {
+        return (bool) $this->createQueryBuilder('d')
+            ->select('COUNT(sumOp.id)')
+            ->innerJoin('d.cashTransaction', 'ct', Join::WITH, 'IDENTITY(ct.company) = :companyId')
+            ->innerJoin('d.operations', 'sumOp')
+            ->innerJoin('sumOp.category', 'sumCategory', Join::WITH, 'IDENTITY(sumCategory.company) = :companyId')
+            ->where('IDENTITY(d.company) = :companyId AND d.id = :id AND d.type <> :marketplace')
+            ->andWhere(self::IS_REFUND)
+            ->setParameter('companyId', $companyId)
+            ->setParameter('id', $documentId)
+            ->setParameter('marketplace', DocumentType::MARKETPLACE_PL)
+            ->setParameter('income', PLFlow::INCOME)
+            ->setParameter('expense', PLFlow::EXPENSE)
+            ->getQuery()->getSingleScalarResult();
+    }
+
     /**
      * @return Pagerfanta<Document>
      */

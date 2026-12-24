@@ -18,6 +18,19 @@ final readonly class CashRefundQuery
     {
     }
 
+    public function hasPlProtection(string $companyId, string $transactionId): bool
+    {
+        return (bool) $this->db->fetchOne(<<<'SQL'
+            SELECT 1 FROM cash_refund l
+            LEFT JOIN cash_refund_pl p ON p.company_id = l.company_id AND p.refund_id = l.refund_id
+            WHERE l.company_id = :company AND :id IN (l.original_id, l.refund_id)
+              AND (p.refund_id IS NOT NULL OR EXISTS (
+                  SELECT 1 FROM documents d WHERE d.company_id = l.company_id
+                    AND d.cash_transaction_id = l.refund_id AND d.deleted_at IS NULL AND d.status = 'ACTIVE'
+              ))
+            SQL, ['company' => $companyId, 'id' => $transactionId]);
+    }
+
     /**
      * @phpstan-impure
      *

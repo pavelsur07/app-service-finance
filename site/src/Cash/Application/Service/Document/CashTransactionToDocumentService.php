@@ -25,14 +25,14 @@ class CashTransactionToDocumentService
     }
 
     /**
-     * Создаёт документ ОПиУ на полный доступный остаток транзакции ДДС.
+     * По умолчанию разносит весь остаток. Для сторно берёт аналитику исходного документа.
      */
-    public function createFromCashTransaction(CashTransaction $transaction): Document
+    public function createFromCashTransaction(CashTransaction $transaction, ?string $amount = null, ?Document $source = null): Document
     {
-        $remaining = $transaction->getRemainingMoney();
+        $remaining = null === $amount ? $transaction->getRemainingMoney() : Money::fromString($amount, $transaction->getCurrency());
         $transaction->assertCanAllocate($remaining);
 
-        return $this->createDocument($transaction, $remaining);
+        return $this->createDocument($transaction, $remaining, $source);
     }
 
     /**
@@ -57,7 +57,7 @@ class CashTransactionToDocumentService
         return $category->getPlCategory();
     }
 
-    private function createDocument(CashTransaction $transaction, Money $amount): Document
+    private function createDocument(CashTransaction $transaction, Money $amount, ?Document $source): Document
     {
         $category = $transaction->getSingleSplitCategory();
         if (!$category instanceof CashflowCategory) {
@@ -68,12 +68,14 @@ class CashTransactionToDocumentService
             throw new \DomainException('Для выбранной категории ДДС запрещено создавать документы ОПиУ.');
         }
 
-        $plCategory = $this->resolvePlCategoryForCashflowCategory($category);
+        $line = $source?->getOperations()->first() ?: null;
+        $plCategory = $line?->getCategory() ?? $this->resolvePlCategoryForCashflowCategory($category);
         if (!$plCategory instanceof PLCategory) {
             throw new \DomainException('Не настроена категория ОПиУ для выбранной категории ДДС.');
         }
 
-        $projectDirection = $this->resolveProjectDirection($transaction);
+        $projectDirection = null === $source ? $this->resolveProjectDirection($transaction) : ($line?->getProjectDirection() ?? $source->getProjectDirection());
+        $center = null === $source ? $transaction->getResponsibilityCenterId() : ($line?->getResponsibilityCenterId() ?? $source->getResponsibilityCenterId());
         $document = new Document(Uuid::uuid4()->toString(), $transaction->getCompany());
         $document
             ->setDate($transaction->getOccurredAt())
@@ -81,7 +83,7 @@ class CashTransactionToDocumentService
             ->setType(DocumentType::CASHFLOW_EXPENSE)
             ->setCounterparty($transaction->getCounterparty())
             ->setProjectDirection($projectDirection)
-            ->setResponsibilityCenterId($transaction->getResponsibilityCenterId())
+            ->setResponsibilityCenterId($center)
             ->setCashTransaction($transaction);
 
         $operation = new DocumentOperation();
@@ -89,7 +91,7 @@ class CashTransactionToDocumentService
             ->setAmount($amount->toDecimalString())
             ->setCategory($plCategory)
             ->setProjectDirection($projectDirection)
-            ->setResponsibilityCenterId($transaction->getResponsibilityCenterId());
+            ->setResponsibilityCenterId($center);
 
         $document->addOperation($operation);
         $transaction->addDocument($document);
