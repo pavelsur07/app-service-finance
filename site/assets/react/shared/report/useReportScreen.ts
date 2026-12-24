@@ -14,20 +14,26 @@ interface ReportScreen {
 const DENSITY = 'vf.report.density';
 const MOBILE = '(max-width: 767px), (max-height: 540px)';
 
-export function useReportScreen(viewport: HTMLElement, columns?: readonly unknown[]): ReportScreen {
-    const [narrow, setNarrow] = useState(() => window.matchMedia(MOBILE).matches);
-    const [density, setDensity] = useState(() => loadSetting('localStorage', DENSITY));
-    const [fullscreen, setFullscreen] = useState(false);
-    const [moreRight, setMoreRight] = useState(false);
-    const compact = readDensity(density, narrow);
-
+/** Узкий экран отчёта: фильтры в окне, компактные строки. */
+export function useNarrow(query = MOBILE): boolean {
+    const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
     useEffect(() => {
-        const media = window.matchMedia(MOBILE);
+        const media = window.matchMedia(query);
         const update = (): void => setNarrow(media.matches);
         media.addEventListener('change', update);
 
         return () => media.removeEventListener('change', update);
-    }, []);
+    }, [query]);
+
+    return narrow;
+}
+
+export function useReportScreen(viewport: HTMLElement, columns?: readonly unknown[]): ReportScreen {
+    const narrow = useNarrow();
+    const [density, setDensity] = useState(() => loadSetting('localStorage', DENSITY));
+    const [fullscreen, setFullscreen] = useState(false);
+    const [moreRight, setMoreRight] = useState(false);
+    const compact = readDensity(density, narrow);
 
     useLayoutEffect(() => {
         document.body.classList.toggle('report-compact', compact);

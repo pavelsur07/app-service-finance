@@ -4,7 +4,9 @@ export const columnHover = {
     onPointerOver(event: PointerEvent<HTMLTableElement>): void {
         const cell = event.target instanceof Element ? event.target.closest('td, th') : null;
         if (cell instanceof HTMLTableCellElement && event.pointerType === 'mouse') {
-            highlightColumn(event.currentTarget, cell.cellIndex);
+            // В шапке из двух строк номер ячейки не равен номеру столбца.
+            const merged = (event.currentTarget.tHead?.rows.length ?? 0) > 1 && cell.closest('thead') !== null;
+            highlightColumn(event.currentTarget, merged ? -1 : cell.cellIndex);
         }
     },
     onPointerLeave(event: PointerEvent<HTMLTableElement>): void {

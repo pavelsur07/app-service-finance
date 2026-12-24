@@ -1233,6 +1233,8 @@ Facade нет: план читает только сам модуль; Facade п
 - Маршруты (`src/Budget/Controller/`, имена `budget_*`, страницы — легаси-слой в
   DS раздела ОПиУ, пункт меню в группе «Доходы и расходы»): все три HTML-страницы
   используют `budget/island.html.twig` и React-остров `budget-page` (entry `budget_page`).
+  Сетка плана и план–факт — на общих с ДДС и ОПиУ `ReportTable` и `ReportToolbar`
+  (`shared/report`), оболочка `report-screen`; список вариантов — обычная страница.
   Контроллеры передают `page` (versions/version/plan-fact) и данные страницы
   в `data-props`; операции сетки и переименование идут через существующий JSON API,
   создание и статусы — POST-формами с CSRF и серверным редиректом. Фильтры и вкладки

@@ -79,6 +79,10 @@ export interface PendingCell extends SelectedPair {
     /** Сумма в знаке отчёта, `-60000.00` */
     amount: string;
     comment: string | null;
+    /** Меняли только комментарий: сумма уходит вместе с ним прежняя. */
+    commentOnly?: boolean;
+    /** Комментарий стёрли: пустой `comment` — правка, а не его отсутствие. */
+    commentDeleted?: boolean;
 }
 
 /** Правка, которую сервер не принял: статью больше нельзя править вручную. */
@@ -87,6 +91,8 @@ export interface RejectedCell extends PendingCell {
     flow: BudgetFlow;
     /** Сумму потом сохранили, не сохранён только комментарий. */
     amountSaved?: boolean;
+    /** Ввод, который не разобрали как число: в списке вместо суммы. */
+    rawText?: string;
 }
 
 export type SaveState = 'saved' | 'saving' | 'failed';

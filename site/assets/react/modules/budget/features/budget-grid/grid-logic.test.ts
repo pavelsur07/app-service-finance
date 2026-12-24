@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BudgetGridRow } from './budget-grid.types';
-import { planPaste, rejectedCells, settleRejected, visibleRows } from './grid-logic';
+import { mergePending, mergeRejected, planPaste, rejectedCells, settleRejected, visibleRows } from './grid-logic';
 
 const row = (id: string, level: number, flow: BudgetGridRow['flow'] = 'income', editable = true): BudgetGridRow => ({
     id,
@@ -110,5 +110,43 @@ describe('settleRejected', () => {
     it('сохранили только сумму — комментарий остаётся в списке', () => {
         expect(settleRejected([lost('a', 'важно')], [cell('a', null)])).toEqual([{ ...lost('a', 'важно'), amountSaved: true }]);
         expect(settleRejected([lost('a', 'важно')], [cell('a', 'важно')])).toEqual([]);
+    });
+
+    it('сохранили только комментарий — несохранённая сумма остаётся в списке', () => {
+        const comment = { ...cell('a', 'важно'), amount: '1.00', commentOnly: true };
+        expect(settleRejected([lost('a', null)], [comment])).toEqual([lost('a', null)]);
+        expect(settleRejected([lost('a', 'важно')], [comment])).toEqual([lost('a', null)]);
+        expect(settleRejected([{ ...lost('a', 'важно'), amountSaved: true }], [comment])).toEqual([]);
+        expect(settleRejected([lost('a', null)], [{ ...comment, amount: '5.00' }])).toEqual([]);
+        expect(settleRejected([{ ...lost('a', null), rawText: 'x' }], [{ ...comment, amount: '5.00' }])).toHaveLength(1);
+    });
+
+    it('комментарий к ячейке с неотправленной суммой уходит как правка суммы', () => {
+        const comment = { ...cell('a', 'важно'), commentOnly: true };
+        expect(mergePending(cell('a', null), comment).commentOnly).toBe(false);
+        expect(mergePending(comment, comment).commentOnly).toBe(true);
+        expect(mergePending(undefined, comment).commentOnly).toBe(true);
+    });
+
+    it('отклонённый комментарий не выдаёт прежнюю сумму за правку и не стирает несохранённую', () => {
+        const [comment] = rejectedCells([{ ...cell('a', 'важно'), amount: '1.00', commentOnly: true }], [{ pair: cell('a', null), rows: [] }]);
+        expect(comment.amountSaved).toBe(true);
+        expect(mergeRejected([], [comment])).toEqual([comment]);
+        expect(mergeRejected([lost('a', null)], [comment])).toMatchObject([{ amount: '5.00', comment: 'важно' }]);
+        expect(mergeRejected([lost('a', null)], [comment])[0].amountSaved).toBeUndefined();
+        expect(mergeRejected([lost('a', 'важно')], [{ ...lost('a', null), amount: '7.00' }])).toMatchObject([{ amount: '7.00', comment: 'важно' }]);
+    });
+
+    it('отклонённое удаление комментария остаётся в списке, пока его не сохранят', () => {
+        const erase = { ...cell('a', null), commentOnly: true, commentDeleted: true };
+        const [rejected] = rejectedCells([erase], [{ pair: erase, rows: [] }]);
+        expect(settleRejected([rejected], [cell('a', 'прежний')])).toHaveLength(1);
+        expect(settleRejected([rejected], [cell('a', null)])).toEqual([]);
+        expect(mergeRejected([lost('a', 'новый')], [rejected])).toMatchObject([{ amount: '5.00', comment: null, commentDeleted: true }]);
+        expect(mergeRejected([rejected], [lost('a', null)])).toMatchObject([{ comment: null, commentDeleted: true }]);
+        expect(mergeRejected([rejected], [lost('a', 'новый')])[0].commentDeleted).toBe(false);
+        // Сумму ввели после удаления, до отправки: уходит одной правкой, удаление не забыто.
+        expect(mergePending(erase, cell('a', null)).commentDeleted).toBe(true);
+        expect(mergePending(erase, cell('a', 'новый')).commentDeleted).toBeUndefined();
     });
 });

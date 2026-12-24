@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, KeyboardEvent, MouseEvent } from 'react';
+import { ReportToolbar } from '@/react/shared/report/ReportToolbar';
 import { inputToStored, isZero, parseAmountInput, storedToInput } from './amount';
 import type { BudgetFillHelper, BudgetGridRow, CellPosition, PendingCell, SelectedPair } from './budget-grid.types';
 import { BudgetFillDialog } from './BudgetFillDialog';
@@ -69,7 +70,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     const { hasPending, flushNow } = grid;
     const [collapsed, setCollapsed] = useState<Set<string>>(readCollapsed);
     /** Выделение держится за статью, а не за номер строки: при обновлении сетки строки сдвигаются. */
-    const [activeCell, setActiveCell] = useState<{ rowId: string; col: number } | null>(null);
+    const [activeCell, setActiveCell] = useState<{ rowId: string; col: number; scroll: boolean } | null>(null);
     const [editing, setEditingState] = useState<EditState | null>(null);
     /** Синхронная копия: blur приходит раньше, чем React применит setState. */
     const editingRef = useRef(editing);
@@ -81,7 +82,8 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     const [pasteMessage, setPasteMessage] = useState<string | null>(null);
     /** Черновик комментария привязан к статье, месяцу и паре, а не к номеру видимой строки. */
     const [comment, setComment] = useState<(CommentDraft & PendingTarget) | null>(null);
-    const scrollerRef = useRef<HTMLDivElement>(null);
+    /** Область прокрутки — состояние: панель отчёта измеряет её после появления. */
+    const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     const [fillOpen, setFillOpen] = useState(false);
     const [fillHelper, setFillHelper] = useState<BudgetFillHelper>('last_year_fact');
@@ -90,6 +92,9 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     const [rulesOpen, setRulesOpen] = useState(false);
 
     const months = grid.data?.months ?? [];
+    /** Сетку перечитывают после каждой записи; панель отчёта измеряет таблицу заново, только когда сменились месяцы. */
+    const monthsKey = months.join();
+    const columns = useMemo(() => monthsKey.split(','), [monthsKey]);
     const rows = useMemo(() => visibleRows(grid.data?.rows ?? [], collapsed), [grid.data, collapsed]);
 
     const canEdit = props.editable && props.canWrite && pair !== null && grid.lockedMessage === null;
@@ -103,9 +108,11 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
     const activeRow = activeCell === null ? -1 : rows.findIndex((visible) => visible.row.id === activeCell.rowId);
     const active: CellPosition | null = activeCell === null || activeRow < 0 ? null : { row: activeRow, col: activeCell.col };
     const activeCol = active?.col ?? -1;
-    const setActive = (position: CellPosition | null): void => {
+    const scrollToActive = activeCell?.scroll === true;
+    /** `scroll` — показать ячейку целиком. От мыши нельзя: строка уехала бы между нажатиями двойного клика. */
+    const setActive = (position: CellPosition | null, scroll = true): void => {
         const row = position === null ? undefined : rowAt(position);
-        setActiveCell(position === null || row === undefined ? null : { rowId: row.id, col: position.col });
+        setActiveCell(position === null || row === undefined ? null : { rowId: row.id, col: position.col, scroll });
     };
     const cellEditable = (position: CellPosition): boolean => canEdit && (rowAt(position)?.editable ?? false);
     /** Начать правку. Поверх прежних сумм нельзя, но уже открытый ввод сохраняется: его пускает `cellEditable`. */
@@ -127,15 +134,20 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
 
     // Активная ячейка остаётся видимой при перемещении клавиатурой.
     useEffect(() => {
-        if (activeRow < 0) {
+        if (activeRow < 0 || !scrollToActive) {
             return;
         }
-        const cell = scrollerRef.current?.querySelector<HTMLElement>(`tbody tr:nth-child(${activeRow + 1}) td:nth-child(${activeCol + 2})`);
-        cell?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }, [activeRow, activeCol]);
+        const row = viewport?.querySelector(`tbody tr:nth-child(${activeRow + 1})`);
+        const article = row?.querySelector<HTMLElement>('td');
+        if (viewport && article) {
+            // Статья закреплена и меняет ширину: ячейка не должна остаться под ней.
+            viewport.style.scrollPaddingLeft = `${article.offsetWidth}px`;
+        }
+        row?.querySelector(`td:nth-child(${activeCol + 2})`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }, [viewport, activeRow, activeCol, scrollToActive]);
 
     const focusGrid = (): void => {
-        scrollerRef.current?.focus({ preventScroll: true });
+        viewport?.focus({ preventScroll: true });
     };
 
     const move = useCallback((position: CellPosition, rowDelta: number, colDelta: number): CellPosition => {
@@ -210,11 +222,9 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             return commitText(position, edit.text);
         }
         const amount = parseAmountInput(edit.text);
-        const lost = month !== undefined && amount !== null
-            ? pendingFor(edit.row, month, inputToStored(amount, edit.row.flow), null)
-            : null;
+        const lost = month === undefined ? null : pendingFor(edit.row, month, inputToStored(amount ?? '0', edit.row.flow), null);
         if (lost !== null) {
-            grid.addRejected([{ ...lost, name: edit.row.name, flow: edit.row.flow }]);
+            grid.addRejected([{ ...lost, name: edit.row.name, flow: edit.row.flow, ...(amount === null ? { rawText: edit.text.trim() } : {}) }]);
         }
 
         return true;
@@ -304,6 +314,8 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                 month: comment.month,
                 amount: row.values[comment.month] ?? '0.00',
                 comment: text === '' ? null : text,
+                commentOnly: true,
+                ...(text === '' && row.comments[comment.month] !== undefined ? { commentDeleted: true } : {}),
                 projectDirectionId: comment.projectDirectionId,
                 responsibilityCenterId: comment.responsibilityCenterId,
             }]);
@@ -431,7 +443,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         if (current !== null && editRow(current) === position.row && current.position.col === position.col) {
             return;
         }
-        setActive(position);
+        setActive(position, false);
     };
 
     const onCellContextMenu = (position: CellPosition, event: MouseEvent): void => {
@@ -442,21 +454,23 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         openComment(position);
     };
 
-    const onToggle = (rowId: string): void => {
-        setCollapsed((current) => {
-            const next = new Set(current);
-            if (next.has(rowId)) {
-                next.delete(rowId);
-            } else {
-                next.add(rowId);
-            }
-            writeCollapsed(next);
-
-            return next;
-        });
+    const collapse = (next: Set<string>): void => {
+        setCollapsed(next);
+        writeCollapsed(next);
         setActive(null);
         onEditBlur();
     };
+
+    const onToggle = (rowId: string): void => {
+        const next = new Set(collapsed);
+        if (!next.delete(rowId)) {
+            next.add(rowId);
+        }
+        collapse(next);
+    };
+
+    const groups = visibleRows(grid.data?.rows ?? [], new Set()).filter((row) => row.hasChildren).map(({ row }) => row.id);
+    const allExpanded = !groups.some((id) => collapsed.has(id));
 
     const onSliceChange = (next: BudgetSlice): void => {
         onEditBlur();
@@ -490,10 +504,11 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         const pairLabel = props.pairs.length > 1 ? props.pairs.find((item) => pairValueOf(item) === pairValueOf(cell))?.label : undefined;
         const month = MONTH_NAMES[Number(cell.month.slice(5, 7)) - 1] ?? cell.month;
         // Как ввели, с копейками: по этому списку правку повторяют.
-        const amount = storedToInput(cell.amount, cell.flow) || '0';
+        const amount = cell.rawText === undefined ? storedToInput(cell.amount, cell.flow) || '0' : `«${cell.rawText}» — не число`;
         const parts = [
             ...(cell.amountSaved === true ? [] : [amount]),
             ...(cell.comment === null ? [] : [`комментарий «${cell.comment}»`]),
+            ...(cell.commentDeleted === true ? ['удаление комментария'] : []),
         ];
 
         const label = `${cell.name} · ${month}${pairLabel === undefined ? '' : ` · ${pairLabel}`}: ${parts.join(', ')}`;
@@ -519,12 +534,6 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         setRulesOpen(panel === 'rules');
         setFillMessage(null);
     };
-    const toolbar = props.pairs.length <= 1 && fillMessage === null ? null : (
-        <span className="d-inline-flex flex-wrap align-items-center gap-3">
-            {props.pairs.length > 1 && <BudgetSlicePills pairs={props.pairs} slice={slice} onChange={onSliceChange} />}
-            {fillMessage !== null && <span className="text-secondary" role="status" data-budget-fill-message>{fillMessage}</span>}
-        </span>
-    );
     const panelKey = pair === null ? 'all' : sliceKey(slice);
     const importPanel = importOpen && fillDisabledReason === null && pair !== null && grid.data !== null ? (
         <BudgetImportPanel
@@ -601,68 +610,84 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                     onImport={() => openPanel('import')}
                 />}
             />
-            <div className="card vf-card mb-4">
-                {noLeaves && (
-                    <div className="alert alert-info m-3">
-                        Сначала настройте статьи ОПиУ: в дереве нет статей для ввода.{' '}
-                        <a href={props.plCategoriesUrl}>Справочник статей</a>
-                    </div>
+            {viewport !== null && (
+                <ReportToolbar
+                    viewport={viewport}
+                    title="Разрез бюджета"
+                    filtered={slice.project !== null || slice.center !== null}
+                    canExpand={groups.length > 0}
+                    allExpanded={allExpanded}
+                    toggleAll={() => collapse(new Set(allExpanded ? groups : []))}
+                    columns={columns}
+                    moreLabel="Ещё месяцы справа"
+                >
+                    {props.pairs.length > 1 ? <BudgetSlicePills pairs={props.pairs} slice={slice} onChange={onSliceChange} /> : null}
+                </ReportToolbar>
+            )}
+            {fillDialog}
+            <BudgetGridView
+                months={months}
+                rows={rows}
+                canEdit={canEdit}
+                outdated={grid.outdated}
+                readOnlyHint={readOnlyHint}
+                active={active}
+                editing={editing === null ? null : { ...editing, position: { row: editRow(editing), col: editing.position.col } }}
+                invalidKeys={new Set(invalid.keys())}
+                unsavedKeys={unsavedForPair}
+                inputError={[...invalid.values()].at(-1) ?? null}
+                pasteMessage={pasteMessage}
+                warnings={grid.data?.warnings ?? []}
+                lockedMessage={grid.lockedMessage}
+                unsavedLabels={unsavedLabels}
+                comment={comment}
+                commentBlocked={commentBlocked}
+                rejected={rejected}
+                onRejectedClose={grid.clearRejected}
+                notice={(
+                    <>
+                        {noLeaves && (
+                            <div className="alert alert-info mb-2">
+                                Сначала настройте статьи ОПиУ: в дереве нет статей для ввода.{' '}
+                                <a href={props.plCategoriesUrl}>Справочник статей</a>
+                            </div>
+                        )}
+                        {fillMessage !== null && <div className="text-secondary mb-2" role="status" data-budget-fill-message>{fillMessage}</div>}
+                    </>
                 )}
-                {fillDialog}
-                <BudgetGridView
-                    months={months}
-                    rows={rows}
-                    canEdit={canEdit}
-                    outdated={grid.outdated}
-                    readOnlyHint={readOnlyHint}
-                    active={active}
-                    editing={editing === null ? null : { ...editing, position: { row: editRow(editing), col: editing.position.col } }}
-                    invalidKeys={new Set(invalid.keys())}
-                    unsavedKeys={unsavedForPair}
-                    inputError={[...invalid.values()].at(-1) ?? null}
-                    pasteMessage={pasteMessage}
-                    warnings={grid.data?.warnings ?? []}
-                    lockedMessage={grid.lockedMessage}
-                    unsavedLabels={unsavedLabels}
-                    comment={comment}
-                    commentBlocked={commentBlocked}
-                    rejected={rejected}
-                    onRejectedClose={grid.clearRejected}
-                    toolbar={toolbar}
-                    fillPanel={fillPanel}
-                    loading={grid.loading}
-                    loadError={grid.loadError}
-                    onReload={grid.reload}
-                    scrollerRef={scrollerRef}
-                    inputRef={inputRef}
-                    onToggle={onToggle}
-                    onCellMouseDown={onCellMouseDown}
-                    onCellDoubleClick={(position) => {
-                        // Двойной клик внутри открытого поля выделяет слово, а не начинает правку заново.
-                        const current = editingRef.current;
-                        if (current === null || editRow(current) !== position.row || current.position.col !== position.col) {
-                            startEdit(position);
-                        }
-                    }}
-                    onCellContextMenu={onCellContextMenu}
-                    onGridKeyDown={onGridKeyDown}
-                    onPaste={onPaste}
-                    onEditChange={(text) => {
-                        const current = editingRef.current;
-                        if (current !== null) {
-                            setEditing({ ...current, text });
-                        }
-                    }}
-                    onEditKeyDown={onEditKeyDown}
-                    onEditBlur={onEditBlur}
-                    onCommentChange={(text) => setComment((current) => (current === null ? null : { ...current, text }))}
-                    onCommentSave={saveComment}
-                    onCommentCancel={() => {
-                        setComment(null);
-                        focusGrid();
-                    }}
-                />
-            </div>
+                fillPanel={fillPanel}
+                loading={grid.loading}
+                loadError={grid.loadError}
+                onReload={grid.reload}
+                scrollerRef={setViewport}
+                inputRef={inputRef}
+                onToggle={onToggle}
+                onCellMouseDown={onCellMouseDown}
+                onCellDoubleClick={(position) => {
+                    // Двойной клик внутри открытого поля выделяет слово, а не начинает правку заново.
+                    const current = editingRef.current;
+                    if (current === null || editRow(current) !== position.row || current.position.col !== position.col) {
+                        startEdit(position);
+                    }
+                }}
+                onCellContextMenu={onCellContextMenu}
+                onGridKeyDown={onGridKeyDown}
+                onPaste={onPaste}
+                onEditChange={(text) => {
+                    const current = editingRef.current;
+                    if (current !== null) {
+                        setEditing({ ...current, text });
+                    }
+                }}
+                onEditKeyDown={onEditKeyDown}
+                onEditBlur={onEditBlur}
+                onCommentChange={(text) => setComment((current) => (current === null ? null : { ...current, text }))}
+                onCommentSave={saveComment}
+                onCommentCancel={() => {
+                    setComment(null);
+                    focusGrid();
+                }}
+            />
         </>
     );
 }

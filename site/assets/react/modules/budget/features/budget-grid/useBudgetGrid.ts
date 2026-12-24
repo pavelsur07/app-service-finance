@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '@/api/client';
 import { addAmounts } from './amount';
 import type { BudgetGridData, BudgetGridProps, PendingCell, RejectedCell, SaveState, SelectedPair } from './budget-grid.types';
-import { pendingKey, rejectedCells, settleRejected } from './grid-logic';
+import { mergePending, mergeRejected, pendingKey, rejectedCells, settleRejected } from './grid-logic';
 import type { BudgetSlice } from './slice';
 import { sliceParams, sliceToPair } from './slice';
 
@@ -137,15 +137,7 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
     loadRef.current = load;
 
     const addRejected = useCallback((cells: RejectedCell[]): void => {
-        setRejected((current) => {
-            const next = new Map(current.map((cell) => [pendingKey(cell), cell]));
-            for (const cell of cells) {
-                // Новая сумма не стирает из списка несохранённый комментарий той же ячейки.
-                next.set(pendingKey(cell), { ...cell, comment: cell.comment ?? next.get(pendingKey(cell))?.comment ?? null });
-            }
-
-            return [...next.values()];
-        });
+        setRejected((current) => mergeRejected(current, cells));
     }, []);
 
     /**
@@ -274,7 +266,7 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
         updateOverlay((current) => {
             const next = new Map(current);
             for (const cell of cells) {
-                next.set(pendingKey(cell), cell);
+                next.set(pendingKey(cell), mergePending(next.get(pendingKey(cell)), cell));
             }
 
             return next;

@@ -39,14 +39,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
-.table.report-table.card-table.pl-table tr.pl-result > td {
-    border-top: 1px solid var(--vf-border-strong);
-    background: var(--vf-navy-100);
-}
-.table.report-table.card-table.pl-table tr.pl-result:hover > td { background: var(--vf-primary-lt); }
-.table.report-table.pl-table tr.pl-result > td:first-child {
-    box-shadow: inset 3px 0 var(--vf-primary), inset -1px 0 var(--vf-border);
-}
 @container (min-width: 680px) {
     .table.report-table.pl-projects:has([data-report-total]) {
         --report-name-width: clamp(140px, var(--report-column, var(--report-name)), 100cqw - var(--report-col-period) - var(--pl-total));

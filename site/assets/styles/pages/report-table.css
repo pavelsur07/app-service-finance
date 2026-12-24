@@ -74,6 +74,21 @@
 .table.report-table.card-table .report-closing td:first-child:where(:not([colspan])) { z-index: 3; background: var(--vf-navy-50); }
 .table.report-table.card-table tbody tr:hover td { background: var(--vf-primary-lt); }
 .table.report-table.card-table tbody tr:hover td:not(:first-child):hover { background: var(--vf-navy-100); }
+.table.report-table.card-table.report-table tr.report-result > td {
+    border-top: 1px solid var(--vf-border-strong);
+    background: var(--vf-navy-100);
+}
+.table.report-table.card-table.report-table tr.report-result:hover > td { background: var(--vf-primary-lt); }
+.table.report-table.report-table tr.report-result > td:first-child {
+    box-shadow: inset 3px 0 var(--vf-primary), inset -1px 0 var(--vf-border);
+}
+.report-table .report-note {
+    flex: 0 1000 auto;
+    margin-left: var(--vf-space-2);
+    font-size: var(--vf-size-xs);
+    font-weight: var(--vf-weight-regular);
+    color: var(--vf-text-muted);
+}
 .report-table .report-toggle {
     display: flex;
     align-items: center;
@@ -94,6 +109,15 @@
 .table.report-table .cf-drill-link { color: inherit; text-decoration: none; }
 .table.report-table .cf-drill-link:hover,
 .table.report-table .cf-drill-link:focus-visible { text-decoration: underline; }
+/* Вторая строка шапки: её первая ячейка — не статья. */
+.table.report-table.card-table thead tr + tr th { top: var(--report-row); }
+.table.report-table.card-table thead tr + tr th:first-child {
+    left: auto;
+    z-index: 1;
+    min-width: var(--report-col-period);
+    max-width: none;
+    box-shadow: none;
+}
 @media print {
     .report-grid { display: block; width: auto; }
     .report-grid::after { display: none; }

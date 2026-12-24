@@ -1,4 +1,4 @@
-import { inputToStored, parseAmountInput } from './amount';
+import { addAmounts, inputToStored, parseAmountInput } from './amount';
 import type { BudgetGridRow, CellPosition, PendingCell, RejectedCell, SelectedPair } from './budget-grid.types';
 
 export interface VisibleRow<T = BudgetGridRow> {
@@ -84,7 +84,37 @@ export function planPaste(
 export const pendingKey = (cell: PendingCell): string =>
     `${cell.rowId}|${cell.month}|${cell.projectDirectionId}|${cell.responsibilityCenterId}`;
 
-/** Список несохранённого после удачной записи: сохранённые ячейки уходят, но комментарий, которого в записи не было, остаётся. */
+/** Комментарий поверх ещё не подтверждённой суммы: вместе с ним уходит и её правка. */
+export function mergePending(current: PendingCell | undefined, next: PendingCell): PendingCell {
+    if (current === undefined) {
+        return next;
+    }
+
+    return {
+        ...next,
+        ...(next.commentOnly === true && current.commentOnly !== true ? { commentOnly: false } : {}),
+        ...(next.comment === null && current.commentDeleted === true ? { commentDeleted: true } : {}),
+    };
+}
+
+/** Добавить в список несохранённого: новая правка заменяет в ячейке только то, что в ней меняли. */
+export function mergeRejected(current: RejectedCell[], added: RejectedCell[]): RejectedCell[] {
+    const next = new Map(current.map((cell) => [pendingKey(cell), cell]));
+    for (const cell of added) {
+        const before = next.get(pendingKey(cell));
+        next.set(pendingKey(cell), before !== undefined && cell.commentOnly === true
+            ? { ...before, comment: cell.comment, commentDeleted: cell.commentDeleted }
+            : {
+                ...cell,
+                comment: cell.commentDeleted === true ? null : cell.comment ?? before?.comment ?? null,
+                ...(before?.commentDeleted === true ? { commentDeleted: cell.comment === null } : {}),
+            });
+    }
+
+    return [...next.values()];
+}
+
+/** Список несохранённого после удачной записи: уходит только то, что записали, — сумма, комментарий или оба. */
 export function settleRejected(rejected: RejectedCell[], saved: PendingCell[]): RejectedCell[] {
     const byKey = new Map(saved.map((cell) => [pendingKey(cell), cell]));
 
@@ -93,8 +123,16 @@ export function settleRejected(rejected: RejectedCell[], saved: PendingCell[]): 
         if (written === undefined) {
             return [cell];
         }
+        const amountSaved = cell.amountSaved === true || written.commentOnly !== true
+            || (cell.rawText === undefined && addAmounts([cell.amount]) === addAmounts([written.amount]));
+        const comment = cell.comment === written.comment ? null : cell.comment;
+        const deleting = cell.commentDeleted === true && written.comment !== null;
+        const rest = { ...cell, comment, ...(cell.commentDeleted === undefined ? {} : { commentDeleted: deleting }) };
+        if (!amountSaved) {
+            return [rest];
+        }
 
-        return cell.comment === null || cell.comment === written.comment ? [] : [{ ...cell, amountSaved: true }];
+        return comment === null && !deleting ? [] : [{ ...rest, amountSaved }];
     });
 }
 
@@ -112,6 +150,6 @@ export function rejectedCells(cells: PendingCell[], grids: { pair: SelectedPair;
 
         const described = row ?? known.find((candidate) => candidate.id === cell.rowId);
 
-        return [{ ...cell, name: described?.name ?? 'статья', flow: described?.flow ?? 'none' }];
+        return [{ ...cell, name: described?.name ?? 'статья', flow: described?.flow ?? 'none', ...(cell.commentOnly === true ? { amountSaved: true } : {}) }];
     });
 }
