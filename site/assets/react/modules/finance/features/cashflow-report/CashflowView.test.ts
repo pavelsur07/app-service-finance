@@ -11,6 +11,7 @@ function render(...currencies: string[]): string {
         tables: currencies.map(currency => ({
             currency,
             rows: [
+                { label: 'Переводы и конвертации', cells: [] },
                 { label: 'Курсовая разница', cells: [{ value: '-3.50', href: null }] },
                 { label: 'Сальдо на конец', strong: true, cells: [{ value: '10.00', href: null }] },
             ],
@@ -32,4 +33,12 @@ it('отличает курсовую разницу от итогов и сох
 
 it('при отсутствии данных предлагает импорт', () => {
     expect(render()).toContain('href="/import"');
+});
+
+it('закрепляет итог каждой валюты и оставляет отдельные ячейки периодов для подсветки', () => {
+    const markup = render('RUB', 'USD');
+    expect(markup.match(/cf-closing/g)).toHaveLength(2);
+    expect(markup.match(/Изменить ширину столбца/g)).toHaveLength(2);
+    expect(markup).not.toContain('table-responsive');
+    expect(markup).not.toContain('colSpan');
 });

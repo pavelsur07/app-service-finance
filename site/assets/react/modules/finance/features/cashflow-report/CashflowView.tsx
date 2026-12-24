@@ -1,4 +1,6 @@
-import { FilterPill } from '@/react/shared/filters/FilterPill';
+import { ColumnResize } from '@/react/shared/report/ColumnResize';
+import { cn } from '@/react/shared/lib/cn';
+import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
 import { CheckListPicker } from '@/react/shared/filters/CheckListPicker';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
@@ -28,59 +30,56 @@ export interface ReportProps {
 
 interface FiltersProps extends ReportProps {
     href: (change: Partial<ReportQuery>) => string;
-    canExpand: boolean;
-    allExpanded: boolean;
-    toggleAll: () => void;
 }
 
-export function ReportFilters({ query, projects, centers, rubSwitch, resetUrl, href, canExpand, allExpanded, toggleAll }: FiltersProps): JSX.Element {
+export function ReportFilters({ query, projects, centers, rubSwitch, resetUrl, href }: FiltersProps): JSX.Element {
     const dimensions = [
         { key: 'projectDirectionIds', label: 'Проекты', items: projects, ids: query.projectDirectionIds },
         { key: 'responsibilityCenterIds', label: 'ЦФО', items: centers, ids: query.responsibilityCenterId ? [query.responsibilityCenterId] : query.responsibilityCenterIds },
     ];
 
     return (
-        <div className="card vf-card mb-3 d-print-none">
-            <div className="vf-ops-filterbar rounded">
-                <div className="vf-ops-filterbar__row">
-                    <PeriodFilter mode="month-range" from={query.from} to={query.to} onChange={(from, to) => window.location.assign(href({ from, to }))} />
-                    <div className="vf-ops-seg" role="group" aria-label="Группировка">
-                        {Object.entries({ month: 'Месяц', quarter: 'Квартал', year: 'Год' }).map(([group, label]) => (
-                            <a key={group} href={href({ group })} className={query.group === group ? 'active' : undefined} aria-current={query.group === group}>{label}</a>
-                        ))}
-                    </div>
-                    {rubSwitch && (
-                        <div className="vf-ops-seg" role="group" aria-label="Валюта отчёта">
-                            {(['rub', 'currencies'] as const).map(view => (
-                                <a key={view} href={href({ view })} className={query.view === view ? 'active' : undefined} aria-current={query.view === view}>
-                                    {view === 'rub' ? 'В рублях' : 'По валютам'}
-                                </a>
-                            ))}
-                        </div>
-                    )}
-                    {canExpand && <button className="btn btn-link ms-auto" type="button" onClick={toggleAll}>{allExpanded ? 'Свернуть все' : 'Развернуть все'}</button>}
+        <>
+            <div className="vf-ops-filterbar__row">
+                <PeriodFilter mode="month-range" from={query.from} to={query.to} onChange={(from, to) => window.location.assign(href({ from, to }))} />
+                <div className="vf-ops-seg" role="group" aria-label="Группировка">
+                    {Object.entries({ month: 'Месяц', quarter: 'Квартал', year: 'Год' }).map(([group, label]) => (
+                        <a key={group} href={href({ group })} className={query.group === group ? 'active' : undefined} aria-current={query.group === group}>{label}</a>
+                    ))}
                 </div>
-                {!query.reconcile && (
-                    <div className="vf-ops-filterbar__row">
-                        {dimensions.map(({ key, label, items, ids }) => {
-                            const active = isSelectionActive(ids, items.length) || (key === 'responsibilityCenterIds' && Boolean(query.responsibilityCenterId));
-
-                            return (
-                                <FilterPill key={key} label={label + (active ? ' · ' + (ids?.length ?? 0) : ' · Все')} active={active} dialogLabel={label}>
-                                    {close => items.length === 0 ? <div className="text-secondary p-3">Нет доступных значений</div> : (
-                                        <CheckListPicker selectAll items={items} selectedIds={ids ?? []} onApply={values => {
-                                            close();
-                                            window.location.assign(href({ [key]: values }));
-                                        }} />
-                                    )}
-                                </FilterPill>
-                            );
-                        })}
-                        {resetUrl && <a className="btn btn-link" href={resetUrl}>Сбросить фильтры</a>}
+                {rubSwitch && (
+                    <div className="vf-ops-seg" role="group" aria-label="Валюта отчёта">
+                        {(['rub', 'currencies'] as const).map(view => (
+                            <a key={view} href={href({ view })} className={query.view === view ? 'active' : undefined} aria-current={query.view === view}>
+                                {view === 'rub' ? 'В рублях' : 'По валютам'}
+                            </a>
+                        ))}
                     </div>
                 )}
             </div>
-        </div>
+            {!query.reconcile && (
+                <div className="vf-ops-filterbar__row">
+                    {dimensions.map(({ key, label, items, ids }) => {
+                        const active = isSelectionActive(ids, items.length) || (key === 'responsibilityCenterIds' && Boolean(query.responsibilityCenterId));
+
+                        const caption = label + ' · ' + (active ? ids?.length ?? 0 : 'Все');
+
+                        return (
+                            <DropdownMenu key={key} ariaLabel={caption} buttonClassName={cn('vf-ops-pill', active && 'active')} panelClassName="vf-ops-pop"
+                                label={<><span className="vf-ops-pill__label">{caption}</span><i className="ti ti-chevron-down" aria-hidden="true" /></>}>
+                                {close => items.length === 0 ? <div className="text-secondary p-3">Нет доступных значений</div> : (
+                                    <CheckListPicker selectAll items={items} selectedIds={ids ?? []} onApply={values => {
+                                        close();
+                                        window.location.assign(href({ [key]: values }));
+                                    }} />
+                                )}
+                            </DropdownMenu>
+                        );
+                    })}
+                    {resetUrl && <a className="btn btn-link" href={resetUrl}>Сбросить фильтры</a>}
+                </div>
+            )}
+        </>
     );
 }
 
@@ -104,23 +103,34 @@ export function CashflowView({ tables, periods, importUrl, expanded, toggle }: V
             {tables.map(({ currency, rows }) => (
                 <section key={currency} className="card mb-4" data-cashflow-currency={currency}>
                     {(tables.length > 1 || currency !== 'RUB') && <div className="card-header"><h2 className="card-title">Движение денежных средств · {currency}</h2></div>}
-                    <div className="table-responsive">
-                        <table className="table table-vcenter card-table cf-table" aria-label={'ДДС ' + currency}
+                    <div className="cf-grid">
+                        <table className="table table-vcenter card-table cf-table"
+                            onPointerOver={event => {
+                                const cell = event.target instanceof Element ? event.target.closest('td, th') : null;
+                                if (cell instanceof HTMLTableCellElement && event.pointerType === 'mouse') {
+                                    highlightColumn(event.currentTarget, cell.cellIndex);
+                                }
+                            }}
+                            onPointerLeave={event => highlightColumn(event.currentTarget, -1)}
+                            aria-label={'ДДС ' + currency}
                             style={{ minWidth: 'calc(var(--cf-col-name) + ' + periods.length + ' * var(--cf-col-period))' }}>
                             <colgroup>
                                 <col className="cf-col-name" />
                                 {periods.map((_, i) => <col key={i} className="cf-col-period" />)}
                             </colgroup>
                             <thead><tr>
-                                <th scope="col">Статья ДДС</th>
+                                <th scope="col">
+                                    Статья ДДС{(tables.length > 1 || currency !== 'RUB') && ' · ' + currency}
+                                    <ColumnResize label="Статья ДДС" />
+                                </th>
                                 {periods.map((period, i) => <th key={i} scope="col" className="text-end">{period}</th>)}
                             </tr></thead>
                             <tbody>
-                                {rows.map(({ id, parent, label, cells, level, expandable, strong }) => {
+                                {rows.map(({ id, parent, label, cells, level, expandable, strong }, index) => {
                                     if (parent && !expanded.has(parent)) return null;
 
                                     return (
-                                        <tr key={id ?? label} className={strong ? 'fw-bold' : undefined}>
+                                        <tr key={id ?? label} className={cn(strong && 'fw-bold', index === rows.length - 1 && 'cf-closing')}>
                                             <td>
                                                 <div className="d-flex align-items-center" style={{ paddingLeft: 'calc(var(--vf-space-4) * ' + ((level ?? 1) - 1) + ')' }}>
                                                     {id && expandable ? (
@@ -132,7 +142,7 @@ export function CashflowView({ tables, periods, importUrl, expanded, toggle }: V
                                                     <span className="text-truncate" title={label}>{label}</span>
                                                 </div>
                                             </td>
-                                            {!cells.length && <td colSpan={periods.length} />}
+                                            {!cells.length && periods.map((_, i) => <td key={i} />)}
                                             {cells.map(({ value, href }, i) => {
                                                 const amount = <Amount value={value} income={!value.startsWith('-')} />;
 
@@ -152,6 +162,15 @@ export function CashflowView({ tables, periods, importUrl, expanded, toggle }: V
             ))}
         </>
     );
+}
+
+// Фон col проходит через прозрачные ячейки. Движение мыши не перерисовывает дерево React.
+function highlightColumn(table: HTMLTableElement, index: number): void {
+    const current = table.querySelector('.cf-highlight');
+    const next = index > 0 ? table.querySelector('colgroup')?.children[index] : null;
+    if (current === next) return;
+    current?.classList.remove('cf-highlight');
+    next?.classList.add('cf-highlight');
 }
 
 interface DrillProps {

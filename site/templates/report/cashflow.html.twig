@@ -1,4 +1,5 @@
 {% extends 'base.html.twig' %}
+{% block body_class %} report-screen{% endblock %}
 {% block title %}Отчёт ДДС{% endblock %}
 
 {% block importmap %}
@@ -11,6 +12,8 @@
     {{ vite_entry_link_tags('cashflow_report') }}
 {% endblock %}
 
+{# Уведомления прокручиваются вместе с отчётом и не отнимают высоту у закреплённых строк. #}
+{% block company_notices %}{% endblock %}
 {% block content %}
 {% set available_project_ids = [] %}
 {% set dashboard_reconciliation = dashboardReconciliation|default(null) %}
@@ -138,7 +141,9 @@
     </div>
 </div>
 
-<div data-cashflow-filters></div>
+<div data-cashflow-filters class="d-print-none"></div>
+<div data-report-scroll role="region" aria-label="Таблицы отчёта ДДС" tabindex="0">
+{{ block('company_notices', '_layout/legacy.html.twig') }}
 
 {% if rubUnavailable|default(null) is not null %}
     <div class="alert alert-warning" data-cashflow-rub-unavailable>
@@ -202,4 +207,5 @@
     responsibilityCenters: responsibilityCenters|default([])
 } only %}
 
+</div>
 {% endblock %}

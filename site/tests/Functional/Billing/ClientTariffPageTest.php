@@ -107,6 +107,11 @@ final class ClientTariffPageTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('html[data-ui-mode="legacy"]');
         self::assertSelectorCount(1, '.page-body [data-billing-notice="trial_ending"]');
+
+        $this->client->request('GET', '/finance/reports/cashflow');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorCount(1, '[data-billing-notice]');
+        self::assertSelectorExists('[data-report-scroll] [data-billing-notice="trial_ending"]');
     }
 
     public function testGraceShowsWarningWithReadOnlyDate(): void
