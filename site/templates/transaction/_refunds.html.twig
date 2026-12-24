@@ -22,6 +22,11 @@
                         · {{ (original ? pair.amount : pair.original_amount)|vf_money(2, tx.currency) }}
                     </a>
                     {% if canLink and not pair.locked %}
+                        <a class="btn btn-sm btn-outline-primary" href="{{ path('cash_refund_pl', {id: pair.refund_id}) }}">
+                            {{ pair.decision ? 'Решение по ОПиУ' : 'Как учесть в ОПиУ' }}
+                        </a>
+                    {% endif %}
+                    {% if canLink and not pair.locked and not pair.protected %}
                         <form method="post" action="{{ path('cash_transaction_refund', {id: pair.refund_id, original: pair.original_id, mode: 'unlink'}) }}">
                             <input type="hidden" name="_token" value="{{ csrf_token('refund_unlink_' ~ pair.refund_id ~ '_' ~ pair.original_id) }}">
                             <button type="submit" class="btn btn-sm btn-outline-secondary">Снять связь</button>
@@ -64,6 +69,6 @@
                 {% endif %}
             </nav>
         {% endif %}
-        <p class="text-muted mb-0">Связь не меняет статьи ДДС и документы ОПиУ. При изменении суммы, даты, направления, счёта, валюты, контрагента или удалении операции связь снимается.</p>
+        <p class="text-muted mb-0">Связь не меняет статьи ДДС и документы ОПиУ. Решение по ОПиУ или активный документ возврата защищает связь от снятия. Без защиты изменение реквизитов или удаление операции снимает связь.</p>
     </div>
 </section>

@@ -8,7 +8,7 @@ use Doctrine\DBAL\Connection;
 
 /**
  * @phpstan-type Candidate array{id:string,day:string,amount:string,available:string,account:string,category:?string,description:?string,version:string}
- * @phpstan-type Link array{original_id:string,refund_id:string,day:string,amount:string,original_amount:string,remaining:string,locked:bool}
+ * @phpstan-type Link array{original_id:string,refund_id:string,day:string,amount:string,original_amount:string,remaining:string,locked:bool,decision:?string,protected:bool}
  */
 final readonly class CashRefundQuery
 {
@@ -104,8 +104,13 @@ final readonly class CashRefundQuery
             SELECT l.original_id, l.refund_id, p.amount AS original_amount,
                    p.amount - SUM(r.amount) OVER (PARTITION BY p.id) AS remaining,
                    COALESCE(p.occurred_at < c.finance_lock_before, false) AS locked,
+                   pl.decision, (pl.refund_id IS NOT NULL OR EXISTS (
+                       SELECT 1 FROM documents d WHERE d.company_id = l.company_id
+                         AND d.cash_transaction_id = l.refund_id AND d.deleted_at IS NULL AND d.status = 'ACTIVE'
+                   )) AS protected,
                    CASE WHEN p.id = :id THEN r.occurred_at ELSE p.occurred_at END::date AS day, r.amount
             FROM cash_refund l
+            LEFT JOIN cash_refund_pl pl ON pl.company_id = l.company_id AND pl.refund_id = l.refund_id
             JOIN companies c ON c.id = l.company_id
             JOIN cash_transaction p ON p.company_id = l.company_id AND p.id = l.original_id
             JOIN cash_transaction r ON r.company_id = l.company_id AND r.id = l.refund_id

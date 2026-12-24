@@ -20,6 +20,7 @@ final readonly class RefundPlReview
         private Connection $db,
         private CashTransactionRepository $transactions,
         private CashTransactionService $cash,
+        private CashTransactionToDocumentService $documents,
     ) {
     }
 
@@ -70,11 +71,11 @@ final readonly class RefundPlReview
         $recognition = 'exclude' === $pair['decision'] ? bcsub($limit, $amount, 2) : $limit;
         $recognized = $line?->getAmount() ?? $recognition;
         $available = bcsub(bcsub($recognized, $others['reversed'], 2), $back?->getAmount() ?? '0', 2);
-        $canRecognize = null !== $flow && PLFlow::NONE !== $flow && !$flow->isRefundFor($original->getDirection())
+        $project = null === $source ? $this->documents->resolveProjectDirection($original) : ($line?->getProjectDirection() ?? $source->getProjectDirection());
+        $canRecognize = (null !== $line || null !== $project) && null !== $flow && PLFlow::NONE !== $flow && !$flow->isRefundFor($original->getDirection())
             && $category->getCompany() === $original->getCompany()
             && (null !== $line || $original->getSingleSplitCategory()?->isAllowPlDocument())
             && bccomp($recognized, '0', 2) > 0 && bccomp($recognized, $recognition, 2) <= 0;
-        $project = null === $source ? $original->getProjectDirection() : ($line?->getProjectDirection() ?? $source->getProjectDirection());
         $center = null === $source ? $original->getResponsibilityCenterId() : ($line?->getResponsibilityCenterId() ?? $source->getResponsibilityCenterId());
         $different = $category !== $refund->getSingleSplitCategory()?->getPlCategory()
             || $project !== $refund->getProjectDirection() || $center !== $refund->getResponsibilityCenterId();

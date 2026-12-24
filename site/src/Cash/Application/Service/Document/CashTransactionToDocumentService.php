@@ -74,7 +74,7 @@ class CashTransactionToDocumentService
             throw new \DomainException('Не настроена категория ОПиУ для выбранной категории ДДС.');
         }
 
-        $projectDirection = null === $source ? $this->resolveProjectDirection($transaction) : ($line?->getProjectDirection() ?? $source->getProjectDirection());
+        $projectDirection = null === $source ? ($this->resolveProjectDirection($transaction) ?? throw new \DomainException('Не найден системный проект "Основной".')) : ($line?->getProjectDirection() ?? $source->getProjectDirection());
         $center = null === $source ? $transaction->getResponsibilityCenterId() : ($line?->getResponsibilityCenterId() ?? $source->getResponsibilityCenterId());
         $document = new Document(Uuid::uuid4()->toString(), $transaction->getCompany());
         $document
@@ -99,18 +99,8 @@ class CashTransactionToDocumentService
         return $document;
     }
 
-    private function resolveProjectDirection(CashTransaction $transaction): ProjectDirection
+    public function resolveProjectDirection(CashTransaction $transaction): ?ProjectDirection
     {
-        $projectDirection = $transaction->getProjectDirection();
-        if ($projectDirection instanceof ProjectDirection) {
-            return $projectDirection;
-        }
-
-        $defaultProject = $this->companyFacade->findDefaultProjectDirection((string) $transaction->getCompany()->getId());
-        if (!$defaultProject instanceof ProjectDirection) {
-            throw new \DomainException('Не найден системный проект "Основной".');
-        }
-
-        return $defaultProject;
+        return $transaction->getProjectDirection() ?? $this->companyFacade->findDefaultProjectDirection((string) $transaction->getCompany()->getId());
     }
 }

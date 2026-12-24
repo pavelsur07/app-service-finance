@@ -70,6 +70,9 @@ final class RefundPlTest extends IntegrationTestCase
     {
         $plan = $this->review->plan($this->company, $this->refund);
         self::assertSame('1990.00', $plan->available);
+        self::assertSame('-1490.00', $plan->profitChange('reverse'));
+        self::assertSame('0.00', $plan->profitChange('exclude'));
+        self::assertSame('-1990.00', $plan->profitChange('keep'));
         $this->decide('reverse', $plan->version);
         $this->decide('reverse', $plan->version);
         self::assertSame(2, $this->countDocuments());
@@ -81,6 +84,22 @@ final class RefundPlTest extends IntegrationTestCase
         $original = $this->connection->fetchOne('SELECT original_document_id FROM cash_refund_pl WHERE company_id = ?', [$this->company]);
         $this->expectException(\DomainException::class);
         self::getContainer()->get(SoftDeleteDocumentAction::class)($this->company, $original);
+    }
+
+    public function testPreviewUsesTheSameDefaultProjectAsPosting(): void
+    {
+        $pair = $this->review->plan($this->company, $this->refund);
+        $project = $pair->original->getProjectDirection();
+        self::assertNotNull($project);
+        $project->setName('Общий');
+        $pair->original->setProjectDirection(null);
+        $pair->refund->setProjectDirection($project);
+        $this->em->flush();
+        $this->em->clear();
+        $plan = $this->review->plan($this->company, $this->refund);
+        self::assertFalse($plan->differentAnalytics);
+        $this->decide('reverse', $plan->version);
+        self::assertFalse($this->review->plan($this->company, $this->refund)->differentAnalytics);
     }
 
     public function testExcludedAdvanceNeedsSeparateRecognition(): void
