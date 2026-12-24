@@ -1,5 +1,5 @@
 import '../../styles/pages/report-screen.css';
-import '../../styles/pages/cashflow-report.css';
+import '../../styles/pages/report-table.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ErrorBoundary } from '@/react/shared/ui/ErrorBoundary';

@@ -58,19 +58,38 @@ export function useReportScreen(viewport: HTMLElement, columns?: readonly unknow
 
     useLayoutEffect(() => {
         const update = (): void => {
-            setMoreRight(viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - 1);
+            const more = viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - 1;
+            viewport.toggleAttribute('data-more-left', viewport.scrollLeft > 1);
+            viewport.toggleAttribute('data-more-right', more);
+            setMoreRight(more);
             // Разные пороги исключают дрожание при изменении высоты шапки.
             if (viewport.scrollTop > 120) document.body.classList.add('report-scrolled');
             if (viewport.scrollTop < 8) document.body.classList.remove('report-scrolled');
         };
-        const observer = new ResizeObserver(update);
+        // Очень крупный итог не должен перекрыть рабочую часть таблицы проектов.
+        const total = viewport.querySelector<HTMLElement>('th[data-report-total]');
+        const first = viewport.querySelector('th');
+        const measure = (): void => {
+            if (total && first) {
+                viewport.toggleAttribute('data-total-wide', scrollStep(viewport.clientWidth, first.offsetWidth, total.offsetWidth) < 140);
+            }
+            update();
+        };
+        const observer = new ResizeObserver(measure);
+        if (total && first) {
+            observer.observe(total);
+            observer.observe(first);
+        }
         observer.observe(viewport);
         viewport.querySelectorAll('table').forEach(table => observer.observe(table));
         viewport.addEventListener('scroll', update, { passive: true });
-        update();
+        measure();
 
         return () => {
             observer.disconnect();
+            viewport.removeAttribute('data-total-wide');
+            viewport.removeAttribute('data-more-left');
+            viewport.removeAttribute('data-more-right');
             viewport.removeEventListener('scroll', update);
             document.body.classList.remove('report-scrolled');
         };
@@ -88,7 +107,13 @@ export function useReportScreen(viewport: HTMLElement, columns?: readonly unknow
         scrollRight: () => {
             const total = viewport.querySelector<HTMLElement>('th[data-report-total]');
             const pinned = total && getComputedStyle(total).right !== 'auto' ? total.offsetWidth : 0;
-            viewport.scrollBy({ left: scrollStep(viewport.clientWidth, viewport.querySelector('th')?.offsetWidth ?? 0, pinned) });
+            const first = viewport.querySelector('th');
+            if (!first) return;
+            const edge = first.getBoundingClientRect().right;
+            const headers = first.parentElement?.querySelectorAll('th:not(:first-child)') ?? [];
+            const starts = Array.from(headers, cell => cell.getBoundingClientRect().left - edge);
+
+            viewport.scrollBy({ left: scrollStep(viewport.clientWidth, first.offsetWidth, pinned, starts) });
         },
     };
 }

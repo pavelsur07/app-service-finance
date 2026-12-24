@@ -2914,8 +2914,8 @@ enum CounterpartyDisplayNameSource: string
 ### Finance: страница отчёта ОПиУ
 
 - `/finance/report/preview` (`PlReportPreviewController::preview`, `FINANCE_READ`) — Twig размещает остров `pl-report` в единой области
-  прокрутки, панель `ReportToolbar` общая с ДДС, Vite entry `pl_report_page`. Закрепляется существующая
-  корневая строка `NET_PROFIT`, на широком экране также колонка `_total`. Раскрытие сохраняется по компании. Props: `companyId`, `filters` (адрес, разобранный
+  прокрутки, панель `ReportToolbar` и таблица `ReportTable` общие с ДДС, Vite entry `pl_report_page`. Закрепляется существующая
+  корневая строка `NET_PROFIT`, при достаточной ширине также колонка `_total`. Раскрытие сохраняется по компании. Props: `companyId`, `filters` (адрес, разобранный
   сервером), `projects`, `centers`, `presets`, `taxProfile`, `routes` (`api`, `xlsx`, `json`, `journal`).
 - `GET /api/finance/pl-report` (`Controller\Api\PlReport\GetPlReportController`, `FINANCE_READ`) — те же параметры, что в
   адресе страницы, плюс `company`: не активная компания → 409 `company_changed`, остров открывает
