@@ -109,6 +109,15 @@
 .table.report-table .cf-drill-link { color: inherit; text-decoration: none; }
 .table.report-table .cf-drill-link:hover,
 .table.report-table .cf-drill-link:focus-visible { text-decoration: underline; }
+/* Вторая строка шапки: её первая ячейка — не статья. */
+.table.report-table.card-table thead tr + tr th { top: var(--report-row); }
+.table.report-table.card-table thead tr + tr th:first-child {
+    left: auto;
+    z-index: 1;
+    min-width: var(--report-col-period);
+    max-width: none;
+    box-shadow: none;
+}
 @media print {
     .report-grid { display: block; width: auto; }
     .report-grid::after { display: none; }

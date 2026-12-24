@@ -92,6 +92,8 @@ final class BudgetPagesTest extends WebTestCaseBase
             self::assertResponseIsSuccessful();
             $props = $this->pageProps();
             self::assertSame($page, $props['page']);
+            // Таблицы плана и план–факта занимают высоту окна, как ДДС и ОПиУ; список вариантов — обычная страница.
+            self::assertCount('versions' === $page ? 0 : 1, $this->client->getCrawler()->filter('body.report-screen'));
             self::assertSame($name, 'versions' === $page ? $props['versions'][0]['name'] : $props['version']['name']);
             self::assertStringNotContainsString($name, (string) $this->client->getResponse()->getContent());
         }

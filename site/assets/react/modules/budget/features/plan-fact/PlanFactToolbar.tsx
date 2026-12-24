@@ -50,7 +50,7 @@ export function PlanFactToolbar({ data }: ToolbarProps): JSX.Element {
         return `${BUDGET_PLAN_FACT}?${query}`;
     };
     return (
-        <div className="vf-card-bar d-print-none vf-pf-bar">
+        <div className="vf-pf-bar d-print-none">
             <div className="vf-pf-bar__filters">
                 <div className="vf-pf-bar__field">
                     <label className="vf-pf-bar__label" htmlFor="pf-year">

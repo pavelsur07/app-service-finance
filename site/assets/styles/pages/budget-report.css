@@ -16,7 +16,7 @@
     }
     .budget-sheet > :not([data-report-scroll]) { flex: none; }
     /* Сообщения и панели не выдавливают таблицу: когда места мало, прокручивается весь остров. */
-    .budget-sheet > [data-report-scroll] { min-height: 240px; }
+    .budget-sheet > [data-report-scroll] { position: relative; min-height: 240px; }
     .budget-sheet > [data-report-scroll] > .report-grid { position: static; }
     .report-screen .budget-head { margin-bottom: var(--vf-space-3); }
     .report-scrolled .budget-head :is(.breadcrumb, .vf-ops-head__lead),
@@ -28,10 +28,41 @@
         .report-screen .budget-head .breadcrumb { display: none; }
         .report-screen .budget-head h1 { font-size: var(--vf-size-h3); }
         .report-screen .budget-head .vf-ops-head__title { flex-basis: 200px; }
-        .report-screen .budget-hotkeys { display: none; }
+        .report-screen :is(.budget-hotkeys, .budget-head .vf-ops-head__lead) { display: none; }
     }
 }
 .budget-table { --report-col-period: 104px; }
 .report-compact .budget-table { --report-col-period: 88px; }
 .table.report-table.budget-table .budget-total { border-left: 1px solid var(--vf-border-strong); }
 .table.report-table.budget-table tr.budget-kpi > td { font-style: italic; color: var(--vf-text-muted); }
+/* План–факт */
+.budget-tabs { margin-bottom: var(--vf-space-2); }
+.budget-tabs .card-header { min-height: 0; padding-block: 0; }
+.report-tools .vf-pf-bar { flex: 1 1 400px; flex-flow: row wrap; min-width: 0; }
+.report-tools .vf-pf-bar > * { display: contents; }
+.report-mobile-filters .vf-pf-bar { flex: 1 1 100%; min-width: 0; }
+.report-mobile-filters .vf-pf-bar__views { justify-content: flex-start; }
+.report-mobile-filters .vf-pf-bar .vf-seg { max-width: 100%; overflow-x: auto; }
+.report-mobile-filters .vf-pf-bar .form-select { min-width: 0; max-width: 100%; }
+.report-mobile-filters .vf-pf-bar__field { max-width: 100%; min-width: 0; }
+@media screen and (max-height: 900px) {
+    .budget-head .vf-ops-head__lead { display: none; }
+}
+.table.report-table.budget-table .budget-group { border-left: 1px solid var(--vf-border-strong); }
+.table.report-table.budget-table td.budget-plan { font-weight: var(--vf-weight-regular); color: var(--vf-text-muted); }
+.table.report-table.card-table.budget-table.budget-plan-fact tr > td.budget-highlight { background: var(--vf-warn-bg); }
+.table.report-table.budget-table tr:has(+ .budget-line) > td { border-bottom-color: transparent; }
+.budget-plan-fact .report-note { flex: none; margin-left: auto; padding-left: var(--vf-space-2); }
+.budget-mark { margin-left: 3px; font-size: 11px; color: var(--vf-text-muted); }
+.table.report-table.card-table.report-table tr.budget-line > td { border-top: 0; }
+.budget-legend { display: flex; flex-wrap: wrap; gap: var(--vf-space-1) var(--vf-space-4); padding-top: var(--vf-space-2); }
+.budget-legend__highlight {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    margin-right: 4px;
+    vertical-align: -1px;
+    border: 1px solid var(--vf-warn-border);
+    border-radius: 2px;
+    background: var(--vf-warn-bg);
+}
