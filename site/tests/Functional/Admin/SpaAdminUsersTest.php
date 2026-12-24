@@ -306,8 +306,8 @@ final class SpaAdminUsersTest extends SpaWebTestCase
     }
 
     /**
-     * @param array<string, scalar|list<string>|null> $payload
-     * @param array<string, string>                   $tokens
+     * @param array<string, scalar|null> $payload
+     * @param array<string, string> $tokens
      */
     private function assertMutationGuards(KernelBrowser $client, string $method, string $path, array $payload, array $tokens): void
     {
