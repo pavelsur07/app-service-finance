@@ -8,9 +8,18 @@
     padding: 0;
     border: 0;
 }
-[data-island="pl-report"] :is(.alert, [data-journal-hint]) {
-    position: sticky;
-    left: 0;
+@media screen {
+    /* Родитель растёт вместе с таблицей, а сообщения остаются в пределах видимой области. */
+    [data-island="pl-report"] {
+        width: min-content;
+        min-width: 100%;
+    }
+    [data-island="pl-report"] :is(.alert, [data-journal-hint]) {
+        position: sticky;
+        left: 0;
+        width: 100cqw;
+        overflow-wrap: anywhere;
+    }
 }
 .pl-grid {
     --pl-name: 280px;
@@ -111,7 +120,9 @@
     font-size: var(--pl-font);
     padding-block: var(--vf-space-1);
 }
-.table.pl-table thead th { background: var(--vf-navy-50); }
+.table.pl-table thead th,
+.table.pl-table thead th:first-child,
+.table.pl-table thead th.pl-cell-total { background: var(--vf-navy-50); }
 .table.pl-table .pl-profit > td {
     position: sticky;
     bottom: 0;
@@ -120,7 +131,7 @@
     font-weight: bold;
     border-top: 1px solid var(--vf-border-strong);
 }
-.table.pl-table tr.pl-profit > td:is(:first-child, .pl-cell-total) {
+.table.pl-table tbody tr.pl-profit > td:is(:first-child, .pl-cell-total) {
     background: var(--vf-navy-50);
     z-index: 2;
 }
