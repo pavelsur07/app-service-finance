@@ -105,6 +105,22 @@ final class PLCategoryNewControllerTest extends WebTestCaseBase
         self::assertContains($chain[3]->getId(), $offered);
         self::assertNotContains($chain[4]->getId(), $offered);
 
+        // «Добавить вложенную»: свой родитель предвыбран, слишком глубокий и чужой игнорируются.
+        $foreignUser = UserBuilder::aUser()->withIndex(2)->asCompanyOwner()->build();
+        $foreignCompany = CompanyBuilder::aCompany()->withIndex(2)->withOwner($foreignUser)->build();
+        $foreign = PLCategoryBuilder::aPLCategory()->forCompany($foreignCompany)->withName('Чужая')->build();
+        foreach ([$foreignUser, $foreignCompany, $foreign] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        foreach ([[$chain[3], $chain[3]->getId()], [$chain[4], ''], [$foreign, '']] as [$requested, $expected]) {
+            $page = $client->request('GET', '/pl-categories/new?parent='.$requested->getId());
+            self::assertResponseIsSuccessful();
+            self::assertSame($expected, $page->filter('#pl-category-edit-form')->form()->getValues()['pl_category_form[parent]'] ?? null, $requested->getName());
+        }
+        $client->request('GET', '/pl-categories/new?parent=garbage');
+        self::assertResponseIsSuccessful();
+
         // Подделанный выбор 5-го уровня — ошибка формы, а не 500.
         $form = $crawler->filter('#pl-category-edit-form')->form();
         $client->request($form->getMethod(), $form->getUri(), array_replace_recursive($form->getPhpValues(), [

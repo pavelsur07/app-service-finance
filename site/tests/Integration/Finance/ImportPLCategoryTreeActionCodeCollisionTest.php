@@ -9,7 +9,9 @@ use App\Finance\Application\Action\ImportPLCategoryTreeAction;
 use App\Finance\Application\Command\ImportPLCategoryTreeCommand;
 use App\Finance\Application\Service\PLCategoryNameSimilarity;
 use App\Finance\Application\Service\PLCategoryTreeExporter;
+use App\Finance\Application\Service\PLFormulaCodeChecker;
 use App\Finance\Application\Service\PLRegisterUpdater;
+use App\Finance\Entity\PLCategory;
 use App\Finance\Repository\PLCategoryRepository;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
@@ -75,7 +77,7 @@ final class ImportPLCategoryTreeActionCodeCollisionTest extends IntegrationTestC
         /** @var PLCategoryRepository $plCategoryRepository */
         $plCategoryRepository = self::getContainer()->get(PLCategoryRepository::class);
 
-        $action = new ImportPLCategoryTreeAction($companyRepository, $plCategoryRepository, $this->em, new PLCategoryNameSimilarity(), self::getContainer()->get(PLRegisterUpdater::class));
+        $action = new ImportPLCategoryTreeAction($companyRepository, $plCategoryRepository, $this->em, new PLCategoryNameSimilarity(), self::getContainer()->get(PLRegisterUpdater::class), new PLFormulaCodeChecker());
 
         $exporter = new PLCategoryTreeExporter();
         $sourceNodes = $exporter->fromEntities($plCategoryRepository->findTreeByCompany($sourceCompany));
@@ -91,7 +93,10 @@ final class ImportPLCategoryTreeActionCodeCollisionTest extends IntegrationTestC
 
         $this->em->clear();
 
-        $targetCategories = $plCategoryRepository->findRootByCompany($targetCompany);
+        $targetCategories = array_values(array_filter(
+            $plCategoryRepository->findTreeByCompany($targetCompany),
+            static fn (PLCategory $category): bool => null === $category->getParent(),
+        ));
         self::assertCount(2, $targetCategories);
 
         $byName = [];

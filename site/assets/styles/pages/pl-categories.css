@@ -1,60 +1,76 @@
-/* Статьи ОПиУ — дерево статей (templates/pl_category/index). Перенесено из <style> страницы 1:1 (Stage 4). */
+/* «Категории ОПиУ» — остров pl-categories (assets/react/modules/finance/features/pl-categories). */
 
-.pl-category-item {
-    border-radius: .5rem;
-    padding: .5rem .75rem;
-    transition: background-color .2s ease-in-out;
-}
+.vf-pl-alert{display:flex;gap:12px;align-items:flex-start}
+.vf-pl-alert>.ti{flex:none;font-size:20px;margin-top:2px}
+.vf-pl-alert ul{margin:6px 0 0;padding-left:18px}
+.vf-pl-alert .btn-link,.vf-pl-none .btn-link{min-height:0;color:var(--vf-primary);vertical-align:baseline}
+.vf-pl-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 16px;border-bottom:1px solid var(--vf-border)}
+.vf-pl-search{flex:0 1 360px;min-width:220px}
+.vf-pl-total{margin-left:auto;font-size:var(--vf-size-sm);color:var(--vf-text-muted)}
 
-.pl-category-item:hover,
-.pl-category-item:focus-within {
-    background-color: var(--vf-navy-50); /* DS-Table: hover */
-}
+.vf-pl-table td,.vf-pl-table th{padding-top:4px;padding-bottom:4px;vertical-align:middle}
+.vf-pl-table td{height:40px}
+.vf-pl-table thead th{white-space:nowrap}
+.vf-pl-table td:first-child,.vf-pl-table th:first-child{width:46%;padding-left:4px}
+.vf-pl-table th:first-child{padding-left:16px}
+.vf-pl-cell{display:flex;align-items:flex-start;gap:4px}
+.vf-pl-toggle{display:inline-flex;flex:none;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:4px;background:none;color:var(--vf-text-muted)}
+button.vf-pl-toggle:hover{background:var(--vf-navy-100);color:var(--vf-text)}
+button.vf-pl-toggle:focus-visible{outline:2px solid var(--vf-primary);outline-offset:0}
+.vf-pl-chev{transition:transform .12s}
+.vf-pl-chev.is-open{transform:rotate(90deg)}
+@media (prefers-reduced-motion:reduce){.vf-pl-chev{transition:none}}
+.vf-pl-main{min-width:0;padding:4px 0;overflow-wrap:anywhere}
+.vf-pl-name{color:var(--vf-text);text-decoration:none}
+.vf-pl-name:hover{color:var(--vf-primary);text-decoration:underline;text-underline-offset:2px}
+.vf-pl-row.is-subtotal .vf-pl-name,.vf-pl-row.is-kpi .vf-pl-name{font-weight:var(--vf-weight-semibold)}
+.vf-pl-row.is-kpi td{background:var(--vf-navy-50)}
+.vf-pl-row.is-hit .vf-pl-name{background:var(--vf-warn-bg);box-shadow:0 0 0 2px var(--vf-warn-bg)}
+.vf-pl-count,.vf-pl-minus{display:inline-block;margin-left:6px;padding:0 6px;border-radius:9px;background:var(--vf-navy-100);color:var(--vf-text-muted);font-size:var(--vf-size-xs);line-height:18px}
+.vf-pl-minus{border-radius:4px}
+.vf-pl-formula{margin-top:2px;font-family:var(--tblr-font-monospace);font-size:var(--vf-size-xs);line-height:16px;color:var(--vf-text-muted)}
+.vf-pl-formula.is-bad{color:var(--vf-warn-text)}
+.vf-pl-bad{display:flex;align-items:center;gap:4px;margin-top:2px;font-size:var(--vf-size-xs);line-height:16px;font-weight:var(--vf-weight-medium);color:var(--vf-warn-text)}
+.vf-pl-type{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.vf-pl-type .ti{font-size:16px;color:var(--vf-text-muted)}
+.vf-pl-flow{white-space:nowrap}
+.vf-pl-flow.is-income{color:var(--vf-green)}
+.vf-pl-flow.is-none,.vf-pl-code.is-none,.vf-pl-used.is-none{color:var(--vf-text-muted)}
+.vf-pl-code{padding:0;background:none;color:var(--vf-text);font-size:var(--vf-size-xs)}
+.vf-pl-used{font-size:var(--vf-size-sm);white-space:nowrap}
+.vf-pl-table .vf-pl-act{width:48px;padding-right:12px;text-align:right}
+.vf-pl-act .dropdown{display:inline-block}
+.vf-pl-act .dropdown-menu{min-width:220px}
+.btn.vf-pl-more{background:transparent}
+.btn.vf-pl-more:hover,.btn.vf-pl-more[aria-expanded="true"]{background:var(--vf-navy-100);color:var(--vf-text)}
+.btn.vf-pl-more .ti{font-size:18px}
 
-.pl-category-item--kpi {
-    background-color: var(--vf-navy-100);
-}
+.vf-pl-none{padding:32px 16px;text-align:center;color:var(--vf-text-muted)}
+.vf-pl-legend{display:flex;flex-wrap:wrap;gap:6px 24px;padding:10px 16px;border-top:1px solid var(--vf-border);font-size:var(--vf-size-xs);line-height:18px;color:var(--vf-text-muted)}
+.vf-pl-legend>span{display:inline-flex;align-items:center;gap:6px}
+.vf-pl-legend b{font-weight:var(--vf-weight-semibold);color:var(--vf-text)}
+.vf-pl-exits{margin:12px 0 0;padding-left:18px}
+.vf-pl-warn{padding:8px 12px;border-radius:4px;background:var(--vf-warn-bg);color:var(--vf-warn-text);font-size:var(--vf-size-sm);line-height:18px}
+.vf-pl-empty{align-items:center;padding:56px 24px;text-align:center}
+.vf-pl-empty h2{margin:0 0 4px;font-size:18px}
+.vf-pl-empty p{max-width:480px;color:var(--vf-text-muted)}
 
-.pl-category-item--kpi:hover,
-.pl-category-item--kpi:focus-within {
-    background-color: var(--vf-navy-100);
-}
-
-.pl-category-link {
-    display: inline-block;
-}
-
-.pl-category-toggle {
-    color: inherit;
-    width: 1.5rem;
-    height: 1.5rem;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    text-decoration: none;
-}
-
-.pl-category-toggle::before {
-    content: '\25B8';
-    font-size: .8rem;
-    transition: transform .2s ease-in-out;
-}
-
-.pl-category-toggle:hover,
-.pl-category-toggle:focus {
-    text-decoration: none;
-}
-
-.pl-category-toggle:not(.collapsed)::before {
-    transform: rotate(90deg);
-}
-
-.pl-category-toggle-placeholder {
-    display: inline-flex;
-    width: 1.5rem;
-    height: 1.5rem;
-}
-
-.pl-category-children {
-    margin-left: 1.5rem;
+@media (max-width:1279.98px){.vf-pl-table th:nth-child(3),.vf-pl-table td:nth-child(3){display:none}}
+@media (max-width:1023.98px){.vf-pl-table th:nth-child(5),.vf-pl-table td:nth-child(5){display:none}}
+@media (max-width:767.98px){
+.vf-ops-head>.btn-list.vf-pl-actions{flex:1 1 100%}
+.vf-pl-actions>*{flex:1}
+.vf-pl-actions .btn{width:100%;min-height:40px}
+.vf-pl-search{flex:1 1 100%}
+.vf-pl-bar .btn,.vf-pl-bar .form-control{min-height:40px}
+.vf-pl-total{margin-left:0}
+.vf-pl-table th:nth-child(n+2):nth-child(-n+5),.vf-pl-table td:nth-child(n+2):nth-child(-n+5){display:none}
+.vf-pl-table td:first-child,.vf-pl-table th:first-child{width:auto}
+.vf-pl-alert .btn-link,.vf-pl-none .btn-link{min-height:40px}
+.vf-pl-toggle{width:40px;height:40px}
+.vf-pl-main{padding-top:10px}
+.vf-pl-name{display:inline-block;min-height:28px}
+.btn.vf-pl-more{width:40px;height:40px;min-width:40px;min-height:40px}
+.vf-pl-act .dropdown-item{min-height:40px}
+.vf-pl-legend{display:none}
 }

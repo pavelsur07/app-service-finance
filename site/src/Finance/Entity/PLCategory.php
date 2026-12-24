@@ -23,6 +23,8 @@ use Webmozart\Assert\Assert;
 #[UniqueEntity(fields: ['company', 'code'], message: 'Код должен быть уникален в рамках компании.')]
 class PLCategory
 {
+    public const MAX_LEVEL = 5;
+
     #[ORM\Id]
     #[ORM\Column(type: 'guid', unique: true)]
     private ?string $id = null;
@@ -125,7 +127,7 @@ class PLCategory
         // its plan): mid-import a branch may move deeper before a deep child
         // is moved out of it.
         $level = $parent ? $parent->getLevel() + 1 : 1;
-        Assert::range($level, 1, 5);
+        Assert::range($level, 1, self::MAX_LEVEL);
 
         // Keep the inverse side (parent.children) in sync so an in-memory tree
         // exposes its children immediately, without waiting for an EntityManager

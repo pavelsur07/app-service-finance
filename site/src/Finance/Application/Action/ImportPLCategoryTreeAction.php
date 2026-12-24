@@ -13,11 +13,11 @@ use App\Finance\Application\DTO\ImportPLCategoryTreeRow;
 use App\Finance\Application\DTO\ImportPLCategoryTreeSimilarRow;
 use App\Finance\Application\DTO\PLCategoryTreeNode;
 use App\Finance\Application\Service\PLCategoryNameSimilarity;
+use App\Finance\Application\Service\PLFormulaCodeChecker;
 use App\Finance\Application\Service\PLRegisterUpdater;
 use App\Finance\Entity\PLCategory;
 use App\Finance\Exception\PLImportPreviewOutdatedException;
 use App\Finance\Exception\PLTreeWouldDuplicateException;
-use App\Finance\Report\PlFormulaVariables;
 use App\Finance\Repository\PLCategoryRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Ramsey\Uuid\Uuid;
@@ -52,6 +52,7 @@ final class ImportPLCategoryTreeAction
         private readonly EntityManagerInterface $em,
         private readonly PLCategoryNameSimilarity $similarity,
         private readonly PLRegisterUpdater $registerUpdater,
+        private readonly PLFormulaCodeChecker $formulaCodes,
     ) {
     }
 
@@ -295,10 +296,7 @@ final class ImportPLCategoryTreeAction
      * ей больше не на что ссылаться. Импорт это не блокирует (решение Владельца),
      * но пользователь должен увидеть, что именно проверить руками.
      *
-     * ponytail: токенизация регуляркой — парсера формул в проекте нет (`formula`
-     * у PLCategory пока только хранится). Поэтому среди токенов попадаются имена
-     * функций, о чём UI говорит прямо. Заменить на разбор, когда появится
-     * настоящий парсер.
+     * Среди токенов попадаются имена функций, о чём UI говорит прямо (PLFormulaCodeChecker).
      *
      * @param list<array{sourceNode: PLCategoryTreeNode, targetParent: ?PLCategory, existing: ?PLCategory, resolved: PLCategory, operation: string}> $plan
      *
@@ -354,39 +352,7 @@ final class ImportPLCategoryTreeAction
         }
 
         $known += $sourceCodes;
-        // Системные переменные — не статьи, но в формулах законны.
-        $known += array_fill_keys(PlFormulaVariables::NAMES, true);
-
-        // Известные коды вымарываются из формулы целиком до токенизации.
-        // Иначе не разделить два смысла дефиса: «NET-PROFIT» может быть кодом
-        // (code нормализуется только trim + upper, дефис в нём допустим), а
-        // «REVENUE-COGS» — вычитанием двух кодов. Границы токена в шаблоне не
-        // дают короткому коду съесть часть длинного имени.
-        // Длинные коды маскируются первыми: дефис для границы токена
-        // прозрачен, поэтому известный «NET» иначе выел бы середину столь же
-        // известного «NET-PROFIT» и оставил ложный «PROFIT».
-        $knownCodes = array_keys($known);
-        usort($knownCodes, static fn (string $a, string $b): int => mb_strlen($b) <=> mb_strlen($a));
-
-        $maskPatterns = [];
-        foreach ($knownCodes as $code) {
-            $maskPatterns[] = '/(?<![\p{Lu}\p{N}_])'.preg_quote($code, '/').'(?![\p{Lu}\p{N}_])/u';
-        }
-
-        $unresolved = [];
-        foreach ($formulas as $formula) {
-            $rest = (string) preg_replace($maskPatterns, ' ', $formula);
-
-            preg_match_all('/[\p{Lu}\p{N}_]{1,64}/u', $rest, $matches);
-            foreach ($matches[0] as $token) {
-                // Числа (включая 1E10) и голые разделители кодами быть не могут.
-                if (is_numeric($token) || 1 !== preg_match('/\p{Lu}/u', $token)) {
-                    continue;
-                }
-
-                $unresolved[$token] = true;
-            }
-        }
+        $unresolved = array_fill_keys($this->formulaCodes->unknownCodes($formulas, array_map(strval(...), array_keys($known))), true);
 
         // Формулы категорий, которых в переносимом дереве нет, импорт не
         // трогает — но может выбить у них ссылку, освободив код. Сами эти
@@ -408,7 +374,7 @@ final class ImportPLCategoryTreeAction
                 }
 
                 foreach (array_keys($lostCodes) as $lostCode) {
-                    if (1 === preg_match('/(?<![\p{Lu}\p{N}_])'.preg_quote((string) $lostCode, '/').'(?![\p{Lu}\p{N}_])/u', $formula)) {
+                    if ($this->formulaCodes->references($formula, (string) $lostCode)) {
                         $unresolved[(string) $lostCode] = true;
                     }
                 }
