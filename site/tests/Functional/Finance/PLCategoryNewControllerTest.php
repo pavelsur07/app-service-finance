@@ -60,9 +60,21 @@ final class PLCategoryNewControllerTest extends WebTestCaseBase
         self::assertStringContainsString('зарезервирован', (string) $client->getResponse()->getContent());
         self::assertNull($this->em()->getRepository(PLCategory::class)->findOneBy(['company' => $company, 'name' => 'Reserved code category']));
 
+        // Код, который формула не прочитает одним именем, тоже нельзя.
+        foreach (['NET-PROFIT', 'ВЫРУЧКА', '1C_COSTS'] as $code) {
+            $crawler = $client->request('GET', '/pl-categories/new');
+            $form = $crawler->filter('#pl-category-edit-form')->form();
+            $form[(string) $crawler->filter('input[id$="_name"]')->attr('name')] = 'Unreadable code category';
+            $form[(string) $crawler->filter('input[id$="_code"]')->attr('name')] = $code;
+            $client->submit($form);
+            self::assertStringContainsString('Код может содержать только латинские буквы', (string) $client->getResponse()->getContent(), $code);
+            self::assertNull($this->em()->getRepository(PLCategory::class)->findOneBy(['company' => $company, 'name' => 'Unreadable code category']), $code);
+        }
+
         $crawler = $client->request('GET', '/pl-categories/new');
         $form = $crawler->filter('#pl-category-edit-form')->form();
         $form[(string) $crawler->filter('input[id$="_name"]')->attr('name')] = 'Created category';
+        $form[(string) $crawler->filter('input[id$="_code"]')->attr('name')] = ' rev_2026 ';
         $client->submit($form);
 
         self::assertResponseRedirects('/pl-categories/');
@@ -73,6 +85,7 @@ final class PLCategoryNewControllerTest extends WebTestCaseBase
         ]);
         self::assertInstanceOf(PLCategory::class, $createdCategory);
         self::assertTrue($createdCategory->isVisible());
+        self::assertSame('REV_2026', $createdCategory->getCode());
     }
 
     public function testNewDoesNotOfferParentAtMaxDepth(): void

@@ -21,6 +21,31 @@ use Ramsey\Uuid\Uuid;
 
 final class PLCategoryEditControllerTest extends WebTestCaseBase
 {
+    public function testEditRejectsCodeThatFormulaCannotRead(): void
+    {
+        $client = static::createClient();
+
+        $user = UserBuilder::aUser()->asCompanyOwner()->build();
+        $company = CompanyBuilder::aCompany()->withOwner($user)->build();
+        $category = PLCategoryBuilder::aPLCategory()->forCompany($company)->withName('Прибыль')->withCode('NET_PROFIT')->build();
+        foreach ([$user, $company, $category] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+
+        $crawler = $client->request('GET', '/pl-categories/'.$category->getId().'/edit');
+        self::assertStringContainsString('Латинские буквы, цифры и _', $crawler->filter('#pl-category-edit-form')->text());
+
+        $client->submit($crawler->filter('#pl-category-edit-form')->form(['pl_category_form[code]' => 'NET-PROFIT']));
+
+        self::assertStringContainsString('Код может содержать только латинские буквы', (string) $client->getResponse()->getContent());
+        $this->em()->clear();
+        self::assertSame('NET_PROFIT', $this->em()->find(PLCategory::class, $category->getId())?->getCode());
+    }
+
     public function testEditPreservesFieldsExcludedFromSubmission(): void
     {
         $client = static::createClient();

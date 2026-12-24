@@ -6,6 +6,12 @@ namespace App\Finance\Formula;
 
 final class Tokenizer
 {
+    /**
+     * Имя, которое tokenize() читает одним токеном IDENT. Код статьи обязан ему соответствовать:
+     * «NET-PROFIT» формула прочтёт как вычитание, а кириллицу не прочтёт вовсе.
+     */
+    public const IDENT_PATTERN = '[A-Za-z_][A-Za-z0-9_]*';
+
     /** @return Token[] */
     public function tokenize(string $src): array
     {

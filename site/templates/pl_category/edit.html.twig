@@ -52,7 +52,7 @@
                                     </div>
                                     <div id="copy-code-feedback" class="text-success small mt-1 d-none">Код скопирован</div>
                                     {{ form_errors(form.code) }}
-                                    <small class="form-hint">Уникален в компании, используется в формулах.</small>
+                                    <small class="form-hint">{{ form.code.vars.help }}</small>
                                 </div>
 
                                 <div class="col-md-6">
