@@ -57,10 +57,7 @@ final readonly class SourceFactsGatewayFacade implements SourceFactsGatewayFacad
             return $page;
         }
         // connection_ref — id подключения; компанию из ответа сервиса на веру не берём.
-        $companies = [];
-        foreach ([...$this->marketplace->getActiveOzonSellerConnections(), ...$this->marketplace->getActiveWbSellerConnections()] as $connection) {
-            $companies[strtolower($connection['connectionId'])] = strtolower($connection['companyId']);
-        }
+        $companies = $this->marketplace->sellerCompaniesForBatches(array_column($page->batches, 'connectionRef'));
 
         return new SourceFactBatchesPage(
             array_map(

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\OneC\Infrastructure\Query;
 
+use App\Company\Enum\CompanyModule;
+use App\Company\Facade\CompanyModules;
 use App\OneC\Exception\OneCApiException;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\Clock\ClockInterface;
@@ -13,8 +15,12 @@ final readonly class ImportQuery
 {
     private const PAGE_SIZE = 25;
 
-    public function __construct(private Connection $db, private RateLimiterFactory $onecImportsLimiter, private ClockInterface $clock)
-    {
+    public function __construct(
+        private CompanyModules $modules,
+        private Connection $db,
+        private RateLimiterFactory $onecImportsLimiter,
+        private ClockInterface $clock,
+    ) {
     }
 
     /** @return array<string,mixed> */
@@ -24,6 +30,9 @@ final readonly class ImportQuery
         $connection = $this->db->fetchAssociative("SELECT id, company_id FROM onec_connection WHERE token_hash = ? AND status = 'connected'", [$hash]);
         if (false === $connection) {
             throw new OneCApiException(401, 'invalid_token', 'Нужен токен действующего подключения после рукопожатия.');
+        }
+        if (\in_array(CompanyModule::ONEC->value, $this->modules->disabled($connection['company_id']), true)) {
+            throw new OneCApiException(403, 'disabled', 'Модуль 1С отключён.');
         }
         if (!$this->onecImportsLimiter->create($connection['id'])->consume()->isAccepted()) {
             throw new OneCApiException(429, 'rate_limited', 'Повторите запрос через минуту.');

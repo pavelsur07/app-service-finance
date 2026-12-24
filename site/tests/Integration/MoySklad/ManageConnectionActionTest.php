@@ -24,8 +24,25 @@ final class ManageConnectionActionTest extends WebTestCaseBase
     private const COMPANY = '11111111-1111-1111-1111-111111111111';
     private const ACCOUNT = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
+    public function testDisableDuringTokenCheckPreventsCreation(): void
+    {
+        $owner = $this->seedCompany(self::COMPANY);
+        $http = new MockHttpClient(static function () use ($owner): MockResponse {
+            static::getContainer()->get(\App\Company\Facade\CompanyModules::class)->replace(self::COMPANY, ['moysklad'], (string) $owner->getId());
+
+            return new MockResponse(json_encode(['accountId' => self::ACCOUNT], \JSON_THROW_ON_ERROR));
+        });
+        try {
+            ($this->action(http: $http))(new ManageConnectionCommand(self::COMPANY, 'actor', 'create', name: 'Склад', token: 'new-secret'));
+            self::fail('Модуль отключён во время проверки.');
+        } catch (\Symfony\Component\Security\Core\Exception\AccessDeniedException) {
+            self::assertSame(0, $this->em()->getConnection()->fetchOne('SELECT count(*) FROM moysklad_connections WHERE company_id = ?', [self::COMPANY]));
+        }
+    }
+
     public function testCreateEncryptsTokenAndBindsAccount(): void
     {
+        $this->seedCompany(self::COMPANY);
         $connection = ($this->action())(new ManageConnectionCommand(self::COMPANY, 'actor', 'create', name: 'Склад', token: 'new-secret'));
         self::assertNotNull($connection);
         self::assertSame(self::ACCOUNT, $connection->getAccountId());
@@ -75,6 +92,7 @@ final class ManageConnectionActionTest extends WebTestCaseBase
 
     public function testDuplicateAccountIsRejectedAcrossCompanies(): void
     {
+        $this->seedCompany('22222222-2222-2222-2222-222222222222');
         $existing = $this->existing();
         $existing->bindAccount(self::ACCOUNT);
         $existing->setIsActive(false);
@@ -111,6 +129,24 @@ final class ManageConnectionActionTest extends WebTestCaseBase
         $this->em()->refresh($connection);
         self::assertFalse($connection->isActive());
         self::assertSame('replacement', static::getContainer()->get(ConnectionTokenCodec::class)->accessTokenFor($connection));
+    }
+
+    public function testStaleEnableIsRejectedBeforeHttp(): void
+    {
+        $connection = $this->existing();
+        $version = $connection->getVersion();
+        $connection->setIsActive(false);
+        $this->em()->flush();
+        $http = new MockHttpClient();
+        try {
+            ($this->action(http: $http))(new ManageConnectionCommand(self::COMPANY, 'actor', 'enable', $connection->getId(), version: $version));
+            self::fail('Устаревшая форма не должна включать подключение.');
+        } catch (ConnectionOperationException $e) {
+            self::assertSame('stale_connection', $e->reason);
+            self::assertSame(0, $http->getRequestsCount());
+            $this->em()->refresh($connection);
+            self::assertFalse($connection->isActive());
+        }
     }
 
     public function testStaleHttpResponseCannotUndoConcurrentDisable(): void
@@ -173,6 +209,17 @@ final class ManageConnectionActionTest extends WebTestCaseBase
         }
     }
 
+    private function seedCompany(string $id): \App\Company\Entity\User
+    {
+        $owner = \App\Tests\Builders\Company\UserBuilder::aUser()->build();
+        $company = \App\Tests\Builders\Company\CompanyBuilder::aCompany()->withId($id)->withOwner($owner)->build();
+        $this->em()->persist($owner);
+        $this->em()->persist($company);
+        $this->em()->flush();
+
+        return $owner;
+    }
+
     private function existing(): MoySkladConnection
     {
         $connection = new MoySkladConnection(Uuid::uuid7()->toString(), self::COMPANY, 'Склад', 'https://api.moysklad.ru/api/remap/1.2');
@@ -193,6 +240,7 @@ final class ManageConnectionActionTest extends WebTestCaseBase
             new RateLimiterFactory(['id' => 'test', 'policy' => 'fixed_window', 'limit' => 1, 'interval' => '10 seconds'], new InMemoryStorage()),
             new NullLogger(),
             'https://api.moysklad.ru/api/remap/1.2',
+            static::getContainer()->get(\App\Company\Facade\CompanyModules::class),
         );
     }
 }

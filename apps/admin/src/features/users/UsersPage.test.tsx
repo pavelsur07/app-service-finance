@@ -276,6 +276,7 @@ test('account field errors take focus, and success opens the new account', async
         password: 'temporary-pass',
         companyName: 'Новая компания',
         businessProfile: 'MARKETPLACE',
+        modules: ['marketplace', 'moysklad', 'onec', 'deals', 'loans'],
       });
       return attempts === 1
         ? HttpResponse.json(

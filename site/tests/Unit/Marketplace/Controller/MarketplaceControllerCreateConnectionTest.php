@@ -456,7 +456,12 @@ final class MarketplaceControllerCreateConnectionTest extends TestCase
         $ozonCredentialValidator ??= $this->createMock(OzonSellerCredentialValidatorInterface::class);
         $ozonPerformanceValidator ??= self::uninitialized(OzonPerformanceConnectionValidator::class);
 
-        return new class($companyService, $connectionRepository, self::uninitialized(MarketplaceRawDocumentRepository::class), self::uninitialized(WildberriesAdapter::class), self::uninitialized(OzonRealizationStatusQuery::class), self::uninitialized(RawDocumentsListQuery::class), self::uninitialized(ProjectDirectionRepository::class), $em, $messageBus, self::uninitialized(ReprocessMarketplacePeriodAction::class), self::uninitialized(SyncConnectionAction::class), $startDateResolver, $planner, self::uninitialized(WbFinanceSyncStatusListQuery::class), $ozonCredentialValidator, new \App\Marketplace\Infrastructure\Security\ConnectionApiKeyCodec($this->fieldEncryptionServiceStub()), new AppLogger($this->createMock(\Psr\Log\LoggerInterface::class)), $ozonPerformanceValidator, new \App\Marketplace\Wildberries\Application\Service\WbFinanceSyncCalendarBuilder()) extends MarketplaceController {
+        $db = $this->createStub(\Doctrine\DBAL\Connection::class);
+        $db->method('transactional')->willReturnCallback(static fn (\Closure $write): mixed => $write());
+        $db->method('fetchOne')->willReturn('company');
+        $modules = new \App\Company\Facade\CompanyModules($db, $this->createStub(\Symfony\Contracts\EventDispatcher\EventDispatcherInterface::class));
+
+        return new class($modules, $companyService, $connectionRepository, self::uninitialized(MarketplaceRawDocumentRepository::class), self::uninitialized(WildberriesAdapter::class), self::uninitialized(OzonRealizationStatusQuery::class), self::uninitialized(RawDocumentsListQuery::class), self::uninitialized(ProjectDirectionRepository::class), $em, $messageBus, self::uninitialized(ReprocessMarketplacePeriodAction::class), self::uninitialized(SyncConnectionAction::class), $startDateResolver, $planner, self::uninitialized(WbFinanceSyncStatusListQuery::class), $ozonCredentialValidator, new \App\Marketplace\Infrastructure\Security\ConnectionApiKeyCodec($this->fieldEncryptionServiceStub()), new AppLogger($this->createMock(\Psr\Log\LoggerInterface::class)), $ozonPerformanceValidator, new \App\Marketplace\Wildberries\Application\Service\WbFinanceSyncCalendarBuilder()) extends MarketplaceController {
             protected function addFlash(string $type, mixed $message): void
             {
             }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Company\Security;
 
+use App\Company\Enum\CompanyModule;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
@@ -19,6 +20,7 @@ final class ModuleAccessSubscriber implements EventSubscriberInterface
     public function __construct(
         private readonly ModuleAccessMap $map,
         private readonly ModuleAccessResolver $resolver,
+        private readonly ActiveCompanyModules $products,
         private readonly LoggerInterface $logger,
     ) {
     }
@@ -66,7 +68,15 @@ final class ModuleAccessSubscriber implements EventSubscriberInterface
             throw new AccessDeniedException(sprintf('Controller %s is not covered by module access map.', $className));
         }
 
-        if (!$this->resolver->allows($module, AccessLevel::READ)) {
+        $product = match (true) {
+            str_starts_with($className, 'App\\MoySklad\\') => CompanyModule::MOYSKLAD,
+            str_starts_with($className, 'App\\OneC\\') => CompanyModule::ONEC,
+            str_starts_with($className, 'App\\Loan\\') => CompanyModule::LOANS,
+            Module::DEALS === $module => CompanyModule::DEALS,
+            Module::MARKETPLACE === $module, Module::SELF_BUYOUTS === $module => CompanyModule::MARKETPLACE,
+            default => null,
+        };
+        if (!$this->resolver->allows($module, AccessLevel::READ) || (null !== $product && !$this->products->enabled($product))) {
             throw new AccessDeniedException(sprintf('No "%s" module access.', $module->value));
         }
     }

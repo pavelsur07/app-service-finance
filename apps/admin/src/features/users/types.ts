@@ -61,7 +61,7 @@ export interface UserCabinet extends CabinetIdentity {
   owner: boolean;
   tariff: TariffSummary & { name: string | null; paid_until: string | null };
   ai: { state: AiState; monthly_limit_rub?: number };
-  links: { billing: string; ai: string };
+  links: { modules: string; billing: string; ai: string };
 }
 
 export interface UserCard extends UserIdentity {
@@ -77,4 +77,5 @@ export interface AccountInput {
   companyName: string;
   password: string;
   businessProfile: BusinessProfile;
+  modules: string[];
 }

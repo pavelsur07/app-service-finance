@@ -11895,7 +11895,7 @@ parameters:
 		-
 			message: '#^flush\(\) в App\\Marketplace\\Controller\\MarketplaceController\: граница транзакции — только Action, MessageHandler и консольная Command \(CLAUDE\.md, «Транзакции»\)\.$#'
 			identifier: vashfindir.flushOutsideBoundary
-			count: 8
+			count: 2
 			path: src/Marketplace/Controller/MarketplaceController.php
 
 		-
@@ -11918,12 +11918,6 @@ parameters:
 
 		-
 			message: '#^flush\(\) в App\\Marketplace\\Controller\\UpdateMarketplaceConnectionApiKeyController\: граница транзакции — только Action, MessageHandler и консольная Command \(CLAUDE\.md, «Транзакции»\)\.$#'
-			identifier: vashfindir.flushOutsideBoundary
-			count: 1
-			path: src/Marketplace/Controller/UpdateMarketplaceConnectionApiKeyController.php
-
-		-
-			message: '#^wrapInTransaction\(\) в App\\Marketplace\\Controller\\UpdateMarketplaceConnectionApiKeyController\: граница транзакции — только Action, MessageHandler и консольная Command \(CLAUDE\.md, «Транзакции»\)\.$#'
 			identifier: vashfindir.flushOutsideBoundary
 			count: 1
 			path: src/Marketplace/Controller/UpdateMarketplaceConnectionApiKeyController.php

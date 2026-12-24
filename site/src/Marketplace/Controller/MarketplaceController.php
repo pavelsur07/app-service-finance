@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Marketplace\Controller;
 
+use App\Company\Enum\CompanyModule;
+use App\Company\Facade\CompanyModules;
 use App\Company\Repository\ProjectDirectionRepository;
 use App\Company\Security\ModuleAccess;
 use App\Marketplace\Application\Command\SyncConnectionCommand;
@@ -55,6 +57,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 class MarketplaceController extends AbstractController
 {
     public function __construct(
+        private readonly CompanyModules $modules,
         private readonly ActiveCompanyService $companyService,
         private readonly MarketplaceConnectionRepository $connectionRepository,
         private readonly MarketplaceRawDocumentRepository $rawDocumentRepository,
@@ -173,8 +176,10 @@ class MarketplaceController extends AbstractController
             }
         }
 
-        $this->em->persist($connection);
-        $this->em->flush();
+        $this->modules->writeConnection((string) $company->getId(), CompanyModule::MARKETPLACE, function () use ($connection): void {
+            $this->em->persist($connection);
+            $this->em->flush();
+        });
 
         if (MarketplaceType::WILDBERRIES === $marketplace) {
             $this->wbFinancialReportSyncPlanner->planInitial(
@@ -252,7 +257,7 @@ class MarketplaceController extends AbstractController
             if ($result->isValid()) {
                 $connection->setIsActive(true);
                 $connection->setLastSyncError(null);
-                $this->em->flush();
+                $this->flushConnectionChanges((string) $company->getId());
 
                 $this->addFlash('success', 'Подключение работает корректно');
             } else {
@@ -260,7 +265,7 @@ class MarketplaceController extends AbstractController
                     $connection->setIsActive(false);
                 }
                 $connection->setLastSyncError($result->message);
-                $this->em->flush();
+                $this->flushConnectionChanges((string) $company->getId());
 
                 $this->addFlash('error', 'Ошибка подключения: '.$result->message);
             }
@@ -785,7 +790,7 @@ class MarketplaceController extends AbstractController
 
         if ($connection->isActive()) {
             $connection->setIsActive(false);
-            $this->em->flush();
+            $this->flushConnectionChanges((string) $company->getId());
 
             $this->addFlash('success', 'Подключение деактивировано');
 
@@ -800,7 +805,7 @@ class MarketplaceController extends AbstractController
             if (!$result->isValid()) {
                 $connection->setIsActive(false);
                 $connection->setLastSyncError($result->message);
-                $this->em->flush();
+                $this->flushConnectionChanges((string) $company->getId());
 
                 $this->addFlash('error', 'Подключение не активировано: '.$result->message);
 
@@ -811,7 +816,7 @@ class MarketplaceController extends AbstractController
         }
 
         $connection->setIsActive(true);
-        $this->em->flush();
+        $this->flushConnectionChanges((string) $company->getId());
 
         $this->addFlash('success', 'Подключение активировано');
 
@@ -835,7 +840,7 @@ class MarketplaceController extends AbstractController
         }
 
         $this->em->remove($connection);
-        $this->em->flush();
+        $this->flushConnectionChanges((string) $company->getId());
 
         $this->addFlash('success', 'Подключение удалено');
 
@@ -1054,7 +1059,7 @@ class MarketplaceController extends AbstractController
             }
             $connection->setProjectDirectionId($projectId);
 
-            $this->em->flush();
+            $this->flushConnectionChanges((string) $company->getId());
 
             $this->addFlash('success', 'Настройки сохранены');
 
@@ -1074,5 +1079,12 @@ class MarketplaceController extends AbstractController
             'can_update_api_key' => MarketplaceConnectionType::SELLER === $connection->getConnectionType()
                 && in_array($connection->getMarketplace(), [MarketplaceType::OZON, MarketplaceType::WILDBERRIES], true),
         ]);
+    }
+
+    private function flushConnectionChanges(string $companyId): void
+    {
+        $this->modules->writeConnection($companyId, CompanyModule::MARKETPLACE, function (): void {
+            $this->em->flush();
+        });
     }
 }

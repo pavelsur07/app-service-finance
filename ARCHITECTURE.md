@@ -377,6 +377,11 @@ Login throttling: 5 попыток / 15 мин (`security.yaml`, firewall `main`
 
 ## Модульные роли доступа (`src/Company/Security/`)
 
+Перед доступом к разделам действует дополнительный фильтр кабинета. `CompanyModule` задаёт marketplace, moysklad, onec, deals, loans. `CompanyModules::disabled/replace` читает и меняет только отключения в `company_disabled_modules` под блокировкой компании при записи. Нет строки — модуль включён. `ModuleAccessSubscriber` проверяет модуль дополнительно к роли, включая владельца. МойСклад независим от Маркетплейсов при общей роли. API 1С проверяет компанию токена.
+
+При создании администратором передаётся список включённых `modules`, отсутствие поля включает всё. Изменения через `admin_company_modules` требуют ROLE_ADMIN и CSRF. Синхронный `CompanyModuleChanged` внутри транзакции останавливает действующие подключения МойСклад и маркетплейсов через is_active и paused_by_module. Включение возвращает только приостановленные модулем подключения. Запрос удаления компании сбрасывает признак возобновления.
+Запись подключения после проверки ключа через `CompanyModules::writeConnection` повторно проверяет модуль под блокировкой компании. Локальная пересборка предварительного ОПиУ учитывает приостановленные подключения.
+
 Владелец компании раздаёт участникам доступ к группам модулей через **шаблоны ролей**
 (`company_role`). Per-member override отсутствует по решению владельца: нестандартный
 доступ = копия шаблона. Уровни — `none | read | write`, `write ⊃ read`.
@@ -7234,8 +7239,7 @@ diagnostic/main pagers. Версии назначений/подтвержден
 - `SourceFactsGatewayFacadeInterface`: `sources()` (сервис → публикуемые ресурсы:
   `ozon.finance.accrual-by-day`, `ozon.finance.accrual-types`, `ozon.ads.statistics`, `ozon.ads.statistics.orders`, `ozon.ads.expense`, `ozon.ads.campaigns`, `ozon.analytics.funnel`, `ozon.orders.fbo`, `ozon.orders.fbs`, `wb.finance.sales-report.daily`,
   `wb.ads.daily`, `wb.analytics.funnel`), `batches()`, `page()`, `ack()`. Данных не меняет и не коммитит.
-- Компанию пачки определяет фасад по `connection_ref` из активных подключений
-  (`getActiveOzonSellerConnections()` ∪ `getActiveWbSellerConnections()`); подключения нет — `companyId = null`.
+- Для уже полученных пачек `MarketplaceFacade::sellerCompaniesForBatches` сопоставляет connection_ref с кабинетом по активным и приостановленным модулем Seller-подключениям Ozon и WB. Если подключения нет, companyId = null.
 - Страница отдаётся телом ответа как есть (`SourceFactPage::body`), проверенным по контракту:
   числа источника не проходят через `float` PHP. 404 и 502 страницы — `ContractViolationException`
   (повтор бесполезен), остальные не-200 и транспорт — `ServiceUnavailableException`.

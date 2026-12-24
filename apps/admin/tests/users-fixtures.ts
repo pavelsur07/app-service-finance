@@ -31,6 +31,7 @@ export const details = {
       tariff,
       ai: { state: 'off' as const },
       links: {
+        modules: 'https://legacy.example.test/admin/companies/c1/modules',
         billing: 'https://legacy.example.test/admin/billing/companies/c1',
         ai: 'https://legacy.example.test/admin/ai/companies/c1',
       },

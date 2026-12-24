@@ -22,13 +22,15 @@
     {% if usage.cashflowCategoryRefs|length > 3 %}
         {% set links = links|merge([{href: path('cashflow_category_index'), label: 'Все статьи ДДС'}]) %}
     {% endif %}
+    {% if company_module_enabled('loans') %}
     {% for ref in usage.loanRefs|slice(0, 3) %}
         {% set links = links|merge([{href: path('loan_edit', {id: ref.id}), label: 'Кредит «' ~ ref.name ~ '»'}]) %}
     {% endfor %}
     {% if usage.loanRefs|length > 3 %}
         {% set links = links|merge([{href: path('loan_index'), label: 'Все кредиты'}]) %}
     {% endif %}
-    {% if usage.saleMappings > 0 %}
+    {% endif %}
+    {% if usage.saleMappings > 0 and is_granted('module.marketplace.read') and company_module_enabled('marketplace') %}
         {% set links = links|merge([{href: path('marketplace_pl_mappings_index'), label: 'Правила продаж маркетплейсов'}]) %}
     {% endif %}
 {% endif %}

@@ -31,6 +31,26 @@ final class UpdateMarketplaceConnectionApiKeyControllerTest extends WebTestCaseB
 {
     private const WB_SELLER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
+    public function testModuleDisabledDuringValidationRejectsStaleResult(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->seedBaseData();
+        $connection = $this->seedConnection($company, MarketplaceType::OZON);
+        $connection->setClientId('ozon-client-id');
+        $this->em()->flush();
+        $this->loginWithActiveCompany($client, $user, $company);
+        $client->getContainer()->set('http_client', new MockHttpClient(static function () use ($company, $user): MockResponse {
+            static::getContainer()->get(\App\Company\Facade\CompanyModules::class)->replace((string) $company->getId(), ['marketplace'], (string) $user->getId());
+
+            return new MockResponse('{}', ['http_code' => 401]);
+        }));
+        $client->request('POST', '/marketplace/connection/'.$connection->getId().'/test', [
+            '_token' => $this->csrfToken($client, 'test'.$connection->getId()),
+        ]);
+        self::assertResponseStatusCodeSame(403);
+        self::assertNull($this->reload($connection)->getLastSyncError());
+    }
+
     public function testValidOzonKeyUpdatesExistingConnectionWithoutChangingIdentityOrHistory(): void
     {
         $client = static::createClient();

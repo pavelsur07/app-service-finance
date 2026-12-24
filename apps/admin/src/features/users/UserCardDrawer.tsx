@@ -55,6 +55,9 @@ function CabinetCard({ cabinet, onAi }: CabinetCardProps) {
             <p className="mt-0.5 font-mono text-sm text-fg-muted">ИНН {inn}</p>
           )}
         </div>
+        <Link href={links.modules} external>
+          Модули
+        </Link>
         <Chip>{owner ? 'Владелец' : 'Сотрудник'}</Chip>
       </div>
       <dl className="text-md">

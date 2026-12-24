@@ -18,6 +18,8 @@ final readonly class MoySkladSchemaExtension implements SchemaExtension
 {
     public function extend(Schema $schema): void
     {
+        $schema->getTable('moysklad_connections')->addColumn('paused_by_module', 'boolean', ['default' => false]);
+
         $runs = $schema->createTable('moysklad_mapping_diagnostic_runs');
         foreach (['id', 'company_id', 'connection_id'] as $column) {
             $runs->addColumn($column, 'guid');

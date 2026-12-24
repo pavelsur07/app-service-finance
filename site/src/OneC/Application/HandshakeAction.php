@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\OneC\Application;
 
+use App\Company\Enum\CompanyModule;
 use App\Company\Facade\CompanyFacade;
+use App\Company\Facade\CompanyModules;
 use App\OneC\Entity\OneCConnection;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
@@ -17,6 +19,7 @@ final readonly class HandshakeAction
     public const OPEN_OUTSIDE_PERIOD_MONTHS = 12;
 
     public function __construct(
+        private CompanyModules $modules,
         private EntityManagerInterface $em,
         private ConfigurationSupport $support,
         private CompanyFacade $companies,
@@ -29,11 +32,11 @@ final readonly class HandshakeAction
     public function __invoke(#[\SensitiveParameter] string $token, string $json): array
     {
         $hash = hash('sha256', $token);
-        $credentials = $this->em->getConnection()->fetchAssociative('SELECT id, status FROM onec_connection WHERE token_hash = ?', [$hash]);
+        $credentials = $this->em->getConnection()->fetchAssociative('SELECT id, company_id, status FROM onec_connection WHERE token_hash = ?', [$hash]);
         if (false === $credentials) {
             throw new \DomainException('Неверный токен подключения.', 401);
         }
-        if ('disabled' === $credentials['status']) {
+        if ('disabled' === $credentials['status'] || \in_array(CompanyModule::ONEC->value, $this->modules->disabled($credentials['company_id']), true)) {
             throw new \DomainException('Подключение отключено.', 403);
         }
         if (!$this->onecHandshakeLimiter->create($credentials['id'])->consume()->isAccepted()) {

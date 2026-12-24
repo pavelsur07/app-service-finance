@@ -83,6 +83,7 @@
                       {% else %}
                         <span class="status status--neutral"><span class="dot"></span>Участник</span>
                       {% endif %}
+                      <a class="btn btn-sm btn-ghost" href="{{ path('admin_company_modules', {companyId: cabinet.id}) }}">Модули</a>
                       {% set access = cabinetAccess[cabinet.id] ?? null %}
                       {% if access %}
                         {% set accessCls = {active: 'success', grace: 'warning', read_only: 'danger', none: 'neutral'}[access.status.value] %}
@@ -235,6 +236,7 @@
             </div>
             {{ form_errors(accountForm.businessProfile) }}
           </div>
+          {% include 'admin/users/_modules.html.twig' with {modules: accountForm.modules} only %}
         </div>
         <div class="mdl-foot">
           <button type="button" class="btn btn-md btn-secondary" data-admin-dialog-close>Отмена</button>

@@ -92,6 +92,7 @@ final class CreateCompanyOwnerAccountActionTest extends TestCase
             $bus,
             new CompanyOwnerMembershipCreator($entityManager, $this->createMock(CompanyRoleRepository::class)),
             $eventDispatcher,
+            new \App\Company\Facade\CompanyModules($this->createStub(\Doctrine\DBAL\Connection::class), $this->createStub(EventDispatcherInterface::class)),
         );
 
         $company = ($creator)($user, 'plain-password', '  Acme LLC  ', true);
@@ -154,6 +155,7 @@ final class CreateCompanyOwnerAccountActionTest extends TestCase
             $bus,
             new CompanyOwnerMembershipCreator($entityManager, $this->createMock(CompanyRoleRepository::class)),
             $this->createMock(EventDispatcherInterface::class),
+            new \App\Company\Facade\CompanyModules($this->createStub(\Doctrine\DBAL\Connection::class), $this->createStub(EventDispatcherInterface::class)),
         );
 
         $company = ($creator)($user, 'plain-password', 'Acme LLC', false);
@@ -198,6 +200,7 @@ final class CreateCompanyOwnerAccountActionTest extends TestCase
             $bus,
             new CompanyOwnerMembershipCreator($entityManager, $this->createMock(CompanyRoleRepository::class)),
             $this->createMock(EventDispatcherInterface::class),
+            new \App\Company\Facade\CompanyModules($this->createStub(\Doctrine\DBAL\Connection::class), $this->createStub(EventDispatcherInterface::class)),
         );
 
         $company = ($creator)($user, 'plain-password', 'Acme LLC', false);

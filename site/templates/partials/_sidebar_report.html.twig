@@ -87,7 +87,7 @@
 {% endif %}
 <!-- Справочники -->
 
-{% if is_granted('module.marketplace.read') %}
+{% if is_granted('module.marketplace.read') and company_module_enabled('marketplace') %}
 {% set ingestion_verification_active = current_route starts with 'ingestion_verification_' %}
 {% set ingestion_coverage_active = current_route == 'ingestion_coverage' %}
 {% set ingestion_menu_active = ingestion_verification_active or ingestion_coverage_active %}
