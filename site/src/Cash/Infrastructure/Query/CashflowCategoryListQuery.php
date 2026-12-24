@@ -67,6 +67,7 @@ final readonly class CashflowCategoryListQuery
                 canMoveUp: self::canSwap($category, $near[$position[$id] - 1] ?? null),
                 canMoveDown: self::canSwap($category, $near[$position[$id] + 1] ?? null),
                 transactions: $used->transactions ?? 0,
+                deletedTransactions: $used->deletedTransactions ?? 0,
                 links: null === $used ? 0 : $used->paymentPlans + $used->autoRules,
                 blockedReason: self::blockedReason($category, $used),
             );

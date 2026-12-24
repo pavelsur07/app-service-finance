@@ -3795,6 +3795,7 @@ export interface components {
             canMoveUp: boolean;
             canMoveDown: boolean;
             transactions: number;
+            deletedTransactions: number;
             links: number;
             blockedReason: string | null;
         };

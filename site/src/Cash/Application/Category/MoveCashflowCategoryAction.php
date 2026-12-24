@@ -71,45 +71,49 @@ final readonly class MoveCashflowCategoryAction
             ++$last;
         }
         $run = \array_slice($siblings, $first, $last - $first + 1);
-        $sorts = self::sorts(
-            array_map(static fn (CashflowCategory $item): int => $item->getSort(), $run),
-            isset($siblings[$first - 1]) ? $siblings[$first - 1]->getSort() : null,
-            isset($siblings[$last + 1]) ? $siblings[$last + 1]->getSort() : null,
-        );
-
+        $sorts = array_map(static fn (CashflowCategory $item): int => $item->getSort(), $run);
         [$run[$index - $first], $run[$target - $first]] = [$neighbour, $category];
+
+        $before = $siblings[$first - 1] ?? null;
+        $after = $siblings[$last + 1] ?? null;
+        if (!self::keepsOrder($run, $sorts, $before, $after)) {
+            $sorts = self::renumber(\count($run), $before?->getSort(), $after?->getSort());
+        }
         foreach ($run as $i => $item) {
             $item->setSort($sorts[$i]);
         }
     }
 
     /**
-     * Прежние номера, если они строго возрастают между системными статьями; иначе (одинаковые номера) —
-     * новые в тех же границах.
+     * Дадут ли прежние номера новый порядок: при одинаковых номерах список сортируется по id.
      *
-     * @param list<int> $sorts
-     *
-     * @return list<int>
+     * @param array<int, CashflowCategory> $run статьи в новом порядке
+     * @param list<int> $sorts прежние номера по местам
      */
-    private static function sorts(array $sorts, ?int $before, ?int $after): array
+    private static function keepsOrder(array $run, array $sorts, ?CashflowCategory $before, ?CashflowCategory $after): bool
     {
-        $previous = $before;
-        $ordered = true;
-        foreach ([...$sorts, ...(null === $after ? [] : [$after])] as $sort) {
-            $ordered = $ordered && (null === $previous || $sort > $previous);
-            $previous = $sort;
+        $keys = array_map(static fn (CashflowCategory $item, int $sort): array => [$sort, (string) $item->getId()], $run, $sorts);
+        if (null !== $before) {
+            array_unshift($keys, [$before->getSort(), (string) $before->getId()]);
         }
-        if ($ordered) {
-            return $sorts;
+        if (null !== $after) {
+            $keys[] = [$after->getSort(), (string) $after->getId()];
         }
+        $sorted = $keys;
+        sort($sorted);
 
-        $count = \count($sorts);
+        return $sorted === $keys;
+    }
+
+    /** @return list<int> новые номера строго между системными статьями */
+    private static function renumber(int $count, ?int $before, ?int $after): array
+    {
         $step = null === $before || null === $after ? self::SORT_STEP : min(self::SORT_STEP, intdiv($after - $before, $count + 1));
         if ($step < 1) {
             throw CashflowCategoryMoveException::noRoom();
         }
         $start = $before ?? (null === $after ? 0 : $after - ($count + 1) * $step);
 
-        return array_map(static fn (int $i): int => $start + ($i + 1) * $step, array_keys($sorts));
+        return array_map(static fn (int $i): int => $start + $i * $step, range(1, $count));
     }
 }

@@ -37,10 +37,14 @@ final class CashflowCategoryListApiTest extends WebTestCaseBase
         $this->em()->persist($pl);
         $rent = $this->category($company, 'Аренда', 10, $group)->setCode('RENT')->setAllowPlDocument(true)->setPlCategory($pl);
         $this->category($company, 'Старая', 20, $group)->setStatus(CashflowCategoryStatus::DISABLED);
-        $this->category($company, 'Налоги', 30, $group)->assignGroupCode('OP_OUT_TAX');
+        $tax = $this->category($company, 'Налоги', 30, $group);
+        $tax->assignGroupCode('OP_OUT_TAX');
         $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($company)->build();
         $this->em()->persist($account);
         $this->em()->persist(CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($account)->withCashflowCategory($rent)->build());
+        $deleted = CashTransactionBuilder::aCashTransaction()->withId(Uuid::uuid4()->toString())->forCompany($company)->withMoneyAccount($account)->withCashflowCategory($tax)->build();
+        $deleted->markDeleted(null);
+        $this->em()->persist($deleted);
         $this->category($this->foreignCompany(), 'Чужая', 10);
         $this->em()->flush();
 
@@ -55,6 +59,7 @@ final class CashflowCategoryListApiTest extends WebTestCaseBase
         self::assertStringContainsString('По статье 1 операция ДДС.', $items[2]['blockedReason']);
         self::assertSame([true, null, null], [$items[3]['disabled'], $items[3]['plCategoryName'], $items[3]['blockedReason']]);
         self::assertStringContainsString('базового дерева', $items[4]['blockedReason']);
+        self::assertSame([0, 1], [$items[4]['transactions'], $items[4]['deletedTransactions']]);
         self::assertSame([[false, true], [true, true], [true, false]], array_map(static fn (array $item): array => [$item['canMoveUp'], $item['canMoveDown']], \array_slice($items, 2)));
     }
 
@@ -163,6 +168,24 @@ final class CashflowCategoryListApiTest extends WebTestCaseBase
         self::assertResponseStatusCodeSame(422);
         self::assertStringContainsString('не осталось места', $this->json($client)['error']['message']);
         self::assertSame(['Операционная' => 10, 'A' => 11, 'B' => 11, 'Финансовая' => 12], $this->order($client));
+    }
+
+    public function testMoveSwapsWithoutRenumberingWhenOnlyOtherCategoriesShareSort(): void
+    {
+        $client = static::createClient();
+        $company = $this->login($client);
+        $this->system($company, 'Операционная', 10, CashflowCategory::CODE_OPERATING);
+        $first = $this->category($company, 'A', 11);
+        $this->category($company, 'B', 12);
+        $this->category($company, 'C', 13, id: '00000000-0000-4000-8000-000000000001');
+        $this->category($company, 'D', 13, id: '00000000-0000-4000-8000-000000000002');
+        $this->system($company, 'Финансовая', 14, CashflowCategory::CODE_FINANCING);
+        $this->em()->flush();
+
+        $this->move($client, $first, 'down');
+
+        self::assertResponseStatusCodeSame(204);
+        self::assertSame(['Операционная' => 10, 'B' => 11, 'A' => 12, 'C' => 13, 'D' => 13, 'Финансовая' => 14], $this->order($client));
     }
 
     public function testMutationsRequireCsrfCompanyScopeAndValidDirection(): void

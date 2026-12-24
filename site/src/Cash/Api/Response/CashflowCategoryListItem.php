@@ -7,14 +7,15 @@ namespace App\Cash\Api\Response;
 use App\Cash\Enum\Transaction\CashflowFlowKind;
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(required: ['id', 'parentId', 'name', 'flow', 'flowKind', 'code', 'system', 'disabled', 'allowPlDocument', 'plCategoryName', 'canHaveChildren', 'canMoveUp', 'canMoveDown', 'transactions', 'links', 'blockedReason'])]
+#[OA\Schema(required: ['id', 'parentId', 'name', 'flow', 'flowKind', 'code', 'system', 'disabled', 'allowPlDocument', 'plCategoryName', 'canHaveChildren', 'canMoveUp', 'canMoveDown', 'transactions', 'deletedTransactions', 'links', 'blockedReason'])]
 final readonly class CashflowCategoryListItem
 {
     /**
      * @param 'in'|'out'|'both' $flow направление статьи или ближайшего предка, у которого оно задано
      * @param string|null $plCategoryName статья ОПиУ по умолчанию
-     * @param bool $canMoveUp соседняя статья выше есть, и обе не системные
+     * @param bool $canMoveUp соседняя статья выше есть, и обе не системные (нехватка номеров между системными не учтена)
      * @param int $transactions неудалённые операции
+     * @param int $deletedTransactions удалённые операции: в отчётах их нет, но удалить статью они не дают
      * @param int $links платежи календаря и правила автокатегоризации
      * @param string|null $blockedReason почему статью нельзя удалить; null — можно
      */
@@ -34,6 +35,7 @@ final readonly class CashflowCategoryListItem
         public bool $canMoveUp,
         public bool $canMoveDown,
         public int $transactions,
+        public int $deletedTransactions,
         public int $links,
         public ?string $blockedReason,
     ) {

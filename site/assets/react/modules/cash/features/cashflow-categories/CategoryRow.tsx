@@ -5,7 +5,7 @@ import type { MoveDirection } from '@/react/shared/category-tree/useCategoryTree
 import { cn } from '@/react/shared/lib/cn';
 import { ROUTES } from './cashflowCategories.api';
 import type { Category } from './cashflowCategories.types';
-import { usageText } from './labels';
+import { plText, usageText } from './labels';
 
 export interface CategoryRowProps {
     row: TreeRow<Category>;
@@ -19,7 +19,7 @@ export interface CategoryRowProps {
 const FLOWS = { in: 'Поступление', out: 'Выплата', both: '—' } as const;
 const FLOW_KINDS = { OPERATING: 'операционная', INVESTING: 'инвестиционная', FINANCING: 'финансовая', TECHNICAL: 'техническая' } as const;
 
-/** Строка дерева: название с метками, направление, связь с ОПиУ, код, использование и меню действий. */
+/** Строка дерева: название с метками, направление, код, связь с ОПиУ, использование и меню действий. */
 export function CategoryRow({ row, searching, canWrite, onToggle, onMove, onDelete }: CategoryRowProps): JSX.Element {
     const { item } = row;
 
@@ -31,16 +31,12 @@ export function CategoryRow({ row, searching, canWrite, onToggle, onMove, onDele
                 {item.parentId === null && !item.system && <span className="vf-cat-tag" title="Вид деятельности: его наследуют вложенные статьи">{FLOW_KINDS[item.flowKind]}</span>}
             </CategoryNameCell>
             <td><span className={`vf-cat-flow is-${item.flow}`}>{FLOWS[item.flow]}</span></td>
-            <td>
-                <span
-                    className={cn('vf-cat-pl', !item.allowPlDocument && 'is-none')}
-                    title={item.allowPlDocument ? 'Можно создавать документ ОПиУ' : 'Нельзя создавать документ ОПиУ'}
-                >
-                    {item.plCategoryName ?? (item.allowPlDocument ? 'статья не выбрана' : '—')}
-                </span>
-            </td>
             <td><code className={cn('vf-cat-code', item.code === null && 'is-none')}>{item.code ?? '—'}</code></td>
-            <td><span className={cn('vf-cat-used', item.transactions + item.links === 0 && 'is-none')}>{usageText(item, row.childCount > 0)}</span></td>
+            <td>
+                <span className={cn('vf-cat-pl', !item.allowPlDocument && 'is-none')} aria-hidden={!item.allowPlDocument}>{plText(item)}</span>
+                {!item.allowPlDocument && <span className="visually-hidden">Документ ОПиУ создавать нельзя</span>}
+            </td>
+            <td><span className={cn('vf-cat-used', item.transactions + item.deletedTransactions + item.links === 0 && 'is-none')}>{usageText(item, row.childCount > 0)}</span></td>
             <td className="vf-cat-act">
                 {canWrite && (
                     <CategoryRowMenu
