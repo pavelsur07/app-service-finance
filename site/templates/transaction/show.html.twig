@@ -93,7 +93,9 @@
     </div>
 </div>
 {% if showRefunds %}
-    {{ include('transaction/_refunds.html.twig', {tx: tx, links: refundLinks, candidates: candidates, canLink: canLink}, with_context=false) }}
+    {{ include('transaction/_refunds.html.twig', {tx: tx, links: refundLinks, candidates: candidates, canLink: canLink, page: refundPage, more: moreRefunds}, with_context=false) }}
+{% elseif tx.transfer and not transfer %}
+    <p id="refunds" class="mt-3 text-muted">Для перевода между счетами подбор возвратов недоступен.</p>
 {% endif %}
 <div class="card mt-3">
     <div class="card-header">

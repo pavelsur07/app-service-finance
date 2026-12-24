@@ -26,23 +26,35 @@ final class CashRefundTest extends WebTestCaseBase
         foreach ([$owner, $company, $account, $party, $payment, $refund] as $entity) {
             $this->em()->persist($entity);
         }
+        for ($i = 1; $i <= 30; ++$i) {
+            $other = CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($account)
+                ->withOccurredAt($payment->getOccurredAt()->modify('+'.$i.' days'))->build()->setCounterparty($party);
+            $this->em()->persist($other);
+        }
+        $refund->setOccurredAt($payment->getOccurredAt()->modify('+30 days'));
         $this->em()->flush();
         $client->loginUser($owner);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
         $path = '/finance/cash-transactions/'.$refund->getId();
         $url = $path.'/refund/'.$payment->getId();
-        $client->request('GET', $path);
+        $page = $client->request('GET', $path);
+        self::assertCount(30, $page->filter('#refunds form'));
+        $next = $page->selectLink('Следующие оплаты')->link();
+        $client->click($next);
+        self::assertSelectorCount(1, '#refunds form');
+        self::assertSelectorNotExists('#refunds a[rel="next"]');
+        $lastPage = $path.'?refundPage=2';
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('#refunds', 'Подтвердить возврат');
         $client->request('POST', $url.'/link');
         self::assertResponseStatusCodeSame(403);
-        $form = $client->request('GET', $path)->filter('#refunds form')->form();
+        $form = $client->request('GET', $lastPage)->filter('#refunds form')->form();
         $this->em()->getConnection()->update('cash_transaction', ['amount' => '900.00'], ['id' => $refund->getId()]);
         $client->submit($form);
         self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM cash_refund WHERE company_id = ?', [$company->getId()]));
         $this->em()->getConnection()->update('cash_transaction', ['amount' => '1000.00'], ['id' => $refund->getId()]);
         foreach (['link', 'unlink'] as $mode) {
-            $client->submit($client->request('GET', $path)->filter('#refunds form')->form());
+            $client->submit($client->request('GET', 'link' === $mode ? $lastPage : $path)->filter('#refunds form')->form());
             self::assertResponseRedirects($path.'#refunds');
             $client->followRedirect();
             self::assertSelectorTextContains('#refunds', 'link' === $mode ? 'Снять связь' : 'Подтвердить возврат');

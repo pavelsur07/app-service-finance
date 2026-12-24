@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Cash;
 
 use App\Cash\Application\Transaction\LinkCashRefundAction;
+use App\Cash\Entity\Transaction\CashflowCategory;
+use App\Cash\Entity\Transaction\CashTransactionSplit;
 use App\Cash\Enum\Transaction\CashDirection;
+use App\Cash\Enum\Transaction\CashTransactionSplitSource;
 use App\Cash\Infrastructure\Query\CashRefundQuery;
 use App\Tests\Builders\Cash\CashTransactionBuilder;
 use App\Tests\Builders\Cash\MoneyAccountBuilder;
@@ -49,6 +52,19 @@ final class CashRefundTest extends IntegrationTestCase
         $company->setFinanceLockBefore(null);
         $this->em->flush();
         self::assertSame([], $query->candidates(Uuid::uuid7()->toString(), $a));
+        $hosting = (new CashflowCategory(Uuid::uuid7()->toString(), $company))->setName('Хостинг');
+        $domain = (new CashflowCategory(Uuid::uuid7()->toString(), $company))->setName('Домен');
+        $this->em->persist($hosting);
+        $this->em->persist($domain);
+        $payment->replaceSplits([
+            new CashTransactionSplit($payment, $hosting, '990.00', CashTransactionSplitSource::MANUAL),
+            new CashTransactionSplit($payment, $domain, '1000.00', CashTransactionSplitSource::MANUAL),
+        ]);
+        $this->em->flush();
+        self::assertFalse($link($id, $p, $a, true, $version));
+        $candidate = $query->candidates($id, $a)[0];
+        self::assertSame('Домен, Хостинг', $candidate['category']);
+        $version = $candidate['version'];
         $stale = $query->candidates($id, $b)[0]['version'];
         self::assertSame($p, $query->candidates($id, $a)[0]['id']);
         self::assertSame([], $query->candidates($id, $b, $a));

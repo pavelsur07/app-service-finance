@@ -1,4 +1,4 @@
-{# tx — текущая операция, links — подтверждённые пары, candidates — возможные оплаты, canLink — право записи. #}
+{# tx — текущая операция, links — подтверждённые пары, candidates — возможные оплаты, canLink — право записи, page и more — пагинация. #}
 <section id="refunds" class="card mt-3">
     <div class="card-header">
         <h2 class="card-title">Возвраты</h2>
@@ -43,7 +43,7 @@
                         <a class="fw-semibold" href="{{ path('cash_transaction_show', {id: item.id}) }}">
                             {{ item.day|date('d.m.Y') }} · {{ item.amount|vf_money(2, tx.currency) }} · {{ item.account }}
                         </a>
-                        <div>{{ item.category ?: 'Без единой статьи' }} · Доступно {{ item.available|vf_money(2, tx.currency) }}</div>
+                        <div>{{ item.category ?: 'Без статьи' }} · Доступно {{ item.available|vf_money(2, tx.currency) }}</div>
                         <div class="text-muted">{{ item.description }}</div>
                     </div>
                     <form method="post" action="{{ path('cash_transaction_refund', {id: tx.id, original: item.id, mode: 'link'}) }}">
@@ -53,7 +53,16 @@
                     </form>
                 </div>
             {% endfor %}
-            {% if candidates|length == 30 %}<p>Показаны первые 30 совпадений.</p>{% endif %}
+        {% endif %}
+        {% if canLink and links is empty and (more or page > 1) %}
+            <nav aria-label="Подбор оплаты" class="d-flex gap-3 mb-3">
+                {% if page > 1 %}
+                    <a rel="prev" href="{{ path('cash_transaction_show', {id: tx.id, refundPage: page - 1, _fragment: 'refunds'}) }}">Предыдущие оплаты</a>
+                {% endif %}
+                {% if more %}
+                    <a rel="next" href="{{ path('cash_transaction_show', {id: tx.id, refundPage: page + 1, _fragment: 'refunds'}) }}">Следующие оплаты</a>
+                {% endif %}
+            </nav>
         {% endif %}
         <p class="text-muted mb-0">Связь не меняет статьи ДДС и документы ОПиУ. При изменении суммы, даты, направления, счёта, валюты, контрагента или удалении операции связь снимается.</p>
     </div>

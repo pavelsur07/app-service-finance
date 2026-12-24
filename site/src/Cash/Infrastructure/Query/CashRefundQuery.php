@@ -12,6 +12,8 @@ use Doctrine\DBAL\Connection;
  */
 final readonly class CashRefundQuery
 {
+    public const PAGE_SIZE = 30;
+
     public function __construct(private Connection $db)
     {
     }
@@ -21,9 +23,14 @@ final readonly class CashRefundQuery
      *
      * @return list<Candidate>
      */
-    public function candidates(string $companyId, string $refundId, ?string $originalId = null): array
+    public function candidates(string $companyId, string $refundId, ?string $originalId = null, int $page = 1): array
     {
-        $params = ['company' => $companyId, 'refund' => $refundId];
+        $params = [
+            'company' => $companyId,
+            'refund' => $refundId,
+            'limit' => self::PAGE_SIZE + 1,
+            'offset' => (max(1, min($page, 2147483647)) - 1) * self::PAGE_SIZE,
+        ];
         $filter = '';
         if (null !== $originalId) {
             $filter = 'AND p.id = :original';
@@ -33,18 +40,25 @@ final readonly class CashRefundQuery
         /** @var list<Candidate> $rows */
         $rows = $this->db->fetchAllAssociative(<<<SQL
             SELECT p.id, p.occurred_at::date AS day, p.amount, p.amount - used.total AS available,
-                   a.name AS account, f.name AS category, p.description,
+                   a.name AS account, parts.category, p.description,
                    encode(sha256(convert_to(jsonb_build_array(
                        r.amount, p.amount, used.total, r.currency, p.counterparty_id, r.direction,
                        r.occurred_at, p.occurred_at, r.money_account_id, p.money_account_id,
-                       r.cashflow_category_id, p.cashflow_category_id, r.description, p.description
+                       parts.snapshot, r.description, p.description
                    )::text, 'UTF8')), 'hex') AS version
             FROM cash_transaction r
             JOIN companies c ON c.id = r.company_id
             JOIN cash_transaction p ON p.company_id = r.company_id AND p.counterparty_id = r.counterparty_id
                 AND p.currency = r.currency AND p.direction <> r.direction AND p.occurred_at::date <= r.occurred_at::date
             JOIN money_account a ON a.company_id = p.company_id AND a.id = p.money_account_id
-            LEFT JOIN cashflow_categories f ON f.company_id = p.company_id AND f.id = p.cashflow_category_id
+            CROSS JOIN LATERAL (
+                SELECT string_agg(f.name, ', ' ORDER BY f.name) FILTER (WHERE s.cash_transaction_id = p.id) AS category,
+                       jsonb_agg(jsonb_build_array(s.cash_transaction_id, s.cashflow_category_id, s.amount)
+                           ORDER BY s.cash_transaction_id, s.cashflow_category_id) AS snapshot
+                FROM cash_transaction_split s
+                JOIN cashflow_categories f ON f.company_id = s.company_id AND f.id = s.cashflow_category_id
+                WHERE s.company_id = p.company_id AND s.cash_transaction_id IN (p.id, r.id)
+            ) parts
             CROSS JOIN LATERAL (
                 SELECT COALESCE(SUM(t.amount), 0) AS total FROM cash_refund l
                 JOIN cash_transaction t ON t.company_id = l.company_id AND t.id = l.refund_id
@@ -59,7 +73,7 @@ final readonly class CashRefundQuery
               AND NOT EXISTS (SELECT 1 FROM cash_refund l WHERE l.company_id = r.company_id
                   AND (l.refund_id IN (r.id,p.id) OR l.original_id = r.id))
             ORDER BY (p.amount - used.total = r.amount) DESC, p.occurred_at DESC, p.id
-            LIMIT 30
+            LIMIT :limit OFFSET :offset
             SQL, $params);
 
         return $rows;
