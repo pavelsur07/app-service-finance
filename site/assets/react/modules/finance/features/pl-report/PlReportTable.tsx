@@ -4,7 +4,8 @@ import { Amount } from '@/react/shared/ui/Amount';
 import { type Cell, journalHref, parseCell } from './cell';
 import type { PlReport, PlReportRow } from './pl-report.types';
 import { toggleRow, visibleRows } from './tree';
-import { useTableScroll } from './useTableScroll';
+import { ColumnResize } from '@/react/shared/report/ColumnResize';
+import { columnHover } from '@/react/shared/report/highlightColumn';
 
 export interface PlReportTableProps {
     report: PlReport;
@@ -22,7 +23,6 @@ const TOTAL = '_total';
 /** Дерево статей ОПиУ: открывается свёрнутым до корневых, раскрытое сохраняется при смене фильтров. */
 export function PlReportTable({ report, showMeta, expanded, onExpandedChange, journalUrl }: PlReportTableProps): JSX.Element {
     const { columns, rows } = report;
-    const { frameRef, scrollRef } = useTableScroll();
     const dataColumn = report.filters.layout === 'projects' ? 'pl-col-project' : 'pl-col-period';
     // table-layout: fixed — без min-width по числу колонок таблица сожмётся вместо прокрутки.
     const widths = [
@@ -31,7 +31,6 @@ export function PlReportTable({ report, showMeta, expanded, onExpandedChange, jo
         ...columns.map((column) => column.id === TOTAL ? 'pl-col-total' : dataColumn),
     ];
     const style = {
-        '--pl-col-period': report.filters.grouping === 'week' ? '220px' : '160px',
         minWidth: `calc(${widths.map((name) => `var(--${name})`).join(' + ')})`,
     } as CSSProperties;
 
@@ -45,52 +44,49 @@ export function PlReportTable({ report, showMeta, expanded, onExpandedChange, jo
     };
 
     return (
-        <div ref={frameRef} className={cn('pl-scroll-frame', columns.some((column) => column.id === TOTAL) && 'has-total')}>
-            {/* tabIndex: таблицу листают стрелками, PageUp/PageDown, Home/End. */}
-            <div ref={scrollRef} className="card table-responsive pl-scroll" tabIndex={0} role="region" aria-label="Таблица отчёта, прокручивается">
-                {/* Согласован бухгалтерский формат: отрицательные — в скобках вместо U+2212. */}
-                <table className="table table-vcenter pl-table" style={style}>
-                    <colgroup>{widths.map((name, index) => <col key={index} className={name} />)}</colgroup>
-                    <thead>
-                        <tr>
-                            <th>Строка</th>
-                            {showMeta && <><th>Код</th><th>Тип</th></>}
-                            {columns.map((column) => (
-                                <th key={column.id} className={cn('text-end', column.id === TOTAL && 'pl-cell-total')} title={column.label + (column.is_shared ? ' (Shared)' : '')}>
-                                    {column.label}{column.is_shared && <> <span className="text-muted">(Shared)</span></>}
-                                </th>
-                            ))}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {visibleRows(rows, expanded).map(({ row, hasChildren }) => (
-                            <tr key={row.id} className={cn('pl-row', hasChildren && 'fw-bold')}>
-                                <td style={{ paddingLeft: `${(row.level - 1) * 20}px` }}>
-                                    {hasChildren
-                                        ? <button className="pl-name pl-toggle" type="button" aria-expanded={expanded.has(row.id)} title={row.name} onClick={(event) => onToggle(event, row.id)}>{row.name}</button>
-                                        : <span className="pl-name" title={row.name}>{row.name}</span>}
-                                </td>
-                                {showMeta && <><td><code>{row.code ?? '—'}</code></td><td>{row.type}</td></>}
-                                {columns.map((column) => {
-                                    const cell = parseCell(row.values[column.id], row.format);
-
-                                    return (
-                                        <ValueCell
-                                            key={column.id}
-                                            cell={cell}
-                                            format={row.format}
-                                            href={journalHref(journalUrl, row, column, cell)}
-                                            label={`Операции: ${row.name}, ${column.label}`}
-                                            className={cn('text-end', column.id === TOTAL && 'fw-bold pl-cell-total')}
-                                        />
-                                    );
-                                })}
-                            </tr>
+        <div className="card pl-grid">
+            {/* Отрицательные суммы в ОПиУ показываются в скобках. */}
+            <table {...columnHover} className={cn('table table-vcenter pl-table', report.filters.grouping === 'week' && 'pl-week')} style={style}>
+                <colgroup>{widths.map((name, index) => <col key={index} className={name} />)}</colgroup>
+                <thead>
+                    <tr>
+                        <th scope="col">Статья ОПиУ<ColumnResize label="Статья ОПиУ" /></th>
+                        {showMeta && <><th>Код</th><th>Тип</th></>}
+                        {columns.map((column) => (
+                            <th scope="col" key={column.id} data-report-total={column.id === TOTAL ? true : undefined} className={cn('text-end', column.id === TOTAL && 'pl-cell-total')} title={column.label + (column.is_shared ? ' (Shared)' : '')}>
+                                {column.label}{column.is_shared && <> <span className="text-muted">(Shared)</span></>}
+                            </th>
                         ))}
-                        {rows.length === 0 && <tr><td colSpan={widths.length} className="text-muted">Нет строк отчёта</td></tr>}
-                    </tbody>
-                </table>
-            </div>
+                    </tr>
+                </thead>
+                <tbody>
+                    {visibleRows(rows, expanded).map(({ row, hasChildren }) => (
+                        <tr key={row.id} className={cn('pl-row', hasChildren && 'fw-bold', row.level === 1 && row.code === 'NET_PROFIT' && 'pl-profit')}>
+                            <td style={{ paddingLeft: `calc(${row.level - 1} * var(--vf-space-4))` }}>
+                                {hasChildren
+                                    ? <button className="pl-name pl-toggle" type="button" aria-expanded={expanded.has(row.id)} title={row.name} onClick={(event) => onToggle(event, row.id)}>{row.name}</button>
+                                    : <span className="pl-name" title={row.name}>{row.name}</span>}
+                            </td>
+                            {showMeta && <><td><code>{row.code ?? '—'}</code></td><td>{row.type}</td></>}
+                            {columns.map((column) => {
+                                const cell = parseCell(row.values[column.id], row.format);
+
+                                return (
+                                    <ValueCell
+                                        key={column.id}
+                                        cell={cell}
+                                        format={row.format}
+                                        href={journalHref(journalUrl, row, column, cell)}
+                                        label={`Операции: ${row.name}, ${column.label}`}
+                                        className={cn('text-end', column.id === TOTAL && 'fw-bold pl-cell-total')}
+                                    />
+                                );
+                            })}
+                        </tr>
+                    ))}
+                    {rows.length === 0 && <tr><td colSpan={widths.length} className="text-muted">Нет строк отчёта</td></tr>}
+                </tbody>
+            </table>
         </div>
     );
 }

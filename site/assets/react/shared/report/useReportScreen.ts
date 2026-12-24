@@ -87,7 +87,7 @@ export function useReportScreen(viewport: HTMLElement, columns?: readonly unknow
         toggleFullscreen: () => setFullscreen(value => !value),
         scrollRight: () => {
             const total = viewport.querySelector<HTMLElement>('th[data-report-total]');
-            const pinned = total && getComputedStyle(total).position === 'sticky' ? total.offsetWidth : 0;
+            const pinned = total && getComputedStyle(total).right !== 'auto' ? total.offsetWidth : 0;
             viewport.scrollBy({ left: scrollStep(viewport.clientWidth, viewport.querySelector('th')?.offsetWidth ?? 0, pinned) });
         },
     };

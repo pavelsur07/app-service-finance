@@ -1,3 +1,5 @@
+import '../../styles/pages/report-screen.css';
+import '../../styles/pages/pl-report.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { PlReportPageProps } from '@/react/modules/finance/features/pl-report/pl-report.types';
@@ -8,7 +10,9 @@ import { ErrorBoundary } from '@/react/shared/ui/ErrorBoundary';
 function mount(): void {
     const element = document.querySelector<HTMLElement>('[data-island="pl-report"]');
     const raw = element?.dataset.props;
-    if (!element || raw === undefined || element.dataset.mounted === '1') {
+    const toolbar = document.querySelector<HTMLElement>('[data-pl-toolbar]');
+    const viewport = element?.closest<HTMLElement>('[data-report-scroll]');
+    if (!element || !toolbar || !viewport || raw === undefined || element.dataset.mounted === '1') {
         return;
     }
     element.dataset.mounted = '1';
@@ -17,7 +21,7 @@ function mount(): void {
     createRoot(element).render(
         <StrictMode>
             <ErrorBoundary widgetName="Отчёт о прибылях и убытках">
-                <PlReportWidget {...props} />
+                <PlReportWidget {...props} toolbar={toolbar} viewport={viewport} />
             </ErrorBoundary>
         </StrictMode>,
     );

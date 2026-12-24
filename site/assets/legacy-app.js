@@ -9,7 +9,6 @@ import './styles/pages/balance.css';
 import './styles/pages/pl-filter-controls.css';
 import './styles/pages/cashflow-categories.css';
 import './styles/pages/pl-categories.css';
-import './styles/pages/pl-report.css';
 import './styles/pages/pl-preview.css';
 import './styles/pages/dashboard.css';
 import './styles/pages/integrations.css';

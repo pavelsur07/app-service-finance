@@ -1,5 +1,7 @@
 {% extends 'base.html.twig' %}
 
+{% block body_class %} report-screen{% endblock %}
+{% block company_notices %}{% endblock %}
 {% block title %}Отчёт о прибылях и убытках{% endblock %}
 
 {% block stylesheets %}
@@ -19,7 +21,9 @@
         label: tax.profile ? tax.profile.label : null,
         editUrl: tax.canEdit ? path('company_edit', {id: tax.companyId}) ~ '#taxes' : null
     }}) %}
-    <main class="container-xl">
+    <div data-pl-toolbar></div>
+    <main data-report-scroll tabindex="0" aria-label="Таблица отчёта ОПиУ">
+        {{ block('company_notices', '_layout/legacy.html.twig') }}
         <div data-island="pl-report" data-props="{{ island|json_encode|e('html_attr') }}"></div>
     </main>
 {% endblock %}

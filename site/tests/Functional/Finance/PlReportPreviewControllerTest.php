@@ -28,7 +28,7 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
         $client->request('GET', '/finance/report/preview');
 
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('main.container-xl > [data-island="pl-report"]');
+        self::assertSelectorExists('body.report-screen main[data-report-scroll] > [data-island="pl-report"]');
         self::assertGreaterThan(
             0,
             $this->em()->getRepository(PLCategory::class)->count(['company' => $company]),
