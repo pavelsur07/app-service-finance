@@ -1,6 +1,7 @@
 import {
   Alert,
   Button,
+  Checkbox,
   ConfirmDialog,
   FormField,
   Input,
@@ -213,6 +214,7 @@ export function CreateAccountDialog({
       email: String(values.get('email') ?? ''),
       companyName: String(values.get('companyName') ?? ''),
       password: String(values.get('password') ?? ''),
+      modules: values.getAll('modules').map(String),
       businessProfile:
         values.get('businessProfile') === 'UNIVERSAL'
           ? 'UNIVERSAL'
@@ -311,6 +313,27 @@ export function CreateAccountDialog({
                 {profileError}
               </p>
             )}
+          </fieldset>
+          <fieldset>
+            <legend className="form-label mb-2">Подключённые модули</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {Object.entries({
+                marketplace: 'Маркетплейсы',
+                moysklad: 'МойСклад',
+                onec: '1С',
+                deals: 'Сделки',
+                loans: 'Кредиты',
+              }).map(([code, label]) => (
+                <Checkbox
+                  key={code}
+                  name="modules"
+                  value={code}
+                  label={label}
+                  defaultChecked
+                />
+              ))}
+            </div>
+            {fields?.modules && <p className="form-error">{fields.modules}</p>}
           </fieldset>
         </fieldset>
       </form>

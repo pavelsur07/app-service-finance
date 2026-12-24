@@ -45,6 +45,13 @@ final class CreateUserAccountController extends AbstractController
         if (isset($values['email']) && mb_strlen(User::normalizeEmail($values['email'])) > 180) {
             $fields['email'] = 'Email — не длиннее 180 символов.';
         }
+        if (\array_key_exists('modules', $input)) {
+            if (!\is_array($input['modules']) || !array_is_list($input['modules']) || !array_all($input['modules'], static fn (mixed $code): bool => is_string($code))) {
+                $fields['modules'] = 'Укажите список модулей.';
+            } else {
+                $values['modules'] = $input['modules'];
+            }
+        }
         $form->submit($values);
         if (!$form->isValid() || [] !== $fields) {
             foreach ($form->getErrors(true) as $error) {
@@ -52,7 +59,7 @@ final class CreateUserAccountController extends AbstractController
                 if ('plainPassword' === $name) {
                     $name = 'password';
                 }
-                if (\in_array($name, ['email', 'password', 'companyName', 'businessProfile'], true)) {
+                if (\in_array($name, ['email', 'password', 'companyName', 'businessProfile', 'modules'], true)) {
                     $fields[$name] ??= $error->getMessage();
                 }
             }
@@ -66,7 +73,7 @@ final class CreateUserAccountController extends AbstractController
         $profile = $form->get('businessProfile')->getData();
         \assert($profile instanceof BusinessProfile);
         try {
-            $company = $create($account, (string) $form->get('plainPassword')->getData(), (string) $form->get('companyName')->getData(), $profile);
+            $company = $create($account, (string) $form->get('plainPassword')->getData(), (string) $form->get('companyName')->getData(), $profile, $form->get('modules')->getData(), (string) $actor->getId());
         } catch (UniqueConstraintViolationException $error) {
             if (!str_contains(strtolower($error->getMessage()), 'uniq_identifier_email')) {
                 throw $error;

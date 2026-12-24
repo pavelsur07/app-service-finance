@@ -116,7 +116,7 @@ final class MonthPreliminaryRebuildCommand extends Command
         $year = (int) $now->format('Y');
         $month = (int) $now->format('n');
 
-        $connections = $this->connectionsQuery->execute();
+        $connections = $this->connectionsQuery->execute(includePaused: true);
 
         if (empty($connections)) {
             $io->info('Нет активных SELLER-подключений для пересборки.');

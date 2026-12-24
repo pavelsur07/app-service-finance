@@ -19,7 +19,7 @@
     {# Сломанный ключ виден с главной, а не только в настройках: пока он не
        заменён, цифры ниже неполны, и об этом нужно сказать до того, как
        пользователь начнёт по ним принимать решения. #}
-    {% if brokenConnections is not empty %}
+    {% if brokenConnections is not empty and is_granted('module.marketplace.read') and company_module_enabled('marketplace') %}
       <div class="alert alert-danger" role="alert">
         <h4 class="alert-title">Загрузка данных остановлена</h4>
         <div class="text-secondary">

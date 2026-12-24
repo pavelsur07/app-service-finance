@@ -1,0 +1,20 @@
+{% extends 'admin/base.html.twig' %}
+
+{% block title %}Модули · {{ company.name }}{% endblock %}
+
+{% block body %}
+  <div class="wz-head">
+    <div>
+      <h1 class="wz-title">Модули кабинета</h1>
+      <div class="wz-subtitle">{{ company.name }} · № {{ company.publicId }}</div>
+    </div>
+    <a class="btn btn-md btn-secondary" href="{{ path('admin_user_index', {company: company.id}) }}">К пользователям</a>
+  </div>
+  <section class="card">
+    {{ form_start(form) }}
+      {{ form_errors(form) }}
+      {% include 'admin/users/_modules.html.twig' with {modules: form.modules} only %}
+      <button type="submit" class="btn btn-md btn-primary">Сохранить изменения</button>
+    {{ form_end(form) }}
+  </section>
+{% endblock %}

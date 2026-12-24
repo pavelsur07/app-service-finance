@@ -99,6 +99,14 @@ final class PullSourceFactsActionTest extends IntegrationTestCase
         ));
     }
 
+    public function testPreviouslyFetchedBatchRetainsCompanyDuringPause(): void
+    {
+        $this->service->enqueue($this->connectionRef, self::DAY, 1, [[['ozon:accrual-by-day:1', ['accrual_id' => '1']]]]);
+        $this->connection->executeStatement('UPDATE marketplace_connections SET is_active = false, paused_by_module = true WHERE company_id = ?', [$this->companyId]);
+        ($this->action())();
+        self::assertSame(1, $this->connection->fetchOne('SELECT count(*) FROM sf_fact WHERE company_id = ?', [$this->companyId]));
+    }
+
     public function testAppliesBatchAndRepeatedDeliveryChangesNothing(): void
     {
         $batchId = $this->service->enqueue($this->connectionRef, self::DAY, 1, [

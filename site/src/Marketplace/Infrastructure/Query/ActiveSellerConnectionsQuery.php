@@ -33,15 +33,15 @@ final class ActiveSellerConnectionsQuery
     /**
      * @return array<int, array{id: string, company_id: string, marketplace: string}>
      */
-    public function execute(): array
+    public function execute(bool $includePaused = false): array
     {
         return $this->connection->fetchAllAssociative(
             'SELECT mc.id, mc.company_id, mc.marketplace
              FROM marketplace_connections mc
-             WHERE mc.is_active = true
+             WHERE (mc.is_active = true OR (:includePaused = 1 AND mc.paused_by_module))
                AND mc.connection_type = :type
              ORDER BY mc.company_id, mc.marketplace',
-            ['type' => 'seller'],
+            ['type' => 'seller', 'includePaused' => (int) $includePaused],
         );
     }
 

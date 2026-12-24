@@ -142,13 +142,15 @@ final class CompanyFacade
 
     /**
      * Создаёт пользователя-владельца, компанию и активного CompanyMember OWNER.
+     *
+     * @param list<string> $disabled
      */
-    public function createOwnerAccount(string $email, string $plainPassword, string $companyName, BusinessProfile $businessProfile = BusinessProfile::DEFAULT): Company
+    public function createOwnerAccount(string $email, string $plainPassword, string $companyName, BusinessProfile $businessProfile = BusinessProfile::DEFAULT, array $disabled = [], ?string $actorId = null): Company
     {
         $user = new User(Uuid::uuid7()->toString());
         $user->setEmail($email);
 
-        return ($this->accountCreator)($user, $plainPassword, $companyName, businessProfile: $businessProfile);
+        return ($this->accountCreator)($user, $plainPassword, $companyName, businessProfile: $businessProfile, disabled: $disabled, actorId: $actorId);
     }
 
     /**

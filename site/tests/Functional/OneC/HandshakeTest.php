@@ -14,6 +14,25 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 final class HandshakeTest extends WebTestCaseBase
 {
+    public function testDisabledCompanyRejectsExistingToken(): void
+    {
+        [$client, $token, $companyId] = $this->createConnection();
+        $headers = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $client->jsonRequest('POST', '/api/onec/v1/handshake', $this->payload(), $headers);
+        self::assertResponseIsSuccessful();
+        $db = $this->em()->getConnection();
+        $db->executeStatement("INSERT INTO company_disabled_modules (id, company_id, module_code, disabled_by) SELECT ?, id, 'onec', user_id FROM companies WHERE id = ?", [Uuid::uuid7()->toString(), $companyId]);
+        foreach (['handshake' => 'POST', 'imports' => 'GET', 'packages' => 'POST'] as $path => $method) {
+            $client->jsonRequest($method, '/api/onec/v1/'.$path, [], $headers);
+            self::assertResponseStatusCodeSame(403);
+            self::assertSame('disabled', json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR)['error']);
+        }
+        self::assertSame(0, $db->fetchOne('SELECT COUNT(*) FROM onec_package p JOIN onec_connection c ON c.id = p.connection_id WHERE c.company_id = ?', [$companyId]));
+        $transport = self::getContainer()->get('messenger.transport.async_pipeline');
+        self::assertInstanceOf(\Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport::class, $transport);
+        self::assertCount(0, $transport->getSent());
+    }
+
     public function testBankAccountSnapshotIsScopedAndDistinguishesOmittedFromEmpty(): void
     {
         [$client, $token] = $this->createConnection();
