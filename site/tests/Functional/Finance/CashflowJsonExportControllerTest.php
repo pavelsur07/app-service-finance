@@ -353,14 +353,7 @@ final class CashflowJsonExportControllerTest extends WebTestCaseBase
 
         $resetQuery = $this->queryFromHref((string) $this->reportProps($crawler)['resetUrl']);
         self::assertSame('quarter', $resetQuery['group']);
-        self::assertEqualsCanonicalizing(
-            [$projectA->getId(), $projectB->getId()],
-            $resetQuery['projectDirectionIds'],
-        );
-        self::assertEqualsCanonicalizing(
-            [$centerA->getId(), $centerB->getId()],
-            $resetQuery['responsibilityCenterIds'],
-        );
+        $this->assertNoDimensionFilters($resetQuery);
 
         $noneSelected = $client->request('GET', self::INDEX_URL, [
             'projectFiltersPresent' => '1',
@@ -390,14 +383,30 @@ final class CashflowJsonExportControllerTest extends WebTestCaseBase
             ->filter('a[title="Скачать отчёт в формате JSON для проверки"]')
             ->attr('href'));
         self::assertSame('week', $legacyJsonQuery['group']);
-        self::assertEqualsCanonicalizing(
-            [$projectA->getId(), $projectB->getId()],
-            $legacyJsonQuery['projectDirectionIds'],
-        );
-        self::assertEqualsCanonicalizing(
-            [$centerA->getId(), $centerB->getId()],
-            $legacyJsonQuery['responsibilityCenterIds'],
-        );
+        $this->assertNoDimensionFilters($legacyJsonQuery);
+        $this->assertNoDimensionFilters($this->reportProps($legacy)['query']);
+
+        // Прежняя ссылка с полным перечнем id: отбора нет, и дальше перечень не переносится.
+        $listed = $client->request('GET', self::INDEX_URL, [
+            'projectFiltersPresent' => '1',
+            'responsibilityCenterFiltersPresent' => '1',
+            'projectDirectionIds' => [$projectA->getId(), $projectB->getId()],
+            'responsibilityCenterIds' => [$centerA->getId(), $centerB->getId()],
+        ]);
+        self::assertNull($this->reportProps($listed)['resetUrl']);
+        $this->assertNoDimensionFilters($this->reportProps($listed)['query']);
+    }
+
+    /**
+     * «Все» в адрес не пишется: иначе старая ссылка отобрала бы только проекты и ЦФО, что были тогда.
+     *
+     * @param array<string, mixed> $query
+     */
+    private function assertNoDimensionFilters(array $query): void
+    {
+        foreach (['projectFiltersPresent', 'projectDirectionIds', 'responsibilityCenterFiltersPresent', 'responsibilityCenterIds'] as $name) {
+            self::assertArrayNotHasKey($name, $query);
+        }
     }
 
     public function testCashflowControlsOmitDefaultMarkersForEmptyCatalogues(): void

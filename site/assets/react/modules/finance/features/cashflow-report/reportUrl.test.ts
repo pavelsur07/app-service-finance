@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSelectionActive, reportUrl } from './reportUrl';
+import { picked, reportUrl } from './reportUrl';
 
 describe('Адрес отчёта ДДС', () => {
     const base = { from: '2026-02-10', to: '2026-07-15', group: 'quarter' };
@@ -16,6 +16,25 @@ describe('Адрес отчёта ДДС', () => {
         expect(query.getAll('projectDirectionIds[]')).toEqual(['a', 'b']);
     });
 
+    it('«Все» — без перечня id: иначе в старой ссылке не было бы новых проектов и ЦФО', () => {
+        const filtered = { ...base, projectDirectionIds: ['a'], responsibilityCenterId: 'old' };
+        expect(reportUrl(filtered, { projectDirectionIds: undefined, responsibilityCenterIds: undefined }))
+            .toBe('?from=2026-02-10&to=2026-07-15&group=quarter');
+    });
+
+    it('«Все» по одному измерению: признак отбора от сервера не остаётся без списка, второй отбор на месте', () => {
+        const server = { ...base, projectFiltersPresent: 1, projectDirectionIds: ['a'], responsibilityCenterFiltersPresent: 1, responsibilityCenterIds: ['c'] };
+        const query = new URLSearchParams(reportUrl(server, { projectDirectionIds: undefined }));
+        expect(query.has('projectFiltersPresent')).toBe(false);
+        expect(query.getAll('responsibilityCenterIds[]')).toEqual(['c']);
+        expect(query.getAll('responsibilityCenterFiltersPresent')).toEqual(['1']);
+        const allCenters = new URLSearchParams(reportUrl(server, { responsibilityCenterIds: undefined }));
+        expect(allCenters.has('responsibilityCenterFiltersPresent')).toBe(false);
+        expect(allCenters.getAll('projectDirectionIds[]')).toEqual(['a']);
+        expect(reportUrl({ ...base, projectFiltersPresent: 1, projectDirectionIds: [] }, { projectDirectionIds: undefined }))
+            .toBe('?from=2026-02-10&to=2026-07-15&group=quarter');
+    });
+
     it('передаёт пустой выбор проектов отдельно от отсутствующего фильтра', () => {
         expect(reportUrl(base, { projectDirectionIds: [] })).toContain('projectFiltersPresent=1');
         expect(reportUrl({ ...base, reconcile: 'dashboard', activity: 'all', currency: 'USD' }, { group: 'year' }))
@@ -23,9 +42,8 @@ describe('Адрес отчёта ДДС', () => {
     });
 });
 
-it('отличает пустой отбор от всех значений даже при пустом справочнике', () => {
-    expect(isSelectionActive([], 0)).toBe(true);
-    expect(isSelectionActive(undefined, 0)).toBe(false);
-    expect(isSelectionActive(['a'], 1)).toBe(false);
-    expect(isSelectionActive(['a'], 2)).toBe(true);
+it('выбор из списка: все — без отбора, ни одного — пустой отбор', () => {
+    expect(picked(['a', 'b'], 2)).toBeUndefined();
+    expect(picked(['a'], 2)).toEqual(['a']);
+    expect(picked([], 2)).toEqual([]);
 });

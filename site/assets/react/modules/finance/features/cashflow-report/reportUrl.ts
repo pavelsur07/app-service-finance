@@ -3,7 +3,10 @@ export interface ReportQuery {
     to: string;
     group: string;
     view?: 'rub' | 'currencies';
+    /** Признаки отбора сервер присылает вместе со списками; в адрес их ставит `reportUrl`. */
+    projectFiltersPresent?: number;
     projectDirectionIds?: string[];
+    responsibilityCenterFiltersPresent?: number;
     responsibilityCenterIds?: string[];
     responsibilityCenterId?: string;
     reconcile?: string;
@@ -11,10 +14,11 @@ export interface ReportQuery {
     currency?: string;
 }
 
-/** База нормализована сервером. Маркер без ключей означает явный пустой выбор. */
+/** База нормализована сервером. Нет ключа — выбраны все, маркер без ключей — явный пустой выбор. */
 export function reportUrl(base: ReportQuery, change: Partial<ReportQuery>): string {
-    const next = { ...base, ...change };
-    if (change.responsibilityCenterIds) {
+    const { projectFiltersPresent: _projects, responsibilityCenterFiltersPresent: _centers, ...filters } = base;
+    const next = { ...filters, ...change };
+    if ('responsibilityCenterIds' in change) {
         delete next.responsibilityCenterId;
     }
     const query = new URLSearchParams();
@@ -23,13 +27,14 @@ export function reportUrl(base: ReportQuery, change: Partial<ReportQuery>): stri
             query.set(key === 'projectDirectionIds' ? 'projectFiltersPresent' : 'responsibilityCenterFiltersPresent', '1');
             for (const id of value) query.append(key + '[]', id);
         } else if (value !== undefined) {
-            query.set(key, value);
+            query.set(key, String(value));
         }
     }
 
     return '?' + query.toString();
 }
 
-export function isSelectionActive(ids: readonly string[] | undefined, available: number): boolean {
-    return ids !== undefined && (ids.length === 0 || ids.length !== available);
+/** Выбор из списка для адреса: все — без перечня id, иначе старая ссылка не включала бы новые проекты и ЦФО. */
+export function picked(ids: string[], available: number): string[] | undefined {
+    return ids.length === available ? undefined : ids;
 }
