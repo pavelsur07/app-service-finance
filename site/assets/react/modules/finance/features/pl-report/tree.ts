@@ -38,3 +38,8 @@ export function toggleRow(rows: readonly TreeRow[], expanded: ReadonlySet<string
 
     return next;
 }
+
+/** Для «Развернуть все» учитываем и ветки внутри свёрнутых статей. */
+export function branchIds(rows: readonly TreeRow[]): string[] {
+    return rows.filter((row, index) => (rows[index + 1]?.level ?? 0) > row.level).map(row => row.id);
+}

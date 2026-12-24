@@ -1,12 +1,54 @@
-/* Отчёт ОПиУ (React-остров modules/finance/features/pl-report): таблица .table.pl-table с залипшими колонками. Перенесено из <style> страницы 1:1 (Stage 4); фильтры — pl-filter-controls.css. */
-
-/* Таблица P&L: «Строка» закреплена слева, остальные колонки фиксированной ширины и
-   прокручиваются вместе с .table-responsive. Рецепт тот же, что в отчёте ДДС
-   (templates/report/cashflow.html.twig).
-   Селекторы .table.pl-table — чтобы правила не перебивались .table из legacy_app,
-   который грузится до этого блока. */
+.pl-report-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vf-space-2);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+@media screen {
+    /* Родитель растёт вместе с таблицей, а сообщения остаются в пределах видимой области. */
+    [data-island="pl-report"] {
+        width: min-content;
+        min-width: 100%;
+    }
+    [data-island="pl-report"] :is(.alert, [data-journal-hint]) {
+        position: sticky;
+        left: 0;
+        width: 100cqw;
+        overflow-wrap: anywhere;
+    }
+}
+.pl-grid {
+    --pl-name: 280px;
+    --pl-row: 44px;
+    --pl-font: var(--vf-size-base);
+}
+.report-compact .pl-grid {
+    --pl-name: 240px;
+    --pl-row: 32px;
+    --pl-font: var(--vf-size-sm);
+}
+.report-compact .table.pl-table {
+    --pl-col-period: 130px;
+    --pl-col-project: 160px;
+    --pl-col-total: 150px;
+}
+.table.pl-table.pl-week { --pl-col-period: 220px; }
+.table.pl-table:has(.pl-cell-total) { --pl-data: var(--pl-col-project); }
+@container (max-width: 540px) {
+    .pl-grid.card { --pl-name: 45cqw; }
+}
 .table.pl-table {
-    --pl-col-name: 280px;
+    --pl-data: var(--pl-col-period);
+    --pl-pinned: 0px;
+    --pl-col-name: clamp(140px, var(--report-column, var(--pl-name)), 100cqw - var(--pl-data) - var(--pl-pinned));
+    margin: 0;
+    border-collapse: separate;
+    border-spacing: 0;
+    background: var(--vf-surface);
     --pl-col-meta-code: 110px;
     --pl-col-meta-type: 120px;
     --pl-col-period: 160px;
@@ -26,8 +68,6 @@
 .table.pl-table col.pl-col-name { width: var(--pl-col-name); }
 .table.pl-table col.pl-col-meta-code { width: var(--pl-col-meta-code); }
 .table.pl-table col.pl-col-meta-type { width: var(--pl-col-meta-type); }
-.table.pl-table col.pl-col-period { width: var(--pl-col-period); }
-.table.pl-table col.pl-col-project { width: var(--pl-col-project); }
 .table.pl-table col.pl-col-total { width: var(--pl-col-total); }
 /* Сумма — ссылка на операции журнала: в покое как обычная цифра, при наведении — ссылка. */
 .table.pl-table a.pl-cell-link {
@@ -47,20 +87,19 @@
     left: 0;
     z-index: 2;
     background: var(--tblr-bg-surface);
-    /* при border-collapse граница залипшей ячейки не рисуется поверх уезжающих — подменяем тенью */
     box-shadow: inset -1px 0 0 var(--tblr-border-color);
 }
-.table.pl-table th.pl-cell-total,
-.table.pl-table td.pl-cell-total {
-    position: sticky;
-    right: 0;
-    z-index: 2;
-    background: var(--tblr-bg-surface);
-    box-shadow: inset 1px 0 0 var(--tblr-border-color);
+@container (min-width: 680px) {
+    .table.pl-table:has(.pl-cell-total) { --pl-pinned: var(--pl-col-total); }
+    .table.pl-table th.pl-cell-total,
+    .table.pl-table td.pl-cell-total {
+        position: sticky;
+        right: 0;
+        z-index: 2;
+        background: var(--tblr-bg-surface);
+        box-shadow: inset 1px 0 0 var(--tblr-border-color);
+    }
 }
-/* DS-Table: шапка — Navy 50, включая залипшие ячейки. */
-.table.pl-table thead th:first-child,
-.table.pl-table thead th.pl-cell-total { background: var(--vf-navy-50); }
 /* Шапка закреплена в окне прокрутки; линию под ней рисует тень — граница при border-collapse уезжает. */
 .table.pl-table thead th {
     position: sticky;
@@ -76,11 +115,29 @@
     z-index: 4;
     box-shadow: inset 1px -1px 0 var(--tblr-border-color);
 }
-/* Плотность .table-sm: её боковые отступы таблице не подходят. */
 .table.pl-table > tbody > tr > td {
-    padding-top: 8px;
-    padding-bottom: 8px;
+    height: var(--pl-row);
+    font-size: var(--pl-font);
+    padding-block: var(--vf-space-1);
 }
+.table.pl-table thead th,
+.table.pl-table thead th:first-child,
+.table.pl-table thead th.pl-cell-total { background: var(--vf-navy-50); }
+.table.pl-table .pl-profit > td {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: var(--vf-navy-50);
+    font-weight: bold;
+    border-top: 1px solid var(--vf-border-strong);
+}
+.table.pl-table tbody tr.pl-profit > td:is(:first-child, .pl-cell-total) {
+    background: var(--vf-navy-50);
+    z-index: 2;
+}
+.table.pl-table col.report-highlight,
+.table.pl-table tbody tr.pl-row:hover > td { background: var(--vf-primary-lt); }
+.table.pl-table tbody tr.pl-row:hover > td:not(:first-child):hover { background: var(--vf-navy-100); }
 .table.pl-table .text-end { font-variant-numeric: tabular-nums; }
 .table.pl-table .pl-name {
     display: block;
@@ -117,69 +174,6 @@
     outline-offset: -2px;
 }
 
-/* Окно прокрутки таблицы: до нижнего края экрана, чтобы шапка и полоса прокрутки всегда были видны.
-   --pl-scroll-top, --pl-bar-x, --pl-bar-y и data-more-* ставит useTableScroll.ts. */
-.pl-scroll-frame {
-    --pl-edge-left: 280px;
-    --pl-edge-right: 0px;
-    position: relative;
-    isolation: isolate;
+@media print {
+    .table.pl-table :is(th, td) { position: static !important; }
 }
-.pl-scroll-frame.has-total { --pl-edge-right: 180px; }
-.pl-scroll:focus-visible {
-    outline: 2px solid var(--tblr-primary);
-    outline-offset: 2px;
-}
-/* Тень у закреплённого края — только пока за ним есть скрытые колонки. */
-.pl-scroll-frame::before,
-.pl-scroll-frame::after {
-    position: absolute;
-    top: 1px;
-    bottom: var(--pl-bar-x, 1px);
-    z-index: 5;
-    width: 12px;
-    content: '';
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity .15s;
-}
-.pl-scroll-frame::before {
-    left: calc(var(--pl-edge-left) + 1px);
-    background: linear-gradient(to right, color-mix(in srgb, var(--vf-navy-900) 12%, transparent), transparent);
-}
-.pl-scroll-frame::after {
-    right: calc(var(--pl-edge-right) + var(--pl-bar-y, 1px));
-    background: linear-gradient(to left, color-mix(in srgb, var(--vf-navy-900) 12%, transparent), transparent);
-}
-@media screen {
-    .pl-scroll-frame[data-more-left]::before,
-    .pl-scroll-frame[data-more-right]::after { opacity: 1; }
-}
-
-/* Фильтры отчёта — одной строкой; на узком экране переносятся. */
-.pl-report-controls.card-body { padding: 10px 12px; }
-.pl-report-controls .pl-preview-controls-row,
-.pl-report-controls .pl-preview-control-group { gap: 8px; }
-
-/* Уже 992px меню сайта стоит над страницей: окну не остаётся высоты, прокручивается сама страница. */
-@media screen and (min-width: 992px) {
-    .pl-scroll {
-        max-height: max(320px, calc(100dvh - var(--pl-scroll-top, 320px) - 24px));
-        overflow: auto;
-        /* фокус на статье не прячется под шапку */
-        scroll-padding-top: 40px;
-    }
-}
-/* Телефон: без прокрутки внутри прокрутки; закреплена только колонка статей, и она уже. */
-@media (max-width: 767.98px) {
-    .table.pl-table { --pl-col-name: 150px; }
-    .table.pl-table th.pl-cell-total,
-    .table.pl-table td.pl-cell-total { position: static; }
-    .pl-scroll-frame { --pl-edge-left: 150px; }
-    .pl-scroll-frame.has-total { --pl-edge-right: 0px; }
-    /* меню «Проекты» и «ЦФО» — от левого края пары: от своей кнопки второе уходит за экран */
-    .pl-report-controls .pl-preview-control-group { position: relative; }
-    .pl-report-controls .pl-preview-control-group .pl-preview-dropdown { position: static; }
-}
-
-/* TODO(ds): без токена — px-значений 10 (размеры колонок, отступы, шрифты; перенос 1:1, замена на токены --vf-space-N, --vf-size-N и цветовые --vf- — DS-проходом, когда токены для них появятся). */

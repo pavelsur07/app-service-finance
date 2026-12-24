@@ -36,3 +36,7 @@ export function saveSetting(storage: 'localStorage' | 'sessionStorage', key: str
         // В приватном режиме настройки остаются в состоянии React.
     }
 }
+
+export function scrollStep(viewport: number, firstColumn: number, pinnedTotal: number): number {
+    return Math.max(1, viewport - firstColumn - pinnedTotal);
+}

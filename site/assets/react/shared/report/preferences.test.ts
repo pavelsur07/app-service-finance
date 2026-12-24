@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { columnWidth, readBranches, readDensity } from './preferences';
+import { columnWidth, readBranches, readDensity, scrollStep } from './preferences';
 
 it('ограничивает ширину статьи и оставляет место для суммы', () => {
     expect(columnWidth(20, 1200)).toBe(140);
@@ -18,4 +18,10 @@ it('восстанавливает только существующие вет�
     expect([...readBranches('["a","b",2]', ['a', 'c'])]).toEqual(['a']);
     expect(readBranches('{', ['a']).size).toBe(0);
     expect(readBranches('null', ['a']).size).toBe(0);
+});
+
+it('листит на ширину видимых данных между статьями и закреплённым итогом', () => {
+    expect(scrollStep(1100, 280, 180)).toBe(640);
+    expect(scrollStep(360, 160, 0)).toBe(200);
+    expect(scrollStep(300, 240, 0)).toBe(60);
 });

@@ -1,11 +1,17 @@
 import { useState } from 'react';
-import { periodLabel } from './filters';
+import { createPortal } from 'react-dom';
+import { ReportToolbar } from '@/react/shared/report/ReportToolbar';
+import { loadSetting, readBranches, saveSetting } from '@/react/shared/report/preferences';
+import { branchIds } from './tree';
+import { isFiltered, periodLabel } from './filters';
 import type { PlReportPageProps } from './pl-report.types';
 import { PlReportFilterBar } from './PlReportFilterBar';
 import { PlReportTable } from './PlReportTable';
 import type { PlReportState } from './usePlReport';
 
-export interface PlReportViewProps extends PlReportState, Pick<PlReportPageProps, 'presets' | 'taxProfile'> {
+export interface PlReportViewProps extends PlReportState, Pick<PlReportPageProps, 'presets' | 'taxProfile' | 'companyId'> {
+    toolbar: HTMLElement;
+    viewport: HTMLElement;
     xlsxHref: string;
     jsonHref: string;
     journalUrl: string;
@@ -14,34 +20,55 @@ export interface PlReportViewProps extends PlReportState, Pick<PlReportPageProps
 /** Страница отчёта ОПиУ: шапка, фильтры, предупреждения расчёта, таблица. */
 export function PlReportView(props: PlReportViewProps): JSX.Element {
     const { filters, report, loading, error } = props;
-    // Здесь, а не в таблице: раскрытые статьи переживают ошибку загрузки.
-    const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+    const key = 'vf.pl.expanded.' + props.companyId;
+    const branches = branchIds(report?.rows ?? []);
+    const [selection, setSelection] = useState<ReadonlySet<string> | null>(null);
+    const expanded = selection ?? readBranches(loadSetting('sessionStorage', key), branches);
+    const allExpanded = branches.every(id => expanded.has(id));
+    const update = (next: ReadonlySet<string>): void => {
+        setSelection(next);
+        saveSetting('sessionStorage', key, JSON.stringify([...next]));
+    };
 
     return (
         <>
-            <header className="page-header mb-3">
-                <div className="row g-2 align-items-start">
-                    <div className="col">
-                        <h2 className="page-title">Отчёт о прибылях и убытках</h2>
-                        <p className="text-secondary mb-0">{periodLabel(filters.from, filters.to)}</p>
-                        <TaxProfileLine {...props.taxProfile} />
-                    </div>
-                    <div className="col-auto ms-auto d-print-none">
-                        <div className="btn-list">
-                            <a href={props.xlsxHref} className="btn btn-outline-secondary" title="Скачать текущий отчёт в формате XLSX" data-testid="btn-export-xlsx">
+            {createPortal(
+                <>
+                    <header className="vf-page-head mb-3">
+                        <div className="vf-page-head__title">
+                            <nav aria-label="Путь">
+                                <ol className="breadcrumb">
+                                    <li className="breadcrumb-item">Отчёты</li>
+                                    <li className="breadcrumb-item active" aria-current="page">ОПиУ</li>
+                                </ol>
+                            </nav>
+                            <h1>Отчёт о прибылях и убытках</h1>
+                            <p className="text-secondary mb-0">{periodLabel(filters.from, filters.to)}</p>
+                            <TaxProfileLine {...props.taxProfile} />
+                        </div>
+                        <div className="btn-list d-print-none">
+                            <a href={props.xlsxHref} className="btn" title="Скачать текущий отчёт в формате XLSX" data-testid="btn-export-xlsx">
                                 <i className="ti ti-file-spreadsheet" aria-hidden="true" /> XLSX
                             </a>
-                            <a href={props.jsonHref} className="btn btn-outline-secondary" title="Скачать отчёт в формате JSON для проверки">
+                            <a href={props.jsonHref} className="btn" title="Скачать отчёт в формате JSON для проверки">
                                 <i className="ti ti-download" aria-hidden="true" /> JSON
                             </a>
                         </div>
+                    </header>
+                    <div className="d-print-none">
+                        <ReportToolbar viewport={props.viewport} title="Фильтры ОПиУ" filtered={isFiltered(filters)}
+                            columns={report?.columns} moreLabel={filters.layout === 'projects' ? 'Ещё проекты справа' : 'Ещё периоды справа'}
+                            canExpand={branches.length > 0} allExpanded={allExpanded}
+                            toggleAll={() => update(new Set(allExpanded ? [] : branches))}>
+                            <fieldset disabled={props.stale} className="pl-report-controls">
+                                <PlReportFilterBar filters={filters} projects={props.projects} centers={props.centers}
+                                    presets={props.presets} onChange={props.change} />
+                            </fieldset>
+                        </ReportToolbar>
                     </div>
-                </div>
-            </header>
-
-            <fieldset disabled={props.stale}>
-                <PlReportFilterBar filters={filters} projects={props.projects} centers={props.centers} presets={props.presets} onChange={props.change} />
-            </fieldset>
+                </>,
+                props.toolbar,
+            )}
 
             {error !== null && (
                 <div className="alert alert-danger mb-3 d-flex align-items-center justify-content-between gap-2" role="alert">
@@ -68,7 +95,7 @@ export function PlReportView(props: PlReportViewProps): JSX.Element {
                             <i className="ti ti-info-circle" aria-hidden="true" /> {report.journal_hint}
                         </p>
                     )}
-                    <PlReportTable report={report} showMeta={filters.show_meta} expanded={expanded} onExpandedChange={setExpanded} journalUrl={props.journalUrl} />
+                    <PlReportTable report={report} showMeta={report.filters.show_meta} expanded={expanded} onExpandedChange={update} journalUrl={props.journalUrl} />
                 </div>
             )}
         </>

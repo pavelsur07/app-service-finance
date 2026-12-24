@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { loadSetting, readDensity, saveSetting } from './preferences';
+import { loadSetting, readDensity, saveSetting, scrollStep } from './preferences';
 
 interface ReportScreen {
     compact: boolean;
@@ -14,7 +14,7 @@ interface ReportScreen {
 const DENSITY = 'vf.report.density';
 const MOBILE = '(max-width: 767px), (max-height: 540px)';
 
-export function useReportScreen(viewport: HTMLElement): ReportScreen {
+export function useReportScreen(viewport: HTMLElement, columns?: readonly unknown[]): ReportScreen {
     const [narrow, setNarrow] = useState(() => window.matchMedia(MOBILE).matches);
     const [density, setDensity] = useState(() => loadSetting('localStorage', DENSITY));
     const [fullscreen, setFullscreen] = useState(false);
@@ -74,7 +74,8 @@ export function useReportScreen(viewport: HTMLElement): ReportScreen {
             viewport.removeEventListener('scroll', update);
             document.body.classList.remove('report-scrolled');
         };
-    }, [viewport]);
+    // В асинхронном отчёте при первом рендере таблицы ещё нет.
+    }, [viewport, columns]);
 
     return {
         compact, fullscreen, narrow, moreRight,
@@ -84,6 +85,10 @@ export function useReportScreen(viewport: HTMLElement): ReportScreen {
             saveSetting('localStorage', DENSITY, next);
         },
         toggleFullscreen: () => setFullscreen(value => !value),
-        scrollRight: () => viewport.scrollBy({ left: Math.max(120, viewport.clientWidth - (viewport.querySelector('th')?.offsetWidth ?? 0)) }),
+        scrollRight: () => {
+            const total = viewport.querySelector<HTMLElement>('th[data-report-total]');
+            const pinned = total && getComputedStyle(total).right !== 'auto' ? total.offsetWidth : 0;
+            viewport.scrollBy({ left: scrollStep(viewport.clientWidth, viewport.querySelector('th')?.offsetWidth ?? 0, pinned) });
+        },
     };
 }
