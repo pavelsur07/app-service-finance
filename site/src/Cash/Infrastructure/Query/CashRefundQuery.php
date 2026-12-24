@@ -14,20 +14,30 @@ final readonly class CashRefundQuery
 {
     public const PAGE_SIZE = 30;
 
+    private const PROTECTED_PAIR = <<<'SQL'
+        (pl.refund_id IS NOT NULL OR EXISTS (
+            SELECT 1 FROM documents d
+            JOIN document_operations o ON o.document_id = d.id AND o.amount > 0
+            JOIN pl_categories pc ON pc.id = o.category_id AND pc.company_id = d.company_id
+            JOIN cash_transaction ct ON ct.id = l.refund_id AND ct.company_id = l.company_id
+            WHERE d.company_id = l.company_id AND d.cash_transaction_id = l.refund_id
+              AND d.deleted_at IS NULL AND d.status = 'ACTIVE' AND d.type <> 'marketplace_pl'
+              AND ((ct.direction = 'INFLOW' AND pc.flow = 'EXPENSE') OR (ct.direction = 'OUTFLOW' AND pc.flow = 'INCOME'))
+        ))
+        SQL;
+
     public function __construct(private Connection $db)
     {
     }
 
     public function hasPlProtection(string $companyId, string $transactionId): bool
     {
-        return (bool) $this->db->fetchOne(<<<'SQL'
+        $protected = self::PROTECTED_PAIR;
+
+        return (bool) $this->db->fetchOne(<<<SQL
             SELECT 1 FROM cash_refund l
-            LEFT JOIN cash_refund_pl p ON p.company_id = l.company_id AND p.refund_id = l.refund_id
-            WHERE l.company_id = :company AND :id IN (l.original_id, l.refund_id)
-              AND (p.refund_id IS NOT NULL OR EXISTS (
-                  SELECT 1 FROM documents d WHERE d.company_id = l.company_id
-                    AND d.cash_transaction_id = l.refund_id AND d.deleted_at IS NULL AND d.status = 'ACTIVE'
-              ))
+            LEFT JOIN cash_refund_pl pl ON pl.company_id = l.company_id AND pl.refund_id = l.refund_id
+            WHERE l.company_id = :company AND :id IN (l.original_id, l.refund_id) AND $protected
             SQL, ['company' => $companyId, 'id' => $transactionId]);
     }
 
@@ -99,15 +109,13 @@ final readonly class CashRefundQuery
      */
     public function links(string $companyId, string $id): array
     {
+        $protected = self::PROTECTED_PAIR;
         /** @var list<Link> $rows */
-        $rows = $this->db->fetchAllAssociative(<<<'SQL'
+        $rows = $this->db->fetchAllAssociative(<<<SQL
             SELECT l.original_id, l.refund_id, p.amount AS original_amount,
                    p.amount - SUM(r.amount) OVER (PARTITION BY p.id) AS remaining,
                    COALESCE(p.occurred_at < c.finance_lock_before, false) AS locked,
-                   pl.decision, (pl.refund_id IS NOT NULL OR EXISTS (
-                       SELECT 1 FROM documents d WHERE d.company_id = l.company_id
-                         AND d.cash_transaction_id = l.refund_id AND d.deleted_at IS NULL AND d.status = 'ACTIVE'
-                   )) AS protected,
+                   pl.decision, $protected AS protected,
                    CASE WHEN p.id = :id THEN r.occurred_at ELSE p.occurred_at END::date AS day, r.amount
             FROM cash_refund l
             LEFT JOIN cash_refund_pl pl ON pl.company_id = l.company_id AND pl.refund_id = l.refund_id

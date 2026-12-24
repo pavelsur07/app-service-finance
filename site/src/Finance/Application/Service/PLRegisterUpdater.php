@@ -80,6 +80,10 @@ final class PLRegisterUpdater
             if (null !== $firstDay) {
                 $this->recalcDays($company, new \DateTimeImmutable($firstDay), new \DateTimeImmutable((string) array_key_last($days)), $categoryIds);
             }
+            // Сохраняем приоритет ошибок курса. При конфликте транзакция откатит и пересчёт.
+            if ($this->documentRepository->hasRefundConflictForFlows($companyId, $categoryIds)) {
+                throw new PLCategoryFlowChangeException('Смена движения статьи затронет связанный возврат или создаст отдельное сторно. Проверьте документы ОПиУ.');
+            }
         } catch (DeadlockException $e) {
             // UPDATE кода статьи и вставка в регистр параллельного пересчёта ждут друг друга.
             throw PLCategoryFlowChangeException::concurrentChange($e);
@@ -194,7 +198,7 @@ final class PLRegisterUpdater
     /**
      * Суммы — в рублях: документ с валютным основанием ДДС пересчитывается по курсу ЦБ на дату оплаты.
      *
-     * @param list<Document> $documents
+     * @param list<Document>    $documents
      * @param list<string>|null $categoryIds только эти статьи; null — все
      *
      * @return array<string, array{

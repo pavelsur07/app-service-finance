@@ -157,6 +157,31 @@ final class RefundPlTest extends IntegrationTestCase
         self::assertFalse($link($this->company, $this->payment, $this->refund, false, ''));
     }
 
+    public function testConfirmedCategoryCannotChangeFlow(): void
+    {
+        $this->decide('reverse');
+        $category = $this->review->plan($this->company, $this->refund)->category;
+        self::assertNotNull($category);
+        $category->setFlow(PLFlow::NONE);
+        $this->expectException(\App\Finance\Exception\PLCategoryFlowChangeException::class);
+        self::getContainer()->get(\App\Finance\Application\SavePLCategoryAction::class)($category, PLFlow::EXPENSE);
+    }
+
+    public function testMistakenLinkToOrdinaryIncomeCanBeRemoved(): void
+    {
+        $this->decide('reverse');
+        $this->decide('reset');
+        $doc = $this->review->plan($this->company, $this->refund)->reversal;
+        self::assertNotNull($doc);
+        $income = (new PLCategory(Uuid::uuid7()->toString(), $doc->getCompany()))->setName('Продажи')->setFlow(PLFlow::INCOME);
+        $this->em->persist($income);
+        $doc->getOperations()->get(0)?->setCategory($income);
+        $this->em->flush();
+        $link = self::getContainer()->get(\App\Cash\Application\Transaction\LinkCashRefundAction::class);
+        self::assertTrue($link($this->company, $this->payment, $this->refund, false, ''));
+        self::assertSame(2, $this->countDocuments());
+    }
+
     public function testCannotRestoreStornoAlone(): void
     {
         $this->decide('reverse');

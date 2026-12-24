@@ -48,6 +48,12 @@ final readonly class DecideRefundPlAction
 
                 return false;
             }
+            if (null !== $plan->category && 'exclude' !== $choice) {
+                $flow = $db->fetchOne('SELECT flow FROM pl_categories WHERE company_id = ? AND id = ? FOR SHARE', [$companyId, $plan->category->getId()]);
+                if ($flow !== $plan->category->getFlow()->value) {
+                    throw new \DomainException('Движение статьи изменилось. Проверьте решение заново.');
+                }
+            }
             $source = $plan->source;
             $reversal = $plan->reversal;
             $created = [];
