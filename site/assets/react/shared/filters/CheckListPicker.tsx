@@ -9,13 +9,15 @@ export interface CheckListPickerProps {
     onApply: (ids: string[]) => void;
     /** Дополнительный выбор под списком (режим совпадения) — применяется той же кнопкой. */
     children?: ReactNode;
+    /** Для отчётов, где пустой выбор исключает все операции. */
+    selectAll?: boolean;
 }
 
 /**
  * Окно пилюли с несколькими значениями: флажки, «Применить» и «Сбросить».
  * TODO(ds): листа DS для такого окна нет — собрано из `.vf-ops-pop__list`, как на Twig-страницах.
  */
-export function CheckListPicker({ items, selectedIds, onApply, children }: CheckListPickerProps): JSX.Element {
+export function CheckListPicker({ items, selectedIds, onApply, children, selectAll }: CheckListPickerProps): JSX.Element {
     const [draft, setDraft] = useState<ReadonlySet<string>>(() => new Set(selectedIds));
     const toggle = (id: string): void => {
         const next = new Set(draft);
@@ -41,7 +43,11 @@ export function CheckListPicker({ items, selectedIds, onApply, children }: Check
             </div>
             {children}
             <div className="vf-ops-pop__footer">
-                {selectedIds.length > 0 && <button type="button" className="btn btn-link" onClick={() => onApply([])}>Сбросить</button>}
+                {selectAll ? (
+                    <button type="button" className="btn btn-link" onClick={() => setDraft(new Set(items.map((item) => item.id)))}>Выбрать все</button>
+                ) : selectedIds.length > 0 && (
+                    <button type="button" className="btn btn-link" onClick={() => onApply([])}>Сбросить</button>
+                )}
                 <button type="submit" className="btn btn-primary btn-sm">Применить</button>
             </div>
         </form>

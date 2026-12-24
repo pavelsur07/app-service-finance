@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reportUrl } from './reportUrl';
+import { isSelectionActive, reportUrl } from './reportUrl';
 
 describe('Адрес отчёта ДДС', () => {
     const base = { from: '2026-02-10', to: '2026-07-15', group: 'quarter' };
@@ -21,4 +21,11 @@ describe('Адрес отчёта ДДС', () => {
         expect(reportUrl({ ...base, reconcile: 'dashboard', activity: 'all', currency: 'USD' }, { group: 'year' }))
             .toBe('?from=2026-02-10&to=2026-07-15&group=year&reconcile=dashboard&activity=all&currency=USD');
     });
+});
+
+it('отличает пустой отбор от всех значений даже при пустом справочнике', () => {
+    expect(isSelectionActive([], 0)).toBe(true);
+    expect(isSelectionActive(undefined, 0)).toBe(false);
+    expect(isSelectionActive(['a'], 1)).toBe(false);
+    expect(isSelectionActive(['a'], 2)).toBe(true);
 });

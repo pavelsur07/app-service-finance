@@ -44,31 +44,15 @@
   <div id="progress-block">…</div>
 </div>
 
-<!-- report filters -->
-<form id="rf" data-report-filters method="get" action="/">
-  <input data-pl-exact-from name="from" value="2026-01-01">
-  <input data-pl-exact-to name="to" value="2026-01-31">
-  <input data-pl-month-from name="mf" value="2026-01">
-  <input data-pl-month-to name="mt" value="2026-01">
-  <input type="hidden" data-pl-legacy-filter="project" name="project" value="1">
-  <input type="hidden" data-pl-filter-marker="project" name="projects_marker" value="1" disabled>
-  <input type="checkbox" data-pl-filter-input="project" data-pl-filter-name="projects[]" value="1">
-  <input type="checkbox" data-pl-filter-input="project" data-pl-filter-name="projects[]" value="2">
-</form>
-
 <script type="module">
   import { initTaxProfileFields } from '/assets/tax_profile_fields.js';
   import { initMoneyAccountForm } from '/assets/pages/money_account.js';
   import { initPlCategoryEdit } from '/assets/pages/pl_category_edit.js';
   import { initProductImportStatus } from '/assets/pages/product_import_status.js';
-  import { initReportFilters } from '/assets/pages/report_filters.js';
-  window.submits = [];
-  document.addEventListener('submit', (e) => { window.submits.push(e.target.id); e.preventDefault(); });
   initTaxProfileFields();
   initMoneyAccountForm();
   initPlCategoryEdit();
   initProductImportStatus();
-  initReportFilters();
   window.ready = true;
 </script>
 </body>

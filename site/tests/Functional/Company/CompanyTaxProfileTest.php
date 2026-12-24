@@ -335,7 +335,7 @@ final class CompanyTaxProfileTest extends WebTestCaseBase
 
         $this->client->request('GET', '/finance/reports/cashflow');
         self::assertResponseIsSuccessful();
-        self::assertSelectorExists('form#cashflow-filter-form[data-report-filters]');
+        self::assertSelectorExists('[data-island="cashflow-report"][data-props]');
         self::assertSelectorTextContains('[data-tax-profile-line]', 'Налоговый режим не выбран');
 
         $this->em()->persist(CompanyTaxProfileBuilder::aProfile()->forCompany(self::COMPANY_ID)->with(TaxRegime::USN, VatMode::EXEMPT)->build());

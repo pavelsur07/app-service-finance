@@ -1,10 +1,9 @@
-/* Отчёт ДДС (templates/report/cashflow): таблица .table.cf-table с залипшей колонкой. Перенесено из <style> страницы 1:1 (Stage 4); фильтры — pl-filter-controls.css. */
-
+/* Основная таблица отчёта ДДС. */
 /* Таблица ДДС: «Категория» закреплена слева, столбцы периодов фиксированной ширины.
    Селекторы .table.cf-table — чтобы правила не перебивались .table из app.css, который грузится ниже. */
 .table.cf-table {
-    --cf-col-name: 280px;
-    --cf-col-period: 120px;
+    --cf-col-name: min(44vw, calc(var(--vf-space-8) * 4.375));
+    --cf-col-period: calc(var(--vf-space-8) * 2.5);
     /* table-layout: fixed работает только при определённой ширине таблицы;
        при width:auto браузер молча откатывается на auto-раскладку.
        Ширину даёт .table (width:100%), а min-width задаётся инлайном по числу периодов. */
@@ -25,8 +24,6 @@
     /* при border-collapse граница залипшей ячейки не рисуется поверх уезжающих — подменяем тенью */
     box-shadow: inset -1px 0 0 var(--tblr-border-color);
 }
-/* DS-Table: шапка — Navy 50, включая залипшую ячейку. */
-.table.cf-table thead th:first-child { background: var(--vf-navy-50); }
 .table.cf-table .cf-toggle,
 .table.cf-table .cf-toggle-spacer {
     flex: none;
@@ -36,10 +33,21 @@
 }
 .table.cf-table .cf-toggle { cursor: pointer; }
 
-/* TODO(ds): без токена — px-значений 4 (размеры колонок, отступы, шрифты; перенос 1:1, замена на токены --vf-space-N, --vf-size-N и цветовые --vf- — DS-проходом, когда токены для них появятся). */
-
-/* Сумма статьи — переход в «Транзакции ДДС» двойным кликом: вид суммы, а не ссылки. */
-.table.cf-table td.cf-drill { cursor: pointer; }
+@media screen {
+    [data-cashflow-currency] .table-responsive { max-height: 70vh; }
+}
+.table.cf-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--vf-navy-50);
+}
+.table.cf-table thead th:first-child { z-index: 3; background: var(--vf-navy-50); }
+.table.cf-table tr.fw-bold td { background: var(--vf-navy-50); }
+.table.cf-table.card-table td:first-child,
+.table.cf-table.card-table th:first-child { padding-left: var(--vf-space-3); }
+.table.cf-table.card-table td:last-child,
+.table.cf-table.card-table th:last-child { padding-right: var(--vf-space-3); }
 .table.cf-table .cf-drill-link { color: inherit; text-decoration: none; }
-.table.cf-table td.cf-drill:hover .cf-drill-link,
+.table.cf-table .cf-drill-link:hover,
 .table.cf-table .cf-drill-link:focus-visible { text-decoration: underline; }

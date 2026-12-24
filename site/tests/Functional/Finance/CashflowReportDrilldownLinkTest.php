@@ -25,6 +25,8 @@ use Symfony\Component\DomCrawler\Crawler;
  */
 final class CashflowReportDrilldownLinkTest extends WebTestCaseBase
 {
+    use CashflowPageProps;
+
     private KernelBrowser $client;
     private Company $company;
     private MoneyAccount $account;
@@ -81,8 +83,8 @@ final class CashflowReportDrilldownLinkTest extends WebTestCaseBase
         self::assertSame('2026-02-20', $leafFeb['dateTo']);
 
         // Нулевая ячейка и сальдо — без ссылки.
-        self::assertCount(0, $this->cell($crawler, $this->leaf, 0)->filter('a'));
-        self::assertCount(0, $crawler->filter('[data-cashflow-report] tr.fw-bold a'));
+        self::assertNull($this->cell($crawler, $this->leaf, 0));
+        self::assertNull($this->reportProps($crawler)['tables'][0]['rows'][0]['cells'][0]['href']);
     }
 
     public function testListBehindParentLinkAddsUpToCell(): void
@@ -95,7 +97,7 @@ final class CashflowReportDrilldownLinkTest extends WebTestCaseBase
         $this->em()->flush();
 
         $crawler = $this->report(['from' => '2026-01-01', 'to' => '2026-02-28', 'group' => 'month']);
-        $href = (string) $this->cell($crawler, $this->parent, 0)->filter('a')->attr('href');
+        $href = (string) $this->cell($crawler, $this->parent, 0);
 
         $rows = $this->listBehind($href);
         $text = implode(' ', array_column($rows, 'description'));
@@ -145,7 +147,7 @@ final class CashflowReportDrilldownLinkTest extends WebTestCaseBase
         sort($expected);
         self::assertSame($expected, $ids);
 
-        $text = implode(' ', array_column($this->listBehind((string) $this->cell($crawler, $this->leaf, 0)->filter('a')->attr('href')), 'description'));
+        $text = implode(' ', array_column($this->listBehind((string) $this->cell($crawler, $this->leaf, 0)), 'description'));
         self::assertStringContainsString('TX-A1', $text);
         self::assertStringNotContainsString('TX-B', $text);
     }
@@ -163,7 +165,11 @@ final class CashflowReportDrilldownLinkTest extends WebTestCaseBase
             'currency' => 'RUB',
         ]);
 
-        self::assertCount(0, $crawler->filter('[data-cashflow-report] a'));
+        foreach ($this->reportProps($crawler)['tables'] as $table) {
+            foreach ($table['rows'] as $row) {
+                self::assertSame([], array_filter(array_column($row['cells'], 'href')));
+            }
+        }
     }
 
     /** @param array<string, mixed> $query */
@@ -189,19 +195,21 @@ final class CashflowReportDrilldownLinkTest extends WebTestCaseBase
         return json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['items'];
     }
 
-    private function cell(Crawler $crawler, CashflowCategory $category, int $periodIndex): Crawler
+    private function cell(Crawler $crawler, CashflowCategory $category, int $periodIndex): ?string
     {
-        return $crawler
-            ->filter(sprintf('[data-cashflow-report] tr[data-id="%s"] td', $category->getId()))
-            ->eq($periodIndex + 1);
+        foreach ($this->reportProps($crawler)['tables'][0]['rows'] as $row) {
+            if (($row['id'] ?? null) === (string) $category->getId()) {
+                return $row['cells'][$periodIndex]['href'];
+            }
+        }
+        self::fail('Нет строки статьи');
     }
 
     /** @return array<string, string> */
     private function linkQuery(Crawler $crawler, CashflowCategory $category, int $periodIndex): array
     {
-        $link = $this->cell($crawler, $category, $periodIndex)->filter('a');
-        self::assertCount(1, $link, 'В ячейке ожидается ссылка на операции');
-        $href = (string) $link->attr('href');
+        $href = $this->cell($crawler, $category, $periodIndex);
+        self::assertNotNull($href);
         self::assertStringStartsWith('/finance/cash-transactions/?', $href);
         parse_str((string) parse_url($href, \PHP_URL_QUERY), $query);
         $params = [];

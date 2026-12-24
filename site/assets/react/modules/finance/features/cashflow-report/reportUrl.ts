@@ -29,3 +29,7 @@ export function reportUrl(base: ReportQuery, change: Partial<ReportQuery>): stri
 
     return '?' + query.toString();
 }
+
+export function isSelectionActive(ids: readonly string[] | undefined, available: number): boolean {
+    return ids !== undefined && (ids.length === 0 || ids.length !== available);
+}

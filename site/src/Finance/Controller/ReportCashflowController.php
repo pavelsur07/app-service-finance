@@ -82,7 +82,7 @@ class ReportCashflowController extends AbstractController
             $selectedResponsibilityCenterIds = [$params->responsibilityCenterId];
         }
 
-        return $this->render('finance/report/cashflow.html.twig', $payload + [
+        return $this->render('report/cashflow.html.twig', $payload + [
             'tables' => $this->tables($payload),
             'projectDirections' => $projectDirections,
             'responsibilityCenters' => $responsibilityCenters,
@@ -107,7 +107,7 @@ class ReportCashflowController extends AbstractController
         $tables = [];
         foreach ($report['visibleCurrencies'] as $currency) {
             $rows = [];
-            $append = function (string $label, array $values, ?CashflowCategoryNode $category = null) use (&$rows, $report, $currency): void {
+            $append = function (string $label, array $values, ?CashflowCategoryNode $category = null, bool $strong = false) use (&$rows, $report, $currency): void {
                 $cells = [];
                 foreach ($report['periods'] as $i => $period) {
                     $value = $values[$i] ?? 0;
@@ -126,6 +126,7 @@ class ReportCashflowController extends AbstractController
                 }
                 $rows[] = [
                     'label' => $label,
+                    'strong' => $strong,
                     'id' => $category?->id,
                     'parent' => $category?->parentId,
                     'level' => $category?->level,
@@ -133,7 +134,7 @@ class ReportCashflowController extends AbstractController
                     'cells' => $cells,
                 ];
             };
-            $append('Сальдо на начало', $report['openings'][$currency]);
+            $append('Сальдо на начало', $report['openings'][$currency], strong: true);
             $visit = static function (CashflowCategoryNode $node) use (&$visit, $append, $report, $currency): void {
                 $append($node->name, $report['categoryTotals'][$node->id]['totals'][$currency] ?? [], $node);
                 foreach ($node->children as $child) {
@@ -149,7 +150,7 @@ class ReportCashflowController extends AbstractController
                 }
             }
             if ($technical) {
-                $rows[] = ['label' => 'Переводы и конвертации', 'cells' => []];
+                $rows[] = ['label' => 'Переводы и конвертации', 'strong' => true, 'cells' => []];
                 foreach ($technical as $root) {
                     $visit($root);
                 }
@@ -157,7 +158,7 @@ class ReportCashflowController extends AbstractController
             if (null !== $report['rub']) {
                 $append('Курсовая разница', $report['rub']['fxDifference']);
             }
-            $append('Сальдо на конец', $report['closings'][$currency]);
+            $append('Сальдо на конец', $report['closings'][$currency], strong: true);
             $tables[] = ['currency' => $currency, 'rows' => $rows];
         }
 
