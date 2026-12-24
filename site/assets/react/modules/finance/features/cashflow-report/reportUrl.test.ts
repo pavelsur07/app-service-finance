@@ -28,6 +28,9 @@ describe('Адрес отчёта ДДС', () => {
         expect(query.has('projectFiltersPresent')).toBe(false);
         expect(query.getAll('responsibilityCenterIds[]')).toEqual(['c']);
         expect(query.getAll('responsibilityCenterFiltersPresent')).toEqual(['1']);
+        const allCenters = new URLSearchParams(reportUrl(server, { responsibilityCenterIds: undefined }));
+        expect(allCenters.has('responsibilityCenterFiltersPresent')).toBe(false);
+        expect(allCenters.getAll('projectDirectionIds[]')).toEqual(['a']);
         expect(reportUrl({ ...base, projectFiltersPresent: 1, projectDirectionIds: [] }, { projectDirectionIds: undefined }))
             .toBe('?from=2026-02-10&to=2026-07-15&group=quarter');
     });
