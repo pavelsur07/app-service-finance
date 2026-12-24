@@ -21,6 +21,7 @@ use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
+use Symfony\Component\Validator\Constraints\Length;
 use Symfony\Component\Validator\Constraints\Regex;
 
 class PLCategoryFormType extends AbstractType
@@ -56,7 +57,7 @@ class PLCategoryFormType extends AbstractType
                 ), new Regex(
                     pattern: '/^\s*'.Tokenizer::IDENT_PATTERN.'\s*$/',
                     message: 'Код может содержать только латинские буквы, цифры и _ и не может начинаться с цифры.',
-                )],
+                ), new Length(max: 64, maxMessage: 'Код не может быть длиннее {{ limit }} символов.')],
             ])
             ->add('type', ChoiceType::class, [
                 'label' => 'Тип строки',

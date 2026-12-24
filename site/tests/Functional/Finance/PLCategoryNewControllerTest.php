@@ -57,7 +57,8 @@ final class PLCategoryNewControllerTest extends WebTestCaseBase
         $form[(string) $crawler->filter('input[id$="_name"]')->attr('name')] = 'Reserved code category';
         $form[(string) $crawler->filter('input[id$="_code"]')->attr('name')] = ' tax_rate ';
         $client->submit($form);
-        self::assertStringContainsString('зарезервирован', (string) $client->getResponse()->getContent());
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('#pl-category-edit-form .invalid-feedback', 'зарезервирован');
         self::assertNull($this->em()->getRepository(PLCategory::class)->findOneBy(['company' => $company, 'name' => 'Reserved code category']));
 
         // Код, который формула не прочитает одним именем, тоже нельзя.
@@ -67,14 +68,22 @@ final class PLCategoryNewControllerTest extends WebTestCaseBase
             $form[(string) $crawler->filter('input[id$="_name"]')->attr('name')] = 'Unreadable code category';
             $form[(string) $crawler->filter('input[id$="_code"]')->attr('name')] = $code;
             $client->submit($form);
-            self::assertStringContainsString('Код может содержать только латинские буквы', (string) $client->getResponse()->getContent(), $code);
+            self::assertResponseIsSuccessful();
+            self::assertSelectorTextContains('#pl-category-edit-form .invalid-feedback', 'Код может содержать только латинские буквы', $code);
             self::assertNull($this->em()->getRepository(PLCategory::class)->findOneBy(['company' => $company, 'name' => 'Unreadable code category']), $code);
         }
 
         $crawler = $client->request('GET', '/pl-categories/new');
         $form = $crawler->filter('#pl-category-edit-form')->form();
         $form[(string) $crawler->filter('input[id$="_name"]')->attr('name')] = 'Created category';
-        $form[(string) $crawler->filter('input[id$="_code"]')->attr('name')] = ' rev_2026 ';
+        // Колонка кода — 64 символа: длиннее — ошибка формы, а не 500; ровно 64 сохраняется.
+        $codeField = (string) $crawler->filter('input[id$="_code"]')->attr('name');
+        $form[$codeField] = str_repeat('A', 65);
+        $client->submit($form);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('#pl-category-edit-form .invalid-feedback', 'Код не может быть длиннее 64 символов');
+
+        $form[$codeField] = ' '.str_repeat('a', 64).' ';
         $client->submit($form);
 
         self::assertResponseRedirects('/pl-categories/');
@@ -85,7 +94,7 @@ final class PLCategoryNewControllerTest extends WebTestCaseBase
         ]);
         self::assertInstanceOf(PLCategory::class, $createdCategory);
         self::assertTrue($createdCategory->isVisible());
-        self::assertSame('REV_2026', $createdCategory->getCode());
+        self::assertSame(str_repeat('A', 64), $createdCategory->getCode());
     }
 
     public function testNewDoesNotOfferParentAtMaxDepth(): void
