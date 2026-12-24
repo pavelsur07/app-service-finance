@@ -58,7 +58,10 @@ export function useReportScreen(viewport: HTMLElement, columns?: readonly unknow
 
     useLayoutEffect(() => {
         const update = (): void => {
-            setMoreRight(viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - 1);
+            const more = viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - 1;
+            viewport.toggleAttribute('data-more-left', viewport.scrollLeft > 1);
+            viewport.toggleAttribute('data-more-right', more);
+            setMoreRight(more);
             // Разные пороги исключают дрожание при изменении высоты шапки.
             if (viewport.scrollTop > 120) document.body.classList.add('report-scrolled');
             if (viewport.scrollTop < 8) document.body.classList.remove('report-scrolled');
@@ -71,6 +74,8 @@ export function useReportScreen(viewport: HTMLElement, columns?: readonly unknow
 
         return () => {
             observer.disconnect();
+            viewport.removeAttribute('data-more-left');
+            viewport.removeAttribute('data-more-right');
             viewport.removeEventListener('scroll', update);
             document.body.classList.remove('report-scrolled');
         };

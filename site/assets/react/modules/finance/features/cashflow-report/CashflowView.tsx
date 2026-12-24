@@ -1,5 +1,4 @@
-import { columnHover } from '@/react/shared/report/highlightColumn';
-import { ColumnResize } from '@/react/shared/report/ColumnResize';
+import { ReportArticle, ReportTable } from '@/react/shared/report/ReportTable';
 import { cn } from '@/react/shared/lib/cn';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
 import { CheckListPicker } from '@/react/shared/filters/CheckListPicker';
@@ -102,57 +101,32 @@ export function CashflowView({ tables, periods, importUrl, expanded, toggle }: V
     return (
         <>
             {tables.map(({ currency, rows }) => (
-                <section key={currency} className="card mb-4" data-cashflow-currency={currency}>
-                    {(tables.length > 1 || currency !== 'RUB') && <div className="card-header"><h2 className="card-title">Движение денежных средств · {currency}</h2></div>}
-                    <div className="cf-grid">
-                        <table className="table table-vcenter card-table cf-table"
-                            {...columnHover}
-                            aria-label={'ДДС ' + currency}
-                            style={{ minWidth: 'calc(var(--cf-col-name) + ' + periods.length + ' * var(--cf-col-period))' }}>
-                            <colgroup>
-                                <col className="cf-col-name" />
-                                {periods.map((_, i) => <col key={i} className="cf-col-period" />)}
-                            </colgroup>
-                            <thead><tr>
-                                <th scope="col">
-                                    Статья ДДС{(tables.length > 1 || currency !== 'RUB') && ' · ' + currency}
-                                    <ColumnResize label="Статья ДДС" />
-                                </th>
-                                {periods.map((period, i) => <th key={i} scope="col" className="text-end">{period}</th>)}
-                            </tr></thead>
-                            <tbody>
-                                {rows.map(({ id, parent, label, cells, level, expandable, strong }, index) => {
-                                    if (parent && !expanded.has(parent)) return null;
+                <section key={currency} className="mb-4" data-cashflow-currency={currency}>
+                    {(tables.length > 1 || currency !== 'RUB') && <div className="card-header mb-2"><h2 className="card-title">Движение денежных средств · {currency}</h2></div>}
+                    <ReportTable className="cf-table" label={`ДДС ${currency}`} columnCount={periods.length}
+                        article={tables.length > 1 || currency !== 'RUB' ? `Статья ДДС · ${currency}` : 'Статья ДДС'}
+                        headers={periods.map((period, i) => <th key={i} scope="col" className="text-end">{period}</th>)}>
+                        {rows.map(({ id, parent, label, cells, level, expandable, strong }, index) => {
+                            if (parent && !expanded.has(parent)) return null;
 
-                                    return (
-                                        <tr key={id ?? label} className={cn(strong && 'fw-bold', index === rows.length - 1 && 'cf-closing')}>
-                                            <td>
-                                                <div className="d-flex align-items-center" style={{ paddingLeft: 'calc(var(--vf-space-4) * ' + ((level ?? 1) - 1) + ')' }}>
-                                                    {id && expandable ? (
-                                                        <button type="button" className="cf-toggle border-0 bg-transparent p-0 text-reset" aria-label={label}
-                                                            aria-expanded={expanded.has(id)} onClick={() => toggle(id)}>
-                                                            <span aria-hidden="true">{expanded.has(id) ? '▾' : '▸'}</span>
-                                                        </button>
-                                                    ) : id && <span className="cf-toggle-spacer" />}
-                                                    <span className="text-truncate" title={label}>{label}</span>
-                                                </div>
+                            return (
+                                <tr key={id ?? label} className={cn(strong && 'fw-bold', index === rows.length - 1 && 'report-closing')}>
+                                    <ReportArticle name={label} level={level ?? 1} indent={Boolean(id)}
+                                        expanded={!!id && expanded.has(id)} onToggle={id && expandable ? () => toggle(id) : undefined} />
+                                    {!cells.length && periods.map((_, i) => <td key={i} />)}
+                                    {cells.map(({ value, href }, i) => {
+                                        const amount = <Amount value={value} income={!value.startsWith('-')} />;
+
+                                        return (
+                                            <td key={i} className="text-end">
+                                                {href ? <DrillLink href={href}>{amount}</DrillLink> : amount}
                                             </td>
-                                            {!cells.length && periods.map((_, i) => <td key={i} />)}
-                                            {cells.map(({ value, href }, i) => {
-                                                const amount = <Amount value={value} income={!value.startsWith('-')} />;
-
-                                                return (
-                                                    <td key={i} className="text-end">
-                                                        {href ? <DrillLink href={href}>{amount}</DrillLink> : amount}
-                                                    </td>
-                                                );
-                                            })}
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
+                                        );
+                                    })}
+                                </tr>
+                            );
+                        })}
+                    </ReportTable>
                 </section>
             ))}
         </>
