@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Marketplace\Controller;
 
+use App\Company\Enum\CompanyModule;
+use App\Company\Facade\CompanyModules;
 use App\Company\Security\ModuleAccess;
 use App\Marketplace\Entity\MarketplaceConnection;
 use App\Marketplace\Enum\MarketplaceConnectionType;
@@ -35,6 +37,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 final class CreatePerformanceConnectionController extends AbstractController
 {
     public function __construct(
+        private readonly CompanyModules $modules,
         private readonly ActiveCompanyService $companyService,
         private readonly MarketplaceConnectionRepository $connectionRepository,
         private readonly OzonPerformanceConnectionValidator $validator,
@@ -95,8 +98,10 @@ final class CreatePerformanceConnectionController extends AbstractController
         $this->connectionApiKeyCodec->applyApiKey($connection, $clientSecret);
         $connection->setClientId($clientId);
 
-        $this->em->persist($connection);
-        $this->em->flush();
+        $this->modules->writeConnection((string) $company->getId(), CompanyModule::MARKETPLACE, function () use ($connection): void {
+            $this->em->persist($connection);
+            $this->em->flush();
+        });
 
         $this->addFlash('success', 'Подключение Ozon Performance API создано.');
 

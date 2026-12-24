@@ -8,6 +8,7 @@ use App\Company\Enum\CompanyModule;
 use App\Company\Event\CompanyModuleChanged;
 use Doctrine\DBAL\Connection;
 use Ramsey\Uuid\Uuid;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 final readonly class CompanyModules
@@ -22,11 +23,22 @@ final readonly class CompanyModules
         return $this->db->fetchFirstColumn('SELECT module_code FROM company_disabled_modules WHERE company_id = ? ORDER BY module_code', [$companyId]);
     }
 
+    /** После внешней проверки ключа сериализуем запись с отключением модуля. */
+    public function writeConnection(string $companyId, CompanyModule $module, callable $write): void
+    {
+        $this->db->transactional(function () use ($companyId, $module, $write): void {
+            if (!$this->lockCompany($companyId) || \in_array($module->value, $this->disabled($companyId), true)) {
+                throw new AccessDeniedException('Модуль недоступен.');
+            }
+            $write();
+        });
+    }
+
     /** @param list<string> $disabled */
     public function replace(string $companyId, array $disabled, string $actorId): void
     {
         $this->db->transactional(function () use ($companyId, $disabled, $actorId): void {
-            if (!$this->db->fetchOne('SELECT id FROM companies WHERE id = ? AND deletion_requested_at IS NULL FOR UPDATE', [$companyId])) {
+            if (!$this->lockCompany($companyId)) {
                 throw new \DomainException('Кабинет недоступен.');
             }
             $current = $this->disabled($companyId);
@@ -44,5 +56,10 @@ final readonly class CompanyModules
                 $this->events->dispatch(new CompanyModuleChanged($companyId, CompanyModule::from($code), true));
             }
         });
+    }
+
+    private function lockCompany(string $companyId): bool
+    {
+        return false !== $this->db->fetchOne('SELECT id FROM companies WHERE id = ? AND deletion_requested_at IS NULL FOR UPDATE', [$companyId]);
     }
 }

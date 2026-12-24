@@ -63,6 +63,9 @@ final class CompanyModulesTest extends SpaWebTestCase
         $modules = static::getContainer()->get(CompanyModules::class);
         $modules->replace($id, ['marketplace', 'moysklad'], $actor);
         $modules->replace($id, ['marketplace', 'moysklad'], $actor);
+        $sellers = static::getContainer()->get(\App\Marketplace\Infrastructure\Query\ActiveSellerConnectionsQuery::class);
+        self::assertNotContains($market->getId(), array_column($sellers->executeSyncable(), 'id'));
+        self::assertContains($market->getId(), array_column($sellers->execute(true), 'id'));
         self::assertFalse($db->fetchOne('SELECT is_active FROM marketplace_connections WHERE company_id = ?', [$id]));
         self::assertSame(0, $db->fetchOne('SELECT count(*) FROM moysklad_connections WHERE company_id = ? AND is_active', [$id]));
         $modules->replace($id, [], $actor);

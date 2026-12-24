@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Marketplace\Controller;
 
+use App\Company\Enum\CompanyModule;
+use App\Company\Facade\CompanyModules;
 use App\Company\Repository\ProjectDirectionRepository;
 use App\Company\Security\ModuleAccess;
 use App\Marketplace\Application\Command\SyncConnectionCommand;
@@ -55,6 +57,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 class MarketplaceController extends AbstractController
 {
     public function __construct(
+        private readonly CompanyModules $modules,
         private readonly ActiveCompanyService $companyService,
         private readonly MarketplaceConnectionRepository $connectionRepository,
         private readonly MarketplaceRawDocumentRepository $rawDocumentRepository,
@@ -173,8 +176,10 @@ class MarketplaceController extends AbstractController
             }
         }
 
-        $this->em->persist($connection);
-        $this->em->flush();
+        $this->modules->writeConnection((string) $company->getId(), CompanyModule::MARKETPLACE, function () use ($connection): void {
+            $this->em->persist($connection);
+            $this->em->flush();
+        });
 
         if (MarketplaceType::WILDBERRIES === $marketplace) {
             $this->wbFinancialReportSyncPlanner->planInitial(
@@ -252,7 +257,9 @@ class MarketplaceController extends AbstractController
             if ($result->isValid()) {
                 $connection->setIsActive(true);
                 $connection->setLastSyncError(null);
-                $this->em->flush();
+                $this->modules->writeConnection((string) $company->getId(), CompanyModule::MARKETPLACE, function (): void {
+                    $this->em->flush();
+                });
 
                 $this->addFlash('success', 'Подключение работает корректно');
             } else {
@@ -811,7 +818,9 @@ class MarketplaceController extends AbstractController
         }
 
         $connection->setIsActive(true);
-        $this->em->flush();
+        $this->modules->writeConnection((string) $company->getId(), CompanyModule::MARKETPLACE, function (): void {
+            $this->em->flush();
+        });
 
         $this->addFlash('success', 'Подключение активировано');
 

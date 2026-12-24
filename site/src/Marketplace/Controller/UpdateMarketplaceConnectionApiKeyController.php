@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Marketplace\Controller;
 
+use App\Company\Enum\CompanyModule;
+use App\Company\Facade\CompanyModules;
 use App\Company\Security\ModuleAccess;
 use App\Marketplace\Enum\MarketplaceConnectionType;
 use App\Marketplace\Enum\MarketplaceType;
@@ -30,6 +32,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 final class UpdateMarketplaceConnectionApiKeyController extends AbstractController
 {
     public function __construct(
+        private readonly CompanyModules $modules,
         private readonly ActiveCompanyService $companyService,
         private readonly MarketplaceConnectionRepository $connectionRepository,
         private readonly OzonSellerCredentialValidatorInterface $ozonCredentialValidator,
@@ -140,7 +143,7 @@ final class UpdateMarketplaceConnectionApiKeyController extends AbstractControll
         // нужно, чтобы учёт состояния не подменил исходную ошибку API, а тут
         // сбой обязан быть виден — иначе пользователь не узнает, что его
         // действие не сработало.
-        $this->em->wrapInTransaction(function () use ($connection, $apiKey, $company): void {
+        $this->modules->writeConnection((string) $company->getId(), CompanyModule::MARKETPLACE, function () use ($connection, $apiKey, $company): void {
             $this->connectionApiKeyCodec->applyApiKey($connection, $apiKey);
             $connection->setIsActive(true);
             $connection->setLastSyncError(null);

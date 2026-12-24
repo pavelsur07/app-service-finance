@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\MoySklad\Application\Action;
 
+use App\Company\Enum\CompanyModule;
+use App\Company\Facade\CompanyModules;
 use App\MoySklad\Application\Command\ManageConnectionCommand;
 use App\MoySklad\Entity\MoySkladConnection;
 use App\MoySklad\Enum\ConnectionCheckStatus;
@@ -33,6 +35,7 @@ final readonly class ManageMoySkladConnectionAction
         private LoggerInterface $logger,
         #[Autowire(env: 'MOYSKLAD_API_BASE_URL')]
         private string $baseUrl,
+        private CompanyModules $modules,
     ) {
     }
 
@@ -112,7 +115,13 @@ final readonly class ManageMoySkladConnectionAction
                 throw new ConnectionOperationException('active_connection', 'Сначала отключите подключение.');
             }
         }
-        $this->save($connection, 'delete' !== $operation, $command->version);
+        if (in_array($operation, ['create', 'enable'], true)) {
+            $this->modules->writeConnection($command->companyId, CompanyModule::MOYSKLAD, function () use ($connection): void {
+                $this->save($connection);
+            });
+        } else {
+            $this->save($connection, 'delete' !== $operation, $command->version);
+        }
         $this->logger->info('MoySklad connection changed', ['companyId' => $command->companyId, 'connectionId' => $connection->getId(), 'actorId' => $command->actorId, 'operation' => $operation]);
 
         return 'delete' === $operation ? null : $connection;

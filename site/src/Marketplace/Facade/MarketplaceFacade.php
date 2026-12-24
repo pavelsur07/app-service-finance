@@ -64,6 +64,28 @@ final readonly class MarketplaceFacade
     }
 
     /**
+     * Уже загруженные пакеты сохраняют привязку к кабинету при остановке новых загрузок.
+     *
+     * @param list<string> $refs
+     *
+     * @return array<string,string>
+     */
+    public function sellerCompaniesForBatches(array $refs): array
+    {
+        $ids = array_filter($refs, static fn (string $ref): bool => \Ramsey\Uuid\Uuid::isValid($ref));
+        if ([] === $ids) {
+            return [];
+        }
+
+        return $this->connection->fetchAllKeyValue(
+            "SELECT id, company_id FROM marketplace_connections WHERE id IN (?)
+             AND marketplace IN ('ozon', 'wildberries') AND connection_type = 'seller'
+             AND (is_active OR paused_by_module)",
+            [array_values($ids)], [ArrayParameterType::STRING],
+        );
+    }
+
+    /**
      * Отметить, что маркетплейс отверг ключ подключения.
      *
      * Точка входа для модуля Ingestion: обработчик синхронизации знает про
