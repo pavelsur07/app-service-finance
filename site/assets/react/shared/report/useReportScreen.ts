@@ -30,19 +30,31 @@ export function useReportScreen(viewport: HTMLElement): ReportScreen {
     }, []);
 
     useLayoutEffect(() => {
-        const body = document.body;
-        body.classList.toggle('report-fullscreen', fullscreen);
-        body.classList.toggle('report-compact', compact);
+        document.body.classList.toggle('report-compact', compact);
+
+        return () => document.body.classList.remove('report-compact');
+    }, [compact]);
+
+    useLayoutEffect(() => {
+        if (!fullscreen) return;
+        // При увеличении окна браузер сдвигает прокрутку от правого и нижнего края.
+        const { scrollLeft, scrollTop } = viewport;
+        document.body.classList.add('report-fullscreen');
+        const left = viewport.scrollLeft;
+        const top = viewport.scrollTop;
         const escape = (event: KeyboardEvent): void => {
             if (event.key === 'Escape' && !event.defaultPrevented) setFullscreen(false);
         };
         window.addEventListener('keydown', escape);
 
         return () => {
-            body.classList.remove('report-fullscreen', 'report-compact');
+            const x = viewport.scrollLeft === left ? scrollLeft : viewport.scrollLeft;
+            const y = viewport.scrollTop === top ? scrollTop : viewport.scrollTop;
+            document.body.classList.remove('report-fullscreen');
+            viewport.scrollTo(x, y);
             window.removeEventListener('keydown', escape);
         };
-    }, [fullscreen, compact]);
+    }, [fullscreen, viewport]);
 
     useLayoutEffect(() => {
         const update = (): void => {
@@ -68,7 +80,6 @@ export function useReportScreen(viewport: HTMLElement): ReportScreen {
         compact, fullscreen, narrow, moreRight,
         toggleDensity: () => {
             const next = compact ? 'normal' : 'compact';
-            viewport.style.removeProperty('--report-column');
             setDensity(next);
             saveSetting('localStorage', DENSITY, next);
         },

@@ -1,3 +1,5 @@
+import '../../styles/pages/report-screen.css';
+import '../../styles/pages/cashflow-report.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ErrorBoundary } from '@/react/shared/ui/ErrorBoundary';
@@ -6,12 +8,13 @@ import type { ReportProps } from '@/react/modules/finance/features/cashflow-repo
 
 const root = document.querySelector<HTMLElement>('[data-island="cashflow-report"]');
 const toolbar = document.querySelector<HTMLElement>('[data-cashflow-filters]');
-if (root?.dataset.props && toolbar) {
+const viewport = root?.closest<HTMLElement>('[data-report-scroll]');
+if (root?.dataset.props && toolbar && viewport) {
     const props = JSON.parse(root.dataset.props) as ReportProps;
     createRoot(root).render(
         <StrictMode>
             <ErrorBoundary widgetName="Отчёт ДДС">
-                <CashflowWidget {...props} toolbar={toolbar} />
+                <CashflowWidget {...props} toolbar={toolbar} viewport={viewport} />
             </ErrorBoundary>
         </StrictMode>,
     );

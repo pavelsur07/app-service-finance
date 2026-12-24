@@ -33,3 +33,10 @@ it('отличает курсовую разницу от итогов и сох
 it('при отсутствии данных предлагает импорт', () => {
     expect(render()).toContain('href="/import"');
 });
+
+it('закрепляет итог каждой валюты и даёт изменить ширину статей с клавиатуры', () => {
+    const markup = render('RUB', 'USD');
+    expect(markup.match(/cf-closing/g)).toHaveLength(2);
+    expect(markup.match(/Изменить ширину столбца/g)).toHaveLength(2);
+    expect(markup).not.toContain('table-responsive');
+});

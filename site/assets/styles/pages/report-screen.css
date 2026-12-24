@@ -1,0 +1,110 @@
+/* Одна область прокрутки в оболочке Tabler. Меню и панель инструментов остаются снаружи. */
+@media screen {
+    html:has(body.report-screen) { scrollbar-gutter: auto; }
+    body.report-screen { overflow: hidden; }
+    body.report-screen .page {
+        height: 100dvh;
+        min-height: 0;
+    }
+    body.report-screen .page-wrapper,
+    .report-screen .page-body,
+    .report-screen .page-body > .container-fluid,
+    .report-screen .content-max,
+    [data-report-scroll] {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 0;
+        min-height: 0;
+        min-width: 0;
+    }
+    .report-screen .page-body { margin: var(--vf-space-3) 0; }
+    .report-screen .page-body > .container-fluid {
+        padding-inline: var(--vf-space-5);
+        max-width: none;
+    }
+    .report-screen .content-max { width: 100%; max-width: none; }
+    .report-screen .content-max > :not([data-report-scroll]),
+    [data-report-scroll] > * { flex: none; }
+    [data-report-scroll] {
+        overflow: auto;
+        display: block;
+        scroll-padding-block: var(--vf-space-7);
+        container-type: inline-size;
+    }
+    [data-report-scroll] > :not([data-island]) {
+        position: sticky;
+        left: 0;
+    }
+    [data-report-scroll] > .row { margin-inline: 0; }
+    .report-screen .vf-page-head { align-items: center; }
+    .report-scrolled .vf-page-head__title > :not(h1),
+    .report-fullscreen .page > aside,
+    .report-fullscreen .page-wrapper > header,
+    .report-fullscreen .vf-page-head { display: none; }
+    .report-scrolled .vf-page-head h1 { font-size: var(--vf-size-h3); }
+    body.report-fullscreen .page > .page-wrapper { margin-inline: 0; }
+    .report-screen .page > aside { max-height: 70dvh; overflow-y: auto; }
+    @media (min-width: 992px) {
+        .report-screen .page > aside { max-height: 100dvh; }
+    }
+    @media (max-width: 1439px) {
+        .report-screen .page-body > .container-fluid { padding-inline: var(--vf-space-4); }
+        .report-screen .vf-page-head h1 { font-size: var(--vf-size-h2); }
+    }
+    @media (max-width: 767px), (max-height: 540px) {
+        .report-screen .page-body { margin-block: var(--vf-space-2); }
+        .report-screen .page-body > .container-fluid { padding-inline: var(--vf-space-2); }
+        .report-screen .vf-page-head { gap: var(--vf-space-2); margin-bottom: var(--vf-space-2) !important; }
+        .report-screen .vf-page-head .breadcrumb,
+        .report-scrolled .vf-page-head { display: none; }
+        .report-screen .vf-page-head h1 { font-size: var(--vf-size-h3); }
+        .report-screen .vf-page-head .btn { padding: var(--vf-space-1) var(--vf-space-2); }
+    }
+    @media (max-height: 540px) {
+        .report-screen .vf-page-head__title h1 { display: none; }
+    }
+}
+.report-tools.card,
+.report-actions,
+.cf-mobile-filters {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: var(--vf-space-2);
+}
+.report-tools.card {
+    padding: var(--vf-space-2);
+    margin-bottom: var(--vf-space-2);
+    z-index: 5;
+}
+.report-tools .vf-ops-filterbar__row { gap: var(--vf-space-2); }
+.report-actions { margin-left: auto; }
+.report-actions [aria-pressed="true"] {
+    background: var(--vf-primary-lt);
+    color: var(--vf-primary);
+    border-color: var(--vf-primary);
+}
+.report-resize {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: var(--vf-space-3);
+    padding: 0;
+    border: 0;
+    cursor: col-resize;
+    touch-action: none;
+    background: transparent;
+}
+.report-resize::before {
+    content: "";
+    position: absolute;
+    inset: 20% var(--vf-space-1) 20% auto;
+    border-right: 2px solid var(--vf-border-control);
+}
+.report-resize:is(:hover, :focus-visible, :active)::before { border-color: var(--vf-primary); }
+/* До 992 px работает встроенная кнопка меню Tabler. */
+.report-tools .report-sidebar-toggle { display: none; }
+@media screen and (min-width: 992px) and (max-width: 1023px) {
+    body:not(.report-fullscreen) .report-tools .report-sidebar-toggle { display: inline-flex; }
+    .report-screen:has(.report-sidebar-toggle[aria-expanded="false"]) .page > aside { display: none; }
+    .report-screen:has(.report-sidebar-toggle[aria-expanded="false"]) .page > .page-wrapper { margin-inline: 0; }
+}
