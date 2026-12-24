@@ -68,11 +68,16 @@ export function selectedQuery(rows: SelectionRow[]): string[] {
     return rows.every((row) => row.checked) ? [] : explicitIds(rows);
 }
 
+/** Подпись пилюли «2 из 5» на бумаге не раскрыть: там — названия выбранных. */
+const names = (label: string, options: FilterOption[]): string =>
+    label === 'Все' ? label : options.filter((option) => option.selected).map((option) => option.name).join(', ');
+
 /** Что показано — для распечатки: панель фильтров там скрыта. */
 export function printScope(data: Pick<PlanFactPageProps, 'version' | 'projectOptions' | 'projectLabel' | 'centerOptions' | 'centerLabel'>): string {
     return [
         ...(data.version === null ? [] : [`Вариант: ${data.version.name} · ${data.version.statusLabel}`]),
-        ...(data.projectOptions.length > 1 ? [`Проект: ${data.projectLabel}`] : []),
-        ...(data.centerOptions.length > 1 ? [`ЦФО: ${data.centerLabel}`] : []),
+        ...(data.projectOptions.length > 1 || data.centerOptions.length > 1
+            ? [`Проект: ${names(data.projectLabel, data.projectOptions)}`, `ЦФО: ${names(data.centerLabel, data.centerOptions)}`]
+            : []),
     ].join(' · ');
 }

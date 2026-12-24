@@ -114,13 +114,25 @@ export function mergePending(current: PendingCell | undefined, next: PendingCell
     };
 }
 
+const seqOf = (cell: PendingCell): number => cell.seq ?? 0;
+
 /** Добавить в список несохранённого: новая правка заменяет в ячейке только то, что в ней меняли. */
 export function mergeRejected(current: RejectedCell[], added: RejectedCell[]): RejectedCell[] {
     const next = new Map(current.map((cell) => [pendingKey(cell), cell]));
     for (const cell of added) {
         const before = next.get(pendingKey(cell));
+        if (before !== undefined && cell.commentOnly !== true && seqOf(before) > seqOf(cell)) {
+            // Отклонили сумму, поверх которой уже ввели другое: от неё нужен только комментарий.
+            next.set(pendingKey(cell), {
+                ...before,
+                comment: before.comment ?? cell.comment,
+                commentDeleted: before.commentDeleted ?? cell.commentDeleted,
+                inputOnly: cell.inputOnly,
+            });
+            continue;
+        }
         next.set(pendingKey(cell), before !== undefined && cell.commentOnly === true
-            ? { ...before, comment: cell.comment, commentDeleted: cell.commentDeleted }
+            ? { ...before, comment: cell.comment, commentDeleted: cell.commentDeleted, inputOnly: cell.inputOnly, seq: Math.max(seqOf(before), seqOf(cell)) }
             : {
                 ...cell,
                 comment: cell.commentDeleted === true ? null : cell.comment ?? before?.comment ?? null,
@@ -137,7 +149,7 @@ export function settleRejected(rejected: RejectedCell[], saved: PendingCell[]): 
 
     return rejected.flatMap((cell) => {
         const written = byKey.get(pendingKey(cell));
-        if (written === undefined) {
+        if (written === undefined || seqOf(written) < seqOf(cell)) {
             return [cell];
         }
         const amountSaved = cell.amountSaved === true || written.commentOnly !== true

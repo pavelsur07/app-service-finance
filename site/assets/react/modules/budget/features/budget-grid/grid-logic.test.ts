@@ -117,6 +117,30 @@ describe('lostInput', () => {
     });
 });
 
+describe('порядок правок одной ячейки', () => {
+    const pair = { projectDirectionId: 'p', responsibilityCenterId: 'c' };
+    const text = { ...lostInput(row('a', 1), '2027-01', 'абв', pair), inputOnly: true, seq: 2 };
+    const sum = (seq: number) => ({ rowId: 'a', month: '2027-01', amount: '500.00', comment: null, ...pair, seq });
+
+    it('сохранённая сумма снимает только более ранний текст', () => {
+        expect(settleRejected([text], [sum(1)])).toEqual([text]);
+        expect(settleRejected([text], [sum(3)])).toEqual([]);
+    });
+
+    it('отклонённая сумма заменяет только более ранний текст, комментарий не теряется', () => {
+        const blocked = (seq: number) => ({ ...sum(seq), comment: 'важно', name: 'a', flow: 'income' as const });
+        expect(mergeRejected([text], [blocked(1)])).toMatchObject([{ rawText: 'абв', comment: 'важно', seq: 2 }]);
+        const [newer] = mergeRejected([text], [blocked(3)]);
+        expect([newer.amount, newer.rawText]).toEqual(['500.00', undefined]);
+    });
+
+    it('статья стала недоступной: запись больше не только про нечисловой ввод', () => {
+        const comment = { ...sum(3), comment: 'важно', commentOnly: true, name: 'a', flow: 'income' as const };
+        expect(mergeRejected([text], [comment])[0].inputOnly).toBeUndefined();
+        expect(mergeRejected([text], [{ ...comment, commentOnly: false, seq: 1 }])[0].inputOnly).toBeUndefined();
+    });
+});
+
 describe('settleRejected', () => {
     const cell = (rowId: string, comment: string | null) => ({ rowId, month: '2027-01', amount: '5.00', comment, projectDirectionId: 'p', responsibilityCenterId: 'c' });
     const lost = (rowId: string, comment: string | null) => ({ ...cell(rowId, comment), name: rowId, flow: 'income' as const });

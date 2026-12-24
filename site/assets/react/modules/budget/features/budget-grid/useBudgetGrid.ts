@@ -68,6 +68,7 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
     const savingRef = useRef(false);
     const lockedRef = useRef(false);
     const loadSeqRef = useRef(0);
+    const seqRef = useRef(0);
     const pairRef = useRef(pair);
     pairRef.current = pair;
 
@@ -137,9 +138,9 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
     loadRef.current = load;
 
     const addRejected = useCallback((cells: RejectedCell[]): void => {
-        setRejected((current) => mergeRejected(current, cells));
+        const stamped = cells.map((cell) => (cell.seq === undefined ? { ...cell, seq: ++seqRef.current } : cell));
+        setRejected((current) => mergeRejected(current, stamped));
     }, []);
-
     /**
      * Сервер отклонил пачку целиком: найти в очереди правки к статьям, которые больше нельзя
      * править (правило создали в другой вкладке), и убрать их. false — таких нет.
@@ -266,7 +267,7 @@ export function useBudgetGrid(props: BudgetGridProps, slice: BudgetSlice): UseBu
         updateOverlay((current) => {
             const next = new Map(current);
             for (const cell of cells) {
-                next.set(pendingKey(cell), mergePending(next.get(pendingKey(cell)), cell));
+                next.set(pendingKey(cell), mergePending(next.get(pendingKey(cell)), { ...cell, seq: ++seqRef.current }));
             }
 
             return next;
