@@ -210,11 +210,9 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
             return commitText(position, edit.text);
         }
         const amount = parseAmountInput(edit.text);
-        const lost = month !== undefined && amount !== null
-            ? pendingFor(edit.row, month, inputToStored(amount, edit.row.flow), null)
-            : null;
+        const lost = month === undefined ? null : pendingFor(edit.row, month, inputToStored(amount ?? '0', edit.row.flow), null);
         if (lost !== null) {
-            grid.addRejected([{ ...lost, name: edit.row.name, flow: edit.row.flow }]);
+            grid.addRejected([{ ...lost, name: edit.row.name, flow: edit.row.flow, ...(amount === null ? { rawText: edit.text.trim() } : {}) }]);
         }
 
         return true;
@@ -304,6 +302,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
                 month: comment.month,
                 amount: row.values[comment.month] ?? '0.00',
                 comment: text === '' ? null : text,
+                commentOnly: true,
                 projectDirectionId: comment.projectDirectionId,
                 responsibilityCenterId: comment.responsibilityCenterId,
             }]);
@@ -490,7 +489,7 @@ export function BudgetGridWidget(props: VersionPageProps): JSX.Element {
         const pairLabel = props.pairs.length > 1 ? props.pairs.find((item) => pairValueOf(item) === pairValueOf(cell))?.label : undefined;
         const month = MONTH_NAMES[Number(cell.month.slice(5, 7)) - 1] ?? cell.month;
         // Как ввели, с копейками: по этому списку правку повторяют.
-        const amount = storedToInput(cell.amount, cell.flow) || '0';
+        const amount = cell.rawText === undefined ? storedToInput(cell.amount, cell.flow) || '0' : `«${cell.rawText}» — не число`;
         const parts = [
             ...(cell.amountSaved === true ? [] : [amount]),
             ...(cell.comment === null ? [] : [`комментарий «${cell.comment}»`]),
