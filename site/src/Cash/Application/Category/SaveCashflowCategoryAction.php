@@ -16,8 +16,6 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  */
 final class SaveCashflowCategoryAction
 {
-    private const MAX_LEVEL = 5;
-
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly ValidatorInterface $validator,
@@ -51,7 +49,7 @@ final class SaveCashflowCategoryAction
         }
 
         $subtreeDepth = $this->subtreeDepth($category);
-        if ($targetLevel + $subtreeDepth - 1 > self::MAX_LEVEL) {
+        if ($targetLevel + $subtreeDepth - 1 > CashflowCategory::MAX_LEVEL) {
             throw new \DomainException('Максимальная вложенность — 5 уровней');
         }
 
@@ -156,7 +154,7 @@ final class SaveCashflowCategoryAction
             }
             $layer = $next;
         }
-        if ($level + $depth - 1 > self::MAX_LEVEL) {
+        if ($level + $depth - 1 > CashflowCategory::MAX_LEVEL) {
             return 'Максимальная вложенность — 5 уровней: дерево статей изменилось. Обновите страницу.';
         }
         // Вид деятельности меняется — поддерево в памяти должно совпадать с базой, иначе часть

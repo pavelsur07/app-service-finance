@@ -16,9 +16,8 @@ function read(key: string): string[] | null {
     }
 }
 
-/** Раскрытые ветки дерева компании, запоминаются в браузере. */
-export function useOpenBranches(companyId: string): OpenBranches {
-    const key = `vf.pl-categories.open.${companyId}`;
+/** Раскрытые ветки дерева, запоминаются в браузере под ключом страницы и компании. */
+export function useOpenBranches(key: string): OpenBranches {
     const [ids, setIds] = useState<readonly string[] | null>(() => read(key));
 
     return {

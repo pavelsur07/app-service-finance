@@ -77,36 +77,6 @@ final class CashflowCategoryControllerTest extends WebTestCaseBase
         );
     }
 
-    public function testIndexShowsPlDocumentFlagColumnForEveryLevel(): void
-    {
-        $client = static::createClient();
-        [$user, $company] = $this->persistCompany();
-
-        $root = $this->category('44444444-4444-4444-8444-444444444444', $company, 'Продажи');
-        $this->category('55555555-5555-4555-8555-555555555555', $company, 'Wildberries', $root)
-            ->setAllowPlDocument(true);
-        $this->em()->flush();
-        $this->em()->clear();
-
-        $client->loginUser($user);
-        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $crawler = $client->request('GET', '/cashflow-categories/');
-
-        self::assertResponseIsSuccessful();
-        self::assertSame('ОПиУ', trim($crawler->filter('.cashflow-category-head .cashflow-category-col--pl')->text()));
-        self::assertSame(
-            ['Продажи' => '—', 'Wildberries' => '✓'],
-            array_combine(
-                $crawler->filter('.cashflow-category-item .cashflow-category-link')->each(static fn ($link): string => trim($link->text())),
-                $crawler->filter('.cashflow-category-item .cashflow-category-col--pl [aria-hidden]')->each(static fn ($cell): string => trim($cell->text())),
-            ),
-        );
-        self::assertSame(
-            ['ОПиУ: можно создавать документ'],
-            $crawler->filter('.cashflow-category-children .cashflow-category-col--pl .visually-hidden')->each(static fn ($cell): string => trim($cell->text())),
-        );
-    }
-
     public function testEditDetachesCategoryAndChangesFlowKindInOneSubmit(): void
     {
         $client = static::createClient();
@@ -249,35 +219,6 @@ final class CashflowCategoryControllerTest extends WebTestCaseBase
         self::assertResponseRedirects('/cashflow-categories/');
         $this->em()->clear();
         self::assertNull($this->em()->find(CashflowCategory::class, $category->getId()));
-    }
-
-    public function testIndexDeleteDialogBlocksCategoryInUse(): void
-    {
-        $client = static::createClient();
-        [$user, $company] = $this->persistCompany();
-        $used = $this->category('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', $company, 'Аренда');
-        $free = $this->category('ffffffff-ffff-4fff-8fff-ffffffffffff', $company, 'Реклама');
-        $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($company)->build();
-        $this->em()->persist($account);
-        $this->em()->persist(CashTransactionBuilder::aCashTransaction()->forCompany($company)->withMoneyAccount($account)->withCashflowCategory($used)->build());
-        $this->em()->flush();
-        $this->em()->clear();
-
-        $client->loginUser($user);
-        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
-        $crawler = $client->request('GET', '/cashflow-categories/');
-
-        self::assertResponseIsSuccessful();
-        self::assertCount(1, $crawler->filter('#cashflow-category-confirm[data-confirm-modal]'));
-        $usedTrigger = $crawler->filter(sprintf('[data-confirm-action$="/%s/delete"]', $used->getId()));
-        self::assertSame('true', $usedTrigger->attr('data-confirm-blocked'));
-        self::assertSame('Статью нельзя удалить', $usedTrigger->attr('data-confirm-title'));
-        self::assertStringContainsString('По статье 1 операция ДДС.', (string) $usedTrigger->attr('data-confirm-body'));
-        self::assertSame('/finance/cash-transactions/?categoryId='.$used->getId(), $usedTrigger->attr('data-confirm-link-href'));
-        $freeTrigger = $crawler->filter(sprintf('[data-confirm-action$="/%s/delete"]', $free->getId()));
-        self::assertNull($freeTrigger->attr('data-confirm-blocked'));
-        self::assertSame('Удалить', $freeTrigger->attr('data-confirm-submit'));
-        self::assertSame('danger', $freeTrigger->attr('data-confirm-variant'));
     }
 
     public function testEditPageDeleteButtonIsBlockedForCategoryInUse(): void

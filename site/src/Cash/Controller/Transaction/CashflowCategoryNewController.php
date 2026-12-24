@@ -39,6 +39,13 @@ final class CashflowCategoryNewController extends AbstractController
         }
         $article = $this->save->createDraft($company);
         $parents = $this->page->regularParentChoices($this->repo->findTreeByCompany($company));
+        // «Добавить вложенную» из списка: чужой, слишком глубокий или неподходящий родитель игнорируется.
+        $requestedParent = $request->query->getString('parent');
+        foreach ($parents as $parent) {
+            if ($parent->getId() === $requestedParent && $parent->canHaveRegularChildren()) {
+                $article->setParent($parent);
+            }
+        }
         $plCategories = $this->plCategoryFacade->findTreeEntitiesByCompanyId((string) $company->getId());
         $form = $this->createForm(CashflowCategoryType::class, $article, ['parents' => $parents, 'plCategories' => $plCategories, 'allow_flow_kind_edit' => true, 'protected_system_fields' => false]);
         $form->handleRequest($request);

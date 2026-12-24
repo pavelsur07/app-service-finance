@@ -1585,7 +1585,13 @@ Facade нет: план читает только сам модуль; Facade п
 
 - На `cashflow_categories` ссылаются без `ON DELETE`: `cash_transaction`, `cash_transaction_split`, `payment_plan`, `cash_transaction_auto_rule`. Используемую статью удалить нельзя.
 - `DeleteCashflowCategoryAction`: `assertCanDelete()` сущности (системная, есть дочерние — `\DomainException`) → `Infrastructure\Query\CashflowCategoryUsageQuery` → `CashflowCategoryInUseException` с числами (`DTO\CashflowCategoryUsage::summary()`: операции, отдельно удалённые, платежи календаря, правила). FK-отказ при `flush()` (ссылку добавили после проверки) переводится в то же исключение. Коммит — Action, голый `flush()`.
-- `CashflowCategoryUsageQuery($companyId, ?$categoryId)` — один SQL по компании: операция считается один раз, даже если статья у неё и в шапке, и в разбивке; возвращает только используемые статьи. Список и карточка статьи передают результат в диалог удаления (`partials/_confirm_modal`, режим `data-confirm-blocked`): у используемой статьи кнопки удаления нет, есть причина и ссылка на операции.
+- `CashflowCategoryUsageQuery($companyId, ?$categoryId)` — один SQL по компании: операция считается один раз, даже если статья у неё и в шапке, и в разбивке; возвращает только используемые статьи. Причина видна до удаления: в списке — окно острова `cashflow-categories`, в карточке — диалог `partials/_confirm_modal` (режим `data-confirm-blocked`): у используемой статьи кнопки удаления нет, есть причина и ссылка на операции.
+
+### Cash: экран «Категории ДДС»
+
+- `/cashflow-categories/` — React-остров `cashflow-categories` на session-API: `GET /api/cash/cashflow-categories` (`CashflowCategoryListQuery`, `FINANCE_READ`) — всё дерево активной компании в порядке обхода без постраничной разбивки, число запросов от числа статей не зависит; строка несёт направление с учётом предков, статью ОПиУ (имена — `PLCategoryFacade`), операции (без удалённых), связи (платежи календаря и правила автокатегоризации), причину запрета удаления, `canMoveUp`/`canMoveDown`, `canHaveChildren`. `POST …/{id}/move` `{direction: up|down}` и `DELETE …/{id}` (`DeleteCashflowCategoryAction`) — `FINANCE_WRITE`; CSRF и формат ошибок — общие для `/api/cash/`.
+- Порядок (`MoveCashflowCategoryAction`, владеет транзакцией): блокировка дерева `lockTree()`, затем `lockTreeByCompany()`; обмен `sort` с соседом того же родителя. Системные статьи не перемещаются и свой `sort` не меняют: обычная статья ходит только между ближайшими системными, при одинаковых номерах статьи этого промежутка перенумеровываются в его границах. Отказ — `CashflowCategoryMoveException` (422). Статью с `group_code` перемещать среди соседей можно.
+- Дерево, поиск, меню и окно удаления общие с «Категориями ОПиУ»: `assets/react/shared/category-tree`, стили `assets/styles/components/category-tree.css`.
 
 ### Cash: выбор статьи ДДС в формах
 
