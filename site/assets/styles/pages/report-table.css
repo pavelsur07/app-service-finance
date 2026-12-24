@@ -13,7 +13,7 @@
 }
 .report-grid {
     display: grid;
-    width: min-content;
+    width: max-content;
     min-width: 100%;
     isolation: isolate;
 }
@@ -43,7 +43,8 @@
     border-spacing: 0;
 }
 .table.report-table col.report-article { width: var(--report-name-width); }
-.table.report-table.card-table :is(td, th):not(:first-child) { min-width: var(--report-col-period); }
+.table.report-table.card-table th:first-child { min-width: var(--report-name-width); }
+.table.report-table.card-table :is(td, th):where(:not(:first-child)) { min-width: var(--report-col-period); }
 .table.report-table.card-table :is(td, th):first-child { max-width: var(--report-name-width); }
 .table.report-table col.report-highlight { background: var(--vf-primary-lt); }
 .table.report-table.card-table :is(th, td) {
