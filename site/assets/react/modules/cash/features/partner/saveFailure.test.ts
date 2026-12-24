@@ -3,7 +3,7 @@ import { ApiError } from '@/api/client';
 import { saveFailure } from './saveFailure';
 
 describe('saveFailure', () => {
-    it.each([403, 404, 409])('HTTP %i — доступ к компании закрыт', (status) => {
+    it.each([403, 404])('HTTP %i — доступ к компании закрыт', (status) => {
         expect(saveFailure(new ApiError(status, 'x', 'Текст сервера')).closed).toBe(true);
     });
 

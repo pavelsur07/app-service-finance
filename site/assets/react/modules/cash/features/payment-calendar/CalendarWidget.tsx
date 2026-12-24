@@ -13,7 +13,8 @@ import './calendar.css';
 
 export function CalendarWidget(props: CalendarProps): JSX.Element {
     const [view, setView] = useState(() => settings(location.search, props.today));
-    const [panel, open] = useState<Panel>();
+    const [opened, setOpened] = useState<{ panel: Panel; data: Timeline }>();
+    const panel = opened?.panel;
     const [notice, setNotice] = useState<{ text: string; token?: string | null; floating?: boolean }>();
     const [problem, setProblem] = useState('');
     const [dragError, setDragError] = useState(false);
@@ -28,8 +29,15 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
     const url = '/api/cash/payment-calendar?' + query.toString();
     const resource = useResource<Timeline>(url);
     const { loading, reload } = resource;
+    // Неверный период, валюта или счёт в адресе: тот же запрос снова не пройдёт.
+    const rejected = resource.invalid || resource.notFound;
     // План другого периода или валюты не показываем, тот же при перечитывании остаётся на экране.
     const data = resource.dataUrl === url ? (resource.data ?? undefined) : undefined;
+    // Панель держит план, с которым открыта: сбой фонового перечитывания не стирает начатую форму.
+    const open = (next?: Panel): void => {
+        const source = data ?? opened?.data;
+        setOpened(next && source ? { panel: next, data: source } : undefined);
+    };
     async function save(command: Command, notice?: string): Promise<void> {
         if (sending.current || !props.canWrite) return;
         sending.current = true;
@@ -57,7 +65,7 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
     useEffect(() => {
         const restore = () => {
             setView(settings(location.search, props.today));
-            open(undefined);
+            setOpened(undefined);
         };
         window.addEventListener('popstate', restore);
         return () => window.removeEventListener('popstate', restore);
@@ -211,9 +219,11 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                     </button>
                 </div>
             )}
-            {panel && data && (
+            {opened && (
                 <Panels
-                    {...{ panel, data, props, busy, save }}
+                    {...{ props, busy, save }}
+                    panel={opened.panel}
+                    data={data ?? opened.data}
                     accounts={view.accounts}
                     open={(next) => {
                         setProblem('');
@@ -226,11 +236,12 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
             {resource.error !== null && !loading ? (
                 <div role="alert" className="alert alert-danger">
                     Не удалось загрузить календарь. {resource.error}
-                    {resource.invalid || resource.notFound ? (
+                    {rejected && (
                         <a className="btn ms-auto" href={location.pathname}>
                             Сбросить фильтры
                         </a>
-                    ) : (
+                    )}
+                    {!rejected && !resource.denied && (
                         <button type="button" className="btn ms-auto" onClick={reload}>
                             Повторить
                         </button>

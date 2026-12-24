@@ -35,7 +35,11 @@ export function PartnerCash() {
     return away ? null : <CashPage key={visit} onSaved={reopen} />;
 }
 
-function CashPage({ onSaved }: { onSaved: () => void }) {
+interface CashPageProps {
+    onSaved: () => void;
+}
+
+function CashPage({ onSaved }: CashPageProps) {
     const url = '/api' + location.pathname + location.search;
     const { data, loading, error, denied, notFound, reload } = useResource<Cash>(url);
     const [direction, choose] = useState('');
