@@ -100,13 +100,17 @@ final class CashTransactionNewIdempotencyTest extends WebTestCaseBase
             // Ответ потерялся, сумму записали иначе («1500») — это тот же повтор.
             $client->jsonRequest('POST', $url, ['amount' => '1500'] + $values, $headers);
             self::assertResponseIsSuccessful();
-            foreach ([['amount' => '1700.00'], ['occurredAt' => '2026-08-10'], ['direction' => '0'], ['description' => 'Правка'], ['cashflowCategory' => $this->outflowCategory($data['form']['cashflowCategory'])]] as $changed) {
+            foreach ([['amount' => '1700.00'], ['occurredAt' => '2026-08-10'], ['direction' => '0'], ['description' => 'Правка'], ['projectDirection' => '', 'responsibilityCenterId' => ''], ['cashflowCategory' => $this->outflowCategory($data['form']['cashflowCategory'])]] as $changed) {
                 $client->jsonRequest('POST', $url, $changed + $values, $headers);
                 self::assertResponseStatusCodeSame(409, (string) json_encode($changed));
                 $error = json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['error'];
                 self::assertSame('partner_transaction_already_saved', $error['code']);
                 self::assertStringContainsString('09.08.2026, расход 1500.00 RUB', $error['message']);
             }
+            // Автоправило уже сменило статью, проект и ЦФО: честный повтор — всё ещё повтор.
+            $this->em()->getConnection()->executeStatement('UPDATE cash_transaction SET project_direction_id=NULL, responsibility_center_id=NULL, cashflow_category_id=? WHERE id=?', [$this->outflowCategory($data['form']['cashflowCategory']), $key]);
+            $client->jsonRequest('POST', $url, $values, $headers);
+            self::assertResponseIsSuccessful();
             self::assertSame(['1500.00'], $this->em()->getConnection()->fetchFirstColumn('SELECT amount FROM cash_transaction WHERE company_id=?', [$company->getId()]));
             self::assertSame(1, $this->em()->getConnection()->fetchOne("SELECT COUNT(*) FROM partner_history WHERE event='cash_entry'"));
             $this->em()->getConnection()->executeStatement("UPDATE companies SET finance_lock_before='2026-09-01' WHERE id=?", [$company->getId()]);

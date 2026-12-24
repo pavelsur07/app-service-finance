@@ -6,7 +6,6 @@ namespace App\Cash\Application;
 
 use App\Cash\Application\DTO\CashTransactionDTO;
 use App\Cash\Domain\Event\CashTransactionsChanged;
-use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Exception\PartnerTransactionAlreadySavedException;
 use App\Company\Facade\PartnerAccessFacadeInterface;
 use App\Company\Security\AccessLevel;
@@ -17,6 +16,8 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 final readonly class AddPartnerTransactionAction
 {
+    private const string FINGERPRINT = 'partner_entry_fingerprint';
+
     public function __construct(
         private PartnerAccessFacadeInterface $access,
         private \App\Cash\Repository\Transaction\CashTransactionRepository $transactions,
@@ -32,14 +33,17 @@ final readonly class AddPartnerTransactionAction
             if (AccessLevel::WRITE !== $this->access->level($actor, $dto->companyId, $scope, true)) {
                 throw new AccessDeniedException();
             }
+            $fingerprint = $this->fingerprint($dto);
             $saved = null === $dto->idempotencyKey ? null : $this->transactions->findOneByIdAndCompanyId($dto->idempotencyKey, $dto->companyId);
             if (null !== $saved) {
-                if (!$this->isSameEntry($dto, $saved)) {
+                // Без отпечатка — операция записана до его появления.
+                if ($fingerprint !== ($saved->getRawData()[self::FINGERPRINT] ?? $fingerprint)) {
                     throw PartnerTransactionAlreadySavedException::forTransaction($saved);
                 }
 
                 return;
             }
+            $dto->rawData = [self::FINGERPRINT => $fingerprint];
             $this->create->createInCurrentTransaction($dto);
             $this->em->flush();
             $this->access->recordEntry($actor, $dto->companyId, $scope);
@@ -48,23 +52,20 @@ final readonly class AddPartnerTransactionAction
     }
 
     /**
-     * Повтор ли это той же операции. Незаполненные статья, проект, ЦФО и контрагент расхождением не считаются:
-     * их подставляют при записи и автоправила.
+     * Отпечаток ввода. Сверять с самой операцией нельзя: автоправила и клиент меняют её после записи.
      */
-    private function isSameEntry(CashTransactionDTO $dto, CashTransaction $transaction): bool
+    private function fingerprint(CashTransactionDTO $dto): string
     {
-        $saved = CashTransactionDTO::fromTransaction($transaction);
-
-        foreach (['cashflowCategoryId', 'projectDirectionId', 'responsibilityCenterId', 'counterpartyId'] as $field) {
-            if (null !== $dto->{$field} && $dto->{$field} !== $saved->{$field}) {
-                return false;
-            }
-        }
-
-        return $dto->moneyAccountId === $saved->moneyAccountId
-            && $dto->direction === $saved->direction
-            && $dto->occurredAt->format('Y-m-d') === $saved->occurredAt->format('Y-m-d')
-            && $dto->description === $saved->description
-            && Money::fromString((string) $dto->amount, $saved->currency)->equals(Money::fromString((string) $saved->amount, $saved->currency));
+        return hash('sha256', json_encode([
+            $dto->moneyAccountId,
+            $dto->direction->value,
+            Money::fromString((string) $dto->amount, $dto->currency)->amountMinor(),
+            $dto->occurredAt->format('Y-m-d'),
+            $dto->description,
+            $dto->cashflowCategoryId,
+            $dto->projectDirectionId,
+            $dto->responsibilityCenterId,
+            $dto->counterpartyId,
+        ], \JSON_THROW_ON_ERROR));
     }
 }

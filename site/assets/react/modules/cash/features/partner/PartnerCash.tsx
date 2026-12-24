@@ -85,7 +85,7 @@ function CashPage({ notice, onSaved }: CashPageProps) {
     return (
         <section className="partners">
             <a href="/partners?view=companies">← К компаниям</a>
-            {notice !== null && failure === null && (
+            {notice !== null && failure === null && !busy && !closed && (
                 <p className="alert alert-warning mt-3" role="alert">
                     {notice}
                 </p>
