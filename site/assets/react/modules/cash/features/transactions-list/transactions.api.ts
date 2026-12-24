@@ -1,6 +1,6 @@
 import { apiFetch } from '@/api/client';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
-import type { Assigned, Assignment, Found, AutoRuleApplyResult, AutoRulePreview, AutoRuleSuggestionDecision, AutoRuleSuggestionDecisionResult, CreateFromResult, TransactionPage } from './transactions.types';
+import type { Assigned, Assignment, Found, AutoRuleApplyResult, AutoRulePreview, AutoRuleSuggestionDecision, AutoRuleSuggestionDecisionResult, CreateFromResult } from './transactions.types';
 
 const API_CASH = '/api/cash';
 export const API_COUNTERPARTY_SEARCH = '/api/counterparties/search';
@@ -30,9 +30,7 @@ export const TABS = [
     { label: 'Проверка', href: ROUTES.review, active: false },
 ] as const;
 
-export function fetchTransactions(search: string, signal: AbortSignal): Promise<TransactionPage> {
-    return apiFetch<TransactionPage>(`${API_CASH}/transactions${search}`, { signal });
-}
+export const transactionsUrl = (search: string): string => `${API_CASH}/transactions${search}`;
 
 interface CounterpartyRow {
     id: string;

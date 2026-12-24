@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ApiError, apiFetch } from '@/api/client';
+import { useState } from 'react';
+import { useResource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
 import { exportSearch, toSearch, withoutDimensions } from './filters';
 import type { NamedRef, PlReport, PlReportFilters, PlReportPageProps } from './pl-report.types';
@@ -13,7 +13,7 @@ export interface PlReportState {
     /** Справочники фильтров: обновляются с каждым ответом, иначе новый проект превратил бы «Все» в отбор. */
     projects: readonly NamedRef[];
     centers: readonly NamedRef[];
-    /** «Назад» / «Вперёд»: панель ещё от другого адреса — до ответа сервера менять её нельзя. */
+    /** Адрес из истории до перезагрузки: панель ещё от другого адреса — до ответа сервера менять её нельзя. */
     stale: boolean;
     /** Строка запроса для XLSX и JSON. */
     exportSearch: string;
@@ -24,62 +24,45 @@ export interface PlReportState {
     reload: () => void;
 }
 
-/** Отчёт ОПиУ: состояние в адресе, данные — с API; ответ устаревшего запроса отбрасывается. */
-export function usePlReport({ companyId, filters: initialFilters, projects, centers, routes }: PlReportPageProps): PlReportState {
+/** Фильтры вместе со справочниками, от которых они выбраны: по чужим справочникам «Все» стало бы отбором. */
+type Panel = Pick<PlReport, 'filters' | 'projects' | 'centers'>;
+
+const panelOf = ({ filters, projects, centers }: Panel): Panel => ({ filters, projects, centers });
+
+/** Отчёт ОПиУ: состояние в адресе, данные — с API. */
+export function usePlReport({ companyId, filters, projects, centers, routes }: PlReportPageProps): PlReportState {
     const { state: search, navigate } = useUrlState(asIs, asIs);
-    const [panel, setPanel] = useState({ search, filters: initialFilters, projects, centers });
-    const [report, setReport] = useState<PlReport | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
-    const [reloadKey, setReloadKey] = useState(0);
+    // Панели адресов, где уже были: «Назад» показывает прежние фильтры сразу, не дожидаясь сервера.
+    const [panels, setPanels] = useState<ReadonlyMap<string, Panel>>(() => new Map([[search, { filters, projects, centers }]]));
+    const url = `${routes.api}${search === '' ? '?' : `${search}&`}company=${companyId}`;
+    const { data: report, dataUrl, loading, error, reload } = useResource<PlReport>(url, ({ code }) => {
+        // Активную компанию сменили в другой вкладке: страница открывается заново, уже для неё.
+        if (code !== 'company_changed') {
+            return false;
+        }
+        window.location.assign(withoutDimensions(search));
 
-    useEffect(() => {
-        const controller = new AbortController();
-        setLoading(true);
-        apiFetch<PlReport>(`${routes.api}${search === '' ? '?' : `${search}&`}company=${companyId}`, { signal: controller.signal }).then(
-            (loaded) => {
-                setReport(loaded);
-                setPanel({ search, filters: loaded.filters, projects: loaded.projects, centers: loaded.centers });
-                setError(null);
-                setLoading(false);
-            },
-            (e: unknown) => {
-                if (controller.signal.aborted) {
-                    return;
-                }
-                // Активную компанию сменили в другой вкладке: страница открывается заново, уже для неё.
-                if (e instanceof ApiError && e.code === 'company_changed') {
-                    window.location.assign(withoutDimensions(search));
+        return true;
+    });
 
-                    return;
-                }
-                // Таблицу под ошибкой не показываем: она от прежнего отбора.
-                setReport(null);
-                setError(e instanceof ApiError ? e.message : 'Не удалось загрузить отчёт.');
-                setLoading(false);
-            },
-        );
-
-        return () => controller.abort();
-    }, [routes.api, companyId, search, reloadKey]);
-
-    const stale = panel.search !== search;
+    // Ответ сервера точнее запомненного. Адрес не знаком (история до перезагрузки) — панель прежняя, менять её нельзя.
+    const known = report !== null && dataUrl === url ? panelOf(report) : panels.get(search);
+    const stale = known === undefined;
+    const panel = known ?? report ?? { filters, projects, centers };
 
     return {
-        filters: panel.filters,
-        projects: panel.projects,
-        centers: panel.centers,
+        ...panelOf(panel),
         stale,
         exportSearch: stale ? search : exportSearch(search, panel.filters),
         report,
         loading,
         error,
         change: (patch) => {
-            const next = { ...panel.filters, ...patch };
-            const nextSearch = toSearch(next, panel.projects, panel.centers);
-            setPanel({ ...panel, search: nextSearch, filters: next });
+            const next = { ...panelOf(panel), filters: { ...panel.filters, ...patch } };
+            const nextSearch = toSearch(next.filters, next.projects, next.centers);
+            setPanels(new Map([...panels, [search, panelOf(panel)], [nextSearch, next]]));
             navigate(nextSearch);
         },
-        reload: () => setReloadKey((key) => key + 1),
+        reload,
     };
 }
