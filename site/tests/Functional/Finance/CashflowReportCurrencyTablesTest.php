@@ -25,6 +25,8 @@ use Symfony\Component\DomCrawler\Crawler;
  */
 final class CashflowReportCurrencyTablesTest extends WebTestCaseBase
 {
+    use CashflowPageProps;
+
     private KernelBrowser $client;
     private Company $company;
     private CashflowCategory $technical;
@@ -61,6 +63,7 @@ final class CashflowReportCurrencyTablesTest extends WebTestCaseBase
 
         $crawler = $this->report();
 
+        self::assertNotEmpty($this->reportProps($crawler)['tables']);
         $cards = $crawler->filter('[data-cashflow-currency]');
         self::assertSame(['RUB', 'USD'], $cards->each(static fn (Crawler $card): string => (string) $card->attr('data-cashflow-currency')));
         self::assertStringContainsString('RUB', $cards->eq(0)->filter('.card-title')->text());
@@ -104,6 +107,7 @@ final class CashflowReportCurrencyTablesTest extends WebTestCaseBase
 
         $crawler = $this->report();
 
+        self::assertNotEmpty($this->reportProps($crawler)['tables']);
         $cards = $crawler->filter('[data-cashflow-currency]');
         self::assertSame(['USD'], $cards->each(static fn (Crawler $card): string => (string) $card->attr('data-cashflow-currency')));
         self::assertStringContainsString('USD', $cards->filter('.card-title')->text());

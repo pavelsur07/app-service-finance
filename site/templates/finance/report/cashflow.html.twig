@@ -1,6 +1,7 @@
 {% extends 'report/cashflow.html.twig' %}
 
 {% block content %}
+    <div data-island="cashflow-report" data-props="{{ {tables: tables}|json_encode|e('html_attr') }}"></div>
     {% if openings is defined and openings|length == 0 %}
         <div class="card my-3">
             <div class="card-body text-center">
