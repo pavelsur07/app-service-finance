@@ -166,6 +166,39 @@ final class PlReportDrilldownTest extends WebTestCaseBase
         self::assertSame($first->getId(), $byProjects[$first->getId()]['projectDirection'] ?? null);
     }
 
+    public function testAllProjectsMarkerKeepsTheTotalAndIncludesLaterProjects(): void
+    {
+        $client = static::createClient();
+        $company = $this->login($client);
+        $parent = $this->project($company, 'Родитель');
+        $child = $this->project($company, 'Вложенный')->setParent($parent);
+        $sales = $this->category($company, 'Продажи', 'SALES', PLCategoryType::LEAF_INPUT, PLFlow::INCOME);
+        $this->document($company, $child, '2026-08-10', [[$sales, '100.00']]);
+        $period = [new \DateTimeImmutable('2026-08-01'), new \DateTimeImmutable('2026-08-31')];
+        self::getContainer()->get(PLRegisterUpdater::class)->recalcRange($company, ...$period);
+        $this->em()->clear();
+
+        $total = fn (array $report): string => $this->number($this->row($report, (string) $sales->getId())['values']['_total']);
+        $range = 'layout=projects&from=2026-08-01&to=2026-08-31';
+        $all = $this->api($client, $range.'&projectFiltersPresent=all');
+        $listed = $this->api($client, $range.'&'.http_build_query(['projectFiltersPresent' => 1, 'projectDirectionIds' => [$parent->getId(), $child->getId()]]));
+        self::assertSame($listed, $all, '«Все» — тот же отчёт, что и полный список');
+        self::assertNull($all['filters']['project_ids']);
+        self::assertSame('100.00', $total($all), 'вложенный проект посчитан один раз');
+        self::assertSame('200.00', $total($this->api($client, $range)), 'без маркера «Итого» — по-прежнему сумма колонок');
+
+        $company = $this->em()->find(Company::class, $company->getId());
+        $category = $this->em()->find(PLCategory::class, $sales->getId());
+        self::assertNotNull($company);
+        self::assertNotNull($category);
+        $later = $this->project($company, 'Новый');
+        $this->document($company, $later, '2026-08-12', [[$category, '7.00']]);
+        self::getContainer()->get(PLRegisterUpdater::class)->recalcRange($company, ...$period);
+        $after = $this->api($client, $range.'&projectFiltersPresent=all');
+        self::assertContains($later->getId(), array_column($after['columns'], 'id'));
+        self::assertSame('107.00', $total($after));
+    }
+
     /**
      * Каждая ячейка со ссылкой: «Результат» журнала по её фильтрам равен сумме ячейки.
      *

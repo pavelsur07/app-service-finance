@@ -607,6 +607,10 @@ final class PlReportPreviewControllerTest extends WebTestCaseBase
         self::assertSame('1', $perDimensionQuery['responsibilityCenterFiltersPresent']);
         self::assertArrayNotHasKey('projectDirectionIds', $perDimensionQuery);
         self::assertArrayNotHasKey('responsibilityCenterIds', $perDimensionQuery);
+
+        $client->request('POST', '/finance/report/preview/recalc', ['_token' => 'invalid', 'projectFiltersPresent' => 'all']);
+        self::assertResponseRedirects();
+        self::assertStringContainsString('projectFiltersPresent=all', (string) $client->getResponse()->headers->get('Location'));
     }
 
     /** @return array<string, mixed> */

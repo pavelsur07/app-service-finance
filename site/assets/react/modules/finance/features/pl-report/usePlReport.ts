@@ -10,7 +10,7 @@ const asIs = (search: string): string => search;
 export interface PlReportState {
     /** Панель фильтров: меняется сразу, после ответа — как применил сервер. */
     filters: PlReportFilters;
-    /** Справочники фильтров: обновляются с каждым ответом, иначе новый проект превратил бы «Все» в отбор. */
+    /** Справочники фильтров: обновляются с каждым ответом. */
     projects: readonly NamedRef[];
     centers: readonly NamedRef[];
     /** Адрес из истории до перезагрузки: панель ещё от другого адреса — до ответа сервера менять её нельзя. */
@@ -30,7 +30,7 @@ interface Memory {
     filters: ReadonlyMap<string, PlReportFilters>;
     /** Фильтры последнего ответа или выбора: их панель показывает для адреса, которого остров не помнит. */
     shown: PlReportFilters;
-    /** Самые свежие справочники, одни на все адреса: по устаревшим «Все» стало бы отбором. */
+    /** Самые свежие справочники, одни на все адреса. */
     projects: readonly NamedRef[];
     centers: readonly NamedRef[];
 }
@@ -76,7 +76,7 @@ export function usePlReport({ companyId, filters: initialFilters, projects, cent
         error,
         change: (patch) => {
             const next = { ...filters, ...patch };
-            const nextSearch = toSearch(next, refs.projects, refs.centers);
+            const nextSearch = toSearch(next);
             setMemory((prev) => ({ ...prev, filters: new Map(prev.filters).set(urlFor(nextSearch), next), shown: next }));
             navigate(nextSearch);
         },

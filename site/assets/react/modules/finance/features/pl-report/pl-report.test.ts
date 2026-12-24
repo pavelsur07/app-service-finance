@@ -87,17 +87,17 @@ describe('фильтры', () => {
     });
 
     it('адрес — с прежними именами параметров', () => {
-        const search = new URLSearchParams(toSearch({ ...filters, show_meta: true, center_ids: [] }, refs('p1', 'p2'), refs('c1')));
+        const search = new URLSearchParams(toSearch({ ...filters, show_meta: true, center_ids: [] }));
         expect([...search.entries()]).toEqual([
             ['from', '2026-02-10'], ['to', '2026-07-15'], ['grouping', 'quarter'], ['layout', 'periods'], ['show_meta', '1'],
-            ['projectFiltersPresent', '1'], ['projectDirectionIds[]', 'p1'], ['projectDirectionIds[]', 'p2'],
-            ['responsibilityCenterFiltersPresent', '1'],
+            ['projectFiltersPresent', 'all'], ['responsibilityCenterFiltersPresent', '1'],
         ]);
-        expect(toSearch(filters, [], [])).toBe('?from=2026-02-10&to=2026-07-15&grouping=quarter&layout=periods');
+        expect(toSearch({ ...filters, project_ids: ['p1'] })).toContain('&projectFiltersPresent=1&projectDirectionIds%5B%5D=p1');
+        expect(toSearch(filters)).not.toContain('responsibilityCenter');
     });
 
     it('для другой компании отбор по проектам и ЦФО снимается', () => {
-        expect(withoutDimensions('?from=2026-02-10&layout=projects&projectFiltersPresent=1&projectDirectionIds%5B%5D=p1&projectDirectionId=p1')).toBe('?from=2026-02-10&layout=projects');
+        expect(withoutDimensions('?from=2026-02-10&layout=projects&projectFiltersPresent=1&projectDirectionIds%5B%5D=p1&projectDirectionId=p1')).toBe('?from=2026-02-10&layout=projects&projectFiltersPresent=all');
     });
 
     it('выгрузка — с датами экрана, остальные параметры адреса как есть', () => {
