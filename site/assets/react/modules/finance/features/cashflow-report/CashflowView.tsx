@@ -142,7 +142,7 @@ export function CashflowView({ tables, periods, importUrl, expanded, toggle }: V
                                                     <span className="text-truncate" title={label}>{label}</span>
                                                 </div>
                                             </td>
-                                            {!cells.length && <td colSpan={periods.length} />}
+                                            {!cells.length && periods.map((_, i) => <td key={i} />)}
                                             {cells.map(({ value, href }, i) => {
                                                 const amount = <Amount value={value} income={!value.startsWith('-')} />;
 
