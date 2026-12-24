@@ -134,6 +134,23 @@ describe('порядок правок одной ячейки', () => {
         expect([newer.amount, newer.rawText]).toEqual(['500.00', undefined]);
     });
 
+    it('комментарий поверх ранней суммы не делает её новее текста', () => {
+        const merged = mergePending(sum(1), { ...sum(3), comment: 'важно', commentOnly: true });
+        expect(settleRejected([text], [merged])).toEqual([text]);
+    });
+
+    it('с ранней суммой записали комментарий: он уходит, текст остаётся', () => {
+        expect(settleRejected([{ ...text, comment: 'важно' }], [{ ...sum(1), comment: 'важно' }])).toEqual([text]);
+    });
+
+    it('комментарий ранней суммы новее унаследованного текстом', () => {
+        const blocked = { ...sum(1), name: 'a', flow: 'income' as const };
+        const before = { ...text, comment: 'старый' };
+        expect(mergeRejected([before], [{ ...blocked, comment: 'новый' }])).toMatchObject([{ rawText: 'абв', comment: 'новый' }]);
+        expect(mergeRejected([before], [{ ...blocked, commentDeleted: true }])).toMatchObject([{ rawText: 'абв', comment: null, commentDeleted: true }]);
+        expect(mergeRejected([before], [blocked])).toMatchObject([{ rawText: 'абв', comment: 'старый' }]);
+    });
+
     it('статья стала недоступной: запись больше не только про нечисловой ввод', () => {
         const comment = { ...sum(3), comment: 'важно', commentOnly: true, name: 'a', flow: 'income' as const };
         expect(mergeRejected([text], [comment])[0].inputOnly).toBeUndefined();

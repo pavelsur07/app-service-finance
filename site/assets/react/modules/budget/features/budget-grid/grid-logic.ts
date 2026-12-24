@@ -109,7 +109,7 @@ export function mergePending(current: PendingCell | undefined, next: PendingCell
 
     return {
         ...next,
-        ...(next.commentOnly === true && current.commentOnly !== true ? { commentOnly: false } : {}),
+        ...(next.commentOnly === true && current.commentOnly !== true ? { commentOnly: false, seq: current.seq } : {}),
         ...(next.comment === null && current.commentDeleted === true ? { commentDeleted: true } : {}),
     };
 }
@@ -123,16 +123,12 @@ export function mergeRejected(current: RejectedCell[], added: RejectedCell[]): R
         const before = next.get(pendingKey(cell));
         if (before !== undefined && cell.commentOnly !== true && seqOf(before) > seqOf(cell)) {
             // Отклонили сумму, поверх которой уже ввели другое: от неё нужен только комментарий.
-            next.set(pendingKey(cell), {
-                ...before,
-                comment: before.comment ?? cell.comment,
-                commentDeleted: before.commentDeleted ?? cell.commentDeleted,
-                inputOnly: cell.inputOnly,
-            });
+            const own = cell.comment !== null || cell.commentDeleted === true ? cell : before;
+            next.set(pendingKey(cell), { ...before, comment: own.comment, commentDeleted: own.commentDeleted, inputOnly: cell.inputOnly });
             continue;
         }
         next.set(pendingKey(cell), before !== undefined && cell.commentOnly === true
-            ? { ...before, comment: cell.comment, commentDeleted: cell.commentDeleted, inputOnly: cell.inputOnly, seq: Math.max(seqOf(before), seqOf(cell)) }
+            ? { ...before, comment: cell.comment, commentDeleted: cell.commentDeleted, inputOnly: cell.inputOnly }
             : {
                 ...cell,
                 comment: cell.commentDeleted === true ? null : cell.comment ?? before?.comment ?? null,
@@ -149,10 +145,10 @@ export function settleRejected(rejected: RejectedCell[], saved: PendingCell[]): 
 
     return rejected.flatMap((cell) => {
         const written = byKey.get(pendingKey(cell));
-        if (written === undefined || seqOf(written) < seqOf(cell)) {
+        if (written === undefined) {
             return [cell];
         }
-        const amountSaved = cell.amountSaved === true || written.commentOnly !== true
+        const amountSaved = cell.amountSaved === true || (written.commentOnly !== true && seqOf(written) >= seqOf(cell))
             || (cell.rawText === undefined && addAmounts([cell.amount]) === addAmounts([written.amount]));
         const comment = cell.comment === written.comment ? null : cell.comment;
         const deleting = cell.commentDeleted === true && written.comment !== null;
