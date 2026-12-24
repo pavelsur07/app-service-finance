@@ -24,6 +24,8 @@ use App\Finance\Exception\DocumentFxRateMissingException;
 use App\Finance\Exception\PLCategoryFlowChangeException;
 use App\Finance\Exception\PLCategoryInUseException;
 use App\Finance\Form\PLCategoryFormType;
+use App\Finance\Infrastructure\Http\DocumentJournalApiSubscriber;
+use App\Finance\Infrastructure\Http\PLCategoryExitLinks;
 use App\Finance\Infrastructure\Query\PLCategoryUsageQuery;
 use App\Finance\Repository\PLCategoryRepository;
 use App\Finance\Repository\PLTemplateApplicationRepository;
@@ -37,6 +39,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[IsGranted('ROLE_USER')]
@@ -55,15 +58,13 @@ class PLCategoryController extends AbstractController
     }
 
     #[Route('/', name: 'pl_category_index', methods: ['GET'])]
-    public function index(ActiveCompanyService $companyService, PLCategoryUsageQuery $usageQuery): Response
+    public function index(ActiveCompanyService $companyService, CsrfTokenManagerInterface $tokens): Response
     {
-        $company = $companyService->getActiveCompany();
-        $items = $this->categoryRepository->findRootByCompany($company);
-
-        return $this->render('pl_category/index.html.twig', [
-            'items' => $items,
-            'usage' => $usageQuery((string) $company->getId()),
-        ]);
+        return $this->render('pl_category/index.html.twig', ['props' => [
+            'companyId' => (string) $companyService->getActiveCompany()->getId(),
+            'canWrite' => $this->isGranted(ModuleAccess::FINANCE_WRITE),
+            'csrfToken' => $tokens->getToken(DocumentJournalApiSubscriber::TOKEN_ID)->getValue(),
+        ]]);
     }
 
     #[Route('/export/json', name: 'pl_category_export_json', methods: ['GET'])]
@@ -316,17 +317,20 @@ class PLCategoryController extends AbstractController
         $category = new PLCategory(Uuid::uuid4()->toString(), $company);
 
         $availableCategories = $this->categoryRepository->findTreeByCompany($company);
-        $nextSortOrder = $this->categoryRepository->getNextSortOrder($company, $category->getParent());
-        if (null === $category->getSortOrder()) {
-            $category->setSortOrder($nextSortOrder);
-        }
 
         // A level-5 parent would put the new row at level 6: setParent() rejects
         // that while the form maps data, so it must not be offered at all.
         $parents = array_values(array_filter(
             $availableCategories,
-            static fn (PLCategory $candidate): bool => $candidate->getLevel() < 5,
+            static fn (PLCategory $candidate): bool => $candidate->getLevel() < PLCategory::MAX_LEVEL,
         ));
+        // «Добавить вложенную» из списка: чужой или слишком глубокий родитель среди $parents не найдётся.
+        $requestedParentId = $request->query->get('parent');
+        foreach ($parents as $candidate) {
+            if ($candidate->getId() === $requestedParentId) {
+                $category->setParent($candidate);
+            }
+        }
         $form = $this->createForm(PLCategoryFormType::class, $category, [
             'parents' => $parents,
             'expanded_choices' => true,
@@ -350,7 +354,7 @@ class PLCategoryController extends AbstractController
     }
 
     #[Route('/{id}/edit', name: 'pl_category_edit', methods: ['GET', 'POST'])]
-    public function edit(Request $request, string $id, SavePLCategoryAction $saveCategory, ActiveCompanyService $companyService, PLCategoryUsageQuery $usageQuery): Response
+    public function edit(Request $request, string $id, SavePLCategoryAction $saveCategory, ActiveCompanyService $companyService, PLCategoryUsageQuery $usageQuery, PLCategoryExitLinks $exitLinks): Response
     {
         $company = $companyService->getActiveCompany();
 
@@ -397,12 +401,14 @@ class PLCategoryController extends AbstractController
         }
 
         $categoryId = (string) $category->getId();
+        $usage = $usageQuery((string) $company->getId(), $categoryId)[$categoryId] ?? null;
 
         return $this->render('pl_category/edit.html.twig', [
             'form' => $form->createView(),
             'item' => $category,
             'available_categories' => $availableCategories,
-            'usage' => $usageQuery((string) $company->getId(), $categoryId)[$categoryId] ?? null,
+            'usage' => $usage,
+            'usage_links' => null === $usage ? [] : $exitLinks->build($categoryId, $usage, true),
         ]);
     }
 

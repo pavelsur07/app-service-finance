@@ -1,63 +1,17 @@
 {% extends 'base.html.twig' %}
-{% block title %}Категории ОПиУ (PnL){% endblock %}
+{% block title %}Категории ОПиУ{% endblock %}
 
-{#{% block breadcrumbs %}
-    {% include 'partials/_breadcrumbs.html.twig' with {
-        breadcrumbs: [
-            {'label': 'Главная', 'path': 'app_home_index'},
-            {'label': 'Финансы'},
-            {'label': 'Справочники'},
-            {'label': 'Категории P&L'}
-        ]
-    } %}
-{% endblock %}#}
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('pl_categories_page') }}
+{% endblock %}
 
-{% macro render_items(items, usage) %}
-    <ul class="pl-category-list list-unstyled mb-0">
-    {% for item in items %}
-        {% set has_children = item.children|length > 0 %}
-        <li class="pl-category-node">
-            <div class="pl-category-item d-flex align-items-center{{ item.type.value == 'KPI' ? ' pl-category-item--kpi' : '' }}">
-                {% if has_children %}
-                    <button class="pl-category-toggle btn btn-link btn-sm p-0 me-2 collapsed" type="button" aria-expanded="false">
-                        <span class="visually-hidden">Переключить вложенные категории</span>
-                    </button>
-                {% else %}
-                    <span class="pl-category-toggle-placeholder me-2"></span>
-                {% endif %}
-                <a href="{{ path('pl_category_edit', {'id': item.id}) }}" class="pl-category-link text-reset text-decoration-none flex-grow-1">{{ item.name }}</a>
-                <span class="ms-auto d-inline-flex gap-1">
-                    {{ include('pl_category/_delete_trigger.html.twig', {category: item, usage: usage[item.id] ?? null, class: 'btn btn-sm btn-danger', label: '🗑'}, with_context=false) }}
-                </span>
-            </div>
-            {% if has_children %}
-                <div class="pl-category-children" hidden>
-                    {{ _self.render_items(item.children, usage) }}
-                </div>
-            {% endif %}
-        </li>
-    {% endfor %}
-    </ul>
-{% endmacro %}
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('pl_categories_page') }}
+{% endblock %}
 
-{% import _self as macros %}
-
-{% block body %}
-    {% embed 'partials/_page_header.html.twig' with {title: 'Категории ОПиУ (PnL)'} %}
-        {% block actions %}
-            <div class="btn-list">
-                <a href="{{ path('pl_category_new') }}" class="btn btn-primary">+ Добавить категорию</a>
-                <a href="{{ path('pl_category_import') }}" class="btn btn-outline-secondary">Импорт категорий</a>
-                <a href="{{ path('pl_category_export_json') }}" class="btn btn-outline-secondary" download>Выгрузить в файл</a>
-            </div>
-        {% endblock %}
-    {% endembed %}
-    <div class="container-xl mt-3">
-        <div class="card" data-category-tree="pl-category">
-            <div class="card-body">
-                {{ macros.render_items(items, usage) }}
-            </div>
-        </div>
-    </div>
-    {% include 'partials/_confirm_modal.html.twig' with {id: 'pl-category-confirm'} only %}
+{% block content %}
+{# Shell React-острова: шапка, поиск, дерево статей и окна — assets/react/modules/finance/features/pl-categories. #}
+<div data-island="pl-categories" data-props="{{ props|json_encode|e('html_attr') }}"></div>
 {% endblock %}

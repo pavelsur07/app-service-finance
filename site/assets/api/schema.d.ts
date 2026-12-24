@@ -373,6 +373,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/finance/pl-categories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить статью ОПиУ */
+        delete: operations["delete_api_finance_pl_categories_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/finance/pl-categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Категории ОПиУ активной компании */
+        get: operations["get_api_finance_pl_categories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/finance/pl-categories/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Поднять или опустить статью ОПиУ среди соседних */
+        post: operations["post_api_finance_pl_categories_move"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/finance/pl-report": {
         parameters: {
             query?: never;
@@ -2126,6 +2177,11 @@ export interface components {
         SelectActiveCompanyRequest: {
             targetCompanyId: string;
         };
+        /** @enum {string} */
+        PLCategoryMoveDirection: "up" | "down";
+        MovePLCategoryRequest: {
+            direction: components["schemas"]["PLCategoryMoveDirection"];
+        };
         AccountBalancesPeriodRequest: {
             /**
              * Format: date
@@ -2766,6 +2822,34 @@ export interface components {
             filters: components["schemas"]["DocumentJournalFilters"];
             choices: components["schemas"]["DocumentJournalChoices"];
             categoryId: string | null;
+        };
+        /** @enum {string} */
+        PLCategoryType: "LEAF_INPUT" | "SUBTOTAL" | "KPI";
+        /** @enum {string} */
+        PLFlow: "INCOME" | "EXPENSE" | "NONE";
+        PLCategoryExitLink: {
+            href: string;
+            label: string;
+        };
+        PLCategoryListItem: {
+            id: string;
+            parentId: string | null;
+            name: string;
+            type: components["schemas"]["PLCategoryType"];
+            flow: components["schemas"]["PLFlow"];
+            code: string | null;
+            formula: string | null;
+            unknownCodes: string[];
+            subtracted: boolean;
+            canHaveChildren: boolean;
+            documentOperations: number;
+            links: number;
+            blockedReason: string | null;
+            exitLinks: components["schemas"]["PLCategoryExitLink"][];
+            usedInFormulas: string[];
+        };
+        PLCategoryList: {
+            items: components["schemas"]["PLCategoryListItem"][];
         };
         PlReportResponse: {
             filters: {
@@ -5409,6 +5493,123 @@ export interface operations {
                 content?: never;
             };
             /** @description Нарушение бизнес-правила */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_api_finance_pl_categories_delete: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Статья удалена */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статья не найдена */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статья используется */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_finance_pl_categories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Дерево статей в порядке обхода */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PLCategoryList"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_finance_pl_categories_move: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovePLCategoryRequest"];
+            };
+        };
+        responses: {
+            /** @description Порядок изменён */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статья не найдена */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статья уже крайняя или неверное направление */
             422: {
                 headers: {
                     [name: string]: unknown;

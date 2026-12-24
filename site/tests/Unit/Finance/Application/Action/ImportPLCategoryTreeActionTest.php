@@ -13,6 +13,7 @@ use App\Finance\Application\DTO\PLCategoryTreeNode;
 use App\Finance\Application\Service\DocumentRubValuation;
 use App\Finance\Application\Service\PLCategoryNameSimilarity;
 use App\Finance\Application\Service\PLCategoryTreeExporter;
+use App\Finance\Application\Service\PLFormulaCodeChecker;
 use App\Finance\Application\Service\PlNatureResolver;
 use App\Finance\Application\Service\PLRegisterUpdater;
 use App\Finance\Entity\PLCategory;
@@ -614,7 +615,7 @@ final class ImportPLCategoryTreeActionTest extends TestCase
             },
         );
 
-        (new ImportPLCategoryTreeAction($companyRepository, $plCategoryRepository, $em, new PLCategoryNameSimilarity(), $this->registerUpdater()))(
+        (new ImportPLCategoryTreeAction($companyRepository, $plCategoryRepository, $em, new PLCategoryNameSimilarity(), $this->registerUpdater(), new PLFormulaCodeChecker()))(
             new ImportPLCategoryTreeCommand($sourceNodes, (string) $target->getId(), false),
         );
 
@@ -848,7 +849,7 @@ final class ImportPLCategoryTreeActionTest extends TestCase
 
         $this->expectException(\DomainException::class);
 
-        (new ImportPLCategoryTreeAction($companyRepository, $plCategoryRepository, $em, new PLCategoryNameSimilarity(), $this->registerUpdater()))(
+        (new ImportPLCategoryTreeAction($companyRepository, $plCategoryRepository, $em, new PLCategoryNameSimilarity(), $this->registerUpdater(), new PLFormulaCodeChecker()))(
             new ImportPLCategoryTreeCommand([], '11111111-1111-1111-1111-000000000009', false),
         );
     }
@@ -1143,7 +1144,7 @@ final class ImportPLCategoryTreeActionTest extends TestCase
         // wrapInTransaction) молча не выполнится.
         $em->method('wrapInTransaction')->willReturnCallback(static fn (callable $func): mixed => $func());
 
-        return new ImportPLCategoryTreeAction($companyRepository, $plCategoryRepository, $em, new PLCategoryNameSimilarity(), $this->registerUpdater());
+        return new ImportPLCategoryTreeAction($companyRepository, $plCategoryRepository, $em, new PLCategoryNameSimilarity(), $this->registerUpdater(), new PLFormulaCodeChecker());
     }
 
     /** Документов у статей здесь нет; пересчёт при смене движения проверяет PLCategoryFlowChangeTest. */

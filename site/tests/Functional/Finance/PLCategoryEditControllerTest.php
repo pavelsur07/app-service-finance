@@ -337,17 +337,15 @@ final class PLCategoryEditControllerTest extends WebTestCaseBase
         $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', (string) $company->getId());
 
-        // Список: у родителя диалог-запрет с причиной, у свободной вложенной — обычное подтверждение.
-        $crawler = $client->request('GET', '/pl-categories/');
+        // Карточка: диалог-запрет с причиной и ссылкой в список статей.
+        $crawler = $client->request('GET', '/pl-categories/'.$parentId.'/edit');
         self::assertResponseIsSuccessful();
-        $parentTrigger = $crawler->filter(sprintf('[data-confirm-action="/pl-categories/%s/delete"]', $parentId));
-        self::assertSame('true', $parentTrigger->attr('data-confirm-blocked'));
-        self::assertStringContainsString('1 вложенная статья', (string) $parentTrigger->attr('data-confirm-body'));
-        $childTrigger = $crawler->filter(sprintf('[data-confirm-action="/pl-categories/%s/delete"]', $child->getId()));
-        self::assertNull($childTrigger->attr('data-confirm-blocked'));
-        // На самом списке ссылка «в список статей» не нужна.
-        self::assertSame([], json_decode((string) $parentTrigger->attr('data-confirm-links'), true));
-        self::assertCount(1, $crawler->filter('#pl-category-confirm'));
+        $trigger = $crawler->filter('[data-confirm-blocked="true"]')->first();
+        self::assertStringContainsString('1 вложенная статья', (string) $trigger->attr('data-confirm-body'));
+        self::assertSame(
+            [['href' => '/pl-categories/', 'label' => 'Вложенные статьи — в списке статей']],
+            json_decode((string) $trigger->attr('data-confirm-links'), true),
+        );
 
         $client->request('POST', '/pl-categories/'.$parentId.'/delete', [
             '_token' => $this->csrfToken($client, 'delete'.$parentId),

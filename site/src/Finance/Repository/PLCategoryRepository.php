@@ -7,12 +7,14 @@ namespace App\Finance\Repository;
 use App\Company\Entity\Company;
 use App\Finance\Entity\PLCategory;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\LockMode;
+use Doctrine\ORM\Query;
 use Doctrine\Persistence\ManagerRegistry;
 use Webmozart\Assert\Assert;
 
 class PLCategoryRepository extends ServiceEntityRepository
 {
-    private const SORT_ORDER_STEP = 10;
+    public const SORT_ORDER_STEP = 10;
 
     public function __construct(ManagerRegistry $registry)
     {
@@ -34,20 +36,6 @@ class PLCategoryRepository extends ServiceEntityRepository
             ->setMaxResults(1)
             ->getQuery()
             ->getOneOrNullResult();
-    }
-
-    /**
-     * @return PLCategory[]
-     */
-    public function findRootByCompany(Company $company): array
-    {
-        return $this->createQueryBuilder('c')
-            ->andWhere('c.company = :company')
-            ->andWhere('c.parent IS NULL')
-            ->setParameter('company', $company)
-            ->orderBy('c.sortOrder', \SortDirection::Ascending)
-            ->getQuery()
-            ->getResult();
     }
 
     /**
@@ -161,6 +149,34 @@ class PLCategoryRepository extends ServiceEntityRepository
         }
 
         return $formulas;
+    }
+
+    /**
+     * Статьи с тем же родителем, включая саму статью, в порядке списка (как findTreeByCompany()).
+     * Строки заблокированы до конца транзакции и перечитаны; блокировка — в порядке id.
+     *
+     * @return list<PLCategory>
+     */
+    public function findSiblingsForUpdate(PLCategory $category, string $companyId): array
+    {
+        $qb = $this->createQueryBuilder('c')
+            ->andWhere('IDENTITY(c.company) = :companyId')
+            ->setParameter('companyId', $companyId)
+            ->orderBy('c.id', \SortDirection::Ascending);
+        if (null === $category->getParent()) {
+            $qb->andWhere('c.parent IS NULL');
+        } else {
+            $qb->andWhere('c.parent = :parent')->setParameter('parent', $category->getParent());
+        }
+
+        /** @var list<PLCategory> $siblings */
+        $siblings = $qb->getQuery()
+            ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+        usort($siblings, static fn (PLCategory $a, PLCategory $b): int => [$a->getSortOrder(), (string) $a->getId()] <=> [$b->getSortOrder(), (string) $b->getId()]);
+
+        return $siblings;
     }
 
     public function getNextSortOrder(Company $company, ?PLCategory $parent): int

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Finance\Infrastructure\Http;
 
+use App\Finance\Exception\PLCategoryInUseException;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -15,6 +16,7 @@ use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 
+/** CSRF и формат ошибок JSON API журнала документов и «Категорий ОПиУ». */
 final readonly class DocumentJournalApiSubscriber implements EventSubscriberInterface
 {
     public const TOKEN_ID = 'finance_documents_api';
@@ -41,11 +43,12 @@ final readonly class DocumentJournalApiSubscriber implements EventSubscriberInte
 
     public function onException(ExceptionEvent $event): void
     {
-        if (!self::matches($event->getRequest())) {
+        $request = $event->getRequest();
+        if (!self::matches($request)) {
             return;
         }
         $exception = $event->getThrowable();
-        if ($exception instanceof \DomainException) {
+        if ($exception instanceof \DomainException || $exception instanceof PLCategoryInUseException) {
             $event->setResponse(new JsonResponse(['error' => ['code' => 'domain_rule_violated', 'message' => $exception->getMessage()]], 422));
 
             return;
@@ -57,7 +60,8 @@ final readonly class DocumentJournalApiSubscriber implements EventSubscriberInte
         $error = match ($status) {
             400 => ['code' => 'bad_request', 'message' => 'Некорректный запрос.'],
             403 => ['code' => 'access_denied', 'message' => 'Доступ запрещён или неверный CSRF токен.'],
-            404 => ['code' => 'not_found', 'message' => 'Документ не найден.'],
+            404 => ['code' => 'not_found', 'message' => str_starts_with((string) $request->attributes->get('_route'), 'api_finance_pl_categories') ? 'Статья не найдена.' : 'Документ не найден.'],
+            422 => ['code' => 'validation_failed', 'message' => 'Некорректные данные запроса.'],
             default => null,
         };
         if (null !== $error) {
@@ -75,6 +79,9 @@ final readonly class DocumentJournalApiSubscriber implements EventSubscriberInte
             'api_finance_documents_deleted',
             'api_finance_documents_delete',
             'api_finance_documents_restore',
+            'api_finance_pl_categories',
+            'api_finance_pl_categories_move',
+            'api_finance_pl_categories_delete',
         ], true);
     }
 }

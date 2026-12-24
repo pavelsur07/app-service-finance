@@ -1,5 +1,5 @@
 /**
- * Деревья справочников (templates/pl_category/index.html.twig, templates/cashflow_category/index.html.twig):
+ * Дерево справочника (templates/cashflow_category/index.html.twig):
  * кнопка узла показывает или прячет его прямой список потомков. Корень — [data-category-tree="<префикс>"],
  * префикс задаёт классы: <префикс>-toggle, <префикс>-node, <префикс>-children (ищутся по всей странице).
  */
