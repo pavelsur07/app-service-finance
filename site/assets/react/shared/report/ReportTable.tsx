@@ -39,9 +39,11 @@ interface ArticleProps {
     expanded?: boolean;
     onToggle?: () => void;
     indent?: boolean;
+    /** Пояснение справа от названия; сокращается раньше него. */
+    note?: ReactNode;
 }
 
-export function ReportArticle({ name, level, expanded, onToggle, indent = true }: ArticleProps): JSX.Element {
+export function ReportArticle({ name, level, expanded, onToggle, indent = true, note }: ArticleProps): JSX.Element {
     const label = <span className="text-truncate" title={name}>{name}</span>;
 
     return (
@@ -57,6 +59,7 @@ export function ReportArticle({ name, level, expanded, onToggle, indent = true }
                         {label}
                     </button>
                 ) : <>{indent && <span className="report-marker" />}{label}</>}
+                {note && <span className="report-note text-truncate">{note}</span>}
             </div>
         </td>
     );

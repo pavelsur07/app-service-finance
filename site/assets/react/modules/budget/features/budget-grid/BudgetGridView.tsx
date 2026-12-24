@@ -1,5 +1,7 @@
-import type { ClipboardEvent, CSSProperties, KeyboardEvent, MouseEvent, ReactNode, RefObject } from 'react';
+import type { ClipboardEvent, KeyboardEvent, MouseEvent, ReactNode, Ref, RefObject } from 'react';
 import { cn } from '@/react/shared/lib/cn';
+import { ReportArticle, ReportTable } from '@/react/shared/report/ReportTable';
+import { resultClass } from '@/react/shared/report/results';
 import { formatPercent, formatValue } from './amount';
 import type { BudgetGridRow, CellPosition } from './budget-grid.types';
 import type { VisibleRow } from './grid-logic';
@@ -32,15 +34,16 @@ export interface BudgetGridViewProps {
     /** Правки, которые сервер не принял: «статья · месяц: значение». */
     rejected: { key: string; label: string }[];
     onRejectedClose: () => void;
-    /** Панель над сеткой: разрез и итог помощника; панель загрузки из Excel или правила. */
-    toolbar: ReactNode;
+    /** Сообщения страницы над сеткой. */
+    notice: ReactNode;
+    /** Панель загрузки из Excel или правила. */
     fillPanel: ReactNode;
     loading: boolean;
     loadError: string | null;
     /** Суммы прежние, пока сетка не обновится. */
     outdated: boolean;
     onReload: () => void;
-    scrollerRef: RefObject<HTMLDivElement>;
+    scrollerRef: Ref<HTMLDivElement>;
     inputRef: RefObject<HTMLInputElement>;
     onToggle: (rowId: string) => void;
     onCellMouseDown: (position: CellPosition) => void;
@@ -94,34 +97,27 @@ function cellTitle(row: BudgetGridRow, value: string, comment: string | undefine
     return parts.length === 0 ? undefined : parts.join('\n');
 }
 
-/** Ширины колонок только фиксированные (BUDGET-SPEC §6): статьи, 12 месяцев, «Итого». */
-function Columns({ months }: { months: string[] }): JSX.Element {
+function monthHeaders(months: string[]): JSX.Element {
     return (
-        <colgroup>
-            <col className={styles.colName} />
-            {months.map((month) => <col key={month} className={styles.colMonth} />)}
-            <col className={styles.colTotal} />
-        </colgroup>
+        <>
+            {months.map((month, index) => <th key={month} scope="col" className="text-end">{MONTH_LABELS[index]}</th>)}
+            <th scope="col" className="text-end budget-total">Итого</th>
+        </>
     );
 }
 
-function Skeleton(): JSX.Element {
-    const months = Array.from({ length: 12 }, (_, index) => String(index));
+const SKELETON_MONTHS = MONTH_LABELS.map((_, index) => String(index));
 
+function Skeleton(): JSX.Element {
     return (
-        <div className={styles.scroller} aria-busy="true" aria-label="Загружаю план" data-budget-skeleton>
-            <table className={styles.grid}>
-                <Columns months={months} />
-                <tbody>
-                    {Array.from({ length: SKELETON_ROWS }, (_, index) => (
-                        <tr key={index}>
-                            <th className={styles.name} scope="row"><span className={styles.skeletonBar} /></th>
-                            {months.map((month) => <td key={month} className={styles.cell}><span className={styles.skeletonBar} /></td>)}
-                            <td className={cn(styles.cell, styles.total)}><span className={styles.skeletonBar} /></td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
+        <div aria-busy="true" aria-label="Загружаю план" data-budget-skeleton>
+            <ReportTable label="Загружаю план" article="Статья, ₽" className="budget-table" columnCount={13} headers={monthHeaders(SKELETON_MONTHS)}>
+                {Array.from({ length: SKELETON_ROWS }, (_, index) => (
+                    <tr key={index}>
+                        {Array.from({ length: 14 }, (_cell, col) => <td key={col}><span className={styles.skeletonBar} /></td>)}
+                    </tr>
+                ))}
+            </ReportTable>
         </div>
     );
 }
@@ -133,19 +129,13 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
     const showSkeleton = props.loading && rows.length === 0 && props.loadError === null;
 
     return (
-        <div className={styles.root}>
-            {props.toolbar !== null && (
-                <div className="vf-card-bar d-print-none">
-                    <div className="vf-card-bar__row">
-                        {props.toolbar}
-                    </div>
-                </div>
-            )}
+        <div className="budget-sheet">
+            {props.notice}
 
             {props.fillPanel}
 
             {props.lockedMessage !== null && (
-                <div className="alert alert-danger m-3" role="alert" data-budget-locked>
+                <div className="alert alert-danger mb-2" role="alert" data-budget-locked>
                     <div>
                         <strong>{props.lockedMessage}</strong>{' '}
                         Экран переключён в режим чтения, изменения не сохранены.
@@ -158,7 +148,7 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
             )}
 
             {props.rejected.length > 0 && (
-                <div className="alert alert-warning alert-dismissible m-3" role="alert" data-budget-rejected>
+                <div className="alert alert-warning alert-dismissible mb-2" role="alert" data-budget-rejected>
                     <div>
                         <strong>Эти правки не сохранены.</strong>
                         {props.lockedMessage === null && ' Статьи теперь считаются по правилу «% от строки» или недоступны для ввода.'}
@@ -171,11 +161,11 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
             )}
 
             {props.readOnlyHint !== null && props.lockedMessage === null && (
-                <div className="text-secondary px-3 py-2">{props.readOnlyHint}</div>
+                <div className="text-secondary mb-2">{props.readOnlyHint}</div>
             )}
 
             {props.loadError !== null && (
-                <div className="alert alert-danger m-3 d-flex flex-wrap align-items-center gap-3" role="alert" data-budget-load-error>
+                <div className="alert alert-danger mb-2 d-flex flex-wrap align-items-center gap-3" role="alert" data-budget-load-error>
                     <div>
                         <strong>{props.outdated ? 'Не удалось обновить план.' : 'Не удалось загрузить план.'}</strong> {props.loadError}
                         {props.outdated && ` Показаны прежние суммы${props.canEdit ? ', правка недоступна до обновления' : ''}.`}
@@ -184,10 +174,8 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
                 </div>
             )}
             {props.outdated && props.loadError === null && (
-                <div className="text-secondary px-3 py-2" role="status">Обновляю план…</div>
+                <div className="text-secondary mb-2" role="status">Обновляю план…</div>
             )}
-            {showSkeleton && <Skeleton />}
-
             {props.comment !== null && (
                 <div className={styles.commentPopover} role="dialog" aria-label={`Комментарий: ${props.comment.title}`} data-budget-comment>
                     <label className="form-label" htmlFor="budget-comment">Комментарий: {props.comment.title}</label>
@@ -222,121 +210,94 @@ export function BudgetGridView(props: BudgetGridViewProps): JSX.Element {
                 </div>
             )}
 
-            {rows.length > 0 && (
-                <div
-                    ref={props.scrollerRef}
-                    className={cn(styles.scroller, props.outdated && 'opacity-50')}
-                    aria-busy={props.outdated && props.loading}
-                    tabIndex={0}
-                    role="grid"
-                    aria-label="План по статьям ОПиУ и месяцам"
-                    aria-rowcount={rows.length + 1}
-                    onKeyDown={props.onGridKeyDown}
-                    onPaste={props.onPaste}
-                >
-                    <table className={styles.grid}>
-                        <Columns months={months} />
-                        <thead>
-                            <tr>
-                                <th className={styles.name} scope="col">Статья, ₽</th>
-                                {months.map((month, index) => <th key={month} scope="col">{MONTH_LABELS[index]}</th>)}
-                                <th scope="col" className={styles.total}>Итого</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {rows.map(({ row, hasChildren, collapsed }, rowIndex) => (
-                                <tr
-                                    key={row.id}
-                                    className={cn(
-                                        hasChildren && styles.group,
-                                        !hasChildren && row.type === 'SUBTOTAL' && styles.calc,
-                                        row.type === 'KPI' && styles.kpi,
-                                    )}
-                                >
-                                    <th className={styles.name} scope="row" title={row.name} style={{ '--budget-level': String(row.level - 1) } as CSSProperties}>
-                                        <span className={styles.nameInner}>
-                                            {hasChildren ? (
-                                                <button
-                                                    type="button"
-                                                    className={styles.toggle}
-                                                    aria-expanded={!collapsed}
-                                                    aria-label={collapsed ? `Развернуть «${row.name}»` : `Свернуть «${row.name}»`}
-                                                    onClick={() => props.onToggle(row.id)}
-                                                >
-                                                    <i className={cn('ti', collapsed ? 'ti-chevron-right' : 'ti-chevron-down')} aria-hidden="true" />
-                                                </button>
-                                            ) : <span className={styles.togglePlaceholder} />}
-                                            <span className={styles.nameText}>
-                                                {row.name}
-                                                {row.rule !== null && (
-                                                    <span className={styles.ruleBadge} data-budget-rule>
-                                                        {formatPercent(row.rule.percent)} от {row.rule.baseName}
-                                                    </span>
-                                                )}
-                                            </span>
-                                        </span>
-                                    </th>
-                                    {months.map((month, colIndex) => {
-                                        const key = `${row.id}|${month}`;
-                                        const isActive = active?.row === rowIndex && active.col === colIndex;
-                                        const isEditing = editing?.position.row === rowIndex && editing.position.col === colIndex;
-                                        const comment = row.comments[month];
-                                        const editableCell = row.editable && canEdit;
-                                        const unsaved = props.unsavedKeys.has(key);
+            <div
+                ref={props.scrollerRef}
+                data-report-scroll
+                className={cn(styles.scroller, props.outdated && 'opacity-50')}
+                aria-busy={props.outdated && props.loading}
+                tabIndex={0}
+                role={rows.length > 0 ? 'grid' : undefined}
+                aria-label="План по статьям ОПиУ и месяцам"
+                aria-rowcount={rows.length > 0 ? rows.length + 1 : undefined}
+                onKeyDown={props.onGridKeyDown}
+                onPaste={props.onPaste}
+            >
+                {showSkeleton && <Skeleton />}
+                {rows.length > 0 && (
+                    <ReportTable label="План по статьям ОПиУ и месяцам" article="Статья, ₽" className={cn('budget-table', styles.grid)}
+                        columnCount={months.length + 1} headers={monthHeaders(months)}>
+                        {rows.map(({ row, hasChildren, collapsed }, rowIndex) => (
+                            <tr
+                                key={row.id}
+                                className={cn((hasChildren || row.type === 'SUBTOTAL') && 'fw-bold', row.type === 'KPI' && 'budget-kpi', resultClass(row))}
+                            >
+                                <ReportArticle
+                                    name={row.name}
+                                    level={row.level}
+                                    expanded={!collapsed}
+                                    onToggle={hasChildren ? () => props.onToggle(row.id) : undefined}
+                                    note={row.rule === null ? undefined : <span data-budget-rule>{formatPercent(row.rule.percent)} от {row.rule.baseName}</span>}
+                                />
+                            {months.map((month, colIndex) => {
+                                const key = `${row.id}|${month}`;
+                                const isActive = active?.row === rowIndex && active.col === colIndex;
+                                const isEditing = editing?.position.row === rowIndex && editing.position.col === colIndex;
+                                const comment = row.comments[month];
+                                const editableCell = row.editable && canEdit;
+                                const unsaved = props.unsavedKeys.has(key);
 
-                                        return (
-                                            <td
-                                                key={month}
-                                                role="gridcell"
-                                                aria-selected={isActive}
-                                                aria-invalid={props.invalidKeys.has(key) || undefined}
-                                                title={cellTitle(row, row.values[month] ?? '0', comment)}
-                                                className={cn(
-                                                    styles.cell,
-                                                    editableCell ? styles.editable : row.editable && styles.readonlyCell,
-                                                    isActive && styles.active,
-                                                    props.invalidKeys.has(key) && styles.invalid,
-                                                )}
-                                                onMouseDown={() => props.onCellMouseDown({ row: rowIndex, col: colIndex })}
-                                                onDoubleClick={() => props.onCellDoubleClick({ row: rowIndex, col: colIndex })}
-                                                onContextMenu={(event) => props.onCellContextMenu({ row: rowIndex, col: colIndex }, event)}
-                                            >
-                                                {unsaved && <span className={styles.unsavedDot} title="Не сохранено" data-budget-unsaved />}
-                                                {comment !== undefined && <span className={styles.commentMark} aria-hidden="true" data-budget-comment-mark />}
-                                                {isEditing && editing !== null ? (
-                                                    <input
-                                                        ref={props.inputRef}
-                                                        className={styles.input}
-                                                        inputMode="decimal"
-                                                        size={1}
-                                                        aria-label={`${row.name}, ${MONTH_LABELS[colIndex]}`}
-                                                        value={editing.text}
-                                                        onChange={(event) => props.onEditChange(event.target.value)}
-                                                        onKeyDown={props.onEditKeyDown}
-                                                        onBlur={props.onEditBlur}
-                                                    />
-                                                ) : (
-                                                    <Value value={row.values[month] ?? '0'} row={row} blankZero={row.editable || row.rule !== null} />
-                                                )}
-                                            </td>
-                                        );
-                                    })}
-                                    <td className={cn(styles.cell, styles.total)} title={cellTitle(row, row.total, undefined)}>
-                                        <Value value={row.total} row={row} blankZero={false} />
+                                return (
+                                    <td
+                                        key={month}
+                                        role="gridcell"
+                                        aria-selected={isActive}
+                                        aria-invalid={props.invalidKeys.has(key) || undefined}
+                                        title={cellTitle(row, row.values[month] ?? '0', comment)}
+                                        className={cn(
+                                            styles.cell,
+                                            editableCell ? styles.editable : row.editable && styles.readonlyCell,
+                                            isActive && styles.active,
+                                            props.invalidKeys.has(key) && styles.invalid,
+                                        )}
+                                        onMouseDown={() => props.onCellMouseDown({ row: rowIndex, col: colIndex })}
+                                        onDoubleClick={() => props.onCellDoubleClick({ row: rowIndex, col: colIndex })}
+                                        onContextMenu={(event) => props.onCellContextMenu({ row: rowIndex, col: colIndex }, event)}
+                                    >
+                                        {unsaved && <span className={styles.unsavedDot} title="Не сохранено" data-budget-unsaved />}
+                                        {comment !== undefined && <span className={styles.commentMark} aria-hidden="true" data-budget-comment-mark />}
+                                        {isEditing && editing !== null ? (
+                                            <input
+                                                ref={props.inputRef}
+                                                className={styles.input}
+                                                inputMode="decimal"
+                                                size={1}
+                                                aria-label={`${row.name}, ${MONTH_LABELS[colIndex]}`}
+                                                value={editing.text}
+                                                onChange={(event) => props.onEditChange(event.target.value)}
+                                                onKeyDown={props.onEditKeyDown}
+                                                onBlur={props.onEditBlur}
+                                            />
+                                        ) : null}
+                                        {/* Под полем ввода сумма остаётся: по ней держится ширина столбца. */}
+                                        <Value value={row.values[month] ?? '0'} row={row} blankZero={row.editable || row.rule !== null} />
                                     </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-            )}
+                                );
+                            })}
+                                <td className={cn(styles.cell, 'budget-total fw-bold')} title={cellTitle(row, row.total, undefined)}>
+                                    <Value value={row.total} row={row} blankZero={false} />
+                                </td>
+                            </tr>
+                        ))}
+                    </ReportTable>
+                )}
+            </div>
 
             {rows.length > 0 && (
                 <div className={styles.footer}>
                     {props.inputError !== null && <div className="text-danger" role="alert" data-budget-input-error>{props.inputError}</div>}
                     {props.pasteMessage !== null && <div role="status" data-budget-paste-message>{props.pasteMessage}</div>}
                     {props.warnings.map((warning) => <div key={warning} className="text-warning">{warning}</div>)}
-                    {canEdit && <div className={styles.hotkeys}>{HOTKEYS}</div>}
+                    {canEdit && <div className={cn(styles.hotkeys, 'budget-hotkeys')}>{HOTKEYS}</div>}
                 </div>
             )}
         </div>

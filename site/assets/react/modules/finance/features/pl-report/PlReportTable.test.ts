@@ -50,9 +50,9 @@ it('оформляет группы и финансовые итоги без д
     expect(html).not.toContain('report-closing');
     for (const code of ['GROSS_PROFIT', 'EBITDA', 'CM4', 'NET_PROFIT']) {
         const row = render([{ ...profit, code, values: { _total: '-123456789012.34' } }]);
-        expect(row).toContain('pl-result');
+        expect(row).toContain('report-result');
         expect(row.includes('report-closing')).toBe(code === 'NET_PROFIT');
         expect(row).toContain('(123 456 789 012,34)');
     }
-    expect(render([{ ...profit, code: 'EBITDAK' }])).not.toContain('pl-result');
+    expect(render([{ ...profit, code: 'EBITDAK' }])).not.toContain('report-result');
 });

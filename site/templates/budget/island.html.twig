@@ -1,5 +1,6 @@
 {% extends 'base.html.twig' %}
 
+{% block body_class %}{{ props.page == 'version' ? ' report-screen' }}{% endblock %}
 {% block title %}{{ title }}{% endblock %}
 
 {% block importmap %}

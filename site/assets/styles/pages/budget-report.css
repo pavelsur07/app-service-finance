@@ -1,0 +1,37 @@
+/* Бюджет на общей таблице отчётов: остров сам держит шапку, панель и область прокрутки. */
+@media screen {
+    body.report-screen .content-max > [data-island="budget-page"] {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 0;
+        min-height: 0;
+        overflow-y: auto;
+    }
+    [data-island="budget-page"] > :not(.budget-sheet) { flex: none; }
+    .budget-sheet {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        flex: 1 0 0;
+    }
+    .budget-sheet > :not([data-report-scroll]) { flex: none; }
+    /* Сообщения и панели не выдавливают таблицу: когда места мало, прокручивается весь остров. */
+    .budget-sheet > [data-report-scroll] { min-height: 240px; }
+    .budget-sheet > [data-report-scroll] > .report-grid { position: static; }
+    .report-screen .budget-head { margin-bottom: var(--vf-space-3); }
+    .report-scrolled .budget-head :is(.breadcrumb, .vf-ops-head__lead),
+    .report-fullscreen .budget-head :is(.breadcrumb, .vf-ops-head__lead) { display: none; }
+    .report-scrolled .budget-head h1,
+    .report-fullscreen .budget-head h1 { font-size: var(--vf-size-h3); }
+    @media (max-width: 767px), (max-height: 540px) {
+        .report-screen .budget-head { gap: var(--vf-space-2); margin-bottom: var(--vf-space-2); }
+        .report-screen .budget-head .breadcrumb { display: none; }
+        .report-screen .budget-head h1 { font-size: var(--vf-size-h3); }
+        .report-screen .budget-head .vf-ops-head__title { flex-basis: 200px; }
+        .report-screen .budget-hotkeys { display: none; }
+    }
+}
+.budget-table { --report-col-period: 104px; }
+.report-compact .budget-table { --report-col-period: 88px; }
+.table.report-table.budget-table .budget-total { border-left: 1px solid var(--vf-border-strong); }
+.table.report-table.budget-table tr.budget-kpi > td { font-style: italic; color: var(--vf-text-muted); }

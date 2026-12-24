@@ -1,3 +1,6 @@
+import '../../styles/pages/report-screen.css';
+import '../../styles/pages/report-table.css';
+import '../../styles/pages/budget-report.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BudgetGridWidget } from '@/react/modules/budget/features/budget-grid/BudgetGridWidget';

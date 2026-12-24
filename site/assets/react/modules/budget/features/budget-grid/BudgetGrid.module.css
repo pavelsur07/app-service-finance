@@ -1,159 +1,17 @@
 /*
- * Сетка бюджета ОПиУ (ui-ux.md §3.4): закреплённые шапка и колонка статей,
- * ячейка ввода. Только обёртки модуля, классы кита и Tabler не переопределяются.
+ * Сетка бюджета ОПиУ (ui-ux.md §3.4): ячейка ввода, комментарий,
+ * окно заполнения; сама таблица — shared/report. Только обёртки модуля, классы кита и Tabler не переопределяются.
  * Цвета и отступы — токены легаси-слоя (assets/styles/design-tokens.css).
  */
-.root {
-    position: relative;
-}
-
-.scroller {
-    overflow: auto;
-    max-height: 620px;
-    border-top: 1px solid var(--vf-border);
-    outline: none;
-}
-
 .scroller:focus-visible {
-    box-shadow: inset 0 0 0 2px var(--vf-primary);
-}
-
-/* Ширины только фиксированные (BUDGET-SPEC §6): статьи 300, месяц 98, «Итого» 128. */
-.grid {
-    table-layout: fixed;
-    border-collapse: separate;
-    border-spacing: 0;
-    /* Общая ширина явно: 300 + 12 × 98 + 128. */
-    width: 1604px;
-    font-variant-numeric: tabular-nums;
-}
-
-.colName {
-    width: 300px;
-}
-
-.colMonth {
-    width: 98px;
-}
-
-.colTotal {
-    width: 128px;
-}
-
-.grid th,
-.grid td {
-    height: 36px;
-    padding: 0 10px;
-    border-bottom: 1px solid var(--vf-border);
-    border-right: 1px solid var(--vf-navy-50);
-    background: var(--vf-surface);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.grid thead th {
-    position: sticky;
-    top: 0;
-    z-index: 3;
-    height: 38px;
-    background: var(--vf-navy-50);
-    border-bottom: 1px solid var(--vf-border-strong);
-    color: var(--vf-text-muted);
-    font-size: var(--vf-size-xs);
-    font-weight: var(--vf-weight-bold);
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    text-align: right;
-}
-
-.grid .name {
-    position: sticky;
-    left: 0;
-    z-index: 2;
-    text-align: left;
-    border-right: 1px solid var(--vf-border-strong);
-}
-
-/* Вес названия статьи — низкой специфичности: группа, итог и шапка его переопределяют. */
-:where(.grid tbody) .name {
-    font-weight: var(--vf-weight-medium);
-}
-
-.grid thead .name {
-    z-index: 4;
-}
-
-/* Отступ уровня дерева — 18 px (--budget-level задаёт строка, 0 — верхний уровень). */
-.nameInner {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    padding-left: calc(var(--budget-level, 0) * 18px);
-}
-
-.nameText {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.toggle {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 18px;
-    height: 18px;
-    padding: 0;
-    border: 0;
-    border-radius: 3px;
-    background: transparent;
-    color: var(--vf-text-muted);
-    cursor: pointer;
-}
-
-.toggle:hover {
-    background: var(--vf-ghost-hover-bg);
-}
-
-.toggle:focus-visible {
     outline: 2px solid var(--vf-primary);
-    outline-offset: 1px;
-}
-
-.togglePlaceholder {
-    flex: none;
-    width: 18px;
-}
-
-/* Группа (есть дочерние), итог без дочерних, KPI — BUDGET-SPEC §5. */
-.group th,
-.group td {
-    background: var(--vf-table-group-bg);
-    font-weight: var(--vf-weight-semibold);
-}
-
-.calc th,
-.calc td {
-    background: var(--vf-hover-bg);
-    font-weight: var(--vf-weight-bold);
-}
-
-.kpi th,
-.kpi td {
-    font-style: italic;
-    font-weight: var(--vf-weight-medium);
-    color: var(--vf-text-muted);
+    outline-offset: -2px;
 }
 
 .cell {
     position: relative;
     text-align: right;
 }
-
-/* Не поместившаяся сумма — с многоточием; полная — в подсказке ячейки (title). */
 
 .editable {
     cursor: cell;
@@ -170,28 +28,11 @@
 }
 
 .grid td.active {
-    z-index: 1;
     box-shadow: inset 0 0 0 2px var(--vf-primary);
 }
 
 .grid td.invalid {
-    z-index: 1;
     box-shadow: inset 0 0 0 2px var(--vf-danger-text);
-}
-
-.grid td.total,
-.grid thead th.total {
-    background: var(--vf-table-group-bg);
-    font-weight: var(--vf-weight-semibold);
-    border-left: 1px solid var(--vf-border-strong);
-}
-
-.grid thead th.total {
-    background: var(--vf-navy-50);
-}
-
-.calc td.total {
-    background: var(--vf-hover-bg);
 }
 
 /* Маркеры: комментарий — уголок справа сверху, «не сохранено» — точка слева сверху. */
@@ -234,8 +75,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--vf-space-1);
-    padding: var(--vf-space-3) var(--vf-space-4);
-    border-top: 1px solid var(--vf-border);
+    padding: var(--vf-space-2) 0 0;
     font-size: var(--vf-size-sm);
 }
 
@@ -287,34 +127,7 @@
     }
 }
 
-/* ≤ 760 px: статьи 172, месяц 92, «Итого» 116; название 13 px; бейджи статьи скрыты. */
 @media (max-width: 760px) {
-    .grid {
-        width: 1392px; /* 172 + 12 × 92 + 116 */
-    }
-
-    .colName {
-        width: 172px;
-    }
-
-    .colMonth {
-        width: 92px;
-    }
-
-    .colTotal {
-        width: 116px;
-    }
-
-    .grid tbody .name {
-        font-size: 13px;
-    }
-
-    /* Месяц 92 px: «−12 345 678» помещается при 13 px и полях 4 px. */
-    .grid td.cell {
-        padding: 0 4px;
-        font-size: 13px;
-    }
-
     .commentPopover {
         position: fixed;
         top: auto;
@@ -759,18 +572,6 @@
         min-width: 0;
         padding-inline: var(--vf-space-2);
     }
-}
-
-/* Метка правила «X % от строки» под названием статьи. */
-.ruleBadge {
-    display: block;
-    font-size: var(--vf-size-xs);
-    font-weight: var(--vf-weight-regular);
-    font-style: normal;
-    color: var(--vf-text-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 /* Меню острова (BudgetDropdown): без Popper — позиция от обёртки .dropdown. */

@@ -4,6 +4,7 @@ import { type Cell, journalHref, parseCell } from './cell';
 import type { PlReport, PlReportRow } from './pl-report.types';
 import { toggleRow, visibleRows } from './tree';
 import { ReportArticle, ReportTable } from '@/react/shared/report/ReportTable';
+import { resultClass } from '@/react/shared/report/results';
 
 export interface PlReportTableProps {
     report: PlReport;
@@ -17,8 +18,6 @@ export interface PlReportTableProps {
 }
 
 const TOTAL = '_total';
-// Коды из шаблонов ОПиУ. CM4 — операционная прибыль в шаблоне маркетплейса.
-const RESULTS = new Set(['GROSS_PROFIT', 'EBITDA', 'CM4', 'NET_PROFIT']);
 
 /** Дерево статей ОПиУ: открывается свёрнутым до корневых, раскрытое сохраняется при смене фильтров. */
 export function PlReportTable({ report, showMeta, expanded, onExpandedChange, journalUrl }: PlReportTableProps): JSX.Element {
@@ -44,12 +43,8 @@ export function PlReportTable({ report, showMeta, expanded, onExpandedChange, jo
     return (
         <ReportTable label="ОПиУ" article="Статья ОПиУ" headers={headers} columnCount={count}
             className={cn('pl-table', projects ? 'pl-projects' : report.filters.grouping === 'week' && 'pl-week')}>
-            {visibleRows(rows, expanded).map(({ row, hasChildren }) => {
-                const result = row.level === 1 && row.code !== null && RESULTS.has(row.code);
-
-                return (
-                    <tr key={row.id} className={cn((hasChildren || result) && 'fw-bold', result && 'pl-result',
-                        result && row.code === 'NET_PROFIT' && 'report-closing')}>
+            {visibleRows(rows, expanded).map(({ row, hasChildren }) => (
+                    <tr key={row.id} className={cn(hasChildren && 'fw-bold', resultClass(row))}>
                         <ReportArticle name={row.name} level={row.level} expanded={expanded.has(row.id)}
                             onToggle={hasChildren ? () => onExpandedChange(toggleRow(rows, expanded, row.id)) : undefined} />
                         {showMeta && <><td className="pl-meta"><code>{row.code ?? '—'}</code></td><td className="pl-meta">{row.type}</td></>}
@@ -68,8 +63,7 @@ export function PlReportTable({ report, showMeta, expanded, onExpandedChange, jo
                             );
                         })}
                     </tr>
-                );
-            })}
+            ))}
             {rows.length === 0 && <tr><td colSpan={count + 1} className="text-muted">Нет строк отчёта</td></tr>}
         </ReportTable>
     );

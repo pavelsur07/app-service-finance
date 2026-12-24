@@ -13,7 +13,7 @@ const noop = (): void => undefined;
 const render = (props: Partial<ComponentProps<typeof BudgetGridView>>): string => renderToStaticMarkup(createElement(BudgetGridView, {
     months: ['2026-01'], rows: [{ row, hasChildren: false, collapsed: false }], canEdit: true, outdated: false, readOnlyHint: null,
     active: null, editing: null, invalidKeys: new Set<string>(), unsavedKeys: new Set<string>(), inputError: null, pasteMessage: null,
-    warnings: [], lockedMessage: null, unsavedLabels: [], comment: null, commentBlocked: null, rejected: [], onRejectedClose: noop, toolbar: null, fillPanel: null, loading: false, loadError: null,
+    warnings: [], lockedMessage: null, unsavedLabels: [], comment: null, commentBlocked: null, rejected: [], onRejectedClose: noop, notice: null, fillPanel: null, loading: false, loadError: null,
     scrollerRef: createRef<HTMLDivElement>(), inputRef: createRef<HTMLInputElement>(), onReload: noop, onToggle: noop, onCellMouseDown: noop,
     onCellDoubleClick: noop, onCellContextMenu: noop, onGridKeyDown: noop, onPaste: noop, onEditChange: noop, onEditKeyDown: noop,
     onEditBlur: noop, onCommentChange: noop, onCommentSave: noop, onCommentCancel: noop, ...props,

@@ -9,7 +9,8 @@ interface ToolbarProps {
     canExpand: boolean;
     allExpanded: boolean;
     toggleAll: () => void;
-    children: ReactNode;
+    /** Без фильтров кнопки «Фильтры» на узком экране нет. */
+    children?: ReactNode;
     columns?: readonly unknown[];
     moreLabel?: string;
 }
@@ -28,7 +29,7 @@ export function ReportToolbar({ viewport, title, filtered, canExpand, allExpande
                 onClick={() => setMenuHidden(!menuHidden)}>
                 {menuHidden ? 'Показать меню' : 'Скрыть меню'}
             </button>
-            {screen.narrow ? (
+            {screen.narrow && filters ? (
                 <>
                     <button type="button" className="btn btn-sm" aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
                         Фильтры{filtered && ' •'}
