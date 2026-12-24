@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Application\Document;
 
 use App\Cash\Application\Service\Document\CashTransactionToDocumentService;
+use App\Cash\Application\Service\Document\RefundPlGuard;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Finance\Entity\Document;
@@ -20,6 +21,7 @@ use Doctrine\ORM\EntityManagerInterface;
 final class CreatePnlDocumentFromTransactionAction
 {
     public function __construct(
+        private readonly RefundPlGuard $refunds,
         private readonly EntityManagerInterface $entityManager,
         private readonly CashTransactionToDocumentService $documents,
         private readonly CashTransactionRepository $transactions,
@@ -44,6 +46,7 @@ final class CreatePnlDocumentFromTransactionAction
                 throw new \App\Cash\Exception\CashTransactionMultiSplitException();
             }
             $this->transactionService->assertStandaloneTransaction($transaction);
+            $this->refunds->assertStandalone($transaction);
             $this->transactionService->assertNotLockedForCompany($transaction->getCompany(), $transaction->getOccurredAt());
 
             $document = $this->documents->createFromCashTransaction($transaction);

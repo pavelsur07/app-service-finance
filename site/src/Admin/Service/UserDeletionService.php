@@ -69,6 +69,7 @@ final class UserDeletionService
             [
                 'payment_plan_match',
                 'cash_payment_intake_draft',
+                'cash_refund_pl',
                 'cash_transaction',
                 'money_account_daily_balance',
                 'payment_plan',

@@ -1,0 +1,77 @@
+{% extends 'base.html.twig' %}
+{% block title %}Возврат в ОПиУ{% endblock %}
+
+{% block content %}
+    {% set currency = plan.original.currency %}
+    {% set kind = plan.original.direction.value == 'OUTFLOW' ? 'расход' : 'доход' %}
+    {% set statuses = {reverse: 'Сторно подтверждено', keep: 'Сохранён ' ~ kind, exclude: 'Возврат не влияет на ОПиУ'} %}
+    {% set actions = {
+        exclude: 'Не влияет на ОПиУ',
+        keep: (plan.source ? 'Сохранить ' : 'Создать ') ~ kind ~ ' без сторно',
+        reverse: plan.source ? (plan.reversal ? 'Связать документы' : 'Сторнировать') : (plan.reversal ? 'Создать ' ~ kind ~ ' и связать со сторно' : 'Создать ' ~ kind ~ ' и сторно'),
+        balance: 'Признать остаток',
+        reset: 'Отменить решение'
+    } %}
+    <div id="refund-pl" class="card">
+        <div class="card-header">
+            <h1 class="card-title">Возврат в ОПиУ</h1>
+        </div>
+        <div class="card-body">
+            {% if plan.decision %}
+                <p class="fw-semibold text-success">{{ statuses[plan.decision] }}</p>
+            {% endif %}
+            <div class="row g-3 mb-3">
+                {% for tx in [plan.original, plan.refund] %}
+                    {% set doc = loop.first ? plan.source : plan.reversal %}
+                    <div class="col-md-6">
+                        <a href="{{ path('cash_transaction_show', {id: tx.id, _fragment: 'refunds'}) }}">
+                            {{ loop.first ? 'Оплата' : 'Возврат' }} от {{ tx.occurredAt|date('d.m.Y') }}
+                        </a>
+                        <div class="h2 mb-1">{{ tx.amount|vf_money(2, currency) }}</div>
+                        {% if doc %}
+                            <a href="{{ path('document_show', {id: doc.id}) }}">
+                                ОПиУ от {{ doc.date|date('d.m.Y') }} · {{ doc.operations.first.amount|vf_money(2, currency) }}
+                            </a>
+                        {% else %}
+                            <span class="text-muted">Документа ОПиУ нет</span>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+            </div>
+            <p class="text-break">Статья ОПиУ · {{ plan.category ? plan.category.name : 'Не задана' }}</p>
+            {% if plan.source %}
+                <p>Осталось для сторно · {{ plan.available|vf_money(2, currency) }}</p>
+            {% elseif plan.recognition > 0 %}
+                <p>К признанию по оплате · {{ plan.recognition|vf_money(2, currency) }}. Документ создаётся только по вашему решению.</p>
+            {% endif %}
+            {% if 'reverse' in plan.choices and plan.differentAnalytics %}
+                <p class="alert alert-warning">Аналитика возврата отличается. Сторно использует статью, проект и центр ответственности исходного документа. ДДС не изменится.</p>
+            {% endif %}
+            {% if not plan.decision and 'reverse' not in plan.choices %}
+                <p class="alert alert-warning">Сторно недоступно. Проверьте соответствие статей ОПиУ, разрешение на создание документов и признанную сумму с учётом других возвратов.</p>
+            {% endif %}
+            {% if canDecide and plan.choices is not empty %}
+                <p class="text-muted">Показано изменение прибыли за обе даты в валюте операции. Новые документы будут датированы соответствующими операциями ДДС.</p>
+                <form method="post">
+                    <input type="hidden" name="version" value="{{ plan.version }}">
+                    <input type="hidden" name="_token" value="{{ csrf_token('refund_pl_' ~ plan.refund.id ~ '_' ~ plan.version) }}">
+                    {% for choice in plan.choices %}
+                        <div class="border-top py-3 d-flex flex-wrap gap-2 justify-content-between align-items-center">
+                            <div>
+                                <div>Изменение прибыли · {{ plan.profitChange(choice)|vf_money(2, currency) }}</div>
+                                {% if choice == 'exclude' %}
+                                    <div class="text-muted">Документы не создаются. Если останется сумма к признанию, её можно будет учесть отдельно.</div>
+                                {% elseif choice == 'reset' %}
+                                    <div class="text-muted">Документы и их влияние на прибыль сохранятся.</div>
+                                {% elseif choice == 'reverse' and plan.reversal and plan.source %}
+                                    <div class="text-muted">Оба документа уже проведены. Повторных проводок не будет.</div>
+                                {% endif %}
+                            </div>
+                            <button type="submit" class="btn btn-outline-primary text-wrap" name="choice" value="{{ choice }}">{{ actions[choice] }}</button>
+                        </div>
+                    {% endfor %}
+                </form>
+            {% endif %}
+        </div>
+    </div>
+{% endblock %}

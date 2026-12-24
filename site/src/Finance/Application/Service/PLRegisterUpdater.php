@@ -80,6 +80,10 @@ final class PLRegisterUpdater
             if (null !== $firstDay) {
                 $this->recalcDays($company, new \DateTimeImmutable($firstDay), new \DateTimeImmutable((string) array_key_last($days)), $categoryIds);
             }
+            // Сохраняем приоритет ошибок курса. При конфликте транзакция откатит и пересчёт.
+            if ($this->documentRepository->hasRefundConflictForFlows($companyId, $categoryIds)) {
+                throw new PLCategoryFlowChangeException('Смена движения статьи затронет связанный возврат или создаст отдельное сторно. Проверьте документы ОПиУ.');
+            }
         } catch (DeadlockException $e) {
             // UPDATE кода статьи и вставка в регистр параллельного пересчёта ждут друг друга.
             throw PLCategoryFlowChangeException::concurrentChange($e);

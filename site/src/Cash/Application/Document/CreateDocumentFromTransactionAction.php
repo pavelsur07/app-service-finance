@@ -6,6 +6,7 @@ namespace App\Cash\Application\Document;
 
 use App\Cash\Application\DTO\CreateDocumentCommand;
 use App\Cash\Application\DTO\CreateDocumentResult;
+use App\Cash\Application\Service\Document\RefundPlGuard;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Finance\Facade\FinanceFacade;
@@ -21,6 +22,7 @@ final class CreateDocumentFromTransactionAction
 {
     public function __construct(
         private readonly FinanceFacade $financeFacade,
+        private readonly RefundPlGuard $refunds,
         private readonly EntityManagerInterface $entityManager,
         private readonly CashTransactionRepository $transactions,
         private readonly \App\Cash\Application\Service\Transaction\CashTransactionService $transactionService,
@@ -46,6 +48,7 @@ final class CreateDocumentFromTransactionAction
                     throw new \App\Cash\Exception\CashTransactionMultiSplitException();
                 }
                 $this->transactionService->assertStandaloneTransaction($tx);
+                $this->refunds->assertStandalone($tx);
                 $this->transactionService->assertNotLockedForCompany($tx->getCompany(), $tx->getOccurredAt());
 
                 return $this->create($tx, $confirmed);

@@ -29,6 +29,94 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
  */
 final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
 {
+    public function testConfirmedPairFromBothCardsAndApi(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->prepareCompanyContext();
+        [$payment, $category] = $this->persistTransaction($company);
+        $party = \App\Tests\Builders\Company\CounterpartyBuilder::aCounterparty()->withCompany($company)->build();
+        $this->em()->persist($party);
+        $payment->setCounterparty($party);
+        $refund = new CashTransaction(Uuid::uuid7()->toString(), $company, $payment->getMoneyAccount(), CashDirection::INFLOW, '1000.00', 'RUB', $payment->getOccurredAt());
+        $refund->setCounterparty($party)->setCashflowCategory($category);
+        $refund->replaceSplits([new CashTransactionSplit($refund, $category, '1000.00', CashTransactionSplitSource::MANUAL)]);
+        $this->em()->persist($refund);
+        $this->em()->flush();
+        $this->em()->getConnection()->insert('cash_refund', ['company_id' => $company->getId(), 'original_id' => $payment->getId(), 'refund_id' => $refund->getId()]);
+        $client->loginUser($user);
+        $this->setClientSessionValue($client, 'active_company_id', $company->getId());
+        $path = '/finance/cash-transactions/'.$refund->getId().'/refund-pl';
+        foreach ([$payment, $refund] as $tx) {
+            $client->request('GET', '/finance/cash-transactions/'.$tx->getId());
+            self::assertSelectorExists('#refunds a[href="'.$path.'"]');
+            self::assertSelectorNotExists('form[action$="/create-pnl-document"]');
+        }
+        $this->createFrom($client, $refund, false);
+        self::assertResponseIsSuccessful();
+        self::assertSame($path, json_decode((string) $client->getResponse()->getContent(), true)['redirect']);
+        $client->request('POST', $path, ['choice' => 'reverse']);
+        self::assertResponseStatusCodeSame(403);
+        $page = $client->request('GET', $path);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('#refund-pl', 'Создать расход и сторно');
+        self::assertSame(0, $this->documentCount($payment));
+        $client->submit($page->filter('button[value="reverse"]')->form());
+        self::assertResponseRedirects($path);
+        $client->followRedirect();
+        self::assertSelectorTextContains('#refund-pl', 'Сторно подтверждено');
+        self::assertSame(1, $this->documentCount($payment));
+        self::assertSame(1, $this->documentCount($refund));
+        $client->request('GET', '/finance/cash-transactions/'.$payment->getId());
+        self::assertSelectorNotExists('#refunds form[action$="/unlink"]');
+    }
+
+    public function testDecisionProtectsLinkAndPayment(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->prepareCompanyContext();
+        [$payment] = $this->persistTransaction($company);
+        $refund = new CashTransaction(Uuid::uuid7()->toString(), $company, $payment->getMoneyAccount(), CashDirection::INFLOW, '500.00', 'RUB', $payment->getOccurredAt());
+        $this->em()->persist($refund);
+        $this->em()->flush();
+        $db = $this->em()->getConnection();
+        $db->insert('cash_refund', ['company_id' => $company->getId(), 'original_id' => $payment->getId(), 'refund_id' => $refund->getId()]);
+        $db->insert('cash_refund_pl', ['company_id' => $company->getId(), 'refund_id' => $refund->getId(), 'decision' => 'exclude', 'actor_id' => $user->getId(), 'decided_at' => '2026-07-18']);
+        $link = self::getContainer()->get(\App\Cash\Application\Transaction\LinkCashRefundAction::class);
+        self::assertFalse($link((string) $company->getId(), (string) $payment->getId(), (string) $refund->getId(), false, ''));
+        $this->expectException(\DomainException::class);
+        self::getContainer()->get(\App\Cash\Application\Transaction\DeleteCashTransactionAction::class)($payment);
+    }
+
+    public function testStandaloneRefundCannotBePostedEvenWithConfirmation(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->prepareCompanyContext();
+        [$refund] = $this->persistTransaction($company);
+        $refund->setDirection(CashDirection::INFLOW);
+        $this->em()->flush();
+        $this->post($client, $user, $company, $refund);
+        self::assertSame(0, $this->documentCount($refund));
+        $this->createFrom($client, $refund, true);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(0, $this->documentCount($refund));
+    }
+
+    public function testLinkedPaymentCannotBypassDecision(): void
+    {
+        $client = static::createClient();
+        [$user, $company] = $this->prepareCompanyContext();
+        [$payment] = $this->persistTransaction($company);
+        $refund = new CashTransaction(Uuid::uuid7()->toString(), $company, $payment->getMoneyAccount(), CashDirection::INFLOW, '500.00', 'RUB', $payment->getOccurredAt());
+        $this->em()->persist($refund);
+        $this->em()->flush();
+        $this->em()->getConnection()->insert('cash_refund', ['company_id' => $company->getId(), 'original_id' => $payment->getId(), 'refund_id' => $refund->getId()]);
+        $this->post($client, $user, $company, $payment);
+        self::assertSame(0, $this->documentCount($payment));
+        $this->createFrom($client, $payment, true);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(0, $this->documentCount($payment));
+    }
+
     public function testCreatesDocumentFromOwnReferences(): void
     {
         $client = static::createClient();
