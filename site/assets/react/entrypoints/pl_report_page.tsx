@@ -1,4 +1,5 @@
 import '../../styles/pages/report-screen.css';
+import '../../styles/pages/report-table.css';
 import '../../styles/pages/pl-report.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

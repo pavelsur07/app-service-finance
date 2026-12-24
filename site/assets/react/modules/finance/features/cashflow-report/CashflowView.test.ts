@@ -37,8 +37,16 @@ it('при отсутствии данных предлагает импорт',
 
 it('закрепляет итог каждой валюты и оставляет отдельные ячейки периодов для подсветки', () => {
     const markup = render('RUB', 'USD');
-    expect(markup.match(/cf-closing/g)).toHaveLength(2);
+    expect(markup.match(/report-closing/g)).toHaveLength(2);
     expect(markup.match(/Изменить ширину столбца/g)).toHaveLength(2);
     expect(markup).not.toContain('table-responsive');
     expect(markup).not.toContain('colSpan');
+});
+
+it('оформляет валюты раздельно, сохраняет название таблицы и итог', () => {
+    const html = render('RUB', 'USD');
+    expect(html.match(/class="report-grid"/g)).toHaveLength(2);
+    expect(html).toContain('aria-label="ДДС USD"');
+    expect(html).toContain('Статья ДДС · USD');
+    expect(html.match(/report-closing/g)).toHaveLength(2);
 });

@@ -37,6 +37,14 @@ export function saveSetting(storage: 'localStorage' | 'sessionStorage', key: str
     }
 }
 
-export function scrollStep(viewport: number, firstColumn: number, pinnedTotal: number): number {
-    return Math.max(1, viewport - firstColumn - pinnedTotal);
+export function scrollStep(viewport: number, firstColumn: number, pinnedTotal: number, starts: readonly number[] = []): number {
+    const available = Math.max(1, viewport - firstColumn - pinnedTotal);
+    // Переходим к началу последнего видимого столбца. Если он один и шире окна, листаем внутри него.
+    let step = available;
+    for (const start of starts) {
+        if (start > available) break;
+        if (start >= 1) step = start;
+    }
+
+    return step;
 }
