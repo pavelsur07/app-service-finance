@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useResource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
 import { exportSearch, toSearch, withoutDimensions } from './filters';
@@ -24,17 +24,23 @@ export interface PlReportState {
     reload: () => void;
 }
 
-/** Фильтры вместе со справочниками, от которых они выбраны: по чужим справочникам «Все» стало бы отбором. */
-type Panel = Pick<PlReport, 'filters' | 'projects' | 'centers'>;
-
-const panelOf = ({ filters, projects, centers }: Panel): Panel => ({ filters, projects, centers });
+/** Что остров помнит между ответами. */
+interface Memory {
+    /** Фильтры адресов, где уже были: «Назад» показывает их сразу, не дожидаясь сервера. */
+    filters: ReadonlyMap<string, PlReportFilters>;
+    /** Последняя показанная панель. */
+    shown: PlReportFilters;
+    /** Самые свежие справочники, одни на все адреса: по устаревшим «Все» стало бы отбором. */
+    projects: readonly NamedRef[];
+    centers: readonly NamedRef[];
+}
 
 /** Отчёт ОПиУ: состояние в адресе, данные — с API. */
-export function usePlReport({ companyId, filters, projects, centers, routes }: PlReportPageProps): PlReportState {
+export function usePlReport({ companyId, filters: initialFilters, projects, centers, routes }: PlReportPageProps): PlReportState {
     const { state: search, navigate } = useUrlState(asIs, asIs);
-    // Панели адресов, где уже были: «Назад» показывает прежние фильтры сразу, не дожидаясь сервера.
-    const [panels, setPanels] = useState<ReadonlyMap<string, Panel>>(() => new Map([[search, { filters, projects, centers }]]));
-    const url = `${routes.api}${search === '' ? '?' : `${search}&`}company=${companyId}`;
+    const urlFor = (target: string): string => `${routes.api}${target === '' ? '?' : `${target}&`}company=${companyId}`;
+    const url = urlFor(search);
+    const [memory, setMemory] = useState<Memory>(() => ({ filters: new Map([[url, initialFilters]]), shown: initialFilters, projects, centers }));
     const { data: report, dataUrl, loading, error, reload } = useResource<PlReport>(url, ({ code }) => {
         // Активную компанию сменили в другой вкладке: страница открывается заново, уже для неё.
         if (code !== 'company_changed') {
@@ -45,22 +51,33 @@ export function usePlReport({ companyId, filters, projects, centers, routes }: P
         return true;
     });
 
+    useEffect(() => {
+        if (report !== null && dataUrl !== null) {
+            setMemory((prev) => ({
+                filters: new Map(prev.filters).set(dataUrl, report.filters), shown: report.filters, projects: report.projects, centers: report.centers,
+            }));
+        }
+    }, [report, dataUrl]);
+
     // Ответ сервера точнее запомненного. Адрес не знаком (история до перезагрузки) — панель прежняя, менять её нельзя.
-    const known = report !== null && dataUrl === url ? panelOf(report) : panels.get(search);
+    const known = report !== null && dataUrl === url ? report.filters : memory.filters.get(url);
     const stale = known === undefined;
-    const panel = known ?? report ?? { filters, projects, centers };
+    const filters = known ?? memory.shown;
+    const refs = report ?? memory;
 
     return {
-        ...panelOf(panel),
+        filters,
+        projects: refs.projects,
+        centers: refs.centers,
         stale,
-        exportSearch: stale ? search : exportSearch(search, panel.filters),
+        exportSearch: stale ? search : exportSearch(search, filters),
         report,
         loading,
         error,
         change: (patch) => {
-            const next = { ...panelOf(panel), filters: { ...panel.filters, ...patch } };
-            const nextSearch = toSearch(next.filters, next.projects, next.centers);
-            setPanels(new Map([...panels, [search, panelOf(panel)], [nextSearch, next]]));
+            const next = { ...filters, ...patch };
+            const nextSearch = toSearch(next, refs.projects, refs.centers);
+            setMemory((prev) => ({ ...prev, filters: new Map(prev.filters).set(urlFor(nextSearch), next), shown: next }));
             navigate(nextSearch);
         },
         reload,
