@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
-import { apiFetch } from '@/api/client';
+import { useResource } from '@/react/shared/lib/useResource';
 import { columns, settings, serialize } from './calendar';
 import type { CalendarProps, Panel, Timeline, View } from './calendar';
 import { CalendarView } from './CalendarView';
@@ -13,9 +13,6 @@ import './calendar.css';
 
 export function CalendarWidget(props: CalendarProps): JSX.Element {
     const [view, setView] = useState(() => settings(location.search, props.today));
-    const [loaded, setData] = useState<{ url: string; data: Timeline; revision: number }>();
-    const [error, setError] = useState(false);
-    const [revision, reload] = useState(0);
     const [panel, open] = useState<Panel>();
     const [notice, setNotice] = useState<{ text: string; token?: string | null; floating?: boolean }>();
     const [problem, setProblem] = useState('');
@@ -25,6 +22,14 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
     const [reconcile, setReconcile] = useState(false);
     const [fill, setFill] = useState(false);
     const sending = useRef(false);
+    const cols = columns(view);
+    const query = new URLSearchParams({ currency: view.currency, from: cols[0].from, to: cols[cols.length - 1].to });
+    view.accounts.forEach((id) => query.append('accounts[]', id));
+    const url = '/api/cash/payment-calendar?' + query.toString();
+    const resource = useResource<Timeline>(url);
+    const { loading, reload } = resource;
+    // План другого периода или валюты не показываем, тот же при перечитывании остаётся на экране.
+    const data = resource.dataUrl === url ? (resource.data ?? undefined) : undefined;
     async function save(command: Command, notice?: string): Promise<void> {
         if (sending.current || !props.canWrite) return;
         sending.current = true;
@@ -35,7 +40,7 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
             const result = await change(command, props.csrfToken);
             setNotice({ text: notice ?? paymentNotice(command.action), token: result.undo, floating: !!notice });
             open(undefined);
-            reload((n) => n + 1);
+            reload();
         } catch (e) {
             setProblem(e instanceof Error ? e.message : 'Не удалось сохранить операцию.');
         } finally {
@@ -47,26 +52,8 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
         open(undefined);
         setProblem('');
         if (!dragError) setNotice(undefined);
-        reload((n) => n + 1);
+        reload();
     };
-    const cols = columns(view);
-    const query = new URLSearchParams({ currency: view.currency, from: cols[0].from, to: cols[cols.length - 1].to });
-    view.accounts.forEach((id) => query.append('accounts[]', id));
-    const url = '/api/cash/payment-calendar?' + query.toString();
-    const data = loaded?.url === url ? loaded.data : undefined;
-    useEffect(() => {
-        const abort = new AbortController();
-        setError(false);
-        setData((previous) => (previous?.url === url ? previous : undefined));
-        apiFetch<Timeline>(url, { signal: abort.signal })
-            .then((response) => {
-                if (!abort.signal.aborted) setData({ url, data: response, revision });
-            })
-            .catch(() => {
-                if (!abort.signal.aborted) setError(true);
-            });
-        return () => abort.abort();
-    }, [url, revision]);
     useEffect(() => {
         const restore = () => {
             setView(settings(location.search, props.today));
@@ -189,7 +176,7 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                             hidePaid: false,
                             onlyMoved: false,
                         });
-                        reload((n) => n + 1);
+                        reload();
                         setNotice({ text: 'Создано платежей · ' + result.created, token: result.undo });
                     }}
                 />
@@ -236,12 +223,18 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                     error={problem}
                 />
             )}
-            {error ? (
+            {resource.error !== null && !loading ? (
                 <div role="alert" className="alert alert-danger">
-                    Не удалось загрузить календарь.
-                    <button className="btn ms-auto" onClick={() => reload(revision + 1)}>
-                        Повторить
-                    </button>
+                    Не удалось загрузить календарь. {resource.error}
+                    {resource.invalid || resource.notFound ? (
+                        <a className="btn ms-auto" href={location.pathname}>
+                            Сбросить фильтры
+                        </a>
+                    ) : (
+                        <button type="button" className="btn ms-auto" onClick={reload}>
+                            Повторить
+                        </button>
+                    )}
                 </div>
             ) : !data ? (
                 <div className="card vf-cal-skel" role="status" aria-label="Загрузка">
@@ -272,7 +265,7 @@ export function CalendarWidget(props: CalendarProps): JSX.Element {
                     write={props.canWrite}
                     separate={separate}
                     setSeparate={setSeparate}
-                    canMove={!busy && !panel && !fill && !reconcile && loaded?.revision === revision}
+                    canMove={!busy && !panel && !fill && !reconcile && !loading}
                 />
             )}
         </div>

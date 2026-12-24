@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { apiFetch, ApiError } from '@/api/client';
+import { useEffect, useReducer, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 import { Amount } from '@/react/shared/ui/Amount';
 import { currencySymbol } from '@/react/shared/format/amount';
+import { useResource } from '@/react/shared/lib/useResource';
+import { ACCESS_CLOSED, saveFailure } from './saveFailure';
+import type { SaveFailure } from './saveFailure';
 type Cash = components['schemas']['PartnerCash'];
 const fields = {
     moneyAccount: 'Счёт',
@@ -12,68 +16,50 @@ const fields = {
     responsibilityCenterId: 'ЦФО',
     counterpartyId: 'Контрагент',
 };
+
+/** ДДС клиента. Новый ключ — экран с нуля: после сохранения и после возврата из кеша браузера. */
 export function PartnerCash() {
-    const [page, set] = useState<Cash | null>(null);
+    const [visit, reopen] = useReducer((n: number) => n + 1, 0);
+    const [away, setAway] = useState(false);
+    useEffect(() => {
+        // Уходя, убираем операции клиента с экрана: в кеше браузера страница их не хранит.
+        const leave = () => flushSync(() => setAway(true));
+        const comeBack = () => setAway(false);
+        window.addEventListener('pagehide', leave);
+        window.addEventListener('pageshow', comeBack);
+        return () => {
+            window.removeEventListener('pagehide', leave);
+            window.removeEventListener('pageshow', comeBack);
+        };
+    }, []);
+    return away ? null : <CashPage key={visit} onSaved={reopen} />;
+}
+
+function CashPage({ onSaved }: { onSaved: () => void }) {
+    const url = '/api' + location.pathname + location.search;
+    const { data, loading, error, denied, notFound, reload } = useResource<Cash>(url);
     const [direction, choose] = useState('');
-    const [revision, bump] = useState(0);
-    const [error, fail] = useState('');
+    const [failure, fail] = useState<SaveFailure | null>(null);
     const [busy, lock] = useState(false);
     const pending = useRef(false);
-    const url = '/api' + location.pathname + location.search;
-    useEffect(() => {
-        const request = new AbortController();
-        apiFetch<Cash>(url, { signal: request.signal })
-            .then((data) => {
-                if (!request.signal.aborted) {
-                    fail('');
-                    set(data);
-                    choose(data.form?.direction[0]?.value ?? '');
-                }
-            })
-            .catch(() => {
-                if (!request.signal.aborted) {
-                    set(null);
-                    fail('Доступ закрыт или выбор устарел. Выберите компанию заново.');
-                }
-            });
-        const clear = () => {
-            request.abort();
-            set(null);
-        };
-        const restore = (e: PageTransitionEvent) => {
-            if (e.persisted) bump((n) => n + 1);
-        };
-        window.addEventListener('pagehide', clear);
-        window.addEventListener('pageshow', restore);
-        return () => {
-            clear();
-            window.removeEventListener('pagehide', clear);
-            window.removeEventListener('pageshow', restore);
-        };
-    }, [url, revision]);
+    const page = failure?.closed ? null : data;
+    const closed = denied || notFound;
     const form = page?.form;
     const flow = form?.direction.find((c) => c.value === direction)?.flow ?? form?.direction[0]?.flow;
     async function submit(input: FormData) {
         if (!form || pending.current) return;
         pending.current = true;
         lock(true);
-        fail('');
+        fail(null);
         try {
             await apiFetch(url, {
                 method: 'POST',
                 csrfToken: form.csrf,
                 body: { ...Object.fromEntries(input), idempotencyKey: form.key },
             });
-            set(null);
-            bump((n) => n + 1);
+            onSaved();
         } catch (e) {
-            if (e instanceof ApiError && e.status === 422) fail(e.message);
-            else if (e instanceof ApiError && e.status === 0)
-                fail('Ответ не получен. Повторите сохранение с тем же ключом.');
-            else {
-                set(null);
-                fail('Доступ изменился. Выберите компанию заново.');
-            }
+            fail(saveFailure(e));
         } finally {
             pending.current = false;
             lock(false);
@@ -82,13 +68,26 @@ export function PartnerCash() {
     return (
         <section className="partners">
             <a href="/partners?view=companies">← К компаниям</a>
-            {error && (
+            {failure && (
                 <p className="alert alert-danger mt-3" role="alert">
-                    {error}
+                    {failure.text}
                 </p>
             )}
+            {error !== null && !loading && (
+                <div
+                    className="alert alert-danger mt-3 d-flex align-items-center justify-content-between gap-2"
+                    role="alert"
+                >
+                    <span>{closed ? ACCESS_CLOSED : error}</span>
+                    {!closed && (
+                        <button type="button" className="btn btn-sm" onClick={reload}>
+                            Повторить
+                        </button>
+                    )}
+                </div>
+            )}
             {!page ? (
-                !error && <p role="status">Загрузка…</p>
+                loading && <p role="status">Загрузка…</p>
             ) : (
                 <>
                     <span className="badge bg-blue-lt ms-2">Компания клиента</span>

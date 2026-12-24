@@ -10,6 +10,8 @@ export interface Resource<T> {
     error: string | null;
     /** Неверный адрес (422/400): повтор не поможет, поможет сброс параметров. */
     invalid: boolean;
+    /** 403: нет доступа — повтор не поможет. */
+    denied: boolean;
     /** 404: запись исчезла — повтор не поможет. */
     notFound: boolean;
     reload: () => void;
@@ -18,6 +20,7 @@ export interface Resource<T> {
 export interface ResourceError {
     text: string;
     invalid: boolean;
+    denied: boolean;
     notFound: boolean;
 }
 
@@ -49,10 +52,15 @@ export function resourceReducer<T>(state: ResourceState<T>, action: ResourceActi
 
 export function toResourceError(error: unknown): ResourceError {
     if (!(error instanceof ApiError)) {
-        return { text: 'Не удалось загрузить данные.', invalid: false, notFound: false };
+        return { text: 'Не удалось загрузить данные.', invalid: false, denied: false, notFound: false };
     }
 
-    return { text: error.message, invalid: error.status === 422 || error.status === 400, notFound: error.status === 404 };
+    return {
+        text: error.message,
+        invalid: error.status === 422 || error.status === 400,
+        denied: error.status === 403,
+        notFound: error.status === 404,
+    };
 }
 
 /**
@@ -101,6 +109,7 @@ export function useResource<T>(url: string, onError?: (error: ApiError) => boole
         loading: state.loading,
         error: state.error?.text ?? null,
         invalid: state.error?.invalid ?? false,
+        denied: state.error?.denied ?? false,
         notFound: state.error?.notFound ?? false,
         reload,
     };

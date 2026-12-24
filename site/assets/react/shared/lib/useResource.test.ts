@@ -3,7 +3,7 @@ import { ApiError } from '@/api/client';
 import { INITIAL_RESOURCE, resourceReducer, toResourceError } from './useResource';
 
 const loaded = resourceReducer<number>(INITIAL_RESOURCE, { type: 'loaded', data: 1, url: '/a' });
-const failure = { text: 'Сбой', invalid: false, notFound: false };
+const failure = { text: 'Сбой', invalid: false, denied: false, notFound: false };
 
 describe('resourceReducer', () => {
     it('первая загрузка — без данных', () => {
@@ -31,15 +31,16 @@ describe('resourceReducer', () => {
 
 describe('toResourceError', () => {
     it.each([
-        [400, true, false],
-        [422, true, false],
-        [404, false, true],
-        [500, false, false],
-    ])('HTTP %i', (status, invalid, notFound) => {
-        expect(toResourceError(new ApiError(status, 'x', 'Текст сервера'))).toEqual({ text: 'Текст сервера', invalid, notFound });
+        [400, true, false, false],
+        [422, true, false, false],
+        [403, false, true, false],
+        [404, false, false, true],
+        [500, false, false, false],
+    ])('HTTP %i', (status, invalid, denied, notFound) => {
+        expect(toResourceError(new ApiError(status, 'x', 'Текст сервера'))).toEqual({ text: 'Текст сервера', invalid, denied, notFound });
     });
 
     it('не ответ API — общий текст', () => {
-        expect(toResourceError(new Error('boom'))).toEqual({ text: 'Не удалось загрузить данные.', invalid: false, notFound: false });
+        expect(toResourceError(new Error('boom'))).toEqual({ text: 'Не удалось загрузить данные.', invalid: false, denied: false, notFound: false });
     });
 });
