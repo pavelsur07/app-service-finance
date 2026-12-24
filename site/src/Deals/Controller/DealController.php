@@ -23,7 +23,6 @@ use App\Deals\Form\DealAdjustmentType;
 use App\Deals\Form\DealChargeType;
 use App\Deals\Form\DealItemType;
 use App\Deals\Repository\DealRepository;
-use App\Deals\Service\DealFilter;
 use App\Deals\Service\DealManager;
 use App\Deals\Service\Request\AddDealAdjustmentRequest;
 use App\Deals\Service\Request\AddDealChargeRequest;
@@ -39,7 +38,6 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
-use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
@@ -53,36 +51,17 @@ final class DealController extends AbstractController
     {
     }
 
+    /** Shell React-острова `deals-list` (assets/react/modules/deals): список остров берёт из /api/deals. */
     #[Route('', name: 'deal_index', methods: ['GET'])]
-    public function index(Request $request, DealRepository $dealRepository): Response
+    public function index(): Response
     {
-        $company = $this->companyService->getActiveCompany();
-        $filter = new DealFilter();
+        $this->companyService->getActiveCompany();
 
-        $filter->dateFrom = $this->parseDate($request->query->get('dateFrom'));
-        $filter->dateTo = $this->parseDate($request->query->get('dateTo'));
-        $filter->status = $this->parseStatus($request->query->get('status'));
-        $filter->channel = $this->parseChannel($request->query->get('channel'));
-        $filter->page = max(1, (int) $request->query->get('page', 1));
-        $filter->limit = (int) $request->query->get('limit', 20);
-
-        $pager = $dealRepository->findListForCompany($company, $filter);
-        $deals = iterator_to_array($pager->getCurrentPageResults());
-
-        return $this->render('deals/index.html.twig', [
-            'deals' => $deals,
-            'filters' => [
-                'dateFrom' => $request->query->get('dateFrom'),
-                'dateTo' => $request->query->get('dateTo'),
-                'status' => $request->query->get('status'),
-                'channel' => $request->query->get('channel'),
-                'page' => $filter->page,
-                'limit' => $filter->limit,
-            ],
-            'statusOptions' => DealStatus::cases(),
-            'channelOptions' => DealChannel::cases(),
-            'pager' => $pager,
-        ]);
+        return $this->render('deals/index.html.twig', ['props' => [
+            'canWrite' => $this->isGranted(ModuleAccess::DEALS_WRITE),
+            'statuses' => array_map(static fn (DealStatus $status): array => ['id' => $status->value, 'label' => $status->label()], DealStatus::cases()),
+            'channels' => array_map(static fn (DealChannel $channel): array => ['id' => $channel->value, 'label' => $channel->label()], DealChannel::cases()),
+        ]]);
     }
 
     #[Route('/new', name: 'deal_new', methods: ['GET', 'POST'])]
@@ -445,47 +424,6 @@ final class DealController extends AbstractController
         $activeTab = $this->resolveActiveTab($request);
 
         return $this->redirectToRoute('deal_show', ['id' => $deal->getId(), 'tab' => $activeTab]);
-    }
-
-    private function parseDate(?string $value): ?\DateTimeImmutable
-    {
-        if (!$value) {
-            return null;
-        }
-
-        try {
-            return new \DateTimeImmutable($value);
-        } catch (\Throwable $exception) {
-            throw new BadRequestHttpException('Invalid date value.', $exception);
-        }
-    }
-
-    private function parseStatus(?string $value): ?DealStatus
-    {
-        if (!$value) {
-            return null;
-        }
-
-        $status = DealStatus::tryFrom($value);
-        if (!$status) {
-            throw new BadRequestHttpException('Invalid deal status.');
-        }
-
-        return $status;
-    }
-
-    private function parseChannel(?string $value): ?DealChannel
-    {
-        if (!$value) {
-            return null;
-        }
-
-        $channel = DealChannel::tryFrom($value);
-        if (!$channel) {
-            throw new BadRequestHttpException('Invalid deal channel.');
-        }
-
-        return $channel;
     }
 
     private function getDealOrFail(string $id, Company $company, DealRepository $dealRepository): Deal

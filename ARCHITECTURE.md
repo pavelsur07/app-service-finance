@@ -2903,6 +2903,11 @@ enum CounterpartyDisplayNameSource: string
 }
 ```
 
+## Модуль Deals
+
+- Реестр `/deals` — shell React-острова `deals-list` (`assets/react/modules/deals`): страница отдаёт право записи и подписи статусов и каналов, список остров берёт из API. Карточка, создание сделки и типы расходов — Twig.
+- `GET /api/deals` (Deals Read) — `dateFrom`/`dateTo` по дате признания включительно, `status`, `channel`, `page`, `limit` (до 200). Страница за концом списка — пустая с прежним `total`. Неверный параметр — 422 `validation_failed` с `fields` (`DealsExceptionListener`).
+
 ## Модуль Finance
 
 `CustomerInvoiceFacade::applySnapshot()` хранит внешний реестр счетов покупателей отдельно от документов ОПиУ. Ключ — компания, источник, подключение, организация и GUID. Содержимое и упорядоченные позиции сохраняются в JSONB. Полные снимки по периоду в `customer_invoice_snapshot` защищают от запоздавших вставок даже после пустой выборки.
