@@ -11,6 +11,7 @@ use App\Finance\Application\Service\PLCategoryNameSimilarity;
 use App\Finance\Application\Service\PLCategoryTreeExporter;
 use App\Finance\Application\Service\PLFormulaCodeChecker;
 use App\Finance\Application\Service\PLRegisterUpdater;
+use App\Finance\Entity\PLCategory;
 use App\Finance\Repository\PLCategoryRepository;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
@@ -92,7 +93,10 @@ final class ImportPLCategoryTreeActionCodeCollisionTest extends IntegrationTestC
 
         $this->em->clear();
 
-        $targetCategories = $plCategoryRepository->findBy(['company' => $targetCompany, 'parent' => null], ['sortOrder' => 'ASC']);
+        $targetCategories = array_values(array_filter(
+            $plCategoryRepository->findTreeByCompany($targetCompany),
+            static fn (PLCategory $category): bool => null === $category->getParent(),
+        ));
         self::assertCount(2, $targetCategories);
 
         $byName = [];

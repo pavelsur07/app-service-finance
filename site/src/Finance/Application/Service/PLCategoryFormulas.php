@@ -41,7 +41,7 @@ final readonly class PLCategoryFormulas
     /**
      * Код статьи → названия статей, в формулах которых он есть.
      *
-     * @param list<PLCategory> $tree
+     * @param PLCategory[] $tree
      *
      * @return array<string, list<string>>
      */
@@ -65,7 +65,7 @@ final readonly class PLCategoryFormulas
     }
 
     /**
-     * @param list<PLCategory> $tree
+     * @param PLCategory[] $tree
      *
      * @return list<string>
      */

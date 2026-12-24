@@ -2065,12 +2065,6 @@ parameters:
 			path: src/Finance/Controller/PLCategoryController.php
 
 		-
-			message: '#^Strict comparison using \=\=\= between null and int will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 1
-			path: src/Finance/Controller/PLCategoryController.php
-
-		-
 			message: '#^testModuleInternalsAreClosedToOtherModulesCompany\: App\\Finance\\Controller\\PlReportPreviewController should not depend on App\\Company\\Application\\Service\\AccountBootstrapper$#'
 			identifier: phpat.testModuleInternalsAreClosedToOtherModulesCompany
 			count: 1
