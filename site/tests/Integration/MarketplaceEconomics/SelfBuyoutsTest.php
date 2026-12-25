@@ -353,7 +353,7 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         self::assertSame([39000, 500000], array_column($this->marks(), 'sale_price_minor'));
         [$from, $to] = $this->period();
         $a = $this->facade()->directSelfBuyouts($this->companyId, $from, $to, 'ozon', [])[$this->listingId][self::DATE];
-        self::assertSame([2, 539000, 539000, 60000, 30000, 1000, 31000], [$a->quantity, $a->revenue, $a->buyerPrice, $a->costPrice, $a->loss, $a->fee, $a->expense]);
+        self::assertSame([true, 2, 539000, 539000, 60000, 30000, 1000, 31000], [$a->priced, $a->quantity, $a->revenue, $a->buyerPrice, $a->costPrice, $a->loss, $a->fee, $a->expense]);
         self::assertSame(Command::SUCCESS, $this->health());
     }
 
@@ -376,12 +376,28 @@ final class SelfBuyoutsTest extends IntegrationTestCase
             try {
                 $this->save(...$batch);
                 self::fail($case);
-            } catch (InvalidSelfBuyoutException) {
+            } catch (InvalidSelfBuyoutException $e) {
+                self::assertStringContainsString('701', $e->getMessage(), $case.': товар назван');
             }
             self::assertSame($before, $this->marks(), $case);
         }
         $this->expectException(SelfBuyoutNotFoundException::class);
         $this->save(new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: 1, id: Uuid::uuid7()->toString()));
+    }
+
+    #[TestWith([39000, 50000])]
+    #[TestWith([50000, 39000])]
+    public function testBatchKeepsEditedMarkForItsIdWhateverThePriceOrder(int $newPrice, int $editedPrice): void
+    {
+        $day = new \DateTimeImmutable(self::DATE);
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 1));
+        $id = $this->marks()[0]['id'];
+
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: $newPrice), new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: $editedPrice, id: $id));
+
+        $marks = array_column($this->marks(), 'id', 'sale_price_minor');
+        self::assertCount(2, $marks);
+        self::assertSame($id, $marks[$editedPrice]);
     }
 
     /** @return list<array{id: string, sale_price_minor: ?int}> */

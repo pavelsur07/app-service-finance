@@ -161,19 +161,27 @@ final readonly class MarketplaceOperationsFacade implements MarketplaceOperation
         ));
     }
 
-    public function saleOperations(string $companyId, array $listingIds, \DateTimeImmutable $from, \DateTimeImmutable $to): array
+    public function saleOperations(string $companyId, array $datesByListing): array
     {
-        if ([] === $listingIds) {
+        $listings = $days = [];
+        foreach ($datesByListing as $listingId => $dates) {
+            foreach (array_unique($dates) as $date) {
+                $listings[] = (string) $listingId;
+                $days[] = $date;
+            }
+        }
+        if ([] === $listings) {
             return [];
         }
         $result = [];
         foreach ($this->connection->fetchAllAssociative(
             'SELECT operation_date::text AS operation_date, '.self::RECORD_COLUMNS.' FROM mo_operation
-             WHERE company_id = :company AND operation_date BETWEEN :from AND :to AND listing_id IN (:listings) AND kind IN (:kinds)
+             WHERE company_id = :company AND operation_date IN (:dates) AND kind IN (:kinds)
+               AND (listing_id, operation_date) IN (SELECT * FROM unnest(CAST(:listings AS uuid[]), CAST(:days AS date[])))
              ORDER BY id',
-            ['company' => $companyId, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d'), 'listings' => $listingIds,
-                'kinds' => [OperationKind::SALE->value, OperationKind::SPP->value, OperationKind::COINVESTMENT->value]],
-            ['listings' => ArrayParameterType::STRING, 'kinds' => ArrayParameterType::STRING],
+            ['company' => $companyId, 'dates' => array_values(array_unique($days)), 'listings' => '{'.implode(',', $listings).'}', 'days' => '{'.implode(',', $days).'}',
+                'kinds' => [OperationKind::SALE->value, OperationKind::RETURN->value, OperationKind::SPP->value, OperationKind::COINVESTMENT->value]],
+            ['dates' => ArrayParameterType::STRING, 'kinds' => ArrayParameterType::STRING],
         ) as $row) {
             $result[(string) $row['listing_id']][(string) $row['operation_date']][] = self::operation($row);
         }

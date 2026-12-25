@@ -4,11 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\MarketplaceEconomics;
 
-use App\MarketplaceOperations\Application\DTO\DayOperations;
-use App\MarketplaceOperations\Application\DTO\OperationInput;
-use App\MarketplaceOperations\Enum\OperationKind;
-use App\MarketplaceOperations\Facade\MarketplaceOperationsFacadeInterface;
-use App\Shared\Domain\ValueObject\Money;
 use App\Company\Entity\Company;
 use App\Company\Entity\CompanyRole;
 use App\Company\Security\AccessLevel;
@@ -17,6 +12,11 @@ use App\Company\Security\SystemCompanyRoles;
 use App\Marketplace\Enum\MarketplaceType;
 use App\MarketplaceEconomics\Application\Action\RefreshEconomicsDayAction;
 use App\MarketplaceEconomics\Infrastructure\Http\SelfBuyoutApiCsrfListener;
+use App\MarketplaceOperations\Application\DTO\DayOperations;
+use App\MarketplaceOperations\Application\DTO\OperationInput;
+use App\MarketplaceOperations\Enum\OperationKind;
+use App\MarketplaceOperations\Facade\MarketplaceOperationsFacadeInterface;
+use App\Shared\Domain\ValueObject\Money;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CompanyMemberBuilder;
 use App\Tests\Builders\Company\UserBuilder;

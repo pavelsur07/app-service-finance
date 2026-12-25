@@ -8,6 +8,7 @@ use App\MarketplaceEconomics\Application\DTO\SelfBuyoutInput;
 use App\MarketplaceEconomics\Domain\DayEconomics;
 use App\MarketplaceEconomics\Domain\DayEconomicsCalculator as Calc;
 use App\MarketplaceEconomics\Domain\EconomicsLevel;
+use App\MarketplaceEconomics\Domain\SalePrices;
 use App\MarketplaceEconomics\Domain\SelfBuyoutMark;
 use App\MarketplaceOperations\Application\DTO\OperationRecord;
 use App\MarketplaceOperations\Enum\OperationKind as K;
@@ -373,6 +374,31 @@ final class DayEconomicsCalculatorTest extends TestCase
 
         $average = $this->linesByKey($this->calc($this->mixedPriceDay(), [], selfBuyouts: [self::A => [new SelfBuyoutMark(self::A, 1, 0, true)]]), self::A, Calc::KEY_SELF_BUYOUT);
         self::assertSame(-269500, $average['sale']->amountMinor, 'без цены — средняя дня, как раньше');
+    }
+
+    public function testReturnOfSameDayDoesNotTouchPricedMark(): void
+    {
+        // в тот же день вернулся товар другой продажи: его СПП и комиссия — со ссылкой возврата
+        $return = [
+            $this->op(self::A, K::RETURN, -500000, 1, 'r9'),
+            $this->op(self::A, K::SPP, -100000, null, 'r9'),
+            $this->op(self::A, K::COMMISSION, 200000, null, 'r9'),
+        ];
+        $marks = [self::A => [new SelfBuyoutMark(self::A, 1, 0, true, 39000)]];
+        $plain = $this->linesByKey($this->calc($this->mixedPriceDay(), selfBuyouts: $marks), self::A, Calc::KEY_SELF_BUYOUT);
+        $day = $this->calc([...$this->mixedPriceDay(), ...$return], selfBuyouts: $marks);
+
+        self::assertEquals($plain, $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT));
+        self::assertSame(25000, (new SalePrices([...$this->mixedPriceDay(), ...$return]))->buyerPrice(39000));
+        $this->assertBalanced($day);
+    }
+
+    public function testBuyerPriceOfFormMatchesCalculationWhenDiscountHasOwnReference(): void
+    {
+        $ops = [$this->op(self::A, K::SALE, 39000, 1, 'r1'), $this->op(self::A, K::SPP, 14000, null, 'r2')];
+        $sb = $this->linesByKey($this->calc($ops, selfBuyouts: [self::A => [new SelfBuyoutMark(self::A, 1, 0, true, 39000)]]), self::A, Calc::KEY_SELF_BUYOUT);
+
+        self::assertSame([25000, -25000], [(new SalePrices($ops))->buyerPrice(39000), $sb['self_buyout|external']->amountMinor]);
     }
 
     public function testSalePriceWithoutSuchSaleMovesNothing(): void

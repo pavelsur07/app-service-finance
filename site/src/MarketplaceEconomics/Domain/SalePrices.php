@@ -10,7 +10,8 @@ use App\MarketplaceOperations\Enum\OperationKind;
 /**
  * Продажи листинга за день, сгруппированные по цене продавца за штуку. Операция с той же ссылкой на источник, что у
  * продажи (СПП, комиссия, логистика отправления), относится к её цене; общая у нескольких цен — делится по штукам;
- * без ссылки на продажу дня — ничья ({@see self::unlinked()}).
+ * со ссылкой возврата — к продажам дня не относится; без ссылки ни на продажу, ни на возврат — ничья
+ * ({@see self::unlinked()}).
  */
 final class SalePrices
 {
@@ -24,8 +25,11 @@ final class SalePrices
     /** @param list<OperationRecord> $operations операции одного листинга за день */
     public function __construct(array $operations)
     {
-        $refUnits = [];
+        $refUnits = $returnRefs = [];
         foreach ($operations as $op) {
+            if (OperationKind::RETURN === $op->kind) {
+                $returnRefs += array_fill_keys($op->sourceRefs, true);
+            }
             $units = abs($op->quantity ?? 0);
             if (OperationKind::SALE !== $op->kind || 0 === $units) {
                 continue;
@@ -48,6 +52,9 @@ final class SalePrices
                 }
             }
             if ([] === $weights) {
+                if ([] !== array_intersect_key($returnRefs, array_fill_keys($op->sourceRefs, true))) {
+                    continue;
+                }
                 $this->unlinked[$op->kind->value] = ($this->unlinked[$op->kind->value] ?? 0) + $op->amountMinor;
                 continue;
             }
@@ -81,9 +88,17 @@ final class SalePrices
     /** Сколько покупатель заплатил за штуку: цена продавца без СПП и соинвестирования, копейки. */
     public function buyerPrice(int $price): int
     {
-        $paid = $this->linked(OperationKind::SALE, $price) - $this->linked(OperationKind::SPP, $price) - $this->linked(OperationKind::COINVESTMENT, $price);
+        $units = $this->units[$price] ?? 0;
+        if (0 === $units) {
+            return 0;
+        }
+        $paid = $this->linked(OperationKind::SALE, $price);
+        foreach ([OperationKind::SPP, OperationKind::COINVESTMENT] as $discount) {
+            // скидка без ссылки — по штукам, как в расчёте дня
+            $paid -= $this->linked($discount, $price) + DayEconomicsCalculator::part($this->unlinked($discount), $units, array_sum($this->units));
+        }
 
-        return DayEconomicsCalculator::part($paid, 1, $this->units[$price] ?? 1);
+        return DayEconomicsCalculator::part($paid, 1, $units);
     }
 
     private function link(OperationKind $kind, int $price, int $amount): void

@@ -19,7 +19,8 @@ final readonly class SelfBuyoutSales
     /** @return list<SelfBuyoutSale> продажи товара за день по возрастанию цены; чужой товар — пусто */
     public function ofDay(string $companyId, string $listingId, \DateTimeImmutable $date): array
     {
-        $prices = new SalePrices($this->operations->saleOperations($companyId, [$listingId], $date, $date)[$listingId][$date->format('Y-m-d')] ?? []);
+        $day = $date->format('Y-m-d');
+        $prices = new SalePrices($this->operations->saleOperations($companyId, [$listingId => [$day]])[$listingId][$day] ?? []);
         $sales = [];
         foreach ($prices->units() as $price => $quantity) {
             // нулевую цену отметить нельзя
@@ -40,12 +41,11 @@ final readonly class SelfBuyoutSales
      */
     public function describe(string $companyId, array $rows): array
     {
-        if ([] === $rows) {
-            return [];
+        $dates = [];
+        foreach ($rows as $row) {
+            $dates[$row->listingId][] = $row->date;
         }
-        $dates = array_map(static fn (SelfBuyoutRow $row): string => $row->date, $rows);
-        $listingIds = array_values(array_unique(array_map(static fn (SelfBuyoutRow $row): string => $row->listingId, $rows)));
-        $operations = $this->operations->saleOperations($companyId, $listingIds, new \DateTimeImmutable(min($dates)), new \DateTimeImmutable(max($dates)));
+        $operations = $this->operations->saleOperations($companyId, $dates);
 
         return array_map(static function (SelfBuyoutRow $row) use ($operations): SelfBuyoutRow {
             $units = (new SalePrices($operations[$row->listingId][$row->date] ?? []))->units();

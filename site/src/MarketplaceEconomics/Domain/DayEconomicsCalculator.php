@@ -28,7 +28,7 @@ use App\MarketplaceOperations\Enum\OperationKind;
  * себестоимости, справочных и внешних) = Σ канона, а строки без SKU — нераспределённый остаток.
  *
  * Самовыкуп (`SelfBuyoutMark`, ключ `self_buyout`): с ценой продавца n = min(отмечено, продано по этой цене) и берутся
- * операции этих продаж (`SalePrices`), а не связанные ни с одной продажей — по штукам; продаж по цене нет — ничего.
+ * операции этих продаж (`SalePrices`), а не связанные ни с продажей, ни с возвратом — по штукам; продаж по цене нет — ничего.
  * Без цены n = min(отмечено, продано SKU за день); доля n / продано
  * строк SKU видов `SELF_BUYOUT_KINDS` — минусом в своей статье, плюсом (кроме справочных) в `self_buyout` СМ2.
  * Вне канона (`external`): оплата за товар = −(доля продажи − доля СПП и соинвестирования), вознаграждение
@@ -209,11 +209,18 @@ final class DayEconomicsCalculator
     private function selfBuyouts(array $marks, array $operations, array $groups, array $shippedQty, array $costPrices, array $pools): array
     {
         ksort($marks, \SORT_STRING);
+        $priced = array_filter($marks, static fn (array $listingMarks): bool => [] !== array_filter($listingMarks, static fn (SelfBuyoutMark $mark): bool => null !== $mark->salePriceMinor));
+        $byListing = [];
+        foreach ([] === $priced ? [] : $operations as $op) {
+            if (null !== $op->listingId && isset($priced[$op->listingId])) {
+                $byListing[$op->listingId][] = $op;
+            }
+        }
         $lines = [];
         foreach ($marks as $listingId => $listingMarks) {
             $listingId = (string) $listingId;
             $sold = $shippedQty[$listingId] ?? 0;
-            $prices = new SalePrices(array_values(array_filter($operations, static fn (OperationRecord $op): bool => $op->listingId === $listingId)));
+            $prices = new SalePrices($byListing[$listingId] ?? []);
             $taken = 0; // штук уже перенесено отметками дня: доли «по штукам» продолжают друг друга
             foreach ($listingMarks as $mark) {
                 $price = $mark->salePriceMinor;
