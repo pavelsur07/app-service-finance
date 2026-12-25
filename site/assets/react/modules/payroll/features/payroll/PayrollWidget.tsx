@@ -3,6 +3,8 @@ import { apiFetch, ApiError } from '@/api/client';
 import { Amount } from '@/react/shared/ui/Amount';
 import { Modal } from '@/react/shared/ui/Modal';
 import { Allocation, Decimal } from './Allocation';
+import { PayrollTabs } from './PayrollTabs';
+import { StaffView } from './StaffView';
 import { PayrollView } from './PayrollView';
 import type { Employee, Line, PayrollProps } from './payroll.types';
 
@@ -58,9 +60,23 @@ export function PayrollWidget(props: PayrollProps): JSX.Element {
     const alert = error && <div role="alert" className="alert alert-danger">{error}</div>;
     const posting = confirm === 'post';
     return <>
-        <div className="vf-page-head">
-            <div className="vf-page-head__title"><h1>Заработная плата</h1></div>
-            {staffTab ? <button className="btn btn-primary" onClick={() => edit(blank)}>Добавить сотрудника</button> :
+        <div className="vf-ops-head">
+            <div className="vf-ops-head__title">
+                <nav aria-label="Путь">
+                    <ol className="breadcrumb">
+                        <li className="breadcrumb-item">Доходы и расходы</li>
+                        <li className="breadcrumb-item active" aria-current="page">Заработная плата</li>
+                    </ol>
+                </nav>
+                <h1>Заработная плата</h1>
+                <p className="vf-ops-head__lead">{staffTab
+                    ? 'Задайте фикс, статью ОПиУ и доли проектов для заполнения новых ведомостей.'
+                    : 'Заполните ведомость, укажите премии и проверьте расходы по проектам перед начислением в ОПиУ.'}</p>
+            </div>
+            <div className="btn-list d-print-none">
+                {staffTab ? <button className="btn btn-primary" onClick={() => edit(blank)}>
+                    <i className="ti ti-plus me-1" aria-hidden="true" />Добавить сотрудника
+                </button> :
                 <form action="/payroll" className="d-flex gap-2 flex-wrap" onSubmit={event => {
                     const value = new FormData(event.currentTarget).get('month');
                     if (value === month || typeof value !== 'string' || !/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value)) event.preventDefault();
@@ -69,24 +85,12 @@ export function PayrollWidget(props: PayrollProps): JSX.Element {
                         required min="1000-01" max="9999-12" placeholder="ГГГГ-ММ" pattern="[1-9][0-9]{3}-(0[1-9]|1[0-2])" />
                     <button className="btn" type="submit">Показать</button>
                 </form>}
+            </div>
         </div>
-        <nav className="nav nav-tabs mb-3">
-            <a className={'nav-link' + (staffTab ? '' : ' active')} href={'/payroll?month=' + month}>Начисления</a>
-            <a className={'nav-link' + (staffTab ? ' active' : '')} href={'/payroll?tab=employees&month=' + month}>Сотрудники</a>
-        </nav>
         {!editing && !confirm && alert}
-        {staffTab ? <div className="card vf-card">
-            {!employees.length ? <p className="card-body">Добавьте первого сотрудника и укажите его ежемесячный фикс.</p> :
-                <div className="table-responsive"><table className="table table-vcenter">
-                    <thead><tr><th>Сотрудник</th><th>Статья ОПиУ</th><th>Фикс, ₽</th><th>Проекты</th><th>Статус</th></tr></thead>
-                    <tbody>{employees.map(person => <tr key={person.id}>
-                        <td><button className="btn btn-link p-0" onClick={() => edit(person)}>{person.name}</button><div className="text-secondary">{person.position}</div></td>
-                        <td>{choices.categories[person.category] ?? 'Выберите статью'}</td>
-                        <td><Amount value={person.fixed} /></td>
-                        <td>{Object.entries(person.shares).map(([id, value]) => <div key={id}>{choices.projects[id] ?? 'Проект недоступен'} · {value}%</div>)}</td>
-                        <td>{person.archived ? 'В архиве' : 'Активен'}</td>
-                    </tr>)}</tbody>
-                </table></div>}
+        {staffTab ? <div className="card cashflow-ops vf-ops mb-4">
+            <PayrollTabs {...props} />
+            <StaffView employees={employees} choices={choices} month={month} edit={edit} create={() => edit(blank)} />
         </div> : <PayrollView {...props} lines={lines} change={setLines} dirty={dirty} busy={busy} save={() => void send('save')}
             edit={line => edit({...line, archived:false, version:0})} confirm={setConfirm} />}
         {editing && <Modal scrollable busy={busy} title={staffTab ? 'Карточка сотрудника' : editing.name} onClose={close}

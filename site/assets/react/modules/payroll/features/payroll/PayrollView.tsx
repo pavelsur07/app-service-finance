@@ -1,4 +1,5 @@
 import { Amount } from '@/react/shared/ui/Amount';
+import { PayrollTabs } from './PayrollTabs';
 import { Decimal } from './Allocation';
 import { add, byProject } from './summary';
 import type { Line, PayrollProps } from './payroll.types';
@@ -24,7 +25,8 @@ export function PayrollView({lines, sheet, choices, historical, history, employe
     const projects = byProject(sheet.summary.operations ?? []);
     const update = (line: Line, patch: Partial<Line>): void => change(lines.map(row => row.id === line.id ? {...row, ...patch} : row));
     return <>
-        <div className="card vf-card mb-3">
+        <div className="card cashflow-ops vf-ops mb-4">
+            <PayrollTabs staffTab={false} month={month} />
             <div className="card-header flex-wrap gap-2">
                 <h2 className="card-title">Ведомость · {month.split('-').reverse().join('.')}</h2>
                 <span className={'badge ' + (posted ? 'bg-green-lt' : 'bg-secondary-lt')}>{posted ? 'Начислено' : 'Черновик'}</span>
