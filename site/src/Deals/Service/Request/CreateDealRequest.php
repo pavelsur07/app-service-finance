@@ -18,6 +18,8 @@ final class CreateDealRequest
         public readonly ?string $counterpartyId = null,
         public readonly ?\DateTimeImmutable $occurredAt = null,
         public readonly ?string $currency = null,
+        /** UUID записи от формы: повтор с ним возвращает уже созданное. */
+        public readonly ?string $id = null,
     ) {
     }
 }

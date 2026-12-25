@@ -13,9 +13,9 @@ final class AddDealItemRequest
         public readonly DealItemKind $kind,
         public readonly string $qty,
         public readonly string $price,
-        public readonly string $amount,
-        public readonly int $lineIndex,
         public readonly ?string $unit = null,
+        /** UUID записи от формы: повтор с ним возвращает уже созданное. */
+        public readonly ?string $id = null,
     ) {
     }
 }
