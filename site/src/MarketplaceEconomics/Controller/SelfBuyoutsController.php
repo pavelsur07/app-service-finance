@@ -48,6 +48,7 @@ final class SelfBuyoutsController extends AbstractController
             'routes' => [
                 'list' => $this->generateUrl('api_marketplace_economics_self_buyouts'),
                 'listings' => $this->generateUrl('api_marketplace_economics_self_buyouts_listings'),
+                'sales' => $this->generateUrl('api_marketplace_economics_self_buyouts_sales'),
                 'import' => $this->generateUrl('api_marketplace_economics_self_buyouts_import'),
                 'history' => $this->generateUrl('api_marketplace_economics_self_buyouts_history'),
                 'template' => $this->generateUrl('api_marketplace_economics_self_buyouts_template'),

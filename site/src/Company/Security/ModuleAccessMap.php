@@ -24,6 +24,7 @@ use App\MarketplaceEconomics\Controller\Api\SelfBuyoutHistoryController;
 use App\MarketplaceEconomics\Controller\Api\SelfBuyoutImportPreviewController;
 use App\MarketplaceEconomics\Controller\Api\SelfBuyoutListController;
 use App\MarketplaceEconomics\Controller\Api\SelfBuyoutListingsController;
+use App\MarketplaceEconomics\Controller\Api\SelfBuyoutSalesController;
 use App\MarketplaceEconomics\Controller\Api\SelfBuyoutSaveController;
 use App\MarketplaceEconomics\Controller\Api\SelfBuyoutTemplateController;
 use App\MarketplaceEconomics\Controller\SelfBuyoutsController;
@@ -65,6 +66,7 @@ final class ModuleAccessMap
         SelfBuyoutSaveController::class => Module::SELF_BUYOUTS,
         SelfBuyoutDeleteController::class => Module::SELF_BUYOUTS,
         SelfBuyoutListingsController::class => Module::SELF_BUYOUTS,
+        SelfBuyoutSalesController::class => Module::SELF_BUYOUTS,
         SelfBuyoutImportPreviewController::class => Module::SELF_BUYOUTS,
         SelfBuyoutHistoryController::class => Module::SELF_BUYOUTS,
         SelfBuyoutTemplateController::class => Module::SELF_BUYOUTS,

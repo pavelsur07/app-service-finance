@@ -36,12 +36,15 @@ final readonly class SelfBuyoutAudit
      */
     public static function change(?SelfBuyoutState $old, SelfBuyoutInput $new): ?array
     {
-        $after = ['quantity' => $new->quantity, 'agent_fee_minor' => $new->agentFeeMinor, 'goods_returned' => $new->goodsReturned];
+        $after = ['quantity' => $new->quantity, 'agent_fee_minor' => $new->agentFeeMinor, 'goods_returned' => $new->goodsReturned, 'sale_price_minor' => $new->salePriceMinor];
         $key = ['listing_id' => $new->listingId, 'buyout_date' => $new->date->format('Y-m-d')];
         if (null === $old) {
+            // цена не указана — поля в записи нет
+            $after = array_filter($after, static fn (mixed $v): bool => null !== $v);
+
             return ['action' => AuditLogAction::CREATE, 'diff' => array_map(static fn (mixed $v): array => [null, $v], [...$key, ...$after])];
         }
-        $before = ['quantity' => $old->quantity, 'agent_fee_minor' => $old->agentFeeMinor, 'goods_returned' => $old->goodsReturned];
+        $before = ['quantity' => $old->quantity, 'agent_fee_minor' => $old->agentFeeMinor, 'goods_returned' => $old->goodsReturned, 'sale_price_minor' => $old->salePriceMinor];
         $diff = [];
         foreach ($after as $field => $value) {
             if ($before[$field] !== $value) {
@@ -58,10 +61,11 @@ final readonly class SelfBuyoutAudit
     /** @return array<string, array{0: mixed, 1: mixed}> */
     public static function deleted(SelfBuyoutState $old): array
     {
-        return array_map(static fn (mixed $v): array => [$v, null], [
+        return array_map(static fn (mixed $v): array => [$v, null], array_filter([
             'listing_id' => $old->listingId, 'buyout_date' => $old->date,
             'quantity' => $old->quantity, 'agent_fee_minor' => $old->agentFeeMinor, 'goods_returned' => $old->goodsReturned,
-        ]);
+            'sale_price_minor' => $old->salePriceMinor,
+        ], static fn (mixed $v): bool => null !== $v));
     }
 
     /**

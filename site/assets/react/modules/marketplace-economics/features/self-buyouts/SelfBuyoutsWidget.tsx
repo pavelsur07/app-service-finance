@@ -42,11 +42,12 @@ export function SelfBuyoutsWidget(props: SelfBuyoutsPageProps): JSX.Element {
             />
             {canWrite && (dialog?.kind === 'add' || dialog?.kind === 'edit') && (
                 <SelfBuyoutFormModal
-                    initial={dialog.kind === 'edit' ? formFromRow(dialog.row) : { listing: null, date: props.today, quantity: '1', agentFee: '', goodsReturned: true }}
+                    initial={dialog.kind === 'edit' ? formFromRow(dialog.row) : { id: null, listing: null, date: props.today, quantity: '1', agentFee: '', goodsReturned: true, salePrice: '' }}
                     editing={dialog.kind === 'edit'}
                     today={props.today}
                     channelLabels={props.channelLabels}
                     searchListings={data.searchListings}
+                    loadSales={data.loadSales}
                     onSave={data.save}
                     onClose={close}
                 />

@@ -44,7 +44,7 @@ final class SelfBuyoutImportPreviewController extends AbstractController
 
     #[OA\Post(summary: 'Разобрать файл отметок самовыкупа', tags: ['MarketplaceEconomics'])]
     #[OA\RequestBody(required: true, content: new OA\MediaType(mediaType: 'multipart/form-data', schema: new OA\Schema(required: ['file'], properties: [
-        new OA\Property(property: 'file', description: 'xlsx: «Дата», «Артикул», «Штук»; необязательно «Маркетплейс», «Вознаграждение, ₽», «Товар вернулся»', type: 'string', format: 'binary'),
+        new OA\Property(property: 'file', description: 'xlsx: «Дата», «Артикул», «Штук»; необязательно «Цена продажи, ₽», «Маркетплейс», «Вознаграждение, ₽», «Товар вернулся»', type: 'string', format: 'binary'),
     ])))]
     #[OA\Response(response: 200, description: 'Строки файла', content: new OA\JsonContent(required: ['rows', 'valid', 'invalid'], properties: [
         new OA\Property(property: 'rows', type: 'array', items: new OA\Items(ref: new Model(type: SelfBuyoutPreviewRowResponse::class))),

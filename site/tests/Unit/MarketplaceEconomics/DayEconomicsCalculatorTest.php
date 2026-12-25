@@ -205,7 +205,7 @@ final class DayEconomicsCalculatorTest extends TestCase
             $this->op(self::A, K::ACQUIRING, -3000),
             $this->op(self::A, K::LOGISTICS_BACK, -7000),
             $this->op(self::B, K::SALE, 100000, 1),
-        ], [self::A => '400.50'], selfBuyouts: [self::A => new SelfBuyoutMark(self::A, 1, 20000, true)]);
+        ], [self::A => '400.50'], selfBuyouts: [self::A => [new SelfBuyoutMark(self::A, 1, 20000, true)]]);
 
         $sb = $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT);
         // доля 1 / 3: продажа, СПП, комиссия, логистика до покупателя, эквайринг; обратная логистика и возврат — нет
@@ -231,7 +231,7 @@ final class DayEconomicsCalculatorTest extends TestCase
         $day = $this->calc([
             $this->op(self::A, K::SALE, 200000, -2),
             $this->op(self::A, K::COMMISSION, -40000),
-        ], [self::A => '100.00'], selfBuyouts: [self::A => new SelfBuyoutMark(self::A, 5, 50000, false)]);
+        ], [self::A => '100.00'], selfBuyouts: [self::A => [new SelfBuyoutMark(self::A, 5, 50000, false)]]);
 
         $sb = $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT);
         // отмечено 5, продано 2 (WB — штуки со знаком): переносится всё, вознаграждение × 2 / 5
@@ -252,9 +252,9 @@ final class DayEconomicsCalculatorTest extends TestCase
             $this->op(self::A, K::COMMISSION, -10001),
             $this->op(self::B, K::RETURN, -50000, 1),
         ], [], selfBuyouts: [
-            self::A => new SelfBuyoutMark(self::A, 1, 0, true),
-            self::B => new SelfBuyoutMark(self::B, 2, 1000, true),
-            $c => new SelfBuyoutMark($c, 1, 1000, true),
+            self::A => [new SelfBuyoutMark(self::A, 1, 0, true)],
+            self::B => [new SelfBuyoutMark(self::B, 2, 1000, true)],
+            $c => [new SelfBuyoutMark($c, 1, 1000, true)],
         ]);
 
         $sb = $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT);
@@ -277,7 +277,7 @@ final class DayEconomicsCalculatorTest extends TestCase
             $this->op(self::A, K::COINVESTMENT, 5000),
             $this->op(self::A, K::COMMISSION_BRAND, -1500),
             $this->op(self::A, K::LOGISTICS_TO_LAST_MILE, -2500),
-        ], [self::A => '10.00'], selfBuyouts: [self::A => new SelfBuyoutMark(self::A, 1, 0, true)]);
+        ], [self::A => '10.00'], selfBuyouts: [self::A => [new SelfBuyoutMark(self::A, 1, 0, true)]]);
 
         $sb = $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT);
         self::assertSame([-150000, -5000, 1500, 2500], [$sb['sale']->amountMinor, $sb['coinvestment']->amountMinor, $sb['commission_brand']->amountMinor, $sb['logistics_to_last_mile']->amountMinor]);
@@ -289,7 +289,7 @@ final class DayEconomicsCalculatorTest extends TestCase
 
     public function testSelfBuyoutMovesSoldQuantityEvenWhenMoneyShareRoundsToZero(): void
     {
-        $day = $this->calc([$this->op(self::A, K::SALE, 1, 3)], selfBuyouts: [self::A => new SelfBuyoutMark(self::A, 1, 0, true)]);
+        $day = $this->calc([$this->op(self::A, K::SALE, 1, 3)], selfBuyouts: [self::A => [new SelfBuyoutMark(self::A, 1, 0, true)]]);
 
         $sb = $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT);
         // 1 копейка / 3 → 0, но 1 из 3 штук — самовыкуп
@@ -302,7 +302,7 @@ final class DayEconomicsCalculatorTest extends TestCase
     {
         $day = $this->calc([
             $this->op(self::A, K::SALE, 9_000_000_000_000_000, 99999),
-        ], selfBuyouts: [self::A => new SelfBuyoutMark(self::A, 100000, SelfBuyoutInput::MAX_AGENT_FEE_MINOR, true)]);
+        ], selfBuyouts: [self::A => [new SelfBuyoutMark(self::A, 100000, SelfBuyoutInput::MAX_AGENT_FEE_MINOR, true)]]);
 
         $sb = $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT);
         // продано 99 999 из отмеченных 100 000: продажа целиком, вознаграждение × 99 999 / 100 000
@@ -324,7 +324,7 @@ final class DayEconomicsCalculatorTest extends TestCase
         $ads = ['ads_cpc' => [self::A => '1.00', self::B => '1.00']];
         $stock = [self::A => 1.0, self::B => 1.0];
         $plain = $this->calc($ops, [], $ads, $stock);
-        $day = $this->calc($ops, [], $ads, $stock, selfBuyouts: [self::A => new SelfBuyoutMark(self::A, 1, 0, true)]);
+        $day = $this->calc($ops, [], $ads, $stock, selfBuyouts: [self::A => [new SelfBuyoutMark(self::A, 1, 0, true)]]);
 
         $pool = $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT_POOL);
         // доли A: клики 600, подписка 300 (выручка 3 : 1), логистика 600 (штуки 3 : 1), хранение 200 (остаток 1 : 1);
@@ -351,7 +351,7 @@ final class DayEconomicsCalculatorTest extends TestCase
             $this->op(self::A, K::RETURN, -50000, 1),
             $this->op(self::B, K::SALE, 100000, 1),
             $this->op(null, K::STORAGE, -400),
-        ], [], [], [self::A => 1.0, self::B => 1.0], [self::A => new SelfBuyoutMark(self::A, 1, 0, true)]);
+        ], [], [], [self::A => 1.0, self::B => 1.0], [self::A => [new SelfBuyoutMark(self::A, 1, 0, true)]]);
 
         // у A есть доля хранения, но продаж в день отметки нет: n = 0, переносить нечего
         self::assertSame(-200, $this->sum($day, self::A, EconomicsLevel::OVERHEAD));
@@ -359,21 +359,115 @@ final class DayEconomicsCalculatorTest extends TestCase
         $this->assertBalanced($day);
     }
 
+    public function testSalePriceTakesThatSaleInsteadOfDayAverage(): void
+    {
+        $day = $this->calc($this->mixedPriceDay(), [self::A => '1147.97'], selfBuyouts: [self::A => [new SelfBuyoutMark(self::A, 1, 0, true, 39000)]]);
+
+        $sb = $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT);
+        self::assertSame([-39000, -1], [$sb['sale']->amountMinor, $sb['sale']->quantity]);
+        self::assertSame([-13750, -250, 20280, 2536], [$sb['spp']->amountMinor, $sb['coinvestment']->amountMinor, $sb['commission']->amountMinor, $sb['acquiring']->amountMinor]);
+        self::assertArrayNotHasKey('logistics_to', $sb, 'логистика другой продажи не переносится');
+        self::assertSame([-25000, 1], [$sb['self_buyout|external']->amountMinor, $sb['self_buyout|external']->quantity], 'покупатель заплатил 250 ₽');
+        self::assertSame(39000 - 20280 - 2536, $sb['self_buyout|md2']->amountMinor);
+        $this->assertBalanced($day);
+
+        $average = $this->linesByKey($this->calc($this->mixedPriceDay(), [], selfBuyouts: [self::A => [new SelfBuyoutMark(self::A, 1, 0, true)]]), self::A, Calc::KEY_SELF_BUYOUT);
+        self::assertSame(-269500, $average['sale']->amountMinor, 'без цены — средняя дня, как раньше');
+    }
+
+    public function testSalePriceWithoutSuchSaleMovesNothing(): void
+    {
+        $day = $this->calc([...$this->mixedPriceDay(), $this->op(null, K::STORAGE, -9000)], [self::A => '100.00'], selfBuyouts: [self::A => [new SelfBuyoutMark(self::A, 1, 5000, false, 39100)]]);
+
+        self::assertSame([], $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT));
+        self::assertSame([], $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT_POOL));
+    }
+
+    public function testSalePriceSplitsEqualSalesAndIsCappedByThem(): void
+    {
+        // три продажи по 100,01 ₽ одной операцией и одна дороже; комиссия одинаковых — поровну
+        $ops = [
+            $this->op(self::A, K::SALE, 30003, 3, 'r1'),
+            $this->op(self::A, K::COMMISSION, -1000, null, 'r1'),
+            $this->op(self::A, K::SALE, 90000, 1, 'r2'),
+            $this->op(self::A, K::COMMISSION, -7000, null, 'r2'),
+        ];
+        $two = $this->linesByKey($this->calc($ops, selfBuyouts: [self::A => [new SelfBuyoutMark(self::A, 2, 0, true, 10001)]]), self::A, Calc::KEY_SELF_BUYOUT);
+        self::assertSame([-20002, 667], [$two['sale']->amountMinor, $two['commission']->amountMinor]);
+
+        $five = $this->linesByKey($this->calc($ops, selfBuyouts: [self::A => [new SelfBuyoutMark(self::A, 5, 5000, true, 10001)]]), self::A, Calc::KEY_SELF_BUYOUT);
+        self::assertSame([-30003, -3, 1000], [$five['sale']->amountMinor, $five['sale']->quantity, $five['commission']->amountMinor]);
+        self::assertSame(-30003 - 3000, $five['self_buyout|external']->amountMinor, 'вознаграждение × 3 / 5');
+    }
+
+    public function testMarksWithDifferentPricesOfOneDayMoveWholeDayExactlyOnce(): void
+    {
+        // нечётные суммы без ссылки и пул: две половины с округлением не должны дать лишнюю копейку
+        $day = $this->calc([...$this->mixedPriceDay(), $this->op(null, K::STORAGE, -9001)], [self::A => '100.00'], selfBuyouts: [self::A => [
+            new SelfBuyoutMark(self::A, 1, 1000, true, 39000), new SelfBuyoutMark(self::A, 1, 0, false, 500000),
+        ]]);
+
+        $sums = $quantity = [];
+        foreach ($day->lines as $line) {
+            if (self::A === $line->listingId) {
+                $name = Calc::SELF_BUYOUT === $line->measure ? $line->measure.'|'.$line->level->value : $line->measure;
+                $sums[$name] = ($sums[$name] ?? 0) + $line->amountMinor;
+                $quantity[$name] = ($quantity[$name] ?? 0) + (int) $line->quantity;
+            }
+        }
+        foreach (['sale', 'spp', 'coinvestment', 'commission', 'logistics_to', 'acquiring', 'storage_share', 'cost_price'] as $measure) {
+            self::assertSame(0, $sums[$measure], $measure.' перенесён целиком и один раз');
+        }
+        // оплачено 250,00 + 2 419,05; вознаграждение 10 ₽; не вернулась одна штука за 100 ₽
+        self::assertSame([-25000 - 241905 - 1000 - 10000, 2], [$sums['self_buyout|external'], $quantity['self_buyout|external']]);
+        $this->assertBalanced($day);
+    }
+
+    public function testOperationSharedByTwoPricesIsSplitByUnits(): void
+    {
+        // одно отправление: 1 шт. по 390 ₽ и 1 шт. по 500 ₽, комиссия общая
+        $sb = $this->linesByKey($this->calc([
+            $this->op(self::A, K::SALE, 39000, 1, 'r1'),
+            $this->op(self::A, K::SALE, 50000, 1, 'r1'),
+            $this->op(self::A, K::COMMISSION, -2001, null, 'r1'),
+        ], selfBuyouts: [self::A => [new SelfBuyoutMark(self::A, 1, 0, true, 39000)]]), self::A, Calc::KEY_SELF_BUYOUT);
+
+        self::assertSame([-39000, 1001], [$sb['sale']->amountMinor, $sb['commission']->amountMinor]);
+    }
+
     /**
      * @param list<OperationRecord> $ops
      * @param array<string, string> $prices
      * @param array<string, array<string, string>> $ads
      * @param array<string, float> $stock
-     * @param array<string, SelfBuyoutMark> $selfBuyouts
+     * @param array<string, list<SelfBuyoutMark>> $selfBuyouts
      */
     private function calc(array $ops, array $prices = [], array $ads = [], array $stock = [], array $selfBuyouts = []): DayEconomics
     {
         return (new Calc())->calculate($ops, $prices, $ads, $stock, $selfBuyouts);
     }
 
-    private function op(?string $listing, K $kind, int $amount, ?int $qty = null): OperationRecord
+    private function op(?string $listing, K $kind, int $amount, ?int $qty = null, string ...$refs): OperationRecord
     {
-        return new OperationRecord($listing, $kind, 'test:'.$kind->value, $amount, 'RUB', $qty);
+        return new OperationRecord($listing, $kind, 'test:'.$kind->value, $amount, 'RUB', $qty, array_values($refs));
+    }
+
+    /** @return list<OperationRecord> день из прода: выкуп за 390 ₽ и обычная продажа за 5 000 ₽ */
+    private function mixedPriceDay(): array
+    {
+        return [
+            $this->op(self::A, K::SALE, 39000, 1, 'r1'),
+            $this->op(self::A, K::SPP, 13750, null, 'r1'),
+            $this->op(self::A, K::COINVESTMENT, 250, null, 'r1'),
+            $this->op(self::A, K::COMMISSION, -20280, null, 'r1'),
+            $this->op(self::A, K::SALE, 500000, 1, 'r2'),
+            $this->op(self::A, K::SPP, 255676, null, 'r2'),
+            $this->op(self::A, K::COINVESTMENT, 2419, null, 'r2'),
+            $this->op(self::A, K::COMMISSION, -260000, null, 'r2'),
+            $this->op(self::A, K::LOGISTICS_TO, -12400, null, 'r2'),
+            // эквайринг приходит со своей ссылкой: продажа неизвестна — делится по штукам
+            $this->op(self::A, K::ACQUIRING, -5071, null, 'r3'),
+        ];
     }
 
     private function assertBalanced(DayEconomics $day): void
