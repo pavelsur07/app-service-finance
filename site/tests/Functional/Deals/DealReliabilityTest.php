@@ -105,16 +105,25 @@ final class DealReliabilityTest extends WebTestCaseBase
         self::assertNull($this->em()->getRepository(Deal::class)->find($id));
     }
 
-    public function testItemAmountIsRoundedToKopeck(): void
+    #[DataProvider('roundedAmounts')]
+    public function testItemAmountIsRoundedToKopeck(string $qty, string $price, string $expected): void
     {
         $client = $this->open(9563);
 
-        $client->submit($this->filled($client, 'item', ['qty' => '0.35', 'price' => '0.33']));
+        $client->submit($this->filled($client, 'item', ['qty' => $qty, 'price' => $price]));
 
         self::assertResponseRedirects();
         $deal = $this->reloadDeal();
-        self::assertSame('0.12', $deal->getTotalAmount());
-        self::assertSame('0.12', $deal->getItems()->first() instanceof DealItem ? $deal->getItems()->first()->getAmount() : null);
+        self::assertSame($expected, $deal->getTotalAmount());
+        self::assertSame($expected, $deal->getItems()->first() instanceof DealItem ? $deal->getItems()->first()->getAmount() : null);
+    }
+
+    /** @return iterable<string, array{string, string, string}> */
+    public static function roundedAmounts(): iterable
+    {
+        yield 'вверх' => ['0.35', '0.33', '0.12'];
+        yield 'ровно половина — вверх' => ['0.50', '0.25', '0.13'];
+        yield 'вниз' => ['0.31', '0.33', '0.10'];
     }
 
     #[DataProvider('lineForms')]

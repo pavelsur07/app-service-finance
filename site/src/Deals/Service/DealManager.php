@@ -57,7 +57,8 @@ final class DealManager
             $existing = $this->findCreatedDeal($id, $company);
             if (null !== $existing) {
                 $this->assertSameForm(
-                    $existing->getType() === $req->type
+                    (null === $req->number || $existing->getNumber() === $this->normalizeNumber($req->number))
+                    && $existing->getType() === $req->type
                     && $existing->getChannel() === $req->channel
                     && $existing->getTitle() === $req->title
                     && $existing->getCounterparty()?->getId() === $req->counterpartyId
