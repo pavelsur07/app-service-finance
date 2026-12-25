@@ -21,10 +21,6 @@ export function useDialog(onClose: () => void): RefObject<HTMLDivElement> {
 
         const onKeyDown = (event: KeyboardEvent): void => {
             if (event.key === 'Escape') {
-                // Сначала закрывается открытый в окне список (usePopover), а не форма с введённым.
-                if (dialog?.querySelector('.dropdown-menu.show')) {
-                    return;
-                }
                 event.preventDefault();
                 onCloseRef.current();
 

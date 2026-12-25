@@ -12,7 +12,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 final readonly class UpdateItemRequest
 {
     public function __construct(
-        #[Assert\NotBlank(message: 'Укажите наименование.', normalizer: 'trim')]
+        #[Assert\NotBlank(message: 'Укажите наименование.', normalizer: [TextInput::class, 'clean'])]
         #[Assert\Length(max: 255, maxMessage: 'Наименование — не длиннее {{ limit }} символов.')]
         public ?string $name = null,
         #[Assert\NotBlank(message: 'Выберите вид позиции.')]
@@ -41,7 +41,7 @@ final readonly class UpdateItemRequest
     {
         return new UpdateDealItemRequest(
             itemId: strtolower($itemId),
-            name: trim((string) $this->name),
+            name: TextInput::clean($this->name),
             kind: DealItemKind::from((string) $this->kind),
             qty: (string) $this->qty,
             price: (string) $this->price,

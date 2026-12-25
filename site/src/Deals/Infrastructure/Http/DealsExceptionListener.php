@@ -60,7 +60,8 @@ final class DealsExceptionListener implements EventSubscriberInterface
         $previous = $exception->getPrevious();
         if ($previous instanceof ValidationFailedException) {
             foreach ($previous->getViolations() as $violation) {
-                $error['fields'][$violation->getPropertyPath()] ??= (string) $violation->getMessage();
+                // Без кода — несовпадение типа из разбора тела, его текст английский.
+                $error['fields'][$violation->getPropertyPath()] ??= null === $violation->getCode() ? 'Неверный тип значения.' : (string) $violation->getMessage();
             }
         }
 

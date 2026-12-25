@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { abilities, formatQty, fromDecimal, readTab, reducesAmount, toDecimal, today, toSearch } from './card';
+import { ApiError } from '@/api/client';
+import { abilities, formatQty, fromDecimal, mayHaveChanged, readTab, reducesAmount, toDecimal, toSearch } from './card';
 
 const NBSP = String.fromCharCode(160);
 
@@ -40,6 +41,7 @@ it('сумму уменьшают возврат и скидка', () => {
     expect((['return', 'discount', 'correction'] as const).map(reducesAmount)).toEqual([true, true, false]);
 });
 
-it('сегодня — по местному времени', () => {
-    expect(today(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05');
+it('карточка перечитывается после любого отказа, кроме ошибок полей', () => {
+    expect([new ApiError(0, 'network_error', ''), new ApiError(500, 'http_error', ''), new ApiError(409, 'invalid_state', ''), new Error('x')].map(mayHaveChanged)).toEqual([true, true, true, true]);
+    expect(mayHaveChanged(new ApiError(422, 'validation_failed', '', { amount: 'Укажите сумму.' }))).toBe(false);
 });

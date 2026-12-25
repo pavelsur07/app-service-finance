@@ -3,7 +3,7 @@ import { ListPicker } from '@/react/shared/filters/ListPicker';
 import { creationKey } from '@/react/shared/lib/creationKey';
 import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
-import { fromDecimal, toDecimal, today } from './card';
+import { fromDecimal, toDecimal } from './card';
 import { NEW_CHARGE_TYPE } from './dealCard.api';
 import type { Body, DealApi } from './dealCard.api';
 import type { DealCard, DealCardPageProps, DealItem, Dialog } from './dealCard.types';
@@ -39,7 +39,7 @@ export function DealDialogs({ dialog, card, page, api, run, onClose }: DealDialo
         case 'charge':
             return <ChargeDialog page={page} date={card.recognized_at} onClose={onClose} onSave={(body) => run(api.addCharge(body), 'Расход добавлен.')} />;
         case 'adjustment':
-            return <AdjustmentDialog page={page} onClose={onClose} onSave={(body) => run(api.addAdjustment(body), 'Корректировка добавлена.')} />;
+            return <AdjustmentDialog page={page} date={card.recognized_at} onClose={onClose} onSave={(body) => run(api.addAdjustment(body), 'Корректировка добавлена.')} />;
         case 'confirm':
             return (
                 <Question
@@ -216,10 +216,10 @@ function ChargeDialog({ page, date, onSave, onClose }: FormProps & { date: strin
     );
 }
 
-function AdjustmentDialog({ page, onSave, onClose }: FormProps): JSX.Element {
+function AdjustmentDialog({ page, date, onSave, onClose }: FormProps & { date: string }): JSX.Element {
     const [requestId] = useState(creationKey);
     const [type, setType] = useState('');
-    const money = useMoney(today());
+    const money = useMoney(date);
 
     return (
         <FormDialog

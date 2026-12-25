@@ -37,6 +37,9 @@ final class DealManager
 {
     private const AMOUNT_SCALE = 2;
 
+    /** Предел колонки numeric(18,2) итогов сделки. */
+    private const MAX_TOTAL = '9999999999999999.99';
+
     public function __construct(
         private readonly EntityManagerInterface $em,
         private readonly DealTotalsCalculator $totalsCalculator,
@@ -313,6 +316,11 @@ final class DealManager
         return $this->transactional(function () use ($deal, $operation): Deal {
             $this->em->refresh($deal, LockMode::PESSIMISTIC_WRITE);
             $operation();
+            foreach ([$deal->getTotalAmount(), $deal->getTotalDirectCost()] as $total) {
+                if (bccomp(ltrim($total, '-'), self::MAX_TOTAL, 2) > 0) {
+                    throw new ValidationFailed('Итог сделки слишком большой. Проверьте количество и цену.');
+                }
+            }
 
             return $deal;
         });

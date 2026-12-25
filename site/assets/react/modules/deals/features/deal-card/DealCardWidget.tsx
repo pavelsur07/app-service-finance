@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError } from '@/api/client';
 import { useResource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
-import { readTab, toSearch } from './card';
+import { mayHaveChanged, readTab, toSearch } from './card';
 import { cardUrl, dealApi, DEALS_INDEX } from './dealCard.api';
 import type { DealCard, DealCardPageProps, Dialog } from './dealCard.types';
 import { DealCardView } from './DealCardView';
@@ -33,9 +32,12 @@ export function DealCardWidget(page: DealCardPageProps): JSX.Element {
         try {
             setChanged(await request);
             setNotice(done);
+            if (loading) {
+                // Идущая загрузка могла прочитать сделку до изменения: её ответ затёр бы новый.
+                reload();
+            }
         } catch (e) {
-            // Отказ не из-за полей: сделку, скорее всего, изменили в другом окне.
-            stale.current = e instanceof ApiError && e.fields === undefined && [404, 409, 422].includes(e.status);
+            stale.current = mayHaveChanged(e);
             throw e;
         }
     };

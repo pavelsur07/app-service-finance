@@ -8,7 +8,7 @@ import { STATUS_CLASS } from '../common/status';
 import { optionLabel } from '../deals-list/filters';
 import { abilities, formatQty, reducesAmount } from './card';
 import type { Tab } from './card';
-import { DEALS_INDEX } from './dealCard.api';
+import { CHARGE_TYPES, DEALS_INDEX } from './dealCard.api';
 import type { DealCard, DealCardPageProps, Dialog } from './dealCard.types';
 
 export interface DealCardViewProps {
@@ -107,11 +107,14 @@ export function DealCardView(props: DealCardViewProps): JSX.Element {
                     className={props.busy ? 'opacity-50' : undefined}
                     style={{ outline: 'none' }}
                 >
-                    {add[tab].allowed && (
-                        <div className="p-3 d-print-none">
-                            <button type="button" className="btn btn-sm" onClick={() => onOpen(add[tab].dialog)}>
-                                <i className="ti ti-plus me-1" aria-hidden="true" />{add[tab].label}
-                            </button>
+                    {(add[tab].allowed || tab === 'charges') && (
+                        <div className="p-3 d-flex align-items-center gap-3 d-print-none">
+                            {add[tab].allowed && (
+                                <button type="button" className="btn btn-sm" onClick={() => onOpen(add[tab].dialog)}>
+                                    <i className="ti ti-plus me-1" aria-hidden="true" />{add[tab].label}
+                                </button>
+                            )}
+                            {tab === 'charges' && <a href={CHARGE_TYPES}>Типы расходов</a>}
                         </div>
                     )}
                     {tab === 'items' && <Items card={card} page={page} editable={can.edit} onOpen={onOpen} />}

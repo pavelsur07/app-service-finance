@@ -96,6 +96,58 @@ final class DealCardApiTest extends WebTestCaseBase
         self::assertSame('Контрагент не найден или в архиве.', $this->call('PUT', '', $this->header(['counterpartyId' => (string) $other->getId()]), 422)['error']['message']);
     }
 
+    public function testReferencesOfAnotherCompanyAreRefused(): void
+    {
+        $this->open(9592);
+        $stranger = UserBuilder::aUser()->withIndex(9593)->build();
+        $foreign = CompanyBuilder::aCompany()->withIndex(9593)->withOwner($stranger)->build();
+        $type = ChargeTypeBuilder::aChargeType()->withId(Uuid::uuid7()->toString())->forCompany($foreign)->build();
+        foreach ([$stranger, $foreign, $type] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $party = $this->counterparty($foreign, 9593);
+        $this->em()->flush();
+
+        $this->call('PUT', '', $this->header(['title' => 'Чужой', 'counterpartyId' => (string) $party->getId()]), 422);
+        $this->call('POST', '/charges', ['requestId' => Uuid::uuid7()->toString(), 'chargeTypeId' => (string) $type->getId(), 'recognizedAt' => '2026-12-01', 'amount' => '1'], 422);
+
+        $this->em()->clear();
+        $card = $this->call('GET', '');
+        self::assertSame([null, null, []], [$card['title'], $card['counterparty'], $card['charges']]);
+    }
+
+    public function testTotalBeyondColumnIsRefusedNotCrashed(): void
+    {
+        $this->open(9594);
+        $item = $this->item();
+        $item->setAmount('9999999999999999.00');
+        $this->em()->flush();
+        $this->em()->clear();
+
+        $error = $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Товар', 'kind' => 'good', 'qty' => '1', 'price' => '1'], 422)['error'];
+
+        self::assertSame('Итог сделки слишком большой. Проверьте количество и цену.', $error['message']);
+    }
+
+    public function testControlCharactersAreDroppedAndRepeatStillMatches(): void
+    {
+        $this->open(9595);
+        $body = ['requestId' => Uuid::uuid7()->toString(), 'name' => "Ка\0бель", 'kind' => 'good', 'qty' => '1', 'price' => '1', 'unit' => "м\0"];
+
+        self::assertSame('Кабель', $this->call('POST', '/items', $body)['items'][0]['name']);
+        $this->em()->clear();
+        self::assertSame(['Кабель', 'м'], array_values(array_intersect_key($this->call('POST', '/items', $body)['items'][0], ['name' => 1, 'unit' => 1])));
+    }
+
+    public function testWrongTypeIsExplainedInRussian(): void
+    {
+        $this->open(9596);
+        $this->client->jsonRequest('PUT', '/api/deals/'.self::DEAL, [...$this->header(), 'title' => 5], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'deals_api')]);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(['title' => 'Неверный тип значения.'], json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['error']['fields']);
+    }
+
     public function testItemIsEditedAndRemovedWithTotals(): void
     {
         $this->open(9585);

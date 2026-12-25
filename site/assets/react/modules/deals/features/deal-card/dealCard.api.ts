@@ -2,6 +2,7 @@ import { apiFetch } from '@/api/client';
 import type { DealCard } from './dealCard.types';
 
 export const DEALS_INDEX = '/deals';
+export const CHARGE_TYPES = '/deals/charge-types';
 export const NEW_CHARGE_TYPE = '/deals/charge-types/new';
 
 export const cardUrl = (dealId: string): string => `/api/deals/${encodeURIComponent(dealId)}`;

@@ -18,7 +18,7 @@ final readonly class AddItemRequest
         #[Assert\NotBlank(message: self::STALE)]
         #[Assert\Uuid(message: self::STALE)]
         public ?string $requestId = null,
-        #[Assert\NotBlank(message: 'Укажите наименование.', normalizer: 'trim')]
+        #[Assert\NotBlank(message: 'Укажите наименование.', normalizer: [TextInput::class, 'clean'])]
         #[Assert\Length(max: 255, maxMessage: 'Наименование — не длиннее {{ limit }} символов.')]
         public ?string $name = null,
         #[Assert\NotBlank(message: 'Выберите вид позиции.')]
@@ -46,7 +46,7 @@ final readonly class AddItemRequest
     public function toCommand(): AddDealItemRequest
     {
         return new AddDealItemRequest(
-            name: trim((string) $this->name),
+            name: TextInput::clean($this->name),
             kind: DealItemKind::from((string) $this->kind),
             qty: (string) $this->qty,
             price: (string) $this->price,

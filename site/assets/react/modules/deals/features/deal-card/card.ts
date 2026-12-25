@@ -1,3 +1,4 @@
+import { ApiError } from '@/api/client';
 import { formatDecimal } from '@/react/shared/format/amount';
 import type { DealAdjustment, DealCard } from './dealCard.types';
 
@@ -47,9 +48,10 @@ export function reducesAmount(type: DealAdjustment['type']): boolean {
     return type === 'return' || type === 'discount';
 }
 
-/** Сегодня в часовом поясе браузера, `YYYY-MM-DD`. */
-export function today(now: Date = new Date()): string {
-    const pad = (n: number): string => String(n).padStart(2, '0');
-
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+/**
+ * Карточку пора перечитать: ответ потерян и запись могла пройти, либо сделку изменили в другом окне.
+ * Ошибка в полях ничего не меняет.
+ */
+export function mayHaveChanged(error: unknown): boolean {
+    return !(error instanceof ApiError) || error.fields === undefined;
 }

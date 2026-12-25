@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { ApiError } from '@/api/client';
 import { Modal } from '@/react/shared/ui/Modal';
@@ -42,6 +42,16 @@ export function FormDialog({ title, submitLabel, busyLabel, submitClass = 'btn-p
     const formId = useId();
     const [busy, setBusy] = useState(false);
     const [failure, setFailure] = useState<Failure>(NONE);
+    const formRef = useRef<HTMLFormElement>(null);
+    const submitRef = useRef<HTMLButtonElement>(null);
+
+    // Кнопка на время запроса отключена и теряет фокус: после отказа он идёт к первой ошибке или обратно на кнопку.
+    useEffect(() => {
+        if (failure !== NONE) {
+            (formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? submitRef.current)?.focus();
+        }
+    }, [failure]);
+
     const submit = (event: FormEvent): void => {
         event.preventDefault();
         if (busy) {
@@ -63,11 +73,11 @@ export function FormDialog({ title, submitLabel, busyLabel, submitClass = 'btn-p
             footer={
                 <>
                     <button type="button" className="btn" disabled={busy} onClick={onClose}>Закрыть</button>
-                    <button type="submit" form={formId} className={`btn ${submitClass}`} disabled={busy} data-autofocus={fields.length === 0 ? true : undefined}>{busy ? busyLabel : submitLabel}</button>
+                    <button ref={submitRef} type="submit" form={formId} className={`btn ${submitClass}`} disabled={busy} data-autofocus={fields.length === 0 ? true : undefined}>{busy ? busyLabel : submitLabel}</button>
                 </>
             }
         >
-            <form id={formId} onSubmit={submit} noValidate>
+            <form ref={formRef} id={formId} onSubmit={submit} noValidate>
                 {children(failure.fields)}
                 {failure.text !== null && <div className="alert alert-danger mt-3 mb-0" role="alert">{failure.text}</div>}
             </form>
