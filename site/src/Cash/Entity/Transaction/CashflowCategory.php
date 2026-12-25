@@ -257,6 +257,19 @@ class CashflowCategory
         return $this;
     }
 
+    public function isSalaryPayment(): bool
+    {
+        $seen = [];
+        for ($item = $this; null !== $item && !isset($seen[$item->getId()]); $item = $item->getParent()) {
+            if ('OP_OUT_SALARY' === $item->getGroupCode()) {
+                return true;
+            }
+            $seen[$item->getId()] = true;
+        }
+
+        return false;
+    }
+
     public function isAllowPlDocument(): bool
     {
         return $this->allowPlDocument;

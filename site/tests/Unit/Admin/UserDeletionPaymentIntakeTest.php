@@ -37,7 +37,9 @@ final class UserDeletionPaymentIntakeTest extends TestCase
         $sql = implode("\n", array_column($queries, 0));
         self::assertMatchesRegularExpression('/DELETE FROM "cash_refund_pl".*DELETE FROM "cash_transaction"/s', $sql);
 
-        foreach (['cash_payment_intake_draft', 'cash_refund_pl'] as $table) {
+        self::assertMatchesRegularExpression('/DELETE FROM "payroll_revision".*DELETE FROM "documents"/s', $sql);
+
+        foreach (['cash_payment_intake_draft', 'cash_refund_pl', 'payroll_revision', 'payroll_employee'] as $table) {
             $matching = array_values(array_filter($queries, static fn (array $query): bool => str_contains($query[0], 'DELETE FROM "'.$table.'"')));
             self::assertCount(1, $matching, $table);
             self::assertSame(['company_ids' => [$company->getId()]], $matching[0][1]);

@@ -33,6 +33,29 @@ class DocumentRepository extends ServiceEntityRepository
         parent::__construct($registry, Document::class);
     }
 
+    /** @return list<array{id:string,day:string,amount:string,currency:string}> */
+    public function salaryCashDocuments(string $companyId): array
+    {
+        /** @var list<array{id:string,day:string,amount:string,currency:string}> $rows */
+        $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative(<<<'SQL'
+            WITH RECURSIVE salary(id) AS (
+                SELECT id FROM cashflow_categories WHERE company_id=? AND group_code='OP_OUT_SALARY'
+                UNION
+                SELECT c.id FROM cashflow_categories c JOIN salary p ON c.parent_id=p.id WHERE c.company_id=?
+            )
+            SELECT d.id, d.date::date AS day, SUM(o.amount)::text AS amount, t.currency
+            FROM documents d
+            JOIN document_operations o ON o.document_id=d.id
+            JOIN cash_transaction t ON t.id=d.cash_transaction_id AND t.company_id=d.company_id
+            WHERE d.company_id=? AND d.deleted_at IS NULL AND d.status='ACTIVE'
+                AND EXISTS (SELECT 1 FROM cash_transaction_split s JOIN salary ON salary.id=s.cashflow_category_id
+                    WHERE s.company_id=d.company_id AND s.cash_transaction_id=t.id)
+            GROUP BY d.id, t.currency ORDER BY d.date DESC, d.id
+            SQL, [$companyId, $companyId, $companyId]);
+
+        return $rows;
+    }
+
     /** @param string[] $categoryIds */
     public function hasRefundConflictForFlows(string $companyId, array $categoryIds): bool
     {

@@ -70,6 +70,8 @@ final class UserDeletionService
                 'payment_plan_match',
                 'cash_payment_intake_draft',
                 'cash_refund_pl',
+                'payroll_revision',
+                'payroll_employee',
                 'cash_transaction',
                 'money_account_daily_balance',
                 'payment_plan',

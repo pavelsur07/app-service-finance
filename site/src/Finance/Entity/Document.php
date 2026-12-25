@@ -284,6 +284,13 @@ class Document
     }
 
     // + геттеры/сеттеры
+    public function assertNotPayrollRevision(): void
+    {
+        if (PLDocumentSource::PAYROLL === $this->source) {
+            throw new \DomainException('Изменить начисление можно только через ведомость зарплаты.');
+        }
+    }
+
     public function getSource(): ?PLDocumentSource
     {
         return $this->source;

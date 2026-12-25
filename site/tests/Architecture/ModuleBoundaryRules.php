@@ -42,6 +42,7 @@ final class ModuleBoundaryRules
         'MarketplaceOzon',
         'MarketplaceRawFacts',
         'MarketplaceWb',
+        'Payroll',
         'ServiceGateway',
         'Settlement',
         'Telegram',
