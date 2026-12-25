@@ -10,7 +10,7 @@
         <tbody>
         {% for adjustment in deal.adjustments %}
             <tr>
-                <td>{{ adjustment.type.value }}</td>
+                <td>{{ adjustment.type.label }}</td>
                 <td>{{ adjustment.recognizedAt|date('d.m.Y') }}</td>
                 <td class="text-end">{{ adjustment.amount|vf_amount }}</td>
             </tr>
