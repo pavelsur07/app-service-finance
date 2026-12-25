@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/client';
-import { abilities, adjustmentAmount, formatQty, fromDecimal, mayHaveChanged, readTab, reducesAmount, toDecimal, toSearch } from './card';
+import { abilities, adjustmentAmount, adjustmentErrors, formatQty, fromDecimal, mayHaveChanged, readTab, reducesAmount, toDecimal, toSearch } from './card';
 
 const NBSP = String.fromCharCode(160);
 
@@ -38,8 +38,14 @@ describe('числа', () => {
 });
 
 it('знак суммы выбирает только исправление', () => {
-    expect([adjustmentAmount('correction', true, '1 000,5'), adjustmentAmount('correction', false, '7'), adjustmentAmount('return', true, '7')]).toEqual(['-1000.5', '7', '7']);
-    expect([adjustmentAmount('correction', false, '-7'), adjustmentAmount('correction', true, '-7'), adjustmentAmount('discount', false, '-7')]).toEqual(['--7', '--7', '-7']);
+    expect([adjustmentAmount('correction', 'decrease', '1 000,5'), adjustmentAmount('correction', 'increase', '7'), adjustmentAmount('return', 'decrease', '7')]).toEqual(['-1000.5', '7', '7']);
+    expect(adjustmentAmount('correction', 'decrease', ' ')).toBe('');
+});
+
+it('исправление без направления или с минусом в сумме не отправляется', () => {
+    expect(Object.keys(adjustmentErrors('correction', '', '7'))).toEqual(['direction']);
+    expect(['-7', ' −7'].map((input) => Object.keys(adjustmentErrors('correction', 'decrease', input)))).toEqual([['amount'], ['amount']]);
+    expect([adjustmentErrors('correction', 'increase', '7'), adjustmentErrors('return', '', '-7')]).toEqual([{}, {}]);
 });
 
 it('сумму уменьшают возврат и скидка', () => {
