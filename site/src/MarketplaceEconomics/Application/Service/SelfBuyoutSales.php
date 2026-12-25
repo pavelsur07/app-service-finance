@@ -45,10 +45,15 @@ final readonly class SelfBuyoutSales
         foreach ($rows as $row) {
             $dates[$row->listingId][] = $row->date;
         }
-        $operations = $this->operations->saleOperations($companyId, $dates);
+        $unitsByDay = [];
+        foreach ($this->operations->saleOperations($companyId, $dates) as $listingId => $days) {
+            foreach ($days as $date => $operations) {
+                $unitsByDay[$listingId][$date] = (new SalePrices($operations))->units();
+            }
+        }
 
-        return array_map(static function (SelfBuyoutRow $row) use ($operations): SelfBuyoutRow {
-            $units = (new SalePrices($operations[$row->listingId][$row->date] ?? []))->units();
+        return array_map(static function (SelfBuyoutRow $row) use ($unitsByDay): SelfBuyoutRow {
+            $units = $unitsByDay[$row->listingId][$row->date] ?? [];
             $sold = array_sum($units);
 
             return new SelfBuyoutRow(

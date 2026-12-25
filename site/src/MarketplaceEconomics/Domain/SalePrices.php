@@ -10,7 +10,7 @@ use App\MarketplaceOperations\Enum\OperationKind;
 /**
  * Продажи листинга за день, сгруппированные по цене продавца за штуку. Операция с той же ссылкой на источник, что у
  * продажи (СПП, комиссия, логистика отправления), относится к её цене; общая у нескольких цен — делится по штукам;
- * со ссылкой возврата — к продажам дня не относится; без ссылки ни на продажу, ни на возврат — ничья
+ * со ссылкой возврата или продажи без количества — ни к одной цене не относится; без таких ссылок — ничья
  * ({@see self::unlinked()}).
  */
 final class SalePrices
@@ -25,12 +25,12 @@ final class SalePrices
     /** @param list<OperationRecord> $operations операции одного листинга за день */
     public function __construct(array $operations)
     {
-        $refUnits = $returnRefs = [];
+        $refUnits = $otherRefs = [];
         foreach ($operations as $op) {
-            if (OperationKind::RETURN === $op->kind) {
-                $returnRefs += array_fill_keys($op->sourceRefs, true);
-            }
             $units = abs($op->quantity ?? 0);
+            if (OperationKind::RETURN === $op->kind || (OperationKind::SALE === $op->kind && 0 === $units)) {
+                $otherRefs += array_fill_keys($op->sourceRefs, true);
+            }
             if (OperationKind::SALE !== $op->kind || 0 === $units) {
                 continue;
             }
@@ -42,7 +42,8 @@ final class SalePrices
             }
         }
         foreach ($operations as $op) {
-            if (OperationKind::SALE === $op->kind && 0 !== ($op->quantity ?? 0)) {
+            // продажа без количества цены за штуку не имеет: ни к одной цене не относится
+            if (OperationKind::SALE === $op->kind) {
                 continue;
             }
             $weights = [];
@@ -52,7 +53,7 @@ final class SalePrices
                 }
             }
             if ([] === $weights) {
-                if ([] !== array_intersect_key($returnRefs, array_fill_keys($op->sourceRefs, true))) {
+                if ([] !== array_intersect_key($otherRefs, array_fill_keys($op->sourceRefs, true))) {
                     continue;
                 }
                 $this->unlinked[$op->kind->value] = ($this->unlinked[$op->kind->value] ?? 0) + $op->amountMinor;

@@ -393,6 +393,18 @@ final class DayEconomicsCalculatorTest extends TestCase
         $this->assertBalanced($day);
     }
 
+    public function testSaleWithoutQuantityDoesNotJoinPricedMark(): void
+    {
+        $marks = [self::A => [new SelfBuyoutMark(self::A, 1, 0, true, 39000)]];
+        $plain = $this->linesByKey($this->calc($this->mixedPriceDay(), selfBuyouts: $marks), self::A, Calc::KEY_SELF_BUYOUT);
+        foreach ([null, 0] as $quantity) {
+            $day = $this->calc([...$this->mixedPriceDay(), $this->op(self::A, K::SALE, 700000, $quantity, 'r8'), $this->op(self::A, K::SPP, 90000, null, 'r8')], selfBuyouts: $marks);
+
+            self::assertEquals($plain, $this->linesByKey($day, self::A, Calc::KEY_SELF_BUYOUT));
+            $this->assertBalanced($day);
+        }
+    }
+
     public function testBuyerPriceOfFormMatchesCalculationWhenDiscountHasOwnReference(): void
     {
         $ops = [$this->op(self::A, K::SALE, 39000, 1, 'r1'), $this->op(self::A, K::SPP, 14000, null, 'r2')];
