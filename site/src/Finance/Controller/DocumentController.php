@@ -118,6 +118,9 @@ class DocumentController extends AbstractController
             throw $this->createNotFoundException();
         }
         $this->denyDeletedDocument($document);
+        if (\App\Finance\Enum\PLDocumentSource::PAYROLL === $document->getSource()) {
+            throw $this->createAccessDeniedException('Начисления изменяются через ведомость зарплаты.');
+        }
 
         if (DocumentPlContribution::hasRefund($document)) {
             // У копии нет операции ДДС: возврат стал бы обычным расходом.
@@ -224,6 +227,9 @@ class DocumentController extends AbstractController
             throw $this->createNotFoundException();
         }
         $this->denyDeletedDocument($document);
+        if (\App\Finance\Enum\PLDocumentSource::PAYROLL === $document->getSource()) {
+            throw $this->createAccessDeniedException('Начисления изменяются через ведомость зарплаты.');
+        }
 
         $categories = $catRepo->findTreeByCompany($company);
         $projectDirections = $projectDirectionRepo->findByCompany($company);

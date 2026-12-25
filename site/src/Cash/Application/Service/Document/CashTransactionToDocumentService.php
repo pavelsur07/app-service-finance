@@ -19,9 +19,27 @@ use Ramsey\Uuid\Uuid;
 class CashTransactionToDocumentService
 {
     public function __construct(
+        private readonly \App\Payroll\Facade\PayrollFacadeInterface $payroll,
         private FinanceFacade $financeFacade,
         private CompanyFacade $companyFacade,
     ) {
+    }
+
+    /** Вызывать после изменения состава под блокировкой компании и операции. */
+    public function assertSalaryReclassification(CashTransaction $transaction, bool $wasSalary): void
+    {
+        if ($wasSalary || !$transaction->includesSalaryPayment()) {
+            return;
+        }
+        foreach ($transaction->getDocuments() as $document) {
+            if (!$document->isDeleted() && \App\Finance\Enum\DocumentStatus::ACTIVE === $document->getStatus()) {
+                if ($this->payroll->hasPostedSheet((string) $transaction->getCompany()->getId())) {
+                    throw new \DomainException('Перед переносом выплаты в зарплату проверьте связанный документ ОПиУ и исключите двойной расход.');
+                }
+
+                return;
+            }
+        }
     }
 
     /**
@@ -64,6 +82,9 @@ class CashTransactionToDocumentService
             throw new \DomainException('Для транзакции не задана категория ДДС.');
         }
 
+        if ($category->isSalaryPayment() && $this->payroll->hasPostedSheet((string) $category->getCompany()->getId())) {
+            throw new \DomainException('Зарплата учитывается в ОПиУ по ведомостям. Выплата отражается только в ДДС.');
+        }
         if (!$category->isAllowPlDocument()) {
             throw new \DomainException('Для выбранной категории ДДС запрещено создавать документы ОПиУ.');
         }

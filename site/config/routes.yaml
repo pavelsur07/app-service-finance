@@ -234,3 +234,9 @@ onec_controllers:
         path: ../src/OneC/Controller/
         namespace: App\OneC\Controller
     type: attribute
+
+payroll_controllers:
+    resource:
+        path: ../src/Payroll/Controller/
+        namespace: App\Payroll\Controller
+    type: attribute

@@ -128,7 +128,9 @@ final class UpdateCashTransactionAction
                 $this->transactions->applyVat($tx, $company, $dto->direction, $amount);
             }
 
+            $wasSalary = $tx->includesSalaryPayment();
             $this->splitSynchronizer->sync($tx, CashTransactionSplitSource::MANUAL);
+            $this->documents->assertSalaryReclassification($tx, $wasSalary);
 
             if ($batch) {
                 // Общий пересчёт по счетам и одно событие принадлежат AssignCashTransactionsAction.
