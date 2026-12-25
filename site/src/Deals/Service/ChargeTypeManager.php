@@ -64,13 +64,13 @@ final class ChargeTypeManager
         });
     }
 
-    public function toggle(string $id, User $user, Company $company): ChargeType
+    public function setActive(string $id, bool $active, User $user, Company $company): ChargeType
     {
         $this->assertCompanyAccess($user, $company);
         $chargeType = $this->findChargeType($id, $company);
 
-        return $this->transactional(function () use ($chargeType): ChargeType {
-            $chargeType->setIsActive(!$chargeType->isActive());
+        return $this->transactional(function () use ($chargeType, $active): ChargeType {
+            $chargeType->setIsActive($active);
             $chargeType->setUpdatedAt(new \DateTimeImmutable());
 
             return $chargeType;
