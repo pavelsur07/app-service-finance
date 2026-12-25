@@ -56,7 +56,7 @@ final class DealAdjustmentType extends AbstractType
         $choices = [];
 
         foreach (DealAdjustmentEnum::cases() as $type) {
-            $choices[$type->value] = $type;
+            $choices[$type->label()] = $type;
         }
 
         return $choices;

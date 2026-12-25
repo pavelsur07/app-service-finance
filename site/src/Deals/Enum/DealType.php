@@ -11,4 +11,15 @@ enum DealType: string
     case WORK = 'work';
     case CONTRACT = 'contract';
     case PROJECT = 'project';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::SALE => 'Продажа',
+            self::SERVICE => 'Услуга',
+            self::WORK => 'Работы',
+            self::CONTRACT => 'Договор',
+            self::PROJECT => 'Проект',
+        };
+    }
 }

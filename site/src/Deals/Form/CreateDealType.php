@@ -68,7 +68,7 @@ final class CreateDealType extends AbstractType
         $choices = [];
 
         foreach (DealType::cases() as $type) {
-            $choices[$type->value] = $type;
+            $choices[$type->label()] = $type;
         }
 
         return $choices;
@@ -82,7 +82,7 @@ final class CreateDealType extends AbstractType
         $choices = [];
 
         foreach (DealChannel::cases() as $channel) {
-            $choices[$channel->value] = $channel;
+            $choices[$channel->label()] = $channel;
         }
 
         return $choices;
