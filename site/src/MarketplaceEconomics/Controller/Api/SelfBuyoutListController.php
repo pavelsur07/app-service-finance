@@ -9,6 +9,7 @@ use App\MarketplaceEconomics\Api\Request\SelfBuyoutListRequest;
 use App\MarketplaceEconomics\Api\Response\SelfBuyoutResponse;
 use App\MarketplaceEconomics\Application\Action\RefreshEconomicsDayAction;
 use App\MarketplaceEconomics\Application\Service\SelfBuyoutListings;
+use App\MarketplaceEconomics\Application\Service\SelfBuyoutSales;
 use App\MarketplaceEconomics\Infrastructure\Query\SelfBuyoutStore;
 use App\Shared\Service\ActiveCompanyService;
 use Doctrine\DBAL\Query\QueryBuilder;
@@ -24,7 +25,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 /**
  * Отметки самовыкупа компании за период: сколько отмечено и сколько учтено экономикой дня
- * (не больше проданных за день штук товара); `pending` — день ещё пересчитывается.
+ * (не больше проданных за день штук товара, с ценой — проданных по ней); `pending` — день ещё пересчитывается.
  */
 #[OA\Tag(name: 'MarketplaceEconomics')]
 #[IsGranted('ROLE_COMPANY_USER')]
@@ -37,6 +38,7 @@ final class SelfBuyoutListController extends AbstractController
         private readonly ActiveCompanyService $activeCompany,
         private readonly SelfBuyoutStore $selfBuyouts,
         private readonly SelfBuyoutListings $listings,
+        private readonly SelfBuyoutSales $sales,
     ) {
     }
 
@@ -58,7 +60,7 @@ final class SelfBuyoutListController extends AbstractController
             $request->page,
             $request->limit,
         );
-        $rows = array_map(SelfBuyoutStore::row(...), iterator_to_array($pager->getCurrentPageResults(), false));
+        $rows = $this->sales->describe($companyId, array_map(SelfBuyoutStore::row(...), iterator_to_array($pager->getCurrentPageResults(), false)));
         $listings = $this->listings->byIds($companyId, array_map(static fn ($row): string => $row->listingId, $rows));
 
         return $this->json([

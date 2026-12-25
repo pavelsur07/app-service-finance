@@ -15,6 +15,7 @@ final readonly class SelfBuyoutState
         public int $quantity,
         public int $agentFeeMinor,
         public bool $goodsReturned,
+        public ?int $salePriceMinor = null,
     ) {
     }
 }

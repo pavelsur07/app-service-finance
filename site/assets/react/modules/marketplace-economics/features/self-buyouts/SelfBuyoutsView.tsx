@@ -91,8 +91,9 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
             <details className="mb-3">
                 <summary className="text-primary mb-1">Как учитываются самовыкупы</summary>
                 <p className="small mb-1">
-                    Отметьте, сколько штук товара выкуплено в день — номер заказа не нужен. Из продаж этого дня выносится та же доля
-                    выручки, СПП, комиссии, логистики и эквайринга, а себестоимость сторнируется. Стоимость самовыкупа — расходы площадки
+                    Отметьте, сколько штук товара выкуплено в день, — номер заказа не нужен. Укажите цену продажи, если в этот день
+                    товар продавали по разным ценам: тогда из продаж выносятся выручка, СПП и комиссия именно этой продажи. Без цены
+                    выносится средняя доля дня. Логистика и эквайринг, которые нельзя связать с продажей, делятся по штукам, а себестоимость сторнируется. Стоимость самовыкупа — расходы площадки
                     по выкупу, разница оплаты, НДС и вознаграждение агента, а если товар не вернулся — его себестоимость. Она входит
                     в продвижение и СМ2. Учитывается не больше штук, чем продано в этот день.
                 </p>
@@ -134,6 +135,7 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                                             <th>Дата</th>
                                             <th>Товар</th>
                                             <th className="text-end">Штук</th>
+                                            <th className="text-end">Цена продажи, ₽</th>
                                             <th>В экономике</th>
                                             <th className="text-end">Вознаграждение, ₽</th>
                                             <th>Товар вернулся</th>
@@ -153,6 +155,7 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                                                         {meta !== '' && <div className="text-secondary small">{meta}</div>}
                                                     </td>
                                                     <td className="text-end">{row.quantity}</td>
+                                                    <td className="text-end">{row.sale_price === null ? <span className="text-secondary">средняя</span> : <Amount value={row.sale_price} />}</td>
                                                     <td className={matched.warn ? 'text-warning' : 'text-secondary'}>{matched.text}</td>
                                                     <td className="text-end"><Amount value={row.agent_fee} /></td>
                                                     <td>{row.goods_returned ? 'да' : 'нет'}</td>

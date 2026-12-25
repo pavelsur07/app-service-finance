@@ -27,7 +27,9 @@ use App\MarketplaceOperations\Enum\OperationKind;
  * Разнесение пишется парой: доля на SKU и обратная строка без SKU, поэтому Σ строк (без
  * себестоимости, справочных и внешних) = Σ канона, а строки без SKU — нераспределённый остаток.
  *
- * Самовыкуп (`SelfBuyoutMark`, ключ `self_buyout`): n = min(отмечено, продано SKU за день); доля n / продано
+ * Самовыкуп (`SelfBuyoutMark`, ключ `self_buyout`): с ценой продавца n = min(отмечено, продано по этой цене) и берутся
+ * операции этих продаж (`SalePrices`), а не связанные ни с продажей, ни с возвратом — по штукам; продаж по цене нет — ничего.
+ * Без цены n = min(отмечено, продано SKU за день); доля n / продано
  * строк SKU видов `SELF_BUYOUT_KINDS` — минусом в своей статье, плюсом (кроме справочных) в `self_buyout` СМ2.
  * Вне канона (`external`): оплата за товар = −(доля продажи − доля СПП и соинвестирования), вознаграждение
  * агента × n / отмечено, себестоимость не вернувшегося товара. Себестоимость n штук сторнируется строкой
@@ -72,7 +74,7 @@ final class DayEconomicsCalculator
      * @param array<string, string> $costPrices listingId => цена за штуку, десятичная строка
      * @param array<string, array<string, string>> $adSpend вид канона (`ads_cpc`, `ads_pay_per_order`) => listingId => реклама SKU в статистике легаси (только доли)
      * @param array<string, float> $stock listingId => остаток, шт
-     * @param array<string, SelfBuyoutMark> $selfBuyouts listingId => отметка самовыкупа дня
+     * @param array<string, list<SelfBuyoutMark>> $selfBuyouts listingId => отметки самовыкупа дня: одна без цены или с разными ценами
      */
     public function calculate(array $operations, array $costPrices, array $adSpend, array $stock, array $selfBuyouts = []): DayEconomics
     {
@@ -182,7 +184,7 @@ final class DayEconomicsCalculator
                 $pools[$line->listingId][] = $line;
             }
         }
-        array_push($lines, ...$this->selfBuyouts($selfBuyouts, $groups, $shippedQty, $costPrices, $pools));
+        array_push($lines, ...$this->selfBuyouts($selfBuyouts, $operations, $groups, $shippedQty, $costPrices, $pools));
 
         $unallocated = 0;
         foreach ($lines as $line) {
@@ -195,7 +197,8 @@ final class DayEconomicsCalculator
     }
 
     /**
-     * @param array<string, SelfBuyoutMark> $marks
+     * @param array<string, list<SelfBuyoutMark>> $marks
+     * @param list<OperationRecord> $operations
      * @param array<string, array{listing: ?string, kind: OperationKind, amount: int, qty: ?int}> $groups
      * @param array<string, int> $shippedQty
      * @param array<string, string> $costPrices
@@ -203,68 +206,96 @@ final class DayEconomicsCalculator
      *
      * @return list<EconomicsLine>
      */
-    private function selfBuyouts(array $marks, array $groups, array $shippedQty, array $costPrices, array $pools): array
+    private function selfBuyouts(array $marks, array $operations, array $groups, array $shippedQty, array $costPrices, array $pools): array
     {
         ksort($marks, \SORT_STRING);
+        $priced = array_filter($marks, static fn (array $listingMarks): bool => [] !== array_filter($listingMarks, static fn (SelfBuyoutMark $mark): bool => null !== $mark->salePriceMinor));
+        $byListing = [];
+        foreach ([] === $priced ? [] : $operations as $op) {
+            if (null !== $op->listingId && isset($priced[$op->listingId])) {
+                $byListing[$op->listingId][] = $op;
+            }
+        }
         $lines = [];
-        foreach ($marks as $listingId => $mark) {
+        foreach ($marks as $listingId => $listingMarks) {
             $listingId = (string) $listingId;
             $sold = $shippedQty[$listingId] ?? 0;
-            $n = min($mark->quantity, $sold);
-            if (0 === $n) {
-                continue;
-            }
-            $moved = $buyerPrice = 0;
-            foreach (self::SELF_BUYOUT_KINDS as $kind) {
-                $part = self::part($groups[$listingId.'|'.$kind->value]['amount'] ?? 0, $n, $sold);
-                // штуки продажи переносятся и при нулевой денежной доле
-                if (0 === $part && OperationKind::SALE !== $kind) {
+            $prices = new SalePrices($byListing[$listingId] ?? []);
+            $taken = 0; // штук уже перенесено отметками дня: доли «по штукам» продолжают друг друга
+            foreach ($listingMarks as $mark) {
+                $price = $mark->salePriceMinor;
+                $available = null === $price ? $sold : ($prices->units()[$price] ?? 0);
+                $n = min($mark->quantity, $available, $sold - $taken);
+                if ($n <= 0) {
                     continue;
                 }
-                $info = CascadeLevel::INFO === $kind->level();
-                $lines[] = new EconomicsLine($listingId, $kind->value, EconomicsLevel::fromCascade($kind->level()), -$part, OperationKind::SALE === $kind ? -$n : null, self::KEY_SELF_BUYOUT);
-                $moved += $info ? 0 : $part;
-                // цена покупателя: продажа за вычетом СПП и соинвестирования
-                $buyerPrice += match (true) {
-                    OperationKind::SALE === $kind => $part,
-                    $info => -$part,
-                    default => 0,
-                };
-            }
-            if (0 !== $moved) {
-                $lines[] = new EconomicsLine($listingId, self::SELF_BUYOUT, EconomicsLevel::MD2, $moved, null, self::KEY_SELF_BUYOUT);
-            }
-            // доли пулов — пропорционально штукам: n из проданных за день
-            $pooled = 0;
-            foreach ($pools[$listingId] ?? [] as $pool) {
-                $part = self::part($pool->amountMinor, $n, $sold);
-                if (0 === $part) {
-                    continue;
+                $byUnits = static fn (int $amount): int => self::partAfter($amount, $taken, $n, $sold);
+                $moved = $buyerPrice = 0;
+                foreach (self::SELF_BUYOUT_KINDS as $kind) {
+                    $part = null === $price
+                        ? $byUnits($groups[$listingId.'|'.$kind->value]['amount'] ?? 0)
+                        : self::part($prices->linked($kind, $price), $n, $available) + $byUnits($prices->unlinked($kind));
+                    // штуки продажи переносятся и при нулевой денежной доле
+                    if (0 === $part && OperationKind::SALE !== $kind) {
+                        continue;
+                    }
+                    $info = CascadeLevel::INFO === $kind->level();
+                    $lines[] = new EconomicsLine($listingId, $kind->value, EconomicsLevel::fromCascade($kind->level()), -$part, OperationKind::SALE === $kind ? -$n : null, self::KEY_SELF_BUYOUT);
+                    $moved += $info ? 0 : $part;
+                    // цена покупателя: продажа за вычетом СПП и соинвестирования
+                    $buyerPrice += match (true) {
+                        OperationKind::SALE === $kind => $part,
+                        $info => -$part,
+                        default => 0,
+                    };
                 }
-                // реклама записана общим видом ads_allocated, ключ называет вид — обратная строка сразу в своём виде
-                $measure = self::ADS_ALLOCATED === $pool->measure ? (string) (array_search($pool->allocationKey, self::KEY_ADS, true) ?: $pool->measure) : $pool->measure;
-                $lines[] = new EconomicsLine($listingId, $measure, $pool->level, -$part, null, self::KEY_SELF_BUYOUT_POOL);
-                $pooled += $part;
-            }
-            if (0 !== $pooled) {
-                $lines[] = new EconomicsLine($listingId, self::SELF_BUYOUT, EconomicsLevel::MD2, $pooled, null, self::KEY_SELF_BUYOUT_POOL);
-            }
+                if (0 !== $moved) {
+                    $lines[] = new EconomicsLine($listingId, self::SELF_BUYOUT, EconomicsLevel::MD2, $moved, null, self::KEY_SELF_BUYOUT);
+                }
+                // доли пулов — пропорционально штукам: n из проданных за день
+                $pooled = 0;
+                foreach ($pools[$listingId] ?? [] as $pool) {
+                    $part = $byUnits($pool->amountMinor);
+                    if (0 === $part) {
+                        continue;
+                    }
+                    // реклама записана общим видом ads_allocated, ключ называет вид — обратная строка сразу в своём виде
+                    $measure = self::ADS_ALLOCATED === $pool->measure ? (string) (array_search($pool->allocationKey, self::KEY_ADS, true) ?: $pool->measure) : $pool->measure;
+                    $lines[] = new EconomicsLine($listingId, $measure, $pool->level, -$part, null, self::KEY_SELF_BUYOUT_POOL);
+                    $pooled += $part;
+                }
+                if (0 !== $pooled) {
+                    $lines[] = new EconomicsLine($listingId, self::SELF_BUYOUT, EconomicsLevel::MD2, $pooled, null, self::KEY_SELF_BUYOUT_POOL);
+                }
 
-            $external = -$buyerPrice - self::part($mark->agentFeeMinor, $n, $mark->quantity);
-            $price = $costPrices[$listingId] ?? null;
-            if (null !== $price) {
-                $cost = (int) bcmul(bcmul($price, '100', 2), (string) $n, 0);
-                $lines[] = new EconomicsLine($listingId, self::COST_PRICE, EconomicsLevel::COST_PRICE, $cost, -$n, self::KEY_SELF_BUYOUT);
-                $external -= $mark->goodsReturned ? 0 : $cost;
+                $external = -$buyerPrice - self::part($mark->agentFeeMinor, $n, $mark->quantity);
+                $costPrice = $costPrices[$listingId] ?? null;
+                if (null !== $costPrice) {
+                    $cost = (int) bcmul(bcmul($costPrice, '100', 2), (string) $n, 0);
+                    $lines[] = new EconomicsLine($listingId, self::COST_PRICE, EconomicsLevel::COST_PRICE, $cost, -$n, self::KEY_SELF_BUYOUT);
+                    if (!$mark->goodsReturned && \count($listingMarks) > 1) {
+                        // у отметок дня судьба товара может различаться: потеря — своей строкой без штук (`SkuEconomicsQuery::directSelfBuyouts`)
+                        $lines[] = new EconomicsLine($listingId, self::SELF_BUYOUT, EconomicsLevel::EXTERNAL, -$cost, null, self::KEY_SELF_BUYOUT);
+                    } elseif (!$mark->goodsReturned) {
+                        $external -= $cost;
+                    }
+                }
+                $lines[] = new EconomicsLine($listingId, self::SELF_BUYOUT, EconomicsLevel::EXTERNAL, $external, $n, self::KEY_SELF_BUYOUT);
+                $taken += $n;
             }
-            $lines[] = new EconomicsLine($listingId, self::SELF_BUYOUT, EconomicsLevel::EXTERNAL, $external, $n, self::KEY_SELF_BUYOUT);
         }
 
         return $lines;
     }
 
+    /** Доля `n` штук после уже взятых `$before`: доли подряд идущих отметок в сумме дают ровно долю всех их штук. */
+    public static function partAfter(int $amount, int $before, int $n, int $of): int
+    {
+        return self::part($amount, $before + $n, $of) - self::part($amount, $before, $of);
+    }
+
     /** amount × n / of (n ≤ of) до копейки, половина — от нуля; произведение — BCMath, без переполнения int. */
-    private static function part(int $amount, int $n, int $of): int
+    public static function part(int $amount, int $n, int $of): int
     {
         if ($n === $of) {
             return $amount;

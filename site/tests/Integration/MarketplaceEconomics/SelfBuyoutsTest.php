@@ -331,6 +331,90 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         self::assertSame(2, $this->selfBuyoutLines()['external'][1]);
     }
 
+    public function testPriceRefinesUnpricedMarkAndDifferentPricesOfDayAreCountedOnce(): void
+    {
+        $this->mixedPrices();
+        $day = new \DateTimeImmutable(self::DATE);
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 1, 1000));
+        $this->refresh();
+        self::assertSame(['external' => [-269500 - 1000, 1], 'md2' => [269500, 0]], $this->selfBuyoutLines(), 'без цены — средняя дня');
+        $id = $this->marks()[0]['id'];
+
+        $priced = new SelfBuyoutInput($this->listingId, $day, 1, 1000, salePriceMinor: 39000);
+        $this->save($priced);
+        $this->save($priced);
+        self::assertSame([['id' => $id, 'sale_price_minor' => 39000]], $this->marks(), 'цена уточняет отметку, а не добавляет вторую; повтор ничего не меняет');
+        $this->refresh();
+        self::assertSame(['external' => [-39000 - 1000, 1], 'md2' => [39000, 0]], $this->selfBuyoutLines());
+
+        // вторая цена того же дня, товар не вернулся: Unit Extended получает сумму обеих отметок, а не удвоенную
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 1, 0, false, 500000));
+        $this->refresh();
+        self::assertSame([39000, 500000], array_column($this->marks(), 'sale_price_minor'));
+        [$from, $to] = $this->period();
+        $a = $this->facade()->directSelfBuyouts($this->companyId, $from, $to, 'ozon', [])[$this->listingId][self::DATE];
+        self::assertSame([true, 2, 539000, 539000, 60000, 30000, 1000, 31000], [$a->priced, $a->quantity, $a->revenue, $a->buyerPrice, $a->costPrice, $a->loss, $a->fee, $a->expense]);
+        self::assertSame(Command::SUCCESS, $this->health());
+    }
+
+    public function testEditByIdChangesPriceAndConflictsAreRejected(): void
+    {
+        $day = new \DateTimeImmutable(self::DATE);
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: 39000), new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: 500000));
+        [$cheap, $dear] = array_column($this->marks(), 'id');
+
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: 40000, id: $cheap));
+        self::assertSame([['id' => $cheap, 'sale_price_minor' => 40000], ['id' => $dear, 'sale_price_minor' => 500000]], $this->marks());
+
+        $before = $this->marks();
+        foreach ([
+            'цена занята другой отметкой' => [new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: 500000, id: $cheap)],
+            'без цены рядом с ценами' => [new SelfBuyoutInput($this->listingId, $day, 1)],
+            'правка в «без цены» рядом с ценой' => [new SelfBuyoutInput($this->listingId, $day, 1, id: $cheap)],
+            'с ценой и без в одном пакете' => [new SelfBuyoutInput($this->listingId, $day, 1), new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: 100)],
+        ] as $case => $batch) {
+            try {
+                $this->save(...$batch);
+                self::fail($case);
+            } catch (InvalidSelfBuyoutException $e) {
+                self::assertStringContainsString('701', $e->getMessage(), $case.': товар назван');
+            }
+            self::assertSame($before, $this->marks(), $case);
+        }
+        $this->expectException(SelfBuyoutNotFoundException::class);
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: 1, id: Uuid::uuid7()->toString()));
+    }
+
+    #[TestWith([39000, 50000])]
+    #[TestWith([50000, 39000])]
+    public function testBatchKeepsEditedMarkForItsIdWhateverThePriceOrder(int $newPrice, int $editedPrice): void
+    {
+        $day = new \DateTimeImmutable(self::DATE);
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 1));
+        $id = $this->marks()[0]['id'];
+
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: $newPrice), new SelfBuyoutInput($this->listingId, $day, 1, salePriceMinor: $editedPrice, id: $id));
+
+        $marks = array_column($this->marks(), 'id', 'sale_price_minor');
+        self::assertCount(2, $marks);
+        self::assertSame($id, $marks[$editedPrice]);
+    }
+
+    /** @return list<array{id: string, sale_price_minor: ?int}> */
+    private function marks(): array
+    {
+        return array_map(static fn (array $r): array => ['id' => (string) $r['id'], 'sale_price_minor' => null === $r['sale_price_minor'] ? null : (int) $r['sale_price_minor']],
+            $this->connection->fetchAllAssociative('SELECT id, sale_price_minor FROM me_self_buyout WHERE company_id = ? ORDER BY sale_price_minor', [$this->companyId]));
+    }
+
+    /** Один день: продажи по 390 ₽ и 5 000 ₽. */
+    private function mixedPrices(): void
+    {
+        $sale = fn (int $minor, string $ref): OperationInput => new OperationInput(OperationKind::SALE, 'ozon:field:seller_price', Money::fromMinor($minor, 'RUB'), [$ref], $this->listingId, 1);
+        $facade = $this->container(MarketplaceOperationsFacadeInterface::class);
+        $this->connection->transactional(fn () => $facade->replaceDay(new DayOperations($this->companyId, 'ozon', 'cabinet-1', new \DateTimeImmutable(self::DATE), 'test', [$sale(39000, 'p1'), $sale(500000, 'p2')])));
+    }
+
     private function canon(int $sales, int $storageMinor = 0, ?int $dropoff = null): void
     {
         $money = static fn (int $minor): Money => Money::fromMinor($minor, 'RUB');

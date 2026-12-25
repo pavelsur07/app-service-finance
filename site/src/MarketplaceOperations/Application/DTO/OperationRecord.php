@@ -16,6 +16,8 @@ final readonly class OperationRecord
         public int $amountMinor,
         public string $currency,
         public ?int $quantity,
+        /** @var list<string> записи источника: общая ссылка связывает продажу с её СПП и комиссией */
+        public array $sourceRefs = [],
     ) {
     }
 }

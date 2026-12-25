@@ -210,13 +210,20 @@ final readonly class SkuEconomicsQuery
         $key = DayEconomicsCalculator::KEY_SELF_BUYOUT;
         $rows = $this->connection->fetchAllAssociative(
             "SELECT l.listing_id, l.operation_date, l.measure, l.level, SUM(l.amount_minor) AS amount, SUM(l.quantity) AS qty,
-                    SUM(l.amount_minor) FILTER (WHERE NOT b.goods_returned AND l.level = 'cost_price') AS loss
+                    -- не вернулось ничего — вся себестоимость; часть отметок вернулась — отдельные строки потерь без штук
+                    SUM(CASE WHEN NOT b.any_returned AND l.level = 'cost_price' THEN l.amount_minor
+                             WHEN b.any_returned AND l.level = 'external' AND l.quantity IS NULL THEN -l.amount_minor ELSE 0 END) AS loss,
+                    bool_and(b.priced) AS priced
              FROM (SELECT * FROM me_day_line WHERE $where AND allocation_key = '$key') l
-             JOIN me_self_buyout b ON b.company_id = l.company_id AND b.listing_id = l.listing_id AND b.buyout_date = l.operation_date
+             -- отметок товара за день может быть несколько (разные цены): одна строка на день, иначе суммы умножатся
+             JOIN (SELECT company_id, listing_id, buyout_date, bool_or(goods_returned) AS any_returned,
+                          bool_and(sale_price_minor IS NOT NULL) AS priced FROM me_self_buyout
+                   WHERE company_id = :company GROUP BY company_id, listing_id, buyout_date) b
+               ON b.company_id = l.company_id AND b.listing_id = l.listing_id AND b.buyout_date = l.operation_date
              GROUP BY l.listing_id, l.operation_date, l.measure, l.level",
             $params, $types,
         );
-        $metrics = $loss = $external = $listings = [];
+        $metrics = $loss = $external = $listings = $priced = [];
         foreach ($rows as $row) {
             $listings[$row['listing_id']] = true;
             $id = $row['listing_id'].'|'.$row['operation_date'];
@@ -226,9 +233,8 @@ final readonly class SkuEconomicsQuery
             if (EconomicsLevel::EXTERNAL === $level) {
                 $external[$id] = -(int) $row['amount'];
             }
-            if (EconomicsLevel::COST_PRICE === $level) {
-                $loss[$id] = (int) $row['loss'];
-            }
+            $loss[$id] = ($loss[$id] ?? 0) + (int) $row['loss'];
+            $priced[$id] = (bool) $row['priced'];
         }
         if ([] === $metrics) {
             return [];
@@ -247,6 +253,7 @@ final readonly class SkuEconomicsQuery
                 $m->commission, $m->logisticsTo, $m->acquiring,
                 $external[$id] - $buyerPrice - ($loss[$id] ?? 0), $loss[$id] ?? 0, $vat - $m->selfBuyout,
                 $details[OperationKind::LOGISTICS_TO_LAST_MILE->value] ?? 0,
+                $priced[$id],
             );
         }
 

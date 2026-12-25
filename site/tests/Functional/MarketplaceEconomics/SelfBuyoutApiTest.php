@@ -12,6 +12,11 @@ use App\Company\Security\SystemCompanyRoles;
 use App\Marketplace\Enum\MarketplaceType;
 use App\MarketplaceEconomics\Application\Action\RefreshEconomicsDayAction;
 use App\MarketplaceEconomics\Infrastructure\Http\SelfBuyoutApiCsrfListener;
+use App\MarketplaceOperations\Application\DTO\DayOperations;
+use App\MarketplaceOperations\Application\DTO\OperationInput;
+use App\MarketplaceOperations\Enum\OperationKind;
+use App\MarketplaceOperations\Facade\MarketplaceOperationsFacadeInterface;
+use App\Shared\Domain\ValueObject\Money;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CompanyMemberBuilder;
 use App\Tests\Builders\Company\UserBuilder;
@@ -170,7 +175,7 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         self::assertSame([], array_filter($cells, static fn (mixed $cell): bool => \is_string($cell) && str_starts_with($cell, 'Самовыкуп')), 'экспорт без права — без колонок самовыкупов');
         $client->request('GET', '/marketplace/economics/self-buyouts');
         self::assertResponseStatusCodeSame(403);
-        foreach (['', '/history', '/template', '/listings'] as $path) {
+        foreach (['', '/history', '/template', '/listings', '/sales'] as $path) {
             $client->request('GET', self::URL.$path, self::PERIOD);
             self::assertResponseStatusCodeSame(403, 'GET '.$path);
         }
@@ -327,6 +332,79 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         self::assertStringContainsString('«Дата»', $this->json($client)['error']['message']);
         $client->request('POST', self::URL.'/import', [], ['file' => $this->xlsx([['Дата', 'Артикул', 'Штук']], 'marks.csv')], $headers);
         self::assertResponseStatusCodeSame(422);
+    }
+
+    public function testSalePriceIsOfferedSavedAndExplainedInList(): void
+    {
+        $client = static::createClient();
+        [$company, $listingId] = $this->login($client);
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, SelfBuyoutApiCsrfListener::TOKEN_ID)];
+        $op = static fn (OperationKind $kind, int $minor, string $ref, ?int $qty = null): OperationInput => new OperationInput($kind, 'ozon:field:test', Money::fromMinor($minor, 'RUB'), [$ref], $listingId, $qty);
+        $this->db()->transactional(static fn () => static::getContainer()->get(MarketplaceOperationsFacadeInterface::class)->replaceDay(new DayOperations(
+            (string) $company->getId(), 'ozon', 'cabinet-1', new \DateTimeImmutable('2026-11-10'), 'test',
+            [$op(OperationKind::SALE, 500000, 'r2', 1), $op(OperationKind::SALE, 39000, 'r1', 1), $op(OperationKind::SPP, 13750, 'r1'), $op(OperationKind::COINVESTMENT, 250, 'r1')],
+        )));
+        $sales = function (string $listing) use ($client): array {
+            $client->request('GET', self::URL.'/sales', ['listing_id' => $listing, 'date' => '2026-11-10']);
+            self::assertResponseIsSuccessful();
+
+            return $this->json($client)['items'];
+        };
+        self::assertSame([['price' => '390.00', 'buyer_price' => '250.00', 'quantity' => 1], ['price' => '5000.00', 'buyer_price' => '5000.00', 'quantity' => 1]], $sales($listingId));
+        $client->request('GET', self::URL.'/sales', ['listing_id' => 'x', 'date' => '2026-11-10']);
+        self::assertResponseStatusCodeSame(422);
+
+        $item = ['listing_id' => $listingId, 'date' => '2026-11-10', 'quantity' => 1];
+        $save = function (array $item, int $status = 200) use ($client, $headers): void {
+            $client->jsonRequest('POST', self::URL, ['items' => [$item]], $headers);
+            self::assertResponseStatusCodeSame($status);
+        };
+        $save($item);
+        $row = $this->list($client)['items'][0];
+        self::assertSame([null, 2, true], [$row['sale_price'], $row['sold_quantity'], $row['averaged']], 'цены разные, а в отметке цены нет');
+
+        $save($item + ['sale_price' => '390.00', 'id' => $row['id']]);
+        $priced = $this->list($client)['items'];
+        self::assertCount(1, $priced);
+        self::assertSame([$row['id'], '390.00', 1, false], [$priced[0]['id'], $priced[0]['sale_price'], $priced[0]['matched_quantity'], $priced[0]['averaged']]);
+
+        $save($item + ['sale_price' => '391', 'id' => $row['id']]);
+        $missing = $this->list($client)['items'][0];
+        self::assertSame(['391.00', 0, 2], [$missing['sale_price'], $missing['matched_quantity'], $missing['sold_quantity']], 'такой продажи нет — ничего не учтено');
+        foreach (['0', '0.00', '-1', '1,5'] as $bad) {
+            $save($item + ['sale_price' => $bad], 422);
+        }
+
+        $client->request('GET', self::URL.'/history', ['limit' => 10]);
+        self::assertSame([['before' => '390.00', 'after' => '391.00'], ['before' => null, 'after' => '390.00'], null], array_column($this->json($client)['items'], 'sale_price'));
+
+        // чужая компания продаж не видит
+        $this->login($client);
+        self::assertSame([], $sales($listingId));
+    }
+
+    public function testImportReadsSalePriceAndRejectsMixedRows(): void
+    {
+        $client = static::createClient();
+        $this->login($client);
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, SelfBuyoutApiCsrfListener::TOKEN_ID)];
+        $client->request('POST', self::URL.'/import', [], ['file' => $this->xlsx([
+            ['Дата', 'Артикул', 'Штук', 'Цена продажи, ₽'],
+            ['10.11.2026', 'SB-1', 1, 390],
+            ['10.11.2026', 'SB-1', 1, '5 000,50'],
+            ['10.11.2026', 'SB-1', 1, '390,00'],
+            ['10.11.2026', 'SB-1', 1, ''],
+            ['11.11.2026', 'SB-1', 1, 0],
+            ['12.11.2026', 'SB-1', 1, ''],
+        ])], $headers);
+        self::assertResponseIsSuccessful();
+        $rows = $this->json($client)['rows'];
+        self::assertSame(['390.00', '5000.50', '390.00', null, '0.00', null], array_column($rows, 'sale_price'));
+        self::assertSame([null, null], [$rows[0]['error'], $rows[1]['error']], 'разные цены одного дня — разные отметки');
+        self::assertStringContainsString('Повтор строки 2', (string) $rows[2]['error']);
+        self::assertStringContainsString('В строке 2 этот товар за эту дату с ценой продажи', (string) $rows[3]['error']);
+        self::assertStringContainsString('больше нуля', (string) $rows[4]['error']);
+        self::assertNull($rows[5]['error']);
     }
 
     public function testPageGivesIslandRoutesTokenAndWriteAccess(): void

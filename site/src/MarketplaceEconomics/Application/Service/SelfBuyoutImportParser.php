@@ -41,11 +41,13 @@ final readonly class SelfBuyoutImportParser
         }
         $resolved = $this->listings->resolve($companyId, $articles);
 
-        $result = $seen = [];
+        $result = $seen = $priced = [];
         foreach ($parsed as [$row, $channel]) {
             $date = self::date($row->date);
             $quantity = 1 === preg_match('/^\d{1,6}$/', $row->quantity) ? (int) $row->quantity : null;
             $fee = self::fee($row->agentFee);
+            $hasPrice = '' !== trim($row->salePrice);
+            $price = $hasPrice ? self::fee($row->salePrice) : null;
             $returned = mb_strtolower(trim($row->goodsReturned));
             $listing = $resolved[SelfBuyoutListings::key($row->article, $channel)] ?? null;
             $error = match (true) {
@@ -56,18 +58,23 @@ final readonly class SelfBuyoutImportParser
                 $date > $today->format('Y-m-d') => sprintf('Дата %s — в будущем.', $row->date),
                 null === $quantity || $quantity < 1 || $quantity > SelfBuyoutInput::MAX_QUANTITY => sprintf('Штук — целое число от 1 до %d.', SelfBuyoutInput::MAX_QUANTITY),
                 null === $fee => sprintf('Вознаграждение «%s» — сумма в рублях, например 1500 или 1500,50.', $row->agentFee),
+                $hasPrice && (null === $price || 0 === $price) => sprintf('Цена продажи «%s» — рубли больше нуля, например 390 или 390,50.', $row->salePrice),
                 !\in_array($returned, [...self::YES, ...self::NO], true) => 'Товар вернулся — «да» или «нет».',
                 default => null,
             };
             $meta = \is_string($listing) ? null : $listing;
             if (null === $error && null !== $meta) {
-                $key = $meta->id.'|'.$date;
-                if (isset($seen[$key])) {
-                    $error = sprintf('Повтор строки %d: этот товар за эту дату уже есть.', $seen[$key]);
-                }
+                $dayKey = $meta->id.'|'.$date;
+                $key = $dayKey.'|'.$price;
+                $priced[$dayKey] ??= [$hasPrice, $row->rowNumber];
+                $error = match (true) {
+                    isset($seen[$key]) => sprintf('Повтор строки %d: этот товар за эту дату уже есть.', $seen[$key]),
+                    $priced[$dayKey][0] !== $hasPrice => sprintf('В строке %d этот товар за эту дату %s: укажите цену в обеих.', $priced[$dayKey][1], $hasPrice ? 'без цены продажи' : 'с ценой продажи'),
+                    default => null,
+                };
                 $seen[$key] ??= $row->rowNumber;
             }
-            $result[] = new SelfBuyoutPreviewRow($row->rowNumber, $row->article, $date, $meta, $quantity, $fee, !\in_array($returned, self::NO, true), $error);
+            $result[] = new SelfBuyoutPreviewRow($row->rowNumber, $row->article, $date, $meta, $quantity, $fee, !\in_array($returned, self::NO, true), $error, $price);
         }
 
         return $result;

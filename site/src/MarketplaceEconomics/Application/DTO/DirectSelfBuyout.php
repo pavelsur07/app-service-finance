@@ -20,6 +20,8 @@ final readonly class DirectSelfBuyout
         public int $loss,
         public int $expense,
         public int $lastMile = 0,
+        /** Суммы — по цене самих продаж, а не средняя дня. */
+        public bool $priced = false,
     ) {
     }
 }

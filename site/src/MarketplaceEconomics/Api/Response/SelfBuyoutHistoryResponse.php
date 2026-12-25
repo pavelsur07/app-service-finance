@@ -11,7 +11,7 @@ use OpenApi\Attributes as OA;
 
 #[OA\Schema(
     schema: 'SelfBuyoutHistoryResponse',
-    required: ['id', 'at', 'action', 'actor', 'listing_id', 'listing', 'date', 'quantity', 'agent_fee', 'goods_returned'],
+    required: ['id', 'at', 'action', 'actor', 'listing_id', 'listing', 'date', 'quantity', 'agent_fee', 'goods_returned', 'sale_price'],
     properties: [
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'at', description: 'Когда изменено', type: 'string', format: 'date-time'),
@@ -31,6 +31,10 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'goods_returned', description: 'Товар вернулся: было и стало; не менялось — null', type: 'object', nullable: true, required: ['before', 'after'], properties: [
             new OA\Property(property: 'before', type: 'boolean', nullable: true),
             new OA\Property(property: 'after', type: 'boolean', nullable: true),
+        ]),
+        new OA\Property(property: 'sale_price', description: 'Цена продажи, ₽: было и стало; не менялась или не указана — null', type: 'object', nullable: true, required: ['before', 'after'], properties: [
+            new OA\Property(property: 'before', type: 'string', nullable: true),
+            new OA\Property(property: 'after', type: 'string', nullable: true),
         ]),
     ],
 )]
@@ -59,7 +63,6 @@ final readonly class SelfBuyoutHistoryResponse
         $diff = self::diff($this->row['diff']);
         $listingId = (string) self::listingId($this->row['diff']);
         $date = $diff['buyout_date'] ?? [null, null];
-        $fee = $diff['agent_fee_minor'] ?? null;
         $rub = static fn (mixed $minor): ?string => \is_int($minor) ? Money::fromMinor($minor, 'RUB')->toDecimalString() : null;
 
         return [
@@ -71,8 +74,9 @@ final readonly class SelfBuyoutHistoryResponse
             'listing' => isset($this->listings[$listingId]) ? (new SelfBuyoutListingResponse($this->listings[$listingId]))->toArray() : null,
             'date' => (string) ($date[1] ?? $date[0]),
             'quantity' => self::pair($diff['quantity'] ?? null, static fn (mixed $v): ?int => \is_int($v) ? $v : null),
-            'agent_fee' => null === $fee ? null : ['before' => $rub($fee[0] ?? null), 'after' => $rub($fee[1] ?? null)],
+            'agent_fee' => self::pair($diff['agent_fee_minor'] ?? null, $rub),
             'goods_returned' => self::pair($diff['goods_returned'] ?? null, static fn (mixed $v): ?bool => \is_bool($v) ? $v : null),
+            'sale_price' => self::pair($diff['sale_price_minor'] ?? null, $rub),
         ];
     }
 

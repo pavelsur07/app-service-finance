@@ -70,6 +70,16 @@ interface MarketplaceOperationsFacadeInterface
     public function plSums(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?string $channel = null): array;
 
     /**
+     * Продажи и возвраты листингов компании в указанные дни и то, что вычитается из цены до оплаты покупателем (СПП,
+     * соинвестирование). Только чтение.
+     *
+     * @param array<string, list<string>> $datesByListing listingId => даты (Y-m-d)
+     *
+     * @return array<string, array<string, list<OperationRecord>>> listingId => дата => операции
+     */
+    public function saleOperations(string $companyId, array $datesByListing): array;
+
+    /**
      * Компании, у которых есть операции канона.
      *
      * @companyScopeExempt обход всех компаний контура (cron)

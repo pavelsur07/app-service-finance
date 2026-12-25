@@ -14,7 +14,7 @@ use OpenSpout\Reader\XLSX\Reader;
 
 /**
  * Первый лист файла отметок самовыкупа. Колонки ищутся по заголовку первой строки (порядок любой, свои колонки
- * не мешают): обязательные «Дата», «Артикул», «Штук»; необязательные «Маркетплейс», «Вознаграждение, ₽»,
+ * не мешают): обязательные «Дата», «Артикул», «Штук»; необязательные «Цена продажи, ₽», «Маркетплейс», «Вознаграждение, ₽»,
  * «Товар вернулся». Значения — текстом, ячейка-дата — `Y-m-d`; пустые строки пропускаются.
  */
 final readonly class SelfBuyoutXlsxReader
@@ -24,6 +24,7 @@ final readonly class SelfBuyoutXlsxReader
         'date' => ['дата', 'дата выкупа', 'дата самовыкупа'],
         'article' => ['артикул', 'sku', 'артикул или sku'],
         'quantity' => ['штук', 'шт', 'шт.', 'количество'],
+        'salePrice' => ['цена продажи, ₽', 'цена продажи', 'цена продавца, ₽', 'цена продавца'],
         'channel' => ['маркетплейс', 'канал'],
         'agentFee' => ['вознаграждение, ₽', 'вознаграждение агента, ₽', 'вознаграждение'],
         'goodsReturned' => ['товар вернулся', 'вернулся на склад'],
@@ -74,7 +75,7 @@ final readonly class SelfBuyoutXlsxReader
             if (\count($result) >= SaveSelfBuyoutsAction::MAX_BATCH) {
                 throw new InvalidSelfBuyoutException(sprintf('В файле больше %d строк. Разбейте его на части.', SaveSelfBuyoutsAction::MAX_BATCH));
             }
-            $result[] = new SelfBuyoutFileRow($number, $cells['date'], $cells['article'], $cells['quantity'], $cells['channel'], $cells['agentFee'], $cells['goodsReturned']);
+            $result[] = new SelfBuyoutFileRow($number, $cells['date'], $cells['article'], $cells['quantity'], $cells['channel'], $cells['agentFee'], $cells['goodsReturned'], $cells['salePrice']);
         }
         if (null === $columns) {
             throw new InvalidSelfBuyoutException('Файл пустой.');
@@ -86,7 +87,7 @@ final readonly class SelfBuyoutXlsxReader
     /**
      * @param array<int, string> $headers
      *
-     * @return array{date: ?int, article: ?int, quantity: ?int, channel: ?int, agentFee: ?int, goodsReturned: ?int}
+     * @return array{date: ?int, article: ?int, quantity: ?int, salePrice: ?int, channel: ?int, agentFee: ?int, goodsReturned: ?int}
      */
     private static function columns(array $headers): array
     {
@@ -107,7 +108,7 @@ final readonly class SelfBuyoutXlsxReader
             throw new InvalidSelfBuyoutException(sprintf('В первой строке нет колонок %s.', implode(', ', array_map(static fn (string $h): string => '«'.$h.'»', $missing))));
         }
 
-        /* @var array{date: ?int, article: ?int, quantity: ?int, channel: ?int, agentFee: ?int, goodsReturned: ?int} $columns */
+        /* @var array{date: ?int, article: ?int, quantity: ?int, salePrice: ?int, channel: ?int, agentFee: ?int, goodsReturned: ?int} $columns */
         return $columns;
     }
 

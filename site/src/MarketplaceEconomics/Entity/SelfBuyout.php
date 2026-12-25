@@ -8,12 +8,13 @@ use Doctrine\ORM\Mapping as ORM;
 
 /**
  * Отметка самовыкупа: N штук листинга в дату, вознаграждение агента и судьба товара (`me_self_buyout`).
- * Одна отметка на листинг и день — unique `(company_id, listing_id, buyout_date)`; CHECK `quantity > 0`,
- * `agent_fee_minor >= 0` — в миграции Version20261221120000. Строки пишет `SelfBuyoutStore` через DBAL. Только схема.
+ * Одна отметка на листинг, день и цену продажи — unique `(company_id, listing_id, buyout_date, sale_price_minor)`
+ * `NULLS NOT DISTINCT` (миграция Version20261225160000); CHECK `quantity > 0`, `agent_fee_minor >= 0`,
+ * `sale_price_minor > 0` — в миграциях. Строки пишет `SelfBuyoutStore` через DBAL. Только схема.
  */
 #[ORM\Entity(readOnly: true)]
 #[ORM\Table(name: 'me_self_buyout')]
-#[ORM\UniqueConstraint(name: 'uniq_me_self_buyout', columns: ['company_id', 'listing_id', 'buyout_date'])]
+#[ORM\UniqueConstraint(name: 'uniq_me_self_buyout', columns: ['company_id', 'listing_id', 'buyout_date', 'sale_price_minor'])]
 #[ORM\Index(name: 'idx_me_self_buyout_company_date', columns: ['company_id', 'buyout_date'])]
 class SelfBuyout
 {
@@ -38,6 +39,10 @@ class SelfBuyout
 
     #[ORM\Column(type: 'boolean')]
     private bool $goodsReturned;
+
+    /** Цена продавца за штуку; null — не указана. */
+    #[ORM\Column(type: 'money_amount_minor', nullable: true)]
+    private ?int $salePriceMinor;
 
     #[ORM\Column(type: 'datetime_immutable')]
     private \DateTimeImmutable $updatedAt;

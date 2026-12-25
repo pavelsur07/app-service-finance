@@ -40,7 +40,8 @@ final class SelfBuyoutSaveController extends AbstractController
     #[OA\RequestBody(required: true, content: new OA\JsonContent(ref: new Model(type: SaveSelfBuyoutsRequest::class)))]
     #[OA\Response(response: 200, description: 'Записано', content: new OA\JsonContent(required: ['saved'], properties: [new OA\Property(property: 'saved', type: 'integer')]))]
     #[OA\Response(response: 403, description: 'Нет права записи или неверный X-CSRF-Token')]
-    #[OA\Response(response: 422, description: 'Неверные отметки: товар не найден, дата в будущем, повтор товара за день')]
+    #[OA\Response(response: 422, description: 'Неверные отметки: товар не найден, дата в будущем, повтор товара за день, отметка с такой ценой уже есть')]
+    #[OA\Response(response: 404, description: 'Изменяемой отметки (id) уже нет')]
     public function __invoke(#[MapRequestPayload(validationFailedStatusCode: 422)] SaveSelfBuyoutsRequest $request): JsonResponse
     {
         $inputs = $request->inputs();

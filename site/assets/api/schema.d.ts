@@ -1600,6 +1600,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/marketplace-economics/self-buyouts/sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Продажи товара за день для отметки самовыкупа */
+        get: operations["get_api_marketplace_economics_self_buyouts_sales"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/marketplace-economics/self-buyouts/template": {
         parameters: {
             query?: never;
@@ -2937,6 +2954,12 @@ export interface components {
             /** @default 50 */
             limit: number;
         };
+        SelfBuyoutSalesRequest: {
+            /** @default  */
+            listing_id: string;
+            /** @default  */
+            date: string;
+        };
         SaveSelfBuyoutsRequest: {
             /** @default [] */
             items: {
@@ -2952,6 +2975,16 @@ export interface components {
                 agent_fee?: string;
                 /** @description Товар вернулся на склад (по умолчанию да) */
                 goods_returned?: boolean;
+                /**
+                 * @description Цена продавца за штуку, ₽; не указана — средняя цена дня
+                 * @example 390.00
+                 */
+                sale_price?: string | null;
+                /**
+                 * Format: uuid
+                 * @description Изменяемая отметка: без него новая цена заводит отдельную отметку
+                 */
+                id?: string | null;
             }[];
         };
         SkuEconomicsRequest: {
@@ -4632,6 +4665,11 @@ export interface components {
                 before: boolean | null;
                 after: boolean | null;
             } | null;
+            /** @description Цена продажи, ₽: было и стало; не менялась или не указана — null */
+            sale_price: {
+                before: string | null;
+                after: string | null;
+            } | null;
         };
         SelfBuyoutPreviewRowResponse: {
             /** @description Номер строки в файле */
@@ -4646,6 +4684,8 @@ export interface components {
             /** @description Вознаграждение агента, ₽ */
             agent_fee: string | null;
             goods_returned: boolean;
+            /** @description Цена продавца за штуку, ₽; не указана — null */
+            sale_price: string | null;
             /** @description Почему строку нельзя записать; исправная — null */
             error: string | null;
         };
@@ -4660,7 +4700,7 @@ export interface components {
             listing: components["schemas"]["SelfBuyoutListingResponse"] | null;
             /** @description Отмечено штук */
             quantity: number;
-            /** @description Учтено в экономике: не больше проданных за день штук товара */
+            /** @description Учтено в экономике: не больше проданных за день штук товара, с ценой — проданных по ней */
             matched_quantity: number;
             /** @description Вознаграждение агента за все штуки, ₽ */
             agent_fee: string;
@@ -4670,6 +4710,20 @@ export interface components {
             pending: boolean;
             /** @description День есть в экономике: данные маркетплейса за дату загружены */
             day_counted: boolean;
+            /** @description Цена продавца за штуку, ₽; не указана — null */
+            sale_price: string | null;
+            /** @description Продано штук товара за день по любой цене */
+            sold_quantity: number;
+            /** @description Цена не указана, а продажи дня — по разным ценам: взята средняя */
+            averaged: boolean;
+        };
+        SelfBuyoutSaleResponse: {
+            /** @description Цена продавца за штуку, ₽ */
+            price: string;
+            /** @description Заплатил покупатель за штуку, ₽ */
+            buyer_price: string;
+            /** @description Продано штук по этой цене */
+            quantity: number;
         };
         SkuEconomicsMetricsResponse: {
             /** @description Возвраты уже учтены в выручке, ₽ */
@@ -9209,7 +9263,7 @@ export interface operations {
                 "multipart/form-data": {
                     /**
                      * Format: binary
-                     * @description xlsx: «Дата», «Артикул», «Штук»; необязательно «Маркетплейс», «Вознаграждение, ₽», «Товар вернулся»
+                     * @description xlsx: «Дата», «Артикул», «Штук»; необязательно «Цена продажи, ₽», «Маркетплейс», «Вознаграждение, ₽», «Товар вернулся»
                      */
                     file: string;
                 };
@@ -9313,7 +9367,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Неверные отметки: товар не найден, дата в будущем, повтор товара за день */
+            /** @description Изменяемой отметки (id) уже нет */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные отметки: товар не найден, дата в будущем, повтор товара за день, отметка с такой ценой уже есть */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -9343,6 +9404,38 @@ export interface operations {
                         items: components["schemas"]["SelfBuyoutListingResponse"][];
                     };
                 };
+            };
+        };
+    };
+    get_api_marketplace_economics_self_buyouts_sales: {
+        parameters: {
+            query?: {
+                listing_id?: string;
+                date?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Продажи по ценам, дешёвые первыми; данных за день нет — пусто */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["SelfBuyoutSaleResponse"][];
+                    };
+                };
+            };
+            /** @description Неверный товар или дата */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -13,7 +13,7 @@ final readonly class SelfBuyoutRow
         /** Y-m-d */
         public string $date,
         public int $quantity,
-        /** Штук, перенесённых в самовыкуп витриной дня (не больше проданных SKU за день). */
+        /** Штук, учтённых в экономике дня: не больше проданных за день, с ценой — проданных по ней. */
         public int $matchedQuantity,
         public int $agentFeeMinor,
         public bool $goodsReturned,
@@ -21,6 +21,12 @@ final readonly class SelfBuyoutRow
         public bool $pending,
         /** День есть в витрине (данные маркетплейса за дату загружены и посчитаны). */
         public bool $counted = true,
+        /** Цена продавца за штуку; null — не указана. */
+        public ?int $salePriceMinor = null,
+        /** Продано штук товара за день по любой цене. */
+        public int $soldQuantity = 0,
+        /** Цена не указана, а продажи дня — по разным ценам: взята средняя. */
+        public bool $averaged = false,
     ) {
     }
 }

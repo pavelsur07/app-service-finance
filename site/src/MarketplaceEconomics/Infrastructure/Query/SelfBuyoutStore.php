@@ -22,7 +22,7 @@ use Symfony\Component\Clock\ClockInterface;
 final readonly class SelfBuyoutStore
 {
     private const CHUNK = 500;
-    private const STATE_COLUMNS = 'id::text AS id, listing_id::text AS listing_id, buyout_date::text AS buyout_date, quantity, agent_fee_minor, goods_returned';
+    private const STATE_COLUMNS = 'id::text AS id, listing_id::text AS listing_id, buyout_date::text AS buyout_date, quantity, agent_fee_minor, goods_returned, sale_price_minor';
 
     public function __construct(
         private Connection $connection,
@@ -35,7 +35,7 @@ final readonly class SelfBuyoutStore
      *
      * @param list<string> $listingIds
      *
-     * @return array<string, SelfBuyoutMark> listingId => отметка
+     * @return array<string, list<SelfBuyoutMark>> listingId => отметки по возрастанию цены
      */
     public function forDay(string $companyId, string $date, array $listingIds): array
     {
@@ -44,40 +44,47 @@ final readonly class SelfBuyoutStore
         }
         $marks = [];
         foreach ($this->connection->fetchAllAssociative(
-            'SELECT listing_id::text AS listing_id, quantity, agent_fee_minor, goods_returned FROM me_self_buyout
-             WHERE company_id = :company AND buyout_date = :date AND listing_id IN (:listings)',
+            'SELECT listing_id::text AS listing_id, quantity, agent_fee_minor, goods_returned, sale_price_minor FROM me_self_buyout
+             WHERE company_id = :company AND buyout_date = :date AND listing_id IN (:listings) ORDER BY listing_id, sale_price_minor',
             ['company' => $companyId, 'date' => $date, 'listings' => $listingIds],
             ['listings' => ArrayParameterType::STRING],
         ) as $row) {
-            $marks[(string) $row['listing_id']] = new SelfBuyoutMark((string) $row['listing_id'], (int) $row['quantity'], (int) $row['agent_fee_minor'], (bool) $row['goods_returned']);
+            $marks[(string) $row['listing_id']][] = new SelfBuyoutMark((string) $row['listing_id'], (int) $row['quantity'], (int) $row['agent_fee_minor'], (bool) $row['goods_returned'], self::price($row));
         }
 
         return $marks;
     }
 
     /**
-     * Прежние значения отметок пакета под блокировкой строк (`FOR UPDATE` по ключу) — для журнала изменений.
+     * Все отметки товаров и дней пакета под блокировкой строк (`FOR UPDATE` по ключу) — что заменяется и для журнала.
      *
      * @param list<SelfBuyoutInput> $inputs
      *
-     * @return array<string, SelfBuyoutState> `SelfBuyoutInput::key()` => прежнее значение
+     * @return array<string, list<SelfBuyoutState>> `SelfBuyoutInput::dayKey()` => отметки товара за день
      */
     public function lockExisting(string $companyId, array $inputs): array
     {
-        $found = [];
+        $found = $seen = [];
         foreach (array_chunk($inputs, self::CHUNK) as $chunk) {
             $pairs = $params = [];
             foreach ($chunk as $input) {
+                if (isset($seen[$input->dayKey()])) {
+                    continue;
+                }
+                $seen[$input->dayKey()] = true;
                 $pairs[] = '(CAST(? AS uuid), CAST(? AS date))';
                 array_push($params, $input->listingId, $input->date->format('Y-m-d'));
             }
+            if ([] === $pairs) {
+                continue;
+            }
             foreach ($this->connection->fetchAllAssociative(
                 'SELECT '.self::STATE_COLUMNS.' FROM me_self_buyout WHERE company_id = ? AND (listing_id, buyout_date) IN ('.implode(', ', $pairs).')
-                 ORDER BY listing_id, buyout_date FOR UPDATE',
+                 ORDER BY listing_id, buyout_date, sale_price_minor FOR UPDATE',
                 [$companyId, ...$params],
             ) as $row) {
                 $state = self::state($row);
-                $found[$state->listingId.'|'.$state->date] = $state;
+                $found[$state->listingId.'|'.$state->date][] = $state;
             }
         }
 
@@ -95,8 +102,17 @@ final readonly class SelfBuyoutStore
         return false === $row ? null : self::state($row);
     }
 
+    /** Сменить цену продажи отметки — часть её ключа; строку уже держит `lockExisting`. */
+    public function reprice(string $companyId, string $id, ?int $salePriceMinor): void
+    {
+        $this->connection->executeStatement(
+            'UPDATE me_self_buyout SET sale_price_minor = :price WHERE company_id = :company AND id = :id',
+            ['price' => $salePriceMinor, 'company' => $companyId, 'id' => $id],
+        );
+    }
+
     /**
-     * Записать отметки: значение заменяет прежнее для листинга и дня, поэтому повтор пакета ничего не меняет.
+     * Записать отметки: значение заменяет прежнее для листинга, дня и цены, поэтому повтор пакета ничего не меняет.
      *
      * @param list<SelfBuyoutInput> $inputs
      *
@@ -109,20 +125,20 @@ final readonly class SelfBuyoutStore
         foreach (array_chunk($inputs, self::CHUNK) as $chunk) {
             $rows = $params = [];
             foreach ($chunk as $input) {
-                $rows[] = '(?, ?, ?, ?, ?, ?, ?, ?, ?)';
+                $rows[] = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
                 array_push($params, Uuid::uuid7()->toString(), $companyId, $input->listingId, $input->date->format('Y-m-d'),
-                    $input->quantity, $input->agentFeeMinor, $input->goodsReturned ? 'true' : 'false', $now, $userId);
+                    $input->quantity, $input->agentFeeMinor, $input->goodsReturned ? 'true' : 'false', $now, $userId, $input->salePriceMinor);
             }
             foreach ($this->connection->fetchAllAssociative(
-                'INSERT INTO me_self_buyout (id, company_id, listing_id, buyout_date, quantity, agent_fee_minor, goods_returned, updated_at, updated_by)
+                'INSERT INTO me_self_buyout (id, company_id, listing_id, buyout_date, quantity, agent_fee_minor, goods_returned, updated_at, updated_by, sale_price_minor)
                  VALUES '.implode(', ', $rows).'
-                 ON CONFLICT (company_id, listing_id, buyout_date) DO UPDATE SET quantity = EXCLUDED.quantity,
+                 ON CONFLICT (company_id, listing_id, buyout_date, sale_price_minor) DO UPDATE SET quantity = EXCLUDED.quantity,
                     agent_fee_minor = EXCLUDED.agent_fee_minor, goods_returned = EXCLUDED.goods_returned,
                     updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by
-                 RETURNING id::text AS id, listing_id::text AS listing_id, buyout_date::text AS buyout_date',
+                 RETURNING id::text AS id, listing_id::text AS listing_id, buyout_date::text AS buyout_date, sale_price_minor',
                 $params,
             ) as $row) {
-                $ids[$row['listing_id'].'|'.$row['buyout_date']] = (string) $row['id'];
+                $ids[$row['listing_id'].'|'.$row['buyout_date'].'|'.self::price($row)] = (string) $row['id'];
             }
         }
 
@@ -136,7 +152,7 @@ final readonly class SelfBuyoutStore
     public function listQuery(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, string $rulesVersion): QueryBuilder
     {
         return $this->connection->createQueryBuilder()
-            ->select('s.id::text AS id', 's.listing_id::text AS listing_id', 's.buyout_date::text AS buyout_date', 's.quantity', 's.agent_fee_minor', 's.goods_returned',
+            ->select('s.id::text AS id', 's.listing_id::text AS listing_id', 's.buyout_date::text AS buyout_date', 's.quantity', 's.agent_fee_minor', 's.goods_returned', 's.sale_price_minor',
                 'COALESCE((SELECT SUM(l.quantity) FROM me_day_line l WHERE l.company_id = s.company_id AND l.operation_date = s.buyout_date
                     AND l.listing_id = s.listing_id AND l.measure = :measure AND l.level = :level), 0) AS matched',
                 'EXISTS (SELECT 1 FROM me_day d WHERE d.company_id = s.company_id AND d.operation_date = s.buyout_date AND d.rules_version <> :rules) AS pending',
@@ -145,7 +161,8 @@ final readonly class SelfBuyoutStore
             ->where('s.company_id = :company')
             ->andWhere('s.buyout_date BETWEEN :from AND :to')
             ->orderBy('s.buyout_date', 'DESC')
-            ->addOrderBy('s.id')
+            ->addOrderBy('s.listing_id')
+            ->addOrderBy('s.sale_price_minor')
             ->setParameters(['company' => $companyId, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d'), 'rules' => $rulesVersion,
                 'measure' => DayEconomicsCalculator::SELF_BUYOUT, 'level' => EconomicsLevel::EXTERNAL->value]);
     }
@@ -154,7 +171,7 @@ final readonly class SelfBuyoutStore
     public static function row(array $row): SelfBuyoutRow
     {
         return new SelfBuyoutRow((string) $row['id'], (string) $row['listing_id'], (string) $row['buyout_date'], (int) $row['quantity'], (int) $row['matched'],
-            (int) $row['agent_fee_minor'], (bool) $row['goods_returned'], (bool) $row['pending'], (bool) $row['counted']);
+            (int) $row['agent_fee_minor'], (bool) $row['goods_returned'], (bool) $row['pending'], (bool) $row['counted'], self::price($row));
     }
 
     /** Дата отметки компании (Y-m-d); `null` — отметки нет. */
@@ -171,7 +188,13 @@ final readonly class SelfBuyoutStore
     /** @param array<string, mixed> $row */
     private static function state(array $row): SelfBuyoutState
     {
-        return new SelfBuyoutState((string) $row['id'], (string) $row['listing_id'], (string) $row['buyout_date'], (int) $row['quantity'], (int) $row['agent_fee_minor'], (bool) $row['goods_returned']);
+        return new SelfBuyoutState((string) $row['id'], (string) $row['listing_id'], (string) $row['buyout_date'], (int) $row['quantity'], (int) $row['agent_fee_minor'], (bool) $row['goods_returned'], self::price($row));
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function price(array $row): ?int
+    {
+        return null === $row['sale_price_minor'] ? null : (int) $row['sale_price_minor'];
     }
 
     /** Удалить отметку компании; false — её уже нет. */

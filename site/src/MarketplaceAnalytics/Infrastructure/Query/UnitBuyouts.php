@@ -48,7 +48,8 @@ final class UnitBuyouts
             $this->costPrice += self::share($prices['cost'], $a->quantity, $prices['qty']);
             $this->costQuantity += $prices['priced'] * $a->quantity / $prices['qty'];
             if ($prices['missing']) {
-                $buyerPrice = self::share($prices['sales'], $a->quantity, $prices['qty']);
+                // отметка с ценой знает свою оплату; вычесть больше известных сумм дня нельзя
+                $buyerPrice = $a->priced ? min($buyerPrice, $prices['sales']) : self::share($prices['sales'], $a->quantity, $prices['qty']);
                 $rate = $prices['rate'];
                 $vat = self::share($prices['net'], $rate, 100 + $rate)
                     - self::share($prices['net'] - $buyerPrice, $rate, 100 + $rate);

@@ -4,7 +4,7 @@ import { useResource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
 import { listSearch, readListState } from './selfBuyouts';
 import type { ListState } from './selfBuyouts';
-import type { SaveItem, SelfBuyoutListing, SelfBuyoutPage, SelfBuyoutPreview, SelfBuyoutsPageProps } from './self-buyouts.types';
+import type { SaveItem, SelfBuyoutListing, SelfBuyoutPage, SelfBuyoutPreview, SelfBuyoutSale, SelfBuyoutsPageProps } from './self-buyouts.types';
 
 const PER_PAGE = 50;
 
@@ -23,6 +23,8 @@ export interface SelfBuyoutsState {
     reload: () => void;
     /** Поиск товара для формы (сервер, ≤ 20). */
     searchListings: (query: string, signal: AbortSignal) => Promise<SelfBuyoutListing[]>;
+    /** Продажи товара за день по ценам — выбор цены в форме. */
+    loadSales: (listingId: string, date: string, signal: AbortSignal) => Promise<SelfBuyoutSale[]>;
     /** Записать пакет и перечитать список; ошибка — `ApiError` с текстом для пользователя. */
     save: (items: SaveItem[]) => Promise<void>;
     remove: (id: string) => Promise<void>;
@@ -51,6 +53,12 @@ export function useSelfBuyouts({ defaultFrom, defaultTo, csrfToken, routes }: Se
         [routes.listings],
     );
 
+    const loadSales = useCallback(
+        (listingId: string, date: string, signal: AbortSignal): Promise<SelfBuyoutSale[]> =>
+            apiFetch<{ items: SelfBuyoutSale[] }>(`${routes.sales}?${new URLSearchParams({ listing_id: listingId, date }).toString()}`, { signal }).then((found) => found.items),
+        [routes.sales],
+    );
+
     return {
         state,
         period,
@@ -63,6 +71,7 @@ export function useSelfBuyouts({ defaultFrom, defaultTo, csrfToken, routes }: Se
         hrefForPage: (target) => hrefFor({ ...state, page: target }),
         reload,
         searchListings,
+        loadSales,
         save: async (items) => {
             await apiFetch(routes.list, { method: 'POST', body: { items }, csrfToken });
             reload();

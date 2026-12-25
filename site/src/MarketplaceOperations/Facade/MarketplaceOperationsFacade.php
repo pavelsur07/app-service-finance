@@ -27,6 +27,8 @@ final readonly class MarketplaceOperationsFacade implements MarketplaceOperation
 
     private const COLUMNS = ['id', 'company_id', 'channel', 'connection_ref', 'operation_date', 'listing_id', 'source_type', 'kind', 'amount_minor', 'currency', 'quantity', 'source_refs', 'rules_version', 'allocation_key', 'created_at'];
 
+    private const RECORD_COLUMNS = 'listing_id, kind, source_type, amount_minor, currency, quantity, source_refs';
+
     public function __construct(
         private Connection $connection,
         private ClockInterface $clock,
@@ -159,6 +161,34 @@ final readonly class MarketplaceOperationsFacade implements MarketplaceOperation
         ));
     }
 
+    public function saleOperations(string $companyId, array $datesByListing): array
+    {
+        $listings = $days = [];
+        foreach ($datesByListing as $listingId => $dates) {
+            foreach (array_unique($dates) as $date) {
+                $listings[] = (string) $listingId;
+                $days[] = $date;
+            }
+        }
+        if ([] === $listings) {
+            return [];
+        }
+        $result = [];
+        foreach ($this->connection->fetchAllAssociative(
+            'SELECT operation_date::text AS operation_date, '.self::RECORD_COLUMNS.' FROM mo_operation
+             WHERE company_id = :company AND operation_date IN (:dates) AND kind IN (:kinds)
+               AND (listing_id, operation_date) IN (SELECT * FROM unnest(CAST(:listings AS uuid[]), CAST(:days AS date[])))
+             ORDER BY id',
+            ['company' => $companyId, 'dates' => array_values(array_unique($days)), 'listings' => '{'.implode(',', $listings).'}', 'days' => '{'.implode(',', $days).'}',
+                'kinds' => [OperationKind::SALE->value, OperationKind::RETURN->value, OperationKind::SPP->value, OperationKind::COINVESTMENT->value]],
+            ['dates' => ArrayParameterType::STRING, 'kinds' => ArrayParameterType::STRING],
+        ) as $row) {
+            $result[(string) $row['listing_id']][(string) $row['operation_date']][] = self::operation($row);
+        }
+
+        return $result;
+    }
+
     public function companyIds(): array
     {
         /** @var list<string> $ids */
@@ -176,7 +206,7 @@ final readonly class MarketplaceOperationsFacade implements MarketplaceOperation
         $window = ['company' => $day->companyId, 'channel' => $day->channel, 'connection' => $day->connectionRef, 'date' => $day->date];
         $this->lockDay('mo:'.implode(':', $window));
         $rows = $this->connection->fetchAllAssociative(
-            'SELECT listing_id, kind, source_type, amount_minor, currency, quantity FROM mo_operation
+            'SELECT '.self::RECORD_COLUMNS.' FROM mo_operation
              WHERE company_id = :company AND channel = :channel AND connection_ref = :connection AND operation_date = :date
              ORDER BY id',
             $window,
@@ -186,14 +216,23 @@ final readonly class MarketplaceOperationsFacade implements MarketplaceOperation
             $window,
         );
 
-        return array_map(static fn (array $r): OperationRecord => new OperationRecord(
+        return array_map(self::operation(...), $rows);
+    }
+
+    /** @param array<string, mixed> $r строка `RECORD_COLUMNS` */
+    private static function operation(array $r): OperationRecord
+    {
+        $refs = json_decode((string) $r['source_refs'], true, 8, \JSON_THROW_ON_ERROR);
+
+        return new OperationRecord(
             null === $r['listing_id'] ? null : (string) $r['listing_id'],
             OperationKind::from((string) $r['kind']),
             (string) $r['source_type'],
             (int) $r['amount_minor'],
             (string) $r['currency'],
             null === $r['quantity'] ? null : (int) $r['quantity'],
-        ), $rows);
+            \is_array($refs) ? array_values(array_map('strval', $refs)) : [],
+        );
     }
 
     private function lockDay(string $key): void

@@ -17,6 +17,8 @@ final readonly class SelfBuyoutPreviewRow
         public ?int $agentFeeMinor,
         public bool $goodsReturned,
         public ?string $error,
+        /** Цена продавца за штуку; null — не указана. */
+        public ?int $salePriceMinor = null,
     ) {
     }
 }

@@ -11,7 +11,7 @@ use OpenApi\Attributes as OA;
 
 #[OA\Schema(
     schema: 'SelfBuyoutPreviewRowResponse',
-    required: ['row', 'article', 'date', 'listing', 'quantity', 'agent_fee', 'goods_returned', 'error'],
+    required: ['row', 'article', 'date', 'listing', 'quantity', 'agent_fee', 'goods_returned', 'sale_price', 'error'],
     properties: [
         new OA\Property(property: 'row', description: 'Номер строки в файле', type: 'integer'),
         new OA\Property(property: 'article', description: 'Артикул как в файле', type: 'string'),
@@ -20,6 +20,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'quantity', type: 'integer', nullable: true),
         new OA\Property(property: 'agent_fee', description: 'Вознаграждение агента, ₽', type: 'string', nullable: true),
         new OA\Property(property: 'goods_returned', type: 'boolean'),
+        new OA\Property(property: 'sale_price', description: 'Цена продавца за штуку, ₽; не указана — null', type: 'string', nullable: true),
         new OA\Property(property: 'error', description: 'Почему строку нельзя записать; исправная — null', type: 'string', nullable: true),
     ],
 )]
@@ -40,6 +41,7 @@ final readonly class SelfBuyoutPreviewRowResponse
             'quantity' => $this->row->quantity,
             'agent_fee' => null === $this->row->agentFeeMinor ? null : Money::fromMinor($this->row->agentFeeMinor, 'RUB')->toDecimalString(),
             'goods_returned' => $this->row->goodsReturned,
+            'sale_price' => null === $this->row->salePriceMinor ? null : Money::fromMinor($this->row->salePriceMinor, 'RUB')->toDecimalString(),
             'error' => $this->row->error,
         ];
     }

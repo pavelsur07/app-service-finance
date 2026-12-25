@@ -1,5 +1,5 @@
 import { formatDecimal } from '@/react/shared/format/amount';
-import type { SaveItem, SelfBuyout, SelfBuyoutHistory, SelfBuyoutListing, SelfBuyoutPreviewRow } from './self-buyouts.types';
+import type { SaveItem, SelfBuyout, SelfBuyoutHistory, SelfBuyoutListing, SelfBuyoutPreviewRow, SelfBuyoutSale } from './self-buyouts.types';
 
 /** Состояние списка в адресе страницы. */
 export interface ListState {
@@ -53,14 +53,18 @@ export function parseRub(text: string): string | null {
 }
 
 export interface FormValues {
+    /** Изменяемая отметка; null — новая. */
+    id: string | null;
     listing: SelfBuyoutListing | null;
     date: string;
     quantity: string;
     agentFee: string;
     goodsReturned: boolean;
+    /** Цена продавца за штуку; пусто — средняя дня. */
+    salePrice: string;
 }
 
-export type FormErrors = Partial<Record<'listing' | 'date' | 'quantity' | 'agentFee', string>>;
+export type FormErrors = Partial<Record<'listing' | 'date' | 'quantity' | 'agentFee' | 'salePrice', string>>;
 
 export const MAX_QUANTITY = 100000;
 
@@ -83,25 +87,65 @@ export function validateForm(values: FormValues, today: string): { errors: FormE
     if (fee === null) {
         errors.agentFee = 'Сумма в рублях, например 1500 или 1500,50.';
     }
+    const price = parseRub(values.salePrice);
+    const hasPrice = values.salePrice.trim() !== '';
+    if (hasPrice && (price === null || price === '0.00')) {
+        errors.salePrice = 'Рубли больше нуля, например 390 или 390,50.';
+    }
     if (Object.keys(errors).length > 0 || values.listing === null || fee === null) {
         return { errors, item: null };
     }
 
     return {
         errors,
-        item: { listing_id: values.listing.id, date: values.date, quantity, agent_fee: fee, goods_returned: values.goodsReturned },
+        item: {
+            listing_id: values.listing.id,
+            date: values.date,
+            quantity,
+            agent_fee: fee,
+            goods_returned: values.goodsReturned,
+            sale_price: hasPrice ? price : null,
+            ...(values.id === null ? {} : { id: values.id }),
+        },
     };
 }
 
 /** Значения формы правки: товар и дата — ключ отметки, их не меняют. */
 export function formFromRow(row: SelfBuyout): FormValues {
     return {
+        id: row.id,
         listing: row.listing,
         date: row.date,
         quantity: String(row.quantity),
         agentFee: row.agent_fee === '0.00' ? '' : row.agent_fee.replace('.', ','),
         goodsReturned: row.goods_returned,
+        salePrice: row.sale_price === null ? '' : priceInput(row.sale_price),
     };
+}
+
+/** Цена API («390.00») в поле ввода («390», «390,50»). */
+export function priceInput(price: string): string {
+    return price.replace(/\.00$/, '').replace('.', ',');
+}
+
+/** Подсказка под ценой: что будет с отметкой при такой цене и продажах дня; продажи не загружены — null. */
+export function priceHint(sales: readonly SelfBuyoutSale[] | null, input: string): { text: string; warn: boolean } {
+    const plain = { text: 'Цена продавца, до скидки маркетплейса. Без неё берётся средняя цена дня.', warn: false };
+    if (sales === null) {
+        return plain;
+    }
+    if (sales.length === 0) {
+        return { text: 'Продаж товара за этот день в данных пока нет: цену можно ввести вручную.', warn: false };
+    }
+    if (input.trim() === '') {
+        return sales.length === 1 ? plain : { text: 'В этот день товар продавали по разным ценам. Выберите цену самовыкупа, иначе возьмём среднюю.', warn: true };
+    }
+    const price = parseRub(input);
+    if (price !== null && !sales.some((sale) => sale.price === price)) {
+        return { text: 'Продажи по такой цене в этот день нет: самовыкуп не будет учтён.', warn: true };
+    }
+
+    return plain;
 }
 
 /** Исправные строки предпросмотра — пакет на запись. */
@@ -109,7 +153,7 @@ export function importItems(rows: readonly SelfBuyoutPreviewRow[]): SaveItem[] {
     const items: SaveItem[] = [];
     for (const row of rows) {
         if (row.error === null && row.listing !== null && row.date !== null && row.quantity !== null) {
-            items.push({ listing_id: row.listing.id, date: row.date, quantity: row.quantity, agent_fee: row.agent_fee ?? '0.00', goods_returned: row.goods_returned });
+            items.push({ listing_id: row.listing.id, date: row.date, quantity: row.quantity, agent_fee: row.agent_fee ?? '0.00', goods_returned: row.goods_returned, sale_price: row.sale_price });
         }
     }
 
@@ -117,7 +161,7 @@ export function importItems(rows: readonly SelfBuyoutPreviewRow[]): SaveItem[] {
 }
 
 /** Сколько отмеченных штук попало в экономику дня. */
-export function matchedText(row: Pick<SelfBuyout, 'quantity' | 'matched_quantity' | 'pending' | 'day_counted'>): { text: string; warn: boolean } {
+export function matchedText(row: Pick<SelfBuyout, 'quantity' | 'matched_quantity' | 'pending' | 'day_counted' | 'sale_price' | 'sold_quantity' | 'averaged'>): { text: string; warn: boolean } {
     if (!row.day_counted) {
         return { text: 'День ещё не посчитан', warn: false };
     }
@@ -125,10 +169,14 @@ export function matchedText(row: Pick<SelfBuyout, 'quantity' | 'matched_quantity
         return { text: 'Пересчитывается', warn: false };
     }
     if (row.matched_quantity === 0) {
-        return { text: 'Нет продаж в этот день', warn: true };
+        return { text: row.sale_price !== null && row.sold_quantity > 0 ? 'Продажа по этой цене не найдена' : 'Нет продаж в этот день', warn: true };
     }
     if (row.matched_quantity < row.quantity) {
         return { text: `Учтено ${row.matched_quantity} из ${row.quantity}: продаж меньше`, warn: true };
+    }
+
+    if (row.averaged) {
+        return { text: 'Учтено, цена усреднена: уточните', warn: true };
     }
 
     return { text: 'Учтено', warn: false };
@@ -155,12 +203,13 @@ export function historyAction(entry: Pick<SelfBuyoutHistory, 'action'>): string 
  * Что изменилось, одной строкой: у добавления — новое значение, у удаления — прежнее, у изменения — «было → стало»
  * только по изменившимся полям.
  */
-export function historyChanges(entry: Pick<SelfBuyoutHistory, 'action' | 'quantity' | 'agent_fee' | 'goods_returned'>): string {
+export function historyChanges(entry: Pick<SelfBuyoutHistory, 'action' | 'quantity' | 'agent_fee' | 'goods_returned' | 'sale_price'>): string {
     const rub = (value: string | null | undefined): string => (value === null || value === undefined ? '—' : `${formatDecimal(value, 2)} ₽`);
     const yes = (value: boolean | null | undefined): string => (value === null || value === undefined ? '—' : value ? 'да' : 'нет');
     const qty = (value: number | null | undefined): string => (value === null || value === undefined ? '—' : `${value} шт.`);
     const fields: Array<[string, string, string] | null> = [
         entry.quantity === null ? null : ['Штук', qty(entry.quantity.before), qty(entry.quantity.after)],
+        entry.sale_price === null ? null : ['Цена продажи', rub(entry.sale_price.before), rub(entry.sale_price.after)],
         entry.agent_fee === null ? null : ['Вознаграждение', rub(entry.agent_fee.before), rub(entry.agent_fee.after)],
         entry.goods_returned === null ? null : ['Товар вернулся', yes(entry.goods_returned.before), yes(entry.goods_returned.after)],
     ];

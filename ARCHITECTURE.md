@@ -6169,7 +6169,7 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 | `me_day_line` | строка витрины: `listing_id` (пусто — без SKU), `measure` (вид канона или `cost_price` / `cost_price_return` / `ads_allocated` / `storage_share` / `overhead_share`), `level` (`revenue` / `cost_price` / `md1` / `md2` / `overhead` / `info`), `amount_minor`, `quantity`, `allocation_key` | `id`; индекс `(company_id, operation_date)` |
 | `me_weekly_report` | отметка отправки недельного отчёта: `delivery` (`email` / `telegram`), `sent_at` | `(company_id, week_start, delivery)` |
 | `me_day` | пересчитанный день: `canon_minor` (Σ канона без справочных), `unallocated_minor`, `cost_price_minor`, листингов без себестоимости, версия правил (`stale` — изменилась отметка самовыкупа) | `(company_id, channel, connection_ref, operation_date)` |
-| `me_self_buyout` | отметка самовыкупа «N штук SKU в дату»: `quantity` (> 0), `agent_fee_minor` (вознаграждение агента за N штук, ≥ 0), `goods_returned`, `updated_at`, `updated_by`; сущность-схема `SelfBuyout`, запись — `SelfBuyoutStore` (DBAL) | `id`; unique `(company_id, listing_id, buyout_date)`, индекс `(company_id, buyout_date)` |
+| `me_self_buyout` | отметка самовыкупа «N штук SKU в дату»: `quantity` (> 0), `agent_fee_minor` (вознаграждение агента за N штук, ≥ 0), `goods_returned`, `sale_price_minor` (цена продавца за штуку, > 0; NULL — не указана), `updated_at`, `updated_by`; сущность-схема `SelfBuyout`, запись — `SelfBuyoutStore` (DBAL) | `id`; unique `(company_id, listing_id, buyout_date, sale_price_minor)` `NULLS NOT DISTINCT`, индекс `(company_id, buyout_date)` |
 
 - Расчёт дня — `DayEconomicsCalculator` (чистая функция): себестоимость — цена на дату (D5) × штуки двумя строками уровня
   `cost_price`: продано (`cost_price`, минус) и возвращено (`cost_price_return`, плюс), их сумма — `me_day.cost_price_minor`; реклама без SKU из канона — каждый вид по долям SKU в статистике легаси своего вида (клики —
@@ -6181,7 +6181,13 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   Σ строк без `cost_price`/`info` = `canon_minor`, строки без SKU — нераспределённое.
 - `MarketplaceEconomicsFacadeInterface::directSelfBuyouts(companyId, from, to, channel, vatRates)` — прямые переносы по листингам и датам в копейках, включая НДС и разделение оплаты агента и потери товара. Только пересчитанные дни, без `self_buyout_pool`.
 - Самовыкупы (`DayEconomicsCalculator::selfBuyouts`, ключ `self_buyout`, `SelfBuyoutMark`): номер заказа неизвестен,
-  отметка — штуки SKU за день. n = min(отмечено, продано `sale` SKU за день); доля n / продано строк SKU видов
+  отметка — штуки SKU за день, с ценой продавца за штуку или без неё. С ценой (`Domain\SalePrices`): n = min(отмечено,
+  продано по этой цене); операции с той же ссылкой `source_refs`, что у этих продаж (СПП, комиссия, логистика
+  отправления), — долей n среди продаж по цене, операции без ссылки (эквайринг Ozon) — по штукам, со ссылкой возврата
+  или продажи без количества — не переносятся; продажи по цене нет — ничего не переносится. Один SKU дважды в одном отправлении по разным ценам: ссылка
+  общая, комиссия и СПП делятся по штукам. За день у SKU — одна отметка без цены либо отметки с разными ценами; доли «по
+  штукам» идут подряд (`partAfter`) и вместе не превышают дня. Потеря невернувшегося товара при нескольких отметках —
+  отдельная строка `external` без штук. Без цены: n = min(отмечено, продано `sale` SKU за день); доля n / продано строк SKU видов
   `sale`, `spp`, `coinvestment`, `commission*`, `logistics_to*`, `acquiring` — минусом в своей статье, плюсом (кроме
   справочных) одной строкой `self_buyout` уровня `md2`. Доли пулов, разнесённые на SKU (ключи `legacy_clicks_share`,
   `legacy_order_share`, `revenue_share`, `sales_qty_share`, `stock_share`), делятся пропорционально штукам: n / продано —
@@ -6196,7 +6202,8 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 - `SkuMetrics::$selfBuyout` (входит в `ads`, СМ2; ДРР и CAC — с ним) и `$selfBuyoutQty`; НДС с выручки самовыкупа
   (НДС со всей выручки − с органической, `SkuEconomicsQuery`) — в `selfBuyout`, итог НДС прежний.
 - Запись отметок — `SaveSelfBuyoutsAction(companyId, list<SelfBuyoutInput>, ?userId)`: пакет ≤ 5000 целиком или ничего,
-  значение заменяет прежнее для листинга и дня (повтор ничего не меняет); листинг — компании
+  значение заменяет прежнее для листинга, дня и цены (повтор ничего не меняет); строка с ценой уточняет отметку без цены,
+  без цены рядом с ценами — ошибка; `id` — правка этой отметки, в том числе её цены; листинг — компании
   (`MarketplaceFacade::getListingsMetaByIds`), дата не в будущем, без дублей в пакете (`InvalidSelfBuyoutException`).
   `DeleteSelfBuyoutAction(companyId, id)` (`SelfBuyoutNotFoundException`). Транзакцией владеет Action: отметки и
   `EconomicsStore::invalidateDays` (`rules_version = 'stale'`) — одна транзакция; cron пересчитывает такие дни через
@@ -6217,15 +6224,17 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   читает прежние значения под `FOR UPDATE` (`SelfBuyoutStore::lockExisting`) и пишет CREATE / UPDATE только для
   изменившихся (повтор пакета журнал не пишет), `DeleteSelfBuyoutAction(companyId, id, ?userId)` — DELETE с прежним
   значением; в транзакции записи. `diff` — поле → [было, стало]: `listing_id`, `buyout_date` всегда, `quantity`,
-  `agent_fee_minor`, `goods_returned` — изменившиеся.
+  `agent_fee_minor`, `goods_returned`, `sale_price_minor` — изменившиеся; у добавления и удаления без цены её нет.
 - API отметок самовыкупа (`Controller\Api\SelfBuyout*`, право «Самовыкупы»): `GET /api/marketplace-economics/self-buyouts?from&to&page&limit` — отметки
   периода (≤ 366 дней, Pagerfanta ≤ 200, `SelfBuyoutStore::listQuery`) с товаром, `matched_quantity` (штук,
-  учтённых витриной дня: строки `self_buyout` уровня `external`) и `pending` (версия правил дня витрины не
-  текущая); `POST …/self-buyouts` `{items: [{listing_id, date, quantity, agent_fee?, goods_returned?}]}` →
+  учтённых витриной дня: строки `self_buyout` уровня `external`; у отметки с ценой — продано по ней в каноне), `sale_price`,
+  `sold_quantity`, `averaged` (цены нет, а продажи дня — по разным) и `pending` (версия правил дня витрины не
+  текущая); `GET …/self-buyouts/sales?listing_id&date` — продажи товара за день: цена продавца, оплата покупателя, штук
+  (`SelfBuyoutSales`); `POST …/self-buyouts` `{items: [{listing_id, date, quantity, agent_fee?, goods_returned?, sale_price?, id?}]}` →
   `SaveSelfBuyoutsAction`; `DELETE …/self-buyouts/{id}` → `DeleteSelfBuyoutAction`; `GET …/self-buyouts/listings?q=`
   — активные товары компании (SKU, артикул продавца, название; ≤ 20; поиск — в памяти по всем активным листингам); `POST …/self-buyouts/import` (xlsx ≤ 10 МБ,
   поле `file`) — предпросмотр без записи: `SelfBuyoutXlsxReader` (колонки по заголовку: «Дата», «Артикул», «Штук»,
-  необязательные «Маркетплейс», «Вознаграждение, ₽», «Товар вернулся») → `SelfBuyoutImportParser` (артикул — SKU
+  необязательные «Цена продажи, ₽», «Маркетплейс», «Вознаграждение, ₽», «Товар вернулся») → `SelfBuyoutImportParser` (артикул — SKU
   маркетплейса или артикул продавца, неоднозначный — ошибка строки; дата ДД.ММ.ГГГГ, ГГГГ-ММ-ДД или ячейка-дата),
   исправные строки остров отправляет в `POST …/self-buyouts`. `GET …/self-buyouts/template` — шаблон xlsx
   (`SelfBuyoutTemplateXlsx`): лист «Самовыкупы» — заголовки ридера без строк, «Товары» — активные товары компании,
@@ -6416,6 +6425,7 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   (`@companyScopeExempt`, cron); `takeDay(DayWindow): list<OperationRecord>` — та же блокировка дня, что у
   `replaceDay`, операции и снятие отметки `mo_dirty_window`. **Коммитит вызывающий** (команда витрины);
   без транзакции — `\LogicException`; откат вызывающего возвращает отметку.
+- Самовыкупы: `saleOperations(companyId, datesByListing)` — операции `sale`, `return`, `spp`, `coinvestment` листингов в указанные дни, с `sourceRefs`. Только чтение.
 - Проекция ОПиУ: `plSums(companyId, from, to, ?channel): list<CanonPlSum>` — Σ по (канал, кабинет, день, вид, код источника), все виды; начисления и списания ключа — отдельными строками; `companyIds()` — компании с операциями (cron). Только чтение.
 - Сверки: `daySums(channel, from, to, ?companyId): list<CanonDaySum>` — Σ канона по (компания, кабинет,
   день) без видов уровня «справочно»; без компании — гейт переводчика (`@companyScopeExempt`), с компанией —

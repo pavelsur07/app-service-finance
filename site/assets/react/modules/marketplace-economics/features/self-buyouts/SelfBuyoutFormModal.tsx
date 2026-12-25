@@ -4,10 +4,11 @@ import { ListPicker } from '@/react/shared/filters/ListPicker';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { cn } from '@/react/shared/lib/cn';
 import { Modal } from '@/react/shared/ui/Modal';
+import { SalePriceField } from './SalePriceField';
 import { day } from './format';
 import { listingTitle, validateForm } from './selfBuyouts';
 import type { FormErrors, FormValues } from './selfBuyouts';
-import type { SaveItem, SelfBuyoutListing } from './self-buyouts.types';
+import type { SaveItem, SelfBuyoutListing, SelfBuyoutSale } from './self-buyouts.types';
 
 export interface SelfBuyoutFormModalProps {
     initial: FormValues;
@@ -16,12 +17,13 @@ export interface SelfBuyoutFormModalProps {
     today: string;
     channelLabels: Readonly<Record<string, string>>;
     searchListings: (query: string, signal: AbortSignal) => Promise<SelfBuyoutListing[]>;
+    loadSales: (listingId: string, date: string, signal: AbortSignal) => Promise<SelfBuyoutSale[]>;
     onSave: (items: SaveItem[]) => Promise<void>;
     onClose: () => void;
 }
 
-/** Отметка «N штук товара в дату»: добавить или поправить штуки, вознаграждение и возврат на склад. */
-export function SelfBuyoutFormModal({ initial, editing, today, channelLabels, searchListings, onSave, onClose }: SelfBuyoutFormModalProps): JSX.Element {
+/** Отметка «N штук товара в дату»: добавить или поправить штуки, цену продажи, вознаграждение и возврат на склад. */
+export function SelfBuyoutFormModal({ initial, editing, today, channelLabels, searchListings, loadSales, onSave, onClose }: SelfBuyoutFormModalProps): JSX.Element {
     const [values, setValues] = useState<FormValues>(initial);
     const [errors, setErrors] = useState<FormErrors>({});
     const [failure, setFailure] = useState<string | null>(null);
@@ -120,7 +122,7 @@ export function SelfBuyoutFormModal({ initial, editing, today, channelLabels, se
                         )}
                         {errors.date !== undefined
                             ? <div className="invalid-feedback">{errors.date}</div>
-                            : !editing && <div className="form-hint">Если отметка за этот товар и день уже есть, она заменится этой.</div>}
+                            : !editing && <div className="form-hint">Отметка за этот товар и день с той же ценой или без цены заменится этой.</div>}
                     </div>
                     <div className="col-sm-6 mb-3">
                         <label className="form-label" htmlFor="self-buyout-qty">Штук</label>
@@ -135,6 +137,14 @@ export function SelfBuyoutFormModal({ initial, editing, today, channelLabels, se
                         {errors.quantity !== undefined && <div className="invalid-feedback">{errors.quantity}</div>}
                     </div>
                 </div>
+                <SalePriceField
+                    listingId={values.listing?.id ?? null}
+                    date={values.date}
+                    value={values.salePrice}
+                    error={errors.salePrice}
+                    onChange={(salePrice) => set({ salePrice })}
+                    load={loadSales}
+                />
                 <div className="mb-3">
                     <label className="form-label" htmlFor="self-buyout-fee">Вознаграждение агента, ₽</label>
                     <input
