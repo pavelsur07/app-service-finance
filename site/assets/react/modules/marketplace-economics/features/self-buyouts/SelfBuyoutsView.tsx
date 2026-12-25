@@ -1,16 +1,18 @@
 import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
 import { Amount } from '@/react/shared/ui/Amount';
 import { Pagination } from '@/react/shared/ui/Pagination';
+import { SelfBuyoutHints } from './SelfBuyoutHints';
 import { day } from './format';
 import { listingTitle, matchedText } from './selfBuyouts';
-import type { SelfBuyout, SelfBuyoutsRoutes } from './self-buyouts.types';
+import type { SelfBuyout, SelfBuyoutHint, SelfBuyoutsRoutes } from './self-buyouts.types';
 import type { SelfBuyoutsState } from './useSelfBuyouts';
 
-export interface SelfBuyoutsViewProps extends Pick<SelfBuyoutsState, 'period' | 'page' | 'loading' | 'error' | 'invalid' | 'setPeriod' | 'setPage' | 'hrefForPage' | 'reload'> {
+export interface SelfBuyoutsViewProps extends Pick<SelfBuyoutsState, 'hints' | 'period' | 'page' | 'loading' | 'error' | 'invalid' | 'setPeriod' | 'setPage' | 'hrefForPage' | 'reload'> {
     routes: SelfBuyoutsRoutes;
     canWrite: boolean;
     channelLabels: Readonly<Record<string, string>>;
     onAdd: () => void;
+    onMark: (hint: SelfBuyoutHint) => void;
     onImport: () => void;
     onHistory: () => void;
     onEdit: (row: SelfBuyout) => void;
@@ -112,6 +114,8 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                     {!props.invalid && <button type="button" className="btn btn-sm" disabled={props.loading} onClick={props.reload}>Повторить</button>}
                 </div>
             )}
+
+            <SelfBuyoutHints hints={props.hints} canWrite={canWrite} channelLabels={props.channelLabels} onMark={props.onMark} />
 
             {page === null && props.error === null && <div className="vf-ops-empty" role="status">Загрузка…</div>}
 

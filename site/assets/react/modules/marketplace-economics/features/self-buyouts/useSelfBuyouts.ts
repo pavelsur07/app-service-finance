@@ -4,11 +4,22 @@ import { useResource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
 import { listSearch, readListState } from './selfBuyouts';
 import type { ListState } from './selfBuyouts';
-import type { SaveItem, SelfBuyoutListing, SelfBuyoutPage, SelfBuyoutPreview, SelfBuyoutSale, SelfBuyoutsPageProps } from './self-buyouts.types';
+import type { SaveItem, SelfBuyoutHint, SelfBuyoutListing, SelfBuyoutPage, SelfBuyoutPreview, SelfBuyoutSale, SelfBuyoutsPageProps } from './self-buyouts.types';
 
 const PER_PAGE = 50;
 
+/** Подсказки «похоже на самовыкуп» за период списка. */
+export interface HintsState {
+    items: SelfBuyoutHint[];
+    /** Всего за период: `items` — не больше предела сервера. */
+    total: number;
+    loading: boolean;
+    error: string | null;
+    reload: () => void;
+}
+
 export interface SelfBuyoutsState {
+    hints: HintsState;
     state: ListState;
     /** Период списка: из адреса или по умолчанию. */
     period: { from: string; to: string };
@@ -47,6 +58,13 @@ export function useSelfBuyouts({ defaultFrom, defaultTo, csrfToken, routes }: Se
         return true;
     });
 
+    const hints = useResource<{ items: SelfBuyoutHint[]; total: number }>(`${routes.hints}?${new URLSearchParams(period).toString()}`);
+    // отметка меняет и список, и подсказки
+    const reloadAll = (): void => {
+        reload();
+        hints.reload();
+    };
+
     const searchListings = useCallback(
         (q: string, signal: AbortSignal): Promise<SelfBuyoutListing[]> =>
             apiFetch<{ items: SelfBuyoutListing[] }>(`${routes.listings}?${new URLSearchParams({ q }).toString()}`, { signal }).then((found) => found.items ?? []),
@@ -60,6 +78,8 @@ export function useSelfBuyouts({ defaultFrom, defaultTo, csrfToken, routes }: Se
     );
 
     return {
+        // неверный период объясняет список
+        hints: { items: hints.data?.items ?? [], total: hints.data?.total ?? 0, loading: hints.loading, error: hints.invalid ? null : hints.error, reload: hints.reload },
         state,
         period,
         page: data,
@@ -74,11 +94,11 @@ export function useSelfBuyouts({ defaultFrom, defaultTo, csrfToken, routes }: Se
         loadSales,
         save: async (items) => {
             await apiFetch(routes.list, { method: 'POST', body: { items }, csrfToken });
-            reload();
+            reloadAll();
         },
         remove: async (id) => {
             await apiFetch(`${routes.list}/${encodeURIComponent(id)}`, { method: 'DELETE', csrfToken });
-            reload();
+            reloadAll();
         },
         preview: (file) => {
             const body = new FormData();

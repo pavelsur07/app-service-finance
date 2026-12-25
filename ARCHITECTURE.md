@@ -6230,7 +6230,9 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   учтённых витриной дня: строки `self_buyout` уровня `external`; у отметки с ценой — продано по ней в каноне), `sale_price`,
   `sold_quantity`, `averaged` (цены нет, а продажи дня — по разным) и `pending` (версия правил дня витрины не
   текущая); `GET …/self-buyouts/sales?listing_id&date` — продажи товара за день: цена продавца, оплата покупателя, штук
-  (`SelfBuyoutSales`); `POST …/self-buyouts` `{items: [{listing_id, date, quantity, agent_fee?, goods_returned?, sale_price?, id?}]}` →
+  (`SelfBuyoutSales`); `GET …/self-buyouts/hints?from&to` — подсказки «похоже на самовыкуп» (`SelfBuyoutHints`): неотмеченные
+  продажи дешевле 20 % обычной цены товара (медиана за период и 60 дней до него, продаж не меньше 3), свежие 200 и `total`;
+  расчёт не меняют; отметка без цены закрывает весь день, с ценой — свою цену; `POST …/self-buyouts` `{items: [{listing_id, date, quantity, agent_fee?, goods_returned?, sale_price?, id?}]}` →
   `SaveSelfBuyoutsAction`; `DELETE …/self-buyouts/{id}` → `DeleteSelfBuyoutAction`; `GET …/self-buyouts/listings?q=`
   — активные товары компании (SKU, артикул продавца, название; ≤ 20; поиск — в памяти по всем активным листингам); `POST …/self-buyouts/import` (xlsx ≤ 10 МБ,
   поле `file`) — предпросмотр без записи: `SelfBuyoutXlsxReader` (колонки по заголовку: «Дата», «Артикул», «Штук»,
@@ -6425,7 +6427,7 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   (`@companyScopeExempt`, cron); `takeDay(DayWindow): list<OperationRecord>` — та же блокировка дня, что у
   `replaceDay`, операции и снятие отметки `mo_dirty_window`. **Коммитит вызывающий** (команда витрины);
   без транзакции — `\LogicException`; откат вызывающего возвращает отметку.
-- Самовыкупы: `saleOperations(companyId, datesByListing)` — операции `sale`, `return`, `spp`, `coinvestment` листингов в указанные дни, с `sourceRefs`. Только чтение.
+- Самовыкупы: `saleOperations(companyId, datesByListing)` — операции `sale`, `return`, `spp`, `coinvestment` листингов в указанные дни, с `sourceRefs`; `cheapSales(companyId, from, to, historyDays, belowPercent, minSales)` — продажи дешевле доли медианы цены товара (`CheapSale`). Только чтение.
 - Проекция ОПиУ: `plSums(companyId, from, to, ?channel): list<CanonPlSum>` — Σ по (канал, кабинет, день, вид, код источника), все виды; начисления и списания ключа — отдельными строками; `companyIds()` — компании с операциями (cron). Только чтение.
 - Сверки: `daySums(channel, from, to, ?companyId): list<CanonDaySum>` — Σ канона по (компания, кабинет,
   день) без видов уровня «справочно»; без компании — гейт переводчика (`@companyScopeExempt`), с компанией —

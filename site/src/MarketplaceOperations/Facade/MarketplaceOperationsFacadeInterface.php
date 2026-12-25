@@ -6,6 +6,7 @@ namespace App\MarketplaceOperations\Facade;
 
 use App\MarketplaceOperations\Application\DTO\CanonDaySum;
 use App\MarketplaceOperations\Application\DTO\CanonPlSum;
+use App\MarketplaceOperations\Application\DTO\CheapSale;
 use App\MarketplaceOperations\Application\DTO\DayOperations;
 use App\MarketplaceOperations\Application\DTO\DayWindow;
 use App\MarketplaceOperations\Application\DTO\OperationRecord;
@@ -78,6 +79,14 @@ interface MarketplaceOperationsFacadeInterface
      * @return array<string, array<string, list<OperationRecord>>> listingId => дата => операции
      */
     public function saleOperations(string $companyId, array $datesByListing): array;
+
+    /**
+     * Продажи листингов компании за период дешевле `$belowPercent` % обычной цены товара. Обычная — медиана цены продавца
+     * по продажам периода и `$historyDays` дней до него; продаж меньше `$minSales` — судить не о чем. Только чтение.
+     *
+     * @return list<CheapSale> свежие первыми
+     */
+    public function cheapSales(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, int $historyDays, int $belowPercent, int $minSales): array;
 
     /**
      * Компании, у которых есть операции канона.

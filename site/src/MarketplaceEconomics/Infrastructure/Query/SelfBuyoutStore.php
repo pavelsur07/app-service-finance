@@ -185,6 +185,21 @@ final readonly class SelfBuyoutStore
         return false === $date ? null : (string) $date;
     }
 
+    /** @return array<string, list<?int>> `listingId|Y-m-d` => цены отметок за период, null — без цены */
+    public function markedPrices(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): array
+    {
+        $prices = [];
+        foreach ($this->connection->fetchAllAssociative(
+            'SELECT listing_id::text AS listing_id, buyout_date::text AS buyout_date, sale_price_minor FROM me_self_buyout
+             WHERE company_id = :company AND buyout_date BETWEEN :from AND :to',
+            ['company' => $companyId, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d')],
+        ) as $row) {
+            $prices[$row['listing_id'].'|'.$row['buyout_date']][] = self::price($row);
+        }
+
+        return $prices;
+    }
+
     /** @param array<string, mixed> $row */
     private static function state(array $row): SelfBuyoutState
     {

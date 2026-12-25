@@ -1531,6 +1531,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/marketplace-economics/self-buyouts/hints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Продажи, похожие на самовыкуп */
+        get: operations["get_api_marketplace_economics_self_buyouts_hints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/marketplace-economics/self-buyouts/history": {
         parameters: {
             query?: never;
@@ -2937,6 +2954,12 @@ export interface components {
         CreateMarketplaceAnalyticsRequest: {
             /** @example Аналитика за Q1 2026 */
             title: string;
+        };
+        SelfBuyoutHintsRequest: {
+            /** @default  */
+            from: string;
+            /** @default  */
+            to: string;
         };
         SelfBuyoutHistoryRequest: {
             /** @default 1 */
@@ -4628,6 +4651,17 @@ export interface components {
             /** @example ozon */
             channel: string;
             size: string | null;
+        };
+        SelfBuyoutHintResponse: {
+            /** Format: date */
+            date: string;
+            listing: components["schemas"]["SelfBuyoutListingResponse"];
+            /** @description Цена продавца за штуку, ₽ */
+            price: string;
+            /** @description Обычная цена товара (медиана), ₽ */
+            usual_price: string;
+            /** @description Продано штук по этой цене */
+            quantity: number;
         };
         SelfBuyoutHistoryResponse: {
             /** Format: uuid */
@@ -9209,6 +9243,39 @@ export interface operations {
             };
             /** @description Отметка не найдена */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_marketplace_economics_self_buyouts_hints: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Свежие первыми, не больше 200 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["SelfBuyoutHintResponse"][];
+                        total: number;
+                    };
+                };
+            };
+            /** @description Неверный период */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

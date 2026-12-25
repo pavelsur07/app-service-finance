@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.419 | 2026-12-25 | MarketplaceEconomics — подсказки «похоже на самовыкуп» (`/self-buyouts/hints`); MarketplaceOperations — `cheapSales`. |
 | 2.418 | 2026-12-25 | MarketplaceEconomics — цена продажи в отметке самовыкупа и несколько отметок товара за день; MarketplaceOperations — `saleOperations`, `OperationRecord::$sourceRefs`. |
 | 2.417 | 2026-12-25 | Marketplace — дневные затраты партнёрского Drop-off для разделения статей Unit Extended. |
 | 2.416 | 2026-12-25 | Marketplace — дневные данные о покрытии цен для самовыкупов в Unit Extended. |

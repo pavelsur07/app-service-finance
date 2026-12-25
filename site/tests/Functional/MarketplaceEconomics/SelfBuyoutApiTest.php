@@ -175,7 +175,7 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         self::assertSame([], array_filter($cells, static fn (mixed $cell): bool => \is_string($cell) && str_starts_with($cell, 'Самовыкуп')), 'экспорт без права — без колонок самовыкупов');
         $client->request('GET', '/marketplace/economics/self-buyouts');
         self::assertResponseStatusCodeSame(403);
-        foreach (['', '/history', '/template', '/listings', '/sales'] as $path) {
+        foreach (['', '/history', '/template', '/listings', '/sales', '/hints'] as $path) {
             $client->request('GET', self::URL.$path, self::PERIOD);
             self::assertResponseStatusCodeSame(403, 'GET '.$path);
         }
@@ -381,6 +381,54 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         // чужая компания продаж не видит
         $this->login($client);
         self::assertSame([], $sales($listingId));
+    }
+
+    public function testHintsOfferCheapUnmarkedSalesOnly(): void
+    {
+        $client = static::createClient();
+        [$company, $listingId] = $this->login($client);
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, SelfBuyoutApiCsrfListener::TOKEN_ID)];
+        $day = function (string $date, int ...$prices) use ($company, $listingId): void {
+            $ops = [];
+            foreach ($prices as $i => $price) {
+                $ops[] = new OperationInput(OperationKind::SALE, 'ozon:field:test', Money::fromMinor($price, 'RUB'), [$date.'-'.$i], $listingId, 1);
+            }
+            $this->db()->transactional(static fn () => static::getContainer()->get(MarketplaceOperationsFacadeInterface::class)->replaceDay(new DayOperations(
+                (string) $company->getId(), 'ozon', 'cabinet-1', new \DateTimeImmutable($date), 'test', $ops,
+            )));
+        };
+        $hints = function (array $period = self::PERIOD) use ($client): array {
+            $client->request('GET', self::URL.'/hints', $period);
+            self::assertResponseIsSuccessful();
+
+            return array_map(static fn (array $hint): array => [$hint['date'], $hint['listing']['id'], $hint['price'], $hint['usual_price'], $hint['quantity']], $this->json($client)['items']);
+        };
+        $day('2026-11-10', 39000, 500000);
+        self::assertSame([], $hints(), 'двух продаж мало, чтобы судить об обычной цене');
+
+        // 1 000 ₽ — ровно 20 % обычной цены: не подсказка
+        $day('2026-11-11', 500000, 500000, 100000);
+        $day('2026-11-12', 39000, 39000, 500000, 500000);
+        $first = ['2026-11-12', $listingId, '390.00', '5000.00', 2];
+        $second = ['2026-11-10', $listingId, '390.00', '5000.00', 1];
+        self::assertSame([$first, $second], $hints());
+        self::assertSame([$first], $hints(['from' => '2026-11-12', 'to' => '2026-11-12']), 'обычная цена — и по продажам до периода');
+
+        $save = function (array $item) use ($client, $listingId, $headers): void {
+            $client->jsonRequest('POST', self::URL, ['items' => [['listing_id' => $listingId, 'quantity' => 1] + $item]], $headers);
+            self::assertResponseIsSuccessful();
+        };
+        $save(['date' => '2026-11-12', 'sale_price' => '5000']);
+        self::assertSame([$first, $second], $hints(), 'отмечена другая цена дня');
+        $save(['date' => '2026-11-12', 'sale_price' => '390']);
+        self::assertSame([$second], $hints());
+        $save(['date' => '2026-11-10']);
+        self::assertSame([], $hints(), 'отметка без цены тоже закрывает день');
+
+        $client->request('GET', self::URL.'/hints', ['from' => '2026-11-12', 'to' => '2026-11-10']);
+        self::assertResponseStatusCodeSame(422);
+        $this->login($client);
+        self::assertSame([], $hints(), 'чужая компания подсказок не видит');
     }
 
     public function testImportReadsSalePriceAndRejectsMixedRows(): void
