@@ -16,6 +16,7 @@ final readonly class UnitExtendedExportRequest
         public string $periodTo,
         public array $tagIds = [],
         public bool $tagsMatchAll = false,
+        public bool $selfBuyouts = false,
     ) {
     }
 

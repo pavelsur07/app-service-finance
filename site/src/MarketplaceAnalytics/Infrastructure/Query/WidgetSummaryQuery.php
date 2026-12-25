@@ -12,6 +12,7 @@ use App\Marketplace\Facade\MarketplaceFacade;
 use App\MarketplaceAds\Facade\MarketplaceAdsFacade;
 use App\MarketplaceAnalytics\Application\Service\MarketplaceCostAnalyticsGroupResolver;
 use App\MarketplaceAnalytics\Application\Service\OzonOrderAdCoverage;
+use App\MarketplaceEconomics\Facade\MarketplaceEconomicsFacadeInterface;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 
@@ -50,6 +51,7 @@ final readonly class WidgetSummaryQuery
         private OzonOrderAdAccrualQuery $orderAdAccruals,
         private OzonOrderAdCoverage $orderAdCoverage,
         private VatRatesByMonth $vatRates,
+        private MarketplaceEconomicsFacadeInterface $economics,
     ) {
     }
 
@@ -61,6 +63,7 @@ final readonly class WidgetSummaryQuery
      *                                      в чужой модуль посреди подсчёта.
      *
      * @return array{
+     *     buyoutQty?: int, buyoutShare?: float|null, buyoutRevenue?: float, buyoutCommission?: float, buyoutLogistics?: float, buyoutFee?: float, buyoutLoss?: float, buyoutExpense?: float, buyoutUnit?: float|null, promotion?: float, promotionDrr?: float|null,
      *     revenue: float,
      *     returnsTotal: float,
      *     vat: float,
@@ -82,6 +85,7 @@ final readonly class WidgetSummaryQuery
         \DateTimeImmutable $dateTo,
         ?array $listingIds = null,
         bool $withOrderAds = false,
+        bool $selfBuyouts = false,
     ): array {
         $sales = $this->marketplaceFacade->getSalesAggregatesByListing($companyId, $marketplace, $dateFrom, $dateTo);
         $returns = $this->marketplaceFacade->getReturnAggregatesByListing($companyId, $marketplace, $dateFrom, $dateTo);
@@ -248,6 +252,30 @@ final readonly class WidgetSummaryQuery
             }
         }
 
+        $extra = [];
+        if ($selfBuyouts) {
+            $buyout = new UnitBuyouts();
+            $moves = $this->economics->directSelfBuyouts($companyId, $dateFrom, $dateTo, $marketplace, $vatRates);
+            foreach (array_intersect_key($moves, $sales) as $id => $move) {
+                $buyout->add($move, $sales[$id], ($revenueWithSpp[$id]->missingVatRows ?? 0) > 0);
+            }
+            $revenue -= $buyout->revenue / 100;
+            $vat += $buyout->vat / 100;
+            $costPriceTotal += $buyout->costPrice / 100;
+            $extra = $buyout->columns(array_sum(array_column($sales, 'quantity')) - $buyout->quantity, $revenue, $adSpend - $orderAdNet);
+            foreach ($buyout->costChanges() as $bucket => $change) {
+                $name = self::WIDGET_GROUPS[$bucket] ?? 'Самовыкупы';
+                $groups[$name] ??= ['serviceGroup' => $name, 'costsAmount' => 0.0, 'stornoAmount' => 0.0, 'netAmount' => 0.0, 'categories' => []];
+                $groups[$name]['netAmount'] -= $change;
+                $groups[$name]['costsAmount'] -= max(0, $change);
+                $groups[$name]['stornoAmount'] += max(0, -$change);
+                $groups[$name]['categories'][] = [
+                    'code' => 'self_buyout_'.$bucket, 'name' => 'Самовыкупы',
+                    'costsAmount' => -max(0, $change), 'stornoAmount' => max(0, -$change), 'netAmount' => -$change,
+                ];
+            }
+        }
+
         // Build widgetGroups list with rounding and sorting
         $widgetGroups = [];
         $totalCosts = 0.0;
@@ -289,6 +317,7 @@ final readonly class WidgetSummaryQuery
         $marginPercent = $revenue > 0 ? round($profit / $revenue * 100, 1) : null;
 
         return [
+            ...$extra,
             'revenue' => $revenue,
             'returnsTotal' => $returnsTotal,
             'vat' => $vat,

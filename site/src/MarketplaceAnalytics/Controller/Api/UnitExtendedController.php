@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceAnalytics\Controller\Api;
 
+use App\Company\Security\ModuleAccess;
 use App\Marketplace\Enum\MarketplaceType;
 use App\MarketplaceAnalytics\Infrastructure\Query\UnitExtendedQuery;
 use App\Shared\Service\ActiveCompanyService;
@@ -90,6 +91,7 @@ final class UnitExtendedController extends AbstractController
             $periodTo,
             search: $search,
             tagIds: $tagIds,
+            selfBuyouts: $this->isGranted(ModuleAccess::SELF_BUYOUTS_READ) && '0' !== $request->query->get('self_buyouts'),
             tagsMatchAll: $tagsMatchAll,
             withTagSummary: $withTagSummary,
         );

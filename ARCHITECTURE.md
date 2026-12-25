@@ -5996,6 +5996,8 @@ final class OzonStatisticsQueueFullException extends \RuntimeException
 
 ## Модуль MarketplaceAnalytics
 
+У таблицы Unit Extended, виджетов и Excel единый фильтр `self_buyouts`. С правом SELF_BUYOUTS_READ по умолчанию включён управленческий вид (1), 0 или отсутствие права сохраняет исходные поля и суммы. Корректировки `directSelfBuyouts` применяются до ABC, тегов и поиска. В расходах учитывается ровно один раз `buyoutExpense` (включает НДС, эквайринг, вознаграждение и потерю товара за вычетом скидок). `promotion` — реклама плюс этот расход, `promotionDrr` — процент от органической выручки до возвратов. Общие расходы без изменений.
+
 ### `UnitEconomyCostMapping` — поля
 
 | Поле | Тип | Описание |
@@ -6158,7 +6160,7 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 (доли рекламы SKU — временно, до этапа 6), `Inventory` (остатки), `Company` (налоговый профиль —
 ставка НДС) (гейт
 `ModuleBoundaryRules::test_marketplace_economics_reads_canon_only`). Легаси-экран
-`/marketplace-analytics/unit-extended` работает параллельно и от модуля не зависит.
+`/marketplace-analytics/unit-extended` читает прямые корректировки через фасад в управленческом виде.
 
 | Таблица | Что | Ключ |
 |---|---|---|

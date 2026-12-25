@@ -8,7 +8,7 @@ Risk HIGH-LOCAL. stage_base_commit 116d4188e.
 Приёмка — копейки, предел проданных штук, изоляция компании, периода и площадки. PHPUnit MarketplaceEconomics, PHPStan, CS. Ревью знаков и отсутствия N+1.
 
 ## Stage 2. Расчёт отчёта
-Risk HIGH-LOCAL. Базу записать перед началом.
+Risk HIGH-LOCAL. stage_base_commit ed931d720.
 2.1 Тесты, строки, итоги, ABC и теги. 2.2 Права, API, оба периода виджетов и Excel.
 Приёмка — режим МП и отсутствие права сохраняют исходный отчёт, управленческий переносит расходы ровно один раз. PHPUnit MarketplaceAnalytics, PHPStan, CS. Ревью прав, итогов и выгрузки.
 

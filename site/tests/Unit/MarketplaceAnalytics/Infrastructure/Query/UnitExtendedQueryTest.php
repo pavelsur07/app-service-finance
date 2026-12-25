@@ -21,6 +21,8 @@ use App\MarketplaceAds\Facade\MarketplaceAdsFacade;
 use App\MarketplaceAnalytics\Application\Service\MarketplaceCostAnalyticsGroupResolver;
 use App\MarketplaceAnalytics\Application\Service\OzonOrderAdCoverage;
 use App\MarketplaceAnalytics\Infrastructure\Query\UnitExtendedQuery;
+use App\MarketplaceEconomics\Application\DTO\DirectSelfBuyout;
+use App\MarketplaceEconomics\Facade\MarketplaceEconomicsFacadeInterface;
 use App\Shared\Domain\AbcClassificationPolicy;
 use DG\BypassFinals;
 use PHPUnit\Framework\TestCase;
@@ -76,12 +78,15 @@ final class UnitExtendedQueryTest extends TestCase
     /** @var array{array<array-key, mixed>, \DateTimeImmutable}|null */
     private ?array $lastHistoryCostCall = null;
 
+    private MarketplaceEconomicsFacadeInterface&\PHPUnit\Framework\MockObject\MockObject $economics;
+
     protected function setUp(): void
     {
         $this->marketplaceFacade = $this->createMock(MarketplaceFacade::class);
         $this->adsFacade = $this->createMock(MarketplaceAdsFacade::class);
         $this->inventoryFacade = $this->createMock(InventoryFacade::class);
         $this->listingTagFacade = $this->createMock(ListingTagFacade::class);
+        $this->economics = $this->createMock(MarketplaceEconomicsFacadeInterface::class);
         $this->query = new UnitExtendedQuery(
             $this->marketplaceFacade,
             $this->adsFacade,
@@ -91,6 +96,7 @@ final class UnitExtendedQueryTest extends TestCase
             new AbcClassificationPolicy(),
             new OzonOrderAdCoverage($this->adsFacade),
             new VatRatesByMonth($this->createStub(CompanyTaxProfileFacadeInterface::class)),
+            $this->economics,
         );
 
         $this->listingTagFacade->method('list')->willReturn([]);
@@ -173,6 +179,21 @@ final class UnitExtendedQueryTest extends TestCase
 
                 return array_intersect_key($this->historyCostByListing, array_flip($listingIds));
             });
+    }
+
+    public function testDirectBuyoutsAreChargedOnce(): void
+    {
+        $this->stubSales([new ListingSalesAggregateDTO('l1', 'Товар', 'SKU', 'ozon', '2000.00', 2, '600.00', 2)]);
+        $this->economics->expects(self::once())->method('directSelfBuyouts')->willReturn([
+            'l1' => new DirectSelfBuyout(1, 100000, 100000, 0, 30000, 15000, 0, 0, 5000, 0, 20000),
+        ]);
+        $this->stubCosts(['l1' => [new ListingCostCategoryAggregateDTO('l1', 'ozon_sale_commission', 'Комиссия', '300.00', '300.00', '0.00')]]);
+        self::assertArrayNotHasKey('buyoutQty', $this->execute()['totals']);
+        $result = $this->query->execute(self::COMPANY_ID, 'ozon', self::PERIOD_FROM, self::PERIOD_TO, withTagSummary: true, selfBuyouts: true);
+        foreach ([$result['items'][0], $result['totals'], $result['tagSummary'][0]] as $row) {
+            self::assertSame([1, 1000.0, 300.0, 150.0, 350.0], [$row['quantity'], $row['revenue'], $row['costPriceTotal'], $row['commission'], $row['profit']]);
+            self::assertSame([1, 50.0, 200.0, 20.0], [$row['buyoutQty'] ?? null, $row['buyoutShare'] ?? null, $row['buyoutExpense'] ?? null, $row['promotionDrr'] ?? null]);
+        }
     }
 
     public function testRowFormulaWithAdSpend(): void

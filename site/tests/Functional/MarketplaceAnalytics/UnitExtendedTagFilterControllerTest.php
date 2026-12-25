@@ -18,6 +18,25 @@ final class UnitExtendedTagFilterControllerTest extends WebTestCaseBase
     private const URL = '/api/marketplace-analytics/unit-extended';
     private const COMPANY_ID = '11111111-1111-1111-1111-000000000950';
 
+    public function testOwnerCanSwitchBetweenManagementAndMarketplace(): void
+    {
+        $client = static::createClient();
+        [$owner] = $this->seed();
+        self::assertInstanceOf(\Symfony\Component\Security\Core\User\UserInterface::class, $owner);
+        $client->loginUser($owner);
+        $this->setClientSessionValue($client, 'active_company_id', self::COMPANY_ID);
+        foreach (['' => ['totals'], '/widgets' => ['current', 'previous']] as $suffix => $keys) {
+            foreach ([[], ['self_buyouts' => '0']] as $mode) {
+                $client->request('GET', self::URL.$suffix, $mode + ['periodFrom' => '2026-04-01', 'periodTo' => '2026-04-30']);
+                self::assertResponseIsSuccessful();
+                $data = json_decode((string) $client->getResponse()->getContent(), true);
+                foreach ($keys as $key) {
+                    self::assertSame([] === $mode, isset($data[$key]['buyoutQty']));
+                }
+            }
+        }
+    }
+
     public function testFilterReturnsOnlyTaggedListings(): void
     {
         $client = static::createClient();

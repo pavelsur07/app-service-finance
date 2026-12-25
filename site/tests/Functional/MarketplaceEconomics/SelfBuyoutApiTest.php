@@ -146,6 +146,13 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
         $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, SelfBuyoutApiCsrfListener::TOKEN_ID)];
         self::assertSame('3000.00', $revenue(), 'без права «Самовыкупы» — только вид «как в отчёте МП», даже с self_buyouts=1');
+        foreach (['' => 'totals', '/widgets' => 'current'] as $suffix => $key) {
+            $client->request('GET', '/api/marketplace-analytics/unit-extended'.$suffix, [
+                'periodFrom' => '2026-11-01', 'periodTo' => '2026-11-30', 'self_buyouts' => '1',
+            ]);
+            self::assertResponseIsSuccessful();
+            self::assertArrayNotHasKey('buyoutQty', $this->json($client)[$key]);
+        }
         $client->request('GET', '/api/marketplace-economics/sku/export', self::PERIOD + ['self_buyouts' => '1']);
         self::assertResponseIsSuccessful();
         $export = (string) tempnam(sys_get_temp_dir(), 'sb-exp-');
