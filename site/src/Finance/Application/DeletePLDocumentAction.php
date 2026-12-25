@@ -41,6 +41,7 @@ final class DeletePLDocumentAction
             return;
         }
 
+        $document->assertNotPayrollRevision();
         // Пересчитываем PL-регистр за день удалённого документа.
         // Метод recalcRange принимает Company — получаем через Facade.
         $company = $this->companyFacade->findById($companyId);

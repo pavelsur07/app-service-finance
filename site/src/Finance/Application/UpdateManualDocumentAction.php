@@ -24,6 +24,7 @@ final readonly class UpdateManualDocumentAction
         private EntityManagerInterface $entityManager,
         private PLRegisterUpdater $plRegisterUpdater,
         private DocumentRepository $documentRepository,
+        private \App\Payroll\Facade\PayrollFacadeInterface $payroll,
     ) {
     }
 
@@ -36,13 +37,18 @@ final readonly class UpdateManualDocumentAction
      */
     public function __invoke(Document $document, DocumentStatus $initialStatus, \DateTimeImmutable $initialDate): void
     {
+        $document->assertNotPayrollRevision();
         $this->entityManager->wrapInTransaction(function () use ($document, $initialStatus, $initialDate): void {
             $cashTransaction = $document->getCashTransaction();
             if (null !== $cashTransaction) {
+                $this->entityManager->lock($document->getCompany(), LockMode::PESSIMISTIC_READ);
                 $this->entityManager->lock($cashTransaction, LockMode::PESSIMISTIC_WRITE);
                 // Остаток — по свежей коллекции документов, а не по загруженной до блокировки.
                 // Сам документ не перечитывается: в нём несохранённые правки формы.
                 $this->entityManager->refresh($cashTransaction);
+                if (DocumentStatus::ACTIVE === $document->getStatus() && DocumentStatus::ACTIVE !== $initialStatus && $cashTransaction->getSingleSplitCategory()?->isSalaryPayment() && $this->payroll->hasPostedSheet((string) $document->getCompany()->getId())) {
+                    throw new \DomainException('Зарплата учитывается в ОПиУ по ведомостям. Выплата отражается только в ДДС.');
+                }
                 $this->refreshSiblingDocuments($cashTransaction->getDocuments(), $document);
                 $cashTransaction->assertCanAllocateAmount($document->getTotalAmount(), $document);
                 $cashTransaction->recalculateAllocatedAmount();

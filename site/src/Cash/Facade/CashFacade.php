@@ -66,6 +66,18 @@ use Ramsey\Uuid\Uuid;
 /** @phpstan-import-type ExternalCashTransaction from ExternalCashReadQuery */
 final readonly class CashFacade
 {
+    public function salaryAllowsPlDocument(string $companyId): bool
+    {
+        $items = $this->cashflowCategoryRepository->findTreeByCompany($this->requireCompany($companyId));
+        foreach ($items as $item) {
+            if ($item->isAllowPlDocument() && $item->isSalaryPayment()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function __construct(
         private AddCashTransactionAction $addCashTransaction,
         private CashTransactionRepository $cashTransactionRepository,

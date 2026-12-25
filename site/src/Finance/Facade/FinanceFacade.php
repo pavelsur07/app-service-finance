@@ -51,6 +51,7 @@ final class FinanceFacade
 {
     public function __construct(
         private readonly \App\Finance\Infrastructure\Query\FinanceSettlementSourceQuery $settlementSourceQuery,
+        private readonly \App\Finance\Application\SoftDeleteDocumentAction $softDelete,
         private readonly CreatePLDocumentAction $createAction,
         private readonly DeletePLDocumentAction $deleteAction,
         private readonly CounterpartyRepository $counterpartyRepository,
@@ -66,6 +67,34 @@ final class FinanceFacade
         private readonly PlFactMonthlyAmountsQuery $plFactMonthlyAmounts,
         private readonly PLDailyTotalRepository $dailyTotals,
     ) {
+    }
+
+    /** @return list<array{id:string,day:string,amount:string,currency:string}> */
+    public function salaryCashDocuments(string $companyId): array
+    {
+        return $this->documentRepository->salaryCashDocuments($companyId);
+    }
+
+    /** @param list<array{category:string,center:string,project:string,kind:string,amount:string}> $entries */
+    public function postPayroll(string $companyId, \DateTimeImmutable $day, array $entries): string
+    {
+        $operations = [];
+        foreach ($entries as $entry) {
+            $operations[] = new CreatePLDocumentOperationCommand(
+                amount: $entry['amount'], categoryId: $entry['category'], projectDirectionId: $entry['project'],
+                responsibilityCenterId: $entry['center'] ?: null, comment: 'fixed' === $entry['kind'] ? 'Фикс' : 'Премия',
+            );
+        }
+
+        return ($this->createAction)(new CreatePLDocumentCommand(
+            companyId: $companyId, date: $day, type: DocumentType::PAYROLL, status: DocumentStatus::ACTIVE,
+            description: 'Начисление ЗП за '.$day->format('m.Y'), operations: $operations, source: PLDocumentSource::PAYROLL,
+        ));
+    }
+
+    public function cancelPayroll(string $companyId, string $documentId, string $actor): void
+    {
+        $this->softDelete->cancelPayroll($companyId, $documentId, $actor);
     }
 
     /** @param ?list<string> $prelockedCashIds */

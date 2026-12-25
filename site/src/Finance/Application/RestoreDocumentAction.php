@@ -14,6 +14,7 @@ final readonly class RestoreDocumentAction
     public function __construct(
         private readonly Service\FinanceSettlementSourceLifecycle $settlementLifecycle,
         private DocumentRepository $documentRepository,
+        private \App\Payroll\Facade\PayrollFacadeInterface $payroll,
         private EntityManagerInterface $entityManager,
         private PLRegisterUpdater $plRegisterUpdater,
     ) {
@@ -27,15 +28,20 @@ final readonly class RestoreDocumentAction
             $document = $this->documentRepository->findByIdAndCompany($documentId, $companyId)
                 ?? throw new \DomainException('Документ ОПиУ не найден.');
 
+            $document->assertNotPayrollRevision();
             if (!$document->isDeleted()) {
                 return;
             }
 
             $cashTransaction = $document->getCashTransaction();
             if (null !== $cashTransaction) {
+                $this->entityManager->lock($document->getCompany(), LockMode::PESSIMISTIC_READ);
                 $this->entityManager->lock($cashTransaction, LockMode::PESSIMISTIC_WRITE);
                 // Остаток — по свежей коллекции документов, а не по загруженной до блокировки.
                 $this->entityManager->refresh($cashTransaction);
+                if ($cashTransaction->getSingleSplitCategory()?->isSalaryPayment() && $this->payroll->hasPostedSheet((string) $document->getCompany()->getId())) {
+                    throw new \DomainException('Зарплата учитывается в ОПиУ по ведомостям. Выплата отражается только в ДДС.');
+                }
             }
 
             $this->settlementLifecycle->changing($document);

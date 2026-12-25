@@ -19,6 +19,7 @@ use Ramsey\Uuid\Uuid;
 class CashTransactionToDocumentService
 {
     public function __construct(
+        private readonly \App\Payroll\Facade\PayrollFacadeInterface $payroll,
         private FinanceFacade $financeFacade,
         private CompanyFacade $companyFacade,
     ) {
@@ -64,6 +65,9 @@ class CashTransactionToDocumentService
             throw new \DomainException('Для транзакции не задана категория ДДС.');
         }
 
+        if ($category->isSalaryPayment() && $this->payroll->hasPostedSheet((string) $category->getCompany()->getId())) {
+            throw new \DomainException('Зарплата учитывается в ОПиУ по ведомостям. Выплата отражается только в ДДС.');
+        }
         if (!$category->isAllowPlDocument()) {
             throw new \DomainException('Для выбранной категории ДДС запрещено создавать документы ОПиУ.');
         }
