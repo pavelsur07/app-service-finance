@@ -19,6 +19,7 @@ final readonly class DirectSelfBuyout
         public int $fee,
         public int $loss,
         public int $expense,
+        public int $lastMile = 0,
     ) {
     }
 }

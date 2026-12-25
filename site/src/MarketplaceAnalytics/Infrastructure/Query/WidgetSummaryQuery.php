@@ -256,8 +256,11 @@ final readonly class WidgetSummaryQuery
         $extra = [];
         if ($selfBuyouts) {
             $buyout = new UnitBuyouts();
-            foreach (array_intersect_key($moves, $sales) as $id => $move) {
-                $buyout->add($move, $sales[$id], $revenueWithSpp[$id] ?? null);
+            $moves = array_intersect_key($moves, $sales);
+            $partners = [] !== $moves && (null === $marketplace || MarketplaceType::OZON->value === $marketplace)
+                ? $this->marketplaceFacade->ozonPartnerDropoffByDay($companyId, $dateFrom, $dateTo, array_keys($moves)) : [];
+            foreach ($moves as $id => $move) {
+                $buyout->add($move, $sales[$id], $revenueWithSpp[$id] ?? null, $partners[$id] ?? []);
             }
             $revenue = round($revenue - $buyout->revenue / 100, 2);
             $vat += $buyout->vat / 100;

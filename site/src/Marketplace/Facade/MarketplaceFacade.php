@@ -773,6 +773,18 @@ final readonly class MarketplaceFacade
     }
 
     /**
+     * Доля партнёров в обработке отправлений Ozon. В каноне оба вида Drop-off объединены.
+     *
+     * @param list<string> $listingIds
+     *
+     * @return array<string, array<string, int>> листинг => день => расход на партнёров в копейках
+     */
+    public function ozonPartnerDropoffByDay(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, array $listingIds): array
+    {
+        return $this->costAggregateQuery->ozonPartnerDropoffByDay($companyId, $from, $to, $listingIds);
+    }
+
+    /**
      * Затраты без привязки к листингу по категориям за период — строка «Не распределено
      * по товарам» в отчётах по листингам. Рекламные категории под статистикой исключены.
      *

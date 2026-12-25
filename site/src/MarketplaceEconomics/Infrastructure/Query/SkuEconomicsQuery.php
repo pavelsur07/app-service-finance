@@ -8,6 +8,7 @@ use App\MarketplaceEconomics\Application\DTO\DirectSelfBuyout;
 use App\MarketplaceEconomics\Domain\DayEconomicsCalculator;
 use App\MarketplaceEconomics\Domain\EconomicsLevel;
 use App\MarketplaceEconomics\Domain\SkuMetrics;
+use App\MarketplaceOperations\Enum\OperationKind;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 
@@ -240,10 +241,12 @@ final readonly class SkuEconomicsQuery
             $buyerPrice = $m->spp - $m->revenue;
             $vat = -($tax[$id]->selfBuyout ?? 0);
             [$listingId, $day] = explode('|', $id);
+            $details = $m->costDetails();
             $result[$listingId][$day] = new DirectSelfBuyout(
                 $m->selfBuyoutQty, -$m->revenue, $buyerPrice, $vat, $m->costPrice,
                 $m->commission, $m->logisticsTo, $m->acquiring,
                 $external[$id] - $buyerPrice - ($loss[$id] ?? 0), $loss[$id] ?? 0, $vat - $m->selfBuyout,
+                $details[OperationKind::LOGISTICS_TO_LAST_MILE->value] ?? 0,
             );
         }
 

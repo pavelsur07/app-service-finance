@@ -20,13 +20,17 @@ final class UnitBuyouts
     public float $costQuantity = 0.0;
     public int $commission = 0;
     public int $logistics = 0;
-    public int $acquiring = 0;
+    private int $other = 0;
+    private int $partnerLogistics = 0;
     public int $fee = 0;
     public int $loss = 0;
     public int $expense = 0;
 
-    /** @param array<string, DirectSelfBuyout> $days */
-    public function add(array $days, ListingSalesAggregateDTO $sale, ?ListingRevenueWithSppDTO $spp): void
+    /**
+     * @param array<string, DirectSelfBuyout> $days
+     * @param array<string, int> $partnerDropoff
+     */
+    public function add(array $days, ListingSalesAggregateDTO $sale, ?ListingRevenueWithSppDTO $spp, array $partnerDropoff = []): void
     {
         if (array_sum(array_column($days, 'quantity')) > $sale->quantity) {
             return;
@@ -53,7 +57,13 @@ final class UnitBuyouts
             $this->vat += $vat;
             $this->commission += $a->commission;
             $this->logistics += $a->logistics;
-            $this->acquiring += $a->acquiring;
+            // Unit относит последнюю милю (включая ПВЗ WB) и партнёрский Drop-off Ozon к прочим.
+            $partner = $a->lastMile;
+            if (isset($partnerDropoff[$day])) {
+                $partner += self::share($partnerDropoff[$day], $a->quantity, $prices['qty']);
+            }
+            $this->partnerLogistics += $partner;
+            $this->other += $a->acquiring + $partner;
             $this->fee += $a->fee;
             $this->loss += $a->loss;
             $this->expense += $a->expense - $a->vat + $vat;
@@ -98,8 +108,8 @@ final class UnitBuyouts
     {
         return array_filter([
             'commission' => -$this->commission / 100.0,
-            'logistics' => -$this->logistics / 100.0,
-            'other' => -$this->acquiring / 100.0,
+            'logistics' => ($this->partnerLogistics - $this->logistics) / 100.0,
+            'other' => -$this->other / 100.0,
             'buyout' => $this->expense / 100.0,
         ]);
     }
