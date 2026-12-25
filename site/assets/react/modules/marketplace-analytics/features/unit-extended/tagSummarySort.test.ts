@@ -37,7 +37,7 @@ function row(tagId: string | null, overrides: Partial<TagSummaryRow> = {}): TagS
 
 const numericFields = [
     'listingsCount', 'revenue', 'quantity', 'averageCheckRub', 'revenueWithSpp', 'vat', 'costPriceTotal',
-    'stockCapitalRub', 'adSpend', 'totalCosts', 'profit', 'marginPercent',
+    'stockCapitalRub', 'adSpend', 'buyoutQty', 'buyoutExpense', 'promotion', 'totalCosts', 'profit', 'marginPercent',
 ] as const satisfies readonly TagSummarySortField[];
 const fields: TagSummarySortField[] = ['name', ...numericFields];
 const directions: TagSummarySortDirection[] = ['asc', 'desc'];

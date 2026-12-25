@@ -11,6 +11,9 @@ export type TagSummarySortField =
     | 'costPriceTotal'
     | 'stockCapitalRub'
     | 'adSpend'
+    | 'buyoutQty'
+    | 'buyoutExpense'
+    | 'promotion'
     | 'totalCosts'
     | 'profit'
     | 'marginPercent';

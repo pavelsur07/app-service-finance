@@ -3,7 +3,7 @@ import type { TagSummaryRow } from './unitExtended.types';
 import SppAmount from './SppAmount';
 import { sortTagSummary } from './tagSummarySort';
 import type { TagSummarySortDirection, TagSummarySortField } from './tagSummarySort';
-import { formatMoney } from '@/react/shared/format/number';
+import { formatMoney, formatQty } from '@/react/shared/format/number';
 import { SortHeader } from '@/react/shared/ui/SortHeader';
 
 interface TagSummaryTableProps {
@@ -22,6 +22,9 @@ const HEADERS: { field: TagSummarySortField; label: string; tooltip?: string }[]
     { field: 'costPriceTotal', label: 'Себест.' },
     { field: 'stockCapitalRub', label: 'Капитал.', tooltip: 'Остаток на МП FBO/FBS/RFBS (капитализация остатка)' },
     { field: 'adSpend', label: 'Реклама' },
+    { field: 'buyoutQty', label: 'Самовыкупы, шт.' },
+    { field: 'buyoutExpense', label: 'Расходы на самовыкупы' },
+    { field: 'promotion', label: 'Продвижение всего' },
     { field: 'totalCosts', label: 'Итого затрат' },
     { field: 'profit', label: 'Прибыль', tooltip: 'После НДС' },
     { field: 'marginPercent', label: 'Маржа %' },
@@ -41,6 +44,8 @@ function marginColor(value: number | null): string {
 const TagSummaryTable: React.FC<TagSummaryTableProps> = ({ rows, isLoading }) => {
     const [sortField, setSortField] = useState<TagSummarySortField>('revenue');
     const [sortDirection, setSortDirection] = useState<TagSummarySortDirection>('desc');
+    const management = rows[0]?.buyoutQty !== undefined;
+    const headers = management ? HEADERS : HEADERS.filter(({ field }) => !['buyoutQty', 'buyoutExpense', 'promotion'].includes(field));
     const sortedRows = useMemo(
         () => sortTagSummary(rows, sortField, sortDirection),
         [rows, sortField, sortDirection],
@@ -82,7 +87,7 @@ const TagSummaryTable: React.FC<TagSummaryTableProps> = ({ rows, isLoading }) =>
                 <table className="table card-table table-vcenter">
                     <thead>
                         <tr>
-                            {HEADERS.map((header) => (
+                            {headers.map((header) => (
                                 <SortHeader
                                     key={header.field}
                                     active={sortField === header.field}
@@ -123,6 +128,13 @@ const TagSummaryTable: React.FC<TagSummaryTableProps> = ({ rows, isLoading }) =>
                                     )}
                                 </td>
                                 <td className="text-end">{formatMoney(row.adSpend)}</td>
+                                {management && (
+                                    <>
+                                        <td className="text-end">{formatQty(row.buyoutQty)}</td>
+                                        <td className="text-end">{formatMoney(row.buyoutExpense, 2)}</td>
+                                        <td className="text-end">{formatMoney(row.promotion, 2)}</td>
+                                    </>
+                                )}
                                 <td className="text-end">{formatMoney(row.totalCosts)}</td>
                                 <td className="text-end">{formatMoney(row.profit)}</td>
                                 <td className={`text-end ${marginColor(row.marginPercent)}`}>

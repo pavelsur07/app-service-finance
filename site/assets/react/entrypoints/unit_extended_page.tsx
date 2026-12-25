@@ -25,6 +25,7 @@ function mount(): void {
         <ErrorBoundary widgetName="UnitExtended">
             <UnitExtendedWidget
                 marketplaces={parseList<MarketplaceOption>(element.dataset.marketplaces)}
+                selfBuyoutsAllowed={element.dataset.selfBuyoutsAllowed === '1'}
                 tags={parseList<ListingTag>(element.dataset.tags)}
             />
         </ErrorBoundary>,

@@ -15,6 +15,7 @@ use App\Marketplace\Facade\MarketplaceFacade;
 use App\MarketplaceAds\Facade\MarketplaceAdsFacade;
 use App\MarketplaceAnalytics\Application\Service\MarketplaceCostAnalyticsGroupResolver;
 use App\MarketplaceAnalytics\Application\Service\OzonOrderAdCoverage;
+use App\MarketplaceEconomics\Facade\MarketplaceEconomicsFacadeInterface;
 use App\Shared\Domain\AbcClass;
 use App\Shared\Domain\AbcClassificationPolicy;
 
@@ -29,6 +30,7 @@ final readonly class UnitExtendedQuery
         private AbcClassificationPolicy $abcPolicy,
         private OzonOrderAdCoverage $orderAdCoverage,
         private VatRatesByMonth $vatRates,
+        private MarketplaceEconomicsFacadeInterface $economics,
     ) {
     }
 
@@ -47,6 +49,7 @@ final readonly class UnitExtendedQuery
         array $tagIds = [],
         bool $tagsMatchAll = false,
         bool $withTagSummary = false,
+        bool $selfBuyouts = false,
     ): array {
         $from = new \DateTimeImmutable($periodFrom);
         $to = new \DateTimeImmutable($periodTo);
@@ -55,12 +58,18 @@ final readonly class UnitExtendedQuery
         $sales = $this->marketplaceFacade->getSalesAggregatesByListing($companyId, $marketplace, $from, $to);
         $returns = $this->marketplaceFacade->getReturnAggregatesByListing($companyId, $marketplace, $from, $to);
         $costs = $this->marketplaceFacade->getCostAggregatesByListing($companyId, $marketplace, $from, $to);
+        $rates = $this->vatRates->rates($companyId, $from, $to);
+        $moves = $selfBuyouts ? $this->economics->directSelfBuyouts($companyId, $from, $to, $marketplace, $rates) : [];
+        $partners = [] !== $moves && (null === $marketplace || MarketplaceType::OZON->value === $marketplace)
+            ? $this->marketplaceFacade->ozonPartnerDropoffByDay($companyId, $from, $to, array_keys($moves)) : [];
+        $buyoutTotal = new UnitBuyouts();
         $revenueWithSppByListing = $this->marketplaceFacade->getRevenueWithSppByListing(
             $companyId,
             $marketplace,
             $from,
             $to,
-            $this->vatRates->rates($companyId, $from, $to),
+            $rates,
+            array_keys($moves),
         );
 
         // Контракт фасада Inventory отдаёт происхождение данных (дата снапшота, протухшие
@@ -182,18 +191,31 @@ final readonly class UnitExtendedQuery
             $quantity = null !== $sale ? $sale->quantity : 0;
             $returnsTotal = null !== $ret ? (float) $ret->returnsTotal : 0.0;
             $returnsQuantity = null !== $ret ? $ret->returnsQuantity : 0;
+            $buyout = new UnitBuyouts();
+            if (isset($moves[$listingId], $sale)) {
+                $buyout->add($moves[$listingId], $sale, $revenueWithSppByListing[$listingId] ?? null, $partners[$listingId] ?? []);
+                $buyoutTotal->merge($buyout);
+                $revenue = round($revenue - $buyout->revenue / 100, 2);
+                $quantity -= $buyout->quantity;
+            }
             $netSoldQty = $quantity - $returnsQuantity;
             $spp = $revenueWithSppByListing[$listingId] ?? null;
             $knownRevenueWithSpp = isset($spp->revenueWithSpp) ? (float) $spp->revenueWithSpp : null;
+            if (null !== $knownRevenueWithSpp && 0 !== $buyout->buyerPrice) {
+                $knownRevenueWithSpp = round($knownRevenueWithSpp - $buyout->buyerPrice / 100, 2);
+            }
             // null = цены с СПП нет ни у одной операции листинга; без продаж и возвратов — 0.
             $revenueWithSpp = null === $spp ? 0.0 : $knownRevenueWithSpp;
-            $vat = (float) ($spp->vat ?? '0');
+            $vat = round((float) ($spp->vat ?? '0') - $buyout->vat / 100, 2);
             $sppMissingRows = $spp->missingRows ?? 0;
             $vatMissingRows = $spp->missingVatRows ?? 0;
             $salesCostPrice = null !== $sale ? (float) $sale->costPriceTotal : 0.0;
             $costPriceQuantity = null !== $sale ? $sale->costPriceQuantity : 0;
+            $stockBase = $costPriceQuantity > 0 ? round($salesCostPrice / $costPriceQuantity, 2) : null;
+            $salesCostPrice = round($salesCostPrice - $buyout->costPrice / 100, 2);
+            $costPriceQuantity -= $buyout->costQuantity;
             // Возвращённые единицы возвращают себестоимость, как в ОПиУ (sale − return_cost_price).
-            $costPriceTotal = $salesCostPrice - (null !== $ret ? (float) $ret->costPriceTotal : 0.0);
+            $costPriceTotal = round($salesCostPrice - (null !== $ret ? (float) $ret->costPriceTotal : 0.0), 2);
             // null = себестоимость единицы неизвестна: нет ни одной проданной единицы с
             // известной себестоимостью, делить нечего. Продажи при этом могли быть —
             // costPriceQuantity считает не все продажи, а только те, где себестоимость
@@ -206,7 +228,7 @@ final readonly class UnitExtendedQuery
             // Отсутствие листинга в карте означает «остаток неизвестен»: снапшота нет
             // или он отброшен как протухший. Ноль здесь был бы утверждением о факте.
             $stockQty = $stockQtyByListing[$listingId] ?? null;
-            $stockUnitCost = $costPriceUnit
+            $stockUnitCost = $stockBase
                 ?? (isset($historyCostByListing[$listingId]) ? (float) $historyCostByListing[$listingId] : null);
             $stockCapitalRub = null !== $stockQty && null !== $stockUnitCost
                 ? round($stockQty * $stockUnitCost, 2)
@@ -267,14 +289,15 @@ final readonly class UnitExtendedQuery
                 }
             }
 
-            $commission = round($commission, 2);
-            $logistics = round($logistics, 2);
-            $otherCosts = round($otherCosts, 2);
+            $changes = $buyout->costChanges();
+            $commission = round($commission + ($changes['commission'] ?? 0), 2);
+            $logistics = round($logistics + ($changes['logistics'] ?? 0), 2);
+            $otherCosts = round($otherCosts + ($changes['other'] ?? 0), 2);
             $adSpend = round((float) ($adSpendByListing[$listingId] ?? '0') + $orderAdAccrued, 2);
-            $totalCostsVal = round($commission + $logistics + $otherCosts + $adSpend, 2);
+            $totalCostsVal = round($commission + $logistics + $otherCosts + $adSpend + $buyout->expense / 100, 2);
             $profit = round(
                 $revenue - $returnsTotal - $vat - $costPriceTotal
-                - $commission - $logistics - $otherCosts - $adSpend,
+                - $commission - $logistics - $otherCosts - $adSpend - $buyout->expense / 100,
                 2,
             );
             $drrPercent = $revenue > 0 ? round($adSpend / $revenue * 100, 1) : null;
@@ -283,10 +306,24 @@ final readonly class UnitExtendedQuery
             $otherBreakdown = $this->buildBreakdown($allCategoriesRaw, true);
             $allBreakdown = $this->buildBreakdown($allCategoriesRaw, false);
 
+            foreach ($changes as $bucket => $change) {
+                $name = ['commission' => 'Комиссия', 'logistics' => 'Логистика', 'other' => 'Прочие услуги', 'buyout' => 'Расходы'][$bucket];
+                $group = ['serviceGroup' => 'Самовыкупы · '.$name, 'costsAmount' => max(0, $change), 'stornoAmount' => max(0, -$change), 'netAmount' => $change, 'categories' => []];
+                $group['categories'][] = [
+                    'code' => 'self_buyout_'.$bucket, 'name' => 'buyout' === $bucket ? 'Прямые расходы' : 'Перенос в продвижение',
+                    'costsAmount' => max(0, $change), 'stornoAmount' => max(0, -$change), 'netAmount' => $change,
+                ];
+                $allBreakdown[] = $group;
+                if ('other' === $bucket) {
+                    $otherBreakdown[] = $group;
+                }
+            }
+
             $abcRevenueBase[$listingId] = $revenue - $returnsTotal;
             $abcProfitBase[$listingId] = $profit;
 
             $row = [
+                ...($selfBuyouts ? $buyout->columns($quantity, $revenue, $adSpend) : []),
                 'listingId' => $listingId,
                 'title' => $title,
                 'sku' => $sku,
@@ -351,6 +388,7 @@ final readonly class UnitExtendedQuery
             // Свод по тегам считаем по ВСЕМ листингам (как totals), до search-фильтра.
             if ($withTagSummary) {
                 $summaryRows[] = [
+                    'buyout' => $selfBuyouts ? $buyout : null,
                     'tags' => $tagsByListing[$listingId] ?? [],
                     'revenue' => $revenue,
                     'quantity' => $quantity,
@@ -414,6 +452,9 @@ final readonly class UnitExtendedQuery
             $totals[$key] = is_float($val) ? round($val, 2) : $val;
         }
 
+        if ($selfBuyouts) {
+            $totals += $buyoutTotal->columns($totals['quantity'], $totals['revenue'], $totals['adSpend']);
+        }
         $effectiveAdSpend = $totals['adSpend'];
         $totalsNetSoldQty = $totals['quantity'] - $totals['returnsQuantity'];
         $totals['averageCheckRub'] = $this->averagePerNetSoldQty(
@@ -426,12 +467,12 @@ final readonly class UnitExtendedQuery
             ? round($effectiveAdSpend / $totals['revenue'] * 100, 1)
             : null;
         $totals['totalCosts'] = round(
-            $totals['commission'] + $totals['logistics'] + $totals['otherCosts'] + $effectiveAdSpend,
+            $totals['commission'] + $totals['logistics'] + $totals['otherCosts'] + $effectiveAdSpend + $buyoutTotal->expense / 100,
             2,
         );
         $totals['profit'] = round(
             $totals['revenue'] - $totals['returnsTotal'] - $totals['vat'] - $totals['costPriceTotal']
-            - $totals['commission'] - $totals['logistics'] - $totals['otherCosts'] - $effectiveAdSpend,
+            - $totals['commission'] - $totals['logistics'] - $totals['otherCosts'] - $effectiveAdSpend - $buyoutTotal->expense / 100,
             2,
         );
         $totals['profitUnit'] = $this->averagePerNetSoldQty((float) $totals['profit'], $totalsNetSoldQty);
@@ -502,11 +543,13 @@ final readonly class UnitExtendedQuery
             $logistics = round($bucket['logistics'], 2);
             $otherCosts = round($bucket['otherCosts'], 2);
             $adSpend = round($bucket['adSpend'], 2);
-            $totalCosts = round($commission + $logistics + $otherCosts + $adSpend, 2);
-            $profit = round($revenue - $returnsTotal - $vat - $costPriceTotal - $commission - $logistics - $otherCosts - $adSpend, 2);
+            $buyout = $bucket['buyout'] ?? new UnitBuyouts();
+            $totalCosts = round($commission + $logistics + $otherCosts + $adSpend + $buyout->expense / 100, 2);
+            $profit = round($revenue - $returnsTotal - $vat - $costPriceTotal - $commission - $logistics - $otherCosts - $adSpend - $buyout->expense / 100, 2);
             $netSoldQty = $bucket['quantity'] - $bucket['returnsQuantity'];
 
             $result[] = [
+                ...(isset($bucket['buyout']) ? $buyout->columns($bucket['quantity'], $revenue, $adSpend) : []),
                 'tagId' => $bucket['tagId'],
                 'name' => $bucket['name'],
                 'listingsCount' => $bucket['listingsCount'],
@@ -581,6 +624,10 @@ final readonly class UnitExtendedQuery
             ];
         }
 
+        if (null !== $row['buyout']) {
+            $buckets[$key]['buyout'] ??= new UnitBuyouts();
+            $buckets[$key]['buyout']->merge($row['buyout']);
+        }
         ++$buckets[$key]['listingsCount'];
         $buckets[$key]['revenue'] += $row['revenue'];
         $buckets[$key]['quantity'] += $row['quantity'];

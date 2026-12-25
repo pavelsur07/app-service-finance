@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef } from 'react';
-import { formatMoney } from '@/react/shared/format/number';
+import { formatMoney, formatQty } from '@/react/shared/format/number';
 import { LoadError } from '../LoadError';
 import type { CostGroupBreakdown } from '../unitExtended.types';
 import OrderAdsDetailPanel from './OrderAdsDetailPanel';
@@ -143,6 +143,25 @@ const WidgetsGrid: React.FC<WidgetsGridProps> = ({
                 })}
             </div>
 
+            {current.buyoutQty !== undefined && (
+                <div className="row row-cards mb-3">
+                    {[
+                        ['Самовыкупы', formatQty(current.buyoutQty) + ' шт.', current.buyoutShare == null ? 'Нет продаж' : current.buyoutShare.toLocaleString('ru-RU') + '% всех продаж'],
+                        ['Расходы на самовыкупы', formatMoney(current.buyoutExpense, 2), current.buyoutUnit == null ? 'Нет самовыкупов' : formatMoney(current.buyoutUnit, 2) + ' за штуку'],
+                        ['Продвижение всего', formatMoney(current.promotion, 2), current.promotionDrr == null ? 'ДРР не определён' : 'Общий ДРР ' + current.promotionDrr.toLocaleString('ru-RU') + '%'],
+                    ].map(([label, amount, note]) => (
+                        <div className="col-12 col-md-4" key={label}>
+                            <div className="card h-100">
+                                <div className="card-body">
+                                    <div className="subheader mb-2">{label}</div>
+                                    <div className="h1 mb-2">{amount}</div>
+                                    <div className="text-muted small">{note}</div>
+                                </div>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
             <section id={detailsId} className="mb-3" aria-labelledby={`${detailsId}-title`} hidden={!expandedWidget}>
                 {expandedWidget && (
                     <>

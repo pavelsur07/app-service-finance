@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceAnalytics\Controller\Api;
 
+use App\Company\Security\ModuleAccess;
 use App\Marketplace\Enum\MarketplaceType;
 use App\Marketplace\Facade\ListingTagFacade;
 use App\MarketplaceAnalytics\Infrastructure\Query\WidgetSummaryQuery;
@@ -92,12 +93,14 @@ final class GetWidgetsSummaryController extends AbstractController
             ? $this->listingTagFacade->listingIdsByTags((string) $company->getId(), $tagIds, $tagsMatchAll)
             : null;
 
+        $selfBuyouts = $this->isGranted(ModuleAccess::SELF_BUYOUTS_READ) && '0' !== $request->query->get('self_buyouts');
         $current = $this->widgetQuery->getSummary(
             $company->getId(),
             $marketplace,
             $periodFrom,
             $periodTo,
             $listingIds,
+            selfBuyouts: $selfBuyouts,
             withOrderAds: true,
         );
 
@@ -111,6 +114,7 @@ final class GetWidgetsSummaryController extends AbstractController
             $prevFrom,
             $prevTo,
             $listingIds,
+            selfBuyouts: $selfBuyouts,
         );
 
         return new JsonResponse([

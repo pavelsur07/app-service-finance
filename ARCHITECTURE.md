@@ -185,6 +185,8 @@ enum AbcClass: string
 `raw_data.commission.sale_price`, WB — `total_revenue` продажи и `retailAmount` возврата; округление НДС по
 листингу × дню), ставки — `VatRatesByMonth`. Операция без цены с СПП (Ozon v3) в базу не входит и считается в
 `sppMissingRows` / `vatMissingRows` — на экране и в xlsx предупреждение.
+Для листингов из `detailListingIds` фасад дополнительно отдаёт `saleDays` — известные цены, себестоимость, количество и базу НДС по дням. При частичном покрытии Unit переносит долю известных сумм пропорционально штукам самовыкупов за тот же день.
+`MarketplaceFacade::ozonPartnerDropoffByDay` даёт нетто партнёрского Drop-off в копейках по листингу и дню. В Unit Extended партнёрская обработка и последняя миля сторнируются из прочих услуг, оставаясь в полной логистике самовыкупов.
 
 ### Shared Value Objects — `Money`
 
@@ -5996,6 +5998,8 @@ final class OzonStatisticsQueueFullException extends \RuntimeException
 
 ## Модуль MarketplaceAnalytics
 
+У таблицы Unit Extended, виджетов и Excel единый фильтр `self_buyouts`. С правом SELF_BUYOUTS_READ по умолчанию включён управленческий вид (1), 0 или отсутствие права сохраняет исходные поля и суммы. Корректировки `directSelfBuyouts` применяются до ABC, тегов и поиска. В расходах учитывается ровно один раз `buyoutExpense` (включает НДС, эквайринг, вознаграждение и потерю товара за вычетом скидок). `promotion` — реклама плюс этот расход, `promotionDrr` — процент от органической выручки до возвратов. Общие расходы без изменений.
+
 ### `UnitEconomyCostMapping` — поля
 
 | Поле | Тип | Описание |
@@ -6158,7 +6162,7 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
 (доли рекламы SKU — временно, до этапа 6), `Inventory` (остатки), `Company` (налоговый профиль —
 ставка НДС) (гейт
 `ModuleBoundaryRules::test_marketplace_economics_reads_canon_only`). Легаси-экран
-`/marketplace-analytics/unit-extended` работает параллельно и от модуля не зависит.
+`/marketplace-analytics/unit-extended` читает прямые корректировки через фасад в управленческом виде.
 
 | Таблица | Что | Ключ |
 |---|---|---|
@@ -6175,6 +6179,7 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   (СМ1) без SKU — по выручке SKU за день (`revenue_share`, D3); прямые — на СМ1 с `measure` своего вида (у SKU —
   та же статья и уровень, что в итоге кабинета); общие без SKU — по выручке на «общие». Разнесение — пара строк (доля на SKU и обратная без SKU), поэтому
   Σ строк без `cost_price`/`info` = `canon_minor`, строки без SKU — нераспределённое.
+- `MarketplaceEconomicsFacadeInterface::directSelfBuyouts(companyId, from, to, channel, vatRates)` — прямые переносы по листингам и датам в копейках, включая НДС и разделение оплаты агента и потери товара. Только пересчитанные дни, без `self_buyout_pool`.
 - Самовыкупы (`DayEconomicsCalculator::selfBuyouts`, ключ `self_buyout`, `SelfBuyoutMark`): номер заказа неизвестен,
   отметка — штуки SKU за день. n = min(отмечено, продано `sale` SKU за день); доля n / продано строк SKU видов
   `sale`, `spp`, `coinvestment`, `commission*`, `logistics_to*`, `acquiring` — минусом в своей статье, плюсом (кроме

@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import type { AbcClass, ListingTag, UnallocatedCosts, UnitExtendedItem, UnitExtendedTotals } from './unitExtended.types';
+import type { AbcClass, BuyoutColumns, ListingTag, UnallocatedCosts, UnitExtendedItem, UnitExtendedTotals } from './unitExtended.types';
 import CostsBreakdown from './CostsBreakdown';
 import SppAmount from './SppAmount';
 import { formatMoney, formatQty } from '@/react/shared/format/number';
@@ -10,6 +10,7 @@ import { SortHeader } from '@/react/shared/ui/SortHeader';
 import styles from './UnitExtendedTable.module.css';
 
 type SortField =
+    | keyof BuyoutColumns
     | 'sku'
     | 'title'
     | 'sellerArticle'
@@ -118,6 +119,33 @@ const HEADERS: { field: SortField; label: React.ReactNode; align?: string; toolt
     { field: 'marginPercent', label: 'Маржа %', align: 'text-end' },
     { field: 'roiPercent', label: 'ROI %', align: 'text-end' },
 ];
+
+const BUYOUT_HEADERS: { field: keyof BuyoutColumns; label: string; align: string }[] = [
+    { field: 'buyoutQty', label: 'Самовыкупы, шт.', align: 'text-end' },
+    { field: 'buyoutShare', label: 'Доля самовыкупов, %', align: 'text-end' },
+    { field: 'buyoutRevenue', label: 'Выручка самовыкупов', align: 'text-end' },
+    { field: 'buyoutCommission', label: 'Комиссия самовыкупов', align: 'text-end' },
+    { field: 'buyoutLogistics', label: 'Логистика самовыкупов', align: 'text-end' },
+    { field: 'buyoutFee', label: 'Вознаграждение', align: 'text-end' },
+    { field: 'buyoutLoss', label: 'Потеря товара', align: 'text-end' },
+    { field: 'buyoutExpense', label: 'Расходы на самовыкупы', align: 'text-end' },
+    { field: 'buyoutUnit', label: 'Стоимость самовыкупа', align: 'text-end' },
+    { field: 'promotion', label: 'Продвижение всего', align: 'text-end' },
+    { field: 'promotionDrr', label: 'ДРР общий, %', align: 'text-end' },
+];
+
+function buyoutCells(row?: BuyoutColumns): React.ReactNode {
+    return BUYOUT_HEADERS.map(({ field }) => {
+        const value = row?.[field];
+        let text = '—';
+        if (value != null) {
+            if (field === 'buyoutQty') text = formatQty(value);
+            else if (field === 'buyoutShare' || field === 'promotionDrr') text = value.toLocaleString('ru-RU') + '%';
+            else text = formatMoney(value, 2);
+        }
+        return <td key={field} className="text-end">{text}</td>;
+    });
+}
 
 /** Ключ сортировки по тегам: имена в порядке выдачи API, склеенные как в ячейке и в XLS. */
 function tagsSortKey(item: UnitExtendedItem): string {
@@ -263,6 +291,10 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
     selectedTagIds,
     onToggleTag,
 }) => {
+    const [expandedBuyouts, setExpandedBuyouts] = useState(true);
+    const management = totals?.buyoutQty !== undefined;
+    const showBuyouts = management && expandedBuyouts;
+    const headers: typeof HEADERS = showBuyouts ? [...HEADERS, ...BUYOUT_HEADERS] : HEADERS;
     const [sortField, setSortField] = useState<SortField>('revenue');
     const [sortDir, setSortDir] = useState<SortDir>('desc');
     const [expanded, setExpanded] = useState<ExpandedState | null>(null);
@@ -412,7 +444,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
             window.removeEventListener('resize', syncWidths);
             resizeObserver?.disconnect();
         };
-    }, [items, totals, syncFloatingState]);
+    }, [items, totals, syncFloatingState, showBuyouts]);
 
     // Renders header row for both the real thead and the portal clone.
     // When `widths` are provided (clone mode), each th gets a fixed pixel width.
@@ -431,7 +463,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
 
         return (
             <tr>
-                {HEADERS.map((h, i) => {
+                {headers.map((h, i) => {
                     return (
                         <SortHeader
                             key={h.field}
@@ -447,7 +479,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                         </SortHeader>
                     );
                 })}
-                <th className="text-end" style={getWidthStyle(HEADERS.length)}>
+                <th className="text-end" style={getWidthStyle(headers.length)}>
                     Все затраты
                 </th>
             </tr>
@@ -475,12 +507,30 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
         );
     }
 
-    const colCount = HEADERS.length + 1;
+    const colCount = headers.length + 1;
     const isUnallocatedExpanded = expanded?.listingId === UNALLOCATED_KEY && expanded?.type === 'all';
 
     return (
         <>
             
+            {management && (
+                <div className="px-3 py-2 border-bottom">
+                    <button
+                        type="button"
+                        className="btn btn-sm btn-outline-secondary"
+                        aria-expanded={showBuyouts}
+                        onClick={() => {
+                            if (BUYOUT_HEADERS.some(({ field }) => field === sortField)) {
+                                setSortField('revenue');
+                                setSortDir('desc');
+                            }
+                            setExpandedBuyouts(!expandedBuyouts);
+                        }}
+                    >
+                        {showBuyouts ? 'Свернуть' : 'Показать'} колонки самовыкупов
+                    </button>
+                </div>
+            )}
             {showFixed && wrapperRect && createPortal(
                 <div style={{
                     position: 'fixed',
@@ -587,6 +637,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                         <td className={`text-end ${roiColor(row.roiPercent)}`}>
                                             {formatPercent(row.roiPercent)}
                                         </td>
+                                        {showBuyouts && buyoutCells(row)}
                                         <td className="text-end">
                                             <button
                                                 type="button"
@@ -668,6 +719,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                         </td>
                                         <td className="text-end">{'—'}</td>
                                         <td className="text-end">{'—'}</td>
+                                        {showBuyouts && buyoutCells()}
                                         <td className="text-end">
                                             <button
                                                 type="button"
@@ -740,6 +792,7 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                 <td className={`text-end ${roiColor(totals.roiPercent)}`}>
                                     {formatPercent(totals.roiPercent)}
                                 </td>
+                                {showBuyouts && buyoutCells(totals)}
                                 <td></td>
                             </tr>
                         </tfoot>

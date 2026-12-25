@@ -62,6 +62,26 @@ final readonly class UnitExtendedXlsxExporter
         ['label' => 'ROI %',           'field' => 'roiPercent',     'type' => 'percent'],
     ];
 
+    private const BUYOUT_COLUMNS = [
+        ['label' => 'Самовыкупы, шт.', 'field' => 'buyoutQty', 'type' => 'integer'],
+        ['label' => 'Доля самовыкупов, %', 'field' => 'buyoutShare', 'type' => 'percent'],
+        ['label' => 'Выручка самовыкупов', 'field' => 'buyoutRevenue', 'type' => 'money'],
+        ['label' => 'Комиссия самовыкупов', 'field' => 'buyoutCommission', 'type' => 'money'],
+        ['label' => 'Логистика самовыкупов', 'field' => 'buyoutLogistics', 'type' => 'money'],
+        ['label' => 'Вознаграждение', 'field' => 'buyoutFee', 'type' => 'money'],
+        ['label' => 'Потеря товара', 'field' => 'buyoutLoss', 'type' => 'money'],
+        ['label' => 'Расходы на самовыкупы', 'field' => 'buyoutExpense', 'type' => 'money'],
+        ['label' => 'Стоимость самовыкупа', 'field' => 'buyoutUnit', 'type' => 'money'],
+        ['label' => 'Продвижение всего', 'field' => 'promotion', 'type' => 'money'],
+        ['label' => 'ДРР общий, %', 'field' => 'promotionDrr', 'type' => 'percent'],
+    ];
+
+    /** @return list<array{label: string, field: string, type: string}> */
+    private function columns(bool $selfBuyouts): array
+    {
+        return $selfBuyouts ? [...self::COLUMNS, ...self::BUYOUT_COLUMNS] : self::COLUMNS;
+    }
+
     public function __construct(
         private UnitExtendedQuery $unitExtendedQuery,
     ) {
@@ -78,6 +98,7 @@ final readonly class UnitExtendedXlsxExporter
             \PHP_INT_MAX,
             tagIds: $request->tagIds,
             tagsMatchAll: $request->tagsMatchAll,
+            selfBuyouts: $request->selfBuyouts,
         );
 
         $dataStyles = $this->buildDataStyles();
@@ -92,17 +113,17 @@ final readonly class UnitExtendedXlsxExporter
 
             $writer->addRow($this->buildMetaRow($request, (int) ($result['totals']['sppMissingRows'] ?? 0), (int) ($result['totals']['vatMissingRows'] ?? 0)));
             $writer->addRow(new Row([]));
-            $writer->addRow($this->buildHeaderRow());
+            $writer->addRow($this->buildHeaderRow($request->selfBuyouts));
 
             foreach ($result['items'] as $item) {
-                $writer->addRow($this->buildDataRow($item, $dataStyles));
+                $writer->addRow($this->buildDataRow($request->selfBuyouts, $item, $dataStyles));
             }
 
             if (null !== ($result['unallocated'] ?? null)) {
-                $writer->addRow($this->buildTotalsRow($result['unallocated'], $dataStyles, 'Не распределено по товарам'));
+                $writer->addRow($this->buildTotalsRow($request->selfBuyouts, $result['unallocated'], $dataStyles, 'Не распределено по товарам'));
             }
 
-            $writer->addRow($this->buildTotalsRow($result['totals'], $totalsStyles, 'ИТОГО'));
+            $writer->addRow($this->buildTotalsRow($request->selfBuyouts, $result['totals'], $totalsStyles, 'ИТОГО'));
         } finally {
             $writer->close();
         }
@@ -121,6 +142,9 @@ final readonly class UnitExtendedXlsxExporter
             $generatedAt,
         );
 
+        if ($request->selfBuyouts) {
+            $text .= ' | Управленческий · только прямые расходы самовыкупов';
+        }
         if ($sppMissingRows > 0) {
             $text .= sprintf(
                 ' | Операций без цены с СПП: %d — %s',
@@ -134,7 +158,7 @@ final readonly class UnitExtendedXlsxExporter
         return new Row([Cell::fromValue($text, $style)]);
     }
 
-    private function buildHeaderRow(): Row
+    private function buildHeaderRow(bool $selfBuyouts): Row
     {
         $style = (new Style())
             ->setFontBold()
@@ -144,7 +168,7 @@ final readonly class UnitExtendedXlsxExporter
             ->setCellVerticalAlignment(CellVerticalAlignment::CENTER);
 
         $cells = [];
-        foreach (self::COLUMNS as $column) {
+        foreach ($this->columns($selfBuyouts) as $column) {
             $cells[] = Cell::fromValue($column['label'], $style);
         }
 
@@ -155,10 +179,10 @@ final readonly class UnitExtendedXlsxExporter
      * @param array<string, mixed> $item
      * @param array<string, Style> $styles keyed by column type
      */
-    private function buildDataRow(array $item, array $styles): Row
+    private function buildDataRow(bool $selfBuyouts, array $item, array $styles): Row
     {
         $cells = [];
-        foreach (self::COLUMNS as $column) {
+        foreach ($this->columns($selfBuyouts) as $column) {
             $value = $item[$column['field']] ?? null;
             $cells[] = $this->buildTypedCell($value, $column['type'], $styles[$column['type']]);
         }
@@ -170,10 +194,10 @@ final readonly class UnitExtendedXlsxExporter
      * @param array<string, mixed> $totals
      * @param array<string, Style> $styles keyed by column type, plus 'blank' for filler cells
      */
-    private function buildTotalsRow(array $totals, array $styles, string $label): Row
+    private function buildTotalsRow(bool $selfBuyouts, array $totals, array $styles, string $label): Row
     {
         $cells = [];
-        foreach (self::COLUMNS as $index => $column) {
+        foreach ($this->columns($selfBuyouts) as $index => $column) {
             if (0 === $index) {
                 $cells[] = Cell::fromValue($label, $styles['blank']);
 

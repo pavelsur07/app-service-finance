@@ -114,6 +114,27 @@ final class UnitExtendedVatTest extends IntegrationTestCase
         self::assertSame(1000.0, $this->widgets('2026-11-01', '2026-11-30')['profit']);
     }
 
+    public function testFullyBoughtOutDayRemovesOnlyKnownPrices(): void
+    {
+        $day = '2026-08-10';
+        $this->sale($this->ozon, $day, '1000.00', '1000.00', self::ozonRaw('840.00', '1000.00', null), '100.00');
+        $this->sale($this->ozon, $day, '1000.00', '1000.00', null);
+        $this->em->flush();
+        $date = new \DateTimeImmutable($day);
+        $id = (string) $this->company->getId();
+        $listing = (string) $this->ozon->getId();
+        $facade = self::getContainer()->get(\App\Marketplace\Facade\MarketplaceFacade::class);
+        $sales = $facade->getSalesAggregatesByListing($id, null, $date, $date);
+        $prices = $facade->getRevenueWithSppByListing($id, null, $date, $date, ['2026-08' => 20], [$listing]);
+        $transfer = new \App\MarketplaceAnalytics\Infrastructure\Query\UnitBuyouts();
+        $transfer->add([$day => new \App\MarketplaceEconomics\Application\DTO\DirectSelfBuyout(
+            2, 200000, 168000, 28000, 20000, 0, 0, 0, 0, 20000, 16000,
+        )], $sales[$listing], $prices[$listing]);
+        self::assertSame([10000, 1.0, 84000, 14000, 2000], [
+            $transfer->costPrice, $transfer->costQuantity, $transfer->buyerPrice, $transfer->vat, $transfer->expense,
+        ]);
+    }
+
     public function testRowsWithoutSppPriceAreReportedInsteadOfGuessed(): void
     {
         $this->profile(TaxRegime::USN, VatMode::USN_5);
@@ -220,12 +241,12 @@ final class UnitExtendedVatTest extends IntegrationTestCase
     }
 
     /** @param array<string, mixed>|null $raw */
-    private function sale(MarketplaceListing $listing, string $day, string $price, string $totalRevenue, ?array $raw): void
+    private function sale(MarketplaceListing $listing, string $day, string $price, string $totalRevenue, ?array $raw, ?string $costPrice = null): void
     {
         $sale = MarketplaceSaleBuilder::aSale()->withIndex(8410 + ++$this->number)->forCompany($this->company)->forListing($listing)
             ->withMarketplace($listing->getMarketplace())->withExternalOrderId('VAT-SALE-'.$this->number)
             ->withSaleDate(new \DateTimeImmutable($day))->withQuantity(1)->withPricePerUnit($price)->withTotalRevenue($totalRevenue)
-            ->withCostPrice(null)->build();
+            ->withCostPrice($costPrice)->build();
         $sale->setRawData($raw);
         $this->em->persist($sale);
     }

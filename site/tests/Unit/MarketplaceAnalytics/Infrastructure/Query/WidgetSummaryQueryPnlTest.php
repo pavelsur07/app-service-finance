@@ -15,6 +15,8 @@ use App\MarketplaceAnalytics\Application\Service\MarketplaceCostAnalyticsGroupRe
 use App\MarketplaceAnalytics\Application\Service\OzonOrderAdCoverage;
 use App\MarketplaceAnalytics\Infrastructure\Query\OzonOrderAdAccrualQuery;
 use App\MarketplaceAnalytics\Infrastructure\Query\WidgetSummaryQuery;
+use App\MarketplaceEconomics\Application\DTO\DirectSelfBuyout;
+use App\MarketplaceEconomics\Facade\MarketplaceEconomicsFacadeInterface;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -22,6 +24,8 @@ use PHPUnit\Framework\TestCase;
 
 final class WidgetSummaryQueryPnlTest extends TestCase
 {
+    use \App\Tests\Support\Mock\MocksFinalClasses;
+
     private const COMPANY_ID = '11111111-1111-1111-1111-111111111111';
 
     private MarketplaceFacade $facade;
@@ -30,6 +34,8 @@ final class WidgetSummaryQueryPnlTest extends TestCase
     private MarketplaceCostAnalyticsGroupResolver $groupResolver;
     private WidgetSummaryQuery $query;
 
+    private MarketplaceEconomicsFacadeInterface&MockObject $economics;
+
     protected function setUp(): void
     {
         $this->facade = $this->createMock(MarketplaceFacade::class);
@@ -37,6 +43,7 @@ final class WidgetSummaryQueryPnlTest extends TestCase
         $this->connection = $this->createMock(Connection::class);
         $this->groupResolver = new MarketplaceCostAnalyticsGroupResolver(new CostCategoryCatalogFacade());
         $adsFacade = $this->asAdsFacade($this->adsFacade);
+        $this->economics = $this->createMock(MarketplaceEconomicsFacadeInterface::class);
         $this->query = new WidgetSummaryQuery(
             $this->facade,
             $adsFacade,
@@ -45,7 +52,53 @@ final class WidgetSummaryQueryPnlTest extends TestCase
             new OzonOrderAdAccrualQuery($this->connection),
             new OzonOrderAdCoverage($adsFacade),
             new VatRatesByMonth($this->createStub(CompanyTaxProfileFacadeInterface::class)),
+            $this->economics,
         );
+    }
+
+    public function testAllSalesBoughtOutHaveNoDrr(): void
+    {
+        $this->stubSales([
+            new ListingSalesAggregateDTO('l1', 'A', '1', 'ozon', '1000.10', 1, '0', 0),
+            new ListingSalesAggregateDTO('l2', 'B', '2', 'ozon', '1000.20', 1, '0', 0),
+        ]);
+        $this->stubReturns([]);
+        $this->stubCostRows([]);
+        $prices = [];
+        foreach (['l1' => 100010, 'l2' => 100020] as $id => $minor) {
+            $prices[$id] = new \App\Marketplace\DTO\ListingRevenueWithSppDTO($id, (string) ($minor / 100), '0', 0, 0, [
+                '2026-04-01' => ['qty' => 1, 'priced' => 0, 'cost' => 0, 'sales' => $minor, 'net' => $minor, 'rate' => 0, 'missing' => false],
+            ]);
+        }
+        self::asInstanceOf($this->facade, MockObject::class)->method('getRevenueWithSppByListing')->willReturn($prices);
+        $this->economics->method('directSelfBuyouts')->willReturn([
+            'l1' => ['2026-04-01' => new DirectSelfBuyout(1, 100010, 100010, 0, 0, 0, 0, 0, 100, 0, 100)],
+            'l2' => ['2026-04-01' => new DirectSelfBuyout(1, 100020, 100020, 0, 0, 0, 0, 0, 100, 0, 100)],
+        ]);
+        $row = $this->query->getSummary(self::COMPANY_ID, 'ozon', new \DateTimeImmutable('2026-04-01'), new \DateTimeImmutable('2026-04-30'), selfBuyouts: true);
+        self::assertSame(2, $row['buyoutQty'] ?? null);
+        self::assertArrayHasKey('promotionDrr', $row);
+        self::assertNull($row['promotionDrr']);
+    }
+
+    public function testDirectBuyoutsAreChargedOnce(): void
+    {
+        $this->stubSales([new ListingSalesAggregateDTO('l1', 'Товар', 'SKU', 'ozon', '2000.00', 2, '600.00', 2)]);
+        self::asInstanceOf($this->facade, MockObject::class)->method('getRevenueWithSppByListing')->willReturn([
+            'l1' => new \App\Marketplace\DTO\ListingRevenueWithSppDTO('l1', '2000.00', '0', 0, 0, [
+                '2026-04-01' => ['qty' => 2, 'priced' => 2, 'cost' => 60000, 'sales' => 200000, 'net' => 200000, 'rate' => 0, 'missing' => false],
+            ]),
+        ]);
+        $this->economics->expects(self::once())->method('directSelfBuyouts')->willReturn([
+            'l1' => ['2026-04-01' => new DirectSelfBuyout(1, 100000, 100000, 0, 30000, 15000, 0, 0, 5000, 0, 20000)],
+        ]);
+        $this->stubReturns([]);
+        $this->stubCostRows([
+            ['marketplace' => 'ozon', 'category_code' => 'ozon_sale_commission', 'category_name' => 'Комиссия', 'costs_amount' => '-300.00', 'storno_amount' => '0.00', 'net_amount' => '-300.00'],
+        ]);
+        $row = $this->query->getSummary(self::COMPANY_ID, 'ozon', new \DateTimeImmutable('2026-04-01'), new \DateTimeImmutable('2026-04-30'), selfBuyouts: true);
+        self::assertSame([1000.0, -300.0, -350.0, 350.0], [$row['revenue'], $row['costPriceTotal'], $row['totalCosts'], $row['profit']]);
+        self::assertSame([1, 50.0, 200.0, 20.0], [$row['buyoutQty'] ?? null, $row['buyoutShare'] ?? null, $row['buyoutExpense'] ?? null, $row['promotionDrr'] ?? null]);
     }
 
     public function testReturnsNegativeReturnsTotal(): void

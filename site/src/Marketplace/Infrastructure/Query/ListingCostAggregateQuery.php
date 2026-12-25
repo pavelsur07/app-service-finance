@@ -93,6 +93,38 @@ final readonly class ListingCostAggregateQuery
     }
 
     /**
+     * Доля партнёров в обработке отправлений Ozon. В каноне оба вида Drop-off объединены.
+     *
+     * @param list<string> $listingIds
+     *
+     * @return array<string, array<string, int>> листинг => день => расход на партнёров в копейках
+     */
+    public function ozonPartnerDropoffByDay(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, array $listingIds): array
+    {
+        if ([] === $listingIds) {
+            return [];
+        }
+
+        $rows = $this->connection->fetchAllAssociative(
+            "SELECT c.listing_id, c.cost_date,
+                    ROUND(100 * SUM(CASE WHEN c.operation_type = 'storno' THEN -ABS(c.amount) ELSE ABS(c.amount) END)) AS minor
+             FROM marketplace_costs c
+             JOIN marketplace_cost_categories cc ON cc.id = c.category_id
+             WHERE c.company_id = :company AND c.marketplace = 'ozon' AND cc.code = 'ozon_dropoff_apvz'
+               AND c.cost_date BETWEEN :from AND :to AND c.listing_id IN (:ids)
+             GROUP BY c.listing_id, c.cost_date",
+            ['company' => $companyId, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d'), 'ids' => $listingIds],
+            ['ids' => ArrayParameterType::STRING],
+        );
+        $result = [];
+        foreach ($rows as $row) {
+            $result[$row['listing_id']][$row['cost_date']] = (int) $row['minor'];
+        }
+
+        return $result;
+    }
+
+    /**
      * Затраты без листинга (хранение, акции, подписки…) по категориям за период.
      *
      * Рекламные категории под статистикой и предоплата рекламного баланса

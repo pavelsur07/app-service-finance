@@ -31,6 +31,7 @@ final readonly class ListingRevenueWithSppQuery
 
     /**
      * @param array<string, int> $vatRates Y-m => ставка НДС, %; нет месяца — без НДС
+     * @param list<string> $detailListingIds листинги, для которых нужны известные цены по дням
      *
      * @return array<string, ListingRevenueWithSppDTO> keyed by listingId
      */
@@ -40,12 +41,19 @@ final readonly class ListingRevenueWithSppQuery
         \DateTimeImmutable $from,
         \DateTimeImmutable $to,
         array $vatRates,
+        array $detailListingIds = [],
     ): array {
         $salesFilter = null !== $marketplace ? 'AND s.marketplace = :marketplace' : '';
         $returnsFilter = null !== $marketplace ? 'AND r.marketplace = :marketplace' : '';
         $rate = $this->rateSql($vatRates);
         $wbSaleAmount = $this->wbRetailAmountSql('s');
         $wbReturnAmount = $this->wbRetailAmountSql('r');
+
+        $details = [] === $detailListingIds ? 'NULL' : "JSON_OBJECT_AGG(day, JSON_BUILD_OBJECT(
+            'qty', sold, 'priced', priced, 'cost', ROUND(COALESCE(cost, 0) * 100),
+            'sales', ROUND(COALESCE(sales, 0) * 100), 'net', ROUND(COALESCE(amount, 0) * 100),
+            'rate', rate, 'missing', missing_sale
+        )) FILTER (WHERE sold > 0 AND listing_id IN (:details))";
 
         $rows = $this->connection->fetchAllAssociative(
             <<<SQL
@@ -54,17 +62,24 @@ final readonly class ListingRevenueWithSppQuery
                 SUM(amount)           AS revenue_with_spp,
                 COALESCE(SUM(ROUND(amount * rate / (100 + rate), 2)), 0) AS vat,
                 SUM(missing)          AS missing_rows,
+                {$details} AS sale_days,
                 SUM(CASE WHEN rate > 0 THEN missing ELSE 0 END) AS missing_vat_rows
             FROM (
                 SELECT
                     listing_id,
+                    day,
+                    BOOL_OR(qty > 0 AND amount IS NULL) AS missing_sale,
+                    SUM(qty) AS sold,
+                    SUM(CASE WHEN cost_price IS NOT NULL THEN qty ELSE 0 END) AS priced,
+                    SUM(qty * cost_price) AS cost,
+                    SUM(amount) FILTER (WHERE qty > 0) AS sales,
                     {$rate}           AS rate,
                     SUM(amount)       AS amount,
                     COUNT(*) FILTER (WHERE amount IS NULL) AS missing
                 FROM (
                     SELECT
                         s.listing_id,
-                        s.sale_date AS day,
+                        s.sale_date AS day, s.quantity AS qty, s.cost_price,
                         CASE
                             WHEN s.marketplace = :ozon THEN (s.raw_data #>> '{commission,sale_price,amount}')::numeric
                             -- 0 пишется и при отсутствии цены в отчёте: отличаем по самой строке
@@ -78,7 +93,7 @@ final readonly class ListingRevenueWithSppQuery
                     UNION ALL
                     SELECT
                         r.listing_id,
-                        r.return_date AS day,
+                        r.return_date AS day, 0 AS qty, NULL AS cost_price,
                         -ABS(CASE
                             WHEN r.marketplace = :ozon THEN (r.raw_data #>> '{commission,sale_price,amount}')::numeric
                             WHEN r.marketplace = :wildberries THEN {$wbReturnAmount}
@@ -100,7 +115,8 @@ final readonly class ListingRevenueWithSppQuery
                 'marketplace' => $marketplace,
                 'ozon' => MarketplaceType::OZON->value,
                 'wildberries' => MarketplaceType::WILDBERRIES->value,
-            ], static fn (?string $value): bool => null !== $value),
+            ], static fn (?string $value): bool => null !== $value) + ([] === $detailListingIds ? [] : ['details' => $detailListingIds]),
+            [] === $detailListingIds ? [] : ['details' => \Doctrine\DBAL\ArrayParameterType::STRING],
         );
 
         $result = [];
@@ -112,6 +128,7 @@ final readonly class ListingRevenueWithSppQuery
                 vat: (string) $row['vat'],
                 missingRows: (int) $row['missing_rows'],
                 missingVatRows: (int) $row['missing_vat_rows'],
+                saleDays: isset($row['sale_days']) ? json_decode($row['sale_days'], true, flags: \JSON_THROW_ON_ERROR) : [],
             );
         }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceAnalytics\Controller\Api;
 
+use App\Company\Security\ModuleAccess;
 use App\Marketplace\Enum\MarketplaceType;
 use App\MarketplaceAnalytics\Infrastructure\Export\UnitExtendedExportRequest;
 use App\MarketplaceAnalytics\Infrastructure\Export\UnitExtendedXlsxExporter;
@@ -87,6 +88,7 @@ final class UnitExtendedExportController extends AbstractController
             periodFrom: $periodFrom,
             periodTo: $periodTo,
             tagIds: $tagIds,
+            selfBuyouts: $this->isGranted(ModuleAccess::SELF_BUYOUTS_READ) && '0' !== $request->query->get('self_buyouts'),
             tagsMatchAll: 'all' === $request->query->get('tagsMatch'),
         );
 

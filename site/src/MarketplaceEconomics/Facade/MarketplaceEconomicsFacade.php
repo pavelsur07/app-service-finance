@@ -4,15 +4,17 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Facade;
 
+use App\MarketplaceEconomics\Application\DTO\DirectSelfBuyout;
 use App\MarketplaceEconomics\Application\DTO\EconomicsCostPrice;
 use App\MarketplaceEconomics\Application\DTO\EconomicsDaySum;
 use App\MarketplaceEconomics\Domain\DayEconomicsCalculator;
 use App\MarketplaceEconomics\Domain\EconomicsLevel;
+use App\MarketplaceEconomics\Infrastructure\Query\SkuEconomicsQuery;
 use Doctrine\DBAL\Connection;
 
 final readonly class MarketplaceEconomicsFacade implements MarketplaceEconomicsFacadeInterface
 {
-    public function __construct(private Connection $connection)
+    public function __construct(private Connection $connection, private SkuEconomicsQuery $sku)
     {
     }
 
@@ -58,5 +60,15 @@ final readonly class MarketplaceEconomicsFacade implements MarketplaceEconomicsF
         );
 
         return new EconomicsCostPrice((int) ($row['amount'] ?? 0), (int) ($row['days_without'] ?? 0), (int) ($row['returns'] ?? 0));
+    }
+
+    /**
+     * @param array<string, int> $vatRates
+     *
+     * @return array<string, array<string, DirectSelfBuyout>> listingId => дата => прямой перенос без разнесения общих расходов
+     */
+    public function directSelfBuyouts(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?string $channel, array $vatRates): array
+    {
+        return $this->sku->directSelfBuyouts($companyId, $from, $to, $channel, $vatRates);
     }
 }

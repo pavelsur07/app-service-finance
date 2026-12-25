@@ -365,6 +365,19 @@ final class UnitExtendedXlsxExporterTest extends TestCase
         self::assertSame('', (string) ($totalsRow[$tagsColumnIndex] ?? ''), 'Теги не суммируются — в строке ИТОГО ячейка пустая');
     }
 
+    public function testManagementColumnsInRowsAndTotals(): void
+    {
+        $item = ['sku' => 'A', 'buyoutExpense' => 157.25];
+        $exporter = new UnitExtendedXlsxExporter($this->queryReturning([$item], $item));
+        $this->tempFile = tempnam(sys_get_temp_dir(), 'unit_buyout_');
+        $exporter->export(new UnitExtendedExportRequest(self::COMPANY_ID, 'ozon', '2026-01-01', '2026-01-31', selfBuyouts: true), $this->tempFile);
+        $rows = $this->readXlsxRows($this->tempFile);
+        $headers = array_values(array_filter($rows, static fn (array $row): bool => in_array('SKU', $row, true)));
+        $index = array_search('Расходы на самовыкупы', $headers[0], true);
+        self::assertNotFalse($index);
+        self::assertSame(['157.25', '157.25'], array_column(array_slice($rows, -2), $index));
+    }
+
     public function testUnallocatedRowGoesRightBeforeTotals(): void
     {
         $items = [[

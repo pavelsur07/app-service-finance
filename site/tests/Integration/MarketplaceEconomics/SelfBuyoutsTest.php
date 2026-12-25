@@ -4,7 +4,14 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\MarketplaceEconomics;
 
+use App\Company\Entity\Company;
+use App\Marketplace\Entity\MarketplaceCost;
+use App\Marketplace\Entity\MarketplaceCostCategory;
+use App\Marketplace\Entity\MarketplaceListing;
+use App\Marketplace\Enum\MarketplaceCostOperationType;
 use App\Marketplace\Enum\MarketplaceType;
+use App\MarketplaceAnalytics\Infrastructure\Query\UnitExtendedQuery;
+use App\MarketplaceAnalytics\Infrastructure\Query\WidgetSummaryQuery;
 use App\MarketplaceEconomics\Application\Action\DeleteSelfBuyoutAction;
 use App\MarketplaceEconomics\Application\Action\RefreshEconomicsDayAction;
 use App\MarketplaceEconomics\Application\Action\SaveSelfBuyoutsAction;
@@ -25,9 +32,11 @@ use App\Shared\Domain\ValueObject\Money;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Builders\Marketplace\MarketplaceListingBuilder;
+use App\Tests\Builders\Marketplace\MarketplaceSaleBuilder;
 use App\Tests\Support\Kernel\IntegrationTestCase;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException;
+use PHPUnit\Framework\Attributes\TestWith;
 use Psr\Log\NullLogger;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\Clock\MockClock;
@@ -38,6 +47,8 @@ final class SelfBuyoutsTest extends IntegrationTestCase
 {
     private const DATE = '2026-11-10';
 
+    private Company $company;
+    private MarketplaceListing $listing;
     private string $companyId;
     private string $listingId;
     private string $foreignListingId;
@@ -49,10 +60,10 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         $this->listingId = Uuid::uuid7()->toString();
         $this->foreignListingId = Uuid::uuid7()->toString();
         $owner = UserBuilder::aUser()->withId(Uuid::uuid7()->toString())->withEmail('sb-'.$this->companyId.'@example.test')->build();
-        $company = CompanyBuilder::aCompany()->withId($this->companyId)->withOwner($owner)->build();
+        $company = $this->company = CompanyBuilder::aCompany()->withId($this->companyId)->withOwner($owner)->build();
         $foreignOwner = UserBuilder::aUser()->withId(Uuid::uuid7()->toString())->withEmail('sb-f-'.$this->companyId.'@example.test')->build();
         $foreign = CompanyBuilder::aCompany()->withId(Uuid::uuid7()->toString())->withOwner($foreignOwner)->build();
-        $listing = MarketplaceListingBuilder::aListing()->withId($this->listingId)->forCompany($company)->withMarketplace(MarketplaceType::OZON)->withMarketplaceSku('701')->build();
+        $listing = $this->listing = MarketplaceListingBuilder::aListing()->withId($this->listingId)->forCompany($company)->withMarketplace(MarketplaceType::OZON)->withMarketplaceSku('701')->build();
         $foreignListing = MarketplaceListingBuilder::aListing()->withId($this->foreignListingId)->forCompany($foreign)->withMarketplace(MarketplaceType::OZON)->withMarketplaceSku('702')->build();
         foreach ([$owner, $company, $foreignOwner, $foreign, $listing, $foreignListing] as $entity) {
             $this->em->persist($entity);
@@ -62,6 +73,58 @@ final class SelfBuyoutsTest extends IntegrationTestCase
             'id' => Uuid::uuid7()->toString(), 'company_id' => $this->companyId, 'listing_id' => $this->listingId,
             'effective_from' => '2026-01-01', 'effective_to' => null, 'price_amount' => '300.00', 'price_currency' => 'RUB', 'created_at' => '2026-11-01 00:00:00',
         ]);
+    }
+
+    #[TestWith([3, 95, 245])]
+    #[TestWith([-7, 85, 235])]
+    public function testUnitReversesLastMileAndPartnerDropoffFromOtherCosts(int $partner, int $delivery, int $expense): void
+    {
+        $day = new \DateTimeImmutable(self::DATE);
+        $listing = $this->listing;
+        $company = $this->company;
+        $this->em->persist(MarketplaceSaleBuilder::aSale()
+            ->forCompany($company)->forListing($listing)->withMarketplace(MarketplaceType::OZON)
+            ->withQuantity(1)->withTotalRevenue('1000.00')->withSaleDate($day)->withCostPrice('300.00')->build());
+        foreach (['ozon_sale_commission' => 150, 'ozon_logistic_direct' => 60, 'ozon_logistic_last_mile' => 25, 'ozon_dropoff' => 7, 'ozon_dropoff_apvz' => $partner] as $code => $amount) {
+            $category = (new MarketplaceCostCategory(Uuid::uuid7()->toString(), $company, MarketplaceType::OZON))
+                ->setCode($code)->setName($code);
+            $this->em->persist($category);
+            $this->em->persist((new MarketplaceCost(Uuid::uuid7()->toString(), $company, MarketplaceType::OZON, $category))
+                ->setListing($listing)->setAmount((string) abs($amount))->setCostDate($day)
+                ->setOperationType($amount < 0 ? MarketplaceCostOperationType::STORNO : MarketplaceCostOperationType::CHARGE));
+        }
+        $this->em->flush();
+        $this->canon(1, dropoff: 7 + $partner);
+        $this->save(new SelfBuyoutInput($this->listingId, $day, 1));
+        $this->refresh();
+        $result = $this->container(UnitExtendedQuery::class)
+            ->execute($this->companyId, 'ozon', self::DATE, self::DATE, withTagSummary: true, selfBuyouts: true);
+        foreach ([$result['items'][0], $result['totals'], $result['tagSummary'][0]] as $row) {
+            self::assertEquals([0, 0, $delivery, $expense, -$expense], [$row['logistics'], $row['otherCosts'], $row['buyoutLogistics'], $row['buyoutExpense'], $row['profit']]);
+        }
+        $summary = $this->container(WidgetSummaryQuery::class)
+            ->getSummary($this->companyId, 'ozon', $day, $day, selfBuyouts: true);
+        $groups = array_column($summary['widgetGroups'], 'netAmount', 'serviceGroup');
+        self::assertEquals([0, 0, -$expense], [$groups['Логистика'], $groups['Прочие'], $summary['profit']]);
+    }
+
+    public function testDirectAdjustmentsExcludeStorageAndLimitFeeToSoldQuantity(): void
+    {
+        $this->canon(3, 9000);
+        [$from, $to] = $this->period();
+        $this->save(new SelfBuyoutInput($this->listingId, new \DateTimeImmutable(self::DATE), 4, 20000, false));
+        $this->refresh();
+        $facade = $this->facade();
+        $a = $facade->directSelfBuyouts($this->companyId, $from, $to, 'ozon', ['2026-11' => 20])[$this->listingId][self::DATE];
+        self::assertSame([3, 300000, 45000, 50000], [$a->quantity, $a->revenue, $a->commission, $a->vat]);
+        self::assertSame([90000, 15000, 200000], [$a->loss, $a->fee, $a->expense]);
+        self::assertSame([], $facade->directSelfBuyouts($this->companyId, $from, $to, 'wildberries', []));
+        self::assertSame([], $facade->directSelfBuyouts(Uuid::uuid7()->toString(), $from, $to, null, []));
+        $this->save(new SelfBuyoutInput($this->listingId, new \DateTimeImmutable(self::DATE), 1, 20000));
+        self::assertSame([], $facade->directSelfBuyouts($this->companyId, $from, $to, null, []));
+        $this->refresh();
+        $a = $facade->directSelfBuyouts($this->companyId, $from, $to, 'ozon', [])[$this->listingId][self::DATE];
+        self::assertSame([0, 20000, 35000], [$a->loss, $a->fee, $a->expense]);
     }
 
     public function testMarkMovesShareToSelfBuyoutsAndKeepsCanonAndCostPriceForPl(): void
@@ -268,13 +331,21 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         self::assertSame(2, $this->selfBuyoutLines()['external'][1]);
     }
 
-    private function canon(int $sales, int $storageMinor = 0): void
+    private function canon(int $sales, int $storageMinor = 0, ?int $dropoff = null): void
     {
         $money = static fn (int $minor): Money => Money::fromMinor($minor, 'RUB');
         $ops = 0 === $storageMinor ? [] : [new OperationInput(OperationKind::STORAGE, 'ozon:field:storage', $money(-$storageMinor), ['st'], null)];
         for ($i = 0; $i < $sales; ++$i) {
             $ops[] = new OperationInput(OperationKind::SALE, 'ozon:field:sale_amount', $money(100000), ['p'.$i], $this->listingId, 1);
             $ops[] = new OperationInput(OperationKind::COMMISSION, 'ozon:field:sale_commission', $money(-15000), ['p'.$i], $this->listingId);
+        }
+        if (null !== $dropoff) {
+            foreach ([[OperationKind::LOGISTICS_TO, 6000], [OperationKind::LOGISTICS_TO_LAST_MILE, 2500], [OperationKind::LOGISTICS_TO_DROPOFF, $dropoff * 100]] as [$kind, $cost]) {
+                if (0 === $cost) {
+                    continue;
+                }
+                $ops[] = new OperationInput($kind, 'ozon:field:'.$kind->value, $money(-$cost), [$kind->value], $this->listingId);
+            }
         }
         $facade = $this->container(MarketplaceOperationsFacadeInterface::class);
         $this->connection->transactional(fn () => $facade->replaceDay(new DayOperations($this->companyId, 'ozon', 'cabinet-1', new \DateTimeImmutable(self::DATE), 'test', $ops)));

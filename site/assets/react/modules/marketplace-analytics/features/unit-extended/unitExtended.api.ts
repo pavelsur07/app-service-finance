@@ -10,11 +10,15 @@ export interface UnitExtendedFilter {
     periodTo: string;
     tagIds: string[];
     tagsMatchAll: boolean;
+    selfBuyouts?: boolean;
 }
 
 /** Пустой маркетплейс сервер читает как «все» — параметр не отправляется. Теги — `tags[]` (Symfony). */
 export function filterQuery(filter: UnitExtendedFilter): URLSearchParams {
     const query = new URLSearchParams({ periodFrom: filter.periodFrom, periodTo: filter.periodTo });
+    if (filter.selfBuyouts !== undefined) {
+        query.set('self_buyouts', filter.selfBuyouts ? '1' : '0');
+    }
     if (filter.marketplace) {
         query.set('marketplace', filter.marketplace);
     }
