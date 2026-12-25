@@ -1,3 +1,4 @@
+import styles from './Payroll.module.css';
 import { useState } from 'react';
 import { SearchBox } from '@/react/shared/filters/SearchBox';
 import { navClick } from '@/react/shared/lib/navClick';
@@ -43,8 +44,8 @@ export function StaffView({ employees, choices, month, edit, create }: StaffProp
         {!visible.length ? <div className="vf-ops-empty">
             <div className="vf-ops-empty__title">Сотрудники не найдены</div>
             <div className="vf-ops-empty__hint">Измените запрос или выберите другой статус.</div>
-        </div> : <div className="table-responsive">
-            <table className="table card-table table-vcenter vf-ops-table">
+        </div> : <div className={'table-responsive ' + styles.tableArea}>
+            <table aria-label="Сотрудники" className={'table card-table table-vcenter vf-ops-table ' + styles.rows}>
                 <thead className="sticky-top"><tr><th>Сотрудник</th><th>Статья ОПиУ</th><th>Проекты</th>
                     <th className="text-end">Фикс, ₽</th><th>Статус</th><th className="w-1"><span className="visually-hidden">Действия</span></th></tr></thead>
                 <tbody>{visible.map(person => <tr key={person.id}>
@@ -54,16 +55,16 @@ export function StaffView({ employees, choices, month, edit, create }: StaffProp
                         </button>
                         <span className="vf-ops-sub vf-ops-clip" title={person.position}>{person.position}</span>
                     </td>
-                    <td>
+                    <td data-label="Статья ОПиУ"><div>
                         <span className="vf-ops-clip" title={choices.categories[person.category]}>{choices.categories[person.category] ?? 'Выберите статью'}</span>
                         {person.center && <span className="vf-ops-sub vf-ops-clip" title={choices.centers[person.center]}>{choices.centers[person.center] ?? 'ЦФО недоступен'}</span>}
-                    </td>
-                    <td>{Object.entries(person.shares).map(([id, value]) => <div key={id} className="d-flex gap-2">
+                    </div></td>
+                    <td data-label="Проекты"><div>{Object.entries(person.shares).map(([id, value]) => <div key={id} className="d-flex gap-2">
                         <span className="vf-ops-clip" title={choices.projects[id]}>{choices.projects[id] ?? 'Проект недоступен'}</span>
                         <span className="text-secondary">{value}%</span>
-                    </div>)}</td>
-                    <td className="text-end fw-semibold"><Amount value={person.fixed} /></td>
-                    <td><span className={person.archived ? 'badge bg-secondary-lt' : 'badge bg-green-lt'}>
+                    </div>)}</div></td>
+                    <td data-label="Фикс, ₽" className="text-end fw-semibold"><Amount value={person.fixed} /></td>
+                    <td data-label="Статус"><span className={person.archived ? 'badge bg-secondary-lt' : 'badge bg-green-lt'}>
                         {person.archived ? 'В архиве' : 'Активен'}
                     </span></td>
                     <td><button className="btn btn-icon btn-ghost-secondary" aria-label={'Изменить карточку ' + person.name} onClick={() => edit(person)}>
