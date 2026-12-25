@@ -26,13 +26,18 @@ export function ChargeTypesWidget({ canWrite, csrfToken }: ChargeTypesPageProps)
         }
     }, [data, loading, state, replaceUrl]);
 
-    // На время запроса таблица недоступна: после перечитывания фокус возвращается на меню строки.
+    // На время запроса таблица недоступна и теряет фокус: после перечитывания он возвращается на меню строки,
+    // а если строка ушла из-под фильтра — на фильтр. Фокус, который пользователь перевёл сам, не трогаем.
     const focusAfter = useRef<string | null>(null);
     useEffect(() => {
-        if (!loading && focusAfter.current !== null) {
-            rootRef.current?.querySelector<HTMLElement>(`[data-charge-type="${focusAfter.current}"] button`)?.focus();
-            focusAfter.current = null;
+        if (loading || focusAfter.current === null) {
+            return;
         }
+        if (document.activeElement === document.body) {
+            const root = rootRef.current;
+            (root?.querySelector<HTMLElement>(`[data-charge-type="${focusAfter.current}"] button`) ?? root?.querySelector<HTMLElement>('.vf-ops-filterbar button'))?.focus();
+        }
+        focusAfter.current = null;
     }, [loading, data]);
 
     const navigate = (next: ListState): void => {

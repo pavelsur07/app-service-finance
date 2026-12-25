@@ -39,6 +39,27 @@ final class DealErrorsInRussianTest extends WebTestCaseBase
         yield 'повторная отмена' => [DealStatus::CANCELLED, 'cancel', 'Сделка уже отменена или закрыта.'];
     }
 
+    #[DataProvider('protectedActions')]
+    public function testStaleTokenIsExplainedInRussian(string $path): void
+    {
+        $client = static::createClient();
+        $dealId = $this->openCompanyWithDeal($client, 9535);
+
+        $client->request('POST', sprintf('/deals/%s/%s', $dealId, $path), ['_token' => 'stale']);
+
+        self::assertResponseStatusCodeSame(403);
+        self::assertSelectorTextContains('.alert-danger p', 'Страница устарела.');
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function protectedActions(): iterable
+    {
+        yield 'подтверждение' => ['confirm'];
+        yield 'отмена' => ['cancel'];
+        yield 'удаление позиции' => ['items/00000000-0000-4000-8000-000000000000/remove'];
+        yield 'удаление расхода' => ['charges/00000000-0000-4000-8000-000000000000/remove'];
+    }
+
     public function testUnknownDealIsReportedInRussian(): void
     {
         $client = static::createClient();
