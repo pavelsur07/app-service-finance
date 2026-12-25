@@ -10,4 +10,14 @@ enum DealItemKind: string
     case SERVICE = 'service';
     case WORK = 'work';
     case TRIP = 'trip';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::GOOD => 'Товар',
+            self::SERVICE => 'Услуга',
+            self::WORK => 'Работа',
+            self::TRIP => 'Поездка',
+        };
+    }
 }

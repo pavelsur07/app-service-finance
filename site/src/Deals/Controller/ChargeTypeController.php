@@ -76,7 +76,7 @@ final class ChargeTypeController extends AbstractController
                 ], new Response(status: Response::HTTP_UNPROCESSABLE_ENTITY));
             }
 
-            $this->addFlash('success', 'Тип начислений создан.');
+            $this->addFlash('success', 'Тип расходов создан.');
 
             return $this->redirectToRoute('deal_charge_type_index');
         }
@@ -99,7 +99,7 @@ final class ChargeTypeController extends AbstractController
         }
         $chargeType = $chargeTypeRepository->findOneByIdForCompany($id, $company);
         if (!$chargeType) {
-            return $this->renderErrorResponse('Тип начислений не найден.', Response::HTTP_NOT_FOUND);
+            return $this->renderErrorResponse('Тип расходов не найден.', Response::HTTP_NOT_FOUND);
         }
 
         $formData = ChargeTypeFormData::fromEntity($chargeType);
@@ -122,7 +122,7 @@ final class ChargeTypeController extends AbstractController
                 ], new Response(status: Response::HTTP_UNPROCESSABLE_ENTITY));
             }
 
-            $this->addFlash('success', 'Тип начислений обновлён.');
+            $this->addFlash('success', 'Тип расходов обновлён.');
 
             return $this->redirectToRoute('deal_charge_type_index');
         }
@@ -144,11 +144,11 @@ final class ChargeTypeController extends AbstractController
         $company = $this->companyService->getActiveCompany();
         $chargeType = $chargeTypeRepository->findOneByIdForCompany($id, $company);
         if (!$chargeType) {
-            return $this->renderErrorResponse('Тип начислений не найден.', Response::HTTP_NOT_FOUND);
+            return $this->renderErrorResponse('Тип расходов не найден.', Response::HTTP_NOT_FOUND);
         }
 
         if (!$this->isCsrfTokenValid('deal_charge_type_toggle'.$id, (string) $request->request->get('_token'))) {
-            throw new AccessDeniedHttpException('Invalid CSRF token.');
+            throw new AccessDeniedHttpException('Страница устарела. Обновите её и попробуйте ещё раз.');
         }
 
         $user = $this->getUserOrFail();
@@ -161,7 +161,7 @@ final class ChargeTypeController extends AbstractController
             return $this->renderErrorResponse($exception->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        $this->addFlash('success', 'Статус типа начислений обновлён.');
+        $this->addFlash('success', 'Статус типа расходов обновлён.');
 
         return $this->redirectToRoute('deal_charge_type_index');
     }

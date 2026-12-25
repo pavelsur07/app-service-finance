@@ -139,7 +139,7 @@ final class DealController extends AbstractController
         }
 
         if (!$this->isCsrfTokenValid('deal_confirm'.$deal->getId(), (string) $request->request->get('_token'))) {
-            throw new AccessDeniedHttpException('Invalid CSRF token.');
+            throw new AccessDeniedHttpException('Страница устарела. Обновите её и попробуйте ещё раз.');
         }
 
         $user = $this->getUserOrFail();
@@ -172,7 +172,7 @@ final class DealController extends AbstractController
         }
 
         if (!$this->isCsrfTokenValid('deal_cancel'.$deal->getId(), (string) $request->request->get('_token'))) {
-            throw new AccessDeniedHttpException('Invalid CSRF token.');
+            throw new AccessDeniedHttpException('Страница устарела. Обновите её и попробуйте ещё раз.');
         }
 
         $user = $this->getUserOrFail();
@@ -279,7 +279,7 @@ final class DealController extends AbstractController
         $data = $form->getData();
         $chargeType = $data->chargeType;
         if (!$chargeType) {
-            throw new ValidationFailed('Charge type is required.');
+            throw new ValidationFailed('Выберите тип расходов.');
         }
         $chargeTypeId = $chargeType->getId();
 
@@ -375,7 +375,7 @@ final class DealController extends AbstractController
         }
 
         if (!$this->isCsrfTokenValid('deal_item_remove'.$itemId, (string) $request->request->get('_token'))) {
-            throw new AccessDeniedHttpException('Invalid CSRF token.');
+            throw new AccessDeniedHttpException('Страница устарела. Обновите её и попробуйте ещё раз.');
         }
 
         $user = $this->getUserOrFail();
@@ -409,7 +409,7 @@ final class DealController extends AbstractController
         }
 
         if (!$this->isCsrfTokenValid('deal_charge_remove'.$chargeId, (string) $request->request->get('_token'))) {
-            throw new AccessDeniedHttpException('Invalid CSRF token.');
+            throw new AccessDeniedHttpException('Страница устарела. Обновите её и попробуйте ещё раз.');
         }
 
         $user = $this->getUserOrFail();
@@ -431,13 +431,13 @@ final class DealController extends AbstractController
         try {
             $uuid = Uuid::fromString($id);
         } catch (\InvalidArgumentException $exception) {
-            throw new ValidationFailed('Invalid deal id.', previous: $exception);
+            throw new ValidationFailed('Неверный идентификатор сделки.', previous: $exception);
         }
 
         $deal = $dealRepository->findOneByIdForCompany($uuid, $company);
 
         if (!$deal) {
-            throw new DealNotFound('Deal not found.');
+            throw new DealNotFound('Сделка не найдена.');
         }
 
         return $deal;

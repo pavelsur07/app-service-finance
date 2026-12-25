@@ -110,7 +110,7 @@ final class ChargeTypeManager
 
         $member = $this->companyMemberRepository->findActiveOneByCompanyAndUser($company, $user);
         if (!$member) {
-            throw new AccessDenied('User has no access to the company.');
+            throw new AccessDenied('Нет доступа к компании.');
         }
     }
 
@@ -118,7 +118,7 @@ final class ChargeTypeManager
     {
         $chargeType = $this->chargeTypeRepository->findOneByIdForCompany($id, $company);
         if (!$chargeType) {
-            throw new ValidationFailed('Charge type not found.');
+            throw new ValidationFailed('Тип расходов не найден.');
         }
 
         return $chargeType;
@@ -128,7 +128,7 @@ final class ChargeTypeManager
     {
         $existing = $this->chargeTypeRepository->findOneByCompanyAndCode($company, $code, $excludeId);
         if ($existing) {
-            throw new ValidationFailed('Charge type code must be unique within the company.');
+            throw new ValidationFailed('Тип расходов с таким кодом уже есть.');
         }
     }
 }

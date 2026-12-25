@@ -71,6 +71,7 @@ final class DealLabelsTest extends WebTestCaseBase
             ->forCompany($company)
             ->withStatus(DealStatus::CONFIRMED)
             ->withChannel(DealChannel::WHOLESALE)
+            ->withType(DealType::PROJECT)
             ->build();
         $this->em()->persist($deal);
         $this->em()->flush();
@@ -84,9 +85,11 @@ final class DealLabelsTest extends WebTestCaseBase
         $crawler = $client->request('GET', '/deals/'.$deal->getId());
 
         self::assertResponseIsSuccessful();
+        self::assertSame('Проект', $this->cardValue($crawler, 'Тип сделки'));
         self::assertSame('Опт', $this->cardValue($crawler, 'Канал'));
         self::assertSame('Подтверждена', $this->cardValue($crawler, 'Статус'));
         self::assertSame('Скидка', trim($crawler->filter('#deal-tab-adjustments tbody td')->first()->text()));
+        self::assertSame(['Товар', 'Услуга', 'Работа', 'Поездка'], $this->options($crawler, 'deal_item[kind]'));
         self::assertSame(['Возврат', 'Скидка', 'Исправление'], $this->options($crawler, 'deal_adjustment[type]'));
     }
 

@@ -24,16 +24,10 @@ final class DealItemType extends AbstractType
                 'required' => true,
             ])
             ->add('kind', ChoiceType::class, [
+                'invalid_message' => 'Выберите значение из списка.',
                 'label' => 'Тип',
                 'choices' => DealItemKind::cases(),
-                'choice_label' => static function (DealItemKind $kind): string {
-                    return match ($kind) {
-                        DealItemKind::GOOD => 'Товар',
-                        DealItemKind::SERVICE => 'Услуга',
-                        DealItemKind::WORK => 'Работа',
-                        DealItemKind::TRIP => 'Командировка',
-                    };
-                },
+                'choice_label' => static fn (DealItemKind $kind): string => $kind->label(),
                 'choice_value' => static fn (?DealItemKind $kind) => $kind?->value,
                 'required' => true,
             ])
@@ -42,12 +36,14 @@ final class DealItemType extends AbstractType
                 'required' => false,
             ])
             ->add('qty', NumberType::class, [
+                'invalid_message' => 'Введите число.',
                 'label' => 'Количество',
                 'scale' => 2,
                 'input' => 'string',
                 'required' => true,
             ])
             ->add('price', NumberType::class, [
+                'invalid_message' => 'Введите число.',
                 'label' => 'Цена',
                 'scale' => 2,
                 'input' => 'string',
@@ -59,6 +55,7 @@ final class DealItemType extends AbstractType
     {
         $resolver->setDefaults([
             'data_class' => DealItemFormData::class,
+            'csrf_message' => 'Страница устарела. Обновите её и попробуйте ещё раз.',
             'company' => null,
         ]);
         $resolver->setAllowedTypes('company', [Company::class, 'null']);

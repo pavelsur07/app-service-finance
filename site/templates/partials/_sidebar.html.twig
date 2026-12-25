@@ -93,17 +93,11 @@
                 {% set deals_show = deals_active ? 'show' : '' %}
                 <div class="dropdown-menu {{ deals_show }}">
                     <div class="dropdown-menu-column">
-                        {% set deal_index_active = current_route == 'deal_index' %}
+                        {% set deal_charge_types_active = deals_path starts with '/deals/charge-types' %}
+                        {% set deal_index_active = deals_active and not deal_charge_types_active %}
                         <a class="dropdown-item {{ deal_index_active ? 'active' : '' }}" href="{{ path('deal_index') }}">
                             <span>Реестр сделок</span>
                         </a>
-                        {% if is_granted('module.deals.write') %}
-                        {% set deal_new_active = current_route == 'deal_new' %}
-                        <a class="dropdown-item {{ deal_new_active ? 'active' : '' }}" href="{{ path('deal_new') }}">
-                            <span>Создать сделку</span>
-                        </a>
-                        {% endif %}
-                        {% set deal_charge_types_active = deals_path == '/deals/charge-types' %}
                         <a class="dropdown-item {{ deal_charge_types_active ? 'active' : '' }}" href="{{ path('deal_charge_type_index') }}">
                             <span>Типы расходов</span>
                         </a>
