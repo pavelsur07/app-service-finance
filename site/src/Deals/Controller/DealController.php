@@ -45,7 +45,6 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[Route('/deals')]
 final class DealController extends AbstractController
 {
-    private const AMOUNT_SCALE = 2;
     private const STALE_PAGE = 'Страница устарела. Обновите её и попробуйте ещё раз.';
 
     public function __construct(private readonly ActiveCompanyService $companyService)
@@ -78,16 +77,15 @@ final class DealController extends AbstractController
 
         if ($form->isSubmitted() && $form->isValid()) {
             $user = $this->getUserOrFail();
-            $createRequest = new CreateDealRequest(
-                $formData->type,
-                $formData->channel,
-                $formData->recognizedAt,
-                title: $formData->title,
-                counterpartyId: $formData->counterpartyId?->getId(),
-            );
-
             try {
-                $deal = $dealManager->createDeal($createRequest, $user, $company);
+                $deal = $dealManager->createDeal(new CreateDealRequest(
+                    $this->filled($formData->type),
+                    $this->filled($formData->channel),
+                    $this->filled($formData->recognizedAt),
+                    title: $formData->title,
+                    counterpartyId: $formData->counterpartyId?->getId(),
+                    id: $formData->requestId,
+                ), $user, $company);
             } catch (\Throwable $exception) {
                 return $this->handleDealException($exception, $request);
             }
@@ -227,7 +225,7 @@ final class DealController extends AbstractController
 
         $user = $this->getUserOrFail();
         $data = $form->getData();
-        $itemRequest = $this->buildItemRequest($deal, $data);
+        $itemRequest = $this->buildItemRequest($data);
 
         try {
             $dealManager->addItem($itemRequest, $deal, $user, $company);
@@ -278,17 +276,12 @@ final class DealController extends AbstractController
 
         $user = $this->getUserOrFail();
         $data = $form->getData();
-        $chargeType = $data->chargeType;
-        if (!$chargeType) {
-            throw new ValidationFailed('Выберите тип расходов.');
-        }
-        $chargeTypeId = $chargeType->getId();
-
         $chargeRequest = new AddDealChargeRequest(
-            $data->recognizedAt,
-            $data->amount,
-            (string) $chargeTypeId,
+            $this->filled($data->recognizedAt),
+            $this->filled($data->amount),
+            (string) $this->filled($data->chargeType)->getId(),
             $data->comment,
+            $data->requestId,
         );
 
         try {
@@ -341,10 +334,11 @@ final class DealController extends AbstractController
         $user = $this->getUserOrFail();
         $data = $form->getData();
         $adjustmentRequest = new AddDealAdjustmentRequest(
-            $data->recognizedAt,
-            $data->amount,
-            $data->type,
+            $this->filled($data->recognizedAt),
+            $this->filled($data->amount),
+            $this->filled($data->type),
             $data->comment,
+            $data->requestId,
         );
 
         try {
@@ -569,48 +563,30 @@ final class DealController extends AbstractController
         return $adjustmentData;
     }
 
-    private function buildItemRequest(Deal $deal, DealItemFormData $data): AddDealItemRequest
+    private function buildItemRequest(DealItemFormData $data): AddDealItemRequest
     {
-        $name = trim((string) $data->name);
-        if ('' === $name) {
-            throw new ValidationFailed('Название позиции обязательно.');
-        }
-
-        $kind = $data->kind;
-        if (!$kind) {
-            throw new ValidationFailed('Тип позиции обязателен.');
-        }
-        $unit = $data->unit ? trim($data->unit) : null;
-
-        $qty = (string) $data->qty;
-        $price = (string) $data->price;
-        $amount = $this->multiplyAmount($qty, $price);
-
         return new AddDealItemRequest(
-            name: $name,
-            kind: $kind,
-            qty: $qty,
-            price: $price,
-            amount: $amount,
-            lineIndex: $this->nextLineIndex($deal),
-            unit: $unit,
+            name: $this->filled($data->name),
+            kind: $this->filled($data->kind),
+            qty: $this->filled($data->qty),
+            price: $this->filled($data->price),
+            unit: $data->unit,
+            id: $data->requestId,
         );
     }
 
-    private function nextLineIndex(Deal $deal): int
+    /**
+     * Поле, заполненность которого уже проверила форма.
+     *
+     * @template T
+     *
+     * @param T|null $value
+     *
+     * @return T
+     */
+    private function filled(mixed $value): mixed
     {
-        $max = 0;
-
-        foreach ($deal->getItems() as $item) {
-            $max = max($max, $item->getLineIndex());
-        }
-
-        return $max + 1;
-    }
-
-    private function multiplyAmount(string $qty, string $price): string
-    {
-        return bcmul($qty, $price, self::AMOUNT_SCALE);
+        return $value ?? throw new \LogicException('Форма сделки прошла проверку с пустым обязательным полем.');
     }
 
     private function renderShowPage(

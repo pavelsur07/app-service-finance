@@ -52,8 +52,6 @@ final class DealAdjustmentFlowTest extends WebTestCaseBase
             kind: DealItemKind::GOOD,
             qty: '2.00',
             price: '15.00',
-            amount: '30.00',
-            lineIndex: 1,
             unit: 'pcs',
         );
 

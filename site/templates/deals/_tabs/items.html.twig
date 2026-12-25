@@ -34,6 +34,7 @@
 </div>
 
 {{ form_start(itemForm, {action: path('deal_item_add', {id: deal.id})}) }}
+    {{ form_errors(itemForm) }}
     <input type="hidden" name="_tab" value="items">
     {{ form_row(itemForm.name) }}
     <div class="row">

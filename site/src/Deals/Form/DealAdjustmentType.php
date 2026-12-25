@@ -10,6 +10,7 @@ use App\Deals\Enum\DealAdjustmentType as DealAdjustmentEnum;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\DateType;
+use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\Extension\Core\Type\NumberType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\FormBuilderInterface;
@@ -20,6 +21,7 @@ final class DealAdjustmentType extends AbstractType
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
         $builder
+            ->add('requestId', HiddenType::class)
             ->add('type', ChoiceType::class, [
                 'invalid_message' => 'Выберите значение из списка.',
                 'label' => 'Тип корректировки',
