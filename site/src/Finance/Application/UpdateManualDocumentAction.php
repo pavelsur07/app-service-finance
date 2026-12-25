@@ -46,7 +46,7 @@ final readonly class UpdateManualDocumentAction
                 // Остаток — по свежей коллекции документов, а не по загруженной до блокировки.
                 // Сам документ не перечитывается: в нём несохранённые правки формы.
                 $this->entityManager->refresh($cashTransaction);
-                if (DocumentStatus::ACTIVE === $document->getStatus() && DocumentStatus::ACTIVE !== $initialStatus && $cashTransaction->getSingleSplitCategory()?->isSalaryPayment() && $this->payroll->hasPostedSheet((string) $document->getCompany()->getId())) {
+                if (DocumentStatus::ACTIVE === $document->getStatus() && $cashTransaction->includesSalaryPayment() && $this->payroll->hasPostedSheet((string) $document->getCompany()->getId())) {
                     throw new \DomainException('Зарплата учитывается в ОПиУ по ведомостям. Выплата отражается только в ДДС.');
                 }
                 $this->refreshSiblingDocuments($cashTransaction->getDocuments(), $document);

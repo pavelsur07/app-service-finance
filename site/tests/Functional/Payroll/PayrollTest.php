@@ -123,7 +123,7 @@ final class PayrollTest extends WebTestCaseBase
         $employee['id'] = strtoupper($employee['id']);
         $action->employee($company, $employee, 0);
         $action->change($company, $actor, '2026-03', 0, 'save', [$employee]);
-        if ('restore' === $path || 'previous' === $path) {
+        if (in_array($path, ['restore', 'split', 'previous', 'edit'], true)) {
             $old = (new \App\Finance\Entity\Document(Uuid::uuid7()->toString(), $owner))->setCashTransaction($tx)->setDate(new \DateTimeImmutable('2026-04-04'));
             $old->addOperation((new \App\Finance\Entity\DocumentOperation(Uuid::uuid7()->toString()))->setAmount('100')->setCategory($this->em()->getReference(\App\Finance\Entity\PLCategory::class, $employee['category']))->setProjectDirection($this->em()->getReference(\App\Company\Entity\ProjectDirection::class, array_key_first($employee['shares']))));
             $this->em()->persist($old);
@@ -134,13 +134,30 @@ final class PayrollTest extends WebTestCaseBase
 
                 return;
             }
+            if ('edit' === $path) {
+                $previous = static::getContainer()->get(\App\Finance\Facade\FinanceFacade::class)->salaryCashDocuments($company);
+                $action->change($company, $actor, '2026-03', 1, 'post', [], PayrollAction::reviewKey($previous));
+                $date = $old->getDate();
+                $old->setDate(new \DateTimeImmutable('2026-03-31'));
+                $this->expectExceptionMessage('Выплата отражается только в ДДС');
+                static::getContainer()->get(\App\Finance\Application\UpdateManualDocumentAction::class)($old, $old->getStatus(), $date);
+
+                return;
+            }
             static::getContainer()->get(SoftDeleteDocumentAction::class)($company, (string) $old->getId());
+            if ('split' === $path) {
+                $tx->replaceSplits([
+                    new \App\Cash\Entity\Transaction\CashTransactionSplit($tx, $root, '50.00', \App\Cash\Enum\Transaction\CashTransactionSplitSource::MANUAL),
+                    new \App\Cash\Entity\Transaction\CashTransactionSplit($tx, $category, '50.00', \App\Cash\Enum\Transaction\CashTransactionSplitSource::MANUAL),
+                ]);
+                $this->em()->flush();
+            }
         }
         $action->change($company, $actor, '2026-03', 1, 'post');
-        $category->setAllowPlDocument(true);
+        $category->setAllowPlDocument('split' !== $path);
         $this->em()->flush();
         $this->expectExceptionMessage('Выплата отражается только в ДДС');
-        if ('restore' === $path) {
+        if ('restore' === $path || 'split' === $path) {
             static::getContainer()->get(\App\Finance\Application\RestoreDocumentAction::class)($company, (string) $old->getId());
         } elseif ('api' === $path) {
             static::getContainer()->get(\App\Cash\Application\Document\CreateDocumentFromTransactionAction::class)($tx, true);
@@ -151,7 +168,7 @@ final class PayrollTest extends WebTestCaseBase
 
     public static function paymentPaths(): iterable
     {
-        foreach (['api', 'html', 'restore', 'previous'] as $path) {
+        foreach (['api', 'html', 'restore', 'previous', 'edit', 'split'] as $path) {
             yield [$path];
         }
     }

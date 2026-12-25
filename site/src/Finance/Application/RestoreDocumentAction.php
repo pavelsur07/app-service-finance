@@ -39,7 +39,7 @@ final readonly class RestoreDocumentAction
                 $this->entityManager->lock($cashTransaction, LockMode::PESSIMISTIC_WRITE);
                 // Остаток — по свежей коллекции документов, а не по загруженной до блокировки.
                 $this->entityManager->refresh($cashTransaction);
-                if ($cashTransaction->getSingleSplitCategory()?->isSalaryPayment() && $this->payroll->hasPostedSheet((string) $document->getCompany()->getId())) {
+                if ($cashTransaction->includesSalaryPayment() && $this->payroll->hasPostedSheet((string) $document->getCompany()->getId())) {
                     throw new \DomainException('Зарплата учитывается в ОПиУ по ведомостям. Выплата отражается только в ДДС.');
                 }
             }

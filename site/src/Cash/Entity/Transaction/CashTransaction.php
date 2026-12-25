@@ -215,6 +215,17 @@ class CashTransaction
         return $this->splits->first()->getCashflowCategory();
     }
 
+    public function includesSalaryPayment(): bool
+    {
+        foreach ($this->splits as $split) {
+            if ($split->getCashflowCategory()->isSalaryPayment()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** Критерий очереди после исключения связанных переводов. */
     public function isUnallocated(): bool
     {
