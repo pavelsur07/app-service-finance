@@ -102,11 +102,17 @@ final class ChargeTypeApiTest extends WebTestCaseBase
         $this->login($client, $owner, $company);
         $token = $this->pageProps($client)['csrfToken'];
 
+        // Тип уже активен: повтор не сдвигает дату изменения, настоящее изменение — сдвигает.
+        $this->setActive($client, $id, ['active' => true], $token);
+        self::assertResponseStatusCodeSame(204);
+        self::assertSame('2024-02-01', $this->updatedOn($id));
+
         foreach ([false, false, true] as $active) {
             $this->setActive($client, $id, ['active' => $active], $token);
             self::assertResponseStatusCodeSame(204);
             self::assertSame($active, $this->isActive($id));
         }
+        self::assertNotSame('2024-02-01', $this->updatedOn($id));
     }
 
     public function testActivityRequestIsRejected(): void
@@ -187,6 +193,13 @@ final class ChargeTypeApiTest extends WebTestCaseBase
         $this->em()->clear();
 
         return $this->em()->getRepository(ChargeType::class)->find($id)?->isActive() ?? self::fail('Тип расходов исчез.');
+    }
+
+    private function updatedOn(string $id): string
+    {
+        $this->em()->clear();
+
+        return $this->em()->getRepository(ChargeType::class)->find($id)?->getUpdatedAt()->format('Y-m-d') ?? self::fail('Тип расходов исчез.');
     }
 
     /** @return array{canWrite: bool, csrfToken: string} */

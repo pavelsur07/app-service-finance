@@ -68,6 +68,9 @@ final class ChargeTypeManager
     {
         $this->assertCompanyAccess($user, $company);
         $chargeType = $this->findChargeType($id, $company);
+        if ($chargeType->isActive() === $active) {
+            return $chargeType;
+        }
 
         return $this->transactional(function () use ($chargeType, $active): ChargeType {
             $chargeType->setIsActive($active);
