@@ -24,6 +24,7 @@
 </div>
 
 {{ form_start(adjustmentForm, {action: path('deal_adjustment_add', {id: deal.id})}) }}
+    {{ form_errors(adjustmentForm) }}
     <input type="hidden" name="_tab" value="adjustments">
     {{ form_row(adjustmentForm.type) }}
     {{ form_row(adjustmentForm.recognizedAt) }}

@@ -8,6 +8,7 @@ use App\Company\Repository\CompanyMemberRepository;
 use App\Company\Repository\CounterpartyRepository;
 use App\Deals\Exception\InvalidDealState;
 use App\Deals\Repository\ChargeTypeRepository;
+use App\Deals\Repository\DealRepository;
 use App\Deals\Service\DealManager;
 use App\Deals\Service\DealNumberGenerator;
 use App\Deals\Service\DealTotalsCalculator;
@@ -15,6 +16,7 @@ use App\Deals\Service\Request\AddDealItemRequest;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Builders\Deals\DealBuilder;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\TestCase;
 
@@ -35,6 +37,7 @@ final class DealManagerTest extends TestCase
             $counterpartyRepository,
             $chargeTypeRepository,
             $companyMemberRepository,
+            $this->createMock(DealRepository::class),
         );
 
         $user = UserBuilder::aUser()->build();
@@ -47,11 +50,10 @@ final class DealManagerTest extends TestCase
             kind: \App\Deals\Enum\DealItemKind::GOOD,
             qty: '1.00',
             price: '10.00',
-            amount: '10.00',
-            lineIndex: 1,
             unit: 'pcs',
         );
 
+        $em->expects(self::once())->method('refresh')->with($deal, LockMode::PESSIMISTIC_WRITE);
         $this->expectException(InvalidDealState::class);
         $dealManager->addItem($request, $deal, $user, $company);
     }

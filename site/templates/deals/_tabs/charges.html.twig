@@ -36,6 +36,7 @@
 </div>
 
 {{ form_start(chargeForm, {action: path('deal_charge_add', {id: deal.id})}) }}
+    {{ form_errors(chargeForm) }}
     <input type="hidden" name="_tab" value="charges">
     {{ form_row(chargeForm.chargeType) }}
     {{ form_row(chargeForm.recognizedAt) }}

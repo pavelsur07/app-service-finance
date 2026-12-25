@@ -19,6 +19,7 @@ use App\Deals\Exception\DealNotFound;
 use App\Deals\Exception\InvalidDealState;
 use App\Deals\Exception\ValidationFailed;
 use App\Deals\Repository\ChargeTypeRepository;
+use App\Deals\Repository\DealRepository;
 use App\Deals\Service\Request\AddDealAdjustmentRequest;
 use App\Deals\Service\Request\AddDealChargeRequest;
 use App\Deals\Service\Request\AddDealItemRequest;
@@ -27,11 +28,15 @@ use App\Deals\Service\Request\RemoveDealChargeRequest;
 use App\Deals\Service\Request\RemoveDealItemRequest;
 use App\Deals\Service\Request\UpdateDealHeaderRequest;
 use App\Deals\Service\Request\UpdateDealItemRequest;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Ramsey\Uuid\Uuid;
 
 final class DealManager
 {
+    private const AMOUNT_SCALE = 2;
+
     public function __construct(
         private readonly EntityManagerInterface $em,
         private readonly DealTotalsCalculator $totalsCalculator,
@@ -39,6 +44,7 @@ final class DealManager
         private readonly CounterpartyRepository $counterpartyRepository,
         private readonly ChargeTypeRepository $chargeTypeRepository,
         private readonly CompanyMemberRepository $companyMemberRepository,
+        private readonly DealRepository $dealRepository,
     ) {
     }
 
@@ -47,10 +53,25 @@ final class DealManager
         $this->assertCompanyAccess($user, $company);
 
         return $this->transactional(function () use ($req, $company): Deal {
+            $id = $req->id ?? Uuid::uuid7()->toString();
+            $existing = $this->findCreatedDeal($id, $company);
+            if (null !== $existing) {
+                $this->assertSameForm(
+                    (null === $req->number || $existing->getNumber() === $this->normalizeNumber($req->number))
+                    && $existing->getType() === $req->type
+                    && $existing->getChannel() === $req->channel
+                    && $existing->getTitle() === $req->title
+                    && $existing->getCounterparty()?->getId() === $req->counterpartyId
+                    && $this->sameDate($existing->getRecognizedAt(), $req->recognizedAt),
+                );
+
+                return $existing;
+            }
+
             $number = $this->resolveDealNumber($req->number, $company);
 
             $deal = new Deal(
-                id: Uuid::uuid4()->toString(),
+                id: $id,
                 company: $company,
                 number: $number,
                 type: $req->type,
@@ -80,11 +101,8 @@ final class DealManager
         User $user,
         Company $company,
     ): Deal {
-        $this->assertCompanyAccess($user, $company);
-        $this->assertDealAccess($deal, $company);
-        $this->assertDealEditable($deal);
-
-        return $this->transactional(function () use ($req, $deal, $company): Deal {
+        return $this->change($deal, $user, $company, function () use ($req, $deal, $company): void {
+            $this->assertDealEditable($deal);
             $number = $this->normalizeNumber($req->number);
 
             if (!$number) {
@@ -105,28 +123,36 @@ final class DealManager
             } else {
                 $deal->setCounterparty(null);
             }
-
-            return $deal;
         });
     }
 
     public function addItem(AddDealItemRequest $req, Deal $deal, User $user, Company $company): Deal
     {
-        $this->assertCompanyAccess($user, $company);
-        $this->assertDealAccess($deal, $company);
-        $this->assertDealEditable($deal);
+        return $this->change($deal, $user, $company, function () use ($req, $deal): void {
+            $id = $req->id ?? Uuid::uuid7()->toString();
+            $existing = $this->findById($deal->getItems(), $id);
+            if (null !== $existing) {
+                $this->assertSameForm(
+                    $existing->getName() === $req->name
+                    && $existing->getKind() === $req->kind
+                    && $existing->getUnit() === $req->unit
+                    && $this->sameAmount($existing->getQty(), $req->qty)
+                    && $this->sameAmount($existing->getPrice(), $req->price),
+                );
 
-        return $this->transactional(function () use ($req, $deal): Deal {
-            $this->assertLineIndexAvailable($deal, $req->lineIndex);
+                return;
+            }
+            $this->assertDealEditable($deal);
 
             $item = new DealItem(
                 name: $req->name,
                 kind: $req->kind,
                 qty: $req->qty,
                 price: $req->price,
-                amount: $req->amount,
-                lineIndex: $req->lineIndex,
+                amount: $this->itemAmount($req->qty, $req->price),
+                lineIndex: $this->nextLineIndex($deal),
                 deal: $deal,
+                id: $id,
                 unit: $req->unit,
             );
 
@@ -135,18 +161,13 @@ final class DealManager
             $this->totalsCalculator->recalc($deal);
 
             $this->em->persist($item);
-
-            return $deal;
         });
     }
 
     public function updateItem(UpdateDealItemRequest $req, Deal $deal, User $user, Company $company): Deal
     {
-        $this->assertCompanyAccess($user, $company);
-        $this->assertDealAccess($deal, $company);
-        $this->assertDealEditable($deal);
-
-        return $this->transactional(function () use ($req, $deal): Deal {
+        return $this->change($deal, $user, $company, function () use ($req, $deal): void {
+            $this->assertDealEditable($deal);
             $item = $this->findItem($deal, $req->itemId);
 
             if ($item->getLineIndex() !== $req->lineIndex) {
@@ -157,24 +178,19 @@ final class DealManager
             $item->setKind($req->kind);
             $item->setQty($req->qty);
             $item->setPrice($req->price);
-            $item->setAmount($req->amount);
+            $item->setAmount($this->itemAmount($req->qty, $req->price));
             $item->setLineIndex($req->lineIndex);
             $item->setUnit($req->unit);
 
             $deal->setUpdatedAt(new \DateTimeImmutable());
             $this->totalsCalculator->recalc($deal);
-
-            return $deal;
         });
     }
 
     public function removeItem(RemoveDealItemRequest $req, Deal $deal, User $user, Company $company): Deal
     {
-        $this->assertCompanyAccess($user, $company);
-        $this->assertDealAccess($deal, $company);
-        $this->assertDealEditable($deal);
-
-        return $this->transactional(function () use ($req, $deal): Deal {
+        return $this->change($deal, $user, $company, function () use ($req, $deal): void {
+            $this->assertDealEditable($deal);
             $item = $this->findItem($deal, $req->itemId);
 
             $deal->removeItem($item);
@@ -182,18 +198,26 @@ final class DealManager
             $this->totalsCalculator->recalc($deal);
 
             $this->em->remove($item);
-
-            return $deal;
         });
     }
 
     public function addCharge(AddDealChargeRequest $req, Deal $deal, User $user, Company $company): Deal
     {
-        $this->assertCompanyAccess($user, $company);
-        $this->assertDealAccess($deal, $company);
-        $this->assertDealEditable($deal);
+        return $this->change($deal, $user, $company, function () use ($req, $deal, $company): void {
+            $id = $req->id ?? Uuid::uuid7()->toString();
+            $existing = $this->findById($deal->getCharges(), $id);
+            if (null !== $existing) {
+                $this->assertSameForm(
+                    $existing->getChargeType()?->getId() === $req->chargeTypeId
+                    && $existing->getComment() === $req->comment
+                    && $this->sameAmount($existing->getAmount(), $req->amount)
+                    && $this->sameDate($existing->getRecognizedAt(), $req->recognizedAt),
+                );
 
-        return $this->transactional(function () use ($req, $deal, $company): Deal {
+                return;
+            }
+            $this->assertDealEditable($deal);
+
             $chargeType = $this->chargeTypeRepository->find($req->chargeTypeId);
             if (!$chargeType || $chargeType->getCompany() !== $company || !$chargeType->isActive()) {
                 throw new ValidationFailed('Тип расходов не найден или отключён.');
@@ -205,6 +229,7 @@ final class DealManager
                 chargeType: $chargeType,
                 deal: $deal,
                 comment: $req->comment,
+                id: $id,
             );
 
             $deal->addCharge($charge);
@@ -212,18 +237,13 @@ final class DealManager
             $this->totalsCalculator->recalc($deal);
 
             $this->em->persist($charge);
-
-            return $deal;
         });
     }
 
     public function removeCharge(RemoveDealChargeRequest $req, Deal $deal, User $user, Company $company): Deal
     {
-        $this->assertCompanyAccess($user, $company);
-        $this->assertDealAccess($deal, $company);
-        $this->assertDealEditable($deal);
-
-        return $this->transactional(function () use ($req, $deal): Deal {
+        return $this->change($deal, $user, $company, function () use ($req, $deal): void {
+            $this->assertDealEditable($deal);
             $charge = $this->findCharge($deal, $req->chargeId);
 
             $deal->removeCharge($charge);
@@ -231,24 +251,33 @@ final class DealManager
             $this->totalsCalculator->recalc($deal);
 
             $this->em->remove($charge);
-
-            return $deal;
         });
     }
 
     public function addAdjustment(AddDealAdjustmentRequest $req, Deal $deal, User $user, Company $company): Deal
     {
-        $this->assertCompanyAccess($user, $company);
-        $this->assertDealAccess($deal, $company);
-        $this->assertDealAllowsAdjustment($deal);
+        return $this->change($deal, $user, $company, function () use ($req, $deal): void {
+            $id = $req->id ?? Uuid::uuid7()->toString();
+            $existing = $this->findById($deal->getAdjustments(), $id);
+            if (null !== $existing) {
+                $this->assertSameForm(
+                    $existing->getType() === $req->type
+                    && $existing->getComment() === $req->comment
+                    && $this->sameAmount($existing->getAmount(), $req->amount)
+                    && $this->sameDate($existing->getRecognizedAt(), $req->recognizedAt),
+                );
 
-        return $this->transactional(function () use ($req, $deal): Deal {
+                return;
+            }
+            $this->assertDealAllowsAdjustment($deal);
+
             $adjustment = new DealAdjustment(
                 recognizedAt: $req->recognizedAt,
                 amount: $req->amount,
                 type: $req->type,
                 deal: $deal,
                 comment: $req->comment,
+                id: $id,
             );
 
             $deal->addAdjustment($adjustment);
@@ -256,17 +285,12 @@ final class DealManager
             $this->totalsCalculator->recalc($deal);
 
             $this->em->persist($adjustment);
-
-            return $deal;
         });
     }
 
     public function confirmDeal(Deal $deal, User $user, Company $company): Deal
     {
-        $this->assertCompanyAccess($user, $company);
-        $this->assertDealAccess($deal, $company);
-
-        return $this->transactional(function () use ($deal): Deal {
+        return $this->change($deal, $user, $company, function () use ($deal): void {
             if ($deal->isConfirmed()) {
                 throw new InvalidDealState('Сделка уже подтверждена.');
             }
@@ -276,25 +300,98 @@ final class DealManager
             }
 
             $deal->markConfirmed();
-
-            return $deal;
         });
     }
 
     public function cancelDeal(Deal $deal, User $user, Company $company): Deal
     {
-        $this->assertCompanyAccess($user, $company);
-        $this->assertDealAccess($deal, $company);
-
-        return $this->transactional(function () use ($deal): Deal {
+        return $this->change($deal, $user, $company, function () use ($deal): void {
             if ($deal->isCancelled() || DealStatus::CLOSED === $deal->getStatus()) {
                 throw new InvalidDealState('Сделка уже отменена или закрыта.');
             }
 
             $deal->markCancelled();
+        });
+    }
+
+    /**
+     * Изменение сделки под блокировкой её строки: статус и состав строк читаются заново, поэтому параллельный
+     * запрос не теряется в итогах и не меняет уже подтверждённую сделку. Поля уже загруженных строк refresh
+     * не обновляет: до вызова позиции, расходы и корректировки не читать.
+     *
+     * @param callable(): void $operation
+     */
+    private function change(Deal $deal, User $user, Company $company, callable $operation): Deal
+    {
+        $this->assertCompanyAccess($user, $company);
+        $this->assertDealAccess($deal, $company);
+
+        return $this->transactional(function () use ($deal, $operation): Deal {
+            $this->em->refresh($deal, LockMode::PESSIMISTIC_WRITE);
+            $operation();
 
             return $deal;
         });
+    }
+
+    /** Повтор формы создания: блокировка по ключу держит второй запрос, пока первый не запишет сделку. */
+    private function findCreatedDeal(string $id, Company $company): ?Deal
+    {
+        $this->em->getConnection()->executeQuery('SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))', ['key' => 'deal:'.$id]);
+
+        return $this->dealRepository->findOneByIdForCompany(Uuid::fromString($id), $company);
+    }
+
+    /**
+     * @template T of DealItem|DealCharge|DealAdjustment
+     *
+     * @param iterable<T> $rows
+     *
+     * @return T|null
+     */
+    private function findById(iterable $rows, string $id): DealItem|DealCharge|DealAdjustment|null
+    {
+        foreach ($rows as $row) {
+            if ($row->getId() === $id) {
+                return $row;
+            }
+        }
+
+        return null;
+    }
+
+    /** Повтор той же формы — прежний результат; та же форма с другими данными — не молчаливый успех, а отказ. */
+    private function assertSameForm(bool $same): void
+    {
+        if (!$same) {
+            throw new ValidationFailed('Эта форма уже отправлена с другими данными. Обновите страницу и заполните её заново.');
+        }
+    }
+
+    private function sameAmount(string $left, string $right): bool
+    {
+        return 0 === bccomp($left, $right, self::AMOUNT_SCALE);
+    }
+
+    private function sameDate(\DateTimeImmutable $left, \DateTimeImmutable $right): bool
+    {
+        return $left->format('Y-m-d') === $right->format('Y-m-d');
+    }
+
+    /** До копейки по обычным правилам: 0,115 → 0,12. */
+    private function itemAmount(string $qty, string $price): string
+    {
+        return bcround(bcmul($qty, $price, 2 * self::AMOUNT_SCALE), self::AMOUNT_SCALE);
+    }
+
+    private function nextLineIndex(Deal $deal): int
+    {
+        $max = 0;
+        foreach ($deal->getItems() as $item) {
+            $max = max($max, $item->getLineIndex());
+        }
+
+        return $max + 1;
     }
 
     private function transactional(callable $operation): Deal
@@ -307,6 +404,11 @@ final class DealManager
             $this->em->commit();
 
             return $result;
+        } catch (UniqueConstraintViolationException $exception) {
+            $this->rollbackSafely();
+
+            // ID из формы уже занят другой сделкой или компанией: форму отправили после переключения.
+            throw new ValidationFailed('Такая запись уже есть. Откройте страницу заново и повторите.', previous: $exception);
         } catch (\Throwable $exception) {
             $this->rollbackSafely();
 

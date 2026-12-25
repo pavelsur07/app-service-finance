@@ -12,6 +12,7 @@ use App\Deals\Enum\DealType;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\DateType;
+use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
@@ -25,6 +26,7 @@ final class CreateDealType extends AbstractType
         $companyId = (string) $company->getId();
 
         $builder
+            ->add('requestId', HiddenType::class)
             ->add('recognizedAt', DateType::class, [
                 'invalid_message' => 'Укажите корректную дату.',
                 'label' => 'Дата признания',
