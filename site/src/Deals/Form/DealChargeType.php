@@ -25,9 +25,10 @@ final class DealChargeType extends AbstractType
 
         $builder
             ->add('chargeType', EntityType::class, [
+                'invalid_message' => 'Выберите тип расходов из списка.',
                 'class' => ChargeType::class,
-                'label' => 'Тип начисления',
-                'placeholder' => 'Выберите тип начисления',
+                'label' => 'Тип расходов',
+                'placeholder' => 'Выберите тип расходов',
                 'choice_label' => static fn (ChargeType $type): string => (string) $type->getName(),
                 'query_builder' => static function (EntityRepository $repository) use ($company) {
                     $qb = $repository->createQueryBuilder('chargeType')
@@ -43,10 +44,12 @@ final class DealChargeType extends AbstractType
                 },
             ])
             ->add('recognizedAt', DateType::class, [
+                'invalid_message' => 'Укажите корректную дату.',
                 'label' => 'Дата признания',
                 'widget' => 'single_text',
             ])
             ->add('amount', NumberType::class, [
+                'invalid_message' => 'Введите число.',
                 'label' => 'Сумма',
                 'scale' => 2,
                 'input' => 'string',
@@ -61,6 +64,7 @@ final class DealChargeType extends AbstractType
     {
         $resolver->setDefaults([
             'data_class' => DealChargeFormData::class,
+            'csrf_message' => 'Страница устарела. Обновите её и попробуйте ещё раз.',
             'company' => null,
         ]);
         $resolver->setAllowedTypes('company', [Company::class, 'null']);

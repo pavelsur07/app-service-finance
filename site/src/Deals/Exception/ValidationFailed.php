@@ -10,7 +10,7 @@ final class ValidationFailed extends \RuntimeException
      * @param array<string, mixed> $errors
      */
     public function __construct(
-        string $message = 'Validation failed.',
+        string $message = 'Проверьте введённые данные.',
         public readonly array $errors = [],
         ?\Throwable $previous = null,
     ) {

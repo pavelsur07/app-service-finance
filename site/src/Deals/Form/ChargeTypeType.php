@@ -32,6 +32,7 @@ final class ChargeTypeType extends AbstractType
     {
         $resolver->setDefaults([
             'data_class' => ChargeTypeFormData::class,
+            'csrf_message' => 'Страница устарела. Обновите её и попробуйте ещё раз.',
         ]);
     }
 }

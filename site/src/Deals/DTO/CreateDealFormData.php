@@ -11,18 +11,18 @@ use Symfony\Component\Validator\Constraints as Assert;
 
 final class CreateDealFormData
 {
-    #[Assert\NotNull]
+    #[Assert\NotNull(message: 'Укажите дату признания.')]
     public \DateTimeImmutable $recognizedAt;
 
-    #[Assert\Length(max: 255)]
+    #[Assert\Length(max: 255, maxMessage: 'Название — не длиннее {{ limit }} символов.')]
     public ?string $title = null;
 
-    #[Assert\NotNull]
-    #[Assert\Choice(callback: [DealType::class, 'cases'])]
+    #[Assert\NotNull(message: 'Выберите тип сделки.')]
+    #[Assert\Choice(callback: [DealType::class, 'cases'], message: 'Выберите тип сделки.')]
     public DealType $type;
 
-    #[Assert\NotNull]
-    #[Assert\Choice(callback: [DealChannel::class, 'cases'])]
+    #[Assert\NotNull(message: 'Выберите канал.')]
+    #[Assert\Choice(callback: [DealChannel::class, 'cases'], message: 'Выберите канал.')]
     public DealChannel $channel;
 
     public ?Counterparty $counterpartyId = null;

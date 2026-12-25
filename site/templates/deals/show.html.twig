@@ -55,9 +55,15 @@
                 <div>{{ (deal.totalAmount - deal.totalDirectCost)|vf_amount }}</div>
             </div>
         </div>
-        <div class="mt-3">
-            <div class="text-muted">Название</div>
-            <div>{{ deal.title ?: '—' }}</div>
+        <div class="row mt-3">
+            <div class="col-md-4">
+                <div class="text-muted">Тип сделки</div>
+                <div>{{ deal.type.label }}</div>
+            </div>
+            <div class="col-md-8">
+                <div class="text-muted">Название</div>
+                <div>{{ deal.title ?: '—' }}</div>
+            </div>
         </div>
     </div>
 </div>

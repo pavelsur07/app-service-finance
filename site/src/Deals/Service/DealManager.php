@@ -88,7 +88,7 @@ final class DealManager
             $number = $this->normalizeNumber($req->number);
 
             if (!$number) {
-                throw new ValidationFailed('Deal number is required.');
+                throw new ValidationFailed('Укажите номер сделки.');
             }
 
             $deal->setNumber($number);
@@ -196,7 +196,7 @@ final class DealManager
         return $this->transactional(function () use ($req, $deal, $company): Deal {
             $chargeType = $this->chargeTypeRepository->find($req->chargeTypeId);
             if (!$chargeType || $chargeType->getCompany() !== $company || !$chargeType->isActive()) {
-                throw new ValidationFailed('Charge type is invalid.');
+                throw new ValidationFailed('Тип расходов не найден или отключён.');
             }
 
             $charge = new DealCharge(
@@ -268,11 +268,11 @@ final class DealManager
 
         return $this->transactional(function () use ($deal): Deal {
             if ($deal->isConfirmed()) {
-                throw new InvalidDealState('Deal is already confirmed.');
+                throw new InvalidDealState('Сделка уже подтверждена.');
             }
 
             if ($deal->isCancelled() || DealStatus::CLOSED === $deal->getStatus()) {
-                throw new InvalidDealState('Deal cannot be confirmed in the current state.');
+                throw new InvalidDealState('Отменённую или закрытую сделку нельзя подтвердить.');
             }
 
             $deal->markConfirmed();
@@ -288,7 +288,7 @@ final class DealManager
 
         return $this->transactional(function () use ($deal): Deal {
             if ($deal->isCancelled() || DealStatus::CLOSED === $deal->getStatus()) {
-                throw new InvalidDealState('Deal cannot be cancelled in current state.');
+                throw new InvalidDealState('Сделка уже отменена или закрыта.');
             }
 
             $deal->markCancelled();
@@ -330,36 +330,36 @@ final class DealManager
 
         $member = $this->companyMemberRepository->findActiveOneByCompanyAndUser($company, $user);
         if (!$member) {
-            throw new AccessDenied('User has no access to the company.');
+            throw new AccessDenied('Нет доступа к компании.');
         }
     }
 
     private function assertDealAccess(Deal $deal, Company $company): void
     {
         if (!$deal->getId()) {
-            throw new DealNotFound('Deal not found.');
+            throw new DealNotFound('Сделка не найдена.');
         }
 
         if ($deal->getCompany() !== $company) {
-            throw new AccessDenied('Deal does not belong to the company.');
+            throw new AccessDenied('Сделка не относится к этой компании.');
         }
     }
 
     private function assertDealEditable(Deal $deal): void
     {
         if ($deal->isConfirmed()) {
-            throw new InvalidDealState('Confirmed deals can only be adjusted.');
+            throw new InvalidDealState('Подтверждённую сделку нельзя изменить: можно только добавить корректировку.');
         }
 
         if ($deal->isCancelled() || DealStatus::CLOSED === $deal->getStatus()) {
-            throw new InvalidDealState('Deal cannot be changed in the current state.');
+            throw new InvalidDealState('Отменённую или закрытую сделку нельзя изменить.');
         }
     }
 
     private function assertDealAllowsAdjustment(Deal $deal): void
     {
         if ($deal->isCancelled() || DealStatus::CLOSED === $deal->getStatus()) {
-            throw new InvalidDealState('Deal cannot be adjusted in the current state.');
+            throw new InvalidDealState('К отменённой или закрытой сделке нельзя добавить корректировку.');
         }
     }
 
@@ -372,7 +372,7 @@ final class DealManager
         $normalized = $this->normalizeNumber($number);
 
         if (!$normalized) {
-            throw new ValidationFailed('Deal number is required.');
+            throw new ValidationFailed('Укажите номер сделки.');
         }
 
         return $normalized;
@@ -388,7 +388,7 @@ final class DealManager
         $counterparty = $this->counterpartyRepository->find($counterpartyId);
 
         if (!$counterparty || $counterparty->getCompany() !== $company || $counterparty->isArchived()) {
-            throw new ValidationFailed('Counterparty is invalid.');
+            throw new ValidationFailed('Контрагент не найден или в архиве.');
         }
 
         return $counterparty;
@@ -397,12 +397,12 @@ final class DealManager
     private function assertLineIndexAvailable(Deal $deal, int $lineIndex): void
     {
         if ($lineIndex < 1) {
-            throw new ValidationFailed('Line index must be positive.');
+            throw new ValidationFailed('Номер строки должен быть больше нуля.');
         }
 
         foreach ($deal->getItems() as $existing) {
             if ($existing->getLineIndex() === $lineIndex) {
-                throw new ValidationFailed('Line index is already used.');
+                throw new ValidationFailed('Номер строки уже занят.');
             }
         }
     }
@@ -415,7 +415,7 @@ final class DealManager
             }
         }
 
-        throw new ValidationFailed('Deal item not found.');
+        throw new ValidationFailed('Позиция не найдена.');
     }
 
     private function findCharge(Deal $deal, string $chargeId): DealCharge
@@ -426,6 +426,6 @@ final class DealManager
             }
         }
 
-        throw new ValidationFailed('Deal charge not found.');
+        throw new ValidationFailed('Расход не найден.');
     }
 }

@@ -1106,6 +1106,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/deals/charge-types/{id}/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Включить или отключить тип расходов */
+        post: operations["post_api_deal_charge_type_active"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deals/charge-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Типы расходов сделок активной компании */
+        get: operations["get_api_deal_charge_type_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/deals": {
         parameters: {
             query?: never;
@@ -2627,6 +2661,17 @@ export interface components {
              */
             importSource: "onec" | "" | null;
         };
+        SetChargeTypeActiveRequest: {
+            active: boolean;
+        };
+        ChargeTypeListRequest: {
+            /** @enum {string|null} */
+            isActive?: "1" | "0" | "" | null;
+            /** @default 1 */
+            page: number;
+            /** @default 20 */
+            limit: number;
+        };
         DealListRequest: {
             /** @default null */
             dateFrom: string | null;
@@ -4037,6 +4082,21 @@ export interface components {
                 outflow: string;
                 net: string;
             }[];
+            page: number;
+            limit: number;
+        };
+        ChargeTypeRowResponse: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            /** @description Отключённый тип нельзя выбрать в сделке */
+            is_active: boolean;
+        };
+        ChargeTypeListResponse: {
+            items: components["schemas"]["ChargeTypeRowResponse"][];
+            /** @description Число типов по фильтру */
+            total: number;
             page: number;
             limit: number;
         };
@@ -7501,6 +7561,96 @@ export interface operations {
                         };
                     };
                 };
+            };
+        };
+    };
+    post_api_deal_charge_type_active: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetChargeTypeActiveRequest"];
+            };
+        };
+        responses: {
+            /** @description Состояние записано */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого типа у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет поля active */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_deal_charge_type_list: {
+        parameters: {
+            query?: {
+                isActive?: "1" | "0" | "" | null;
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница типов расходов */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChargeTypeListResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Сделки» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный фильтр: {error: {code: validation_failed, message, fields}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

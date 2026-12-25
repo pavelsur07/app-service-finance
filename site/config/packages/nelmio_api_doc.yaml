@@ -65,7 +65,7 @@ nelmio_api_doc:
             - name: Cash
               description: 'Операции ДДС для React-острова: список и действия; CSRF — X-CSRF-Token (cash_api)'
             - name: Deals
-              description: 'Реестр сделок для React-острова'
+              description: 'Реестр сделок и типы расходов для React-островов'
             - name: External API
               description: 'Внешнее подключение, отдельный stateless Bearer firewall'
             - name: Health

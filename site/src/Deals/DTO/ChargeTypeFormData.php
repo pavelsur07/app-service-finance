@@ -9,12 +9,12 @@ use Symfony\Component\Validator\Constraints as Assert;
 
 final class ChargeTypeFormData
 {
-    #[Assert\NotBlank]
-    #[Assert\Length(max: 64)]
+    #[Assert\NotBlank(message: 'Укажите код.')]
+    #[Assert\Length(max: 64, maxMessage: 'Код — не длиннее {{ limit }} символов.')]
     public ?string $code = null;
 
-    #[Assert\NotBlank]
-    #[Assert\Length(max: 255)]
+    #[Assert\NotBlank(message: 'Укажите название.')]
+    #[Assert\Length(max: 255, maxMessage: 'Название — не длиннее {{ limit }} символов.')]
     public ?string $name = null;
 
     public bool $isActive = true;

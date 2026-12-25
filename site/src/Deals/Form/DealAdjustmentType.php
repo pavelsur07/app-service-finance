@@ -21,14 +21,17 @@ final class DealAdjustmentType extends AbstractType
     {
         $builder
             ->add('type', ChoiceType::class, [
+                'invalid_message' => 'Выберите значение из списка.',
                 'label' => 'Тип корректировки',
                 'choices' => $this->buildTypeChoices(),
             ])
             ->add('recognizedAt', DateType::class, [
+                'invalid_message' => 'Укажите корректную дату.',
                 'label' => 'Дата признания',
                 'widget' => 'single_text',
             ])
             ->add('amount', NumberType::class, [
+                'invalid_message' => 'Введите число.',
                 'label' => 'Сумма',
                 'scale' => 2,
                 'input' => 'string',
@@ -43,6 +46,7 @@ final class DealAdjustmentType extends AbstractType
     {
         $resolver->setDefaults([
             'data_class' => DealAdjustmentFormData::class,
+            'csrf_message' => 'Страница устарела. Обновите её и попробуйте ещё раз.',
             'company' => null,
         ]);
         $resolver->setAllowedTypes('company', [Company::class, 'null']);

@@ -2907,8 +2907,10 @@ enum CounterpartyDisplayNameSource: string
 
 ## Модуль Deals
 
-- Реестр `/deals` — shell React-острова `deals-list` (`assets/react/modules/deals`): страница отдаёт право записи и подписи статусов и каналов, список остров берёт из API. Карточка, создание сделки и типы расходов — Twig.
+- Реестр `/deals` — shell React-острова `deals-list` (`assets/react/modules/deals`): страница отдаёт право записи и подписи статусов и каналов, список остров берёт из API. Карточка и создание сделки — Twig.
 - `GET /api/deals` (Deals Read) — `dateFrom`/`dateTo` по дате признания включительно, `status`, `channel`, `page`, `limit` (до 200). Страница за концом списка — пустая с прежним `total`. Неверный параметр — 422 `validation_failed` с `fields` (`DealsExceptionListener`).
+- Справочник `/deals/charge-types` — shell острова `charge-types`; создание и правка типа — Twig. `GET /api/deals/charge-types` (Deals Read) — `isActive` (`1`/`0`), `page`, `limit`, по названию. `POST …/{id}/active` `{active}` (Deals Write) записывает нужное состояние, повтор безопасен.
+- Изменяющие запросы `/api/deals/*` (маршруты `api_deal_*`) — `X-CSRF-Token`, id `deals_api` (`DealsApiCsrfListener`), иначе 403 `invalid_csrf`.
 
 ## Модуль Finance
 

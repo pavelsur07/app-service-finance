@@ -26,6 +26,7 @@ final class CreateDealType extends AbstractType
 
         $builder
             ->add('recognizedAt', DateType::class, [
+                'invalid_message' => 'Укажите корректную дату.',
                 'label' => 'Дата признания',
                 'widget' => 'single_text',
             ])
@@ -34,10 +35,12 @@ final class CreateDealType extends AbstractType
                 'required' => false,
             ])
             ->add('type', ChoiceType::class, [
+                'invalid_message' => 'Выберите значение из списка.',
                 'label' => 'Тип',
                 'choices' => $this->buildTypeChoices(),
             ])
             ->add('channel', ChoiceType::class, [
+                'invalid_message' => 'Выберите значение из списка.',
                 'label' => 'Канал',
                 'choices' => $this->buildChannelChoices(),
             ])
@@ -53,6 +56,7 @@ final class CreateDealType extends AbstractType
     {
         $resolver->setDefaults([
             'data_class' => CreateDealFormData::class,
+            'csrf_message' => 'Страница устарела. Обновите её и попробуйте ещё раз.',
         ]);
         // company обязателен: раньше опция по умолчанию была null, и tenant-фильтр
         // стоял под условием — забытая опция открывала справочник всех компаний.

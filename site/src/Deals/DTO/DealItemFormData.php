@@ -9,19 +9,19 @@ use Symfony\Component\Validator\Constraints as Assert;
 
 final class DealItemFormData
 {
-    #[Assert\NotBlank]
+    #[Assert\NotBlank(message: 'Укажите наименование.')]
     public ?string $name = null;
 
-    #[Assert\NotNull]
+    #[Assert\NotNull(message: 'Выберите тип позиции.')]
     public ?DealItemKind $kind = null;
 
     public ?string $unit = null;
 
-    #[Assert\NotBlank]
-    #[Assert\Positive]
+    #[Assert\NotBlank(message: 'Укажите количество.')]
+    #[Assert\Positive(message: 'Количество должно быть больше нуля.')]
     public ?string $qty = null;
 
-    #[Assert\NotBlank]
-    #[Assert\Positive]
+    #[Assert\NotBlank(message: 'Укажите цену.')]
+    #[Assert\Positive(message: 'Цена должна быть больше нуля.')]
     public ?string $price = null;
 }

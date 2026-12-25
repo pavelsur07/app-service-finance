@@ -71,6 +71,7 @@ class ChargeTypeRepository extends ServiceEntityRepository
         $queryBuilder = $this->createQueryBuilder('type')
             ->andWhere('type.company = :company')
             ->orderBy('type.name', \SortDirection::Ascending)
+            ->addOrderBy('type.id', \SortDirection::Ascending)
             ->setParameter('company', $company);
 
         if (null !== $isActive) {
@@ -80,6 +81,8 @@ class ChargeTypeRepository extends ServiceEntityRepository
         }
 
         $pager = new Pagerfanta(new QueryAdapter($queryBuilder));
+        // Страница за концом списка — пустая с прежним total: остров сам переходит на последнюю.
+        $pager->setAllowOutOfRangePages(true);
         $pager->setMaxPerPage($limit);
         $pager->setCurrentPage($page);
 
