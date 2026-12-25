@@ -11,6 +11,7 @@
     <div
         id="react-unit-extended"
         data-marketplaces="{{ marketplaces|json_encode|e('html_attr') }}"
+        data-self-buyouts-allowed="{{ selfBuyoutsAllowed ? '1' : '0' }}"
         data-tags="{{ tags|json_encode|e('html_attr') }}"
     ></div>
 {% endblock %}

@@ -1,13 +1,6 @@
 import React, { useState } from 'react';
 import { downloadUnitExtendedExport } from './unitExtended.api';
-
-interface ExportXlsButtonProps {
-    marketplace: string;
-    periodFrom: string;
-    periodTo: string;
-    tagIds?: string[];
-    tagsMatchAll?: boolean;
-}
+import type { UnitExtendedFilter } from './unitExtended.api';
 
 function triggerDownload(blob: Blob, filename: string): void {
     const url = URL.createObjectURL(blob);
@@ -20,13 +13,7 @@ function triggerDownload(blob: Blob, filename: string): void {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const ExportXlsButton: React.FC<ExportXlsButtonProps> = ({
-    marketplace,
-    periodFrom,
-    periodTo,
-    tagIds = [],
-    tagsMatchAll = false,
-}) => {
+const ExportXlsButton: React.FC<UnitExtendedFilter> = (filter) => {
     const [isLoading, setIsLoading] = useState(false);
 
     const handleClick = async (): Promise<void> => {
@@ -34,7 +21,7 @@ const ExportXlsButton: React.FC<ExportXlsButtonProps> = ({
 
         setIsLoading(true);
         try {
-            const { blob, filename } = await downloadUnitExtendedExport({ marketplace, periodFrom, periodTo, tagIds, tagsMatchAll });
+            const { blob, filename } = await downloadUnitExtendedExport(filter);
             triggerDownload(blob, filename);
         } catch (error) {
             console.error('Unit-extended export failed', error);

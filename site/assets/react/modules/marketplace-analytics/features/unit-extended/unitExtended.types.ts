@@ -1,3 +1,17 @@
+export interface BuyoutColumns {
+    buyoutQty?: number;
+    buyoutShare?: number | null;
+    buyoutRevenue?: number;
+    buyoutCommission?: number;
+    buyoutLogistics?: number;
+    buyoutFee?: number;
+    buyoutLoss?: number;
+    buyoutExpense?: number;
+    buyoutUnit?: number | null;
+    promotion?: number;
+    promotionDrr?: number | null;
+}
+
 export interface ListingTag {
     id: string;
     name: string;
@@ -22,7 +36,7 @@ export interface CostGroupBreakdown {
 /** A/B/C — доля во вкладе 80/15/5 по накопленной сумме, D — убыток (только прибыль). */
 export type AbcClass = 'A' | 'B' | 'C' | 'D';
 
-export interface UnitExtendedItem {
+export interface UnitExtendedItem extends BuyoutColumns {
     listingId: string;
     title: string;
     sku: string;
@@ -70,7 +84,7 @@ export interface UnitExtendedItem {
     abcProfit: AbcClass;
 }
 
-export interface UnitExtendedTotals {
+export interface UnitExtendedTotals extends BuyoutColumns {
     revenue: number;
     quantity: number;
     /** (Выручка − возвраты) / (продано − возвращено, шт.); null = нетто-продаж нет. */
@@ -114,7 +128,7 @@ export interface UnallocatedCosts {
     allCostsBreakdown: CostGroupBreakdown[];
 }
 
-export interface TagSummaryRow {
+export interface TagSummaryRow extends BuyoutColumns {
     tagId: string | null;
     name: string;
     listingsCount: number;

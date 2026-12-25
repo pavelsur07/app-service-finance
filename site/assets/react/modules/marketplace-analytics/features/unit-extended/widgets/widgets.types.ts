@@ -1,4 +1,4 @@
-import type { CostGroupBreakdown } from '../unitExtended.types';
+import type { BuyoutColumns, CostGroupBreakdown } from '../unitExtended.types';
 
 export interface OrderAdAccrual {
     campaignId: string | null;
@@ -14,7 +14,7 @@ export interface OrderAdsSummary {
     accruals: OrderAdAccrual[];
 }
 
-export interface WidgetsSummary {
+export interface WidgetsSummary extends BuyoutColumns {
     revenue: number;
     returnsTotal: number;
     /** НДС с выручки по цене с СПП (P&L-знак); 0 — компания без НДС. */

@@ -4,6 +4,14 @@ import { filterQuery, unitExtendedUrl, widgetsUrl } from './unitExtended.api';
 const base = { marketplace: 'ozon', periodFrom: '2026-11-01', periodTo: '2026-11-09', tagIds: [], tagsMatchAll: true };
 
 describe('filterQuery', () => {
+    it.each([true, false])('единый режим самовыкупов %s для таблицы, виджетов и файла', (selfBuyouts) => {
+        const filter = { ...base, selfBuyouts };
+        const flag = selfBuyouts ? '1' : '0';
+        expect(filterQuery(filter).get('self_buyouts')).toBe(flag);
+        expect(unitExtendedUrl(filter, '', false)).toContain(`self_buyouts=${flag}`);
+        expect(widgetsUrl(filter)).toContain(`self_buyouts=${flag}`);
+    });
+
     it('период и маркетплейс; без тегов tagsMatch не уходит', () => {
         expect(filterQuery(base).toString()).toBe('periodFrom=2026-11-01&periodTo=2026-11-09&marketplace=ozon');
     });

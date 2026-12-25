@@ -15,12 +15,14 @@ import styles from './UnitExtendedWidget.module.css';
 interface UnitExtendedWidgetProps {
     marketplaces: MarketplaceOption[];
     tags?: ListingTag[];
+    selfBuyoutsAllowed: boolean;
 }
 
 interface Filters {
     marketplace: string;
     dateFrom: string;
     dateTo: string;
+    selfBuyouts: boolean;
 }
 
 /**
@@ -39,19 +41,21 @@ function getFiltersFromUrl(): Filters {
         marketplace: params.get('marketplace') ?? 'ozon',
         dateFrom: period.from,
         dateTo: period.to,
+        selfBuyouts: params.get('self_buyouts') !== '0',
     };
 }
 
-function setFiltersToUrl(filters: Filters): void {
+function setFiltersToUrl(filters: Filters, allowed: boolean): void {
     const params = new URLSearchParams();
-    if (filters.marketplace) params.set('marketplace', filters.marketplace);
+    if (allowed) params.set('self_buyouts', filters.selfBuyouts ? '1' : '0');
+    params.set('marketplace', filters.marketplace);
     if (filters.dateFrom) params.set('dateFrom', filters.dateFrom);
     if (filters.dateTo) params.set('dateTo', filters.dateTo);
     const search = params.toString();
     window.history.replaceState(null, '', window.location.pathname + (search ? `?${search}` : ''));
 }
 
-const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, tags = [] }) => {
+const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, tags = [], selfBuyoutsAllowed }) => {
     const [filters, setFilters] = useState<Filters>(getFiltersFromUrl);
     const [searchQuery, setSearchQuery] = useState('');
     const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
@@ -60,8 +64,8 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
     const [showTagSummary, setShowTagSummary] = useState(false);
 
     useEffect(() => {
-        setFiltersToUrl(filters);
-    }, [filters]);
+        setFiltersToUrl(filters, selfBuyoutsAllowed);
+    }, [filters, selfBuyoutsAllowed]);
 
     useEffect(() => {
         const timerId = window.setTimeout(() => {
@@ -76,6 +80,7 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
         marketplace: filters.marketplace,
         periodFrom: filters.dateFrom,
         periodTo: filters.dateTo,
+        selfBuyouts: selfBuyoutsAllowed ? filters.selfBuyouts : undefined,
         tagIds: selectedTagIds,
         tagsMatchAll,
     };
@@ -114,7 +119,29 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
                     <div className="col">
                         <h2 className="page-title">Unit — Экономика</h2>
                     </div>
+                    {selfBuyoutsAllowed && (
+                        <div className="col-auto">
+                            <div className="btn-group" role="group" aria-label="Режим отчёта">
+                                {[true, false].map((mode) => (
+                                    <button
+                                        type="button"
+                                        key={String(mode)}
+                                        aria-pressed={filters.selfBuyouts === mode}
+                                        className={filters.selfBuyouts === mode ? 'btn btn-primary' : 'btn btn-outline-secondary'}
+                                        onClick={() => setFilters((prev) => ({ ...prev, selfBuyouts: mode }))}
+                                    >
+                                        {mode ? 'Управленческий' : 'Как в отчёте МП'}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                 </div>
+                {selfBuyoutsAllowed && filters.selfBuyouts && (
+                    <p className="text-muted small mt-2 mb-0">
+                        Самовыкупы исключены из продаж. В продвижение перенесены только прямые расходы по пересчитанным дням.
+                    </p>
+                )}
             </div>
 
             <UnitExtendedFilters
@@ -173,7 +200,7 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
                     </div>
                 </div>
                 {showTagSummary && (isLoading || error === null) && (
-                    <TagSummaryTable rows={tagSummary} isLoading={isLoading} />
+                    <TagSummaryTable key={String(filter.selfBuyouts)} rows={tagSummary} isLoading={isLoading} />
                 )}
             </div>
 
@@ -198,13 +225,7 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
                         />
                     </div>
                     <div className="card-options">
-                        <ExportXlsButton
-                            marketplace={filters.marketplace}
-                            periodFrom={filters.dateFrom}
-                            periodTo={filters.dateTo}
-                            tagIds={selectedTagIds}
-                            tagsMatchAll={tagsMatchAll}
-                        />
+                        <ExportXlsButton {...filter} />
                         {!isLoading && items.length > 0 && (
                             <span className="text-muted ms-3">
                                 Товаров: {items.length.toLocaleString('ru-RU')}
@@ -214,6 +235,7 @@ const UnitExtendedWidget: React.FC<UnitExtendedWidgetProps> = ({ marketplaces, t
                 </div>
 
                 <UnitExtendedTable
+                    key={String(filter.selfBuyouts)}
                     items={items}
                     totals={totals}
                     unallocated={unallocated}

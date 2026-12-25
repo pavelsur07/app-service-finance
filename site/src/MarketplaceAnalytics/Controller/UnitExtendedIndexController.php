@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceAnalytics\Controller;
 
+use App\Company\Security\ModuleAccess;
 use App\Marketplace\DTO\ListingTagDTO;
 use App\Marketplace\Enum\MarketplaceType;
 use App\Marketplace\Facade\ListingTagFacade;
@@ -49,6 +50,7 @@ final class UnitExtendedIndexController extends AbstractController
 
         return $this->render('marketplace_analytics/unit_extended/index.html.twig', [
             'marketplaces' => $marketplaces,
+            'selfBuyoutsAllowed' => $this->isGranted(ModuleAccess::SELF_BUYOUTS_READ),
             'tags' => $tags,
         ]);
     }
