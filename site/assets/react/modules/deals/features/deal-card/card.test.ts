@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/client';
-import { abilities, formatQty, fromDecimal, mayHaveChanged, readTab, reducesAmount, toDecimal, toSearch } from './card';
+import { abilities, adjustmentAmount, formatQty, fromDecimal, mayHaveChanged, readTab, reducesAmount, toDecimal, toSearch } from './card';
 
 const NBSP = String.fromCharCode(160);
 
@@ -17,9 +17,9 @@ describe('доступные действия', () => {
         expect(abilities('confirmed', true)).toEqual({ edit: false, open: true });
     });
 
-    it('отменённой, закрытой и читателю — ничего', () => {
+    it('отменённой и читателю — ничего', () => {
         const none = { edit: false, open: false };
-        expect([abilities('cancelled', true), abilities('closed', true), abilities('draft', false)]).toEqual([none, none, none]);
+        expect([abilities('cancelled', true), abilities('draft', false)]).toEqual([none, none]);
     });
 });
 
@@ -35,6 +35,11 @@ describe('числа', () => {
     it('количество — без нулевых копеек', () => {
         expect(['2.00', '100.00', '0.50', '0.05', '1000.25'].map(formatQty)).toEqual(['2', '100', '0,5', '0,05', `1${NBSP}000,25`]);
     });
+});
+
+it('знак суммы выбирает только исправление', () => {
+    expect([adjustmentAmount('correction', true, '1 000,5'), adjustmentAmount('correction', false, '7'), adjustmentAmount('return', true, '7')]).toEqual(['-1000.5', '7', '7']);
+    expect([adjustmentAmount('correction', false, '-7'), adjustmentAmount('correction', true, '-7'), adjustmentAmount('discount', false, '-7')]).toEqual(['--7', '--7', '-7']);
 });
 
 it('сумму уменьшают возврат и скидка', () => {

@@ -19,7 +19,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'title', type: 'string', nullable: true),
         new OA\Property(property: 'recognized_at', type: 'string', format: 'date'),
         new OA\Property(property: 'channel', type: 'string', enum: [DealChannel::SHOP->value, DealChannel::RETAIL->value, DealChannel::WHOLESALE->value, DealChannel::SERVICES->value, DealChannel::OTHER->value]),
-        new OA\Property(property: 'status', type: 'string', enum: [DealStatus::DRAFT->value, DealStatus::CONFIRMED->value, DealStatus::CANCELLED->value, DealStatus::CLOSED->value]),
+        new OA\Property(property: 'status', type: 'string', enum: [DealStatus::DRAFT->value, DealStatus::CONFIRMED->value, DealStatus::CANCELLED->value]),
         new OA\Property(property: 'total_amount', description: 'decimal-строка', type: 'string', example: '85000.00'),
         new OA\Property(property: 'total_direct_cost', description: 'decimal-строка', type: 'string', example: '60000.00'),
         new OA\Property(property: 'margin', description: 'Сумма минус прямые расходы, decimal-строка', type: 'string', example: '25000.00'),

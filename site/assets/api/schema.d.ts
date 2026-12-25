@@ -2887,7 +2887,7 @@ export interface components {
              * @default null
              * @enum {string|null}
              */
-            status: "draft" | "confirmed" | "cancelled" | "closed" | "" | null;
+            status: "draft" | "confirmed" | "cancelled" | "" | null;
             /**
              * @default null
              * @enum {string|null}
@@ -4335,7 +4335,7 @@ export interface components {
             /** @enum {string} */
             channel: "shop" | "retail" | "wholesale" | "services" | "other";
             /** @enum {string} */
-            status: "draft" | "confirmed" | "cancelled" | "closed";
+            status: "draft" | "confirmed" | "cancelled";
             /** Format: date */
             recognized_at: string;
             counterparty: {
@@ -4386,7 +4386,7 @@ export interface components {
                 type: "return" | "discount" | "correction";
                 /** Format: date */
                 recognized_at: string;
-                /** @description Без знака: возврат и скидка уменьшают сумму сделки */
+                /** @description Возврат и скидка — без знака, уменьшают сумму сделки; исправление — со знаком: минус уменьшает */
                 amount: string;
                 comment: string | null;
             }[];
@@ -4401,7 +4401,7 @@ export interface components {
             /** @enum {string} */
             channel: "shop" | "retail" | "wholesale" | "services" | "other";
             /** @enum {string} */
-            status: "draft" | "confirmed" | "cancelled" | "closed";
+            status: "draft" | "confirmed" | "cancelled";
             /**
              * @description decimal-строка
              * @example 85000.00
@@ -8445,7 +8445,7 @@ export interface operations {
             query?: {
                 dateFrom?: string | null;
                 dateTo?: string | null;
-                status?: "draft" | "confirmed" | "cancelled" | "closed" | "" | null;
+                status?: "draft" | "confirmed" | "cancelled" | "" | null;
                 channel?: "shop" | "retail" | "wholesale" | "services" | "other" | "" | null;
                 page?: number;
                 limit?: number;

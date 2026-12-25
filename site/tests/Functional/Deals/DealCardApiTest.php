@@ -181,7 +181,42 @@ final class DealCardApiTest extends WebTestCaseBase
         self::assertSame('70.00', $card['total_amount']);
 
         self::assertSame('cancelled', $this->call('POST', '/cancel')['status']);
-        self::assertSame('Сделка уже отменена или закрыта.', $this->call('POST', '/cancel', null, 409)['error']['message']);
+        self::assertSame('Сделка уже отменена.', $this->call('POST', '/cancel', null, 409)['error']['message']);
+    }
+
+    public function testCorrectionLowersConfirmedDealAndRepeatDoesNotDoubleIt(): void
+    {
+        $this->open(9597);
+        $this->item();
+        $this->em()->flush();
+        $this->call('POST', '/confirm');
+        $body = ['requestId' => Uuid::uuid7()->toString(), 'type' => 'correction', 'recognizedAt' => '2026-12-20', 'amount' => '-30.5', 'comment' => 'ошибка в цене'];
+
+        foreach ([1, 2] as $attempt) {
+            $card = $this->call('POST', '/adjustments', $body);
+            self::assertSame(['69.50', ['-30.50']], [$card['total_amount'], array_column($card['adjustments'], 'amount')], 'попытка '.$attempt);
+        }
+        self::assertSame('Эта форма', mb_substr($this->call('POST', '/adjustments', [...$body, 'amount' => '30.5'], 422)['error']['message'], 0, 9));
+    }
+
+    #[DataProvider('refusedAdjustmentAmounts')]
+    public function testAdjustmentSignIsChecked(string $type, string $amount, string $expected): void
+    {
+        $this->open(9598);
+
+        $error = $this->call('POST', '/adjustments', ['requestId' => Uuid::uuid7()->toString(), 'type' => $type, 'recognizedAt' => '2026-12-20', 'amount' => $amount], 422)['error'];
+
+        self::assertSame(['amount' => $expected], $error['fields']);
+    }
+
+    /** @return iterable<string, array{string, string, string}> */
+    public static function refusedAdjustmentAmounts(): iterable
+    {
+        yield 'возврат с минусом' => ['return', '-5', 'Сумма должна быть больше нуля.'];
+        yield 'скидка с минусом' => ['discount', '-5', 'Сумма должна быть больше нуля.'];
+        yield 'нулевое исправление' => ['correction', '0', 'Сумма не должна быть нулевой.'];
+        yield 'исправление «минус ноль»' => ['correction', '-0.00', 'Сумма не должна быть нулевой.'];
+        yield 'два минуса' => ['correction', '--5', 'Сумма — число до 12 цифр, не больше двух знаков после запятой.'];
     }
 
     /** @param array<string, string>|null $body */

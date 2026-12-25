@@ -76,7 +76,7 @@ final class DealLabelsTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         $props = json_decode((string) $island->attr('data-props'), true, 512, \JSON_THROW_ON_ERROR);
         self::assertSame([$deal->getId(), true], [$props['dealId'], $props['canWrite']]);
-        self::assertSame(['Черновик', 'Подтверждена', 'Отменена', 'Закрыта'], array_column($props['statuses'], 'label'));
+        self::assertSame(['Черновик', 'Подтверждена', 'Отменена'], array_column($props['statuses'], 'label'));
         self::assertSame(['Продажа', 'Услуга', 'Работы', 'Договор', 'Проект'], array_column($props['types'], 'label'));
         self::assertSame(['Магазин', 'Розница', 'Опт', 'Услуги', 'Другое'], array_column($props['channels'], 'label'));
         self::assertSame(['Товар', 'Услуга', 'Работа', 'Поездка'], array_column($props['itemKinds'], 'label'));

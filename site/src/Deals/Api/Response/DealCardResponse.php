@@ -25,7 +25,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'title', type: 'string', nullable: true),
         new OA\Property(property: 'type', type: 'string', enum: [DealType::SALE->value, DealType::SERVICE->value, DealType::WORK->value, DealType::CONTRACT->value, DealType::PROJECT->value]),
         new OA\Property(property: 'channel', type: 'string', enum: [DealChannel::SHOP->value, DealChannel::RETAIL->value, DealChannel::WHOLESALE->value, DealChannel::SERVICES->value, DealChannel::OTHER->value]),
-        new OA\Property(property: 'status', type: 'string', enum: [DealStatus::DRAFT->value, DealStatus::CONFIRMED->value, DealStatus::CANCELLED->value, DealStatus::CLOSED->value]),
+        new OA\Property(property: 'status', type: 'string', enum: [DealStatus::DRAFT->value, DealStatus::CONFIRMED->value, DealStatus::CANCELLED->value]),
         new OA\Property(property: 'recognized_at', type: 'string', format: 'date'),
         new OA\Property(property: 'counterparty', type: 'object', nullable: true, required: ['id', 'name'], properties: [
             new OA\Property(property: 'id', type: 'string', format: 'uuid'),
@@ -54,7 +54,7 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'id', type: 'string', format: 'uuid'),
             new OA\Property(property: 'type', type: 'string', enum: [DealAdjustmentType::RETURN->value, DealAdjustmentType::DISCOUNT->value, DealAdjustmentType::CORRECTION->value]),
             new OA\Property(property: 'recognized_at', type: 'string', format: 'date'),
-            new OA\Property(property: 'amount', description: 'Без знака: возврат и скидка уменьшают сумму сделки', type: 'string'),
+            new OA\Property(property: 'amount', description: 'Возврат и скидка — без знака, уменьшают сумму сделки; исправление — со знаком: минус уменьшает', type: 'string'),
             new OA\Property(property: 'comment', type: 'string', nullable: true),
         ])),
     ],

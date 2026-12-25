@@ -43,6 +43,16 @@ export function formatQty(value: string): string {
     return formatDecimal(value, 2).replace(/,00$/, '').replace(/(,\d)0$/, '$1');
 }
 
+/**
+ * Сумма корректировки для сервера: знак есть только у исправления. Минус, набранный в поле вместе
+ * с выбором направления, двусмыслен — «--5» сервер отклонит с ошибкой у поля.
+ */
+export function adjustmentAmount(type: string, decrease: boolean, input: string): string {
+    const value = toDecimal(input);
+
+    return type === 'correction' && (decrease || value.startsWith('-')) ? `-${value}` : value;
+}
+
 /** Возврат и скидка уменьшают сумму сделки (DealTotalsCalculator), хранятся без знака. */
 export function reducesAmount(type: DealAdjustment['type']): boolean {
     return type === 'return' || type === 'discount';
