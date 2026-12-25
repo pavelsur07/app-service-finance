@@ -50,8 +50,8 @@ export function reducesAmount(type: DealAdjustment['type']): boolean {
 
 /**
  * Карточку пора перечитать: ответ потерян и запись могла пройти, либо сделку изменили в другом окне.
- * Ошибка в полях ничего не меняет.
+ * Ошибка в полях ничего не меняет, но и не отменяет прежнего сбоя в том же окне (`before`).
  */
-export function mayHaveChanged(error: unknown): boolean {
-    return !(error instanceof ApiError) || error.fields === undefined;
+export function mayHaveChanged(error: unknown, before = false): boolean {
+    return before || !(error instanceof ApiError) || error.fields === undefined;
 }

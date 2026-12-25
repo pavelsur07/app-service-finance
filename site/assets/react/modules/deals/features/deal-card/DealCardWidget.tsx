@@ -31,13 +31,14 @@ export function DealCardWidget(page: DealCardPageProps): JSX.Element {
     const run = async (request: Promise<DealCard>, done: string): Promise<void> => {
         try {
             setChanged(await request);
+            stale.current = false;
             setNotice(done);
             if (loading) {
                 // Идущая загрузка могла прочитать сделку до изменения: её ответ затёр бы новый.
                 reload();
             }
         } catch (e) {
-            stale.current = mayHaveChanged(e);
+            stale.current = mayHaveChanged(e, stale.current);
             throw e;
         }
     };

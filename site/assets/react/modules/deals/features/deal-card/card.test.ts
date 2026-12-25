@@ -42,6 +42,9 @@ it('сумму уменьшают возврат и скидка', () => {
 });
 
 it('карточка перечитывается после любого отказа, кроме ошибок полей', () => {
-    expect([new ApiError(0, 'network_error', ''), new ApiError(500, 'http_error', ''), new ApiError(409, 'invalid_state', ''), new Error('x')].map(mayHaveChanged)).toEqual([true, true, true, true]);
-    expect(mayHaveChanged(new ApiError(422, 'validation_failed', '', { amount: 'Укажите сумму.' }))).toBe(false);
+    expect([new ApiError(0, 'network_error', ''), new ApiError(500, 'http_error', ''), new ApiError(409, 'invalid_state', ''), new Error('x')].map((error) => mayHaveChanged(error))).toEqual([true, true, true, true]);
+    const invalid = new ApiError(422, 'validation_failed', '', { amount: 'Укажите сумму.' });
+    expect(mayHaveChanged(invalid)).toBe(false);
+    // Ответ потерян, затем та же форма отклонена из-за поля: первая отправка могла пройти.
+    expect(mayHaveChanged(invalid, true)).toBe(true);
 });
