@@ -20,7 +20,7 @@ interface MarketplaceEconomicsFacadeInterface
     /**
      * @param array<string, int> $vatRates
      *
-     * @return array<string, DirectSelfBuyout> listingId => прямой перенос без разнесения общих расходов
+     * @return array<string, array<string, DirectSelfBuyout>> listingId => дата => прямой перенос без разнесения общих расходов
      */
     public function directSelfBuyouts(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?string $channel, array $vatRates): array;
 }

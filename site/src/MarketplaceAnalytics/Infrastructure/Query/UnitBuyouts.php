@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\MarketplaceAnalytics\Infrastructure\Query;
 
+use App\Marketplace\DTO\ListingRevenueWithSppDTO;
 use App\Marketplace\DTO\ListingSalesAggregateDTO;
 use App\MarketplaceEconomics\Application\DTO\DirectSelfBuyout;
+use App\Shared\Domain\ValueObject\Money;
 
 /** Одна строка, тег или весь отбор. Складываем копейки, доли пересчитываем по базе отбора. */
 final class UnitBuyouts
@@ -15,6 +17,7 @@ final class UnitBuyouts
     public int $buyerPrice = 0;
     public int $vat = 0;
     public int $costPrice = 0;
+    public float $costQuantity = 0.0;
     public int $commission = 0;
     public int $logistics = 0;
     public int $acquiring = 0;
@@ -22,23 +25,44 @@ final class UnitBuyouts
     public int $loss = 0;
     public int $expense = 0;
 
-    public function add(DirectSelfBuyout $a, ListingSalesAggregateDTO $sale, bool $missingVat): void
+    /** @param array<string, DirectSelfBuyout> $days */
+    public function add(array $days, ListingSalesAggregateDTO $sale, ?ListingRevenueWithSppDTO $spp): void
     {
-        if ($a->quantity > $sale->quantity) {
+        if (array_sum(array_column($days, 'quantity')) > $sale->quantity) {
             return;
         }
-        $this->quantity += $a->quantity;
-        $this->revenue += $a->revenue;
-        $this->buyerPrice += $a->buyerPrice;
-        // Не сторнируем отсутствующие в Unit НДС и себестоимость.
-        $this->vat += $missingVat ? 0 : $a->vat;
-        $this->costPrice += min($a->costPrice, (int) round((float) $sale->costPriceTotal * 100));
-        $this->commission += $a->commission;
-        $this->logistics += $a->logistics;
-        $this->acquiring += $a->acquiring;
-        $this->fee += $a->fee;
-        $this->loss += $a->loss;
-        $this->expense += $a->expense - ($missingVat ? $a->vat : 0);
+        foreach ($days as $day => $a) {
+            $prices = $spp->saleDays[$day] ?? null;
+            if (null === $prices || $a->quantity > $prices['qty']) {
+                continue;
+            }
+            $this->quantity += $a->quantity;
+            $this->revenue += $a->revenue;
+            $buyerPrice = $a->buyerPrice;
+            $vat = $a->vat;
+            // Та же доля штук за день, что в экономике SKU, но только от известных сумм Unit.
+            $this->costPrice += self::share($prices['cost'], $a->quantity, $prices['qty']);
+            $this->costQuantity += $prices['priced'] * $a->quantity / $prices['qty'];
+            if ($prices['missing']) {
+                $buyerPrice = self::share($prices['sales'], $a->quantity, $prices['qty']);
+                $rate = $prices['rate'];
+                $vat = self::share($prices['net'], $rate, 100 + $rate)
+                    - self::share($prices['net'] - $buyerPrice, $rate, 100 + $rate);
+            }
+            $this->buyerPrice += $buyerPrice;
+            $this->vat += $vat;
+            $this->commission += $a->commission;
+            $this->logistics += $a->logistics;
+            $this->acquiring += $a->acquiring;
+            $this->fee += $a->fee;
+            $this->loss += $a->loss;
+            $this->expense += $a->expense - $a->vat + $vat;
+        }
+    }
+
+    private static function share(int $amount, int $n, int $total): int
+    {
+        return Money::fromMinor($amount, 'RUB')->multiplyByRatio((string) $n, (string) $total)->amountMinor();
     }
 
     public function merge(self $other): void

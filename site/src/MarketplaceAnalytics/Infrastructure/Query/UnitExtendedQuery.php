@@ -67,6 +67,7 @@ final readonly class UnitExtendedQuery
             $from,
             $to,
             $rates,
+            array_keys($moves),
         );
 
         // Контракт фасада Inventory отдаёт происхождение данных (дата снапшота, протухшие
@@ -190,15 +191,15 @@ final readonly class UnitExtendedQuery
             $returnsQuantity = null !== $ret ? $ret->returnsQuantity : 0;
             $buyout = new UnitBuyouts();
             if (isset($moves[$listingId], $sale)) {
-                $buyout->add($moves[$listingId], $sale, ($revenueWithSppByListing[$listingId]->missingVatRows ?? 0) > 0);
+                $buyout->add($moves[$listingId], $sale, $revenueWithSppByListing[$listingId] ?? null);
                 $buyoutTotal->merge($buyout);
-                $revenue -= $buyout->revenue / 100;
+                $revenue = round($revenue - $buyout->revenue / 100, 2);
                 $quantity -= $buyout->quantity;
             }
             $netSoldQty = $quantity - $returnsQuantity;
             $spp = $revenueWithSppByListing[$listingId] ?? null;
             $knownRevenueWithSpp = isset($spp->revenueWithSpp) ? (float) $spp->revenueWithSpp : null;
-            if (null !== $knownRevenueWithSpp && 0 === $spp->missingRows) {
+            if (null !== $knownRevenueWithSpp && 0 !== $buyout->buyerPrice) {
                 $knownRevenueWithSpp = round($knownRevenueWithSpp - $buyout->buyerPrice / 100, 2);
             }
             // null = цены с СПП нет ни у одной операции листинга; без продаж и возвратов — 0.
@@ -210,7 +211,7 @@ final readonly class UnitExtendedQuery
             $costPriceQuantity = null !== $sale ? $sale->costPriceQuantity : 0;
             $stockBase = $costPriceQuantity > 0 ? round($salesCostPrice / $costPriceQuantity, 2) : null;
             $salesCostPrice -= $buyout->costPrice / 100;
-            $costPriceQuantity = min($costPriceQuantity, $quantity);
+            $costPriceQuantity -= $buyout->costQuantity;
             // Возвращённые единицы возвращают себестоимость, как в ОПиУ (sale − return_cost_price).
             $costPriceTotal = $salesCostPrice - (null !== $ret ? (float) $ret->costPriceTotal : 0.0);
             // null = себестоимость единицы неизвестна: нет ни одной проданной единицы с
@@ -305,6 +306,10 @@ final readonly class UnitExtendedQuery
             foreach ($buyout->costChanges() as $bucket => $change) {
                 $name = ['commission' => 'Комиссия', 'logistics' => 'Логистика', 'other' => 'Эквайринг', 'buyout' => 'Расходы'][$bucket];
                 $group = ['serviceGroup' => 'Самовыкупы · '.$name, 'costsAmount' => max(0, $change), 'stornoAmount' => max(0, -$change), 'netAmount' => $change, 'categories' => []];
+                $group['categories'][] = [
+                    'code' => 'self_buyout_'.$bucket, 'name' => 'buyout' === $bucket ? 'Прямые расходы' : 'Перенос в продвижение',
+                    'costsAmount' => max(0, $change), 'stornoAmount' => max(0, -$change), 'netAmount' => $change,
+                ];
                 $allBreakdown[] = $group;
                 if ('other' === $bucket) {
                     $otherBreakdown[] = $group;

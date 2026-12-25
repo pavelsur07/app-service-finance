@@ -745,6 +745,7 @@ final readonly class MarketplaceFacade
      * Выручка по цене с СПП (продажи − возвраты) и НДС с неё.
      *
      * @param array<string, int> $vatRates Y-m => ставка НДС, % (`VatRatesByMonth`)
+     * @param list<string> $detailListingIds листинги, для которых нужны известные цены по дням
      *
      * @return array<string, \App\Marketplace\DTO\ListingRevenueWithSppDTO> keyed by listingId
      */
@@ -754,8 +755,9 @@ final readonly class MarketplaceFacade
         \DateTimeImmutable $from,
         \DateTimeImmutable $to,
         array $vatRates,
+        array $detailListingIds = [],
     ): array {
-        return $this->revenueWithSppQuery->executeByPeriod($companyId, $marketplace, $from, $to, $vatRates);
+        return $this->revenueWithSppQuery->executeByPeriod($companyId, $marketplace, $from, $to, $vatRates, $detailListingIds);
     }
 
     /**

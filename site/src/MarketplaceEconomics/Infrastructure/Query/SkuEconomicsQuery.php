@@ -43,8 +43,8 @@ final readonly class SkuEconomicsQuery
      * Свод витрины по шагам периода (`day` / `week` / `month`, неделя — с понедельника).
      * `$listingIds` — только эти листинги (без нераспределённого); `null` — весь кабинет.
      *
-     * @param list<string>|null  $listingIds
-     * @param array<string, int> $vatRates   Y-m => ставка НДС, %
+     * @param list<string>|null $listingIds
+     * @param array<string, int> $vatRates Y-m => ставка НДС, %
      *
      * @return array<string, SkuMetrics> начало шага Y-m-d => показатели
      */
@@ -98,9 +98,9 @@ final readonly class SkuEconomicsQuery
     }
 
     /**
-     * @param array<string, mixed>              $params
+     * @param array<string, mixed> $params
      * @param array<string, ArrayParameterType> $types
-     * @param array<string, int>                $vatRates
+     * @param array<string, int> $vatRates
      *
      * @return array<string, SkuMetrics>
      */
@@ -119,10 +119,10 @@ final readonly class SkuEconomicsQuery
     }
 
     /**
-     * @param array<string, mixed>              $params
+     * @param array<string, mixed> $params
      * @param array<string, ArrayParameterType> $types
-     * @param array<string, int>                $vatRates
-     * @param array<string, SkuMetrics>         $metrics
+     * @param array<string, int> $vatRates
+     * @param array<string, SkuMetrics> $metrics
      *
      * @return array<string, SkuMetrics>
      */
@@ -197,7 +197,7 @@ final readonly class SkuEconomicsQuery
     /**
      * @param array<string, int> $vatRates
      *
-     * @return array<string, DirectSelfBuyout> listingId => прямой перенос без разнесения общих расходов
+     * @return array<string, array<string, DirectSelfBuyout>> listingId => дата => прямой перенос без разнесения общих расходов
      */
     public function directSelfBuyouts(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, ?string $channel, array $vatRates): array
     {
@@ -208,16 +208,17 @@ final readonly class SkuEconomicsQuery
         $params['stale'] = EconomicsStore::STALE;
         $key = DayEconomicsCalculator::KEY_SELF_BUYOUT;
         $rows = $this->connection->fetchAllAssociative(
-            "SELECT l.listing_id, l.measure, l.level, SUM(l.amount_minor) AS amount, SUM(l.quantity) AS qty,
+            "SELECT l.listing_id, l.operation_date, l.measure, l.level, SUM(l.amount_minor) AS amount, SUM(l.quantity) AS qty,
                     SUM(l.amount_minor) FILTER (WHERE NOT b.goods_returned AND l.level = 'cost_price') AS loss
              FROM (SELECT * FROM me_day_line WHERE $where AND allocation_key = '$key') l
              JOIN me_self_buyout b ON b.company_id = l.company_id AND b.listing_id = l.listing_id AND b.buyout_date = l.operation_date
-             GROUP BY l.listing_id, l.measure, l.level",
+             GROUP BY l.listing_id, l.operation_date, l.measure, l.level",
             $params, $types,
         );
-        $metrics = $loss = $external = [];
+        $metrics = $loss = $external = $listings = [];
         foreach ($rows as $row) {
-            $id = (string) $row['listing_id'];
+            $listings[$row['listing_id']] = true;
+            $id = $row['listing_id'].'|'.$row['operation_date'];
             $metrics[$id] ??= new SkuMetrics();
             $level = EconomicsLevel::from($row['level']);
             $metrics[$id]->add($row['measure'], $level, (int) $row['amount'], (int) $row['qty'], $key);
@@ -231,14 +232,15 @@ final readonly class SkuEconomicsQuery
         if ([] === $metrics) {
             return [];
         }
-        $params['listings'] = array_keys($metrics);
+        $params['listings'] = array_keys($listings);
         $types['listings'] = ArrayParameterType::STRING;
-        $tax = $this->collectVat('listing_id', $where.' AND listing_id IN (:listings)', $params, $types, $vatRates);
+        $tax = $this->collectVat("listing_id::text || '|' || operation_date::text", $where.' AND listing_id IN (:listings)', $params, $types, $vatRates);
         $result = [];
         foreach ($metrics as $id => $m) {
             $buyerPrice = $m->spp - $m->revenue;
             $vat = -($tax[$id]->selfBuyout ?? 0);
-            $result[$id] = new DirectSelfBuyout(
+            [$listingId, $day] = explode('|', $id);
+            $result[$listingId][$day] = new DirectSelfBuyout(
                 $m->selfBuyoutQty, -$m->revenue, $buyerPrice, $vat, $m->costPrice,
                 $m->commission, $m->logisticsTo, $m->acquiring,
                 $external[$id] - $buyerPrice - ($loss[$id] ?? 0), $loss[$id] ?? 0, $vat - $m->selfBuyout,

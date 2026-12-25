@@ -90,11 +90,12 @@ final readonly class WidgetSummaryQuery
         $sales = $this->marketplaceFacade->getSalesAggregatesByListing($companyId, $marketplace, $dateFrom, $dateTo);
         $returns = $this->marketplaceFacade->getReturnAggregatesByListing($companyId, $marketplace, $dateFrom, $dateTo);
 
-        // Плательщику без НДС разбор цен с СПП не нужен: карточек с ними нет.
+        // Без НДС дневные цены нужны только для переноса самовыкупов.
         $vatRates = array_filter($this->vatRates->rates($companyId, $dateFrom, $dateTo));
-        $revenueWithSpp = [] === $vatRates
+        $moves = $selfBuyouts ? $this->economics->directSelfBuyouts($companyId, $dateFrom, $dateTo, $marketplace, $vatRates) : [];
+        $revenueWithSpp = [] === $vatRates && [] === $moves
             ? []
-            : $this->marketplaceFacade->getRevenueWithSppByListing($companyId, $marketplace, $dateFrom, $dateTo, $vatRates);
+            : $this->marketplaceFacade->getRevenueWithSppByListing($companyId, $marketplace, $dateFrom, $dateTo, $vatRates, array_keys($moves));
 
         // Под фильтром по тегам виджеты обязаны считать то же, что строка «Итого»
         // таблицы на этой же странице. Иначе карточка сверху утверждает одно,
@@ -255,11 +256,10 @@ final readonly class WidgetSummaryQuery
         $extra = [];
         if ($selfBuyouts) {
             $buyout = new UnitBuyouts();
-            $moves = $this->economics->directSelfBuyouts($companyId, $dateFrom, $dateTo, $marketplace, $vatRates);
             foreach (array_intersect_key($moves, $sales) as $id => $move) {
-                $buyout->add($move, $sales[$id], ($revenueWithSpp[$id]->missingVatRows ?? 0) > 0);
+                $buyout->add($move, $sales[$id], $revenueWithSpp[$id] ?? null);
             }
-            $revenue -= $buyout->revenue / 100;
+            $revenue = round($revenue - $buyout->revenue / 100, 2);
             $vat += $buyout->vat / 100;
             $costPriceTotal += $buyout->costPrice / 100;
             $extra = $buyout->columns(array_sum(array_column($sales, 'quantity')) - $buyout->quantity, $revenue, $adSpend - $orderAdNet);

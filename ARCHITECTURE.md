@@ -185,6 +185,7 @@ enum AbcClass: string
 `raw_data.commission.sale_price`, WB — `total_revenue` продажи и `retailAmount` возврата; округление НДС по
 листингу × дню), ставки — `VatRatesByMonth`. Операция без цены с СПП (Ozon v3) в базу не входит и считается в
 `sppMissingRows` / `vatMissingRows` — на экране и в xlsx предупреждение.
+Для листингов из `detailListingIds` фасад дополнительно отдаёт `saleDays` — известные цены, себестоимость, количество и базу НДС по дням. При частичном покрытии Unit переносит долю известных сумм пропорционально штукам самовыкупов за тот же день.
 
 ### Shared Value Objects — `Money`
 
@@ -6177,7 +6178,7 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   (СМ1) без SKU — по выручке SKU за день (`revenue_share`, D3); прямые — на СМ1 с `measure` своего вида (у SKU —
   та же статья и уровень, что в итоге кабинета); общие без SKU — по выручке на «общие». Разнесение — пара строк (доля на SKU и обратная без SKU), поэтому
   Σ строк без `cost_price`/`info` = `canon_minor`, строки без SKU — нераспределённое.
-- `MarketplaceEconomicsFacadeInterface::directSelfBuyouts(companyId, from, to, channel, vatRates)` — прямые переносы по листингам в копейках, включая НДС и разделение оплаты агента и потери товара. Только пересчитанные дни, без `self_buyout_pool`.
+- `MarketplaceEconomicsFacadeInterface::directSelfBuyouts(companyId, from, to, channel, vatRates)` — прямые переносы по листингам и датам в копейках, включая НДС и разделение оплаты агента и потери товара. Только пересчитанные дни, без `self_buyout_pool`.
 - Самовыкупы (`DayEconomicsCalculator::selfBuyouts`, ключ `self_buyout`, `SelfBuyoutMark`): номер заказа неизвестен,
   отметка — штуки SKU за день. n = min(отмечено, продано `sale` SKU за день); доля n / продано строк SKU видов
   `sale`, `spp`, `coinvestment`, `commission*`, `logistics_to*`, `acquiring` — минусом в своей статье, плюсом (кроме

@@ -35,6 +35,8 @@ BypassFinals::allowPaths([
 
 final class UnitExtendedQueryTest extends TestCase
 {
+    use \App\Tests\Support\Mock\MocksFinalClasses;
+
     private const COMPANY_ID = '11111111-1111-1111-1111-111111111111';
     private const PERIOD_FROM = '2026-04-01';
     private const PERIOD_TO = '2026-04-30';
@@ -181,11 +183,31 @@ final class UnitExtendedQueryTest extends TestCase
             });
     }
 
+    public function testMissingPricesOnAnotherDayDoNotAffectTransfer(): void
+    {
+        $this->stubSales([new ListingSalesAggregateDTO('l1', 'Товар', 'SKU', 'ozon', '3000.00', 3, '200.00', 2)]);
+        self::asInstanceOf($this->marketplaceFacade, \PHPUnit\Framework\MockObject\MockObject::class)->method('getRevenueWithSppByListing')->willReturn([
+            'l1' => new \App\Marketplace\DTO\ListingRevenueWithSppDTO('l1', '1680.00', '280.00', 1, 1, [
+                '2026-04-01' => ['qty' => 1, 'priced' => 1, 'cost' => 10000, 'sales' => 84000, 'net' => 84000, 'rate' => 20, 'missing' => false],
+            ]),
+        ]);
+        $this->economics->method('directSelfBuyouts')->willReturn([
+            'l1' => ['2026-04-01' => new DirectSelfBuyout(1, 100000, 84000, 14000, 10000, 0, 0, 0, 0, 0, -2000)],
+        ]);
+        $row = $this->query->execute(self::COMPANY_ID, 'ozon', self::PERIOD_FROM, self::PERIOD_TO, selfBuyouts: true)['items'][0];
+        self::assertSame([100.0, 840.0, 140.0, -20.0], [$row['costPriceUnit'], $row['revenueWithSpp'], $row['vat'], $row['buyoutExpense']]);
+    }
+
     public function testDirectBuyoutsAreChargedOnce(): void
     {
         $this->stubSales([new ListingSalesAggregateDTO('l1', 'Товар', 'SKU', 'ozon', '2000.00', 2, '600.00', 2)]);
+        self::asInstanceOf($this->marketplaceFacade, \PHPUnit\Framework\MockObject\MockObject::class)->method('getRevenueWithSppByListing')->willReturn([
+            'l1' => new \App\Marketplace\DTO\ListingRevenueWithSppDTO('l1', '2000.00', '0', 0, 0, [
+                '2026-04-01' => ['qty' => 2, 'priced' => 2, 'cost' => 60000, 'sales' => 200000, 'net' => 200000, 'rate' => 0, 'missing' => false],
+            ]),
+        ]);
         $this->economics->expects(self::once())->method('directSelfBuyouts')->willReturn([
-            'l1' => new DirectSelfBuyout(1, 100000, 100000, 0, 30000, 15000, 0, 0, 5000, 0, 20000),
+            'l1' => ['2026-04-01' => new DirectSelfBuyout(1, 100000, 100000, 0, 30000, 15000, 0, 0, 5000, 0, 20000)],
         ]);
         $this->stubCosts(['l1' => [new ListingCostCategoryAggregateDTO('l1', 'ozon_sale_commission', 'Комиссия', '300.00', '300.00', '0.00')]]);
         self::assertArrayNotHasKey('buyoutQty', $this->execute()['totals']);

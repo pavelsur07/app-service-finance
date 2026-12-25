@@ -71,7 +71,7 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         $this->save(new SelfBuyoutInput($this->listingId, new \DateTimeImmutable(self::DATE), 4, 20000, false));
         $this->refresh();
         $facade = $this->facade();
-        $a = $facade->directSelfBuyouts($this->companyId, $from, $to, 'ozon', ['2026-11' => 20])[$this->listingId];
+        $a = $facade->directSelfBuyouts($this->companyId, $from, $to, 'ozon', ['2026-11' => 20])[$this->listingId][self::DATE];
         self::assertSame([3, 300000, 45000, 50000], [$a->quantity, $a->revenue, $a->commission, $a->vat]);
         self::assertSame([90000, 15000, 200000], [$a->loss, $a->fee, $a->expense]);
         self::assertSame([], $facade->directSelfBuyouts($this->companyId, $from, $to, 'wildberries', []));
@@ -79,7 +79,7 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         $this->save(new SelfBuyoutInput($this->listingId, new \DateTimeImmutable(self::DATE), 1, 20000));
         self::assertSame([], $facade->directSelfBuyouts($this->companyId, $from, $to, null, []));
         $this->refresh();
-        $a = $facade->directSelfBuyouts($this->companyId, $from, $to, 'ozon', [])[$this->listingId];
+        $a = $facade->directSelfBuyouts($this->companyId, $from, $to, 'ozon', [])[$this->listingId][self::DATE];
         self::assertSame([0, 20000, 35000], [$a->loss, $a->fee, $a->expense]);
     }
 

@@ -120,7 +120,6 @@ const HEADERS: { field: SortField; label: React.ReactNode; align?: string; toolt
     { field: 'roiPercent', label: 'ROI %', align: 'text-end' },
 ];
 
-/** Ключ сортировки по тегам: имена в порядке выдачи API, склеенные как в ячейке и в XLS. */
 const BUYOUT_HEADERS: { field: keyof BuyoutColumns; label: string; align: string }[] = [
     { field: 'buyoutQty', label: 'Самовыкупы, шт.', align: 'text-end' },
     { field: 'buyoutShare', label: 'Доля самовыкупов, %', align: 'text-end' },
@@ -148,6 +147,7 @@ function buyoutCells(row?: BuyoutColumns): React.ReactNode {
     });
 }
 
+/** Ключ сортировки по тегам: имена в порядке выдачи API, склеенные как в ячейке и в XLS. */
 function tagsSortKey(item: UnitExtendedItem): string {
     return item.tags.map((tag) => tag.name).join(', ');
 }
