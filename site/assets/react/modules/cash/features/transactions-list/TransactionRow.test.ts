@@ -14,9 +14,9 @@ const row: Row = {
 };
 const noop = (): void => undefined;
 
-function render(status: Row['pnl_status']): string {
+function render(status: Row['pnl_status'], overrides: Partial<Row> = {}): string {
     return renderToStaticMarkup(createElement(TransactionRow, {
-        row: { ...row, pnl_status: status }, tree: [], chooseCategory: noop,
+        row: { ...row, pnl_status: status, ...overrides }, tree: [], chooseCategory: noop,
         allRub: true, selected: false, canWrite: false, search: '', busy: false,
         onSelect: noop, onAccept: noop, onDismiss: noop, onAutoRule: noop, onCreateFrom: noop, onDelete: noop,
     }));
@@ -44,6 +44,20 @@ describe('Иконки ОПиУ в строке операции', () => {
     });
 });
 
-it('открывает возвраты в карточке операции из журнала', () => {
-    expect(render('done')).toContain('href="/finance/cash-transactions/operation#refunds"');
+it('не выводит ссылку под датой для несвязанных операций и переводов', () => {
+    expect(render('done')).not.toContain('#refunds');
+    expect(render('unavailable', { transfer_id: 'transfer' })).not.toContain('#refunds');
+});
+
+it.each([
+    ['refund', 'reverse', 'Возврат', 'Сторно подтверждено'],
+    ['partial', 'pending', 'Частичный возврат', 'Нужно решение по ОПиУ'],
+    ['full', 'mixed', 'Возвращено полностью', 'Разные решения ОПиУ'],
+    ['refund', 'exclude', 'Возврат', 'Не влияет на ОПиУ'],
+    ['refund', 'keep', 'Возврат', 'Без сторно'],
+] as const)('показывает связь %s и решение %s', (status, decision, label, result) => {
+    const html = render('done', { refund: { status, decision } });
+    expect(html).toContain(label);
+    expect(html).toContain(result);
+    expect(html).toContain('href="/finance/cash-transactions/operation#refunds"');
 });

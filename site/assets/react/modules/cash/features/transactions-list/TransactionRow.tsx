@@ -26,6 +26,15 @@ export interface TransactionRowProps {
     onDelete: () => void;
 }
 
+const REFUND = { refund: 'Возврат', full: 'Возвращено полностью', partial: 'Частичный возврат' };
+const DECISION = {
+    pending: 'Нужно решение по ОПиУ',
+    reverse: 'Сторно подтверждено',
+    keep: 'Без сторно',
+    exclude: 'Не влияет на ОПиУ',
+    mixed: 'Разные решения ОПиУ',
+};
+
 const PNL = {
     violated: { icon: 'ti-alert-triangle text-warning', text: 'Документ создан без полного маппинга категорий ОПиУ' },
     done: { icon: null, text: 'Документы ОПиУ созданы на всю сумму' },
@@ -54,7 +63,6 @@ export function TransactionRow({ row, tree, chooseCategory, allRub, selected, ca
             </td>}
             <td>
                 <div className="vf-ops-date">{date}</div>
-                {transferHref === null && <a className="vf-ops-sub" href={ROUTES.refunds(row.id)}>Возвраты</a>}
                 <div className="vf-ops-sub vf-ops-clip" title={row.account.name}>{row.account.name}</div>
             </td>
             <td className="text-end vf-ops-amount">
@@ -70,6 +78,12 @@ export function TransactionRow({ row, tree, chooseCategory, allRub, selected, ca
                     <div className="vf-ops-strong">
                         {row.categories.join(', ') || 'Перевод'}
                     </div>
+                )}
+                {row.refund && transferHref === null && (
+                    <a href={ROUTES.refunds(row.id)} className="d-flex flex-wrap align-items-center gap-1 mt-1 small">
+                        <span className="badge bg-azure-lt">{REFUND[row.refund.status]}</span>
+                        <span>{DECISION[row.refund.decision]}</span>
+                    </a>
                 )}
                 {row.ai_auto_applied_confidence !== null && (
                     <>
@@ -155,6 +169,9 @@ export function TransactionRow({ row, tree, chooseCategory, allRub, selected, ca
                                         <i className="ti ti-copy" aria-hidden="true" /> Создать на основании
                                     </button>
                                 )}
+                                <a className="dropdown-item" role="menuitem" href={ROUTES.refunds(row.id)}>
+                                    <i className="ti ti-arrow-back-up me-2" aria-hidden="true" /> Возвраты
+                                </a>
                                 <div className="dropdown-divider" />
                                 <button type="button" className="dropdown-item text-danger" role="menuitem" onClick={() => { close(); on.onDelete(); }}>
                                     <i className="ti ti-trash me-2" aria-hidden="true" /> Удалить

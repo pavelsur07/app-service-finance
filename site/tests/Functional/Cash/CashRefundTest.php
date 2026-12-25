@@ -37,6 +37,11 @@ final class CashRefundTest extends WebTestCaseBase
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
         $path = '/finance/cash-transactions/'.$refund->getId();
         $url = $path.'/refund/'.$payment->getId();
+        $edit = $client->request('GET', $path.'/edit');
+        self::assertResponseIsSuccessful();
+        self::assertCount(30, $edit->filter('#refunds form'));
+        self::assertSelectorNotExists('#dds-op-form #refunds');
+        self::assertSelectorExists('#refunds a[href="'.$path.'/edit?refundPage=2#refunds"]');
         $page = $client->request('GET', $path);
         self::assertCount(30, $page->filter('#refunds form'));
         $next = $page->selectLink('Следующие оплаты')->link();
@@ -54,7 +59,7 @@ final class CashRefundTest extends WebTestCaseBase
         self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM cash_refund WHERE company_id = ?', [$company->getId()]));
         $this->em()->getConnection()->update('cash_transaction', ['amount' => '1000.00'], ['id' => $refund->getId()]);
         foreach (['link', 'unlink'] as $mode) {
-            $client->submit($client->request('GET', 'link' === $mode ? $lastPage : $path)->filter('#refunds form')->form());
+            $client->submit($client->request('GET', 'link' === $mode ? $path.'/edit?refundPage=2' : $path)->filter('#refunds form')->form());
             self::assertResponseRedirects($path.'#refunds');
             $client->followRedirect();
             self::assertSelectorTextContains('#refunds', 'link' === $mode ? 'Снять связь' : 'Подтвердить возврат');
