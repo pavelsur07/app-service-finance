@@ -39,9 +39,9 @@ final readonly class UpdateManualDocumentAction
     {
         $document->assertNotPayrollRevision();
         $this->entityManager->wrapInTransaction(function () use ($document, $initialStatus, $initialDate): void {
+            $this->entityManager->lock($document->getCompany(), LockMode::PESSIMISTIC_READ);
             $cashTransaction = $document->getCashTransaction();
             if (null !== $cashTransaction) {
-                $this->entityManager->lock($document->getCompany(), LockMode::PESSIMISTIC_READ);
                 $this->entityManager->lock($cashTransaction, LockMode::PESSIMISTIC_WRITE);
                 // Остаток — по свежей коллекции документов, а не по загруженной до блокировки.
                 // Сам документ не перечитывается: в нём несохранённые правки формы.

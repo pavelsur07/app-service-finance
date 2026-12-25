@@ -25,6 +25,23 @@ class CashTransactionToDocumentService
     ) {
     }
 
+    /** Вызывать после изменения состава под блокировкой компании и операции. */
+    public function assertSalaryReclassification(CashTransaction $transaction, bool $wasSalary): void
+    {
+        if ($wasSalary || !$transaction->includesSalaryPayment()) {
+            return;
+        }
+        foreach ($transaction->getDocuments() as $document) {
+            if (!$document->isDeleted() && \App\Finance\Enum\DocumentStatus::ACTIVE === $document->getStatus()) {
+                if ($this->payroll->hasPostedSheet((string) $transaction->getCompany()->getId())) {
+                    throw new \DomainException('Перед переносом выплаты в зарплату проверьте связанный документ ОПиУ и исключите двойной расход.');
+                }
+
+                return;
+            }
+        }
+    }
+
     /**
      * По умолчанию разносит весь остаток. Для сторно берёт аналитику исходного документа.
      */

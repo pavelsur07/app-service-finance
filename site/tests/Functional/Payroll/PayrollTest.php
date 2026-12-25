@@ -115,6 +115,12 @@ final class PayrollTest extends WebTestCaseBase
         $category = (new \App\Cash\Entity\Transaction\CashflowCategory(Uuid::uuid7()->toString(), $owner))->setName('Аванс')->setParent($root);
         $account = \App\Tests\Builders\Cash\MoneyAccountBuilder::aMoneyAccount()->forCompany($owner)->build();
         $tx = \App\Tests\Builders\Cash\CashTransactionBuilder::aCashTransaction()->forCompany($owner)->withMoneyAccount($account)->withAmount('100.00')->withDirection(\App\Cash\Enum\Transaction\CashDirection::OUTFLOW)->withCashflowCategory($category)->build();
+        $recategorize = in_array($path, ['category', 'composition'], true);
+        if ($recategorize) {
+            $other = (new \App\Cash\Entity\Transaction\CashflowCategory(Uuid::uuid7()->toString(), $owner))->setName('Прочие');
+            $this->em()->persist($other);
+            $tx->setCashflowCategory($other)->replaceSplits([new \App\Cash\Entity\Transaction\CashTransactionSplit($tx, $other, '100.00', \App\Cash\Enum\Transaction\CashTransactionSplitSource::MANUAL)]);
+        }
         foreach ([$root, $category, $account, $tx] as $entity) {
             $this->em()->persist($entity);
         }
@@ -123,11 +129,29 @@ final class PayrollTest extends WebTestCaseBase
         $employee['id'] = strtoupper($employee['id']);
         $action->employee($company, $employee, 0);
         $action->change($company, $actor, '2026-03', 0, 'save', [$employee]);
-        if (in_array($path, ['restore', 'split', 'previous', 'edit'], true)) {
+        if ($recategorize || in_array($path, ['restore', 'split', 'previous', 'edit'], true)) {
             $old = (new \App\Finance\Entity\Document(Uuid::uuid7()->toString(), $owner))->setCashTransaction($tx)->setDate(new \DateTimeImmutable('2026-04-04'));
             $old->addOperation((new \App\Finance\Entity\DocumentOperation(Uuid::uuid7()->toString()))->setAmount('100')->setCategory($this->em()->getReference(\App\Finance\Entity\PLCategory::class, $employee['category']))->setProjectDirection($this->em()->getReference(\App\Company\Entity\ProjectDirection::class, array_key_first($employee['shares']))));
             $this->em()->persist($old);
             $this->em()->flush();
+            if ($recategorize) {
+                $action->change($company, $actor, '2026-03', 1, 'post');
+                $this->expectExceptionMessage('документ ОПиУ');
+                if ('category' === $path) {
+                    $dto = \App\Cash\Application\DTO\CashTransactionDTO::fromTransaction($tx);
+                    $dto->cashflowCategoryId = $category->getId();
+                    static::getContainer()->get(\App\Cash\Application\Transaction\UpdateCashTransactionAction::class)($tx, $dto);
+                } else {
+                    $row = new \App\Cash\Application\DTO\CashTransactionSplitInput();
+                    $row->amount = '100.00';
+                    $row->cashflowCategoryId = $category->getId();
+                    $input = new \App\Cash\Application\DTO\CashTransactionSplitsInput();
+                    $input->rows = [$row];
+                    static::getContainer()->get(\App\Cash\Application\Transaction\SaveCashTransactionSplitsAction::class)($tx, $input);
+                }
+
+                return;
+            }
             if ('previous' === $path) {
                 $this->expectExceptionMessage('из ДДС');
                 $action->change($company, $actor, '2026-03', 1, 'post');
@@ -168,7 +192,7 @@ final class PayrollTest extends WebTestCaseBase
 
     public static function paymentPaths(): iterable
     {
-        foreach (['api', 'html', 'restore', 'previous', 'edit', 'split'] as $path) {
+        foreach (['api', 'html', 'restore', 'previous', 'edit', 'split', 'category', 'composition'] as $path) {
             yield [$path];
         }
     }

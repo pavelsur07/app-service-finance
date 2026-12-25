@@ -49,6 +49,7 @@ final readonly class SoftDeleteDocumentAction
                 return;
             }
 
+            $this->entityManager->lock($document->getCompany(), LockMode::PESSIMISTIC_READ);
             $this->lockCashTransaction($document);
             $this->settlementLifecycle->changing($document);
 

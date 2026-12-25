@@ -28,6 +28,7 @@ final class SaveCashTransactionSplitsAction
 {
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
+        private readonly \App\Cash\Application\Service\Document\CashTransactionToDocumentService $documents,
         private readonly CashflowCategoryRepository $categoryRepository,
         private readonly CashflowSystemCategoryService $systemCategoryService,
         private readonly PaymentPlanMatchRepository $paymentPlanMatchRepository,
@@ -66,7 +67,9 @@ final class SaveCashTransactionSplitsAction
 
             // Инварианты набора проверяет агрегат: равенство суммы, уникальность категорий
             // и запрет мультиразбивки по категориям с документами ОПиУ (решение D1).
+            $wasSalary = $transaction->includesSalaryPayment();
             $transaction->composeSplitsManually($splits);
+            $this->documents->assertSalaryReclassification($transaction, $wasSalary);
 
             $this->projectLegacyColumn($transaction);
 
