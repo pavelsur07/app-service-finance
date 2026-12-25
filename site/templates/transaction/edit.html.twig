@@ -44,6 +44,9 @@
             </span>
             {% if fromBank %}<span class="dds-badge dds-badge--bank">Из выписки</span>{% endif %}
             {% if isDeleted %}<span class="dds-badge dds-badge--deleted">Удалена</span>{% endif %}
+            {% if showRefunds %}
+                <a class="btn dds-op__btn" href="#refunds"><i class="ti ti-arrow-back-up me-1" aria-hidden="true"></i>Возвраты</a>
+            {% endif %}
             <span class="dds-badge dds-badge--dirty" data-dds-op-dirty-badge hidden>Есть несохранённые изменения</span>
         </div>
         {% if not isDeleted and is_granted('module.finance.write') %}
@@ -123,6 +126,13 @@
                 </div>
                 {{ include('transaction/_edit_pnl_documents.html.twig') }}
             </section>
+
+            {% if showRefunds %}
+                {{ include('transaction/_refunds.html.twig', {
+                    tx: tx, links: refundLinks, candidates: candidates, canLink: canLink,
+                    page: refundPage, more: moreRefunds, editing: true
+                }, with_context=false) }}
+            {% endif %}
         </div>
 
         <aside class="dds-op__aside">

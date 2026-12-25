@@ -522,6 +522,11 @@
   color: var(--vf-warn-text);
 }
 
+.dds-op:not([data-dirty]) .dds-op__refund-note,
+.dds-op[data-dirty] .dds-op__refund-content {
+  display: none;
+}
+
 .dds-op__actions {
   display: flex;
   gap: 8px;

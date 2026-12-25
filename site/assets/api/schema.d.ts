@@ -4002,6 +4002,13 @@ export interface components {
              * @description Операция — нога перевода
              */
             transfer_id: string | null;
+            /** @description Связь ДДС и решение по ОПиУ по всем связанным возвратам */
+            refund: {
+                /** @enum {string} */
+                status: "refund" | "full" | "partial";
+                /** @enum {string} */
+                decision: "pending" | "reverse" | "exclude" | "keep" | "mixed";
+            } | null;
             /** @enum {string} */
             pnl_status: "violated" | "done" | "available" | "unavailable";
             /** @description null — пункт «Создать на основании» не показывается */

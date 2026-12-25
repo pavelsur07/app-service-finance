@@ -12,7 +12,7 @@ use OpenApi\Attributes as OA;
  */
 #[OA\Schema(
     schema: 'CashTransactionRowResponse',
-    required: ['id', 'occurred_at', 'pnl_reason', 'center_id', 'category_id', 'unallocated', 'matched_amount', 'amount', 'currency', 'direction', 'account', 'categories', 'splits_count', 'project', 'counterparty', 'description', 'transfer_id', 'pnl_status', 'create_from', 'ai_suggestion', 'ai_auto_applied_confidence'],
+    required: ['id', 'occurred_at', 'pnl_reason', 'center_id', 'category_id', 'unallocated', 'matched_amount', 'amount', 'currency', 'direction', 'account', 'categories', 'splits_count', 'project', 'counterparty', 'description', 'transfer_id', 'refund', 'pnl_status', 'create_from', 'ai_suggestion', 'ai_auto_applied_confidence'],
     properties: [
         new OA\Property(property: 'pnl_reason', type: 'string', nullable: true),
         new OA\Property(property: 'center_id', type: 'string', nullable: true),
@@ -40,6 +40,10 @@ use OpenApi\Attributes as OA;
         ], type: 'object', nullable: true),
         new OA\Property(property: 'description', type: 'string', nullable: true),
         new OA\Property(property: 'transfer_id', description: 'Операция — нога перевода', type: 'string', format: 'uuid', nullable: true),
+        new OA\Property(property: 'refund', description: 'Связь ДДС и решение по ОПиУ по всем связанным возвратам', required: ['status', 'decision'], properties: [
+            new OA\Property(property: 'status', type: 'string', enum: ['refund', 'full', 'partial']),
+            new OA\Property(property: 'decision', type: 'string', enum: ['pending', 'reverse', 'exclude', 'keep', 'mixed']),
+        ], type: 'object', nullable: true),
         new OA\Property(property: 'pnl_status', type: 'string', enum: ['violated', 'done', 'available', 'unavailable']),
         new OA\Property(property: 'create_from', description: 'null — пункт «Создать на основании» не показывается', required: ['allowed', 'reason'], properties: [
             new OA\Property(property: 'allowed', type: 'boolean'),
@@ -61,6 +65,7 @@ final readonly class CashTransactionRowResponse
      * @param list<string> $categories
      * @param array{id: string, name: string}|null $project
      * @param array{id: string, name: string}|null $counterparty
+     * @param array{status:string, decision:string}|null $refund
      * @param array{allowed: bool, reason: string|null}|null $createFrom
      * @param array{id: string, category_name: string, confidence_percent: int, needs_review: bool}|null $aiSuggestion
      */
@@ -82,6 +87,7 @@ final readonly class CashTransactionRowResponse
         private ?array $counterparty,
         private ?string $description,
         private ?string $transferId,
+        private ?array $refund,
         private string $pnlStatus,
         private ?array $createFrom,
         private ?array $aiSuggestion,
@@ -112,6 +118,7 @@ final readonly class CashTransactionRowResponse
             'counterparty' => $this->counterparty,
             'description' => $this->description,
             'transfer_id' => $this->transferId,
+            'refund' => $this->refund,
             'pnl_status' => $this->pnlStatus,
             'create_from' => $this->createFrom,
             'ai_suggestion' => $this->aiSuggestion,
