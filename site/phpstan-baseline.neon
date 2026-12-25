@@ -1687,66 +1687,6 @@ parameters:
 			path: src/Deals/Controller/ChargeTypeController.php
 
 		-
-			message: '#^Method App\\Deals\\Controller\\DealController\:\:buildShowForms\(\) has parameter \$adjustmentForm with generic interface Symfony\\Component\\Form\\FormInterface but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Deals/Controller/DealController.php
-
-		-
-			message: '#^Method App\\Deals\\Controller\\DealController\:\:buildShowForms\(\) has parameter \$chargeForm with generic interface Symfony\\Component\\Form\\FormInterface but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Deals/Controller/DealController.php
-
-		-
-			message: '#^Method App\\Deals\\Controller\\DealController\:\:buildShowForms\(\) has parameter \$itemForm with generic interface Symfony\\Component\\Form\\FormInterface but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Deals/Controller/DealController.php
-
-		-
-			message: '#^Method App\\Deals\\Controller\\DealController\:\:buildShowForms\(\) return type with generic interface Symfony\\Component\\Form\\FormInterface does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 3
-			path: src/Deals/Controller/DealController.php
-
-		-
-			message: '#^Method App\\Deals\\Controller\\DealController\:\:createAdjustmentForm\(\) return type with generic interface Symfony\\Component\\Form\\FormInterface does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Deals/Controller/DealController.php
-
-		-
-			message: '#^Method App\\Deals\\Controller\\DealController\:\:createChargeForm\(\) return type with generic interface Symfony\\Component\\Form\\FormInterface does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Deals/Controller/DealController.php
-
-		-
-			message: '#^Method App\\Deals\\Controller\\DealController\:\:createItemForm\(\) return type with generic interface Symfony\\Component\\Form\\FormInterface does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Deals/Controller/DealController.php
-
-		-
-			message: '#^Method App\\Deals\\Controller\\DealController\:\:renderShowPage\(\) has parameter \$adjustmentForm with generic interface Symfony\\Component\\Form\\FormInterface but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Deals/Controller/DealController.php
-
-		-
-			message: '#^Method App\\Deals\\Controller\\DealController\:\:renderShowPage\(\) has parameter \$chargeForm with generic interface Symfony\\Component\\Form\\FormInterface but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Deals/Controller/DealController.php
-
-		-
-			message: '#^Method App\\Deals\\Controller\\DealController\:\:renderShowPage\(\) has parameter \$itemForm with generic interface Symfony\\Component\\Form\\FormInterface but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Deals/Controller/DealController.php
-
-		-
 			message: '#^Property App\\Deals\\Entity\\ChargeType\:\:\$id type mapping mismatch\: property can contain string\|null but database expects string\.$#'
 			identifier: doctrine.columnType
 			count: 1
@@ -1847,24 +1787,6 @@ parameters:
 			identifier: missingType.generics
 			count: 1
 			path: src/Deals/Form/CreateDealType.php
-
-		-
-			message: '#^Class App\\Deals\\Form\\DealAdjustmentType extends generic class Symfony\\Component\\Form\\AbstractType but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Deals/Form/DealAdjustmentType.php
-
-		-
-			message: '#^Class App\\Deals\\Form\\DealChargeType extends generic class Symfony\\Component\\Form\\AbstractType but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Deals/Form/DealChargeType.php
-
-		-
-			message: '#^Class App\\Deals\\Form\\DealItemType extends generic class Symfony\\Component\\Form\\AbstractType but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Deals/Form/DealItemType.php
 
 		-
 			message: '#^testModuleInternalsAreClosedToOtherModulesCompany\: App\\Deals\\Service\\ChargeTypeManager should not depend on App\\Company\\Repository\\CompanyMemberRepository$#'

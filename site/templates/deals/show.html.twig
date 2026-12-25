@@ -1,95 +1,18 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}Сделка {{ deal.number }}{% endblock %}
+{% block title %}Сделка {{ number }}{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('deal_card_page') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('deal_card_page') }}
+{% endblock %}
 
 {% block content %}
-<div class="d-flex align-items-center gap-2 flex-wrap mb-3">
-    <h2 class="page-title mb-0">Сделка {{ deal.number }}</h2>
-    <div class="ms-auto d-print-none">
-        <a href="{{ path('deal_index') }}" class="btn btn-outline-secondary">К списку</a>
-        {% if deal.isDraft %}
-            <form method="post" action="{{ path('deal_confirm', {id: deal.id}) }}" class="d-inline">
-                <input type="hidden" name="_token" value="{{ csrf_token('deal_confirm' ~ deal.id) }}">
-                <button type="submit" class="btn btn-success">Подтвердить</button>
-            </form>
-            <form method="post" action="{{ path('deal_cancel', {id: deal.id}) }}" class="d-inline">
-                <input type="hidden" name="_token" value="{{ csrf_token('deal_cancel' ~ deal.id) }}">
-                <button type="submit" class="btn btn-outline-danger">Отменить</button>
-            </form>
-        {% elseif deal.isConfirmed %}
-            <form method="post" action="{{ path('deal_cancel', {id: deal.id}) }}" class="d-inline">
-                <input type="hidden" name="_token" value="{{ csrf_token('deal_cancel' ~ deal.id) }}">
-                <button type="submit" class="btn btn-outline-danger">Отменить</button>
-            </form>
-        {% endif %}
-    </div>
-</div>
-
-<div class="card mb-4">
-    <div class="card-body">
-        <div class="row">
-            <div class="col-md-4">
-                <div class="text-muted">Дата признания</div>
-                <div>{{ deal.recognizedAt ? deal.recognizedAt|date('d.m.Y') : '—' }}</div>
-            </div>
-            <div class="col-md-4">
-                <div class="text-muted">Канал</div>
-                <div>{{ deal.channel.label }}</div>
-            </div>
-            <div class="col-md-4">
-                <div class="text-muted">Статус</div>
-                <div>{{ deal.status.label }}</div>
-            </div>
-        </div>
-        <div class="row mt-3">
-            <div class="col-md-4">
-                <div class="text-muted">Сумма</div>
-                <div>{{ deal.totalAmount|vf_amount }}</div>
-            </div>
-            <div class="col-md-4">
-                <div class="text-muted">Прямые расходы</div>
-                <div>{{ deal.totalDirectCost|vf_amount }}</div>
-            </div>
-            <div class="col-md-4">
-                <div class="text-muted">Маржа</div>
-                <div>{{ (deal.totalAmount - deal.totalDirectCost)|vf_amount }}</div>
-            </div>
-        </div>
-        <div class="row mt-3">
-            <div class="col-md-4">
-                <div class="text-muted">Тип сделки</div>
-                <div>{{ deal.type.label }}</div>
-            </div>
-            <div class="col-md-8">
-                <div class="text-muted">Название</div>
-                <div>{{ deal.title ?: '—' }}</div>
-            </div>
-        </div>
-    </div>
-</div>
-
-<div class="card">
-    <div class="card-header">
-        {% include 'partials/_tabs.html.twig' with {class: 'card-header-tabs', tabs: [
-            {label: 'Позиции', pane: 'deal-tab-items', count: deal.items|length, active: activeTab == 'items'},
-            {label: 'Прямые расходы', pane: 'deal-tab-charges', count: deal.charges|length, active: activeTab == 'charges'},
-            {label: 'Корректировки', pane: 'deal-tab-adjustments', count: deal.adjustments|length, active: activeTab == 'adjustments'},
-        ]} only %}
-    </div>
-    <div class="card-body">
-        <div class="tab-content">
-            <div class="tab-pane {% if activeTab == 'items' %}active show{% endif %}" id="deal-tab-items">
-                {% include 'deals/_tabs/items.html.twig' with {deal: deal, itemForm: itemForm} %}
-            </div>
-
-            <div class="tab-pane {% if activeTab == 'charges' %}active show{% endif %}" id="deal-tab-charges">
-                {% include 'deals/_tabs/charges.html.twig' with {deal: deal, chargeForm: chargeForm} %}
-            </div>
-
-            <div class="tab-pane {% if activeTab == 'adjustments' %}active show{% endif %}" id="deal-tab-adjustments">
-                {% include 'deals/_tabs/adjustments.html.twig' with {deal: deal, adjustmentForm: adjustmentForm} %}
-            </div>
-        </div>
-    </div>
-</div>
+{# Shell React-острова: карточка целиком — assets/react/modules/deals/features/deal-card. #}
+<div data-island="deal-card" data-props="{{ props|json_encode|e('html_attr') }}"></div>
 {% endblock %}

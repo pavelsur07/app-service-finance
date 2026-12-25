@@ -103,26 +103,15 @@ final class DealManager
     ): Deal {
         return $this->change($deal, $user, $company, function () use ($req, $deal, $company): void {
             $this->assertDealEditable($deal);
-            $number = $this->normalizeNumber($req->number);
-
-            if (!$number) {
-                throw new ValidationFailed('Укажите номер сделки.');
-            }
-
-            $deal->setNumber($number);
             $deal->setTitle($req->title);
             $deal->setType($req->type);
             $deal->setChannel($req->channel);
             $deal->setRecognizedAt($req->recognizedAt);
-            $deal->setOccurredAt($req->occurredAt);
-            $deal->setCurrency($req->currency);
-            $deal->setUpdatedAt(new \DateTimeImmutable());
-
-            if ($req->counterpartyId) {
-                $deal->setCounterparty($this->findCounterparty($req->counterpartyId, $company));
-            } else {
-                $deal->setCounterparty(null);
+            // Прежний контрагент остаётся, даже если его успели убрать в архив: выбрать архивного заново нельзя.
+            if ($req->counterpartyId !== $deal->getCounterparty()?->getId()) {
+                $deal->setCounterparty(null === $req->counterpartyId ? null : $this->findCounterparty($req->counterpartyId, $company));
             }
+            $deal->setUpdatedAt(new \DateTimeImmutable());
         });
     }
 
@@ -170,16 +159,11 @@ final class DealManager
             $this->assertDealEditable($deal);
             $item = $this->findItem($deal, $req->itemId);
 
-            if ($item->getLineIndex() !== $req->lineIndex) {
-                $this->assertLineIndexAvailable($deal, $req->lineIndex);
-            }
-
             $item->setName($req->name);
             $item->setKind($req->kind);
             $item->setQty($req->qty);
             $item->setPrice($req->price);
             $item->setAmount($this->itemAmount($req->qty, $req->price));
-            $item->setLineIndex($req->lineIndex);
             $item->setUnit($req->unit);
 
             $deal->setUpdatedAt(new \DateTimeImmutable());
@@ -494,19 +478,6 @@ final class DealManager
         }
 
         return $counterparty;
-    }
-
-    private function assertLineIndexAvailable(Deal $deal, int $lineIndex): void
-    {
-        if ($lineIndex < 1) {
-            throw new ValidationFailed('Номер строки должен быть больше нуля.');
-        }
-
-        foreach ($deal->getItems() as $existing) {
-            if ($existing->getLineIndex() === $lineIndex) {
-                throw new ValidationFailed('Номер строки уже занят.');
-            }
-        }
     }
 
     private function findItem(Deal $deal, string $itemId): DealItem

@@ -8,7 +8,6 @@ use App\Company\Entity\Company;
 use App\Company\Entity\User;
 use App\Deals\Entity\ChargeType;
 use App\Deals\Entity\Deal;
-use App\Deals\Entity\DealItem;
 use App\Deals\Enum\DealChannel;
 use App\Deals\Enum\DealItemKind;
 use App\Deals\Enum\DealType;
@@ -30,7 +29,6 @@ use Doctrine\DBAL\Exception\DriverException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
-use Symfony\Component\DomCrawler\Form;
 
 /**
  * Параллельные и повторные запросы не портят суммы и состояние сделки, неверный ввод — не ошибка сервера.
@@ -41,6 +39,7 @@ final class DealReliabilityTest extends WebTestCaseBase
     private Company $company;
     private Deal $deal;
     private ChargeType $chargeType;
+    private KernelBrowser $client;
 
     public function testChargeAddedByAnotherRequestStaysInTotal(): void
     {
@@ -108,14 +107,11 @@ final class DealReliabilityTest extends WebTestCaseBase
     #[DataProvider('roundedAmounts')]
     public function testItemAmountIsRoundedToKopeck(string $qty, string $price, string $expected): void
     {
-        $client = $this->open(9563);
+        $this->open(9563);
 
-        $client->submit($this->filled($client, 'item', ['qty' => $qty, 'price' => $price]));
+        $card = $this->add('items', ['qty' => $qty, 'price' => $price]);
 
-        self::assertResponseRedirects();
-        $deal = $this->reloadDeal();
-        self::assertSame($expected, $deal->getTotalAmount());
-        self::assertSame($expected, $deal->getItems()->first() instanceof DealItem ? $deal->getItems()->first()->getAmount() : null);
+        self::assertSame([$expected, $expected], [$card['total_amount'], $card['items'][0]['amount']]);
     }
 
     /** @return iterable<string, array{string, string, string}> */
@@ -126,67 +122,59 @@ final class DealReliabilityTest extends WebTestCaseBase
         yield 'вниз' => ['0.31', '0.33', '0.10'];
     }
 
-    #[DataProvider('lineForms')]
-    public function testRepeatedLineFormAddsOneRow(string $name, string $table): void
+    #[DataProvider('lines')]
+    public function testRepeatedRequestAddsOneRow(string $path, string $table): void
     {
-        $client = $this->open(9564);
-        $form = $this->filled($client, $name);
+        $this->open(9564);
+        $body = ['requestId' => Uuid::uuid7()->toString()];
 
-        foreach ([1, 2] as $attempt) {
-            $client->submit($form);
-            self::assertResponseRedirects(message: 'попытка '.$attempt);
-        }
+        self::assertSame($this->add($path, $body), $this->add($path, $body));
 
         self::assertSame(1, $this->rows($table));
     }
 
-    #[DataProvider('lineForms')]
-    public function testSentFormWithOtherDataIsRejected(string $name, string $table): void
+    #[DataProvider('lines')]
+    public function testSameKeyWithOtherDataIsRejected(string $path, string $table): void
     {
-        $client = $this->open(9565);
-        $form = $this->filled($client, $name);
-        $client->submit($form);
-        self::assertResponseRedirects();
+        $this->open(9565);
+        $body = ['requestId' => Uuid::uuid7()->toString()];
+        $this->add($path, $body);
 
-        $form[sprintf('deal_%s[%s]', $name, 'item' === $name ? 'price' : 'amount')] = '77';
-        $client->submit($form);
+        $error = $this->refused($path, [...$body, 'items' === $path ? 'price' : 'amount' => '77'], 422);
 
-        self::assertResponseStatusCodeSame(422);
-        self::assertSelectorTextContains('.alert-danger p', 'Эта форма уже отправлена');
+        self::assertStringContainsString('Эта форма уже отправлена', $error['message']);
         self::assertSame(1, $this->rows($table));
     }
 
     /** @return iterable<string, array{string, string}> */
-    public static function lineForms(): iterable
+    public static function lines(): iterable
     {
-        yield 'позиция' => ['item', 'deal_items'];
-        yield 'расход' => ['charge', 'deal_charges'];
-        yield 'корректировка' => ['adjustment', 'deal_adjustments'];
+        yield 'позиция' => ['items', 'deal_items'];
+        yield 'расход' => ['charges', 'deal_charges'];
+        yield 'корректировка' => ['adjustments', 'deal_adjustments'];
     }
 
     public function testRepeatAfterConfirmationReturnsSameResult(): void
     {
-        $client = $this->open(9571);
-        $form = $this->filled($client, 'charge');
-        $client->submit($form);
+        $this->open(9571);
+        $body = ['requestId' => Uuid::uuid7()->toString()];
+        $this->add('charges', $body);
         $this->em()->getConnection()->update('deals', ['status' => 'confirmed'], ['id' => $this->deal->getId()]);
 
+        self::assertCount(1, $this->add('charges', $body)['charges']);
+    }
+
+    /** Форма создания, открытая до появления ключа, и испорченный ключ не заводят в тупик. */
+    #[DataProvider('unusableKeys')]
+    public function testCreateFormWithoutUsableKeyIsAccepted(string $key): void
+    {
+        $client = $this->open(9572);
+        $form = $client->request('GET', '/deals/new')->selectButton('Создать')->form();
+        $form['create_deal[requestId]'] = $key;
+
         $client->submit($form);
 
         self::assertResponseRedirects();
-        self::assertSame(1, $this->rows('deal_charges'));
-    }
-
-    /** Форма, открытая до появления ключа, и испорченный ключ не заводят в тупик. */
-    #[DataProvider('unusableKeys')]
-    public function testFormWithoutUsableKeyIsAccepted(string $key): void
-    {
-        $client = $this->open(9572);
-
-        $client->submit($this->filled($client, 'charge', ['requestId' => $key]));
-
-        self::assertResponseRedirects();
-        self::assertSame(1, $this->rows('deal_charges'));
     }
 
     /** @return iterable<string, array{string}> */
@@ -236,73 +224,102 @@ final class DealReliabilityTest extends WebTestCaseBase
 
     /** @param array<string, string> $values */
     #[DataProvider('invalidLines')]
-    public function testInvalidLineIsExplained(string $name, array $values, string $expected): void
+    public function testInvalidLineIsExplained(string $path, array $values, string $field, string $expected): void
     {
-        $client = $this->open(9567);
+        $this->open(9567);
 
-        $client->submit($this->filled($client, $name, $values));
+        $error = $this->refused($path, $values, 422);
 
-        self::assertResponseStatusCodeSame(422);
-        self::assertStringContainsString($expected, $client->getCrawler()->filter(sprintf('#deal-tab-%ss', $name))->text());
+        self::assertSame('validation_failed', $error['code']);
+        self::assertSame($expected, $error['fields'][$field] ?? null);
     }
 
-    /** @return iterable<string, array{string, array<string, string>, string}> */
+    /** @return iterable<string, array{string, array<string, string>, string, string}> */
     public static function invalidLines(): iterable
     {
-        foreach (['расход' => 'charge', 'корректировка' => 'adjustment'] as $label => $name) {
-            yield $label.' без суммы' => [$name, ['amount' => ''], 'Укажите сумму.'];
-            yield $label.' без даты' => [$name, ['recognizedAt' => ''], 'Укажите дату признания.'];
-            yield $label.' с длинным комментарием' => [$name, ['comment' => str_repeat('я', 256)], 'Комментарий — не длиннее 255 символов.'];
+        foreach (['расход' => 'charges', 'корректировка' => 'adjustments'] as $label => $path) {
+            yield $label.' без суммы' => [$path, ['amount' => ''], 'amount', 'Укажите сумму.'];
+            yield $label.' с нулём' => [$path, ['amount' => '0'], 'amount', 'Сумма должна быть больше нуля.'];
+            yield $label.' с огромной суммой' => [$path, ['amount' => '1000000000000'], 'amount', 'Сумма — число до 12 цифр, не больше двух знаков после запятой.'];
+            yield $label.' без даты' => [$path, ['recognizedAt' => ''], 'recognizedAt', 'Укажите дату признания.'];
+            yield $label.' с неверной датой' => [$path, ['recognizedAt' => '2026-02-30'], 'recognizedAt', 'Укажите корректную дату.'];
+            yield $label.' с длинным комментарием' => [$path, ['comment' => str_repeat('я', 256)], 'comment', 'Комментарий — не длиннее 255 символов.'];
+            yield $label.' без ключа' => [$path, ['requestId' => ''], 'requestId', 'Страница устарела. Обновите её и попробуйте ещё раз.'];
         }
-        yield 'позиция с длинным названием' => ['item', ['name' => str_repeat('я', 256)], 'Наименование — не длиннее 255 символов.'];
-        yield 'позиция с длинной единицей' => ['item', ['unit' => str_repeat('я', 33)], 'Единица измерения — не длиннее 32 символов.'];
+        yield 'корректировка без типа' => ['adjustments', ['type' => ''], 'type', 'Выберите тип корректировки.'];
+        yield 'расход без типа' => ['charges', ['chargeTypeId' => ''], 'chargeTypeId', 'Выберите тип расходов.'];
+        yield 'позиция без названия' => ['items', ['name' => ' '], 'name', 'Укажите наименование.'];
+        yield 'позиция с длинным названием' => ['items', ['name' => str_repeat('я', 256)], 'name', 'Наименование — не длиннее 255 символов.'];
+        yield 'позиция с длинной единицей' => ['items', ['unit' => str_repeat('я', 33)], 'unit', 'Единица измерения — не длиннее 32 символов.'];
+        yield 'позиция с отрицательным количеством' => ['items', ['qty' => '-1'], 'qty', 'Количество — число до 7 цифр, не больше двух знаков после запятой.'];
+        yield 'позиция с огромной ценой' => ['items', ['price' => '100000000'], 'price', 'Цена — число до 8 цифр, не больше двух знаков после запятой.'];
     }
 
-    public function testMissingTypesAreExplained(): void
+    public function testCreateFormExplainsMissingFields(): void
     {
         $client = $this->open(9568);
-        $form = $this->filled($client, 'adjustment');
-        $values = $form->getPhpValues();
-        unset($values['deal_adjustment']['type']);
-        $client->request('POST', $form->getUri(), $values);
-        self::assertResponseStatusCodeSame(422);
-        self::assertSelectorTextContains('#deal-tab-adjustments', 'Выберите тип корректировки.');
-
         $form = $client->request('GET', '/deals/new')->selectButton('Создать')->form();
         $values = $form->getPhpValues();
         unset($values['create_deal']['type'], $values['create_deal']['channel']);
         $values['create_deal']['recognizedAt'] = '';
+
         $client->request('POST', $form->getUri(), $values);
+
         self::assertResponseStatusCodeSame(422);
         foreach (['Выберите тип сделки.', 'Выберите канал.', 'Укажите дату признания.'] as $message) {
             self::assertSelectorTextContains('form[name="create_deal"]', $message);
         }
     }
 
-    /** @param array<string, string> $values */
-    private function filled(KernelBrowser $client, string $name, array $values = []): Form
+    /**
+     * @param array<string, string> $values
+     *
+     * @return array<string, mixed>
+     */
+    private function add(string $path, array $values = []): array
     {
-        $button = ['item' => 'Добавить позицию', 'charge' => 'Добавить расход', 'adjustment' => 'Добавить корректировку'][$name];
-        $form = $client->request('GET', '/deals/'.$this->deal->getId())->selectButton($button)->form();
-        $defaults = match ($name) {
-            'item' => ['name' => 'Товар', 'qty' => '2', 'price' => '15'],
-            'charge' => ['chargeType' => (string) $this->chargeType->getId(), 'amount' => '50'],
-            default => ['amount' => '50'],
-        };
-        foreach ([...$defaults, ...$values] as $field => $value) {
-            $form[sprintf('deal_%s[%s]', $name, $field)] = $value;
-        }
+        $this->send($path, $values);
+        self::assertResponseIsSuccessful();
 
-        return $form;
+        return json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param array<string, string> $values
+     *
+     * @return array<string, mixed>
+     */
+    private function refused(string $path, array $values, int $status): array
+    {
+        $this->send($path, $values);
+        self::assertResponseStatusCodeSame($status);
+
+        return json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['error'];
+    }
+
+    /** @param array<string, string> $values */
+    private function send(string $path, array $values): void
+    {
+        $defaults = match ($path) {
+            'items' => ['name' => 'Товар', 'kind' => 'good', 'qty' => '2', 'price' => '15'],
+            'charges' => ['chargeTypeId' => (string) $this->chargeType->getId(), 'recognizedAt' => '2026-12-01', 'amount' => '50'],
+            default => ['type' => 'discount', 'recognizedAt' => '2026-12-01', 'amount' => '50'],
+        };
+        $this->client->jsonRequest(
+            'POST',
+            sprintf('/api/deals/%s/%s', $this->deal->getId(), $path),
+            [...$defaults, 'requestId' => Uuid::uuid7()->toString(), ...$values],
+            ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'deals_api')],
+        );
     }
 
     private function open(int $index): KernelBrowser
     {
-        $client = static::createClient();
+        $this->client = $client = static::createClient();
         $this->owner = UserBuilder::aUser()->withIndex($index)->build();
         $this->company = CompanyBuilder::aCompany()->withIndex($index)->withOwner($this->owner)->build();
-        $this->deal = DealBuilder::aDeal()->forCompany($this->company)->build();
-        $this->chargeType = ChargeTypeBuilder::aChargeType()->forCompany($this->company)->build();
+        $this->deal = DealBuilder::aDeal()->withId('44444444-4444-4444-8444-444444449560')->forCompany($this->company)->build();
+        $this->chargeType = ChargeTypeBuilder::aChargeType()->withId(Uuid::uuid7()->toString())->forCompany($this->company)->build();
         foreach ([$this->owner, $this->company, $this->deal, $this->chargeType] as $entity) {
             $this->em()->persist($entity);
         }

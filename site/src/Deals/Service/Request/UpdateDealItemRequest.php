@@ -14,7 +14,6 @@ final class UpdateDealItemRequest
         public readonly DealItemKind $kind,
         public readonly string $qty,
         public readonly string $price,
-        public readonly int $lineIndex,
         public readonly ?string $unit = null,
     ) {
     }
