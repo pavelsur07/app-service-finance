@@ -15,7 +15,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
 /**
- * Отказы сделок и ошибки их форм показываются по-русски.
+ * Отказы сделок показываются по-русски.
  */
 final class DealErrorsInRussianTest extends WebTestCaseBase
 {
@@ -25,10 +25,10 @@ final class DealErrorsInRussianTest extends WebTestCaseBase
         $client = static::createClient();
         $dealId = $this->openCompanyWithDeal($client, 9531, $status);
 
-        $client->request('POST', sprintf('/deals/%s/%s', $dealId, $action), ['_token' => $this->csrfToken($client, 'deal_'.$action.$dealId)]);
+        $client->jsonRequest('POST', sprintf('/api/deals/%s/%s', $dealId, $action), [], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'deals_api')]);
 
         self::assertResponseStatusCodeSame(409);
-        self::assertSelectorTextContains('.alert-danger p', $expected);
+        self::assertStringContainsString($expected, json_decode((string) $client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['error']['message']);
     }
 
     /** @return iterable<string, array{DealStatus, string, string}> */
@@ -37,27 +37,6 @@ final class DealErrorsInRussianTest extends WebTestCaseBase
         yield 'повторное подтверждение' => [DealStatus::CONFIRMED, 'confirm', 'Сделка уже подтверждена.'];
         yield 'подтверждение отменённой' => [DealStatus::CANCELLED, 'confirm', 'Отменённую или закрытую сделку нельзя подтвердить.'];
         yield 'повторная отмена' => [DealStatus::CANCELLED, 'cancel', 'Сделка уже отменена или закрыта.'];
-    }
-
-    #[DataProvider('protectedActions')]
-    public function testStaleTokenIsExplainedInRussian(string $path): void
-    {
-        $client = static::createClient();
-        $dealId = $this->openCompanyWithDeal($client, 9535);
-
-        $client->request('POST', sprintf('/deals/%s/%s', $dealId, $path), ['_token' => 'stale']);
-
-        self::assertResponseStatusCodeSame(403);
-        self::assertSelectorTextContains('.alert-danger p', 'Страница устарела.');
-    }
-
-    /** @return iterable<string, array{string}> */
-    public static function protectedActions(): iterable
-    {
-        yield 'подтверждение' => ['confirm'];
-        yield 'отмена' => ['cancel'];
-        yield 'удаление позиции' => ['items/00000000-0000-4000-8000-000000000000/remove'];
-        yield 'удаление расхода' => ['charges/00000000-0000-4000-8000-000000000000/remove'];
     }
 
     public function testUnknownDealIsReportedInRussian(): void
@@ -69,26 +48,6 @@ final class DealErrorsInRussianTest extends WebTestCaseBase
 
         self::assertResponseStatusCodeSame(404);
         self::assertSelectorTextContains('.alert-danger p', 'Сделка не найдена.');
-    }
-
-    public function testItemFormErrorsAreInRussian(): void
-    {
-        $client = static::createClient();
-        $dealId = $this->openCompanyWithDeal($client, 9533);
-
-        $form = $client->request('GET', '/deals/'.$dealId)->selectButton('Добавить позицию')->form();
-        $form['deal_item[name]'] = '';
-        $form['deal_item[qty]'] = '-1';
-        $form['deal_item[price]'] = 'abc';
-        $client->submit($form);
-
-        self::assertResponseStatusCodeSame(422);
-        $pane = $client->getCrawler()->filter('#deal-tab-items')->text();
-        self::assertStringContainsString('Укажите наименование.', $pane);
-        self::assertStringContainsString('Количество должно быть больше нуля.', $pane);
-        self::assertStringContainsString('Введите число.', $pane);
-        self::assertStringNotContainsString('This value', $pane);
-        self::assertStringNotContainsString('Please', $pane);
     }
 
     public function testSidebarHasNoCreateDealLink(): void
@@ -107,7 +66,7 @@ final class DealErrorsInRussianTest extends WebTestCaseBase
     {
         $owner = UserBuilder::aUser()->withIndex($index)->build();
         $company = CompanyBuilder::aCompany()->withIndex($index)->withOwner($owner)->build();
-        $deal = DealBuilder::aDeal()->forCompany($company)->withStatus($status)->build();
+        $deal = DealBuilder::aDeal()->withId('44444444-4444-4444-8444-444444449530')->forCompany($company)->withStatus($status)->build();
         foreach ([$owner, $company, $deal] as $entity) {
             $this->em()->persist($entity);
         }

@@ -1,0 +1,306 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Functional\Deals;
+
+use App\Company\Entity\Company;
+use App\Company\Entity\CompanyMember;
+use App\Company\Entity\CompanyRole;
+use App\Company\Entity\Counterparty;
+use App\Company\Entity\User;
+use App\Company\Security\AccessLevel;
+use App\Company\Security\Module;
+use App\Deals\Entity\ChargeType;
+use App\Deals\Entity\Deal;
+use App\Deals\Entity\DealCharge;
+use App\Deals\Entity\DealItem;
+use App\Deals\Enum\DealItemKind;
+use App\Deals\Enum\DealStatus;
+use App\Tests\Builders\Company\CompanyBuilder;
+use App\Tests\Builders\Company\CompanyMemberBuilder;
+use App\Tests\Builders\Company\CounterpartyBuilder;
+use App\Tests\Builders\Company\UserBuilder;
+use App\Tests\Builders\Deals\ChargeTypeBuilder;
+use App\Tests\Builders\Deals\DealBuilder;
+use App\Tests\Support\Kernel\WebTestCaseBase;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Ramsey\Uuid\Uuid;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+
+/**
+ * Карточка сделки для React-острова: чтение, правка черновика, доступ.
+ */
+final class DealCardApiTest extends WebTestCaseBase
+{
+    private const DEAL = '44444444-4444-4444-8444-444444449580';
+    private const UNKNOWN = '00000000-0000-4000-8000-000000000000';
+
+    private KernelBrowser $client;
+    private User $owner;
+    private Company $company;
+    private Deal $deal;
+    private ChargeType $chargeType;
+
+    public function testCardCarriesHeaderAndLines(): void
+    {
+        $this->open(9581);
+        $party = $this->counterparty($this->company, 9581);
+        $this->deal->setCounterparty($party);
+        $item = $this->item();
+        $charge = new DealCharge(new \DateTimeImmutable('2026-12-02'), '40.00', $this->chargeType, $this->deal, 'до склада');
+        $this->deal->addCharge($charge);
+        $this->deal->setTotalAmount('100.00');
+        $this->deal->setTotalDirectCost('140.50');
+        $this->em()->persist($charge);
+        $this->em()->flush();
+        $this->em()->clear();
+
+        $card = $this->call('GET', '');
+
+        self::assertSame(['id' => $party->getId(), 'name' => $party->getDisplayName() ?? $party->getName()], $card['counterparty']);
+        self::assertSame(['100.00', '140.50', '-40.50'], [$card['total_amount'], $card['total_direct_cost'], $card['margin']]);
+        self::assertSame([['id' => $item->getId(), 'name' => 'Кабель', 'kind' => 'good', 'unit' => 'м', 'qty' => '2.00', 'price' => '50.00', 'amount' => '100.00']], $card['items']);
+        self::assertSame([['id' => $charge->getId(), 'charge_type' => $this->chargeType->getName(), 'recognized_at' => '2026-12-02', 'amount' => '40.00', 'comment' => 'до склада']], $card['charges']);
+        self::assertSame([], $card['adjustments']);
+    }
+
+    public function testDraftHeaderIsEditedAndNumberStays(): void
+    {
+        $this->open(9582);
+        $party = $this->counterparty($this->company, 9582);
+        $this->em()->flush();
+
+        $card = $this->call('PUT', '', $this->header(['title' => ' Поставка ', 'counterpartyId' => (string) $party->getId()]));
+
+        self::assertSame(
+            ['Поставка', 'project', 'wholesale', '2026-12-10', $party->getId(), $this->deal->getNumber()],
+            [$card['title'], $card['type'], $card['channel'], $card['recognized_at'], $card['counterparty']['id'], $card['number']],
+        );
+
+        $card = $this->call('PUT', '', $this->header(['title' => '', 'counterpartyId' => '']));
+        self::assertSame([null, null], [$card['title'], $card['counterparty']]);
+    }
+
+    public function testArchivedCounterpartyStaysButCannotBeChosen(): void
+    {
+        $this->open(9583);
+        $current = $this->counterparty($this->company, 9583);
+        $other = $this->counterparty($this->company, 9584);
+        $this->deal->setCounterparty($current);
+        $current->archive();
+        $other->archive();
+        $this->em()->flush();
+
+        self::assertSame($current->getId(), $this->call('PUT', '', $this->header(['counterpartyId' => (string) $current->getId()]))['counterparty']['id']);
+        self::assertSame('Контрагент не найден или в архиве.', $this->call('PUT', '', $this->header(['counterpartyId' => (string) $other->getId()]), 422)['error']['message']);
+    }
+
+    public function testReferencesOfAnotherCompanyAreRefused(): void
+    {
+        $this->open(9592);
+        $stranger = UserBuilder::aUser()->withIndex(9593)->build();
+        $foreign = CompanyBuilder::aCompany()->withIndex(9593)->withOwner($stranger)->build();
+        $type = ChargeTypeBuilder::aChargeType()->withId(Uuid::uuid7()->toString())->forCompany($foreign)->build();
+        foreach ([$stranger, $foreign, $type] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $party = $this->counterparty($foreign, 9593);
+        $this->em()->flush();
+
+        $this->call('PUT', '', $this->header(['title' => 'Чужой', 'counterpartyId' => (string) $party->getId()]), 422);
+        $this->call('POST', '/charges', ['requestId' => Uuid::uuid7()->toString(), 'chargeTypeId' => (string) $type->getId(), 'recognizedAt' => '2026-12-01', 'amount' => '1'], 422);
+
+        $this->em()->clear();
+        $card = $this->call('GET', '');
+        self::assertSame([null, null, []], [$card['title'], $card['counterparty'], $card['charges']]);
+    }
+
+    public function testTotalBeyondColumnIsRefusedNotCrashed(): void
+    {
+        $this->open(9594);
+        $item = $this->item();
+        $item->setAmount('9999999999999999.00');
+        $this->em()->flush();
+        $this->em()->clear();
+
+        $error = $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Товар', 'kind' => 'good', 'qty' => '1', 'price' => '1'], 422)['error'];
+
+        self::assertSame('Итог сделки слишком большой. Проверьте количество и цену.', $error['message']);
+    }
+
+    public function testControlCharactersAreDroppedAndRepeatStillMatches(): void
+    {
+        $this->open(9595);
+        $body = ['requestId' => Uuid::uuid7()->toString(), 'name' => "Ка\0бель", 'kind' => 'good', 'qty' => '1', 'price' => '1', 'unit' => "м\0"];
+
+        self::assertSame('Кабель', $this->call('POST', '/items', $body)['items'][0]['name']);
+        $this->em()->clear();
+        self::assertSame(['Кабель', 'м'], array_values(array_intersect_key($this->call('POST', '/items', $body)['items'][0], ['name' => 1, 'unit' => 1])));
+    }
+
+    public function testWrongTypeIsExplainedInRussian(): void
+    {
+        $this->open(9596);
+        $this->client->jsonRequest('PUT', '/api/deals/'.self::DEAL, [...$this->header(), 'title' => 5], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'deals_api')]);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(['title' => 'Неверный тип значения.'], json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['error']['fields']);
+    }
+
+    public function testItemIsEditedAndRemovedWithTotals(): void
+    {
+        $this->open(9585);
+        $item = $this->item();
+        $this->em()->flush();
+        $this->em()->clear();
+        $path = '/items/'.$item->getId();
+
+        $card = $this->call('PUT', $path, ['name' => 'Провод', 'kind' => 'service', 'qty' => '0.5', 'price' => '0.25']);
+        self::assertSame(['Провод', 'service', null, '0.13'], [$card['items'][0]['name'], $card['items'][0]['kind'], $card['items'][0]['unit'], $card['items'][0]['amount']]);
+        self::assertSame('0.13', $card['total_amount']);
+
+        $card = $this->call('DELETE', $path);
+        self::assertSame([[], '0.00'], [$card['items'], $card['total_amount']]);
+        self::assertSame('Позиция не найдена.', $this->call('DELETE', $path, null, 422)['error']['message']);
+    }
+
+    public function testConfirmedDealAcceptsOnlyAdjustments(): void
+    {
+        $this->open(9586);
+        $item = $this->item();
+        $this->em()->flush();
+        self::assertSame('confirmed', $this->call('POST', '/confirm')['status']);
+
+        foreach ([['PUT', '', $this->header()], ['DELETE', '/items/'.$item->getId(), null], ['PUT', '/items/'.$item->getId(), ['name' => 'Провод', 'kind' => 'good', 'qty' => '1', 'price' => '1']], ['POST', '/confirm', null]] as [$method, $path, $body]) {
+            self::assertSame('invalid_state', $this->call($method, $path, $body, 409)['error']['code'], $method.' '.$path);
+        }
+
+        $card = $this->call('POST', '/adjustments', ['requestId' => Uuid::uuid7()->toString(), 'type' => 'return', 'recognizedAt' => '2026-12-20', 'amount' => '30', 'comment' => 'брак']);
+        self::assertSame('брак', $card['adjustments'][0]['comment']);
+        self::assertSame('70.00', $card['total_amount']);
+
+        self::assertSame('cancelled', $this->call('POST', '/cancel')['status']);
+        self::assertSame('Сделка уже отменена или закрыта.', $this->call('POST', '/cancel', null, 409)['error']['message']);
+    }
+
+    /** @param array<string, string>|null $body */
+    #[DataProvider('routes')]
+    public function testForeignDealIsNotFound(string $method, string $path, ?array $body): void
+    {
+        $this->open(9587);
+        $stranger = UserBuilder::aUser()->withIndex(9588)->build();
+        $foreign = CompanyBuilder::aCompany()->withIndex(9588)->withOwner($stranger)->build();
+        $this->deal = DealBuilder::aDeal()->withId('44444444-4444-4444-8444-444444449588')->withStatus(DealStatus::DRAFT)->forCompany($foreign)->build();
+        foreach ([$stranger, $foreign, $this->deal] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+
+        self::assertSame('not_found', $this->call($method, $path, $body, 404)['error']['code']);
+    }
+
+    /** @param array<string, string>|null $body */
+    #[DataProvider('routes')]
+    public function testReaderSeesCardButCannotChangeIt(string $method, string $path, ?array $body): void
+    {
+        $this->open(9589);
+        $member = UserBuilder::aUser()->withIndex(9590)->withRoles(['ROLE_COMPANY_USER'])->build();
+        $role = new CompanyRole('77777777-7777-4777-8777-777777779589', 'Чтение сделок', [Module::DEALS->value => AccessLevel::READ->value], $this->company);
+        $membership = CompanyMemberBuilder::aMember()->withCompany($this->company)->withUser($member)->withRole(CompanyMember::ROLE_OPERATOR)->withStatus(CompanyMember::STATUS_ACTIVE)->withAccessRole($role)->build();
+        foreach ([$member, $role, $membership] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $this->client->loginUser($member);
+        $this->setClientSessionValue($this->client, 'active_company_id', $this->company->getId());
+
+        $response = $this->call($method, $path, $body, 'GET' === $method ? 200 : 403);
+
+        self::assertSame('GET' === $method ? null : 'access_denied', $response['error']['code'] ?? null);
+    }
+
+    /** @param array<string, string>|null $body */
+    #[DataProvider('routes')]
+    public function testChangeWithoutTokenIsRefused(string $method, string $path, ?array $body): void
+    {
+        $this->open(9591);
+
+        $response = $this->call($method, $path, $body, 'GET' === $method ? 200 : 403, 'wrong');
+
+        self::assertSame('GET' === $method ? null : 'invalid_csrf', $response['error']['code'] ?? null);
+    }
+
+    /** @return iterable<string, array{string, string, array<string, string>|null}> */
+    public static function routes(): iterable
+    {
+        $key = ['requestId' => '01936d00-0000-7000-8000-000000000001'];
+        $item = ['name' => 'Товар', 'kind' => 'good', 'qty' => '1', 'price' => '1'];
+        $money = ['recognizedAt' => '2026-12-01', 'amount' => '1'];
+        yield 'карточка' => ['GET', '', null];
+        yield 'шапка' => ['PUT', '', ['recognizedAt' => '2026-12-01', 'type' => 'sale', 'channel' => 'shop']];
+        yield 'подтверждение' => ['POST', '/confirm', null];
+        yield 'отмена' => ['POST', '/cancel', null];
+        yield 'новая позиция' => ['POST', '/items', [...$key, ...$item]];
+        yield 'правка позиции' => ['PUT', '/items/'.self::UNKNOWN, $item];
+        yield 'удаление позиции' => ['DELETE', '/items/'.self::UNKNOWN, null];
+        yield 'новый расход' => ['POST', '/charges', [...$key, ...$money, 'chargeTypeId' => self::UNKNOWN]];
+        yield 'удаление расхода' => ['DELETE', '/charges/'.self::UNKNOWN, null];
+        yield 'корректировка' => ['POST', '/adjustments', [...$key, ...$money, 'type' => 'return']];
+    }
+
+    /**
+     * @param array<string, string>|null $body
+     *
+     * @return array<string, mixed>
+     */
+    private function call(string $method, string $path, ?array $body = null, int $status = 200, ?string $token = null): array
+    {
+        $this->client->jsonRequest($method, '/api/deals/'.$this->deal->getId().$path, $body ?? [], ['HTTP_X_CSRF_TOKEN' => $token ?? $this->csrfToken($this->client, 'deals_api')]);
+        self::assertResponseStatusCodeSame($status);
+
+        return json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param array<string, string> $values
+     *
+     * @return array<string, string>
+     */
+    private function header(array $values = []): array
+    {
+        return [...['recognizedAt' => '2026-12-10', 'type' => 'project', 'channel' => 'wholesale'], ...$values];
+    }
+
+    private function item(): DealItem
+    {
+        $item = new DealItem(name: 'Кабель', kind: DealItemKind::GOOD, qty: '2.00', price: '50.00', amount: '100.00', lineIndex: 1, deal: $this->deal, unit: 'м');
+        $this->deal->addItem($item);
+        $this->em()->persist($item);
+
+        return $item;
+    }
+
+    private function counterparty(Company $company, int $index): Counterparty
+    {
+        $party = CounterpartyBuilder::aCounterparty()->withIndex($index)->withId(Uuid::uuid7()->toString())->withCompany($company)->build();
+        $this->em()->persist($party);
+
+        return $party;
+    }
+
+    private function open(int $index): void
+    {
+        $this->client = static::createClient();
+        $this->owner = UserBuilder::aUser()->withIndex($index)->build();
+        $this->company = CompanyBuilder::aCompany()->withIndex($index)->withOwner($this->owner)->build();
+        $this->deal = DealBuilder::aDeal()->withId(self::DEAL)->forCompany($this->company)->build();
+        $this->chargeType = ChargeTypeBuilder::aChargeType()->withId(Uuid::uuid7()->toString())->forCompany($this->company)->build();
+        foreach ([$this->owner, $this->company, $this->deal, $this->chargeType] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $this->client->loginUser($this->owner);
+        $this->setClientSessionValue($this->client, 'active_company_id', $this->company->getId());
+    }
+}

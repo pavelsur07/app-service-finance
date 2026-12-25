@@ -5,7 +5,7 @@ import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { clip } from '@/react/shared/format/clip';
 import { Pagination } from '@/react/shared/ui/Pagination';
 import { TableSkeleton } from '@/react/shared/ui/Skeleton';
-import { searchCounterparties } from '../../transactions-list/transactions.api';
+import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
 import type { AliasPreviewResult, MerchantAlias, MerchantAliases } from '../common/autoRules.api';
 import { LoadState } from '../common/LoadState';
 import { NoticeBar } from '../common/Notice';

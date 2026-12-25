@@ -5,7 +5,7 @@ import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
 import { Modal } from '@/react/shared/ui/Modal';
 import { eligible } from './assignment';
 import type { Assignment, Target, TransactionRow, TransactionsPageProps, Value } from './transactions.types';
-import { searchCounterparties } from './transactions.api';
+import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
 
 interface CategoryButtonProps {
     row?: TransactionRow;

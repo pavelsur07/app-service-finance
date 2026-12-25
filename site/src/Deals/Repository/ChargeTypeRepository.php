@@ -21,18 +21,17 @@ class ChargeTypeRepository extends ServiceEntityRepository
         parent::__construct($registry, ChargeType::class);
     }
 
-    /**
-     * @return Pagerfanta<ChargeType>
-     */
-    public function findActiveByCompany(Company $company): Pagerfanta
+    /** @return list<ChargeType> */
+    public function findActiveByCompany(Company $company): array
     {
-        $queryBuilder = $this->createQueryBuilder('type')
+        return $this->createQueryBuilder('type')
             ->andWhere('type.company = :company')
             ->andWhere('type.isActive = true')
             ->orderBy('type.name', \SortDirection::Ascending)
-            ->setParameter('company', $company);
-
-        return new Pagerfanta(new QueryAdapter($queryBuilder));
+            ->addOrderBy('type.id', \SortDirection::Ascending)
+            ->setParameter('company', $company)
+            ->getQuery()
+            ->getResult();
     }
 
     public function findOneByIdForCompany(string $id, Company $company): ?ChargeType

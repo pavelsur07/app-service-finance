@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '@/api/client';
+import { abilities, formatQty, fromDecimal, mayHaveChanged, readTab, reducesAmount, toDecimal, toSearch } from './card';
+
+const NBSP = String.fromCharCode(160);
+
+describe('вкладка в адресе', () => {
+    it('читает значения прежней страницы, незнакомое — позиции', () => {
+        expect(['?tab=charges', '?tab=adjustments', '?tab=items', '?tab=x', ''].map(readTab)).toEqual(['charges', 'adjustments', 'items', 'items', 'items']);
+        expect([toSearch('items'), toSearch('charges')]).toEqual(['', '?tab=charges']);
+    });
+});
+
+describe('доступные действия', () => {
+    it('черновик правится целиком, у подтверждённой — только корректировки и отмена', () => {
+        expect(abilities('draft', true)).toEqual({ edit: true, open: true });
+        expect(abilities('confirmed', true)).toEqual({ edit: false, open: true });
+    });
+
+    it('отменённой, закрытой и читателю — ничего', () => {
+        const none = { edit: false, open: false };
+        expect([abilities('cancelled', true), abilities('closed', true), abilities('draft', false)]).toEqual([none, none, none]);
+    });
+});
+
+describe('числа', () => {
+    it('ввод человека превращает в строку для сервера', () => {
+        expect(['1 234,5', `1${NBSP}000`, '10.25', 'abc'].map(toDecimal)).toEqual(['1234.5', '1000', '10.25', 'abc']);
+    });
+
+    it('значение сервера показывает в поле без лишних нулей', () => {
+        expect(['1500.00', '0.50', '0.05', '100', '10.25'].map(fromDecimal)).toEqual(['1500', '0,5', '0,05', '100', '10,25']);
+    });
+
+    it('количество — без нулевых копеек', () => {
+        expect(['2.00', '100.00', '0.50', '0.05', '1000.25'].map(formatQty)).toEqual(['2', '100', '0,5', '0,05', `1${NBSP}000,25`]);
+    });
+});
+
+it('сумму уменьшают возврат и скидка', () => {
+    expect((['return', 'discount', 'correction'] as const).map(reducesAmount)).toEqual([true, true, false]);
+});
+
+it('карточка перечитывается после любого отказа, кроме ошибок полей', () => {
+    expect([new ApiError(0, 'network_error', ''), new ApiError(500, 'http_error', ''), new ApiError(409, 'invalid_state', ''), new Error('x')].map((error) => mayHaveChanged(error))).toEqual([true, true, true, true]);
+    const invalid = new ApiError(422, 'validation_failed', '', { amount: 'Укажите сумму.' });
+    expect(mayHaveChanged(invalid)).toBe(false);
+    // Ответ потерян, затем та же форма отклонена из-за поля: первая отправка могла пройти.
+    expect(mayHaveChanged(invalid, true)).toBe(true);
+});

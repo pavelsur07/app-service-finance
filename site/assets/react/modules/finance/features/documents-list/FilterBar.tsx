@@ -12,7 +12,7 @@ import { Modal } from '@/react/shared/ui/Modal';
 import { amountLabel, EMPTY_CHOICES, withFilter } from './filters';
 import type { FilterKey, Filters, ListState } from './filters';
 import type { Choice, Choices } from './documents.types';
-import { searchCounterparties } from './documents.api';
+import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
 
 interface FilterBarProps {
     state: ListState;

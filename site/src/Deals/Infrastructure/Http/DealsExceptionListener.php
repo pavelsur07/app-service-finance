@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace App\Deals\Infrastructure\Http;
 
+use App\Deals\Exception\AccessDenied;
+use App\Deals\Exception\DealNotFound;
+use App\Deals\Exception\InvalidDealState;
+use App\Deals\Exception\ValidationFailed;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
@@ -11,7 +15,7 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Validator\Exception\ValidationFailedException;
 
-/** Ошибки HTTP на `/api/deals` → `{error: {code, message, fields?}}`; прочие исключения отдаёт Symfony. */
+/** Ошибки HTTP и отказы сделок на `/api/deals` → `{error: {code, message, fields?}}`; прочие исключения отдаёт Symfony. */
 final class DealsExceptionListener implements EventSubscriberInterface
 {
     private const HTTP_CODES = [
@@ -35,6 +39,18 @@ final class DealsExceptionListener implements EventSubscriberInterface
         if ('/api/deals' !== $path && !str_starts_with($path, '/api/deals/')) {
             return;
         }
+        $refusal = match (true) {
+            $exception instanceof AccessDenied => [403, 'access_denied'],
+            $exception instanceof DealNotFound => [404, 'not_found'],
+            $exception instanceof InvalidDealState => [409, 'invalid_state'],
+            $exception instanceof ValidationFailed => [422, 'validation_failed'],
+            default => null,
+        };
+        if (null !== $refusal) {
+            $event->setResponse(new JsonResponse(['error' => ['code' => $refusal[1], 'message' => $exception->getMessage()]], $refusal[0]));
+
+            return;
+        }
         if (!$exception instanceof HttpExceptionInterface || !isset(self::HTTP_CODES[$exception->getStatusCode()])) {
             return;
         }
@@ -44,7 +60,8 @@ final class DealsExceptionListener implements EventSubscriberInterface
         $previous = $exception->getPrevious();
         if ($previous instanceof ValidationFailedException) {
             foreach ($previous->getViolations() as $violation) {
-                $error['fields'][$violation->getPropertyPath()] ??= (string) $violation->getMessage();
+                // Без кода — несовпадение типа из разбора тела, его текст английский.
+                $error['fields'][$violation->getPropertyPath()] ??= null === $violation->getCode() ? 'Неверный тип значения.' : (string) $violation->getMessage();
             }
         }
 

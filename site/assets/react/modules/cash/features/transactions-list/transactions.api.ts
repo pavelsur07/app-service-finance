@@ -1,9 +1,7 @@
 import { apiFetch } from '@/api/client';
-import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import type { Assigned, Assignment, Found, AutoRuleApplyResult, AutoRulePreview, AutoRuleSuggestionDecision, AutoRuleSuggestionDecisionResult, CreateFromResult } from './transactions.types';
 
 const API_CASH = '/api/cash';
-export const API_COUNTERPARTY_SEARCH = '/api/counterparties/search';
 
 /** Страницы легаси-слоя, на которые ведут ссылки острова. */
 export const ROUTES = {
@@ -32,19 +30,6 @@ export const TABS = [
 ] as const;
 
 export const transactionsUrl = (search: string): string => `${API_CASH}/transactions${search}`;
-
-interface CounterpartyRow {
-    id: string;
-    name: string;
-    displayName: string | null;
-    inn: string | null;
-}
-
-export async function searchCounterparties(query: string, signal: AbortSignal): Promise<PickerItem[]> {
-    const rows = await apiFetch<CounterpartyRow[]>(`${API_COUNTERPARTY_SEARCH}?q=${encodeURIComponent(query)}`, { signal });
-
-    return rows.map((row) => ({ id: row.id, label: row.displayName || row.name, hint: row.inn ?? '' }));
-}
 
 /** Изменяющие запросы: токен `cash_api` в X-CSRF-Token. */
 export function cashApi(csrfToken: string) {

@@ -8,45 +8,38 @@ use App\Company\Entity\Company;
 use App\Company\Entity\User;
 use App\Company\Security\ModuleAccess;
 use App\Deals\DTO\CreateDealFormData;
-use App\Deals\DTO\DealAdjustmentFormData;
-use App\Deals\DTO\DealChargeFormData;
-use App\Deals\DTO\DealItemFormData;
+use App\Deals\Entity\ChargeType;
 use App\Deals\Entity\Deal;
+use App\Deals\Enum\DealAdjustmentType;
 use App\Deals\Enum\DealChannel;
+use App\Deals\Enum\DealItemKind;
 use App\Deals\Enum\DealStatus;
+use App\Deals\Enum\DealType;
 use App\Deals\Exception\AccessDenied as DealAccessDenied;
 use App\Deals\Exception\DealNotFound;
 use App\Deals\Exception\InvalidDealState;
 use App\Deals\Exception\ValidationFailed;
 use App\Deals\Form\CreateDealType;
-use App\Deals\Form\DealAdjustmentType;
-use App\Deals\Form\DealChargeType;
-use App\Deals\Form\DealItemType;
+use App\Deals\Infrastructure\Http\DealsApiCsrfListener;
+use App\Deals\Repository\ChargeTypeRepository;
 use App\Deals\Repository\DealRepository;
 use App\Deals\Service\DealManager;
-use App\Deals\Service\Request\AddDealAdjustmentRequest;
-use App\Deals\Service\Request\AddDealChargeRequest;
-use App\Deals\Service\Request\AddDealItemRequest;
 use App\Deals\Service\Request\CreateDealRequest;
-use App\Deals\Service\Request\RemoveDealChargeRequest;
-use App\Deals\Service\Request\RemoveDealItemRequest;
 use App\Shared\Service\ActiveCompanyService;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
-use Symfony\Component\Form\FormInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[IsGranted('ROLE_USER')]
 #[Route('/deals')]
 final class DealController extends AbstractController
 {
-    private const STALE_PAGE = 'Страница устарела. Обновите её и попробуйте ещё раз.';
-
     public function __construct(private readonly ActiveCompanyService $companyService)
     {
     }
@@ -59,8 +52,8 @@ final class DealController extends AbstractController
 
         return $this->render('deals/index.html.twig', ['props' => [
             'canWrite' => $this->isGranted(ModuleAccess::DEALS_WRITE),
-            'statuses' => array_map(static fn (DealStatus $status): array => ['id' => $status->value, 'label' => $status->label()], DealStatus::cases()),
-            'channels' => array_map(static fn (DealChannel $channel): array => ['id' => $channel->value, 'label' => $channel->label()], DealChannel::cases()),
+            'statuses' => $this->options(DealStatus::cases()),
+            'channels' => $this->options(DealChannel::cases()),
         ]]);
     }
 
@@ -100,35 +93,14 @@ final class DealController extends AbstractController
         ], new Response(status: $form->isSubmitted() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK));
     }
 
+    /** Shell React-острова `deal-card`: сделку и её изменения остров берёт из /api/deals/{id}. */
     #[Route('/{id}', name: 'deal_show', requirements: ['id' => '[0-9a-fA-F-]{36}'], methods: ['GET'])]
-    public function show(Request $request, string $id, DealRepository $dealRepository): Response
-    {
-        $company = $this->companyService->getActiveCompany();
-        try {
-            $deal = $this->getDealOrFail($id, $company, $dealRepository);
-        } catch (\Throwable $exception) {
-            return $this->handleDealException($exception, $request);
-        }
-
-        $activeTab = $this->resolveActiveTab($request);
-        $forms = $this->buildShowForms($company, $deal);
-
-        return $this->renderShowPage(
-            $deal,
-            $forms['itemForm'],
-            $forms['chargeForm'],
-            $forms['adjustmentForm'],
-            $activeTab,
-        );
-    }
-
-    #[Route('/{id}/confirm', name: 'deal_confirm', requirements: ['id' => '[0-9a-fA-F-]{36}'], methods: ['POST'])]
-    #[IsGranted(ModuleAccess::DEALS_WRITE)]
-    public function confirm(
+    public function show(
         Request $request,
         string $id,
         DealRepository $dealRepository,
-        DealManager $dealManager,
+        ChargeTypeRepository $chargeTypes,
+        CsrfTokenManagerInterface $tokens,
     ): Response {
         $company = $this->companyService->getActiveCompany();
         try {
@@ -137,288 +109,20 @@ final class DealController extends AbstractController
             return $this->handleDealException($exception, $request);
         }
 
-        if (!$this->isCsrfTokenValid('deal_confirm'.$deal->getId(), (string) $request->request->get('_token'))) {
-            return $this->buildDealErrorResponse(self::STALE_PAGE, Response::HTTP_FORBIDDEN, $request);
-        }
-
-        $user = $this->getUserOrFail();
-
-        try {
-            $dealManager->confirmDeal($deal, $user, $company);
-        } catch (\Throwable $exception) {
-            return $this->handleDealException($exception, $request);
-        }
-
-        $this->addFlash('success', 'Сделка подтверждена.');
-        $activeTab = $this->resolveActiveTab($request);
-
-        return $this->redirectToRoute('deal_show', ['id' => $deal->getId(), 'tab' => $activeTab]);
-    }
-
-    #[Route('/{id}/cancel', name: 'deal_cancel', requirements: ['id' => '[0-9a-fA-F-]{36}'], methods: ['POST'])]
-    #[IsGranted(ModuleAccess::DEALS_WRITE)]
-    public function cancel(
-        Request $request,
-        string $id,
-        DealRepository $dealRepository,
-        DealManager $dealManager,
-    ): Response {
-        $company = $this->companyService->getActiveCompany();
-        try {
-            $deal = $this->getDealOrFail($id, $company, $dealRepository);
-        } catch (\Throwable $exception) {
-            return $this->handleDealException($exception, $request);
-        }
-
-        if (!$this->isCsrfTokenValid('deal_cancel'.$deal->getId(), (string) $request->request->get('_token'))) {
-            return $this->buildDealErrorResponse(self::STALE_PAGE, Response::HTTP_FORBIDDEN, $request);
-        }
-
-        $user = $this->getUserOrFail();
-
-        try {
-            $dealManager->cancelDeal($deal, $user, $company);
-        } catch (\Throwable $exception) {
-            return $this->handleDealException($exception, $request);
-        }
-
-        $this->addFlash('success', 'Сделка отменена.');
-        $activeTab = $this->resolveActiveTab($request);
-
-        return $this->redirectToRoute('deal_show', ['id' => $deal->getId(), 'tab' => $activeTab]);
-    }
-
-    #[Route('/{id}/items/add', name: 'deal_item_add', requirements: ['id' => '[0-9a-fA-F-]{36}'], methods: ['POST'])]
-    #[IsGranted(ModuleAccess::DEALS_WRITE)]
-    public function addItem(
-        Request $request,
-        string $id,
-        DealRepository $dealRepository,
-        DealManager $dealManager,
-    ): Response {
-        $company = $this->companyService->getActiveCompany();
-        try {
-            $deal = $this->getDealOrFail($id, $company, $dealRepository);
-        } catch (\Throwable $exception) {
-            return $this->handleDealException($exception, $request);
-        }
-
-        $form = $this->createItemForm($company);
-        $form->handleRequest($request);
-
-        if (!$form->isSubmitted() || !$form->isValid()) {
-            $activeTab = $this->resolveActiveTab($request);
-            if ('items' !== $activeTab) {
-                $activeTab = 'items';
-            }
-            $forms = $this->buildShowForms($company, $deal, itemForm: $form);
-
-            return $this->renderShowPage(
-                $deal,
-                $forms['itemForm'],
-                $forms['chargeForm'],
-                $forms['adjustmentForm'],
-                $activeTab,
-                Response::HTTP_UNPROCESSABLE_ENTITY,
-            );
-        }
-
-        $user = $this->getUserOrFail();
-        $data = $form->getData();
-        $itemRequest = $this->buildItemRequest($data);
-
-        try {
-            $dealManager->addItem($itemRequest, $deal, $user, $company);
-        } catch (\Throwable $exception) {
-            return $this->handleDealException($exception, $request);
-        }
-
-        $this->addFlash('success', 'Позиция добавлена.');
-        $activeTab = $this->resolveActiveTab($request);
-
-        return $this->redirectToRoute('deal_show', ['id' => $deal->getId(), 'tab' => $activeTab]);
-    }
-
-    #[Route('/{id}/charges/add', name: 'deal_charge_add', requirements: ['id' => '[0-9a-fA-F-]{36}'], methods: ['POST'])]
-    #[IsGranted(ModuleAccess::DEALS_WRITE)]
-    public function addCharge(
-        Request $request,
-        string $id,
-        DealRepository $dealRepository,
-        DealManager $dealManager,
-    ): Response {
-        $company = $this->companyService->getActiveCompany();
-        try {
-            $deal = $this->getDealOrFail($id, $company, $dealRepository);
-        } catch (\Throwable $exception) {
-            return $this->handleDealException($exception, $request);
-        }
-
-        $form = $this->createChargeForm($company);
-        $form->handleRequest($request);
-
-        if (!$form->isSubmitted() || !$form->isValid()) {
-            $activeTab = $this->resolveActiveTab($request);
-            if ('charges' !== $activeTab) {
-                $activeTab = 'charges';
-            }
-            $forms = $this->buildShowForms($company, $deal, chargeForm: $form);
-
-            return $this->renderShowPage(
-                $deal,
-                $forms['itemForm'],
-                $forms['chargeForm'],
-                $forms['adjustmentForm'],
-                $activeTab,
-                Response::HTTP_UNPROCESSABLE_ENTITY,
-            );
-        }
-
-        $user = $this->getUserOrFail();
-        $data = $form->getData();
-        $chargeRequest = new AddDealChargeRequest(
-            $this->filled($data->recognizedAt),
-            $this->filled($data->amount),
-            (string) $this->filled($data->chargeType)->getId(),
-            $data->comment,
-            $this->requestId($data->requestId),
-        );
-
-        try {
-            $dealManager->addCharge($chargeRequest, $deal, $user, $company);
-        } catch (\Throwable $exception) {
-            return $this->handleDealException($exception, $request);
-        }
-
-        $this->addFlash('success', 'Расход добавлен.');
-        $activeTab = $this->resolveActiveTab($request);
-
-        return $this->redirectToRoute('deal_show', ['id' => $deal->getId(), 'tab' => $activeTab]);
-    }
-
-    #[Route('/{id}/adjustments/add', name: 'deal_adjustment_add', requirements: ['id' => '[0-9a-fA-F-]{36}'], methods: ['POST'])]
-    #[IsGranted(ModuleAccess::DEALS_WRITE)]
-    public function addAdjustment(
-        Request $request,
-        string $id,
-        DealRepository $dealRepository,
-        DealManager $dealManager,
-    ): Response {
-        $company = $this->companyService->getActiveCompany();
-        try {
-            $deal = $this->getDealOrFail($id, $company, $dealRepository);
-        } catch (\Throwable $exception) {
-            return $this->handleDealException($exception, $request);
-        }
-
-        $form = $this->createAdjustmentForm($company);
-        $form->handleRequest($request);
-
-        if (!$form->isSubmitted() || !$form->isValid()) {
-            $activeTab = $this->resolveActiveTab($request);
-            if ('adjustments' !== $activeTab) {
-                $activeTab = 'adjustments';
-            }
-            $forms = $this->buildShowForms($company, $deal, adjustmentForm: $form);
-
-            return $this->renderShowPage(
-                $deal,
-                $forms['itemForm'],
-                $forms['chargeForm'],
-                $forms['adjustmentForm'],
-                $activeTab,
-                Response::HTTP_UNPROCESSABLE_ENTITY,
-            );
-        }
-
-        $user = $this->getUserOrFail();
-        $data = $form->getData();
-        $adjustmentRequest = new AddDealAdjustmentRequest(
-            $this->filled($data->recognizedAt),
-            $this->filled($data->amount),
-            $this->filled($data->type),
-            $data->comment,
-            $this->requestId($data->requestId),
-        );
-
-        try {
-            $dealManager->addAdjustment($adjustmentRequest, $deal, $user, $company);
-        } catch (\Throwable $exception) {
-            return $this->handleDealException($exception, $request);
-        }
-
-        $this->addFlash('success', 'Корректировка добавлена.');
-        $activeTab = $this->resolveActiveTab($request);
-
-        return $this->redirectToRoute('deal_show', ['id' => $deal->getId(), 'tab' => $activeTab]);
-    }
-
-    #[Route('/{id}/items/{itemId}/remove', name: 'deal_item_remove', requirements: ['id' => '[0-9a-fA-F-]{36}'], methods: ['POST'])]
-    #[IsGranted(ModuleAccess::DEALS_WRITE)]
-    public function removeItem(
-        Request $request,
-        string $id,
-        string $itemId,
-        DealRepository $dealRepository,
-        DealManager $dealManager,
-    ): Response {
-        $company = $this->companyService->getActiveCompany();
-        try {
-            $deal = $this->getDealOrFail($id, $company, $dealRepository);
-        } catch (\Throwable $exception) {
-            return $this->handleDealException($exception, $request);
-        }
-
-        if (!$this->isCsrfTokenValid('deal_item_remove'.$itemId, (string) $request->request->get('_token'))) {
-            return $this->buildDealErrorResponse(self::STALE_PAGE, Response::HTTP_FORBIDDEN, $request);
-        }
-
-        $user = $this->getUserOrFail();
-
-        try {
-            $dealManager->removeItem(new RemoveDealItemRequest($itemId), $deal, $user, $company);
-        } catch (\Throwable $exception) {
-            return $this->handleDealException($exception, $request);
-        }
-
-        $this->addFlash('success', 'Позиция удалена.');
-        $activeTab = $this->resolveActiveTab($request);
-
-        return $this->redirectToRoute('deal_show', ['id' => $deal->getId(), 'tab' => $activeTab]);
-    }
-
-    #[Route('/{id}/charges/{chargeId}/remove', name: 'deal_charge_remove', requirements: ['id' => '[0-9a-fA-F-]{36}'], methods: ['POST'])]
-    #[IsGranted(ModuleAccess::DEALS_WRITE)]
-    public function removeCharge(
-        Request $request,
-        string $id,
-        string $chargeId,
-        DealRepository $dealRepository,
-        DealManager $dealManager,
-    ): Response {
-        $company = $this->companyService->getActiveCompany();
-        try {
-            $deal = $this->getDealOrFail($id, $company, $dealRepository);
-        } catch (\Throwable $exception) {
-            return $this->handleDealException($exception, $request);
-        }
-
-        if (!$this->isCsrfTokenValid('deal_charge_remove'.$chargeId, (string) $request->request->get('_token'))) {
-            return $this->buildDealErrorResponse(self::STALE_PAGE, Response::HTTP_FORBIDDEN, $request);
-        }
-
-        $user = $this->getUserOrFail();
-
-        try {
-            $dealManager->removeCharge(new RemoveDealChargeRequest($chargeId), $deal, $user, $company);
-        } catch (\Throwable $exception) {
-            return $this->handleDealException($exception, $request);
-        }
-
-        $this->addFlash('success', 'Расход удалён.');
-        $activeTab = $this->resolveActiveTab($request);
-
-        return $this->redirectToRoute('deal_show', ['id' => $deal->getId(), 'tab' => $activeTab]);
+        return $this->render('deals/show.html.twig', ['number' => $deal->getNumber(), 'props' => [
+            'dealId' => $deal->getId(),
+            'canWrite' => $this->isGranted(ModuleAccess::DEALS_WRITE),
+            'csrfToken' => $tokens->getToken(DealsApiCsrfListener::TOKEN_ID)->getValue(),
+            'statuses' => $this->options(DealStatus::cases()),
+            'types' => $this->options(DealType::cases()),
+            'channels' => $this->options(DealChannel::cases()),
+            'itemKinds' => $this->options(DealItemKind::cases()),
+            'adjustmentTypes' => $this->options(DealAdjustmentType::cases()),
+            'chargeTypes' => array_map(
+                static fn (ChargeType $type): array => ['id' => (string) $type->getId(), 'label' => $type->getName()],
+                $chargeTypes->findActiveByCompany($company),
+            ),
+        ]]);
     }
 
     private function getDealOrFail(string $id, Company $company, DealRepository $dealRepository): Deal
@@ -512,67 +216,14 @@ final class DealController extends AbstractController
         return str_contains($acceptHeader, 'application/json');
     }
 
-    private function createItemForm(Company $company, ?DealItemFormData $data = null): FormInterface
-    {
-        return $this->createForm(DealItemType::class, $data ?? new DealItemFormData(), ['company' => $company]);
-    }
-
-    private function createChargeForm(Company $company, ?DealChargeFormData $data = null): FormInterface
-    {
-        return $this->createForm(DealChargeType::class, $data ?? new DealChargeFormData(), ['company' => $company]);
-    }
-
-    private function createAdjustmentForm(Company $company, ?DealAdjustmentFormData $data = null): FormInterface
-    {
-        return $this->createForm(DealAdjustmentType::class, $data ?? new DealAdjustmentFormData(), ['company' => $company]);
-    }
-
     /**
-     * @return array{itemForm: FormInterface, chargeForm: FormInterface, adjustmentForm: FormInterface}
+     * @param array<DealStatus|DealType|DealChannel|DealItemKind|DealAdjustmentType> $cases
+     *
+     * @return list<array{id: string, label: string}>
      */
-    private function buildShowForms(
-        Company $company,
-        Deal $deal,
-        ?FormInterface $itemForm = null,
-        ?FormInterface $chargeForm = null,
-        ?FormInterface $adjustmentForm = null,
-    ): array {
-        return [
-            'itemForm' => $itemForm ?? $this->createItemForm($company),
-            'chargeForm' => $chargeForm ?? $this->createChargeForm($company, $this->createChargeFormData($deal)),
-            'adjustmentForm' => $adjustmentForm ?? $this->createAdjustmentForm(
-                $company,
-                $this->createAdjustmentFormData($deal),
-            ),
-        ];
-    }
-
-    private function createChargeFormData(Deal $deal): DealChargeFormData
+    private function options(array $cases): array
     {
-        $chargeData = new DealChargeFormData();
-        $chargeData->recognizedAt = $deal->getRecognizedAt();
-
-        return $chargeData;
-    }
-
-    private function createAdjustmentFormData(Deal $deal): DealAdjustmentFormData
-    {
-        $adjustmentData = new DealAdjustmentFormData();
-        $adjustmentData->recognizedAt = $deal->getRecognizedAt();
-
-        return $adjustmentData;
-    }
-
-    private function buildItemRequest(DealItemFormData $data): AddDealItemRequest
-    {
-        return new AddDealItemRequest(
-            name: $this->filled($data->name),
-            kind: $this->filled($data->kind),
-            qty: $this->filled($data->qty),
-            price: $this->filled($data->price),
-            unit: $data->unit,
-            id: $this->requestId($data->requestId),
-        );
+        return array_map(static fn (DealStatus|DealType|DealChannel|DealItemKind|DealAdjustmentType $case): array => ['id' => $case->value, 'label' => $case->label()], array_values($cases));
     }
 
     /** Форма без ключа (открыта до его появления) или с испорченным принимается без защиты от повтора. */
@@ -593,37 +244,5 @@ final class DealController extends AbstractController
     private function filled(mixed $value): mixed
     {
         return $value ?? throw new \LogicException('Форма сделки прошла проверку с пустым обязательным полем.');
-    }
-
-    private function renderShowPage(
-        Deal $deal,
-        FormInterface $itemForm,
-        FormInterface $chargeForm,
-        FormInterface $adjustmentForm,
-        string $activeTab,
-        int $status = Response::HTTP_OK,
-    ): Response {
-        return $this->render('deals/show.html.twig', [
-            'deal' => $deal,
-            'itemForm' => $itemForm->createView(),
-            'chargeForm' => $chargeForm->createView(),
-            'adjustmentForm' => $adjustmentForm->createView(),
-            'activeTab' => $activeTab,
-        ], new Response(status: $status));
-    }
-
-    private function resolveActiveTab(Request $request): string
-    {
-        $tab = $request->request->get('_tab');
-        if (!is_string($tab) || '' === $tab) {
-            $tab = $request->query->get('tab');
-        }
-        if (!is_string($tab) || '' === $tab) {
-            $tab = 'items';
-        }
-
-        $allowedTabs = ['items', 'charges', 'adjustments'];
-
-        return in_array($tab, $allowedTabs, true) ? $tab : 'items';
     }
 }

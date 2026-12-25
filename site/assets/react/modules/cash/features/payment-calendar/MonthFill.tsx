@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { apiFetch } from '@/api/client';
 import { useDialog } from '@/react/shared/ui/useDialog';
-import { creationKey } from './changes';
+import { creationKey } from '@/react/shared/lib/creationKey';
 import { label, money } from './calendar';
 import { selection, moveWeekend, monthEnd } from './monthFill';
 import type { Suggestions, Review, Receipt, Suggestion } from './monthFill';

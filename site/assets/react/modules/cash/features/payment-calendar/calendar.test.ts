@@ -24,7 +24,8 @@ describe('Платёжный календарь', () => {
     });
 });
 
-import { creationKey, paymentNotice } from './changes';
+import { creationKey } from '@/react/shared/lib/creationKey';
+import { paymentNotice } from './changes';
 it('создаёт ключ UUIDv7 и объясняет, когда изменится остаток', () => {
     expect(creationKey()).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][0-9a-f]{3}-[a-f0-9]{12}$/);
     expect(paymentNotice('pay')).toBe('Отмечено оплаченным. Остаток изменится, когда появится операция по счёту.');
