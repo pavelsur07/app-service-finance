@@ -40,15 +40,12 @@ class DealRepository extends ServiceEntityRepository
      */
     public function findListForCompany(Company $company, DealFilter $filter): Pagerfanta
     {
-        $allowedLimits = [20, 30, 50];
-        $limit = in_array($filter->limit, $allowedLimits, true) ? $filter->limit : $allowedLimits[0];
-        $page = max(1, $filter->page);
-
         $qb = $this->createQueryBuilder('deal')
             ->andWhere('deal.company = :company')
             ->setParameter('company', $company)
             ->orderBy('deal.recognizedAt', \SortDirection::Descending)
-            ->addOrderBy('deal.createdAt', \SortDirection::Descending);
+            ->addOrderBy('deal.createdAt', \SortDirection::Descending)
+            ->addOrderBy('deal.id', \SortDirection::Descending);
 
         if ($filter->dateFrom) {
             $qb->andWhere('deal.recognizedAt >= :dateFrom')
@@ -84,8 +81,10 @@ class DealRepository extends ServiceEntityRepository
         }
 
         $pager = new Pagerfanta(new QueryAdapter($qb));
-        $pager->setMaxPerPage($limit);
-        $pager->setCurrentPage($page);
+        // Страница за концом списка — пустая с прежним total: остров сам переходит на последнюю.
+        $pager->setAllowOutOfRangePages(true);
+        $pager->setMaxPerPage($filter->limit);
+        $pager->setCurrentPage($filter->page);
 
         return $pager;
     }

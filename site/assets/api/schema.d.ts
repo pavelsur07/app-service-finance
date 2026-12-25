@@ -1106,6 +1106,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/deals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Реестр сделок активной компании */
+        get: operations["get_api_deal_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health/live": {
         parameters: {
             query?: never;
@@ -2610,6 +2627,26 @@ export interface components {
              */
             importSource: "onec" | "" | null;
         };
+        DealListRequest: {
+            /** @default null */
+            dateFrom: string | null;
+            /** @default null */
+            dateTo: string | null;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            status: "draft" | "confirmed" | "cancelled" | "closed" | "" | null;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            channel: "shop" | "retail" | "wholesale" | "services" | "other" | "" | null;
+            /** @default 1 */
+            page: number;
+            /** @default 20 */
+            limit: number;
+        };
         /** @description Тело запроса на создание маркетплейс-аналитики */
         CreateMarketplaceAnalyticsRequest: {
             /** @example Аналитика за Q1 2026 */
@@ -3993,6 +4030,40 @@ export interface components {
                 outflow: string;
                 net: string;
             }[];
+            page: number;
+            limit: number;
+        };
+        DealRowResponse: {
+            /** Format: uuid */
+            id: string;
+            number: string;
+            title: string | null;
+            /** Format: date */
+            recognized_at: string;
+            /** @enum {string} */
+            channel: "shop" | "retail" | "wholesale" | "services" | "other";
+            /** @enum {string} */
+            status: "draft" | "confirmed" | "cancelled" | "closed";
+            /**
+             * @description decimal-строка
+             * @example 85000.00
+             */
+            total_amount: string;
+            /**
+             * @description decimal-строка
+             * @example 60000.00
+             */
+            total_direct_cost: string;
+            /**
+             * @description Сумма минус прямые расходы, decimal-строка
+             * @example 25000.00
+             */
+            margin: string;
+        };
+        DealListResponse: {
+            items: components["schemas"]["DealRowResponse"][];
+            /** @description Число сделок по фильтру */
+            total: number;
             page: number;
             limit: number;
         };
@@ -7423,6 +7494,54 @@ export interface operations {
                         };
                     };
                 };
+            };
+        };
+    };
+    get_api_deal_list: {
+        parameters: {
+            query?: {
+                dateFrom?: string | null;
+                dateTo?: string | null;
+                status?: "draft" | "confirmed" | "cancelled" | "closed" | "" | null;
+                channel?: "shop" | "retail" | "wholesale" | "services" | "other" | "" | null;
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница сделок */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealListResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Сделки» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные фильтры: {error: {code: validation_failed, message, fields}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -11,4 +11,15 @@ enum DealChannel: string
     case WHOLESALE = 'wholesale';
     case SERVICES = 'services';
     case OTHER = 'other';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::SHOP => 'Магазин',
+            self::RETAIL => 'Розница',
+            self::WHOLESALE => 'Опт',
+            self::SERVICES => 'Услуги',
+            self::OTHER => 'Другое',
+        };
+    }
 }
