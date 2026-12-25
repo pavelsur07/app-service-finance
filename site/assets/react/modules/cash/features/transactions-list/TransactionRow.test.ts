@@ -9,7 +9,7 @@ const row: Row = {
     direction: 'OUTFLOW', account: { id: 'account', name: 'Расчётный счёт' },
     categories: ['Аренда'], category_id: 'rent', splits_count: 1, unallocated: false,
     matched_amount: null, project: null, center_id: null, counterparty: null, description: null,
-    transfer_id: null, pnl_status: 'done', pnl_reason: null, create_from: null,
+    transfer_id: null, refund: null, pnl_status: 'done', pnl_reason: null, create_from: null,
     ai_suggestion: null, ai_auto_applied_confidence: null,
 };
 const noop = (): void => undefined;

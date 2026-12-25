@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Infrastructure\Query;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 
 /**
@@ -125,6 +126,33 @@ final readonly class CashRefundQuery
             WHERE l.company_id = :company AND (l.original_id = :id OR l.refund_id = :id)
             ORDER BY r.occurred_at, r.id
             SQL, ['company' => $companyId, 'id' => $id]);
+
+        return $rows;
+    }
+
+    /**
+     * Фильтруем только операции страницы. Все связанные возвраты участвуют в сумме и решении.
+     *
+     * @param list<string> $ids
+     *
+     * @return array<string, array{status:string, decision:string}>
+     */
+    public function summaries(string $companyId, array $ids): array
+    {
+        /** @var array<string, array{status:string, decision:string}> $rows */
+        $rows = $this->db->fetchAllAssociativeIndexed(<<<'SQL'
+            SELECT t.id,
+                   CASE WHEN bool_or(t.id = l.refund_id) THEN 'refund'
+                        WHEN SUM(r.amount) = t.amount THEN 'full' ELSE 'partial' END AS status,
+                   CASE WHEN bool_or(pl.decision IS NULL) THEN 'pending'
+                        WHEN COUNT(DISTINCT pl.decision) > 1 THEN 'mixed' ELSE MIN(pl.decision) END AS decision
+            FROM cash_transaction t
+            JOIN cash_refund l ON l.company_id = t.company_id AND t.id IN (l.original_id, l.refund_id)
+            JOIN cash_transaction r ON r.company_id = t.company_id AND r.id = l.refund_id
+            LEFT JOIN cash_refund_pl pl ON pl.company_id = l.company_id AND pl.refund_id = l.refund_id
+            WHERE t.company_id = :company AND t.id IN (:ids)
+            GROUP BY t.id
+            SQL, ['company' => $companyId, 'ids' => $ids], ['ids' => ArrayParameterType::STRING]);
 
         return $rows;
     }

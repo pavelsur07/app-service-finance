@@ -38,6 +38,39 @@ final class CashTransactionListApiTest extends WebTestCaseBase
 {
     private const URL = '/api/cash/transactions';
 
+    public function testRefundSummaryIncludesReturnsOutsideDateFilter(): void
+    {
+        $client = static::createClient();
+        [$owner, $company, $account] = $this->seedCompany(9197);
+        $payment = $this->tx($company, $account, 1, '100.00', '2026-11-01', null);
+        $first = $this->tx($company, $account, 2, '40.00', '2026-11-02', null, CashDirection::INFLOW);
+        $last = $this->tx($company, $account, 3, '60.00', '2026-11-03', null, CashDirection::INFLOW);
+        $this->attachDocument($payment, '100.00', 1);
+        $this->attachDocument($first, '40.00', 2);
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        $base = ['company_id' => $company->getId(), 'original_id' => $payment->getId()];
+        $this->em()->getConnection()->insert('cash_refund', $base + ['refund_id' => $first->getId()]);
+        $rows = array_column($this->getJson($client, self::URL)['items'], 'refund', 'id');
+        self::assertSame(['status' => 'partial', 'decision' => 'pending'], $rows[$payment->getId()] ?? null);
+        self::assertSame(['status' => 'refund', 'decision' => 'pending'], $rows[$first->getId()]);
+        $db = $this->em()->getConnection();
+        $db->insert('cash_refund', $base + ['refund_id' => $last->getId()]);
+        $audit = ['company_id' => $company->getId(), 'actor_id' => $owner->getId(), 'decided_at' => '2026-11-04'];
+        $db->insert('cash_refund_pl', $audit + [
+            'refund_id' => $first->getId(), 'decision' => 'reverse',
+            'original_document_id' => $payment->getDocuments()->get(0)?->getId(),
+            'refund_document_id' => $first->getDocuments()->get(0)?->getId(),
+        ]);
+        $rows = array_column($this->getJson($client, self::URL)['items'], 'refund', 'id');
+        self::assertSame(['status' => 'full', 'decision' => 'pending'], $rows[$payment->getId()]);
+        self::assertSame('reverse', $rows[$first->getId()]['decision']);
+        $this->em()->getConnection()->insert('cash_refund_pl', $audit + ['refund_id' => $last->getId(), 'decision' => 'exclude']);
+        $items = $this->getJson($client, self::URL.'?dateTo=2026-11-01')['items'];
+        self::assertCount(1, $items);
+        self::assertSame(['status' => 'full', 'decision' => 'mixed'], $items[0]['refund']);
+    }
+
     public function testRowCarriesReadyValuesForTheIsland(): void
     {
         $client = static::createClient();
@@ -110,6 +143,7 @@ final class CashTransactionListApiTest extends WebTestCaseBase
             'counterparty' => ['id' => (string) $counterparty->getId(), 'name' => 'ООО Ромашка'],
             'description' => 'Оплата аренды',
             'transfer_id' => null,
+            'refund' => null,
             'pnl_status' => 'available',
             'create_from' => ['allowed' => true, 'reason' => null],
             'ai_suggestion' => null,

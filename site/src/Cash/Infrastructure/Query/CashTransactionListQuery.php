@@ -25,6 +25,7 @@ final readonly class CashTransactionListQuery
         private CashTransactionRepository $transactions,
         private CashTransferRepository $transfers,
         private CashTransactionPage $page,
+        private CashRefundQuery $refunds,
         private CashCategorizationQuery $categorization,
     ) {
     }
@@ -65,6 +66,7 @@ final readonly class CashTransactionListQuery
         $this->transactions->warmDocuments($transactions);
         $ids = array_map(static fn (CashTransaction $tx): string => (string) $tx->getId(), $transactions);
         $transferByLeg = $this->page->mapTransfersToLegIds($this->transfers->findByTransactionIdsAndCompanyId($ids, $companyId));
+        $refunds = $this->refunds->summaries($companyId, $ids);
         $suggestions = $this->categorization->shownSuggestions($companyId, $ids);
         $autoApplied = $this->categorization->autoAppliedConfidence($companyId, $ids);
 
@@ -109,6 +111,7 @@ final readonly class CashTransactionListQuery
                 counterparty: null === $tx->getCounterparty() ? null : ['id' => (string) $tx->getCounterparty()->getId(), 'name' => $tx->getCounterparty()->getDisplayName() ?? $tx->getCounterparty()->getName()],
                 description: $tx->getDescription(),
                 transferId: self::transferId($transfer),
+                refund: $refunds[$id] ?? null,
                 pnlStatus: $status,
                 createFrom: self::createFrom($tx),
                 aiSuggestion: null === $suggestion ? null : [

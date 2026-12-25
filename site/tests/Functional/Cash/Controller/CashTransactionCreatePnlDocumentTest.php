@@ -51,6 +51,9 @@ final class CashTransactionCreatePnlDocumentTest extends WebTestCaseBase
             self::assertSelectorExists('#refunds a[href="'.$path.'"]');
             self::assertSelectorNotExists('form[action$="/create-pnl-document"]');
         }
+        $client->request('GET', '/finance/cash-transactions/'.$payment->getId().'/edit');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('form[action$="/create-pnl-document"]');
         $this->createFrom($client, $refund, false);
         self::assertResponseIsSuccessful();
         self::assertSame($path, json_decode((string) $client->getResponse()->getContent(), true)['redirect']);

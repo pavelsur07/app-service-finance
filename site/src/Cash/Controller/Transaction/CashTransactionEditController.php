@@ -79,6 +79,15 @@ final class CashTransactionEditController extends AbstractController
         // «Разнесено в ОПиУ» — в Money по суммам операций документов, как и лимит создания документа.
         $summary = $this->service->pnlSummary($tx);
 
-        return $this->render('transaction/edit.html.twig', ['form' => $form->createView(), 'tx' => $tx, 'canCreatePnlDocument' => $this->page->canCreatePnlDocument($tx), 'pnlDocuments' => $this->page->getDocumentsForTransaction($tx), 'pnlAllocated' => $summary['allocated'], 'pnlUnallocated' => $summary['unallocated']], new Response(status: $form->isSubmitted() && !$form->isValid() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK));
+        $section = $this->page->refundSection($tx, $request->query->getInt('refundPage', 1));
+
+        return $this->render('transaction/edit.html.twig', [
+            'form' => $form->createView(),
+            'tx' => $tx,
+            'canCreatePnlDocument' => [] === $section['refundLinks'] && $this->page->canCreatePnlDocument($tx),
+            'pnlDocuments' => $this->page->getDocumentsForTransaction($tx),
+            'pnlAllocated' => $summary['allocated'],
+            'pnlUnallocated' => $summary['unallocated'],
+        ] + $section, new Response(status: $form->isSubmitted() && !$form->isValid() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK));
     }
 }
