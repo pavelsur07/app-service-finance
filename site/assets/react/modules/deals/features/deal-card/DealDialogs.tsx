@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import { ApiError } from '@/api/client';
 import { ListPicker } from '@/react/shared/filters/ListPicker';
 import { creationKey } from '@/react/shared/lib/creationKey';
 import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
-import { fromDecimal, toDecimal } from './card';
+import { adjustmentAmount, adjustmentErrors, fromDecimal, toDecimal } from './card';
+import type { Direction } from './card';
 import { NEW_CHARGE_TYPE } from './dealCard.api';
 import type { Body, DealApi } from './dealCard.api';
 import type { DealCard, DealCardPageProps, DealItem, Dialog } from './dealCard.types';
@@ -219,20 +221,30 @@ function ChargeDialog({ page, date, onSave, onClose }: FormProps & { date: strin
 function AdjustmentDialog({ page, date, onSave, onClose }: FormProps & { date: string }): JSX.Element {
     const [requestId] = useState(creationKey);
     const [type, setType] = useState('');
+    const [direction, setDirection] = useState<Direction>('');
     const money = useMoney(date);
+    const save = (): Promise<void> => {
+        const errors = adjustmentErrors(type, direction, money.amount);
+        if (Object.keys(errors).length > 0) {
+            return Promise.reject(new ApiError(422, 'validation_failed', '', errors));
+        }
+
+        return onSave({ requestId, type, ...money.body(), amount: adjustmentAmount(type, direction, money.amount) });
+    };
 
     return (
         <FormDialog
             title="Новая корректировка"
             {...ADD}
-            fields={['type', ...MONEY_FIELDS]}
+            fields={['type', 'direction', ...MONEY_FIELDS]}
             onClose={onClose}
-            onSubmit={() => onSave({ requestId, type, ...money.body() })}
+            onSubmit={save}
         >
             {(errors) => (
                 <>
                     <SelectField label="Тип корректировки" options={page.adjustmentTypes} placeholder="Выберите тип" value={type} onChange={setType} error={errors.type} required autoFocus />
-                    <p className="text-secondary small">Возврат и скидка уменьшают сумму сделки, исправление увеличивает. Удалить корректировку нельзя.</p>
+                    <p className="text-secondary small">Возврат и скидка уменьшают сумму сделки. Удалить корректировку нельзя, ошибку можно поправить исправлением.</p>
+                    {type === 'correction' && <SelectField label="Как изменить сумму сделки" options={DIRECTIONS} placeholder="Выберите" value={direction} onChange={(value) => setDirection(value as Direction)} error={errors.direction} required />}
                     {money.fields(errors)}
                 </>
             )}
@@ -240,15 +252,17 @@ function AdjustmentDialog({ page, date, onSave, onClose }: FormProps & { date: s
     );
 }
 
+const DIRECTIONS = [{ id: 'increase', label: 'Увеличить' }, { id: 'decrease', label: 'Уменьшить' }];
 const MONEY_FIELDS = ['recognizedAt', 'amount', 'comment'];
 
 /** Дата, сумма и комментарий — общие для расхода и корректировки. */
-function useMoney(date: string): { body: () => Body; fields: (errors: Readonly<Record<string, string>>) => JSX.Element } {
+function useMoney(date: string): { amount: string; body: () => Body; fields: (errors: Readonly<Record<string, string>>) => JSX.Element } {
     const [recognizedAt, setRecognizedAt] = useState(date);
     const [amount, setAmount] = useState('');
     const [comment, setComment] = useState('');
 
     return {
+        amount,
         body: () => ({ recognizedAt, amount: toDecimal(amount), comment }),
         fields: (errors) => (
             <>

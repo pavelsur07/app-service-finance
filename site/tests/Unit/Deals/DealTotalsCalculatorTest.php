@@ -76,10 +76,17 @@ final class DealTotalsCalculatorTest extends TestCase
             deal: $deal,
         ));
 
+        $deal->addAdjustment(new DealAdjustment(
+            recognizedAt: new \DateTimeImmutable('2024-02-06'),
+            amount: '-7.50',
+            type: DealAdjustmentType::CORRECTION,
+            deal: $deal,
+        ));
+
         $calculator = new DealTotalsCalculator();
         $calculator->recalc($deal);
 
-        self::assertSame('135.00', $deal->getTotalAmount());
+        self::assertSame('127.50', $deal->getTotalAmount());
         self::assertSame('20.00', $deal->getTotalDirectCost());
     }
 }

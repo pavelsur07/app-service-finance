@@ -9,7 +9,6 @@ enum DealStatus: string
     case DRAFT = 'draft';
     case CONFIRMED = 'confirmed';
     case CANCELLED = 'cancelled';
-    case CLOSED = 'closed';
 
     public function label(): string
     {
@@ -17,7 +16,6 @@ enum DealStatus: string
             self::DRAFT => 'Черновик',
             self::CONFIRMED => 'Подтверждена',
             self::CANCELLED => 'Отменена',
-            self::CLOSED => 'Закрыта',
         };
     }
 }

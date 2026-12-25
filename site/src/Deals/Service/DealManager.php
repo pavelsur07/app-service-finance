@@ -13,7 +13,6 @@ use App\Deals\Entity\Deal;
 use App\Deals\Entity\DealAdjustment;
 use App\Deals\Entity\DealCharge;
 use App\Deals\Entity\DealItem;
-use App\Deals\Enum\DealStatus;
 use App\Deals\Exception\AccessDenied;
 use App\Deals\Exception\DealNotFound;
 use App\Deals\Exception\InvalidDealState;
@@ -282,8 +281,8 @@ final class DealManager
                 throw new InvalidDealState('Сделка уже подтверждена.');
             }
 
-            if ($deal->isCancelled() || DealStatus::CLOSED === $deal->getStatus()) {
-                throw new InvalidDealState('Отменённую или закрытую сделку нельзя подтвердить.');
+            if ($deal->isCancelled()) {
+                throw new InvalidDealState('Отменённую сделку нельзя подтвердить.');
             }
 
             $deal->markConfirmed();
@@ -293,8 +292,8 @@ final class DealManager
     public function cancelDeal(Deal $deal, User $user, Company $company): Deal
     {
         return $this->change($deal, $user, $company, function () use ($deal): void {
-            if ($deal->isCancelled() || DealStatus::CLOSED === $deal->getStatus()) {
-                throw new InvalidDealState('Сделка уже отменена или закрыта.');
+            if ($deal->isCancelled()) {
+                throw new InvalidDealState('Сделка уже отменена.');
             }
 
             $deal->markCancelled();
@@ -445,15 +444,15 @@ final class DealManager
             throw new InvalidDealState('Подтверждённую сделку нельзя изменить: можно только добавить корректировку.');
         }
 
-        if ($deal->isCancelled() || DealStatus::CLOSED === $deal->getStatus()) {
-            throw new InvalidDealState('Отменённую или закрытую сделку нельзя изменить.');
+        if ($deal->isCancelled()) {
+            throw new InvalidDealState('Отменённую сделку нельзя изменить.');
         }
     }
 
     private function assertDealAllowsAdjustment(Deal $deal): void
     {
-        if ($deal->isCancelled() || DealStatus::CLOSED === $deal->getStatus()) {
-            throw new InvalidDealState('К отменённой или закрытой сделке нельзя добавить корректировку.');
+        if ($deal->isCancelled()) {
+            throw new InvalidDealState('К отменённой сделке нельзя добавить корректировку.');
         }
     }
 

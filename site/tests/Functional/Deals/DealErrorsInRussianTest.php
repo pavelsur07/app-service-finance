@@ -35,8 +35,8 @@ final class DealErrorsInRussianTest extends WebTestCaseBase
     public static function refusedActions(): iterable
     {
         yield 'повторное подтверждение' => [DealStatus::CONFIRMED, 'confirm', 'Сделка уже подтверждена.'];
-        yield 'подтверждение отменённой' => [DealStatus::CANCELLED, 'confirm', 'Отменённую или закрытую сделку нельзя подтвердить.'];
-        yield 'повторная отмена' => [DealStatus::CANCELLED, 'cancel', 'Сделка уже отменена или закрыта.'];
+        yield 'подтверждение отменённой' => [DealStatus::CANCELLED, 'confirm', 'Отменённую сделку нельзя подтвердить.'];
+        yield 'повторная отмена' => [DealStatus::CANCELLED, 'cancel', 'Сделка уже отменена.'];
     }
 
     public function testUnknownDealIsReportedInRussian(): void

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/client';
-import { abilities, formatQty, fromDecimal, mayHaveChanged, readTab, reducesAmount, toDecimal, toSearch } from './card';
+import { abilities, adjustmentAmount, adjustmentErrors, formatQty, fromDecimal, mayHaveChanged, readTab, reducesAmount, toDecimal, toSearch } from './card';
 
 const NBSP = String.fromCharCode(160);
 
@@ -17,9 +17,9 @@ describe('доступные действия', () => {
         expect(abilities('confirmed', true)).toEqual({ edit: false, open: true });
     });
 
-    it('отменённой, закрытой и читателю — ничего', () => {
+    it('отменённой и читателю — ничего', () => {
         const none = { edit: false, open: false };
-        expect([abilities('cancelled', true), abilities('closed', true), abilities('draft', false)]).toEqual([none, none, none]);
+        expect([abilities('cancelled', true), abilities('draft', false)]).toEqual([none, none]);
     });
 });
 
@@ -35,6 +35,17 @@ describe('числа', () => {
     it('количество — без нулевых копеек', () => {
         expect(['2.00', '100.00', '0.50', '0.05', '1000.25'].map(formatQty)).toEqual(['2', '100', '0,5', '0,05', `1${NBSP}000,25`]);
     });
+});
+
+it('знак суммы выбирает только исправление', () => {
+    expect([adjustmentAmount('correction', 'decrease', '1 000,5'), adjustmentAmount('correction', 'increase', '7'), adjustmentAmount('return', 'decrease', '7')]).toEqual(['-1000.5', '7', '7']);
+    expect(adjustmentAmount('correction', 'decrease', ' ')).toBe('');
+});
+
+it('исправление без направления или с минусом в сумме не отправляется', () => {
+    expect(Object.keys(adjustmentErrors('correction', '', '7'))).toEqual(['direction']);
+    expect(['-7', ' −7'].map((input) => Object.keys(adjustmentErrors('correction', 'decrease', input)))).toEqual([['amount'], ['amount']]);
+    expect([adjustmentErrors('correction', 'increase', '7'), adjustmentErrors('return', '', '-7')]).toEqual([{}, {}]);
 });
 
 it('сумму уменьшают возврат и скидка', () => {

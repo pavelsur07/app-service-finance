@@ -43,6 +43,30 @@ export function formatQty(value: string): string {
     return formatDecimal(value, 2).replace(/,00$/, '').replace(/(,\d)0$/, '$1');
 }
 
+export type Direction = '' | 'increase' | 'decrease';
+
+/**
+ * Что мешает отправить корректировку: направление «Исправления» выбирают явно, а минус в поле с ним спорил бы.
+ * Остальное проверяет сервер.
+ */
+export function adjustmentErrors(type: string, direction: Direction, input: string): Record<string, string> {
+    if (type !== 'correction') {
+        return {};
+    }
+
+    return {
+        ...(direction === '' ? { direction: 'Выберите, увеличить или уменьшить сумму.' } : {}),
+        ...(/^\s*[-−]/.test(input) ? { amount: 'Введите сумму без минуса: направление выбирается выше.' } : {}),
+    };
+}
+
+/** Сумма корректировки для сервера: знак есть только у исправления. */
+export function adjustmentAmount(type: string, direction: Direction, input: string): string {
+    const value = toDecimal(input);
+
+    return type === 'correction' && direction === 'decrease' && value !== '' ? `-${value}` : value;
+}
+
 /** Возврат и скидка уменьшают сумму сделки (DealTotalsCalculator), хранятся без знака. */
 export function reducesAmount(type: DealAdjustment['type']): boolean {
     return type === 'return' || type === 'discount';
