@@ -6232,7 +6232,7 @@ Pagerfanta `ArrayAdapter` по 50 строк; сводка и баннер «О�
   текущая); `GET …/self-buyouts/sales?listing_id&date` — продажи товара за день: цена продавца, оплата покупателя, штук
   (`SelfBuyoutSales`); `GET …/self-buyouts/hints?from&to` — подсказки «похоже на самовыкуп» (`SelfBuyoutHints`): неотмеченные
   продажи дешевле 20 % обычной цены товара (медиана за период и 60 дней до него, продаж не меньше 3), свежие 200 и `total`;
-  расчёт не меняют; отметка без цены закрывает весь день, с ценой — свою цену; `POST …/self-buyouts` `{items: [{listing_id, date, quantity, agent_fee?, goods_returned?, sale_price?, id?}]}` →
+  расчёт не меняют; медиана — по всем продажам, поэтому у товара, проданного в основном самовыкупами, подсказок нет; отметка без цены закрывает весь день, с ценой — свою цену; `POST …/self-buyouts` `{items: [{listing_id, date, quantity, agent_fee?, goods_returned?, sale_price?, id?}]}` →
   `SaveSelfBuyoutsAction`; `DELETE …/self-buyouts/{id}` → `DeleteSelfBuyoutAction`; `GET …/self-buyouts/listings?q=`
   — активные товары компании (SKU, артикул продавца, название; ≤ 20; поиск — в памяти по всем активным листингам); `POST …/self-buyouts/import` (xlsx ≤ 10 МБ,
   поле `file`) — предпросмотр без записи: `SelfBuyoutXlsxReader` (колонки по заголовку: «Дата», «Артикул», «Штук»,

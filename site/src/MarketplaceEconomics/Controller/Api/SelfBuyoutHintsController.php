@@ -46,16 +46,13 @@ final class SelfBuyoutHintsController extends AbstractController
     {
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
         $hints = $this->hints->forPeriod($companyId, ...$request->period());
-        $shown = \array_slice($hints, 0, self::LIMIT);
-        $listings = $this->listings->byIds($companyId, array_map(static fn ($sale): string => $sale->listingId, $shown));
-        $items = [];
-        foreach ($shown as $sale) {
-            // удалённый товар отметить нельзя
-            if (isset($listings[$sale->listingId])) {
-                $items[] = (new SelfBuyoutHintResponse($sale, $listings[$sale->listingId]))->toArray();
-            }
-        }
+        $listings = $this->listings->byIds($companyId, array_map(static fn ($sale): string => $sale->listingId, $hints));
+        // удалённый товар отметить нельзя
+        $hints = array_values(array_filter($hints, static fn ($sale): bool => isset($listings[$sale->listingId])));
 
-        return $this->json(['items' => $items, 'total' => \count($hints)]);
+        return $this->json([
+            'items' => array_map(static fn ($sale): array => (new SelfBuyoutHintResponse($sale, $listings[$sale->listingId]))->toArray(), \array_slice($hints, 0, self::LIMIT)),
+            'total' => \count($hints),
+        ]);
     }
 }

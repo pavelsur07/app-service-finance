@@ -401,6 +401,8 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
             $client->request('GET', self::URL.'/hints', $period);
             self::assertResponseIsSuccessful();
 
+            self::assertSame(\count($this->json($client)['items']), $this->json($client)['total']);
+
             return array_map(static fn (array $hint): array => [$hint['date'], $hint['listing']['id'], $hint['price'], $hint['usual_price'], $hint['quantity']], $this->json($client)['items']);
         };
         $day('2026-11-10', 39000, 500000);
@@ -422,13 +424,34 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         self::assertSame([$first, $second], $hints(), 'отмечена другая цена дня');
         $save(['date' => '2026-11-12', 'sale_price' => '390']);
         self::assertSame([$second], $hints());
+        $markId = $this->db()->fetchOne('SELECT id FROM me_self_buyout WHERE company_id = ? AND sale_price_minor = 39000', [$company->getId()]);
+        $client->request('DELETE', self::URL.'/'.$markId, [], [], $headers);
+        self::assertResponseIsSuccessful();
+        self::assertSame([$first, $second], $hints(), 'отметку удалили — подсказка вернулась');
+        $save(['date' => '2026-11-12', 'sale_price' => '390']);
         $save(['date' => '2026-11-10']);
         self::assertSame([], $hints(), 'отметка без цены тоже закрывает день');
 
+        // цена за штуку — как в расчёте: неделящаяся сумма и списание штук со знаком
+        $day('2026-11-09', 500000, 500000, 500000, 500000, 500000);
+        $op = static fn (int $minor, int $qty, string $ref): OperationInput => new OperationInput(OperationKind::SALE, 'ozon:field:test', Money::fromMinor($minor, 'RUB'), [$ref], $listingId, $qty);
+        $this->db()->transactional(static fn () => static::getContainer()->get(MarketplaceOperationsFacadeInterface::class)->replaceDay(new DayOperations(
+            (string) $company->getId(), 'ozon', 'cabinet-1', new \DateTimeImmutable('2026-11-13'), 'test', [$op(100000, 3, 'u1'), $op(10001, -2, 'u2')],
+        )));
+        $perUnit = $hints(['from' => '2026-11-13', 'to' => '2026-11-13']);
+        self::assertSame([['50.01', 2], ['333.33', 3]], array_map(static fn (array $hint): array => [$hint[2], $hint[4]], $perUnit));
+        $client->request('GET', self::URL.'/sales', ['listing_id' => $listingId, 'date' => '2026-11-13']);
+        self::assertSame(['50.01', '333.33'], array_column($this->json($client)['items'], 'price'), 'цену подсказки расчёт найдёт среди продаж');
+
         $client->request('GET', self::URL.'/hints', ['from' => '2026-11-12', 'to' => '2026-11-10']);
         self::assertResponseStatusCodeSame(422);
-        $this->login($client);
+        [$stranger] = $this->login($client);
         self::assertSame([], $hints(), 'чужая компания подсказок не видит');
+        // API отсекает чужие товары ещё раз по листингам, поэтому сам запрос проверяем отдельно
+        $cheap = static fn (string $companyId): array => static::getContainer()->get(MarketplaceOperationsFacadeInterface::class)
+            ->cheapSales($companyId, new \DateTimeImmutable('2026-11-10'), new \DateTimeImmutable('2026-11-13'), 60, 20, 3);
+        self::assertNotSame([], $cheap((string) $company->getId()));
+        self::assertSame([], $cheap((string) $stranger->getId()));
     }
 
     public function testImportReadsSalePriceAndRejectsMixedRows(): void

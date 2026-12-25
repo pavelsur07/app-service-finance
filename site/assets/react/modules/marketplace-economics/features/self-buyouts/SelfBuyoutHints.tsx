@@ -67,7 +67,7 @@ export function SelfBuyoutHints({ hints, canWrite, channelLabels, onMark }: Prop
                                     <td className="text-end text-secondary"><Amount value={hint.usual_price} /></td>
                                     {canWrite && (
                                         <td>
-                                            <button type="button" className="btn btn-sm" aria-label={`Отметить самовыкуп: ${title}, ${day(hint.date)}`} onClick={() => onMark(hint)}>
+                                            <button type="button" className="btn btn-sm" disabled={hints.loading} aria-label={`Отметить самовыкуп: ${title}, ${day(hint.date)}`} onClick={() => onMark(hint)}>
                                                 Отметить
                                             </button>
                                         </td>
