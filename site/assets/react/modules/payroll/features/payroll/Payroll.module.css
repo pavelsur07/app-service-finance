@@ -1,0 +1,76 @@
+.tableArea {
+    container-type: inline-size;
+}
+
+.money {
+    min-width: calc(2 * var(--vf-space-8));
+}
+
+.tableArea td {
+    overflow-wrap: anywhere;
+}
+
+@container (width < 48rem) {
+    .rows, .rows tbody, .rows tr {
+        display: block;
+    }
+
+    .rows thead {
+        display: none;
+    }
+
+    .rows tbody tr {
+        padding: var(--vf-space-3) var(--vf-space-4);
+        border-bottom: thin solid var(--vf-border);
+    }
+
+    .rows tbody tr > td {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--vf-space-2);
+        padding: var(--vf-space-1) 0;
+        width: auto !important;
+        min-width: 0;
+        border: 0;
+        white-space: normal;
+    }
+
+    .rows tbody tr > td:first-child,
+    .rows tbody tr > td:last-child {
+        padding-inline: 0;
+    }
+
+    .rows tbody td:first-child {
+        display: block;
+        font-weight: var(--vf-weight-semibold);
+    }
+
+    .rows td[data-label]::before {
+        content: attr(data-label);
+        font-size: var(--vf-size-sm);
+        color: var(--vf-text-muted);
+        font-weight: var(--vf-weight-medium);
+        text-align: left;
+        flex-shrink: 0;
+    }
+
+    .rows td > *, .rows td :global(.vf-ops-clip) {
+        min-width: 0;
+        max-width: 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .rows td input {
+        max-width: 65%;
+    }
+
+    .rows td:last-child {
+        justify-content: flex-end;
+    }
+
+    .rows td:last-child[data-label] {
+        justify-content: space-between;
+    }
+}
