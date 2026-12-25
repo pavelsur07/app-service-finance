@@ -11,8 +11,6 @@ use Symfony\Component\Validator\Constraints as Assert;
 final class DealItemFormData
 {
     /** Ключ повтора и ID создаваемой записи: выдаётся при показе формы. */
-    #[Assert\NotBlank(message: 'Страница устарела. Обновите её и попробуйте ещё раз.')]
-    #[Assert\Uuid(message: 'Страница устарела. Обновите её и попробуйте ещё раз.')]
     public ?string $requestId;
 
     #[Assert\NotBlank(message: 'Укажите наименование.')]

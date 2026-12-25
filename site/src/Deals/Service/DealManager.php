@@ -28,6 +28,7 @@ use App\Deals\Service\Request\RemoveDealChargeRequest;
 use App\Deals\Service\Request\RemoveDealItemRequest;
 use App\Deals\Service\Request\UpdateDealHeaderRequest;
 use App\Deals\Service\Request\UpdateDealItemRequest;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Ramsey\Uuid\Uuid;
@@ -176,7 +177,7 @@ final class DealManager
             $item->setKind($req->kind);
             $item->setQty($req->qty);
             $item->setPrice($req->price);
-            $item->setAmount($req->amount);
+            $item->setAmount($this->itemAmount($req->qty, $req->price));
             $item->setLineIndex($req->lineIndex);
             $item->setUnit($req->unit);
 
@@ -313,8 +314,9 @@ final class DealManager
     }
 
     /**
-     * Изменение сделки под блокировкой её строки: статус и строки читаются заново, поэтому параллельный
-     * запрос не теряется в итогах и не меняет уже подтверждённую сделку.
+     * Изменение сделки под блокировкой её строки: статус и состав строк читаются заново, поэтому параллельный
+     * запрос не теряется в итогах и не меняет уже подтверждённую сделку. Поля уже загруженных строк refresh
+     * не обновляет: до вызова позиции, расходы и корректировки не читать.
      *
      * @param callable(): void $operation
      */
@@ -401,6 +403,11 @@ final class DealManager
             $this->em->commit();
 
             return $result;
+        } catch (UniqueConstraintViolationException $exception) {
+            $this->rollbackSafely();
+
+            // ID из формы уже занят другой сделкой или компанией: форму отправили после переключения.
+            throw new ValidationFailed('Такая запись уже есть. Откройте страницу заново и повторите.', previous: $exception);
         } catch (\Throwable $exception) {
             $this->rollbackSafely();
 

@@ -155,6 +155,55 @@ final class DealReliabilityTest extends WebTestCaseBase
         yield 'корректировка' => ['adjustment', 'deal_adjustments'];
     }
 
+    public function testRepeatAfterConfirmationReturnsSameResult(): void
+    {
+        $client = $this->open(9571);
+        $form = $this->filled($client, 'charge');
+        $client->submit($form);
+        $this->em()->getConnection()->update('deals', ['status' => 'confirmed'], ['id' => $this->deal->getId()]);
+
+        $client->submit($form);
+
+        self::assertResponseRedirects();
+        self::assertSame(1, $this->rows('deal_charges'));
+    }
+
+    /** Форма, открытая до появления ключа, и испорченный ключ не заводят в тупик. */
+    #[DataProvider('unusableKeys')]
+    public function testFormWithoutUsableKeyIsAccepted(string $key): void
+    {
+        $client = $this->open(9572);
+
+        $client->submit($this->filled($client, 'charge', ['requestId' => $key]));
+
+        self::assertResponseRedirects();
+        self::assertSame(1, $this->rows('deal_charges'));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function unusableKeys(): iterable
+    {
+        yield 'пустой' => [''];
+        yield 'не UUID' => ['123'];
+    }
+
+    public function testKeyTakenByAnotherCompanyIsRefused(): void
+    {
+        $client = $this->open(9573);
+        $foreign = DealBuilder::aDeal()->withId('44444444-4444-4444-8444-444444449573')
+            ->forCompany($other = CompanyBuilder::aCompany()->withIndex(9574)->withOwner($this->owner)->build())->build();
+        $this->em()->persist($other);
+        $this->em()->persist($foreign);
+        $this->em()->flush();
+
+        $form = $client->request('GET', '/deals/new')->selectButton('Создать')->form();
+        $form['create_deal[requestId]'] = (string) $foreign->getId();
+        $client->submit($form);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('.alert-danger p', 'Такая запись уже есть.');
+    }
+
     public function testRepeatedCreateFormMakesOneDeal(): void
     {
         $client = $this->open(9566);
@@ -195,7 +244,6 @@ final class DealReliabilityTest extends WebTestCaseBase
             yield $label.' без суммы' => [$name, ['amount' => ''], 'Укажите сумму.'];
             yield $label.' без даты' => [$name, ['recognizedAt' => ''], 'Укажите дату признания.'];
             yield $label.' с длинным комментарием' => [$name, ['comment' => str_repeat('я', 256)], 'Комментарий — не длиннее 255 символов.'];
-            yield $label.' со старой страницы' => [$name, ['requestId' => ''], 'Страница устарела.'];
         }
         yield 'позиция с длинным названием' => ['item', ['name' => str_repeat('я', 256)], 'Наименование — не длиннее 255 символов.'];
         yield 'позиция с длинной единицей' => ['item', ['unit' => str_repeat('я', 33)], 'Единица измерения — не длиннее 32 символов.'];

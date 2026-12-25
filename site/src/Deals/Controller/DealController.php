@@ -84,7 +84,7 @@ final class DealController extends AbstractController
                     $this->filled($formData->recognizedAt),
                     title: $formData->title,
                     counterpartyId: $formData->counterpartyId?->getId(),
-                    id: $formData->requestId,
+                    id: $this->requestId($formData->requestId),
                 ), $user, $company);
             } catch (\Throwable $exception) {
                 return $this->handleDealException($exception, $request);
@@ -281,7 +281,7 @@ final class DealController extends AbstractController
             $this->filled($data->amount),
             (string) $this->filled($data->chargeType)->getId(),
             $data->comment,
-            $data->requestId,
+            $this->requestId($data->requestId),
         );
 
         try {
@@ -338,7 +338,7 @@ final class DealController extends AbstractController
             $this->filled($data->amount),
             $this->filled($data->type),
             $data->comment,
-            $data->requestId,
+            $this->requestId($data->requestId),
         );
 
         try {
@@ -571,8 +571,14 @@ final class DealController extends AbstractController
             qty: $this->filled($data->qty),
             price: $this->filled($data->price),
             unit: $data->unit,
-            id: $data->requestId,
+            id: $this->requestId($data->requestId),
         );
+    }
+
+    /** Форма без ключа (открыта до его появления) или с испорченным принимается без защиты от повтора. */
+    private function requestId(?string $value): ?string
+    {
+        return null !== $value && Uuid::isValid($value) ? strtolower($value) : null;
     }
 
     /**
