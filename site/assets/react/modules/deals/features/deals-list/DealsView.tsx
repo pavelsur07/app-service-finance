@@ -9,18 +9,12 @@ import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { Amount } from '@/react/shared/ui/Amount';
 import { Pagination } from '@/react/shared/ui/Pagination';
-import type { DealPage, DealRow, Option } from './deals.types';
+import { STATUS_CLASS } from '../common/status';
+import type { DealPage, Option } from './deals.types';
 import { optionLabel, withFilter } from './filters';
 import type { Filters } from './filters';
 
 const NEW_DEAL = '/deals/new';
-
-const STATUS_CLASS: Record<DealRow['status'], string> = {
-    draft: 'bg-secondary-lt',
-    confirmed: 'bg-green-lt',
-    cancelled: 'bg-red-lt',
-    closed: 'bg-azure-lt',
-};
 
 export interface DealsViewProps {
     canWrite: boolean;

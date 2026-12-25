@@ -7,7 +7,7 @@ import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { clip } from '@/react/shared/format/clip';
 import { treeFromFlat } from '@/dds_tree_rows.js';
 import type { TreeLeaf, TreeNode } from '@/dds_tree_rows.js';
-import { searchCounterparties } from '../../transactions-list/transactions.api';
+import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
 import type { Flow, FormOptions } from './conditions';
 
 /*

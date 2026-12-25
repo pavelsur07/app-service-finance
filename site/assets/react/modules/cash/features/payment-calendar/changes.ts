@@ -1,10 +1,5 @@
 import { apiFetch } from '@/api/client';
 import type { Gap, Plan } from './calendar';
-export function creationKey(): string {
-    const time = Date.now().toString(16).padStart(12, '0');
-    const uuid = crypto.randomUUID();
-    return time.slice(0, 8) + '-' + time.slice(8) + '-7' + uuid.slice(15);
-}
 export interface Command {
     action: 'move' | 'edit' | 'create' | 'pay' | 'return' | 'cancel' | 'undo';
     ids?: string[];

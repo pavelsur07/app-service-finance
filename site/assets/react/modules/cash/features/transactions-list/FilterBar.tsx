@@ -9,7 +9,7 @@ import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
 import { treeFromFlat } from '@/dds_tree_rows.js';
 import { amountLabel, clip, withFilter } from './filters';
 import type { CategoryRef, Filters, NamedRef } from './filters';
-import { searchCounterparties } from './transactions.api';
+import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
 
 export interface FilterBarProps {
     filters: Filters;
