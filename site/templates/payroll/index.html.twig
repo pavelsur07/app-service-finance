@@ -1,0 +1,15 @@
+{% extends 'base.html.twig' %}
+{% block title %}Заработная плата{% endblock %}
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('payroll_page') }}
+{% endblock %}
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('payroll_page') }}
+{% endblock %}
+{% block content %}
+    <div data-island="payroll" data-props="{{ props|json_encode|e('html_attr') }}">
+        <div class="text-secondary" role="status">Загрузка ведомости…</div>
+    </div>
+{% endblock %}

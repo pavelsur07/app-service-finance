@@ -14,6 +14,65 @@ use Ramsey\Uuid\Uuid;
 
 final class PayrollTest extends WebTestCaseBase
 {
+    public function testPayrollPageAndActions(): void
+    {
+        $client = static::createClient();
+        [$company,$actor,$employee] = $this->prepare();
+        $client->loginUser($this->em()->getReference(\App\Company\Entity\User::class, $actor));
+        $this->setClientSessionValue($client, 'active_company_id', $company);
+        $page = $client->request('GET', '/payroll?month=2026-03');
+        self::assertResponseIsSuccessful();
+        $props = json_decode($page->filter('[data-island="payroll"]')->attr('data-props'), true, 32, \JSON_THROW_ON_ERROR);
+        self::assertSame('2026-03', $props['month']);
+        $body = ['intent' => 'employee', 'employee' => $employee, 'version' => 0];
+        $client->jsonRequest('POST', '/payroll/change', $body);
+        self::assertResponseStatusCodeSame(403);
+        $headers = ['HTTP_X_CSRF_TOKEN' => $props['csrf']];
+        $client->jsonRequest('POST', '/payroll/change', $body, $headers);
+        self::assertResponseStatusCodeSame(204);
+        $client->jsonRequest('POST', '/payroll/change', ['intent' => 'save', 'month' => '2026-03', 'version' => 0, 'lines' => [['fixed' => '10']]], $headers);
+        self::assertResponseStatusCodeSame(422);
+        foreach (['save', 'post', 'cancel'] as $version => $intent) {
+            $client->jsonRequest('POST', '/payroll/change', compact('version', 'intent') + ['month' => '2026-03', 'lines' => [$employee]], $headers);
+            self::assertResponseStatusCodeSame(204);
+            if ('post' === $intent) {
+                $client->request('GET', '/api/finance/documents?type=PAYROLL&dateFrom=2026-03-01&dateTo=2026-03-31');
+                self::assertResponseIsSuccessful();
+                $items = json_decode($client->getResponse()->getContent(), true, 32, \JSON_THROW_ON_ERROR)['items'];
+                self::assertTrue($items[0]['payrollManaged']);
+                self::assertStringNotContainsString($employee['name'], json_encode($items, \JSON_UNESCAPED_UNICODE | \JSON_THROW_ON_ERROR));
+                $client->request('GET', '/documents/'.$items[0]['documentId']);
+                self::assertResponseIsSuccessful();
+                self::assertSelectorExists('a[href="/payroll?month=2026-03"]');
+                $client->request('GET', '/documents/'.$items[0]['documentId'].'/edit');
+                self::assertResponseStatusCodeSame(403);
+            }
+        }
+        $page = $client->request('GET', '/payroll?month=2026-03&revision=2');
+        $past = json_decode($page->filter('[data-island="payroll"]')->attr('data-props'), true, 32, \JSON_THROW_ON_ERROR);
+        self::assertSame('100.00', $past['sheet']['summary']['total']);
+        self::assertTrue($past['historical']);
+    }
+
+    public function testFinanceOnlyCannotReadPersonalAmounts(): void
+    {
+        $client = static::createClient();
+        [$id] = $this->prepare();
+        $company = $this->em()->getReference(\App\Company\Entity\Company::class, $id);
+        $member = UserBuilder::aUser()->withIndex(random_int(10000, 99999))->withRoles(['ROLE_COMPANY_USER'])->build();
+        $role = new \App\Company\Entity\CompanyRole(Uuid::uuid7()->toString(), 'Finance', ['finance' => 'write'], $company);
+        $this->em()->persist($member);
+        $this->em()->persist($role);
+        $this->em()->persist(\App\Tests\Builders\Company\CompanyMemberBuilder::aMember()->withCompany($company)->withUser($member)->withAccessRole($role)->build());
+        $this->em()->flush();
+        $client->loginUser($member);
+        $this->setClientSessionValue($client, 'active_company_id', $id);
+        $client->request('GET', '/payroll');
+        self::assertResponseStatusCodeSame(403);
+        $client->jsonRequest('POST', '/payroll/change', ['intent' => 'save', 'version' => 0, 'month' => '2026-03', 'lines' => []], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'payroll_'.$id)]);
+        self::assertResponseStatusCodeSame(403);
+    }
+
     public function testLifecycle(): void
     {
         static::createClient();

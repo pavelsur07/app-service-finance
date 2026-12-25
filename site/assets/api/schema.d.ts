@@ -2881,6 +2881,7 @@ export interface components {
             cashTransactionId: string | null;
             violation: boolean;
             refund: boolean;
+            payrollManaged: boolean;
             project: string | null;
             responsibilityCenter: string | null;
             counterparty: string | null;

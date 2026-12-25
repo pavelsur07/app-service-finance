@@ -6,7 +6,7 @@ namespace App\Finance\Api\Response;
 
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(required: ['id', 'documentId', 'date', 'deletedAt', 'number', 'description', 'type', 'typeLabel', 'status', 'statusLabel', 'cashTransactionId', 'violation', 'refund', 'project', 'responsibilityCenter', 'counterparty', 'category', 'operationCount', 'operations', 'income', 'expense', 'result', 'currency', 'foreign', 'rawAmount', 'comment'])]
+#[OA\Schema(required: ['id', 'documentId', 'date', 'deletedAt', 'number', 'description', 'type', 'typeLabel', 'status', 'statusLabel', 'cashTransactionId', 'violation', 'refund', 'payrollManaged', 'project', 'responsibilityCenter', 'counterparty', 'category', 'operationCount', 'operations', 'income', 'expense', 'result', 'currency', 'foreign', 'rawAmount', 'comment'])]
 final readonly class DocumentJournalRow
 {
     /**
@@ -26,6 +26,7 @@ final readonly class DocumentJournalRow
         public ?string $cashTransactionId,
         public bool $violation,
         public bool $refund,
+        public bool $payrollManaged,
         public ?string $project,
         public ?string $responsibilityCenter,
         public ?string $counterparty,

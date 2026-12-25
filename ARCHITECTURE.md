@@ -2911,8 +2911,11 @@ enum CounterpartyDisplayNameSource: string
 - Реестр `/deals` — shell React-острова `deals-list` (`assets/react/modules/deals`): страница отдаёт право записи и подписи статусов и каналов, список остров берёт из API. Карточка и создание сделки — Twig.
 - `GET /api/deals` (Deals Read) — `dateFrom`/`dateTo` по дате признания включительно, `status`, `channel`, `page`, `limit` (до 200). Страница за концом списка — пустая с прежним `total`. Неверный параметр — 422 `validation_failed` с `fields` (`DealsExceptionListener`).
 - Справочник `/deals/charge-types` — shell острова `charge-types`; создание и правка типа — Twig. `GET /api/deals/charge-types` (Deals Read) — `isActive` (`1`/`0`), `page`, `limit`, по названию. `POST …/{id}/active` `{active}` (Deals Write) записывает нужное состояние, повтор безопасен.
+- Изменяющие запросы `/api/deals/*` (маршруты `api_deal_*`) — `X-CSRF-Token`, id `deals_api` (`DealsApiCsrfListener`), иначе 403 `invalid_csrf`.
 
 ## Модуль Payroll
+
+Кабинет `GET /payroll?month=YYYY-MM`, справочник `tab=employees`, историческая версия `revision=N`. Изменения через `POST /payroll/change` с X-CSRF-Token, связанным с активной компанией. Персональные данные доступны при одновременных finance.write и admin.write. Журнал Finance возвращает `DocumentJournalRow.payrollManaged` для управления доступными действиями.
 
 Перед проведением FinanceFacade::salaryCashDocuments возвращает действующие зарплатные документы из ДДС за всю историю. При их наличии нужна сверка и явное подтверждение актуального списка. Изменения старых документов не выполняются.
 
@@ -2923,8 +2926,6 @@ enum CounterpartyDisplayNameSource: string
 `FinanceFacade::postPayroll` и `cancelPayroll` участвуют в транзакции PayrollAction вместе с регистром. Документ на последний день месяца имеет тип PAYROLL и источник payroll. Ручные документы этого типа остаются самостоятельными. Операции сгруппированы по статье, проекту, ЦФО и компоненту, без ФИО. Отмена мягко удаляет документ и открывает новую версию черновика.
 
 `CashFacade::salaryAllowsPlDocument` проверяет разрешение формирования ОПиУ из стандартной ветки OP_OUT_SALARY до проведения. `PayrollFacadeInterface::hasPostedSheet(companyId)` защищает оба пути создания ОПиУ из выплат в этой ветке, пока есть проведённая ведомость. Свои статьи выплат компания настраивает отдельно, сопоставления по названиям или суммам нет.
-
-- Изменяющие запросы `/api/deals/*` (маршруты `api_deal_*`) — `X-CSRF-Token`, id `deals_api` (`DealsApiCsrfListener`), иначе 403 `invalid_csrf`.
 
 ## Модуль Finance
 
