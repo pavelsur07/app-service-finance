@@ -29,21 +29,25 @@ final class PayrollCalculatorTest extends TestCase
         self::assertSame('0.02', (new PayrollCalculator())->calculate([$row])['total']);
     }
 
+    /**
+     * @param array<string,string> $shares
+     * @param array<string,string> $bonuses
+     */
     #[DataProvider('invalid')]
-    public function testInvalid(string $field, mixed $value): void
+    public function testInvalid(string $fixed, string $bonus, array $shares, array $bonuses): void
     {
-        $row = ['category' => 'c', 'center' => '', 'fixed' => '10', 'bonus' => '2', 'shares' => ['a' => '100'], 'bonuses' => []];
-        $row[$field] = $value;
+        $row = ['category' => 'c', 'center' => '', 'fixed' => $fixed, 'bonus' => $bonus, 'shares' => $shares, 'bonuses' => $bonuses];
         $this->expectException(\DomainException::class);
         (new PayrollCalculator())->calculate([$row]);
     }
 
+    /** @return iterable<array{string,string,array<string,string>,array<string,string>}> */
     public static function invalid(): iterable
     {
-        yield ['fixed', '-1'];
-        yield ['bonus', '1.001'];
-        yield ['shares', ['a' => '99.99']];
-        yield ['shares', []];
-        yield ['bonuses', ['a' => '1']];
+        yield ['-1', '2', ['a' => '100'], []];
+        yield ['10', '1.001', ['a' => '100'], []];
+        yield ['10', '2', ['a' => '99.99'], []];
+        yield ['10', '2', [], []];
+        yield ['10', '2', ['a' => '100'], ['a' => '1']];
     }
 }

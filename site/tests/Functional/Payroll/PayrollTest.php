@@ -18,11 +18,13 @@ final class PayrollTest extends WebTestCaseBase
     {
         $client = static::createClient();
         [$company,$actor,$employee] = $this->prepare();
-        $client->loginUser($this->em()->getReference(\App\Company\Entity\User::class, $actor));
+        $user = $this->em()->getReference(\App\Company\Entity\User::class, $actor);
+        self::assertNotNull($user);
+        $client->loginUser($user);
         $this->setClientSessionValue($client, 'active_company_id', $company);
         $page = $client->request('GET', '/payroll?month=2026-03');
         self::assertResponseIsSuccessful();
-        $props = json_decode($page->filter('[data-island="payroll"]')->attr('data-props'), true, 32, \JSON_THROW_ON_ERROR);
+        $props = json_decode((string) $page->filter('[data-island="payroll"]')->attr('data-props'), true, 32, \JSON_THROW_ON_ERROR);
         self::assertSame('2026-03', $props['month']);
         $body = ['intent' => 'employee', 'employee' => $employee, 'version' => 0];
         $client->jsonRequest('POST', '/payroll/change', $body);
@@ -38,7 +40,7 @@ final class PayrollTest extends WebTestCaseBase
             if ('post' === $intent) {
                 $client->request('GET', '/api/finance/documents?type=PAYROLL&dateFrom=2026-03-01&dateTo=2026-03-31');
                 self::assertResponseIsSuccessful();
-                $items = json_decode($client->getResponse()->getContent(), true, 32, \JSON_THROW_ON_ERROR)['items'];
+                $items = json_decode((string) $client->getResponse()->getContent(), true, 32, \JSON_THROW_ON_ERROR)['items'];
                 self::assertTrue($items[0]['payrollManaged']);
                 self::assertStringNotContainsString($employee['name'], json_encode($items, \JSON_UNESCAPED_UNICODE | \JSON_THROW_ON_ERROR));
                 $client->request('GET', '/documents/'.$items[0]['documentId']);
@@ -49,7 +51,7 @@ final class PayrollTest extends WebTestCaseBase
             }
         }
         $page = $client->request('GET', '/payroll?month=2026-03&revision=2');
-        $past = json_decode($page->filter('[data-island="payroll"]')->attr('data-props'), true, 32, \JSON_THROW_ON_ERROR);
+        $past = json_decode((string) $page->filter('[data-island="payroll"]')->attr('data-props'), true, 32, \JSON_THROW_ON_ERROR);
         self::assertSame('100.00', $past['sheet']['summary']['total']);
         self::assertTrue($past['historical']);
     }
@@ -59,6 +61,7 @@ final class PayrollTest extends WebTestCaseBase
         $client = static::createClient();
         [$id] = $this->prepare();
         $company = $this->em()->getReference(\App\Company\Entity\Company::class, $id);
+        self::assertNotNull($company);
         $member = UserBuilder::aUser()->withIndex(random_int(10000, 99999))->withRoles(['ROLE_COMPANY_USER'])->build();
         $role = new \App\Company\Entity\CompanyRole(Uuid::uuid7()->toString(), 'Finance', ['finance' => 'write'], $company);
         $this->em()->persist($member);
@@ -99,6 +102,7 @@ final class PayrollTest extends WebTestCaseBase
         self::assertSame('0', (string) $db->fetchOne($balance, [$company]));
         self::assertNotNull($db->fetchOne('SELECT deleted_at FROM documents WHERE id=?', [$doc]));
         $again = $action->change($company, $actor, $month, 3, 'post');
+        self::assertNotNull($again);
         self::assertNotSame($doc, $again);
         $this->expectException(\DomainException::class);
         static::getContainer()->get(SoftDeleteDocumentAction::class)($company, $again);
@@ -110,6 +114,7 @@ final class PayrollTest extends WebTestCaseBase
         static::createClient();
         [$company,$actor,$employee] = $this->prepare();
         $owner = $this->em()->getReference(\App\Company\Entity\Company::class, $company);
+        self::assertNotNull($owner);
         $root = (new \App\Cash\Entity\Transaction\CashflowCategory(Uuid::uuid7()->toString(), $owner))->setName('Выплата');
         $root->assignGroupCode('OP_OUT_SALARY');
         $category = (new \App\Cash\Entity\Transaction\CashflowCategory(Uuid::uuid7()->toString(), $owner))->setName('Аванс')->setParent($root);
@@ -129,6 +134,7 @@ final class PayrollTest extends WebTestCaseBase
         $employee['id'] = strtoupper($employee['id']);
         $action->employee($company, $employee, 0);
         $action->change($company, $actor, '2026-03', 0, 'save', [$employee]);
+        $old = null;
         if ($recategorize || in_array($path, ['restore', 'split', 'previous', 'edit'], true)) {
             $old = (new \App\Finance\Entity\Document(Uuid::uuid7()->toString(), $owner))->setCashTransaction($tx)->setDate(new \DateTimeImmutable('2026-04-04'));
             $old->addOperation((new \App\Finance\Entity\DocumentOperation(Uuid::uuid7()->toString()))->setAmount('100')->setCategory($this->em()->getReference(\App\Finance\Entity\PLCategory::class, $employee['category']))->setProjectDirection($this->em()->getReference(\App\Company\Entity\ProjectDirection::class, array_key_first($employee['shares']))));
@@ -182,6 +188,7 @@ final class PayrollTest extends WebTestCaseBase
         $this->em()->flush();
         $this->expectExceptionMessage('Выплата отражается только в ДДС');
         if ('restore' === $path || 'split' === $path) {
+            self::assertNotNull($old);
             static::getContainer()->get(\App\Finance\Application\RestoreDocumentAction::class)($company, (string) $old->getId());
         } elseif ('api' === $path) {
             static::getContainer()->get(\App\Cash\Application\Document\CreateDocumentFromTransactionAction::class)($tx, true);
@@ -190,6 +197,7 @@ final class PayrollTest extends WebTestCaseBase
         }
     }
 
+    /** @return iterable<array{string}> */
     public static function paymentPaths(): iterable
     {
         foreach (['api', 'html', 'restore', 'previous', 'edit', 'split', 'category', 'composition'] as $path) {
@@ -202,6 +210,7 @@ final class PayrollTest extends WebTestCaseBase
         static::createClient();
         [$company,$actor,$employee] = $this->prepare();
         $owner = $this->em()->getReference(\App\Company\Entity\Company::class, $company);
+        self::assertNotNull($owner);
         $category = new \App\Cash\Entity\Transaction\CashflowCategory(Uuid::uuid7()->toString(), $owner);
         $category->setName('Выплата')->setAllowPlDocument(true);
         $category->assignGroupCode('OP_OUT_SALARY');
