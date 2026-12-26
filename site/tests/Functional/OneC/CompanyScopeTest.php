@@ -48,6 +48,51 @@ final class CompanyScopeTest extends WebTestCaseBase
         self::assertSame(0, $db->fetchOne("SELECT COUNT(*) FROM audit_log WHERE entity_id = ? AND action = 'UPDATE'", [$id]));
     }
 
+    public function testDocumentsOpenFreshestConnectionAndSwitchBetweenOwnOnes(): void
+    {
+        $client = self::createClient();
+        $owner = $this->user();
+        $a = $this->company($owner, 'Альфа');
+        $b = $this->company($owner, 'Бета');
+        $reader = $this->member($a, ['finance' => 'read']);
+        $client->loginUser($reader);
+        $this->setClientSessionValue($client, 'active_company_id', $a->getId());
+
+        $client->request('GET', '/onec/documents');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.empty', 'Подключений 1С пока нет');
+        self::assertSelectorNotExists('.empty a[href="/onec/connections/new"]', 'Читателю предложено создать подключение.');
+
+        [$old] = $this->connection($a, $owner, 'Архив');
+        [$fresh] = $this->connection($a, $owner, 'Рабочая');
+        [$never] = $this->connection($a, $owner, 'Без загрузок');
+        [$foreign] = $this->connection($b, $owner, 'База Беты');
+        $db = $this->em()->getConnection();
+        $db->update('onec_connection', ['last_success_at' => '2026-10-01 10:00:00', 'status' => 'disabled'], ['id' => $old]);
+        $db->update('onec_connection', ['last_success_at' => '2026-11-01 10:00:00'], ['id' => $fresh]);
+        $db->update('onec_connection', ['last_success_at' => '2026-12-01 10:00:00'], ['id' => $foreign]);
+
+        $client->request('GET', '/onec/documents');
+        self::assertResponseRedirects('/onec/connections/'.$fresh.'/data');
+        $crawler = $client->request('GET', '/onec/connections/'.$fresh.'/data?tab=statements&status=paid&page=2');
+        self::assertResponseIsSuccessful();
+        self::assertSame(['/onec/documents'], $crawler->filter('#navbar-onec a.dropdown-item.active')->each(static fn ($item) => $item->attr('href')));
+        $form = $crawler->filter('form[data-onec-connection-switch]');
+        self::assertSame(
+            [$old => 'Архив — отключено', $never => 'Без загрузок', $fresh => 'Рабочая'],
+            array_column($form->filter('option')->each(static fn ($option) => [$option->attr('value'), $option->text()]), 1, 0),
+        );
+        self::assertSame($fresh, $form->filter('option[selected]')->attr('value'));
+
+        // Вкладка сохраняется, фильтры и страница прежнего подключения — нет.
+        $client->submit($form->form(['connection' => $old]));
+        self::assertResponseRedirects('/onec/connections/'.$old.'/data?tab=statements');
+        $client->request('GET', '/onec/documents?connection='.$foreign);
+        self::assertResponseStatusCodeSame(404);
+        $client->request('GET', '/onec/documents?connection=not-a-uuid');
+        self::assertResponseStatusCodeSame(404);
+    }
+
     public function testMemberWithFinanceRoleManagesConnectionAndAuditGoesToItsCompany(): void
     {
         $client = self::createClient();
@@ -88,7 +133,7 @@ final class CompanyScopeTest extends WebTestCaseBase
 
         $client->loginUser($this->member($a, ['catalog' => 'read']));
         $this->setClientSessionValue($client, 'active_company_id', $a->getId());
-        foreach (['/onec/connections', '/onec/connections/'.$id, '/onec/packages/'.$partId.'/raw', '/onec/connections/new'] as $url) {
+        foreach (['/onec/documents', '/onec/connections', '/onec/connections/'.$id, '/onec/packages/'.$partId.'/raw', '/onec/connections/new'] as $url) {
             $client->request('GET', $url);
             self::assertResponseStatusCodeSame(403, $url);
         }

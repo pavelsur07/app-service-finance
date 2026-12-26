@@ -57,7 +57,7 @@ final class ConnectionDataController extends AbstractController
         $packages = $connections->packages($connection, $statements ? 'bank_statements' : 'invoices');
 
         return $this->render('onec/data.html.twig', [
-            'connection' => $connection, 'statements' => $statements, 'banks' => $banks,
+            'connection' => $connection, 'connections' => $connections->listForCompany($company), 'statements' => $statements, 'banks' => $banks,
             'packages' => $packages, 'detail' => $detail, 'registry' => $registry,
             'statuses' => self::STATUSES, 'filters' => compact('id', 'status', 'page', 'cancelled'),
         ], new Response(headers: ['Cache-Control' => 'private, no-store']));

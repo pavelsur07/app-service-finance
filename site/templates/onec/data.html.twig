@@ -1,9 +1,18 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}Данные 1С — {{ connection.name }}{% endblock %}
+{% block title %}Документы 1С — {{ connection.name }}{% endblock %}
 
 {% block content %}
-    {% include 'partials/_page_header.html.twig' with {title: 'Данные 1С · ' ~ connection.name, container: false} only %}
+    {% include 'partials/_page_header.html.twig' with {title: 'Документы 1С · ' ~ connection.name, container: false} only %}
+    <form class="d-flex align-items-center gap-2 mb-3" method="get" action="{{ path('onec_documents') }}" data-autosubmit data-onec-connection-switch>
+        <label class="form-label mb-0" for="onec-connection">Подключение</label>
+        <select class="form-select w-auto" id="onec-connection" name="connection">
+            {% for item in connections %}
+                <option value="{{ item.id }}"{% if item.id == connection.id %} selected{% endif %}>{{ item.name }}{% if item.status == 'disabled' %} — отключено{% endif %}</option>
+            {% endfor %}
+        </select>
+        {% if statements %}<input type="hidden" name="tab" value="statements">{% endif %}
+    </form>
     <p><a href="{{ path('onec_connection_card', {id: connection.id}) }}">← Настройки и журнал подключения</a></p>
     <p class="text-secondary">Выгрузка запускается в 1С. Последняя загрузка {{ connection.lastSuccessAt ? connection.lastSuccessAt|date('d.m.Y H:i') : '—' }}.
         {% if packages %}Последний пакет за {{ packages[0].periodFrom|date('d.m.Y') }}–{{ packages[0].periodTo|date('d.m.Y') }}.{% endif %}

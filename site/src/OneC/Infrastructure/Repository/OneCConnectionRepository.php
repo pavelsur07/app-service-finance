@@ -34,6 +34,18 @@ final readonly class OneCConnectionRepository
         return $this->em->getRepository(OneCConnection::class)->findBy(['companyId' => $companyId], ['name' => 'ASC']);
     }
 
+    /** Подключение с самой свежей загрузкой; без загрузок — первое по названию. */
+    public function findFreshestForCompany(string $companyId): ?OneCConnection
+    {
+        $connection = $this->em->createQueryBuilder()->select('c')->from(OneCConnection::class, 'c')
+            ->addSelect('CASE WHEN c.lastSuccessAt IS NULL THEN 1 ELSE 0 END AS HIDDEN neverLoaded')
+            ->where('c.companyId = :company')->setParameter('company', $companyId)
+            ->orderBy('neverLoaded')->addOrderBy('c.lastSuccessAt', \SortDirection::Descending)->addOrderBy('c.name')
+            ->setMaxResults(1)->getQuery()->getOneOrNullResult();
+
+        return $connection instanceof OneCConnection ? $connection : null;
+    }
+
     public function getForCompany(string $connectionId, string $companyId): OneCConnection
     {
         return $this->forCompany($connectionId, $companyId, LockMode::NONE);

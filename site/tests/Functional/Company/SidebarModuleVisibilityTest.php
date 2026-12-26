@@ -67,8 +67,8 @@ final class SidebarModuleVisibilityTest extends WebTestCaseBase
         self::assertStringNotContainsString('Маркетплейс интеграций', $sidebar);
         self::assertStringNotContainsString('Каталог / Товары', $sidebar);
         self::assertStringNotContainsString('Компания и доступы', $sidebar);
-        // Импорт выписок — всем с доступом к финансам, подключения — только владельцу.
-        self::assertCount(1, $crawler->filter('#navbar-onec a[href="/cash/import/bank1c"]'));
+        // Документы 1С — всем с доступом к финансам, подключения — только владельцу.
+        self::assertCount(1, $crawler->filter('#navbar-onec a[href="/onec/documents"]'));
         self::assertCount(0, $crawler->filter('#sidebar-menu a[href="/onec/connections"]'));
     }
 
@@ -161,8 +161,8 @@ final class SidebarModuleVisibilityTest extends WebTestCaseBase
         self::assertCount(1, $crawler->filter('#sidebar-menu a[href="/onec/connections"]'), 'Владелец не видит пункт «Подключения 1С».');
     }
 
-    /** Пункты 1С собраны в одной группе и не повторяются в «Импорте» и «Компании и доступах». */
-    public function testOneCItemsLiveInTheirOwnGroup(): void
+    /** Группа 1С — документы и подключения базы; загрузка файла выписки остаётся в «Импорте». */
+    public function testOneCGroupHoldsDocumentsAndConnections(): void
     {
         $client = static::createClient();
 
@@ -171,27 +171,27 @@ final class SidebarModuleVisibilityTest extends WebTestCaseBase
         $client->loginUser($owner);
         $this->setClientSessionValue($client, 'active_company_id', $company->getId());
 
-        foreach (['/cash/import/bank1c', '/onec/connections'] as $url) {
+        foreach (['/onec/documents', '/onec/connections'] as $url) {
             $crawler = $client->request('GET', $url);
             self::assertResponseIsSuccessful();
 
-            self::assertStringContainsString('1С:Предприятие', $crawler->filter('#sidebar-menu')->text());
             self::assertSame(
-                ['/cash/import/bank1c', '/onec/connections'],
-                $crawler->filter('#navbar-onec a.dropdown-item')->each(static fn ($item) => $item->attr('href')),
+                ['/onec/documents' => 'Документы', '/onec/connections' => 'Подключения 1С'],
+                array_column($crawler->filter('#navbar-onec a.dropdown-item')->each(static fn ($item) => [$item->attr('href'), $item->text()]), 1, 0),
             );
-            self::assertCount(1, $crawler->filter('#sidebar-menu a[href="/cash/import/bank1c"]'));
-            self::assertCount(1, $crawler->filter('#sidebar-menu a[href="/onec/connections"]'));
             self::assertCount(1, $crawler->filter('#navbar-onec.show'), 'Группа не раскрыта на своей странице.');
-            self::assertSame($url, $crawler->filter('#navbar-onec a.dropdown-item.active')->attr('href'));
+            self::assertSame([$url], $crawler->filter('#navbar-onec a.dropdown-item.active')->each(static fn ($item) => $item->attr('href')));
+            self::assertCount(1, $crawler->filter('#sidebar-menu a[href="/cash/import/bank1c"]'), 'Импорт выписок пропал из меню.');
         }
 
-        // Импорт выписок — часть Cash: отключение модуля 1С убирает только подключения.
+        // Без модуля 1С группы нет, а загрузка файла выписки остаётся: это часть Cash.
         static::getContainer()->get(CompanyModules::class)->replace((string) $company->getId(), ['onec'], (string) $owner->getId());
         $crawler = $client->request('GET', '/cash/import/bank1c');
         self::assertResponseIsSuccessful();
-        self::assertCount(1, $crawler->filter('#navbar-onec a[href="/cash/import/bank1c"]'));
-        self::assertCount(0, $crawler->filter('#sidebar-menu a[href="/onec/connections"]'));
+        self::assertStringNotContainsString('1С:Предприятие', $crawler->filter('#sidebar-menu')->text());
+        self::assertCount(1, $crawler->filter('#sidebar-menu a[href="/cash/import/bank1c"]'));
+        $client->request('GET', '/onec/documents');
+        self::assertResponseStatusCodeSame(403);
     }
 
     /**
