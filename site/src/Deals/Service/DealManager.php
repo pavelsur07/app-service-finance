@@ -27,6 +27,7 @@ use App\Deals\Service\Request\RemoveDealChargeRequest;
 use App\Deals\Service\Request\RemoveDealItemRequest;
 use App\Deals\Service\Request\UpdateDealHeaderRequest;
 use App\Deals\Service\Request\UpdateDealItemRequest;
+use App\Shared\Domain\ValueObject\Money;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
@@ -128,7 +129,10 @@ final class DealManager
                     && $existing->getKind() === $req->kind
                     && $existing->getUnit() === $req->unit
                     && $this->sameAmount($existing->getQty(), $req->qty)
-                    && $this->sameAmount($existing->getPrice(), $req->price),
+                    && $this->sameAmount($existing->getPrice(), $req->price)
+                    && $existing->getVatMode() === $req->vatMode
+                    && $existing->getVatRate() === $req->vatRate
+                    && $existing->getPlannedCost() === $this->plannedCost($req->plannedCost),
                 );
 
                 return;
@@ -147,6 +151,7 @@ final class DealManager
                 unit: $req->unit,
             );
 
+            $this->applyPricing($item, $req);
             $deal->addItem($item);
             $deal->setUpdatedAt(new \DateTimeImmutable());
             $this->totalsCalculator->recalc($deal);
@@ -165,7 +170,10 @@ final class DealManager
             $item->setKind($req->kind);
             $item->setQty($req->qty);
             $item->setPrice($req->price);
-            $item->setAmount($this->itemAmount($req->qty, $req->price));
+            if ((null !== $item->getVatMode() && null === $req->vatMode) || (null !== $item->getPlannedCost() && null === $req->plannedCost)) {
+                throw new ValidationFailed('Укажите условия НДС и плановые затраты. Обновите карточку.');
+            }
+            $this->applyPricing($item, $req);
             $item->setUnit($req->unit);
 
             $deal->setUpdatedAt(new \DateTimeImmutable());
@@ -369,7 +377,32 @@ final class DealManager
         return $left->format('Y-m-d') === $right->format('Y-m-d');
     }
 
-    /** До копейки по обычным правилам: 0,115 → 0,12. */
+    private function plannedCost(?string $cost): ?string
+    {
+        return null === $cost ? null : Money::fromString($cost, 'RUB')->toDecimalString();
+    }
+
+    private function applyPricing(DealItem $item, AddDealItemRequest|UpdateDealItemRequest $req): void
+    {
+        $taxable = in_array($req->vatMode, ['included', 'extra'], true);
+        if ($taxable !== (null !== $req->vatRate)) {
+            throw new ValidationFailed('Проверьте ставку и способ расчёта НДС.');
+        }
+        $amount = Money::fromString($this->itemAmount($req->qty, $req->price), 'RUB');
+        $vat = match ($req->vatMode) {
+            'extra' => $amount->percentage((string) $req->vatRate),
+            'included' => $amount->includedVat((int) $req->vatRate),
+            'exempt' => Money::fromMinor(0, 'RUB'),
+            default => null,
+        };
+        if ('extra' === $req->vatMode && null !== $vat) {
+            $amount = $amount->add($vat);
+        }
+        $item->setAmount($amount->toDecimalString());
+        $item->setPricing($req->vatMode, $req->vatRate, $vat?->toDecimalString(), $this->plannedCost($req->plannedCost));
+    }
+
+    /** До копейки по обычным правилам. */
     private function itemAmount(string $qty, string $price): string
     {
         return bcround(bcmul($qty, $price, 2 * self::AMOUNT_SCALE), self::AMOUNT_SCALE);

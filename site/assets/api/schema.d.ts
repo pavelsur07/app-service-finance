@@ -2896,6 +2896,18 @@ export interface components {
             price: string | null;
             /** @default null */
             unit: string | null;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            vatMode: "included" | "extra" | "exempt" | null;
+            /**
+             * @default null
+             * @enum {integer|null}
+             */
+            vatRate: 0 | 5 | 7 | 10 | 18 | 20 | 22 | null;
+            /** @default null */
+            plannedCost: string | null;
         };
         UpdateItemRequest: {
             /** @default null */
@@ -2911,6 +2923,18 @@ export interface components {
             price: string | null;
             /** @default null */
             unit: string | null;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            vatMode: "included" | "extra" | "exempt" | null;
+            /**
+             * @default null
+             * @enum {integer|null}
+             */
+            vatRate: 0 | 5 | 7 | 10 | 18 | 20 | 22 | null;
+            /** @default null */
+            plannedCost: string | null;
         };
         DealListRequest: {
             /** @default null */
@@ -4423,6 +4447,12 @@ export interface components {
                 unit: string | null;
                 qty: string;
                 price: string;
+                /** @enum {string|null} */
+                vatMode?: "included" | "extra" | "exempt" | null;
+                vatRate?: number | null;
+                vatAmount?: string | null;
+                netAmount?: string | null;
+                plannedCost?: string | null;
                 amount: string;
             }[];
             charges: {

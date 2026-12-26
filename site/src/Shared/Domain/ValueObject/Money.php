@@ -113,8 +113,15 @@ final readonly class Money
     }
 
     /**
-     * Возвращает указанный процент от суммы (например percentage('20') — 20%).
+     * Выделяет НДС из суммы с налогом с округлением до минорных единиц.
      */
+    public function includedVat(int $rate): self
+    {
+        Assert::greaterThanEq($rate, 0);
+
+        return $this->multiplyByRatio((string) $rate, (string) (100 + $rate));
+    }
+
     public function percentage(string $percent, RoundingMode $mode = RoundingMode::HALF_UP): self
     {
         Assert::regex($percent, '/^-?\d+(\.\d+)?$/', 'Percent must be a valid decimal string.');

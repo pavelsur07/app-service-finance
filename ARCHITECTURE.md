@@ -2910,6 +2910,8 @@ enum CounterpartyDisplayNameSource: string
 
 ## Модуль Deals
 
+- Для позиции черновика доступны vatMode (included, extra, exempt), vatRate и plannedCost (затраты на всю строку в рублях). amount включает НДС, netAmount и vatAmount возвращаются отдельно. Без выбора налоговых условий старые позиции сохраняют прежние суммы. Это плановая оценка, проведение при добавлении позиции отсутствует.
+
 - Реестр `/deals` — shell React-острова `deals-list` (`assets/react/modules/deals`): страница отдаёт право записи и подписи статусов и каналов, список остров берёт из API. Создание сделки — Twig.
 - `GET /api/deals` (Deals Read) — `dateFrom`/`dateTo` по дате признания включительно, `status`, `channel`, `page`, `limit` (до 200). Страница за концом списка — пустая с прежним `total`. Неверный параметр — 422 `validation_failed` с `fields` (`DealsExceptionListener`).
 - Справочник `/deals/charge-types` — shell острова `charge-types`; создание и правка типа — Twig. `GET /api/deals/charge-types` (Deals Read) — `isActive` (`1`/`0`), `page`, `limit`, по названию. `POST …/{id}/active` `{active}` (Deals Write) записывает нужное состояние, повтор безопасен.

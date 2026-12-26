@@ -34,6 +34,12 @@ final readonly class AddItemRequest
         public ?string $price = null,
         #[Assert\Length(max: 32, maxMessage: 'Единица измерения — не длиннее {{ limit }} символов.')]
         public ?string $unit = null,
+        #[Assert\Choice(['included', 'extra', 'exempt'], message: 'Выберите способ расчёта НДС.')]
+        public ?string $vatMode = null,
+        #[Assert\Choice([0, 5, 7, 10, 18, 20, 22], message: 'Выберите ставку НДС.')]
+        public ?int $vatRate = null,
+        #[Assert\Regex('/^\d{1,12}(\.\d{1,2})?$/D', message: 'Укажите плановые затраты по строке с точностью до копейки.')]
+        public ?string $plannedCost = null,
     ) {
     }
 
@@ -51,6 +57,9 @@ final readonly class AddItemRequest
             qty: (string) $this->qty,
             price: (string) $this->price,
             unit: TextInput::orNull($this->unit),
+            vatMode: $this->vatMode,
+            vatRate: $this->vatRate,
+            plannedCost: $this->plannedCost,
             id: strtolower((string) $this->requestId),
         );
     }

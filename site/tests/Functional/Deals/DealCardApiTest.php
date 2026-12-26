@@ -33,6 +33,25 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
  */
 final class DealCardApiTest extends WebTestCaseBase
 {
+    public function testVatOnTopAndIncludedPersistAndRejectConflictingRepeat(): void
+    {
+        $this->open(9597);
+        $body = ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '2', 'price' => '150000', 'vatMode' => 'extra', 'vatRate' => 22, 'plannedCost' => '180000'];
+        $card = $this->call('POST', '/items', $body);
+        self::assertSame('366000.00', $card['total_amount']);
+        $this->em()->clear();
+        $row = $this->call('POST', '/items', $body)['items'][0];
+        self::assertSame(['extra', 22, '66000.00', '300000.00', '180000.00'], [$row['vatMode'], $row['vatRate'], $row['vatAmount'], $row['netAmount'], $row['plannedCost']]);
+        $this->call('POST', '/items', [...$body, 'vatRate' => 10], 422);
+        unset($body['requestId']);
+        $path = '/items/'.$row['id'];
+        $row = $this->call('PUT', $path, [...$body, 'price' => '183000', 'vatMode' => 'included'])['items'][0];
+        self::assertSame(['366000.00', '66000.00'], [$row['amount'], $row['vatAmount']]);
+        $this->call('PUT', $path, [...$body, 'vatRate' => 99], 422);
+        $this->call('PUT', $path, [...$body, 'vatMode' => 'exempt'], 422);
+        $this->call('PUT', $path, [...$body, 'vatRate' => null], 422);
+    }
+
     private const DEAL = '44444444-4444-4444-8444-444444449580';
     private const UNKNOWN = '00000000-0000-4000-8000-000000000000';
 
@@ -285,7 +304,7 @@ final class DealCardApiTest extends WebTestCaseBase
     }
 
     /**
-     * @param array<string, string>|null $body
+     * @param array<string, string|int|null>|null $body
      *
      * @return array<string, mixed>
      */

@@ -41,6 +41,11 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'unit', type: 'string', nullable: true),
             new OA\Property(property: 'qty', type: 'string'),
             new OA\Property(property: 'price', type: 'string'),
+            new OA\Property(property: 'vatMode', type: 'string', nullable: true, enum: ['included', 'extra', 'exempt']),
+            new OA\Property(property: 'vatRate', type: 'integer', nullable: true),
+            new OA\Property(property: 'vatAmount', type: 'string', nullable: true),
+            new OA\Property(property: 'netAmount', type: 'string', nullable: true),
+            new OA\Property(property: 'plannedCost', type: 'string', nullable: true),
             new OA\Property(property: 'amount', type: 'string'),
         ])),
         new OA\Property(property: 'charges', type: 'array', items: new OA\Items(type: 'object', required: ['id', 'charge_type', 'recognized_at', 'amount', 'comment'], properties: [
@@ -104,6 +109,13 @@ final readonly class DealCardResponse
                 'qty' => self::decimal($item->getQty()),
                 'price' => self::decimal($item->getPrice()),
                 'amount' => self::decimal($item->getAmount()),
+                ...((null === $item->getVatMode() && null === $item->getPlannedCost()) ? [] : [
+                    'vatMode' => $item->getVatMode(),
+                    'vatRate' => $item->getVatRate(),
+                    'vatAmount' => $item->getVatAmount(),
+                    'netAmount' => null === $item->getVatAmount() ? null : bcsub($item->getAmount(), $item->getVatAmount(), 2),
+                    'plannedCost' => $item->getPlannedCost(),
+                ]),
             ], $items),
             'charges' => array_map(static fn (DealCharge $charge): array => [
                 'id' => $charge->getId(),
