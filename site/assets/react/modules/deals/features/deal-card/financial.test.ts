@@ -21,3 +21,8 @@ it('различает аванс, полную оплату и переплат
     expect(paidLabel('10.00', '10.00')).toBe('Оплачено');
     expect(paidLabel('10.01', '10.00')).toBe('Переплата');
 });
+
+it('отправляет копейки распределения и разбивку по типам', () => {
+    expect(financialBody([['amount', '1 234,01'], ['expenseCategory.a', 'x'], ['expenseCategory.b', 'y']]))
+        .toEqual({ amount: '1234.01', expenseCategories: { a: 'x', b: 'y' } });
+});

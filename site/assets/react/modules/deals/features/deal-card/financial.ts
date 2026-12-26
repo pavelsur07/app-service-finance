@@ -4,10 +4,16 @@ import type { Body } from './dealCard.api';
 
 export function financialBody(values: Iterable<[string, FormDataEntryValue]>): Body {
     const body: Body = {};
+    const categories: Record<string, string> = {};
     for (const [key, raw] of values) {
         const value = String(raw).trim();
-        body[key] = (['gross', 'inputVat', 'deductibleVat', 'confirmedCost'].includes(key) ? toDecimal(value) : value) || null;
+        if (key.startsWith('expenseCategory.')) {
+            categories[key.slice('expenseCategory.'.length)] = value;
+            continue;
+        }
+        body[key] = (['amount', 'gross', 'inputVat', 'deductibleVat', 'confirmedCost'].includes(key) ? toDecimal(value) : value) || null;
     }
+    if (Object.keys(categories).length) body.expenseCategories = categories;
     return body;
 }
 
@@ -37,6 +43,14 @@ export interface Summary {
     input_vat: string;
     deductible: string;
     preliminary: boolean;
+    allocated_cost: string;
+    source_cost: string;
+    date_difference: boolean;
+    pending_vat: string;
+    missing_vat_terms: boolean;
+    possible_duplicate: boolean;
+    profit_variance: string | null;
+    cost_variance: string | null;
     planned: string | null;
     planned_profit: string | null;
     planned_revenue: string | null;
@@ -45,13 +59,30 @@ export interface Summary {
 }
 
 export interface Choice { id: string; name: string }
+export interface ExpenseLine {
+    operation_id: string; document_id: string; category: string; incurred_on: string;
+    supplier: string | null; number: string | null; amount: string;
+}
+
+export function reviewNotes(row: Summary): string[] {
+    const notes = [];
+    if (row.missing_vat_terms) notes.push('Проверьте условия НДС по позициям');
+    if (row.possible_duplicate) notes.push('Есть ручные расходы с одинаковыми типом, датой и суммой');
+    if (row.date_difference) notes.push('Даты расхода в ОПиУ и сделке различаются');
+    return notes;
+}
+
 export interface FinancialCard {
+    allocations: (ExpenseLine & {
+        id: string; recognized_on: string | null; detached_at: string | null; reason: string | null;
+    })[];
     summary: Summary;
     choices?: {
         members: { id: string; label: string }[];
         projects: Choice[];
         pairs: { projectDirectionId: string; responsibilityCenterId: string; responsibilityCenterName: string }[];
         categories: (Choice & { flow: string })[];
+        expenseMappings: Record<string, string>;
         cashCategories: Choice[];
         receipts: { id: string; occurred_at: string; amount: string }[];
     };
