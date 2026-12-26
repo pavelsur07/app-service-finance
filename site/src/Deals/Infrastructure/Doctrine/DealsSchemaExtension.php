@@ -112,11 +112,11 @@ final readonly class DealsSchemaExtension implements SchemaExtension
         $schedule->addColumn('plan_id', 'guid');
         $schedule->addColumn('planned_at', 'date_immutable');
         $schedule->addColumn('gross', 'decimal', ['precision' => 14, 'scale' => 2]);
-        $schedule->addColumn('category_id','guid');
-        $schedule->addUniqueIndex(['plan_id'],'deal_schedule_plan_id_key');
-        $schedule->addIndex(['deal_id', 'company_id'],'deal_schedule_deal');
+        $schedule->addColumn('category_id', 'guid');
+        $schedule->addUniqueIndex(['plan_id'], 'deal_schedule_plan_id_key');
+        $schedule->addIndex(['deal_id', 'company_id'], 'deal_schedule_deal');
         foreach ([$sales, $payments, $schedule] as $entry) {
-            $entry->addForeignKeyConstraint('deals',['deal_id'],['id']);
+            $entry->addForeignKeyConstraint('deals', ['deal_id'], ['id']);
         }
     }
 }
