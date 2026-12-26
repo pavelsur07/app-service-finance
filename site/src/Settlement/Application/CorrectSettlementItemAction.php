@@ -16,7 +16,7 @@ use Doctrine\ORM\EntityManagerInterface;
 
 final readonly class CorrectSettlementItemAction
 {
-    public function __construct(private EntityManagerInterface $em, private SettlementMutationPolicy $policy, private SettlementRepository $repository, private SettlementRegisterUpdater $updater)
+    public function __construct(private \App\Deals\Facade\DealsFacade $deals, private EntityManagerInterface $em, private SettlementMutationPolicy $policy, private SettlementRepository $repository, private SettlementRegisterUpdater $updater)
     {
     }
 
@@ -25,6 +25,7 @@ final readonly class CorrectSettlementItemAction
         return $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $input): SettlementResult {
             $book = $this->policy->lock($companyId, $actorUserId);
             $item = $this->repository->getItemForUpdate($companyId, $input->itemId);
+            $this->deals->assertFreeItem($companyId, $item->getId());
             $snapshot = ['itemId' => $input->itemId, 'increase' => $input->increase];
             $existing = $this->repository->findByRequest($companyId, $input->requestId);
             if (null !== $existing) {

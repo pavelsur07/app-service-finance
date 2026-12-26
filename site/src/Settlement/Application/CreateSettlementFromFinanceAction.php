@@ -23,13 +23,16 @@ final readonly class CreateSettlementFromFinanceAction
     {
     }
 
-    public function __invoke(string $companyId, string $actorUserId, CreateSettlementFromFinanceInput $input): SettlementResult
+    public function __invoke(string $companyId, string $actorUserId, CreateSettlementFromFinanceInput $input, bool $deal = false): SettlementResult
     {
-        return $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $input): SettlementResult {
+        return $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $input, $deal): SettlementResult {
             $this->policy->requireWrite($companyId, $actorUserId);
             $source = $this->finance->getSettlementSourceForUpdate($companyId, $input->documentId);
             $this->repository->getBookForUpdate($companyId);
             $this->sourcePolicy->assertUsable($source);
+            if ($deal !== (null !== $source->dealGross) || ($deal && (SettlementBucket::RECEIVABLE !== $input->bucket || $source->dealGross !== $input->amount->toDecimalString() || 'RUB' !== $input->amount->currency()))) {
+                throw new \DomainException('Обязательство по реализации создаётся через сделку на полную сумму.');
+            }
             if (!in_array($input->bucket, [SettlementBucket::RECEIVABLE, SettlementBucket::PAYABLE], true) || null === $source->counterpartyId || null === $this->parties->findEntityByIdAndCompany($source->counterpartyId, $companyId)) {
                 throw new \DomainException('Неверное основание или контрагент.');
             }

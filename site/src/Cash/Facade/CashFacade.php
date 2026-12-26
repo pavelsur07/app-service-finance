@@ -109,6 +109,22 @@ final readonly class CashFacade
         return $this->paymentIntake->createMcpDraft($command);
     }
 
+    public function dealPayment(string $companyId, string $cashId): \App\Cash\Application\DTO\CashSettlementSource
+    {
+        $source = $this->getSettlementSourceForUpdate($companyId, $cashId);
+        $tx = $this->cashTransactionRepository->findOneByIdAndCompanyIdForUpdate($cashId, $companyId);
+        if (null === $tx || $source->deleted || $source->isTransfer || 'RUB' !== $source->amount->currency() || !$source->amount->isPositive() || CashDirection::INFLOW !== $source->direction || $tx->getSplits()->count() > 1) {
+            throw new \DomainException('Выберите входящий платёж в рублях без разбивки.');
+        }
+        foreach ($tx->getDocuments() as $document) {
+            if (!$document->isDeleted()) {
+                throw new \DomainException('По платежу уже есть документ ОПиУ. Требуется сверка.');
+            }
+        }
+
+        return $source;
+    }
+
     public function getSettlementSourceForUpdate(string $companyId, string $transactionId): \App\Cash\Application\DTO\CashSettlementSource
     {
         return $this->cashTransactionRepository->getSettlementSourceForUpdate($companyId, $transactionId);
@@ -272,7 +288,7 @@ final readonly class CashFacade
      * транзакции вызывающего (`wrapInTransaction()`): коммитит он, вместе со своим курсором.
      *
      * @throws StatementImportOutsideTransactionException транзакция не открыта
-     * @throws StatementImportTargetNotFoundException счёт не принадлежит компании
+     * @throws StatementImportTargetNotFoundException     счёт не принадлежит компании
      */
     public function importBankStatementDay(
         string $companyId,

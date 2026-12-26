@@ -337,7 +337,7 @@ final class CreateDocumentFromTransactionActionTest extends IntegrationTestCase
     }
 
     // -------------------------------------------------------------------------
-    // Сценарий B, шаг 2 — нет cashflowCategory вообще, confirmed=true → violation
+    // Сценарий B, шаг 2 — нет категории ДДС, даже подтверждение не даёт разрешения
     // -------------------------------------------------------------------------
 
     public function testScenarioBStep2NoCashflowCategory(): void
@@ -348,20 +348,9 @@ final class CreateDocumentFromTransactionActionTest extends IntegrationTestCase
 
         $this->em->flush();
 
-        $result = ($this->action)($tx, confirmed: true);
-
-        $this->assertFalse($result->needsConfirmation);
-        $this->assertTrue($result->hasViolation);
-        $this->assertNotNull($result->documentId);
-
-        $this->em->clear();
-
-        $doc = $this->em->find(Document::class, $result->documentId);
-        $this->assertTrue($doc->isCreatedWithViolation());
-
-        $txReloaded = $this->em->find(CashTransaction::class, $tx->getId());
-        $this->assertTrue($txReloaded->isHasViolatedDocument());
-        $this->assertSame(1000.0, $txReloaded->getAllocatedAmount());
+        $this->expectException(\App\Cash\Exception\CashDocumentOperationException::class);
+        $this->expectExceptionMessage('Для этой категории ДДС создание документов ОПиУ запрещено.');
+        ($this->action)($tx, confirmed: true);
     }
 
     // -------------------------------------------------------------------------

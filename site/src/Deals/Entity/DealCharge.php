@@ -42,6 +42,10 @@ class DealCharge
         ?Deal $deal = null,
         ?string $comment = null,
         ?string $id = null,
+        #[ORM\Column(type: 'decimal', precision: 18, scale: 2, nullable: true)]
+        private ?string $inputVat = null,
+        #[ORM\Column(type: 'decimal', precision: 18, scale: 2, nullable: true)]
+        private ?string $deductibleVat = null,
     ) {
         $id = $id ?? Uuid::uuid4()->toString();
         Assert::uuid($id);
@@ -51,6 +55,32 @@ class DealCharge
         $this->chargeType = $chargeType;
         $this->deal = $deal;
         $this->comment = $comment;
+    }
+
+    public function getInputVat(): ?string
+    {
+        return $this->inputVat;
+    }
+
+    public function getDeductibleVat(): ?string
+    {
+        return $this->deductibleVat;
+    }
+
+    public function confirmDeduction(string $amount): void
+    {
+        if (null === $this->inputVat || bccomp($amount, $this->inputVat, 2) > 0 || bccomp($amount, '0', 2) < 0) {
+            throw new \DomainException('Проверьте размер вычета и входной НДС.');
+        }
+        if (null !== $this->deductibleVat && 0 !== bccomp($amount, $this->deductibleVat, 2)) {
+            throw new \App\Deals\Exception\InvalidDealState('Размер вычета уже подтверждён.');
+        }
+        $this->deductibleVat = bcadd($amount, '0', 2);
+    }
+
+    public function cost(): string
+    {
+        return bcsub($this->amount, $this->deductibleVat ?? '0', 2);
     }
 
     public function getId(): ?string

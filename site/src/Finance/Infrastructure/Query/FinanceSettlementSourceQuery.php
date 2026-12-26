@@ -26,7 +26,7 @@ final readonly class FinanceSettlementSourceQuery
         return $this->entityManager->getConnection()->fetchFirstColumn('SELECT DISTINCT cash_transaction_id FROM documents WHERE company_id=? AND id IN (?) AND cash_transaction_id IS NOT NULL ORDER BY cash_transaction_id', [$companyId, $documentIds], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ArrayParameterType::STRING]);
     }
 
-    public function __construct(private EntityManagerInterface $entityManager, private CashFacade $cashFacade)
+    public function __construct(private EntityManagerInterface $entityManager, private CashFacade $cashFacade, private \App\Deals\Facade\DealsFacade $deals)
     {
     }
 
@@ -38,7 +38,9 @@ final readonly class FinanceSettlementSourceQuery
         $cashId = $row['cash_transaction_id'];
         $operations = $db->fetchAllAssociative('SELECT id, amount, category_id, project_direction_id, responsibility_center_id FROM document_operations WHERE document_id = :id ORDER BY id', ['id' => $documentId]);
 
-        return new \App\Finance\Application\DTO\FinanceSettlementSource((string) $row['id'], $companyId, null === $row['counterparty_id'] ? null : (string) $row['counterparty_id'], new \DateTimeImmutable((string) $row['date']), null !== $row['deleted_at'], DocumentStatus::from((string) $row['status']), DocumentType::from((string) $row['type']), array_map(static fn (array $operation): string => (string) $operation['id'], $operations), $this->fingerprint($row, $operations), null === $row['source'] ? null : PLDocumentSource::from((string) $row['source']), null === $cashId ? null : (string) $cashId);
+        $gross = PLDocumentSource::DEALS->value === $row['source'] && null !== $row['counterparty_id'] ? $this->deals->activeSaleGross($companyId, $documentId, (string) $row['counterparty_id']) : null;
+
+        return new \App\Finance\Application\DTO\FinanceSettlementSource((string) $row['id'], $companyId, null === $row['counterparty_id'] ? null : (string) $row['counterparty_id'], new \DateTimeImmutable((string) $row['date']), null !== $row['deleted_at'], DocumentStatus::from((string) $row['status']), DocumentType::from((string) $row['type']), array_map(static fn (array $operation): string => (string) $operation['id'], $operations), $this->fingerprint($row, $operations), null === $row['source'] ? null : PLDocumentSource::from((string) $row['source']), null === $cashId ? null : (string) $cashId, $gross);
     }
 
     /** @param ?list<string> $prelockedCashIds

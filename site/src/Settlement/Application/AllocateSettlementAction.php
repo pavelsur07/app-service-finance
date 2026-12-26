@@ -19,13 +19,13 @@ use Ramsey\Uuid\Uuid;
 
 final readonly class AllocateSettlementAction
 {
-    public function __construct(private EntityManagerInterface $em, private SettlementMutationPolicy $mutation, private SettlementPostingPolicy $posting, private SettlementRepository $repository, private SettlementRegisterUpdater $updater)
+    public function __construct(private \App\Deals\Facade\DealsFacade $deals, private EntityManagerInterface $em, private SettlementMutationPolicy $mutation, private SettlementPostingPolicy $posting, private SettlementRepository $repository, private SettlementRegisterUpdater $updater)
     {
     }
 
-    public function __invoke(string $companyId, string $actorUserId, AllocateSettlementInput $input): string
+    public function __invoke(string $companyId, string $actorUserId, AllocateSettlementInput $input, bool $deal = false): string
     {
-        return $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $input): string {
+        return $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $input, $deal): string {
             $book = $this->mutation->lock($companyId, $actorUserId);
             $ids = [$input->obligationItemId, $input->paymentItemId];
             sort($ids);
@@ -35,6 +35,10 @@ final readonly class AllocateSettlementAction
             }
             $debt = $items[$input->obligationItemId];
             $payment = $items[$input->paymentItemId];
+            if (!$deal && SettlementBucket::RECEIVABLE === $debt->getBucket()) {
+                $this->deals->assertFreeItem($companyId, $debt->getId());
+                $this->deals->assertFreeItem($companyId, $payment->getId());
+            }
             $existing = $this->repository->findByRequest($companyId, $input->requestId);
             if (null !== $existing) {
                 if (SettlementDocumentKind::ALLOCATION !== $existing->getKind()) {

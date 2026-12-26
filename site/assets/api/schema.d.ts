@@ -1243,6 +1243,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/deals/{id}/charges/deduction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Подтвердить вычет по расходу */
+        post: operations["post_api_deal_deduction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/deals/{id}/items": {
         parameters: {
             query?: never;
@@ -1289,6 +1306,74 @@ export interface paths {
         get: operations["get_api_deal_list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deals/{id}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Привязать входящий платёж */
+        post: operations["post_api_deal_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deals/{id}/payments/detach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отвязать платёж */
+        post: operations["post_api_deal_payment_detach"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deals/{id}/sales/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отменить проведение реализации */
+        post: operations["post_api_deal_sale_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deals/{id}/sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Провести подписанную реализацию */
+        post: operations["post_api_deal_sale"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2876,6 +2961,14 @@ export interface components {
             amount: string | null;
             /** @default null */
             comment: string | null;
+            /** @default null */
+            inputVat: string | null;
+            /** @default null */
+            deductibleVat: string | null;
+        };
+        ConfirmDeductionRequest: {
+            chargeId: string;
+            deductibleVat: string;
         };
         AddItemRequest: {
             /**
@@ -2955,6 +3048,44 @@ export interface components {
             page: number;
             /** @default 20 */
             limit: number;
+        };
+        LinkPaymentRequest: {
+            requestId: string;
+            /** @enum {string} */
+            currency: "RUB";
+            cashId: string;
+        };
+        DetachPaymentRequest: {
+            requestId: string;
+            paymentId: string;
+            reason: string;
+        };
+        CancelSaleRequest: {
+            requestId: string;
+            saleId: string;
+            reason: string;
+        };
+        PostSaleRequest: {
+            requestId: string;
+            /** @enum {string} */
+            currency: "RUB";
+            /** @enum {string} */
+            kind: "act" | "upd" | "invoice" | "other";
+            number: string;
+            signedAt: string;
+            recognizedAt: string;
+            taxDate: string;
+            dueDate: string;
+            categoryId: string;
+            gross: string;
+            /** @default null */
+            projectId: string | null;
+            /** @default null */
+            centerId: string | null;
+            /** @default null */
+            expenseCategoryId: string | null;
+            /** @default null */
+            confirmedCost: string | null;
         };
         UpdateDealRequest: {
             /** @default null */
@@ -3186,6 +3317,7 @@ export interface components {
             violation: boolean;
             refund: boolean;
             payrollManaged: boolean;
+            dealManaged: boolean;
             project: string | null;
             responsibilityCenter: string | null;
             counterparty: string | null;
@@ -4458,6 +4590,9 @@ export interface components {
             charges: {
                 /** Format: uuid */
                 id: string;
+                inputVat?: string | null;
+                deductibleVat?: string | null;
+                cost?: string;
                 /** @description Название типа расходов */
                 charge_type: string;
                 /** Format: date */
@@ -8398,6 +8533,60 @@ export interface operations {
             };
         };
     };
+    post_api_deal_deduction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmDeductionRequest"];
+            };
+        };
+        responses: {
+            /** @description Карточка сделки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealCardResponse"];
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой сделки у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статус сделки не допускает действия: {error: {code: invalid_state, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные: {error: {code: validation_failed, message, fields?}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     post_api_deal_item_add: {
         parameters: {
             query?: never;
@@ -8598,6 +8787,222 @@ export interface operations {
                 content?: never;
             };
             /** @description Неверные фильтры: {error: {code: validation_failed, message, fields}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_deal_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkPaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description Карточка сделки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealCardResponse"];
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой сделки у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статус сделки не допускает действия: {error: {code: invalid_state, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные: {error: {code: validation_failed, message, fields?}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_deal_payment_detach: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DetachPaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description Карточка сделки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealCardResponse"];
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой сделки у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статус сделки не допускает действия: {error: {code: invalid_state, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные: {error: {code: validation_failed, message, fields?}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_deal_sale_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelSaleRequest"];
+            };
+        };
+        responses: {
+            /** @description Карточка сделки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealCardResponse"];
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой сделки у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статус сделки не допускает действия: {error: {code: invalid_state, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные: {error: {code: validation_failed, message, fields?}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_deal_sale: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostSaleRequest"];
+            };
+        };
+        responses: {
+            /** @description Карточка сделки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealCardResponse"];
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой сделки у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статус сделки не допускает действия: {error: {code: invalid_state, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные: {error: {code: validation_failed, message, fields?}} */
             422: {
                 headers: {
                     [name: string]: unknown;

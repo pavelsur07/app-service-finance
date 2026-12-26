@@ -50,6 +50,9 @@ use OpenApi\Attributes as OA;
         ])),
         new OA\Property(property: 'charges', type: 'array', items: new OA\Items(type: 'object', required: ['id', 'charge_type', 'recognized_at', 'amount', 'comment'], properties: [
             new OA\Property(property: 'id', type: 'string', format: 'uuid'),
+            new OA\Property(property: 'inputVat', type: 'string', nullable: true),
+            new OA\Property(property: 'deductibleVat', type: 'string', nullable: true),
+            new OA\Property(property: 'cost', type: 'string'),
             new OA\Property(property: 'charge_type', description: 'Название типа расходов', type: 'string'),
             new OA\Property(property: 'recognized_at', type: 'string', format: 'date'),
             new OA\Property(property: 'amount', type: 'string'),
@@ -123,6 +126,7 @@ final readonly class DealCardResponse
                 'recognized_at' => $charge->getRecognizedAt()->format('Y-m-d'),
                 'amount' => self::decimal($charge->getAmount()),
                 'comment' => $charge->getComment(),
+                ...(null === $charge->getInputVat() ? [] : ['inputVat' => $charge->getInputVat(), 'deductibleVat' => $charge->getDeductibleVat(), 'cost' => $charge->cost()]),
             ], $charges),
             'adjustments' => array_map(static fn (DealAdjustment $adjustment): array => [
                 'id' => $adjustment->getId(),

@@ -10,6 +10,7 @@ use App\Deals\Api\Request\AddChargeRequest;
 use App\Deals\Api\Response\DealCardResponse;
 use App\Deals\Repository\DealRepository;
 use App\Deals\Service\DealManager;
+use App\Deals\Service\DealSales;
 use App\Shared\Service\ActiveCompanyService;
 use Nelmio\ApiDocBundle\Attribute\Model;
 use OpenApi\Attributes as OA;
@@ -47,9 +48,14 @@ final class DealChargeAddController extends AbstractController
         string $id,
         #[MapRequestPayload(validationFailedStatusCode: 422)] AddChargeRequest $request,
         #[CurrentUser] User $user,
+        DealSales $sales,
     ): JsonResponse {
         $company = $this->companyService->getActiveCompany();
         $deal = $this->deals->findOneByIdForCompany(Uuid::fromString($id), $company) ?? throw $this->createNotFoundException();
+        if (null !== $request->deductibleVat) {
+            $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_WRITE);
+            $sales->checkDeduction((string) $company->getId(), $request->toCommand()->recognizedAt, $request->deductibleVat);
+        }
         $this->manager->addCharge($request->toCommand(), $deal, $user, $company);
 
         return $this->json(DealCardResponse::fromDeal($deal)->toArray());

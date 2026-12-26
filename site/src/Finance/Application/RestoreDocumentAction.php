@@ -12,6 +12,7 @@ use Doctrine\ORM\EntityManagerInterface;
 final readonly class RestoreDocumentAction
 {
     public function __construct(
+        private readonly \App\Deals\Facade\DealsFacade $deals,
         private readonly Service\FinanceSettlementSourceLifecycle $settlementLifecycle,
         private DocumentRepository $documentRepository,
         private \App\Payroll\Facade\PayrollFacadeInterface $payroll,
@@ -28,7 +29,7 @@ final readonly class RestoreDocumentAction
             $document = $this->documentRepository->findByIdAndCompany($documentId, $companyId)
                 ?? throw new \DomainException('Документ ОПиУ не найден.');
 
-            $document->assertNotPayrollRevision();
+            $document->assertNotManagedRevision();
             if (!$document->isDeleted()) {
                 return;
             }
@@ -39,6 +40,7 @@ final readonly class RestoreDocumentAction
                 $this->entityManager->lock($cashTransaction, LockMode::PESSIMISTIC_WRITE);
                 // Остаток — по свежей коллекции документов, а не по загруженной до блокировки.
                 $this->entityManager->refresh($cashTransaction);
+                $this->deals->assertCashAvailable((string) $document->getCompany()->getId(), (string) $cashTransaction->getId());
                 if ($cashTransaction->includesSalaryPayment() && $this->payroll->hasPostedSheet((string) $document->getCompany()->getId())) {
                     throw new \DomainException('Зарплата учитывается в ОПиУ по ведомостям. Выплата отражается только в ДДС.');
                 }

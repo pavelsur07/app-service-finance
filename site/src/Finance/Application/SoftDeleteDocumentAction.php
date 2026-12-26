@@ -34,14 +34,22 @@ final readonly class SoftDeleteDocumentAction
         $this->remove($companyId, $documentId, $actor, 'Отмена начисления ЗП', true);
     }
 
-    private function remove(string $companyId, string $documentId, ?string $actorUserId, ?string $reason, bool $payroll): void
+    public function cancelDealSale(string $companyId, string $documentId, string $actor): void
+    {
+        $this->remove($companyId, $documentId, $actor, 'Отмена реализации', false, true);
+    }
+
+    private function remove(string $companyId, string $documentId, ?string $actorUserId, ?string $reason, bool $payroll, bool $sale = false): void
     {
         // Документ, распределённая сумма транзакции ДДС и регистр — один commit: повтор после сбоя
         // не застаёт удалённый документ с непересчитанным регистром.
-        $this->entityManager->wrapInTransaction(function () use ($companyId, $documentId, $actorUserId, $reason, $payroll): void {
+        $this->entityManager->wrapInTransaction(function () use ($companyId, $documentId, $actorUserId, $reason, $payroll, $sale): void {
             $document = $this->documentRepository->findByIdAndCompany($documentId, $companyId)
                 ?? throw new \DomainException('Документ ОПиУ не найден.');
 
+            if ($sale !== (\App\Finance\Enum\PLDocumentSource::DEALS === $document->getSource())) {
+                throw new \DomainException('Реализация изменяется через сделку.');
+            }
             if ($payroll !== (\App\Finance\Enum\PLDocumentSource::PAYROLL === $document->getSource())) {
                 throw new \DomainException('Проверьте источник документа. Начисления изменяются через ведомость зарплаты.');
             }

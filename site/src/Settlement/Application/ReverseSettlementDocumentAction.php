@@ -21,13 +21,13 @@ use Doctrine\ORM\EntityManagerInterface;
 
 final readonly class ReverseSettlementDocumentAction
 {
-    public function __construct(private EntityManagerInterface $em, private SettlementMutationPolicy $policy, private SettlementRepository $repository, private SettlementRegisterUpdater $updater, private CashFacade $cash, private FinanceFacade $finance)
+    public function __construct(private \App\Deals\Facade\DealsFacade $deals, private EntityManagerInterface $em, private SettlementMutationPolicy $policy, private SettlementRepository $repository, private SettlementRegisterUpdater $updater, private CashFacade $cash, private FinanceFacade $finance)
     {
     }
 
-    public function __invoke(string $companyId, string $actorUserId, string $documentId, ReverseSettlementInput $input): SettlementResult
+    public function __invoke(string $companyId, string $actorUserId, string $documentId, ReverseSettlementInput $input, bool $deal = false): SettlementResult
     {
-        return $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $documentId, $input): SettlementResult {
+        return $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $documentId, $input, $deal): SettlementResult {
             $this->policy->requireWrite($companyId, $actorUserId);
             $priorReversal = $this->em->getRepository(SettlementDocument::class)->findOneBy(['companyId' => $companyId, 'reversedDocumentId' => $documentId]);
             if (null !== $priorReversal) {
@@ -41,7 +41,10 @@ final readonly class ReverseSettlementDocumentAction
                 $this->cash->getSettlementSourceForUpdate($companyId, $hint->getSourceId());
             }
             if (SettlementSourceType::FINANCE === $hint->getSourceType() && null !== $hint->getSourceId()) {
-                $this->finance->getSettlementSourceForUpdate($companyId, $hint->getSourceId());
+                $source = $this->finance->getSettlementSourceForUpdate($companyId, $hint->getSourceId());
+                if ($deal !== (\App\Finance\Enum\PLDocumentSource::DEALS === $source->source)) {
+                    throw new \DomainException('Отмените реализацию через сделку.');
+                }
             }
             $book = $this->repository->getBookForUpdate($companyId);
             $original = $this->repository->getDocumentForUpdate($companyId, $documentId);
@@ -66,7 +69,10 @@ final readonly class ReverseSettlementDocumentAction
             }
             ksort($items);
             foreach ($items as $itemId) {
-                $this->repository->getItemForUpdate($companyId, $itemId);
+                $item = $this->repository->getItemForUpdate($companyId, $itemId);
+                if (!$deal && in_array($item->getBucket(), [\App\Settlement\Enum\SettlementBucket::RECEIVABLE, \App\Settlement\Enum\SettlementBucket::ADVANCE_RECEIVED, \App\Settlement\Enum\SettlementBucket::UNALLOCATED_IN], true)) {
+                    $this->deals->assertFreeItem($companyId, $itemId);
+                }
                 if (in_array($original->getKind(), [SettlementDocumentKind::OBLIGATION, SettlementDocumentKind::OPENING, SettlementDocumentKind::PAYMENT], true)) {
                     $dependent = $this->em->getConnection()->fetchOne("SELECT 1 FROM settlement_movements m JOIN settlement_documents d ON d.company_id=m.company_id AND d.id=m.document_id LEFT JOIN settlement_documents r ON r.company_id=d.company_id AND r.reversed_document_id=d.id WHERE m.company_id=:company AND m.item_id=:item AND d.id<>:original AND d.kind NOT IN ('document_reversal','allocation_reversal') AND (r.id IS NULL OR r.effective_date>:date) LIMIT 1", ['company' => $companyId, 'item' => $itemId, 'original' => $documentId, 'date' => $input->effectiveDate->format('Y-m-d')]);
                     if (false !== $dependent) {

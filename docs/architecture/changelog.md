@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.421 | 2026-12-26 | Deals, Cash, Settlement, Finance — реализация с НДС, привязка оплат и защита управляемых документов. |
 | 2.420 | 2026-12-26 | Deals — условия цены с НДС и плановые затраты строк карточки. |
 | 2.419 | 2026-12-25 | MarketplaceEconomics — подсказки «похоже на самовыкуп» (`/self-buyouts/hints`); MarketplaceOperations — `cheapSales`. |
 | 2.418 | 2026-12-25 | MarketplaceEconomics — цена продажи в отметке самовыкупа и несколько отметок товара за день; MarketplaceOperations — `saleOperations`, `OperationRecord::$sourceRefs`. |

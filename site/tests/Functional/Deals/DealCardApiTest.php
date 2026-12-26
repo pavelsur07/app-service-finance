@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Deals;
 
+use App\Cash\Enum\Transaction\CashDirection;
 use App\Company\Entity\Company;
 use App\Company\Entity\CompanyMember;
 use App\Company\Entity\CompanyRole;
+use App\Company\Entity\CompanyTaxProfile;
 use App\Company\Entity\Counterparty;
 use App\Company\Entity\User;
+use App\Company\Enum\TaxRegime;
+use App\Company\Enum\VatMode;
+use App\Company\Facade\CompanyModules;
 use App\Company\Security\AccessLevel;
 use App\Company\Security\Module;
 use App\Deals\Entity\ChargeType;
@@ -17,6 +22,12 @@ use App\Deals\Entity\DealCharge;
 use App\Deals\Entity\DealItem;
 use App\Deals\Enum\DealItemKind;
 use App\Deals\Enum\DealStatus;
+use App\Finance\Entity\PLCategory;
+use App\Finance\Enum\PLCategoryType;
+use App\Finance\Enum\PLFlow;
+use App\Settlement\Application\ConfigureSettlementBookAction;
+use App\Tests\Builders\Cash\CashTransactionBuilder;
+use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\CompanyMemberBuilder;
 use App\Tests\Builders\Company\CounterpartyBuilder;
@@ -33,6 +44,109 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
  */
 final class DealCardApiTest extends WebTestCaseBase
 {
+    public function testDisabledDealsRejectFinancialWritesAndCard(): void
+    {
+        $this->open(9557);
+        self::getContainer()->get(CompanyModules::class)->replace((string) $this->company->getId(), ['deals'], (string) $this->owner->getId());
+        $this->call('GET', '', null, 403);
+        $this->call('POST', '/payments', ['currency' => 'RUB', 'requestId' => Uuid::uuid7()->toString(), 'cashId' => self::UNKNOWN], 403);
+    }
+
+    public function testInputVatStaysInCostUntilDeductionIsConfirmed(): void
+    {
+        $this->open(9599);
+        $this->em()->persist(new CompanyTaxProfile((string) $this->company->getId(), TaxRegime::OSNO, VatMode::GENERAL, null, new \DateTimeImmutable()));
+        $this->em()->flush();
+        $body = ['requestId' => Uuid::uuid7()->toString(), 'chargeTypeId' => $this->chargeType->getId(), 'recognizedAt' => '2026-02-28', 'amount' => '219600', 'inputVat' => '39600'];
+        $card = $this->call('POST', '/charges', $body);
+        self::assertSame('219600.00', $card['total_direct_cost']);
+        self::assertSame('39600.00', $card['charges'][0]['inputVat']);
+        $this->call('POST', '/charges', [...$body, 'deductibleVat' => '39600'], 422);
+        $body['requestId'] = Uuid::uuid7()->toString();
+        $this->call('POST', '/charges', [...$body, 'deductibleVat' => '39601'], 422);
+        $card = $this->call('POST', '/charges', [...$body, 'deductibleVat' => '39600']);
+        self::assertSame('399600.00', $card['total_direct_cost']);
+        $decision = ['chargeId' => $card['charges'][0]['id'], 'deductibleVat' => '39600'];
+        $this->call('POST', '/charges/deduction', $decision);
+        self::assertSame('360000.00', $this->call('POST', '/charges/deduction', $decision)['total_direct_cost']);
+        $this->call('POST', '/charges/deduction', [...$decision, 'deductibleVat' => '0'], 409);
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith([false, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true, false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false, false, true])]
+    public function testSignedSalePostsNetRevenueAndGrossDebtOnce(bool $advance, bool $later, bool $lateAdvance = false): void
+    {
+        $this->open(9598);
+        $party = $this->counterparty($this->company, 9598);
+        $this->deal->setCounterparty($party);
+        $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($this->company)->build();
+        $cash = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withMoneyAccount($account)->withAmount('183000.00')->withDirection(CashDirection::INFLOW)->build();
+        $cash->setOccurredAt(new \DateTimeImmutable($later ? '2026-03-05' : '2026-01-15'))->setCounterparty($party);
+        $this->em()->persist($account);
+        $this->em()->persist($cash);
+        $category = new PLCategory(Uuid::uuid7()->toString(), $this->company);
+        $category->setName('Выручка')->setFlow(PLFlow::INCOME)->setType(PLCategoryType::LEAF_INPUT);
+        $this->em()->persist($category);
+        $expense = new PLCategory(Uuid::uuid7()->toString(), $this->company);
+        $expense->setName('Услуги')->setFlow(PLFlow::EXPENSE)->setType(PLCategoryType::LEAF_INPUT);
+        $this->em()->persist($expense);
+        $companyId = (string) $this->company->getId();
+        $this->em()->persist(new CompanyTaxProfile($companyId, TaxRegime::OSNO, VatMode::GENERAL, null, new \DateTimeImmutable()));
+        $this->em()->flush();
+        (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, (string) $this->owner->getId(), new \DateTimeImmutable('2026-01-01'));
+        $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '1', 'price' => '366000', 'vatMode' => 'included', 'vatRate' => 22]);
+        $this->call('POST', '/charges', ['requestId' => Uuid::uuid7()->toString(), 'chargeTypeId' => $this->chargeType->getId(), 'recognizedAt' => '2026-02-28', 'amount' => '219600', 'inputVat' => '39600', 'deductibleVat' => '39600']);
+        $this->call('POST', '/confirm');
+        if ($advance) {
+            $input = ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'cashId' => $cash->getId()];
+            $this->call('POST', '/payments', $input);
+            $this->call('POST', '/payments', $input);
+        }
+        $body = ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => '125', 'signedAt' => '2026-02-28', 'recognizedAt' => '2026-02-28', 'taxDate' => '2026-02-28', 'dueDate' => '2026-03-10', 'categoryId' => $category->getId(), 'gross' => '366000.00', 'expenseCategoryId' => $expense->getId(), 'confirmedCost' => '180000.00'];
+        $this->call('POST', '/sales', [...$body, 'currency' => 'USD'], 422);
+        $this->call('POST', '/sales', [...$body, 'categoryId' => self::UNKNOWN], 422);
+        self::assertSame(0, (int) $this->em()->getConnection()->fetchOne("SELECT COUNT(*) FROM documents WHERE company_id=? AND source='deals'", [$companyId]));
+        $this->call('POST', '/sales', $body);
+        $this->call('POST', '/sales', $body);
+        $db = $this->em()->getConnection();
+        if ($advance) {
+            self::assertSame('33000.00', $db->fetchOne('SELECT advance_vat FROM deal_payments WHERE company_id=?', [$companyId]));
+            self::assertSame('33000.00', $db->fetchOne('SELECT vat FROM deal_offsets WHERE company_id=?', [$companyId]));
+        }
+        self::assertSame(['300000.00'], $db->fetchFirstColumn('SELECT o.amount FROM document_operations o JOIN deal_sales s ON o.document_id = s.finance_id WHERE s.company_id = ?', [$companyId]));
+        self::assertSame(['180000.00'], $db->fetchFirstColumn('SELECT o.amount FROM document_operations o JOIN deal_sales s ON o.document_id = s.cost_document_id WHERE s.company_id = ?', [$companyId]));
+        self::assertSame($advance ? '18300000' : '36600000', (string) $db->fetchOne("SELECT SUM(delta_amount_minor) FROM settlement_movements WHERE company_id = ? AND bucket='receivable'", [$companyId]));
+        $this->client->request('GET', '/api/finance/documents?type=DEAL_SALE&dateFrom=2026-02-01&dateTo=2026-02-28');
+        self::assertResponseIsSuccessful();
+        $items = json_decode((string) $this->client->getResponse()->getContent(), true, 32, JSON_THROW_ON_ERROR)['items'];
+        self::assertTrue($items[0]['dealManaged']);
+        self::assertFalse($items[0]['payrollManaged']);
+        $this->client->request('GET', '/documents/'.$items[0]['documentId'].'/edit');
+        self::assertResponseStatusCodeSame(403);
+        $this->call('POST', '/cancel', null, 409);
+        $this->call('POST', '/sales', [...$body, 'number' => '126'], 422);
+        $this->call('POST', '/sales', [...$body, 'requestId' => Uuid::uuid7()->toString()], 409);
+        if ($later || $lateAdvance) {
+            $paymentId = Uuid::uuid7()->toString();
+            $this->call('POST', '/payments', ['requestId' => $paymentId, 'cashId' => $cash->getId(), 'currency' => 'RUB']);
+            $this->call('POST', '/payments/detach', ['requestId' => Uuid::uuid7()->toString(), 'paymentId' => $paymentId, 'reason' => 'Исправление']);
+        }
+        $this->call('POST', '/sales/cancel', ['saleId' => $body['requestId'], 'requestId' => Uuid::uuid7()->toString(), 'reason' => 'Исправление акта']);
+        self::assertSame('0', (string) $this->em()->getConnection()->fetchOne("SELECT SUM(delta_amount_minor) FROM settlement_movements WHERE company_id=? AND bucket='receivable'", [$companyId]));
+        if ($later) {
+            self::assertSame('36600000', (string) $this->em()->getConnection()->fetchOne("SELECT SUM(delta_amount_minor) FROM settlement_movements WHERE company_id=? AND bucket='receivable' AND effective_date<='2026-02-28'", [$companyId]));
+            self::assertSame(0, (int) $this->em()->getConnection()->fetchOne("SELECT COUNT(*) FROM documents WHERE company_id=? AND source='deals' AND deleted_at IS NULL", [$companyId]));
+        }
+        self::assertSame($advance || $later || $lateAdvance ? '18300000' : '0', (string) $this->em()->getConnection()->fetchOne('SELECT SUM(delta_amount_minor) FROM settlement_movements WHERE company_id=?', [$companyId]));
+        if ($advance) {
+            $this->call('POST', '/payments/detach', ['paymentId' => $input['requestId'], 'requestId' => Uuid::uuid7()->toString(), 'reason' => 'Смена договора']);
+            self::assertSame('18300000', (string) $this->em()->getConnection()->fetchOne('SELECT SUM(delta_amount_minor) FROM settlement_movements WHERE company_id=?', [$companyId]));
+            $this->call('POST', '/payments', ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'cashId' => $cash->getId()]);
+        }
+    }
+
     public function testVatOnTopAndIncludedPersistAndRejectConflictingRepeat(): void
     {
         $this->open(9597);
@@ -294,6 +408,11 @@ final class DealCardApiTest extends WebTestCaseBase
         yield 'карточка' => ['GET', '', null];
         yield 'шапка' => ['PUT', '', ['recognizedAt' => '2026-12-01', 'type' => 'sale', 'channel' => 'shop']];
         yield 'подтверждение' => ['POST', '/confirm', null];
+        yield 'реализация' => ['POST', '/sales', [...$key, 'currency' => 'RUB', 'kind' => 'act', 'number' => '1', 'signedAt' => '2026-02-28', 'recognizedAt' => '2026-02-28', 'taxDate' => '2026-02-28', 'dueDate' => '2026-03-10', 'categoryId' => self::UNKNOWN, 'gross' => '100.00']];
+        yield 'отмена реализации' => ['POST', '/sales/cancel', [...$key, 'saleId' => self::UNKNOWN, 'reason' => 'Исправление']];
+        yield 'оплата' => ['POST', '/payments', [...$key, 'cashId' => self::UNKNOWN, 'currency' => 'RUB']];
+        yield 'отвязка' => ['POST', '/payments/detach', [...$key, 'paymentId' => self::UNKNOWN, 'reason' => 'Исправление']];
+        yield 'подтверждение вычета' => ['POST', '/charges/deduction', ['chargeId' => self::UNKNOWN, 'deductibleVat' => '0']];
         yield 'отмена' => ['POST', '/cancel', null];
         yield 'новая позиция' => ['POST', '/items', [...$key, ...$item]];
         yield 'правка позиции' => ['PUT', '/items/'.self::UNKNOWN, $item];

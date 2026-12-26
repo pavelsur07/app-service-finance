@@ -14,6 +14,7 @@ enum PLDocumentSource: string
     case MARKETPLACE_OZON = 'marketplace_ozon';
     case MARKETPLACE_YANDEX = 'marketplace_yandex';
     case MARKETPLACE_SBER = 'marketplace_sber';
+    case DEALS = 'deals';
     case PAYROLL = 'payroll';
     case MANUAL = 'manual';
 
@@ -24,6 +25,7 @@ enum PLDocumentSource: string
             self::MARKETPLACE_OZON => 'Ozon',
             self::MARKETPLACE_YANDEX => 'Яндекс.Маркет',
             self::MARKETPLACE_SBER => 'СберМегаМаркет',
+            self::DEALS => 'Реализация по сделке',
             self::PAYROLL => 'Ведомость ЗП',
             self::MANUAL => 'Ручной ввод',
         };
@@ -31,6 +33,6 @@ enum PLDocumentSource: string
 
     public function isMarketplace(): bool
     {
-        return self::MANUAL !== $this && self::PAYROLL !== $this;
+        return self::DEALS !== $this && self::MANUAL !== $this && self::PAYROLL !== $this;
     }
 }

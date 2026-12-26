@@ -44,6 +44,7 @@ final class DealsExceptionListener implements EventSubscriberInterface
             $exception instanceof DealNotFound => [404, 'not_found'],
             $exception instanceof InvalidDealState => [409, 'invalid_state'],
             $exception instanceof ValidationFailed => [422, 'validation_failed'],
+            $exception instanceof \DomainException => [422, 'validation_failed'],
             default => null,
         };
         if (null !== $refusal) {

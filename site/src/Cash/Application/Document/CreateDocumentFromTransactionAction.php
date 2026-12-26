@@ -21,6 +21,7 @@ use Doctrine\ORM\EntityManagerInterface;
 final class CreateDocumentFromTransactionAction
 {
     public function __construct(
+        private readonly \App\Deals\Facade\DealsFacade $deals,
         private readonly \App\Payroll\Facade\PayrollFacadeInterface $payroll,
         private readonly FinanceFacade $financeFacade,
         private readonly RefundPlGuard $refunds,
@@ -49,6 +50,7 @@ final class CreateDocumentFromTransactionAction
                     throw new \App\Cash\Exception\CashTransactionMultiSplitException();
                 }
                 $this->transactionService->assertStandaloneTransaction($tx);
+                $this->deals->assertCashAvailable($companyId, $transactionId);
                 $this->refunds->assertStandalone($tx);
                 $this->transactionService->assertNotLockedForCompany($tx->getCompany(), $tx->getOccurredAt());
 
@@ -81,13 +83,13 @@ final class CreateDocumentFromTransactionAction
         }
 
         $category = $tx->getSingleSplitCategory();
-        if (null !== $category && !$category->isAllowPlDocument()) {
+        if (null === $category || !$category->isAllowPlDocument()) {
             throw new \DomainException('Для этой категории ДДС создание документов ОПиУ запрещено.');
         }
-        if ($category?->isSalaryPayment() && $this->payroll->hasPostedSheet((string) $category->getCompany()->getId())) {
+        if ($category->isSalaryPayment() && $this->payroll->hasPostedSheet((string) $category->getCompany()->getId())) {
             throw new \DomainException('Зарплата учитывается в ОПиУ по ведомостям. Выплата отражается только в ДДС.');
         }
-        $plCategory = $category?->getPlCategory();
+        $plCategory = $category->getPlCategory();
         $hasPLCategory = (null !== $plCategory);
 
         $amount = $tx->getRemainingMoney()->toDecimalString();

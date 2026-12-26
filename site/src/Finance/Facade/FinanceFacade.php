@@ -92,6 +92,41 @@ final class FinanceFacade
         ));
     }
 
+    public function postDealSale(string $companyId, string $partyId, \DateTimeImmutable $day, string $number, string $net, string $categoryId, ?string $projectId, ?string $centerId): string
+    {
+        $category = $this->plCategoryRepository->findOneForCompany($categoryId, $companyId);
+        if (null === $category || PLCategoryType::LEAF_INPUT !== $category->getType() || \App\Finance\Enum\PLFlow::INCOME !== $category->getFlow()) {
+            throw new \DomainException('Выберите статью ввода доходов компании.');
+        }
+
+        return ($this->createAction)(new CreatePLDocumentCommand(
+            companyId: $companyId, date: $day, type: DocumentType::DEAL_SALE, status: DocumentStatus::ACTIVE,
+            description: 'Реализация №'.$number, counterpartyId: $partyId, projectDirectionId: $projectId,
+            responsibilityCenterId: $centerId, source: PLDocumentSource::DEALS,
+            operations: [new CreatePLDocumentOperationCommand($net, $categoryId, $projectId, $centerId)],
+        ));
+    }
+
+    public function postDealCost(string $companyId, \DateTimeImmutable $day, string $number, string $amount, string $categoryId, ?string $projectId, ?string $centerId): string
+    {
+        $category = $this->plCategoryRepository->findOneForCompany($categoryId, $companyId);
+        if (null === $category || PLCategoryType::LEAF_INPUT !== $category->getType() || \App\Finance\Enum\PLFlow::EXPENSE !== $category->getFlow()) {
+            throw new \DomainException('Выберите статью ввода прямых расходов.');
+        }
+
+        return ($this->createAction)(new CreatePLDocumentCommand(
+            companyId: $companyId, date: $day, type: DocumentType::OTHER, status: DocumentStatus::ACTIVE,
+            description: 'Прямые расходы по реализации №'.$number, projectDirectionId: $projectId,
+            responsibilityCenterId: $centerId, source: PLDocumentSource::DEALS,
+            operations: [new CreatePLDocumentOperationCommand($amount, $categoryId, $projectId, $centerId)],
+        ));
+    }
+
+    public function cancelDealSale(string $companyId, string $documentId, string $actor): void
+    {
+        $this->softDelete->cancelDealSale($companyId, $documentId, $actor);
+    }
+
     public function cancelPayroll(string $companyId, string $documentId, string $actor): void
     {
         $this->softDelete->cancelPayroll($companyId, $documentId, $actor);
@@ -148,13 +183,13 @@ final class FinanceFacade
     /**
      * Создаёт документ ОПиУ с набором строк.
      *
-     * @param string $companyId UUID компании
-     * @param PLDocumentSource $source Источник данных (WB, Ozon, manual...)
-     * @param PLDocumentStream $stream Поток (revenue, costs, storno)
-     * @param string $periodFrom Начало периода (Y-m-d)
-     * @param string $periodTo Конец периода (Y-m-d)
-     * @param array $entries Массив PLEntryDTO[]
-     * @param string|null $projectDirectionId UUID проекта ОПиУ для документа и строк (nullable)
+     * @param string           $companyId          UUID компании
+     * @param PLDocumentSource $source             Источник данных (WB, Ozon, manual...)
+     * @param PLDocumentStream $stream             Поток (revenue, costs, storno)
+     * @param string           $periodFrom         Начало периода (Y-m-d)
+     * @param string           $periodTo           Конец периода (Y-m-d)
+     * @param array            $entries            Массив PLEntryDTO[]
+     * @param string|null      $projectDirectionId UUID проекта ОПиУ для документа и строк (nullable)
      *
      * @return string documentId (UUID созданного документа)
      */
@@ -237,8 +272,8 @@ final class FinanceFacade
      * PlPreviewResult::$unplaced.
      *
      * @param list<PlPreviewColumn> $columns
-     * @param string|null $natureBaseColumn колонка-итог: знак статьи по ней, остальные колонки —
-     *                                      линейные доли, складываются в итог
+     * @param string|null           $natureBaseColumn колонка-итог: знак статьи по ней, остальные колонки —
+     *                                                линейные доли, складываются в итог
      */
     public function calculatePlPreview(
         string $companyId,

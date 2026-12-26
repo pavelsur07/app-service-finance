@@ -29,6 +29,10 @@ final readonly class AddChargeRequest
         public ?string $amount = null,
         #[Assert\Length(max: 255, maxMessage: 'Комментарий — не длиннее {{ limit }} символов.')]
         public ?string $comment = null,
+        #[Assert\Regex('/^\d{1,12}([.]\d{1,2})?$/D'), Assert\NotBlank(allowNull: true)]
+        public ?string $inputVat = null,
+        #[Assert\Regex('/^\d{1,12}([.]\d{1,2})?$/D'), Assert\NotBlank(allowNull: true)]
+        public ?string $deductibleVat = null,
     ) {
     }
 
@@ -39,6 +43,8 @@ final readonly class AddChargeRequest
             amount: (string) $this->amount,
             chargeTypeId: strtolower((string) $this->chargeTypeId),
             comment: TextInput::orNull($this->comment),
+            inputVat: $this->inputVat,
+            deductibleVat: $this->deductibleVat,
             id: strtolower((string) $this->requestId),
         );
     }
