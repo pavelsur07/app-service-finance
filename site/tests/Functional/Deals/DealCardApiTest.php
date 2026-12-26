@@ -50,6 +50,7 @@ final class DealCardApiTest extends WebTestCaseBase
         self::getContainer()->get(CompanyModules::class)->replace((string) $this->company->getId(), ['deals'], (string) $this->owner->getId());
         $this->call('GET', '', null, 403);
         $this->call('GET', '/financials', null, 403);
+        $this->call('GET', '/cost-sources', null, 403);
         $this->client->request('GET', '/api/deals/financials');
         self::assertResponseStatusCodeSame(403);
         $this->call('POST', '/payments', ['currency' => 'RUB', 'requestId' => Uuid::uuid7()->toString(), 'cashId' => self::UNKNOWN], 403);
@@ -143,6 +144,134 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->call('POST', '/sales', ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => '1', 'signedAt' => '2026-02-01', 'recognizedAt' => '2026-02-01', 'taxDate' => '2026-02-01', 'dueDate' => '2026-03-01', 'categoryId' => $category->getId(), 'gross' => '110.00']);
         $this->call('POST', '/payments/detach', ['paymentId' => $secondId, 'requestId' => Uuid::uuid7()->toString(), 'reason' => 'Исправление']);
         self::assertSame('0.00', $this->call('GET', '/financials')['summary']['debt']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['manual'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['flow'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['cash'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['refund'])]
+    public function testSupplierExpenseCanBeAllocatedOnceWithoutPostingAgain(string $case): void
+    {
+        $this->open(9510);
+        $party = $this->counterparty($this->company, 9510);
+        $other = DealBuilder::aDeal()->withId(Uuid::uuid7()->toString())->withNumber('D-2')->forCompany($this->company)->withStatus(DealStatus::CONFIRMED)->build();
+        $category = new PLCategory(Uuid::uuid7()->toString(), $this->company);
+        $category->setName('Подряд')->setFlow(PLFlow::EXPENSE)->setType(PLCategoryType::LEAF_INPUT);
+        $doc = new \App\Finance\Entity\Document(Uuid::uuid7()->toString(), $this->company);
+        $doc->setNumber('П-41')->setDate(new \DateTimeImmutable('2026-01-15'))->setCounterparty($party);
+        $op = (new \App\Finance\Entity\DocumentOperation())->setCategory($category)->setAmount('100.01');
+        $doc->addOperation($op);
+        $this->em()->persist(new CompanyTaxProfile((string) $this->company->getId(), TaxRegime::OSNO, VatMode::GENERAL, null, new \DateTimeImmutable()));
+        $income = new PLCategory(Uuid::uuid7()->toString(), $this->company);
+        $income->setName('Выручка')->setFlow(PLFlow::INCOME)->setType(PLCategoryType::LEAF_INPUT);
+        $this->em()->persist($income);
+        $this->deal->setCounterparty($party);
+        foreach ([$category, $doc, $other] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $foreign = CompanyBuilder::aCompany()->withIndex(9511)->withOwner($this->owner)->build();
+        $foreignCategory = new PLCategory(Uuid::uuid7()->toString(), $foreign);
+        $foreignCategory->setName('Подряд')->setFlow(PLFlow::EXPENSE)->setType(PLCategoryType::LEAF_INPUT);
+        $this->em()->persist($foreign);
+        $this->em()->persist($foreignCategory);
+        $invalid = [];
+        foreach ([[$foreign, $foreignCategory], [$this->company, $income]] as [$company, $article]) {
+            $invalidDoc = new \App\Finance\Entity\Document(Uuid::uuid7()->toString(), $company);
+            $invalidDoc->setNumber('П-410')->setDate(new \DateTimeImmutable('2026-01-15'));
+            $invalidOp = (new \App\Finance\Entity\DocumentOperation())->setCategory($article)->setAmount('100.01');
+            $invalidDoc->addOperation($invalidOp);
+            $this->em()->persist($invalidDoc);
+            $invalid[] = ['documentId' => $invalidDoc->getId(), 'operationId' => $invalidOp->getId()];
+        }
+        $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($this->company)->build();
+        $builder = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withMoneyAccount($account)->withAmount('100.01');
+        $cash = $builder->withDirection(CashDirection::OUTFLOW)->build()->setCounterparty($party);
+        $refund = $builder->withId(Uuid::uuid7()->toString())->withDirection(CashDirection::INFLOW)->build()->setCounterparty($party);
+        foreach ([$account, $cash, $refund] as $entity) {
+            $this->em()->persist($entity);
+        }
+        if (in_array($case, ['cash', 'refund'], true)) {
+            $doc->setCashTransaction($cash);
+        }
+        $this->em()->flush();
+        $companyId = (string) $this->company->getId();
+        $docId = (string) $doc->getId();
+        $key = Uuid::uuid7()->toString();
+        $body = ['requestId' => $key, 'documentId' => $docId, 'operationId' => $op->getId(), 'amount' => '40.01'];
+        (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, (string) $this->owner->getId(), new \DateTimeImmutable('2026-01-01'));
+        $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '1', 'price' => '122', 'vatMode' => 'included', 'vatRate' => 22]);
+        $this->call('POST', '/confirm');
+        foreach ($invalid as $source) {
+            $this->call('POST', '/costs', $source + $body, 422);
+        }
+        if (in_array($case, ['cash', 'refund'], true)) {
+            $version = self::getContainer()->get(\App\Cash\Infrastructure\Query\CashRefundQuery::class)->candidates($companyId, (string) $refund->getId(), (string) $cash->getId())[0]['version'];
+            $link = self::getContainer()->get(\App\Cash\Application\Transaction\LinkCashRefundAction::class);
+            if ('refund' === $case) {
+                self::assertTrue($link($companyId, (string) $cash->getId(), (string) $refund->getId(), true, $version));
+                $this->call('POST', '/costs', $body, 422);
+
+                return;
+            }
+            $this->call('POST', '/costs', $body);
+            self::assertFalse($link($companyId, (string) $cash->getId(), (string) $refund->getId(), true, $version));
+            $this->expectException(\DomainException::class);
+            $this->expectExceptionMessage('Расход распределён');
+            self::getContainer()->get('event_dispatcher')->dispatch(new \App\Cash\Domain\Event\CashSettlementSourceChanging($companyId, (string) $cash->getId(), true));
+
+            return;
+        }
+        $items = $this->call('GET', '/cost-sources?q=41')['items'];
+        self::assertCount(1, $items);
+        self::assertSame('100.01', $items[0]['available']);
+        $this->call('POST', '/costs', ['documentId' => self::UNKNOWN] + $body, 422);
+        $this->call('POST', '/costs', $body);
+        $this->call('POST', '/costs', $body);
+        $this->call('POST', '/costs', ['amount' => '50'] + $body, 422);
+        $this->call('POST', '/cancel', null, 409);
+        if ('flow' === $case) {
+            $stored = $this->em()->getRepository(PLCategory::class)->findOneBy(['company' => $this->company, 'id' => $category->getId()]);
+            self::assertInstanceOf(PLCategory::class, $stored);
+            $stored->setFlow(PLFlow::INCOME);
+            $this->expectException(\App\Finance\Exception\PLCategoryFlowChangeException::class);
+            (self::getContainer()->get(\App\Finance\Application\SavePLCategoryAction::class))($stored, PLFlow::EXPENSE);
+
+            return;
+        }
+        $first = $this->deal;
+        $this->deal = $other;
+        $next = ['requestId' => Uuid::uuid7()->toString(), 'amount' => '60.01'] + $body;
+        $this->call('POST', '/costs', $next, 422);
+        $this->call('POST', '/costs', ['amount' => '60.00'] + $next);
+        self::assertSame('0.00', $this->call('GET', '/cost-sources')['items'][0]['available']);
+        self::assertSame(2, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM documents WHERE company_id=?', [$companyId]));
+        $this->deal = $first;
+        $jan = $this->call('GET', '/financials?asOf=2026-01-31')['summary'];
+        self::assertSame('0.00', $jan['cost']);
+        self::assertSame('40.01', $jan['source_cost']);
+        $post = ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => '9', 'signedAt' => '2026-02-01', 'recognizedAt' => '2026-02-01', 'taxDate' => '2026-02-01', 'dueDate' => '2026-03-01', 'categoryId' => $income->getId(), 'gross' => '122.00'];
+        $this->call('POST', '/sales', $post);
+        $feb = $this->call('GET', '/financials?from=2026-02-01&asOf=2026-02-28');
+        self::assertSame('59.99', $feb['summary']['profit']);
+        self::assertSame('40.01', $feb['summary']['cost']);
+        self::assertSame('0.00', $feb['summary']['source_cost']);
+        self::assertSame('2026-01-15', $feb['allocations'][0]['incurred_on']);
+        self::assertSame('2026-02-01', $feb['allocations'][0]['recognized_on']);
+        self::assertNull($feb['sales'][0]['cost_document_id']);
+        $db = $this->em()->getConnection();
+        $db->update('companies', ['finance_lock_before' => '2026-03-01'], ['id' => $companyId]);
+        $this->call('POST', '/costs/unlink', ['allocationId' => $key, 'reason' => 'Перенос'], 422);
+        $db->update('companies', ['finance_lock_before' => null], ['id' => $companyId]);
+        $this->call('POST', '/sales/cancel', ['requestId' => Uuid::uuid7()->toString(), 'saleId' => $post['requestId'], 'reason' => 'Отмена']);
+        self::assertSame('0.00', $this->call('GET', '/financials')['summary']['cost']);
+        self::assertSame('40.01', $this->call('GET', '/financials')['summary']['allocated_cost']);
+        $this->call('POST', '/costs/unlink', ['allocationId' => $key, 'reason' => 'Перенос']);
+        $this->call('POST', '/costs/unlink', ['allocationId' => $key, 'reason' => 'Перенос']);
+        self::assertSame('40.01', $this->call('GET', '/cost-sources')['items'][0]['available']);
+        self::assertSame('100.01', $this->em()->getConnection()->fetchOne('SELECT amount FROM document_operations WHERE document_id=?', [$docId]));
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('Расход распределён по сделкам');
+        (self::getContainer()->get(\App\Finance\Application\SoftDeleteDocumentAction::class))($companyId, $docId);
     }
 
     public function testTermsAndCalendar(): void
@@ -513,6 +642,7 @@ final class DealCardApiTest extends WebTestCaseBase
 
         if ('GET' === $method) {
             $this->call('GET', '/financials', null, 404);
+            $this->call('GET', '/cost-sources', null, 404);
             $this->client->request('GET', '/api/deals/financials');
             self::assertSame(0, json_decode((string) $this->client->getResponse()->getContent(), true, 32, \JSON_THROW_ON_ERROR)['total']);
         }
@@ -536,6 +666,7 @@ final class DealCardApiTest extends WebTestCaseBase
 
         if ('GET' === $method) {
             $this->call('GET', '/financials', null, 403);
+            $this->call('GET', '/cost-sources', null, 403);
             $this->client->request('GET', '/api/deals/financials');
             self::assertResponseStatusCodeSame(403);
         }
@@ -562,6 +693,8 @@ final class DealCardApiTest extends WebTestCaseBase
         $item = ['name' => 'Товар', 'kind' => 'good', 'qty' => '1', 'price' => '1'];
         $money = ['recognizedAt' => '2026-12-01', 'amount' => '1'];
         yield 'карточка' => ['GET', '', null];
+        yield 'разнесение' => ['POST', '/costs', [...$key, 'documentId' => self::UNKNOWN, 'operationId' => self::UNKNOWN, 'amount' => '10']];
+        yield 'отвязка расхода' => ['POST', '/costs/unlink', ['allocationId' => self::UNKNOWN, 'reason' => 'Проверка']];
         yield 'договор' => ['POST', '/terms', ['version' => 0]];
         yield 'график' => ['POST', '/schedule', [...$key, 'currency' => 'RUB', 'categoryId' => self::UNKNOWN, 'plannedAt' => '2027-01-03', 'gross' => '10.00']];
         yield 'шапка' => ['PUT', '', ['recognizedAt' => '2026-12-01', 'type' => 'sale', 'channel' => 'shop']];

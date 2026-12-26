@@ -57,6 +57,15 @@ class DocumentRepository extends ServiceEntityRepository
     }
 
     /** @param string[] $categoryIds */
+    public function hasAllocatedDealCosts(string $companyId, array $categoryIds): bool
+    {
+        return (bool) $this->getEntityManager()->getConnection()->fetchOne(<<<'SQL'
+            SELECT 1 FROM deal_cost_allocations a JOIN document_operations o ON o.id=a.operation_id AND o.document_id=a.document_id
+            WHERE a.company_id=? AND a.detached_at IS NULL AND o.category_id IN (?) LIMIT 1
+            SQL, [$companyId, $categoryIds], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ArrayParameterType::STRING]);
+    }
+
+    /** @param string[] $categoryIds */
     public function hasRefundConflictForFlows(string $companyId, array $categoryIds): bool
     {
         return (bool) $this->getEntityManager()->getConnection()->fetchOne(<<<'SQL'

@@ -18,6 +18,24 @@ final readonly class DealsSchemaExtension implements SchemaExtension
 {
     public function extend(Schema $schema): void
     {
+        $allocation = $schema->createTable('deal_cost_allocations');
+        foreach (['id', 'company_id', 'deal_id', 'document_id', 'operation_id', 'actor_id'] as $name) {
+            $allocation->addColumn($name, 'guid');
+        }
+        $allocation->addColumn('amount', 'decimal', ['precision' => 15, 'scale' => 2]);
+        $allocation->addColumn('incurred_on', 'date_immutable');
+        $allocation->addColumn('category', 'string', ['length' => 255]);
+        $allocation->addColumn('supplier', 'text', ['notnull' => false]);
+        $allocation->addColumn('number', 'string', ['length' => 255, 'notnull' => false]);
+        $allocation->addColumn('created_at', 'datetimetz_immutable', ['default' => 'clock_timestamp()']);
+        $allocation->addColumn('detached_at', 'datetimetz_immutable', ['notnull' => false]);
+        $allocation->addColumn('detached_by', 'guid', ['notnull' => false]);
+        $allocation->addColumn('reason', 'string', ['length' => 255, 'notnull' => false]);
+        $allocation->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create());
+        $allocation->addUniqueIndex(['company_id', 'operation_id', 'deal_id'], 'deal_cost_active', ['where' => '(detached_at IS NULL)']);
+        $allocation->addIndex(['company_id', 'document_id'], 'deal_cost_by_document');
+        $allocation->addIndex(['deal_id', 'company_id', 'incurred_on'], 'deal_cost_by_deal');
+        $allocation->addForeignKeyConstraint('deals', ['deal_id'], ['id']);
         $table = $schema->createTable('deals_deal_sequence');
         $table->addColumn('company_id', 'guid');
         $table->addColumn('last_number', 'integer');
