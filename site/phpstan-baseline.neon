@@ -1783,12 +1783,6 @@ parameters:
 			path: src/Deals/Form/ChargeTypeType.php
 
 		-
-			message: '#^Class App\\Deals\\Form\\CreateDealType extends generic class Symfony\\Component\\Form\\AbstractType but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Deals/Form/CreateDealType.php
-
-		-
 			message: '#^testModuleInternalsAreClosedToOtherModulesCompany\: App\\Deals\\Service\\ChargeTypeManager should not depend on App\\Company\\Repository\\CompanyMemberRepository$#'
 			identifier: phpat.testModuleInternalsAreClosedToOtherModulesCompany
 			count: 1

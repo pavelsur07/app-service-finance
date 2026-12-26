@@ -48,6 +48,7 @@ export default defineConfig({
                 cash_transactions_page: "./assets/react/entrypoints/cash_transactions_page.tsx",
                 onec_documents_page: "./assets/react/entrypoints/onec_documents_page.tsx",
                 onec_connection_page: "./assets/react/entrypoints/onec_connection_page.tsx",
+                deal_form: "./assets/react/entrypoints/deal_form.tsx",
                 deals_page: "./assets/react/entrypoints/deals_page.tsx",
                 deal_card_page: "./assets/react/entrypoints/deal_card_page.tsx",
                 charge_types_page: "./assets/react/entrypoints/charge_types_page.tsx",

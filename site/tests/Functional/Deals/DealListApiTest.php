@@ -77,6 +77,34 @@ final class DealListApiTest extends WebTestCaseBase
         self::assertSame(1, $this->getJson($client, self::URL.'?status=draft')['statusCounts']['confirmed']);
     }
 
+    public function testPartySearchAndAmountOrderUseConstantQueryCount(): void
+    {
+        $client = static::createClient();
+        [$owner,$company] = $this->seedCompany(9501);
+        for ($i = 1; $i <= 5; ++$i) {
+            $party = \App\Tests\Builders\Company\CounterpartyBuilder::aCounterparty()->withIndex(9501 + $i)->withId(\Ramsey\Uuid\Uuid::uuid7()->toString())->withCompany($company)->withName('Берёзка '.$i)->build();
+            $this->em()->persist($party);
+            $deal = $this->deal($company, $i, '2026-11-05');
+            $deal->setCounterparty($party);
+            $deal->setTotalAmount((string) $i);
+        }
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        $measure = function (int $limit) use ($client): int {
+            $client->enableProfiler();
+            $data = $this->getJson($client, self::URL.'?'.http_build_query(['q' => 'березка', 'limit' => $limit, 'sort' => 'amount', 'dir' => 'desc']));
+            self::assertCount($limit, $data['items']);
+            self::assertSame('Берёзка 5', $data['items'][0]['counterparty']['name']);
+            $profile = $client->getProfile();
+            self::assertInstanceOf(\Symfony\Component\HttpKernel\Profiler\Profile::class, $profile);
+            $collector = $profile->getCollector('db');
+            self::assertInstanceOf(\Symfony\Bridge\Doctrine\DataCollector\DoctrineDataCollector::class, $collector);
+
+            return $collector->getQueryCount();
+        };
+        self::assertLessThanOrEqual($measure(1), $measure(5));
+    }
+
     public function testFiltersAreCombinedAndBoundariesAreInclusive(): void
     {
         $client = static::createClient();

@@ -2928,7 +2928,7 @@ enum CounterpartyDisplayNameSource: string
 
 - Для позиции черновика доступны vatMode (included, extra, exempt), vatRate и plannedCost (затраты на всю строку в рублях). amount включает НДС, netAmount и vatAmount возвращаются отдельно. Без выбора налоговых условий старые позиции сохраняют прежние суммы. Это плановая оценка, проведение при добавлении позиции отсутствует.
 
-- Реестр `/deals` — shell React-острова `deals-list` (`assets/react/modules/deals`): страница отдаёт право записи и подписи статусов и каналов, список остров берёт из API. Создание сделки — Twig.
+- Реестр `/deals` — shell React-острова `deals-list` (`assets/react/modules/deals`): страница отдаёт право записи и подписи статусов и каналов, список остров берёт из API. Создание и правка — React-остров `deal-form` на `/deals/new` и `/deals/{id}/edit` (Deals Write).
 - `GET /api/deals` (Deals Read) — `dateFrom`/`dateTo` по дате признания включительно, `status`, `channel`, `page`, `limit` (до 200). Страница за концом списка — пустая с прежним `total`. Неверный параметр — 422 `validation_failed` с `fields` (`DealsExceptionListener`).
 - Справочник `/deals/charge-types` — shell острова `charge-types`; создание и правка типа — Twig. `GET /api/deals/charge-types` (Deals Read) — `isActive` (`1`/`0`), `page`, `limit`, по названию. `POST …/{id}/active` `{active}` (Deals Write) записывает нужное состояние, повтор безопасен.
 - Сделку меняет только `DealManager`, он же коммитит. Изменение берёт строку сделки `FOR UPDATE` до проверки статуса и пересчёта итогов. Сумма позиции — количество × цена, до копейки по обычным правилам (0,115 → 0,12); номер строки назначается под той же блокировкой.

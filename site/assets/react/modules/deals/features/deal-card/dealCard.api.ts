@@ -19,7 +19,6 @@ export function dealApi(dealId: string, csrfToken: string) {
     return {
         preview: (body: Body): Promise<Breakdown> => apiFetch<Breakdown>(cardUrl(dealId) + '/sales/preview', { method: 'POST', body, csrfToken }),
         financial: (path: string, body: Body): Promise<DealCard> => send('POST', path, body),
-        saveHeader: (body: Body): Promise<DealCard> => send('PUT', '', body),
         confirm: (): Promise<DealCard> => send('POST', '/confirm'),
         cancel: (): Promise<DealCard> => send('POST', '/cancel'),
         addItem: (body: Body): Promise<DealCard> => send('POST', '/items', body),
