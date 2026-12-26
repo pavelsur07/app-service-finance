@@ -78,7 +78,7 @@ export function DealCardView(props: DealCardViewProps): JSX.Element {
                     <dl className="row g-3 mb-0">
                         <Fact label="Сумма"><Amount value={card.total_amount} currency="₽" /></Fact>
                         <Fact label="Прямые расходы"><Amount value={card.total_direct_cost} currency="₽" /></Fact>
-                        <Fact label="Маржа"><Amount value={card.margin} currency="₽" /></Fact>
+                        <Fact label={card.items.some((item) => item.vatMode) ? "Сумма с налогом минус расходы" : "Маржа"}><Amount value={card.margin} currency="₽" /></Fact>
                         <Fact label="Дата признания">{formatDateRu(card.recognized_at)}</Fact>
                         <Fact label="Тип сделки">{optionLabel(page.types, card.type)}</Fact>
                         <Fact label="Канал">{optionLabel(page.channels, card.channel)}</Fact>
@@ -163,7 +163,7 @@ function Items({ card, page, editable, onOpen }: RowsProps & { page: DealCardPag
         <Table
             empty="Позиций пока нет"
             count={card.items.length}
-            head={<><th>Наименование</th><th>Вид</th><th className="text-end">Количество</th><th className="text-end">Цена, ₽</th><th className="text-end">Сумма, ₽</th>{editable && ACTIONS}</>}
+            head={<><th>Наименование</th><th>Вид</th><th className="text-end">Количество</th><th className="text-end">Цена, ₽</th><th className="text-end">Без НДС, ₽</th><th className="text-end">НДС, ₽</th><th className="text-end">Затраты по плану, ₽</th><th className="text-end">Итого, ₽</th>{editable && ACTIONS}</>}
         >
             {card.items.map((item) => (
                 <tr key={item.id}>
@@ -171,6 +171,11 @@ function Items({ card, page, editable, onOpen }: RowsProps & { page: DealCardPag
                     <td>{optionLabel(page.itemKinds, item.kind)}</td>
                     <td className="text-end text-nowrap">{formatQty(item.qty)}{item.unit !== null && ` ${item.unit}`}</td>
                     <td className="text-end text-nowrap"><Amount value={item.price} /></td>
+                    <td className="text-end text-nowrap">{item.netAmount ? <Amount value={item.netAmount} /> : '—'}</td>
+                    <td className="text-end text-nowrap">
+                        {item.vatMode === 'exempt' ? 'Без НДС' : item.vatAmount ? <><Amount value={item.vatAmount} /><div className="text-secondary small">{item.vatRate}% {item.vatMode === 'extra' ? 'сверху' : 'в цене'}</div></> : '—'}
+                    </td>
+                    <td className="text-end text-nowrap">{item.plannedCost ? <Amount value={item.plannedCost} /> : '—'}</td>
                     <td className="text-end text-nowrap"><Amount value={item.amount} /></td>
                     {editable && (
                         <td className="text-end">

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/client';
-import { abilities, adjustmentAmount, adjustmentErrors, formatQty, fromDecimal, mayHaveChanged, readTab, reducesAmount, toDecimal, toSearch } from './card';
+import { pricingFields, abilities, adjustmentAmount, adjustmentErrors, formatQty, fromDecimal, mayHaveChanged, readTab, reducesAmount, toDecimal, toSearch } from './card';
 
 const NBSP = String.fromCharCode(160);
 
@@ -58,4 +58,11 @@ it('карточка перечитывается после любого отк
     expect(mayHaveChanged(invalid)).toBe(false);
     // Ответ потерян, затем та же форма отклонена из-за поля: первая отправка могла пройти.
     expect(mayHaveChanged(invalid, true)).toBe(true);
+});
+
+it('отличает нулевую ставку от освобождения и сохраняет нулевые затраты', () => {
+    expect(pricingFields('included', '0', '0')).toEqual({ vatMode: 'included', vatRate: 0, plannedCost: '0' });
+    expect(pricingFields('exempt', '22', '10,25')).toEqual({ vatMode: 'exempt', vatRate: null, plannedCost: '10.25' });
+    expect(pricingFields('', '', '')).toEqual({ vatMode: null, vatRate: null, plannedCost: null });
+    expect(pricingFields('extra', '', '').vatRate).toBeNull();
 });

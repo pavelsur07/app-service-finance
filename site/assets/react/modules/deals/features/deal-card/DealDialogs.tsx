@@ -4,7 +4,7 @@ import { ListPicker } from '@/react/shared/filters/ListPicker';
 import { creationKey } from '@/react/shared/lib/creationKey';
 import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
 import { DropdownMenu } from '@/react/shared/ui/DropdownMenu';
-import { adjustmentAmount, adjustmentErrors, fromDecimal, toDecimal } from './card';
+import { adjustmentAmount, adjustmentErrors, pricingFields, fromDecimal, toDecimal } from './card';
 import type { Direction } from './card';
 import { NEW_CHARGE_TYPE } from './dealCard.api';
 import type { Body, DealApi } from './dealCard.api';
@@ -170,14 +170,17 @@ function ItemDialog({ item, page, onSave, onClose }: FormProps & { item: DealIte
     const [unit, setUnit] = useState(item?.unit ?? '');
     const [qty, setQty] = useState(item === null ? '1' : fromDecimal(item.qty));
     const [price, setPrice] = useState(item === null ? '' : fromDecimal(item.price));
+    const [mode, setMode] = useState<string>(item?.vatMode ?? '');
+    const [rate, setRate] = useState(String(item?.vatRate ?? ''));
+    const [cost, setCost] = useState(item?.plannedCost ? fromDecimal(item.plannedCost) : '');
 
     return (
         <FormDialog
             title={item === null ? 'Новая позиция' : 'Изменить позицию'}
             {...(item === null ? ADD : SAVE)}
-            fields={['name', 'kind', 'unit', 'qty', 'price']}
+            fields={['name', 'kind', 'unit', 'qty', 'price', 'vatMode', 'vatRate', 'plannedCost']}
             onClose={onClose}
-            onSubmit={() => onSave({ ...(item === null ? { requestId } : {}), name, kind, unit, qty: toDecimal(qty), price: toDecimal(price) })}
+            onSubmit={() => onSave({ ...(item === null ? { requestId } : {}), name, kind, unit, qty: toDecimal(qty), price: toDecimal(price), ...pricingFields(mode, rate, cost) })}
         >
             {(errors) => (
                 <>
@@ -187,6 +190,14 @@ function ItemDialog({ item, page, onSave, onClose }: FormProps & { item: DealIte
                         <InputField className="col-sm-6" label="Единица измерения" value={unit} onChange={setUnit} error={errors.unit} maxLength={32} />
                         <InputField className="col-sm-6" label="Количество" value={qty} onChange={setQty} error={errors.qty} decimal required />
                         <InputField className="col-sm-6" label="Цена, ₽" value={price} onChange={setPrice} error={errors.price} decimal required />
+                        <SelectField className="col-sm-6" label="НДС в цене" value={mode} onChange={setMode} error={errors.vatMode}
+                            placeholder={item?.vatMode ? undefined : 'Не указан'}
+                            options={[{ id: 'exempt', label: 'Без НДС' }, { id: 'included', label: 'Включён в цену' }, { id: 'extra', label: 'Начисляется сверху' }]} />
+                        {(mode === 'extra' || mode === 'included') && (
+                            <SelectField className="col-sm-6" label="Ставка НДС" value={rate} onChange={setRate} error={errors.vatRate} required
+                                placeholder="Выберите ставку" options={['22', '10', '7', '5', '0', '20', '18'].map((id) => ({ id, label: id + '%' }))} />
+                        )}
+                        <InputField label="Плановые затраты на всю позицию, ₽" value={cost} onChange={setCost} decimal error={errors.plannedCost} required={item?.plannedCost != null} />
                     </div>
                 </>
             )}
