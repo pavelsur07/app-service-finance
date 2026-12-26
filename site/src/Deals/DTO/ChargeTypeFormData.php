@@ -25,6 +25,10 @@ final class ChargeTypeFormData
     #[Assert\Uuid, Assert\NotBlank(allowNull: true)]
     public ?string $expenseCategoryId = null;
 
+    #[Assert\Uuid, Assert\NotBlank(allowNull: true)]
+    // Отличаем отсутствие проверки у API-клиента от переданного формой null (статьи не было).
+    public ?string $previousCategoryId;
+
     public bool $isActive = true;
 
     public function applyToEntity(ChargeType $entity): void

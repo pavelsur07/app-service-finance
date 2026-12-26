@@ -72,6 +72,34 @@ final class DealCardApiTest extends WebTestCaseBase
         self::assertArrayNotHasKey('expenseCategoryId', $this->call('POST', '/edit', ['charges' => [$row]])['charges'][0]);
     }
 
+    public function testEditingHeaderLoadsInactiveChargeTypesTogether(): void
+    {
+        $this->open(9558);
+        $rows = [];
+        foreach (range(1, 5) as $i) {
+            $type = new ChargeType(Uuid::uuid7()->toString(), $this->company, 'OLD_'.$i, 'Архив '.$i);
+            $this->em()->persist($type);
+            $rows[] = ['id' => Uuid::uuid7()->toString(), 'chargeTypeId' => $type->getId(), 'recognizedAt' => '2026-02-01', 'amount' => '10'];
+        }
+        $this->em()->flush();
+        $measure = function (int $count) use ($rows): int {
+            $db = $this->em()->getConnection();
+            $db->executeStatement('UPDATE deal_charge_types SET is_active = true WHERE company_id = ?', [$this->company->getId()]);
+            $this->call('POST', '/edit', ['charges' => array_slice($rows, 0, $count)]);
+            $this->em()->getConnection()->executeStatement('UPDATE deal_charge_types SET is_active = false WHERE company_id = ?', [$this->company->getId()]);
+            $this->client->enableProfiler();
+            $card = $this->call('POST', '/edit', ['header' => $this->header(['title' => 'Архив '.$count])]);
+            self::assertCount($count, $card['charges']);
+            $profile = $this->client->getProfile();
+            self::assertInstanceOf(\Symfony\Component\HttpKernel\Profiler\Profile::class, $profile);
+            $collector = $profile->getCollector('db');
+            self::assertInstanceOf(\Symfony\Bridge\Doctrine\DataCollector\DoctrineDataCollector::class, $collector);
+
+            return $collector->getQueryCount();
+        };
+        self::assertLessThanOrEqual($measure(1), $measure(5));
+    }
+
     public function testAtomicEdit(): void
     {
         $this->open(9557);
@@ -107,11 +135,11 @@ final class DealCardApiTest extends WebTestCaseBase
         $token = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'deals_api')];
         $id = Uuid::uuid7()->toString();
         foreach ([1, 2] as $_) {
-            $this->client->jsonRequest('POST', '/api/deals', $this->header(['requestId' => $id, 'terms' => ['version' => 0, 'comment' => 'Тест']]), $token);
+            $this->client->jsonRequest('POST', '/api/deals', $this->header(['requestId' => $id]) + ['terms' => ['version' => 0, 'comment' => 'Тест']], $token);
             self::assertResponseIsSuccessful();
             self::assertSame($id, json_decode((string) $this->client->getResponse()->getContent(), true)['id']);
         }
-        $this->client->jsonRequest('POST', '/api/deals', $this->header(['requestId' => $id, 'terms' => ['version' => 0, 'comment' => 'Другой']]), $token);
+        $this->client->jsonRequest('POST', '/api/deals', $this->header(['requestId' => $id]) + ['terms' => ['version' => 0, 'comment' => 'Другой']], $token);
         self::assertResponseStatusCodeSame(422);
         $url = '/api/deals/charge-types';
         $body = ['code' => 'TEST_1', 'name' => 'Материал', 'kind' => 'material', 'isActive' => true];
@@ -408,10 +436,12 @@ final class DealCardApiTest extends WebTestCaseBase
         $b = (string) $second->getId();
         $url = '/api/deals/charge-types/'.$a;
         $token = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'deals_api')];
-        foreach ([[$ids[0], 422], [$ids[3], 422], [self::UNKNOWN, 422], [$ids[1], 200]] as [$article,$status]) {
-            $this->client->jsonRequest('PUT', $url, ['name' => 'Доставка', 'kind' => 'service', 'code' => 'DELIVERY', 'isActive' => true, 'expenseCategoryId' => $article], $token);
+        foreach ([[$ids[0], 422], [$ids[3], 422], [self::UNKNOWN, 422], [$ids[1], 200], [$ids[1], 200]] as [$article,$status]) {
+            $this->client->jsonRequest('PUT', $url, ['name' => 'Доставка', 'kind' => 'service', 'code' => 'DELIVERY', 'isActive' => true, 'previousCategoryId' => null, 'expenseCategoryId' => $article], $token);
             self::assertResponseStatusCodeSame($status);
         }
+        $this->client->jsonRequest('PUT', $url, ['name' => 'Старая форма', 'kind' => 'service', 'code' => 'DELIVERY', 'previousCategoryId' => null, 'expenseCategoryId' => null], $token);
+        self::assertResponseStatusCodeSame(409);
         self::assertSame($ids[1], $this->call('GET', '/financials')['choices']['expenseMappings'][$a]);
         (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, (string) $this->owner->getId(), new \DateTimeImmutable('2026-01-01'));
         $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '1', 'price' => '122', 'plannedCost' => '35', 'vatMode' => 'included', 'vatRate' => 22]);
@@ -1027,7 +1057,7 @@ final class DealCardApiTest extends WebTestCaseBase
     }
 
     /**
-     * @param array<string, string|int|array<string,string>|null>|null $body
+     * @param array<string, string|int|array<array-key, string|int|array<string,string|null>>|null>|null $body
      *
      * @return array<string, mixed>
      */

@@ -15,6 +15,9 @@ export function emptyCharge(id: string, recognizedAt: string) {
     };
 }
 export type Charge = ReturnType<typeof emptyCharge>;
+export function changeType(row: Charge, chargeTypeId: string, canFinanceWrite: boolean) {
+    return { chargeTypeId, expenseCategoryId: canFinanceWrite ? '' : row.expenseCategoryId };
+}
 export function initial(card: DealCard | null, t: FinancialCard['terms'], today: string) {
     return {
         header: {

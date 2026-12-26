@@ -22,7 +22,7 @@ class DealCharge
     #[ORM\JoinColumn(name: 'deal_id', nullable: false, onDelete: 'CASCADE')]
     private ?Deal $deal = null;
 
-    #[ORM\ManyToOne(targetEntity: ChargeType::class)]
+    #[ORM\ManyToOne(targetEntity: ChargeType::class, fetch: 'EAGER')]
     #[ORM\JoinColumn(name: 'charge_type_id', nullable: false, onDelete: 'RESTRICT')]
     private ?ChargeType $chargeType = null;
 

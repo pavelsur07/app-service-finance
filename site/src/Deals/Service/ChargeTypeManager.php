@@ -10,6 +10,7 @@ use App\Company\Repository\CompanyMemberRepository;
 use App\Deals\DTO\ChargeTypeFormData;
 use App\Deals\Entity\ChargeType;
 use App\Deals\Exception\AccessDenied;
+use App\Deals\Exception\InvalidDealState;
 use App\Deals\Exception\ValidationFailed;
 use App\Deals\Repository\ChargeTypeRepository;
 use Doctrine\ORM\EntityManagerInterface;
@@ -56,6 +57,11 @@ final class ChargeTypeManager
 
         return $this->transactional(function () use ($chargeType, $data, $company, $writeCategory): ChargeType {
             $this->em->refresh($chargeType, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
+            if ($writeCategory && \array_key_exists('previousCategoryId', get_object_vars($data))
+                && strtolower((string) $data->expenseCategoryId) !== (string) $chargeType->expenseCategoryId()
+                && strtolower((string) $data->previousCategoryId) !== (string) $chargeType->expenseCategoryId()) {
+                throw new InvalidDealState('Статью изменили, обновите страницу.');
+            }
             $code = (string) $data->code;
             $this->assertCodeUnique($company, $code, $chargeType->getId());
 

@@ -3248,6 +3248,7 @@ export interface components {
             /** @enum {string} */
             kind: "service" | "material" | "goods";
             expenseCategoryId?: string | null;
+            previousCategoryId?: string | null;
             /** @default true */
             isActive: boolean;
         };

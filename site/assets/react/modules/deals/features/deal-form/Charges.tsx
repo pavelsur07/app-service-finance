@@ -4,7 +4,7 @@ import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { pluralRu } from '@/react/shared/format/plural';
 import { kinds } from '../common/kinds';
 import type { Fields } from '../common/useSave';
-import { emptyCharge, type Charge, type totals } from './form';
+import { changeType, emptyCharge, type Charge, type totals } from './form';
 import type { DealFormProps } from './DealFormWidget';
 interface Props {
     props: DealFormProps;
@@ -134,7 +134,7 @@ export function Charges({ props, rows, locked, busy, fields, sum, set }: Props) 
                                                     }
                                                     value={row.chargeTypeId}
                                                     onChange={(e) =>
-                                                        change({ chargeTypeId: e.target.value, expenseCategoryId: '' })
+                                                        change(changeType(row, e.target.value, canFinanceWrite))
                                                     }
                                                 >
                                                     <option value="">Выберите тип</option>

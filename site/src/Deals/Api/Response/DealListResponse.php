@@ -23,7 +23,7 @@ final readonly class DealListResponse
 {
     /** @param list<DealRowResponse> $items
      * @param array<string,string> $totals
-     * @param array<string,int>    $statusCounts
+     * @param array<string,int> $statusCounts
      */
     public function __construct(
         private array $items,

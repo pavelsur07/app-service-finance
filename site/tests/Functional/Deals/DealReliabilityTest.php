@@ -322,7 +322,7 @@ final class DealReliabilityTest extends WebTestCaseBase
 
     /**
      * @param callable(Connection, string): mixed $hold
-     * @param callable(): mixed                   $act
+     * @param callable(): mixed $act
      */
     private function assertWaitsFor(callable $hold, callable $act): void
     {

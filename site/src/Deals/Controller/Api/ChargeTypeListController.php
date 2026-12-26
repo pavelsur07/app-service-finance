@@ -42,7 +42,7 @@ final class ChargeTypeListController extends AbstractController
         $result = $this->chargeTypes->findListForCompany((string) $this->companyService->getActiveCompany()->getId(), $request->active(), $request->page, $request->limit, $request->kind, $request->q);
         $counts = $result['counts'];
         $total = match ($request->active()) {
-            true => $counts['active'],false => $counts['inactive'],null => array_sum($counts)
+            true => $counts['active'],false => $counts['inactive'],null => array_sum($counts),
         };
         $rows = array_map(ChargeTypeRowResponse::fromChargeType(...), $result['items']);
 

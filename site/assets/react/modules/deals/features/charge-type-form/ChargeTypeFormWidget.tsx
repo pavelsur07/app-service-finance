@@ -59,7 +59,11 @@ export function ChargeTypeFormWidget({ item, csrfToken, costSettings, canFinance
         }
         const result = await save.submit(
             item ? LIST_URL + '/' + item.id : LIST_URL,
-            { ...body, ...(canFinanceWrite ? { expenseCategoryId: expenseCategoryId || null } : {}) },
+            {
+                ...body,
+                ...(canFinanceWrite ? { expenseCategoryId: expenseCategoryId || null } : {}),
+                ...(canFinanceWrite && item ? { previousCategoryId: base.expenseCategoryId || null } : {}),
+            },
             item ? 'PUT' : 'POST',
         );
         if (!result) return;
