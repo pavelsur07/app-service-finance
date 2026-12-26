@@ -72,6 +72,36 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->call('POST', '/charges/deduction', [...$decision, 'deductibleVat' => '0'], 409);
     }
 
+    public function testTermsAndCalendar(): void
+    {
+        $this->open(9597);
+        $this->deal->setCounterparty($this->counterparty($this->company, 9597));
+        $category = new \App\Cash\Entity\Transaction\CashflowCategory(Uuid::uuid7()->toString(), $this->company);
+        $category->setName('Оплата клиента')->setOperationType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::INFLOW);
+        $this->em()->persist($category);
+        $this->em()->flush();
+        $terms = ['contractNumber' => '123', 'version' => 0];
+        $this->call('POST', '/terms', $terms);
+        $this->call('POST', '/terms', $terms);
+        $this->call('POST', '/terms', ['version' => 0, 'contractNumber' => 'new'], 409);
+        $this->call('POST', '/terms', ['version' => 1, 'managerId' => self::UNKNOWN], 422);
+        $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '1', 'price' => '100', 'vatMode' => 'included', 'vatRate' => 22]);
+        $this->call('POST', '/confirm');
+        $plan = ['requestId' => Uuid::uuid7()->toString(), 'plannedAt' => '2027-01-03', 'gross' => '100.00', 'categoryId' => $category->getId(), 'currency' => 'RUB'];
+        $this->call('POST', '/schedule', $plan);
+        $this->call('POST', '/schedule', $plan);
+        $this->call('POST', '/schedule', ['gross' => '50.00'] + $plan, 422);
+        $data = $this->call('GET', '/financials');
+        self::assertSame('123', $data['terms']['contract_number']);
+        self::assertCount(1, $data['schedule']);
+        self::assertSame('PLANNED', $data['schedule'][0]['calendar']['status']);
+        $this->call('POST', '/cancel', null, 409);
+        $this->em()->getConnection()->update('payment_plan', ['status' => 'PAID'], ['id' => $data['schedule'][0]['plan_id']]);
+        $this->call('POST', '/cancel');
+        $this->client->request('GET', '/api/deals/financials');
+        self::assertSame(0, json_decode((string) $this->client->getResponse()->getContent(), true, 32, JSON_THROW_ON_ERROR)['total']);
+    }
+
     #[\PHPUnit\Framework\Attributes\TestWith([false, false])]
     #[\PHPUnit\Framework\Attributes\TestWith([true, false])]
     #[\PHPUnit\Framework\Attributes\TestWith([false, true])]
@@ -111,6 +141,24 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->call('POST', '/sales', $body);
         $this->call('POST', '/sales', $body);
         $db = $this->em()->getConnection();
+        $report = $this->call('GET', '/financials?asOf=2026-02-28');
+        self::assertSame('300000.00', $report['summary']['revenue']);
+        self::assertSame('120000.00', $report['summary']['profit']);
+        self::assertSame('40.00', $report['summary']['marginPercent']);
+        self::assertSame($advance ? '183000.00' : '366000.00', $report['summary']['debt']);
+        self::assertSame('66000.00', $report['summary']['vat']);
+        self::assertSame('39600.00', $report['summary']['deductible']);
+        $this->client->request('GET', '/api/deals/financials?asOf=2026-03-11&filter=overdue');
+        self::assertResponseIsSuccessful();
+        $registry = json_decode((string) $this->client->getResponse()->getContent(), true, 32, JSON_THROW_ON_ERROR);
+        self::assertSame('300000.00', $registry['totals']['revenue']);
+        self::assertSame(1, $registry['total']);
+        $this->client->request('GET', '/api/deals/financials?asOf=2026-03-11&filter=overdue&page=2&rate=22');
+        $emptyPage = json_decode((string) $this->client->getResponse()->getContent(), true, 32, JSON_THROW_ON_ERROR);
+        self::assertSame([], $emptyPage['items']);
+        self::assertSame(1, $emptyPage['total']);
+        self::assertSame('120000.00', $emptyPage['totals']['profit']);
+        self::assertSame('300000.00', $report['summary']['planned_revenue']);
         if ($advance) {
             self::assertSame('33000.00', $db->fetchOne('SELECT advance_vat FROM deal_payments WHERE company_id=?', [$companyId]));
             self::assertSame('33000.00', $db->fetchOne('SELECT vat FROM deal_offsets WHERE company_id=?', [$companyId]));
@@ -137,6 +185,10 @@ final class DealCardApiTest extends WebTestCaseBase
         self::assertSame('0', (string) $this->em()->getConnection()->fetchOne("SELECT SUM(delta_amount_minor) FROM settlement_movements WHERE company_id=? AND bucket='receivable'", [$companyId]));
         if ($later) {
             self::assertSame('36600000', (string) $this->em()->getConnection()->fetchOne("SELECT SUM(delta_amount_minor) FROM settlement_movements WHERE company_id=? AND bucket='receivable' AND effective_date<='2026-02-28'", [$companyId]));
+            $history = $this->call('GET', '/financials?asOf=2026-02-28');
+            self::assertSame('366000.00', $history['summary']['debt']);
+            self::assertSame('0.00', $history['summary']['revenue']);
+            self::assertSame('2026-03-05', $history['sales'][0]['debtCancelledOn']);
             self::assertSame(0, (int) $this->em()->getConnection()->fetchOne("SELECT COUNT(*) FROM documents WHERE company_id=? AND source='deals' AND deleted_at IS NULL", [$companyId]));
         }
         self::assertSame($advance || $later || $lateAdvance ? '18300000' : '0', (string) $this->em()->getConnection()->fetchOne('SELECT SUM(delta_amount_minor) FROM settlement_movements WHERE company_id=?', [$companyId]));
@@ -352,23 +404,28 @@ final class DealCardApiTest extends WebTestCaseBase
         yield 'два минуса' => ['correction', '--5', 'Сумма — число до 12 цифр, не больше двух знаков после запятой.'];
     }
 
-    /** @param array<string, string>|null $body */
+    /** @param array<string, string|int>|null $body */
     #[DataProvider('routes')]
     public function testForeignDealIsNotFound(string $method, string $path, ?array $body): void
     {
         $this->open(9587);
         $stranger = UserBuilder::aUser()->withIndex(9588)->build();
         $foreign = CompanyBuilder::aCompany()->withIndex(9588)->withOwner($stranger)->build();
-        $this->deal = DealBuilder::aDeal()->withId('44444444-4444-4444-8444-444444449588')->withStatus(DealStatus::DRAFT)->forCompany($foreign)->build();
+        $this->deal = DealBuilder::aDeal()->withId('44444444-4444-4444-8444-444444449588')->withStatus(DealStatus::CONFIRMED)->forCompany($foreign)->build();
         foreach ([$stranger, $foreign, $this->deal] as $entity) {
             $this->em()->persist($entity);
         }
         $this->em()->flush();
 
+        if ('GET' === $method) {
+            $this->call('GET', '/financials', null, 404);
+            $this->client->request('GET', '/api/deals/financials');
+            self::assertSame(0, json_decode((string) $this->client->getResponse()->getContent(), true, 32, JSON_THROW_ON_ERROR)['total']);
+        }
         self::assertSame('not_found', $this->call($method, $path, $body, 404)['error']['code']);
     }
 
-    /** @param array<string, string>|null $body */
+    /** @param array<string, string|int>|null $body */
     #[DataProvider('routes')]
     public function testReaderSeesCardButCannotChangeIt(string $method, string $path, ?array $body): void
     {
@@ -383,12 +440,17 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->client->loginUser($member);
         $this->setClientSessionValue($this->client, 'active_company_id', $this->company->getId());
 
+        if ('GET' === $method) {
+            $this->call('GET', '/financials', null, 403);
+            $this->client->request('GET', '/api/deals/financials');
+            self::assertResponseStatusCodeSame(403);
+        }
         $response = $this->call($method, $path, $body, 'GET' === $method ? 200 : 403);
 
         self::assertSame('GET' === $method ? null : 'access_denied', $response['error']['code'] ?? null);
     }
 
-    /** @param array<string, string>|null $body */
+    /** @param array<string, string|int>|null $body */
     #[DataProvider('routes')]
     public function testChangeWithoutTokenIsRefused(string $method, string $path, ?array $body): void
     {
@@ -399,13 +461,15 @@ final class DealCardApiTest extends WebTestCaseBase
         self::assertSame('GET' === $method ? null : 'invalid_csrf', $response['error']['code'] ?? null);
     }
 
-    /** @return iterable<string, array{string, string, array<string, string>|null}> */
+    /** @return iterable<string, array{string, string, array<string, string|int>|null}> */
     public static function routes(): iterable
     {
         $key = ['requestId' => '01936d00-0000-7000-8000-000000000001'];
         $item = ['name' => 'Товар', 'kind' => 'good', 'qty' => '1', 'price' => '1'];
         $money = ['recognizedAt' => '2026-12-01', 'amount' => '1'];
         yield 'карточка' => ['GET', '', null];
+        yield 'договор' => ['POST', '/terms', ['version' => 0]];
+        yield 'график' => ['POST', '/schedule', [...$key, 'currency' => 'RUB', 'categoryId' => self::UNKNOWN, 'plannedAt' => '2027-01-03', 'gross' => '10.00']];
         yield 'шапка' => ['PUT', '', ['recognizedAt' => '2026-12-01', 'type' => 'sale', 'channel' => 'shop']];
         yield 'подтверждение' => ['POST', '/confirm', null];
         yield 'реализация' => ['POST', '/sales', [...$key, 'currency' => 'RUB', 'kind' => 'act', 'number' => '1', 'signedAt' => '2026-02-28', 'recognizedAt' => '2026-02-28', 'taxDate' => '2026-02-28', 'dueDate' => '2026-03-10', 'categoryId' => self::UNKNOWN, 'gross' => '100.00']];

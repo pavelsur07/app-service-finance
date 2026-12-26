@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Deals\Service;
+
+use App\Cash\Facade\DealCalendar;
+use App\Company\Facade\CompanyFacade;
+use App\Company\Facade\FinancialResponsibilityCenterFacade;
+use App\Deals\Api\Request\ScheduleRequest;
+use App\Deals\Api\Request\TermsRequest;
+use App\Deals\Entity\Deal;
+use App\Deals\Exception\ValidationFailed;
+use App\Finance\Enum\PLCategoryType;
+use App\Finance\Facade\PLCategoryFacade;
+use Doctrine\DBAL\Connection;
+use Ramsey\Uuid\Uuid;
+
+final readonly class DealPlanning
+{
+    public function __construct(private Connection $db, private CompanyFacade $companies, private FinancialResponsibilityCenterFacade $centers, private PLCategoryFacade $categories, private DealCalendar $calendar, private DealSales $sales)
+    {
+    }
+
+    /** @return array<string,mixed> */
+    public function choices(string $companyId, ?string $party): array
+    {
+        $items = [];
+        foreach ($this->categories->getTreeByCompanyId($companyId) as $category) {
+            if ($category->isVisible && PLCategoryType::LEAF_INPUT === $category->type) {
+                $items[] = ['id' => $category->id, 'name' => $category->name, 'flow' => $category->flow->value];
+            }
+        }
+
+        return ['categories' => $items, 'cashCategories' => $this->calendar->categories($companyId), 'members' => $this->companies->listMembers($companyId), 'projects' => $this->companies->listProjectDirections($companyId), 'pairs' => $this->centers->getActivePairs($companyId), 'receipts' => null === $party ? [] : $this->calendar->payments($companyId, $party)];
+    }
+
+    /** @return list<array<string,mixed>> */
+    public function schedule(string $companyId, string $dealId): array
+    {
+        $rows = $this->db->fetchAllAssociative('SELECT id,plan_id,planned_at,gross,category_id FROM deal_schedule WHERE company_id=? AND deal_id=? ORDER BY planned_at,id', [$companyId, $dealId]);
+        $plans = $this->calendar->states($companyId, array_column($rows, 'plan_id'));
+        foreach ($rows as &$row) {
+            $row['calendar'] = $plans[$row['plan_id']] ?? null;
+        }
+
+        return $rows;
+    }
+
+    public function save(Deal $deal, string $actor, TermsRequest|ScheduleRequest $request): void
+    {
+        $companyId = (string) $deal->getCompany()->getId();
+        $id = (string) $deal->getId();
+        $this->sales->requireWrite($companyId, $actor);
+        if ($request instanceof TermsRequest) {
+            if ((null !== $request->managerId && !in_array($request->managerId, array_column($this->companies->listMembers($companyId), 'id'), true))
+                || (null !== $request->projectId && null === $this->companies->findProjectDirectionByIdAndCompany($request->projectId, $companyId))
+                || (null !== $request->centerId && (null === $request->projectId || !$this->centers->isProjectAllowed($companyId, $request->projectId, $request->centerId)))) {
+                throw new ValidationFailed('Проверьте менеджера, проект и ЦФО компании.');
+            }
+            $where = ['company_id' => $companyId, 'deal_id' => $id];
+            $previous = $this->db->fetchAssociative('SELECT * FROM deal_terms WHERE company_id=? AND deal_id=?', array_values($where));
+            $version = (int) ($previous['version'] ?? 0);
+            $data = ['contract_number' => $request->contractNumber, 'contract_date' => $request->contractDate, 'manager_id' => $request->managerId, 'project_id' => $request->projectId, 'center_id' => $request->centerId, 'planned_date' => $request->plannedDate, 'payment_terms' => $request->paymentTerms, 'comment' => $request->comment, 'version' => $request->version + 1];
+            if ($version !== $request->version) {
+                if (false !== $previous && $data === array_replace($data, array_intersect_key($previous, $data))) {
+                    return;
+                }
+                throw new \App\Deals\Exception\InvalidDealState('Условия изменились. Обновите карточку.');
+            }
+            if (0 === $version) {
+                $this->db->insert('deal_terms', $where + $data);
+            } else {
+                $this->db->update('deal_terms', $data, $where);
+            }
+
+            return;
+        }
+        $party = $deal->getCounterparty()?->getId();
+        if (!$deal->isConfirmed() || null === $party || 'RUB' !== ($deal->getCurrency() ?? 'RUB')) {
+            throw new ValidationFailed('Нужна подтверждённая рублёвая сделка с покупателем.');
+        }
+        $key = Uuid::uuid5($id, strtolower($request->requestId))->toString();
+        $old = $this->db->fetchAssociative('SELECT company_id,deal_id,gross,planned_at,category_id FROM deal_schedule WHERE id=? AND company_id=?', [$key, $companyId]);
+        if (false !== $old) {
+            if ($companyId !== $old['company_id'] || $id !== $old['deal_id'] || $request->plannedAt !== $old['planned_at'] || strtolower($request->categoryId) !== $old['category_id'] || 0 !== bccomp($request->gross, $old['gross'], 2)) {
+                throw new ValidationFailed('Ключ строки уже использован.');
+            }
+
+            return;
+        }
+        $planId = Uuid::uuid7()->toString();
+        $deal->setCurrency('RUB');
+        try {
+            $this->calendar->add($companyId, (string) $party, $planId, $request->categoryId, $request->plannedAt, $request->gross, $deal->getNumber());
+        } catch (\DomainException $e) {
+            throw new ValidationFailed($e->getMessage());
+        }
+        $this->db->insert('deal_schedule', ['id' => $key, 'company_id' => $companyId, 'deal_id' => $id, 'plan_id' => $planId, 'gross' => $request->gross, 'planned_at' => $request->plannedAt, 'category_id' => $request->categoryId, 'actor_id' => $actor]);
+    }
+}

@@ -52,6 +52,8 @@ final class DealController extends AbstractController
 
         return $this->render('deals/index.html.twig', ['props' => [
             'canWrite' => $this->isGranted(ModuleAccess::DEALS_WRITE),
+            'canFinanceRead' => $this->isGranted(ModuleAccess::FINANCE_READ),
+            'canFinanceWrite' => $this->isGranted(ModuleAccess::FINANCE_WRITE),
             'statuses' => $this->options(DealStatus::cases()),
             'channels' => $this->options(DealChannel::cases()),
         ]]);
@@ -112,6 +114,8 @@ final class DealController extends AbstractController
         return $this->render('deals/show.html.twig', ['number' => $deal->getNumber(), 'props' => [
             'dealId' => $deal->getId(),
             'canWrite' => $this->isGranted(ModuleAccess::DEALS_WRITE),
+            'canFinanceRead' => $this->isGranted(ModuleAccess::FINANCE_READ),
+            'canFinanceWrite' => $this->isGranted(ModuleAccess::FINANCE_WRITE),
             'csrfToken' => $tokens->getToken(DealsApiCsrfListener::TOKEN_ID)->getValue(),
             'statuses' => $this->options(DealStatus::cases()),
             'types' => $this->options(DealType::cases()),

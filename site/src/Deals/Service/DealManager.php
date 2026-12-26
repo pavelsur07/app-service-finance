@@ -311,6 +311,16 @@ final class DealManager
         });
     }
 
+    public function planningChange(Deal $deal, User $user, Company $company, \App\Deals\Api\Request\TermsRequest|\App\Deals\Api\Request\ScheduleRequest $request, DealPlanning $planning): Deal
+    {
+        return $this->change($deal, $user, $company, function () use ($deal, $user, $request, $planning): void {
+            if ($request instanceof \App\Deals\Api\Request\TermsRequest) {
+                $this->assertDealEditable($deal);
+            }
+            $planning->save($deal, (string) $user->getId(), $request);
+        });
+    }
+
     public function financialChange(Deal $deal, User $user, Company $company, PostSaleRequest|LinkPaymentRequest|CancelSaleRequest|DetachPaymentRequest|ConfirmDeductionRequest $request, DealSales $sales): Deal
     {
         return $this->change($deal, $user, $company, function () use ($deal, $user, $request, $sales): void {
@@ -348,9 +358,9 @@ final class DealManager
         }
     }
 
-    public function cancelDeal(Deal $deal, User $user, Company $company): Deal
+    public function cancelDeal(Deal $deal, User $user, Company $company, DealPlanning $planning): Deal
     {
-        return $this->change($deal, $user, $company, function () use ($deal): void {
+        return $this->change($deal, $user, $company, function () use ($deal, $planning): void {
             if ($deal->isCancelled()) {
                 throw new InvalidDealState('Сделка уже отменена.');
             }
@@ -358,6 +368,11 @@ final class DealManager
             $this->assertNoSale($deal);
             if ($this->em->getConnection()->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id=? AND detached_at IS NULL', [$deal->getCompany()->getId(), $deal->getId()])) {
                 throw new InvalidDealState('Сначала отвяжите платежи.');
+            }
+            foreach ($planning->schedule((string) $deal->getCompany()->getId(), (string) $deal->getId()) as $row) {
+                if (null !== $row['calendar'] && !in_array($row['calendar']['status'], ['CANCELED', 'PAID'], true)) {
+                    throw new InvalidDealState('Сначала отмените плановые платежи в календаре.');
+                }
             }
             $deal->markCancelled();
         });

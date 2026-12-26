@@ -42,10 +42,11 @@ final class DealCancelController extends AbstractController
     public function __invoke(
         string $id,
         #[CurrentUser] User $user,
+        \App\Deals\Service\DealPlanning $planning,
     ): JsonResponse {
         $company = $this->companyService->getActiveCompany();
         $deal = $this->deals->findOneByIdForCompany(Uuid::fromString($id), $company) ?? throw $this->createNotFoundException();
-        $this->manager->cancelDeal($deal, $user, $company);
+        $this->manager->cancelDeal($deal, $user, $company, $planning);
 
         return $this->json(DealCardResponse::fromDeal($deal)->toArray());
     }
