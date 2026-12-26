@@ -53,6 +53,28 @@ it('показывает только действующие признания 
 });
 
 it('показывает остаток расхода после частичных актов', async () => {
-    const { costRemainder } = await import('./financial');
-    expect(costRemainder('100.01', ['40.02', '10.00'])).toBe('49.99');
+    const { amountRemainder } = await import('./financial');
+    expect(amountRemainder('100.01', ['40.02', '10.00'])).toBe('49.99');
+});
+
+describe('Распределение поступления', () => {
+    it('отправляет только выбранные суммы актов и авансов', () => {
+        expect(financialBody([['saleAmounts.a', '60 000,01'], ['saleAmounts.b', ''], ['advances.d', '24 400']]))
+            .toEqual({ saleAmounts: { a: '60000.01' }, advances: { d: '24400' } });
+    });
+
+    it('оставляет свободную часть покупателю до копейки', async () => {
+        const { paymentBalance } = await import('./financial');
+        expect(paymentBalance('100000.00', { 'saleAmounts.a': '60 000,01', 'advances.b': '24400' }, { a: '62000.00' }))
+            .toEqual({ total: '84400.01', left: '15599.99', error: '' });
+    });
+
+    it('блокирует пустой выбор, переплату и превышение долга', async () => {
+        const { paymentBalance } = await import('./financial');
+        expect(paymentBalance('10.00', {}, {}).error).toBeTruthy();
+        expect(paymentBalance('10.00', { 'advances.d': '10.01' }, {}).error).toBeTruthy();
+        expect(paymentBalance('10.00', { 'saleAmounts.a': '1.01' }, { a: '1.00' }).error).toBeTruthy();
+        expect(paymentBalance('10.00', { 'advances.d': '1.001' }, {}).error).toBeTruthy();
+        expect(paymentBalance('10.00', { 'advances.d': '0' }, {}).error).toBeTruthy();
+    });
 });

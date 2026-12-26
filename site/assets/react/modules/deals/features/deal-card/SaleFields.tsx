@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Amount } from '@/react/shared/ui/Amount';
 import type { DealCard } from './dealCard.types';
 import type { FinancialCard } from './financial';
-import { costRemainder, lineRemainder } from './financial';
+import { amountRemainder, lineRemainder } from './financial';
 
 function LineInput({ id, name, qty, amount }: { id: string; name: string; qty: string; amount: string }): JSX.Element {
     const [mode, setMode] = useState('lineAmounts');
@@ -37,7 +37,7 @@ export function SaleFields({ card, data }: { card: DealCard; data: FinancialCard
             {expenses.map(row => {
                 const parts = history.map(sale => sale[row.kind][row.id]).filter(Boolean);
                 const linked = parts.map(part => part.item).find(Boolean);
-                const left = costRemainder(row.amount, parts.map(part => part.amount));
+                const left = amountRemainder(row.amount, parts.map(part => part.amount));
                 if (left === '0.00') return null;
                 return <div key={row.id} className="row g-2 align-items-center mb-2">
                     <div className="col-12 col-md-4 text-break">{row.name} · Осталось <Amount value={left} currency="₽" /></div>

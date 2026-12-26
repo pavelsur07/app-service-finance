@@ -23,9 +23,9 @@ final readonly class AllocateSettlementAction
     {
     }
 
-    public function __invoke(string $companyId, string $actorUserId, AllocateSettlementInput $input, bool $deal = false): string
+    public function __invoke(string $companyId, string $actorUserId, AllocateSettlementInput $input, bool $deal = false, bool $fromUnallocated = false): string
     {
-        return $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $input, $deal): string {
+        return $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $input, $deal, $fromUnallocated): string {
             $book = $this->mutation->lock($companyId, $actorUserId);
             $ids = [$input->obligationItemId, $input->paymentItemId];
             sort($ids);
@@ -56,6 +56,9 @@ final readonly class AllocateSettlementAction
             $paymentBalances = $this->updater->balancesAt($companyId, $payment->getId(), $input->effectiveDate);
             $paymentBucket = null;
             foreach ([SettlementBucket::ADVANCE_GIVEN, SettlementBucket::UNALLOCATED_OUT, SettlementBucket::ADVANCE_RECEIVED, SettlementBucket::UNALLOCATED_IN] as $bucket) {
+                if ($deal && $fromUnallocated && SettlementBucket::UNALLOCATED_IN !== $bucket) {
+                    continue;
+                }
                 if (!$paymentBalances[$bucket->value]->isPositive()) {
                     continue;
                 }

@@ -3381,11 +3381,21 @@ export interface components {
             /** @enum {string} */
             currency: "RUB";
             cashId: string;
+            /** @default null */
+            saleAmounts: {
+                [key: string]: string;
+            } | null;
+            /** @default null */
+            advances: {
+                [key: string]: string;
+            } | null;
         };
         DetachPaymentRequest: {
             requestId: string;
             paymentId: string;
             reason: string;
+            /** @default null */
+            distributionVersion: string | null;
         };
         CancelSaleRequest: {
             requestId: string;

@@ -337,7 +337,9 @@ final class DealManager
                 if ('RUB' !== $request->currency || (null !== $deal->getCurrency() && $deal->getCurrency() !== $request->currency)) {
                     throw new ValidationFailed('Проведение доступно только для рублёвых сделок.');
                 }
-                $deal->setCurrency($request->currency);
+                if ($request instanceof PostSaleRequest || (null === $request->saleAmounts && null === $request->advances)) {
+                    $deal->setCurrency($request->currency);
+                }
             }
             if ($request instanceof LinkPaymentRequest) {
                 $sales->linkPayment($deal, $actor, $request);
@@ -355,7 +357,7 @@ final class DealManager
             } else {
                 $sales->post($deal, $actor, $request);
             }
-        });
+        }, $request instanceof LinkPaymentRequest || $request instanceof DetachPaymentRequest);
     }
 
     private function assertNoSale(Deal $deal): void
@@ -373,7 +375,7 @@ final class DealManager
             }
 
             $this->assertNoSale($deal);
-            if ($this->em->getConnection()->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id=? AND detached_at IS NULL', [$deal->getCompany()->getId(), $deal->getId()])) {
+            if ($this->em->getConnection()->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id=? AND gross>reassigned AND detached_at IS NULL', [$deal->getCompany()->getId(), $deal->getId()])) {
                 throw new InvalidDealState('Сначала отвяжите платежи.');
             }
             if ($this->em->getConnection()->fetchOne('SELECT 1 FROM deal_cost_allocations WHERE company_id=? AND deal_id=? AND detached_at IS NULL', [$deal->getCompany()->getId(), $deal->getId()])) {
@@ -395,13 +397,17 @@ final class DealManager
      *
      * @param callable(): void $operation
      */
-    private function change(Deal $deal, User $user, Company $company, callable $operation): Deal
+    private function change(Deal $deal, User $user, Company $company, callable $operation, bool $payment = false): Deal
     {
         $this->assertCompanyAccess($user, $company);
         $this->assertDealAccess($deal, $company);
 
-        return $this->transactional(function () use ($deal, $operation): Deal {
+        return $this->transactional(function () use ($deal, $operation, $payment): Deal {
             $this->em->lock($deal->getCompany(), LockMode::PESSIMISTIC_READ);
+            if ($payment) {
+                // Сериализуем разнесение и снятие связи до блокировки конкретных сделок.
+                $this->em->getConnection()->executeQuery('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', ['deal-payments:'.$deal->getCompany()->getId()]);
+            }
             $this->em->refresh($deal, LockMode::PESSIMISTIC_WRITE);
             $operation();
             foreach ([$deal->getTotalAmount(), $deal->getTotalDirectCost()] as $total) {

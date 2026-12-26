@@ -49,8 +49,8 @@ final readonly class DealFinancials
                     AND (:rate='' OR EXISTS (SELECT 1 FROM deal_items i WHERE i.deal_id=d.id AND CASE WHEN i.vat_amount IS NULL THEN 'unknown' ELSE coalesce(i.vat_rate::text,'exempt') END=:rate))
                     AND strpos(lower(concat_ws(' ',d.number,d.title,t.contract_number)),lower(:q))>0
             ), payments AS (
-                SELECT p.deal_id,sum(p.unallocated) AS unallocated,sum(p.gross) AS received,sum(p.gross) FILTER (WHERE paid_at>=:start) AS inflow,
-                    sum(advance_vat) FILTER (WHERE paid_at>=:start) AS advance_vat
+                SELECT p.deal_id,bool_or(p.assigned_at>p.paid_at AND p.gross>p.reassigned) AS date_difference,sum(CASE WHEN p.assigned_at>:day THEN p.gross-p.reassigned ELSE p.unallocated END) AS unallocated,sum(p.gross-p.reassigned) AS received,sum(p.gross-p.reassigned) FILTER (WHERE paid_at>=:start) AS inflow,
+                    sum(advance_vat) FILTER (WHERE coalesce(assigned_at,paid_at) BETWEEN :start AND :day) AS advance_vat
                 FROM deal_payments p JOIN target d ON d.id=p.deal_id
                 WHERE p.company_id=:company AND detached_at IS NULL AND paid_at<=:day GROUP BY p.deal_id
             ), sales AS (
@@ -115,7 +115,7 @@ final readonly class DealFinancials
                     coalesce(s.realized,0.00) AS realized,d.gross-coalesce(s.realized,0.00) AS unrealized,
                     round(100*coalesce(s.realized,0)/nullif(d.gross,0),2) AS completion,
                     d.total_direct_cost+coalesce(a.allocated_cost,0.00)-coalesce(s.cumulative_cost,0.00) AS unrecognized_cost,
-                    coalesce(a.allocated_cost,0.00) AS allocated_cost, coalesce(a.source_cost,0.00) AS source_cost, (coalesce(a.date_difference,false) OR coalesce(c.date_difference,false)) AS date_difference,
+                    coalesce(a.allocated_cost,0.00) AS allocated_cost, coalesce(a.source_cost,0.00) AS source_cost, (coalesce(a.date_difference,false) OR coalesce(c.date_difference,false) OR coalesce(p.date_difference,false)) AS date_difference,
                     coalesce(p.received,0.00) AS received,coalesce(p.inflow,0.00) AS inflow,coalesce(p.advance_vat,0.00) AS advance_vat,
                     coalesce(p.unallocated,0.00) AS unallocated, coalesce(p.received,0.00)-coalesce(b.applied,0.00)-coalesce(p.unallocated,0.00) AS advance,
                     coalesce(b.debt,0.00) AS debt,coalesce(b.overdue,0.00) AS overdue,coalesce(b.offset_vat,0.00) AS offset_vat,
@@ -187,7 +187,40 @@ final readonly class DealFinancials
             }
         }
         unset($sale);
-        $payments = $this->db->fetchAllAssociative('SELECT id,cash_id,paid_at,gross,advance_vat,unallocated,detached_at,detach_reason FROM deal_payments WHERE company_id=? AND deal_id=? ORDER BY paid_at,created_at', $args);
+        $payments = $this->db->fetchAllAssociative('SELECT id,cash_id,paid_at,coalesce(assigned_at,paid_at) AS assigned_at,gross-reassigned AS gross,reassigned,advance_vat,unallocated,detached_at,detach_reason FROM deal_payments WHERE company_id=? AND deal_id=? ORDER BY paid_at,created_at,id', $args);
+
+        $groups = [];
+        foreach ($this->db->fetchAllAssociative(<<<'SQL'
+            SELECT p.cash_id,p.id,p.distribution_hash,string_agg(o.id::text, ',' ORDER BY o.id) AS offset_ids,d.number,p.gross-p.reassigned AS amount,p.unallocated,
+                coalesce(json_agg(json_build_object('number',s.number,'amount',o.gross::text) ORDER BY s.number) FILTER (WHERE o.id IS NOT NULL),'[]') AS offsets
+            FROM deal_payments p JOIN deals d ON d.company_id=p.company_id AND d.id=p.deal_id
+            LEFT JOIN deal_offsets o ON o.company_id=p.company_id AND o.payment_id=p.id AND o.reversed_at IS NULL
+            LEFT JOIN deal_sales s ON s.company_id=o.company_id AND s.id=o.sale_id
+            WHERE p.company_id=? AND p.detached_at IS NULL AND p.cash_id IN (SELECT cash_id FROM deal_payments WHERE company_id=? AND deal_id=? AND detached_at IS NULL)
+            GROUP BY p.id,d.number ORDER BY p.created_at,p.id
+            SQL, [$companyId, ...$args]) as $part) {
+            $part['offsets'] = json_decode($part['offsets'], true, 512, \JSON_THROW_ON_ERROR);
+            $groups[$part['cash_id']][] = $part;
+        }
+        $versions = array_map(\App\Deals\Service\DealPaymentAllocator::version(...), $groups);
+        foreach ($payments as &$payment) {
+            $cashId = $payment['cash_id'];
+            $payment['distribution_version'] = null;
+            $payment['shares'] = [];
+            if (null !== $payment['detached_at'] || '0.00' === $payment['gross']) {
+                continue;
+            }
+            $payment['distribution_version'] = $versions[$cashId] ?? null;
+            // Единственная расшифровка на поступление, даже при множестве дополнений.
+            $group = $groups[$cashId] ?? [];
+            unset($groups[$cashId]);
+            $payment['shares'] = array_map(static function (array $part): array {
+                unset($part['offset_ids'], $part['distribution_hash'], $part['cash_id']);
+
+                return $part;
+            }, $group);
+        }
+        unset($payment);
 
         $allocations = $this->db->fetchAllAssociative(<<<'SQL'
             SELECT a.id,a.operation_id,a.document_id,a.number,a.category,a.supplier,a.amount,a.incurred_on,a.detached_at,a.reason,
