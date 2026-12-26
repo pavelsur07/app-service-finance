@@ -274,6 +274,52 @@ final class DealCardApiTest extends WebTestCaseBase
         (self::getContainer()->get(\App\Finance\Application\SoftDeleteDocumentAction::class))($companyId, $docId);
     }
 
+    public function testExpenseMappingsAndSplitPosting(): void
+    {
+        $this->open(9512);
+        $this->deal->setCounterparty($this->counterparty($this->company, 9512));
+        $companyId = (string) $this->company->getId();
+        $second = new ChargeType(Uuid::uuid7()->toString(), $this->company, 'other', 'Монтаж');
+        $this->em()->persist($second);
+        $this->em()->persist(new CompanyTaxProfile($companyId, TaxRegime::OSNO, VatMode::GENERAL, null, new \DateTimeImmutable()));
+        $ids = [];
+        foreach (['Акт', 'Доставка', 'Монтаж', 'Скрытая'] as $name) {
+            $category = new PLCategory(Uuid::uuid7()->toString(), $this->company);
+            $category->setName($name)->setFlow('Акт' === $name ? PLFlow::INCOME : PLFlow::EXPENSE)->setType(PLCategoryType::LEAF_INPUT)->setIsVisible('Скрытая' !== $name);
+            $this->em()->persist($category);
+            $ids[] = (string) $category->getId();
+        }
+        $this->em()->flush();
+        $a = (string) $this->chargeType->getId();
+        $b = (string) $second->getId();
+        $url = '/api/deals/charge-types/'.$a.'/category';
+        $token = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'deals_api')];
+        foreach ([[$ids[0], 422], [$ids[3], 422], [self::UNKNOWN, 422], [$ids[1], 204], [$ids[2], 409]] as [$article,$status]) {
+            $this->client->jsonRequest('POST', $url, ['categoryId' => $article, 'previousCategoryId' => null], $token);
+            self::assertResponseStatusCodeSame($status);
+        }
+        self::assertSame($ids[1], $this->call('GET', '/financials')['choices']['expenseMappings'][$a]);
+        (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, (string) $this->owner->getId(), new \DateTimeImmutable('2026-01-01'));
+        $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '1', 'price' => '122', 'vatMode' => 'included', 'vatRate' => 22]);
+        foreach ([$a, $a, $b] as $type) {
+            $this->call('POST', '/charges', ['requestId' => Uuid::uuid7()->toString(), 'chargeTypeId' => $type, 'recognizedAt' => '2026-02-01', 'amount' => '12.20', 'inputVat' => '2.20', 'deductibleVat' => '2.20']);
+        }
+        $this->call('POST', '/confirm');
+        $post = ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => '9', 'signedAt' => '2026-02-01', 'recognizedAt' => '2026-02-01', 'taxDate' => '2026-02-01', 'dueDate' => '2026-03-01', 'categoryId' => $ids[0], 'gross' => '122.00', 'confirmedCost' => '30'];
+        foreach ([[$a => $ids[1]], [$a => $ids[3], $b => $ids[2]], [$a => self::UNKNOWN, $b => $ids[2]]] as $invalid) {
+            $this->call('POST', '/sales', $post + ['expenseCategories' => $invalid], 422);
+        }
+        $post['expenseCategories'] = [$a => $ids[1], $b => $ids[2]];
+        $this->call('POST', '/sales', $post);
+        $this->call('POST', '/sales', $post);
+        $report = $this->call('GET', '/financials');
+        self::assertSame('70.00', $report['summary']['profit']);
+        $rows = $this->em()->getConnection()->fetchAllKeyValue('SELECT category_id,amount FROM document_operations WHERE document_id=?', [$report['sales'][0]['cost_document_id']]);
+        self::assertCount(2, $rows);
+        self::assertSame('20.00', $rows[$ids[1]]);
+        self::assertSame('10.00', $rows[$ids[2]]);
+    }
+
     public function testTermsAndCalendar(): void
     {
         $this->open(9597);
@@ -469,7 +515,7 @@ final class DealCardApiTest extends WebTestCaseBase
         self::assertSame(['id' => $party->getId(), 'name' => $party->getDisplayName() ?? $party->getName()], $card['counterparty']);
         self::assertSame(['100.00', '140.50', '-40.50'], [$card['total_amount'], $card['total_direct_cost'], $card['margin']]);
         self::assertSame([['id' => $item->getId(), 'name' => 'Кабель', 'kind' => 'good', 'unit' => 'м', 'qty' => '2.00', 'price' => '50.00', 'amount' => '100.00']], $card['items']);
-        self::assertSame([['id' => $charge->getId(), 'charge_type' => $this->chargeType->getName(), 'recognized_at' => '2026-12-02', 'amount' => '40.00', 'comment' => 'до склада']], $card['charges']);
+        self::assertSame([['id' => $charge->getId(), 'charge_type_id' => $this->chargeType->getId(), 'charge_type' => $this->chargeType->getName(), 'recognized_at' => '2026-12-02', 'amount' => '40.00', 'comment' => 'до склада']], $card['charges']);
         self::assertSame([], $card['adjustments']);
     }
 
@@ -714,7 +760,7 @@ final class DealCardApiTest extends WebTestCaseBase
     }
 
     /**
-     * @param array<string, string|int|null>|null $body
+     * @param array<string, string|int|array<string,string>|null>|null $body
      *
      * @return array<string, mixed>
      */

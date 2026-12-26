@@ -1123,6 +1123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/deals/charge-types/{id}/category": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Настроить статью расходов */
+        post: operations["post_api_deal_charge_type_category"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/deals/charge-types": {
         parameters: {
             query?: never;
@@ -3040,6 +3057,10 @@ export interface components {
         SetChargeTypeActiveRequest: {
             active: boolean;
         };
+        SetChargeTypeCategoryRequest: {
+            categoryId?: string | null;
+            previousCategoryId?: string | null;
+        };
         ChargeTypeListRequest: {
             /** @enum {string|null} */
             isActive?: "1" | "0" | "" | null;
@@ -3239,6 +3260,10 @@ export interface components {
             expenseCategoryId: string | null;
             /** @default null */
             confirmedCost: string | null;
+            /** @default null */
+            expenseCategories: {
+                [key: string]: string;
+            } | null;
         };
         ScheduleRequest: {
             requestId: string;
@@ -4777,6 +4802,8 @@ export interface components {
                 inputVat?: string | null;
                 deductibleVat?: string | null;
                 cost?: string;
+                /** Format: uuid */
+                charge_type_id: string | null;
                 /** @description Название типа расходов */
                 charge_type: string;
                 /** Format: date */
@@ -8329,6 +8356,58 @@ export interface operations {
                 content?: never;
             };
             /** @description Нет поля active */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_deal_charge_type_category: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetChargeTypeCategoryRequest"];
+            };
+        };
+        responses: {
+            /** @description Состояние записано */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого типа у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Настройка изменилась */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статья недоступна */
             422: {
                 headers: {
                     [name: string]: unknown;

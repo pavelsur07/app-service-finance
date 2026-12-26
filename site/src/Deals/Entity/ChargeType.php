@@ -31,6 +31,20 @@ class ChargeType
     #[ORM\Column(type: 'boolean', options: ['default' => true])]
     private bool $isActive = true;
 
+    #[ORM\Column(type: 'guid', nullable: true)]
+    private ?string $expenseCategoryId = null;
+
+    public function expenseCategoryId(): ?string
+    {
+        return $this->expenseCategoryId;
+    }
+
+    public function setExpenseCategoryId(?string $id): void
+    {
+        $this->expenseCategoryId = $id;
+        $this->updatedAt = new \DateTimeImmutable();
+    }
+
     #[ORM\Column(type: 'datetime_immutable')]
     private \DateTimeImmutable $createdAt;
 

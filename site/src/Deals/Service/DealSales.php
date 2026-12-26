@@ -60,7 +60,11 @@ final readonly class DealSales
         $companyId = (string) $deal->getCompany()->getId();
         $dealId = (string) $deal->getId();
         $party = $deal->getCounterparty()?->getId();
-        $payload = json_encode($request, \JSON_THROW_ON_ERROR);
+        $fields = (array) $request;
+        if (null === $request->expenseCategories) {
+            unset($fields['expenseCategories']);
+        }
+        $payload = json_encode($fields, \JSON_THROW_ON_ERROR);
         $prior = $this->db->fetchAssociative('SELECT request = CAST(? AS jsonb) AS matches, cancelled_at FROM deal_sales WHERE company_id=? AND deal_id=? AND id=?', [$payload, $companyId, $dealId, $request->requestId]);
         if (false !== $prior) {
             if (!$prior['matches'] || null !== $prior['cancelled_at']) {
@@ -112,11 +116,23 @@ final readonly class DealSales
         }
         $costDocument = null;
         if (!$deal->getCharges()->isEmpty()) {
-            if (null === $request->confirmedCost || null === $request->expenseCategoryId || 0 !== bccomp($request->confirmedCost, $deal->getTotalDirectCost(), 2)) {
+            if (null === $request->confirmedCost || (null === $request->expenseCategoryId) === (null === $request->expenseCategories) || 0 !== bccomp($request->confirmedCost, $deal->getTotalDirectCost(), 2)) {
                 throw new ValidationFailed('Подтвердите сумму ещё не учтённых прямых расходов и выберите статью.');
             }
             $costMode = $this->profiles->taxProfileOn($companyId, $day)?->vatMode;
+            $amounts = [];
+            $types = [];
+            $total = '0.00';
             foreach ($deal->getCharges() as $charge) {
+                $type = (string) $charge->getChargeType()?->getId();
+                $types[$type] = true;
+                $category = $request->expenseCategoryId ?? $request->expenseCategories[$type] ?? null;
+                if (null === $category) {
+                    throw new ValidationFailed('Выберите статью для каждого типа расхода.');
+                }
+                $category = strtolower($category);
+                $amounts[$category] = bcadd($amounts[$category] ?? '0', $charge->cost(), 2);
+                $total = bcadd($total, $charge->cost(), 2);
                 if ($charge->getRecognizedAt()->format('Y-m-d') !== $request->recognizedAt) {
                     throw new ValidationFailed('Дата расхода отличается от даты реализации. Требуется отдельное разнесение.');
                 }
@@ -124,7 +140,10 @@ final readonly class DealSales
                     throw new ValidationFailed('Налоговый профиль не допускает вычет входного НДС.');
                 }
             }
-            $costDocument = $this->finance->postDealCost($companyId, $day, trim($request->number), $deal->getTotalDirectCost(), $request->expenseCategoryId, $request->projectId, $request->centerId);
+            if ((null !== $request->expenseCategories && count($types) !== count($request->expenseCategories)) || 0 !== bccomp($total, $request->confirmedCost, 2)) {
+                throw new ValidationFailed('Проверьте разбивку прямых расходов.');
+            }
+            $costDocument = $this->finance->postDealCost($companyId, $day, trim($request->number), $amounts, $request->projectId, $request->centerId);
         }
         $financeId = $this->finance->postDealSale($companyId, $party, $day, trim($request->number), $gross->subtract($vat)->toDecimalString(), $request->categoryId, $request->projectId, $request->centerId);
         $this->db->insert('deal_sales', [
