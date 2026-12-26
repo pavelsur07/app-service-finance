@@ -29,7 +29,7 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
         { label: 'Качество данных', href: routes.quality, active: false },
         { label: 'Самовыкупы', href: '', active: true },
     ];
-    const pending = page?.items.some((row) => row.pending) ?? false;
+    const pending = page?.totals.pending ?? false;
 
     return (
         <>

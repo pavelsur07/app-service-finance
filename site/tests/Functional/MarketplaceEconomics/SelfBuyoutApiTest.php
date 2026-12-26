@@ -123,10 +123,22 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         self::assertSame(['2000.00', '300.00', '600.00', false], $rows['2026-11-10|'.$listingId]);
         self::assertSame(['500.00', null, null, true], $rows['2026-11-10|'.$withoutCost], 'себестоимость не задана — признак, а не ноль');
         self::assertSame([null, null, null, false], $rows['2026-11-09|'.$listingId], 'день не посчитан — показывать нечего');
-        $totals = ['quantity' => 3, 'revenue' => '2500.00', 'cost_price_return' => '600.00', 'without_cost_price' => 1];
+        $totals = ['quantity' => 3, 'revenue' => '2500.00', 'cost_price_return' => '600.00', 'without_cost_price' => 1, 'pending' => false];
         self::assertSame($totals, $page['totals']);
         $client->request('GET', self::URL, self::PERIOD + ['limit' => 1, 'page' => 2]);
         self::assertSame($totals, $this->json($client)['totals'], 'итог — за период, а не за страницу');
+
+        // отметка на другой странице или удалена — о пересчёте всё равно предупреждаем
+        $this->db()->executeStatement("UPDATE me_day SET rules_version = 'stale' WHERE company_id = ?", [$company->getId()]);
+        $client->request('GET', self::URL, self::PERIOD + ['limit' => 1, 'page' => 3]);
+        $last = $this->json($client);
+        self::assertSame([['2026-11-09', false]], array_map(static fn (array $row): array => [$row['date'], $row['pending']], $last['items']));
+        self::assertTrue($last['totals']['pending']);
+        $this->db()->executeStatement('DELETE FROM me_self_buyout WHERE company_id = ?', [$company->getId()]);
+        $client->request('GET', self::URL, self::PERIOD);
+        $empty = $this->json($client);
+        self::assertSame([[], true], [$empty['items'], $empty['totals']['pending']]);
+        $this->db()->executeStatement('UPDATE me_day SET rules_version = ? WHERE company_id = ?', [RefreshEconomicsDayAction::RULES_VERSION, $company->getId()]);
 
         // сверка: вкладка и «Экономика SKU» за тот же период
         $client->request('GET', '/api/marketplace-economics/sku', self::PERIOD + ['self_buyouts' => '1']);
@@ -160,7 +172,7 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         self::assertEquals([-900, 300, 600], \array_slice(end($xlsx) ?: [], -3));
 
         $this->login($client);
-        self::assertSame(['quantity' => 0, 'revenue' => '0.00', 'cost_price_return' => '0.00', 'without_cost_price' => 0], $this->list($client)['totals'], 'чужая компания итог не видит');
+        self::assertSame(['quantity' => 0, 'revenue' => '0.00', 'cost_price_return' => '0.00', 'without_cost_price' => 0, 'pending' => false], $this->list($client)['totals'], 'чужая компания итог не видит');
     }
 
     public function testReadOnlyMemberSeesMarksButCannotChangeThem(): void

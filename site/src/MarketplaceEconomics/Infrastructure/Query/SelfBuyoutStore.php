@@ -176,20 +176,21 @@ final readonly class SelfBuyoutStore
     }
 
     /** Итог периода — по строкам витрины, которые вычитают отчёты, поэтому сходится с ними до копейки. */
-    public function totals(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to): SelfBuyoutTotals
+    public function totals(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, string $rulesVersion): SelfBuyoutTotals
     {
         $row = $this->connection->fetchAssociative(
             'SELECT COALESCE(SUM(quantity) FILTER (WHERE measure = :measure AND level = :level), 0) AS quantity,
                     COALESCE(-SUM(amount_minor) FILTER (WHERE measure = :sale), 0) AS revenue,
                     COALESCE(SUM(amount_minor) FILTER (WHERE measure = :cost), 0) AS cost_price,
-                    COALESCE(-SUM(quantity) FILTER (WHERE measure = :cost), 0) AS with_cost_price
+                    COALESCE(-SUM(quantity) FILTER (WHERE measure = :cost), 0) AS with_cost_price,
+                    EXISTS (SELECT 1 FROM me_day d WHERE d.company_id = :company AND d.operation_date BETWEEN :from AND :to AND d.rules_version <> :rules) AS pending
              FROM me_day_line WHERE company_id = :company AND operation_date BETWEEN :from AND :to AND allocation_key = :key',
-            ['company' => $companyId, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d'), 'key' => DayEconomicsCalculator::KEY_SELF_BUYOUT,
+            ['company' => $companyId, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d'), 'rules' => $rulesVersion, 'key' => DayEconomicsCalculator::KEY_SELF_BUYOUT,
                 'measure' => DayEconomicsCalculator::SELF_BUYOUT, 'level' => EconomicsLevel::EXTERNAL->value,
                 'sale' => OperationKind::SALE->value, 'cost' => DayEconomicsCalculator::COST_PRICE],
-        ) ?: ['quantity' => 0, 'revenue' => 0, 'cost_price' => 0, 'with_cost_price' => 0];
+        ) ?: ['quantity' => 0, 'revenue' => 0, 'cost_price' => 0, 'with_cost_price' => 0, 'pending' => false];
 
-        return new SelfBuyoutTotals((int) $row['quantity'], (int) $row['revenue'], (int) $row['cost_price'], (int) $row['quantity'] - (int) $row['with_cost_price']);
+        return new SelfBuyoutTotals((int) $row['quantity'], (int) $row['revenue'], (int) $row['cost_price'], (int) $row['quantity'] - (int) $row['with_cost_price'], (bool) $row['pending']);
     }
 
     /** @param array<string, mixed> $row строка {@see self::listQuery()} */

@@ -13,6 +13,8 @@ final readonly class SelfBuyoutTotals
         public int $costPriceReturnMinor,
         /** Штук, у товара которых на дату не задана себестоимость: возвращать нечего. */
         public int $withoutCostPrice,
+        /** Дни периода ещё пересчитываются (отметку изменили или удалили): суммы — по прежнему расчёту. */
+        public bool $pending,
     ) {
     }
 }

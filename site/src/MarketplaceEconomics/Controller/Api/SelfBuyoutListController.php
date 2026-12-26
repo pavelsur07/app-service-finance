@@ -67,7 +67,7 @@ final class SelfBuyoutListController extends AbstractController
 
         return $this->json([
             'items' => array_map(static fn ($row): array => (new SelfBuyoutResponse($row, $listings[$row->listingId] ?? null))->toArray(), $rows),
-            'totals' => (new SelfBuyoutTotalsResponse($this->selfBuyouts->totals($companyId, $from, $to)))->toArray(),
+            'totals' => (new SelfBuyoutTotalsResponse($this->selfBuyouts->totals($companyId, $from, $to, RefreshEconomicsDayAction::RULES_VERSION)))->toArray(),
             'page' => $pager->getCurrentPage(),
             'limit' => $pager->getMaxPerPage(),
             'total' => $pager->getNbResults(),

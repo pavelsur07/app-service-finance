@@ -5331,6 +5331,8 @@ export interface components {
             cost_price_return: string;
             /** @description Штук без заданной себестоимости */
             without_cost_price: number;
+            /** @description Дни периода пересчитываются: итог — по прежнему расчёту */
+            pending: boolean;
         };
         SelfBuyoutSaleResponse: {
             /** @description Цена продавца за штуку, ₽ */
