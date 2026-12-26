@@ -37,7 +37,7 @@ final class CabinetTest extends WebTestCaseBase
         self::assertSelectorTextContains('[data-onec-package="'.$packageId.'"]', 'частей 2 из 2');
     }
 
-    public function testDataShowsBankMappingTotalsAndOriginalLines(): void
+    public function testCardShowsBankMappingAndDataPageMountsTheIsland(): void
     {
         $client = self::createClient();
         [, $token, $id] = $this->owner($client);
@@ -61,9 +61,10 @@ final class CabinetTest extends WebTestCaseBase
         self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)(new \App\OneC\Message\ImportPackage($company, $id, $package['package_id']));
         $client->request('GET', $url.'/data');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-onec-totals]', '70000.00');
-        $client->clickLink('Выписки');
-        self::assertSelectorTextContains('[data-onec-statements]', 'Выписок пока нет');
+        self::assertSame(['invoices' => ['from' => '2026-11-01', 'to' => '2026-11-30'], 'statements' => null], $this->islandProps($client)['lastPeriods']);
+        self::assertNotNull($this->islandProps($client)['lastSuccessAt']);
+        $client->request('GET', '/api/onec/connections/'.$id.'/invoices');
+        self::assertStringContainsString('"outstanding":"70000.00"', (string) $client->getResponse()->getContent());
         $statement = (string) file_get_contents($examples.'bank_statements.json');
         $upload = json_decode($statement, true, flags: \JSON_THROW_ON_ERROR);
         unset($upload['kind']);
@@ -72,15 +73,8 @@ final class CabinetTest extends WebTestCaseBase
         $statementId = json_decode($statement, true, flags: \JSON_THROW_ON_ERROR)['package_id'];
         self::getContainer()->get(\App\OneC\MessageHandler\ImportPackageHandler::class)(new \App\OneC\Message\ImportPackage($company, $id, $statementId));
         $client->request('GET', $url.'/data?tab=statements');
-        self::assertSelectorTextContains('[data-onec-statements]', '105.50');
-        self::assertSelectorTextContains('[data-onec-statements]', 'Без привязки');
-        self::assertSelectorNotExists('[data-onec-statements] a');
-        $client->request('GET', $url.'/data');
-        $client->clickLink('00БП-000017');
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-onec-items]', 'Кофе зерновой');
-        self::assertSelectorTextContains('[data-onec-items]', '2400.00');
-        self::assertSelectorTextContains('[data-onec-items]', 'Доставка до склада');
+        self::assertSame(['from' => '2026-11-01', 'to' => '2026-11-30'], $this->islandProps($client)['lastPeriods']['statements']);
         $this->owner($client);
         $client->request('GET', $url.'/data');
         self::assertResponseStatusCodeSame(404);
@@ -176,6 +170,12 @@ final class CabinetTest extends WebTestCaseBase
         $client->request('POST', '/onec/connections/'.$id.'/reissue', ['_token' => $this->csrfToken($client, 'onec_reissue_'.$id)]);
         self::assertResponseStatusCodeSame(404);
         self::assertSame('pending', $this->em()->getConnection()->fetchOne('SELECT status FROM onec_connection WHERE id = ?', [$id]));
+    }
+
+    /** @return array<string, mixed> */
+    private function islandProps(KernelBrowser $client): array
+    {
+        return json_decode((string) $client->getCrawler()->filter('[data-island="onec-documents"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
     }
 
     /** @return array{User, string, string} */

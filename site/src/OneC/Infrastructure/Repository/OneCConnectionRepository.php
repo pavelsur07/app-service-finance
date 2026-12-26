@@ -75,6 +75,24 @@ final readonly class OneCConnectionRepository
     }
 
     /**
+     * Период последней выгрузки каждого вида.
+     *
+     * @return array<string, array{from: string, to: string}>
+     */
+    public function lastPeriods(OneCConnection $connection): array
+    {
+        $periods = [];
+        foreach ($this->em->getConnection()->fetchAllAssociative(
+            'SELECT DISTINCT ON (kind) kind, period_from, period_to FROM onec_package WHERE connection_id = ? ORDER BY kind, received_at DESC',
+            [$connection->id],
+        ) as $row) {
+            $periods[$row['kind']] = ['from' => $row['period_from'], 'to' => $row['period_to']];
+        }
+
+        return $periods;
+    }
+
+    /**
      * Последние выгрузки: число частей считает SQL, частей и предупреждений
      * в выборке не больше MAX_PARTS_SHOWN / MAX_WARNINGS_SHOWN на выгрузку.
      *

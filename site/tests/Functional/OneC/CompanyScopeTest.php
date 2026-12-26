@@ -77,15 +77,16 @@ final class CompanyScopeTest extends WebTestCaseBase
         $crawler = $client->request('GET', '/onec/connections/'.$fresh.'/data?tab=statements&status=paid&page=2');
         self::assertResponseIsSuccessful();
         self::assertSame(['/onec/documents'], $crawler->filter('#navbar-onec a.dropdown-item.active')->each(static fn ($item) => $item->attr('href')));
-        $form = $crawler->filter('form[data-onec-connection-switch]');
-        self::assertSame(
-            [$old => 'Архив — отключено', $never => 'Без загрузок', $fresh => 'Рабочая'],
-            array_column($form->filter('option')->each(static fn ($option) => [$option->attr('value'), $option->text()]), 1, 0),
-        );
-        self::assertSame($fresh, $form->filter('option[selected]')->attr('value'));
+        $props = json_decode((string) $crawler->filter('[data-island="onec-documents"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame([
+            ['id' => $old, 'name' => 'Архив', 'disabled' => true],
+            ['id' => $never, 'name' => 'Без загрузок', 'disabled' => false],
+            ['id' => $fresh, 'name' => 'Рабочая', 'disabled' => false],
+        ], $props['connections']);
+        self::assertSame($fresh, $props['connectionId']);
 
         // Вкладка сохраняется, фильтры и страница прежнего подключения — нет.
-        $client->submit($form->form(['connection' => $old]));
+        $client->request('GET', '/onec/documents?connection='.$old.'&tab=statements');
         self::assertResponseRedirects('/onec/connections/'.$old.'/data?tab=statements');
         $client->request('GET', '/onec/documents?connection='.$foreign);
         self::assertResponseStatusCodeSame(404);
@@ -133,7 +134,7 @@ final class CompanyScopeTest extends WebTestCaseBase
 
         $client->loginUser($this->member($a, ['catalog' => 'read']));
         $this->setClientSessionValue($client, 'active_company_id', $a->getId());
-        foreach (['/onec/documents', '/onec/connections', '/onec/connections/'.$id, '/onec/packages/'.$partId.'/raw', '/onec/connections/new'] as $url) {
+        foreach (['/onec/documents', '/onec/connections', '/onec/connections/'.$id, '/onec/packages/'.$partId.'/raw', '/onec/connections/new', '/api/onec/connections/'.$id.'/invoices', '/api/onec/connections/'.$id.'/invoices/'.$partId.'/'.$partId, '/api/onec/connections/'.$id.'/statements'] as $url) {
             $client->request('GET', $url);
             self::assertResponseStatusCodeSame(403, $url);
         }
