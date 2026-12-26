@@ -424,6 +424,8 @@ final class DealCardApiTest extends WebTestCaseBase
         if ($withCosts) {
             $second += ['expenseCategoryId' => $expense->getId(), 'confirmedCost' => '290000'];
             $this->call('POST', '/sales/preview', ['costItems' => [$allocation => $id]] + $second, 422);
+            $error = $this->call('POST', '/sales/preview', ['recognizedAt' => '2026-01-31'] + $second, 422);
+            self::assertStringContainsString('последнего акта', $error['error']['message']);
         }
         $this->call('POST', '/sales', $second);
         if ($freed) {

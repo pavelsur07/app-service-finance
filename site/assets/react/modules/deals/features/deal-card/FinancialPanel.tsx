@@ -86,6 +86,7 @@ function Action({ path, label, children, extra, save, preview }: {
             }
             await save(path, { ...body, ...extra });
         } catch (reason) {
+            if (reason instanceof ApiError && reason.status === 422) setCalculation(null);
             setError(reason instanceof ApiError && reason.status !== 0
                 ? Object.values(reason.fields ?? {}).join(' ') || reason.message
                 : 'Нет ответа. Повторите отправку в этой форме или обновите карточку для проверки.');

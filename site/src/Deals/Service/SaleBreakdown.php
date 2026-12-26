@@ -108,6 +108,9 @@ final readonly class SaleBreakdown
             }
             $amount = bcadd($amount, '0', 2);
             if (null !== $charge && bccomp($amount, '0', 2) > 0 && $charge->getRecognizedAt()->format('Y-m-d') > $request->recognizedAt) {
+                if (0 === bccomp($share, $left[$key], 2)) {
+                    throw new ValidationFailed('Дата расхода позже последнего акта. Проверьте даты признания расхода и реализации.');
+                }
                 throw new ValidationFailed('Дата расхода позже акта. Укажите ноль для этой строки или проверьте дату признания.');
             }
             $tax = self::portion($input, $amount, $remaining);
