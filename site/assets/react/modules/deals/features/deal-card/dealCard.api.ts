@@ -7,7 +7,7 @@ export const NEW_CHARGE_TYPE = '/deals/charge-types/new';
 
 export const cardUrl = (dealId: string): string => `/api/deals/${encodeURIComponent(dealId)}`;
 
-export type Body = Record<string, string>;
+export type Body = Record<string, string | number | null>;
 
 /** Изменения сделки; каждое возвращает карточку целиком. */
 export function dealApi(dealId: string, csrfToken: string) {
@@ -16,6 +16,7 @@ export function dealApi(dealId: string, csrfToken: string) {
     const line = (path: string, id: string): string => `/${path}/${encodeURIComponent(id)}`;
 
     return {
+        financial: (path: string, body: Body): Promise<DealCard> => send('POST', path, body),
         saveHeader: (body: Body): Promise<DealCard> => send('PUT', '', body),
         confirm: (): Promise<DealCard> => send('POST', '/confirm'),
         cancel: (): Promise<DealCard> => send('POST', '/cancel'),

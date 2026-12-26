@@ -10,7 +10,7 @@ use Ramsey\Uuid\Uuid;
 
 final readonly class LinkCashRefundAction
 {
-    public function __construct(private Connection $db, private CashRefundQuery $query)
+    public function __construct(private Connection $db, private CashRefundQuery $query, private \App\Deals\Facade\DealsFacade $deals)
     {
     }
 
@@ -45,6 +45,12 @@ final readonly class LinkCashRefundAction
             }
             $candidate = $this->query->candidates($companyId, $refundId, $originalId)[0] ?? null;
             if (null === $candidate || $version !== $candidate['version']) {
+                return false;
+            }
+            try {
+                $this->deals->assertCashAvailable($companyId, $originalId);
+                $this->deals->assertCashAvailable($companyId, $refundId);
+            } catch (\DomainException) {
                 return false;
             }
             $this->db->insert('cash_refund', $pair);

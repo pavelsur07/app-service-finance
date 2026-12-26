@@ -10,6 +10,8 @@ export type DealAdjustment = DealCard['adjustments'][number];
 export interface DealCardPageProps {
     dealId: string;
     canWrite: boolean;
+    canFinanceRead?: boolean;
+    canFinanceWrite?: boolean;
     csrfToken: string;
     statuses: Option[];
     types: Option[];

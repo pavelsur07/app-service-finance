@@ -44,6 +44,18 @@ class DealItem
     #[ORM\Column(type: 'integer')]
     private int $lineIndex;
 
+    #[ORM\Column(length: 12, nullable: true)]
+    private ?string $vatMode = null;
+
+    #[ORM\Column(type: 'smallint', nullable: true)]
+    private ?int $vatRate = null;
+
+    #[ORM\Column(type: 'decimal', precision: 18, scale: 2, nullable: true)]
+    private ?string $vatAmount = null;
+
+    #[ORM\Column(type: 'decimal', precision: 18, scale: 2, nullable: true)]
+    private ?string $plannedCost = null;
+
     public function __construct(
         string $name,
         DealItemKind $kind,
@@ -66,6 +78,34 @@ class DealItem
         $this->lineIndex = $lineIndex;
         $this->deal = $deal;
         $this->unit = $unit;
+    }
+
+    public function setPricing(?string $mode, ?int $rate, ?string $vat, ?string $plannedCost): void
+    {
+        $this->vatMode = $mode;
+        $this->vatRate = $rate;
+        $this->vatAmount = $vat;
+        $this->plannedCost = $plannedCost;
+    }
+
+    public function getVatMode(): ?string
+    {
+        return $this->vatMode;
+    }
+
+    public function getVatRate(): ?int
+    {
+        return $this->vatRate;
+    }
+
+    public function getVatAmount(): ?string
+    {
+        return $this->vatAmount;
+    }
+
+    public function getPlannedCost(): ?string
+    {
+        return $this->plannedCost;
     }
 
     public function getId(): ?string

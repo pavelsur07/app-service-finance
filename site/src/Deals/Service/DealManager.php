@@ -9,6 +9,11 @@ use App\Company\Entity\Counterparty;
 use App\Company\Entity\User;
 use App\Company\Repository\CompanyMemberRepository;
 use App\Company\Repository\CounterpartyRepository;
+use App\Deals\Api\Request\CancelSaleRequest;
+use App\Deals\Api\Request\ConfirmDeductionRequest;
+use App\Deals\Api\Request\DetachPaymentRequest;
+use App\Deals\Api\Request\LinkPaymentRequest;
+use App\Deals\Api\Request\PostSaleRequest;
 use App\Deals\Entity\Deal;
 use App\Deals\Entity\DealAdjustment;
 use App\Deals\Entity\DealCharge;
@@ -27,6 +32,7 @@ use App\Deals\Service\Request\RemoveDealChargeRequest;
 use App\Deals\Service\Request\RemoveDealItemRequest;
 use App\Deals\Service\Request\UpdateDealHeaderRequest;
 use App\Deals\Service\Request\UpdateDealItemRequest;
+use App\Shared\Domain\ValueObject\Money;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
@@ -128,7 +134,10 @@ final class DealManager
                     && $existing->getKind() === $req->kind
                     && $existing->getUnit() === $req->unit
                     && $this->sameAmount($existing->getQty(), $req->qty)
-                    && $this->sameAmount($existing->getPrice(), $req->price),
+                    && $this->sameAmount($existing->getPrice(), $req->price)
+                    && $existing->getVatMode() === $req->vatMode
+                    && $existing->getVatRate() === $req->vatRate
+                    && $existing->getPlannedCost() === $this->decimalAmount($req->plannedCost),
                 );
 
                 return;
@@ -147,6 +156,7 @@ final class DealManager
                 unit: $req->unit,
             );
 
+            $this->applyPricing($item, $req);
             $deal->addItem($item);
             $deal->setUpdatedAt(new \DateTimeImmutable());
             $this->totalsCalculator->recalc($deal);
@@ -165,7 +175,10 @@ final class DealManager
             $item->setKind($req->kind);
             $item->setQty($req->qty);
             $item->setPrice($req->price);
-            $item->setAmount($this->itemAmount($req->qty, $req->price));
+            if ((null !== $item->getVatMode() && null === $req->vatMode) || (null !== $item->getPlannedCost() && null === $req->plannedCost)) {
+                throw new ValidationFailed('Укажите условия НДС и плановые затраты. Обновите карточку.');
+            }
+            $this->applyPricing($item, $req);
             $item->setUnit($req->unit);
 
             $deal->setUpdatedAt(new \DateTimeImmutable());
@@ -195,6 +208,8 @@ final class DealManager
             if (null !== $existing) {
                 $this->assertSameForm(
                     $existing->getChargeType()?->getId() === $req->chargeTypeId
+                    && $existing->getInputVat() === $this->decimalAmount($req->inputVat)
+                    && $existing->getDeductibleVat() === $this->decimalAmount($req->deductibleVat)
                     && $existing->getComment() === $req->comment
                     && $this->sameAmount($existing->getAmount(), $req->amount)
                     && $this->sameDate($existing->getRecognizedAt(), $req->recognizedAt),
@@ -204,12 +219,18 @@ final class DealManager
             }
             $this->assertDealEditable($deal);
 
-            $chargeType = $this->chargeTypeRepository->find($req->chargeTypeId);
+            $chargeType = $this->chargeTypeRepository->findOneByIdForCompany($req->chargeTypeId, $company);
             if (!$chargeType || $chargeType->getCompany() !== $company || !$chargeType->isActive()) {
                 throw new ValidationFailed('Тип расходов не найден или отключён.');
             }
 
+            if ((null !== $req->deductibleVat && null === $req->inputVat) || bccomp($req->inputVat ?? '0', $req->amount, 2) >= 0 || bccomp($req->deductibleVat ?? '0', $req->inputVat ?? '0', 2) > 0) {
+                throw new ValidationFailed('Вычет не может превышать входной НДС, а НДС должен быть меньше суммы расхода.');
+            }
+
             $charge = new DealCharge(
+                inputVat: $this->decimalAmount($req->inputVat),
+                deductibleVat: $this->decimalAmount($req->deductibleVat),
                 recognizedAt: $req->recognizedAt,
                 amount: $req->amount,
                 chargeType: $chargeType,
@@ -256,6 +277,7 @@ final class DealManager
                 return;
             }
             $this->assertDealAllowsAdjustment($deal);
+            $this->assertNoSale($deal);
 
             $adjustment = new DealAdjustment(
                 recognizedAt: $req->recognizedAt,
@@ -289,13 +311,69 @@ final class DealManager
         });
     }
 
-    public function cancelDeal(Deal $deal, User $user, Company $company): Deal
+    public function planningChange(Deal $deal, User $user, Company $company, \App\Deals\Api\Request\TermsRequest|\App\Deals\Api\Request\ScheduleRequest $request, DealPlanning $planning): Deal
     {
-        return $this->change($deal, $user, $company, function () use ($deal): void {
+        return $this->change($deal, $user, $company, function () use ($deal, $user, $request, $planning): void {
+            if ($request instanceof \App\Deals\Api\Request\TermsRequest) {
+                $this->assertDealEditable($deal);
+            }
+            $planning->save($deal, (string) $user->getId(), $request);
+        });
+    }
+
+    public function financialChange(Deal $deal, User $user, Company $company, PostSaleRequest|LinkPaymentRequest|CancelSaleRequest|DetachPaymentRequest|ConfirmDeductionRequest $request, DealSales $sales): Deal
+    {
+        return $this->change($deal, $user, $company, function () use ($deal, $user, $request, $sales): void {
+            $actor = (string) $user->getId();
+            $sales->requireWrite((string) $deal->getCompany()->getId(), $actor);
+            if ($request instanceof LinkPaymentRequest || $request instanceof PostSaleRequest) {
+                if ('RUB' !== $request->currency || (null !== $deal->getCurrency() && $deal->getCurrency() !== $request->currency)) {
+                    throw new ValidationFailed('Проведение доступно только для рублёвых сделок.');
+                }
+                $deal->setCurrency($request->currency);
+            }
+            if ($request instanceof LinkPaymentRequest) {
+                $sales->linkPayment($deal, $actor, $request);
+            } elseif ($request instanceof CancelSaleRequest) {
+                $sales->cancel($deal, $actor, $request);
+            } elseif ($request instanceof DetachPaymentRequest) {
+                $sales->detach($deal, $actor, $request);
+            } elseif ($request instanceof ConfirmDeductionRequest) {
+                $this->assertNoSale($deal);
+                $this->assertDealAllowsAdjustment($deal);
+                $charge = $this->findCharge($deal, $request->chargeId);
+                $sales->checkDeduction((string) $deal->getCompany()->getId(), $charge->getRecognizedAt(), $request->deductibleVat);
+                $charge->confirmDeduction($request->deductibleVat);
+                $this->totalsCalculator->recalc($deal);
+            } else {
+                $sales->post($deal, $actor, $request);
+            }
+        });
+    }
+
+    private function assertNoSale(Deal $deal): void
+    {
+        if ($this->em->getConnection()->fetchOne('SELECT 1 FROM deal_sales WHERE company_id=? AND deal_id=? AND cancelled_at IS NULL', [$deal->getCompany()->getId(), $deal->getId()])) {
+            throw new InvalidDealState('Сначала отмените проведение реализации.');
+        }
+    }
+
+    public function cancelDeal(Deal $deal, User $user, Company $company, DealPlanning $planning): Deal
+    {
+        return $this->change($deal, $user, $company, function () use ($deal, $planning): void {
             if ($deal->isCancelled()) {
                 throw new InvalidDealState('Сделка уже отменена.');
             }
 
+            $this->assertNoSale($deal);
+            if ($this->em->getConnection()->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id=? AND detached_at IS NULL', [$deal->getCompany()->getId(), $deal->getId()])) {
+                throw new InvalidDealState('Сначала отвяжите платежи.');
+            }
+            foreach ($planning->schedule((string) $deal->getCompany()->getId(), (string) $deal->getId()) as $row) {
+                if (null !== $row['calendar'] && !in_array($row['calendar']['status'], ['CANCELED', 'PAID'], true)) {
+                    throw new InvalidDealState('Сначала отмените плановые платежи в календаре.');
+                }
+            }
             $deal->markCancelled();
         });
     }
@@ -313,6 +391,7 @@ final class DealManager
         $this->assertDealAccess($deal, $company);
 
         return $this->transactional(function () use ($deal, $operation): Deal {
+            $this->em->lock($deal->getCompany(), LockMode::PESSIMISTIC_READ);
             $this->em->refresh($deal, LockMode::PESSIMISTIC_WRITE);
             $operation();
             foreach ([$deal->getTotalAmount(), $deal->getTotalDirectCost()] as $total) {
@@ -369,7 +448,32 @@ final class DealManager
         return $left->format('Y-m-d') === $right->format('Y-m-d');
     }
 
-    /** До копейки по обычным правилам: 0,115 → 0,12. */
+    private function decimalAmount(?string $cost): ?string
+    {
+        return null === $cost ? null : Money::fromString($cost, 'RUB')->toDecimalString();
+    }
+
+    private function applyPricing(DealItem $item, AddDealItemRequest|UpdateDealItemRequest $req): void
+    {
+        $taxable = in_array($req->vatMode, ['included', 'extra'], true);
+        if ($taxable !== (null !== $req->vatRate)) {
+            throw new ValidationFailed('Проверьте ставку и способ расчёта НДС.');
+        }
+        $amount = Money::fromString($this->itemAmount($req->qty, $req->price), 'RUB');
+        $vat = match ($req->vatMode) {
+            'extra' => $amount->percentage((string) $req->vatRate),
+            'included' => $amount->includedVat((int) $req->vatRate),
+            'exempt' => Money::fromMinor(0, 'RUB'),
+            default => null,
+        };
+        if ('extra' === $req->vatMode && null !== $vat) {
+            $amount = $amount->add($vat);
+        }
+        $item->setAmount($amount->toDecimalString());
+        $item->setPricing($req->vatMode, $req->vatRate, $vat?->toDecimalString(), $this->decimalAmount($req->plannedCost));
+    }
+
+    /** До копейки по обычным правилам. */
     private function itemAmount(string $qty, string $price): string
     {
         return bcround(bcmul($qty, $price, 2 * self::AMOUNT_SCALE), self::AMOUNT_SCALE);

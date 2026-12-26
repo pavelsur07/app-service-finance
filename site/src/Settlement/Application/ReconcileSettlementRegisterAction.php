@@ -116,6 +116,8 @@ final readonly class ReconcileSettlementRegisterAction
                 if (!is_bool($advance) || $source->deleted || $source->isTransfer || !$source->amount->equals($doc->getAmount()) || $source->counterpartyId !== $doc->getCounterpartyId() || $this->posting->paymentBucket($source->direction, $advance) !== $doc->getBucket() || $source->occurredAt->format('Y-m-d') < $expected->startDate->format('Y-m-d') || ($doc->getSourceSnapshot()['occurredAt'] ?? null) !== $source->occurredAt->format('Y-m-d')) {
                     throw new \DomainException('Первичная оплата не соответствует фактической транзакции ДДС.');
                 }
+            } elseif (null !== ($financeSources[$id] ?? null)?->dealGross && $financeSources[$id]->dealGross !== $doc->getAmount()->toDecimalString()) {
+                throw new \DomainException('Сумма долга не соответствует реализации с НДС.');
             } elseif (($financeSources[$id] ?? null)?->counterpartyId !== $doc->getCounterpartyId()) {
                 throw new \DomainException('Первичное основание не соответствует контрагенту ОПиУ.');
             }

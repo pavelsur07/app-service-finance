@@ -1,3 +1,4 @@
+import { FinancialPanel } from './FinancialPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useResource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
@@ -77,6 +78,7 @@ export function DealCardWidget(page: DealCardPageProps): JSX.Element {
                 onOpen={(next) => { setNotice(null); setDialog(next); }}
                 panelRef={panelRef}
             />
+            {page.canFinanceRead ? <FinancialPanel card={card} canEdit={page.canWrite && Boolean(page.canFinanceWrite)} save={(path, body) => run(api.financial(path, body), "Данные сделки обновлены.")} /> : <p className="text-secondary">Для просмотра расчётов нужен доступ к финансам.</p>}
             {dialog !== null && <DealDialogs dialog={dialog} card={card} page={page} api={api} run={run} onClose={close} />}
         </>
     );

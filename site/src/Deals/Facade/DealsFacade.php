@@ -1,0 +1,35 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Deals\Facade;
+
+use Doctrine\DBAL\Connection;
+
+final readonly class DealsFacade
+{
+    public function __construct(private Connection $db)
+    {
+    }
+
+    public function assertCashAvailable(string $companyId, string $cashId): void
+    {
+        if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND cash_id=? AND detached_at IS NULL', [$companyId, $cashId])) {
+            throw new \DomainException('Платёж привязан к сделке. Выручка учитывается по реализации.');
+        }
+    }
+
+    public function assertFreeItem(string $companyId, string $itemId): void
+    {
+        if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND item_id=? AND detached_at IS NULL UNION ALL SELECT 1 FROM deal_sales WHERE company_id=? AND item_id=? AND cancelled_at IS NULL', [$companyId, $itemId, $companyId, $itemId])) {
+            throw new \DomainException('Измените взаиморасчёты через сделку.');
+        }
+    }
+
+    public function activeSaleGross(string $companyId, string $financeId, string $partyId): ?string
+    {
+        $amount = $this->db->fetchOne('SELECT gross FROM deal_sales WHERE company_id=? AND finance_id=? AND counterparty_id=? AND cancelled_at IS NULL', [$companyId, $financeId, $partyId]);
+
+        return false === $amount ? null : (string) $amount;
+    }
+}

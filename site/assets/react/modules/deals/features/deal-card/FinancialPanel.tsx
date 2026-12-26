@@ -1,0 +1,213 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { ApiError } from '@/api/client';
+import { creationKey } from '@/react/shared/lib/creationKey';
+import { useResource } from '@/react/shared/lib/useResource';
+import { formatDateRu } from '@/react/shared/period/periodPresets';
+import { Amount } from '@/react/shared/ui/Amount';
+import { cardUrl } from './dealCard.api';
+import type { Body } from './dealCard.api';
+import type { DealCard } from './dealCard.types';
+import { financialBody, reversalDates } from './financial';
+import type { Choice, FinancialCard } from './financial';
+
+interface Props {
+    card: DealCard;
+    canEdit: boolean;
+    save: (path: string, body: Body) => Promise<void>;
+}
+
+const sections = ['Экономика', 'Договор', 'Признание', 'Деньги', 'НДС', 'График'];
+const kinds: Record<string, string> = { act: 'Акт', upd: 'УПД', invoice: 'Накладная', other: 'Другой документ' };
+const states: Record<string, string> = { PAID: 'Оплачен', CANCELED: 'Отменён', PLANNED: 'Запланирован', APPROVED: 'Согласован', DRAFT: 'Черновик' };
+
+function Money({ value }: { value?: string | null }): JSX.Element {
+    return value == null ? <>—</> : <Amount value={value} currency="₽" />;
+}
+
+export function Metrics({ entries }: { entries: [string, string | null][] }): JSX.Element {
+    return <dl className="row g-3 mb-3">{entries.map(([label, amount]) => (
+        <div className="col-6 col-md-4 col-xl-3 text-break" key={label}>
+            <dt className="text-secondary fw-normal">{label}</dt>
+            <dd className="fs-3 mb-0"><Money value={amount} /></dd>
+        </div>
+    ))}</dl>;
+}
+
+function Field({ name, label, value, options, optional, date }: {
+    name: string; label: string; value?: string | null; options?: Choice[]; optional?: boolean; date?: boolean;
+}): JSX.Element {
+    return <label className="col-12 col-md-6 col-lg-4">
+        <span className="form-label">{label}</span>
+        {options ? <select className="form-select" name={name} defaultValue={value ?? ''} required={!optional}>
+            <option value="">{optional ? 'Не выбрано' : 'Выберите'}</option>
+            {options.map(o => <option value={o.id} key={o.id}>{o.name}</option>)}
+        </select> : <input className="form-control" type={date ? 'date' : 'text'} name={name} defaultValue={value ?? ''} required={!optional} />}
+    </label>;
+}
+
+function Action({ path, label, children, extra, save }: {
+    path: string; label: string; children: ReactNode; extra?: Body; save: Props['save'];
+}): JSX.Element {
+    const [key] = useState(creationKey);
+    const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
+    const sending = useRef(false);
+    const submit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
+        e.preventDefault();
+        if (sending.current) return;
+        const body = financialBody(new FormData(e.currentTarget));
+        if (path !== '/terms' && path !== '/charges/deduction') body.requestId = key;
+        sending.current = true;
+        setBusy(true);
+        setError('');
+        try {
+            await save(path, { ...body, ...extra });
+        } catch (reason) {
+            setError(reason instanceof ApiError && reason.status !== 0
+                ? Object.values(reason.fields ?? {}).join(' ') || reason.message
+                : 'Нет ответа. Повторите отправку в этой форме или обновите карточку для проверки.');
+        } finally {
+            sending.current = false;
+            setBusy(false);
+        }
+    };
+    return <form onSubmit={submit} className="mt-3">
+        <fieldset disabled={busy} className="row g-3 align-items-end">{children}
+            <div className="col-12"><button className="btn btn-primary" type="submit">{busy ? 'Сохранение…' : label}</button></div>
+        </fieldset>
+        {error && <div role="alert" className="alert alert-danger mt-2">{error}</div>}
+    </form>;
+}
+
+export function FinancialPanel({ card, canEdit, save }: Props): JSX.Element {
+    const [section, select] = useState(sections[0]);
+    const [day, setDay] = useState('');
+    const previous = useRef(card);
+    const { data, error, loading, reload } = useResource<FinancialCard>(cardUrl(card.id) + '/financials' + (day ? '?asOf=' + day : ''));
+    useEffect(() => {
+        if (previous.current !== card) {
+            previous.current = card;
+            reload();
+        }
+    }, [card, reload]);
+    return <section className="card mb-4">
+        <div className="card-header flex-wrap gap-2">
+            {sections.map(name => <button key={name} type="button" className={section === name ? 'btn btn-sm btn-primary' : 'btn btn-sm'} aria-pressed={section === name} onClick={() => select(name)}>{name}</button>)}
+        </div>
+        <div className="card-body">
+            {section === 'Экономика' && <label className="form-label mb-3">Остатки и обороты с начала сделки по
+                <input type="date" className="form-control mt-1" value={day} onChange={e => setDay(e.target.value)} />
+                {!day && <span className="text-secondary">Сегодня</span>}
+            </label>}
+            {day && section !== 'Экономика' && <button className="btn mb-3" type="button" onClick={() => setDay('')}>Вернуться к текущим данным для изменений</button>}
+            {loading ? <div role="status">Загрузка…</div> : error ? <div role="alert">{error} <button type="button" className="btn" onClick={reload}>Повторить</button></div>
+                : data && <Details data={data} card={card} canEdit={canEdit && !day} save={save} section={section} />}
+        </div>
+    </section>;
+}
+
+function Details({ data, card, canEdit, save, section }: Props & { data: FinancialCard; section: string }): JSX.Element {
+    const { summary: s, terms: t } = data;
+    const choices = canEdit ? data.choices : undefined;
+    const confirmed = card.status === 'confirmed';
+    const current = data.sales.some(sale => !sale.cancelled_at);
+    if (section === 'Экономика') return <>
+        <Metrics entries={[
+            ['Договор с НДС', s.gross], ['Получено', s.received], ['Осталось получить', s.remaining], ['Аванс', s.advance],
+            ['Выручка без НДС', s.revenue], ['Прямые затраты', s.cost], ['Прибыль', s.profit], ['Долг', s.debt],
+            ['План выручки без НДС', s.planned_revenue], ['План затрат', s.planned], ['План прибыли', s.planned_profit], ['Просрочено', s.overdue],
+        ]} />
+        <p>Рентабельность {s.marginPercent == null ? '—' : s.marginPercent + '%'} · {s.sale ? 'Выручка признана' : 'Нет действующей реализации на дату'}</p>
+        {s.preliminary && <p className="text-secondary">Прибыль предварительная. Проверьте расходы и входной НДС.</p>}
+    </>;
+    if (section === 'Договор') return choices && card.status === 'draft' ?
+        <Action path="/terms" label="Сохранить условия" save={save} extra={{ version: t?.version ?? 0 }}>
+            <Field label="Номер договора" name="contractNumber" value={t?.contract_number} optional />
+            <Field label="Дата договора" name="contractDate" date value={t?.contract_date} optional />
+            <Field label="Плановая дата выполнения" name="plannedDate" date value={t?.planned_date} optional />
+            <Field label="Менеджер" name="managerId" value={t?.manager_id} options={choices.members.map(m => ({ id: m.id, name: m.label }))} optional />
+            <Field label="Проект" name="projectId" value={t?.project_id} options={choices.projects} optional />
+            <Field label="ЦФО" name="centerId" value={t?.center_id} options={Array.from(new Map(choices.pairs.map(p => [p.responsibilityCenterId, { id: p.responsibilityCenterId, name: p.responsibilityCenterName }])).values())} optional />
+            <Field label="Условия оплаты" name="paymentTerms" value={t?.payment_terms} optional />
+            <Field label="Комментарий" name="comment" value={t?.comment} optional />
+        </Action> : <div className="text-break">
+            Договор № {t?.contract_number ?? '—'} от {formatDateRu(t?.contract_date ?? '—')}. Плановая дата {formatDateRu(t?.planned_date ?? '—')}.
+            <p>{t?.payment_terms} {t?.comment}</p>
+        </div>;
+    if (section === 'Признание') return <>
+        {data.sales.length === 0 && <p>Реализаций пока нет. Для признания выручки подтвердите сделку и укажите подписанный документ.</p>}
+        {data.sales.map(row => <article key={row.id} className="mb-3 text-break">
+            <h3>{kinds[row.kind]} № {row.number} от {formatDateRu(row.signed_at)} · <Money value={row.gross} /></h3>
+            <p>Признание {formatDateRu(row.recognized_at)} · НДС <Money value={row.vat} /> на {formatDateRu(row.tax_date)} · Срок оплаты {formatDateRu(row.due_date)}</p>
+            {row.debtCancelledOn ? <p className="alert alert-warning">{reversalDates(row.recognized_at, row.debtCancelledOn)} {row.cancellation_reason}</p> : <>
+                <a href={'/documents/' + row.finance_id}>Документ выручки</a>
+                {row.cost_document_id && <a className="ms-3" href={'/documents/' + row.cost_document_id}>Документ затрат</a>}
+                {choices && <details className="mt-2"><summary>Отменить проведение</summary>
+                    <p>Выручка и расходы будут сняты. Зачёт аванса будет отменён. Сначала отвяжите платежи, добавленные после акта.</p>
+                    <Action path="/sales/cancel" label="Отменить проведение" extra={{ saleId: row.id }} save={save}><Field label="Причина отмены" name="reason" /></Action>
+                </details>}
+            </>}
+        </article>)}
+        {choices && confirmed && !current && <Action path="/sales" label="Признать выручку" save={save} extra={{ projectId: t?.project_id ?? null, centerId: t?.center_id ?? null }}>
+            <div className="col-12">По договору без НДС <Money value={s.planned_revenue} /> · Расходы <Money value={card.total_direct_cost} /> · Ожидаемая прибыль <Money value={s.estimated_profit} /> · Доступный аванс <Money value={s.advance} /></div>
+            <Field name="kind" label="Основание" options={Object.entries(kinds).map(([id, name]) => ({ id, name }))} />
+            <Field name="number" label="Номер первичного документа" />
+            <Field name="gross" label="По документу с НДС, ₽" value={card.total_amount} />
+            <Field name="signedAt" label="Дата подписания" date />
+            <Field name="recognizedAt" label="Дата признания" date value={card.recognized_at} />
+            <Field name="taxDate" label="Дата начисления НДС" date value={card.recognized_at} />
+            <Field name="dueDate" label="Срок оплаты" date />
+            <Field name="categoryId" label="Статья выручки ОПиУ" options={choices.categories.filter(c => c.flow === 'INCOME')} />
+            {card.charges.length > 0 && <>
+                <Field name="expenseCategoryId" label="Статья расходов ОПиУ" options={choices.categories.filter(c => c.flow === 'EXPENSE')} />
+                <Field name="confirmedCost" label="Подтверждаю ещё не учтённые расходы, ₽" />
+            </>}
+            <Currency />
+        </Action>}
+    </>;
+    if (section === 'Деньги') return <>
+        {!data.payments.length && <p>Нет привязанных поступлений.</p>}
+        {data.payments.map(p => <div key={p.id} className="mb-3 text-break">
+            {formatDateRu(p.paid_at)} · <Money value={p.gross} /> · НДС с аванса <Money value={p.advance_vat} />
+            {p.detached_at ? <p>Связь снята. {p.detach_reason}</p> : choices && <details><summary>Отвязать платёж</summary>
+                <Action path="/payments/detach" label="Снять связь и сохранить платёж в ДДС" save={save} extra={{ paymentId: p.id }}>
+                    <Field label="Причина" name="reason" />
+                </Action>
+            </details>}
+        </div>)}
+        {choices && confirmed && <Action path="/payments" label="Привязать поступление" save={save}>
+            <Field name="cashId" label="Поступление покупателя из ДДС" options={choices.receipts.filter(r => !data.payments.some(p => !p.detached_at && p.cash_id === r.id)).map(r => ({ id: r.id, name: formatDateRu(r.occurred_at.slice(0, 10)) + ' · ' + r.amount + ' ₽ · ' + r.id.slice(-6) }))} />
+            <Currency />
+        </Action>}
+    </>;
+    if (section === 'НДС') return <>
+        <Metrics entries={[[ 'С реализации', s.vat ], ['С авансов', s.advance_vat], ['При зачёте аванса', s.offset_vat], ['Входной в ОПиУ', s.input_vat], ['Подтверждённый вычет в ОПиУ', s.deductible]]} />
+        <h3>Расходы по сделке</h3>
+        {card.charges.length === 0 && <p>Прямых расходов нет.</p>}
+        {card.charges.map(c => <div className="mb-3" key={c.id}>
+            {c.charge_type} · Входной НДС <Money value={c.inputVat} /> · Вычет <Money value={c.deductibleVat} /> · В затратах <Money value={c.cost} />
+            {choices && card.status !== 'cancelled' && !current && c.inputVat != null && c.deductibleVat == null &&
+                <Action path="/charges/deduction" label="Подтвердить вычет" extra={{ chargeId: c.id }} save={save}><Field label="К вычету, ₽" name="deductibleVat" /></Action>}
+        </div>)}
+        {current && <p>Для изменения вычета сначала отмените проведение в открытом периоде.</p>}
+    </>;
+    return <>
+        {data.schedule.length === 0 && <p>Плановых поступлений нет.</p>}
+        {data.schedule.map(({ id, planned_at, gross, calendar, category_id }) => <p key={id}>
+            {formatDateRu(planned_at)} · <Money value={gross} /> · {calendar ? states[calendar.status] : 'Не найден в календаре'}
+            {calendar && (calendar.expected_at !== planned_at || calendar.amount !== gross || calendar.currency !== 'RUB' || calendar.cashflow_category_id !== category_id || calendar.counterparty_id !== card.counterparty?.id)
+                && <span className="text-warning"> Проверьте изменения в календаре — {formatDateRu(calendar.expected_at ?? '—')} <Amount value={calendar.amount} currency={calendar.currency} /></span>}
+        </p>)}
+        {choices && confirmed && <Action path="/schedule" label="Добавить в платёжный календарь" save={save}>
+            <Field name="plannedAt" label="Дата поступления" date />
+            <Field name="gross" label="Сумма с НДС, ₽" />
+            <Field name="categoryId" label="Статья поступлений ДДС" options={choices.cashCategories} />
+            <Currency />
+        </Action>}
+    </>;
+}
+
+function Currency(): JSX.Element {
+    return <label className="col-12"><input type="checkbox" className="form-check-input me-2" name="currency" value="RUB" required />Подтверждаю расчёты в рублях</label>;
+}

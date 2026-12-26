@@ -92,6 +92,41 @@ final class FinanceFacade
         ));
     }
 
+    public function postDealSale(string $companyId, string $partyId, \DateTimeImmutable $day, string $number, string $net, string $categoryId, ?string $projectId, ?string $centerId): string
+    {
+        $category = $this->plCategoryRepository->findOneForCompany($categoryId, $companyId);
+        if (null === $category || PLCategoryType::LEAF_INPUT !== $category->getType() || \App\Finance\Enum\PLFlow::INCOME !== $category->getFlow()) {
+            throw new \DomainException('Выберите статью ввода доходов компании.');
+        }
+
+        return ($this->createAction)(new CreatePLDocumentCommand(
+            companyId: $companyId, date: $day, type: DocumentType::DEAL_SALE, status: DocumentStatus::ACTIVE,
+            description: 'Реализация №'.$number, counterpartyId: $partyId, projectDirectionId: $projectId,
+            responsibilityCenterId: $centerId, source: PLDocumentSource::DEALS,
+            operations: [new CreatePLDocumentOperationCommand($net, $categoryId, $projectId, $centerId)],
+        ));
+    }
+
+    public function postDealCost(string $companyId, \DateTimeImmutable $day, string $number, string $amount, string $categoryId, ?string $projectId, ?string $centerId): string
+    {
+        $category = $this->plCategoryRepository->findOneForCompany($categoryId, $companyId);
+        if (null === $category || PLCategoryType::LEAF_INPUT !== $category->getType() || \App\Finance\Enum\PLFlow::EXPENSE !== $category->getFlow()) {
+            throw new \DomainException('Выберите статью ввода прямых расходов.');
+        }
+
+        return ($this->createAction)(new CreatePLDocumentCommand(
+            companyId: $companyId, date: $day, type: DocumentType::OTHER, status: DocumentStatus::ACTIVE,
+            description: 'Прямые расходы по реализации №'.$number, projectDirectionId: $projectId,
+            responsibilityCenterId: $centerId, source: PLDocumentSource::DEALS,
+            operations: [new CreatePLDocumentOperationCommand($amount, $categoryId, $projectId, $centerId)],
+        ));
+    }
+
+    public function cancelDealSale(string $companyId, string $documentId, string $actor): void
+    {
+        $this->softDelete->cancelDealSale($companyId, $documentId, $actor);
+    }
+
     public function cancelPayroll(string $companyId, string $documentId, string $actor): void
     {
         $this->softDelete->cancelPayroll($companyId, $documentId, $actor);

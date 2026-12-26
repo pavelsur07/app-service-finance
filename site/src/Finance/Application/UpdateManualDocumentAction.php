@@ -20,6 +20,7 @@ use Doctrine\ORM\PersistentCollection;
 final readonly class UpdateManualDocumentAction
 {
     public function __construct(
+        private readonly \App\Deals\Facade\DealsFacade $deals,
         private readonly Service\FinanceSettlementSourceLifecycle $settlementLifecycle,
         private EntityManagerInterface $entityManager,
         private PLRegisterUpdater $plRegisterUpdater,
@@ -37,7 +38,7 @@ final readonly class UpdateManualDocumentAction
      */
     public function __invoke(Document $document, DocumentStatus $initialStatus, \DateTimeImmutable $initialDate): void
     {
-        $document->assertNotPayrollRevision();
+        $document->assertNotManagedRevision();
         $this->entityManager->wrapInTransaction(function () use ($document, $initialStatus, $initialDate): void {
             $this->entityManager->lock($document->getCompany(), LockMode::PESSIMISTIC_READ);
             $cashTransaction = $document->getCashTransaction();
@@ -46,6 +47,7 @@ final readonly class UpdateManualDocumentAction
                 // Остаток — по свежей коллекции документов, а не по загруженной до блокировки.
                 // Сам документ не перечитывается: в нём несохранённые правки формы.
                 $this->entityManager->refresh($cashTransaction);
+                $this->deals->assertCashAvailable((string) $document->getCompany()->getId(), (string) $cashTransaction->getId());
                 if (DocumentStatus::ACTIVE === $document->getStatus() && $cashTransaction->includesSalaryPayment() && $this->payroll->hasPostedSheet((string) $document->getCompany()->getId())) {
                     throw new \DomainException('Зарплата учитывается в ОПиУ по ведомостям. Выплата отражается только в ДДС.');
                 }

@@ -17,7 +17,7 @@ use Doctrine\ORM\EntityManagerInterface;
 
 final readonly class ClassifySettlementPaymentAction
 {
-    public function __construct(private EntityManagerInterface $em, private SettlementMutationPolicy $mutation, private SettlementRepository $repository, private SettlementRegisterUpdater $updater)
+    public function __construct(private \App\Deals\Facade\DealsFacade $deals, private EntityManagerInterface $em, private SettlementMutationPolicy $mutation, private SettlementRepository $repository, private SettlementRegisterUpdater $updater)
     {
     }
 
@@ -30,6 +30,7 @@ final readonly class ClassifySettlementPaymentAction
         return $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $paymentItemId, $isAdvance, $input): SettlementResult {
             $book = $this->mutation->lock($companyId, $actorUserId);
             $item = $this->repository->getItemForUpdate($companyId, $paymentItemId);
+            $this->deals->assertFreeItem($companyId, $paymentItemId);
             $existing = $this->repository->findByRequest($companyId, $input->requestId);
             if (null !== $existing) {
                 if (SettlementDocumentKind::CLASSIFICATION !== $existing->getKind() || ($existing->getSourceSnapshot()['itemId'] ?? null) !== $paymentItemId || ($existing->getSourceSnapshot()['isAdvance'] ?? null) !== $isAdvance || $existing->getEffectiveDate()->format('Y-m-d') !== $input->effectiveDate->format('Y-m-d') || $existing->getReason() !== $input->reason) {

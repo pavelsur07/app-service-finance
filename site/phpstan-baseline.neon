@@ -7713,7 +7713,7 @@ parameters:
 		-
 			message: '#^Cannot call method getAllocatedAmount\(\) on App\\Cash\\Entity\\Transaction\\CashTransaction\|null\.$#'
 			identifier: method.nonObject
-			count: 2
+			count: 1
 			path: tests/Integration/Cash/Application/CreateDocumentFromTransactionActionTest.php
 
 		-
@@ -7724,18 +7724,6 @@ parameters:
 
 		-
 			message: '#^Cannot call method getOperations\(\) on App\\Finance\\Entity\\Document\|null\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: tests/Integration/Cash/Application/CreateDocumentFromTransactionActionTest.php
-
-		-
-			message: '#^Cannot call method isCreatedWithViolation\(\) on App\\Finance\\Entity\\Document\|null\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: tests/Integration/Cash/Application/CreateDocumentFromTransactionActionTest.php
-
-		-
-			message: '#^Cannot call method isHasViolatedDocument\(\) on App\\Cash\\Entity\\Transaction\\CashTransaction\|null\.$#'
 			identifier: method.nonObject
 			count: 1
 			path: tests/Integration/Cash/Application/CreateDocumentFromTransactionActionTest.php

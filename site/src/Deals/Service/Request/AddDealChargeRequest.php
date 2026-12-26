@@ -13,6 +13,8 @@ final class AddDealChargeRequest
         public readonly ?string $comment = null,
         /** UUID записи от формы: повтор с ним возвращает уже созданное. */
         public readonly ?string $id = null,
+        public readonly ?string $inputVat = null,
+        public readonly ?string $deductibleVat = null,
     ) {
     }
 }

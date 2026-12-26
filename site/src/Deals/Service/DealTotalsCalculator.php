@@ -34,7 +34,7 @@ class DealTotalsCalculator
 
         $totalDirectCost = '0';
         foreach ($deal->getCharges() as $charge) {
-            $totalDirectCost = $this->add($totalDirectCost, $charge->getAmount());
+            $totalDirectCost = $this->add($totalDirectCost, $charge->cost());
         }
 
         $deal->setTotalAmount($totalAmount);

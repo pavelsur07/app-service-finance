@@ -26,7 +26,7 @@ final readonly class VatCalculator
             ];
         }
 
-        $vat = $gross->multiplyByRatio((string) $rate, (string) (100 + $rate));
+        $vat = $gross->includedVat($rate);
 
         return [
             'net' => $gross->subtract($vat),

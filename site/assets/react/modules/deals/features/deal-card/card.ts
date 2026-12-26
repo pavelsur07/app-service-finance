@@ -79,3 +79,11 @@ export function reducesAmount(type: DealAdjustment['type']): boolean {
 export function mayHaveChanged(error: unknown, before = false): boolean {
     return before || !(error instanceof ApiError) || error.fields === undefined;
 }
+
+export function pricingFields(mode: string, rate: string, cost: string): { vatMode: string | null; vatRate: number | null; plannedCost: string | null } {
+    return {
+        vatMode: mode || null,
+        vatRate: (mode === 'extra' || mode === 'included') && rate !== '' ? Number(rate) : null,
+        plannedCost: toDecimal(cost) || null,
+    };
+}

@@ -19,6 +19,7 @@ use Ramsey\Uuid\Uuid;
 class CashTransactionToDocumentService
 {
     public function __construct(
+        private readonly \App\Deals\Facade\DealsFacade $deals,
         private readonly \App\Payroll\Facade\PayrollFacadeInterface $payroll,
         private FinanceFacade $financeFacade,
         private CompanyFacade $companyFacade,
@@ -47,6 +48,7 @@ class CashTransactionToDocumentService
      */
     public function createFromCashTransaction(CashTransaction $transaction, ?string $amount = null, ?Document $source = null): Document
     {
+        $this->deals->assertCashAvailable((string) $transaction->getCompany()->getId(), (string) $transaction->getId());
         $remaining = null === $amount ? $transaction->getRemainingMoney() : Money::fromString($amount, $transaction->getCurrency());
         $transaction->assertCanAllocate($remaining);
 

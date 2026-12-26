@@ -15,6 +15,9 @@ final class UpdateDealItemRequest
         public readonly string $qty,
         public readonly string $price,
         public readonly ?string $unit = null,
+        public readonly ?string $vatMode = null,
+        public readonly ?int $vatRate = null,
+        public readonly ?string $plannedCost = null,
     ) {
     }
 }

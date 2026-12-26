@@ -101,12 +101,30 @@ final readonly class CashFacade
         private ExternalCashReadQuery $externalRead,
         private \App\Cash\Application\PaymentIntake\PaymentIntakeAction $paymentIntake,
         private FxRateStore $fxRateStore,
+        private \App\Cash\Application\Service\Document\RefundPlGuard $refundGuard,
     ) {
     }
 
     public function createMcpCashDraft(CreateMcpCashDraft $command): McpCashDraftResult
     {
         return $this->paymentIntake->createMcpDraft($command);
+    }
+
+    public function dealPayment(string $companyId, string $cashId): \App\Cash\Application\DTO\CashSettlementSource
+    {
+        $source = $this->getSettlementSourceForUpdate($companyId, $cashId);
+        $tx = $this->cashTransactionRepository->findOneByIdAndCompanyIdForUpdate($cashId, $companyId);
+        if (null === $tx || $source->deleted || $source->isTransfer || 'RUB' !== $source->amount->currency() || !$source->amount->isPositive() || CashDirection::INFLOW !== $source->direction || $tx->getSplits()->count() > 1) {
+            throw new \DomainException('Выберите входящий платёж в рублях без разбивки.');
+        }
+        $this->refundGuard->assertStandalone($tx);
+        foreach ($tx->getDocuments() as $document) {
+            if (!$document->isDeleted()) {
+                throw new \DomainException('По платежу уже есть документ ОПиУ. Требуется сверка.');
+            }
+        }
+
+        return $source;
     }
 
     public function getSettlementSourceForUpdate(string $companyId, string $transactionId): \App\Cash\Application\DTO\CashSettlementSource

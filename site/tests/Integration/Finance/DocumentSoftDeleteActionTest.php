@@ -290,13 +290,7 @@ final class DocumentSoftDeleteActionTest extends IntegrationTestCase
 
     private function restoreAction(): RestoreDocumentAction
     {
-        return new RestoreDocumentAction(
-            self::getContainer()->get(\App\Finance\Application\Service\FinanceSettlementSourceLifecycle::class),
-            self::getContainer()->get(DocumentRepository::class),
-            self::getContainer()->get(\App\Payroll\Facade\PayrollFacadeInterface::class),
-            $this->em,
-            self::getContainer()->get(PLRegisterUpdater::class),
-        );
+        return self::getContainer()->get(RestoreDocumentAction::class);
     }
 
     private function deleteAction(): DeletePLDocumentAction

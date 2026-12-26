@@ -37,7 +37,7 @@ final class CashRefundTest extends IntegrationTestCase
         }
         $this->em->flush();
         $query = new CashRefundQuery($this->connection);
-        $link = new LinkCashRefundAction($this->connection, $query);
+        $link = self::getContainer()->get(LinkCashRefundAction::class);
         $id = (string) $company->getId();
         $p = (string) $payment->getId();
         $a = (string) $first->getId();

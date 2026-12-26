@@ -284,8 +284,11 @@ class Document
     }
 
     // + геттеры/сеттеры
-    public function assertNotPayrollRevision(): void
+    public function assertNotManagedRevision(): void
     {
+        if (PLDocumentSource::DEALS === $this->source) {
+            throw new \DomainException('Изменить реализацию можно только через сделку.');
+        }
         if (PLDocumentSource::PAYROLL === $this->source) {
             throw new \DomainException('Изменить начисление можно только через ведомость зарплаты.');
         }

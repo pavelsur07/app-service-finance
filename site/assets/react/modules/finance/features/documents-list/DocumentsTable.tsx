@@ -30,6 +30,7 @@ function DocumentTitle({ row, tab }: { row: DocumentRow; tab: Tab }): JSX.Elemen
                 {row.number && <span className="vf-doc__number">№ {row.number}</span>}
                 {tab !== 'deleted' && <>
                     {row.payrollManaged && <span className="badge vf-doc-badge">Из ведомости</span>}
+                    {row.dealManaged && <span className="badge vf-doc-badge">Из сделки</span>}
                     {row.cashTransactionId && <span className="badge vf-doc-badge">Из ДДС</span>}
                     {row.refund && <span className="badge vf-doc-badge" data-refund title="Возврат вычитается из своей статьи">Возврат</span>}
                     {['DRAFT', 'INACTIVE'].includes(row.status) && <span className="badge vf-doc-badge">{row.statusLabel}</span>}
@@ -84,12 +85,12 @@ function RowActions({ row, tab, canWrite, onDelete }: RowActionsProps): JSX.Elem
         <td className="vf-actions text-end">
             <DropdownMenu label={<i className="ti ti-dots" aria-hidden="true" />} buttonClassName="btn btn-ghost-secondary btn-icon btn-sm" ariaLabel={`Действия с документом ${label}`}>
                 {(close) => <>
-                    {operation && canWrite && !row.payrollManaged && <a className="dropdown-item" role="menuitem" href={`${base}/edit`}><i className="ti ti-pencil me-2" aria-hidden="true" />Открыть документ</a>}
+                    {operation && canWrite && !row.payrollManaged && !row.dealManaged && <a className="dropdown-item" role="menuitem" href={`${base}/edit`}><i className="ti ti-pencil me-2" aria-hidden="true" />Открыть документ</a>}
                     <a className="dropdown-item" role="menuitem" href={base}><i className="ti ti-eye me-2" aria-hidden="true" />{operation ? 'Просмотр документа' : 'Просмотр'}</a>
-                    {!operation && canWrite && !row.payrollManaged && <a className="dropdown-item" role="menuitem" href={`${base}/edit`}><i className="ti ti-pencil me-2" aria-hidden="true" />Редактировать</a>}
-                    {!operation && canWrite && !row.payrollManaged && !row.refund && <a className="dropdown-item" role="menuitem" href={`${base}/copy`}><i className="ti ti-copy me-2" aria-hidden="true" />Копировать</a>}
+                    {!operation && canWrite && !row.payrollManaged && !row.dealManaged && <a className="dropdown-item" role="menuitem" href={`${base}/edit`}><i className="ti ti-pencil me-2" aria-hidden="true" />Редактировать</a>}
+                    {!operation && canWrite && !row.payrollManaged && !row.dealManaged && !row.refund && <a className="dropdown-item" role="menuitem" href={`${base}/copy`}><i className="ti ti-copy me-2" aria-hidden="true" />Копировать</a>}
                     {row.cashTransactionId && <a className="dropdown-item" role="menuitem" href={`/finance/cash-transactions/${encodeURIComponent(row.cashTransactionId)}`}><i className="ti ti-arrows-exchange me-2" aria-hidden="true" />Открыть операцию ДДС</a>}
-                    {!operation && canWrite && !row.payrollManaged && <><div className="dropdown-divider" /><button className="dropdown-item text-danger" role="menuitem" data-document-delete-trigger type="button" onClick={() => { close(); onDelete(row); }}><i className="ti ti-trash me-2" aria-hidden="true" />Удалить</button></>}
+                    {!operation && canWrite && !row.payrollManaged && !row.dealManaged && <><div className="dropdown-divider" /><button className="dropdown-item text-danger" role="menuitem" data-document-delete-trigger type="button" onClick={() => { close(); onDelete(row); }}><i className="ti ti-trash me-2" aria-hidden="true" />Удалить</button></>}
                 </>}
             </DropdownMenu>
         </td>
@@ -177,7 +178,7 @@ function DeletedTable({ rows, canWrite, onRestore }: Pick<TableProps, 'rows' | '
                         <td className="text-end text-nowrap"><Money value={noRate ? null : row.income} income /></td>
                         <td className="text-end text-nowrap"><Money value={noRate ? null : row.expense} /></td>
                         <td className="text-end text-nowrap vf-doc__total">{noRate ? 'нет курса ЦБ' : <Money value={row.result} />}</td>
-                        <td className="vf-actions text-end">{canWrite && !row.payrollManaged && <button className="btn btn-sm" type="button" onClick={() => onRestore(row)}>Восстановить</button>}</td>
+                        <td className="vf-actions text-end">{canWrite && !row.payrollManaged && !row.dealManaged && <button className="btn btn-sm" type="button" onClick={() => onRestore(row)}>Восстановить</button>}</td>
                     </tr>;
                 })}</tbody>
             </table>

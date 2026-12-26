@@ -118,6 +118,9 @@ class DocumentController extends AbstractController
             throw $this->createNotFoundException();
         }
         $this->denyDeletedDocument($document);
+        if (\App\Finance\Enum\PLDocumentSource::DEALS === $document->getSource()) {
+            throw $this->createAccessDeniedException('Изменить реализацию можно только через сделку.');
+        }
         if (\App\Finance\Enum\PLDocumentSource::PAYROLL === $document->getSource()) {
             throw $this->createAccessDeniedException('Начисления изменяются через ведомость зарплаты.');
         }
@@ -227,6 +230,9 @@ class DocumentController extends AbstractController
             throw $this->createNotFoundException();
         }
         $this->denyDeletedDocument($document);
+        if (\App\Finance\Enum\PLDocumentSource::DEALS === $document->getSource()) {
+            throw $this->createAccessDeniedException('Изменить реализацию можно только через сделку.');
+        }
         if (\App\Finance\Enum\PLDocumentSource::PAYROLL === $document->getSource()) {
             throw $this->createAccessDeniedException('Начисления изменяются через ведомость зарплаты.');
         }

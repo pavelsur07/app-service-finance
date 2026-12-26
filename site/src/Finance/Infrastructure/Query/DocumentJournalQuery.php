@@ -167,6 +167,7 @@ final readonly class DocumentJournalQuery
             violation: $document->isCreatedWithViolation(),
             refund: $refund,
             payrollManaged: \App\Finance\Enum\PLDocumentSource::PAYROLL === $document->getSource(),
+            dealManaged: \App\Finance\Enum\PLDocumentSource::DEALS === $document->getSource(),
             project: $operation->project ?? $document->getProjectDirection()?->getName(),
             responsibilityCenter: $operation->responsibilityCenter ?? self::center($document->getResponsibilityCenterId(), $names),
             counterparty: $operation->counterparty ?? $counterparty?->getDisplayName() ?? $counterparty?->getName(),
