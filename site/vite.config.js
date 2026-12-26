@@ -46,6 +46,7 @@ export default defineConfig({
                 documents_page: "./assets/react/entrypoints/documents_page.tsx",
                 payroll_page: "./assets/react/entrypoints/payroll_page.tsx",
                 cash_transactions_page: "./assets/react/entrypoints/cash_transactions_page.tsx",
+                onec_documents_page: "./assets/react/entrypoints/onec_documents_page.tsx",
                 deals_page: "./assets/react/entrypoints/deals_page.tsx",
                 deal_card_page: "./assets/react/entrypoints/deal_card_page.tsx",
                 charge_types_page: "./assets/react/entrypoints/charge_types_page.tsx",
