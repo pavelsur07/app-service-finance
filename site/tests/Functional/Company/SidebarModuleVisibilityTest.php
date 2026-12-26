@@ -184,6 +184,9 @@ final class SidebarModuleVisibilityTest extends WebTestCaseBase
             self::assertCount(1, $crawler->filter('#sidebar-menu a[href="/cash/import/bank1c"]'), 'Импорт выписок пропал из меню.');
         }
 
+        $crawler = $client->request('GET', '/onec/documents');
+        self::assertCount(1, $crawler->filter('.empty a[href="/onec/connections/new"]'), 'Владельцу не предложено подключить 1С.');
+
         // Без модуля 1С группы нет, а загрузка файла выписки остаётся: это часть Cash.
         static::getContainer()->get(CompanyModules::class)->replace((string) $company->getId(), ['onec'], (string) $owner->getId());
         $crawler = $client->request('GET', '/cash/import/bank1c');

@@ -12,6 +12,7 @@
             {% endfor %}
         </select>
         {% if statements %}<input type="hidden" name="tab" value="statements">{% endif %}
+        <noscript><button class="btn btn-primary" type="submit">Показать</button></noscript>
     </form>
     <p><a href="{{ path('onec_connection_card', {id: connection.id}) }}">← Настройки и журнал подключения</a></p>
     <p class="text-secondary">Выгрузка запускается в 1С. Последняя загрузка {{ connection.lastSuccessAt ? connection.lastSuccessAt|date('d.m.Y H:i') : '—' }}.
