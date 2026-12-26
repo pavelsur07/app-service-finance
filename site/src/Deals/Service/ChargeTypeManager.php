@@ -18,17 +18,18 @@ use Ramsey\Uuid\Uuid;
 final class ChargeTypeManager
 {
     public function __construct(
+        private readonly \App\Finance\Facade\FinanceFacade $categories,
         private readonly EntityManagerInterface $em,
         private readonly ChargeTypeRepository $chargeTypeRepository,
         private readonly CompanyMemberRepository $companyMemberRepository,
     ) {
     }
 
-    public function create(ChargeTypeFormData $data, User $user, Company $company): ChargeType
+    public function create(ChargeTypeFormData $data, User $user, Company $company, bool $writeCategory = false): ChargeType
     {
         $this->assertCompanyAccess($user, $company);
 
-        return $this->transactional(function () use ($data, $company): ChargeType {
+        return $this->transactional(function () use ($data, $company, $writeCategory): ChargeType {
             $code = (string) $data->code;
             $this->assertCodeUnique($company, $code);
 
@@ -39,7 +40,7 @@ final class ChargeTypeManager
                 name: (string) $data->name,
             );
 
-            $data->applyToEntity($chargeType);
+            $this->apply($data, $chargeType, $writeCategory);
             $chargeType->setUpdatedAt(new \DateTimeImmutable());
 
             $this->em->persist($chargeType);
@@ -48,20 +49,38 @@ final class ChargeTypeManager
         });
     }
 
-    public function update(string $id, ChargeTypeFormData $data, User $user, Company $company): ChargeType
+    public function update(string $id, ChargeTypeFormData $data, User $user, Company $company, bool $writeCategory = false): ChargeType
     {
         $this->assertCompanyAccess($user, $company);
         $chargeType = $this->findChargeType($id, $company);
 
-        return $this->transactional(function () use ($chargeType, $data, $company): ChargeType {
+        return $this->transactional(function () use ($chargeType, $data, $company, $writeCategory): ChargeType {
+            $this->em->refresh($chargeType, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
             $code = (string) $data->code;
             $this->assertCodeUnique($company, $code, $chargeType->getId());
 
-            $data->applyToEntity($chargeType);
+            $this->apply($data, $chargeType, $writeCategory);
             $chargeType->setUpdatedAt(new \DateTimeImmutable());
 
             return $chargeType;
         });
+    }
+
+    private function apply(ChargeTypeFormData $data, ChargeType $type, bool $writeCategory): void
+    {
+        $data->applyToEntity($type);
+        if (!$writeCategory) {
+            return;
+        }
+        $id = null === $data->expenseCategoryId ? null : strtolower($data->expenseCategoryId);
+        if (null !== $id) {
+            try {
+                $this->categories->lockExpenseCategories((string) $type->getCompany()->getId(), [$id]);
+            } catch (\DomainException) {
+                throw new ValidationFailed('Статья не найдена', ['expenseCategoryId' => 'Статья не найдена']);
+            }
+        }
+        $type->setExpenseCategoryId($id);
     }
 
     public function setCategory(string $id, \App\Deals\Api\Request\SetChargeTypeCategoryRequest $input, User $user, Company $company, DealSales $sales, \App\Finance\Facade\FinanceFacade $finance): void
@@ -150,9 +169,10 @@ final class ChargeTypeManager
 
     private function assertCodeUnique(Company $company, string $code, ?string $excludeId = null): void
     {
+        $this->em->getConnection()->executeQuery('SELECT pg_advisory_xact_lock(hashtextextended(?,0))', ['charge-type:'.$company->getId().':'.$code]);
         $existing = $this->chargeTypeRepository->findOneByCompanyAndCode($company, $code, $excludeId);
         if ($existing) {
-            throw new ValidationFailed('Тип расходов с таким кодом уже есть.');
+            throw new ValidationFailed('Тип расходов с таким кодом уже есть.', ['code' => 'Код уже занят', 'existingId' => $existing->getId()]);
         }
     }
 }

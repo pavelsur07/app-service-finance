@@ -10,7 +10,7 @@ use App\Deals\Service\Request\UpdateDealHeaderRequest;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /** Шапка черновика (PUT /api/deals/{id}); номер сделки не меняется. */
-final readonly class UpdateDealRequest
+readonly class UpdateDealRequest
 {
     public function __construct(
         #[Assert\NotBlank(message: 'Укажите дату признания.')]

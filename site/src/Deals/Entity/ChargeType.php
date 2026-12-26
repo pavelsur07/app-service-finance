@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Deals\Entity;
 
 use App\Company\Entity\Company;
+use App\Deals\Enum\ChargeKind;
 use Doctrine\ORM\Mapping as ORM;
 use Webmozart\Assert\Assert;
 
@@ -14,6 +15,19 @@ use Webmozart\Assert\Assert;
 #[ORM\Index(name: 'idx_deal_charge_type_company_active', columns: ['company_id', 'is_active'])]
 class ChargeType
 {
+    #[ORM\Column(length: 16, enumType: ChargeKind::class, options: ['default' => 'service'])]
+    private ChargeKind $kind = ChargeKind::SERVICE;
+
+    public function getKind(): ChargeKind
+    {
+        return $this->kind;
+    }
+
+    public function setKind(ChargeKind $kind): void
+    {
+        $this->kind = $kind;
+    }
+
     #[ORM\Id]
     #[ORM\Column(type: 'guid', unique: true)]
     private ?string $id = null;

@@ -44,6 +44,89 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
  */
 final class DealCardApiTest extends WebTestCaseBase
 {
+    private function loginMember(AccessLevel $access): void
+    {
+        $member = UserBuilder::aUser()->withIndex(9590)->withRoles(['ROLE_COMPANY_USER'])->build();
+        $role = new CompanyRole('77777777-7777-4777-8777-777777779589', 'Чтение сделок', [Module::DEALS->value => $access->value], $this->company);
+        $membership = CompanyMemberBuilder::aMember()->withCompany($this->company)->withUser($member)->withRole(CompanyMember::ROLE_OPERATOR)->withStatus(CompanyMember::STATUS_ACTIVE)->withAccessRole($role)->build();
+        foreach ([$member, $role, $membership] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $this->client->loginUser($member);
+        $this->setClientSessionValue($this->client, 'active_company_id', $this->company->getId());
+    }
+
+    public function testDealsWriterCannotChangeArticles(): void
+    {
+        $this->open(9589);
+        $category = Uuid::uuid7()->toString();
+        $this->chargeType->setExpenseCategoryId($category);
+        $this->loginMember(AccessLevel::WRITE);
+        $type = $this->chargeType->getId();
+        $token = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'deals_api')];
+        $this->client->jsonRequest('PUT', '/api/deals/charge-types/'.$type, ['name' => 'Услуга', 'code' => 'SRV', 'kind' => 'service', 'expenseCategoryId' => self::UNKNOWN], $token);
+        self::assertResponseIsSuccessful();
+        self::assertSame($category, $this->em()->getConnection()->fetchOne('SELECT expense_category_id FROM deal_charge_types WHERE id=?', [$type]));
+        $row = ['id' => Uuid::uuid7()->toString(), 'chargeTypeId' => $type, 'recognizedAt' => '2026-02-01', 'amount' => '10', 'expenseCategoryId' => self::UNKNOWN];
+        self::assertArrayNotHasKey('expenseCategoryId', $this->call('POST', '/edit', ['charges' => [$row]])['charges'][0]);
+    }
+
+    public function testAtomicEdit(): void
+    {
+        $this->open(9557);
+        $id = Uuid::uuid7()->toString();
+        $row = ['id' => $id, 'chargeTypeId' => $this->chargeType->getId(), 'recognizedAt' => '2026-02-01', 'amount' => '12.20', 'inputVat' => '2.20'];
+        $edit = ['header' => $this->header(['title' => 'Смета']), 'terms' => ['version' => 0, 'comment' => 'Договор'], 'charges' => [$row]];
+        foreach ([1, 2] as $_) {
+            $card = $this->call('POST', '/edit', $edit);
+            self::assertSame('Смета', $card['title']);
+            self::assertSame('12.20', $card['total_direct_cost']);
+            self::assertCount(1, $card['charges']);
+        }
+        $this->call('POST', '/edit', ['terms' => ['version' => 0, 'comment' => 'Конфликт']], 409);
+        $bad = [...$row, 'id' => Uuid::uuid7()->toString(), 'amount' => '0'];
+        $error = $this->call('POST', '/edit', ['header' => $this->header(), 'terms' => ['version' => 1], 'charges' => [$row, $bad]], 422);
+        self::assertArrayHasKey('charges['.$bad['id'].'].amount', $error['error']['fields']);
+        self::assertSame('Смета', $this->call('GET', '')['title']);
+        foreach (['chargeTypeId', 'expenseCategoryId'] as $key) {
+            $this->call('POST', '/edit', ['header' => $this->header(), 'terms' => ['version' => 1, 'comment' => 'Не записывать'], 'charges' => [[...$row, $key => self::UNKNOWN]]], 422);
+            self::assertSame('Смета', $this->call('GET', '')['title']);
+            self::assertSame('Договор', $this->call('GET', '/financials')['terms']['comment']);
+        }
+        self::assertSame('20.00', $this->call('POST', '/edit', ['terms' => ['version' => 1], 'charges' => [[...$row, 'amount' => '20']]])['total_direct_cost']);
+        self::assertSame([], $this->call('POST', '/edit', ['charges' => []])['charges']);
+        $this->call('POST', '/confirm');
+        $this->call('POST', '/edit', ['terms' => ['version' => 2]]);
+        $this->call('POST', '/edit', ['charges' => []], 409);
+    }
+
+    public function testCreateEndpoints(): void
+    {
+        $this->open(9557);
+        $token = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'deals_api')];
+        $id = Uuid::uuid7()->toString();
+        foreach ([1, 2] as $_) {
+            $this->client->jsonRequest('POST', '/api/deals', $this->header(['requestId' => $id, 'terms' => ['version' => 0, 'comment' => 'Тест']]), $token);
+            self::assertResponseIsSuccessful();
+            self::assertSame($id, json_decode((string) $this->client->getResponse()->getContent(), true)['id']);
+        }
+        $this->client->jsonRequest('POST', '/api/deals', $this->header(['requestId' => $id, 'terms' => ['version' => 0, 'comment' => 'Другой']]), $token);
+        self::assertResponseStatusCodeSame(422);
+        $url = '/api/deals/charge-types';
+        $body = ['code' => 'TEST_1', 'name' => 'Материал', 'kind' => 'material', 'isActive' => true];
+        $this->client->jsonRequest('POST', $url, $body, $token);
+        self::assertResponseIsSuccessful();
+        $type = json_decode((string) $this->client->getResponse()->getContent(), true);
+        self::assertSame('material', $type['kind']);
+        $this->client->jsonRequest('POST', $url, $body, $token);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame($type['id'], json_decode((string) $this->client->getResponse()->getContent(), true)['existingId']);
+        $this->client->jsonRequest('PUT', $url.'/'.$type['id'], [...$body, 'kind' => 'goods'], $token);
+        self::assertResponseIsSuccessful();
+        self::assertSame('goods', json_decode((string) $this->client->getResponse()->getContent(), true)['kind']);
+    }
+
     public function testDisabledDealsRejectFinancialWritesAndCard(): void
     {
         $this->open(9557);
@@ -304,7 +387,8 @@ final class DealCardApiTest extends WebTestCaseBase
 
     #[\PHPUnit\Framework\Attributes\TestWith([false])]
     #[\PHPUnit\Framework\Attributes\TestWith([true])]
-    public function testExpenseMappingsAndSplitPosting(bool $checkFlow): void
+    #[\PHPUnit\Framework\Attributes\TestWith([false, true])]
+    public function testExpenseMappingsAndSplitPosting(bool $checkFlow, bool $override = false): void
     {
         $this->open(9512);
         $this->deal->setCounterparty($this->counterparty($this->company, 9512));
@@ -340,6 +424,10 @@ final class DealCardApiTest extends WebTestCaseBase
             $this->call('POST', '/sales', $post + ['expenseCategories' => $invalid], 422);
         }
         $post['expenseCategories'] = [$a => $ids[1], $b => $ids[2]];
+        if ($override) {
+            $this->em()->getConnection()->update('deal_charges', ['expense_category_id' => $ids[2]], ['charge_type_id' => $b]);
+            unset($post['expenseCategories'][$b]);
+        }
         $this->call('POST', '/sales', $post);
         $this->call('POST', '/sales', $post);
         $report = $this->call('GET', '/financials');
@@ -887,16 +975,7 @@ final class DealCardApiTest extends WebTestCaseBase
     public function testReaderSeesCardButCannotChangeIt(string $method, string $path, ?array $body): void
     {
         $this->open(9589);
-        $member = UserBuilder::aUser()->withIndex(9590)->withRoles(['ROLE_COMPANY_USER'])->build();
-        $role = new CompanyRole('77777777-7777-4777-8777-777777779589', 'Чтение сделок', [Module::DEALS->value => AccessLevel::READ->value], $this->company);
-        $membership = CompanyMemberBuilder::aMember()->withCompany($this->company)->withUser($member)->withRole(CompanyMember::ROLE_OPERATOR)->withStatus(CompanyMember::STATUS_ACTIVE)->withAccessRole($role)->build();
-        foreach ([$member, $role, $membership] as $entity) {
-            $this->em()->persist($entity);
-        }
-        $this->em()->flush();
-        $this->client->loginUser($member);
-        $this->setClientSessionValue($this->client, 'active_company_id', $this->company->getId());
-
+        $this->loginMember(AccessLevel::READ);
         if ('GET' === $method) {
             $this->call('GET', '/financials', null, 403);
             $this->call('GET', '/cost-sources', null, 403);
@@ -922,6 +1001,7 @@ final class DealCardApiTest extends WebTestCaseBase
     /** @return iterable<string, array{string, string, array<string, string|int>|null}> */
     public static function routes(): iterable
     {
+        yield 'форма' => ['POST', '/edit', []];
         $key = ['requestId' => '01936d00-0000-7000-8000-000000000001'];
         $item = ['name' => 'Товар', 'kind' => 'good', 'qty' => '1', 'price' => '1'];
         $money = ['recognizedAt' => '2026-12-01', 'amount' => '1'];

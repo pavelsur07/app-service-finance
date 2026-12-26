@@ -53,12 +53,28 @@ final class DealListApiTest extends WebTestCaseBase
                 'status' => 'confirmed',
                 'total_amount' => '1000.10',
                 'total_direct_cost' => '1200.35',
-                'margin' => '-200.25',
+                'margin' => '-200.25', 'type' => 'sale', 'itemCount' => 0, 'counterparty' => null,
             ]],
             'total' => 1,
             'page' => 1,
-            'limit' => 20,
+            'limit' => 20, 'totals' => ['amount' => '1000.10', 'directCost' => '1200.35', 'margin' => '-200.25'], 'statusCounts' => ['draft' => 0, 'confirmed' => 1, 'cancelled' => 0],
         ], $body);
+    }
+
+    public function testSearchAndTotals(): void
+    {
+        $client = static::createClient();
+        [$owner,$company] = $this->seedCompany(9501);
+        foreach ([DealStatus::DRAFT, DealStatus::CONFIRMED, DealStatus::CANCELLED] as $i => $status) {
+            $this->deal($company, $i + 1, '2026-11-05', $status, DealChannel::SHOP, 'Ёлка')->setTotalAmount((string) ($i + 1));
+        }
+        $this->em()->flush();
+        $this->login($client, $owner, $company);
+        $body = $this->getJson($client, self::URL.'?'.http_build_query(['q' => 'елк', 'sort' => 'margin', 'dir' => 'asc', 'limit' => 1]));
+        self::assertSame('DEAL-1', $body['items'][0]['number']);
+        self::assertSame('3.00', $body['totals']['amount']);
+        self::assertSame(1, $this->getJson($client, self::URL.'?q=deal-2')['total']);
+        self::assertSame(1, $this->getJson($client, self::URL.'?status=draft')['statusCounts']['confirmed']);
     }
 
     public function testFiltersAreCombinedAndBoundariesAreInclusive(): void

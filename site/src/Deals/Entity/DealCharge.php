@@ -57,6 +57,24 @@ class DealCharge
         $this->comment = $comment;
     }
 
+    #[ORM\Column(type: 'guid', nullable: true)]
+    private ?string $expenseCategoryId = null;
+
+    public function expenseCategoryId(): ?string
+    {
+        return $this->expenseCategoryId;
+    }
+
+    public function revise(ChargeType $type, \DateTimeImmutable $day, string $amount, ?string $vat, ?string $comment, ?string $category): void
+    {
+        $this->chargeType = $type;
+        $this->recognizedAt = $day;
+        $this->amount = $amount;
+        $this->inputVat = $vat;
+        $this->comment = $comment;
+        $this->expenseCategoryId = $category;
+    }
+
     public function getInputVat(): ?string
     {
         return $this->inputVat;

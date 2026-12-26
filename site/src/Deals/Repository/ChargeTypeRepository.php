@@ -65,7 +65,7 @@ class ChargeTypeRepository extends ServiceEntityRepository
     /**
      * @return Pagerfanta<ChargeType>
      */
-    public function findListForCompany(Company $company, ?bool $isActive, int $page, int $limit): Pagerfanta
+    public function findListForCompany(Company $company, ?bool $isActive, int $page, int $limit, ?string $kind = null): Pagerfanta
     {
         $queryBuilder = $this->createQueryBuilder('type')
             ->andWhere('type.company = :company')
@@ -73,6 +73,9 @@ class ChargeTypeRepository extends ServiceEntityRepository
             ->addOrderBy('type.id', \SortDirection::Ascending)
             ->setParameter('company', $company);
 
+        if (null !== $kind) {
+            $queryBuilder->andWhere('type.kind = :kind')->setParameter('kind', $kind);
+        }
         if (null !== $isActive) {
             $queryBuilder
                 ->andWhere('type.isActive = :isActive')

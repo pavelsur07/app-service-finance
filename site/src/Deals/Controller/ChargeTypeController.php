@@ -51,6 +51,7 @@ final class ChargeTypeController extends AbstractController
             $this->denyAccessUnlessGranted(ModuleAccess::DEALS_WRITE);
         }
         $formData = new ChargeTypeFormData();
+        $formData->kind = 'service';
         $form = $this->createForm(ChargeTypeType::class, $formData);
         $form->handleRequest($request);
 

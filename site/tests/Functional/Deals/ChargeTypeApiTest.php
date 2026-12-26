@@ -40,7 +40,7 @@ final class ChargeTypeApiTest extends WebTestCaseBase
 
         $all = $this->getJson($client, self::URL);
         self::assertSame(['Доставка', 'Упаковка'], array_column($all['items'], 'name'));
-        self::assertSame(['id' => $packing->getId(), 'code' => 'CODE-1', 'name' => 'Упаковка', 'is_active' => true], $all['items'][1]);
+        self::assertSame(['id' => $packing->getId(), 'code' => 'CODE-1', 'name' => 'Упаковка', 'is_active' => true, 'kind' => 'service'], $all['items'][1]);
         self::assertSame([2, 1, 20], [$all['total'], $all['page'], $all['limit']]);
 
         self::assertSame(['Упаковка'], array_column($this->getJson($client, self::URL.'?isActive=1')['items'], 'name'));

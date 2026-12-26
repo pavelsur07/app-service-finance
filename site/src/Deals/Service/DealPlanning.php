@@ -28,7 +28,7 @@ final readonly class DealPlanning
         $items = [];
         foreach ($this->categories->getTreeByCompanyId($companyId) as $category) {
             if ($category->isVisible && PLCategoryType::LEAF_INPUT === $category->type) {
-                $items[] = ['id' => $category->id, 'name' => $category->name, 'flow' => $category->flow->value];
+                $items[] = ['id' => $category->id, 'name' => $category->name, 'code' => $category->code, 'flow' => $category->flow->value];
             }
         }
 
@@ -36,9 +36,21 @@ final readonly class DealPlanning
     }
 
     /** @return array<string,mixed> */
+    public function formChoices(string $companyId): array
+    {
+        return ['members' => $this->companies->listMembers($companyId), 'projects' => $this->companies->listProjectDirections($companyId), 'pairs' => $this->centers->getActivePairs($companyId)];
+    }
+
+    /** @return array<string,mixed>|null */
+    public function terms(string $companyId, string $dealId): ?array
+    {
+        return $this->db->fetchAssociative('SELECT * FROM deal_terms WHERE company_id=? AND deal_id=?', [$companyId, $dealId]) ?: null;
+    }
+
+    /** @return array<string,mixed> */
     public function choices(string $companyId, ?string $party): array
     {
-        return $this->categoryChoices($companyId) + ['cashCategories' => $this->calendar->categories($companyId), 'members' => $this->companies->listMembers($companyId), 'projects' => $this->companies->listProjectDirections($companyId), 'pairs' => $this->centers->getActivePairs($companyId), 'receipts' => null === $party ? [] : $this->receipts($companyId, $party), 'paymentTargets' => null === $party ? [] : $this->paymentTargets($companyId, $party)];
+        return $this->categoryChoices($companyId) + $this->formChoices($companyId) + ['cashCategories' => $this->calendar->categories($companyId), 'receipts' => null === $party ? [] : $this->receipts($companyId, $party), 'paymentTargets' => null === $party ? [] : $this->paymentTargets($companyId, $party)];
     }
 
     /** @return list<array<string,mixed>> */
@@ -92,11 +104,28 @@ final readonly class DealPlanning
         return $rows;
     }
 
+    /** @return array<string,string|int|null> */
+    private function termsData(TermsRequest $request): array
+    {
+        return ['contract_number' => $request->contractNumber, 'contract_date' => $request->contractDate, 'manager_id' => $request->managerId, 'project_id' => $request->projectId, 'center_id' => $request->centerId, 'planned_date' => $request->plannedDate, 'payment_terms' => $request->paymentTerms, 'comment' => $request->comment, 'version' => $request->version + 1];
+    }
+
+    public function sameTerms(string $companyId, string $dealId, ?TermsRequest $terms): bool
+    {
+        $stored = $this->terms($companyId, $dealId);
+        if (null === $terms || null === $stored) {
+            return null === $terms && null === $stored;
+        }
+        $data = $this->termsData($terms);
+
+        return $data === array_replace($data, array_intersect_key($stored, $data));
+    }
+
     public function save(Deal $deal, string $actor, TermsRequest|ScheduleRequest $request): void
     {
         $companyId = (string) $deal->getCompany()->getId();
         $id = (string) $deal->getId();
-        $this->sales->requireWrite($companyId, $actor);
+
         if ($request instanceof TermsRequest) {
             if ((null !== $request->managerId && !in_array($request->managerId, array_column($this->companies->listMembers($companyId), 'id'), true))
                 || (null !== $request->projectId && null === $this->companies->findProjectDirectionByIdAndCompany($request->projectId, $companyId))
@@ -106,12 +135,12 @@ final readonly class DealPlanning
             $where = ['company_id' => $companyId, 'deal_id' => $id];
             $previous = $this->db->fetchAssociative('SELECT * FROM deal_terms WHERE company_id=? AND deal_id=?', array_values($where));
             $version = (int) ($previous['version'] ?? 0);
-            $data = ['contract_number' => $request->contractNumber, 'contract_date' => $request->contractDate, 'manager_id' => $request->managerId, 'project_id' => $request->projectId, 'center_id' => $request->centerId, 'planned_date' => $request->plannedDate, 'payment_terms' => $request->paymentTerms, 'comment' => $request->comment, 'version' => $request->version + 1];
+            $data = $this->termsData($request);
             if ($version !== $request->version) {
                 if (false !== $previous && $data === array_replace($data, array_intersect_key($previous, $data))) {
                     return;
                 }
-                throw new \App\Deals\Exception\InvalidDealState('Условия изменились. Обновите карточку.');
+                throw new \App\Deals\Exception\InvalidDealState('Сделку изменили, обновите страницу');
             }
             if (0 === $version) {
                 $this->db->insert('deal_terms', $where + $data);
@@ -121,6 +150,7 @@ final readonly class DealPlanning
 
             return;
         }
+        $this->sales->requireWrite($companyId, $actor);
         $party = $deal->getCounterparty()?->getId();
         if (!$deal->isConfirmed() || null === $party || 'RUB' !== ($deal->getCurrency() ?? 'RUB')) {
             throw new ValidationFailed('Нужна подтверждённая рублёвая сделка с покупателем.');

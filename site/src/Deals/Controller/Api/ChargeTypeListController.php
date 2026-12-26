@@ -40,7 +40,7 @@ final class ChargeTypeListController extends AbstractController
     public function __invoke(
         #[MapQueryString(validationFailedStatusCode: 422)] ChargeTypeListRequest $request = new ChargeTypeListRequest(),
     ): JsonResponse {
-        $pager = $this->chargeTypes->findListForCompany($this->companyService->getActiveCompany(), $request->active(), $request->page, $request->limit);
+        $pager = $this->chargeTypes->findListForCompany($this->companyService->getActiveCompany(), $request->active(), $request->page, $request->limit, $request->kind);
         $rows = array_map(
             static fn (ChargeType $chargeType): ChargeTypeRowResponse => ChargeTypeRowResponse::fromChargeType($chargeType),
             array_values(iterator_to_array($pager->getCurrentPageResults())),
