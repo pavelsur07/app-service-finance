@@ -60,7 +60,7 @@ final readonly class DealSales
         $companyId = (string) $deal->getCompany()->getId();
         $dealId = (string) $deal->getId();
         $party = $deal->getCounterparty()?->getId();
-        $payload = json_encode($request, JSON_THROW_ON_ERROR);
+        $payload = json_encode($request, \JSON_THROW_ON_ERROR);
         $prior = $this->db->fetchAssociative('SELECT request = CAST(? AS jsonb) AS matches, cancelled_at FROM deal_sales WHERE company_id=? AND deal_id=? AND id=?', [$payload, $companyId, $dealId, $request->requestId]);
         if (false !== $prior) {
             if (!$prior['matches'] || null !== $prior['cancelled_at']) {

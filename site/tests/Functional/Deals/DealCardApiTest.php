@@ -99,7 +99,7 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->em()->getConnection()->update('payment_plan', ['status' => 'PAID'], ['id' => $data['schedule'][0]['plan_id']]);
         $this->call('POST', '/cancel');
         $this->client->request('GET', '/api/deals/financials');
-        self::assertSame(0, json_decode((string) $this->client->getResponse()->getContent(), true, 32, JSON_THROW_ON_ERROR)['total']);
+        self::assertSame(0, json_decode((string) $this->client->getResponse()->getContent(), true, 32, \JSON_THROW_ON_ERROR)['total']);
     }
 
     #[\PHPUnit\Framework\Attributes\TestWith([false, false])]
@@ -156,11 +156,11 @@ final class DealCardApiTest extends WebTestCaseBase
         self::assertSame('39600.00', $report['summary']['deductible']);
         $this->client->request('GET', '/api/deals/financials?asOf=2026-03-11&filter=overdue');
         self::assertResponseIsSuccessful();
-        $registry = json_decode((string) $this->client->getResponse()->getContent(), true, 32, JSON_THROW_ON_ERROR);
+        $registry = json_decode((string) $this->client->getResponse()->getContent(), true, 32, \JSON_THROW_ON_ERROR);
         self::assertSame('300000.00', $registry['totals']['revenue']);
         self::assertSame(1, $registry['total']);
         $this->client->request('GET', '/api/deals/financials?asOf=2026-03-11&filter=overdue&page=2&rate=22');
-        $emptyPage = json_decode((string) $this->client->getResponse()->getContent(), true, 32, JSON_THROW_ON_ERROR);
+        $emptyPage = json_decode((string) $this->client->getResponse()->getContent(), true, 32, \JSON_THROW_ON_ERROR);
         self::assertSame([], $emptyPage['items']);
         self::assertSame(1, $emptyPage['total']);
         self::assertSame('120000.00', $emptyPage['totals']['profit']);
@@ -174,7 +174,7 @@ final class DealCardApiTest extends WebTestCaseBase
         self::assertSame($advance ? '18300000' : '36600000', (string) $db->fetchOne("SELECT SUM(delta_amount_minor) FROM settlement_movements WHERE company_id = ? AND bucket='receivable'", [$companyId]));
         $this->client->request('GET', '/api/finance/documents?type=DEAL_SALE&dateFrom=2026-02-01&dateTo=2026-02-28');
         self::assertResponseIsSuccessful();
-        $items = json_decode((string) $this->client->getResponse()->getContent(), true, 32, JSON_THROW_ON_ERROR)['items'];
+        $items = json_decode((string) $this->client->getResponse()->getContent(), true, 32, \JSON_THROW_ON_ERROR)['items'];
         self::assertTrue($items[0]['dealManaged']);
         self::assertFalse($items[0]['payrollManaged']);
         $this->client->request('GET', '/documents/'.$items[0]['documentId'].'/edit');
@@ -434,7 +434,7 @@ final class DealCardApiTest extends WebTestCaseBase
         if ('GET' === $method) {
             $this->call('GET', '/financials', null, 404);
             $this->client->request('GET', '/api/deals/financials');
-            self::assertSame(0, json_decode((string) $this->client->getResponse()->getContent(), true, 32, JSON_THROW_ON_ERROR)['total']);
+            self::assertSame(0, json_decode((string) $this->client->getResponse()->getContent(), true, 32, \JSON_THROW_ON_ERROR)['total']);
         }
         self::assertSame('not_found', $this->call($method, $path, $body, 404)['error']['code']);
     }

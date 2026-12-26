@@ -146,7 +146,7 @@ final readonly class DocumentJournalQuery
 
     /**
      * @param list<DocumentJournalOperation> $operations
-     * @param array<string, string>          $names
+     * @param array<string, string> $names
      */
     private function row(Document $document, string $id, int $count, array $operations, ?string $income, ?string $expense, ?string $result, string $currency, ?DocumentJournalForeign $foreign, bool $refund, array $names, ?DocumentJournalOperation $operation = null): DocumentJournalRow
     {
