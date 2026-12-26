@@ -83,7 +83,10 @@ final class CreateDocumentFromTransactionAction
         }
 
         $category = $tx->getSingleSplitCategory();
-        if (null === $category || !$category->isAllowPlDocument()) {
+        if (null === $category) {
+            throw new \DomainException('Для транзакции не задана категория ДДС.');
+        }
+        if (!$category->isAllowPlDocument()) {
             throw new \DomainException('Для этой категории ДДС создание документов ОПиУ запрещено.');
         }
         if ($category->isSalaryPayment() && $this->payroll->hasPostedSheet((string) $category->getCompany()->getId())) {

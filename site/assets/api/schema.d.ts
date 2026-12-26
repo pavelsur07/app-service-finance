@@ -3064,7 +3064,7 @@ export interface components {
              * @default
              * @enum {string}
              */
-            rate: "" | "0" | "5" | "7" | "10" | "20" | "22" | "exempt" | "unknown";
+            rate: "" | "0" | "5" | "7" | "10" | "18" | "20" | "22" | "exempt" | "unknown";
         };
         AddItemRequest: {
             /**
@@ -8722,7 +8722,7 @@ export interface operations {
                 project?: string | null;
                 page?: number;
                 limit?: number;
-                rate?: "" | "0" | "5" | "7" | "10" | "20" | "22" | "exempt" | "unknown";
+                rate?: "" | "0" | "5" | "7" | "10" | "18" | "20" | "22" | "exempt" | "unknown";
             };
             header?: never;
             path?: never;
@@ -8751,7 +8751,7 @@ export interface operations {
                 project?: string | null;
                 page?: number;
                 limit?: number;
-                rate?: "" | "0" | "5" | "7" | "10" | "20" | "22" | "exempt" | "unknown";
+                rate?: "" | "0" | "5" | "7" | "10" | "18" | "20" | "22" | "exempt" | "unknown";
             };
             header?: never;
             path: {

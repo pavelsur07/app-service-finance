@@ -122,6 +122,7 @@ final readonly class Money
         return $this->multiplyByRatio((string) $rate, (string) (100 + $rate));
     }
 
+    /** Возвращает указанный процент от суммы (например percentage('20') — 20%). */
     public function percentage(string $percent, RoundingMode $mode = RoundingMode::HALF_UP): self
     {
         Assert::regex($percent, '/^-?\d+(\.\d+)?$/', 'Percent must be a valid decimal string.');

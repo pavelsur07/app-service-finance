@@ -349,7 +349,7 @@ final class CreateDocumentFromTransactionActionTest extends IntegrationTestCase
         $this->em->flush();
 
         $this->expectException(\App\Cash\Exception\CashDocumentOperationException::class);
-        $this->expectExceptionMessage('Для этой категории ДДС создание документов ОПиУ запрещено.');
+        $this->expectExceptionMessage('Для транзакции не задана категория ДДС.');
         ($this->action)($tx, confirmed: true);
     }
 

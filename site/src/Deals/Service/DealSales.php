@@ -98,7 +98,7 @@ final readonly class DealSales
         $vat = Money::fromMinor(0, 'RUB');
         $sum = $vat;
         foreach ($deal->getItems() as $item) {
-            if (null === $item->getVatAmount() || !in_array($item->getVatRate(), $rates, true)) {
+            if (null === $item->getVatAmount() || (!in_array($item->getVatRate(), $rates, true) && !$this->exemptService($item, $mode))) {
                 throw new ValidationFailed('Проверьте условия НДС по позиции «'.$item->getName().'».');
             }
             $vat = $vat->add(Money::fromString($item->getVatAmount(), 'RUB'));
@@ -166,9 +166,13 @@ final readonly class DealSales
         $rate = null;
         if ($advance->isPositive()) {
             $rates = [];
+            $profile = $this->profiles->taxProfileOn($companyId, $cash->occurredAt)->vatMode ?? throw new ValidationFailed('Укажите налоговый профиль на дату аванса.');
             foreach ($deal->getItems() as $item) {
                 if (null === $item->getVatMode()) {
                     throw new ValidationFailed('Для аванса нужны условия НДС по договору.');
+                }
+                if (null === $item->getVatRate() && VatMode::EXEMPT !== $profile && !$this->exemptService($item, $profile)) {
+                    throw new ValidationFailed('Сверьте освобождение от НДС по позиции.');
                 }
                 $rates[$item->getVatRate() ?? 'exempt'] = $item->getVatRate();
             }
@@ -176,12 +180,11 @@ final readonly class DealSales
                 throw new ValidationFailed('Уточните распределение аванса по ставкам НДС.');
             }
             $rate = array_values($rates)[0];
-            $profile = $this->profiles->taxProfileOn($companyId, $cash->occurredAt)->vatMode ?? throw new ValidationFailed('Укажите налоговый профиль на дату аванса.');
             if (VatMode::GENERAL === $profile && in_array($rate, [18, 20, 22], true)) {
                 $rate = $profile->ratePercentOn($cash->occurredAt);
             } elseif (!match ($profile) {
                 VatMode::EXEMPT => null === $rate,
-                VatMode::GENERAL => in_array($rate, [0, 10], true),
+                VatMode::GENERAL => in_array($rate, [null, 0, 10], true),
                 default => $rate === $profile->ratePercentOn($cash->occurredAt),
             }) {
                 throw new ValidationFailed('Сверьте ставку НДС с профилем компании на дату аванса.');
@@ -195,6 +198,11 @@ final readonly class DealSales
             'settlement_id' => $result->documentId, 'item_id' => $result->itemId,
         ]);
         $this->offset($companyId, $dealId, $actor);
+    }
+
+    private function exemptService(\App\Deals\Entity\DealItem $item, VatMode $profile): bool
+    {
+        return VatMode::GENERAL === $profile && \App\Deals\Enum\DealItemKind::SERVICE === $item->getKind() && 'exempt' === $item->getVatMode() && null === $item->getVatRate();
     }
 
     private function offset(string $companyId, string $dealId, string $actor): void

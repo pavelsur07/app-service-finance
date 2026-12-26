@@ -23,5 +23,100 @@ final readonly class DealsSchemaExtension implements SchemaExtension
         $table->addColumn('last_number', 'integer');
         $table->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('company_id')->create());
         $schema->getTable('deals_deal_sequence')->addForeignKeyConstraint('companies', ['company_id'], ['id'], ['onDelete' => 'CASCADE'], 'fk_deals_deal_sequence_company');
+
+        $terms = $schema->createTable('deal_terms');
+        $terms->addColumn('deal_id', 'guid');
+        $terms->addColumn('company_id', 'guid');
+        $terms->addColumn('contract_number', 'string', ['length' => 64, 'notnull' => false]);
+        foreach (['contract_date', 'planned_date'] as $name) {
+            $terms->addColumn($name, 'date_immutable', ['notnull' => false]);
+        }
+        foreach (['manager_id', 'project_id', 'center_id'] as $name) {
+            $terms->addColumn($name, 'guid', ['notnull' => false]);
+        }
+        foreach (['payment_terms', 'comment'] as $name) {
+            $terms->addColumn($name, 'text', ['notnull' => false]);
+        }
+        $terms->addColumn('version', 'integer');
+        $terms->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('deal_id')->create());
+        $terms->addIndex(['company_id', 'manager_id', 'project_id'], 'deal_terms_company');
+        $terms->addForeignKeyConstraint('deals', ['deal_id'], ['id']);
+
+        $sales = $schema->createTable('deal_sales');
+        $payments = $schema->createTable('deal_payments');
+        $schedule = $schema->createTable('deal_schedule');
+        $offsets = $schema->createTable('deal_offsets');
+        foreach ([$sales, $payments, $schedule, $offsets] as $entry) {
+            $entry->addColumn('id', 'guid');
+            $entry->addColumn('company_id', 'guid');
+            $entry->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create());
+            if ($entry !== $offsets) {
+                $entry->addColumn('deal_id', 'guid');
+                $entry->addColumn('actor_id', 'guid');
+            }
+        }
+        foreach ([$sales, $payments] as $entry) {
+            $entry->addColumn('created_at', 'datetimetz_immutable', ['default' => 'clock_timestamp()']);
+            $entry->addColumn('settlement_id', 'guid', ['notnull' => $entry === $payments]);
+            $entry->addColumn('item_id', 'guid', ['notnull' => $entry === $payments]);
+        }
+
+        $sales->addColumn('counterparty_id', 'guid');
+        $sales->addColumn('kind', 'string', ['length' => 16]);
+        $sales->addColumn('number', 'string', ['length' => 64]);
+        foreach (['signed_at', 'recognized_at', 'tax_date', 'due_date'] as $name) {
+            $sales->addColumn($name, 'date_immutable');
+        }
+        foreach (['gross', 'vat'] as $name) {
+            $sales->addColumn($name, 'decimal', ['precision' => 15, 'scale' => 2]);
+        }
+        $sales->addColumn('finance_id', 'guid');
+        $sales->addColumn('cost_document_id', 'guid', ['notnull' => false]);
+        $sales->addColumn('request', 'jsonb');
+        $sales->addColumn('cancelled_at', 'datetimetz_immutable', ['notnull' => false]);
+        $sales->addColumn('cancelled_by', 'guid', ['notnull' => false]);
+        $sales->addColumn('cancellation_reason', 'text', ['notnull' => false]);
+        foreach (['finance_id', 'settlement_id', 'item_id', 'cost_document_id'] as $name) {
+            $sales->addUniqueIndex([$name], 'deal_sales_'.$name.'_key');
+        }
+        $sales->addIndex(['deal_id'], 'deal_sale_deal');
+        $sales->addUniqueIndex(['company_id', 'deal_id'], 'deal_active_sale', ['where' => '(cancelled_at IS NULL)']);
+        $sales->addUniqueIndex(['company_id', 'counterparty_id', 'kind', 'number', 'signed_at'], 'deal_sale_primary_document', ['where' => '(cancelled_at IS NULL)']);
+
+        $amount = ['precision' => 18, 'scale' => 2];
+        $payments->addColumn('cash_id', 'guid');
+        $payments->addColumn('paid_at', 'date_immutable');
+        $payments->addColumn('gross', 'decimal', $amount);
+        $payments->addColumn('vat_rate', 'smallint', ['notnull' => false]);
+        $payments->addColumn('advance_vat', 'decimal', $amount);
+        $payments->addColumn('detached_at', 'datetimetz_immutable', ['notnull' => false]);
+        $payments->addColumn('detached_by', 'guid', ['notnull' => false]);
+        $payments->addColumn('detach_reason', 'text', ['notnull' => false]);
+        $payments->addUniqueIndex(['company_id', 'cash_id'], 'deal_payment_source', ['where' => '(detached_at IS NULL)']);
+        $payments->addUniqueIndex(['company_id', 'item_id'], 'deal_payment_item', ['where' => '(detached_at IS NULL)']);
+        $payments->addIndex(['deal_id'], 'deal_payment_parent');
+        $payments->addIndex(['company_id', 'deal_id', 'paid_at'], 'deal_payment_deal');
+
+        $offsets->addColumn('sale_id', 'guid');
+        $offsets->addColumn('payment_id', 'guid');
+        $offsets->addColumn('effective_at', 'date_immutable');
+        $offsets->addColumn('gross', 'decimal', $amount);
+        $offsets->addColumn('vat', 'decimal', $amount);
+        $offsets->addColumn('reversed_at', 'datetimetz_immutable', ['notnull' => false]);
+        $offsets->addUniqueIndex(['company_id', 'sale_id', 'payment_id'], 'deal_offsets_company_id_sale_id_payment_id_key');
+        $offsets->addIndex(['payment_id'], 'deal_offset_payment');
+        $offsets->addIndex(['sale_id'], 'deal_offset_sale');
+        $offsets->addForeignKeyConstraint('deal_sales', ['sale_id'], ['id']);
+        $offsets->addForeignKeyConstraint('deal_payments', ['payment_id'], ['id']);
+
+        $schedule->addColumn('plan_id', 'guid');
+        $schedule->addColumn('planned_at', 'date_immutable');
+        $schedule->addColumn('gross', 'decimal', ['precision' => 14, 'scale' => 2]);
+        $schedule->addColumn('category_id','guid');
+        $schedule->addUniqueIndex(['plan_id'],'deal_schedule_plan_id_key');
+        $schedule->addIndex(['deal_id', 'company_id'],'deal_schedule_deal');
+        foreach ([$sales, $payments, $schedule] as $entry) {
+            $entry->addForeignKeyConstraint('deals',['deal_id'],['id']);
+        }
     }
 }

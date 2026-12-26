@@ -76,6 +76,8 @@ final class DealCardApiTest extends WebTestCaseBase
     #[\PHPUnit\Framework\Attributes\TestWith(['refund'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['refundAfter'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['order'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['exempt'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['exemptGoods'])]
     public function testDealPaymentProtection(string $case): void
     {
         $this->open(9596);
@@ -95,12 +97,20 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->em()->flush();
         $actor = (string) $this->owner->getId();
         (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, $actor, new \DateTimeImmutable('2026-01-01'));
-        $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '1', 'price' => '110', 'vatMode' => 'included', 'vatRate' => 10]);
+        $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'exemptGoods' === $case ? 'good' : 'service', 'qty' => '1', 'price' => '110', 'vatMode' => str_starts_with($case, 'exempt') ? 'exempt' : 'included', 'vatRate' => str_starts_with($case, 'exempt') ? null : 10]);
         $this->call('POST', '/confirm');
         $a = (string) $first->getId();
         $b = (string) $second->getId();
         $input = ['requestId' => 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', 'currency' => 'RUB', 'cashId' => $a];
-        if ('rate' === $case) {
+        if ('exempt' === $case) {
+            $this->call('POST', '/payments', $input);
+            $this->call('POST', '/sales', ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => '1', 'signedAt' => '2026-02-01', 'recognizedAt' => '2026-02-01', 'taxDate' => '2026-02-01', 'dueDate' => '2026-03-01', 'categoryId' => $category->getId(), 'gross' => '110.00']);
+            $data = $this->call('GET', '/financials')['summary'];
+            self::assertSame(['110.00', '0.00', '0.00', '0.00'], [$data['revenue'], $data['advance_vat'], $data['vat'], $data['debt']]);
+
+            return;
+        }
+        if ('rate' === $case || 'exemptGoods' === $case) {
             $this->call('POST', '/payments', $input, 422);
 
             return;
