@@ -46,8 +46,10 @@ final readonly class DealPlanning
     {
         $partial = $this->db->fetchFirstColumn(<<<'SQL'
             SELECT p.cash_id FROM deal_payments p JOIN deals d ON d.id=p.deal_id AND d.company_id=p.company_id
-            WHERE p.company_id=? AND d.counterparty_id=? AND p.detached_at IS NULL
-            GROUP BY p.cash_id HAVING sum(p.gross-p.reassigned-p.unallocated)<max(coalesce(p.source_gross,p.gross))
+            WHERE p.company_id=? AND d.counterparty_id=?
+            GROUP BY p.cash_id HAVING bool_and(p.detached_at IS NOT NULL)
+                OR sum(p.gross-p.reassigned-p.unallocated) FILTER (WHERE p.detached_at IS NULL)
+                    <max(coalesce(p.source_gross,p.gross)) FILTER (WHERE p.detached_at IS NULL)
             SQL, [$companyId, $party]);
         $receipts = $this->calendar->payments($companyId, $party, $partial);
         $totals = $this->db->fetchAllKeyValue('SELECT cash_id,sum(gross-reassigned-unallocated) FROM deal_payments WHERE company_id=? AND cash_id IN (?) AND detached_at IS NULL GROUP BY cash_id', [$companyId, array_column($receipts, 'id')], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ArrayParameterType::STRING]);

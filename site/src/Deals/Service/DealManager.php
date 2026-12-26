@@ -337,7 +337,9 @@ final class DealManager
                 if ('RUB' !== $request->currency || (null !== $deal->getCurrency() && $deal->getCurrency() !== $request->currency)) {
                     throw new ValidationFailed('Проведение доступно только для рублёвых сделок.');
                 }
-                $deal->setCurrency($request->currency);
+                if ($request instanceof PostSaleRequest || (null === $request->saleAmounts && null === $request->advances)) {
+                    $deal->setCurrency($request->currency);
+                }
             }
             if ($request instanceof LinkPaymentRequest) {
                 $sales->linkPayment($deal, $actor, $request);

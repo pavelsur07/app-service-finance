@@ -45,7 +45,7 @@ final readonly class DealCalendar
                 SELECT id,occurred_at,amount FROM cash_transaction
                 WHERE company_id=? AND counterparty_id=? AND direction='INFLOW' AND currency='RUB' AND deleted_at IS NULL AND NOT is_transfer
             )
-            SELECT * FROM receipts WHERE id IN (?) OR id IN (SELECT id FROM receipts ORDER BY occurred_at DESC,id LIMIT 100)
+            SELECT id,occurred_at,amount FROM receipts WHERE id IN (?) OR id IN (SELECT id FROM receipts ORDER BY occurred_at DESC,id LIMIT 100)
             ORDER BY occurred_at DESC,id
             SQL, [$companyId, $party, $include], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ParameterType::STRING, ArrayParameterType::STRING]);
     }

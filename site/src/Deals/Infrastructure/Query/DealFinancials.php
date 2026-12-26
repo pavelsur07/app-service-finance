@@ -187,7 +187,7 @@ final readonly class DealFinancials
             }
         }
         unset($sale);
-        $payments = $this->db->fetchAllAssociative('SELECT id,cash_id,paid_at,coalesce(assigned_at,paid_at) AS assigned_at,gross-reassigned AS gross,reassigned,advance_vat,unallocated,detached_at,detach_reason FROM deal_payments WHERE company_id=? AND deal_id=? ORDER BY paid_at,created_at', $args);
+        $payments = $this->db->fetchAllAssociative('SELECT id,cash_id,paid_at,coalesce(assigned_at,paid_at) AS assigned_at,gross-reassigned AS gross,reassigned,advance_vat,unallocated,detached_at,detach_reason FROM deal_payments WHERE company_id=? AND deal_id=? ORDER BY paid_at,created_at,id', $args);
 
         $groups = [];
         foreach ($this->db->fetchAllAssociative(<<<'SQL'
@@ -202,9 +202,18 @@ final readonly class DealFinancials
             $part['offsets'] = json_decode($part['offsets'], true, 512, \JSON_THROW_ON_ERROR);
             $groups[$part['cash_id']][] = $part;
         }
+        $versions = array_map(\App\Deals\Service\DealPaymentAllocator::version(...), $groups);
         foreach ($payments as &$payment) {
-            $group = null === $payment['detached_at'] ? ($groups[$payment['cash_id']] ?? []) : [];
-            $payment['distribution_version'] = [] === $group ? null : \App\Deals\Service\DealPaymentAllocator::version($group);
+            $cashId = $payment['cash_id'];
+            $payment['distribution_version'] = null;
+            $payment['shares'] = [];
+            if (null !== $payment['detached_at'] || '0.00' === $payment['gross']) {
+                continue;
+            }
+            $payment['distribution_version'] = $versions[$cashId] ?? null;
+            // Единственная расшифровка на поступление, даже при множестве дополнений.
+            $group = $groups[$cashId] ?? [];
+            unset($groups[$cashId]);
             $payment['shares'] = array_map(static function (array $part): array {
                 unset($part['offset_ids'], $part['distribution_hash'], $part['cash_id']);
 

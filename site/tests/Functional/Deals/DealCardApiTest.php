@@ -1011,6 +1011,13 @@ final class DealCardApiTest extends WebTestCaseBase
             $later->setOccurredAt(new \DateTimeImmutable('2026-03-05'))->setCounterparty($party);
             $this->em()->persist($later);
         }
+        if ($early && !$cancelSale) {
+            for ($n = 0; $n < 100; ++$n) {
+                $recent = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withMoneyAccount($account)->withAmount('1.00')->withDirection(CashDirection::INFLOW)->build();
+                $recent->setOccurredAt(new \DateTimeImmutable('2026-03-15'))->setCounterparty($party);
+                $this->em()->persist($recent);
+            }
+        }
         $category = new PLCategory(Uuid::uuid7()->toString(), $this->company);
         $category->setName('Выручка')->setFlow(PLFlow::INCOME)->setType(PLCategoryType::LEAF_INPUT);
         foreach ([$account, $cash, $other, $category, new CompanyTaxProfile($companyId, TaxRegime::OSNO, VatMode::GENERAL, null, new \DateTimeImmutable())] as $entity) {
@@ -1062,7 +1069,15 @@ final class DealCardApiTest extends WebTestCaseBase
         $input = ['requestId' => Uuid::uuid7()->toString(), 'cashId' => $cash->getId(), 'currency' => 'RUB', 'saleAmounts' => [$sale['requestId'] => '60000'], 'advances' => [$otherId => '24400']];
         if ($early) {
             $input['saleAmounts'] = [$sale['requestId'] => '61000'];
+            if ($cancelSale) {
+                $this->deal = $other;
+                unset($input['advances']);
+            }
             $this->call('POST', '/payments', $input);
+            if ($cancelSale) {
+                self::assertNull($this->em()->getConnection()->fetchOne('SELECT currency FROM deals WHERE company_id=? AND id=?', [$companyId, $otherId]));
+                $this->deal = $first;
+            }
             $jan = $this->call('GET', '/financials?asOf=2026-01-31')['summary'];
             self::assertSame(['61000.00', '11000.00', '0.00'], [$jan['advance'], $jan['advance_vat'], $jan['offset_vat']]);
             $feb = $this->call('GET', '/financials?from=2026-02-01&asOf=2026-02-28')['summary'];
@@ -1073,11 +1088,14 @@ final class DealCardApiTest extends WebTestCaseBase
             }
             $payment = $this->call('GET', '/financials')['payments'][0];
             $this->call('POST', '/payments/detach', ['requestId' => Uuid::uuid7()->toString(), 'paymentId' => $payment['id'], 'reason' => 'Перенос', 'distributionVersion' => $payment['distribution_version']]);
+            $released = array_column($this->call('GET', '/financials')['choices']['receipts'], 'available', 'id');
+            self::assertSame('100000.00', $released[$cash->getId()] ?? null);
             $this->call('POST', '/payments', ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'cashId' => $cash->getId(), 'advances' => [$otherId => '100000']]);
             $this->deal = $other;
             $new = $this->call('GET', '/financials');
-            self::assertSame('2026-01-15', $new['payments'][1]['paid_at']);
-            self::assertSame('2026-02-01', $new['payments'][1]['assigned_at']);
+            $latest = $new['payments'][array_key_last($new['payments'])];
+            self::assertSame('2026-01-15', $latest['paid_at']);
+            self::assertSame('2026-02-01', $latest['assigned_at']);
             $priorMonth = $this->call('GET', '/financials?asOf=2026-01-31')['summary'];
             self::assertSame(['100000.00', '100000.00', '0.00'], [$priorMonth['inflow'], $priorMonth['unallocated'], $priorMonth['advance_vat']]);
             self::assertTrue($new['summary']['date_difference']);
@@ -1141,6 +1159,7 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->call('POST', '/payments', $add);
         $this->call('POST', '/payments', $add);
         $data = $this->call('GET', '/financials');
+        self::assertSame([3, 0], array_map(static fn (array $payment): int => count($payment['shares']), $data['payments']));
         self::assertSame('40000.00', $data['summary']['advance']);
         $db = $this->em()->getConnection();
         self::assertSame(1, (int) $db->fetchOne('SELECT COUNT(DISTINCT item_id) FROM deal_payments WHERE company_id=?', [$companyId]));
