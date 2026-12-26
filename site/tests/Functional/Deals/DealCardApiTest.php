@@ -423,6 +423,7 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->call('POST', '/sales', ['gross' => '732000.01', 'lineAmounts' => [$id => '732000.01']] + $second, 422);
         if ($withCosts) {
             $second += ['expenseCategoryId' => $expense->getId(), 'confirmedCost' => '290000'];
+            $this->call('POST', '/sales/preview', ['costItems' => [$allocation => $id]] + $second, 422);
         }
         $this->call('POST', '/sales', $second);
         if ($freed) {
@@ -432,6 +433,13 @@ final class DealCardApiTest extends WebTestCaseBase
             self::assertSame('732000.00', $data['summary']['advance']);
             self::assertSame('44000.00', $data['payments'][1]['advance_vat']);
             self::assertSame('0.00', $data['summary']['debt']);
+            $this->call('POST', '/sales/cancel', ['requestId' => Uuid::uuid7()->toString(), 'saleId' => $second['requestId'], 'reason' => 'Отмена второго']);
+            $summary = $this->call('GET', '/financials')['summary'];
+            self::assertSame(['854000.00', '610000.00'], [$summary['advance'], $summary['unallocated']]);
+            self::assertSame('61000000', (string) $this->em()->getConnection()->fetchOne("SELECT SUM(delta_amount_minor) FROM settlement_movements WHERE company_id=? AND bucket='unallocated_in'", [$companyId]));
+            $this->call('POST', '/sales', ['requestId' => Uuid::uuid7()->toString(), 'number' => '3', 'signedAt' => '2026-03-25', 'recognizedAt' => '2026-03-25', 'taxDate' => '2026-03-25', 'gross' => '976000.00', 'lineAmounts' => [$id => '976000']] + $second);
+            $summary = $this->call('GET', '/financials')['summary'];
+            self::assertSame(['0.00', '610000.00', '122000.00', '154000.00', '154000.00'], [$summary['advance'], $summary['unallocated'], $summary['debt'], $summary['advance_vat'], $summary['offset_vat']]);
 
             return;
         }
@@ -451,6 +459,7 @@ final class DealCardApiTest extends WebTestCaseBase
         }
         $payId = Uuid::uuid7()->toString();
         $this->call('POST', '/payments', ['requestId' => $payId, 'cashId' => $payment->getId(), 'currency' => 'RUB']);
+        self::assertNull($this->call('GET', '/financials?asOf=2026-02-28')['sales'][0]['outstanding']);
         $feb = $this->call('GET', '/financials?asOf=2026-02-28')['summary'];
         self::assertSame(['400000.00', '88000.00', '122000.00', '66000.00', '732000.00'], [$feb['revenue'], $feb['vat'], $feb['debt'], $feb['offset_vat'], $feb['unrealized']]);
         $march = $this->call('GET', '/financials?from=2026-03-01&asOf=2026-03-31')['summary'];

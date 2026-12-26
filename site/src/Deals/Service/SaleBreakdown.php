@@ -87,6 +87,9 @@ final readonly class SaleBreakdown
                 $remaining = bcsub($remaining, $part['amount'], 2);
                 $input = bcsub($input, $part['input'], 2);
                 $deduction = bcsub($deduction, $part['deductible'], 2);
+                if (null !== $basis && null === $part['item'] && bccomp($part['amount'], '0', 2) > 0) {
+                    throw new ValidationFailed('Часть расхода уже признана как общий расход. Укажите сумму или оставьте автоматическое распределение.');
+                }
                 if (null !== $part['item']) {
                     if (null !== $basis && $basis !== $part['item']) {
                         throw new ValidationFailed('Расход уже закреплён за другой позицией.');

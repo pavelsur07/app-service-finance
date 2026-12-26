@@ -51,3 +51,8 @@ it('показывает только действующие признания 
         { number: '2', recognized_at: '2026-03-01', cancelled_at: '2026-03-10', breakdown: share },
     ])).toEqual([{ number: '1', date: '2026-02-01', amount: '10.02' }]);
 });
+
+it('показывает остаток расхода после частичных актов', async () => {
+    const { costRemainder } = await import('./financial');
+    expect(costRemainder('100.01', ['40.02', '10.00'])).toBe('49.99');
+});

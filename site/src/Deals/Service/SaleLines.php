@@ -81,8 +81,8 @@ final class SaleLines
         return $lines;
     }
 
-    private static function share(string $total,string $part,string $base): string
+    private static function share(string $total, string $part, string $base): string
     {
-        return Money::fromString($total,'RUB')->multiplyByRatio($part,$base)->toDecimalString();
+        return Money::fromString($total, 'RUB')->multiplyByRatio($part, $base)->toDecimalString();
     }
 }

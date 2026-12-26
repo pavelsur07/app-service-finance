@@ -13,6 +13,7 @@ use App\Settlement\Enum\SettlementBucket;
 use App\Settlement\Enum\SettlementDocumentKind;
 use App\Settlement\Enum\SettlementSourceType;
 use App\Settlement\Repository\SettlementRepository;
+use App\Shared\Domain\ValueObject\Money;
 use Doctrine\ORM\EntityManagerInterface;
 
 final readonly class ClassifySettlementPaymentAction
@@ -21,19 +22,23 @@ final readonly class ClassifySettlementPaymentAction
     {
     }
 
-    public function __invoke(string $companyId, string $actorUserId, string $paymentItemId, bool $isAdvance, ReverseSettlementInput $input): SettlementResult
+    public function __invoke(string $companyId, string $actorUserId, string $paymentItemId, bool $isAdvance, ReverseSettlementInput $input, ?Money $releasedByDeal = null): SettlementResult
     {
         if (!\Ramsey\Uuid\Uuid::isValid($paymentItemId)) {
             throw new \DomainException('Некорректный идентификатор оплаты.');
         }
 
-        return $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $paymentItemId, $isAdvance, $input): SettlementResult {
+        return $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $paymentItemId, $isAdvance, $input, $releasedByDeal): SettlementResult {
             $book = $this->mutation->lock($companyId, $actorUserId);
             $item = $this->repository->getItemForUpdate($companyId, $paymentItemId);
-            $this->deals->assertFreeItem($companyId, $paymentItemId);
+            if (null === $releasedByDeal) {
+                $this->deals->assertFreeItem($companyId, $paymentItemId);
+            } elseif ($isAdvance || SettlementBucket::ADVANCE_RECEIVED !== $item->getBucket() && SettlementBucket::UNALLOCATED_IN !== $item->getBucket()) {
+                throw new \DomainException('Ожидается возврат полученной оплаты в нераспределённые.');
+            }
             $existing = $this->repository->findByRequest($companyId, $input->requestId);
             if (null !== $existing) {
-                if (SettlementDocumentKind::CLASSIFICATION !== $existing->getKind() || ($existing->getSourceSnapshot()['itemId'] ?? null) !== $paymentItemId || ($existing->getSourceSnapshot()['isAdvance'] ?? null) !== $isAdvance || $existing->getEffectiveDate()->format('Y-m-d') !== $input->effectiveDate->format('Y-m-d') || $existing->getReason() !== $input->reason) {
+                if ((null !== $releasedByDeal && !$existing->getAmount()->equals($releasedByDeal)) || SettlementDocumentKind::CLASSIFICATION !== $existing->getKind() || ($existing->getSourceSnapshot()['itemId'] ?? null) !== $paymentItemId || ($existing->getSourceSnapshot()['isAdvance'] ?? null) !== $isAdvance || $existing->getEffectiveDate()->format('Y-m-d') !== $input->effectiveDate->format('Y-m-d') || $existing->getReason() !== $input->reason) {
                     throw new \DomainException('Конфликт ключа повтора.');
                 }
 
@@ -52,8 +57,8 @@ final readonly class ClassifySettlementPaymentAction
             $from = $isAdvance ? $unallocated : $advance;
             $to = $isAdvance ? $advance : $unallocated;
             $balances = $this->updater->balancesAt($companyId, $paymentItemId, $input->effectiveDate);
-            $amount = $balances[$from->value];
-            if (!$amount->isPositive()) {
+            $amount = $releasedByDeal ?? $balances[$from->value];
+            if (!$amount->isPositive() || $amount->compareTo($balances[$from->value]) > 0) {
                 throw new \DomainException('Нет свободного остатка для переклассификации.');
             }
             $document = new SettlementDocument($companyId, $input->requestId, SettlementDocumentKind::CLASSIFICATION, $item->getCounterpartyId(), $to, $amount, $input->effectiveDate, null, $input->reason, $actorUserId, SettlementSourceType::MANUAL, null, ['itemId' => $paymentItemId, 'isAdvance' => $isAdvance, 'fromBucket' => $from->value, 'toBucket' => $to->value]);

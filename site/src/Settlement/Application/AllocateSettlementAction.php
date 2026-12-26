@@ -59,6 +59,10 @@ final readonly class AllocateSettlementAction
                 if (!$paymentBalances[$bucket->value]->isPositive()) {
                     continue;
                 }
+                // После отмены акта освобождённая оплата заблокирована до решения финансиста.
+                if ($deal && SettlementBucket::UNALLOCATED_IN === $bucket && SettlementBucket::ADVANCE_RECEIVED === $paymentBucket) {
+                    continue;
+                }
                 if (null !== $paymentBucket) {
                     throw new \DomainException('Сначала явно классифицируйте свободный остаток оплаты.');
                 }

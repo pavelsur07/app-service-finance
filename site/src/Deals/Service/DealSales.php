@@ -309,9 +309,10 @@ final readonly class DealSales
             WHERE o.company_id=? AND o.sale_id=? AND o.reversed_at IS NULL ORDER BY o.effective_at DESC,o.id
             SQL, [$companyId, $sale['id']]);
         foreach ($offsets as $offset) {
-            $this->settlements->reverseDealOffset($companyId, $actor, $offset['id'], new \DateTimeImmutable($offset['effective_at']), $request->reason);
             // Возвращаем именно прежний аванс. Оплата погашенного долга ждёт решения финансиста.
-            if ([$offset['paid_at'], $offset['created_at']] >= [$sale['recognized_at'], $sale['created_at']]) {
+            $hold = [$offset['paid_at'], $offset['created_at']] >= [$sale['recognized_at'], $sale['created_at']];
+            $this->settlements->reverseDealOffset($companyId, $actor, $offset['id'], new \DateTimeImmutable($offset['effective_at']), $request->reason, $hold);
+            if ($hold) {
                 $this->db->executeStatement('UPDATE deal_payments SET unallocated=unallocated+? WHERE company_id=? AND id=?', [$offset['gross'], $companyId, $offset['payment_id']]);
             }
         }

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Amount } from '@/react/shared/ui/Amount';
 import type { DealCard } from './dealCard.types';
 import type { FinancialCard } from './financial';
-import { lineRemainder } from './financial';
+import { costRemainder, lineRemainder } from './financial';
 
 function LineInput({ id, name, qty, amount }: { id: string; name: string; qty: string; amount: string }): JSX.Element {
     const [mode, setMode] = useState('lineAmounts');
@@ -35,11 +35,14 @@ export function SaleFields({ card, data }: { card: DealCard; data: FinancialCard
             <h3>Как распределить расходы</h3>
             <p>По умолчанию расходы делятся по доле выручки без НДС. Можно выбрать позицию или указать сумму вручную. Ноль оставит расход для следующего акта.</p>
             {expenses.map(row => {
-                const linked = history.map(sale => sale[row.kind][row.id]?.item).find(Boolean);
+                const parts = history.map(sale => sale[row.kind][row.id]).filter(Boolean);
+                const linked = parts.map(part => part.item).find(Boolean);
+                const left = costRemainder(row.amount, parts.map(part => part.amount));
+                if (left === '0.00') return null;
                 return <div key={row.id} className="row g-2 align-items-center mb-2">
-                    <div className="col-12 col-md-4 text-break">{row.name} · <Amount value={row.amount} currency="₽" /></div>
+                    <div className="col-12 col-md-4 text-break">{row.name} · Осталось <Amount value={left} currency="₽" /></div>
                     <div className="col-12 col-md-4">
-                        <select name={'costItems.' + row.id} aria-label={'Позиция расхода · ' + row.name} className="form-select" defaultValue={linked ?? ''} disabled={Boolean(linked)}>
+                        <select name={'costItems.' + row.id} aria-label={'Позиция расхода · ' + row.name} className="form-select" defaultValue={linked ?? ''} disabled={Boolean(linked) || left !== row.amount}>
                             <option value="">Общий расход</option>
                             {card.items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
                         </select>

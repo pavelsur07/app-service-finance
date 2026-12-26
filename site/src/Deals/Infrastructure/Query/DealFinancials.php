@@ -176,11 +176,11 @@ final readonly class DealFinancials
         $sales = $this->db->fetchAllAssociative(<<<'SQL'
             SELECT s.id,s.kind,s.number,s.signed_at,s.recognized_at,s.tax_date,s.due_date,s.gross,s.vat,s.finance_id,s.cost_document_id,
                 s.cancelled_at,s.cancellation_reason,s.breakdown,
-                CASE WHEN s.cancelled_at IS NULL THEN s.gross-coalesce(sum(o.gross) FILTER (WHERE o.reversed_at IS NULL AND o.effective_at<=?),0.00) END AS outstanding,
+                CASE WHEN s.cancelled_at IS NULL AND s.recognized_at<=? THEN s.gross-coalesce(sum(o.gross) FILTER (WHERE o.reversed_at IS NULL AND o.effective_at<=?),0.00) END AS outstanding,
                 CASE WHEN s.cancelled_at IS NOT NULL THEN greatest(s.recognized_at,max(o.effective_at)) END AS "debtCancelledOn"
             FROM deal_sales s LEFT JOIN deal_offsets o ON o.company_id=s.company_id AND o.sale_id=s.id
             WHERE s.company_id=? AND s.deal_id=? GROUP BY s.id ORDER BY s.created_at DESC,s.id
-            SQL, [$data['asOf'], ...$args]);
+            SQL, [$data['asOf'], $data['asOf'], ...$args]);
         foreach ($sales as &$sale) {
             if (null !== $sale['breakdown']) {
                 $sale['breakdown'] = json_decode($sale['breakdown'], true, 512, \JSON_THROW_ON_ERROR);

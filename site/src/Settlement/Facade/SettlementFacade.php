@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Settlement\Facade;
 
 use App\Settlement\Application\AllocateSettlementAction;
+use App\Settlement\Application\ClassifySettlementPaymentAction;
 use App\Settlement\Application\CreateSettlementFromFinanceAction;
 use App\Settlement\Application\DTO\AllocateSettlementInput;
 use App\Settlement\Application\DTO\CreateSettlementFromFinanceInput;
@@ -32,6 +33,7 @@ final readonly class SettlementFacade implements SettlementFacadeInterface
         private SettlementRegisterUpdater $updater,
         private SettlementRepository $repository,
         private RegisterCashSettlementAction $register,
+        private ClassifySettlementPaymentAction $classify,
         private AllocateSettlementAction $allocate,
         private SettlementReportQuery $query,
         private CreateSettlementFromFinanceAction $create,
@@ -64,10 +66,16 @@ final readonly class SettlementFacade implements SettlementFacadeInterface
         return ($this->allocate)($companyId, $actor, new AllocateSettlementInput(\Ramsey\Uuid\Uuid::uuid7()->toString(), $debt, $payment, $amount, $day), true);
     }
 
-    public function reverseDealOffset(string $companyId, string $actor, string $allocationId, \DateTimeImmutable $day, string $reason): void
+    public function reverseDealOffset(string $companyId, string $actor, string $allocationId, \DateTimeImmutable $day, string $reason, bool $hold = false): void
     {
         $allocation = $this->repository->getAllocation($companyId, $allocationId);
         ($this->reverse)($companyId, $actor, $allocation->getDocumentId(), new ReverseSettlementInput(\Ramsey\Uuid\Uuid::uuid7()->toString(), $day, $reason), true);
+        if ($hold) {
+            $snapshot = $this->repository->getDocumentForUpdate($companyId, $allocation->getDocumentId())->getSourceSnapshot();
+            if (SettlementBucket::ADVANCE_RECEIVED->value === ($snapshot['paymentBucket'] ?? null)) {
+                ($this->classify)($companyId, $actor, $allocation->getPaymentItemId(), false, new ReverseSettlementInput(\Ramsey\Uuid\Uuid::uuid7()->toString(), $day, $reason), $allocation->getAmount());
+            }
+        }
     }
 
     public function postDealReceivable(string $companyId, string $actorId, string $requestId, string $financeId, Money $gross, \DateTimeImmutable $day, \DateTimeImmutable $due): SettlementResult

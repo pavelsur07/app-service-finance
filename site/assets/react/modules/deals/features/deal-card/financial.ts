@@ -140,11 +140,20 @@ export function paidLabel(received: string, gross: string, unallocated = '0.00')
     return paid === due ? 'Оплачено' : 'Частично';
 }
 
+const units = (value: string, digits: number): bigint => {
+    const [whole, fraction = ''] = value.split('.');
+    return BigInt(whole + fraction.padEnd(digits, '0'));
+};
+const decimal = (value: bigint, digits: number): string => {
+    const text = value.toString().padStart(digits + 1, '0');
+    return text.slice(0, -digits) + '.' + text.slice(-digits);
+};
+
+export function costRemainder(total: string, amounts: string[]): string {
+    return decimal(amounts.reduce((left, amount) => left - units(amount, 2), units(total, 2)), 2);
+}
+
 export function lineRemainder(item: { id: string; qty: string; amount: string }, posted: Breakdown['lines'][]): { qty: string; amount: string } {
-    const units = (value: string, digits: number): bigint => {
-        const [whole, fraction = ''] = value.split('.');
-        return BigInt(whole + fraction.padEnd(digits, '0'));
-    };
     let qty = units(item.qty, 12);
     let gross = units(item.amount, 2);
     for (const lines of posted) {
@@ -153,10 +162,6 @@ export function lineRemainder(item: { id: string; qty: string; amount: string },
         qty -= units(line.qty, 12);
         gross -= units(line.gross, 2);
     }
-    const decimal = (value: bigint, digits: number): string => {
-        const text = value.toString().padStart(digits + 1, '0');
-        return text.slice(0, -digits) + '.' + text.slice(-digits);
-    };
     return { qty: decimal(qty, 12).replace(/\.?0+$/, ''), amount: decimal(gross, 2) };
 }
 
