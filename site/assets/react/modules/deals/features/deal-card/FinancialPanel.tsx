@@ -8,12 +8,14 @@ import { Amount } from '@/react/shared/ui/Amount';
 import { cardUrl } from './dealCard.api';
 import type { Body } from './dealCard.api';
 import type { DealCard } from './dealCard.types';
-import { financialBody, reviewNotes, reversalDates } from './financial';
-import type { Choice, CostPage, ExpenseLine, FinancialCard } from './financial';
+import { costRecognition, financialBody, reviewNotes, reversalDates } from './financial';
+import { SaleFields } from './SaleFields';
+import type { Breakdown, Choice, CostPage, ExpenseLine, FinancialCard } from './financial';
 
 interface Props {
     card: DealCard;
     canEdit: boolean;
+    preview: (body: Body) => Promise<Breakdown>;
     save: (path: string, body: Body) => Promise<void>;
 }
 
@@ -46,12 +48,14 @@ function Field({ name, label, value, options, optional, date }: {
     </label>;
 }
 
-function Action({ path, label, children, extra, save }: {
+function Action({ path, label, children, extra, save, preview }: {
+    preview?: Props['preview'];
     path: string; label: string; children: ReactNode; extra?: Body; save: Props['save'];
 }): JSX.Element {
     const [key] = useState(creationKey);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
+    const [calculation, setCalculation] = useState<Breakdown | null>(null);
     const sending = useRef(false);
     const submit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
         e.preventDefault();
@@ -62,6 +66,24 @@ function Action({ path, label, children, extra, save }: {
         setBusy(true);
         setError('');
         try {
+            if (preview && !calculation) {
+                if (!body.quantities && !body.lineAmounts) {
+                    setError('Укажите количество или сумму хотя бы одной позиции.');
+                    return;
+                }
+                const result = await preview({ ...body, ...extra });
+                const [whole, fraction = ''] = String(body.gross).split('.');
+                if (BigInt(result.gross.replace('.', '')) !== BigInt(whole + fraction.padEnd(2, '0'))) {
+                    setError('По позициям получилось ' + result.gross + ' ₽. Сверьте сумму с документом.');
+                    return;
+                }
+                setCalculation(result);
+                return;
+            }
+            if (calculation) {
+                body.confirmedCost = calculation.manual;
+                body.previewVersion = calculation.version;
+            }
             await save(path, { ...body, ...extra });
         } catch (reason) {
             setError(reason instanceof ApiError && reason.status !== 0
@@ -72,15 +94,20 @@ function Action({ path, label, children, extra, save }: {
             setBusy(false);
         }
     };
-    return <form onSubmit={submit} className="mt-3">
+    return <form onSubmit={submit} onChange={() => setCalculation(null)} className="mt-3">
         <fieldset disabled={busy} className="row g-3 align-items-end">{children}
-            <div className="col-12"><button className="btn btn-primary" type="submit">{busy ? 'Сохранение…' : label}</button></div>
+            {calculation && <div className="col-12 bg-light rounded p-3" role="status">
+                <h3>Проверьте суммы акта</h3>
+                <Metrics entries={[['С НДС', calculation.gross], ['Выручка без НДС', calculation.net], ['Себестоимость', calculation.cost], ['Новые расходы ОПиУ', calculation.manual]]} />
+                <div>Проведение подтверждает указанные суммы. Измените поля для повторного расчёта.</div>
+            </div>}
+            <div className="col-12"><button className="btn btn-primary" type="submit">{busy ? 'Обработка…' : preview && !calculation ? 'Рассчитать акт' : label}</button></div>
         </fieldset>
         {error && <div role="alert" className="alert alert-danger mt-2">{error}</div>}
     </form>;
 }
 
-export function FinancialPanel({ card, canEdit, save }: Props): JSX.Element {
+export function FinancialPanel({ card, canEdit, save, preview }: Props): JSX.Element {
     const [section, select] = useState(sections[0]);
     const [day, setDay] = useState('');
     const previous = useRef(card);
@@ -102,25 +129,28 @@ export function FinancialPanel({ card, canEdit, save }: Props): JSX.Element {
             </label>}
             {day && section !== 'Экономика' && <button className="btn mb-3" type="button" onClick={() => setDay('')}>Вернуться к текущим данным для изменений</button>}
             {loading ? <div role="status">Загрузка…</div> : error ? <div role="alert">{error} <button type="button" className="btn" onClick={reload}>Повторить</button></div>
-                : data && <Details data={data} card={card} canEdit={canEdit && !day} save={save} section={section} />}
+                : data && <Details preview={preview} data={data} card={card} canEdit={canEdit && !day} save={save} section={section} />}
         </div>
     </section>;
 }
 
-function Details({ data, card, canEdit, save, section }: Props & { data: FinancialCard; section: string }): JSX.Element {
+function Details({ data, card, canEdit, save, section, preview }: Props & { data: FinancialCard; section: string }): JSX.Element {
     const { summary: s, terms: t } = data;
     const choices = canEdit ? data.choices : undefined;
     const confirmed = card.status === 'confirmed';
     const current = data.sales.some(sale => !sale.cancelled_at);
+    const [split, setSplit] = useState(false);
+    const partial = split || current;
     if (section === 'Экономика') return <>
         <Metrics entries={[
             ['Договор с НДС', s.gross], ['Получено', s.received], ['Осталось получить', s.remaining], ['Аванс', s.advance],
+            ['Реализовано с НДС', s.realized], ['Осталось реализовать', s.unrealized], ['Затраты к признанию', s.unrecognized_cost], ['Не распределено', s.unallocated],
             ['Выручка без НДС', s.revenue], ['Прямые затраты', s.cost], ['Прибыль', s.profit], ['Долг', s.debt],
             ['План выручки без НДС', s.planned_revenue], ['План затрат', s.planned], ['План прибыли', s.planned_profit], ['Просрочено', s.overdue],
         ]} />
         {s.sale && <Metrics entries={[['Затраты сверх плана (+) или экономия (−)', s.cost_variance], ['Прибыль относительно плана', s.profit_variance]]} />}
         {reviewNotes(s).map(note => <p className="text-warning" key={note}>{note}</p>)}
-        <p>Рентабельность {s.marginPercent == null ? '—' : s.marginPercent + '%'} · {s.sale ? 'Выручка признана' : 'Нет действующей реализации на дату'}</p>
+        <p>Исполнение договора {s.completion ?? 0}% · Рентабельность {s.marginPercent == null ? '—' : s.marginPercent + '%'} · {s.sale ? 'Есть признанная выручка' : 'Нет действующей реализации на дату'}</p>
         {s.preliminary && <p className="text-secondary">Прибыль предварительная. Проверьте расходы и входной НДС.</p>}
     </>;
     if (section === 'Себестоимость') return <>
@@ -132,20 +162,29 @@ function Details({ data, card, canEdit, save, section }: Props & { data: Financi
         <p>Расход входит в прибыль на дату признания выручки. НДС по строкам ОПиУ уточняйте в исходном документе. Повторного вычета в сделке нет.</p>
         {card.charges.length > 0 && <p className="text-warning">Проверьте, что ручные расходы не повторяют строки из ОПиУ.</p>}
         {!data.allocations.length && <p className="text-secondary">Расходы из ОПиУ ещё не распределены.</p>}
-        {data.allocations.map(line => <article key={line.id} className="border-top py-3 text-break">
+        {data.allocations.map(line => {
+            const recognition = costRecognition(line.id, data.sales);
+            return <article key={line.id} className="border-top py-3 text-break">
             <ExpenseTitle line={line} /> · <Money value={line.amount} />
             {line.detached_at ? <p>Распределение снято · {line.reason}</p> : <>
-                <p className={line.recognized_on && line.recognized_on !== line.incurred_on ? 'text-warning' : ''}>
+                {recognition.length > 0 ? <>
+                    <p>В ОПиУ {formatDateRu(line.incurred_on)}</p>
+                    {recognition.map(row => <p key={row.number + row.date} className={row.date !== line.incurred_on ? 'text-warning' : ''}>
+                        В сделке {formatDateRu(row.date)} · № {row.number} · <Money value={row.amount} />
+                    </p>)}
+                    <p className="text-secondary">Для снятия распределения сначала отмените связанные акты.</p>
+                </> : <p className={line.recognized_on && line.recognized_on !== line.incurred_on ? 'text-warning' : ''}>
                     В ОПиУ {formatDateRu(line.incurred_on)} · В сделке {line.recognized_on ? formatDateRu(line.recognized_on) : 'после признания выручки'}
-                </p>
-                {choices && confirmed && <details><summary>Снять распределение</summary>
+                </p>}
+                {choices && confirmed && !recognition.length && <details><summary>Снять распределение</summary>
                     <Action path="/costs/unlink" label="Снять распределение" extra={{ allocationId: line.id }} save={save}>
                         <Field name="reason" label="Причина снятия" />
                     </Action>
                 </details>}
             </>}
-        </article>)}
-        {choices && confirmed && <CostSources card={card} save={save} allocations={data.allocations} />}
+        </article>;
+        })}
+        {choices && confirmed && (!current || s.unrealized !== '0.00' || data.sales.some(sale => !sale.cancelled_at && !sale.breakdown)) && <CostSources card={card} save={save} allocations={data.allocations} />}
         {choices && card.status === 'draft' && <p>Для распределения расходов подтвердите сделку.</p>}
     </>;
     if (section === 'Договор') return choices && card.status === 'draft' ?
@@ -167,20 +206,31 @@ function Details({ data, card, canEdit, save, section }: Props & { data: Financi
         {data.sales.map(row => <article key={row.id} className="mb-3 text-break">
             <h3>{kinds[row.kind]} № {row.number} от {formatDateRu(row.signed_at)} · <Money value={row.gross} /></h3>
             <p>Признание {formatDateRu(row.recognized_at)} · НДС <Money value={row.vat} /> на {formatDateRu(row.tax_date)} · Срок оплаты {formatDateRu(row.due_date)}</p>
+            {row.breakdown && <details className="mb-2"><summary>Позиции и расходы · <Money value={row.breakdown.cost} /></summary>
+                {Object.entries(row.breakdown.lines).map(([id, line]) => <div key={id}>{card.items.find(i => i.id === id)?.name} · {line.qty.replace(/\.?0+$/, '')} · <Money value={line.gross} /> · НДС <Money value={line.vat} /></div>)}
+                {Object.entries(row.breakdown.charges).map(([id, part]) => <div key={id}>{card.charges.find(c => c.id === id)?.charge_type} · <Money value={part.amount} /></div>)}
+                {Object.entries(row.breakdown.sources).map(([id, part]) => <div key={id}>ОПиУ · {data.allocations.find(a => a.id === id)?.category} · <Money value={part.amount} /></div>)}
+            </details>}
+            {!row.cancelled_at && row.outstanding != null && <p>{row.outstanding === '0.00' ? 'Оплачено' : row.outstanding === row.gross ? 'Не оплачено' : 'Частично оплачено'} · Долг <Money value={row.outstanding} /></p>}
             {row.debtCancelledOn ? <p className="alert alert-warning">{reversalDates(row.recognized_at, row.debtCancelledOn)} {row.cancellation_reason}</p> : <>
                 <a href={'/documents/' + row.finance_id}>Документ выручки</a>
                 {row.cost_document_id && <a className="ms-3" href={'/documents/' + row.cost_document_id}>Документ затрат</a>}
                 {choices && <details className="mt-2"><summary>Отменить проведение</summary>
-                    <p>Выручка и расходы будут сняты. Зачёт аванса будет отменён. Сначала отвяжите платежи, добавленные после акта.</p>
+                    <p>Выручка и затраты этого акта будут сняты. Аванс восстановится. Более поздняя оплата останется нераспределённой. Остальные акты сохранят свои зачёты.</p>
                     <Action path="/sales/cancel" label="Отменить проведение" extra={{ saleId: row.id }} save={save}><Field label="Причина отмены" name="reason" /></Action>
                 </details>}
             </>}
         </article>)}
-        {choices && confirmed && !current && <Action path="/sales" label="Признать выручку" save={save} extra={{ projectId: t?.project_id ?? null, centerId: t?.center_id ?? null }}>
+        {choices && confirmed && !current && <label className="form-check">
+            <input type="checkbox" className="form-check-input" checked={split} onChange={event => setSplit(event.target.checked)} />
+            <span className="form-check-label">Частичная реализация по позициям</span>
+        </label>}
+        {choices && confirmed && (!current || s.unrealized !== '0.00') && <Action key={String(partial)} preview={partial ? preview : undefined} path="/sales"  label="Признать выручку" save={save} extra={{ projectId: t?.project_id ?? null, centerId: t?.center_id ?? null }}>
             <div className="col-12">По договору без НДС <Money value={s.planned_revenue} /> · Вручную <Money value={card.total_direct_cost} /> · Из ОПиУ <Money value={s.allocated_cost} /> · Ожидаемая прибыль <Money value={s.estimated_profit} /> · Доступный аванс <Money value={s.advance} /></div>
+            {partial && <SaleFields card={card} data={data} />}
             <Field name="kind" label="Основание" options={Object.entries(kinds).map(([id, name]) => ({ id, name }))} />
             <Field name="number" label="Номер первичного документа" />
-            <Field name="gross" label="По документу с НДС, ₽" value={card.total_amount} />
+            <Field name="gross" label="По документу с НДС, ₽" value={partial ? s.unrealized : card.total_amount} />
             <Field name="signedAt" label="Дата подписания" date />
             <Field name="recognizedAt" label="Дата признания" date value={card.recognized_at} />
             <Field name="taxDate" label="Дата начисления НДС" date value={card.recognized_at} />
@@ -190,7 +240,7 @@ function Details({ data, card, canEdit, save, section }: Props & { data: Financi
                 <div className="col-12">В новый документ войдут только ручные затраты. Сверьте их с уже распределёнными строками ОПиУ.</div>
                 {Array.from(new Map(card.charges.map(c => [c.charge_type_id, c.charge_type]))).map(([id, name]) =>
                     id && <Field key={id} name={'expenseCategory.' + id} label={'Статья ОПиУ · ' + name} value={choices.expenseMappings[id]} options={choices.categories.filter(c => c.flow === 'EXPENSE')} />)}
-                <Field name="confirmedCost" label="Подтверждаю ещё не учтённые расходы, ₽" />
+                {!partial && <Field name="confirmedCost" label="Подтверждаю ещё не учтённые расходы, ₽" />}
             </>}
             <Currency />
         </Action>}
@@ -199,6 +249,7 @@ function Details({ data, card, canEdit, save, section }: Props & { data: Financi
         {!data.payments.length && <p>Нет привязанных поступлений.</p>}
         {data.payments.map(p => <div key={p.id} className="mb-3 text-break">
             {formatDateRu(p.paid_at)} · <Money value={p.gross} /> · НДС с аванса <Money value={p.advance_vat} />
+            {!p.detached_at && p.unallocated && p.unallocated !== '0.00' && <p className="text-warning">Ожидает распределения <Money value={p.unallocated} /></p>}
             {p.detached_at ? <p>Связь снята. {p.detach_reason}</p> : choices && <details><summary>Отвязать платёж</summary>
                 <Action path="/payments/detach" label="Снять связь и сохранить платёж в ДДС" save={save} extra={{ paymentId: p.id }}>
                     <Field label="Причина" name="reason" />

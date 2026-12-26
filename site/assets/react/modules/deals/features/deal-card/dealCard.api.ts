@@ -1,4 +1,5 @@
 import { apiFetch } from '@/api/client';
+import type { Breakdown } from './financial';
 import type { DealCard } from './dealCard.types';
 
 export const DEALS_INDEX = '/deals';
@@ -16,6 +17,7 @@ export function dealApi(dealId: string, csrfToken: string) {
     const line = (path: string, id: string): string => `/${path}/${encodeURIComponent(id)}`;
 
     return {
+        preview: (body: Body): Promise<Breakdown> => apiFetch<Breakdown>(cardUrl(dealId) + '/sales/preview', { method: 'POST', body, csrfToken }),
         financial: (path: string, body: Body): Promise<DealCard> => send('POST', path, body),
         saveHeader: (body: Body): Promise<DealCard> => send('PUT', '', body),
         confirm: (): Promise<DealCard> => send('POST', '/confirm'),

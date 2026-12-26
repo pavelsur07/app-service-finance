@@ -26,3 +26,28 @@ it('отправляет копейки распределения и разби
     expect(financialBody([['amount', '1 234,01'], ['expenseCategory.a', 'x'], ['expenseCategory.b', 'y']]))
         .toEqual({ amount: '1234.01', expenseCategories: { a: 'x', b: 'y' } });
 });
+
+it('при частичной реализации передаёт только выбранные строки и сохраняет явный ноль расходов', () => {
+    expect(financialBody([['quantities.a','3,25'], ['quantities.b',''], ['lineAmounts.c','10 000,10'], ['costAmounts.d','0'], ['costItems.e','a']]))
+        .toEqual({ quantities: { a: '3.25' }, lineAmounts: { c: '10000.10' }, costAmounts: { d: '0' }, costItems: { e: 'a' } });
+});
+
+it('не включает нераспределённую часть в оплату договора', async () => {
+    const { paidLabel } = await import('./financial');
+    expect(paidLabel('100.00','100.00','60.00')).toBe('Частично');
+});
+
+it('считает остатки по строке без отменённых актов и без потери копеек', async () => {
+    const { lineRemainder } = await import('./financial');
+    const lines = { x: { qty: '0.333333333333', gross: '10.01', vat: '0.00' } };
+    expect(lineRemainder({ id: 'x', qty: '1.00', amount: '30.03' }, [lines])).toEqual({ qty: '0.666666666667', amount: '20.02' });
+});
+
+it('показывает только действующие признания распределённого расхода', async () => {
+    const { costRecognition } = await import('./financial');
+    const share = { sources: { a: { amount: '10.02', item: null } } };
+    expect(costRecognition('a', [
+        { number: '1', recognized_at: '2026-02-01', cancelled_at: null, breakdown: share },
+        { number: '2', recognized_at: '2026-03-01', cancelled_at: '2026-03-10', breakdown: share },
+    ])).toEqual([{ number: '1', date: '2026-02-01', amount: '10.02' }]);
+});
