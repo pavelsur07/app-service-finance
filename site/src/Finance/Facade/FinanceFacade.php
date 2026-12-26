@@ -94,8 +94,7 @@ final class FinanceFacade
 
     public function postDealSale(string $companyId, string $partyId, \DateTimeImmutable $day, string $number, string $net, string $categoryId, ?string $projectId, ?string $centerId): string
     {
-        $category = $this->plCategoryRepository->findOneForCompany($categoryId, $companyId);
-        if (null === $category || PLCategoryType::LEAF_INPUT !== $category->getType() || \App\Finance\Enum\PLFlow::INCOME !== $category->getFlow()) {
+        if (!$this->entityManager->getConnection()->fetchOne("SELECT id FROM pl_categories WHERE company_id=? AND id=? AND type='LEAF_INPUT' AND flow='INCOME' FOR SHARE", [$companyId, $categoryId])) {
             throw new \DomainException('Выберите статью ввода доходов компании.');
         }
 
@@ -107,18 +106,31 @@ final class FinanceFacade
         ));
     }
 
-    public function postDealCost(string $companyId, \DateTimeImmutable $day, string $number, string $amount, string $categoryId, ?string $projectId, ?string $centerId): string
+    /** @param list<string> $ids */
+    public function lockExpenseCategories(string $companyId, array $ids): void
     {
-        $category = $this->plCategoryRepository->findOneForCompany($categoryId, $companyId);
-        if (null === $category || PLCategoryType::LEAF_INPUT !== $category->getType() || \App\Finance\Enum\PLFlow::EXPENSE !== $category->getFlow()) {
-            throw new \DomainException('Выберите статью ввода прямых расходов.');
+        $locked = $this->entityManager->getConnection()->fetchFirstColumn(<<<'SQL'
+            SELECT id FROM pl_categories WHERE company_id=? AND id IN (?) AND type='LEAF_INPUT' AND flow='EXPENSE' AND is_visible ORDER BY id FOR SHARE
+            SQL, [$companyId, $ids], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ArrayParameterType::STRING]);
+        if ([] === $ids || count($ids) !== count($locked)) {
+            throw new \DomainException('Выберите доступную статью ввода прямых расходов.');
+        }
+    }
+
+    /** @param array<string,string> $amounts */
+    public function postDealCost(string $companyId, \DateTimeImmutable $day, string $number, array $amounts, ?string $projectId, ?string $centerId): string
+    {
+        $this->lockExpenseCategories($companyId, array_keys($amounts));
+        $operations = [];
+        foreach ($amounts as $categoryId => $amount) {
+            $operations[] = new CreatePLDocumentOperationCommand($amount, $categoryId, $projectId, $centerId);
         }
 
         return ($this->createAction)(new CreatePLDocumentCommand(
             companyId: $companyId, date: $day, type: DocumentType::OTHER, status: DocumentStatus::ACTIVE,
             description: 'Прямые расходы по реализации №'.$number, projectDirectionId: $projectId,
             responsibilityCenterId: $centerId, source: PLDocumentSource::DEALS,
-            operations: [new CreatePLDocumentOperationCommand($amount, $categoryId, $projectId, $centerId)],
+            operations: $operations,
         ));
     }
 

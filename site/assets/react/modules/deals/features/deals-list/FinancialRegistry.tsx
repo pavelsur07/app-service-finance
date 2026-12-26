@@ -1,3 +1,4 @@
+import { reviewNotes } from '../deal-card/financial';
 import { useState } from 'react';
 import { ListPicker } from '@/react/shared/filters/ListPicker';
 import { searchCounterparties } from '@/react/shared/lib/searchCounterparties';
@@ -74,7 +75,7 @@ export function FinancialRegistry(): JSX.Element {
                         <table className="table table-vcenter">
                             <thead><tr><th>Клиент и договор</th><th>Договор с НДС, ₽</th><th>Получено всего, ₽</th><th>Долг / аванс, ₽</th><th>Выручка без НДС, ₽</th><th className="d-none d-md-table-cell">НДС реализации, ₽</th><th>Прибыль, ₽</th></tr></thead>
                             <tbody>{data.items.map(row => <tr key={row.id}>
-                                <td><a href={'/deals/' + row.id}>{row.customer ?? 'Без клиента'} · {row.number}</a><div>{row.contract_number}</div></td>
+                                <td><a href={'/deals/' + row.id}>{row.customer ?? 'Без клиента'} · {row.number}</a><div>{row.contract_number}</div>{reviewNotes(row).map(note => <div key={note} className="small text-warning text-wrap">{note}</div>)}</td>
                                 <td><Amount value={row.gross} /></td>
                                 <td><Amount value={row.received} /><div className="text-secondary">{paidLabel(row.received, row.gross)}</div></td>
                                 <td><Amount value={row.debt} /> / <Amount value={row.advance} /></td>

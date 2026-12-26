@@ -81,6 +81,7 @@ final class SettlementSourceLockOrderTest extends IntegrationTestCase
             $db->executeStatement('CREATE TABLE cash_refund (company_id UUID, original_id UUID, refund_id UUID)');
             $db->executeStatement('CREATE TABLE cash_refund_pl (company_id UUID, refund_id UUID)');
             $db->executeStatement('CREATE TABLE documents (id UUID, type VARCHAR(32), company_id UUID, cash_transaction_id UUID, deleted_at TIMESTAMP, status VARCHAR(16))');
+            $db->executeStatement('CREATE TABLE deal_cost_allocations (company_id UUID, document_id UUID, detached_at TIMESTAMPTZ)');
             $db->executeStatement('CREATE TABLE document_operations (document_id UUID, category_id UUID, amount NUMERIC)');
             $db->executeStatement('CREATE TABLE pl_categories (company_id UUID, id UUID, flow VARCHAR(16))');
             $db->executeStatement('CREATE TABLE settlement_source_links (company_id UUID, source_type VARCHAR(16), source_id UUID, active_document_id UUID)');

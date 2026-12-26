@@ -19,6 +19,13 @@ final readonly class DealsFacade
         }
     }
 
+    public function assertUnallocatedCash(string $companyId, string $cashId): void
+    {
+        if ($this->db->fetchOne('SELECT 1 FROM documents d JOIN deal_cost_allocations a ON a.company_id=d.company_id AND a.document_id=d.id WHERE d.company_id=? AND d.cash_transaction_id=? AND a.detached_at IS NULL', [$companyId, $cashId])) {
+            throw new \DomainException('Расход распределён по сделкам. Сначала снимите распределение.');
+        }
+    }
+
     public function assertFreeItem(string $companyId, string $itemId): void
     {
         if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND item_id=? AND detached_at IS NULL UNION ALL SELECT 1 FROM deal_sales WHERE company_id=? AND item_id=? AND cancelled_at IS NULL', [$companyId, $itemId, $companyId, $itemId])) {

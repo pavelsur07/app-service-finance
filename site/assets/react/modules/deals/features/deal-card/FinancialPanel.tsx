@@ -8,8 +8,8 @@ import { Amount } from '@/react/shared/ui/Amount';
 import { cardUrl } from './dealCard.api';
 import type { Body } from './dealCard.api';
 import type { DealCard } from './dealCard.types';
-import { financialBody, reversalDates } from './financial';
-import type { Choice, FinancialCard } from './financial';
+import { financialBody, reviewNotes, reversalDates } from './financial';
+import type { Choice, CostPage, ExpenseLine, FinancialCard } from './financial';
 
 interface Props {
     card: DealCard;
@@ -17,7 +17,7 @@ interface Props {
     save: (path: string, body: Body) => Promise<void>;
 }
 
-const sections = ['Экономика', 'Договор', 'Признание', 'Деньги', 'НДС', 'График'];
+const sections = ['Экономика', 'Себестоимость', 'Договор', 'Признание', 'Деньги', 'НДС', 'График'];
 const kinds: Record<string, string> = { act: 'Акт', upd: 'УПД', invoice: 'Накладная', other: 'Другой документ' };
 const states: Record<string, string> = { PAID: 'Оплачен', CANCELED: 'Отменён', PLANNED: 'Запланирован', APPROVED: 'Согласован', DRAFT: 'Черновик' };
 
@@ -57,7 +57,7 @@ function Action({ path, label, children, extra, save }: {
         e.preventDefault();
         if (sending.current) return;
         const body = financialBody(new FormData(e.currentTarget));
-        if (path !== '/terms' && path !== '/charges/deduction') body.requestId = key;
+        if (path !== '/terms' && path !== '/charges/deduction' && path !== '/costs/unlink') body.requestId = key;
         sending.current = true;
         setBusy(true);
         setError('');
@@ -118,8 +118,35 @@ function Details({ data, card, canEdit, save, section }: Props & { data: Financi
             ['Выручка без НДС', s.revenue], ['Прямые затраты', s.cost], ['Прибыль', s.profit], ['Долг', s.debt],
             ['План выручки без НДС', s.planned_revenue], ['План затрат', s.planned], ['План прибыли', s.planned_profit], ['Просрочено', s.overdue],
         ]} />
+        {s.sale && <Metrics entries={[['Затраты сверх плана (+) или экономия (−)', s.cost_variance], ['Прибыль относительно плана', s.profit_variance]]} />}
+        {reviewNotes(s).map(note => <p className="text-warning" key={note}>{note}</p>)}
         <p>Рентабельность {s.marginPercent == null ? '—' : s.marginPercent + '%'} · {s.sale ? 'Выручка признана' : 'Нет действующей реализации на дату'}</p>
         {s.preliminary && <p className="text-secondary">Прибыль предварительная. Проверьте расходы и входной НДС.</p>}
+    </>;
+    if (section === 'Себестоимость') return <>
+        <Metrics entries={[
+            ['Введено вручную', card.total_direct_cost], ['Распределено из ОПиУ', s.allocated_cost],
+            ['Признано в сделке', s.cost], ['НДС до подтверждения вычета', s.pending_vat],
+            ['Распределено по датам ОПиУ', s.source_cost], ['Ожидаемая прибыль', s.estimated_profit],
+        ]} />
+        <p>Расход входит в прибыль на дату признания выручки. НДС по строкам ОПиУ уточняйте в исходном документе. Повторного вычета в сделке нет.</p>
+        {card.charges.length > 0 && <p className="text-warning">Проверьте, что ручные расходы не повторяют строки из ОПиУ.</p>}
+        {!data.allocations.length && <p className="text-secondary">Расходы из ОПиУ ещё не распределены.</p>}
+        {data.allocations.map(line => <article key={line.id} className="border-top py-3 text-break">
+            <ExpenseTitle line={line} /> · <Money value={line.amount} />
+            {line.detached_at ? <p>Распределение снято · {line.reason}</p> : <>
+                <p className={line.recognized_on && line.recognized_on !== line.incurred_on ? 'text-warning' : ''}>
+                    В ОПиУ {formatDateRu(line.incurred_on)} · В сделке {line.recognized_on ? formatDateRu(line.recognized_on) : 'после признания выручки'}
+                </p>
+                {choices && confirmed && <details><summary>Снять распределение</summary>
+                    <Action path="/costs/unlink" label="Снять распределение" extra={{ allocationId: line.id }} save={save}>
+                        <Field name="reason" label="Причина снятия" />
+                    </Action>
+                </details>}
+            </>}
+        </article>)}
+        {choices && confirmed && <CostSources card={card} save={save} allocations={data.allocations} />}
+        {choices && card.status === 'draft' && <p>Для распределения расходов подтвердите сделку.</p>}
     </>;
     if (section === 'Договор') return choices && card.status === 'draft' ?
         <Action path="/terms" label="Сохранить условия" save={save} extra={{ version: t?.version ?? 0 }}>
@@ -150,7 +177,7 @@ function Details({ data, card, canEdit, save, section }: Props & { data: Financi
             </>}
         </article>)}
         {choices && confirmed && !current && <Action path="/sales" label="Признать выручку" save={save} extra={{ projectId: t?.project_id ?? null, centerId: t?.center_id ?? null }}>
-            <div className="col-12">По договору без НДС <Money value={s.planned_revenue} /> · Расходы <Money value={card.total_direct_cost} /> · Ожидаемая прибыль <Money value={s.estimated_profit} /> · Доступный аванс <Money value={s.advance} /></div>
+            <div className="col-12">По договору без НДС <Money value={s.planned_revenue} /> · Вручную <Money value={card.total_direct_cost} /> · Из ОПиУ <Money value={s.allocated_cost} /> · Ожидаемая прибыль <Money value={s.estimated_profit} /> · Доступный аванс <Money value={s.advance} /></div>
             <Field name="kind" label="Основание" options={Object.entries(kinds).map(([id, name]) => ({ id, name }))} />
             <Field name="number" label="Номер первичного документа" />
             <Field name="gross" label="По документу с НДС, ₽" value={card.total_amount} />
@@ -160,7 +187,9 @@ function Details({ data, card, canEdit, save, section }: Props & { data: Financi
             <Field name="dueDate" label="Срок оплаты" date />
             <Field name="categoryId" label="Статья выручки ОПиУ" options={choices.categories.filter(c => c.flow === 'INCOME')} />
             {card.charges.length > 0 && <>
-                <Field name="expenseCategoryId" label="Статья расходов ОПиУ" options={choices.categories.filter(c => c.flow === 'EXPENSE')} />
+                <div className="col-12">В новый документ войдут только ручные затраты. Сверьте их с уже распределёнными строками ОПиУ.</div>
+                {Array.from(new Map(card.charges.map(c => [c.charge_type_id, c.charge_type]))).map(([id, name]) =>
+                    id && <Field key={id} name={'expenseCategory.' + id} label={'Статья ОПиУ · ' + name} value={choices.expenseMappings[id]} options={choices.categories.filter(c => c.flow === 'EXPENSE')} />)}
                 <Field name="confirmedCost" label="Подтверждаю ещё не учтённые расходы, ₽" />
             </>}
             <Currency />
@@ -186,7 +215,7 @@ function Details({ data, card, canEdit, save, section }: Props & { data: Financi
         <h3>Расходы по сделке</h3>
         {card.charges.length === 0 && <p>Прямых расходов нет.</p>}
         {card.charges.map(c => <div className="mb-3" key={c.id}>
-            {c.charge_type} · Входной НДС <Money value={c.inputVat} /> · Вычет <Money value={c.deductibleVat} /> · В затратах <Money value={c.cost} />
+            {c.charge_type} · Входной НДС <Money value={c.inputVat} /> · Вычет <Money value={c.deductibleVat} /> · В затратах <Money value={c.cost ?? c.amount} />
             {choices && card.status !== 'cancelled' && !current && c.inputVat != null && c.deductibleVat == null &&
                 <Action path="/charges/deduction" label="Подтвердить вычет" extra={{ chargeId: c.id }} save={save}><Field label="К вычету, ₽" name="deductibleVat" /></Action>}
         </div>)}
@@ -210,4 +239,45 @@ function Details({ data, card, canEdit, save, section }: Props & { data: Financi
 
 function Currency(): JSX.Element {
     return <label className="col-12"><input type="checkbox" className="form-check-input me-2" name="currency" value="RUB" required />Подтверждаю расчёты в рублях</label>;
+}
+
+function ExpenseTitle({ line }: { line: ExpenseLine }): JSX.Element {
+    return <a href={'/documents/' + line.document_id}>{line.supplier ?? 'Без поставщика'} · {line.category} · № {line.number ?? '—'}</a>;
+}
+
+function CostSources({ card, save, allocations }: Pick<Props, 'card' | 'save'> & Pick<FinancialCard, 'allocations'>): JSX.Element {
+    const [query, setQuery] = useState('');
+    const [page, setPage] = useState(1);
+    const [selected, select] = useState('');
+    const { data, error, loading, reload } = useResource<CostPage>(
+        cardUrl(card.id) + '/cost-sources?' + new URLSearchParams({ q: query, page: String(page) }),
+    );
+    const used = new Set(allocations.filter(a => !a.detached_at).map(a => a.operation_id));
+    return <div className="border-top pt-3">
+        <h3>Распределить расход из ОПиУ</h3>
+        <form className="d-flex gap-2 mb-3" onSubmit={e => {
+            e.preventDefault();
+            setQuery(String(new FormData(e.currentTarget).get('q')).trim());
+            setPage(1);
+            select('');
+        }}>
+            <input className="form-control" name="q" maxLength={100} placeholder="Поставщик, статья или номер" aria-label="Поиск по ОПиУ" />
+            <button type="submit" className="btn">Найти</button>
+        </form>
+        {loading ? <p role="status">Загрузка расходов…</p> : error ? <p role="alert">{error} <button type="button" className="btn" onClick={reload}>Повторить</button></p> : data && <>
+            {!data.items.length && <p>Подходящих расходов в рублях нет.</p>}
+            {data.items.map(line => <div className="py-2 border-bottom text-break" key={line.operation_id}>
+                <ExpenseTitle line={line} /> · {formatDateRu(line.incurred_on)}
+                <div>По строке <Money value={line.amount} /> · Остаток <Money value={line.available} /></div>
+                {used.has(line.operation_id) ? <span>Уже распределено в эту сделку</span> : line.available !== '0.00' &&
+                    (selected === line.operation_id ? <Action path="/costs" label="Распределить" extra={{ documentId: line.document_id, operationId: selected }} save={save}>
+                        <Field name="amount" label="В эту сделку, ₽" value={line.available} />
+                    </Action> : <button type="button" className="btn btn-sm" onClick={() => select(line.operation_id)}>Выбрать</button>)}
+            </div>)}
+            {(page > 1 || data.more) && <div className="mt-2 d-flex gap-2">
+                <button className="btn btn-sm" type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>Назад</button>
+                <button className="btn btn-sm" type="button" disabled={!data.more} onClick={() => setPage(page + 1)}>Далее</button>
+            </div>}
+        </>}
+    </div>;
 }

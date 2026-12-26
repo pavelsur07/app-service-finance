@@ -48,11 +48,12 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'plannedCost', type: 'string', nullable: true),
             new OA\Property(property: 'amount', type: 'string'),
         ])),
-        new OA\Property(property: 'charges', type: 'array', items: new OA\Items(type: 'object', required: ['id', 'charge_type', 'recognized_at', 'amount', 'comment'], properties: [
+        new OA\Property(property: 'charges', type: 'array', items: new OA\Items(type: 'object', required: ['id', 'charge_type_id', 'charge_type', 'recognized_at', 'amount', 'comment'], properties: [
             new OA\Property(property: 'id', type: 'string', format: 'uuid'),
             new OA\Property(property: 'inputVat', type: 'string', nullable: true),
             new OA\Property(property: 'deductibleVat', type: 'string', nullable: true),
             new OA\Property(property: 'cost', type: 'string'),
+            new OA\Property(property: 'charge_type_id', type: 'string', format: 'uuid', nullable: true),
             new OA\Property(property: 'charge_type', description: 'Название типа расходов', type: 'string'),
             new OA\Property(property: 'recognized_at', type: 'string', format: 'date'),
             new OA\Property(property: 'amount', type: 'string'),
@@ -122,6 +123,7 @@ final readonly class DealCardResponse
             ], $items),
             'charges' => array_map(static fn (DealCharge $charge): array => [
                 'id' => $charge->getId(),
+                'charge_type_id' => $charge->getChargeType()?->getId(),
                 'charge_type' => $charge->getChargeType()?->getName() ?? '—',
                 'recognized_at' => $charge->getRecognizedAt()->format('Y-m-d'),
                 'amount' => self::decimal($charge->getAmount()),

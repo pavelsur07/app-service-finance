@@ -1123,6 +1123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/deals/charge-types/{id}/category": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Настроить статью расходов */
+        post: operations["post_api_deal_charge_type_category"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/deals/charge-types": {
         parameters: {
             query?: never;
@@ -1151,6 +1168,23 @@ export interface paths {
         put?: never;
         /** Добавить корректировку */
         post: operations["post_api_deal_adjustment_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deals/{id}/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Распределение расходов по сделке */
+        post: operations["post_api_deal_allocate_cost"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1237,6 +1271,23 @@ export interface paths {
         put?: never;
         /** Подтвердить сделку */
         post: operations["post_api_deal_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deals/{id}/cost-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Расходы ОПиУ для распределения по сделкам */
+        get: operations["get_api_deal_cost_sources"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1442,6 +1493,23 @@ export interface paths {
         put?: never;
         /** Сохранить данные сделки */
         post: operations["post_api_deal_terms"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deals/{id}/costs/unlink": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Снятие распределения расхода со сделки */
+        post: operations["post_api_deal_unlink_cost"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3040,6 +3108,10 @@ export interface components {
         SetChargeTypeActiveRequest: {
             active: boolean;
         };
+        SetChargeTypeCategoryRequest: {
+            categoryId?: string | null;
+            previousCategoryId?: string | null;
+        };
         ChargeTypeListRequest: {
             /** @enum {string|null} */
             isActive?: "1" | "0" | "" | null;
@@ -3065,6 +3137,12 @@ export interface components {
             amount: string | null;
             /** @default null */
             comment: string | null;
+        };
+        AllocateCostRequest: {
+            requestId: string;
+            documentId: string;
+            operationId: string;
+            amount: string;
         };
         AddChargeRequest: {
             /**
@@ -3233,6 +3311,10 @@ export interface components {
             expenseCategoryId: string | null;
             /** @default null */
             confirmedCost: string | null;
+            /** @default null */
+            expenseCategories: {
+                [key: string]: string;
+            } | null;
         };
         ScheduleRequest: {
             requestId: string;
@@ -3260,6 +3342,10 @@ export interface components {
             paymentTerms: string | null;
             /** @default null */
             comment: string | null;
+        };
+        UnlinkCostRequest: {
+            allocationId: string;
+            reason: string;
         };
         UpdateDealRequest: {
             /** @default null */
@@ -4778,6 +4864,8 @@ export interface components {
                 inputVat?: string | null;
                 deductibleVat?: string | null;
                 cost?: string;
+                /** Format: uuid */
+                charge_type_id: string | null;
                 /** @description Название типа расходов */
                 charge_type: string;
                 /** Format: date */
@@ -8433,6 +8521,58 @@ export interface operations {
             };
         };
     };
+    post_api_deal_charge_type_category: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetChargeTypeCategoryRequest"];
+            };
+        };
+        responses: {
+            /** @description Состояние записано */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого типа у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Настройка изменилась */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статья недоступна */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_api_deal_charge_type_list: {
         parameters: {
             query?: {
@@ -8490,6 +8630,60 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AddAdjustmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Карточка сделки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealCardResponse"];
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой сделки у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статус сделки не допускает действия: {error: {code: invalid_state, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные: {error: {code: validation_failed, message, fields?}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_deal_allocate_cost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AllocateCostRequest"];
             };
         };
         responses: {
@@ -8810,6 +9004,46 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    get_api_deal_cost_sources: {
+        parameters: {
+            query?: {
+                q?: string;
+                page?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Строки фактических расходов с доступным остатком */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        more: boolean;
+                        items: {
+                            /** Format: uuid */
+                            operation_id: string;
+                            /** Format: uuid */
+                            document_id: string;
+                            /** Format: date */
+                            incurred_on: string;
+                            amount: string;
+                            available: string;
+                            category: string;
+                            supplier: string | null;
+                            number: string | null;
+                        }[];
+                    };
+                };
             };
         };
     };
@@ -9417,6 +9651,60 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TermsRequest"];
+            };
+        };
+        responses: {
+            /** @description Карточка сделки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealCardResponse"];
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой сделки у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статус сделки не допускает действия: {error: {code: invalid_state, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные: {error: {code: validation_failed, message, fields?}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_deal_unlink_cost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnlinkCostRequest"];
             };
         };
         responses: {

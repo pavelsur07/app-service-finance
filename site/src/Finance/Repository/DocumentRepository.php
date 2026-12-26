@@ -57,6 +57,19 @@ class DocumentRepository extends ServiceEntityRepository
     }
 
     /** @param string[] $categoryIds */
+    public function hasDealFlowConflict(string $companyId, array $categoryIds): bool
+    {
+        return (bool) $this->getEntityManager()->getConnection()->fetchOne(<<<'SQL'
+            SELECT 1 FROM documents d JOIN document_operations o ON o.document_id=d.id
+            WHERE d.company_id=? AND o.category_id IN (?) AND d.deleted_at IS NULL AND d.status='ACTIVE'
+              AND (d.source='deals' OR EXISTS (
+                SELECT 1 FROM deal_cost_allocations a WHERE a.company_id=d.company_id
+                  AND a.document_id=d.id AND a.operation_id=o.id AND a.detached_at IS NULL
+              )) LIMIT 1
+            SQL, [$companyId, $categoryIds], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ArrayParameterType::STRING]);
+    }
+
+    /** @param string[] $categoryIds */
     public function hasRefundConflictForFlows(string $companyId, array $categoryIds): bool
     {
         return (bool) $this->getEntityManager()->getConnection()->fetchOne(<<<'SQL'

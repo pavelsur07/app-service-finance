@@ -13,4 +13,8 @@ export interface Notice {
 export interface ChargeTypesPageProps {
     canWrite: boolean;
     csrfToken: string;
+    costSettings?: {
+        categories: { id: string; name: string; flow: string }[];
+        expenseMappings: Record<string, string>;
+    } | null;
 }

@@ -32,11 +32,12 @@ final class ChargeTypeController extends AbstractController
 
     /** Shell React-острова `charge-types` (assets/react/modules/deals): список остров берёт из /api/deals/charge-types. */
     #[Route('', name: 'deal_charge_type_index', methods: ['GET'])]
-    public function index(CsrfTokenManagerInterface $tokens): Response
+    public function index(CsrfTokenManagerInterface $tokens, \App\Deals\Service\DealPlanning $planning): Response
     {
-        $this->companyService->getActiveCompany();
+        $company = $this->companyService->getActiveCompany();
 
         return $this->render('deals/charge_types/index.html.twig', ['props' => [
+            'costSettings' => $this->isGranted(ModuleAccess::DEALS_WRITE) && $this->isGranted(ModuleAccess::FINANCE_WRITE) ? $planning->categoryChoices((string) $company->getId()) : null,
             'canWrite' => $this->isGranted(ModuleAccess::DEALS_WRITE),
             'csrfToken' => $tokens->getToken(DealsApiCsrfListener::TOKEN_ID)->getValue(),
         ]]);

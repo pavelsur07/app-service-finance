@@ -311,6 +311,13 @@ final class DealManager
         });
     }
 
+    public function allocateCost(Deal $deal, User $user, Company $company, \App\Deals\Api\Request\AllocateCostRequest|\App\Deals\Api\Request\UnlinkCostRequest $request, DealCosts $costs): Deal
+    {
+        return $this->change($deal, $user, $company, static function () use ($deal, $user, $request, $costs): void {
+            $costs->change($deal, (string) $user->getId(), $request);
+        });
+    }
+
     public function planningChange(Deal $deal, User $user, Company $company, \App\Deals\Api\Request\TermsRequest|\App\Deals\Api\Request\ScheduleRequest $request, DealPlanning $planning): Deal
     {
         return $this->change($deal, $user, $company, function () use ($deal, $user, $request, $planning): void {
@@ -368,6 +375,9 @@ final class DealManager
             $this->assertNoSale($deal);
             if ($this->em->getConnection()->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id=? AND detached_at IS NULL', [$deal->getCompany()->getId(), $deal->getId()])) {
                 throw new InvalidDealState('Сначала отвяжите платежи.');
+            }
+            if ($this->em->getConnection()->fetchOne('SELECT 1 FROM deal_cost_allocations WHERE company_id=? AND deal_id=? AND detached_at IS NULL', [$deal->getCompany()->getId(), $deal->getId()])) {
+                throw new InvalidDealState('Сначала снимите распределение расходов ОПиУ.');
             }
             foreach ($planning->schedule((string) $deal->getCompany()->getId(), (string) $deal->getId()) as $row) {
                 if (null !== $row['calendar'] && !in_array($row['calendar']['status'], ['CANCELED', 'PAID'], true)) {

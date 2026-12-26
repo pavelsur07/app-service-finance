@@ -8,6 +8,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 
 final readonly class PostSaleRequest
 {
+    /** @param array<string,string>|null $expenseCategories */
     public function __construct(
         #[Assert\Uuid, Assert\NotBlank] public string $requestId,
         #[Assert\Choice(['RUB'])] public string $currency,
@@ -23,6 +24,8 @@ final readonly class PostSaleRequest
         #[Assert\Uuid] public ?string $centerId = null,
         #[Assert\Uuid] public ?string $expenseCategoryId = null,
         #[Assert\Regex('/^[0-9]{1,13}([.][0-9]{1,2})?$/D'), Assert\NotBlank(allowNull: true)] public ?string $confirmedCost = null,
+        #[\OpenApi\Attributes\Property(type: 'object', additionalProperties: new \OpenApi\Attributes\AdditionalProperties(type: 'string', format: 'uuid'), nullable: true)]
+        #[Assert\All([new Assert\NotBlank(), new Assert\Uuid()])] public ?array $expenseCategories = null,
     ) {
     }
 }
