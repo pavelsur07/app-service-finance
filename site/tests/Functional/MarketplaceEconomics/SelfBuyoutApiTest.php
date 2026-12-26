@@ -126,14 +126,14 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         $totals = ['quantity' => 3, 'revenue' => '2500.00', 'cost_price_return' => '600.00', 'without_cost_price' => 1, 'pending' => false];
         self::assertSame($totals, $page['totals']);
         $client->request('GET', self::URL, self::PERIOD + ['limit' => 1, 'page' => 2]);
-        self::assertSame($totals, $this->json($client)['totals'], 'итог — за период, а не за страницу');
+        $second = $this->json($client);
+        self::assertSame($totals, $second['totals'], 'итог — за период, а не за страницу');
 
         // отметка на другой странице или удалена — о пересчёте всё равно предупреждаем
         $this->db()->executeStatement("UPDATE me_day SET rules_version = 'stale' WHERE company_id = ?", [$company->getId()]);
         $client->request('GET', self::URL, self::PERIOD + ['limit' => 1, 'page' => 3]);
         $last = $this->json($client);
-        self::assertSame([['2026-11-09', false]], array_map(static fn (array $row): array => [$row['date'], $row['pending']], $last['items']));
-        self::assertTrue($last['totals']['pending']);
+        self::assertSame([[['2026-11-09', false]], true], [array_map(static fn (array $row): array => [$row['date'], $row['pending']], $last['items']), $last['totals']['pending']]);
         $this->db()->executeStatement('DELETE FROM me_self_buyout WHERE company_id = ?', [$company->getId()]);
         $client->request('GET', self::URL, self::PERIOD);
         $empty = $this->json($client);
