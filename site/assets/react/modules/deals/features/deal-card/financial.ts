@@ -1,3 +1,4 @@
+import type { operations } from '@/api/schema';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
 import { toDecimal } from './card';
 import type { Body } from './dealCard.api';
@@ -59,10 +60,8 @@ export interface Summary {
 }
 
 export interface Choice { id: string; name: string }
-export interface ExpenseLine {
-    operation_id: string; document_id: string; category: string; incurred_on: string;
-    supplier: string | null; number: string | null; amount: string;
-}
+export type CostPage = operations['get_api_deal_cost_sources']['responses'][200]['content']['application/json'];
+export type ExpenseLine = Omit<CostPage['items'][number], 'available'>;
 
 export function reviewNotes(row: Summary): string[] {
     const notes = [];

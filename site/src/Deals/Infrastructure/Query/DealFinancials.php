@@ -99,7 +99,10 @@ final readonly class DealFinancials
                 LEFT JOIN payments p ON p.deal_id=d.id LEFT JOIN balances b ON b.deal_id=d.id
                 LEFT JOIN allocated a ON a.deal_id=d.id LEFT JOIN costs c ON c.deal_id=d.id LEFT JOIN estimate e ON e.deal_id=d.id
             ), result AS (
-                SELECT *,revenue-cost AS profit,cost-planned AS cost_variance, revenue-cost-(gross-planned_vat-planned) AS profit_variance,greatest(0.00,gross-received) AS remaining,
+                SELECT *,revenue-cost AS profit,
+                    CASE WHEN recognized_at BETWEEN :start AND :day THEN cost-planned END AS cost_variance,
+                    CASE WHEN recognized_at BETWEEN :start AND :day THEN revenue-cost-(gross-planned_vat-planned) END AS profit_variance,
+                    greatest(0.00,gross-received) AS remaining,
                     gross-planned_vat AS planned_revenue,gross-planned_vat-total_direct_cost-allocated_cost AS estimated_profit,gross-planned_vat-planned AS planned_profit FROM facts
             ), filtered AS (SELECT * FROM result WHERE %s), ranked AS (
             SELECT *,row_number() OVER(ORDER BY number,id) AS rn,round(100*profit/nullif(revenue,0),2) AS "marginPercent",

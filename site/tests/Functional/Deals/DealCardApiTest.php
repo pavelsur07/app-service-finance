@@ -274,7 +274,9 @@ final class DealCardApiTest extends WebTestCaseBase
         (self::getContainer()->get(\App\Finance\Application\SoftDeleteDocumentAction::class))($companyId, $docId);
     }
 
-    public function testExpenseMappingsAndSplitPosting(): void
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testExpenseMappingsAndSplitPosting(bool $checkFlow): void
     {
         $this->open(9512);
         $this->deal->setCounterparty($this->counterparty($this->company, 9512));
@@ -300,7 +302,7 @@ final class DealCardApiTest extends WebTestCaseBase
         }
         self::assertSame($ids[1], $this->call('GET', '/financials')['choices']['expenseMappings'][$a]);
         (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, (string) $this->owner->getId(), new \DateTimeImmutable('2026-01-01'));
-        $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '1', 'price' => '122', 'vatMode' => 'included', 'vatRate' => 22]);
+        $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '1', 'price' => '122', 'plannedCost' => '35', 'vatMode' => 'included', 'vatRate' => 22]);
         foreach ([$a, $a, $b] as $type) {
             $this->call('POST', '/charges', ['requestId' => Uuid::uuid7()->toString(), 'chargeTypeId' => $type, 'recognizedAt' => '2026-02-01', 'amount' => '12.20', 'inputVat' => '2.20', 'deductibleVat' => '2.20']);
         }
@@ -318,6 +320,20 @@ final class DealCardApiTest extends WebTestCaseBase
         self::assertCount(2, $rows);
         self::assertSame('20.00', $rows[$ids[1]]);
         self::assertSame('10.00', $rows[$ids[2]]);
+        if ($checkFlow) {
+            $stored = $this->em()->getRepository(PLCategory::class)->findOneBy(['company' => $this->company, 'id' => $ids[1]]);
+            self::assertInstanceOf(PLCategory::class, $stored);
+            $stored->setFlow(PLFlow::INCOME);
+            $this->expectException(\App\Finance\Exception\PLCategoryFlowChangeException::class);
+            (self::getContainer()->get(\App\Finance\Application\SavePLCategoryAction::class))($stored, PLFlow::EXPENSE);
+
+            return;
+        }
+        self::assertSame('-5.00', $report['summary']['cost_variance']);
+        self::assertSame('5.00', $report['summary']['profit_variance']);
+        $march = $this->call('GET', '/financials?from=2026-03-01&asOf=2026-03-31')['summary'];
+        self::assertNull($march['cost_variance']);
+        self::assertNull($march['profit_variance']);
     }
 
     public function testTermsAndCalendar(): void

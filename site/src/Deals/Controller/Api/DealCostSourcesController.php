@@ -25,7 +25,21 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 final class DealCostSourcesController extends AbstractController
 {
     #[OA\Get(summary: 'Расходы ОПиУ для распределения по сделкам', tags: ['Deals'])]
-    #[OA\Response(response: 200, description: 'Строки фактических расходов с доступным остатком')]
+    #[OA\Response(response: 200, description: 'Строки фактических расходов с доступным остатком', content: new OA\JsonContent(
+        type: 'object', required: ['items', 'more'], properties: [
+            new OA\Property(property: 'more', type: 'boolean'),
+            new OA\Property(property: 'items', type: 'array', items: new OA\Items(
+                type: 'object', required: ['operation_id', 'document_id', 'incurred_on', 'amount', 'available', 'category', 'supplier', 'number'], properties: [
+                    new OA\Property(property: 'operation_id', type: 'string', format: 'uuid'),
+                    new OA\Property(property: 'document_id', type: 'string', format: 'uuid'),
+                    new OA\Property(property: 'incurred_on', type: 'string', format: 'date'),
+                    new OA\Property(property: 'amount', type: 'string'),
+                    new OA\Property(property: 'available', type: 'string'),
+                    new OA\Property(property: 'category', type: 'string'),
+                    new OA\Property(property: 'supplier', type: 'string', nullable: true),
+                    new OA\Property(property: 'number', type: 'string', nullable: true),
+                ])),
+        ]))]
     public function __invoke(string $id, ActiveCompanyService $active, DealRepository $deals, DealCosts $costs, #[MapQueryParameter] string $q = '', #[MapQueryParameter] int $page = 1): JsonResponse
     {
         $company = $active->getActiveCompany();

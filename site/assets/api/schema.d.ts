@@ -8869,7 +8869,24 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        more: boolean;
+                        items: {
+                            /** Format: uuid */
+                            operation_id: string;
+                            /** Format: uuid */
+                            document_id: string;
+                            /** Format: date */
+                            incurred_on: string;
+                            amount: string;
+                            available: string;
+                            category: string;
+                            supplier: string | null;
+                            number: string | null;
+                        }[];
+                    };
+                };
             };
         };
     };

@@ -9,7 +9,7 @@ import { cardUrl } from './dealCard.api';
 import type { Body } from './dealCard.api';
 import type { DealCard } from './dealCard.types';
 import { financialBody, reviewNotes, reversalDates } from './financial';
-import type { Choice, ExpenseLine, FinancialCard } from './financial';
+import type { Choice, CostPage, ExpenseLine, FinancialCard } from './financial';
 
 interface Props {
     card: DealCard;
@@ -249,7 +249,7 @@ function CostSources({ card, save, allocations }: Pick<Props, 'card' | 'save'> &
     const [query, setQuery] = useState('');
     const [page, setPage] = useState(1);
     const [selected, select] = useState('');
-    const { data, error, loading, reload } = useResource<{ items: (ExpenseLine & { available: string })[]; more: boolean }>(
+    const { data, error, loading, reload } = useResource<CostPage>(
         cardUrl(card.id) + '/cost-sources?' + new URLSearchParams({ q: query, page: String(page) }),
     );
     const used = new Set(allocations.filter(a => !a.detached_at).map(a => a.operation_id));

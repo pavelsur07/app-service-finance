@@ -94,8 +94,7 @@ final class FinanceFacade
 
     public function postDealSale(string $companyId, string $partyId, \DateTimeImmutable $day, string $number, string $net, string $categoryId, ?string $projectId, ?string $centerId): string
     {
-        $category = $this->plCategoryRepository->findOneForCompany($categoryId, $companyId);
-        if (null === $category || PLCategoryType::LEAF_INPUT !== $category->getType() || \App\Finance\Enum\PLFlow::INCOME !== $category->getFlow()) {
+        if (!$this->entityManager->getConnection()->fetchOne("SELECT id FROM pl_categories WHERE company_id=? AND id=? AND type='LEAF_INPUT' AND flow='INCOME' FOR SHARE", [$companyId, $categoryId])) {
             throw new \DomainException('Выберите статью ввода доходов компании.');
         }
 
