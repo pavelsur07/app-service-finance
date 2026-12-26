@@ -49,6 +49,9 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->open(9557);
         self::getContainer()->get(CompanyModules::class)->replace((string) $this->company->getId(), ['deals'], (string) $this->owner->getId());
         $this->call('GET', '', null, 403);
+        $this->call('GET', '/financials', null, 403);
+        $this->client->request('GET', '/api/deals/financials');
+        self::assertResponseStatusCodeSame(403);
         $this->call('POST', '/payments', ['currency' => 'RUB', 'requestId' => Uuid::uuid7()->toString(), 'cashId' => self::UNKNOWN], 403);
     }
 
@@ -66,9 +69,15 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->call('POST', '/charges', [...$body, 'deductibleVat' => '39601'], 422);
         $card = $this->call('POST', '/charges', [...$body, 'deductibleVat' => '39600']);
         self::assertSame('399600.00', $card['total_direct_cost']);
+        $summary = $this->call('GET', '/financials')['summary'];
+        self::assertSame('39600.00', $summary['pending_vat']);
+        self::assertTrue($summary['missing_vat_terms']);
+        self::assertTrue($summary['possible_duplicate']);
+        self::assertSame('0.00', $summary['cost']);
         $decision = ['chargeId' => $card['charges'][0]['id'], 'deductibleVat' => '39600'];
         $this->call('POST', '/charges/deduction', $decision);
         self::assertSame('360000.00', $this->call('POST', '/charges/deduction', $decision)['total_direct_cost']);
+        self::assertSame('0.00', $this->call('GET', '/financials')['summary']['pending_vat']);
         $this->call('POST', '/charges/deduction', [...$decision, 'deductibleVat' => '0'], 409);
     }
 

@@ -34,7 +34,7 @@ final readonly class DealFinancials
             'overrun' => 'cost > planned',
             'missing' => "sale IS NULL AND status='confirmed'",
             'posted' => 'revenue > 0',
-            'review' => 'preliminary OR overdue > 0 OR planned IS NULL',
+            'review' => 'preliminary OR overdue > 0 OR planned IS NULL OR missing_vat_terms OR possible_duplicate',
             default => 'true',
         };
         $sql = <<<'SQL'
@@ -66,6 +66,8 @@ final readonly class DealFinancials
                 FROM sales WHERE recognized_at<=:day AND (reversed IS NULL OR reversed>:day) GROUP BY deal_id
             ), costs AS (
                 SELECT c.deal_id,sum(input_vat) AS input_vat,sum(deductible_vat) AS deductible,
+                    sum(input_vat) FILTER (WHERE deductible_vat IS NULL) AS pending_vat,
+                    count(*)>count(DISTINCT (charge_type_id,recognized_at,amount)) AS possible_duplicate,
                     bool_or(input_vat IS NULL OR (input_vat>0 AND deductible_vat IS NULL)) AS preliminary
                 FROM deal_charges c JOIN target d ON d.id=c.deal_id GROUP BY c.deal_id
             ), estimate AS (
@@ -78,6 +80,8 @@ final readonly class DealFinancials
                     coalesce(p.received,0.00)-coalesce(b.applied,0.00) AS advance,
                     coalesce(b.debt,0.00) AS debt,coalesce(b.overdue,0.00) AS overdue,coalesce(b.offset_vat,0.00) AS offset_vat,
                     e.planned,e.planned_vat,coalesce(c.preliminary,true) AS preliminary,
+                    coalesce(c.pending_vat,0.00) AS pending_vat,coalesce(c.possible_duplicate,false) AS possible_duplicate,
+                    e.planned_vat IS NULL AS missing_vat_terms,
                     CASE WHEN s.recognized_at BETWEEN :start AND :day THEN s.gross-s.vat ELSE 0.00 END AS revenue,
                     CASE WHEN s.recognized_at BETWEEN :start AND :day THEN d.total_direct_cost ELSE 0.00 END AS cost,
                     CASE WHEN s.recognized_at BETWEEN :start AND :day THEN coalesce(c.input_vat,0.00) ELSE 0.00 END AS input_vat,
@@ -87,7 +91,7 @@ final readonly class DealFinancials
                 LEFT JOIN payments p ON p.deal_id=d.id LEFT JOIN balances b ON b.deal_id=d.id
                 LEFT JOIN costs c ON c.deal_id=d.id LEFT JOIN estimate e ON e.deal_id=d.id
             ), result AS (
-                SELECT *,revenue-cost AS profit,greatest(0.00,gross-received) AS remaining,
+                SELECT *,revenue-cost AS profit,cost-planned AS cost_variance, revenue-cost-(gross-planned_vat-planned) AS profit_variance,greatest(0.00,gross-received) AS remaining,
                     gross-planned_vat AS planned_revenue,gross-planned_vat-total_direct_cost AS estimated_profit,gross-planned_vat-planned AS planned_profit FROM facts
             ), filtered AS (SELECT * FROM result WHERE %s), ranked AS (
             SELECT *,row_number() OVER(ORDER BY number,id) AS rn,round(100*profit/nullif(revenue,0),2) AS "marginPercent",
