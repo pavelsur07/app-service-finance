@@ -17,7 +17,6 @@ final readonly class DealsFacade
         if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND cash_id=? AND detached_at IS NULL', [$companyId, $cashId])) {
             throw new \DomainException('Платёж привязан к сделке. Выручка учитывается по реализации.');
         }
-        $this->assertUnallocatedCash($companyId, $cashId);
     }
 
     public function assertUnallocatedCash(string $companyId, string $cashId): void

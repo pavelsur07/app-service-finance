@@ -150,6 +150,7 @@ final class DealCardApiTest extends WebTestCaseBase
     #[\PHPUnit\Framework\Attributes\TestWith(['flow'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['cash'])]
     #[\PHPUnit\Framework\Attributes\TestWith(['refund'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['remainder'])]
     public function testSupplierExpenseCanBeAllocatedOnceWithoutPostingAgain(string $case): void
     {
         $this->open(9510);
@@ -185,12 +186,20 @@ final class DealCardApiTest extends WebTestCaseBase
         }
         $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($this->company)->build();
         $builder = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withMoneyAccount($account)->withAmount('100.01');
+        if ('remainder' === $case) {
+            $dds = new \App\Cash\Entity\Transaction\CashflowCategory(Uuid::uuid7()->toString(), $this->company);
+            $dds->setName('Подряд')->setOperationType(\App\Cash\Enum\PaymentPlan\PaymentPlanType::OUTFLOW);
+            $dds->setAllowPlDocument(true);
+            $dds->setPlCategory($category);
+            $this->em()->persist($dds);
+            $builder = $builder->withAmount('140.01')->withCashflowCategory($dds);
+        }
         $cash = $builder->withDirection(CashDirection::OUTFLOW)->build()->setCounterparty($party);
         $refund = $builder->withId(Uuid::uuid7()->toString())->withDirection(CashDirection::INFLOW)->build()->setCounterparty($party);
         foreach ([$account, $cash, $refund] as $entity) {
             $this->em()->persist($entity);
         }
-        if (in_array($case, ['cash', 'refund'], true)) {
+        if (in_array($case, ['cash', 'refund', 'remainder'], true)) {
             $doc->setCashTransaction($cash);
         }
         $this->em()->flush();
@@ -218,6 +227,24 @@ final class DealCardApiTest extends WebTestCaseBase
             $this->expectException(\DomainException::class);
             $this->expectExceptionMessage('Расход распределён');
             self::getContainer()->get('event_dispatcher')->dispatch(new \App\Cash\Domain\Event\CashSettlementSourceChanging($companyId, (string) $cash->getId(), true));
+
+            return;
+        }
+        if ('remainder' === $case) {
+            $this->call('POST', '/costs', $body);
+            $result = (self::getContainer()->get(\App\Cash\Application\Document\CreateDocumentFromTransactionAction::class))($cash, false);
+            self::assertSame('40.00', $this->em()->getConnection()->fetchOne('SELECT amount FROM document_operations WHERE document_id=?', [$result->documentId]));
+            $storedDoc = $this->em()->getRepository(\App\Finance\Entity\Document::class)->findOneBy(['company' => $this->company, 'id' => $docId]);
+            self::assertInstanceOf(\App\Finance\Entity\Document::class, $storedDoc);
+            $storedDoc->setDescription('Уточнение');
+            $update = self::getContainer()->get(\App\Finance\Application\UpdateManualDocumentAction::class);
+            $update($storedDoc, $storedDoc->getStatus(), $storedDoc->getDate());
+            $operation = $storedDoc->getOperations()->first();
+            self::assertInstanceOf(\App\Finance\Entity\DocumentOperation::class, $operation);
+            $operation->setAmount('95.00');
+            $this->expectException(\DomainException::class);
+            $this->expectExceptionMessage('Расход распределён');
+            $update($storedDoc, $storedDoc->getStatus(), $storedDoc->getDate());
 
             return;
         }
@@ -252,6 +279,7 @@ final class DealCardApiTest extends WebTestCaseBase
         $post = ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => '9', 'signedAt' => '2026-02-01', 'recognizedAt' => '2026-02-01', 'taxDate' => '2026-02-01', 'dueDate' => '2026-03-01', 'categoryId' => $income->getId(), 'gross' => '122.00'];
         $this->call('POST', '/sales', $post);
         $feb = $this->call('GET', '/financials?from=2026-02-01&asOf=2026-02-28');
+        self::assertFalse($feb['summary']['preliminary']);
         self::assertSame('59.99', $feb['summary']['profit']);
         self::assertSame('40.01', $feb['summary']['cost']);
         self::assertSame('0.00', $feb['summary']['source_cost']);

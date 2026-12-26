@@ -87,7 +87,7 @@ final readonly class DealFinancials
                     coalesce(p.received,0.00) AS received,coalesce(p.inflow,0.00) AS inflow,coalesce(p.advance_vat,0.00) AS advance_vat,
                     coalesce(p.received,0.00)-coalesce(b.applied,0.00) AS advance,
                     coalesce(b.debt,0.00) AS debt,coalesce(b.overdue,0.00) AS overdue,coalesce(b.offset_vat,0.00) AS offset_vat,
-                    e.planned,e.planned_vat,coalesce(c.preliminary,true) AS preliminary,
+                    e.planned,e.planned_vat,coalesce(c.preliminary,a.deal_id IS NULL) AS preliminary,
                     coalesce(c.pending_vat,0.00) AS pending_vat,coalesce(c.possible_duplicate,false) AS possible_duplicate,
                     e.planned_vat IS NULL AS missing_vat_terms,
                     CASE WHEN s.recognized_at BETWEEN :start AND :day THEN s.gross-s.vat ELSE 0.00 END AS revenue,

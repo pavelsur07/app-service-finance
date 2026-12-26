@@ -50,6 +50,8 @@ final readonly class LinkCashRefundAction
             try {
                 $this->deals->assertCashAvailable($companyId, $originalId);
                 $this->deals->assertCashAvailable($companyId, $refundId);
+                $this->deals->assertUnallocatedCash($companyId, $originalId);
+                $this->deals->assertUnallocatedCash($companyId, $refundId);
             } catch (\DomainException) {
                 return false;
             }
