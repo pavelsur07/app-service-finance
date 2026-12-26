@@ -15,7 +15,7 @@ final class ChargeTypeFormData
     #[Assert\Regex('/^[A-Z0-9_]{1,64}$/D', message: 'Используйте A–Z, цифры и подчёркивание.')]
     public ?string $code = null;
 
-    #[Assert\NotBlank(message: 'Укажите название.')]
+    #[Assert\NotBlank(message: 'Укажите название.', normalizer: 'trim')]
     #[Assert\Length(max: 255, maxMessage: 'Название — не длиннее {{ limit }} символов.')]
     public ?string $name = null;
 
@@ -27,22 +27,11 @@ final class ChargeTypeFormData
 
     public bool $isActive = true;
 
-    public static function fromEntity(ChargeType $entity): self
-    {
-        $data = new self();
-        $data->kind = $entity->getKind()->value;
-        $data->code = $entity->getCode();
-        $data->name = $entity->getName();
-        $data->isActive = $entity->isActive();
-
-        return $data;
-    }
-
     public function applyToEntity(ChargeType $entity): void
     {
         $entity->setKind(ChargeKind::from($this->kind ?? 'service'));
         $entity->setCode((string) $this->code)
-            ->setName((string) $this->name)
+            ->setName(trim((string) $this->name))
             ->setIsActive($this->isActive);
     }
 }

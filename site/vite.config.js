@@ -51,6 +51,7 @@ export default defineConfig({
                 deal_form: "./assets/react/entrypoints/deal_form.tsx",
                 deals_page: "./assets/react/entrypoints/deals_page.tsx",
                 deal_card_page: "./assets/react/entrypoints/deal_card_page.tsx",
+                charge_type_form: "./assets/react/entrypoints/charge_type_form.tsx",
                 charge_types_page: "./assets/react/entrypoints/charge_types_page.tsx",
                 cashflow_report: "./assets/react/entrypoints/cashflow_report.tsx",
                 account_balances_page: "./assets/react/entrypoints/account_balances_page.tsx",

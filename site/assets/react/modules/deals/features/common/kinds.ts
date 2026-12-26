@@ -9,7 +9,7 @@ export const kinds = [
         icon: 'ti-package',
         hint: 'Покупаем и перепродаём или передаём клиенту',
     },
-    { id: 'material', label: 'Материал', group: 'Материалы', icon: 'ti-stack', hint: 'Расходуется при выполнении работ' },
+    { id: 'material', label: 'Материал', group: 'Материалы', icon: 'ti-stack-2', hint: 'Расходуется при выполнении работ' },
     {
         id: 'service',
         label: 'Услуга, работа',

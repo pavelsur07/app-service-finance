@@ -406,10 +406,10 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->em()->flush();
         $a = (string) $this->chargeType->getId();
         $b = (string) $second->getId();
-        $url = '/api/deals/charge-types/'.$a.'/category';
+        $url = '/api/deals/charge-types/'.$a;
         $token = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'deals_api')];
-        foreach ([[$ids[0], 422], [$ids[3], 422], [self::UNKNOWN, 422], [$ids[1], 204], [$ids[2], 409]] as [$article,$status]) {
-            $this->client->jsonRequest('POST', $url, ['categoryId' => $article, 'previousCategoryId' => null], $token);
+        foreach ([[$ids[0], 422], [$ids[3], 422], [self::UNKNOWN, 422], [$ids[1], 200]] as [$article,$status]) {
+            $this->client->jsonRequest('PUT', $url, ['name' => 'Доставка', 'kind' => 'service', 'code' => 'DELIVERY', 'isActive' => true, 'expenseCategoryId' => $article], $token);
             self::assertResponseStatusCodeSame($status);
         }
         self::assertSame($ids[1], $this->call('GET', '/financials')['choices']['expenseMappings'][$a]);

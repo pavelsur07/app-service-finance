@@ -83,27 +83,6 @@ final class ChargeTypeManager
         $type->setExpenseCategoryId($id);
     }
 
-    public function setCategory(string $id, \App\Deals\Api\Request\SetChargeTypeCategoryRequest $input, User $user, Company $company, DealSales $sales, \App\Finance\Facade\FinanceFacade $finance): void
-    {
-        $this->assertCompanyAccess($user, $company);
-        $type = $this->findChargeType($id, $company);
-        $this->transactional(function () use ($type, $input, $company, $user, $sales, $finance): ChargeType {
-            $this->em->lock($company, \Doctrine\DBAL\LockMode::PESSIMISTIC_READ);
-            $sales->requireWrite((string) $company->getId(), (string) $user->getId());
-            $this->em->refresh($type, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
-            $next = null === $input->categoryId ? null : strtolower($input->categoryId);
-            if ($type->expenseCategoryId() !== $input->previousCategoryId && $type->expenseCategoryId() !== $next) {
-                throw new \App\Deals\Exception\InvalidDealState('Статья изменилась. Обновите страницу.');
-            }
-            if (null !== $next) {
-                $finance->lockExpenseCategories((string) $company->getId(), [$next]);
-            }
-            $type->setExpenseCategoryId($next);
-
-            return $type;
-        });
-    }
-
     public function setActive(string $id, bool $active, User $user, Company $company): ChargeType
     {
         $this->assertCompanyAccess($user, $company);
@@ -172,7 +151,7 @@ final class ChargeTypeManager
         $this->em->getConnection()->executeQuery('SELECT pg_advisory_xact_lock(hashtextextended(?,0))', ['charge-type:'.$company->getId().':'.$code]);
         $existing = $this->chargeTypeRepository->findOneByCompanyAndCode($company, $code, $excludeId);
         if ($existing) {
-            throw new ValidationFailed('Тип расходов с таким кодом уже есть.', ['code' => 'Код уже занят', 'existingId' => $existing->getId()]);
+            throw new ValidationFailed('Тип расходов с таким кодом уже есть.', ['code' => 'Код уже занят', 'existingId' => $existing->getId(), 'existingName' => $existing->getName()]);
         }
     }
 }

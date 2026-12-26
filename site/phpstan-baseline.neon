@@ -1681,12 +1681,6 @@ parameters:
 			path: src/DataFixtures/PLDocumentsFixtures.php
 
 		-
-			message: '#^Parameter \#1 \$id of method App\\Deals\\Service\\ChargeTypeManager\:\:update\(\) expects string, string\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Deals/Controller/ChargeTypeController.php
-
-		-
 			message: '#^Property App\\Deals\\Entity\\ChargeType\:\:\$id type mapping mismatch\: property can contain string\|null but database expects string\.$#'
 			identifier: doctrine.columnType
 			count: 1
@@ -1775,12 +1769,6 @@ parameters:
 			identifier: doctrine.columnType
 			count: 1
 			path: src/Deals/Entity/DealItem.php
-
-		-
-			message: '#^Class App\\Deals\\Form\\ChargeTypeType extends generic class Symfony\\Component\\Form\\AbstractType but does not specify its types\: TData$#'
-			identifier: missingType.generics
-			count: 1
-			path: src/Deals/Form/ChargeTypeType.php
 
 		-
 			message: '#^testModuleInternalsAreClosedToOtherModulesCompany\: App\\Deals\\Service\\ChargeTypeManager should not depend on App\\Company\\Repository\\CompanyMemberRepository$#'

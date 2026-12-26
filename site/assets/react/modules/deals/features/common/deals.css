@@ -974,3 +974,16 @@ a.vf-ct-name:hover {
         padding-inline: var(--vf-space-2);
     }
 }
+.vf-ct-row td:first-child {
+    min-width: 140px;
+}
+.vf-ct-row .vf-ct-code {
+    white-space: nowrap;
+}
+.vf-ct-row.is-off td {
+    color: var(--vf-text-muted);
+}
+.vf-ctf .card,
+.vf-ctf fieldset {
+    min-width: 0;
+}

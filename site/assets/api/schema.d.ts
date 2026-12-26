@@ -1123,23 +1123,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/deals/charge-types/{id}/category": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Настроить статью расходов */
-        post: operations["post_api_deal_charge_type_category"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/deals/charge-types": {
         parameters: {
             query?: never;
@@ -3244,10 +3227,6 @@ export interface components {
         SetChargeTypeActiveRequest: {
             active: boolean;
         };
-        SetChargeTypeCategoryRequest: {
-            categoryId?: string | null;
-            previousCategoryId?: string | null;
-        };
         ChargeTypeListRequest: {
             /** @enum {string|null} */
             isActive?: "1" | "0" | "" | null;
@@ -3260,6 +3239,8 @@ export interface components {
              * @enum {string|null}
              */
             kind: "goods" | "material" | "service" | null;
+            /** @default  */
+            q: string;
         };
         ChargeTypeFormData: {
             code: string;
@@ -5049,6 +5030,10 @@ export interface components {
             is_active: boolean;
         };
         ChargeTypeListResponse: {
+            counts: {
+                active: number;
+                inactive: number;
+            };
             items: components["schemas"]["ChargeTypeRowResponse"][];
             /** @description Число типов по фильтру */
             total: number;
@@ -8900,58 +8885,6 @@ export interface operations {
             };
         };
     };
-    post_api_deal_charge_type_category: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetChargeTypeCategoryRequest"];
-            };
-        };
-        responses: {
-            /** @description Состояние записано */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Нет права записи или неверный X-CSRF-Token */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Нет такого типа у компании */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Настройка изменилась */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Статья недоступна */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     get_api_deal_charge_type_list: {
         parameters: {
             query?: {
@@ -8959,6 +8892,7 @@ export interface operations {
                 page?: number;
                 limit?: number;
                 kind?: "goods" | "material" | "service" | null;
+                q?: string;
             };
             header?: never;
             path?: never;

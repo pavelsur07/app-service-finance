@@ -23,7 +23,7 @@ final readonly class DealPlanning
     }
 
     /** @return array<string,mixed> */
-    public function categoryChoices(string $companyId): array
+    public function categoryChoices(string $companyId, bool $includeTypeNames = false): array
     {
         $items = [];
         foreach ($this->categories->getTreeByCompanyId($companyId) as $category) {
@@ -32,7 +32,13 @@ final readonly class DealPlanning
             }
         }
 
-        return ['categories' => $items, 'expenseMappings' => $this->db->fetchAllKeyValue('SELECT id,expense_category_id FROM deal_charge_types WHERE company_id=? AND expense_category_id IS NOT NULL', [$companyId])];
+        $types = $this->db->fetchAllAssociative('SELECT id,name,expense_category_id FROM deal_charge_types WHERE company_id=? AND expense_category_id IS NOT NULL ORDER BY name,id', [$companyId]);
+        $result = ['categories' => $items, 'expenseMappings' => array_column($types, 'expense_category_id', 'id')];
+        if ($includeTypeNames) {
+            $result['typeNames'] = array_column($types, 'name', 'id');
+        }
+
+        return $result;
     }
 
     /** @return array<string,mixed> */

@@ -22,6 +22,7 @@ final readonly class ChargeTypeListRequest
         public int $limit = 20,
         #[Assert\Choice(['goods', 'material', 'service'])]
         public ?string $kind = null,
+        #[Assert\Length(max: 255)] public string $q = '',
     ) {
     }
 
