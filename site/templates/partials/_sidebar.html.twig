@@ -245,9 +245,6 @@
                 <div class="dropdown-menu">
                     <div class="dropdown-menu-columns">
                         <div class="dropdown-menu-column">
-                            <a class="dropdown-item" href="{{ path('cash_bank1c_import_upload') }}">
-                                Импорт выписок 1С
-                            </a>
                             <a class="dropdown-item" href="#">
                                 Импорт касса xlsx/csv
                             </a>
@@ -260,6 +257,25 @@
 
 
 
+
+            {# Импорт выписок — часть Cash и от модуля «onec» не зависит; подключения видит владелец при включённом модуле. #}
+            {% if is_granted('module.finance.read') %}
+            {% set onec_import_active = current_route starts with 'cash_bank1c_import_' %}
+            {% set onec_connections_active = current_route starts with 'onec_' %}
+            {% set onec_active = onec_import_active or onec_connections_active %}
+            <li class="nav-item dropdown {{ onec_active ? 'show' : '' }}">
+                <a class="nav-link dropdown-toggle {{ onec_active ? 'show active' : '' }}" href="#navbar-onec" data-bs-toggle="dropdown" data-bs-auto-close="false" role="button" aria-expanded="{{ onec_active ? 'true' : 'false' }}">
+                    <span class="nav-link-icon"><i class="ti ti-database-import" aria-hidden="true"></i></span>
+                    <span class="nav-link-title">1С:Предприятие</span>
+                </a>
+                <div class="dropdown-menu {{ onec_active ? 'show' : '' }}" id="navbar-onec">
+                    <a class="dropdown-item {{ onec_import_active ? 'active' : '' }}" href="{{ path('cash_bank1c_import_upload') }}">Импорт выписок 1С</a>
+                    {% if active_company and active_company.user.id == app.user.id and company_module_enabled('onec') %}
+                    <a class="dropdown-item {{ onec_connections_active ? 'active' : '' }}" href="{{ path('onec_connections') }}">Подключения 1С</a>
+                    {% endif %}
+                </div>
+            </li>
+            {% endif %}
 
             {# Блок смешанный: Telegram — admin, банки — finance, маркетплейс — marketplace. #}
             {% if is_granted('module.admin.read') or is_granted('module.finance.read') or is_granted('module.marketplace.read') and company_module_enabled('marketplace') %}
@@ -341,9 +357,6 @@
 
                         {% if active_company and active_company.user.id == app.user.id %}
                         <a class="dropdown-item" aria-current="{{ current_route starts with 'settings_api_' ? 'page' : 'false' }}" href="{{ path('settings_api_index') }}"><span>API</span></a>
-                        {% if company_module_enabled('onec') %}
-                        <a class="dropdown-item" href="{{ path('onec_connections') }}"><span>Подключения 1С</span></a>
-                        {% endif %}
                         {% endif %}
 
                         {% set report_api_key_active = current_route starts with 'settings_report_api_key_' %}
