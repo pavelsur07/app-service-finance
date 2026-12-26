@@ -56,7 +56,7 @@ final readonly class SkuEconomicsXlsxExporter
             if ($allocated) {
                 array_push($extra, 'СМ3/ед., ₽', 'ROI, %');
             }
-            $writer->addRow(Row::fromValues([...$lead, 'SKU', 'Название', ...$abcHeaders, 'Канал', 'Категория', 'Теги', 'Артикул', ...self::metricHeaders($allocated, 'Всего продвижение, ₽'), ...$extra, 'Себест./ед., ₽', 'Логист./ед., ₽', 'CAC/ед., ₽', 'Ср. чек, ₽',
+            $writer->addRow(Row::fromValues([...$lead, 'SKU', 'Название', ...$abcHeaders, 'Канал', 'Категория', 'Теги', 'Артикул', ...self::metricHeaders($allocated, 'Всего продвижение, ₽'), ...$extra, ...self::costPriceHeaders($selfBuyouts), 'Себест./ед., ₽', 'Логист./ед., ₽', 'CAC/ед., ₽', 'Ср. чек, ₽',
                 ...($selfBuyouts ? ['Самовыкупы, шт.', 'Самовыкупы, ₽', 'Самовыкуп/ед., ₽', 'Доля самовыкупов, %'] : [])]));
             $sections = $byCategory
                 ? array_map(static fn (SkuEconomicsGroup $g): array => [[$g->name], $g->rows], $report->groups)
@@ -89,7 +89,7 @@ final readonly class SkuEconomicsXlsxExporter
         $writer->openToFile($path);
         try {
             $writer->addRow(new Row([Cell::fromValue(sprintf('Динамика · %s – %s', $report->from->format('d.m.Y'), $report->to->format('d.m.Y')))]));
-            $headers = ['С', 'По', ...self::metricHeaders($allocated, 'Всего продвижение'), ...($selfBuyouts ? ['Самовыкупы, шт.', 'Самовыкупы'] : [])];
+            $headers = ['С', 'По', ...self::metricHeaders($allocated, 'Всего продвижение'), ...($selfBuyouts ? ['Самовыкупы, шт.', 'Самовыкупы'] : []), ...self::costPriceHeaders($selfBuyouts)];
             $writer->addRow(new Row(array_map(static fn (string $h): Cell => Cell::fromValue($h), $headers)));
             foreach ($report->steps as $step) {
                 $writer->addRow($this->dynamicsRow([$step['from']->format('d.m.Y'), $step['to']->format('d.m.Y')], $step['metrics'], $allocated, $selfBuyouts));
@@ -124,8 +124,22 @@ final readonly class SkuEconomicsXlsxExporter
             $row->addCell(Cell::fromValue($metrics->selfBuyoutQty));
             $row->addCell(Cell::fromValue($metrics->selfBuyout / 100));
         }
+        $this->addCostPrice($row, $metrics, $selfBuyouts);
 
         return $row;
+    }
+
+    /** @return list<string> из чего сложилась «Себестоимость»: в сумме колонки дают её */
+    private static function costPriceHeaders(bool $selfBuyouts): array
+    {
+        return ['Себестоимость продаж, ₽', 'Возврат себестоимости: возвраты, ₽', ...($selfBuyouts ? ['Возврат себестоимости: самовыкупы, ₽'] : [])];
+    }
+
+    private function addCostPrice(Row $row, SkuMetrics $metrics, bool $selfBuyouts): void
+    {
+        foreach ([$metrics->costPriceSold(), $metrics->costPriceReturns, ...($selfBuyouts ? [$metrics->costPriceSelfBuyout] : [])] as $minor) {
+            $row->addCell(Cell::fromValue($minor / 100));
+        }
     }
 
     /** @param list<string> $label первые колонки строки */
@@ -150,6 +164,7 @@ final readonly class SkuEconomicsXlsxExporter
             $row->addCell(Cell::fromValue(null === $full ? null : $full / 100));
             $row->addCell(Cell::fromValue($metrics->roi()));
         }
+        $this->addCostPrice($row, $metrics, $selfBuyouts);
         foreach ([$metrics->costPricePerUnit(), $metrics->logisticsPerUnit(), $metrics->cacPerUnit(), $metrics->averageCheck()] as $minor) {
             $row->addCell(Cell::fromValue(null === $minor ? null : $minor / 100));
         }

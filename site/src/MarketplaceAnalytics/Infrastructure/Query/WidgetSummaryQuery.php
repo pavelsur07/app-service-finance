@@ -63,7 +63,7 @@ final readonly class WidgetSummaryQuery
      *                                      в чужой модуль посреди подсчёта.
      *
      * @return array{
-     *     buyoutQty?: int, buyoutShare?: float|null, buyoutRevenue?: float, buyoutCommission?: float, buyoutLogistics?: float, buyoutFee?: float, buyoutLoss?: float, buyoutExpense?: float, buyoutUnit?: float|null, promotion?: float, promotionDrr?: float|null,
+     *     buyoutQty?: int, buyoutShare?: float|null, buyoutRevenue?: float, buyoutCostPrice?: float, buyoutCommission?: float, buyoutLogistics?: float, buyoutFee?: float, buyoutLoss?: float, buyoutExpense?: float, buyoutUnit?: float|null, promotion?: float, promotionDrr?: float|null,
      *     revenue: float,
      *     returnsTotal: float,
      *     vat: float,

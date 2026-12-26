@@ -20,7 +20,12 @@ final class SkuMetrics
     public int $returnsQty = 0;
     public int $returnsAmount = 0;
     public int $revenue = 0;
+    /** Нетто: продано минус возвращено покупателями минус самовыкупы. */
     public int $costPrice = 0;
+    /** Возврат себестоимости («+») по возвратам покупателей — часть `costPrice`. */
+    public int $costPriceReturns = 0;
+    /** Возврат себестоимости («+») по самовыкупам — часть `costPrice`. */
+    public int $costPriceSelfBuyout = 0;
     public int $commission = 0;
     public int $logisticsTo = 0;
     public int $logisticsBack = 0;
@@ -111,6 +116,13 @@ final class SkuMetrics
                 default => $this->otherMd1 += $amount,
             },
         };
+        if (EconomicsLevel::COST_PRICE === $level) {
+            if (DayEconomicsCalculator::COST_PRICE_RETURN === $measure) {
+                $this->costPriceReturns += $amount;
+            } elseif (DayEconomicsCalculator::KEY_SELF_BUYOUT === $allocationKey) {
+                $this->costPriceSelfBuyout += $amount;
+            }
+        }
         if ('sale' === $measure) {
             $this->salesQty += $quantity;
         } elseif ('return' === $measure) {
@@ -164,6 +176,12 @@ final class SkuMetrics
     public function otherPromotion(): int
     {
         return $this->ads - $this->advertising - $this->subscriptions - $this->selfBuyout;
+    }
+
+    /** Себестоимость всех продаж, включая самовыкупы, до возвратов (знак затраты). */
+    public function costPriceSold(): int
+    {
+        return $this->costPrice - $this->costPriceReturns - $this->costPriceSelfBuyout;
     }
 
     /** Цена покупателя: выручка за вычетом СПП и соинвестирования (`DATA.md` §9.2). */

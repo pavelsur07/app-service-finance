@@ -73,10 +73,10 @@ export function SelfBuyoutImportModal({ channelLabels, templateHref, preview, on
                 <>
                     <p className="mb-2">
                         Первая строка — заголовки. Обязательные колонки: «Дата», «Артикул» (SKU маркетплейса или артикул продавца), «Штук».
-                        Необязательные: «Цена продажи, ₽» (цена продавца за штуку, если в этот день были продажи по другой цене), «Маркетплейс» (Ozon или WB — если артикул есть на обоих), «Вознаграждение, ₽», «Товар вернулся» (да / нет, по умолчанию да).
+                        Необязательные: «Цена продажи, ₽» (цена продавца за штуку, если в этот день были продажи по другой цене), «Маркетплейс» (Ozon или WB — если артикул есть на обоих), «Вознаграждение, ₽».
                         {' '}<a href={templateHref} download>Скачать шаблон</a> — с колонками и списком ваших товаров.
                     </p>
-                    <p className="text-secondary small mb-3">Отметка за тот же товар, день и цену заменяет прежнюю; цена уточняет отметку без цены. Ничего не записывается до подтверждения.</p>
+                    <p className="text-secondary small mb-3">Отметка за тот же товар, день и цену заменяет прежнюю; цена уточняет отметку без цены. Колонка «Товар вернулся» из прежнего шаблона не учитывается: себестоимость возвращается всегда. Ничего не записывается до подтверждения.</p>
                     <input
                         type="file"
                         className="form-control"
@@ -100,7 +100,6 @@ export function SelfBuyoutImportModal({ channelLabels, templateHref, preview, on
                                     <th className="text-end">Штук</th>
                                     <th className="text-end">Цена, ₽</th>
                                     <th className="text-end">Вознагр., ₽</th>
-                                    <th>Вернулся</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -119,7 +118,6 @@ export function SelfBuyoutImportModal({ channelLabels, templateHref, preview, on
                                             <td className="text-end">{row.quantity ?? '—'}</td>
                                             <td className="text-end">{row.sale_price === null ? 'средняя' : <Amount value={row.sale_price} />}</td>
                                             <td className="text-end">{row.agent_fee === null ? '—' : <Amount value={row.agent_fee} />}</td>
-                                            <td>{row.goods_returned ? 'да' : 'нет'}</td>
                                         </tr>
                                     );
                                 })}

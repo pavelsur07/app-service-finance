@@ -94,6 +94,87 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         self::assertSame(0, $this->list($client)['total']);
     }
 
+    public function testListShowsReturnedCostPriceAndItsTotalMatchesReport(): void
+    {
+        $client = static::createClient();
+        [$company, $listingId] = $this->login($client);
+        $withoutCost = $this->listing($company, 'SB-2', 'ART-2');
+        $this->db()->insert('me_day', ['company_id' => $company->getId(), 'channel' => 'ozon', 'connection_ref' => 'cabinet-1', 'operation_date' => '2026-11-10',
+            'rules_version' => RefreshEconomicsDayAction::RULES_VERSION, 'canon_minor' => 350000, 'unallocated_minor' => 0, 'cost_price_minor' => -90000, 'without_cost_price' => 1,
+            'line_count' => 9, 'currency' => 'RUB', 'refreshed_at' => '2026-11-14 10:00:00']);
+        foreach ([
+            [$listingId, 'sale', 'revenue', 300000, 3, null], [$listingId, 'cost_price', 'cost_price', -90000, 3, null], [$listingId, 'cost_price_return', 'cost_price', 30000, 1, null],
+            [$listingId, 'sale', 'revenue', -200000, -2, 'self_buyout'], [$listingId, 'cost_price', 'cost_price', 60000, -2, 'self_buyout'], [$listingId, 'self_buyout', 'external', -200000, 2, 'self_buyout'],
+            [$withoutCost, 'sale', 'revenue', 50000, 1, null], [$withoutCost, 'sale', 'revenue', -50000, -1, 'self_buyout'], [$withoutCost, 'self_buyout', 'external', -50000, 1, 'self_buyout'],
+        ] as [$listing, $measure, $level, $amount, $qty, $key]) {
+            $this->db()->insert('me_day_line', ['id' => Uuid::uuid7()->toString(), 'company_id' => $company->getId(), 'channel' => 'ozon', 'connection_ref' => 'cabinet-1',
+                'operation_date' => '2026-11-10', 'listing_id' => $listing, 'measure' => $measure, 'level' => $level, 'amount_minor' => $amount, 'quantity' => $qty, 'allocation_key' => $key]);
+        }
+        foreach ([[$listingId, 2, '2026-11-10'], [$withoutCost, 1, '2026-11-10'], [$listingId, 1, '2026-11-09']] as [$listing, $qty, $date]) {
+            $this->db()->insert('me_self_buyout', ['id' => Uuid::uuid7()->toString(), 'company_id' => $company->getId(), 'listing_id' => $listing, 'buyout_date' => $date,
+                'quantity' => $qty, 'agent_fee_minor' => 0, 'goods_returned' => 'true', 'updated_at' => '2026-11-11 10:00:00']);
+        }
+
+        $page = $this->list($client);
+        $rows = [];
+        foreach ($page['items'] as $row) {
+            $rows[$row['date'].'|'.$row['listing_id']] = [$row['revenue'], $row['cost_price_unit'], $row['cost_price_return'], $row['cost_price_missing']];
+        }
+        self::assertSame(['2000.00', '300.00', '600.00', false], $rows['2026-11-10|'.$listingId]);
+        self::assertSame(['500.00', null, null, true], $rows['2026-11-10|'.$withoutCost], 'себестоимость не задана — признак, а не ноль');
+        self::assertSame([null, null, null, false], $rows['2026-11-09|'.$listingId], 'день не посчитан — показывать нечего');
+        $totals = ['quantity' => 3, 'revenue' => '2500.00', 'cost_price_return' => '600.00', 'without_cost_price' => 1, 'pending' => false];
+        self::assertSame($totals, $page['totals']);
+        $client->request('GET', self::URL, self::PERIOD + ['limit' => 1, 'page' => 2]);
+        $second = $this->json($client);
+        self::assertSame($totals, $second['totals'], 'итог — за период, а не за страницу');
+
+        // отметка на другой странице или удалена — о пересчёте всё равно предупреждаем
+        $this->db()->executeStatement("UPDATE me_day SET rules_version = 'stale' WHERE company_id = ?", [$company->getId()]);
+        $client->request('GET', self::URL, self::PERIOD + ['limit' => 1, 'page' => 3]);
+        $last = $this->json($client);
+        self::assertSame([[['2026-11-09', false]], true], [array_map(static fn (array $row): array => [$row['date'], $row['pending']], $last['items']), $last['totals']['pending']]);
+        $this->db()->executeStatement('DELETE FROM me_self_buyout WHERE company_id = ?', [$company->getId()]);
+        $client->request('GET', self::URL, self::PERIOD);
+        $empty = $this->json($client);
+        self::assertSame([[], true], [$empty['items'], $empty['totals']['pending']]);
+        $this->db()->executeStatement('UPDATE me_day SET rules_version = ? WHERE company_id = ?', [RefreshEconomicsDayAction::RULES_VERSION, $company->getId()]);
+
+        // сверка: вкладка и «Экономика SKU» за тот же период
+        $client->request('GET', '/api/marketplace-economics/sku', self::PERIOD + ['self_buyouts' => '1']);
+        self::assertResponseIsSuccessful();
+        $report = $this->json($client)['total'];
+        self::assertSame(['-900.00', '300.00', $page['totals']['cost_price_return'], '0.00'],
+            [$report['cost_price_sold'], $report['cost_price_returns'], $report['cost_price_self_buyout'], $report['cost_price']]);
+        $client->request('GET', '/api/marketplace-economics/sku', self::PERIOD + ['self_buyouts' => '0']);
+        $report = $this->json($client)['total'];
+        self::assertSame(['-900.00', '300.00', '0.00', '-600.00'],
+            [$report['cost_price_sold'], $report['cost_price_returns'], $report['cost_price_self_buyout'], $report['cost_price']], 'как в отчёте МП — без возврата за самовыкупы');
+        $crawler = $client->request('GET', '/marketplace/economics/dynamics', self::PERIOD + ['step' => 'month']);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('Возврат себестоимости: самовыкупы, ₽', $crawler->filter('thead')->text());
+        self::assertMatchesRegularExpression('/600,00/u', $crawler->filter('tr.me-totals')->text());
+
+        $client->request('GET', '/marketplace/economics/dynamics', self::PERIOD + ['step' => 'month', 'format' => 'xlsx']);
+        self::assertResponseIsSuccessful();
+        $path = (string) tempnam(sys_get_temp_dir(), 'sb-dyn-');
+        file_put_contents($path, (string) $client->getInternalResponse()->getContent());
+        $reader = new \OpenSpout\Reader\XLSX\Reader();
+        $reader->open($path);
+        $xlsx = [];
+        foreach ($reader->getSheetIterator() as $sheet) {
+            foreach ($sheet->getRowIterator() as $row) {
+                $xlsx[] = $row->toArray();
+            }
+        }
+        $reader->close();
+        self::assertContains(['Себестоимость продаж, ₽', 'Возврат себестоимости: возвраты, ₽', 'Возврат себестоимости: самовыкупы, ₽'], array_map(static fn (array $row): array => \array_slice($row, -3), $xlsx));
+        self::assertEquals([-900, 300, 600], \array_slice(end($xlsx) ?: [], -3));
+
+        $this->login($client);
+        self::assertSame(['quantity' => 0, 'revenue' => '0.00', 'cost_price_return' => '0.00', 'without_cost_price' => 0, 'pending' => false], $this->list($client)['totals'], 'чужая компания итог не видит');
+    }
+
     public function testReadOnlyMemberSeesMarksButCannotChangeThem(): void
     {
         $client = static::createClient();
@@ -253,6 +334,22 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         self::assertSame(0, $this->json($client)['total'], 'компания '.$other->getId().' не видит журнал другой компании');
     }
 
+    public function testEditWithoutGoodsReturnedMakesOldMarkReturned(): void
+    {
+        $client = static::createClient();
+        [, $listingId] = $this->login($client);
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, SelfBuyoutApiCsrfListener::TOKEN_ID)];
+        $item = ['listing_id' => $listingId, 'date' => '2026-11-10', 'quantity' => 1];
+        foreach ([$item + ['goods_returned' => false], $item + ['agent_fee' => '10.00']] as $payload) {
+            $client->jsonRequest('POST', self::URL, ['items' => [$payload]], $headers);
+            self::assertResponseIsSuccessful();
+        }
+
+        self::assertTrue($this->list($client)['items'][0]['goods_returned']);
+        $client->request('GET', self::URL.'/history', ['limit' => 10]);
+        self::assertSame(['before' => false, 'after' => true], $this->json($client)['items'][0]['goods_returned'], 'смена видна в журнале');
+    }
+
     public function testTemplateIsReadByImportAndListsCompanyGoods(): void
     {
         $client = static::createClient();
@@ -279,6 +376,7 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         }
         $reader->close();
         self::assertSame(['Самовыкупы', 'Товары', 'Как заполнить'], array_keys($sheets));
+        self::assertNotContains('Товар вернулся', $sheets['Самовыкупы'][0]);
         $goods = array_column(\array_slice($sheets['Товары'], 1), null, 2);
         self::assertSame(['Ozon', 'SB-1', 'ART-1', 'Товар SB-1'], \array_slice($goods['ART-1'], 0, 4));
         self::assertSame('=HYPERLINK("http://x","y")', $goods['ART-Z'][1], 'текст маркетплейса — строкой, не формулой');
@@ -315,9 +413,10 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         $preview = $this->json($client);
         self::assertSame([3, 5], [$preview['valid'], $preview['invalid']]);
         $rows = $preview['rows'];
-        self::assertSame([2, 'SB-1', '2026-11-10', 3, '1500.50', false, null],
-            [$rows[0]['row'], $rows[0]['listing']['sku'], $rows[0]['date'], $rows[0]['quantity'], $rows[0]['agent_fee'], $rows[0]['goods_returned'], $rows[0]['error']]);
-        self::assertSame([$wb, true, null], [$rows[1]['listing']['id'], $rows[1]['goods_returned'], $rows[1]['error']]);
+        self::assertSame([2, 'SB-1', '2026-11-10', 3, '1500.50', null],
+            [$rows[0]['row'], $rows[0]['listing']['sku'], $rows[0]['date'], $rows[0]['quantity'], $rows[0]['agent_fee'], $rows[0]['error']]);
+        self::assertArrayNotHasKey('goods_returned', $rows[0], 'старая колонка «Товар вернулся» не читается: возврат подразумевается');
+        self::assertSame([$wb, null], [$rows[1]['listing']['id'], $rows[1]['error']]);
         self::assertStringContainsString('есть у 2 товаров', (string) $rows[2]['error']);
         self::assertStringContainsString('не найден', (string) $rows[3]['error']);
         self::assertStringContainsString('в будущем', (string) $rows[4]['error']);

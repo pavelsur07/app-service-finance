@@ -25,6 +25,8 @@ type SortField =
     | 'revenueWithSpp'
     | 'vat'
     | 'costPriceTotal'
+    | 'costPriceSold'
+    | 'costPriceReturns'
     | 'costPriceUnit'
     | 'stockQty'
     | 'stockCapitalRub'
@@ -102,7 +104,9 @@ const HEADERS: { field: SortField; label: React.ReactNode; align?: string; toolt
     { field: 'returnsQuantity', label: 'Кол-во', align: 'text-end', tooltip: 'Возвращено, шт.' },
     { field: 'revenueWithSpp', label: 'Выручка с СПП', align: 'text-end', tooltip: 'Продажи − возвраты по цене с СПП (цена покупателя) — база НДС' },
     { field: 'vat', label: 'НДС', align: 'text-end', tooltip: 'Начисленный НДС без вычетов: выручка с СПП × ставка / (100 + ставка). Ставка — из налогового профиля компании на месяц операции' },
-    { field: 'costPriceTotal', label: 'Себестоимость', align: 'text-end' },
+    { field: 'costPriceTotal', label: 'Себестоимость', align: 'text-end', tooltip: 'Себестоимость продаж за вычетом возвращённой' },
+    { field: 'costPriceSold', label: <>Себестоимость<br />продаж</>, align: 'text-end', tooltip: 'Все продажи до возврата себестоимости' },
+    { field: 'costPriceReturns', label: <>Возврат себест.:<br />возвраты</>, align: 'text-end', tooltip: 'Себестоимость товаров, возвращённых покупателями' },
     { field: 'costPriceUnit', label: 'Себест. ед.', align: 'text-end' },
     { field: 'stockQty', label: 'Ост. шт.', align: 'text-end' },
     { field: 'stockCapitalRub', label: <>Остаток на МП<br />FBO/FBS/RFBS</>, align: 'text-end' },
@@ -124,6 +128,7 @@ const BUYOUT_HEADERS: { field: keyof BuyoutColumns; label: string; align: string
     { field: 'buyoutQty', label: 'Самовыкупы, шт.', align: 'text-end' },
     { field: 'buyoutShare', label: 'Доля самовыкупов, %', align: 'text-end' },
     { field: 'buyoutRevenue', label: 'Выручка самовыкупов', align: 'text-end' },
+    { field: 'buyoutCostPrice', label: 'Возврат себестоимости: самовыкупы', align: 'text-end' },
     { field: 'buyoutCommission', label: 'Комиссия самовыкупов', align: 'text-end' },
     { field: 'buyoutLogistics', label: 'Логистика самовыкупов', align: 'text-end' },
     { field: 'buyoutFee', label: 'Вознаграждение', align: 'text-end' },
@@ -597,6 +602,8 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                         <td className="text-end"><SppAmount value={row.revenueWithSpp} missingRows={row.sppMissingRows} /></td>
                                         <td className="text-end"><SppAmount value={row.vat} missingRows={row.vatMissingRows} /></td>
                                         <td className="text-end">{formatMoney(row.costPriceTotal)}</td>
+                                        <td className="text-end">{formatMoney(row.costPriceSold)}</td>
+                                        <td className="text-end">{formatMoney(row.costPriceReturns)}</td>
                                         <td className="text-end">{formatMoney(row.costPriceUnit)}</td>
                                         <td className="text-end">{formatQty(row.stockQty)}</td>
                                         <td className="text-end">{formatMoney(row.stockCapitalRub)}</td>
@@ -703,6 +710,8 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                         <td className="text-end">{'—'}</td>
                                         <td className="text-end">{'—'}</td>
                                         <td className="text-end">{'—'}</td>
+                                        <td className="text-end">{'—'}</td>
+                                        <td className="text-end">{'—'}</td>
                                         <td className="text-end">{formatMoney(unallocated.commission)}</td>
                                         <td className="text-end">{'—'}</td>
                                         <td className="text-end">{formatMoney(unallocated.adSpend, 2)}</td>
@@ -763,6 +772,8 @@ const UnitExtendedTable: React.FC<UnitExtendedTableProps> = ({
                                 <td className="text-end"><SppAmount value={totals.revenueWithSpp} missingRows={totals.sppMissingRows} /></td>
                                 <td className="text-end"><SppAmount value={totals.vat} missingRows={totals.vatMissingRows} /></td>
                                 <td className="text-end">{formatMoney(totals.costPriceTotal)}</td>
+                                <td className="text-end">{formatMoney(totals.costPriceSold)}</td>
+                                <td className="text-end">{formatMoney(totals.costPriceReturns)}</td>
                                 <td className="text-end">{'—'}</td>
                                 <td className="text-end">{'—'}</td>
                                 <td className="text-end">{'—'}</td>

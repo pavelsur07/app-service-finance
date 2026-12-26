@@ -180,6 +180,7 @@ final readonly class UnitExtendedQuery
             'totalCosts' => 0.0,
             'profit' => 0.0,
         ];
+        $costPriceSoldTotal = $costPriceReturnsTotal = 0.0;
 
         foreach ($allListingIds as $listingId) {
             $sale = $sales[$listingId] ?? null;
@@ -210,6 +211,9 @@ final readonly class UnitExtendedQuery
             $sppMissingRows = $spp->missingRows ?? 0;
             $vatMissingRows = $spp->missingVatRows ?? 0;
             $salesCostPrice = null !== $sale ? (float) $sale->costPriceTotal : 0.0;
+            // Из чего сложилась costPriceTotal: все продажи − возвраты покупателей − самовыкупы (buyoutCostPrice).
+            $costPriceSold = round($salesCostPrice, 2);
+            $costPriceReturns = null !== $ret ? round((float) $ret->costPriceTotal, 2) : 0.0;
             $costPriceQuantity = null !== $sale ? $sale->costPriceQuantity : 0;
             $stockBase = $costPriceQuantity > 0 ? round($salesCostPrice / $costPriceQuantity, 2) : null;
             $salesCostPrice = round($salesCostPrice - $buyout->costPrice / 100, 2);
@@ -339,6 +343,8 @@ final readonly class UnitExtendedQuery
                 'sppMissingRows' => $sppMissingRows,
                 'vatMissingRows' => $vatMissingRows,
                 'costPriceTotal' => round($costPriceTotal, 2),
+                'costPriceSold' => $costPriceSold,
+                'costPriceReturns' => $costPriceReturns,
                 'costPriceUnit' => $costPriceUnit,
                 'stockQty' => $stockQty,
                 'stockCapitalRub' => $stockCapitalRub,
@@ -378,6 +384,8 @@ final readonly class UnitExtendedQuery
             $totals['sppMissingRows'] += $sppMissingRows;
             $totals['vatMissingRows'] += $vatMissingRows;
             $totals['costPriceTotal'] += $costPriceTotal;
+            $costPriceSoldTotal += $costPriceSold;
+            $costPriceReturnsTotal += $costPriceReturns;
             $totals['commission'] += $commission;
             $totals['logistics'] += $logistics;
             $totals['otherCosts'] += $otherCosts;
@@ -482,6 +490,9 @@ final readonly class UnitExtendedQuery
         $totals['roiPercent'] = $totals['costPriceTotal'] > 0
             ? round($totals['profit'] / $totals['costPriceTotal'] * 100, 1)
             : null;
+
+        $totals['costPriceSold'] = round($costPriceSoldTotal, 2);
+        $totals['costPriceReturns'] = round($costPriceReturnsTotal, 2);
 
         // Limit items for response; totals remain complete
         $items = \array_slice($items, 0, $limit);

@@ -7,9 +7,11 @@ namespace App\MarketplaceEconomics\Infrastructure\Query;
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutInput;
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutRow;
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutState;
+use App\MarketplaceEconomics\Application\DTO\SelfBuyoutTotals;
 use App\MarketplaceEconomics\Domain\DayEconomicsCalculator;
 use App\MarketplaceEconomics\Domain\EconomicsLevel;
 use App\MarketplaceEconomics\Domain\SelfBuyoutMark;
+use App\MarketplaceOperations\Enum\OperationKind;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Query\QueryBuilder;
@@ -146,7 +148,8 @@ final readonly class SelfBuyoutStore
     }
 
     /**
-     * Отметки компании за период для списка под Pagerfanta, новые даты сверху: учтённые витриной штуки
+     * Отметки компании за период для списка под Pagerfanta, новые даты сверху: учтённые витриной штуки, выручка и
+     * себестоимость товара за день (сумма его отметок; строк нет — NULL),
      * «день ждёт пересчёта» (версия правил дня витрины не текущая) и «день посчитан» (есть в витрине). Строку собирает {@see self::row()}.
      */
     public function listQuery(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, string $rulesVersion): QueryBuilder
@@ -155,6 +158,10 @@ final readonly class SelfBuyoutStore
             ->select('s.id::text AS id', 's.listing_id::text AS listing_id', 's.buyout_date::text AS buyout_date', 's.quantity', 's.agent_fee_minor', 's.goods_returned', 's.sale_price_minor',
                 'COALESCE((SELECT SUM(l.quantity) FROM me_day_line l WHERE l.company_id = s.company_id AND l.operation_date = s.buyout_date
                     AND l.listing_id = s.listing_id AND l.measure = :measure AND l.level = :level), 0) AS matched',
+                '(SELECT -SUM(l.amount_minor) FROM me_day_line l WHERE l.company_id = s.company_id AND l.operation_date = s.buyout_date
+                    AND l.listing_id = s.listing_id AND l.measure = :sale AND l.allocation_key = :key) AS revenue_minor',
+                '(SELECT SUM(l.amount_minor) FROM me_day_line l WHERE l.company_id = s.company_id AND l.operation_date = s.buyout_date
+                    AND l.listing_id = s.listing_id AND l.measure = :cost AND l.allocation_key = :key) AS cost_price_minor',
                 'EXISTS (SELECT 1 FROM me_day d WHERE d.company_id = s.company_id AND d.operation_date = s.buyout_date AND d.rules_version <> :rules) AS pending',
                 'EXISTS (SELECT 1 FROM me_day d WHERE d.company_id = s.company_id AND d.operation_date = s.buyout_date) AS counted')
             ->from('me_self_buyout', 's')
@@ -164,14 +171,35 @@ final readonly class SelfBuyoutStore
             ->addOrderBy('s.listing_id')
             ->addOrderBy('s.sale_price_minor')
             ->setParameters(['company' => $companyId, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d'), 'rules' => $rulesVersion,
-                'measure' => DayEconomicsCalculator::SELF_BUYOUT, 'level' => EconomicsLevel::EXTERNAL->value]);
+                'measure' => DayEconomicsCalculator::SELF_BUYOUT, 'level' => EconomicsLevel::EXTERNAL->value,
+                'sale' => OperationKind::SALE->value, 'cost' => DayEconomicsCalculator::COST_PRICE, 'key' => DayEconomicsCalculator::KEY_SELF_BUYOUT]);
+    }
+
+    /** Итог периода — по строкам витрины, которые вычитают отчёты, поэтому сходится с ними до копейки. */
+    public function totals(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, string $rulesVersion): SelfBuyoutTotals
+    {
+        $row = $this->connection->fetchAssociative(
+            'SELECT COALESCE(SUM(quantity) FILTER (WHERE measure = :measure AND level = :level), 0) AS quantity,
+                    COALESCE(-SUM(amount_minor) FILTER (WHERE measure = :sale), 0) AS revenue,
+                    COALESCE(SUM(amount_minor) FILTER (WHERE measure = :cost), 0) AS cost_price,
+                    COALESCE(-SUM(quantity) FILTER (WHERE measure = :cost), 0) AS with_cost_price,
+                    EXISTS (SELECT 1 FROM me_day d WHERE d.company_id = :company AND d.operation_date BETWEEN :from AND :to AND d.rules_version <> :rules) AS pending
+             FROM me_day_line WHERE company_id = :company AND operation_date BETWEEN :from AND :to AND allocation_key = :key',
+            ['company' => $companyId, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d'), 'rules' => $rulesVersion, 'key' => DayEconomicsCalculator::KEY_SELF_BUYOUT,
+                'measure' => DayEconomicsCalculator::SELF_BUYOUT, 'level' => EconomicsLevel::EXTERNAL->value,
+                'sale' => OperationKind::SALE->value, 'cost' => DayEconomicsCalculator::COST_PRICE],
+        ) ?: ['quantity' => 0, 'revenue' => 0, 'cost_price' => 0, 'with_cost_price' => 0, 'pending' => false];
+
+        return new SelfBuyoutTotals((int) $row['quantity'], (int) $row['revenue'], (int) $row['cost_price'], (int) $row['quantity'] - (int) $row['with_cost_price'], (bool) $row['pending']);
     }
 
     /** @param array<string, mixed> $row строка {@see self::listQuery()} */
     public static function row(array $row): SelfBuyoutRow
     {
         return new SelfBuyoutRow((string) $row['id'], (string) $row['listing_id'], (string) $row['buyout_date'], (int) $row['quantity'], (int) $row['matched'],
-            (int) $row['agent_fee_minor'], (bool) $row['goods_returned'], (bool) $row['pending'], (bool) $row['counted'], self::price($row));
+            (int) $row['agent_fee_minor'], (bool) $row['goods_returned'], (bool) $row['pending'], (bool) $row['counted'], self::price($row),
+            revenueMinor: null === $row['revenue_minor'] ? null : (int) $row['revenue_minor'],
+            costPriceReturnMinor: null === $row['cost_price_minor'] ? null : (int) $row['cost_price_minor']);
     }
 
     /** Дата отметки компании (Y-m-d); `null` — отметки нет. */

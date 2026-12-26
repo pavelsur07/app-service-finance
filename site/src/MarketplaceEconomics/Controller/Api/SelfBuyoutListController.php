@@ -7,6 +7,7 @@ namespace App\MarketplaceEconomics\Controller\Api;
 use App\Company\Security\ModuleAccess;
 use App\MarketplaceEconomics\Api\Request\SelfBuyoutListRequest;
 use App\MarketplaceEconomics\Api\Response\SelfBuyoutResponse;
+use App\MarketplaceEconomics\Api\Response\SelfBuyoutTotalsResponse;
 use App\MarketplaceEconomics\Application\Action\RefreshEconomicsDayAction;
 use App\MarketplaceEconomics\Application\Service\SelfBuyoutListings;
 use App\MarketplaceEconomics\Application\Service\SelfBuyoutSales;
@@ -43,8 +44,9 @@ final class SelfBuyoutListController extends AbstractController
     }
 
     #[OA\Get(summary: 'Отметки самовыкупа за период', tags: ['MarketplaceEconomics'])]
-    #[OA\Response(response: 200, description: 'Страница отметок', content: new OA\JsonContent(required: ['items', 'page', 'limit', 'total'], properties: [
+    #[OA\Response(response: 200, description: 'Страница отметок', content: new OA\JsonContent(required: ['items', 'totals', 'page', 'limit', 'total'], properties: [
         new OA\Property(property: 'items', type: 'array', items: new OA\Items(ref: new Model(type: SelfBuyoutResponse::class))),
+        new OA\Property(property: 'totals', ref: new Model(type: SelfBuyoutTotalsResponse::class)),
         new OA\Property(property: 'page', type: 'integer'),
         new OA\Property(property: 'limit', type: 'integer'),
         new OA\Property(property: 'total', type: 'integer'),
@@ -65,6 +67,7 @@ final class SelfBuyoutListController extends AbstractController
 
         return $this->json([
             'items' => array_map(static fn ($row): array => (new SelfBuyoutResponse($row, $listings[$row->listingId] ?? null))->toArray(), $rows),
+            'totals' => (new SelfBuyoutTotalsResponse($this->selfBuyouts->totals($companyId, $from, $to, RefreshEconomicsDayAction::RULES_VERSION)))->toArray(),
             'page' => $pager->getCurrentPage(),
             'limit' => $pager->getMaxPerPage(),
             'total' => $pager->getNbResults(),

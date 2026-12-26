@@ -6,7 +6,9 @@ namespace App\MarketplaceEconomics\Application\Service;
 
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutRow;
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutSale;
+use App\MarketplaceEconomics\Domain\DayEconomicsCalculator;
 use App\MarketplaceEconomics\Domain\SalePrices;
+use App\MarketplaceOperations\Enum\OperationKind;
 use App\MarketplaceOperations\Facade\MarketplaceOperationsFacadeInterface;
 
 /** Продажи дня по ценам продавца: выбор цены в форме отметки и сверка отметок списка. */
@@ -33,7 +35,8 @@ final readonly class SelfBuyoutSales
     }
 
     /**
-     * Дополнить отметки списка продажами их дней: сколько продано, учтено по цене и усреднена ли цена.
+     * Дополнить отметки списка продажами их дней: сколько продано, учтено по цене и усреднена ли цена,
+     * и разделить суммы витрины за день между отметками товара.
      *
      * @param list<SelfBuyoutRow> $rows
      *
@@ -45,24 +48,33 @@ final readonly class SelfBuyoutSales
         foreach ($rows as $row) {
             $dates[$row->listingId][] = $row->date;
         }
-        $unitsByDay = [];
+        $pricesByDay = [];
         foreach ($this->operations->saleOperations($companyId, $dates) as $listingId => $days) {
             foreach ($days as $date => $operations) {
-                $unitsByDay[$listingId][$date] = (new SalePrices($operations))->units();
+                $pricesByDay[$listingId][$date] = new SalePrices($operations);
             }
         }
 
-        return array_map(static function (SelfBuyoutRow $row) use ($unitsByDay): SelfBuyoutRow {
-            $units = $unitsByDay[$row->listingId][$row->date] ?? [];
+        return array_map(static function (SelfBuyoutRow $row) use ($pricesByDay): SelfBuyoutRow {
+            $prices = $pricesByDay[$row->listingId][$row->date] ?? new SalePrices([]);
+            $units = $prices->units();
             $sold = array_sum($units);
+            // у товара за день может быть несколько отметок, а витрина хранит их сумму
+            $ofDay = $row->matchedQuantity;
+            $price = $row->salePriceMinor;
+            $matched = null === $price ? $ofDay : min($row->quantity, $units[$price] ?? 0);
+            // день пересчитывается или канон уже новее витрины — сумм этой отметки ещё нет
+            $known = !$row->pending && $matched > 0 && $matched <= $ofDay && null !== $row->revenueMinor;
 
             return new SelfBuyoutRow(
                 $row->id, $row->listingId, $row->date, $row->quantity,
-                // у товара за день может быть несколько отметок, а витрина хранит их сумму
-                null === $row->salePriceMinor ? $row->matchedQuantity : min($row->quantity, $units[$row->salePriceMinor] ?? 0),
+                $matched,
                 $row->agentFeeMinor, $row->goodsReturned, $row->pending, $row->counted, $row->salePriceMinor, $sold,
                 // выкуплены все продажи дня — средняя точна и при разных ценах
                 null === $row->salePriceMinor && \count($units) > 1 && $row->quantity < $sold,
+                // одна отметка — сумма дня; у нескольких выручка цены делится, как в расчёте дня: до копейки
+                $known ? ($matched === $ofDay || null === $price ? $row->revenueMinor : DayEconomicsCalculator::part($prices->linked(OperationKind::SALE, $price), $matched, $units[$price])) : null,
+                $known && null !== $row->costPriceReturnMinor ? DayEconomicsCalculator::part($row->costPriceReturnMinor, $matched, $ofDay) : null,
             );
         }, $rows);
     }

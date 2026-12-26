@@ -28,6 +28,20 @@ final class SkuMetricsTest extends TestCase
         self::assertNull((new SkuMetrics())->percentOfRevenue(100));
     }
 
+    public function testCostPriceSplitsIntoSoldReturnsAndSelfBuyouts(): void
+    {
+        $m = new SkuMetrics();
+        $m->add('cost_price', L::COST_PRICE, -90000, 3);
+        $m->add('cost_price_return', L::COST_PRICE, 30000, 1);
+        $m->add('cost_price', L::COST_PRICE, 60000, -2, 'self_buyout');
+
+        self::assertSame([-90000, 30000, 60000, 0], [$m->costPriceSold(), $m->costPriceReturns, $m->costPriceSelfBuyout, $m->costPrice]);
+        $sum = new SkuMetrics();
+        $sum->merge($m);
+        $sum->merge($m);
+        self::assertSame([-180000, 60000, 120000], [$sum->costPriceSold(), $sum->costPriceReturns, $sum->costPriceSelfBuyout]);
+    }
+
     public function testLevelsAreNetOfVatAndPercentsFromRevenueBeforeSpp(): void
     {
         $m = new SkuMetrics();

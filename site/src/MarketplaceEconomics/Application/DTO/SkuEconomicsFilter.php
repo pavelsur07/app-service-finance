@@ -15,7 +15,7 @@ final readonly class SkuEconomicsFilter
         'supplierSku', 'returnsQty', 'returnsAmount', 'stockQty', 'stockValue', 'totalCosts', 'roi',
         'md1PerUnit', 'md2PerUnit', 'fullPerUnit', 'commissionPerUnit', 'advertising', 'subscriptions', 'otherPromotion',
         'sku', 'title', 'category', 'tags', 'abcRevenue', 'abcProfit',
-        'sales', 'revenue', 'revenueWithSpp', 'spp', 'vat', 'revenueNet', 'costPrice', 'gross',
+        'sales', 'revenue', 'revenueWithSpp', 'spp', 'vat', 'revenueNet', 'costPrice', 'costPriceSold', 'costPriceReturns', 'costPriceSelfBuyout', 'gross',
         'commission', 'logisticsTo', 'logisticsBack', 'acquiring', 'otherMd1', 'md1', 'md1Pct',
         'ads', 'drr', 'md2', 'md2Pct', 'overhead', 'full', 'fullPct',
         'costPricePerUnit', 'logisticsPerUnit', 'cacPerUnit', 'averageCheck',

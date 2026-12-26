@@ -20,12 +20,12 @@ describe('parseRub', () => {
 });
 
 describe('validateForm', () => {
-    const values = { id: null, listing, date: '2026-11-10', quantity: '2', agentFee: '150,5', goodsReturned: false, salePrice: '' };
+    const values = { id: null, listing, date: '2026-11-10', quantity: '2', agentFee: '150,5', salePrice: '' };
 
     it('исправная форма — пакетная строка API', () => {
         expect(validateForm(values, '2026-12-21')).toEqual({
             errors: {},
-            item: { listing_id: 'l1', date: '2026-11-10', quantity: 2, agent_fee: '150.50', goods_returned: false, sale_price: null },
+            item: { listing_id: 'l1', date: '2026-11-10', quantity: 2, agent_fee: '150.50', sale_price: null },
         });
     });
 
@@ -49,7 +49,7 @@ describe('validateForm', () => {
     });
 
     it('правка: сумма с запятой, ноль — пустое поле', () => {
-        const row: SelfBuyout = { id: 'x', date: '2026-11-10', listing_id: 'l1', listing, quantity: 3, matched_quantity: 3, agent_fee: '0.00', goods_returned: true, pending: false, day_counted: true, sale_price: null, sold_quantity: 3, averaged: false };
+        const row: SelfBuyout = { id: 'x', date: '2026-11-10', listing_id: 'l1', listing, quantity: 3, matched_quantity: 3, agent_fee: '0.00', goods_returned: true, pending: false, day_counted: true, sale_price: null, sold_quantity: 3, averaged: false, revenue: null, cost_price_unit: null, cost_price_return: null, cost_price_missing: false };
         expect(formFromRow(row)).toMatchObject({ id: 'x', agentFee: '', salePrice: '' });
         expect(['390.00', '390.50'].map((sale_price) => formFromRow({ ...row, sale_price }).salePrice)).toEqual(['390', '390,50']);
         expect(formFromRow({ ...row, agent_fee: '99.90' }).agentFee).toBe('99,90');
@@ -58,9 +58,9 @@ describe('validateForm', () => {
 
 describe('importItems', () => {
     it('только исправные строки с товаром', () => {
-        const ok: SelfBuyoutPreviewRow = { row: 2, article: '123', date: '2026-11-10', listing, quantity: 1, agent_fee: '10.00', goods_returned: true, sale_price: '390.00', error: null };
+        const ok: SelfBuyoutPreviewRow = { row: 2, article: '123', date: '2026-11-10', listing, quantity: 1, agent_fee: '10.00', sale_price: '390.00', error: null };
         const bad: SelfBuyoutPreviewRow = { ...ok, row: 3, error: 'Товар не найден.', listing: null };
-        expect(importItems([ok, bad])).toEqual([{ listing_id: 'l1', date: '2026-11-10', quantity: 1, agent_fee: '10.00', goods_returned: true, sale_price: '390.00' }]);
+        expect(importItems([ok, bad])).toEqual([{ listing_id: 'l1', date: '2026-11-10', quantity: 1, agent_fee: '10.00', sale_price: '390.00' }]);
     });
 });
 
@@ -109,7 +109,7 @@ describe('журнал изменений', () => {
 
     it('добавление — новые значения, удаление — прежние', () => {
         const created = entry({ action: 'create', quantity: { before: null, after: 1 }, agent_fee: { before: null, after: '1500.50' }, goods_returned: { before: null, after: true } });
-        expect(historyChanges(created)).toMatch(/^Штук: 1 шт\.; Вознаграждение: 1\s500,50 ₽; Товар вернулся: да$/u);
+        expect(historyChanges(created)).toMatch(/^Штук: 1 шт\.; Вознаграждение: 1\s500,50 ₽$/u);
         const deleted = entry({ action: 'delete', quantity: { before: 4, after: null }, agent_fee: { before: '0.00', after: null }, goods_returned: { before: false, after: null } });
         expect(historyChanges(deleted)).toMatch(/^Штук: 4 шт\.; Вознаграждение: 0,00 ₽; Товар вернулся: нет$/u);
         expect(historyAction(deleted)).toBe('Удалена');

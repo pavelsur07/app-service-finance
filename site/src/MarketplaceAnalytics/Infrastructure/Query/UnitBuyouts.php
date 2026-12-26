@@ -83,7 +83,7 @@ final class UnitBuyouts
         }
     }
 
-    /** @return array{buyoutQty: int, buyoutShare: float|null, buyoutRevenue: float, buyoutCommission: float, buyoutLogistics: float, buyoutFee: float, buyoutLoss: float, buyoutExpense: float, buyoutUnit: float|null, promotion: float, promotionDrr: float|null} */
+    /** @return array{buyoutQty: int, buyoutShare: float|null, buyoutRevenue: float, buyoutCommission: float, buyoutLogistics: float, buyoutCostPrice: float, buyoutFee: float, buyoutLoss: float, buyoutExpense: float, buyoutUnit: float|null, promotion: float, promotionDrr: float|null} */
     public function columns(int $organicQty, float $revenue, float $ads): array
     {
         $qty = $organicQty + $this->quantity;
@@ -95,6 +95,7 @@ final class UnitBuyouts
             'buyoutRevenue' => $this->revenue / 100.0,
             'buyoutCommission' => $this->commission / 100.0,
             'buyoutLogistics' => $this->logistics / 100.0,
+            'buyoutCostPrice' => $this->costPrice / 100.0,
             'buyoutFee' => $this->fee / 100.0,
             'buyoutLoss' => $this->loss / 100.0,
             'buyoutExpense' => $this->expense / 100.0,
