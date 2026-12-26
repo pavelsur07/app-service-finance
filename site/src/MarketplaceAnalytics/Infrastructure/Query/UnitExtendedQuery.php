@@ -173,8 +173,6 @@ final readonly class UnitExtendedQuery
             'sppMissingRows' => 0,
             'vatMissingRows' => 0,
             'costPriceTotal' => 0.0,
-            'costPriceSold' => 0.0,
-            'costPriceReturns' => 0.0,
             'commission' => 0.0,
             'adSpend' => 0.0,
             'logistics' => 0.0,
@@ -182,6 +180,7 @@ final readonly class UnitExtendedQuery
             'totalCosts' => 0.0,
             'profit' => 0.0,
         ];
+        $costPriceSoldTotal = $costPriceReturnsTotal = 0.0;
 
         foreach ($allListingIds as $listingId) {
             $sale = $sales[$listingId] ?? null;
@@ -385,8 +384,8 @@ final readonly class UnitExtendedQuery
             $totals['sppMissingRows'] += $sppMissingRows;
             $totals['vatMissingRows'] += $vatMissingRows;
             $totals['costPriceTotal'] += $costPriceTotal;
-            $totals['costPriceSold'] += $costPriceSold;
-            $totals['costPriceReturns'] += $costPriceReturns;
+            $costPriceSoldTotal += $costPriceSold;
+            $costPriceReturnsTotal += $costPriceReturns;
             $totals['commission'] += $commission;
             $totals['logistics'] += $logistics;
             $totals['otherCosts'] += $otherCosts;
@@ -491,6 +490,9 @@ final readonly class UnitExtendedQuery
         $totals['roiPercent'] = $totals['costPriceTotal'] > 0
             ? round($totals['profit'] / $totals['costPriceTotal'] * 100, 1)
             : null;
+
+        $totals['costPriceSold'] = round($costPriceSoldTotal, 2);
+        $totals['costPriceReturns'] = round($costPriceReturnsTotal, 2);
 
         // Limit items for response; totals remain complete
         $items = \array_slice($items, 0, $limit);

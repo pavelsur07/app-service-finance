@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\MarketplaceEconomics\Application\DTO;
 
-/** Самовыкупы периода, учтённые витриной: те же строки, что вычитают «Экономика SKU» и Unit Extended. */
+/** Самовыкупы периода, учтённые витриной: те же строки, что вычитают «Экономика SKU» и «Динамика». */
 final readonly class SelfBuyoutTotals
 {
     public function __construct(

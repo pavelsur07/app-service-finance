@@ -8,6 +8,7 @@ use App\MarketplaceEconomics\Application\DTO\SelfBuyoutRow;
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutSale;
 use App\MarketplaceEconomics\Domain\DayEconomicsCalculator;
 use App\MarketplaceEconomics\Domain\SalePrices;
+use App\MarketplaceOperations\Enum\OperationKind;
 use App\MarketplaceOperations\Facade\MarketplaceOperationsFacadeInterface;
 
 /** Продажи дня по ценам продавца: выбор цены в форме отметки и сверка отметок списка. */
@@ -47,15 +48,16 @@ final readonly class SelfBuyoutSales
         foreach ($rows as $row) {
             $dates[$row->listingId][] = $row->date;
         }
-        $unitsByDay = [];
+        $pricesByDay = [];
         foreach ($this->operations->saleOperations($companyId, $dates) as $listingId => $days) {
             foreach ($days as $date => $operations) {
-                $unitsByDay[$listingId][$date] = (new SalePrices($operations))->units();
+                $pricesByDay[$listingId][$date] = new SalePrices($operations);
             }
         }
 
-        return array_map(static function (SelfBuyoutRow $row) use ($unitsByDay): SelfBuyoutRow {
-            $units = $unitsByDay[$row->listingId][$row->date] ?? [];
+        return array_map(static function (SelfBuyoutRow $row) use ($pricesByDay): SelfBuyoutRow {
+            $prices = $pricesByDay[$row->listingId][$row->date] ?? new SalePrices([]);
+            $units = $prices->units();
             $sold = array_sum($units);
             // у товара за день может быть несколько отметок, а витрина хранит их сумму
             $ofDay = $row->matchedQuantity;
@@ -70,7 +72,8 @@ final readonly class SelfBuyoutSales
                 $row->agentFeeMinor, $row->goodsReturned, $row->pending, $row->counted, $row->salePriceMinor, $sold,
                 // выкуплены все продажи дня — средняя точна и при разных ценах
                 null === $row->salePriceMinor && \count($units) > 1 && $row->quantity < $sold,
-                $known ? ($matched === $ofDay || null === $price ? $row->revenueMinor : $price * $matched) : null,
+                // одна отметка — сумма дня; у нескольких выручка цены делится, как в расчёте дня: до копейки
+                $known ? ($matched === $ofDay || null === $price ? $row->revenueMinor : DayEconomicsCalculator::part($prices->linked(OperationKind::SALE, $price), $matched, $units[$price])) : null,
                 $known && null !== $row->costPriceReturnMinor ? DayEconomicsCalculator::part($row->costPriceReturnMinor, $matched, $ofDay) : null,
             );
         }, $rows);

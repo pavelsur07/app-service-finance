@@ -131,7 +131,7 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                 <div className={props.loading ? 'opacity-50' : undefined} aria-busy={props.loading}>
                     {pending && (
                         <p className="text-secondary small mb-2" role="status">
-                            Экономика дней с новыми отметками пересчитывается — обычно до 15 минут. Обновите страницу позже.
+                            Экономика дней с новыми отметками пересчитывается — обычно до 15 минут. До этого итог — по прежнему расчёту. Обновите страницу позже.
                         </p>
                     )}
                     <div className="card">

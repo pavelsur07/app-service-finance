@@ -143,6 +143,22 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         self::assertStringContainsString('Возврат себестоимости: самовыкупы, ₽', $crawler->filter('thead')->text());
         self::assertMatchesRegularExpression('/600,00/u', $crawler->filter('tr.me-totals')->text());
 
+        $client->request('GET', '/marketplace/economics/dynamics', self::PERIOD + ['step' => 'month', 'format' => 'xlsx']);
+        self::assertResponseIsSuccessful();
+        $path = (string) tempnam(sys_get_temp_dir(), 'sb-dyn-');
+        file_put_contents($path, (string) $client->getInternalResponse()->getContent());
+        $reader = new \OpenSpout\Reader\XLSX\Reader();
+        $reader->open($path);
+        $xlsx = [];
+        foreach ($reader->getSheetIterator() as $sheet) {
+            foreach ($sheet->getRowIterator() as $row) {
+                $xlsx[] = $row->toArray();
+            }
+        }
+        $reader->close();
+        self::assertContains(['Себестоимость продаж, ₽', 'Возврат себестоимости: возвраты, ₽', 'Возврат себестоимости: самовыкупы, ₽'], array_map(static fn (array $row): array => \array_slice($row, -3), $xlsx));
+        self::assertEquals([-900, 300, 600], \array_slice(end($xlsx) ?: [], -3));
+
         $this->login($client);
         self::assertSame(['quantity' => 0, 'revenue' => '0.00', 'cost_price_return' => '0.00', 'without_cost_price' => 0], $this->list($client)['totals'], 'чужая компания итог не видит');
     }
@@ -304,6 +320,22 @@ final class SelfBuyoutApiTest extends WebTestCaseBase
         $client->request('GET', self::URL.'/history');
         self::assertResponseIsSuccessful();
         self::assertSame(0, $this->json($client)['total'], 'компания '.$other->getId().' не видит журнал другой компании');
+    }
+
+    public function testEditWithoutGoodsReturnedMakesOldMarkReturned(): void
+    {
+        $client = static::createClient();
+        [, $listingId] = $this->login($client);
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, SelfBuyoutApiCsrfListener::TOKEN_ID)];
+        $item = ['listing_id' => $listingId, 'date' => '2026-11-10', 'quantity' => 1];
+        foreach ([$item + ['goods_returned' => false], $item + ['agent_fee' => '10.00']] as $payload) {
+            $client->jsonRequest('POST', self::URL, ['items' => [$payload]], $headers);
+            self::assertResponseIsSuccessful();
+        }
+
+        self::assertTrue($this->list($client)['items'][0]['goods_returned']);
+        $client->request('GET', self::URL.'/history', ['limit' => 10]);
+        self::assertSame(['before' => false, 'after' => true], $this->json($client)['items'][0]['goods_returned'], 'смена видна в журнале');
     }
 
     public function testTemplateIsReadByImportAndListsCompanyGoods(): void
