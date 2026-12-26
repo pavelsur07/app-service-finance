@@ -72,6 +72,60 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->call('POST', '/charges/deduction', [...$decision, 'deductibleVat' => '0'], 409);
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith(['rate'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['refund'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['refundAfter'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['order'])]
+    public function testDealPaymentProtection(string $case): void
+    {
+        $this->open(9596);
+        $party = $this->counterparty($this->company, 9596);
+        $this->deal->setCounterparty($party);
+        $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($this->company)->build();
+        $builder = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withMoneyAccount($account)->withAmount('110.00')->withDirection(CashDirection::INFLOW);
+        $first = $builder->build()->setCounterparty($party)->setOccurredAt(new \DateTimeImmutable('2026-01-15'));
+        $second = $builder->withId(Uuid::uuid7()->toString())->withDirection('order' === $case ? CashDirection::INFLOW : CashDirection::OUTFLOW)->build()->setCounterparty($party)->setOccurredAt(new \DateTimeImmutable('2026-01-15'));
+        $category = new PLCategory(Uuid::uuid7()->toString(), $this->company);
+        $category->setName('Выручка')->setFlow(PLFlow::INCOME)->setType(PLCategoryType::LEAF_INPUT);
+        $companyId = (string) $this->company->getId();
+        $profile = new CompanyTaxProfile($companyId, 'rate' === $case ? TaxRegime::USN : TaxRegime::OSNO, 'rate' === $case ? VatMode::USN_5 : VatMode::GENERAL, null, new \DateTimeImmutable());
+        foreach ([$account, $first, $second, $category, $profile] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        $actor = (string) $this->owner->getId();
+        (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, $actor, new \DateTimeImmutable('2026-01-01'));
+        $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '1', 'price' => '110', 'vatMode' => 'included', 'vatRate' => 10]);
+        $this->call('POST', '/confirm');
+        $a = (string) $first->getId();
+        $b = (string) $second->getId();
+        $input = ['requestId' => 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', 'currency' => 'RUB', 'cashId' => $a];
+        if ('rate' === $case) {
+            $this->call('POST', '/payments', $input, 422);
+
+            return;
+        }
+        if ('order' !== $case) {
+            $version = self::getContainer()->get(\App\Cash\Infrastructure\Query\CashRefundQuery::class)->candidates($companyId, $b, $a)[0]['version'];
+            if ('refundAfter' === $case) {
+                $this->call('POST', '/payments', $input);
+            }
+            $linked = (self::getContainer()->get(\App\Cash\Application\Transaction\LinkCashRefundAction::class))($companyId, $a, $b, true, $version);
+            self::assertSame('refund' === $case, $linked);
+            if ('refund' === $case) {
+                $this->call('POST', '/payments', $input, 422);
+            }
+
+            return;
+        }
+        $this->call('POST', '/payments', $input);
+        $secondId = '11111111-1111-4111-8111-111111111111';
+        $this->call('POST', '/payments', ['requestId' => $secondId, 'currency' => 'RUB', 'cashId' => $b]);
+        $this->call('POST', '/sales', ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => '1', 'signedAt' => '2026-02-01', 'recognizedAt' => '2026-02-01', 'taxDate' => '2026-02-01', 'dueDate' => '2026-03-01', 'categoryId' => $category->getId(), 'gross' => '110.00']);
+        $this->call('POST', '/payments/detach', ['paymentId' => $secondId, 'requestId' => Uuid::uuid7()->toString(), 'reason' => 'Исправление']);
+        self::assertSame('0.00', $this->call('GET', '/financials')['summary']['debt']);
+    }
+
     public function testTermsAndCalendar(): void
     {
         $this->open(9597);
@@ -95,6 +149,7 @@ final class DealCardApiTest extends WebTestCaseBase
         self::assertSame('123', $data['terms']['contract_number']);
         self::assertCount(1, $data['schedule']);
         self::assertSame('PLANNED', $data['schedule'][0]['calendar']['status']);
+        self::assertSame('2027-01-03', $data['schedule'][0]['calendar']['expected_at']);
         $this->call('POST', '/cancel', null, 409);
         $this->em()->getConnection()->update('payment_plan', ['status' => 'PAID'], ['id' => $data['schedule'][0]['plan_id']]);
         $this->call('POST', '/cancel');
@@ -207,6 +262,12 @@ final class DealCardApiTest extends WebTestCaseBase
         }
         self::assertSame($advance || $later || $lateAdvance ? '18300000' : '0', (string) $this->em()->getConnection()->fetchOne('SELECT SUM(delta_amount_minor) FROM settlement_movements WHERE company_id=?', [$companyId]));
         if ($advance) {
+            $db->update('companies', ['finance_lock_before' => '2026-02-01'], ['id' => $companyId]);
+            $this->call('POST', '/payments/detach', ['paymentId' => $input['requestId'], 'requestId' => Uuid::uuid7()->toString(), 'reason' => 'Проверка закрытого периода'], 422);
+            $january = $this->call('GET', '/financials?asOf=2026-01-31')['summary'];
+            self::assertSame('33000.00', $january['advance_vat']);
+            self::assertSame('183000.00', $january['advance']);
+            $db->update('companies', ['finance_lock_before' => null], ['id' => $companyId]);
             $this->call('POST', '/payments/detach', ['paymentId' => $input['requestId'], 'requestId' => Uuid::uuid7()->toString(), 'reason' => 'Смена договора']);
             self::assertSame('18300000', (string) $this->em()->getConnection()->fetchOne('SELECT SUM(delta_amount_minor) FROM settlement_movements WHERE company_id=?', [$companyId]));
             $this->call('POST', '/payments', ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'cashId' => $cash->getId()]);

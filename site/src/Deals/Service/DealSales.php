@@ -177,11 +177,14 @@ final readonly class DealSales
             }
             $rate = array_values($rates)[0];
             $profile = $this->profiles->taxProfileOn($companyId, $cash->occurredAt)->vatMode ?? throw new ValidationFailed('Укажите налоговый профиль на дату аванса.');
-            if (null !== $rate && !in_array($rate, [0, 10], true)) {
+            if (VatMode::GENERAL === $profile && in_array($rate, [18, 20, 22], true)) {
                 $rate = $profile->ratePercentOn($cash->occurredAt);
-            }
-            if (VatMode::EXEMPT === $profile) {
-                $rate = null;
+            } elseif (!match ($profile) {
+                VatMode::EXEMPT => null === $rate,
+                VatMode::GENERAL => in_array($rate, [0, 10], true),
+                default => $rate === $profile->ratePercentOn($cash->occurredAt),
+            }) {
+                throw new ValidationFailed('Сверьте ставку НДС с профилем компании на дату аванса.');
             }
         }
         $result = $this->settlements->registerDealPayment($companyId, $actor, $request->requestId, $cash->id, $cash->occurredAt, $advance->isPositive());
@@ -202,7 +205,7 @@ final readonly class DealSales
         }
         $total = $this->db->fetchOne('SELECT COALESCE(SUM(gross),0) FROM deal_offsets WHERE company_id=? AND sale_id=? AND reversed_at IS NULL', [$companyId, $sale['id']]);
         $due = Money::fromString($sale['gross'], 'RUB')->subtract(Money::fromString((string) $total, 'RUB'));
-        $payments = $this->db->fetchAllAssociative('SELECT p.* FROM deal_payments p WHERE company_id=? AND deal_id=? AND detached_at IS NULL AND NOT EXISTS (SELECT 1 FROM deal_offsets o WHERE o.company_id=p.company_id AND o.payment_id=p.id AND o.reversed_at IS NULL) ORDER BY paid_at, id', [$companyId, $dealId]);
+        $payments = $this->db->fetchAllAssociative('SELECT p.* FROM deal_payments p WHERE company_id=? AND deal_id=? AND detached_at IS NULL AND NOT EXISTS (SELECT 1 FROM deal_offsets o WHERE o.company_id=p.company_id AND o.payment_id=p.id AND o.reversed_at IS NULL) ORDER BY paid_at, created_at, id', [$companyId, $dealId]);
         foreach ($payments as $payment) {
             if (!$due->isPositive()) {
                 break;
@@ -263,7 +266,11 @@ final readonly class DealSales
         if (null !== $row['detached_at']) {
             return;
         }
-        if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id=? AND created_at>? AND detached_at IS NULL', [$companyId, $deal->getId(), $row['created_at']])) {
+        $lock = $this->companies->getFinanceLockBefore($companyId);
+        if (null !== $lock && $row['paid_at'] < $lock->format('Y-m-d')) {
+            throw new ValidationFailed('Период платежа закрыт.');
+        }
+        if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id=? AND (paid_at, created_at, id) > (?,?,?) AND detached_at IS NULL', [$companyId, $deal->getId(), $row['paid_at'], $row['created_at'], $row['id']])) {
             throw new ValidationFailed('Сначала отвяжите последующие платежи.');
         }
         $this->cash->getSettlementSourceForUpdate($companyId, $row['cash_id']);

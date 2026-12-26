@@ -101,6 +101,7 @@ final readonly class CashFacade
         private ExternalCashReadQuery $externalRead,
         private \App\Cash\Application\PaymentIntake\PaymentIntakeAction $paymentIntake,
         private FxRateStore $fxRateStore,
+        private \App\Cash\Application\Service\Document\RefundPlGuard $refundGuard,
     ) {
     }
 
@@ -116,6 +117,7 @@ final readonly class CashFacade
         if (null === $tx || $source->deleted || $source->isTransfer || 'RUB' !== $source->amount->currency() || !$source->amount->isPositive() || CashDirection::INFLOW !== $source->direction || $tx->getSplits()->count() > 1) {
             throw new \DomainException('Выберите входящий платёж в рублях без разбивки.');
         }
+        $this->refundGuard->assertStandalone($tx);
         foreach ($tx->getDocuments() as $document) {
             if (!$document->isDeleted()) {
                 throw new \DomainException('По платежу уже есть документ ОПиУ. Требуется сверка.');

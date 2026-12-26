@@ -56,6 +56,7 @@ final readonly class DealCalendar
         $dto->idempotencyKey = $id;
         $dto->cashflowCategory = $category;
         $dto->plannedAt = new \DateTimeImmutable($date);
+        $dto->expectedAt = $dto->plannedAt;
         $dto->amount = $amount;
         $dto->counterparty = $this->companies->findCounterpartyByIdAndCompany($party, $companyId) ?? throw new \DomainException('Выберите покупателя.');
         $dto->comment = 'Сделка № '.$number;

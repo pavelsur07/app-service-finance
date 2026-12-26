@@ -57,7 +57,7 @@ export function FinancialRegistry(): JSX.Element {
                 </select></label>
                 <label className="col-md-3">НДС<select name="rate" className="form-select">
                     <option value="">Все ставки</option>
-                    {[0, 5, 7, 10, 20, 22].map(rate => <option key={rate} value={rate}>{rate}%</option>)}
+                    {[0, 5, 7, 10, 18, 20, 22].map(rate => <option key={rate} value={rate}>{rate}%</option>)}
                     <option value="exempt">Без НДС</option><option value="unknown">Не указан</option>
                 </select></label>
                 <div className="col-auto"><button type="submit" className="btn btn-primary">Применить</button></div>

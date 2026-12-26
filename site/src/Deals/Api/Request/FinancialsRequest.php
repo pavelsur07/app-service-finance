@@ -18,7 +18,7 @@ final readonly class FinancialsRequest
         #[Assert\Uuid, Assert\NotBlank(allowNull: true)] public ?string $project = null,
         #[Assert\Range(min: 1, max: 1000000)] public int $page = 1,
         #[Assert\Range(min: 1, max: 200)] public int $limit = 20,
-        #[Assert\Choice(['', '0', '5', '7', '10', '20', '22', 'exempt', 'unknown'])] public string $rate = '',
+        #[Assert\Choice(['', '0', '5', '7', '10', '18', '20', '22', 'exempt', 'unknown'])] public string $rate = '',
     ) {
     }
 }
