@@ -67,6 +67,9 @@ final class SidebarModuleVisibilityTest extends WebTestCaseBase
         self::assertStringNotContainsString('Маркетплейс интеграций', $sidebar);
         self::assertStringNotContainsString('Каталог / Товары', $sidebar);
         self::assertStringNotContainsString('Компания и доступы', $sidebar);
+        // Импорт выписок — всем с доступом к финансам, подключения — только владельцу.
+        self::assertCount(1, $crawler->filter('#navbar-onec a[href="/cash/import/bank1c"]'));
+        self::assertCount(0, $crawler->filter('#sidebar-menu a[href="/onec/connections"]'));
     }
 
     public function testMarketplaceOnlyMemberDoesNotSeeFinanceSections(): void
