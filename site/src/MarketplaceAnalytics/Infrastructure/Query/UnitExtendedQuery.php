@@ -173,6 +173,8 @@ final readonly class UnitExtendedQuery
             'sppMissingRows' => 0,
             'vatMissingRows' => 0,
             'costPriceTotal' => 0.0,
+            'costPriceSold' => 0.0,
+            'costPriceReturns' => 0.0,
             'commission' => 0.0,
             'adSpend' => 0.0,
             'logistics' => 0.0,
@@ -210,6 +212,9 @@ final readonly class UnitExtendedQuery
             $sppMissingRows = $spp->missingRows ?? 0;
             $vatMissingRows = $spp->missingVatRows ?? 0;
             $salesCostPrice = null !== $sale ? (float) $sale->costPriceTotal : 0.0;
+            // Из чего сложилась costPriceTotal: все продажи − возвраты покупателей − самовыкупы (buyoutCostPrice).
+            $costPriceSold = round($salesCostPrice, 2);
+            $costPriceReturns = null !== $ret ? round((float) $ret->costPriceTotal, 2) : 0.0;
             $costPriceQuantity = null !== $sale ? $sale->costPriceQuantity : 0;
             $stockBase = $costPriceQuantity > 0 ? round($salesCostPrice / $costPriceQuantity, 2) : null;
             $salesCostPrice = round($salesCostPrice - $buyout->costPrice / 100, 2);
@@ -339,6 +344,8 @@ final readonly class UnitExtendedQuery
                 'sppMissingRows' => $sppMissingRows,
                 'vatMissingRows' => $vatMissingRows,
                 'costPriceTotal' => round($costPriceTotal, 2),
+                'costPriceSold' => $costPriceSold,
+                'costPriceReturns' => $costPriceReturns,
                 'costPriceUnit' => $costPriceUnit,
                 'stockQty' => $stockQty,
                 'stockCapitalRub' => $stockCapitalRub,
@@ -378,6 +385,8 @@ final readonly class UnitExtendedQuery
             $totals['sppMissingRows'] += $sppMissingRows;
             $totals['vatMissingRows'] += $vatMissingRows;
             $totals['costPriceTotal'] += $costPriceTotal;
+            $totals['costPriceSold'] += $costPriceSold;
+            $totals['costPriceReturns'] += $costPriceReturns;
             $totals['commission'] += $commission;
             $totals['logistics'] += $logistics;
             $totals['otherCosts'] += $otherCosts;

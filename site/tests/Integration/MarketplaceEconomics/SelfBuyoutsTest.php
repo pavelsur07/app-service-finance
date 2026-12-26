@@ -101,7 +101,15 @@ final class SelfBuyoutsTest extends IntegrationTestCase
             ->execute($this->companyId, 'ozon', self::DATE, self::DATE, withTagSummary: true, selfBuyouts: true);
         foreach ([$result['items'][0], $result['totals'], $result['tagSummary'][0]] as $row) {
             self::assertEquals([0, 0, $delivery, $expense, -$expense], [$row['logistics'], $row['otherCosts'], $row['buyoutLogistics'], $row['buyoutExpense'], $row['profit']]);
+            self::assertEquals([300, 0], [$row['buyoutCostPrice'], $row['costPriceTotal']], 'возврат себестоимости виден отдельно');
         }
+        foreach ([$result['items'][0], $result['totals']] as $row) {
+            self::assertEquals([300, 0], [$row['costPriceSold'], $row['costPriceReturns']]);
+        }
+        // сверка: вкладка «Самовыкупы», «Экономика SKU» и Unit Extended — одна сумма
+        $totals = $this->container(\App\MarketplaceEconomics\Infrastructure\Query\SelfBuyoutStore::class)->totals($this->companyId, $day, $day);
+        $metrics = $this->container(SkuEconomicsQuery::class)->byListing($this->companyId, $day, $day)[$this->listingId];
+        self::assertSame([30000, 30000, 1, 0], [$totals->costPriceReturnMinor, $metrics->costPriceSelfBuyout, $totals->quantity, $totals->withoutCostPrice]);
         $summary = $this->container(WidgetSummaryQuery::class)
             ->getSummary($this->companyId, 'ozon', $day, $day, selfBuyouts: true);
         $groups = array_column($summary['widgetGroups'], 'netAmount', 'serviceGroup');
@@ -352,6 +360,13 @@ final class SelfBuyoutsTest extends IntegrationTestCase
         $this->refresh();
         self::assertSame([39000, 500000], array_column($this->marks(), 'sale_price_minor'));
         [$from, $to] = $this->period();
+        // в списке у каждой отметки — её цена и её доля себестоимости, вместе — итог дня
+        $store = $this->container(\App\MarketplaceEconomics\Infrastructure\Query\SelfBuyoutStore::class);
+        $rows = $this->container(\App\MarketplaceEconomics\Application\Service\SelfBuyoutSales::class)->describe($this->companyId,
+            array_map($store::row(...), $store->listQuery($this->companyId, $from, $to, RefreshEconomicsDayAction::RULES_VERSION)->fetchAllAssociative()));
+        self::assertSame([[39000, 30000], [500000, 30000]], array_map(static fn ($row): array => [$row->revenueMinor, $row->costPriceReturnMinor], $rows));
+        $totals = $store->totals($this->companyId, $from, $to);
+        self::assertSame([2, 539000, 60000, 0], [$totals->quantity, $totals->revenueMinor, $totals->costPriceReturnMinor, $totals->withoutCostPrice]);
         $a = $this->facade()->directSelfBuyouts($this->companyId, $from, $to, 'ozon', [])[$this->listingId][self::DATE];
         self::assertSame([true, 2, 539000, 539000, 60000, 30000, 1000, 31000], [$a->priced, $a->quantity, $a->revenue, $a->buyerPrice, $a->costPrice, $a->loss, $a->fee, $a->expense]);
         self::assertSame(Command::SUCCESS, $this->health());

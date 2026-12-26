@@ -273,6 +273,10 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
             self::assertSame($expected, $last[$index]);
         }
         self::assertSame(['CAC/ед., ₽', 'Ср. чек, ₽', 'Самовыкупы, шт.', 'Самовыкупы, ₽', 'Самовыкуп/ед., ₽', 'Доля самовыкупов, %'], \array_slice($rows[1], -6));
+        $cost = array_map(static fn (string $header): mixed => $last[(int) array_search($header, $rows[1], true)],
+            ['Себестоимость продаж, ₽', 'Возврат себестоимости: возвраты, ₽', 'Возврат себестоимости: самовыкупы, ₽', 'Себестоимость']);
+        self::assertEquals($cost[3], $cost[0] + $cost[1] + $cost[2], 'части себестоимости в сумме дают итог');
+        self::assertLessThan(0, $cost[0]);
         foreach (['Себест./ед., ₽' => 40, 'Логист./ед., ₽' => 10, 'CAC/ед., ₽' => 6, 'Ср. чек, ₽' => 833.33] as $header => $expected) {
             $index = array_search($header, $rows[1], true);
             self::assertIsInt($index);
@@ -303,6 +307,8 @@ final class SkuEconomicsByCategoryTest extends WebTestCaseBase
         $marketplaceView = $this->readXlsx($container->get(SkuEconomicsXlsxExporter::class)->writeFile($report, false, false));
         self::assertSame(['Ср. чек, ₽'], \array_slice($marketplaceView[1], -1), '«как в отчёте МП» — без колонок самовыкупов');
         self::assertCount(\count($marketplaceView[1]), $marketplaceView[2]);
+        self::assertNotContains('Возврат себестоимости: самовыкупы, ₽', $marketplaceView[1]);
+        self::assertContains('Возврат себестоимости: возвраты, ₽', $marketplaceView[1]);
         // без самовыкупов: 0 штук, 0 ₽, на единицу — пусто, доля — 0 % при продажах
         self::assertSame([500, 0, 0, '', 0], \array_slice($rows[2], -5));
     }

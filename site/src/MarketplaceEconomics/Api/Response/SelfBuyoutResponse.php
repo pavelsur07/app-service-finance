@@ -12,7 +12,7 @@ use OpenApi\Attributes as OA;
 
 #[OA\Schema(
     schema: 'SelfBuyoutResponse',
-    required: ['id', 'date', 'listing_id', 'listing', 'quantity', 'matched_quantity', 'agent_fee', 'goods_returned', 'pending', 'day_counted', 'sale_price', 'sold_quantity', 'averaged'],
+    required: ['id', 'date', 'listing_id', 'listing', 'quantity', 'matched_quantity', 'agent_fee', 'goods_returned', 'pending', 'day_counted', 'sale_price', 'sold_quantity', 'averaged', 'revenue', 'cost_price_unit', 'cost_price_return', 'cost_price_missing'],
     properties: [
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'date', type: 'string', format: 'date'),
@@ -27,6 +27,10 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'sale_price', description: 'Цена продавца за штуку, ₽; не указана — null', type: 'string', nullable: true),
         new OA\Property(property: 'sold_quantity', description: 'Продано штук товара за день по любой цене', type: 'integer'),
         new OA\Property(property: 'averaged', description: 'Цена не указана, а продажи дня — по разным ценам: взята средняя', type: 'boolean'),
+        new OA\Property(property: 'revenue', description: 'Выручка, убранная из продаж, ₽; не учтено или день пересчитывается — null', type: 'string', nullable: true),
+        new OA\Property(property: 'cost_price_unit', description: 'Себестоимость штуки на дату, ₽', type: 'string', nullable: true),
+        new OA\Property(property: 'cost_price_return', description: 'Возврат себестоимости учтённых штук, ₽', type: 'string', nullable: true),
+        new OA\Property(property: 'cost_price_missing', description: 'Штуки учтены, но себестоимость товара на дату не задана', type: 'boolean'),
     ],
 )]
 final readonly class SelfBuyoutResponse
@@ -52,6 +56,16 @@ final readonly class SelfBuyoutResponse
             'sale_price' => null === $this->row->salePriceMinor ? null : Money::fromMinor($this->row->salePriceMinor, 'RUB')->toDecimalString(),
             'sold_quantity' => $this->row->soldQuantity,
             'averaged' => $this->row->averaged,
+            'revenue' => self::rub($this->row->revenueMinor),
+            'cost_price_unit' => null === $this->row->costPriceReturnMinor ? null
+                : Money::fromMinor($this->row->costPriceReturnMinor, 'RUB')->multiplyByRatio('1', (string) $this->row->matchedQuantity)->toDecimalString(),
+            'cost_price_return' => self::rub($this->row->costPriceReturnMinor),
+            'cost_price_missing' => $this->row->costPriceMissing(),
         ];
+    }
+
+    private static function rub(?int $minor): ?string
+    {
+        return null === $minor ? null : Money::fromMinor($minor, 'RUB')->toDecimalString();
     }
 }

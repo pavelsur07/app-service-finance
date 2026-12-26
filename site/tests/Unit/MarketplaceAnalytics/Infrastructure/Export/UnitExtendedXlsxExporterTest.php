@@ -367,7 +367,7 @@ final class UnitExtendedXlsxExporterTest extends TestCase
 
     public function testManagementColumnsInRowsAndTotals(): void
     {
-        $item = ['sku' => 'A', 'buyoutExpense' => 157.25];
+        $item = ['sku' => 'A', 'buyoutExpense' => 157.25, 'costPriceSold' => 900.5, 'costPriceReturns' => 300.25, 'buyoutCostPrice' => 600.25];
         $exporter = new UnitExtendedXlsxExporter($this->queryReturning([$item], $item));
         $this->tempFile = tempnam(sys_get_temp_dir(), 'unit_buyout_');
         $exporter->export(new UnitExtendedExportRequest(self::COMPANY_ID, 'ozon', '2026-01-01', '2026-01-31', selfBuyouts: true), $this->tempFile);
@@ -376,6 +376,11 @@ final class UnitExtendedXlsxExporterTest extends TestCase
         $index = array_search('Расходы на самовыкупы', $headers[0], true);
         self::assertNotFalse($index);
         self::assertSame(['157.25', '157.25'], array_column(array_slice($rows, -2), $index));
+        foreach (['Себестоимость продаж' => '900.5', 'Возврат себестоимости: возвраты' => '300.25', 'Возврат себестоимости: самовыкупы' => '600.25'] as $header => $value) {
+            $index = array_search($header, $headers[0], true);
+            self::assertNotFalse($index, $header);
+            self::assertSame([$value, $value], array_column(array_slice($rows, -2), $index), $header);
+        }
     }
 
     public function testUnallocatedRowGoesRightBeforeTotals(): void

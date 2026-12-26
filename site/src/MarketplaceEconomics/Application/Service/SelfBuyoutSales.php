@@ -6,6 +6,7 @@ namespace App\MarketplaceEconomics\Application\Service;
 
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutRow;
 use App\MarketplaceEconomics\Application\DTO\SelfBuyoutSale;
+use App\MarketplaceEconomics\Domain\DayEconomicsCalculator;
 use App\MarketplaceEconomics\Domain\SalePrices;
 use App\MarketplaceOperations\Facade\MarketplaceOperationsFacadeInterface;
 
@@ -33,7 +34,8 @@ final readonly class SelfBuyoutSales
     }
 
     /**
-     * Дополнить отметки списка продажами их дней: сколько продано, учтено по цене и усреднена ли цена.
+     * Дополнить отметки списка продажами их дней: сколько продано, учтено по цене и усреднена ли цена,
+     * и разделить суммы витрины за день между отметками товара.
      *
      * @param list<SelfBuyoutRow> $rows
      *
@@ -55,14 +57,21 @@ final readonly class SelfBuyoutSales
         return array_map(static function (SelfBuyoutRow $row) use ($unitsByDay): SelfBuyoutRow {
             $units = $unitsByDay[$row->listingId][$row->date] ?? [];
             $sold = array_sum($units);
+            // у товара за день может быть несколько отметок, а витрина хранит их сумму
+            $ofDay = $row->matchedQuantity;
+            $price = $row->salePriceMinor;
+            $matched = null === $price ? $ofDay : min($row->quantity, $units[$price] ?? 0);
+            // день пересчитывается или канон уже новее витрины — сумм этой отметки ещё нет
+            $known = !$row->pending && $matched > 0 && $matched <= $ofDay && null !== $row->revenueMinor;
 
             return new SelfBuyoutRow(
                 $row->id, $row->listingId, $row->date, $row->quantity,
-                // у товара за день может быть несколько отметок, а витрина хранит их сумму
-                null === $row->salePriceMinor ? $row->matchedQuantity : min($row->quantity, $units[$row->salePriceMinor] ?? 0),
+                $matched,
                 $row->agentFeeMinor, $row->goodsReturned, $row->pending, $row->counted, $row->salePriceMinor, $sold,
                 // выкуплены все продажи дня — средняя точна и при разных ценах
                 null === $row->salePriceMinor && \count($units) > 1 && $row->quantity < $sold,
+                $known ? ($matched === $ofDay || null === $price ? $row->revenueMinor : $price * $matched) : null,
+                $known && null !== $row->costPriceReturnMinor ? DayEconomicsCalculator::part($row->costPriceReturnMinor, $matched, $ofDay) : null,
             );
         }, $rows);
     }

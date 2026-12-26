@@ -107,6 +107,10 @@
                         <th class="text-end">Продано, шт.</th>
                         <th class="text-end">Выручка, ₽</th>
                         <th class="text-end">НДС к уплате, ₽</th>
+                        <th class="text-end" title="Все продажи{{ selfBuyouts ? ', включая самовыкупы' }}">Себестоимость продаж, ₽</th>
+                        <th class="text-end" title="Себестоимость товаров, возвращённых покупателями">Возврат себестоимости: возвраты, ₽</th>
+                        {% if selfBuyouts %}<th class="text-end" title="Себестоимость отмеченных самовыкупов">Возврат себестоимости: самовыкупы, ₽</th>{% endif %}
+                        <th class="text-end" title="Себестоимость продаж за вычетом возвратов себестоимости">Себестоимость, ₽</th>
                         <th class="text-end">СМ1, ₽</th>
                         <th class="text-end" title="Реклама, подписки, прочее продвижение{{ selfBuyouts ? ' и самовыкупы' }}">Продвижение, ₽</th>
                         {% if selfBuyouts %}<th class="text-end" title="Стоимость самовыкупов — входит в продвижение">Самовыкупы, ₽</th>{% endif %}
@@ -132,6 +136,10 @@
                             <td class="text-end">{{ m.salesQty|vf_number }}</td>
                             <td class="text-end">{{ ui.money(m.revenue) }}</td>
                             <td class="text-end">{{ ui.money(m.vat) }}</td>
+                            <td class="text-end">{{ ui.money(m.costPriceSold) }}</td>
+                            <td class="text-end">{{ ui.money(m.costPriceReturns) }}</td>
+                            {% if selfBuyouts %}<td class="text-end">{{ ui.money(m.costPriceSelfBuyout) }}</td>{% endif %}
+                            <td class="text-end">{{ ui.money(m.costPrice) }}</td>
                             <td class="text-end">{{ ui.money(m.md1) }}</td>
                             <td class="text-end">{{ ui.money(m.ads) }}</td>
                             {% if selfBuyouts %}<td class="text-end">{{ ui.money(m.selfBuyout) }}</td>{% endif %}

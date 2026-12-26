@@ -19,8 +19,6 @@ final readonly class SelfBuyoutImportParser
         'ozon' => 'ozon', 'озон' => 'ozon',
         'wb' => 'wildberries', 'wildberries' => 'wildberries', 'вб' => 'wildberries', 'вайлдберриз' => 'wildberries',
     ];
-    private const YES = ['', 'да', 'yes', '1', 'true', '+', 'вернулся'];
-    private const NO = ['нет', 'no', '0', 'false', '-', 'не вернулся'];
 
     public function __construct(private SelfBuyoutListings $listings)
     {
@@ -48,7 +46,6 @@ final readonly class SelfBuyoutImportParser
             $fee = self::fee($row->agentFee);
             $hasPrice = '' !== trim($row->salePrice);
             $price = $hasPrice ? self::fee($row->salePrice) : null;
-            $returned = mb_strtolower(trim($row->goodsReturned));
             $listing = $resolved[SelfBuyoutListings::key($row->article, $channel)] ?? null;
             $error = match (true) {
                 '' === trim($row->article) => 'Не указан артикул.',
@@ -59,7 +56,6 @@ final readonly class SelfBuyoutImportParser
                 null === $quantity || $quantity < 1 || $quantity > SelfBuyoutInput::MAX_QUANTITY => sprintf('Штук — целое число от 1 до %d.', SelfBuyoutInput::MAX_QUANTITY),
                 null === $fee => sprintf('Вознаграждение «%s» — сумма в рублях, например 1500 или 1500,50.', $row->agentFee),
                 $hasPrice && (null === $price || 0 === $price) => sprintf('Цена продажи «%s» — рубли больше нуля, например 390 или 390,50.', $row->salePrice),
-                !\in_array($returned, [...self::YES, ...self::NO], true) => 'Товар вернулся — «да» или «нет».',
                 default => null,
             };
             $meta = \is_string($listing) ? null : $listing;
@@ -74,7 +70,7 @@ final readonly class SelfBuyoutImportParser
                 };
                 $seen[$key] ??= $row->rowNumber;
             }
-            $result[] = new SelfBuyoutPreviewRow($row->rowNumber, $row->article, $date, $meta, $quantity, $fee, !\in_array($returned, self::NO, true), $error, $price);
+            $result[] = new SelfBuyoutPreviewRow($row->rowNumber, $row->article, $date, $meta, $quantity, $fee, $error, $price);
         }
 
         return $result;

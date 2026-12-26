@@ -270,6 +270,9 @@ final class UnitExtendedQueryTest extends TestCase
         // profit = 1000 − 200 − (300 − 60) = 560
         self::assertSame(560.0, $row['profit']);
         self::assertSame(240.0, $result['totals']['costPriceTotal']);
+        foreach ([$row, $result['totals']] as $split) {
+            self::assertSame([300.0, 60.0], [$split['costPriceSold'], $split['costPriceReturns']], 'из чего сложилась себестоимость');
+        }
         self::assertSame(560.0, $result['totals']['profit']);
     }
 

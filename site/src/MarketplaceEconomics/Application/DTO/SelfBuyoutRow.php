@@ -27,6 +27,18 @@ final readonly class SelfBuyoutRow
         public int $soldQuantity = 0,
         /** Цена не указана, а продажи дня — по разным ценам: взята средняя. */
         public bool $averaged = false,
+        /**
+         * Выручка, убранная из продаж, и возврат себестоимости: из витрины — сумма отметок товара за день, после
+         * `SelfBuyoutSales::describe()` — доля этой отметки. Нечего показать или себестоимость не задана — null.
+         */
+        public ?int $revenueMinor = null,
+        public ?int $costPriceReturnMinor = null,
     ) {
+    }
+
+    /** Штуки учтены, а возвращать нечего: себестоимость товара на дату не задана. */
+    public function costPriceMissing(): bool
+    {
+        return null !== $this->revenueMinor && null === $this->costPriceReturnMinor;
     }
 }
