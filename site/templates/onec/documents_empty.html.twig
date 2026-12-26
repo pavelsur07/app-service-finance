@@ -1,0 +1,16 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Документы 1С{% endblock %}
+
+{% block content %}
+    {% include 'partials/_page_header.html.twig' with {title: 'Документы 1С', container: false} only %}
+    <section class="card">
+        {% embed 'partials/_empty.html.twig' with {title: 'Подключений 1С пока нет', hint: 'Счета и выписки появятся здесь после подключения базы и первой выгрузки из 1С.'} %}
+            {% block action %}
+                {% if is_granted('module.finance.write') %}
+                    <div class="empty-action"><a class="btn btn-primary" href="{{ path('onec_connection_create') }}">Подключить 1С</a></div>
+                {% endif %}
+            {% endblock %}
+        {% endembed %}
+    </section>
+{% endblock %}

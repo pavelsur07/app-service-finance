@@ -5,7 +5,7 @@
 {% block content %}
     {% include 'partials/_page_header.html.twig' with {title: connection.name, container: false} only %}
     <p><a href="{{ path('onec_connections') }}">← Все подключения 1С</a></p>
-    <a class="btn btn-primary mb-3" href="{{ path('onec_data', {id: connection.id}) }}">Данные 1С</a>
+    <a class="btn btn-primary mb-3" href="{{ path('onec_data', {id: connection.id}) }}">Документы 1С</a>
 
     {% if secret %}
         <section class="card mb-3"><div class="card-body">
