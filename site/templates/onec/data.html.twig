@@ -1,33 +1,18 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}Документы 1С — {{ connection.name }}{% endblock %}
+{% block title %}Документы 1С — {{ name }}{% endblock %}
+
+{% block importmap %}
+    {{ parent() }}
+    {{ vite_entry_script_tags('onec_documents_page') }}
+{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    {{ vite_entry_link_tags('onec_documents_page') }}
+{% endblock %}
 
 {% block content %}
-    {% include 'partials/_page_header.html.twig' with {title: 'Документы 1С · ' ~ connection.name, container: false} only %}
-    <form class="d-flex align-items-center gap-2 mb-3" method="get" action="{{ path('onec_documents') }}" data-autosubmit data-onec-connection-switch>
-        <label class="form-label mb-0" for="onec-connection">Подключение</label>
-        <select class="form-select w-auto" id="onec-connection" name="connection">
-            {% for item in connections %}
-                <option value="{{ item.id }}"{% if item.id == connection.id %} selected{% endif %}>{{ item.name }}{% if item.status == 'disabled' %} — отключено{% endif %}</option>
-            {% endfor %}
-        </select>
-        {% if statements %}<input type="hidden" name="tab" value="statements">{% endif %}
-        <noscript><button class="btn btn-primary" type="submit">Показать</button></noscript>
-    </form>
-    <p><a href="{{ path('onec_connection_card', {id: connection.id}) }}">← Настройки и журнал подключения</a></p>
-    <p class="text-secondary">Выгрузка запускается в 1С. Последняя загрузка {{ connection.lastSuccessAt ? connection.lastSuccessAt|date('d.m.Y H:i') : '—' }}.
-        {% if packages %}Последний пакет за {{ packages[0].periodFrom|date('d.m.Y') }}–{{ packages[0].periodTo|date('d.m.Y') }}.{% endif %}
-    </p>
-    <nav class="nav nav-tabs mb-3">
-        <a class="nav-link{{ not statements ? ' active' : '' }}" href="{{ path('onec_data', {id: connection.id}) }}">Счета</a>
-        <a class="nav-link{{ statements ? ' active' : '' }}" href="{{ path('onec_data', {id: connection.id, tab: 'statements'}) }}">Выписки</a>
-    </nav>
-    {% if statements %}
-        {% include 'onec/_statements.html.twig' with {packages: packages, banks: banks} only %}
-    {% elseif detail %}
-        <p><a href="{{ path('onec_data', filters) }}">← К списку счетов</a></p>
-        {% include 'onec/_invoice.html.twig' with {doc: detail.data, cancelled: detail.cancelled, statuses: statuses} only %}
-    {% else %}
-        {% include 'onec/_registry.html.twig' with {registry: registry, filters: filters, statuses: statuses} only %}
-    {% endif %}
+{# Shell React-острова: шапка, вкладки, фильтры, таблицы — assets/react/modules/onec/features/documents. #}
+<div data-island="onec-documents" data-props="{{ props|json_encode|e('html_attr') }}"></div>
 {% endblock %}

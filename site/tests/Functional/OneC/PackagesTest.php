@@ -352,6 +352,7 @@ final class PackagesTest extends WebTestCaseBase
         $this->em()->wrapInTransaction(fn () => $registry->applySnapshot($row['company_id'], 'onec', $row['id'], [self::ORG],
             '2026-10-01', '2026-10-31', '2026-11-01T10:00:00Z', [$docs], true));
         $page = $registry->page($row['company_id'], 'onec', $row['id'], '2026-10-03', '', false, 1);
+        self::assertSame(4, $page['total']);
         $totals = array_column($page['totals'], null, 'currency');
         self::assertSame('200.00', $totals['RUB']['issued']);
         self::assertSame('60.00', $totals['RUB']['outstanding']);

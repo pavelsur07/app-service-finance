@@ -1923,6 +1923,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/onec/connections/{id}/invoices/{organization}/{invoice}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Счёт покупателю из 1С с позициями */
+        get: operations["get_api_onec_invoice_card"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onec/connections/{id}/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Счета покупателям из подключения 1С */
+        get: operations["get_api_onec_invoice_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onec/connections/{id}/statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Выписки подключения 1С и сверка остатков с ДДС */
+        get: operations["get_api_onec_statement_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3430,6 +3481,17 @@ export interface components {
              * @default
              */
             company: string;
+        };
+        InvoiceListRequest: {
+            /**
+             * @default
+             * @enum {string}
+             */
+            status: "not_paid" | "partially_paid" | "paid" | "";
+            /** `1` — вместе с отменёнными. */
+            cancelled: string;
+            /** @default 1 */
+            page: number;
         };
         /** @description Метаданные пагинации для list-эндпоинтов */
         PaginationMeta: {
@@ -5342,6 +5404,101 @@ export interface components {
             total_rows: number;
             page: number;
             limit: number;
+        };
+        OneCInvoiceRowResponse: {
+            /** Format: uuid */
+            organization_id: string;
+            /** Format: uuid */
+            id: string;
+            number: string | null;
+            /** Format: date */
+            date: string;
+            /** Format: date */
+            due_date: string | null;
+            counterparty: string | null;
+            /** @example 120000.00 */
+            amount: string;
+            currency: string | null;
+            /** @description null — оплата неизвестна */
+            paid_amount: string | null;
+            /** @enum {string} */
+            status: "not_paid" | "partially_paid" | "paid" | "cancelled" | "unknown";
+            posted: boolean;
+        };
+        OneCInvoiceCardResponse: {
+            invoice: components["schemas"]["OneCInvoiceRowResponse"];
+            vat_amount: string | null;
+            items: {
+                line_no: number;
+                name: string | null;
+                content: string | null;
+                unit: string | null;
+                quantity: string | null;
+                price: string | null;
+                amount: string | null;
+                vat_rate: string | null;
+                vat_amount: string | null;
+            }[];
+        };
+        OneCInvoiceListResponse: {
+            items: components["schemas"]["OneCInvoiceRowResponse"][];
+            /** @description По валютам, до пагинации, без отменённых и непроведённых */
+            totals: {
+                currency: string;
+                issued: string;
+                paid: string | null;
+                outstanding: string | null;
+                overdue: string | null;
+                /** @description Счетов с неизвестной оплатой: они только в issued */
+                unknown: number;
+            }[];
+            /** @description Число счетов по фильтру */
+            total: number;
+            page: number;
+            limit: number;
+        };
+        OneCStatementListResponse: {
+            items: {
+                /** Format: uuid */
+                package_id: string;
+                /** Format: date */
+                period_from: string;
+                /** Format: date */
+                period_to: string;
+                /**
+                 * @description receiving — ждём остальные части, pending — результата ещё нет
+                 * @enum {string}
+                 */
+                state: "receiving" | "pending" | "processed" | "failed";
+                error: string | null;
+                result: {
+                    created: number;
+                    duplicates: number;
+                    skipped: number;
+                    unlinked: number;
+                    errors: number;
+                } | null;
+                accounts: {
+                    /** Format: uuid */
+                    id: string;
+                    number: string | null;
+                    currency: string | null;
+                    onec_opening: string;
+                    onec_closing: string;
+                    dds_opening: string | null;
+                    dds_closing: string | null;
+                    /** @description Остаток 1С минус остаток ДДС */
+                    delta_opening: string | null;
+                    delta_closing: string | null;
+                    /** @description false — счёт ещё не сверялся */
+                    reconciled: boolean;
+                    /**
+                     * Format: uuid
+                     * @description null — счёт без привязки
+                     */
+                    money_account_id: string | null;
+                }[];
+            }[];
         };
     };
     responses: never;
@@ -10733,6 +10890,148 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
+            };
+        };
+    };
+    get_api_onec_invoice_card: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                organization: string;
+                invoice: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Счёт */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OneCInvoiceCardResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Финансы» или 1С отключён */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого подключения или счёта у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_onec_invoice_list: {
+        parameters: {
+            query?: {
+                status?: "not_paid" | "partially_paid" | "paid" | "";
+                cancelled?: string;
+                page?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница счетов и итоги */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OneCInvoiceListResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Финансы» или 1С отключён */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого подключения у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные фильтры: {error: {code: validation_failed, message, fields}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_onec_statement_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Последние выгрузки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OneCStatementListResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Финансы» или 1С отключён */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого подключения у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -9,6 +9,8 @@ use Doctrine\DBAL\Connection;
 /** Реестр внешних счетов. Операций ОПиУ или ДДС не создаёт. */
 final readonly class CustomerInvoiceFacade
 {
+    public const PAGE_SIZE = 25;
+
     public function __construct(private Connection $db)
     {
     }
@@ -120,7 +122,7 @@ final readonly class CustomerInvoiceFacade
     }
 
     /**
-     * @return array{rows:list<array<string,mixed>>,totals:list<array<string,mixed>>,more:bool}
+     * @return array{rows:list<array<string,mixed>>,totals:list<array<string,mixed>>,total:int} total — счетов по фильтру на всех страницах
      */
     public function page(string $companyId, string $source, string $connectionId, string $today, string $status, bool $showCancelled, int $page): array
     {
@@ -147,21 +149,20 @@ final readonly class CustomerInvoiceFacade
         if (!$showCancelled) {
             $scope .= ' AND NOT cancelled';
         }
+        $total = (int) $this->db->fetchOne('SELECT COUNT(*) FROM customer_invoice WHERE '.$scope, $params);
         $rows = $this->db->fetchAllAssociative(
             "SELECT external_id, organization_id, invoice_date, cancelled, payload - 'items' AS data
-             FROM customer_invoice WHERE ".$scope.' ORDER BY invoice_date DESC, organization_id, external_id LIMIT 26 OFFSET '.(25 * max(0, $page - 1)),
+             FROM customer_invoice WHERE ".$scope.' ORDER BY invoice_date DESC, organization_id, external_id LIMIT '.self::PAGE_SIZE.' OFFSET '.(self::PAGE_SIZE * max(0, $page - 1)),
             $params,
         );
-        $more = \count($rows) > 25;
-        $rows = array_slice($rows, 0, 25);
         foreach ($rows as $i => $row) {
             $rows[$i]['data'] = json_decode($row['data'], true, flags: \JSON_THROW_ON_ERROR);
         }
 
-        return compact('rows', 'totals', 'more');
+        return compact('rows', 'totals', 'total');
     }
 
-    /** @return array<string,mixed>|null */
+    /** @return array{cancelled:bool,data:array<string,mixed>}|null */
     public function detail(string $companyId, string $source, string $connectionId, string $organization, string $id): ?array
     {
         $row = $this->db->fetchAssociative(
