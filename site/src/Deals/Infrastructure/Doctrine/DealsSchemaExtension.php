@@ -98,7 +98,8 @@ final readonly class DealsSchemaExtension implements SchemaExtension
             $sales->addUniqueIndex([$name], 'deal_sales_'.$name.'_key');
         }
         $sales->addIndex(['deal_id'], 'deal_sale_deal');
-        $sales->addUniqueIndex(['company_id', 'deal_id'], 'deal_active_sale', ['where' => '(cancelled_at IS NULL)']);
+        $sales->addColumn('breakdown', 'jsonb', ['notnull' => false]);
+        $sales->addIndex(['company_id', 'deal_id', 'recognized_at'], 'deal_active_sales', [], ['where' => '(cancelled_at IS NULL)']);
         $sales->addUniqueIndex(['company_id', 'counterparty_id', 'kind', 'number', 'signed_at'], 'deal_sale_primary_document', ['where' => '(cancelled_at IS NULL)']);
 
         $amount = ['precision' => 18, 'scale' => 2];
@@ -106,6 +107,7 @@ final readonly class DealsSchemaExtension implements SchemaExtension
         $payments->addColumn('paid_at', 'date_immutable');
         $payments->addColumn('gross', 'decimal', $amount);
         $payments->addColumn('vat_rate', 'smallint', ['notnull' => false]);
+        $payments->addColumn('unallocated', 'decimal', $amount + ['default' => '0']);
         $payments->addColumn('advance_vat', 'decimal', $amount);
         $payments->addColumn('detached_at', 'datetimetz_immutable', ['notnull' => false]);
         $payments->addColumn('detached_by', 'guid', ['notnull' => false]);
