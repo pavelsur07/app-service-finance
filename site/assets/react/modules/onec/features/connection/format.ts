@@ -27,6 +27,11 @@ export function linkOptions(bank: BankAccount, accounts: readonly MoneyAccount[]
     return linked === null || options.some(({ id }) => id === linked) ? options : [{ id: linked, label: 'Привязанный счёт недоступен' }, ...options];
 }
 
+/** Выбор в списке; если выбранный счёт из него пропал — текущая привязка, а не прежний id. */
+export function currentChoice(selected: string, linked: string, options: readonly LinkOption[]): string {
+    return selected === '' || options.some(({ id }) => id === selected) ? selected : linked;
+}
+
 export interface PackageOutcome {
     text: string;
     failed: boolean;

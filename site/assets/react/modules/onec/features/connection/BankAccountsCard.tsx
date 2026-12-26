@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BankAccount, MoneyAccount, Pending } from './connection.types';
-import { linkOptions } from './format';
+import { currentChoice, linkOptions } from './format';
 
 export interface BankAccountsCardProps {
     items: readonly BankAccount[];
@@ -49,11 +49,12 @@ interface LinkProps extends Omit<BankAccountsCardProps, 'items' | 'pending'> {
 
 function Link({ item, moneyAccounts, canWrite, busy, saving, onLink }: LinkProps): JSX.Element | null {
     const linked = item.money_account_id ?? '';
-    const [selected, setSelected] = useState(linked);
+    const [choice, setChoice] = useState(linked);
     const selectRef = useRef<HTMLSelectElement>(null);
     // Новая привязка в карточке сбрасывает выбор.
-    useEffect(() => setSelected(linked), [linked]);
+    useEffect(() => setChoice(linked), [linked]);
     const options = linkOptions(item, moneyAccounts);
+    const selected = currentChoice(choice, linked, options);
 
     if (!canWrite) {
         return linked === '' ? null : <div className="text-secondary mt-1">Денежный счёт: {options.find(({ id }) => id === linked)?.label}</div>;
@@ -81,7 +82,7 @@ function Link({ item, moneyAccounts, canWrite, busy, saving, onLink }: LinkProps
                 aria-label={`Денежный счёт для ${item.number}`}
                 value={selected}
                 aria-disabled={saving}
-                onChange={(event) => !saving && setSelected(event.target.value)}
+                onChange={(event) => !saving && setChoice(event.target.value)}
             >
                 <option value="">Без привязки</option>
                 {options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}

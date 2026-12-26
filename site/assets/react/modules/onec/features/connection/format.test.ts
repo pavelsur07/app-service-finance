@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BankAccount, MoneyAccount, Package } from './connection.types';
-import { dateTimeRu, linkOptions, packageOutcome } from './format';
+import { currentChoice, dateTimeRu, linkOptions, packageOutcome } from './format';
 
 const bank = (patch: Partial<BankAccount> = {}): BankAccount => ({
     id: 'b', number: '40702', bank_name: 'Банк', currency: 'RUB', present: true, money_account_id: null, ...patch,
@@ -33,6 +33,16 @@ describe('linkOptions', () => {
     it('исчезнувшему из 1С счёту оставляет только текущую привязку', () => {
         expect(linkOptions(bank({ present: false, money_account_id: 'm2' }), accounts)).toEqual([{ id: 'm2', label: 'Касса' }]);
         expect(linkOptions(bank({ present: false }), accounts)).toEqual([]);
+    });
+});
+
+describe('currentChoice', () => {
+    it('возвращает к привязке, если после отказа счёт пропал из списка', () => {
+        const linked = bank({ money_account_id: 'm1' });
+        expect(currentChoice('m2', 'm1', linkOptions(linked, accounts))).toBe('m2');
+        expect(currentChoice('m2', 'm1', linkOptions(linked, accounts.slice(0, 1)))).toBe('m1');
+        expect(currentChoice('m2', '', linkOptions(bank(), accounts.slice(0, 1)))).toBe('');
+        expect(currentChoice('', 'm1', linkOptions(linked, accounts))).toBe('');
     });
 });
 
