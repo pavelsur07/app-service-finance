@@ -8,7 +8,12 @@ use Symfony\Component\Validator\Constraints as Assert;
 
 final readonly class PostSaleRequest
 {
-    /** @param array<string,string>|null $expenseCategories */
+    /** @param array<string,string>|null $expenseCategories
+     * @param array<string,string>|null $quantities
+     * @param array<string,string>|null $lineAmounts
+     * @param array<string,string>|null $costAmounts
+     * @param array<string,string>|null $costItems
+     */
     public function __construct(
         #[Assert\Uuid, Assert\NotBlank] public string $requestId,
         #[Assert\Choice(['RUB'])] public string $currency,
@@ -26,6 +31,15 @@ final readonly class PostSaleRequest
         #[Assert\Regex('/^[0-9]{1,13}([.][0-9]{1,2})?$/D'), Assert\NotBlank(allowNull: true)] public ?string $confirmedCost = null,
         #[\OpenApi\Attributes\Property(type: 'object', additionalProperties: new \OpenApi\Attributes\AdditionalProperties(type: 'string', format: 'uuid'), nullable: true)]
         #[Assert\All([new Assert\NotBlank(), new Assert\Uuid()])] public ?array $expenseCategories = null,
+        #[\OpenApi\Attributes\Property(type: 'object', additionalProperties: new \OpenApi\Attributes\AdditionalProperties(type: 'string'), nullable: true)]
+        #[Assert\All([new Assert\NotBlank(), new Assert\Type('string'), new Assert\Regex('/^\d{1,13}(\.\d{1,2})?$/D')])] public ?array $quantities = null,
+        #[\OpenApi\Attributes\Property(type: 'object', additionalProperties: new \OpenApi\Attributes\AdditionalProperties(type: 'string'), nullable: true)]
+        #[Assert\All([new Assert\NotBlank(), new Assert\Type('string'), new Assert\Regex('/^\d{1,13}(\.\d{1,2})?$/D')])] public ?array $lineAmounts = null,
+        #[\OpenApi\Attributes\Property(type: 'object', additionalProperties: new \OpenApi\Attributes\AdditionalProperties(type: 'string'), nullable: true)]
+        #[Assert\All([new Assert\NotBlank(), new Assert\Type('string'), new Assert\Regex('/^\d{1,13}(\.\d{1,2})?$/D')])] public ?array $costAmounts = null,
+        #[\OpenApi\Attributes\Property(type: 'object', additionalProperties: new \OpenApi\Attributes\AdditionalProperties(type: 'string'), nullable: true)]
+        #[Assert\All([new Assert\NotBlank(), new Assert\Type('string'), new Assert\Uuid()])] public ?array $costItems = null,
+        #[Assert\Regex('/^[a-f0-9]{64}$/D')] public ?string $previewVersion = null,
     ) {
     }
 }

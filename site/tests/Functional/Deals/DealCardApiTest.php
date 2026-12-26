@@ -364,6 +364,138 @@ final class DealCardApiTest extends WebTestCaseBase
         self::assertNull($march['profit_variance']);
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false, false, true])]
+    public function testTwoSalesOneAdvanceAndOnePaymentAcrossBothDebts(bool $withCosts, bool $prepaid = false, bool $freed = false): void
+    {
+        $this->open(9514);
+        $party = $this->counterparty($this->company, 9514);
+        $this->deal->setCounterparty($party);
+        $companyId = (string) $this->company->getId();
+        $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($this->company)->build();
+        $builder = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withMoneyAccount($account)->withDirection(CashDirection::INFLOW);
+        $advance = $builder->withAmount($prepaid ? '1220000.00' : ($freed ? '610000.00' : '366000.00'))->build()->setCounterparty($party)->setOccurredAt(new \DateTimeImmutable('2026-01-15'));
+        $payment = $builder->withId(Uuid::uuid7()->toString())->withAmount('854000.00')->build()->setCounterparty($party)->setOccurredAt(new \DateTimeImmutable('2026-03-20'));
+        $category = new PLCategory(Uuid::uuid7()->toString(), $this->company);
+        $category->setName('Выручка')->setFlow(PLFlow::INCOME)->setType(PLCategoryType::LEAF_INPUT);
+        foreach ([$account, $advance, $payment, $category, new CompanyTaxProfile($companyId, TaxRegime::OSNO, VatMode::GENERAL, null, new \DateTimeImmutable())] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $expense = new PLCategory(Uuid::uuid7()->toString(), $this->company);
+        $expense->setName('Подряд')->setFlow(PLFlow::EXPENSE)->setType(PLCategoryType::LEAF_INPUT);
+        $source = new \App\Finance\Entity\Document(Uuid::uuid7()->toString(), $this->company);
+        $source->setDate(new \DateTimeImmutable('2026-01-30'));
+        $operation = (new \App\Finance\Entity\DocumentOperation())->setCategory($expense)->setAmount('100000');
+        $source->addOperation($operation);
+        $this->em()->persist($expense);
+        $this->em()->persist($source);
+        $this->em()->flush();
+        (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, (string) $this->owner->getId(), new \DateTimeImmutable('2026-01-01'));
+        $id = Uuid::uuid7()->toString();
+        $this->call('POST', '/items', ['requestId' => $id, 'name' => 'Услуги', 'kind' => 'service', 'qty' => '10', 'price' => '122000', 'vatMode' => 'included', 'vatRate' => 22, 'plannedCost' => '600000']);
+        $charge = Uuid::uuid7()->toString();
+        $allocation = Uuid::uuid7()->toString();
+        if ($withCosts) {
+            $this->call('POST', '/charges', ['requestId' => $charge, 'chargeTypeId' => $this->chargeType->getId(), 'amount' => '610000', 'inputVat' => '110000', 'deductibleVat' => '110000', 'recognizedAt' => '2026-02-01']);
+        }
+        $this->call('POST', '/confirm');
+        if ($withCosts) {
+            $this->call('POST', '/costs', ['requestId' => $allocation, 'documentId' => $source->getId(), 'operationId' => $operation->getId(), 'amount' => '100000']);
+        }
+        $this->call('POST', '/payments', ['requestId' => Uuid::uuid7()->toString(), 'cashId' => $advance->getId(), 'currency' => 'RUB']);
+        $first = ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => '1', 'signedAt' => '2026-02-01', 'recognizedAt' => '2026-02-01', 'taxDate' => '2026-02-01', 'dueDate' => '2026-02-28', 'categoryId' => $category->getId(), 'gross' => '488000.00', 'quantities' => [$id => '4']];
+        if ($withCosts) {
+            $first += ['expenseCategoryId' => $expense->getId(), 'confirmedCost' => '210000', 'costAmounts' => [$charge => '210000']];
+            $this->call('POST', '/sales', ['recognizedAt' => '2026-01-31'] + $first, 422);
+            $this->call('POST', '/sales', ['costAmounts' => [$charge => '500001']] + $first, 422);
+        }
+        $preview = $this->call('POST', '/sales/preview', $first);
+        self::assertSame('400000.00', $preview['net']);
+        self::assertSame($withCosts ? '250000.00' : '0.00', $preview['cost']);
+        self::assertCount(0, $this->call('GET', '/financials')['sales']);
+        $this->call('POST', '/sales', ['previewVersion' => str_repeat('0', 64)] + $first, 422);
+        $first['previewVersion'] = $preview['version'];
+        $this->call('POST', '/sales', $first);
+        $this->call('POST', '/sales', $first);
+        $second = ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'upd', 'number' => '2', 'signedAt' => '2026-03-01', 'recognizedAt' => '2026-03-01', 'taxDate' => '2026-03-01', 'dueDate' => '2026-03-31', 'categoryId' => $category->getId(), 'gross' => '732000.00', 'lineAmounts' => [$id => '732000']];
+        $this->call('POST', '/sales', ['gross' => '732000.01', 'lineAmounts' => [$id => '732000.01']] + $second, 422);
+        if ($withCosts) {
+            $second += ['expenseCategoryId' => $expense->getId(), 'confirmedCost' => '290000'];
+        }
+        $this->call('POST', '/sales', $second);
+        if ($freed) {
+            $this->call('POST', '/sales/cancel', ['requestId' => Uuid::uuid7()->toString(), 'saleId' => $first['requestId'], 'reason' => 'Отмена первого']);
+            $this->call('POST', '/payments', ['requestId' => Uuid::uuid7()->toString(), 'cashId' => $payment->getId(), 'currency' => 'RUB']);
+            $data = $this->call('GET', '/financials');
+            self::assertSame('732000.00', $data['summary']['advance']);
+            self::assertSame('44000.00', $data['payments'][1]['advance_vat']);
+            self::assertSame('0.00', $data['summary']['debt']);
+
+            return;
+        }
+        if ($prepaid) {
+            $data = $this->call('GET', '/financials');
+            self::assertSame('220000.00', $data['summary']['offset_vat']);
+            self::assertSame('0.00', $data['summary']['advance']);
+            self::assertSame('0.00', $data['summary']['debt']);
+            $this->call('POST', '/sales/cancel', ['requestId' => Uuid::uuid7()->toString(), 'saleId' => $first['requestId'], 'reason' => 'Отмена первого']);
+            $revised = $this->call('GET', '/financials');
+            self::assertSame('488000.00', $revised['summary']['advance']);
+            self::assertSame('0.00', $revised['summary']['unallocated']);
+            self::assertSame('132000.00', $revised['summary']['offset_vat']);
+            self::assertSame('0.00', $revised['sales'][0]['outstanding']);
+
+            return;
+        }
+        $payId = Uuid::uuid7()->toString();
+        $this->call('POST', '/payments', ['requestId' => $payId, 'cashId' => $payment->getId(), 'currency' => 'RUB']);
+        $feb = $this->call('GET', '/financials?asOf=2026-02-28')['summary'];
+        self::assertSame(['400000.00', '88000.00', '122000.00', '66000.00', '732000.00'], [$feb['revenue'], $feb['vat'], $feb['debt'], $feb['offset_vat'], $feb['unrealized']]);
+        $march = $this->call('GET', '/financials?from=2026-03-01&asOf=2026-03-31')['summary'];
+        self::assertSame(['600000.00', '132000.00', '0.00', '0.00', '0.00'], [$march['revenue'], $march['vat'], $march['debt'], $march['advance'], $march['advance_vat']]);
+        $report = $this->call('GET', '/financials');
+        self::assertCount(2, $report['sales']);
+        self::assertSame(['0.00', '0.00'], array_column($report['sales'], 'outstanding'));
+        self::assertSame('1000000.00', $report['summary']['revenue']);
+        if ($withCosts) {
+            self::assertTrue($march['date_difference']);
+            self::assertSame('250000.00', $feb['cost']);
+            self::assertSame('150000.00', $feb['profit']);
+            self::assertSame('350000.00', $march['cost']);
+            self::assertSame('250000.00', $march['profit']);
+            self::assertSame('110000.00', $report['summary']['deductible']);
+            self::assertSame('0.00', $report['summary']['unrecognized_cost']);
+            self::assertCount(1, $report['allocations']);
+            $this->call('POST', '/costs/unlink', ['allocationId' => $allocation, 'reason' => 'Сверка'], 422);
+        }
+        if (!$withCosts) {
+            $this->call('POST', '/sales/cancel', ['requestId' => Uuid::uuid7()->toString(), 'saleId' => $first['requestId'], 'reason' => 'Отмена первого']);
+            $cancelled = $this->call('GET', '/financials');
+            self::assertSame('122000.00', $cancelled['summary']['unallocated']);
+            self::assertSame('366000.00', $cancelled['summary']['advance']);
+            self::assertSame('0.00', $cancelled['sales'][0]['outstanding']);
+            self::assertSame('0.00', $cancelled['summary']['offset_vat']);
+            $replacement = ['requestId' => Uuid::uuid7()->toString(), 'recognizedAt' => '2026-03-21', 'signedAt' => '2026-03-21', 'taxDate' => '2026-03-21', 'dueDate' => '2026-03-31'] + $first;
+            $this->call('POST', '/sales', $replacement);
+            $restored = $this->call('GET', '/financials')['summary'];
+            self::assertSame('122000.00', $restored['unallocated']);
+            self::assertSame('122000.00', $restored['debt']);
+            self::assertSame('122000.00', $restored['remaining']);
+            self::assertSame('0.00', $restored['advance']);
+
+            return;
+        }
+        $this->call('POST', '/payments/detach', ['requestId' => Uuid::uuid7()->toString(), 'paymentId' => $payId, 'reason' => 'Сверка']);
+        self::assertSame('854000.00', $this->call('GET', '/financials')['summary']['debt']);
+        $this->call('POST', '/sales/cancel', ['requestId' => Uuid::uuid7()->toString(), 'saleId' => $second['requestId'], 'reason' => 'Ошибочный УПД']);
+        $after = $this->call('GET', '/financials')['summary'];
+        self::assertSame('400000.00', $after['revenue']);
+        self::assertSame('122000.00', $after['debt']);
+        self::assertSame('732000.00', $after['unrealized']);
+    }
+
     public function testTermsAndCalendar(): void
     {
         $this->open(9597);
