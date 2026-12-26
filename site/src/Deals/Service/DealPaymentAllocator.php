@@ -35,8 +35,6 @@ final readonly class DealPaymentAllocator
     {
         $split = new PaymentDistribution($request->saleAmounts ?? [], $request->advances ?? []);
         $companyId = $cash->companyId;
-        $day = $cash->occurredAt;
-        $date = $day->format('Y-m-d');
         $hash = hash('sha256', json_encode([$anchor->getId(), $cash->id, $split->sales, $split->advances], \JSON_THROW_ON_ERROR));
         $prior = $this->db->fetchAssociative('SELECT distribution_hash,detached_at FROM deal_payments WHERE company_id=? AND id=?', [$companyId, $request->requestId]);
         if ($prior) {
@@ -55,11 +53,11 @@ final readonly class DealPaymentAllocator
             SQL, [$companyId, $cash->counterpartyId, array_keys($split->advances), $companyId, array_keys($split->sales), $companyId, $cash->id],
             [ParameterType::STRING, ParameterType::STRING, ArrayParameterType::STRING, ParameterType::STRING, ArrayParameterType::STRING, ParameterType::STRING, ParameterType::STRING]);
         $sales = $this->db->fetchAllAssociativeIndexed(<<<'SQL'
-            SELECT s.id,s.deal_id,s.item_id,s.gross-coalesce(sum(o.gross),0) AS due
+            SELECT s.id,s.deal_id,s.item_id,s.recognized_at,s.gross-coalesce(sum(o.gross),0) AS due
             FROM deal_sales s LEFT JOIN deal_offsets o ON o.company_id=s.company_id AND o.sale_id=s.id AND o.reversed_at IS NULL
-            WHERE s.company_id=? AND s.counterparty_id=? AND s.cancelled_at IS NULL AND s.recognized_at<=? AND s.id IN (?)
-            GROUP BY s.id
-            SQL, [$companyId, $cash->counterpartyId, $date, array_keys($split->sales)], [ParameterType::STRING, ParameterType::STRING, ParameterType::STRING, ArrayParameterType::STRING]);
+            WHERE s.company_id=? AND s.counterparty_id=? AND s.cancelled_at IS NULL AND s.id IN (?)
+            GROUP BY s.id ORDER BY s.recognized_at,s.id
+            SQL, [$companyId, $cash->counterpartyId, array_keys($split->sales)], [ParameterType::STRING, ParameterType::STRING, ArrayParameterType::STRING]);
         $parts = [];
         foreach ($split->sales as $id => $amount) {
             if (!isset($sales[$id]) || bccomp($amount, $sales[$id]['due'], 2) > 0) {
@@ -72,12 +70,14 @@ final readonly class DealPaymentAllocator
         if (count($targets) !== count($ids)) {
             throw new ValidationFailed('Выберите подтверждённую рублёвую сделку того же покупателя.');
         }
-        if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id IN (?) AND paid_at>? AND detached_at IS NULL', [$companyId, $ids, $date], [ParameterType::STRING, ArrayParameterType::STRING, ParameterType::STRING])) {
+        $active = $this->active($companyId, $cash->id);
+        $day = $this->settlements->dealAssignmentDate($companyId, $actor, $cash->id, $cash->occurredAt, [] !== $active);
+        $date = $day->format('Y-m-d');
+        if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id IN (?) AND paid_at>? AND gross>reassigned AND detached_at IS NULL', [$companyId, $ids, $date], [ParameterType::STRING, ArrayParameterType::STRING, ParameterType::STRING])) {
             throw new ValidationFailed('Сначала отвяжите более поздние платежи по выбранным сделкам.');
         }
-        $active = $this->active($companyId, $cash->id);
         if ([] === $active) {
-            $result = $this->settlements->registerDealPayment($companyId, $actor, $request->requestId, $cash->id, $day, false);
+            $result = $this->settlements->registerDealPayment($companyId, $actor, $request->requestId, $cash->id, $cash->occurredAt, false);
             $item = $result->itemId ?? throw new ValidationFailed('Не найдена позиция оплаты.');
             $document = $result->documentId;
         } else {
@@ -104,23 +104,38 @@ final readonly class DealPaymentAllocator
             $id = (string) $deal->getId();
             $deal->setCurrency('RUB');
             $advance = Money::fromString($split->advances[$id] ?? '0', 'RUB');
-            $rate = $advance->isPositive() ? $this->advanceRate($deal, $day) : null;
             $gross = $advance;
-            foreach ($parts[$id] ?? [] as $amount) {
-                $gross = $gross->add(Money::fromString($amount, 'RUB'));
+            $chosen = array_intersect_key($sales, $parts[$id] ?? []);
+            foreach ($chosen as $saleId => $sale) {
+                $part = Money::fromString($parts[$id][$saleId], 'RUB');
+                $gross = $gross->add($part);
+                if ($sale['recognized_at'] > $date) {
+                    $advance = $advance->add($part);
+                }
             }
+            $rate = $advance->isPositive() ? $this->advanceRate($deal, $day) : null;
+            $vatLeft = $advance->includedVat($rate ?? 0);
             $this->db->insert('deal_payments', [
                 'id' => $paymentId, 'company_id' => $companyId, 'deal_id' => $id,
-                'cash_id' => $cash->id, 'actor_id' => $actor, 'paid_at' => $date, 'gross' => $gross->toDecimalString(),
-                'vat_rate' => $rate, 'advance_vat' => $advance->includedVat($rate ?? 0)->toDecimalString(),
+                'cash_id' => $cash->id, 'actor_id' => $actor, 'paid_at' => $cash->occurredAt->format('Y-m-d'), 'assigned_at' => $date, 'gross' => $gross->toDecimalString(),
+                'vat_rate' => $rate, 'advance_vat' => $vatLeft->toDecimalString(),
                 'settlement_id' => $document, 'item_id' => $item, 'distribution_hash' => $hash, 'source_gross' => $cash->amount->toDecimalString(),
             ]);
-            foreach ($parts[$id] ?? [] as $saleId => $amount) {
-                $offset = $this->settlements->offsetDealPayment($companyId, $actor, $sales[$saleId]['item_id'], $item, Money::fromString($amount, 'RUB'), $day, true);
-                $this->db->insert('deal_offsets', ['company_id' => $companyId, 'id' => $offset, 'sale_id' => $saleId, 'payment_id' => $paymentId, 'effective_at' => $date, 'gross' => $amount, 'vat' => '0.00']);
-            }
             if ($advance->isPositive()) {
                 $this->settlements->classifyDealShare($companyId, $actor, $item, $advance, $day, true, 'Аванс по сделке '.$deal->getNumber());
+            }
+            foreach ($chosen as $saleId => $sale) {
+                $part = Money::fromString($parts[$id][$saleId], 'RUB');
+                $prepaid = $sale['recognized_at'] > $date;
+                $effective = max($date, $sale['recognized_at']);
+                $vat = Money::fromMinor(0, 'RUB');
+                if ($prepaid) {
+                    $vat = DealSales::offsetVat($part, $advance, $vatLeft, (int) $rate);
+                    $advance = $advance->subtract($part);
+                    $vatLeft = $vatLeft->subtract($vat);
+                }
+                $offset = $this->settlements->offsetDealPayment($companyId, $actor, $sale['item_id'], $item, $part, new \DateTimeImmutable($effective), !$prepaid);
+                $this->db->insert('deal_offsets', ['company_id' => $companyId, 'id' => $offset, 'sale_id' => $saleId, 'payment_id' => $paymentId, 'effective_at' => $effective, 'gross' => $part->toDecimalString(), 'vat' => $vat->toDecimalString()]);
             }
             $paymentId = Uuid::uuid7()->toString();
         }
@@ -149,7 +164,7 @@ final readonly class DealPaymentAllocator
         if ($this->db->fetchOne(<<<'SQL'
             SELECT 1 FROM deal_payments p JOIN deal_payments later ON later.company_id=p.company_id AND later.deal_id=p.deal_id
             WHERE p.company_id=? AND p.cash_id=? AND later.cash_id<>p.cash_id AND p.detached_at IS NULL AND later.detached_at IS NULL
-            AND later.paid_at>p.paid_at
+            AND p.gross>p.reassigned AND later.gross>later.reassigned AND later.paid_at>p.paid_at
             SQL, [$companyId, $cashId])) {
             throw new ValidationFailed('Сначала отвяжите последующие платежи затронутых сделок.');
         }

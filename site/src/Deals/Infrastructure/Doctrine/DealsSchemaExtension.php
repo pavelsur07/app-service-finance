@@ -108,6 +108,7 @@ final readonly class DealsSchemaExtension implements SchemaExtension
         $payments->addColumn('gross', 'decimal', $amount);
         $payments->addColumn('vat_rate', 'smallint', ['notnull' => false]);
         $payments->addColumn('unallocated', 'decimal', $amount + ['default' => '0']);
+        $payments->addColumn('assigned_at', 'date_immutable', ['notnull' => false]);
         $payments->addColumn('distribution_hash', 'string', ['length' => 64, 'notnull' => false]);
         $payments->addColumn('source_gross', 'decimal', $amount + ['notnull' => false]);
         $payments->addColumn('reassigned', 'decimal', $amount + ['default' => '0']);

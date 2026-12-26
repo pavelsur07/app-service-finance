@@ -42,6 +42,25 @@ final readonly class SettlementFacade implements SettlementFacadeInterface
     ) {
     }
 
+    public function dealAssignmentDate(string $companyId, string $actor, string $cashId, \DateTimeImmutable $paid, bool $additional = false): \DateTimeImmutable
+    {
+        $book = $this->mutation->lock($companyId, $actor);
+        $this->mutation->assertDate($companyId, $book, $paid);
+        // Дозаполнение использует свободный остаток. Поздние зачёты других авансов его дату не меняют.
+        $date = $this->db->fetchOne(<<<'SQL'
+            SELECT max(m.effective_date)
+            FROM settlement_source_links l
+            JOIN settlement_items i ON i.company_id=l.company_id AND i.document_id=l.active_document_id
+            JOIN settlement_movements m ON m.company_id=i.company_id AND m.item_id=i.id
+            WHERE l.company_id=? AND l.source_type='cash' AND l.source_id=?
+            AND (?=0 OR (m.bucket='unallocated_in' AND m.delta_amount_minor>0))
+            SQL, [$companyId, $cashId, (int) $additional]);
+        $day = $date && $date > $paid->format('Y-m-d') ? new \DateTimeImmutable($date) : $paid;
+        $this->mutation->assertDate($companyId, $book, $day);
+
+        return $day;
+    }
+
     public function registerDealPayment(string $companyId, string $actor, string $requestId, string $cashId, \DateTimeImmutable $day, bool $advance): SettlementResult
     {
         $book = $this->mutation->lock($companyId, $actor);
@@ -57,7 +76,7 @@ final readonly class SettlementFacade implements SettlementFacadeInterface
             }
 
             if ($balances[$other->value]->isPositive()) {
-                $this->classifyDealShare($companyId, $actor, $item->getId(), $balances[$other->value], $day, $advance, 'Повторное назначение свободного поступления');
+                $this->classifyDealShare($companyId, $actor, $item->getId(), $balances[$other->value], $this->lastPaymentMovement($companyId, $item->getId()), $advance, 'Повторное назначение свободного поступления');
             }
 
             return new SettlementResult($documentId, $item->getId(), $this->repository->getDocumentForUpdate($companyId, $documentId)->getVersion(), true);

@@ -989,7 +989,9 @@ final class DealCardApiTest extends WebTestCaseBase
     #[\PHPUnit\Framework\Attributes\TestWith([false])]
     #[\PHPUnit\Framework\Attributes\TestWith([true])]
     #[\PHPUnit\Framework\Attributes\TestWith([false, true])]
-    public function testDistributeReceiptAndCancelAllShares(bool $cancelSale, bool $multiple = false): void
+    #[\PHPUnit\Framework\Attributes\TestWith([false, false, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true, false, true])]
+    public function testDistributeReceiptAndCancelAllShares(bool $cancelSale, bool $multiple = false, bool $early = false): void
     {
         $this->open(9722);
         $party = $this->counterparty($this->company, 9722);
@@ -1003,7 +1005,7 @@ final class DealCardApiTest extends WebTestCaseBase
         $companyId = (string) $this->company->getId();
         $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($this->company)->build();
         $cash = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withMoneyAccount($account)->withAmount('100000.00')->withDirection(CashDirection::INFLOW)->build();
-        $cash->setOccurredAt(new \DateTimeImmutable('2026-03-05'))->setCounterparty($party);
+        $cash->setOccurredAt(new \DateTimeImmutable($early ? '2026-01-15' : '2026-03-05'))->setCounterparty($party);
         if ($multiple) {
             $later = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withMoneyAccount($account)->withAmount('10.00')->withDirection(CashDirection::INFLOW)->build();
             $later->setOccurredAt(new \DateTimeImmutable('2026-03-05'))->setCounterparty($party);
@@ -1021,7 +1023,7 @@ final class DealCardApiTest extends WebTestCaseBase
             $this->call('POST', '/items', ['requestId' => $lineId = Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '2', 'price' => '61000', 'vatMode' => 'included', 'vatRate' => 22]);
             $this->call('POST', '/confirm');
         }
-        if ($cancelSale) {
+        if ($cancelSale && !$early) {
             $legacy = ['requestId' => Uuid::uuid7()->toString(), 'cashId' => $cash->getId(), 'currency' => 'RUB'];
             $this->call('POST', '/payments', $legacy);
             $this->call('POST', '/payments/detach', ['requestId' => Uuid::uuid7()->toString(), 'paymentId' => $legacy['requestId'], 'reason' => 'Разбить по сделкам']);
@@ -1058,6 +1060,32 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->call('POST', '/sales', $sale);
         $otherId = (string) $other->getId();
         $input = ['requestId' => Uuid::uuid7()->toString(), 'cashId' => $cash->getId(), 'currency' => 'RUB', 'saleAmounts' => [$sale['requestId'] => '60000'], 'advances' => [$otherId => '24400']];
+        if ($early) {
+            $input['saleAmounts'] = [$sale['requestId'] => '61000'];
+            $this->call('POST', '/payments', $input);
+            $jan = $this->call('GET', '/financials?asOf=2026-01-31')['summary'];
+            self::assertSame(['61000.00', '11000.00', '0.00'], [$jan['advance'], $jan['advance_vat'], $jan['offset_vat']]);
+            $feb = $this->call('GET', '/financials?from=2026-02-01&asOf=2026-02-28')['summary'];
+            self::assertSame(['61000.00', '0.00', '11000.00'], [$feb['debt'], $feb['advance'], $feb['offset_vat']]);
+            if ($cancelSale) {
+                $this->call('POST', '/sales/cancel', ['requestId' => Uuid::uuid7()->toString(), 'saleId' => $sale['requestId'], 'reason' => 'Ошибочный акт']);
+                self::assertSame('61000.00', $this->call('GET', '/financials')['summary']['advance']);
+            }
+            $payment = $this->call('GET', '/financials')['payments'][0];
+            $this->call('POST', '/payments/detach', ['requestId' => Uuid::uuid7()->toString(), 'paymentId' => $payment['id'], 'reason' => 'Перенос', 'distributionVersion' => $payment['distribution_version']]);
+            $this->call('POST', '/payments', ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'cashId' => $cash->getId(), 'advances' => [$otherId => '100000']]);
+            $this->deal = $other;
+            $new = $this->call('GET', '/financials');
+            self::assertSame('2026-01-15', $new['payments'][1]['paid_at']);
+            self::assertSame('2026-02-01', $new['payments'][1]['assigned_at']);
+            $priorMonth = $this->call('GET', '/financials?asOf=2026-01-31')['summary'];
+            self::assertSame(['100000.00', '100000.00', '0.00'], [$priorMonth['inflow'], $priorMonth['unallocated'], $priorMonth['advance_vat']]);
+            self::assertTrue($new['summary']['date_difference']);
+            self::assertSame('0.00', $this->call('GET', '/financials?asOf=2026-01-31')['summary']['advance']);
+            self::assertSame('100000.00', $new['summary']['advance']);
+
+            return;
+        }
         $this->call('POST', '/payments', ['advances' => [$otherId => '40000.01']] + $input, 422);
         $this->call('POST', '/payments', ['advances' => [(string) $foreign->getId() => '40000']] + $input, 422);
         $this->call('POST', '/payments', ['saleAmounts' => [Uuid::uuid7()->toString() => '10']] + $input, 422);
@@ -1086,6 +1114,10 @@ final class DealCardApiTest extends WebTestCaseBase
             self::assertSame('0.00', $moved['summary']['received']);
             self::assertSame('0.00', $moved['summary']['unallocated']);
             self::assertSame([], $moved['choices']['receipts']);
+            $this->call('POST', '/sales', ['requestId' => $corrected = Uuid::uuid7()->toString(), 'number' => 'A2'] + $sale);
+            self::assertSame('122000.00', $this->call('GET', '/financials')['summary']['debt']);
+            $this->call('POST', '/sales/cancel', ['requestId' => Uuid::uuid7()->toString(), 'saleId' => $corrected, 'reason' => 'Отмена договора']);
+            $this->call('POST', '/cancel');
             $this->deal = $other;
             self::assertSame('100000.00', $this->call('GET', '/financials')['summary']['advance']);
             $this->call('POST', '/sales', ['requestId' => Uuid::uuid7()->toString(), 'number' => 'B', 'signedAt' => '2026-03-10', 'recognizedAt' => '2026-03-10', 'taxDate' => '2026-03-10', 'dueDate' => '2026-03-15'] + $sale);

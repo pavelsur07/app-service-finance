@@ -373,7 +373,7 @@ final class DealManager
             }
 
             $this->assertNoSale($deal);
-            if ($this->em->getConnection()->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id=? AND detached_at IS NULL', [$deal->getCompany()->getId(), $deal->getId()])) {
+            if ($this->em->getConnection()->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id=? AND gross>reassigned AND detached_at IS NULL', [$deal->getCompany()->getId(), $deal->getId()])) {
                 throw new InvalidDealState('Сначала отвяжите платежи.');
             }
             if ($this->em->getConnection()->fetchOne('SELECT 1 FROM deal_cost_allocations WHERE company_id=? AND deal_id=? AND detached_at IS NULL', [$deal->getCompany()->getId(), $deal->getId()])) {
