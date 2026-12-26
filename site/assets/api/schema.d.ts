@@ -1448,6 +1448,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/deals/{id}/sales/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Рассчитать частичную реализацию без проведения */
+        post: operations["post_api_deal_sale_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/deals/{id}/sales": {
         parameters: {
             query?: never;
@@ -3315,6 +3332,24 @@ export interface components {
             expenseCategories: {
                 [key: string]: string;
             } | null;
+            /** @default null */
+            quantities: {
+                [key: string]: string;
+            } | null;
+            /** @default null */
+            lineAmounts: {
+                [key: string]: string;
+            } | null;
+            /** @default null */
+            costAmounts: {
+                [key: string]: string;
+            } | null;
+            /** @default null */
+            costItems: {
+                [key: string]: string;
+            } | null;
+            /** @default null */
+            previewVersion: string | null;
         };
         ScheduleRequest: {
             requestId: string;
@@ -9528,6 +9563,34 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    post_api_deal_sale_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostSaleRequest"];
+            };
+        };
+        responses: {
+            /** @description Суммы и распределение по строкам */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
             };
         };
     };

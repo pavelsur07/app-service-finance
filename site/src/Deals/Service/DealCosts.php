@@ -93,7 +93,13 @@ final readonly class DealCosts
         if (!$deal->isConfirmed() || 'RUB' !== ($deal->getCurrency() ?? 'RUB')) {
             throw new InvalidDealState('Выберите подтверждённую рублёвую сделку.');
         }
-        $date = $this->db->fetchOne('SELECT recognized_at FROM deal_sales WHERE company_id=? AND deal_id=? AND cancelled_at IS NULL', [$companyId, $dealId]);
+        $date = $this->db->fetchOne('SELECT recognized_at FROM deal_sales WHERE company_id=? AND deal_id=? AND cancelled_at IS NULL AND breakdown IS NULL', [$companyId, $dealId]);
+        if ($input instanceof UnlinkCostRequest && $this->db->fetchOne("SELECT 1 FROM deal_sales WHERE company_id=? AND deal_id=? AND cancelled_at IS NULL AND (breakdown->'sources'->CAST(? AS text)->>'amount')::numeric>0", [$companyId, $dealId, strtolower($key)])) {
+            throw new ValidationFailed('Расход включён в проведённый акт. Сначала отмените этот акт.');
+        }
+        if ($input instanceof AllocateCostRequest && $this->db->fetchOne('SELECT 1 FROM deal_sales WHERE company_id=? AND deal_id=? AND cancelled_at IS NULL AND breakdown IS NOT NULL GROUP BY deal_id HAVING sum(gross)>=?', [$companyId, $dealId, $deal->getTotalAmount()])) {
+            throw new ValidationFailed('Все позиции уже реализованы. Для распределения нового расхода требуется открытая позиция.');
+        }
         $lock = $this->companies->getFinanceLockBefore($companyId);
         if (false !== $date && null !== $lock && $date < $lock->format('Y-m-d')) {
             throw new ValidationFailed('Период признания выручки закрыт.');
