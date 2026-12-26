@@ -1,104 +1,81 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError } from '@/api/client';
 import { useResource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
 import { totalPages } from '@/react/shared/ui/pagination';
-import { LIST_URL, setChargeTypeActive, setExpenseCategory } from './chargeTypes.api';
-import type { ChargeType, ChargeTypePage, ChargeTypesPageProps, Notice } from './chargeTypes.types';
+import { errorText } from '@/react/shared/ui/Notice';
 import { ChargeTypesView } from './ChargeTypesView';
-import { readState, toSearch } from './filters';
-import type { ListState } from './filters';
+import type { ChargeTypePage, ChargeTypesPageProps, Notice } from './chargeTypes.types';
+import type { ChargeType } from '../common/kinds';
+import { apiSearch, readState, toSearch } from './filters';
+import { LIST_URL, setChargeTypeActive } from './chargeTypes.api';
 
-/** Остров «Типы расходов»: фильтр и страница — в адресе, после изменения список перечитывается. */
-export function ChargeTypesWidget({ canWrite, csrfToken, costSettings }: ChargeTypesPageProps): JSX.Element {
-    const url = useUrlState(readState, toSearch);
-    const { state, hrefFor } = url;
-    const { data, loading, error, invalid, denied, reload } = useResource<ChargeTypePage>(`${LIST_URL}${toSearch(state)}`);
-    const [notice, setNotice] = useState<Notice | null>(null);
+export function ChargeTypesWidget(props: ChargeTypesPageProps) {
+    const { state, navigate, hrefFor } = useUrlState(readState, toSearch);
+    const { data, loading, error, reload, invalid } = useResource<ChargeTypePage>(LIST_URL + apiSearch(state));
+    const [notice, setNotice] = useState<Notice | null>(() =>
+        new URLSearchParams(window.location.search).has('created')
+            ? { text: 'Тип расходов создан', variant: 'success' }
+            : null,
+    );
+    useEffect(() => {
+        if (new URLSearchParams(window.location.search).has('created')) navigate(state, true);
+    }, [navigate, state]);
     const [saving, setSaving] = useState(false);
-    const [mappings, setMappings] = useState<Record<string, string>>(costSettings?.expenseMappings ?? {});
-    const expenses = costSettings?.categories.filter(c => c.flow === 'EXPENSE');
-    const changeCategory = async (item: ChargeType, id: string): Promise<void> => {
+    const pending = useRef<AbortController | null>(null);
+    const root = useRef<HTMLDivElement>(null);
+    const focus = useRef('');
+    useEffect(() => () => pending.current?.abort(), []);
+    useEffect(() => {
+        if (!loading && data && !data.items.length && state.page > 1)
+            navigate({ ...state, page: Math.max(1, totalPages(data.total, data.limit)) }, true);
+        if (!loading && focus.current) {
+            if (document.activeElement === document.body)
+                (
+                    root.current?.querySelector<HTMLElement>('[data-charge-type="' + focus.current + '"] button') ??
+                    root.current?.querySelector<HTMLElement>('.vf-dl-bar input')
+                )?.focus();
+            focus.current = '';
+        }
+    }, [loading, data, state, navigate]);
+    async function toggle(item: ChargeType, undo = false) {
+        if (pending.current) return;
+        const request = new AbortController();
+        pending.current = request;
         setSaving(true);
         setNotice(null);
-        try {
-            await setExpenseCategory(item.id, id || null, mappings[item.id] || null, csrfToken);
-            setMappings(old => ({ ...old, [item.id]: id }));
-            setNotice({ variant: 'success', text: 'Статья для типа «' + item.name + '» сохранена.' });
-        } catch (e) {
-            setNotice({ variant: 'danger', text: e instanceof ApiError && e.status !== 0 ? e.message : 'Проверьте сохранение статьи после обновления страницы.' });
-        } finally {
-            setSaving(false);
-        }
-    };
-    const rootRef = useRef<HTMLDivElement>(null);
-    const replaceUrl = url.navigate;
-
-    // Страница за концом списка — на последнюю непустую, без новой записи в истории.
-    useEffect(() => {
-        if (!loading && data !== null && data.items.length === 0 && data.total > 0 && state.page > totalPages(data.total, data.limit)) {
-            replaceUrl({ ...state, page: totalPages(data.total, data.limit) }, true);
-        }
-    }, [data, loading, state, replaceUrl]);
-
-    // На время запроса таблица недоступна и теряет фокус: после перечитывания он возвращается на меню строки,
-    // а если строка ушла из-под фильтра — на фильтр. Фокус, который пользователь перевёл сам, не трогаем.
-    const focusAfter = useRef<string | null>(null);
-    useEffect(() => {
-        if (loading || focusAfter.current === null) {
-            return;
-        }
-        if (document.activeElement === document.body) {
-            const root = rootRef.current;
-            (root?.querySelector<HTMLElement>(`[data-charge-type="${focusAfter.current}"] button`) ?? root?.querySelector<HTMLElement>('.vf-ops-filterbar button'))?.focus();
-        }
-        focusAfter.current = null;
-    }, [loading, data]);
-
-    const navigate = (next: ListState): void => {
-        setNotice(null);
-        url.navigate(next);
-    };
-
-    const toggle = (item: ChargeType): void => {
         const active = !item.is_active;
-        setSaving(true);
-        setNotice(null);
-        setChargeTypeActive(item.id, active, csrfToken)
-            .then(
-                () => setNotice({ variant: 'success', text: `Тип «${item.name}» ${active ? 'включён' : 'отключён'}` }),
-                (e: unknown) => setNotice({ variant: 'danger', text: e instanceof ApiError && e.status !== 0 ? e.message : 'Не удалось изменить тип расходов. Попробуйте ещё раз.' }),
-            )
-            .finally(() => {
-                focusAfter.current = item.id;
-                setSaving(false);
-                reload();
+        try {
+            await setChargeTypeActive(item.id, active, props.csrfToken, request.signal);
+            setNotice({
+                variant: 'success',
+                text: 'Тип «' + item.name + '» ' + (active ? 'включён' : 'отключён'),
+                undo: undo ? undefined : { ...item, is_active: active },
             });
-    };
-
+        } catch (e) {
+            if (!request.signal.aborted) setNotice({ variant: 'danger', text: errorText(e) });
+        } finally {
+            pending.current = null;
+            focus.current = item.id;
+            setSaving(false);
+            reload();
+        }
+    }
     return (
-        <div ref={rootRef}>
+        <div ref={root}>
             <ChargeTypesView
-                canWrite={canWrite}
-                notice={notice}
-                onNoticeClose={() => setNotice(null)}
-                isActive={state.isActive}
-                onFilter={(isActive) => navigate({ isActive, page: 1 })}
-                resetHref={hrefFor({ isActive: '', page: 1 })}
-                data={data}
+                {...{ props, state, data, error, notice, toggle }}
                 busy={loading || saving}
-                error={invalid ? 'В адресе страницы неверный фильтр.' : error}
-                invalidFilter={invalid}
-                onRetry={denied ? null : reload}
-                onToggle={toggle}
-                expenses={expenses}
-                mappings={mappings}
-                onCategory={(item, id) => void changeCategory(item, id)}
-                page={state.page}
+                close={() => setNotice(null)}
+                filter={(patch) => {
+                    setNotice(null);
+                    navigate({ ...state, ...patch, page: 1 });
+                }}
+                reset={() => navigate(readState(''))}
+                retry={invalid ? () => navigate(readState('')) : reload}
                 pageHref={(page) => hrefFor({ ...state, page })}
                 onPage={(page) => {
                     navigate({ ...state, page });
-                    rootRef.current?.scrollIntoView({ block: 'start' });
+                    root.current?.scrollIntoView();
                 }}
             />
         </div>

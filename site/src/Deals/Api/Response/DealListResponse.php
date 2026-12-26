@@ -9,8 +9,10 @@ use OpenApi\Attributes as OA;
 
 #[OA\Schema(
     schema: 'DealListResponse',
-    required: ['items', 'total', 'page', 'limit'],
+    required: ['items', 'total', 'page', 'limit', 'totals', 'statusCounts'],
     properties: [
+        new OA\Property(property: 'totals', type: 'object', additionalProperties: new OA\AdditionalProperties(type: 'string')),
+        new OA\Property(property: 'statusCounts', type: 'object', additionalProperties: new OA\AdditionalProperties(type: 'integer')),
         new OA\Property(property: 'items', type: 'array', items: new OA\Items(ref: new Model(type: DealRowResponse::class))),
         new OA\Property(property: 'total', description: 'Число сделок по фильтру', type: 'integer'),
         new OA\Property(property: 'page', type: 'integer'),
@@ -19,23 +21,26 @@ use OpenApi\Attributes as OA;
 )]
 final readonly class DealListResponse
 {
-    /** @param list<DealRowResponse> $items */
+    /** @param list<DealRowResponse> $items
+     * @param array<string,string> $totals
+     * @param array<string,int> $statusCounts
+     */
     public function __construct(
         private array $items,
         private int $total,
         private int $page,
-        private int $limit,
+        private int $limit, private array $totals, private array $statusCounts,
     ) {
     }
 
-    /** @return array{items: list<array<string, string|null>>, total: int, page: int, limit: int} */
+    /** @return array<string,mixed> */
     public function toArray(): array
     {
         return [
             'items' => array_map(static fn (DealRowResponse $row): array => $row->toArray(), $this->items),
             'total' => $this->total,
             'page' => $this->page,
-            'limit' => $this->limit,
+            'limit' => $this->limit, 'totals' => $this->totals, 'statusCounts' => $this->statusCounts,
         ];
     }
 }

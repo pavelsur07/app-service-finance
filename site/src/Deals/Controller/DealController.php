@@ -5,9 +5,7 @@ declare(strict_types=1);
 namespace App\Deals\Controller;
 
 use App\Company\Entity\Company;
-use App\Company\Entity\User;
 use App\Company\Security\ModuleAccess;
-use App\Deals\DTO\CreateDealFormData;
 use App\Deals\Entity\ChargeType;
 use App\Deals\Entity\Deal;
 use App\Deals\Enum\DealAdjustmentType;
@@ -19,19 +17,15 @@ use App\Deals\Exception\AccessDenied as DealAccessDenied;
 use App\Deals\Exception\DealNotFound;
 use App\Deals\Exception\InvalidDealState;
 use App\Deals\Exception\ValidationFailed;
-use App\Deals\Form\CreateDealType;
 use App\Deals\Infrastructure\Http\DealsApiCsrfListener;
 use App\Deals\Repository\ChargeTypeRepository;
 use App\Deals\Repository\DealRepository;
-use App\Deals\Service\DealManager;
-use App\Deals\Service\Request\CreateDealRequest;
 use App\Shared\Service\ActiveCompanyService;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
@@ -54,45 +48,51 @@ final class DealController extends AbstractController
             'canWrite' => $this->isGranted(ModuleAccess::DEALS_WRITE),
             'canFinanceRead' => $this->isGranted(ModuleAccess::FINANCE_READ),
             'canFinanceWrite' => $this->isGranted(ModuleAccess::FINANCE_WRITE),
+            'types' => $this->options(DealType::cases()),
             'statuses' => $this->options(DealStatus::cases()),
             'channels' => $this->options(DealChannel::cases()),
         ]]);
     }
 
-    #[Route('/new', name: 'deal_new', methods: ['GET', 'POST'])]
-    public function new(Request $request, DealManager $dealManager): Response
+    #[Route('/new', name: 'deal_new', methods: ['GET'])]
+    #[Route('/{id}/edit', name: 'deal_edit', requirements: ['id' => \Symfony\Component\Routing\Requirement\Requirement::UUID], methods: ['GET'])]
+    #[IsGranted(ModuleAccess::DEALS_WRITE)]
+    public function form(DealRepository $deals, ChargeTypeRepository $types, \App\Deals\Service\DealPlanning $planning, CsrfTokenManagerInterface $tokens, ?string $id = null): Response
     {
         $company = $this->companyService->getActiveCompany();
-        if ($request->isMethod('POST')) {
-            $this->denyAccessUnlessGranted(ModuleAccess::DEALS_WRITE);
+        $companyId = (string) $company->getId();
+        $deal = null;
+        if (null !== $id) {
+            $deal = $deals->findOneByIdForCompany(Uuid::fromString($id), $company) ?? throw $this->createNotFoundException();
         }
-        $formData = new CreateDealFormData();
-        $form = $this->createForm(CreateDealType::class, $formData, ['company' => $company]);
-        $form->handleRequest($request);
-
-        if ($form->isSubmitted() && $form->isValid()) {
-            $user = $this->getUserOrFail();
-            try {
-                $deal = $dealManager->createDeal(new CreateDealRequest(
-                    $this->filled($formData->type),
-                    $this->filled($formData->channel),
-                    $this->filled($formData->recognizedAt),
-                    title: $formData->title,
-                    counterpartyId: $formData->counterpartyId?->getId(),
-                    id: $this->requestId($formData->requestId),
-                ), $user, $company);
-            } catch (\Throwable $exception) {
-                return $this->handleDealException($exception, $request);
+        $write = $this->isGranted(ModuleAccess::FINANCE_WRITE);
+        $read = $write || $this->isGranted(ModuleAccess::FINANCE_READ);
+        $options = [];
+        if ($deal) {
+            foreach ($types->findActiveByCompany($company) as $type) {
+                $options[$type->getId()] = $type;
             }
-
-            $this->addFlash('success', 'Сделка создана.');
-
-            return $this->redirectToRoute('deal_show', ['id' => $deal->getId()]);
+            foreach ($deal->getCharges() as $charge) {
+                $type = $charge->getChargeType();
+                if (null !== $type && $type->getCompany() === $company) {
+                    $options[$type->getId()] = $type;
+                }
+            }
         }
 
-        return $this->render('deals/new.html.twig', [
-            'form' => $form->createView(),
-        ], new Response(status: $form->isSubmitted() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK));
+        return $this->render('deals/form.html.twig', ['props' => [
+            'card' => $deal ? \App\Deals\Api\Response\DealCardResponse::fromDeal($deal)->toArray() : null,
+            'today' => (new \DateTimeImmutable())->format('Y-m-d'),
+            'terms' => null !== $id ? $planning->terms($companyId, $id) : null,
+            'types' => $this->options(DealType::cases()),
+            'statuses' => $this->options(DealStatus::cases()),
+            'channels' => $this->options(DealChannel::cases()),
+            'chargeTypes' => array_map(static fn (ChargeType $type): array => \App\Deals\Api\Response\ChargeTypeRowResponse::fromChargeType($type)->toArray(), array_values($options)),
+            'costSettings' => $read && $deal ? $planning->categoryChoices($companyId) : null,
+            'canFinanceWrite' => $write,
+            'csrfToken' => $tokens->getToken(DealsApiCsrfListener::TOKEN_ID)->getValue(),
+            'newPartyUrl' => $this->generateUrl('counterparty_new'),
+        ] + $planning->formChoices($companyId)]);
     }
 
     /** Shell React-острова `deal-card`: сделку и её изменения остров берёт из /api/deals/{id}. */
@@ -144,17 +144,6 @@ final class DealController extends AbstractController
         }
 
         return $deal;
-    }
-
-    private function getUserOrFail(): User
-    {
-        $user = $this->getUser();
-
-        if (!$user instanceof User) {
-            throw new AccessDeniedHttpException();
-        }
-
-        return $user;
     }
 
     private function handleDealException(\Throwable $exception, Request $request): Response
@@ -228,25 +217,5 @@ final class DealController extends AbstractController
     private function options(array $cases): array
     {
         return array_map(static fn (DealStatus|DealType|DealChannel|DealItemKind|DealAdjustmentType $case): array => ['id' => $case->value, 'label' => $case->label()], array_values($cases));
-    }
-
-    /** Форма без ключа (открыта до его появления) или с испорченным принимается без защиты от повтора. */
-    private function requestId(?string $value): ?string
-    {
-        return null !== $value && Uuid::isValid($value) ? strtolower($value) : null;
-    }
-
-    /**
-     * Поле, заполненность которого уже проверила форма.
-     *
-     * @template T
-     *
-     * @param T|null $value
-     *
-     * @return T
-     */
-    private function filled(mixed $value): mixed
-    {
-        return $value ?? throw new \LogicException('Форма сделки прошла проверку с пустым обязательным полем.');
     }
 }

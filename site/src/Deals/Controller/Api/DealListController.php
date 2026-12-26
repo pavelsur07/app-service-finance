@@ -7,8 +7,6 @@ namespace App\Deals\Controller\Api;
 use App\Company\Security\ModuleAccess;
 use App\Deals\Api\Request\DealListRequest;
 use App\Deals\Api\Response\DealListResponse;
-use App\Deals\Api\Response\DealRowResponse;
-use App\Deals\Entity\Deal;
 use App\Deals\Repository\DealRepository;
 use App\Shared\Service\ActiveCompanyService;
 use Nelmio\ApiDocBundle\Attribute\Model;
@@ -40,12 +38,6 @@ final class DealListController extends AbstractController
     public function __invoke(
         #[MapQueryString(validationFailedStatusCode: 422)] DealListRequest $request = new DealListRequest(),
     ): JsonResponse {
-        $pager = $this->deals->findListForCompany($this->companyService->getActiveCompany(), $request->filter());
-        $rows = array_map(
-            static fn (Deal $deal): DealRowResponse => DealRowResponse::fromDeal($deal),
-            array_values(iterator_to_array($pager->getCurrentPageResults())),
-        );
-
-        return $this->json((new DealListResponse($rows, $pager->getNbResults(), $request->page, $request->limit))->toArray());
+        return $this->json($this->deals->findListForCompany((string) $this->companyService->getActiveCompany()->getId(), $request->filter())->toArray());
     }
 }

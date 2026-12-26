@@ -245,7 +245,8 @@ function Details({ data, card, canEdit, save, section, preview }: Props & { data
             <Field name="categoryId" label="Статья выручки ОПиУ" options={choices.categories.filter(c => c.flow === 'INCOME')} />
             {card.charges.length > 0 && <>
                 <div className="col-12">В новый документ войдут только ручные затраты. Сверьте их с уже распределёнными строками ОПиУ.</div>
-                {Array.from(new Map(card.charges.map(c => [c.charge_type_id, c.charge_type]))).map(([id, name]) =>
+                {card.charges.filter(c => c.expenseCategoryId).map(c => <div key={c.id}>{c.charge_type} · {choices.categories.find(option => option.id === c.expenseCategoryId)?.name ?? 'Статья удалена'}</div>)}
+                {Array.from(new Map(card.charges.filter(c => !c.expenseCategoryId).map(c => [c.charge_type_id, c.charge_type]))).map(([id, name]) =>
                     id && <Field key={id} name={'expenseCategory.' + id} label={'Статья ОПиУ · ' + name} value={choices.expenseMappings[id]} options={choices.categories.filter(c => c.flow === 'EXPENSE')} />)}
                 {!partial && <Field name="confirmedCost" label="Подтверждаю ещё не учтённые расходы, ₽" />}
             </>}

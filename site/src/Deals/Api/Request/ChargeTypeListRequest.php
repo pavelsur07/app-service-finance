@@ -20,6 +20,9 @@ final readonly class ChargeTypeListRequest
         public int $page = 1,
         #[Assert\Range(min: 1, max: 200)]
         public int $limit = 20,
+        #[Assert\Choice(['goods', 'material', 'service'])]
+        public ?string $kind = null,
+        #[Assert\Length(max: 255)] public string $q = '',
     ) {
     }
 

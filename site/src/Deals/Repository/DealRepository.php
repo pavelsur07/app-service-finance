@@ -5,13 +5,14 @@ declare(strict_types=1);
 namespace App\Deals\Repository;
 
 use App\Company\Entity\Company;
+use App\Deals\Api\Response\DealListResponse;
+use App\Deals\Api\Response\DealRowResponse;
 use App\Deals\Entity\Deal;
+use App\Deals\Enum\DealStatus;
 use App\Deals\Service\DealFilter;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\Persistence\ManagerRegistry;
-use Pagerfanta\Doctrine\ORM\QueryAdapter;
-use Pagerfanta\Pagerfanta;
 use Ramsey\Uuid\UuidInterface;
 
 /**
@@ -54,57 +55,51 @@ class DealRepository extends ServiceEntityRepository
             ->getOneOrNullResult();
     }
 
-    /**
-     * @return Pagerfanta<Deal>
-     */
-    public function findListForCompany(Company $company, DealFilter $filter): Pagerfanta
+    public function findListForCompany(string $companyId, DealFilter $filter): DealListResponse
     {
-        $qb = $this->createQueryBuilder('deal')
-            ->andWhere('deal.company = :company')
-            ->setParameter('company', $company)
-            ->orderBy('deal.recognizedAt', \SortDirection::Descending)
-            ->addOrderBy('deal.createdAt', \SortDirection::Descending)
-            ->addOrderBy('deal.id', \SortDirection::Descending);
-
+        $db = $this->getEntityManager()->getConnection();
+        $base = $db->createQueryBuilder()->from('deals', 'd')
+            ->leftJoin('d', 'counterparty', 'c', 'c.id=d.counterparty_id AND c.company_id=d.company_id')
+            ->where('d.company_id=:company')->setParameter('company', $companyId);
         if ($filter->dateFrom) {
-            $qb->andWhere('deal.recognizedAt >= :dateFrom')
-                ->setParameter(
-                    'dateFrom',
-                    \DateTimeImmutable::createFromInterface($filter->dateFrom),
-                    Types::DATE_IMMUTABLE
-                );
+            $base->andWhere('d.recognized_at>=:start')->setParameter('start', $filter->dateFrom, Types::DATE_IMMUTABLE);
         }
-
         if ($filter->dateTo) {
-            $qb->andWhere('deal.recognizedAt <= :dateTo')
-                ->setParameter(
-                    'dateTo',
-                    \DateTimeImmutable::createFromInterface($filter->dateTo),
-                    Types::DATE_IMMUTABLE
-                );
+            $base->andWhere('d.recognized_at<=:endDate')->setParameter('endDate', $filter->dateTo, Types::DATE_IMMUTABLE);
         }
-
-        if ($filter->status) {
-            $qb->andWhere('deal.status = :status')
-                ->setParameter('status', $filter->status);
-        }
-
         if ($filter->channel) {
-            $qb->andWhere('deal.channel = :channel')
-                ->setParameter('channel', $filter->channel);
+            $base->andWhere('d.channel=:channel')->setParameter('channel', $filter->channel->value);
         }
-
-        if ($filter->counterparty) {
-            $qb->andWhere('deal.counterparty = :counterparty')
-                ->setParameter('counterparty', $filter->counterparty);
+        if ('' !== $filter->q) {
+            $base->andWhere("strpos(replace(lower(concat_ws(' ',d.number,d.title,c.display_name,c.name)),'ё','е'),replace(lower(:q),'ё','е'))>0")->setParameter('q', $filter->q);
         }
+        $counts = array_fill_keys(array_column(DealStatus::cases(), 'value'), 0);
+        $amount = $cost = '0.00';
+        $groups = (clone $base)->select('d.status', 'count(*) AS n', 'sum(d.total_amount) AS amount', 'sum(d.total_direct_cost) AS cost')->groupBy('d.status')->fetchAllAssociative();
+        foreach ($groups as $group) {
+            $status = $group['status'];
+            $counts[$status] = (int) $group['n'];
+            if (DealStatus::CANCELLED->value !== $status && (null === $filter->status || $filter->status->value === $status)) {
+                $amount = bcadd($amount, $group['amount'], 2);
+                $cost = bcadd($cost, $group['cost'], 2);
+            }
+        }
+        if ($filter->status) {
+            $base->andWhere('d.status=:status')->setParameter('status', $filter->status->value);
+        }
+        $order = match ($filter->sort) {
+            'amount' => 'd.total_amount',
+            'margin' => 'd.total_amount-d.total_direct_cost',
+            default => 'd.recognized_at',
+        };
+        $rows = $base->select('d.id,d.number,d.title,d.recognized_at,d.channel,d.status,d.total_amount,d.total_direct_cost,d.type',
+            'c.id AS party_id,coalesce(c.display_name,c.name) AS party_name',
+            '(SELECT count(*) FROM deal_items i WHERE i.deal_id=d.id) AS item_count')
+            ->orderBy($order, 'asc' === $filter->dir ? 'ASC' : 'DESC')->addOrderBy('d.created_at', 'DESC')->addOrderBy('d.id', 'DESC')
+            ->setFirstResult(($filter->page - 1) * $filter->limit)->setMaxResults($filter->limit)->fetchAllAssociative();
 
-        $pager = new Pagerfanta(new QueryAdapter($qb));
-        // Страница за концом списка — пустая с прежним total: остров сам переходит на последнюю.
-        $pager->setAllowOutOfRangePages(true);
-        $pager->setMaxPerPage($filter->limit);
-        $pager->setCurrentPage($filter->page);
-
-        return $pager;
+        return new DealListResponse(array_map(DealRowResponse::fromRow(...), array_values($rows)),
+            $filter->status ? $counts[$filter->status->value] : array_sum($counts), $filter->page, $filter->limit,
+            ['amount' => $amount, 'directCost' => $cost, 'margin' => bcsub($amount, $cost, 2)], $counts);
     }
 }

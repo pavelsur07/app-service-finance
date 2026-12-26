@@ -164,17 +164,17 @@ final class DealReliabilityTest extends WebTestCaseBase
         self::assertCount(1, $this->add('charges', $body)['charges']);
     }
 
-    /** Форма создания, открытая до появления ключа, и испорченный ключ не заводят в тупик. */
-    #[DataProvider('unusableKeys')]
-    public function testCreateFormWithoutUsableKeyIsAccepted(string $key): void
+    private function sendCreate(string $id, string $title = 'Поставка'): void
     {
-        $client = $this->open(9572);
-        $form = $client->request('GET', '/deals/new')->selectButton('Создать')->form();
-        $form['create_deal[requestId]'] = $key;
+        $this->client->jsonRequest('POST', '/api/deals', ['requestId' => $id, 'title' => $title, 'type' => 'sale', 'channel' => 'shop', 'recognizedAt' => '2026-12-25'], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'deals_api')]);
+    }
 
-        $client->submit($form);
-
-        self::assertResponseRedirects();
+    #[DataProvider('unusableKeys')]
+    public function testApiRejectsUnusableKey(string $key): void
+    {
+        $this->open(9572);
+        $this->sendCreate($key);
+        self::assertResponseStatusCodeSame(422);
     }
 
     /** @return iterable<string, array{string}> */
@@ -193,33 +193,28 @@ final class DealReliabilityTest extends WebTestCaseBase
         $this->em()->persist($foreign);
         $this->em()->flush();
 
-        $form = $client->request('GET', '/deals/new')->selectButton('Создать')->form();
-        $form['create_deal[requestId]'] = (string) $foreign->getId();
-        $client->submit($form);
-
+        $client->request('GET', '/deals/'.$foreign->getId().'/edit');
+        self::assertResponseStatusCodeSame(404);
+        $this->sendCreate((string) $foreign->getId());
         self::assertResponseStatusCodeSame(422);
-        self::assertSelectorTextContains('.alert-danger p', 'Такая запись уже есть.');
+        self::assertStringContainsString('Такая запись уже есть', json_decode((string) $client->getResponse()->getContent(), true)['error']['message']);
     }
 
     public function testRepeatedCreateFormMakesOneDeal(): void
     {
         $client = $this->open(9566);
-        $form = $client->request('GET', '/deals/new')->selectButton('Создать')->form();
-        $form['create_deal[title]'] = 'Поставка';
-
-        $targets = [];
-        foreach ([1, 2] as $attempt) {
-            $client->submit($form);
-            self::assertResponseRedirects(message: 'попытка '.$attempt);
-            $targets[] = $client->getResponse()->headers->get('Location');
+        $client->request('GET', '/deals/'.$this->deal->getId().'/edit');
+        self::assertSelectorExists('[data-island="deal-form"]');
+        $id = Uuid::uuid7()->toString();
+        foreach ([1, 2] as $_) {
+            $this->sendCreate($id);
+            self::assertResponseIsSuccessful();
+            self::assertSame($id, json_decode((string) $client->getResponse()->getContent(), true)['id']);
         }
-        self::assertSame($targets[0], $targets[1]);
         self::assertSame(2, $this->em()->getRepository(Deal::class)->count(['company' => $this->company->getId()]));
-
-        $form['create_deal[title]'] = 'Другая поставка';
-        $client->submit($form);
+        $this->sendCreate($id, 'Другая поставка');
         self::assertResponseStatusCodeSame(422);
-        self::assertSelectorTextContains('.alert-danger p', 'Эта форма уже отправлена');
+        self::assertStringContainsString('Эта форма уже отправлена', json_decode((string) $client->getResponse()->getContent(), true)['error']['message']);
     }
 
     /** @param array<string, string> $values */
@@ -258,16 +253,11 @@ final class DealReliabilityTest extends WebTestCaseBase
     public function testCreateFormExplainsMissingFields(): void
     {
         $client = $this->open(9568);
-        $form = $client->request('GET', '/deals/new')->selectButton('Создать')->form();
-        $values = $form->getPhpValues();
-        unset($values['create_deal']['type'], $values['create_deal']['channel']);
-        $values['create_deal']['recognizedAt'] = '';
-
-        $client->request('POST', $form->getUri(), $values);
-
+        $client->jsonRequest('POST', '/api/deals', ['requestId' => Uuid::uuid7()->toString()], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'deals_api')]);
+        $errors = json_decode((string) $client->getResponse()->getContent(), true)['error']['fields'];
         self::assertResponseStatusCodeSame(422);
         foreach (['Выберите тип сделки.', 'Выберите канал.', 'Укажите дату признания.'] as $message) {
-            self::assertSelectorTextContains('form[name="create_deal"]', $message);
+            self::assertContains($message, $errors);
         }
     }
 

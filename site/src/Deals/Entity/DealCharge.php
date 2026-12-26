@@ -22,7 +22,7 @@ class DealCharge
     #[ORM\JoinColumn(name: 'deal_id', nullable: false, onDelete: 'CASCADE')]
     private ?Deal $deal = null;
 
-    #[ORM\ManyToOne(targetEntity: ChargeType::class)]
+    #[ORM\ManyToOne(targetEntity: ChargeType::class, fetch: 'EAGER')]
     #[ORM\JoinColumn(name: 'charge_type_id', nullable: false, onDelete: 'RESTRICT')]
     private ?ChargeType $chargeType = null;
 
@@ -55,6 +55,24 @@ class DealCharge
         $this->chargeType = $chargeType;
         $this->deal = $deal;
         $this->comment = $comment;
+    }
+
+    #[ORM\Column(type: 'guid', nullable: true)]
+    private ?string $expenseCategoryId = null;
+
+    public function expenseCategoryId(): ?string
+    {
+        return $this->expenseCategoryId;
+    }
+
+    public function revise(ChargeType $type, \DateTimeImmutable $day, string $amount, ?string $vat, ?string $comment, ?string $category): void
+    {
+        $this->chargeType = $type;
+        $this->recognizedAt = $day;
+        $this->amount = $amount;
+        $this->inputVat = $vat;
+        $this->comment = $comment;
+        $this->expenseCategoryId = $category;
     }
 
     public function getInputVat(): ?string

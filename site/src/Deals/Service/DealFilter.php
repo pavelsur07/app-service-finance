@@ -20,6 +20,10 @@ class DealFilter
 
     public ?Counterparty $counterparty = null;
 
+    public string $q = '';
+    public string $sort = 'date';
+    public string $dir = 'desc';
+
     public int $page = 1;
 
     public int $limit = 20;

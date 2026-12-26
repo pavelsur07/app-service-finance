@@ -1,22 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
-import { FinancialRegistry } from "./FinancialRegistry";
+import { FinancialRegistry } from './FinancialRegistry';
 import { useResource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
 import { totalPages } from '@/react/shared/ui/pagination';
 import { DealsView } from './DealsView';
 import type { DealPage, DealsPageProps } from './deals.types';
-import { appliedChips, readState, toSearch, withFilter } from './filters';
+import { readState, toSearch } from './filters';
 import type { Filters } from './filters';
 
 /** Остров «Сделки»: фильтры и страница — в адресе, список — из `GET /api/deals`. */
-function List({ canWrite, statuses, channels }: DealsPageProps): JSX.Element {
+function List({ canWrite, statuses, channels, types }: DealsPageProps): JSX.Element {
     const { state, navigate, hrefFor } = useUrlState(readState, toSearch);
     const { data, loading, error, invalid, denied, reload } = useResource<DealPage>(`/api/deals${toSearch(state)}`);
     const rootRef = useRef<HTMLDivElement>(null);
 
     // Страница за концом списка — на последнюю непустую, без новой записи в истории.
     useEffect(() => {
-        if (!loading && data !== null && data.items.length === 0 && data.total > 0 && state.page > totalPages(data.total, data.limit)) {
+        if (
+            !loading &&
+            data !== null &&
+            data.items.length === 0 &&
+            data.total > 0 &&
+            state.page > totalPages(data.total, data.limit)
+        ) {
             navigate({ filters: state.filters, page: totalPages(data.total, data.limit) }, true);
         }
     }, [data, loading, state, navigate]);
@@ -27,15 +33,11 @@ function List({ canWrite, statuses, channels }: DealsPageProps): JSX.Element {
         <div ref={rootRef}>
             <DealsView
                 canWrite={canWrite}
+                types={types}
                 statuses={statuses}
                 channels={channels}
                 filters={state.filters}
                 onChange={setFilters}
-                applied={appliedChips(state.filters, statuses, channels).map(({ label, keys }) => {
-                    const next = withFilter(state.filters, Object.fromEntries(keys.map((key) => [key, ''])));
-
-                    return { label, href: hrefFor({ filters: next, page: 1 }), onRemove: () => setFilters(next) };
-                })}
                 resetHref={hrefFor({ filters: {}, page: 1 })}
                 onResetAll={() => setFilters({})}
                 data={data}
@@ -57,8 +59,32 @@ function List({ canWrite, statuses, channels }: DealsPageProps): JSX.Element {
 export function DealsWidget(props: DealsPageProps): JSX.Element {
     const [report, toggle] = useState(false);
 
-    return <>
-        {props.canFinanceRead && <button className="btn mb-3" type="button" onClick={() => toggle(!report)}>{report ? 'Все сделки' : 'Финансовый реестр'}</button>}
-        {props.canFinanceRead && report ? <FinancialRegistry /> : <List {...props} />}
-    </>;
+    return (
+        <>
+            <div className="vf-ops-head">
+                <div className="vf-ops-head__title">
+                    <ol className="breadcrumb">
+                        <li className="breadcrumb-item">Сделки</li>
+                        <li className="breadcrumb-item active">Реестр сделок</li>
+                    </ol>
+                    <h1>Сделки</h1>
+                    <p className="vf-ops-head__lead">Продажи и услуги с прямыми расходами и маржой по каждой сделке.</p>
+                </div>
+                <div className="btn-list">
+                    {props.canFinanceRead && (
+                        <button className="btn" type="button" onClick={() => toggle(!report)}>
+                            {report ? 'Все сделки' : 'Финансовый реестр'}
+                        </button>
+                    )}
+                    {props.canWrite && (
+                        <a className="btn btn-primary" href="/deals/new">
+                            <i className="ti ti-plus me-1" />
+                            Создать сделку
+                        </a>
+                    )}
+                </div>
+            </div>
+            {props.canFinanceRead && report ? <FinancialRegistry /> : <List {...props} />}
+        </>
+    );
 }

@@ -60,7 +60,7 @@ export function DealCardView(props: DealCardViewProps): JSX.Element {
                 {can.open && (
                     <div className="btn-list d-print-none">
                         <button type="button" className="btn btn-ghost-danger" onClick={() => onOpen({ kind: 'cancel' })}>Отменить сделку</button>
-                        {can.edit && <button type="button" className="btn" onClick={() => onOpen({ kind: 'header' })}><i className="ti ti-pencil me-1" aria-hidden="true" />Изменить</button>}
+                        {page.canWrite && card.status !== 'cancelled' && <a className="btn" href={'/deals/'+card.id+'/edit'}><i className="ti ti-pencil me-1" aria-hidden="true" />Изменить</a>}
                         {can.edit && <button type="button" className="btn btn-primary" onClick={() => onOpen({ kind: 'confirm' })}>Подтвердить</button>}
                     </div>
                 )}

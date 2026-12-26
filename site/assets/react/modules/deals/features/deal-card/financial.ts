@@ -143,11 +143,11 @@ export function paidLabel(received: string, gross: string, unallocated = '0.00')
     return paid === due ? 'Оплачено' : 'Частично';
 }
 
-const units = (value: string, digits: number): bigint => {
+export const units = (value: string, digits: number): bigint => {
     const [whole, fraction = ''] = value.split('.');
     return BigInt(whole + fraction.padEnd(digits, '0'));
 };
-const decimal = (value: bigint, digits: number): string => {
+export const decimal = (value: bigint, digits: number): string => {
     const text = value.toString().padStart(digits + 1, '0');
     return text.slice(0, -digits) + '.' + text.slice(-digits);
 };

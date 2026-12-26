@@ -1123,23 +1123,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/deals/charge-types/{id}/category": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Настроить статью расходов */
-        post: operations["post_api_deal_charge_type_category"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/deals/charge-types": {
         parameters: {
             query?: never;
@@ -1150,6 +1133,22 @@ export interface paths {
         /** Типы расходов сделок активной компании */
         get: operations["get_api_deal_charge_type_list"];
         put?: never;
+        post: operations["post_api_deal_charge_type_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deals/charge-types/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["put_api_deal_charge_type_update"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1294,6 +1293,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/deals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Реестр сделок активной компании */
+        get: operations["get_api_deal_list"];
+        put?: never;
+        /** Создать сделку */
+        post: operations["post_api_deal_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/deals/{id}/charges/deduction": {
         parameters: {
             query?: never;
@@ -1305,6 +1322,23 @@ export interface paths {
         put?: never;
         /** Подтвердить вычет по расходу */
         post: operations["post_api_deal_deduction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deals/{id}/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Сохранить сделку */
+        post: operations["post_api_deal_edit"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1375,23 +1409,6 @@ export interface paths {
         post?: never;
         /** Удалить позицию */
         delete: operations["delete_api_deal_item_remove"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/deals": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Реестр сделок активной компании */
-        get: operations["get_api_deal_list"];
-        put?: never;
-        post?: never;
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3210,10 +3227,6 @@ export interface components {
         SetChargeTypeActiveRequest: {
             active: boolean;
         };
-        SetChargeTypeCategoryRequest: {
-            categoryId?: string | null;
-            previousCategoryId?: string | null;
-        };
         ChargeTypeListRequest: {
             /** @enum {string|null} */
             isActive?: "1" | "0" | "" | null;
@@ -3221,6 +3234,23 @@ export interface components {
             page: number;
             /** @default 20 */
             limit: number;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            kind: "goods" | "material" | "service" | null;
+            /** @default  */
+            q: string;
+        };
+        ChargeTypeFormData: {
+            code: string;
+            name: string;
+            /** @enum {string} */
+            kind: "service" | "material" | "goods";
+            expenseCategoryId?: string | null;
+            previousCategoryId?: string | null;
+            /** @default true */
+            isActive: boolean;
         };
         AddAdjustmentRequest: {
             /**
@@ -3265,9 +3295,95 @@ export interface components {
             /** @default null */
             deductibleVat: string | null;
         };
+        TermsRequest: {
+            version: number;
+            /** @default null */
+            contractNumber: string | null;
+            /** @default null */
+            contractDate: string | null;
+            /** @default null */
+            plannedDate: string | null;
+            /** @default null */
+            managerId: string | null;
+            /** @default null */
+            projectId: string | null;
+            /** @default null */
+            centerId: string | null;
+            /** @default null */
+            paymentTerms: string | null;
+            /** @default null */
+            comment: string | null;
+        };
+        NewDealRequest: {
+            /** @default  */
+            requestId: string;
+            /** @default null */
+            terms: components["schemas"]["TermsRequest"] | null;
+            /** @default null */
+            recognizedAt: string | null;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            type: "sale" | "service" | "work" | "contract" | "project" | null;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            channel: "shop" | "retail" | "wholesale" | "services" | "other" | null;
+            /** @default null */
+            title: string | null;
+            /** @default null */
+            counterpartyId: string | null;
+        };
         ConfirmDeductionRequest: {
             chargeId: string;
             deductibleVat: string;
+        };
+        UpdateDealRequest: {
+            /** @default null */
+            recognizedAt: string | null;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            type: "sale" | "service" | "work" | "contract" | "project" | null;
+            /**
+             * @default null
+             * @enum {string|null}
+             */
+            channel: "shop" | "retail" | "wholesale" | "services" | "other" | null;
+            /** @default null */
+            title: string | null;
+            /** @default null */
+            counterpartyId: string | null;
+        };
+        EditChargeRequest: {
+            /**
+             * UUID создаваемой записи: повтор запроса с ним возвращает уже созданное.
+             * @default null
+             */
+            id: string | null;
+            /** @default null */
+            chargeTypeId: string | null;
+            /** @default null */
+            recognizedAt: string | null;
+            /** @default null */
+            amount: string | null;
+            /** @default null */
+            comment: string | null;
+            /** @default null */
+            inputVat: string | null;
+            /** @default null */
+            expenseCategoryId: string | null;
+        };
+        EditDealRequest: {
+            /** @default null */
+            header: components["schemas"]["UpdateDealRequest"] | null;
+            /** @default null */
+            terms: components["schemas"]["TermsRequest"] | null;
+            /** @default null */
+            charges: components["schemas"]["EditChargeRequest"][] | null;
         };
         FinancialsRequest: {
             /** @default null */
@@ -3375,6 +3491,18 @@ export interface components {
             page: number;
             /** @default 20 */
             limit: number;
+            /** @default  */
+            q: string;
+            /**
+             * @default date
+             * @enum {string}
+             */
+            sort: "date" | "amount" | "margin";
+            /**
+             * @default desc
+             * @enum {string}
+             */
+            dir: "asc" | "desc";
         };
         LinkPaymentRequest: {
             requestId: string;
@@ -3454,46 +3582,9 @@ export interface components {
             categoryId: string;
             gross: string;
         };
-        TermsRequest: {
-            version: number;
-            /** @default null */
-            contractNumber: string | null;
-            /** @default null */
-            contractDate: string | null;
-            /** @default null */
-            plannedDate: string | null;
-            /** @default null */
-            managerId: string | null;
-            /** @default null */
-            projectId: string | null;
-            /** @default null */
-            centerId: string | null;
-            /** @default null */
-            paymentTerms: string | null;
-            /** @default null */
-            comment: string | null;
-        };
         UnlinkCostRequest: {
             allocationId: string;
             reason: string;
-        };
-        UpdateDealRequest: {
-            /** @default null */
-            recognizedAt: string | null;
-            /**
-             * @default null
-             * @enum {string|null}
-             */
-            type: "sale" | "service" | "work" | "contract" | "project" | null;
-            /**
-             * @default null
-             * @enum {string|null}
-             */
-            channel: "shop" | "retail" | "wholesale" | "services" | "other" | null;
-            /** @default null */
-            title: string | null;
-            /** @default null */
-            counterpartyId: string | null;
         };
         /** @description Тело запроса на создание маркетплейс-аналитики */
         CreateMarketplaceAnalyticsRequest: {
@@ -4934,10 +5025,16 @@ export interface components {
             id: string;
             code: string;
             name: string;
+            /** @enum {string} */
+            kind: "goods" | "material" | "service";
             /** @description Отключённый тип нельзя выбрать в сделке */
             is_active: boolean;
         };
         ChargeTypeListResponse: {
+            counts: {
+                active: number;
+                inactive: number;
+            };
             items: components["schemas"]["ChargeTypeRowResponse"][];
             /** @description Число типов по фильтру */
             total: number;
@@ -5001,6 +5098,8 @@ export interface components {
                 deductibleVat?: string | null;
                 cost?: string;
                 /** Format: uuid */
+                expenseCategoryId?: string;
+                /** Format: uuid */
                 charge_type_id: string | null;
                 /** @description Название типа расходов */
                 charge_type: string;
@@ -5022,6 +5121,12 @@ export interface components {
             }[];
         };
         DealRowResponse: {
+            type: string;
+            itemCount: number;
+            counterparty: {
+                id: string;
+                name: string;
+            } | null;
             /** Format: uuid */
             id: string;
             number: string;
@@ -5049,6 +5154,12 @@ export interface components {
             margin: string;
         };
         DealListResponse: {
+            totals: {
+                [key: string]: string;
+            };
+            statusCounts: {
+                [key: string]: number;
+            };
             items: components["schemas"]["DealRowResponse"][];
             /** @description Число сделок по фильтру */
             total: number;
@@ -8775,64 +8886,14 @@ export interface operations {
             };
         };
     };
-    post_api_deal_charge_type_category: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetChargeTypeCategoryRequest"];
-            };
-        };
-        responses: {
-            /** @description Состояние записано */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Нет права записи или неверный X-CSRF-Token */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Нет такого типа у компании */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Настройка изменилась */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Статья недоступна */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     get_api_deal_charge_type_list: {
         parameters: {
             query?: {
                 isActive?: "1" | "0" | "" | null;
                 page?: number;
                 limit?: number;
+                kind?: "goods" | "material" | "service" | null;
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -8869,6 +8930,56 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    post_api_deal_charge_type_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChargeTypeFormData"];
+            };
+        };
+        responses: {
+            /** @description Тип расхода */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChargeTypeRowResponse"];
+                };
+            };
+        };
+    };
+    put_api_deal_charge_type_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChargeTypeFormData"];
+            };
+        };
+        responses: {
+            /** @description Тип расхода */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChargeTypeRowResponse"];
+                };
             };
         };
     };
@@ -9301,6 +9412,84 @@ export interface operations {
             };
         };
     };
+    get_api_deal_list: {
+        parameters: {
+            query?: {
+                dateFrom?: string | null;
+                dateTo?: string | null;
+                status?: "draft" | "confirmed" | "cancelled" | "" | null;
+                channel?: "shop" | "retail" | "wholesale" | "services" | "other" | "" | null;
+                page?: number;
+                limit?: number;
+                q?: string;
+                sort?: "date" | "amount" | "margin";
+                dir?: "asc" | "desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница сделок */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealListResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Сделки» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные фильтры: {error: {code: validation_failed, message, fields}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_deal_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDealRequest"];
+            };
+        };
+        responses: {
+            /** @description Сделка */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id?: string;
+                        number?: string;
+                    };
+                };
+            };
+        };
+    };
     post_api_deal_deduction: {
         parameters: {
             query?: never;
@@ -9313,6 +9502,60 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ConfirmDeductionRequest"];
+            };
+        };
+        responses: {
+            /** @description Карточка сделки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealCardResponse"];
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой сделки у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статус сделки не допускает действия: {error: {code: invalid_state, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные: {error: {code: validation_failed, message, fields?}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_deal_edit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditDealRequest"];
             };
         };
         responses: {
@@ -9567,54 +9810,6 @@ export interface operations {
                 content?: never;
             };
             /** @description Неверные данные: {error: {code: validation_failed, message, fields?}} */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    get_api_deal_list: {
-        parameters: {
-            query?: {
-                dateFrom?: string | null;
-                dateTo?: string | null;
-                status?: "draft" | "confirmed" | "cancelled" | "" | null;
-                channel?: "shop" | "retail" | "wholesale" | "services" | "other" | "" | null;
-                page?: number;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Страница сделок */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DealListResponse"];
-                };
-            };
-            /** @description Нет входа */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Нет доступа к модулю «Сделки» */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Неверные фильтры: {error: {code: validation_failed, message, fields}} */
             422: {
                 headers: {
                     [name: string]: unknown;

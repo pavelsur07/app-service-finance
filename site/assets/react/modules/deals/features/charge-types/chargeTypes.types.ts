@@ -1,20 +1,14 @@
 import type { components } from '@/api/schema';
-
+import type { CostSettings, ChargeType } from '../common/kinds';
 export type ChargeTypePage = components['schemas']['ChargeTypeListResponse'];
-export type ChargeType = components['schemas']['ChargeTypeRowResponse'];
-
-/** Итог включения или отключения над таблицей. */
-export interface Notice {
-    variant: 'success' | 'danger';
-    text: string;
-}
-
-/** Пропсы острова из ChargeTypeController::index. */
 export interface ChargeTypesPageProps {
     canWrite: boolean;
     csrfToken: string;
-    costSettings?: {
-        categories: { id: string; name: string; flow: string }[];
-        expenseMappings: Record<string, string>;
-    } | null;
+    costSettings: (CostSettings & { typeNames: Record<string, string> }) | null;
+    canFinanceWrite: boolean;
+}
+export interface Notice {
+    text: string;
+    variant: 'success' | 'danger';
+    undo?: ChargeType;
 }
