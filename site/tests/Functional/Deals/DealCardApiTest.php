@@ -986,6 +986,151 @@ final class DealCardApiTest extends WebTestCaseBase
         return $party;
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false, true])]
+    public function testDistributeReceiptAndCancelAllShares(bool $cancelSale, bool $multiple = false): void
+    {
+        $this->open(9722);
+        $party = $this->counterparty($this->company, 9722);
+        $first = $this->deal;
+        $first->setCounterparty($party);
+        $other = DealBuilder::aDeal()->withId(Uuid::uuid7()->toString())->withNumber('D-2')->forCompany($this->company)->build();
+        $other->setCounterparty($party);
+        $foreign = DealBuilder::aDeal()->withId(Uuid::uuid7()->toString())->withNumber('D-3')->forCompany($this->company)->build();
+        $foreign->setCounterparty($this->counterparty($this->company, 9723));
+        $this->em()->persist($foreign);
+        $companyId = (string) $this->company->getId();
+        $account = MoneyAccountBuilder::aMoneyAccount()->forCompany($this->company)->build();
+        $cash = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withMoneyAccount($account)->withAmount('100000.00')->withDirection(CashDirection::INFLOW)->build();
+        $cash->setOccurredAt(new \DateTimeImmutable('2026-03-05'))->setCounterparty($party);
+        if ($multiple) {
+            $later = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withMoneyAccount($account)->withAmount('10.00')->withDirection(CashDirection::INFLOW)->build();
+            $later->setOccurredAt(new \DateTimeImmutable('2026-03-05'))->setCounterparty($party);
+            $this->em()->persist($later);
+        }
+        $category = new PLCategory(Uuid::uuid7()->toString(), $this->company);
+        $category->setName('Выручка')->setFlow(PLFlow::INCOME)->setType(PLCategoryType::LEAF_INPUT);
+        foreach ([$account, $cash, $other, $category, new CompanyTaxProfile($companyId, TaxRegime::OSNO, VatMode::GENERAL, null, new \DateTimeImmutable())] as $entity) {
+            $this->em()->persist($entity);
+        }
+        $this->em()->flush();
+        (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, (string) $this->owner->getId(), new \DateTimeImmutable('2026-01-01'));
+        foreach ([$foreign, $other, $first] as $deal) {
+            $this->deal = $deal;
+            $this->call('POST', '/items', ['requestId' => $lineId = Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '2', 'price' => '61000', 'vatMode' => 'included', 'vatRate' => 22]);
+            $this->call('POST', '/confirm');
+        }
+        if ($cancelSale) {
+            $legacy = ['requestId' => Uuid::uuid7()->toString(), 'cashId' => $cash->getId(), 'currency' => 'RUB'];
+            $this->call('POST', '/payments', $legacy);
+            $this->call('POST', '/payments/detach', ['requestId' => Uuid::uuid7()->toString(), 'paymentId' => $legacy['requestId'], 'reason' => 'Разбить по сделкам']);
+        }
+        $sale = ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => 'A', 'signedAt' => '2026-02-01', 'recognizedAt' => '2026-02-01', 'taxDate' => '2026-02-01', 'dueDate' => '2026-02-28', 'categoryId' => $category->getId(), 'gross' => '122000.00'];
+        if ($multiple) {
+            $firstAct = ['gross' => '61000.00', 'quantities' => [$lineId => '1']] + $sale;
+            $secondAct = ['requestId' => Uuid::uuid7()->toString(), 'number' => 'B'] + $firstAct;
+            $this->call('POST', '/sales', $firstAct);
+            $this->call('POST', '/sales', $secondAct);
+            $payment = ['requestId' => Uuid::uuid7()->toString(), 'cashId' => $cash->getId(), 'currency' => 'RUB'];
+            $this->call('POST', '/payments', ['saleAmounts' => [$firstAct['requestId'] => '61000.01']] + $payment, 422);
+            $this->call('POST', '/payments', ['saleAmounts' => [$firstAct['requestId'] => '10000', $secondAct['requestId'] => '50000'], 'advances' => [(string) $first->getId() => '12200', (string) $other->getId() => '12200']] + $payment);
+            $card = $this->call('GET', '/financials');
+            $debts = array_column($card['sales'], 'outstanding', 'number');
+            self::assertSame(['51000.00', '11000.00'], [$debts['A'], $debts['B']]);
+            self::assertSame('12200.00', $card['summary']['advance']);
+            self::assertSame('2200.00', $card['summary']['advance_vat']);
+            $this->call('POST', '/payments', ['cashId' => $later->getId(), 'requestId' => Uuid::uuid7()->toString(), 'advances' => [(string) $first->getId() => '10']] + $payment);
+            $this->call('POST', '/payments', ['requestId' => Uuid::uuid7()->toString(), 'saleAmounts' => [$secondAct['requestId'] => '11000']] + $payment);
+            $after = $this->call('GET', '/financials');
+            self::assertSame('4600.00', $after['choices']['receipts'][0]['available']);
+            self::assertSame('12210.00', $after['summary']['advance']);
+            self::assertSame('51000.00', $after['summary']['debt']);
+            self::assertSame('460000', (string) $this->em()->getConnection()->fetchOne("SELECT sum(delta_amount_minor) FROM settlement_movements WHERE company_id=? AND bucket='unallocated_in'", [$companyId]));
+
+            $this->call('POST', '/payments/detach', ['requestId' => Uuid::uuid7()->toString(), 'paymentId' => $after['payments'][0]['id'], 'distributionVersion' => $after['payments'][0]['distribution_version'], 'reason' => 'Повторное назначение']);
+            $restored = $this->call('GET', '/financials')['summary'];
+            self::assertSame('10.00', $restored['advance']);
+            self::assertSame('122000.00', $restored['debt']);
+
+            return;
+        }
+        $this->call('POST', '/sales', $sale);
+        $otherId = (string) $other->getId();
+        $input = ['requestId' => Uuid::uuid7()->toString(), 'cashId' => $cash->getId(), 'currency' => 'RUB', 'saleAmounts' => [$sale['requestId'] => '60000'], 'advances' => [$otherId => '24400']];
+        $this->call('POST', '/payments', ['advances' => [$otherId => '40000.01']] + $input, 422);
+        $this->call('POST', '/payments', ['advances' => [(string) $foreign->getId() => '40000']] + $input, 422);
+        $this->call('POST', '/payments', ['saleAmounts' => [Uuid::uuid7()->toString() => '10']] + $input, 422);
+        self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT count(*) FROM deal_payments WHERE company_id=? AND detached_at IS NULL', [$companyId]));
+        $this->call('POST', '/payments', ['advances' => [Uuid::uuid7()->toString() => '4000']] + $input, 422);
+        $this->call('POST', '/payments', $input);
+        $this->call('POST', '/payments', $input);
+        $this->call('POST', '/payments', ['advances' => [$otherId => '10']] + $input, 422);
+        $data = $this->call('GET', '/financials');
+        self::assertSame('60000.00', $data['summary']['received']);
+        self::assertSame('62000.00', $data['summary']['debt']);
+        self::assertSame('15600.00', $data['choices']['receipts'][0]['available']);
+        $data['payments'] = array_values(array_filter($data['payments'], static fn (array $payment): bool => null === $payment['detached_at']));
+        self::assertCount(2, $data['payments'][0]['shares']);
+        self::assertCount(2, $data['choices']['paymentTargets']);
+        self::assertSame('62000.00', array_column($data['choices']['paymentTargets'], 'due', 'sale_id')[$sale['requestId']]);
+        $oldVersion = $data['payments'][0]['distribution_version'];
+        if ($cancelSale) {
+            $this->call('POST', '/sales/cancel', ['requestId' => Uuid::uuid7()->toString(), 'saleId' => $sale['requestId'], 'reason' => 'Ошибочный акт']);
+            $after = $this->call('GET', '/financials');
+            self::assertSame('75600.00', $after['choices']['receipts'][0]['available']);
+            self::assertSame('60000.00', $after['summary']['unallocated']);
+            $this->call('POST', '/payments/detach', ['requestId' => Uuid::uuid7()->toString(), 'paymentId' => $data['payments'][0]['id'], 'reason' => 'Проверка', 'distributionVersion' => $oldVersion], 422);
+            $this->call('POST', '/payments', ['requestId' => Uuid::uuid7()->toString(), 'advances' => [$otherId => '75600'], 'currency' => 'RUB', 'cashId' => $cash->getId()]);
+            $moved = $this->call('GET', '/financials');
+            self::assertSame('0.00', $moved['summary']['received']);
+            self::assertSame('0.00', $moved['summary']['unallocated']);
+            self::assertSame([], $moved['choices']['receipts']);
+            $this->deal = $other;
+            self::assertSame('100000.00', $this->call('GET', '/financials')['summary']['advance']);
+            $this->call('POST', '/sales', ['requestId' => Uuid::uuid7()->toString(), 'number' => 'B', 'signedAt' => '2026-03-10', 'recognizedAt' => '2026-03-10', 'taxDate' => '2026-03-10', 'dueDate' => '2026-03-15'] + $sale);
+            $posted = $this->call('GET', '/financials')['summary'];
+            self::assertSame('22000.00', $posted['debt']);
+            self::assertSame($posted['advance_vat'], $posted['offset_vat']);
+
+            $paid = $this->call('GET', '/financials')['payments'][0];
+            $this->call('POST', '/payments/detach', ['requestId' => Uuid::uuid7()->toString(), 'paymentId' => $paid['id'], 'reason' => 'Изменить распределение', 'distributionVersion' => $paid['distribution_version']]);
+            $this->call('POST', '/payments', ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'cashId' => $cash->getId(), 'advances' => [$otherId => '100000']]);
+            self::assertSame('100000.00', $this->call('GET', '/financials')['summary']['advance']);
+
+            return;
+        }
+        $this->deal = $other;
+        $data = $this->call('GET', '/financials');
+        self::assertSame('24400.00', $data['summary']['advance']);
+        self::assertSame('4400.00', $data['summary']['advance_vat']);
+        $add = ['requestId' => Uuid::uuid7()->toString(), 'cashId' => $cash->getId(), 'currency' => 'RUB', 'advances' => [$otherId => '15600']];
+        $this->call('POST', '/payments', ['advances' => [$otherId => '15600.01']] + $add, 422);
+        $this->call('POST', '/payments', $add);
+        $this->call('POST', '/payments', $add);
+        $data = $this->call('GET', '/financials');
+        self::assertSame('40000.00', $data['summary']['advance']);
+        $db = $this->em()->getConnection();
+        self::assertSame(1, (int) $db->fetchOne('SELECT COUNT(DISTINCT item_id) FROM deal_payments WHERE company_id=?', [$companyId]));
+        self::assertSame('4000000', (string) $db->fetchOne("SELECT sum(delta_amount_minor) FROM settlement_movements WHERE company_id=? AND bucket='advance_received'", [$companyId]));
+        $detach = ['requestId' => Uuid::uuid7()->toString(), 'paymentId' => $data['payments'][0]['id'], 'reason' => 'Переназначение'];
+        $this->call('POST', '/payments/detach', $detach, 422);
+        $this->call('POST', '/payments/detach', ['distributionVersion' => $oldVersion] + $detach, 422);
+        $detach['distributionVersion'] = $data['payments'][0]['distribution_version'];
+        $db->update('companies', ['finance_lock_before' => '2026-04-01'], ['id' => $companyId]);
+        $this->call('POST', '/payments/detach', $detach, 422);
+        $db->update('companies', ['finance_lock_before' => null], ['id' => $companyId]);
+        $this->call('POST', '/payments/detach', $detach);
+        $this->call('POST', '/payments/detach', $detach);
+        self::assertSame('0.00', $this->call('GET', '/financials')['summary']['advance']);
+        $this->deal = $first;
+        self::assertSame('122000.00', $this->call('GET', '/financials')['summary']['debt']);
+        self::assertSame('10000000', (string) $this->em()->getConnection()->fetchOne("SELECT sum(delta_amount_minor) FROM settlement_movements WHERE company_id=? AND bucket='unallocated_in'", [$companyId]));
+        $this->deal = $other;
+        $this->call('POST', '/payments', ['requestId' => Uuid::uuid7()->toString(), 'cashId' => $cash->getId(), 'currency' => 'RUB']);
+        self::assertSame('100000.00', $this->call('GET', '/financials')['summary']['advance']);
+    }
+
     private function open(int $index): void
     {
         $this->client = static::createClient();

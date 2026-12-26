@@ -12,6 +12,7 @@ final readonly class DetachPaymentRequest
         #[Assert\Uuid, Assert\NotBlank] public string $requestId,
         #[Assert\Uuid, Assert\NotBlank] public string $paymentId,
         #[Assert\NotBlank(normalizer: 'trim'), Assert\Length(max: 255)] public string $reason,
+        #[Assert\Regex('/^[a-f0-9]{64}$/D')] public ?string $distributionVersion = null,
     ) {
     }
 }

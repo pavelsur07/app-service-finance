@@ -108,12 +108,15 @@ final readonly class DealsSchemaExtension implements SchemaExtension
         $payments->addColumn('gross', 'decimal', $amount);
         $payments->addColumn('vat_rate', 'smallint', ['notnull' => false]);
         $payments->addColumn('unallocated', 'decimal', $amount + ['default' => '0']);
+        $payments->addColumn('distribution_hash', 'string', ['length' => 64, 'notnull' => false]);
+        $payments->addColumn('source_gross', 'decimal', $amount + ['notnull' => false]);
+        $payments->addColumn('reassigned', 'decimal', $amount + ['default' => '0']);
         $payments->addColumn('advance_vat', 'decimal', $amount);
         $payments->addColumn('detached_at', 'datetimetz_immutable', ['notnull' => false]);
         $payments->addColumn('detached_by', 'guid', ['notnull' => false]);
         $payments->addColumn('detach_reason', 'text', ['notnull' => false]);
-        $payments->addUniqueIndex(['company_id', 'cash_id'], 'deal_payment_source', ['where' => '(detached_at IS NULL)']);
-        $payments->addUniqueIndex(['company_id', 'item_id'], 'deal_payment_item', ['where' => '(detached_at IS NULL)']);
+        $payments->addIndex(['company_id', 'cash_id'], 'deal_payment_source', [], ['where' => '(detached_at IS NULL)']);
+        $payments->addIndex(['company_id', 'item_id'], 'deal_payment_item', [], ['where' => '(detached_at IS NULL)']);
         $payments->addIndex(['deal_id'], 'deal_payment_parent');
         $payments->addIndex(['company_id', 'deal_id', 'paid_at'], 'deal_payment_deal');
 

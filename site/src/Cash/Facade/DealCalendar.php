@@ -33,10 +33,21 @@ final readonly class DealCalendar
         return $items;
     }
 
-    /** @return list<array<string,mixed>> */
-    public function payments(string $companyId, string $party): array
+    /**
+     * @param list<string> $include
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function payments(string $companyId, string $party, array $include = []): array
     {
-        return $this->db->fetchAllAssociative("SELECT id,occurred_at,amount FROM cash_transaction WHERE company_id=? AND counterparty_id=? AND direction='INFLOW' AND currency='RUB' AND deleted_at IS NULL AND NOT is_transfer ORDER BY occurred_at DESC,id LIMIT 100", [$companyId, $party]);
+        return $this->db->fetchAllAssociative(<<<'SQL'
+            WITH receipts AS (
+                SELECT id,occurred_at,amount FROM cash_transaction
+                WHERE company_id=? AND counterparty_id=? AND direction='INFLOW' AND currency='RUB' AND deleted_at IS NULL AND NOT is_transfer
+            )
+            SELECT * FROM receipts WHERE id IN (?) OR id IN (SELECT id FROM receipts ORDER BY occurred_at DESC,id LIMIT 100)
+            ORDER BY occurred_at DESC,id
+            SQL, [$companyId, $party, $include], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ParameterType::STRING, ArrayParameterType::STRING]);
     }
 
     /** @param list<string> $ids

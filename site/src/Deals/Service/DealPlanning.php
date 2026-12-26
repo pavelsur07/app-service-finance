@@ -38,7 +38,44 @@ final readonly class DealPlanning
     /** @return array<string,mixed> */
     public function choices(string $companyId, ?string $party): array
     {
-        return $this->categoryChoices($companyId) + ['cashCategories' => $this->calendar->categories($companyId), 'members' => $this->companies->listMembers($companyId), 'projects' => $this->companies->listProjectDirections($companyId), 'pairs' => $this->centers->getActivePairs($companyId), 'receipts' => null === $party ? [] : $this->calendar->payments($companyId, $party)];
+        return $this->categoryChoices($companyId) + ['cashCategories' => $this->calendar->categories($companyId), 'members' => $this->companies->listMembers($companyId), 'projects' => $this->companies->listProjectDirections($companyId), 'pairs' => $this->centers->getActivePairs($companyId), 'receipts' => null === $party ? [] : $this->receipts($companyId, $party), 'paymentTargets' => null === $party ? [] : $this->paymentTargets($companyId, $party)];
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function receipts(string $companyId, string $party): array
+    {
+        $partial = $this->db->fetchFirstColumn(<<<'SQL'
+            SELECT p.cash_id FROM deal_payments p JOIN deals d ON d.id=p.deal_id AND d.company_id=p.company_id
+            WHERE p.company_id=? AND d.counterparty_id=? AND p.detached_at IS NULL
+            GROUP BY p.cash_id HAVING sum(p.gross-p.reassigned-p.unallocated)<max(coalesce(p.source_gross,p.gross))
+            SQL, [$companyId, $party]);
+        $receipts = $this->calendar->payments($companyId, $party, $partial);
+        $totals = $this->db->fetchAllKeyValue('SELECT cash_id,sum(gross-reassigned-unallocated) FROM deal_payments WHERE company_id=? AND cash_id IN (?) AND detached_at IS NULL GROUP BY cash_id', [$companyId, array_column($receipts, 'id')], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ArrayParameterType::STRING]);
+        $result = [];
+        foreach ($receipts as $row) {
+            $available = bcsub($row['amount'], $totals[$row['id']] ?? '0', 2);
+            if (bccomp($available, '0', 2) > 0) {
+                $result[] = $row + ['available' => $available];
+            }
+        }
+
+        return $result;
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function paymentTargets(string $companyId, string $party): array
+    {
+        return $this->db->fetchAllAssociative(<<<'SQL'
+            SELECT d.id,d.number,d.title,s.id AS sale_id,s.number AS sale_number,s.recognized_at,s.due
+            FROM deals d LEFT JOIN LATERAL (
+                SELECT a.id,a.number,a.recognized_at,a.gross-coalesce(sum(o.gross),0) AS due
+                FROM deal_sales a LEFT JOIN deal_offsets o ON o.company_id=a.company_id AND o.sale_id=a.id AND o.reversed_at IS NULL
+                WHERE a.company_id=d.company_id AND a.deal_id=d.id AND a.cancelled_at IS NULL
+                GROUP BY a.id HAVING a.gross>coalesce(sum(o.gross),0)
+            ) s ON true
+            WHERE d.company_id=? AND d.counterparty_id=? AND d.status='confirmed' AND coalesce(d.currency,'RUB')='RUB'
+            ORDER BY d.number,d.id,s.recognized_at,s.id
+            SQL, [$companyId, $party]);
     }
 
     /** @return list<array<string,mixed>> */
