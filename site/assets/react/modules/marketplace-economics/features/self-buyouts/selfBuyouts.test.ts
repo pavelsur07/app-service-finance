@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formFromRow, historyAction, historyChanges, importItems, listSearch, matchedText, parseRub, priceHint, readListState, validateForm } from './selfBuyouts';
+import { formFromHint, formFromRow, historyAction, historyChanges, importItems, listSearch, matchedText, parseRub, priceHint, readListState, validateForm } from './selfBuyouts';
 import type { SelfBuyout, SelfBuyoutHistory, SelfBuyoutListing, SelfBuyoutPreviewRow } from './self-buyouts.types';
 
 const listing: SelfBuyoutListing = { id: 'l1', sku: '123', supplier_sku: 'ART-1', title: 'Платье', channel: 'ozon', size: null };
@@ -40,6 +40,12 @@ describe('validateForm', () => {
         expect(Object.keys(errors).sort()).toEqual(['agentFee', 'date', 'listing', 'quantity']);
         expect(validateForm({ ...values, quantity: '1.5' }, '2026-12-21').errors.quantity).toBeDefined();
         expect(validateForm({ ...values, quantity: '100001' }, '2026-12-21').errors.quantity).toBeDefined();
+    });
+
+    it('подсказка: в форме всё, что нужно для записи отметки с ценой', () => {
+        const values = formFromHint({ date: '2026-11-10', listing, price: '390.50', usual_price: '5000.00', quantity: 2 });
+        expect(values).toMatchObject({ id: null, salePrice: '390,50' });
+        expect(validateForm(values, '2026-11-25')).toMatchObject({ item: { listing_id: 'l1', date: '2026-11-10', quantity: 2, sale_price: '390.50' } });
     });
 
     it('правка: сумма с запятой, ноль — пустое поле', () => {

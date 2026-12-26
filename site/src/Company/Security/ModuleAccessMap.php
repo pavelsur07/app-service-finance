@@ -20,6 +20,7 @@ use App\Company\Controller\FinancialResponsibilityCenterController;
 use App\Company\Controller\ProfileController;
 use App\Company\Controller\ProjectDirectionController;
 use App\MarketplaceEconomics\Controller\Api\SelfBuyoutDeleteController;
+use App\MarketplaceEconomics\Controller\Api\SelfBuyoutHintsController;
 use App\MarketplaceEconomics\Controller\Api\SelfBuyoutHistoryController;
 use App\MarketplaceEconomics\Controller\Api\SelfBuyoutImportPreviewController;
 use App\MarketplaceEconomics\Controller\Api\SelfBuyoutListController;
@@ -67,6 +68,7 @@ final class ModuleAccessMap
         SelfBuyoutDeleteController::class => Module::SELF_BUYOUTS,
         SelfBuyoutListingsController::class => Module::SELF_BUYOUTS,
         SelfBuyoutSalesController::class => Module::SELF_BUYOUTS,
+        SelfBuyoutHintsController::class => Module::SELF_BUYOUTS,
         SelfBuyoutImportPreviewController::class => Module::SELF_BUYOUTS,
         SelfBuyoutHistoryController::class => Module::SELF_BUYOUTS,
         SelfBuyoutTemplateController::class => Module::SELF_BUYOUTS,

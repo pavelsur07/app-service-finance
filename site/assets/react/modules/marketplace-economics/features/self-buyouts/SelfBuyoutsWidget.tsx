@@ -6,11 +6,12 @@ import { SelfBuyoutHistoryModal } from './SelfBuyoutHistoryModal';
 import { SelfBuyoutImportModal } from './SelfBuyoutImportModal';
 import { SelfBuyoutsView } from './SelfBuyoutsView';
 import { day } from './format';
-import { formFromRow, listingTitle } from './selfBuyouts';
+import { formFromHint, formFromRow, listingTitle } from './selfBuyouts';
+import type { FormValues } from './selfBuyouts';
 import type { SelfBuyout, SelfBuyoutsPageProps } from './self-buyouts.types';
 import { useSelfBuyouts } from './useSelfBuyouts';
 
-type Dialog = { kind: 'add' } | { kind: 'edit'; row: SelfBuyout } | { kind: 'delete'; row: SelfBuyout } | { kind: 'import' } | { kind: 'history' } | null;
+type Dialog = { kind: 'add'; initial: FormValues } | { kind: 'edit'; row: SelfBuyout } | { kind: 'delete'; row: SelfBuyout } | { kind: 'import' } | { kind: 'history' } | null;
 
 /** Остров «Самовыкупы»: данные и запись — в `useSelfBuyouts`, окна — здесь, разметка списка — во View. */
 export function SelfBuyoutsWidget(props: SelfBuyoutsPageProps): JSX.Element {
@@ -22,6 +23,7 @@ export function SelfBuyoutsWidget(props: SelfBuyoutsPageProps): JSX.Element {
     return (
         <>
             <SelfBuyoutsView
+                hints={data.hints}
                 period={data.period}
                 page={data.page}
                 loading={data.loading}
@@ -34,7 +36,8 @@ export function SelfBuyoutsWidget(props: SelfBuyoutsPageProps): JSX.Element {
                 routes={props.routes}
                 canWrite={canWrite}
                 channelLabels={props.channelLabels}
-                onAdd={() => setDialog({ kind: 'add' })}
+                onAdd={() => setDialog({ kind: 'add', initial: { id: null, listing: null, date: props.today, quantity: '1', agentFee: '', goodsReturned: true, salePrice: '' } })}
+                onMark={(hint) => setDialog({ kind: 'add', initial: formFromHint(hint) })}
                 onImport={() => setDialog({ kind: 'import' })}
                 onHistory={() => setDialog({ kind: 'history' })}
                 onEdit={(row) => setDialog({ kind: 'edit', row })}
@@ -42,7 +45,7 @@ export function SelfBuyoutsWidget(props: SelfBuyoutsPageProps): JSX.Element {
             />
             {canWrite && (dialog?.kind === 'add' || dialog?.kind === 'edit') && (
                 <SelfBuyoutFormModal
-                    initial={dialog.kind === 'edit' ? formFromRow(dialog.row) : { id: null, listing: null, date: props.today, quantity: '1', agentFee: '', goodsReturned: true, salePrice: '' }}
+                    initial={dialog.kind === 'edit' ? formFromRow(dialog.row) : dialog.initial}
                     editing={dialog.kind === 'edit'}
                     today={props.today}
                     channelLabels={props.channelLabels}

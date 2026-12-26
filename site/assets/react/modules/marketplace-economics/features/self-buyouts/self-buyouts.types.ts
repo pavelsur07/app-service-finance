@@ -3,6 +3,7 @@ import type { components, operations } from '@/api/schema';
 export type SelfBuyout = components['schemas']['SelfBuyoutResponse'];
 export type SelfBuyoutListing = components['schemas']['SelfBuyoutListingResponse'];
 export type SelfBuyoutSale = components['schemas']['SelfBuyoutSaleResponse'];
+export type SelfBuyoutHint = components['schemas']['SelfBuyoutHintResponse'];
 export type SelfBuyoutPreviewRow = components['schemas']['SelfBuyoutPreviewRowResponse'];
 export type SelfBuyoutHistory = components['schemas']['SelfBuyoutHistoryResponse'];
 export type SelfBuyoutHistoryPage = operations['get_api_marketplace_economics_self_buyouts_history']['responses'][200]['content']['application/json'];
@@ -18,6 +19,8 @@ export interface SelfBuyoutsRoutes {
     listings: string;
     /** GET `?listing_id&date` — продажи товара за день по ценам. */
     sales: string;
+    /** GET `?from&to` — неотмеченные продажи, похожие на самовыкуп. */
+    hints: string;
     import: string;
     /** Журнал изменений отметок: кто, когда, что. */
     history: string;

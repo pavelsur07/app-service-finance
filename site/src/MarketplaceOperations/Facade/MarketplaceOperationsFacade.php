@@ -6,6 +6,7 @@ namespace App\MarketplaceOperations\Facade;
 
 use App\MarketplaceOperations\Application\DTO\CanonDaySum;
 use App\MarketplaceOperations\Application\DTO\CanonPlSum;
+use App\MarketplaceOperations\Application\DTO\CheapSale;
 use App\MarketplaceOperations\Application\DTO\DayOperations;
 use App\MarketplaceOperations\Application\DTO\DayWindow;
 use App\MarketplaceOperations\Application\DTO\OperationRecord;
@@ -158,6 +159,28 @@ final readonly class MarketplaceOperationsFacade implements MarketplaceOperation
              GROUP BY channel, connection_ref, operation_date, kind, source_type, (amount_minor < 0)
              ORDER BY operation_date, channel, connection_ref, kind, source_type, (amount_minor < 0)',
             $params,
+        ));
+    }
+
+    public function cheapSales(string $companyId, \DateTimeImmutable $from, \DateTimeImmutable $to, int $historyDays, int $belowPercent, int $minSales): array
+    {
+        return array_map(static fn (array $row): CheapSale => new CheapSale((string) $row['listing_id'], (string) $row['day'], (int) $row['price'], (int) $row['usual'], (int) $row['qty']), $this->connection->fetchAllAssociative(
+            'WITH sales AS (
+                 SELECT listing_id, operation_date, abs(quantity) AS qty, round(amount_minor::numeric / abs(quantity)) AS price
+                 FROM mo_operation
+                 WHERE company_id = :company AND operation_date BETWEEN :history AND :to AND kind = :sale
+                   AND listing_id IS NOT NULL AND quantity <> 0 AND amount_minor > 0
+             ), usual AS (
+                 SELECT listing_id, percentile_cont(0.5) WITHIN GROUP (ORDER BY price) AS price
+                 FROM sales GROUP BY listing_id HAVING count(*) >= :minSales
+             )
+             SELECT s.listing_id::text AS listing_id, s.operation_date::text AS day, s.price::bigint AS price, round(u.price)::bigint AS usual, SUM(s.qty) AS qty
+             FROM sales s JOIN usual u ON u.listing_id = s.listing_id
+             WHERE s.operation_date >= :from AND s.price > 0 AND s.price * 100 < u.price * :percent
+             GROUP BY s.listing_id, s.operation_date, s.price, u.price
+             ORDER BY s.operation_date DESC, s.listing_id, s.price',
+            ['company' => $companyId, 'history' => $from->modify("-$historyDays days")->format('Y-m-d'), 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d'),
+                'sale' => OperationKind::SALE->value, 'minSales' => $minSales, 'percent' => $belowPercent],
         ));
     }
 

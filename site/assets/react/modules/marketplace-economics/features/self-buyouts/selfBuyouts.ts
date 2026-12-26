@@ -1,5 +1,5 @@
 import { formatDecimal } from '@/react/shared/format/amount';
-import type { SaveItem, SelfBuyout, SelfBuyoutHistory, SelfBuyoutListing, SelfBuyoutPreviewRow, SelfBuyoutSale } from './self-buyouts.types';
+import type { SaveItem, SelfBuyout, SelfBuyoutHint, SelfBuyoutHistory, SelfBuyoutListing, SelfBuyoutPreviewRow, SelfBuyoutSale } from './self-buyouts.types';
 
 /** Состояние списка в адресе страницы. */
 export interface ListState {
@@ -121,6 +121,11 @@ export function formFromRow(row: SelfBuyout): FormValues {
         goodsReturned: row.goods_returned,
         salePrice: row.sale_price === null ? '' : priceInput(row.sale_price),
     };
+}
+
+/** Форма новой отметки из подсказки: остаётся проверить и сохранить. */
+export function formFromHint(hint: SelfBuyoutHint): FormValues {
+    return { id: null, listing: hint.listing, date: hint.date, quantity: String(hint.quantity), agentFee: '', goodsReturned: true, salePrice: priceInput(hint.price) };
 }
 
 /** Цена API («390.00») в поле ввода («390», «390,50»). */

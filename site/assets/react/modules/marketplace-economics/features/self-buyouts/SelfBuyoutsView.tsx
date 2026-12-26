@@ -1,16 +1,18 @@
 import { PeriodFilter } from '@/react/shared/period/PeriodFilter';
 import { Amount } from '@/react/shared/ui/Amount';
 import { Pagination } from '@/react/shared/ui/Pagination';
+import { SelfBuyoutHints } from './SelfBuyoutHints';
 import { day } from './format';
 import { listingTitle, matchedText } from './selfBuyouts';
-import type { SelfBuyout, SelfBuyoutsRoutes } from './self-buyouts.types';
+import type { SelfBuyout, SelfBuyoutHint, SelfBuyoutsRoutes } from './self-buyouts.types';
 import type { SelfBuyoutsState } from './useSelfBuyouts';
 
-export interface SelfBuyoutsViewProps extends Pick<SelfBuyoutsState, 'period' | 'page' | 'loading' | 'error' | 'invalid' | 'setPeriod' | 'setPage' | 'hrefForPage' | 'reload'> {
+export interface SelfBuyoutsViewProps extends Pick<SelfBuyoutsState, 'hints' | 'period' | 'page' | 'loading' | 'error' | 'invalid' | 'setPeriod' | 'setPage' | 'hrefForPage' | 'reload'> {
     routes: SelfBuyoutsRoutes;
     canWrite: boolean;
     channelLabels: Readonly<Record<string, string>>;
     onAdd: () => void;
+    onMark: (hint: SelfBuyoutHint) => void;
     onImport: () => void;
     onHistory: () => void;
     onEdit: (row: SelfBuyout) => void;
@@ -101,6 +103,11 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                     Расходы без товара, разнесённые на него (реклама, подписки, логистика, хранение), делятся по штукам: доля
                     самовыкупленных штук тоже входит в стоимость самовыкупа. СМ3 товара от этого не меняется.
                 </p>
+                <p className="small mb-1">
+                    Продажи дешевле 20 % обычной цены товара мы показываем в блоке «Похоже на самовыкуп». Обычная цена — середина
+                    цен за период и 60 дней до него, поэтому выкупы с небольшой скидкой и товары, которые продавались в основном
+                    самовыкупами, туда не попадут: отметьте их сами.
+                </p>
                 <p className="small mb-0">
                     Вид «Как в отчёте МП» во вкладке «По SKU» показывает самовыкупы обычными продажами. ОПиУ компании не меняется.
                 </p>
@@ -112,6 +119,8 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                     {!props.invalid && <button type="button" className="btn btn-sm" disabled={props.loading} onClick={props.reload}>Повторить</button>}
                 </div>
             )}
+
+            <SelfBuyoutHints hints={props.hints} canWrite={canWrite} channelLabels={props.channelLabels} onMark={props.onMark} />
 
             {page === null && props.error === null && <div className="vf-ops-empty" role="status">Загрузка…</div>}
 
