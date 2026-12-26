@@ -1940,6 +1940,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/onec/connections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Карточка подключения 1С: состояние, организации, банковские счета и пакеты */
+        get: operations["get_api_onec_connection_card"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onec/connections/{id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отключить подключение 1С и отозвать токен */
+        post: operations["post_api_onec_connection_disable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/onec/connections/{id}/invoices/{organization}/{invoice}": {
         parameters: {
             query?: never;
@@ -1967,6 +2001,57 @@ export interface paths {
         /** Счета покупателям из подключения 1С */
         get: operations["get_api_onec_invoice_list"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onec/connections/{id}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Перевыпустить токен подключения 1С */
+        post: operations["post_api_onec_token_reissue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onec/connections/{id}/bank-accounts/{guid}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Привязать банковский счёт 1С к денежному счёту или снять привязку */
+        put: operations["put_api_onec_bank_account_link"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/onec/connections/{id}/organizations/{guid}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Разрешить или запретить загрузку организации из 1С */
+        put: operations["put_api_onec_organization_export"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3527,6 +3612,12 @@ export interface components {
             cancelled: string;
             /** @default 1 */
             page: number;
+        };
+        OneCBankLinkRequest: {
+            money_account_id: string | null;
+        };
+        OneCExportRequest: {
+            allowed: boolean;
         };
         /** @description Метаданные пагинации для list-эндпоинтов */
         PaginationMeta: {
@@ -5440,6 +5531,95 @@ export interface components {
             page: number;
             limit: number;
         };
+        OneCConnectionCardResponse: {
+            connection: {
+                /** @enum {string} */
+                status: "pending" | "connected" | "error" | "disabled";
+                status_label: string;
+                /** @description Подключено, но загрузок не было больше суток */
+                stale: boolean;
+                config_name: string | null;
+                config_version: string | null;
+                platform_version: string | null;
+                processor_version: string | null;
+                /** Format: date-time */
+                last_handshake_at: string | null;
+                /** Format: date-time */
+                last_success_at: string | null;
+            };
+            organizations: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                inn: string | null;
+                kpp: string | null;
+                /** @description false — в 1С больше нет */
+                present: boolean;
+                linked: boolean;
+                /** @description Разрешён приём документов организации */
+                export_allowed: boolean;
+            }[];
+            bank_accounts: {
+                /** Format: uuid */
+                id: string;
+                number: string;
+                bank_name: string;
+                currency: string;
+                present: boolean;
+                /**
+                 * Format: uuid
+                 * @description null — не привязан, выписка не загружается
+                 */
+                money_account_id: string | null;
+            }[];
+            /** @description Активные денежные счета в валютах банковских счетов */
+            money_accounts: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                currency: string;
+                /** @description Только цифры номера */
+                number: string | null;
+            }[];
+            packages: {
+                /** Format: uuid */
+                package_id: string;
+                /** @enum {string} */
+                kind: "invoices" | "bank_statements";
+                /** Format: date */
+                period_from: string;
+                /** Format: date */
+                period_to: string;
+                parts_total: number;
+                parts_received: number;
+                /**
+                 * @description receiving — ждём остальные части, pending — результата ещё нет
+                 * @enum {string}
+                 */
+                state: "receiving" | "pending" | "processed" | "failed";
+                error: string | null;
+                /** @description applied и cancelled — счета, created…unlinked — выписки */
+                result: {
+                    applied: number;
+                    cancelled: number;
+                    created: number;
+                    duplicates: number;
+                    skipped: number;
+                    unlinked: number;
+                    errors: number;
+                } | null;
+                warnings: string[];
+                /** @description Первые части пакета для скачивания сырья */
+                parts: {
+                    /** Format: uuid */
+                    id: string;
+                    part: number;
+                    document_count: number;
+                    /** Format: date-time */
+                    received_at: string;
+                }[];
+            }[];
+        };
         OneCInvoiceRowResponse: {
             /** Format: uuid */
             organization_id: string;
@@ -5491,6 +5671,10 @@ export interface components {
             total: number;
             page: number;
             limit: number;
+        };
+        OneCTokenResponse: {
+            token: string;
+            handshake_url: string;
         };
         OneCStatementListResponse: {
             items: {
@@ -10956,6 +11140,90 @@ export interface operations {
             };
         };
     };
+    get_api_onec_connection_card: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Карточка */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OneCConnectionCardResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Финансы» или 1С отключён */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого подключения у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_onec_connection_disable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Отключено */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи, 1С отключён или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого подключения у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_api_onec_invoice_card: {
         parameters: {
             query?: never;
@@ -11047,6 +11315,155 @@ export interface operations {
                 content?: never;
             };
             /** @description Неверные фильтры: {error: {code: validation_failed, message, fields}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_onec_token_reissue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Новый токен, показывается один раз */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OneCTokenResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи, 1С отключён или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого подключения у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_api_onec_bank_account_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                guid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneCBankLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранено */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи, 1С отключён или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого подключения или банковского счёта у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Счёт нельзя привязать (link_rejected) или неверные данные (validation_failed): {error: {code, message, fields?}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_api_onec_organization_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                guid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneCExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Сохранено */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет права записи, 1С отключён или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такого подключения или организации у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные: {error: {code: validation_failed, message, fields?}} */
             422: {
                 headers: {
                     [name: string]: unknown;

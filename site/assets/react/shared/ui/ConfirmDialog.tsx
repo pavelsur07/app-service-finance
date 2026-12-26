@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Modal } from '@/react/shared/ui/Modal';
+import { Modal } from './Modal';
 import { errorText } from './Notice';
 
 export interface ConfirmDialogProps {

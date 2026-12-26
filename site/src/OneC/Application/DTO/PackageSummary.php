@@ -26,4 +26,20 @@ final readonly class PackageSummary
         public array $balances,
     ) {
     }
+
+    public function error(): ?string
+    {
+        return $this->result['error'] ?? null;
+    }
+
+    /** @return 'failed'|'processed'|'receiving'|'pending' receiving — ждём остальные части, pending — результата ещё нет */
+    public function state(): string
+    {
+        return match (true) {
+            null !== $this->error() => 'failed',
+            null !== $this->result => 'processed',
+            $this->partsReceived < $this->partsTotal => 'receiving',
+            default => 'pending',
+        };
+    }
 }

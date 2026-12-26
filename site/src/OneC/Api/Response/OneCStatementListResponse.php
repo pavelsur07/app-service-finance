@@ -70,8 +70,7 @@ final readonly class OneCStatementListResponse
 
         return ['items' => array_map(static function (PackageSummary $package) use ($banks): array {
             $result = $package->result;
-            $error = $result['error'] ?? null;
-            $processed = null !== $result && null === $error;
+            $state = $package->state();
             $accounts = [];
             foreach ($package->balances as $guid => $balance) {
                 $local = $result['reconciliation'][$guid] ?? null;
@@ -94,14 +93,9 @@ final readonly class OneCStatementListResponse
                 'package_id' => $package->packageId,
                 'period_from' => $package->periodFrom,
                 'period_to' => $package->periodTo,
-                'state' => match (true) {
-                    null !== $error => 'failed',
-                    $processed => 'processed',
-                    $package->partsReceived < $package->partsTotal => 'receiving',
-                    default => 'pending',
-                },
-                'error' => $error,
-                'result' => $processed ? [
+                'state' => $state,
+                'error' => $package->error(),
+                'result' => 'processed' === $state ? [
                     'created' => $result['created'] ?? 0,
                     'duplicates' => $result['duplicates'] ?? 0,
                     'skipped' => $result['skipped'] ?? 0,

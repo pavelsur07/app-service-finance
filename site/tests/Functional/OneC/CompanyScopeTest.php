@@ -35,9 +35,9 @@ final class CompanyScopeTest extends WebTestCaseBase
         self::assertStringNotContainsString('База Альфы', (string) $client->getResponse()->getContent());
         $client->request('GET', '/onec/connections/'.$id);
         self::assertResponseStatusCodeSame(404);
-        $client->request('POST', '/onec/connections/'.$id.'/reissue', ['_token' => $this->csrfToken($client, 'onec_reissue_'.$id)]);
+        $this->write($client, 'POST', '/api/onec/connections/'.$id.'/token');
         self::assertResponseStatusCodeSame(404);
-        $client->request('POST', '/onec/connections/'.$id.'/disable', ['_token' => $this->csrfToken($client, 'onec_disable_'.$id)]);
+        $this->write($client, 'POST', '/api/onec/connections/'.$id.'/disable');
         self::assertResponseStatusCodeSame(404);
         $client->request('GET', '/onec/packages/'.$partId.'/raw');
         self::assertResponseStatusCodeSame(404);
@@ -111,10 +111,10 @@ final class CompanyScopeTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
         $client->request('GET', '/onec/packages/'.$partId.'/raw');
         self::assertResponseIsSuccessful();
-        $client->request('POST', '/onec/connections/'.$id.'/reissue', ['_token' => $this->csrfToken($client, 'onec_reissue_'.$id)]);
+        $this->write($client, 'POST', '/api/onec/connections/'.$id.'/token');
         self::assertResponseIsSuccessful();
-        $client->request('POST', '/onec/connections/'.$id.'/disable', ['_token' => $this->csrfToken($client, 'onec_disable_'.$id)]);
-        self::assertResponseRedirects('/onec/connections/'.$id);
+        $this->write($client, 'POST', '/api/onec/connections/'.$id.'/disable');
+        self::assertResponseStatusCodeSame(204);
         $client->request('GET', '/onec/connections/new');
         self::assertResponseIsSuccessful();
 
@@ -134,7 +134,7 @@ final class CompanyScopeTest extends WebTestCaseBase
 
         $client->loginUser($this->member($a, ['catalog' => 'read']));
         $this->setClientSessionValue($client, 'active_company_id', $a->getId());
-        foreach (['/onec/documents', '/onec/connections', '/onec/connections/'.$id, '/onec/packages/'.$partId.'/raw', '/onec/connections/new', '/api/onec/connections/'.$id.'/invoices', '/api/onec/connections/'.$id.'/invoices/'.$partId.'/'.$partId, '/api/onec/connections/'.$id.'/statements'] as $url) {
+        foreach (['/onec/documents', '/onec/connections', '/onec/connections/'.$id, '/api/onec/connections/'.$id, '/onec/packages/'.$partId.'/raw', '/onec/connections/new', '/api/onec/connections/'.$id.'/invoices', '/api/onec/connections/'.$id.'/invoices/'.$partId.'/'.$partId, '/api/onec/connections/'.$id.'/statements'] as $url) {
             $client->request('GET', $url);
             self::assertResponseStatusCodeSame(403, $url);
         }
@@ -143,9 +143,9 @@ final class CompanyScopeTest extends WebTestCaseBase
         $this->setClientSessionValue($client, 'active_company_id', $a->getId());
         $client->request('GET', '/onec/connections/'.$id);
         self::assertResponseIsSuccessful();
-        $client->request('POST', '/onec/connections/'.$id.'/reissue', ['_token' => $this->csrfToken($client, 'onec_reissue_'.$id)]);
+        $this->write($client, 'POST', '/api/onec/connections/'.$id.'/token');
         self::assertResponseStatusCodeSame(403);
-        $client->request('POST', '/onec/connections/'.$id.'/disable', ['_token' => $this->csrfToken($client, 'onec_disable_'.$id)]);
+        $this->write($client, 'POST', '/api/onec/connections/'.$id.'/disable');
         self::assertResponseStatusCodeSame(403);
         $client->request('POST', '/onec/connections/new', ['name' => 'Чужая', 'request_id' => Uuid::uuid7()->toString(), '_token' => 'x']);
         self::assertResponseStatusCodeSame(403);
@@ -162,34 +162,35 @@ final class CompanyScopeTest extends WebTestCaseBase
         [$id, $token] = $this->connection($a, $owner, 'База Альфы');
         $this->handshake($client, $token);
         $guid = '0b3c4d5e-6f70-4182-93a4-b5c6d7e8f901';
-        $url = '/onec/connections/'.$id.'/organizations/'.$guid.'/export';
+        $url = '/api/onec/connections/'.$id.'/organizations/'.$guid.'/export';
         $db = $this->em()->getConnection();
 
         $client->loginUser($this->member($a, ['finance' => 'read']));
         $this->setClientSessionValue($client, 'active_company_id', $a->getId());
         $client->request('GET', '/onec/connections/'.$id);
         self::assertResponseIsSuccessful();
-        self::assertSelectorNotExists('[data-onec-export-form]');
-        self::assertSelectorTextContains('[data-onec-export="'.$guid.'"]', 'нет');
-        $client->request('POST', $url, ['allowed' => '1', '_token' => $this->csrfToken($client, 'onec_export_'.$id)]);
+        self::assertStringContainsString('"canWrite":false', (string) $client->getCrawler()->filter('[data-island="onec-connection"]')->attr('data-props'));
+        $this->write($client, 'PUT', $url, ['allowed' => true]);
         self::assertResponseStatusCodeSame(403);
 
         $writer = $this->member($a, ['finance' => 'write']);
         $client->loginUser($writer);
         $this->setClientSessionValue($client, 'active_company_id', $a->getId());
         $client->request('GET', '/onec/connections/'.$id);
-        self::assertSelectorExists('[data-onec-export-form] input[type=checkbox][name=allowed]:not([checked])');
-        $client->request('POST', $url, ['allowed' => '1', '_token' => 'invalid']);
+        self::assertStringContainsString('"canWrite":true', (string) $client->getCrawler()->filter('[data-island="onec-connection"]')->attr('data-props'));
+        $this->write($client, 'PUT', $url, []);
+        self::assertResponseStatusCodeSame(422);
+        $client->jsonRequest('PUT', $url, ['allowed' => true], ['HTTP_X_CSRF_TOKEN' => 'invalid']);
         self::assertResponseStatusCodeSame(403);
-        $client->request('POST', '/onec/connections/'.$id.'/organizations/'.Uuid::uuid4()->toString().'/export', ['allowed' => '1', '_token' => $this->csrfToken($client, 'onec_export_'.$id)]);
+        $this->write($client, 'PUT', '/api/onec/connections/'.$id.'/organizations/'.Uuid::uuid4()->toString().'/export', ['allowed' => true]);
         self::assertResponseStatusCodeSame(404);
-        $client->request('POST', $url, ['allowed' => '1', '_token' => $this->csrfToken($client, 'onec_export_'.$id)]);
-        self::assertResponseRedirects('/onec/connections/'.$id);
+        $this->write($client, 'PUT', $url, ['allowed' => true]);
+        self::assertResponseStatusCodeSame(204);
         self::assertTrue($db->fetchOne('SELECT export_allowed FROM onec_organization WHERE connection_id = ? AND guid = ?', [$id, $guid]));
-        $client->request('POST', $url, ['allowed' => '1', '_token' => $this->csrfToken($client, 'onec_export_'.$id)]);
-        self::assertResponseRedirects('/onec/connections/'.$id);
-        $client->request('GET', '/onec/connections/'.$id);
-        self::assertSelectorExists('[data-onec-export-form] input[name=allowed][checked]');
+        $this->write($client, 'PUT', $url, ['allowed' => true]);
+        self::assertResponseStatusCodeSame(204);
+        $client->request('GET', '/api/onec/connections/'.$id);
+        self::assertTrue($this->decode($client)['organizations'][0]['export_allowed']);
         self::assertSame(
             [['company_id' => (string) $a->getId(), 'actor_user_id' => (string) $writer->getId(), 'diff' => '{"organization": "'.$guid.'", "export_allowed": [false, true]}']],
             $db->fetchAllAssociative("SELECT company_id, actor_user_id, CAST(diff AS jsonb)::text AS diff FROM audit_log WHERE entity_id = ? AND action = 'UPDATE'", [$id]),
@@ -197,16 +198,15 @@ final class CompanyScopeTest extends WebTestCaseBase
         $this->handshake($client, $token, $db->fetchOne('SELECT base_id FROM onec_connection WHERE id = ?', [$id]));
         self::assertSame([true], array_column($this->decode($client)['organizations'], 'export_allowed'));
 
-        // Галочка снимается: в форме нет allowed.
         $client->loginUser($writer);
         $this->setClientSessionValue($client, 'active_company_id', $a->getId());
-        $client->request('POST', $url, ['_token' => $this->csrfToken($client, 'onec_export_'.$id)]);
-        self::assertResponseRedirects('/onec/connections/'.$id);
+        $this->write($client, 'PUT', $url, ['allowed' => false]);
+        self::assertResponseStatusCodeSame(204);
         self::assertFalse($db->fetchOne('SELECT export_allowed FROM onec_organization WHERE connection_id = ? AND guid = ?', [$id, $guid]));
 
         $client->loginUser($owner);
         $this->setClientSessionValue($client, 'active_company_id', $b->getId());
-        $client->request('POST', $url, ['allowed' => '1', '_token' => $this->csrfToken($client, 'onec_export_'.$id)]);
+        $this->write($client, 'PUT', $url, ['allowed' => true]);
         self::assertResponseStatusCodeSame(404);
         self::assertFalse($db->fetchOne('SELECT export_allowed FROM onec_organization WHERE connection_id = ? AND guid = ?', [$id, $guid]));
     }
@@ -309,6 +309,12 @@ final class CompanyScopeTest extends WebTestCaseBase
         self::assertResponseIsSuccessful();
 
         return (string) $this->em()->getConnection()->fetchOne('SELECT id FROM onec_package WHERE sha256 = ?', [hash('sha256', $body)]);
+    }
+
+    /** @param array<string, mixed> $body */
+    private function write(KernelBrowser $client, string $method, string $url, array $body = []): void
+    {
+        $client->jsonRequest($method, $url, $body, ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'onec_api')]);
     }
 
     /** @return array<string, mixed> */

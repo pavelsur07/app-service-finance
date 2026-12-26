@@ -25,7 +25,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 final class InvoiceCardController extends AbstractController
 {
     // GUID 1С не обязан соответствовать версиям RFC 9562, которые требует Requirement::UUID.
-    private const GUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
+    public const GUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
 
     #[OA\Get(summary: 'Счёт покупателю из 1С с позициями', tags: ['OneC'])]
     #[OA\Response(response: 200, description: 'Счёт', content: new OA\JsonContent(ref: new Model(type: OneCInvoiceCardResponse::class)))]
