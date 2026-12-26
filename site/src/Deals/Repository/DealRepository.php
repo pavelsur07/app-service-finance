@@ -24,6 +24,25 @@ class DealRepository extends ServiceEntityRepository
         parent::__construct($registry, Deal::class);
     }
 
+    /**
+     * @param list<string> $ids
+     *
+     * @return list<Deal>
+     */
+    public function paymentTargets(string $companyId, string $party, array $ids): array
+    {
+        return $this->createQueryBuilder('d')
+            ->addSelect('i')
+            ->leftJoin('d.items', 'i')
+            ->andWhere('d.company = :company AND d.counterparty = :party AND d.id IN (:ids)')
+            ->andWhere("d.status = 'confirmed' AND (d.currency IS NULL OR d.currency = 'RUB')")
+            ->setParameter('company', $companyId)
+            ->setParameter('party', $party)
+            ->setParameter('ids', $ids)
+            ->orderBy('d.id')
+            ->getQuery()->getResult();
+    }
+
     public function findOneByIdForCompany(UuidInterface $id, Company $company): ?Deal
     {
         return $this->createQueryBuilder('deal')

@@ -9,6 +9,7 @@ import { cardUrl } from './dealCard.api';
 import type { Body } from './dealCard.api';
 import type { DealCard } from './dealCard.types';
 import { costRecognition, financialBody, reviewNotes, reversalDates } from './financial';
+import { PaymentFields, PaymentShares } from './PaymentFields';
 import { SaleFields } from './SaleFields';
 import type { Breakdown, Choice, CostPage, ExpenseLine, FinancialCard } from './financial';
 
@@ -48,7 +49,8 @@ function Field({ name, label, value, options, optional, date }: {
     </label>;
 }
 
-function Action({ path, label, children, extra, save, preview }: {
+function Action({ path, label, children, extra, save, preview, disabled }: {
+    disabled?: boolean;
     preview?: Props['preview'];
     path: string; label: string; children: ReactNode; extra?: Body; save: Props['save'];
 }): JSX.Element {
@@ -59,8 +61,12 @@ function Action({ path, label, children, extra, save, preview }: {
     const sending = useRef(false);
     const submit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
         e.preventDefault();
-        if (sending.current) return;
+        if (sending.current || disabled) return;
         const body = financialBody(new FormData(e.currentTarget));
+        if (path === '/payments' && !body.saleAmounts && !body.advances) {
+            setError('Выберите назначения платежа.');
+            return;
+        }
         if (path !== '/terms' && path !== '/charges/deduction' && path !== '/costs/unlink') body.requestId = key;
         sending.current = true;
         setBusy(true);
@@ -102,7 +108,7 @@ function Action({ path, label, children, extra, save, preview }: {
                 <Metrics entries={[['С НДС', calculation.gross], ['Выручка без НДС', calculation.net], ['Себестоимость', calculation.cost], ['Новые расходы ОПиУ', calculation.manual]]} />
                 <div>Проведение подтверждает указанные суммы. Измените поля для повторного расчёта.</div>
             </div>}
-            <div className="col-12"><button className="btn btn-primary" type="submit">{busy ? 'Обработка…' : preview && !calculation ? 'Рассчитать акт' : label}</button></div>
+            <div className="col-12"><button className="btn btn-primary" type="submit" disabled={disabled}>{busy ? 'Обработка…' : preview && !calculation ? 'Рассчитать акт' : label}</button></div>
         </fieldset>
         {error && <div role="alert" className="alert alert-danger mt-2">{error}</div>}
     </form>;
@@ -246,22 +252,7 @@ function Details({ data, card, canEdit, save, section, preview }: Props & { data
             <Currency />
         </Action>}
     </>;
-    if (section === 'Деньги') return <>
-        {!data.payments.length && <p>Нет привязанных поступлений.</p>}
-        {data.payments.map(p => <div key={p.id} className="mb-3 text-break">
-            {formatDateRu(p.paid_at)} · <Money value={p.gross} /> · НДС с аванса <Money value={p.advance_vat} />
-            {!p.detached_at && p.unallocated && p.unallocated !== '0.00' && <p className="text-warning">Ожидает распределения <Money value={p.unallocated} /></p>}
-            {p.detached_at ? <p>Связь снята. {p.detach_reason}</p> : choices && <details><summary>Отвязать платёж</summary>
-                <Action path="/payments/detach" label="Снять связь и сохранить платёж в ДДС" save={save} extra={{ paymentId: p.id }}>
-                    <Field label="Причина" name="reason" />
-                </Action>
-            </details>}
-        </div>)}
-        {choices && confirmed && <Action path="/payments" label="Привязать поступление" save={save}>
-            <Field name="cashId" label="Поступление покупателя из ДДС" options={choices.receipts.filter(r => !data.payments.some(p => !p.detached_at && p.cash_id === r.id)).map(r => ({ id: r.id, name: formatDateRu(r.occurred_at.slice(0, 10)) + ' · ' + r.amount + ' ₽ · ' + r.id.slice(-6) }))} />
-            <Currency />
-        </Action>}
-    </>;
+    if (section === 'Деньги') return <Payments data={data} save={save} canWrite={Boolean(choices && confirmed)} />;
     if (section === 'НДС') return <>
         <Metrics entries={[[ 'С реализации', s.vat ], ['С авансов', s.advance_vat], ['При зачёте аванса', s.offset_vat], ['Входной в ОПиУ', s.input_vat], ['Подтверждённый вычет в ОПиУ', s.deductible]]} />
         <h3>Расходы по сделке</h3>
@@ -286,6 +277,42 @@ function Details({ data, card, canEdit, save, section, preview }: Props & { data
             <Field name="categoryId" label="Статья поступлений ДДС" options={choices.cashCategories} />
             <Currency />
         </Action>}
+    </>;
+}
+
+function Payments({ data, save, canWrite }: { data: FinancialCard; save: Props['save']; canWrite: boolean }): JSX.Element {
+    const [ready, setReady] = useState(false);
+    const choices = canWrite ? data.choices : undefined;
+    const displayed = new Set<string>();
+    return <>
+        {!data.payments.length && <p>Нет привязанных поступлений.</p>}
+        {data.payments.map(p => {
+            const active = !p.detached_at && p.gross !== '0.00';
+            const first = active && !displayed.has(p.cash_id);
+            if (first) displayed.add(p.cash_id);
+            const version = p.distribution_version;
+            return <div key={p.id} className="mb-3 text-break border-bottom pb-3">
+                <div className="fw-semibold">ДДС от {formatDateRu(p.paid_at)} · {p.cash_id.slice(-6)} · В сделке <Money value={p.gross} /></div>
+                {p.assigned_at !== p.paid_at && <p className="text-warning mb-1">Распределено во взаиморасчётах {formatDateRu(p.assigned_at)} после освобождения денег</p>}
+                {p.reassigned !== '0.00' && <div>Переназначено <Money value={p.reassigned} /></div>}
+                {p.advance_vat !== '0.00' && <div>НДС с аванса <Money value={p.advance_vat} /></div>}
+                {active && p.unallocated !== '0.00' && <p className="text-warning">Ожидает распределения <Money value={p.unallocated} /></p>}
+                {p.detached_at && <p>Связь снята. {p.detach_reason}</p>}
+                {first && <PaymentShares shares={p.shares} />}
+                {first && choices && <details className="mt-2">
+                    <summary>{version ? 'Отменить распределение целиком' : 'Отвязать платёж'}</summary>
+                    {version && <p className="mt-2">Все зачёты и авансы этого поступления по всем сделкам будут отменены. Деньги останутся у покупателя в нераспределённых поступлениях. ДДС сохранится.</p>}
+                    <Action path="/payments/detach" label={version ? 'Подтвердить отмену всех назначений' : 'Снять связь и сохранить платёж в ДДС'} save={save} extra={{ paymentId: p.id, distributionVersion: version }}>
+                        <Field label="Причина" name="reason" />
+                    </Action>
+                </details>}
+            </div>;
+        })}
+        {choices && (choices.receipts.length === 0 ? <p>Нет доступных поступлений покупателя.</p> :
+            <Action path="/payments" label="Распределить платёж" save={save} disabled={!ready}>
+                <PaymentFields choices={choices} onValid={setReady} />
+                <Currency />
+            </Action>)}
     </>;
 }
 

@@ -34,6 +34,7 @@ final readonly class DealSales
         private FinanceFacade $finance,
         private SettlementFacade $settlements,
         private SaleBreakdown $breakdowns,
+        private DealPaymentAllocator $allocator,
     ) {
     }
 
@@ -112,7 +113,7 @@ final readonly class DealSales
             if ($partial && null === $line) {
                 continue;
             }
-            if (null === $item->getVatAmount() || (!in_array($item->getVatRate(), $rates, true) && !$this->exemptService($item, $mode))) {
+            if (null === $item->getVatAmount() || (!in_array($item->getVatRate(), $rates, true) && !self::exemptService($item, $mode))) {
                 throw new ValidationFailed('Проверьте условия НДС по позиции «'.$item->getName().'».');
             }
             $vat = $vat->add(Money::fromString($line['vat'] ?? $item->getVatAmount(), 'RUB'));
@@ -121,7 +122,7 @@ final readonly class DealSales
         if (!$gross->equals($sum) || (!$partial && !$gross->equals(Money::fromString($deal->getTotalAmount(), 'RUB')))) {
             throw new ValidationFailed('Сумма документа с НДС отличается от суммы выбранных позиций.');
         }
-        if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id=? AND paid_at>? AND detached_at IS NULL', [$companyId, $dealId, $request->recognizedAt])) {
+        if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id=? AND coalesce(assigned_at,paid_at)>? AND gross>reassigned AND detached_at IS NULL', [$companyId, $dealId, $request->recognizedAt])) {
             throw new ValidationFailed('Отвяжите платежи после даты реализации и привяжите их после проведения.');
         }
         $costDocument = null;
@@ -184,7 +185,12 @@ final readonly class DealSales
         if (!$deal->isConfirmed() || null === $cash->counterpartyId || $cash->counterpartyId !== $deal->getCounterparty()?->getId()) {
             throw new ValidationFailed('Проверьте покупателя и статус сделки.');
         }
-        $existing = $this->db->fetchOne('SELECT id FROM deal_payments WHERE company_id=? AND cash_id=? AND deal_id=? AND detached_at IS NULL', [$companyId, $cash->id, $dealId]);
+        if (null !== $request->saleAmounts || null !== $request->advances) {
+            $this->allocator->apply($deal, $actor, $cash, $request);
+
+            return;
+        }
+        $existing = $this->db->fetchOne('SELECT id FROM deal_payments WHERE company_id=? AND cash_id=? AND deal_id=? AND detached_at IS NULL AND distribution_hash IS NULL', [$companyId, $cash->id, $dealId]);
         if ($existing === strtolower($request->requestId)) {
             return;
         }
@@ -192,52 +198,34 @@ final readonly class DealSales
             throw new ValidationFailed('Платёж уже привязан.');
         }
         $paidAt = $cash->occurredAt->format('Y-m-d');
-        if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id=? AND paid_at>? AND detached_at IS NULL', [$companyId, $dealId, $paidAt])) {
+        if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id=? AND paid_at>? AND gross>reassigned AND detached_at IS NULL', [$companyId, $dealId, $paidAt])) {
             throw new ValidationFailed('Привязывайте платежи по порядку дат. Сначала отвяжите более поздние платежи.');
         }
-        $balance = $this->db->fetchOne('SELECT coalesce(sum(s.gross - coalesce((SELECT sum(o.gross) FROM deal_offsets o WHERE o.company_id=s.company_id AND o.sale_id=s.id AND o.reversed_at IS NULL),0)),0) FROM deal_sales s WHERE s.company_id=? AND s.deal_id=? AND s.cancelled_at IS NULL AND s.recognized_at<=?', [$companyId, $dealId, $paidAt]);
+        $assigned = $this->settlements->dealAssignmentDate($companyId, $actor, $cash->id, $cash->occurredAt);
+        $balance = $this->db->fetchOne('SELECT coalesce(sum(s.gross - coalesce((SELECT sum(o.gross) FROM deal_offsets o WHERE o.company_id=s.company_id AND o.sale_id=s.id AND o.reversed_at IS NULL),0)),0) FROM deal_sales s WHERE s.company_id=? AND s.deal_id=? AND s.cancelled_at IS NULL AND s.recognized_at<=?', [$companyId, $dealId, $assigned->format('Y-m-d')]);
         $due = Money::fromString(false === $balance ? '0' : (string) $balance, 'RUB');
         $advance = $cash->amount->compareTo($due) > 0 ? $cash->amount->subtract($due) : Money::fromMinor(0, 'RUB');
-        $rate = null;
-        if ($advance->isPositive()) {
-            $rates = [];
-            $profile = $this->profiles->taxProfileOn($companyId, $cash->occurredAt)->vatMode ?? throw new ValidationFailed('Укажите налоговый профиль на дату аванса.');
-            foreach ($deal->getItems() as $item) {
-                if (null === $item->getVatMode()) {
-                    throw new ValidationFailed('Для аванса нужны условия НДС по договору.');
-                }
-                if (null === $item->getVatRate() && VatMode::EXEMPT !== $profile && !$this->exemptService($item, $profile)) {
-                    throw new ValidationFailed('Сверьте освобождение от НДС по позиции.');
-                }
-                $rates[$item->getVatRate() ?? 'exempt'] = $item->getVatRate();
-            }
-            if (1 !== count($rates)) {
-                throw new ValidationFailed('Уточните распределение аванса по ставкам НДС.');
-            }
-            $rate = array_values($rates)[0];
-            if (VatMode::GENERAL === $profile && in_array($rate, [18, 20, 22], true)) {
-                $rate = $profile->ratePercentOn($cash->occurredAt);
-            } elseif (!match ($profile) {
-                VatMode::EXEMPT => null === $rate,
-                VatMode::GENERAL => in_array($rate, [null, 0, 10], true),
-                default => $rate === $profile->ratePercentOn($cash->occurredAt),
-            }) {
-                throw new ValidationFailed('Сверьте ставку НДС с профилем компании на дату аванса.');
-            }
-        }
+        $rate = $advance->isPositive() ? $this->allocator->advanceRate($deal, $assigned) : null;
         $result = $this->settlements->registerDealPayment($companyId, $actor, $request->requestId, $cash->id, $cash->occurredAt, $advance->isPositive());
         $this->db->insert('deal_payments', [
             'id' => $request->requestId, 'company_id' => $companyId, 'deal_id' => $dealId,
-            'cash_id' => $cash->id, 'actor_id' => $actor, 'paid_at' => $paidAt, 'gross' => $cash->amount->toDecimalString(),
+            'cash_id' => $cash->id, 'actor_id' => $actor, 'paid_at' => $paidAt, 'assigned_at' => $assigned->format('Y-m-d'), 'gross' => $cash->amount->toDecimalString(),
             'vat_rate' => $rate, 'advance_vat' => $advance->includedVat($rate ?? 0)->toDecimalString(),
             'settlement_id' => $result->documentId, 'item_id' => $result->itemId,
         ]);
         $this->offset($companyId, $dealId, $actor, paymentId: $request->requestId);
     }
 
-    private function exemptService(\App\Deals\Entity\DealItem $item, VatMode $profile): bool
+    public static function exemptService(\App\Deals\Entity\DealItem $item, VatMode $profile): bool
     {
         return VatMode::GENERAL === $profile && \App\Deals\Enum\DealItemKind::SERVICE === $item->getKind() && 'exempt' === $item->getVatMode() && null === $item->getVatRate();
+    }
+
+    public static function offsetVat(Money $amount, Money $paid, Money $vatLeft, int $rate): Money
+    {
+        $vat = $amount->includedVat($rate);
+
+        return $paid->equals($amount) || $vat->compareTo($vatLeft) > 0 ? $vatLeft : $vat;
     }
 
     private function offset(string $companyId, string $dealId, string $actor, ?string $saleId = null, ?string $paymentId = null): void
@@ -253,11 +241,11 @@ final readonly class DealSales
             return;
         }
         $payments = $this->db->fetchAllAssociative(<<<'SQL'
-            SELECT p.item_id,p.id,p.paid_at,p.created_at,p.vat_rate,p.gross-p.unallocated-coalesce(sum(o.gross),0) AS available,
+            SELECT p.item_id,p.id,coalesce(p.assigned_at,p.paid_at) AS assigned_at,p.created_at,p.vat_rate,p.gross-p.reassigned-p.unallocated-coalesce(sum(o.gross),0) AS available,
                 p.advance_vat-coalesce(sum(o.vat),0) AS vat_left
             FROM deal_payments p LEFT JOIN deal_offsets o ON o.company_id=p.company_id AND o.payment_id=p.id AND o.reversed_at IS NULL
             WHERE p.company_id=? AND p.deal_id=? AND p.detached_at IS NULL AND (CAST(? AS uuid) IS NULL OR p.id=?)
-            GROUP BY p.id HAVING p.gross-p.unallocated>coalesce(sum(o.gross),0)
+            GROUP BY p.id HAVING p.gross-p.reassigned-p.unallocated>coalesce(sum(o.gross),0)
             ORDER BY p.paid_at,p.created_at,p.id
             SQL, [$companyId, $dealId, $paymentId, $paymentId]);
         $i = 0;
@@ -267,15 +255,12 @@ final readonly class DealSales
                 $payment = $payments[$i];
                 $paid = Money::fromString($payment['available'], 'RUB');
                 $amount = $due->compareTo($paid) < 0 ? $due : $paid;
-                $date = max($sale['recognized_at'], $payment['paid_at']);
+                $date = max($sale['recognized_at'], $payment['assigned_at']);
                 $allocation = $this->settlements->offsetDealPayment($companyId, $actor, $sale['item_id'], $payment['item_id'], $amount, new \DateTimeImmutable($date));
                 $vatLeft = Money::fromString($payment['vat_left'], 'RUB');
                 $vat = Money::fromMinor(0, 'RUB');
-                if ($vatLeft->isPositive() && [$payment['paid_at'], $payment['created_at']] < [$sale['recognized_at'], $sale['created_at']]) {
-                    $vat = $amount->includedVat((int) $payment['vat_rate']);
-                    if ($paid->equals($amount) || $vat->compareTo($vatLeft) > 0) {
-                        $vat = $vatLeft;
-                    }
+                if ($vatLeft->isPositive() && [$payment['assigned_at'], $payment['created_at']] < [$sale['recognized_at'], $sale['created_at']]) {
+                    $vat = self::offsetVat($amount, $paid, $vatLeft, (int) $payment['vat_rate']);
                 }
                 $this->db->insert('deal_offsets', ['company_id' => $companyId, 'id' => $allocation, 'sale_id' => $sale['id'], 'payment_id' => $payment['id'], 'effective_at' => $date, 'gross' => $amount->toDecimalString(), 'vat' => $vat->toDecimalString()]);
                 $due = $due->subtract($amount);
@@ -304,13 +289,13 @@ final readonly class DealSales
         }
         $this->finance->getSettlementSourceForUpdate($companyId, $sale['finance_id']);
         $offsets = $this->db->fetchAllAssociative(<<<'SQL'
-            SELECT o.id,o.effective_at,o.payment_id,o.gross,p.created_at,p.paid_at
+            SELECT o.id,o.effective_at,o.payment_id,o.gross,p.created_at,coalesce(p.assigned_at,p.paid_at) AS assigned_at
             FROM deal_offsets o JOIN deal_payments p ON p.company_id=o.company_id AND p.id=o.payment_id
             WHERE o.company_id=? AND o.sale_id=? AND o.reversed_at IS NULL ORDER BY o.effective_at DESC,o.id
             SQL, [$companyId, $sale['id']]);
         foreach ($offsets as $offset) {
             // Возвращаем именно прежний аванс. Оплата погашенного долга ждёт решения финансиста.
-            $hold = [$offset['paid_at'], $offset['created_at']] >= [$sale['recognized_at'], $sale['created_at']];
+            $hold = [$offset['assigned_at'], $offset['created_at']] >= [$sale['recognized_at'], $sale['created_at']];
             $this->settlements->reverseDealOffset($companyId, $actor, $offset['id'], new \DateTimeImmutable($offset['effective_at']), $request->reason, $hold);
             if ($hold) {
                 $this->db->executeStatement('UPDATE deal_payments SET unallocated=unallocated+? WHERE company_id=? AND id=?', [$offset['gross'], $companyId, $offset['payment_id']]);
@@ -341,7 +326,10 @@ final readonly class DealSales
         if (null !== $lock && $row['paid_at'] < $lock->format('Y-m-d')) {
             throw new ValidationFailed('Период платежа закрыт.');
         }
-        if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id=? AND (paid_at, created_at, id) > (?,?,?) AND detached_at IS NULL', [$companyId, $deal->getId(), $row['paid_at'], $row['created_at'], $row['id']])) {
+        if ($this->allocator->detachDistribution($deal, $actor, $row, $request)) {
+            return;
+        }
+        if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id=? AND (paid_at, created_at, id) > (?,?,?) AND gross>reassigned AND detached_at IS NULL', [$companyId, $deal->getId(), $row['paid_at'], $row['created_at'], $row['id']])) {
             throw new ValidationFailed('Сначала отвяжите последующие платежи.');
         }
         $this->cash->getSettlementSourceForUpdate($companyId, $row['cash_id']);

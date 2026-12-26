@@ -9,7 +9,7 @@ export function financialBody(values: Iterable<[string, FormDataEntryValue]>): B
     for (const [key, raw] of values) {
         const value = String(raw).trim();
         const [field, id] = key.split('.');
-        if (id && ['expenseCategory', 'quantities', 'lineAmounts', 'costAmounts', 'costItems'].includes(field)) {
+        if (id && ['saleAmounts', 'advances', 'expenseCategory', 'quantities', 'lineAmounts', 'costAmounts', 'costItems'].includes(field)) {
             const group = field === 'expenseCategory' ? 'expenseCategories' : field;
             if (value) (maps[group] ??= {})[id] = ['costItems', 'expenseCategories'].includes(group) ? value : toDecimal(value);
             continue;
@@ -73,7 +73,7 @@ export function reviewNotes(row: Summary): string[] {
     const notes = [];
     if (row.missing_vat_terms) notes.push('Проверьте условия НДС по позициям');
     if (row.possible_duplicate) notes.push('Есть ручные расходы с одинаковыми типом, датой и суммой');
-    if (row.date_difference) notes.push('Дата расхода отличается от даты признания по акту');
+    if (row.date_difference) notes.push('Проверьте даты признания расходов и распределения поступлений');
     if (row.unallocated && row.unallocated !== '0.00') notes.push('Есть нераспределённая оплата');
     return notes;
 }
@@ -101,7 +101,8 @@ export interface FinancialCard {
         categories: (Choice & { flow: string })[];
         expenseMappings: Record<string, string>;
         cashCategories: Choice[];
-        receipts: { id: string; occurred_at: string; amount: string }[];
+        receipts: { id: string; occurred_at: string; amount: string; available: string }[];
+        paymentTargets: { id: string; number: string; title: string | null; sale_id: string | null; sale_number: string | null; recognized_at: string | null; due: string | null }[];
     };
     terms: {
         contract_number: string | null;
@@ -116,6 +117,8 @@ export interface FinancialCard {
     } | null;
     payments: {
         id: string; paid_at: string; cash_id: string; gross: string; advance_vat: string;
+        assigned_at: string; reassigned: string; distribution_version: string | null;
+        shares: { id: string; number: string; amount: string; unallocated: string; offsets: { number: string; amount: string }[] }[];
         unallocated: string; detached_at: string | null; detach_reason: string | null;
     }[];
     schedule: {
@@ -149,7 +152,32 @@ const decimal = (value: bigint, digits: number): string => {
     return text.slice(0, -digits) + '.' + text.slice(-digits);
 };
 
-export function costRemainder(total: string, amounts: string[]): string {
+export function paymentBalance(available: string, values: Record<string, string>, debts: Record<string, string>): {
+    total: string; left: string; error: string;
+} {
+    let total = 0n;
+    let error = '';
+    for (const [name, raw] of Object.entries(values)) {
+        const amount = toDecimal(raw);
+        if (!amount) continue;
+        if (!/^\d{1,16}(?:\.\d{1,2})?$/.test(amount) || units(amount, 2) === 0n) {
+            error = 'Укажите положительную сумму с точностью до копейки или очистите поле.';
+            break;
+        }
+        const value = units(amount, 2);
+        const [kind, id] = name.split('.');
+        if (kind === 'saleAmounts' && (!debts[id] || value > units(debts[id], 2))) {
+            error = 'Сумма по акту превышает долг. Проверьте назначение.';
+        }
+        total += value;
+    }
+    const left = units(available, 2) - total;
+    if (!error && total === 0n) error = 'Укажите сумму по акту или аванс по сделке.';
+    if (!error && left < 0n) error = 'Сумма назначений превышает доступный остаток.';
+    return { total: decimal(total, 2), left: left < 0n ? '-' + decimal(-left, 2) : decimal(left, 2), error };
+}
+
+export function amountRemainder(total: string, amounts: string[]): string {
     return decimal(amounts.reduce((left, amount) => left - units(amount, 2), units(total, 2)), 2);
 }
 
