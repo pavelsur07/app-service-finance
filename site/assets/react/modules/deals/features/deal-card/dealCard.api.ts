@@ -16,6 +16,7 @@ export function dealApi(dealId: string, csrfToken: string) {
     const line = (path: string, id: string): string => `/${path}/${encodeURIComponent(id)}`;
 
     return {
+        financial: (path: string, body: Body): Promise<DealCard> => send('POST', path, body),
         saveHeader: (body: Body): Promise<DealCard> => send('PUT', '', body),
         confirm: (): Promise<DealCard> => send('POST', '/confirm'),
         cancel: (): Promise<DealCard> => send('POST', '/cancel'),

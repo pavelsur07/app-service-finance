@@ -106,7 +106,8 @@ final class DealCardApiTest extends WebTestCaseBase
     #[\PHPUnit\Framework\Attributes\TestWith([true, false])]
     #[\PHPUnit\Framework\Attributes\TestWith([false, true])]
     #[\PHPUnit\Framework\Attributes\TestWith([false, false, true])]
-    public function testSignedSalePostsNetRevenueAndGrossDebtOnce(bool $advance, bool $later, bool $lateAdvance = false): void
+    #[\PHPUnit\Framework\Attributes\TestWith([true, false, false, true])]
+    public function testSignedSalePostsNetRevenueAndGrossDebtOnce(bool $advance, bool $later, bool $lateAdvance = false, bool $final = false): void
     {
         $this->open(9598);
         $party = $this->counterparty($this->company, 9598);
@@ -116,6 +117,11 @@ final class DealCardApiTest extends WebTestCaseBase
         $cash->setOccurredAt(new \DateTimeImmutable($later ? '2026-03-05' : '2026-01-15'))->setCounterparty($party);
         $this->em()->persist($account);
         $this->em()->persist($cash);
+        if ($final) {
+            $second = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withMoneyAccount($account)->withAmount('183000.00')->withDirection(CashDirection::INFLOW)->build();
+            $second->setOccurredAt(new \DateTimeImmutable('2026-03-05'))->setCounterparty($party);
+            $this->em()->persist($second);
+        }
         $category = new PLCategory(Uuid::uuid7()->toString(), $this->company);
         $category->setName('Выручка')->setFlow(PLFlow::INCOME)->setType(PLCategoryType::LEAF_INPUT);
         $this->em()->persist($category);
@@ -176,6 +182,14 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->call('POST', '/cancel', null, 409);
         $this->call('POST', '/sales', [...$body, 'number' => '126'], 422);
         $this->call('POST', '/sales', [...$body, 'requestId' => Uuid::uuid7()->toString()], 409);
+        if (isset($second)) {
+            $this->call('POST', '/payments', ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'cashId' => $second->getId()]);
+            $march = $this->call('GET', '/financials?from=2026-03-01&asOf=2026-03-31')['summary'];
+            self::assertSame(['366000.00', '183000.00', '0.00', '0.00', '0.00'], [$march['received'], $march['inflow'], $march['debt'], $march['advance'], $march['revenue']]);
+            self::assertSame('183000.00', $this->call('GET', '/financials?asOf=2026-02-28')['summary']['debt']);
+
+            return;
+        }
         if ($later || $lateAdvance) {
             $paymentId = Uuid::uuid7()->toString();
             $this->call('POST', '/payments', ['requestId' => $paymentId, 'cashId' => $cash->getId(), 'currency' => 'RUB']);

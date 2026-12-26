@@ -11,6 +11,8 @@ export interface Option {
 /** Пропсы острова из DealController::index. */
 export interface DealsPageProps {
     canWrite: boolean;
+    canFinanceRead?: boolean;
+    canFinanceWrite?: boolean;
     statuses: Option[];
     channels: Option[];
 }

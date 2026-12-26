@@ -79,7 +79,7 @@ export function DealCardView(props: DealCardViewProps): JSX.Element {
                         <Fact label="Сумма"><Amount value={card.total_amount} currency="₽" /></Fact>
                         <Fact label="Прямые расходы"><Amount value={card.total_direct_cost} currency="₽" /></Fact>
                         <Fact label={card.items.some((item) => item.vatMode) ? "Сумма с налогом минус расходы" : "Маржа"}><Amount value={card.margin} currency="₽" /></Fact>
-                        <Fact label="Дата признания">{formatDateRu(card.recognized_at)}</Fact>
+                        <Fact label="Дата в шапке">{formatDateRu(card.recognized_at)}</Fact>
                         <Fact label="Тип сделки">{optionLabel(page.types, card.type)}</Fact>
                         <Fact label="Канал">{optionLabel(page.channels, card.channel)}</Fact>
                         <Fact label="Контрагент">{card.counterparty?.name ?? '—'}</Fact>
@@ -206,7 +206,7 @@ function Charges({ card, editable, onOpen }: RowsProps): JSX.Element {
                     <td className="text-break">{charge.charge_type}</td>
                     <td className="text-nowrap">{formatDateRu(charge.recognized_at)}</td>
                     <td className="text-break">{charge.comment ?? '—'}</td>
-                    <td className="text-end text-nowrap"><Amount value={charge.amount} /></td>
+                    <td className="text-end text-nowrap"><Amount value={charge.amount} /><div className="text-secondary">В затратах <Amount value={charge.cost ?? charge.amount} /></div></td>
                     {editable && (
                         <td className="text-end">
                             <RowMenu name={charge.charge_type} actions={[{ icon: 'ti-trash', label: 'Удалить', run: () => onOpen({ kind: 'remove-charge', charge }) }]} />

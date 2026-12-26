@@ -209,20 +209,25 @@ function ChargeDialog({ page, date, onSave, onClose }: FormProps & { date: strin
     const [requestId] = useState(creationKey);
     const [chargeTypeId, setChargeTypeId] = useState('');
     const money = useMoney(date);
+    const [inputVat, setInputVat] = useState('');
+    const [deductibleVat, setDeductibleVat] = useState('');
 
     return (
         <FormDialog
             title="Новый прямой расход"
             {...ADD}
-            fields={['chargeTypeId', ...MONEY_FIELDS]}
+            fields={['chargeTypeId', 'inputVat', 'deductibleVat', ...MONEY_FIELDS]}
             onClose={onClose}
-            onSubmit={() => onSave({ requestId, chargeTypeId, ...money.body() })}
+            onSubmit={() => onSave({ requestId, chargeTypeId, ...money.body(), inputVat: toDecimal(inputVat) || null, deductibleVat: toDecimal(deductibleVat) || null })}
         >
             {(errors) => (
                 <>
                     <SelectField label="Тип расходов" options={page.chargeTypes} placeholder="Выберите тип" value={chargeTypeId} onChange={setChargeTypeId} error={errors.chargeTypeId} required autoFocus />
                     {page.chargeTypes.length === 0 && <p className="text-secondary">Включённых типов расходов нет. <a href={NEW_CHARGE_TYPE}>Создать тип</a></p>}
                     {money.fields(errors)}
+                    <InputField label="Входной НДС в сумме, ₽" value={inputVat} onChange={setInputVat} decimal error={errors.inputVat} />
+                    {page.canFinanceWrite && <InputField label="Подтверждённый вычет, ₽" value={deductibleVat} onChange={setDeductibleVat} decimal error={errors.deductibleVat} />}
+                    <p className="text-secondary">Без подтверждения в расход входит вся сумма. Укажите 0, если вычета нет.</p>
                 </>
             )}
         </FormDialog>

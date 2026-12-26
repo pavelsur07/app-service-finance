@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { FinancialRegistry } from "./FinancialRegistry";
 import { useResource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
 import { totalPages } from '@/react/shared/ui/pagination';
@@ -8,7 +9,7 @@ import { appliedChips, readState, toSearch, withFilter } from './filters';
 import type { Filters } from './filters';
 
 /** Остров «Сделки»: фильтры и страница — в адресе, список — из `GET /api/deals`. */
-export function DealsWidget({ canWrite, statuses, channels }: DealsPageProps): JSX.Element {
+function List({ canWrite, statuses, channels }: DealsPageProps): JSX.Element {
     const { state, navigate, hrefFor } = useUrlState(readState, toSearch);
     const { data, loading, error, invalid, denied, reload } = useResource<DealPage>(`/api/deals${toSearch(state)}`);
     const rootRef = useRef<HTMLDivElement>(null);
@@ -51,4 +52,13 @@ export function DealsWidget({ canWrite, statuses, channels }: DealsPageProps): J
             />
         </div>
     );
+}
+
+export function DealsWidget(props: DealsPageProps): JSX.Element {
+    const [report, toggle] = useState(false);
+
+    return <>
+        {props.canFinanceRead && <button className="btn mb-3" type="button" onClick={() => toggle(!report)}>{report ? 'Все сделки' : 'Финансовый реестр'}</button>}
+        {props.canFinanceRead && report ? <FinancialRegistry /> : <List {...props} />}
+    </>;
 }
