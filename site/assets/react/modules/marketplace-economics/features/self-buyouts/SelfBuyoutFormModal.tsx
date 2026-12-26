@@ -22,7 +22,7 @@ export interface SelfBuyoutFormModalProps {
     onClose: () => void;
 }
 
-/** Отметка «N штук товара в дату»: добавить или поправить штуки, цену продажи, вознаграждение и возврат на склад. */
+/** Отметка «N штук товара в дату»: добавить или поправить штуки, цену продажи и вознаграждение. */
 export function SelfBuyoutFormModal({ initial, editing, today, channelLabels, searchListings, loadSales, onSave, onClose }: SelfBuyoutFormModalProps): JSX.Element {
     const [values, setValues] = useState<FormValues>(initial);
     const [errors, setErrors] = useState<FormErrors>({});
@@ -162,11 +162,7 @@ export function SelfBuyoutFormModal({ initial, editing, today, channelLabels, se
                         <div className="form-hint">За все штуки отметки. Оплату за сам товар указывать не нужно — она считается по цене продажи.</div>
                     )}
                 </div>
-                <label className="form-check">
-                    <input className="form-check-input" type="checkbox" checked={values.goodsReturned} onChange={(event) => set({ goodsReturned: event.target.checked })} />
-                    <span className="form-check-label">Товар вернулся на склад</span>
-                    <span className="form-check-description">Если не вернулся — его себестоимость войдёт в стоимость самовыкупа.</span>
-                </label>
+                <p className="form-hint mb-0">Себестоимость самовыкупа вернётся в отчётах автоматически.</p>
             </form>
         </Modal>
     );

@@ -36,7 +36,7 @@ export function SelfBuyoutsWidget(props: SelfBuyoutsPageProps): JSX.Element {
                 routes={props.routes}
                 canWrite={canWrite}
                 channelLabels={props.channelLabels}
-                onAdd={() => setDialog({ kind: 'add', initial: { id: null, listing: null, date: props.today, quantity: '1', agentFee: '', goodsReturned: true, salePrice: '' } })}
+                onAdd={() => setDialog({ kind: 'add', initial: { id: null, listing: null, date: props.today, quantity: '1', agentFee: '', salePrice: '' } })}
                 onMark={(hint) => setDialog({ kind: 'add', initial: formFromHint(hint) })}
                 onImport={() => setDialog({ kind: 'import' })}
                 onHistory={() => setDialog({ kind: 'history' })}

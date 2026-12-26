@@ -31,7 +31,7 @@ describe('columnsFor', () => {
     });
 
     it('колонки самовыкупов — только в управленческом виде, необязательные', () => {
-        const sb = ['selfBuyoutQty', 'selfBuyout', 'selfBuyoutPerUnit', 'selfBuyoutShare'];
+        const sb = ['costPriceSelfBuyout', 'selfBuyoutQty', 'selfBuyout', 'selfBuyoutPerUnit', 'selfBuyoutShare'];
         expect(ids(columnsFor(true)).filter((id) => sb.includes(id))).toEqual(sb);
         expect(ids(columnsFor(false, false)).filter((id) => sb.includes(id))).toEqual([]);
         expect(columnsFor(true).filter((column) => sb.includes(column.id) && column.required)).toEqual([]);

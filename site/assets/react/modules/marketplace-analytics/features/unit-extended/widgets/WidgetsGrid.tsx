@@ -147,10 +147,11 @@ const WidgetsGrid: React.FC<WidgetsGridProps> = ({
                 <div className="row row-cards mb-3">
                     {[
                         ['Самовыкупы', formatQty(current.buyoutQty) + ' шт.', current.buyoutShare == null ? 'Нет продаж' : current.buyoutShare.toLocaleString('ru-RU') + '% всех продаж'],
+                        ['Возврат себестоимости', formatMoney(current.buyoutCostPrice, 2), 'По самовыкупам, уже вычтен из себестоимости'],
                         ['Расходы на самовыкупы', formatMoney(current.buyoutExpense, 2), current.buyoutUnit == null ? 'Нет самовыкупов' : formatMoney(current.buyoutUnit, 2) + ' за штуку'],
                         ['Продвижение всего', formatMoney(current.promotion, 2), current.promotionDrr == null ? 'ДРР не определён' : 'Общий ДРР ' + current.promotionDrr.toLocaleString('ru-RU') + '%'],
                     ].map(([label, amount, note]) => (
-                        <div className="col-12 col-md-4" key={label}>
+                        <div className="col-12 col-sm-6 col-xl-3" key={label}>
                             <div className="card h-100">
                                 <div className="card-body">
                                     <div className="subheader mb-2">{label}</div>

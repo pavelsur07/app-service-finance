@@ -95,13 +95,16 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                 <p className="small mb-1">
                     Отметьте, сколько штук товара выкуплено в день, — номер заказа не нужен. Укажите цену продажи, если в этот день
                     товар продавали по разным ценам: тогда из продаж выносятся выручка, СПП и комиссия именно этой продажи. Без цены
-                    выносится средняя доля дня. Логистика и эквайринг, которые нельзя связать с продажей, делятся по штукам, а себестоимость сторнируется. Стоимость самовыкупа — расходы площадки
-                    по выкупу, разница оплаты, НДС и вознаграждение агента, а если товар не вернулся — его себестоимость. Она входит
+                    выносится средняя доля дня. Логистика и эквайринг, которые нельзя связать с продажей, делятся по штукам, а себестоимость возвращается: считаем, что товар вернулся на склад.
+                    Стоимость самовыкупа — расходы площадки по выкупу, разница оплаты, НДС и вознаграждение агента. Она входит
                     в продвижение и СМ2. Учитывается не больше штук, чем продано в этот день.
                 </p>
                 <p className="small mb-1">
                     Расходы без товара, разнесённые на него (реклама, подписки, логистика, хранение), делятся по штукам: доля
                     самовыкупленных штук тоже входит в стоимость самовыкупа. СМ3 товара от этого не меняется.
+                </p>
+                <p className="small mb-1">
+                    Итог «Возврат себестоимости» совпадает с одноимённой колонкой во вкладках «По SKU» и «Динамика» за тот же период.
                 </p>
                 <p className="small mb-1">
                     Продажи дешевле 20 % обычной цены товара мы показываем в блоке «Похоже на самовыкуп». Обычная цена — середина
@@ -137,17 +140,19 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                                 За период отметок нет.{canWrite && ' Добавьте самовыкуп вручную или загрузите файл.'}
                             </div>
                         ) : (
-                            <div className="table-responsive">
+                            <div className="table-responsive position-relative">
                                 <table className="table table-vcenter card-table">
                                     <thead>
                                         <tr>
                                             <th>Дата</th>
                                             <th>Товар</th>
                                             <th className="text-end">Штук</th>
-                                            <th className="text-end">Цена продажи, ₽</th>
+                                            <th className="text-end text-wrap">Цена продажи, ₽</th>
                                             <th>В экономике</th>
-                                            <th className="text-end">Вознаграждение, ₽</th>
-                                            <th>Товар вернулся</th>
+                                            <th className="text-end text-wrap">Убрано из выручки, ₽</th>
+                                            <th className="text-end text-wrap">Себестоимость, ₽/шт.</th>
+                                            <th className="text-end text-wrap">Возврат себестоимости, ₽</th>
+                                            <th className="text-end text-wrap">Вознаграждение, ₽</th>
                                             {canWrite && <th className="w-1"><span className="visually-hidden">Действия</span></th>}
                                         </tr>
                                     </thead>
@@ -166,8 +171,13 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                                                     <td className="text-end">{row.quantity}</td>
                                                     <td className="text-end">{row.sale_price === null ? <span className="text-secondary">средняя</span> : <Amount value={row.sale_price} />}</td>
                                                     <td className={matched.warn ? 'text-warning' : 'text-secondary'}>{matched.text}</td>
+                                                    <td className="text-end">{row.revenue === null ? '—' : <Amount value={row.revenue} />}</td>
+                                                    <td className="text-end">{row.cost_price_unit === null ? '—' : <Amount value={row.cost_price_unit} />}</td>
+                                                    <td className="text-end">
+                                                        {row.cost_price_missing && <span className="text-warning">нет себестоимости</span>}
+                                                        {!row.cost_price_missing && (row.cost_price_return === null ? '—' : <Amount value={row.cost_price_return} />)}
+                                                    </td>
                                                     <td className="text-end"><Amount value={row.agent_fee} /></td>
-                                                    <td>{row.goods_returned ? 'да' : 'нет'}</td>
                                                     {canWrite && (
                                                         <td className="text-nowrap">
                                                             {row.listing !== null && (
@@ -184,6 +194,22 @@ export function SelfBuyoutsView(props: SelfBuyoutsViewProps): JSX.Element {
                                             );
                                         })}
                                     </tbody>
+                                    <tfoot>
+                                        <tr className="fw-semibold">
+                                            <td colSpan={2}>Итого учтено за период</td>
+                                            <td className="text-end">{page.totals.quantity}</td>
+                                            <td colSpan={2} />
+                                            <td className="text-end"><Amount value={page.totals.revenue} /></td>
+                                            <td />
+                                            <td className="text-end">
+                                                <Amount value={page.totals.cost_price_return} />
+                                                {page.totals.without_cost_price > 0 && (
+                                                    <div className="text-warning small fw-normal">без себестоимости: {page.totals.without_cost_price} шт.</div>
+                                                )}
+                                            </td>
+                                            <td colSpan={canWrite ? 2 : 1} />
+                                        </tr>
+                                    </tfoot>
                                 </table>
                             </div>
                         )}

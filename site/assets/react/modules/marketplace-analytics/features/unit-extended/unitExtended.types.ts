@@ -2,6 +2,8 @@ export interface BuyoutColumns {
     buyoutQty?: number;
     buyoutShare?: number | null;
     buyoutRevenue?: number;
+    /** Возврат себестоимости по самовыкупам; уже вычтен из costPriceTotal. */
+    buyoutCostPrice?: number;
     buyoutCommission?: number;
     buyoutLogistics?: number;
     buyoutFee?: number;
@@ -57,6 +59,10 @@ export interface UnitExtendedItem extends BuyoutColumns {
     /** Из них — в месяцах, когда компания платит НДС. */
     vatMissingRows: number;
     costPriceTotal: number;
+    /** Себестоимость всех продаж, включая самовыкупы. */
+    costPriceSold: number;
+    /** Возврат себестоимости по возвратам покупателей. */
+    costPriceReturns: number;
     /** null = нет проданных единиц с известной себестоимостью, а не «себестоимость ноль». */
     costPriceUnit: number | null;
     /** null = остаток неизвестен (снапшота нет или он протух), а не «ноль». */
@@ -99,6 +105,10 @@ export interface UnitExtendedTotals extends BuyoutColumns {
     /** Из них — в месяцах, когда компания платит НДС. */
     vatMissingRows: number;
     costPriceTotal: number;
+    /** Себестоимость всех продаж, включая самовыкупы. */
+    costPriceSold: number;
+    /** Возврат себестоимости по возвратам покупателей. */
+    costPriceReturns: number;
     commission: number;
     commissionAverageRub: number | null;
     adSpend: number;
