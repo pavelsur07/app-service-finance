@@ -71,7 +71,7 @@ nelmio_api_doc:
             - name: Health
               description: 'Проверки жизнеспособности сервиса (liveness/readiness)'
             - name: OneC
-              description: 'Документы 1С для React-острова: счета и выписки подключения'
+              description: 'Документы 1С для React-острова: счета, выписки и карточка подключения'
             - name: Marketplace Analytics
               description: 'Аналитика по маркетплейсам: снэпшоты, cost mappings, unit economics'
             - name: Marketplace Economics

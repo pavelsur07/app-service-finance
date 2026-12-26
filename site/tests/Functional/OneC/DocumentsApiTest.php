@@ -4,18 +4,20 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\OneC;
 
+use App\Company\Entity\Company;
 use App\Company\Facade\CompanyModules;
 use App\Finance\Facade\CustomerInvoiceFacade;
 use App\OneC\Application\CreateConnectionAction;
 use App\OneC\Message\ImportPackage;
 use App\OneC\MessageHandler\ImportPackageHandler;
+use App\Tests\Builders\Cash\MoneyAccountBuilder;
 use App\Tests\Builders\Company\CompanyBuilder;
 use App\Tests\Builders\Company\UserBuilder;
 use App\Tests\Support\Kernel\WebTestCaseBase;
 use Ramsey\Uuid\Uuid;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 
-/** GET /api/onec/connections/{id}/…: счета и выписки для React-острова «Документы 1С». */
+/** /api/onec/connections/{id}/…: данные и привязки для React-островов «Документы 1С» и «Подключение 1С». */
 final class DocumentsApiTest extends WebTestCaseBase
 {
     private const ORG = '23c15967-e31e-49bb-afa7-8441c7784b63';
@@ -127,6 +129,76 @@ final class DocumentsApiTest extends WebTestCaseBase
         self::assertSame('receiving', $this->json($client, $url)['items'][0]['state']);
     }
 
+    public function testConnectionCardAndBankAccountLink(): void
+    {
+        $client = self::createClient();
+        [$id, $company, $token] = $this->connection($client);
+        $url = '/api/onec/connections/'.$id;
+        $empty = $this->json($client, $url);
+        self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('no-store'));
+        self::assertSame(['pending', 'Ждёт рукопожатия', false, null, null, null, null, null, null], array_values($empty['connection']));
+        self::assertSame([[], [], [], []], [$empty['organizations'], $empty['bank_accounts'], $empty['money_accounts'], $empty['packages']]);
+
+        $examples = __DIR__.'/../../../src/OneC/Contract/v1/examples/';
+        $headers = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $client->request('POST', '/api/onec/v1/handshake', server: $headers, content: (string) file_get_contents($examples.'handshake_request.json'));
+        self::assertResponseIsSuccessful();
+        $owner = $this->em()->find(Company::class, $company);
+        self::assertNotNull($owner);
+        $accounts = [];
+        foreach (['Расчётный' => 'RUB', 'Долларовый' => 'USD'] as $name => $currency) {
+            $accounts[$currency] = Uuid::uuid7()->toString();
+            $this->em()->persist(MoneyAccountBuilder::aMoneyAccount()->withId($accounts[$currency])->forCompany($owner)->withName($name)->withCurrency($currency)->build());
+        }
+        $this->em()->flush();
+
+        $card = $this->json($client, $url);
+        self::assertSame(['connected', true], [$card['connection']['status'], $card['connection']['stale']]);
+        self::assertMatchesRegularExpression('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/', $card['connection']['last_handshake_at']);
+        self::assertSame([['Расчётный', 'RUB']], array_map(static fn (array $item): array => [$item['name'], $item['currency']], $card['money_accounts']), 'Только валюты банковских счетов.');
+        self::assertNull($card['bank_accounts'][0]['money_account_id']);
+
+        $link = $url.'/bank-accounts/'.$card['bank_accounts'][0]['id'].'/link';
+        self::assertSame('validation_failed', $this->put($client, $link, [], 422)['error']['code'], 'Пропущенное поле не снимает привязку.');
+        self::assertSame('validation_failed', $this->put($client, $link, ['money_account_id' => 'x'], 422)['error']['code']);
+        $rejected = $this->put($client, $link, ['money_account_id' => $accounts['USD']], 422)['error'];
+        self::assertSame(['link_rejected', 'Выберите активный денежный счёт в той же валюте без подключения к банку.'], [$rejected['code'], $rejected['message']]);
+        $this->put($client, $link, ['money_account_id' => $accounts['RUB']], 204);
+        self::assertSame($accounts['RUB'], $this->json($client, $url)['bank_accounts'][0]['money_account_id']);
+        $this->put($client, $link, ['money_account_id' => null], 204);
+        self::assertNull($this->json($client, $url)['bank_accounts'][0]['money_account_id']);
+        self::assertSame('not_found', $this->put($client, $url.'/bank-accounts/'.self::INVOICE.'/link', ['money_account_id' => null], 404)['error']['code']);
+
+        // Отказ в привязке закрыл EntityManager.
+        self::getContainer()->get('doctrine')->resetManager();
+        $this->connection($client);
+        $this->put($client, $link, ['money_account_id' => null], 404);
+    }
+
+    public function testCardShowsPackageResultAndRawPart(): void
+    {
+        $client = self::createClient();
+        [$id, , $token] = $this->connection($client);
+        $examples = __DIR__.'/../../../src/OneC/Contract/v1/examples/';
+        $headers = ['HTTP_AUTHORIZATION' => 'Bearer '.$token];
+        $client->request('POST', '/api/onec/v1/handshake', server: $headers, content: (string) file_get_contents($examples.'handshake_request.json'));
+        $this->em()->getConnection()->executeStatement('UPDATE onec_organization SET export_allowed = TRUE WHERE connection_id = ?', [$id]);
+        $client->request('POST', '/api/onec/v1/packages', server: $headers, content: (string) file_get_contents($examples.'package_part.json'));
+        self::assertResponseIsSuccessful();
+        $url = '/api/onec/connections/'.$id;
+
+        $this->importResult($id, ['applied' => 3, 'cancelled' => 1, 'errors' => 2]);
+        $package = $this->json($client, $url)['packages'][0];
+        self::assertSame(['invoices', 'processed', null], [$package['kind'], $package['state'], $package['error']]);
+        self::assertSame(['applied' => 3, 'cancelled' => 1, 'created' => 0, 'duplicates' => 0, 'skipped' => 0, 'unlinked' => 0, 'errors' => 2], $package['result']);
+        $client->request('GET', '/onec/packages/'.$package['parts'][0]['id'].'/raw');
+        self::assertResponseIsSuccessful();
+
+        $this->importResult($id, ['error' => 'Сбой.']);
+        $package = $this->json($client, $url)['packages'][0];
+        self::assertSame(['failed', 'Сбой.', null], [$package['state'], $package['error'], $package['result']]);
+    }
+
     public function testDisabledModuleClosesEveryEndpoint(): void
     {
         $client = self::createClient();
@@ -134,8 +206,15 @@ final class DocumentsApiTest extends WebTestCaseBase
         $owner = $this->em()->getConnection()->fetchOne('SELECT created_by_user_id FROM onec_connection WHERE id = ?', [$id]);
         self::getContainer()->get(CompanyModules::class)->replace($company, ['onec'], (string) $owner);
 
-        foreach (['/invoices', '/invoices/'.self::ORG.'/'.self::INVOICE, '/statements'] as $path) {
+        foreach (['', '/invoices', '/invoices/'.self::ORG.'/'.self::INVOICE, '/statements'] as $path) {
             self::assertSame('access_denied', $this->json($client, '/api/onec/connections/'.$id.$path, 403)['error']['code'], $path);
+        }
+        foreach (['POST' => ['/token', '/disable'], 'PUT' => ['/organizations/'.self::ORG.'/export', '/bank-accounts/'.self::ORG.'/link']] as $method => $paths) {
+            foreach ($paths as $path) {
+                $client->jsonRequest($method, '/api/onec/connections/'.$id.$path, ['allowed' => true, 'money_account_id' => null], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'onec_api')]);
+                self::assertResponseStatusCodeSame(403, $path);
+                self::assertStringContainsString('access_denied', (string) $client->getResponse()->getContent(), $path);
+            }
         }
     }
 
@@ -146,7 +225,7 @@ final class DocumentsApiTest extends WebTestCaseBase
         $this->import($company, $id, [$this->invoice(['guid' => self::INVOICE])]);
         [$own] = $this->connection($client);
 
-        foreach (['/invoices', '/invoices/'.self::ORG.'/'.self::INVOICE, '/statements'] as $path) {
+        foreach (['', '/invoices', '/invoices/'.self::ORG.'/'.self::INVOICE, '/statements'] as $path) {
             self::assertSame('not_found', $this->json($client, '/api/onec/connections/'.$id.$path, 404)['error']['code'], $path);
         }
         // Своё подключение не открывает чужой счёт.
@@ -193,6 +272,19 @@ final class DocumentsApiTest extends WebTestCaseBase
         $this->em()->wrapInTransaction(fn () => self::getContainer()->get(CustomerInvoiceFacade::class)->applySnapshot(
             $company, 'onec', $connection, [self::ORG], '2026-10-01', '2026-10-31', '2026-11-01T10:00:00Z', [$documents], true,
         ));
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     *
+     * @return array<string, mixed>
+     */
+    private function put(KernelBrowser $client, string $url, array $body, int $status): array
+    {
+        $client->jsonRequest('PUT', $url, $body, ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'onec_api')]);
+        self::assertResponseStatusCodeSame($status);
+
+        return 204 === $status ? [] : json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
     }
 
     /** @return array<string, mixed> */

@@ -28,13 +28,13 @@ final class CabinetTest extends WebTestCaseBase
 
         $client->request('GET', '/onec/connections/'.$id);
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('[data-onec-organizations]', 'ООО Ромашка');
-        self::assertSelectorTextContains('[data-onec-package="'.$packageId.'"]', 'частей 1 из 2');
-        self::assertSelectorTextContains('[data-onec-package="'.$packageId.'"]', 'Документ не найден');
+        self::assertSame([$id, 'База', true], [$this->islandProps($client, 'onec-connection')['connectionId'], $this->islandProps($client, 'onec-connection')['name'], $this->islandProps($client, 'onec-connection')['canWrite']]);
+        $card = $this->card($client, $id);
+        self::assertSame('ООО Ромашка', $card['organizations'][0]['name']);
+        self::assertSame([$packageId, 1, 2, 'receiving', ['Документ не найден']], array_map(static fn (string $key) => $card['packages'][0][$key], ['package_id', 'parts_received', 'parts_total', 'state', 'warnings']));
 
         $this->package($client, $token, $baseId, $packageId, 2);
-        $client->request('GET', '/onec/connections/'.$id);
-        self::assertSelectorTextContains('[data-onec-package="'.$packageId.'"]', 'частей 2 из 2');
+        self::assertSame([2, 'pending'], [$this->card($client, $id)['packages'][0]['parts_received'], $this->card($client, $id)['packages'][0]['state']]);
     }
 
     public function testCardShowsBankMappingAndDataPageMountsTheIsland(): void
@@ -46,9 +46,7 @@ final class CabinetTest extends WebTestCaseBase
         $client->request('POST', '/api/onec/v1/handshake', server: $headers, content: (string) file_get_contents($examples.'handshake_request.json'));
         self::assertResponseIsSuccessful();
         $url = '/onec/connections/'.$id;
-        $client->request('GET', $url);
-        self::assertSelectorTextContains('[data-onec-bank]', '40702810900000000001');
-        self::assertSelectorExists('[data-onec-bank] form input[name="_token"]');
+        self::assertSame('40702810900000000001', $this->card($client, $id)['bank_accounts'][0]['number']);
         $db = $this->em()->getConnection();
         $db->executeStatement('UPDATE onec_organization SET export_allowed = TRUE WHERE connection_id = ?', [$id]);
         $company = $db->fetchOne('SELECT company_id FROM onec_connection WHERE id = ?', [$id]);
@@ -121,13 +119,12 @@ final class CabinetTest extends WebTestCaseBase
         [, $old, $id] = $this->owner($client);
         $baseId = $this->handshake($client, $old, 200);
 
-        $client->request('POST', '/onec/connections/'.$id.'/reissue', ['_token' => 'invalid']);
+        $client->jsonRequest('POST', '/api/onec/connections/'.$id.'/token', server: ['HTTP_X_CSRF_TOKEN' => 'invalid']);
         self::assertResponseStatusCodeSame(403);
-        $client->request('POST', '/onec/connections/'.$id.'/reissue', ['_token' => $this->csrfToken($client, 'onec_reissue_'.$id)]);
-        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('invalid_csrf', (string) $client->getResponse()->getContent());
+        $new = $this->reissue($client, $id);
         self::assertTrue($client->getResponse()->headers->hasCacheControlDirective('no-store'));
         self::assertResponseHeaderSame('Referrer-Policy', 'no-referrer');
-        $new = $client->getCrawler()->filter('[data-onec-token]')->text();
         self::assertNotSame($old, $new);
 
         $this->handshake($client, $old, 401, $baseId);
@@ -142,17 +139,16 @@ final class CabinetTest extends WebTestCaseBase
         [, $token, $id] = $this->owner($client);
         $baseId = $this->handshake($client, $token, 200);
 
-        $client->request('POST', '/onec/connections/'.$id.'/disable', ['_token' => $this->csrfToken($client, 'onec_disable_'.$id)]);
-        self::assertResponseRedirects('/onec/connections/'.$id);
+        $this->post($client, '/api/onec/connections/'.$id.'/disable');
+        self::assertResponseStatusCodeSame(204);
+        self::assertSame(['disabled', 'Отключено'], [$this->card($client, $id)['connection']['status'], $this->card($client, $id)['connection']['status_label']]);
         $db = $this->em()->getConnection();
         self::assertSame('disabled', $db->fetchOne('SELECT status FROM onec_connection WHERE id = ?', [$id]));
         $this->handshake($client, $token, 401, $baseId);
         $this->package($client, $token, $baseId, Uuid::uuid7()->toString(), 1, 401);
 
-        $client->request('POST', '/onec/connections/'.$id.'/reissue', ['_token' => $this->csrfToken($client, 'onec_reissue_'.$id)]);
-        self::assertResponseIsSuccessful();
+        $new = $this->reissue($client, $id);
         self::assertSame('pending', $db->fetchOne('SELECT status FROM onec_connection WHERE id = ?', [$id]));
-        $new = $client->getCrawler()->filter('[data-onec-token]')->text();
         $this->package($client, $new, $baseId, Uuid::uuid7()->toString(), 1, 409);
         $this->handshake($client, $new, 200, $baseId);
         $this->package($client, $new, $baseId, Uuid::uuid7()->toString(), 1);
@@ -165,17 +161,43 @@ final class CabinetTest extends WebTestCaseBase
         $this->owner($client);
         $client->request('GET', '/onec/connections/'.$id);
         self::assertResponseStatusCodeSame(404);
-        $client->request('POST', '/onec/connections/'.$id.'/disable', ['_token' => $this->csrfToken($client, 'onec_disable_'.$id)]);
+        $client->request('GET', '/api/onec/connections/'.$id);
         self::assertResponseStatusCodeSame(404);
-        $client->request('POST', '/onec/connections/'.$id.'/reissue', ['_token' => $this->csrfToken($client, 'onec_reissue_'.$id)]);
-        self::assertResponseStatusCodeSame(404);
+        foreach (['/disable', '/token'] as $path) {
+            $this->post($client, '/api/onec/connections/'.$id.$path);
+            self::assertResponseStatusCodeSame(404);
+        }
         self::assertSame('pending', $this->em()->getConnection()->fetchOne('SELECT status FROM onec_connection WHERE id = ?', [$id]));
     }
 
     /** @return array<string, mixed> */
-    private function islandProps(KernelBrowser $client): array
+    private function islandProps(KernelBrowser $client, string $island = 'onec-documents'): array
     {
-        return json_decode((string) $client->getCrawler()->filter('[data-island="onec-documents"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
+        return json_decode((string) $client->getCrawler()->filter('[data-island="'.$island.'"]')->attr('data-props'), true, flags: \JSON_THROW_ON_ERROR);
+    }
+
+    /** @return array<string, mixed> */
+    private function card(KernelBrowser $client, string $id): array
+    {
+        $client->request('GET', '/api/onec/connections/'.$id);
+        self::assertResponseIsSuccessful();
+
+        return json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+    }
+
+    private function post(KernelBrowser $client, string $url): void
+    {
+        $client->request('POST', $url, server: ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($client, 'onec_api')]);
+    }
+
+    private function reissue(KernelBrowser $client, string $id): string
+    {
+        $this->post($client, '/api/onec/connections/'.$id.'/token');
+        self::assertResponseIsSuccessful();
+        $body = json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame('http://localhost/api/onec/v1/handshake', $body['handshake_url']);
+
+        return $body['token'];
     }
 
     /** @return array{User, string, string} */

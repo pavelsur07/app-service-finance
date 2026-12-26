@@ -6,7 +6,7 @@ import { SkeletonBar } from '@/react/shared/ui/Skeleton';
 import { API_URLS, autoRulesApi } from '../common/autoRules.api';
 import type { RuleForm, RuleFormPreview, RuleFormRequest } from '../common/autoRules.api';
 import { LoadState } from '../common/LoadState';
-import { errorText } from '../common/Notice';
+import { errorText } from '@/react/shared/ui/Notice';
 import { PageHeader } from '../common/PageHeader';
 import { qs, ROUTES } from '../common/routes';
 import { useResource } from '@/react/shared/lib/useResource';
