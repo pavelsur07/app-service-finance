@@ -34,7 +34,7 @@ final readonly class DealFinancials
             'overrun' => 'cost > planned',
             'missing' => "sale IS NULL AND status='confirmed'",
             'posted' => 'revenue > 0',
-            'review' => 'preliminary OR overdue > 0 OR planned IS NULL',
+            'review' => 'preliminary OR overdue > 0 OR planned IS NULL OR missing_vat_terms OR possible_duplicate OR date_difference',
             default => 'true',
         };
         $sql = <<<'SQL'
@@ -64,8 +64,17 @@ final readonly class DealFinancials
                 SELECT deal_id,sum(gross-applied) AS debt,sum(gross-applied) FILTER (WHERE due_date<:day) AS overdue,
                     sum(applied) AS applied,sum(offset_vat) AS offset_vat
                 FROM sales WHERE recognized_at<=:day AND (reversed IS NULL OR reversed>:day) GROUP BY deal_id
+            ), allocated AS (
+                SELECT a.deal_id,sum(a.amount) AS allocated_cost,
+                    sum(a.amount) FILTER (WHERE a.incurred_on BETWEEN :start AND :day) AS source_cost,
+                    bool_or(a.incurred_on<>s.recognized_at) AS date_difference
+                FROM deal_cost_allocations a JOIN target d ON d.id=a.deal_id
+                LEFT JOIN sales s ON s.deal_id=d.id AND s.cancelled_at IS NULL
+                WHERE a.company_id=:company AND a.detached_at IS NULL GROUP BY a.deal_id
             ), costs AS (
                 SELECT c.deal_id,sum(input_vat) AS input_vat,sum(deductible_vat) AS deductible,
+                    sum(input_vat) FILTER (WHERE deductible_vat IS NULL) AS pending_vat,
+                    count(*)>count(DISTINCT (charge_type_id,recognized_at,amount)) AS possible_duplicate,
                     bool_or(input_vat IS NULL OR (input_vat>0 AND deductible_vat IS NULL)) AS preliminary
                 FROM deal_charges c JOIN target d ON d.id=c.deal_id GROUP BY c.deal_id
             ), estimate AS (
@@ -74,21 +83,27 @@ final readonly class DealFinancials
                 FROM deal_items i JOIN target d ON d.id=i.deal_id GROUP BY i.deal_id
             ), facts AS (
                 SELECT d.*,CASE WHEN s.recognized_at<=:day THEN s.id END AS sale,s.recognized_at,s.due_date,s.finance_id,s.cost_document_id,
+                    coalesce(a.allocated_cost,0.00) AS allocated_cost, coalesce(a.source_cost,0.00) AS source_cost, coalesce(a.date_difference,false) AS date_difference,
                     coalesce(p.received,0.00) AS received,coalesce(p.inflow,0.00) AS inflow,coalesce(p.advance_vat,0.00) AS advance_vat,
                     coalesce(p.received,0.00)-coalesce(b.applied,0.00) AS advance,
                     coalesce(b.debt,0.00) AS debt,coalesce(b.overdue,0.00) AS overdue,coalesce(b.offset_vat,0.00) AS offset_vat,
-                    e.planned,e.planned_vat,coalesce(c.preliminary,true) AS preliminary,
+                    e.planned,e.planned_vat,coalesce(c.preliminary,a.deal_id IS NULL) AS preliminary,
+                    coalesce(c.pending_vat,0.00) AS pending_vat,coalesce(c.possible_duplicate,false) AS possible_duplicate,
+                    e.planned_vat IS NULL AS missing_vat_terms,
                     CASE WHEN s.recognized_at BETWEEN :start AND :day THEN s.gross-s.vat ELSE 0.00 END AS revenue,
-                    CASE WHEN s.recognized_at BETWEEN :start AND :day THEN d.total_direct_cost ELSE 0.00 END AS cost,
+                    CASE WHEN s.recognized_at BETWEEN :start AND :day THEN d.total_direct_cost+coalesce(a.allocated_cost,0.00) ELSE 0.00 END AS cost,
                     CASE WHEN s.recognized_at BETWEEN :start AND :day THEN coalesce(c.input_vat,0.00) ELSE 0.00 END AS input_vat,
                     CASE WHEN s.recognized_at BETWEEN :start AND :day THEN coalesce(c.deductible,0.00) ELSE 0.00 END AS deductible,
                     CASE WHEN s.tax_date BETWEEN :start AND :day THEN s.vat ELSE 0.00 END AS vat
                 FROM target d LEFT JOIN sales s ON s.deal_id=d.id AND s.cancelled_at IS NULL
                 LEFT JOIN payments p ON p.deal_id=d.id LEFT JOIN balances b ON b.deal_id=d.id
-                LEFT JOIN costs c ON c.deal_id=d.id LEFT JOIN estimate e ON e.deal_id=d.id
+                LEFT JOIN allocated a ON a.deal_id=d.id LEFT JOIN costs c ON c.deal_id=d.id LEFT JOIN estimate e ON e.deal_id=d.id
             ), result AS (
-                SELECT *,revenue-cost AS profit,greatest(0.00,gross-received) AS remaining,
-                    gross-planned_vat AS planned_revenue,gross-planned_vat-total_direct_cost AS estimated_profit,gross-planned_vat-planned AS planned_profit FROM facts
+                SELECT *,revenue-cost AS profit,
+                    CASE WHEN recognized_at BETWEEN :start AND :day THEN cost-planned END AS cost_variance,
+                    CASE WHEN recognized_at BETWEEN :start AND :day THEN revenue-cost-(gross-planned_vat-planned) END AS profit_variance,
+                    greatest(0.00,gross-received) AS remaining,
+                    gross-planned_vat AS planned_revenue,gross-planned_vat-total_direct_cost-allocated_cost AS estimated_profit,gross-planned_vat-planned AS planned_profit FROM facts
             ), filtered AS (SELECT * FROM result WHERE %s), ranked AS (
             SELECT *,row_number() OVER(ORDER BY number,id) AS rn,round(100*profit/nullif(revenue,0),2) AS "marginPercent",
                 count(*) OVER() AS count_all,sum(revenue) OVER() AS total_revenue,sum(profit) OVER() AS total_profit,
@@ -138,6 +153,13 @@ final readonly class DealFinancials
             SQL, $args);
         $payments = $this->db->fetchAllAssociative('SELECT id,cash_id,paid_at,gross,advance_vat,detached_at,detach_reason FROM deal_payments WHERE company_id=? AND deal_id=? ORDER BY paid_at,created_at', $args);
 
-        return ['schedule' => $this->planning->schedule($companyId, $dealId), 'summary' => $data['items'][0] ?? null, 'sales' => $sales, 'payments' => $payments, 'terms' => $this->db->fetchAssociative('SELECT * FROM deal_terms WHERE company_id=? AND deal_id=?', $args) ?: null];
+        $allocations = $this->db->fetchAllAssociative(<<<'SQL'
+            SELECT a.id,a.operation_id,a.document_id,a.number,a.category,a.supplier,a.amount,a.incurred_on,a.detached_at,a.reason,
+                CASE WHEN a.detached_at IS NULL THEN s.recognized_at END AS recognized_on
+            FROM deal_cost_allocations a LEFT JOIN deal_sales s ON s.company_id=a.company_id AND s.deal_id=a.deal_id AND s.cancelled_at IS NULL
+            WHERE a.company_id=? AND a.deal_id=? ORDER BY a.created_at,a.id
+            SQL, $args);
+
+        return ['allocations' => $allocations, 'schedule' => $this->planning->schedule($companyId, $dealId), 'summary' => $data['items'][0] ?? null, 'sales' => $sales, 'payments' => $payments, 'terms' => $this->db->fetchAssociative('SELECT * FROM deal_terms WHERE company_id=? AND deal_id=?', $args) ?: null];
     }
 }

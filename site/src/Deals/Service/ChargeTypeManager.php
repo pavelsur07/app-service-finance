@@ -64,6 +64,27 @@ final class ChargeTypeManager
         });
     }
 
+    public function setCategory(string $id, \App\Deals\Api\Request\SetChargeTypeCategoryRequest $input, User $user, Company $company, DealSales $sales, \App\Finance\Facade\FinanceFacade $finance): void
+    {
+        $this->assertCompanyAccess($user, $company);
+        $type = $this->findChargeType($id, $company);
+        $this->transactional(function () use ($type, $input, $company, $user, $sales, $finance): ChargeType {
+            $this->em->lock($company, \Doctrine\DBAL\LockMode::PESSIMISTIC_READ);
+            $sales->requireWrite((string) $company->getId(), (string) $user->getId());
+            $this->em->refresh($type, \Doctrine\DBAL\LockMode::PESSIMISTIC_WRITE);
+            $next = null === $input->categoryId ? null : strtolower($input->categoryId);
+            if ($type->expenseCategoryId() !== $input->previousCategoryId && $type->expenseCategoryId() !== $next) {
+                throw new \App\Deals\Exception\InvalidDealState('Статья изменилась. Обновите страницу.');
+            }
+            if (null !== $next) {
+                $finance->lockExpenseCategories((string) $company->getId(), [$next]);
+            }
+            $type->setExpenseCategoryId($next);
+
+            return $type;
+        });
+    }
+
     public function setActive(string $id, bool $active, User $user, Company $company): ChargeType
     {
         $this->assertCompanyAccess($user, $company);

@@ -77,8 +77,8 @@ export function DealCardView(props: DealCardViewProps): JSX.Element {
                 <div className="card-body">
                     <dl className="row g-3 mb-0">
                         <Fact label="Сумма"><Amount value={card.total_amount} currency="₽" /></Fact>
-                        <Fact label="Прямые расходы"><Amount value={card.total_direct_cost} currency="₽" /></Fact>
-                        <Fact label={card.items.some((item) => item.vatMode) ? "Сумма с налогом минус расходы" : "Маржа"}><Amount value={card.margin} currency="₽" /></Fact>
+                        <Fact label="Ручные расходы"><Amount value={card.total_direct_cost} currency="₽" /></Fact>
+                        <Fact label="Сумма сделки минус ручные расходы"><Amount value={card.margin} currency="₽" /></Fact>
                         <Fact label="Дата в шапке">{formatDateRu(card.recognized_at)}</Fact>
                         <Fact label="Тип сделки">{optionLabel(page.types, card.type)}</Fact>
                         <Fact label="Канал">{optionLabel(page.channels, card.channel)}</Fact>

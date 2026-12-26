@@ -23,7 +23,7 @@ final readonly class DealPlanning
     }
 
     /** @return array<string,mixed> */
-    public function choices(string $companyId, ?string $party): array
+    public function categoryChoices(string $companyId): array
     {
         $items = [];
         foreach ($this->categories->getTreeByCompanyId($companyId) as $category) {
@@ -32,7 +32,13 @@ final readonly class DealPlanning
             }
         }
 
-        return ['categories' => $items, 'cashCategories' => $this->calendar->categories($companyId), 'members' => $this->companies->listMembers($companyId), 'projects' => $this->companies->listProjectDirections($companyId), 'pairs' => $this->centers->getActivePairs($companyId), 'receipts' => null === $party ? [] : $this->calendar->payments($companyId, $party)];
+        return ['categories' => $items, 'expenseMappings' => $this->db->fetchAllKeyValue('SELECT id,expense_category_id FROM deal_charge_types WHERE company_id=? AND expense_category_id IS NOT NULL', [$companyId])];
+    }
+
+    /** @return array<string,mixed> */
+    public function choices(string $companyId, ?string $party): array
+    {
+        return $this->categoryChoices($companyId) + ['cashCategories' => $this->calendar->categories($companyId), 'members' => $this->companies->listMembers($companyId), 'projects' => $this->companies->listProjectDirections($companyId), 'pairs' => $this->centers->getActivePairs($companyId), 'receipts' => null === $party ? [] : $this->calendar->payments($companyId, $party)];
     }
 
     /** @return list<array<string,mixed>> */

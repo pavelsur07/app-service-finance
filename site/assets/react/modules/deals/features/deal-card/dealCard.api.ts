@@ -7,7 +7,7 @@ export const NEW_CHARGE_TYPE = '/deals/charge-types/new';
 
 export const cardUrl = (dealId: string): string => `/api/deals/${encodeURIComponent(dealId)}`;
 
-export type Body = Record<string, string | number | null>;
+export type Body = Record<string, string | number | Record<string, string> | null>;
 
 /** Изменения сделки; каждое возвращает карточку целиком. */
 export function dealApi(dealId: string, csrfToken: string) {

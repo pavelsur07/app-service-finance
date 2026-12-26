@@ -3,19 +3,34 @@ import { ApiError } from '@/api/client';
 import { useResource } from '@/react/shared/lib/useResource';
 import { useUrlState } from '@/react/shared/lib/useUrlState';
 import { totalPages } from '@/react/shared/ui/pagination';
-import { LIST_URL, setChargeTypeActive } from './chargeTypes.api';
+import { LIST_URL, setChargeTypeActive, setExpenseCategory } from './chargeTypes.api';
 import type { ChargeType, ChargeTypePage, ChargeTypesPageProps, Notice } from './chargeTypes.types';
 import { ChargeTypesView } from './ChargeTypesView';
 import { readState, toSearch } from './filters';
 import type { ListState } from './filters';
 
 /** Остров «Типы расходов»: фильтр и страница — в адресе, после изменения список перечитывается. */
-export function ChargeTypesWidget({ canWrite, csrfToken }: ChargeTypesPageProps): JSX.Element {
+export function ChargeTypesWidget({ canWrite, csrfToken, costSettings }: ChargeTypesPageProps): JSX.Element {
     const url = useUrlState(readState, toSearch);
     const { state, hrefFor } = url;
     const { data, loading, error, invalid, denied, reload } = useResource<ChargeTypePage>(`${LIST_URL}${toSearch(state)}`);
     const [notice, setNotice] = useState<Notice | null>(null);
     const [saving, setSaving] = useState(false);
+    const [mappings, setMappings] = useState<Record<string, string>>(costSettings?.expenseMappings ?? {});
+    const expenses = costSettings?.categories.filter(c => c.flow === 'EXPENSE');
+    const changeCategory = async (item: ChargeType, id: string): Promise<void> => {
+        setSaving(true);
+        setNotice(null);
+        try {
+            await setExpenseCategory(item.id, id || null, mappings[item.id] || null, csrfToken);
+            setMappings(old => ({ ...old, [item.id]: id }));
+            setNotice({ variant: 'success', text: 'Статья для типа «' + item.name + '» сохранена.' });
+        } catch (e) {
+            setNotice({ variant: 'danger', text: e instanceof ApiError && e.status !== 0 ? e.message : 'Проверьте сохранение статьи после обновления страницы.' });
+        } finally {
+            setSaving(false);
+        }
+    };
     const rootRef = useRef<HTMLDivElement>(null);
     const replaceUrl = url.navigate;
 
@@ -76,6 +91,9 @@ export function ChargeTypesWidget({ canWrite, csrfToken }: ChargeTypesPageProps)
                 invalidFilter={invalid}
                 onRetry={denied ? null : reload}
                 onToggle={toggle}
+                expenses={expenses}
+                mappings={mappings}
+                onCategory={(item, id) => void changeCategory(item, id)}
                 page={state.page}
                 pageHref={(page) => hrefFor({ ...state, page })}
                 onPage={(page) => {

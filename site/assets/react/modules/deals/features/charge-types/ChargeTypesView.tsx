@@ -24,6 +24,9 @@ export interface ChargeTypesViewProps {
     invalidFilter: boolean;
     /** `null` — повтор не поможет (нет доступа). */
     onRetry: (() => void) | null;
+    expenses?: { id: string; name: string }[];
+    mappings: Record<string, string>;
+    onCategory: (item: ChargeType, id: string) => void;
     onToggle: (item: ChargeType) => void;
     page: number;
     pageHref: (page: number) => string;
@@ -127,7 +130,18 @@ export function ChargeTypesView(props: ChargeTypesViewProps): JSX.Element {
                             <tbody>
                                 {items.map((item) => (
                                     <tr key={item.id} data-charge-type={item.id}>
-                                        <td>{canWrite ? <a href={ROUTES.edit(item.id)}>{item.name}</a> : item.name}</td>
+                                        <td>{canWrite ? <a href={ROUTES.edit(item.id)}>{item.name}</a> : item.name}
+                                            {canWrite && props.expenses && <label className="d-block mt-2">
+                                                <span className="form-label">Статья ОПиУ по умолчанию</span>
+                                                <select className="form-select form-select-sm" disabled={props.busy}
+                                                    value={props.mappings[item.id] ?? ''} onChange={event => props.onCategory(item, event.target.value)}>
+                                                    <option value="">Выбирать при проведении</option>
+                                                    {props.mappings[item.id] && !props.expenses.some(c => c.id === props.mappings[item.id]) &&
+                                                        <option disabled value={props.mappings[item.id]}>Статья недоступна</option>}
+                                                    {props.expenses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                                                </select>
+                                            </label>}
+                                        </td>
                                         <td>{item.code}</td>
                                         <td><span className={`badge vf-status ${item.is_active ? 'bg-green-lt' : 'bg-secondary-lt'}`}>{item.is_active ? 'Активен' : 'Неактивен'}</span></td>
                                         {canWrite && <td className="text-end"><RowMenu item={item} onToggle={props.onToggle} /></td>}

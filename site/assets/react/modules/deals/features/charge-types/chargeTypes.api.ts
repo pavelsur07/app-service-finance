@@ -11,3 +11,7 @@ export const ROUTES = {
 export function setChargeTypeActive(id: string, active: boolean, csrfToken: string): Promise<void> {
     return apiFetch<void>(`${LIST_URL}/${encodeURIComponent(id)}/active`, { method: 'POST', body: { active }, csrfToken });
 }
+
+export function setExpenseCategory(id: string, categoryId: string | null, previousCategoryId: string | null, csrfToken: string): Promise<void> {
+    return apiFetch<void>(`${LIST_URL}/${encodeURIComponent(id)}/category`, { method: 'POST', body: { categoryId, previousCategoryId }, csrfToken });
+}

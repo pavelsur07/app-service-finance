@@ -125,8 +125,8 @@ export function DealsView(props: DealsViewProps): JSX.Element {
                                     <th>Канал</th>
                                     <th>Статус</th>
                                     <th className="text-end">Сумма</th>
-                                    <th className="text-end text-nowrap">Прямые расходы</th>
-                                    <th className="text-end">Маржа</th>
+                                    <th className="text-end text-nowrap">Ручные расходы</th>
+                                    <th className="text-end">Сумма минус ручные расходы</th>
                                 </tr>
                             </thead>
                             <tbody>
