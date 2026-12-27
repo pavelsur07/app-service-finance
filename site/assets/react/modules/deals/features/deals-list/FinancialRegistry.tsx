@@ -1,3 +1,7 @@
+import { marginText, registryUrl } from './filters';
+import type { Group } from './filters';
+import { Profitability } from './Profitability';
+import type { ProfitReport } from './Profitability';
 import { reviewNotes } from '../deal-card/financial';
 import { useState } from 'react';
 import { ListPicker } from '@/react/shared/filters/ListPicker';
@@ -27,12 +31,25 @@ export function FinancialRegistry(): JSX.Element {
     const [page, setPage] = useState(1);
     const [query, setQuery] = useState('');
     const [party, setParty] = useState({ id: '', label: '' });
-    const { data, loading, error, reload } = useResource<Report>('/api/deals/financials?page=' + page + '&' + query);
-    const totals = data?.totals;
+    const [group, setGroup] = useState<Group>('');
+    const [selection, select] = useState<{ key: string; label: string; page: number } | null>(null);
+    const url = registryUrl(query, page, group, selection?.key);
+    const { data, dataUrl, loading, error, reload } = useResource<Report | ProfitReport>(url);
+    const changeGroup = (next: Group) => {
+        setPage(1);
+        select(null);
+        setGroup(next);
+    };
 
     return <section className="card">
         <div className="card-body">
-            <h2>Подтверждённые сделки</h2>
+            <div className="d-flex flex-wrap gap-2 align-items-center mb-3">
+                <h2 className="me-auto mb-0">Подтверждённые сделки</h2>
+                <div className="btn-group">
+                    <button className={'btn' + (!group ? ' btn-primary' : '')} aria-pressed={!group} onClick={() => changeGroup('')}>Сводка</button>
+                    <button className={'btn' + (group ? ' btn-primary' : '')} aria-pressed={Boolean(group)} onClick={() => changeGroup('deal')}>Прибыльность</button>
+                </div>
+            </div>
             <form className="row g-2 align-items-end mb-4" onSubmit={event => {
                 event.preventDefault();
                 const params = new URLSearchParams();
@@ -41,6 +58,7 @@ export function FinancialRegistry(): JSX.Element {
                 });
                 if (party.id) params.set('party', party.id);
                 setPage(1);
+                select(null);
                 setQuery(params.toString());
             }}>
                 <label className="col-md-3">Номер или название<input className="form-control" name="q" maxLength={120} /></label>
@@ -63,14 +81,25 @@ export function FinancialRegistry(): JSX.Element {
                 </select></label>
                 <div className="col-auto"><button type="submit" className="btn btn-primary">Применить</button></div>
             </form>
-            {loading ? <div role="status">Загрузка…</div> : error ? <div role="alert">{error} <button type="button" className="btn" onClick={reload}>Повторить</button></div>
-                : data && totals && <>
+            {group && <div className="d-flex flex-wrap gap-2 align-items-center mb-3">
+                <span>Группировка</span>
+                {([['deal', 'Сделки'], ['customer', 'Клиенты'], ['manager', 'Ответственные'], ['project', 'Проекты'], ['center', 'ЦФО']] as const).map(([id, label]) =>
+                    <button type="button" className={'btn btn-sm' + (group === id ? ' btn-primary' : '')} key={id} aria-pressed={group === id} onClick={() => changeGroup(id)}>{label}</button>)}
+            </div>}
+            {selection && <div className="d-flex flex-wrap align-items-center gap-2 mb-3 text-break">
+                <button className="btn btn-sm" onClick={() => { setPage(selection.page); select(null); }}>← К группам</button>
+                <strong>{selection.label}</strong>
+            </div>}
+            {loading || (!error && dataUrl !== url) ? <div role="status">Загрузка…</div> : error ? <div role="alert">{error} <button type="button" className="btn" onClick={reload}>Повторить</button></div>
+                : data && <>
+                    {'months' in data ? <Profitability report={data} detail={group === 'deal' || Boolean(selection)}
+                        from={new URLSearchParams(query).get('from')} open={(key, label) => { select({ key, label, page }); setPage(1); }} /> : <>
                     <h3>Обороты за период и остатки на {formatDateRu(data.asOf)}</h3>
                     <Metrics entries={[
-                        ['Договоры с НДС', totals.gross], ['Поступления за вычетом возвратов', totals.inflow], ['Долг', totals.debt], ['Аванс', totals.advance],
-                        ['Выручка без НДС', totals.revenue], ['НДС реализации', totals.vat], ['Прямые затраты', totals.cost], ['Прибыль', totals.profit],
+                        ['Договоры с НДС', data.totals.gross], ['Поступления за вычетом возвратов', data.totals.inflow], ['Долг', data.totals.debt], ['Аванс', data.totals.advance],
+                        ['Выручка без НДС', data.totals.revenue], ['НДС реализации', data.totals.vat], ['Прямые затраты', data.totals.cost], ['Прибыль', data.totals.profit],
                     ]} />
-                    <p>Рентабельность {totals.margin == null ? '—' : totals.margin + '%'} · Сделок {data.total}</p>
+                    <p>Рентабельность {marginText(data.totals.margin)} · Сделок {data.total}</p>
                     {data.total === 0 ? <p>По этим условиям сделок нет.</p> : <div className="table-responsive">
                         <table className="table table-vcenter">
                             <thead><tr><th>Клиент и договор</th><th>Договор с НДС, ₽</th><th>Получено всего, ₽</th><th>Долг / аванс, ₽</th><th>Выручка без НДС, ₽</th><th className="d-none d-md-table-cell">НДС реализации, ₽</th><th>Прибыль, ₽</th></tr></thead>
@@ -85,6 +114,7 @@ export function FinancialRegistry(): JSX.Element {
                             </tr>)}</tbody>
                         </table>
                     </div>}
+                    </>}
                     <div className="d-flex align-items-center gap-2 mt-3">
                         <button className="btn" type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>Назад</button>
                         {page}
