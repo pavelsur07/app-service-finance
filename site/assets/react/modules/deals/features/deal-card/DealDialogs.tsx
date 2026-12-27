@@ -41,7 +41,7 @@ export function DealDialogs({ dialog, card, page, api, run, onClose }: DealDialo
             return (
                 <Question
                     title="Подтвердить сделку"
-                    text={`Подтвердить сделку ${card.number}? Изменить её, позиции и расходы будет нельзя, останутся только корректировки.`}
+                    text={`Подтвердить сделку ${card.number}? Условия договора можно будет изменить только допсоглашением, а подписанные акты — корректировкой.`}
                     submitLabel="Подтвердить"
                     busyLabel="Подтверждаю…"
                     submitClass="btn-primary"

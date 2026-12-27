@@ -12,7 +12,7 @@ describe('вкладка в адресе', () => {
 });
 
 describe('доступные действия', () => {
-    it('черновик правится целиком, у подтверждённой — только корректировки и отмена', () => {
+    it('черновик правится целиком, у подтверждённой общая форма закрыта', () => {
         expect(abilities('draft', true)).toEqual({ edit: true, open: true });
         expect(abilities('confirmed', true)).toEqual({ edit: false, open: true });
     });

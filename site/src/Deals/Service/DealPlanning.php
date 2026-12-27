@@ -7,18 +7,21 @@ namespace App\Deals\Service;
 use App\Cash\Facade\DealCalendar;
 use App\Company\Facade\CompanyFacade;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
+use App\Deals\Api\Request\AmendDealRequest;
 use App\Deals\Api\Request\ScheduleRequest;
 use App\Deals\Api\Request\TermsRequest;
 use App\Deals\Entity\Deal;
+use App\Deals\Exception\InvalidDealState;
 use App\Deals\Exception\ValidationFailed;
 use App\Finance\Enum\PLCategoryType;
 use App\Finance\Facade\PLCategoryFacade;
+use App\Shared\Domain\ValueObject\Money;
 use Doctrine\DBAL\Connection;
 use Ramsey\Uuid\Uuid;
 
 final readonly class DealPlanning
 {
-    public function __construct(private Connection $db, private CompanyFacade $companies, private FinancialResponsibilityCenterFacade $centers, private PLCategoryFacade $categories, private DealCalendar $calendar, private DealSales $sales)
+    public function __construct(private Connection $db, private CompanyFacade $companies, private FinancialResponsibilityCenterFacade $centers, private PLCategoryFacade $categories, private DealCalendar $calendar, private DealSales $sales, private AmendmentHistory $history, private DealTotalsCalculator $totals, private \Symfony\Component\Validator\Validator\ValidatorInterface $validator)
     {
     }
 
@@ -127,26 +130,153 @@ final readonly class DealPlanning
         return $data === array_replace($data, array_intersect_key($stored, $data));
     }
 
+    public function amend(Deal $deal, string $actor, AmendDealRequest $request): void
+    {
+        $companyId = (string) $deal->getCompany()->getId();
+        $dealId = (string) $deal->getId();
+        $this->sales->requireWrite($companyId, $actor);
+        $previous = $this->terms($companyId, $dealId);
+        $payload = (array) $request;
+        if ($this->history->isReplay($companyId, $dealId, $payload, (int) ($previous['version'] ?? 0))) {
+            return;
+        }
+        if (!$deal->isConfirmed()) {
+            throw new InvalidDealState('Подтвердите сделку перед подписанием дополнительного соглашения.');
+        }
+        $lock = $this->companies->getFinanceLockBefore($companyId);
+        $today = new \DateTimeImmutable('today', new \DateTimeZone('Europe/Moscow'));
+        if ($request->signedAt > $today->format('Y-m-d') || $request->signedAt < ($previous['contract_date'] ?? '') || $request->signedAt < ($lock?->format('Y-m-d') ?? '')) {
+            throw new ValidationFailed('Проверьте дату подписи, дату договора и открытый период.');
+        }
+        $fields = ['plannedDate' => 'planned_date', 'paymentTerms' => 'payment_terms', 'managerId' => 'manager_id', 'projectId' => 'project_id', 'centerId' => 'center_id', 'comment' => 'comment'];
+        if (array_diff_key($request->changes, $fields)) {
+            throw new ValidationFailed('Недопустимое поле дополнительного соглашения.');
+        }
+        $values = [];
+        $changed = false;
+        foreach ($fields as $key => $column) {
+            $old = $previous[$column] ?? null;
+            $values[$key] = $old;
+            if (array_key_exists($key, $request->changes)) {
+                $value = trim($request->changes[$key] ?? '');
+                $values[$key] = '' === $value ? null : $value;
+            }
+            $changed = $changed || $values[$key] !== $old;
+        }
+        $terms = new TermsRequest($request->version, $previous['contract_number'] ?? null, $previous['contract_date'] ?? null, ...$values);
+        if (count($this->validator->validate($terms)) > 0) {
+            throw new ValidationFailed('Проверьте даты, справочники и длину условий договора.');
+        }
+        if (!$changed && !$request->remainingAmounts) {
+            throw new ValidationFailed('Укажите, какие условия изменились.');
+        }
+        $before = $this->snapshot($deal, $previous);
+        $protected = $this->reprice($deal, $request);
+        $this->save($deal, $actor, $terms);
+        $after = $this->snapshot($deal, $this->terms($companyId, $dealId)) + ['protectedSales' => $protected];
+        $deal->setUpdatedAt(new \DateTimeImmutable());
+        $this->history->append($companyId, $dealId, $actor, $payload, $before, $after);
+    }
+
+    /**
+     * @param array<string,mixed>|null $terms
+     *
+     * @return array<string,mixed>
+     */
+    private function snapshot(Deal $deal, ?array $terms): array
+    {
+        $items = [];
+        $vat = '0.00';
+        foreach ($deal->getItems() as $item) {
+            $items[$item->getId()] = ['gross' => $item->getAmount(), 'vat' => $item->getVatAmount()];
+            $vat = null === $vat || null === $item->getVatAmount() ? null : bcadd($vat, $item->getVatAmount(), 2);
+        }
+
+        return ['terms' => $terms, 'gross' => $deal->getTotalAmount(), 'plannedVat' => $vat, 'items' => $items];
+    }
+
+    /** @return list<string> */
+    private function reprice(Deal $deal, AmendDealRequest $request): array
+    {
+        $amounts = $request->remainingAmounts;
+        if (array_diff_key($request->expectedRemaining, $amounts) || array_diff_key($amounts, $request->expectedRemaining)) {
+            throw new ValidationFailed('Укажите прежний и новый остатки по каждой изменяемой позиции.');
+        }
+        if (!$amounts) {
+            return [];
+        }
+        if (!$deal->getAdjustments()->isEmpty() || 'RUB' !== ($deal->getCurrency() ?? 'RUB')) {
+            throw new ValidationFailed('Изменение стоимости доступно для рублёвых сделок без старых корректировок.');
+        }
+        $used = [];
+        $protected = [];
+        $sales = $this->db->fetchAllAssociative('SELECT id,breakdown,greatest(recognized_at,signed_at,tax_date) AS day FROM deal_sales WHERE company_id=? AND deal_id=? AND cancelled_at IS NULL', [$deal->getCompany()->getId(), $deal->getId()]);
+        foreach ($sales as $sale) {
+            if (null === $sale['breakdown']) {
+                throw new ValidationFailed('По договору уже проведена полная реализация.');
+            }
+            $lines = json_decode($sale['breakdown'], true, 512, \JSON_THROW_ON_ERROR)['lines'];
+            if ($parts = array_intersect_key($lines, $amounts)) {
+                if ($sale['day'] > $request->signedAt) {
+                    throw new ValidationFailed('Проверьте дату соглашения. По позиции уже есть более поздний акт.');
+                }
+                $protected[] = $sale['id'];
+                foreach ($parts as $id => $part) {
+                    foreach (['gross', 'vat'] as $field) {
+                        $used[$id][$field] = bcadd($used[$id][$field] ?? '0', $part[$field], 2);
+                    }
+                }
+            }
+        }
+        foreach ($deal->getItems() as $item) {
+            $id = (string) $item->getId();
+            if (!isset($amounts[$id])) {
+                continue;
+            }
+            $done = $used[$id]['gross'] ?? '0';
+            $left = bcsub($item->getAmount(), $done, 2);
+            $new = $amounts[$id];
+            if (null === $item->getVatAmount() || bccomp($left, '0', 2) <= 0 || bccomp($new, '0', 2) <= 0 || 0 === bccomp($new, $left, 2)) {
+                throw new ValidationFailed('Проверьте НДС и новую стоимость невыполненной части позиции.');
+            }
+            if (0 !== bccomp($request->expectedRemaining[$id], $left, 2)) {
+                throw new InvalidDealState('Остаток по позиции изменился. Обновите карточку.');
+            }
+            $vat = Money::fromString($new, 'RUB')->includedVat((int) $item->getVatRate());
+            $item->setAmount(bcadd($done, $new, 2));
+            $item->setPricing($item->getVatMode(), $item->getVatRate(), bcadd($used[$id]['vat'] ?? '0', $vat->toDecimalString(), 2), $item->getPlannedCost());
+            unset($amounts[$id]);
+        }
+        if ($amounts) {
+            throw new ValidationFailed('Позиция не найдена в договоре.');
+        }
+        $this->totals->recalc($deal);
+
+        return $protected;
+    }
+
     public function save(Deal $deal, string $actor, TermsRequest|ScheduleRequest $request): void
     {
         $companyId = (string) $deal->getCompany()->getId();
         $id = (string) $deal->getId();
 
         if ($request instanceof TermsRequest) {
-            if ((null !== $request->managerId && !in_array($request->managerId, array_column($this->companies->listMembers($companyId), 'id'), true))
-                || (null !== $request->projectId && null === $this->companies->findProjectDirectionByIdAndCompany($request->projectId, $companyId))
-                || (null !== $request->centerId && (null === $request->projectId || !$this->centers->isProjectAllowed($companyId, $request->projectId, $request->centerId)))) {
-                throw new ValidationFailed('Проверьте менеджера, проект и ЦФО компании.');
-            }
             $where = ['company_id' => $companyId, 'deal_id' => $id];
             $previous = $this->db->fetchAssociative('SELECT * FROM deal_terms WHERE company_id=? AND deal_id=?', array_values($where));
+            $managerChanged = !$deal->isConfirmed() || $request->managerId !== ($previous['manager_id'] ?? null);
+            $pairChanged = !$deal->isConfirmed() || $request->projectId !== ($previous['project_id'] ?? null) || $request->centerId !== ($previous['center_id'] ?? null);
+            if (($managerChanged && null !== $request->managerId && !in_array($request->managerId, array_column($this->companies->listMembers($companyId), 'id'), true))
+                || ($pairChanged && null !== $request->projectId && null === $this->companies->findProjectDirectionByIdAndCompany($request->projectId, $companyId))
+                || ($pairChanged && null !== $request->centerId && (null === $request->projectId || !$this->centers->isProjectAllowed($companyId, $request->projectId, $request->centerId)))) {
+                throw new ValidationFailed('Проверьте менеджера, проект и ЦФО компании.');
+            }
             $version = (int) ($previous['version'] ?? 0);
             $data = $this->termsData($request);
             if ($version !== $request->version) {
                 if (false !== $previous && $data === array_replace($data, array_intersect_key($previous, $data))) {
                     return;
                 }
-                throw new \App\Deals\Exception\InvalidDealState('Сделку изменили, обновите страницу');
+                throw new InvalidDealState('Сделку изменили, обновите страницу');
             }
             if (0 === $version) {
                 $this->db->insert('deal_terms', $where + $data);

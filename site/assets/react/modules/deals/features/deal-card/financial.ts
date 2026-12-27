@@ -99,7 +99,19 @@ export interface Breakdown {
     sources: Record<string, { amount: string; item: string | null }>;
 }
 
+interface ContractSnapshot {
+    terms: FinancialCard['terms'];
+    gross: string;
+    plannedVat: string | null;
+    items: Record<string, {gross: string; vat: string | null}>;
+    protectedSales?: string[];
+}
+
 export interface FinancialCard {
+    amendments: {
+        id: string; version: number; signed_at: string; number: string; reason: string;
+        previous: ContractSnapshot; current: ContractSnapshot;
+    }[];
     corrections: {
         id: string; sale_id: string; signed_at: string; number: string; finance_id: string | null;
         reason: string; gross: string; vat: string; payable: string; available: string; credit_used: string;
@@ -223,4 +235,33 @@ export function costRecognition(id: string, sales: {
         const amount = sale.breakdown?.sources[id]?.amount;
         return !sale.cancelled_at && amount && amount !== '0.00' ? [{ number: sale.number, date: sale.recognized_at, amount }] : [];
     });
+}
+
+export function amendmentBody(values: Iterable<[string, FormDataEntryValue]>, previous: Record<string, string | null>, remaining: Record<string, string>): Body {
+    const changes: Record<string, string> = {};
+    const remainingAmounts: Record<string, string> = {};
+    const expectedRemaining: Record<string, string> = {};
+    const body: Body = {};
+    for (const [key, raw] of values) {
+        const [group, id] = key.split('.');
+        const value = String(raw).trim();
+        if (group === 'changes') {
+            const original = (previous[id] ?? '').replace(/\r\n?/g, '\n');
+            if (value !== original.trim()) changes[id] = value;
+        } else if (group === 'remainingAmounts') {
+            if (value) {
+                remainingAmounts[id] = toDecimal(value);
+                expectedRemaining[id] = remaining[id];
+            }
+        } else body[key] = value;
+    }
+    if (Object.keys(changes).length) body.changes = changes;
+    if (Object.keys(remainingAmounts).length) Object.assign(body, { remainingAmounts, expectedRemaining });
+    return body;
+}
+
+export function excessAdvance(row: Pick<Summary, 'received' | 'unallocated' | 'refund_due' | 'gross' | 'adjustment'>): string {
+    const excess = units(row.received, 2) - units(row.unallocated, 2) - units(row.refund_due, 2)
+        - units(row.gross, 2) - units(row.adjustment, 2);
+    return excess > 0n ? decimal(excess, 2) : '0.00';
 }
