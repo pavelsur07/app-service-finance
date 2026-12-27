@@ -108,6 +108,7 @@
                             <small id="pl-category-formula-hint" class="form-hint" data-pl-category-formula-hint data-hint-leaf="Формула недоступна для строк типа «Лист» — значения берутся напрямую из фактов." data-hint-formula="Вставляйте коды статей ОПиУ. Пример: CM1 / REV_TOTAL_SPP * 100."></small>
                         </div>
 
+                        {{ include('pl_category/_impact.html.twig', {}, with_context=false) }}
                         <div class="card-footer d-flex align-items-center">
                             {% if not is_new %}
                                 {{ include('pl_category/_delete_trigger.html.twig', {category: item, usage: usage|default(null), class: 'btn btn-ghost-danger', label: 'Удалить', links: usage_links|default([]), used_in_formulas: used_in_formulas|default([])}, with_context=false) }}
