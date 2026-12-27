@@ -36,14 +36,14 @@ final class FunnelExportController extends AbstractController
     #[OA\Response(response: 401, description: 'Нет входа')]
     #[OA\Response(response: 403, description: 'Нет доступа к модулю «Маркетплейсы»')]
     #[OA\Response(response: 409, description: 'Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}}')]
-    #[OA\Response(response: 422, description: 'Неверные параметры: {error: {code, message, fields?}}; code — validation_failed, invalid_report_filter или page_out_of_range')]
+    #[OA\Response(response: 422, description: 'Неверные параметры: {error: {code, message, fields?}}; code — validation_failed или invalid_report_filter')]
     public function __invoke(
         #[MapQueryString(validationFailedStatusCode: 422)] FunnelRequest $request = new FunnelRequest(),
     ): BinaryFileResponse {
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
         $request->assertCompany($companyId);
         [$from, $to] = $request->period($this->clock->now()->setTime(0, 0));
-        $report = $this->reports->build($companyId, $from, $to, '' === $request->channel ? null : $request->channel, $request->q, $request->sort, 'asc' !== $request->dir, $request->source ?: 'total');
+        $report = $this->reports->build($companyId, $from, $to, '' === $request->channel ? null : $request->channel, $request->q, $request->sort, 'asc' !== $request->dir, '' === $request->source ? 'total' : $request->source);
 
         return $this->exporter->response($report);
     }

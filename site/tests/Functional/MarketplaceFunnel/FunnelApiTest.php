@@ -85,6 +85,7 @@ final class FunnelApiTest extends WebTestCaseBase
             [['from' => '2025-01-01', 'to' => '2026-11-10'], 'invalid_report_filter'],
             [['channel' => 'avito'], 'invalid_report_filter'],
             [['source' => 'ads'], 'invalid_report_filter'],
+            [['source' => '0'], 'invalid_report_filter'],
             [['page' => '2'], 'page_out_of_range'],
             [['from' => '10.11.2026'], 'validation_failed'],
             [['sort' => 'price'], 'validation_failed'],

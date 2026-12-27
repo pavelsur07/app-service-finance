@@ -48,22 +48,23 @@ export function FunnelTable({ report, state, channelLabels, onChange, hrefWith }
                             return (
                                 <td key={stage.sort} className="text-end text-nowrap">
                                     <StageValue stages={row.stages} stage={stage} />
-                                    {/* toFixed: число из JSON в десятичную запись без экспоненты */}
-                                    {share !== null && <div className="vf-ops-sub">{formatDecimal(share.toFixed(4), 1)} %</div>}
+                                    {/* toFixed(6) — десятичная запись без экспоненты, та же точность, что у Twig `vf_number` */}
+                                    {share !== null && <div className="vf-ops-sub">{formatDecimal(share.toFixed(6), 1)} %</div>}
                                 </td>
                             );
                         })}
                     </tr>
                 ))}
             </tbody>
-            <tfoot>
+            {/* не tfoot: отступы колонок стилей .vf-ops-table заданы для thead и tbody */}
+            <tbody>
                 <tr>
                     <th scope="row">{state.q === '' ? 'Итого' : 'Итого по найденным'}</th>
                     {STAGES.map((stage) => (
                         <td key={stage.sort} className="text-end text-nowrap fw-semibold"><StageValue stages={report.total} stage={stage} /></td>
                     ))}
                 </tr>
-            </tfoot>
+            </tbody>
         </table>
     );
 }

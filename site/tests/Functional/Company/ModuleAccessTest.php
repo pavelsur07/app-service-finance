@@ -87,8 +87,10 @@ final class ModuleAccessTest extends WebTestCaseBase
         $client->request('GET', self::FINANCE_URL);
         self::assertResponseIsSuccessful();
 
-        $client->request('GET', self::MARKETPLACE_URL);
-        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        foreach ([self::MARKETPLACE_URL, '/marketplace/funnel', '/api/marketplace-funnel', '/api/marketplace-funnel/export'] as $url) {
+            $client->request('GET', $url);
+            self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN, $url);
+        }
     }
 
     public function testReadOnlyFinanceRoleDeniesWriteAttribute(): void

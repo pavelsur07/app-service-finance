@@ -36,6 +36,13 @@ final class FunnelController extends AbstractController
         // Прежняя ссылка на файл `?format=xlsx` — на API экспорта с теми же параметрами.
         if ('xlsx' === ($query['format'] ?? null)) {
             unset($query['format'], $query['page']);
+            // прежняя страница незнакомые сортировку и направление заменяла на свои по умолчанию, API отвечает 422
+            if (!\in_array($query['sort'] ?? null, FunnelRequest::SORTS, true)) {
+                unset($query['sort']);
+            }
+            if (!\in_array($query['dir'] ?? null, ['asc', 'desc'], true)) {
+                unset($query['dir']);
+            }
 
             return $this->redirectToRoute('api_marketplace_funnel_export', $query);
         }

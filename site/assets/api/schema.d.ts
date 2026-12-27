@@ -11636,7 +11636,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Неверные параметры: {error: {code, message, fields?}}; code — validation_failed, invalid_report_filter или page_out_of_range */
+            /** @description Неверные параметры: {error: {code, message, fields?}}; code — validation_failed или invalid_report_filter */
             422: {
                 headers: {
                     [name: string]: unknown;

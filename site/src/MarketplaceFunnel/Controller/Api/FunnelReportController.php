@@ -45,7 +45,7 @@ final class FunnelReportController extends AbstractController
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
         $request->assertCompany($companyId);
         [$from, $to] = $request->period($this->clock->now()->setTime(0, 0));
-        $report = $this->reports->build($companyId, $from, $to, '' === $request->channel ? null : $request->channel, $request->q, $request->sort, 'asc' !== $request->dir, $request->source ?: 'total');
+        $report = $this->reports->build($companyId, $from, $to, '' === $request->channel ? null : $request->channel, $request->q, $request->sort, 'asc' !== $request->dir, '' === $request->source ? 'total' : $request->source);
 
         $pager = new Pagerfanta(new ArrayAdapter($report->rows));
         $pager->setMaxPerPage($request->limit);

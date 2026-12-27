@@ -42,6 +42,12 @@ final class FunnelPageTest extends WebTestCaseBase
 
         $client->request('GET', self::URL, ['from' => '2026-11-10', 'to' => '2026-11-11', 'channel' => 'ozon', 'page' => '2', 'format' => 'xlsx']);
         self::assertResponseRedirects('/api/marketplace-funnel/export?from=2026-11-10&to=2026-11-11&channel=ozon');
+
+        // неизвестные сортировка и направление у прежней ссылки — по умолчанию, а не 422
+        $client->request('GET', self::URL, ['sort' => 'impressions_search', 'dir' => 'up', 'format' => 'xlsx']);
+        self::assertResponseRedirects('/api/marketplace-funnel/export');
+        $client->followRedirect();
+        self::assertResponseIsSuccessful();
     }
 
     public function testAnonymousIsRedirectedToLogin(): void
