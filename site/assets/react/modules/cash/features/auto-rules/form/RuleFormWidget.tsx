@@ -21,7 +21,7 @@ import type { RuleFormBusy } from './RuleFormView';
 
 /** «Новое автоправило» / «Изменить автоправило»: форма с сервера (`query` — как в адресе страницы). */
 export function RuleFormWidget({ csrfToken, canWrite, ruleId, query }: FormPageProps): JSX.Element {
-    const resource = useResource<RuleForm>(API_URLS.form(qs({ id: ruleId, candidate: query.candidate, fromTransaction: query.fromTransaction, exclusion: query.exclusion })));
+    const resource = useResource<RuleForm>(API_URLS.form(qs({ id: ruleId, candidate: query.candidate, fromTransaction: query.fromTransaction, fromBatch: query.fromBatch, exclusion: query.exclusion })));
 
     return (
         <>
@@ -136,9 +136,10 @@ function RuleFormEditor({ form, csrfToken, canWrite, ruleId, exclusion }: RuleFo
         conditions: current.conditions.map((c) => (c.key === key ? updateCondition(c, patch, options, current.comparison_version) : c)),
     }));
 
-    /** Подпись и draft_id — только для сохранения: черновик нового правила получает тот же UUID, что подписан. */
+    /** Подпись и draft_id — только для сохранения: черновик нового правила получает тот же UUID, что подписан.
+     *  У правила из назначения это ID назначения: второе такое же не создастся. */
     const request = (signed: RuleFormPreview | null): RuleFormRequest => ({
-        rule_id: ruleId ?? null, draft_id: signed?.draft_id ?? null, confirmation: signed?.confirmation ?? null, values: apiValues(state),
+        rule_id: ruleId ?? null, draft_id: signed?.draft_id ?? form.source_batch?.id ?? null, confirmation: signed?.confirmation ?? null, values: apiValues(state),
         // Проверка заново сверяет предложение исключения с текущей редакцией правила.
         exclusion: exclusion ?? null,
     });

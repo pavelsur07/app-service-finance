@@ -22,6 +22,17 @@ final readonly class CashAutoRuleSuggestionDecisions
         );
     }
 
+    /** @return array<string, true> ключ — операция:правило:версия */
+    public function forCompany(string $companyId): array
+    {
+        $keys = $this->connection->fetchFirstColumn(
+            "SELECT transaction_id::text || ':' || rule_id::text || ':' || revision::text FROM cash_auto_rule_suggestion_decision WHERE company_id = ?",
+            [$companyId],
+        );
+
+        return array_fill_keys(array_map('strval', $keys), true);
+    }
+
     /** Called under the transaction row lock. */
     public function record(
         string $companyId,

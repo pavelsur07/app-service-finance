@@ -12,6 +12,7 @@ use App\Cash\Enum\PaymentPlan\PaymentPlanType;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleMode;
 use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
+use App\Cash\Infrastructure\Query\CashAssignmentBatchStore;
 use App\Cash\Repository\Transaction\CashflowCategoryRepository;
 use App\Company\Entity\ProjectDirection;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
@@ -148,6 +149,6 @@ final class SaveCashTransactionAutoRuleActionTest extends TestCase
             $this->createMock(FinancialResponsibilityCenterFacade::class),
         );
 
-        return new SaveCashTransactionAutoRuleAction($entityManager, $validator, new CashAutoRuleConfirmation('test'), $targetValidator, $this->createStub(CashflowCategoryRepository::class));
+        return new SaveCashTransactionAutoRuleAction($entityManager, $validator, new CashAutoRuleConfirmation('test'), $targetValidator, $this->createStub(CashflowCategoryRepository::class), new CashAssignmentBatchStore($this->createStub(Connection::class)));
     }
 }

@@ -123,7 +123,7 @@ final readonly class SyncBankConnectionHandler
             $this->entityManager->flush();
 
             try {
-                $this->syncAccounts($connection, $provider, $access, $counters, $context);
+                $this->syncAccounts($connection, $provider, $access, $counters, $context, $importLogId);
                 $this->cashFacade->finishStatementImportLog($message->companyId, $importLogId, $counters->summary());
                 $this->entityManager->flush();
                 break;
@@ -157,6 +157,7 @@ final readonly class SyncBankConnectionHandler
         BankAccess $access,
         SyncCounters $counters,
         array $context,
+        string $importLogId,
     ): void {
         $bankAccounts = $provider->listAccounts($access);
         $counters->accountsFound = \count($bankAccounts);
@@ -203,7 +204,7 @@ final readonly class SyncBankConnectionHandler
             }
 
             try {
-                $this->syncAccount($connection, $provider, $access, $account, $target, $counters, $accountContext);
+                $this->syncAccount($connection, $provider, $access, $account, $target, $counters, $accountContext, $importLogId);
             } finally {
                 $this->releaseAccountLock($connection->getCompanyId(), $target->moneyAccountId, $context);
             }
@@ -221,6 +222,7 @@ final readonly class SyncBankConnectionHandler
         StatementImportAccount $target,
         SyncCounters $counters,
         array $context,
+        string $importLogId,
     ): void {
         $bankCode = $connection->getBankCode();
         $accountNumber = $account->getAccountNumber();
@@ -239,7 +241,7 @@ final readonly class SyncBankConnectionHandler
             }
 
             /** @var BankStatementDayResult|null $result */
-            $result = $this->entityManager->wrapInTransaction(function () use ($connection, $account, $target, $day, $cursor, $date): ?BankStatementDayResult {
+            $result = $this->entityManager->wrapInTransaction(function () use ($connection, $account, $target, $day, $cursor, $date, $importLogId): ?BankStatementDayResult {
                 // Привязку могли сменить, пока банк отдавал день: пишем только в счёт, к
                 // которому счёт банка привязан сейчас, и держим строку до commit.
                 if ($this->bankAccounts->lockLoadableMoneyAccountId($connection->getCompanyId(), $account->getId()) !== $target->moneyAccountId) {
@@ -250,6 +252,7 @@ final readonly class SyncBankConnectionHandler
                     $target->moneyAccountId,
                     $connection->getBankCode()->value,
                     $this->dayInput($day),
+                    $importLogId,
                 );
                 // Курсор — в той же транзакции, что строки дня: не обгоняет данные.
                 $cursor->markImported($date);

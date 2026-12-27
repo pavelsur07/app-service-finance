@@ -13,7 +13,6 @@ use App\Cash\Application\Service\Transaction\CashTransactionCategoryChanger;
 use App\Cash\Application\Service\Transaction\CashTransactionService;
 use App\Cash\Domain\Event\CashTransactionsChanged;
 use App\Cash\Entity\Transaction\CashTransaction;
-use App\Cash\Enum\Transaction\CashflowCategoryStatus;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Company\Entity\Company;
 use App\Shared\Audit\AuditContextProvider;
@@ -149,9 +148,8 @@ final readonly class AssignCashTransactionsAction
         $companyId = (string) $tx->getCompany()->getId();
         if ('category' === $field) {
             \assert(!is_array($value));
-            $category = $this->transactions->resolveCategory($value, $companyId);
-            if ($category && (CashflowCategoryStatus::ACTIVE !== $category->getStatus() || !$category->getChildren()->isEmpty())) {
-                throw new \DomainException('Выберите действующую конечную статью.');
+            if (null !== $value) {
+                $this->transactions->resolveAssignableCategory($value, $companyId);
             }
             // Аудит статьи пишет CashTransactionSplitSynchronizer.
             $this->changer->change($tx, $value, true);

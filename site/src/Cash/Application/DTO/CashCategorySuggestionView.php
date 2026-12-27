@@ -11,6 +11,7 @@ final readonly class CashCategorySuggestionView
 {
     public function __construct(
         public string $id,
+        public string $categoryId,
         public string $categoryName,
         public int $confidencePercent,
         /** Сервис пометил пачку «показать человеку» (низкая уверенность, направление статьи). */

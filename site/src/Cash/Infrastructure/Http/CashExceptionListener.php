@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Infrastructure\Http;
 
 use App\Cash\Exception\CashApiExceptionInterface;
+use App\Cash\Exception\CashAssignmentConflictException;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
@@ -43,7 +44,7 @@ final class CashExceptionListener implements EventSubscriberInterface
         $exception = $event->getThrowable();
 
         if ($exception instanceof CashApiExceptionInterface && str_starts_with($request->getPathInfo(), '/api/')) {
-            $event->setResponse(self::error($exception->httpStatus(), $exception->errorCode(), $exception->publicMessage()));
+            $event->setResponse(self::error($exception->httpStatus(), $exception->errorCode(), $exception->publicMessage(), $exception instanceof CashAssignmentConflictException ? $exception->fields() : []));
 
             return;
         }

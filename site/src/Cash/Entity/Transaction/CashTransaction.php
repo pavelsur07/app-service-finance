@@ -33,6 +33,7 @@ use Webmozart\Assert\Assert;
 #[ORM\Index(name: 'idx_cash_transaction_company_created_at', columns: ['company_id', 'created_at'])]
 #[ORM\Index(name: 'idx_cash_transaction_company_deleted_at', columns: ['company_id', 'deleted_at'])]
 #[ORM\Index(name: 'idx_cash_transaction_company_is_transfer', columns: ['company_id', 'is_transfer'])]
+#[ORM\Index(name: 'idx_cash_transaction_company_import_log', columns: ['company_id', 'import_log_id'])]
 #[ORM\UniqueConstraint(name: 'uniq_cashflow_import', columns: ['company_id', 'import_source', 'external_id'])]
 class CashTransaction
 {
@@ -108,6 +109,10 @@ class CashTransaction
 
     #[ORM\Column(length: 32, nullable: true)]
     private ?string $importSource = null;
+
+    /** Загрузка, создавшая операцию; null — ручная или загружена до появления связи. */
+    #[ORM\Column(name: 'import_log_id', type: Types::GUID, nullable: true)]
+    private ?string $importLogId = null;
 
     #[ORM\Column(name: 'dedupe_hash', length: 64, nullable: true)]
     private ?string $dedupeHash = null;
@@ -792,6 +797,23 @@ class CashTransaction
     public function setUpdatedAt(\DateTimeImmutable $u): self
     {
         $this->updatedAt = $u;
+
+        return $this;
+    }
+
+    public function getImportLogId(): ?string
+    {
+        return $this->importLogId;
+    }
+
+    /** Происхождение задаётся один раз, при создании: повторная загрузка его не меняет. */
+    public function attachImport(string $importLogId): self
+    {
+        Assert::uuid($importLogId);
+        if (null !== $this->importLogId) {
+            throw new \DomainException('Загрузка операции уже определена.');
+        }
+        $this->importLogId = $importLogId;
 
         return $this;
     }

@@ -13,7 +13,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 /**
  * Новое автоправило — оболочка острова (страница `form`): черновик, проверку и сохранение остров ведёт через
- * `/api/cash/auto-rules/form|preview|save`. Доступ к финансам на чтение (в т.ч. для `?candidate` и `?fromTransaction`)
+ * `/api/cash/auto-rules/form|preview|save`. Доступ к финансам на чтение (в т.ч. для `?candidate`, `?fromTransaction` и `?fromBatch`)
  * проверяет модульный гейт Cash.
  */
 #[IsGranted('ROLE_USER')]
@@ -32,6 +32,7 @@ final class CashAutoRuleNewController extends AbstractController
         $query = array_filter([
             'candidate' => $request->query->getString('candidate'),
             'fromTransaction' => trim($request->query->getString('fromTransaction')),
+            'fromBatch' => trim($request->query->getString('fromBatch')),
         ], static fn (string $value): bool => '' !== $value);
 
         return $this->render('cash_transaction_auto_rule/island.html.twig', ['page' => 'form', 'title' => 'Новое автоправило', 'props' => ['query' => (object) $query]]);

@@ -307,8 +307,9 @@ final readonly class CashFacade
         string $moneyAccountId,
         string $source,
         BankStatementDayInput $day,
+        ?string $importLogId = null,
     ): BankStatementDayResult {
-        return ($this->importBankStatementDay)($companyId, $moneyAccountId, $source, $day);
+        return ($this->importBankStatementDay)($companyId, $moneyAccountId, $source, $day, $importLogId);
     }
 
     public function createTransfer(CreateCashTransferCommand $command): CreateCashTransferResult
