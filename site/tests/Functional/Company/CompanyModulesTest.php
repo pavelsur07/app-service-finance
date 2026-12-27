@@ -90,15 +90,17 @@ final class CompanyModulesTest extends SpaWebTestCase
         $client->request('GET', '/moy-sklad/connections');
         self::assertResponseIsSuccessful();
         self::assertSelectorNotExists('a[href="/marketplace"]');
-        self::assertSelectorExists('a[href="/loans"]');
-        self::assertSelectorExists('a[href="/deals"]');
+        self::assertSelectorNotExists('#sidebar-menu a[href="/loans"]');
+        self::assertSelectorNotExists('#sidebar-menu a[href="/deals"]');
         $modules->replace($id, ['moysklad', 'loans', 'deals', 'onec'], (string) $owner->getId());
         foreach (['/loans', '/deals', '/onec/connections', '/moy-sklad/connections'] as $path) {
             $client->request('GET', $path);
             self::assertResponseStatusCodeSame(403);
         }
         $modules->replace($id, [], (string) $owner->getId());
-        $client->request('GET', '/loans');
-        self::assertResponseIsSuccessful();
+        foreach (['/loans', '/deals'] as $path) {
+            $client->request('GET', $path);
+            self::assertResponseIsSuccessful();
+        }
     }
 }
