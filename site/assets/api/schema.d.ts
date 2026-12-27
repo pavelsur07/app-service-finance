@@ -1974,6 +1974,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/marketplace-funnel/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Воронка продаж файлом xlsx */
+        get: operations["get_api_marketplace_funnel_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/marketplace-funnel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Воронка продаж активной компании по товарам за период */
+        get: operations["get_api_marketplace_funnel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/external/v1/auth/check": {
         parameters: {
             query?: never;
@@ -3742,6 +3776,37 @@ export interface components {
              * @enum {string}
              */
             sort: "supplierSku" | "returnsQty" | "returnsAmount" | "stockQty" | "stockValue" | "totalCosts" | "roi" | "md1PerUnit" | "md2PerUnit" | "fullPerUnit" | "commissionPerUnit" | "advertising" | "subscriptions" | "otherPromotion" | "sku" | "title" | "category" | "tags" | "abcRevenue" | "abcProfit" | "sales" | "revenue" | "revenueWithSpp" | "spp" | "vat" | "revenueNet" | "costPrice" | "costPriceSold" | "costPriceReturns" | "costPriceSelfBuyout" | "gross" | "commission" | "logisticsTo" | "logisticsBack" | "acquiring" | "otherMd1" | "md1" | "md1Pct" | "ads" | "drr" | "md2" | "md2Pct" | "overhead" | "full" | "fullPct" | "costPricePerUnit" | "logisticsPerUnit" | "cacPerUnit" | "averageCheck" | "selfBuyoutQty" | "selfBuyout" | "selfBuyoutPerUnit" | "selfBuyoutShare";
+            /**
+             * @default desc
+             * @enum {string}
+             */
+            dir: "asc" | "desc";
+            /** @default 1 */
+            page: number;
+            /** @default 50 */
+            limit: number;
+            /**
+             * Компания, для которой открыта страница; пусто — не сверять.
+             * @default
+             */
+            company: string;
+        };
+        FunnelRequest: {
+            /** @default null */
+            from: string | null;
+            /** @default null */
+            to: string | null;
+            /** @default  */
+            channel: string;
+            /** @default total */
+            source: string;
+            /** @default  */
+            q: string;
+            /**
+             * @default orders
+             * @enum {string}
+             */
+            sort: "impressions" | "card_views" | "cart_adds" | "orders" | "revenue_minor" | "buyouts" | "cancels" | "returns";
             /**
              * @default desc
              * @enum {string}
@@ -5727,6 +5792,60 @@ export interface components {
             unallocated: components["schemas"]["SkuEconomicsMetricsResponse"] | null;
             total: components["schemas"]["SkuEconomicsMetricsResponse"];
             /** @description Число строк по фильтру; при группировке — 0 */
+            total_rows: number;
+            page: number;
+            limit: number;
+        };
+        FunnelStagesResponse: {
+            impressions: number | null;
+            card_views: number | null;
+            cart_adds: number | null;
+            orders: number | null;
+            /**
+             * @description Выручка заказов, ₽ десятичной строкой
+             * @example 30000.50
+             */
+            revenue: string | null;
+            buyouts: number | null;
+            cancels: number | null;
+            returns: number | null;
+        };
+        FunnelRowResponse: {
+            /** @example ozon */
+            channel: string;
+            /** @description SKU Ozon или nmId WB */
+            sku: string;
+            /** @description Название листинга; листинга нет — null */
+            title: string | null;
+            /** @description Артикул продавца */
+            supplier_sku: string | null;
+            stages: components["schemas"]["FunnelStagesResponse"];
+            /** @description Конверсия из предыдущей ступени, %; null — одной из ступеней нет либо база нулевая */
+            conversions: {
+                /** Format: float */
+                card_views: number | null;
+                /** Format: float */
+                cart_adds: number | null;
+                /** Format: float */
+                orders: number | null;
+                /** Format: float */
+                buyouts: number | null;
+                /** Format: float */
+                cancels: number | null;
+            };
+        };
+        FunnelResponse: {
+            /** @description Кабинето-дней с данными за период */
+            days: number;
+            /** @description Кабинето-дней, которые маркетплейс не отдал по тарифу */
+            unavailable_days: number;
+            /** @description Каналы компании с воронкой */
+            channels: string[];
+            /** @description Источники переходов компании; search — часть total */
+            sources: string[];
+            rows: components["schemas"]["FunnelRowResponse"][];
+            total: components["schemas"]["FunnelStagesResponse"];
+            /** @description Число товаров по фильтру */
             total_rows: number;
             page: number;
             limit: number;
@@ -11435,6 +11554,124 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkuEconomicsResponse"];
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Маркетплейсы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные параметры: {error: {code, message, fields?}}; code — validation_failed, invalid_report_filter или page_out_of_range */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_marketplace_funnel_export: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                channel?: string;
+                source?: string;
+                q?: string;
+                sort?: "impressions" | "card_views" | "cart_adds" | "orders" | "revenue_minor" | "buyouts" | "cancels" | "returns";
+                dir?: "asc" | "desc";
+                page?: number;
+                limit?: number;
+                company?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Файл xlsx */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Нет входа */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет доступа к модулю «Маркетплейсы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Активная компания сменилась после открытия страницы: {error: {code: company_changed, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные параметры: {error: {code, message, fields?}}; code — validation_failed или invalid_report_filter */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_marketplace_funnel: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                channel?: string;
+                source?: string;
+                q?: string;
+                sort?: "impressions" | "card_views" | "cart_adds" | "orders" | "revenue_minor" | "buyouts" | "cancels" | "returns";
+                dir?: "asc" | "desc";
+                page?: number;
+                limit?: number;
+                company?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Страница товаров и итог */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FunnelResponse"];
                 };
             };
             /** @description Нет входа */

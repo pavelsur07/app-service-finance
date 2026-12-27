@@ -65,6 +65,7 @@ export default defineConfig({
                 partner_cash: "./assets/react/entrypoints/partner_cash.tsx",
                 marketplace_economics_sku_page: "./assets/react/entrypoints/marketplace_economics_sku_page.tsx",
                 marketplace_economics_self_buyouts_page: "./assets/react/entrypoints/marketplace_economics_self_buyouts_page.tsx",
+                marketplace_funnel_page: "./assets/react/entrypoints/marketplace_funnel_page.tsx",
             },
         }
     },

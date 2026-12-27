@@ -5,13 +5,9 @@ declare(strict_types=1);
 namespace App\MarketplaceFunnel\Controller;
 
 use App\Company\Security\ModuleAccess;
-use App\MarketplaceFunnel\Application\Service\FunnelReportBuilder;
-use App\MarketplaceFunnel\Domain\FunnelRow;
-use App\MarketplaceFunnel\Exception\InvalidFunnelFilterException;
-use App\MarketplaceFunnel\Infrastructure\Export\FunnelXlsxExporter;
+use App\MarketplaceFunnel\Api\Request\FunnelRequest;
+use App\MarketplaceFunnel\Application\DTO\FunnelReport;
 use App\Shared\Service\ActiveCompanyService;
-use Pagerfanta\Adapter\ArrayAdapter;
-use Pagerfanta\Pagerfanta;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -20,18 +16,14 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 /**
- * Экран R9 «Воронка»: товар × ступени за период по Ozon и WB (`docs/tasks/marketplace-funnel`, этап 6).
- * `?format=xlsx` — та же выборка файлом.
+ * Экран R9 «Воронка» (`docs/tasks/marketplace-funnel`, этап 6): shell React-острова `marketplace-funnel`.
+ * Отчёт и xlsx остров берёт с `/api/marketplace-funnel`, параметры адреса разбирает сам.
  */
 #[IsGranted(ModuleAccess::MARKETPLACE_READ)]
 final class FunnelController extends AbstractController
 {
-    private const PER_PAGE = 50;
-
     public function __construct(
         private readonly ActiveCompanyService $activeCompany,
-        private readonly FunnelReportBuilder $reports,
-        private readonly FunnelXlsxExporter $exporter,
         private readonly ClockInterface $clock,
     ) {
     }
@@ -40,51 +32,32 @@ final class FunnelController extends AbstractController
     public function __invoke(Request $request): Response
     {
         $companyId = (string) $this->activeCompany->getActiveCompany()->getId();
-        $today = $this->clock->now()->setTime(0, 0);
-        $query = $request->query;
-        $view = [
-            'from' => (string) $query->get('from', $today->modify('-30 days')->format('Y-m-d')),
-            'to' => (string) $query->get('to', $today->modify('-1 day')->format('Y-m-d')),
-            'channel' => (string) $query->get('channel', ''),
-            'source' => (string) $query->get('source', 'total'),
-            'search' => trim((string) $query->get('q', '')),
-            'sort' => \in_array($query->get('sort'), FunnelRow::COLUMNS, true) ? (string) $query->get('sort') : 'orders',
-            'desc' => 'asc' !== $query->get('dir'),
-            'report' => null,
-            'pager' => null,
-            'error' => null,
-        ];
-
-        try {
-            $report = $this->reports->build($companyId, $this->date($view['from']), $this->date($view['to']), '' === $view['channel'] ? null : $view['channel'], $view['search'], $view['sort'], $view['desc'], $view['source']);
-            if ('xlsx' === $query->get('format')) {
-                return $this->exporter->response($report);
+        $query = $request->query->all();
+        // Прежняя ссылка на файл `?format=xlsx` — на API экспорта с теми же параметрами.
+        if ('xlsx' === ($query['format'] ?? null)) {
+            unset($query['format'], $query['page']);
+            // прежняя страница незнакомые сортировку и направление заменяла на свои по умолчанию, API отвечает 422
+            if (!\in_array($query['sort'] ?? null, FunnelRequest::SORTS, true)) {
+                unset($query['sort']);
             }
-            $pager = new Pagerfanta(new ArrayAdapter($report->rows));
-            $pager->setMaxPerPage(self::PER_PAGE);
-            $page = $query->getInt('page', 1);
-            if ($page < 1 || $page > $pager->getNbPages()) {
-                throw new InvalidFunnelFilterException('Запрошенная страница не существует.');
+            if (!\in_array($query['dir'] ?? null, ['asc', 'desc'], true)) {
+                unset($query['dir']);
             }
-            $pager->setCurrentPage($page);
-            $view['report'] = $report;
-            $view['pager'] = $pager;
-        } catch (InvalidFunnelFilterException $e) {
-            $view['error'] = $e->getMessage();
 
-            return $this->render('marketplace_funnel/index.html.twig', $view, new Response(status: Response::HTTP_UNPROCESSABLE_ENTITY));
+            return $this->redirectToRoute('api_marketplace_funnel_export', $query);
         }
+        $period = FunnelRequest::defaultPeriod($this->clock->now()->setTime(0, 0));
 
-        return $this->render('marketplace_funnel/index.html.twig', $view);
-    }
-
-    private function date(string $value): \DateTimeImmutable
-    {
-        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
-        if (false === $date || $date->format('Y-m-d') !== $value) {
-            throw new InvalidFunnelFilterException('Дата — в формате ГГГГ-ММ-ДД.');
-        }
-
-        return $date;
+        return $this->render('marketplace_funnel/index.html.twig', ['props' => [
+            'companyId' => $companyId,
+            'defaultFrom' => $period['from'],
+            'defaultTo' => $period['to'],
+            'channelLabels' => FunnelReport::CHANNELS,
+            'sourceLabels' => FunnelReport::SOURCES,
+            'routes' => [
+                'api' => $this->generateUrl('api_marketplace_funnel'),
+                'export' => $this->generateUrl('api_marketplace_funnel_export'),
+            ],
+        ]]);
     }
 }
