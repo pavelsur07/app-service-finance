@@ -27,6 +27,32 @@ final class PLCategoryListApiTest extends WebTestCaseBase
 {
     private const URL = '/api/finance/pl-categories';
 
+    public function testAuditIsScopedAndDoesNotSaveFormula(): void
+    {
+        $client = static::createClient();
+        $company = $this->login($client);
+        $sum = $this->category($company, 'Итого', 10, code: 'TOTAL', type: PLCategoryType::SUBTOTAL);
+        $fee = $this->category($company, 'Сбор', 10, $sum);
+        $other = $this->category($this->foreignCompany(), 'Чужая', 20);
+        $this->em()->flush();
+        $url = '/pl-categories/assistant/';
+        $client->jsonRequest('POST', $url.'audit', []);
+        self::assertResponseStatusCodeSame(403);
+        $client->jsonRequest('POST', $url.'audit', [], $this->headers($client));
+        self::assertResponseIsSuccessful();
+        self::assertCount(2, $this->json($client)['paths']);
+        $client->jsonRequest('POST', $url.'explain', ['id' => $fee->getId()], $this->headers($client));
+        self::assertResponseIsSuccessful();
+        self::assertEquals(1, $this->json($client)['effect'][$sum->getId()]);
+        $client->jsonRequest('POST', $url.'explain', ['id' => $other->getId()], $this->headers($client));
+        self::assertResponseStatusCodeSame(404);
+        $client->jsonRequest('POST', $url.'formula', ['id' => $sum->getId(), 'code' => 'TOTAL', 'formula' => 'TOTAL+1'], $this->headers($client));
+        self::assertResponseIsSuccessful();
+        self::assertContains('cycle', array_column($this->json($client)['issues'], 'kind'));
+        $client->request('GET', self::URL);
+        self::assertNull($this->json($client)['items'][0]['formula']);
+    }
+
     public function testListDescribesRowsUsageAndBrokenFormulas(): void
     {
         $client = static::createClient();

@@ -22,6 +22,33 @@ use App\Report\Exception\FxRateMissingException;
 
 final class PlReportCalculator
 {
+    /** @var list<PLCategory>|null */
+    private ?array $previewTree = null;
+
+    /** @var array<string,list<PLCategory>> */
+    private array $previewChildren = [];
+
+    /** @param list<PLCategory> $tree */
+    public function withTree(array $tree): self
+    {
+        $copy = clone $this;
+        $copy->previewTree = $tree;
+        $copy->previewChildren = [];
+        foreach ($tree as $row) {
+            if (null !== $parent = $row->getParent()) {
+                $copy->previewChildren[(string) $parent->getId()][] = $row;
+            }
+        }
+
+        return $copy;
+    }
+
+    /** @return iterable<PLCategory> */
+    private function children(PLCategory $row): iterable
+    {
+        return null === $this->previewTree ? $row->getChildren() : ($this->previewChildren[(string) $row->getId()] ?? []);
+    }
+
     public function __construct(
         private readonly PLCategoryRepository $categories,
         private readonly FactsProviderInterface $facts,
@@ -65,7 +92,7 @@ final class PlReportCalculator
         /** @var ProjectDirection|list<ProjectDirection>|null $projectDirection */
         /** @var string|list<string>|null $responsibilityCenterId */
         /** @var list<PLCategory> $all */
-        $all = $this->categories->findBy(['company' => $company], ['parent' => 'ASC', 'sortOrder' => 'ASC']);
+        $all = $this->previewTree ?? $this->categories->findBy(['company' => $company], ['parent' => 'ASC', 'sortOrder' => 'ASC']);
         $displayOrder = $this->orderByTree($all);
         /** @var array<string,PLCategory> $byId */
         $byId = [];
@@ -90,7 +117,7 @@ final class PlReportCalculator
             $formula = trim((string) ($cat->getFormula() ?? ''));
 
             if (PLCategoryType::SUBTOTAL === $cat->getType() && '' === $formula) {
-                foreach ($cat->getChildren() as $child) {
+                foreach ($this->children($cat) as $child) {
                     $g->addEdge((string) $child->getId(), $catId);
                 }
                 continue;
@@ -239,7 +266,7 @@ final class PlReportCalculator
             } elseif (PLCategoryType::SUBTOTAL === $t) {
                 $formula = trim((string) ($c->getFormula() ?? ''));
                 if ('' === $formula) {
-                    foreach ($c->getChildren() as $child) {
+                    foreach ($this->children($c) as $child) {
                         $childVal = $values[$child->getId()] ?? 0.0;
                         $val += $childVal * (float) $child->getWeightInParent();
                     }

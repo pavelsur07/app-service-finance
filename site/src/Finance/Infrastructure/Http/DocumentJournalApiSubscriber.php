@@ -60,7 +60,7 @@ final readonly class DocumentJournalApiSubscriber implements EventSubscriberInte
         $error = match ($status) {
             400 => ['code' => 'bad_request', 'message' => 'Некорректный запрос.'],
             403 => ['code' => 'access_denied', 'message' => 'Доступ запрещён или неверный CSRF токен.'],
-            404 => ['code' => 'not_found', 'message' => str_starts_with((string) $request->attributes->get('_route'), 'api_finance_pl_categories') ? 'Статья не найдена.' : 'Документ не найден.'],
+            404 => ['code' => 'not_found', 'message' => ('pl_category_assistant' === $request->attributes->get('_route') || str_starts_with((string) $request->attributes->get('_route'), 'api_finance_pl_categories')) ? 'Статья не найдена.' : 'Документ не найден.'],
             422 => ['code' => 'validation_failed', 'message' => 'Некорректные данные запроса.'],
             default => null,
         };
@@ -81,6 +81,7 @@ final readonly class DocumentJournalApiSubscriber implements EventSubscriberInte
             'api_finance_documents_restore',
             'api_finance_pl_categories',
             'api_finance_pl_categories_move',
+            'pl_category_assistant',
             'api_finance_pl_categories_delete',
         ], true);
     }
