@@ -1,3 +1,4 @@
+import { queryList } from '@/react/shared/lib/queryList';
 import type { PickerItem } from '@/react/shared/filters/ListPicker';
 import { clip } from '@/react/shared/format/clip';
 import type { ConnectionLabels } from './sku-economics.types';
@@ -38,19 +39,6 @@ export interface Period {
     to: string;
 }
 
-/** `name[]=`, `name[0]=` (ссылки Twig) и скаляр `name=` (старые ссылки) — список без пустых и повторов. */
-function list(params: URLSearchParams, name: string): string[] {
-    const key = new RegExp(`^${name}(\\[\\d*\\])?$`);
-    const values: string[] = [];
-    params.forEach((value, param) => {
-        if (key.test(param) && value !== '' && !values.includes(value)) {
-            values.push(value);
-        }
-    });
-
-    return values;
-}
-
 const allocatedSorts = new Set<SortId>(columnsFor(true).filter((column) => column.allocatedOnly).map((column) => column.id));
 const selfBuyoutSorts = new Set<SortId>(columnsFor(true).filter((column) => column.selfBuyoutOnly).map((column) => column.id));
 
@@ -75,8 +63,8 @@ export function readState(search: string): ReportState {
         q: text('q'),
         channel: text('channel'),
         connection: text('connection'),
-        category: list(params, 'category'),
-        tags: list(params, 'tags'),
+        category: queryList(params, 'category'),
+        tags: queryList(params, 'tags'),
         tagsAll: params.get('tags_mode') === 'all',
         group: group === 'category' || group === 'tag' ? group : '',
         alloc: params.get('alloc') !== '0',

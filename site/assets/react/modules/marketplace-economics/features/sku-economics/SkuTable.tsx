@@ -5,6 +5,7 @@ import { navClick } from '@/react/shared/lib/navClick';
 import { Amount } from '@/react/shared/ui/Amount';
 import { SortLink } from '@/react/shared/ui/SortLink';
 import { ariaSort, nextSort } from '@/react/shared/ui/sort';
+import { useStickyTable } from '@/react/shared/ui/useStickyTable';
 import { CostDetails } from './CostDetails';
 import { ColumnPicker } from './ColumnPicker';
 import { columnsFor, firstDir, headerGroups, visibleColumns } from './columns';
@@ -12,7 +13,6 @@ import type { Column, ColumnKind, SortId } from './columns';
 import { num, pct, stockQty } from './format';
 import type { ReportState } from './state';
 import type { SkuMetrics, SkuReport, SkuRow } from './sku-economics.types';
-import { useStickyTable } from './useStickyTable';
 
 export interface SkuTableProps {
     report: SkuReport;

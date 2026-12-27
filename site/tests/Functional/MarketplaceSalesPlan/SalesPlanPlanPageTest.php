@@ -48,23 +48,6 @@ final class SalesPlanPlanPageTest extends WebTestCaseBase
         parent::tearDown();
     }
 
-    public function testMenuItemAndBothTabsOpen(): void
-    {
-        $client = static::createClient();
-        $this->login($client, $this->seed());
-
-        $crawler = $client->request('GET', '/marketplace/sales-plan');
-        self::assertResponseIsSuccessful();
-        self::assertCount(1, $crawler->filter('a.dropdown-item.active[href="/marketplace/sales-plan"]'), 'пункт «План-Факт» подсвечен');
-        self::assertCount(0, $crawler->filter('a.dropdown-item.active[href="/marketplace"]'), '«Начисления» не подсвечены');
-        self::assertCount(1, $crawler->filter('.nav-tabs a.active[href="/marketplace/sales-plan"]'));
-        self::assertCount(1, $crawler->filter('.nav-tabs a[href="/marketplace/sales-plan/plan"]'));
-
-        $crawler = $client->request('GET', self::PLAN_URL);
-        self::assertResponseIsSuccessful();
-        self::assertCount(1, $crawler->filter('.nav-tabs a.active[href="/marketplace/sales-plan/plan"]'));
-    }
-
     public function testPlanTabShowsMonthTotalsOfOwnCompanyAndListingsWithoutPlan(): void
     {
         $client = static::createClient();

@@ -66,6 +66,7 @@ export default defineConfig({
                 marketplace_economics_sku_page: "./assets/react/entrypoints/marketplace_economics_sku_page.tsx",
                 marketplace_economics_self_buyouts_page: "./assets/react/entrypoints/marketplace_economics_self_buyouts_page.tsx",
                 marketplace_funnel_page: "./assets/react/entrypoints/marketplace_funnel_page.tsx",
+                marketplace_sales_plan_page: "./assets/react/entrypoints/marketplace_sales_plan_page.tsx",
             },
         }
     },
