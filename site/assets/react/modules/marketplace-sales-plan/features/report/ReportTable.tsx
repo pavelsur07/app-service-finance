@@ -113,12 +113,11 @@ function RowTitle({ row, channelLabels }: RowTitleProps): JSX.Element {
                 </>
             ) : row.listing_id !== null ? (
                 <>
-                    <span className="d-block text-truncate" title={title}>
-                        {channel} {title} {row.out_of_plan && <span className="badge bg-yellow-lt">вне плана</span>}
-                    </span>
+                    <span className="d-block text-break" title={title}>{channel} {title}</span>
                     <span className="d-block text-truncate text-secondary small" title={subtitle}>{subtitle}</span>
                 </>
             ) : row.label}
+            {row.out_of_plan && <>{' '}<span className="badge bg-yellow-lt">вне плана</span></>}
             {row.without_cost && <>{' '}<WithoutCost /></>}
             {row.maturing && <>{' '}<span className="badge bg-azure-lt" title="Заказы ещё выкупают">дозревает</span></>}
             {row.fact_incomplete && <>{' '}<span className="badge bg-secondary-lt" title="Часть периода без данных маркетплейса">факт неполный</span></>}

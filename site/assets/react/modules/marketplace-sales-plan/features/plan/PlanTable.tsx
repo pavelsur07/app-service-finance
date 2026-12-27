@@ -93,7 +93,7 @@ function ProductCell({ row, channel, checked, onToggle, href, onOpen }: ProductC
 
     return (
         <>
-            <span className="d-block text-truncate" title={title}>
+            <span className="d-block text-break" title={title}>
                 {checked !== null && <input className="form-check-input me-1" type="checkbox" checked={checked} onChange={onToggle} aria-label={`Отметить ${title}`} />}
                 <span className="badge bg-secondary-lt">{channel}</span>{' '}
                 <a href={href} onClick={navClick(onOpen)}>{title}</a>
