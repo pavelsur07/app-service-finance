@@ -27,6 +27,23 @@ final readonly class PLCategoryExitLinks
     ) {
     }
 
+    public function visibleSummary(PLCategoryUsage $usage): string
+    {
+        return (new PLCategoryUsage(
+            $usage->children,
+            $usage->documentOperations,
+            $usage->deletedDocumentOperations,
+            $usage->cashflowCategories,
+            $usage->loans > 0 && $this->modules->enabled(CompanyModule::LOANS) ? $usage->loans : 0,
+            $usage->saleMappings > 0 && $this->canSeeMarketplace() ? $usage->saleMappings : 0,
+        ))->summary();
+    }
+
+    private function canSeeMarketplace(): bool
+    {
+        return $this->access->isGranted(ModuleAccess::MARKETPLACE_READ) && $this->modules->enabled(CompanyModule::MARKETPLACE);
+    }
+
     /**
      * @param bool $withList вести вложенные статьи в список статей (на самом списке не нужно)
      *
@@ -58,7 +75,7 @@ final readonly class PLCategoryExitLinks
                 $links[] = $this->link('Все кредиты', 'loan_index');
             }
         }
-        if ($usage->saleMappings > 0 && $this->access->isGranted(ModuleAccess::MARKETPLACE_READ) && $this->modules->enabled(CompanyModule::MARKETPLACE)) {
+        if ($usage->saleMappings > 0 && $this->canSeeMarketplace()) {
             $links[] = $this->link('Правила продаж маркетплейсов', 'marketplace_pl_mappings_index');
         }
 

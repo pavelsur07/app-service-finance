@@ -1,0 +1,19 @@
+{
+  "title": "Прочее",
+  "goal": "create",
+  "instruction": "",
+  "rows": [
+    {
+      "path": "Выручка",
+      "kind": "SUBTOTAL",
+      "code": "REV",
+      "flow": "INCOME"
+    },
+    {
+      "path": "Аренда",
+      "kind": "LEAF_INPUT",
+      "code": "RENT",
+      "flow": "EXPENSE"
+    }
+  ]
+}

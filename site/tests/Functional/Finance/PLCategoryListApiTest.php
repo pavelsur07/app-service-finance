@@ -27,6 +27,29 @@ final class PLCategoryListApiTest extends WebTestCaseBase
 {
     private const URL = '/api/finance/pl-categories';
 
+    public function testUsageIncludesIdleAndSharesWithoutCountingOtherCompany(): void
+    {
+        $client = static::createClient();
+        $company = $this->login($client);
+        $unused = $this->category($company, 'Сезон', 10);
+        $main = $this->category($company, 'Услуги', 20);
+        $this->category($this->foreignCompany(), 'Чужая', 10);
+        $this->document($company, $main, 2);
+        $this->em()->flush();
+        $client->jsonRequest('POST', '/pl-categories/assistant/usage', ['from' => date('Y').'-01', 'to' => date('Y').'-12'], $this->headers($client));
+        self::assertResponseIsSuccessful();
+        $result = $this->json($client);
+        self::assertCount(2, $result['paths']);
+        self::assertSame([$unused->getId()], $result['issues'][0]['ids']);
+        self::assertSame('unused', $result['issues'][0]['kind']);
+        self::assertSame('zero', $result['issues'][1]['kind']);
+        self::assertStringContainsString('status=ACTIVE', $result['issues'][1]['url']);
+        $client->jsonRequest('POST', '/pl-categories/assistant/advice', ['goal' => 'create', 'title' => 'Услуги', 'instruction' => ''], $this->headers($client));
+        self::assertResponseIsSuccessful();
+        self::assertSame('disabled', $this->json($client)['state']);
+        self::assertContains($main->getId(), $this->json($client)['similar']);
+    }
+
     public function testAuditIsScopedAndDoesNotSaveFormula(): void
     {
         $client = static::createClient();

@@ -16,6 +16,24 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 
 final class PLAssistantTasksTest extends TestCase
 {
+    public function testProposalCannotChangeExistingFlowCodeOrReferences(): void
+    {
+        $gateway = $this->createMock(AiTaskFacadeInterface::class);
+        $gateway->method('isEnabledForCompany')->willReturn(true);
+        $gateway->method('budgetFor')->willReturn(new AiCompanyBudget(10, 0, 10, 0, 7));
+        $gateway->method('taskIdFor')->willReturn('task');
+        $gateway->method('requestTask')->willReturn('task');
+        $tasks = new PLAssistantTasks($gateway, new ArrayAdapter(), new LockFactory(new InMemoryStore()));
+        $advice = new \App\Finance\Application\Service\PLAdvice($tasks, new \App\Finance\Application\Service\PLAudit(), new \App\Finance\Application\Service\PLCategoryTreeExporter(), new \App\Finance\Application\Service\PLCategoryNameSimilarity());
+        $item = \App\Tests\Builders\Finance\PLCategoryBuilder::aPLCategory()->withName('Услуги')->withType(\App\Finance\Enum\PLCategoryType::SUBTOTAL)->withCode('SERV')->build();
+        $ask = static fn (bool $start) => $advice->suggest('company', 'user', [$item], $item, 'edit', 'Услуги', 'Уточни название', $start);
+        self::assertSame('pending', $ask(true)['state']);
+        $output = ['reason' => 'Уточнить', 'flow' => 'INCOME', 'name' => 'Бухгалтерские услуги', 'code' => 'OTHER', 'parent' => 0, 'formula' => 'X'];
+        $tasks->consume(new AiTaskResult('task', PLAssistantTasks::ADVICE, 'company', AiResultStatus::NEEDS_REVIEW, $output, [], null, 'trace', [], null, 0, 0, null, new \DateTimeImmutable()));
+        self::assertSame(['name' => 'Бухгалтерские услуги'], (array) $ask(false)['fields']);
+        self::assertSame('Услуги', $item->getName());
+    }
+
     public function testServerMapsPairToActualIds(): void
     {
         $gateway = $this->createMock(AiTaskFacadeInterface::class);

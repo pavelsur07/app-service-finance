@@ -108,6 +108,7 @@
                             <small id="pl-category-formula-hint" class="form-hint" data-pl-category-formula-hint data-hint-leaf="Формула недоступна для строк типа «Лист» — значения берутся напрямую из фактов." data-hint-formula="Вставляйте коды статей ОПиУ. Пример: CM1 / REV_TOTAL_SPP * 100."></small>
                         </div>
 
+                        {{ include('pl_category/_advice.html.twig', {}, with_context=false) }}
                         {{ include('pl_category/_impact.html.twig', {}, with_context=false) }}
                         <div class="card-footer d-flex align-items-center">
                             {% if not is_new %}

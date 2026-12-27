@@ -26,3 +26,6 @@ tasks:
   pl_duplicates:
     mode: single
     models: [stub/pl-duplicates]
+  pl_advice:
+    mode: single
+    models: [stub/pl-advice]

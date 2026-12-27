@@ -31,7 +31,7 @@ export function AuditPanel({ audit, canWrite }: Props): JSX.Element | null {
                 <button type="button" className="btn-close ms-auto" aria-label="Закрыть проверку" onClick={audit.close} />
             </div>
             {status === 'loading' && <p role="status">Проверяем связи и формулы…</p>}
-            {status === 'error' && <div role="alert">Проверка недоступна. <button type="button" className="btn btn-sm" onClick={() => void audit.run(selected, filter === 'duplicates')}>Повторить</button></div>}
+            {status === 'error' && <div role="alert">Проверка недоступна. {audit.period && 'Проверьте период от 1 до 12 месяцев.'} <button type="button" className="btn btn-sm" onClick={() => void audit.run(selected, filter === 'duplicates', audit.period)}>Повторить</button></div>}
             {report && selected && (
                 <>
                     <p>{report.paths[selected.id]} · Операций в документах — {report.operations}</p>
@@ -55,10 +55,11 @@ export function AuditPanel({ audit, canWrite }: Props): JSX.Element | null {
                 <>
                     <div className="d-flex flex-wrap gap-2 align-items-center">
                         <select className="form-select w-auto" aria-label="Фильтр замечаний" value={filter} onChange={(e) => audit.setFilter(e.target.value as Filter)}>
-                            {Object.entries(filters).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+                            {Object.entries(filters).filter(([key]) => key === 'all' || Boolean(report.period) === ['unused', 'zero', 'detail'].includes(key)).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
                         </select>
+                        {report.period && <strong>{report.period}</strong>}
                         <span>Статей проверено — {Object.keys(report.paths).length} · Скрыто — {hidden.length}</span>
-                        {!ai && <button type="button" className="btn btn-sm" onClick={() => void audit.suggest()}>Сравнить с ИИ</button>}
+                        {!report.period && !ai && <button type="button" className="btn btn-sm" onClick={() => void audit.suggest()}>Сравнить с ИИ</button>}
                     </div>
                     {ai && <div role="status" className="my-2">{states[ai.state]}{' '}
                         {ai.state === 'ready' && <>Проверено ИИ {ai.checked} из {ai.total}. Предположений — {ai.issues?.length ?? 0}.</>}
@@ -69,6 +70,7 @@ export function AuditPanel({ audit, canWrite }: Props): JSX.Element | null {
                         <div className="border-top mt-2 pt-2" key={index}>
                             <strong>{filters[item.severity]} · {filters[item.source]}</strong>
                             <div>{item.message}</div>
+                            {item.url && <a href={item.url}>Посмотреть операции</a>}
                             {item.ids.map((id) => <div key={id}>{link(id)}</div>)}
                             {item.severity !== 'error' && <button type="button" className="btn btn-link p-0" onClick={() => audit.hide(item)}>Скрыть до закрытия</button>}
                         </div>

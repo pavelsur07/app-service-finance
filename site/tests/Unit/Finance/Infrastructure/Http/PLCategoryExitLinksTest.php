@@ -40,7 +40,11 @@ final class PLCategoryExitLinksTest extends TestCase
         $access = $this->createStub(AuthorizationCheckerInterface::class);
         $access->method('isGranted')->willReturn($marketplaceGranted);
 
-        $links = (new PLCategoryExitLinks($urls, $modules, $access))->build('category', $this->usage());
+        $service = new PLCategoryExitLinks($urls, $modules, $access);
+        $links = $service->build('category', $this->usage());
+        $summary = $service->visibleSummary($this->usage());
+        self::assertSame(in_array('loan_edit', $expected, true), str_contains($summary, 'кредит'));
+        self::assertSame(in_array('marketplace_pl_mappings_index', $expected, true), str_contains($summary, 'маркетплейсов'));
 
         self::assertSame($expected, array_map(static fn (PLCategoryExitLink $link): string => $link->href, $links));
     }

@@ -1,0 +1,261 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Row": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "maxLength": 512,
+          "title": "Path",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "LEAF_INPUT",
+            "SUBTOTAL",
+            "KPI"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Code"
+        },
+        "flow": {
+          "enum": [
+            "INCOME",
+            "EXPENSE",
+            "NONE"
+          ],
+          "title": "Flow",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "kind",
+        "code",
+        "flow"
+      ],
+      "title": "Row",
+      "type": "object"
+    },
+    "input": {
+      "additionalProperties": false,
+      "properties": {
+        "goal": {
+          "enum": [
+            "create",
+            "edit",
+            "formula"
+          ],
+          "title": "Goal",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 255,
+          "title": "Title",
+          "type": "string"
+        },
+        "instruction": {
+          "maxLength": 600,
+          "title": "Instruction",
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/Row"
+          },
+          "maxItems": 150,
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "goal",
+        "title",
+        "instruction",
+        "rows"
+      ],
+      "title": "AdviceInput",
+      "type": "object"
+    },
+    "output": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "question": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Question"
+        },
+        "duplicate": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 150,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duplicate"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 150,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "enum": [
+                "LEAF_INPUT",
+                "SUBTOTAL",
+                "KPI"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Type"
+        },
+        "flow": {
+          "anyOf": [
+            {
+              "enum": [
+                "INCOME",
+                "EXPENSE",
+                "NONE"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Flow"
+        },
+        "expense_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "variable",
+                "opex",
+                "other"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expensetype"
+        },
+        "format": {
+          "anyOf": [
+            {
+              "enum": [
+                "MONEY",
+                "PERCENT",
+                "RATIO",
+                "QTY"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Format"
+        },
+        "formula": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Formula"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "title": "Proposal",
+      "type": "object"
+    }
+  }
+}
