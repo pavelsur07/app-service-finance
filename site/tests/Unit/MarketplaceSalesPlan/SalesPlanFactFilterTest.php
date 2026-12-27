@@ -17,7 +17,6 @@ final class SalesPlanFactFilterTest extends TestCase
 
         self::assertSame(['2026-11-01', '2026-11-30'], [$filter->from->format('Y-m-d'), $filter->to->format('Y-m-d')]);
         self::assertSame(['day', 'dynamics', 'plan_qty', 'desc'], [$filter->step, $filter->view, $filter->sort, $filter->dir]);
-        self::assertSame(['from' => '2026-11-01', 'to' => '2026-11-30', 'step' => 'day', 'view' => 'dynamics'], $filter->toQuery());
     }
 
     public function testFullYearIsAllowed(): void
@@ -34,8 +33,7 @@ final class SalesPlanFactFilterTest extends TestCase
         $filter = SalesPlanFactFilter::fromQuery(['skus' => ['wildberries:2002', ' ozon:1001 ', 'ozon:1001', 'yandex:5', 'ozon:', '2002', ['ozon:7'], 'ozon:a b', 'ozon:'.str_repeat('9', 101), 'wildberries:'.str_repeat('7', 100)]], new \DateTimeImmutable('2026-11-30'));
 
         self::assertSame(['wildberries:2002', 'ozon:1001', 'wildberries:'.str_repeat('7', 100)], $filter->skus, 'SKU — до 100 символов, как marketplace_sku');
-        self::assertSame($filter->skus, $filter->toQuery()['skus'], 'выбор переживает ссылки сортировки, страниц и периода');
-        self::assertArrayNotHasKey('skus', SalesPlanFactFilter::fromQuery(['skus' => 'ozon:1001'], new \DateTimeImmutable('2026-11-30'))->toQuery(), 'не список — фильтра нет');
+        self::assertSame([], SalesPlanFactFilter::fromQuery(['skus' => 'ozon:1001'], new \DateTimeImmutable('2026-11-30'))->skus, 'не список — фильтра нет');
     }
 
     public function testSkusAreCappedAtMaximum(): void

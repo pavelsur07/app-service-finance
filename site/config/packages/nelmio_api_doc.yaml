@@ -78,6 +78,8 @@ nelmio_api_doc:
               description: 'Экономика SKU на новом контуре: отчёт R1 для React-острова и его xlsx'
             - name: Marketplace Funnel
               description: 'Воронка продаж Ozon и WB для React-острова и её xlsx'
+            - name: Marketplace Sales Plan
+              description: 'План-факт продаж Ozon и WB для React-островов: РнП, план месяца по дням и их xlsx'
     areas:
         default:
             documentation:

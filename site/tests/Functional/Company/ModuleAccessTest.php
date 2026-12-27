@@ -87,7 +87,7 @@ final class ModuleAccessTest extends WebTestCaseBase
         $client->request('GET', self::FINANCE_URL);
         self::assertResponseIsSuccessful();
 
-        foreach ([self::MARKETPLACE_URL, '/marketplace/funnel', '/api/marketplace-funnel', '/api/marketplace-funnel/export'] as $url) {
+        foreach ([self::MARKETPLACE_URL, '/marketplace/funnel', '/api/marketplace-funnel', '/api/marketplace-funnel/export', '/marketplace/sales-plan', '/api/marketplace-sales-plan/report', '/api/marketplace-sales-plan/plan'] as $url) {
             $client->request('GET', $url);
             self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN, $url);
         }
