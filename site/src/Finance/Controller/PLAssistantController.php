@@ -9,6 +9,7 @@ use App\Company\Security\ModuleAccess;
 use App\Finance\Application\Service\PLAudit;
 use App\Finance\Application\Service\PLAuditDetails;
 use App\Finance\Application\Service\PLDuplicateSuggestions;
+use App\Finance\Application\Service\PLImpact;
 use App\Finance\Infrastructure\Http\PLCategoryExitLinks;
 use App\Finance\Infrastructure\Query\PLCategoryUsageQuery;
 use App\Finance\Repository\PLCategoryRepository;
@@ -21,14 +22,14 @@ use Symfony\Component\Security\Http\Attribute\CurrentUser;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[IsGranted(ModuleAccess::FINANCE_READ)]
-#[Route('/pl-categories/assistant/{mode}', name: 'pl_category_assistant', requirements: ['mode' => 'audit|explain|formula|duplicates|status'], methods: ['POST'])]
+#[Route('/pl-categories/assistant/{mode}', name: 'pl_category_assistant', requirements: ['mode' => 'audit|explain|formula|duplicates|status|impact'], methods: ['POST'])]
 final class PLAssistantController extends AbstractController
 {
-    public function __invoke(Request $request, string $mode, #[CurrentUser] User $user, ActiveCompanyService $active, PLCategoryRepository $categories, PLAudit $audit, PLAuditDetails $details, PLDuplicateSuggestions $suggestions, PLCategoryUsageQuery $usage, PLCategoryExitLinks $links): JsonResponse
+    public function __invoke(Request $request, string $mode, #[CurrentUser] User $user, ActiveCompanyService $active, PLCategoryRepository $categories, PLAudit $audit, PLAuditDetails $details, PLDuplicateSuggestions $suggestions, PLCategoryUsageQuery $usage, PLCategoryExitLinks $links, PLImpact $impact): JsonResponse
     {
         $company = $active->getActiveCompany();
         $data = $request->getPayload();
-        if ('formula' === $mode) {
+        if (in_array($mode, ['formula', 'impact'], true)) {
             $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_WRITE);
         }
         $tree = array_values($categories->findTreeByCompany($company));
@@ -45,6 +46,7 @@ final class PLAssistantController extends AbstractController
         }
 
         $response = match ($mode) {
+            'impact' => $impact->compare($company, $tree, $selected, $data->all('fields'), $data->getString('from'), $data->getString('to')),
             'audit' => $audit->inspect($tree),
             'formula' => $details->formula($company, $tree, $selected, $data->getString('formula'), $data->getString('code'), $data->has('parent') ? $data->getString('parent') : null, $data->getString('type', 'KPI')),
             'explain' => $details->explain($company, $tree, $selected ?? throw $this->createNotFoundException()),

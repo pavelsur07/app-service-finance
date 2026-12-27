@@ -428,8 +428,8 @@ final class PlReportCalculator
      * Тот же калькулятор с другим источником фактов статей ввода — для предпросмотра ОПиУ, где
      * факты посчитаны заранее и регистр не читается.
      */
-    public function withFacts(FactsProviderInterface $facts): self
+    public function withFacts(FactsProviderInterface $facts, bool $followPeriod = false): self
     {
-        return new self($this->categories, $facts, $this->tokenizer, $this->parser, $this->evaluator, $this->deps, $this->topo, $this->fmt, $this->variables, false);
+        return new self($this->categories, $facts, $this->tokenizer, $this->parser, $this->evaluator, $this->deps, $this->topo, $this->fmt, $this->variables, $followPeriod);
     }
 }

@@ -33,6 +33,98 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
  */
 final class PLCategoryFlowChangeTest extends WebTestCaseBase
 {
+    public function testMoveKeepsCombinedResultAndUpdatesSubtotal(): void
+    {
+        $em = $this->em();
+        $company = $em->find(Company::class, $this->company->getId());
+        $item = $em->find(PLCategory::class, $this->services->getId());
+        self::assertNotNull($company);
+        self::assertNotNull($item);
+        $group = PLCategoryBuilder::aPLCategory()->forCompany($company)->withType(\App\Finance\Enum\PLCategoryType::SUBTOTAL)->withName('Группа')->withCode('GROUP_A')->build();
+        $next = PLCategoryBuilder::aPLCategory()->forCompany($company)->withType(\App\Finance\Enum\PLCategoryType::SUBTOTAL)->withName('Другая')->withCode('GROUP_B')->build();
+        $net = PLCategoryBuilder::aPLCategory()->forCompany($company)->withType(\App\Finance\Enum\PLCategoryType::KPI)->withName('Итог')->build()->setFormula('GROUP_A + GROUP_B');
+        $item->setParent($group);
+        foreach ([$group, $next, $net] as $entity) {
+            $em->persist($entity);
+        }
+        $em->flush();
+        $result = $this->preview('Расход', ['parent' => $next->getId()]);
+        self::assertResponseIsSuccessful();
+        $diff = array_column($result['rows'], 'delta', 'name');
+        self::assertSame('140.00', $diff['Группа']);
+        self::assertSame('-140.00', $diff['Другая']);
+        self::assertSame('0.00', $diff['Итог']);
+        $this->preview('Расход', ['parent' => $this->services->getId()]);
+        self::assertResponseStatusCodeSame(422);
+    }
+
+    public function testRejectBrokenCode(): void
+    {
+        $this->preview('Расход', ['code' => 'RENT']);
+        self::assertResponseStatusCodeSame(422);
+    }
+
+    public function testNewIndicatorPreviewMatchesSavedIndicator(): void
+    {
+        $crawler = $this->client->request('GET', '/pl-categories/new');
+        $form = $crawler->filter('#pl-category-edit-form')->form();
+        $values = $form->getPhpValues();
+        $prefix = array_key_first($values);
+        $fields = $values[$prefix];
+        $fields['name'] = 'Остаток';
+        $fields['code'] = 'BALANCE_TEST';
+        $fields['type'] = $crawler->filter('select[id$="_type"] option[data-kind="KPI"]')->attr('value');
+        $fields['formula'] = 'SERVICES + RENT';
+        $fields['weightInParent'] = '1';
+        $fields['sortOrder'] = '10';
+        $payload = $fields;
+        unset($payload['_token']);
+        $this->client->jsonRequest('POST', '/pl-categories/assistant/impact', ['fields' => $payload, 'from' => '2026-01', 'to' => '2026-03'], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'finance_documents_api')]);
+        self::assertResponseIsSuccessful();
+        $preview = json_decode((string) $this->client->getResponse()->getContent(), true);
+        self::assertSame('-702.00', $preview['rows'][0]['after']);
+        $this->client->request('POST', '/pl-categories/new', [$prefix => $fields]);
+        self::assertResponseRedirects();
+        $check = $this->preview('Расход');
+        self::assertSame($preview['rows'][0]['after'], array_column($check['rows'], 'before', 'name')['Остаток']);
+    }
+
+    public function testPreviewReversesOnlyTheEditedArticleAndDoesNotSave(): void
+    {
+        $initial = $this->register();
+        $preview = $this->preview('Доход');
+        self::assertResponseIsSuccessful();
+        $row = $preview['rows'][0];
+        self::assertSame('-140.00', $row['before']);
+        self::assertSame('140.00', $row['after']);
+        self::assertSame('280.00', $row['delta']);
+        self::assertSame($initial, $this->register());
+        $this->submitFlow(PLFlow::INCOME);
+        self::assertResponseRedirects();
+        self::assertSame($row['after'], $this->preview('Доход')['rows'][0]['before']);
+    }
+
+    public function testPreviewRefusesWhenLocked(): void
+    {
+        $this->lock('2026-02-01');
+        $this->preview('Доход');
+        self::assertResponseStatusCodeSame(422);
+    }
+
+    /** @param array<string,mixed> $overrides
+     * @return array<string,mixed> */
+    private function preview(string $flow, array $overrides = []): array
+    {
+        $crawler = $this->client->request('GET', '/pl-categories/'.$this->services->getId().'/edit');
+        $fields = $crawler->filter('#pl-category-edit-form')->form()->getPhpValues();
+        $fields = reset($fields);
+        $fields['flow'] = $crawler->filter('select[id$="_flow"] option')->reduce(static fn ($node): bool => $node->text() === $flow)->attr('value');
+        unset($fields['_token']);
+        $this->client->jsonRequest('POST', '/pl-categories/assistant/impact', ['id' => $this->services->getId(), 'fields' => $overrides + $fields, 'from' => '2026-01', 'to' => '2026-03'], ['HTTP_X_CSRF_TOKEN' => $this->csrfToken($this->client, 'finance_documents_api')]);
+
+        return json_decode((string) $this->client->getResponse()->getContent(), true) ?? [];
+    }
+
     private KernelBrowser $client;
     private Company $company;
     private ProjectDirection $project;

@@ -70,7 +70,7 @@ class DocumentRepository extends ServiceEntityRepository
     }
 
     /** @param string[] $categoryIds */
-    public function hasRefundConflictForFlows(string $companyId, array $categoryIds): bool
+    public function hasRefundConflictForFlows(string $companyId, array $categoryIds, ?PLFlow $preview = null): bool
     {
         return (bool) $this->getEntityManager()->getConnection()->fetchOne(<<<'SQL'
             SELECT 1 FROM documents d
@@ -81,9 +81,9 @@ class DocumentRepository extends ServiceEntityRepository
               AND d.type <> 'marketplace_pl' AND c.id IN (?)
               AND (EXISTS (SELECT 1 FROM cash_refund r WHERE r.company_id = d.company_id AND t.id IN (r.original_id, r.refund_id))
                 OR (o.amount > 0 AND
-                    ((t.direction = 'INFLOW' AND c.flow = 'EXPENSE') OR (t.direction = 'OUTFLOW' AND c.flow = 'INCOME'))))
+                    ((t.direction = 'INFLOW' AND COALESCE(?,c.flow) = 'EXPENSE') OR (t.direction = 'OUTFLOW' AND COALESCE(?,c.flow) = 'INCOME'))))
             LIMIT 1
-            SQL, [$companyId, $categoryIds], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ArrayParameterType::STRING]);
+            SQL, [$companyId, $categoryIds, $preview?->value, $preview?->value], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ArrayParameterType::STRING]);
     }
 
     public function hasStoredRefund(string $companyId, string $documentId): bool
