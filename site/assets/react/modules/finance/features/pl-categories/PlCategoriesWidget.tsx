@@ -1,3 +1,4 @@
+import { useAudit } from './useAudit';
 import { DeleteCategoryDialog } from '@/react/shared/category-tree/DeleteCategoryDialog';
 import { useCategoryTree } from '@/react/shared/category-tree/useCategoryTree';
 import { PlCategoriesView } from './PlCategoriesView';
@@ -13,10 +14,11 @@ export function PlCategoriesWidget({ companyId, canWrite, csrfToken }: PlCategor
         deleteItem: (id) => deleteCategory(id, csrfToken),
     });
     const item = tree.deleting;
+    const audit = useAudit(csrfToken, tree.items);
 
     return (
         <>
-            <PlCategoriesView canWrite={canWrite} tree={tree} />
+            <PlCategoriesView audit={audit} canWrite={canWrite} tree={tree} />
             {item !== null && (
                 <DeleteCategoryDialog
                     blocked={item.blockedReason === null ? null : `«${item.name}» используется: ${item.blockedReason}`}

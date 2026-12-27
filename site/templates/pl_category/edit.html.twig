@@ -103,6 +103,8 @@
                             </div>
                             {{ form_widget(form.formula, {'attr': {'class': 'form-control font-monospace', 'rows': 3, 'placeholder': 'Например: CM1 / REV_TOTAL_SPP * 100', 'data-pl-category-formula': '1'}}) }}
                             {{ form_errors(form.formula) }}
+                            <button type="button" class="btn btn-sm mt-2" data-pl-check data-token="{{ csrf_token('finance_documents_api') }}" data-id="{{ is_new ? '' : item.id }}" data-code-id="{{ form.code.vars.id }}">Проверить формулу</button>
+                            <div role="status" class="mt-1 text-break" data-pl-check-result></div>
                             <small id="pl-category-formula-hint" class="form-hint" data-pl-category-formula-hint data-hint-leaf="Формула недоступна для строк типа «Лист» — значения берутся напрямую из фактов." data-hint-formula="Вставляйте коды статей ОПиУ. Пример: CM1 / REV_TOTAL_SPP * 100."></small>
                         </div>
 

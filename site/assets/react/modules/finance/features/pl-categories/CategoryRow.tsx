@@ -12,6 +12,7 @@ export interface CategoryRowProps {
     searching: boolean;
     canWrite: boolean;
     onToggle: () => void;
+    onExplain: () => void;
     onMove: (direction: MoveDirection) => void;
     onDelete: () => void;
 }
@@ -24,7 +25,7 @@ const TYPES = {
 const FLOWS = { INCOME: 'Доход', EXPENSE: 'Расход', NONE: '—' } as const;
 
 /** Строка дерева: название с формулой, тип, движение, код, использование и меню действий. */
-export function CategoryRow({ row, searching, canWrite, onToggle, onMove, onDelete }: CategoryRowProps): JSX.Element {
+export function CategoryRow({ row, searching, canWrite, onExplain, onToggle, onMove, onDelete }: CategoryRowProps): JSX.Element {
     const { item } = row;
     const type = TYPES[item.type];
     const bad = item.unknownCodes.length > 0;
@@ -35,6 +36,7 @@ export function CategoryRow({ row, searching, canWrite, onToggle, onMove, onDele
                 {item.subtracted && <span className="vf-cat-tag" title="Сумма статьи вычитается из итога">вычитается</span>}
                 {item.formula !== null && <div className={cn('vf-cat-formula', bad && 'is-bad')}>{formulaText(item.formula)}</div>}
                 {bad && <div className="vf-cat-bad"><i className="ti ti-alert-triangle" aria-hidden="true" />Неизвестный код: {item.unknownCodes.join(', ')}</div>}
+                {!canWrite && <button type="button" className="btn btn-link btn-sm" onClick={onExplain}>Объяснить статью</button>}
             </CategoryNameCell>
             <td><span className="vf-cat-type" title={type.hint}><i className={`ti ${type.icon}`} aria-hidden="true" />{type.label}</span></td>
             <td><span className={`vf-cat-flow is-${item.flow.toLowerCase()}`}>{FLOWS[item.flow]}</span></td>
@@ -43,6 +45,7 @@ export function CategoryRow({ row, searching, canWrite, onToggle, onMove, onDele
             <td className="vf-cat-act">
                 {canWrite && (
                     <CategoryRowMenu
+                        onExplain={onExplain}
                         name={item.name}
                         editHref={ROUTES.edit(item.id)}
                         newChildHref={item.canHaveChildren ? ROUTES.newChild(item.id) : null}
