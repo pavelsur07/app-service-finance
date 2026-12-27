@@ -36,7 +36,7 @@ final readonly class CashAssignmentQueueQuery
     /**
      * @param array<string, string|null> $filters
      *
-     * @return array{summary: array{statuses: list<array{status: string, count: int, totals: list<Total>}>, open_count: int, processing: int, conflicts: int, open_from: string|null}, import: array<string, mixed>|null, groups: list<Group>, rows: list<Row>, total: int, page: int, limit: int}
+     * @return array{company_id: string, summary: array{statuses: list<array{status: string, count: int, totals: list<Total>}>, open_count: int, processing: int, conflicts: int, open_from: string|null}, import: array<string, mixed>|null, groups: list<Group>, rows: list<Row>, total: int, page: int, limit: int}
      */
     public function page(Company $company, array $filters, CashAssignmentQueueRequest $request, int $page, int $limit): array
     {
@@ -55,6 +55,8 @@ final readonly class CashAssignmentQueueQuery
         $offset = ($page - 1) * $limit;
 
         return [
+            // Остров сверяет её со своей: компанию могли сменить в соседней вкладке.
+            'company_id' => (string) $company->getId(),
             'summary' => $this->summary($company, $filters, $open),
             'import' => $this->import($company, $filters['importId'] ?? null),
             'groups' => \array_slice($groups, $offset, $limit),

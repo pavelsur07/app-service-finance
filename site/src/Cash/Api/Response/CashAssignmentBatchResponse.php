@@ -8,7 +8,6 @@ use OpenApi\Attributes as OA;
 
 /** Контракт CashAssignmentBatchQuery: подтверждённый пакет. */
 #[OA\Schema(
-    schema: 'CashAssignmentBatchResponse',
     required: ['id', 'category', 'count', 'totals', 'undone'],
     properties: [
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
@@ -23,6 +22,6 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'undone', type: 'boolean'),
     ],
 )]
-final class CashAssignmentBatchSchema
+final class CashAssignmentBatchResponse
 {
 }

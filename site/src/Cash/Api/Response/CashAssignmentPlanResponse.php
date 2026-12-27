@@ -8,7 +8,6 @@ use OpenApi\Attributes as OA;
 
 /** Контракт ответа PrepareCashAssignmentAction. */
 #[OA\Schema(
-    schema: 'CashAssignmentPlanResponse',
     required: ['id', 'category', 'items', 'excluded', 'totals'],
     properties: [
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
@@ -35,6 +34,6 @@ use OpenApi\Attributes as OA;
         ], type: 'object')),
     ],
 )]
-final class CashAssignmentPlanSchema
+final class CashAssignmentPlanResponse
 {
 }

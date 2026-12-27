@@ -6,7 +6,7 @@ namespace App\Cash\Controller\Api\Transaction;
 
 use App\Cash\Api\Request\CashAssignmentQueueRequest;
 use App\Cash\Api\Request\CashTransactionListRequest;
-use App\Cash\Api\Response\CashAssignmentQueueSchema;
+use App\Cash\Api\Response\CashAssignmentQueueResponse;
 use App\Cash\Infrastructure\Query\CashAssignmentQueueQuery;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Service\ActiveCompanyService;
@@ -32,7 +32,7 @@ final class CashAssignmentQueueController extends AbstractController
     }
 
     #[OA\Get(summary: 'Операции ДДС, которым нужна статья', tags: ['Cash'])]
-    #[OA\Response(response: 200, description: 'Сводка и страница очереди', content: new OA\JsonContent(ref: new Model(type: CashAssignmentQueueSchema::class)))]
+    #[OA\Response(response: 200, description: 'Сводка и страница очереди', content: new OA\JsonContent(ref: new Model(type: CashAssignmentQueueResponse::class)))]
     #[OA\Response(response: 403, description: 'Нет доступа к модулю «Финансы»')]
     #[OA\Response(response: 422, description: 'Неверные фильтры')]
     public function __invoke(

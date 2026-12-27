@@ -5,6 +5,7 @@
 
 | Версия | Дата | Что изменилось |
 |---|---|---|
+| 2.443 | 2026-12-27 | Cash — страница «Разнести операции» `/finance/cash-transactions/assign` (остров `cash-assignment`); очередь отдаёт `company_id`. |
 | 2.442 | 2026-12-27 | Cash — пакетное назначение статьи: план, подтверждение одной транзакцией и отмена `/api/cash/assignment-batches`. |
 | 2.441 | 2026-12-27 | Cash — операция хранит создавшую её загрузку (`import_log_id`), журнал импорта считает сопоставленные и пропущенные строки, `GET /api/cash/assignment-queue` отдаёт сводку и группы разнесения. |
 | 2.440 | 2026-12-27 | MarketplaceSalesPlan — «РнП» и «План» на React, JSON API `/api/marketplace-sales-plan` с `X-CSRF-Token`; формы `POST /marketplace/sales-plan/plan/…` и ссылка `GET …/plan/file` удалены. |

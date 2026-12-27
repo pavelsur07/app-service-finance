@@ -900,6 +900,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cash/assignment-batches/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Применить подготовленное назначение целиком */
+        post: operations["post_api_cash_assignment_batch_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/assignment-batches/last": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Последнее назначение пользователя */
+        get: operations["get_api_cash_assignment_batch_last"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/assignment-batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Подготовить назначение статьи */
+        post: operations["post_api_cash_assignment_batch_prepare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/assignment-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Операции ДДС, которым нужна статья */
+        get: operations["get_api_cash_assignment_queue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash/assignment-batches/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отменить последнее назначение целиком */
+        post: operations["post_api_cash_assignment_batch_undo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cash/transactions/{id}/auto-rule": {
         parameters: {
             query?: never;
@@ -3385,58 +3470,24 @@ export interface components {
         MoveCashflowCategoryRequest: {
             direction: components["schemas"]["CashflowCategoryMoveDirection"];
         };
-        CashAutoRuleApplyRequest: {
+        CashAssignmentConfirmRequest: {
             /**
              * Format: uuid
-             * @description Правило из предпросмотра: применяется, только если оно всё ещё победитель
+             * @description Ключ повтора: один на попытку подтверждения, сохраняется при повторе запроса
              * @default
              */
-            rule_id: string;
-            /**
-             * @description Подтверждение проверенного плана
-             * @default
-             */
-            confirmation: string;
-        };
-        CashAutoRuleSuggestionDecisionRequest: {
-            revision: number;
-            confirmation: string;
-            accept: boolean;
-        };
-        CashTransactionAssignRequest: {
-            /**
-             * @default
-             * @enum {string}
-             */
-            field: "category" | "counterparty" | "project";
-            /** @default [] */
-            items: {
-                /** Format: uuid */
-                id: string;
-                value: (string | null) | {
-                    /** Format: uuid */
-                    project_id: string;
-                    /** Format: uuid */
-                    center_id: string;
-                };
-                expected: (string | null) | {
-                    /** Format: uuid */
-                    project_id: string;
-                    /** Format: uuid */
-                    center_id: string;
-                };
-            }[];
-        };
-        CashTransactionBulkDeleteRequest: {
+            key: string;
             /** @default [] */
             ids: string[];
         };
-        CashTransactionCreateFromRequest: {
+        CashAssignmentPlanRequest: {
             /**
-             * @description Пользователь подтвердил создание без полного маппинга статей ОПиУ
-             * @default false
+             * Format: uuid
+             * @default
              */
-            confirmed: boolean;
+            category_id: string;
+            /** @default [] */
+            ids: string[];
         };
         CashTransactionListRequest: {
             /** @default null */
@@ -3495,6 +3546,78 @@ export interface components {
              * @enum {string|null}
              */
             importSource: "onec" | "" | null;
+            /** @default null */
+            importId: string | null;
+        };
+        CashAssignmentQueueRequest: {
+            /**
+             * @default open
+             * @enum {string}
+             */
+            tab: "open" | "suggested" | "choice" | "unavailable";
+            /**
+             * @default groups
+             * @enum {string}
+             */
+            view: "groups" | "rows";
+            /**
+             * Ключ подгруппы: только её строки.
+             * @default null
+             */
+            group: string | null;
+        };
+        CashAutoRuleApplyRequest: {
+            /**
+             * Format: uuid
+             * @description Правило из предпросмотра: применяется, только если оно всё ещё победитель
+             * @default
+             */
+            rule_id: string;
+            /**
+             * @description Подтверждение проверенного плана
+             * @default
+             */
+            confirmation: string;
+        };
+        CashAutoRuleSuggestionDecisionRequest: {
+            revision: number;
+            confirmation: string;
+            accept: boolean;
+        };
+        CashTransactionAssignRequest: {
+            /**
+             * @default
+             * @enum {string}
+             */
+            field: "category" | "counterparty" | "project";
+            /** @default [] */
+            items: {
+                /** Format: uuid */
+                id: string;
+                value: (string | null) | {
+                    /** Format: uuid */
+                    project_id: string;
+                    /** Format: uuid */
+                    center_id: string;
+                };
+                expected: (string | null) | {
+                    /** Format: uuid */
+                    project_id: string;
+                    /** Format: uuid */
+                    center_id: string;
+                };
+            }[];
+        };
+        CashTransactionBulkDeleteRequest: {
+            /** @default [] */
+            ids: string[];
+        };
+        CashTransactionCreateFromRequest: {
+            /**
+             * @description Пользователь подтвердил создание без полного маппинга статей ОПиУ
+             * @default false
+             */
+            confirmed: boolean;
         };
         SetChargeTypeActiveRequest: {
             active: boolean;
@@ -5294,6 +5417,176 @@ export interface components {
         };
         CashflowCategoryList: {
             items: components["schemas"]["CashflowCategoryListItem"][];
+        };
+        CashAssignmentBatchResponse: {
+            /** Format: uuid */
+            id: string;
+            category: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            count: number;
+            totals: {
+                currency: string;
+                /** @enum {string} */
+                direction: "INFLOW" | "OUTFLOW";
+                count: number;
+                amount: string;
+            }[];
+            undone: boolean;
+        };
+        CashAssignmentPlanResponse: {
+            /** Format: uuid */
+            id: string;
+            category: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date */
+                occurred_at: string;
+                /** @enum {string} */
+                direction: "INFLOW" | "OUTFLOW";
+                currency: string;
+                amount: string;
+                description: string | null;
+                /** @description Направление обратно направлению статьи */
+                reversal: boolean;
+            }[];
+            excluded: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                reason: "deleted" | "transfer" | "locked" | "parts" | "assigned" | "document";
+                message: string;
+            }[];
+            totals: {
+                currency: string;
+                /** @enum {string} */
+                direction: "INFLOW" | "OUTFLOW";
+                count: number;
+                amount: string;
+            }[];
+        };
+        CashAssignmentQueueResponse: {
+            /** Format: uuid */
+            company_id: string;
+            summary: {
+                statuses: {
+                    /** @enum {string} */
+                    status: "transfer" | "assigned" | "locked" | "parts" | "suggested" | "unassigned";
+                    count: number;
+                    totals: {
+                        currency: string;
+                        /** @enum {string} */
+                        direction: "INFLOW" | "OUTFLOW";
+                        count: number;
+                        amount: string;
+                    }[];
+                }[];
+                open_count: number;
+                /** @description Ответ ИИ ещё не пришёл */
+                processing: number;
+                conflicts: number;
+                /**
+                 * Format: date
+                 * @description Первая дата открытого периода
+                 */
+                open_from: string | null;
+            };
+            import: {
+                /** Format: uuid */
+                id: string;
+                source: string;
+                file_name: string | null;
+                /** Format: date-time */
+                started_at: string;
+                finished: boolean;
+                source_rows: number;
+                created: number;
+                matched: number;
+                duplicates: number;
+                errors: number;
+                skipped: number;
+                deleted_later: number;
+            } | null;
+            groups: {
+                counterparty: {
+                    id: string;
+                    name: string;
+                } | null;
+                /** @enum {string} */
+                direction: "INFLOW" | "OUTFLOW";
+                currency: string;
+                count: number;
+                amount: string;
+                subgroups: {
+                    key: string;
+                    sample: string | null;
+                    /** @description false — нет устойчивого признака, выбор только по одной операции */
+                    uniform: boolean;
+                    count: number;
+                    amount: string;
+                    selectable: number;
+                    suggestion: {
+                        /** @enum {string} */
+                        source: "ai" | "rule";
+                        /** Format: uuid */
+                        id: string;
+                        name: string | null;
+                        /** Format: uuid */
+                        category_id: string;
+                        category_name: string;
+                        confidence_percent: number | null;
+                        needs_review: boolean;
+                    } | null;
+                }[];
+            }[];
+            rows: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                status: "locked" | "parts" | "suggested" | "unassigned";
+                /** Format: date */
+                occurred_at: string;
+                /** @enum {string} */
+                direction: "INFLOW" | "OUTFLOW";
+                currency: string;
+                amount: string;
+                open_amount: string;
+                description: string | null;
+                account: {
+                    id: string;
+                    name: string;
+                };
+                counterparty: {
+                    id: string;
+                    name: string;
+                } | null;
+                project_name: string | null;
+                suggestions: {
+                    /** @enum {string} */
+                    source: "ai" | "rule";
+                    /** Format: uuid */
+                    id: string;
+                    name: string | null;
+                    /** Format: uuid */
+                    category_id: string;
+                    category_name: string;
+                    confidence_percent: number | null;
+                    needs_review: boolean;
+                }[];
+                conflict: boolean;
+                processing: boolean;
+                group: string;
+            }[];
+            total: number;
+            page: number;
+            limit: number;
         };
         CashAutoRuleExplanation: {
             /** Format: uuid */
@@ -8974,6 +9267,207 @@ export interface operations {
             };
         };
     };
+    post_api_cash_assignment_batch_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashAssignmentConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Применить подготовленное назначение целиком */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashAssignmentBatchResponse"];
+                };
+            };
+            /** @description Нет доступа */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description План устарел: `fields` — ID операции и причина */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_assignment_batch_last: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Последнее назначение пользователя */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        batch: components["schemas"]["CashAssignmentBatchResponse"] | null;
+                    };
+                };
+            };
+            /** @description Нет доступа */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_assignment_batch_prepare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashAssignmentPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Подготовить назначение статьи */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashAssignmentPlanResponse"];
+                };
+            };
+            /** @description Нет доступа */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверный состав или статья */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_api_cash_assignment_queue: {
+        parameters: {
+            query?: {
+                dateFrom?: string | null;
+                dateTo?: string | null;
+                accountId?: string | null;
+                categoryId?: string | null;
+                includeChildren?: string | null;
+                counterpartyId?: string | null;
+                direction?: "INFLOW" | "OUTFLOW" | "" | null;
+                currency?: "RUB" | "USD" | "EUR" | "KZT" | "" | null;
+                amountMin?: string | null;
+                amountMax?: string | null;
+                q?: string | null;
+                onlyUnallocated?: string | null;
+                sort?: "date" | "amount" | null;
+                dir?: "asc" | "desc" | null;
+                projectIds?: string | null;
+                centerIds?: string | null;
+                page?: number;
+                limit?: number;
+                importSource?: "onec" | "" | null;
+                importId?: string | null;
+                tab?: "open" | "suggested" | "choice" | "unavailable";
+                view?: "groups" | "rows";
+                group?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Сводка и страница очереди */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashAssignmentQueueResponse"];
+                };
+            };
+            /** @description Нет доступа к модулю «Финансы» */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные фильтры */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_cash_assignment_batch_undo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Отменить последнее назначение целиком */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashAssignmentBatchResponse"];
+                };
+            };
+            /** @description Нет доступа */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Отменить нельзя: `fields` — ID операции и причина */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     get_api_cash_transaction_auto_rule_preview: {
         parameters: {
             query?: never;
@@ -9344,6 +9838,7 @@ export interface operations {
                 page?: number;
                 limit?: number;
                 importSource?: "onec" | "" | null;
+                importId?: string | null;
             };
             header?: never;
             path?: never;
@@ -9409,6 +9904,7 @@ export interface operations {
                 page?: number;
                 limit?: number;
                 importSource?: "onec" | "" | null;
+                importId?: string | null;
             };
             header?: never;
             path?: never;

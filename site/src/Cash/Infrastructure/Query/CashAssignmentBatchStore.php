@@ -117,6 +117,15 @@ final readonly class CashAssignmentBatchStore
         $this->db->executeStatement('UPDATE cash_assignment_batch SET undone_at = CURRENT_TIMESTAMP WHERE company_id = ? AND id = ? AND undone_at IS NULL', [$companyId, $id]);
     }
 
+    /** @return list<string> статьи последних назначений пользователя, свежие сверху */
+    public function recentCategoryIds(string $companyId, string $actorId): array
+    {
+        return array_map('strval', $this->db->fetchFirstColumn(
+            'SELECT category_id FROM cash_assignment_batch WHERE company_id = ? AND actor_id = ? AND confirmed_no IS NOT NULL AND undone_at IS NULL GROUP BY category_id ORDER BY MAX(confirmed_no) DESC LIMIT 5',
+            [$companyId, $actorId],
+        ));
+    }
+
     /** @return list<Total> */
     public function appliedTotals(string $companyId, string $id): array
     {

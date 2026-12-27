@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Controller\Api\Transaction;
 
-use App\Cash\Api\Response\CashAssignmentBatchSchema;
+use App\Cash\Api\Response\CashAssignmentBatchResponse;
 use App\Cash\Application\Transaction\UndoCashAssignmentAction;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Audit\AuditContextProvider;
@@ -32,7 +32,7 @@ final class CashAssignmentUndoController extends AbstractController
 
     #[OA\Post(summary: 'Отменить последнее назначение целиком', tags: ['Cash'])]
     #[OA\Response(response: 409, description: 'Отменить нельзя: `fields` — ID операции и причина')]
-    #[OA\Response(response: 200, description: 'Отменить последнее назначение целиком', content: new OA\JsonContent(ref: new Model(type: CashAssignmentBatchSchema::class)))]
+    #[OA\Response(response: 200, description: 'Отменить последнее назначение целиком', content: new OA\JsonContent(ref: new Model(type: CashAssignmentBatchResponse::class)))]
     #[OA\Response(response: 403, description: 'Нет доступа')]
     public function __invoke(string $id): JsonResponse
     {

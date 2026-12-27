@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Controller\Api\Transaction;
 
 use App\Cash\Api\Request\CashAssignmentConfirmRequest;
-use App\Cash\Api\Response\CashAssignmentBatchSchema;
+use App\Cash\Api\Response\CashAssignmentBatchResponse;
 use App\Cash\Application\Transaction\ConfirmCashAssignmentAction;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Audit\AuditContextProvider;
@@ -35,7 +35,7 @@ final class CashAssignmentConfirmController extends AbstractController
     #[OA\Post(summary: 'Применить подготовленное назначение целиком', tags: ['Cash'])]
     #[OA\RequestBody(required: true, content: new OA\JsonContent(ref: new Model(type: CashAssignmentConfirmRequest::class)))]
     #[OA\Response(response: 409, description: 'План устарел: `fields` — ID операции и причина')]
-    #[OA\Response(response: 200, description: 'Применить подготовленное назначение целиком', content: new OA\JsonContent(ref: new Model(type: CashAssignmentBatchSchema::class)))]
+    #[OA\Response(response: 200, description: 'Применить подготовленное назначение целиком', content: new OA\JsonContent(ref: new Model(type: CashAssignmentBatchResponse::class)))]
     #[OA\Response(response: 403, description: 'Нет доступа')]
     public function __invoke(string $id, #[MapRequestPayload(validationFailedStatusCode: 422)] CashAssignmentConfirmRequest $request): JsonResponse
     {

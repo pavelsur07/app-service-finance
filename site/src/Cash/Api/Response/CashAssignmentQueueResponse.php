@@ -8,9 +8,9 @@ use OpenApi\Attributes as OA;
 
 /** Контракт ответа CashAssignmentQueueQuery::page(). */
 #[OA\Schema(
-    schema: 'CashAssignmentQueueResponse',
-    required: ['summary', 'import', 'groups', 'rows', 'total', 'page', 'limit'],
+    required: ['company_id', 'summary', 'import', 'groups', 'rows', 'total', 'page', 'limit'],
     properties: [
+        new OA\Property(property: 'company_id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'summary', required: ['statuses', 'open_count', 'processing', 'conflicts', 'open_from'], properties: [
             new OA\Property(property: 'statuses', type: 'array', items: new OA\Items(required: ['status', 'count', 'totals'], properties: [
                 new OA\Property(property: 'status', type: 'string', enum: ['transfer', 'assigned', 'locked', 'parts', 'suggested', 'unassigned']),
@@ -79,6 +79,6 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'limit', type: 'integer'),
     ],
 )]
-final class CashAssignmentQueueSchema
+final class CashAssignmentQueueResponse
 {
 }

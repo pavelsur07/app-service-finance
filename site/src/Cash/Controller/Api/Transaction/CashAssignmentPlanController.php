@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Cash\Controller\Api\Transaction;
 
 use App\Cash\Api\Request\CashAssignmentPlanRequest;
-use App\Cash\Api\Response\CashAssignmentPlanSchema;
+use App\Cash\Api\Response\CashAssignmentPlanResponse;
 use App\Cash\Application\Transaction\PrepareCashAssignmentAction;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Audit\AuditContextProvider;
@@ -34,7 +34,7 @@ final class CashAssignmentPlanController extends AbstractController
     #[OA\Post(summary: 'Подготовить назначение статьи', tags: ['Cash'])]
     #[OA\RequestBody(required: true, content: new OA\JsonContent(ref: new Model(type: CashAssignmentPlanRequest::class)))]
     #[OA\Response(response: 422, description: 'Неверный состав или статья')]
-    #[OA\Response(response: 200, description: 'Подготовить назначение статьи', content: new OA\JsonContent(ref: new Model(type: CashAssignmentPlanSchema::class)))]
+    #[OA\Response(response: 200, description: 'Подготовить назначение статьи', content: new OA\JsonContent(ref: new Model(type: CashAssignmentPlanResponse::class)))]
     #[OA\Response(response: 403, description: 'Нет доступа')]
     public function __invoke(#[MapRequestPayload(validationFailedStatusCode: 422)] CashAssignmentPlanRequest $request): JsonResponse
     {

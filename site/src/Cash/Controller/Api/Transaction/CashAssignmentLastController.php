@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cash\Controller\Api\Transaction;
 
-use App\Cash\Api\Response\CashAssignmentBatchSchema;
+use App\Cash\Api\Response\CashAssignmentBatchResponse;
 use App\Cash\Infrastructure\Query\CashAssignmentBatchQuery;
 use App\Company\Security\ModuleAccess;
 use App\Shared\Audit\AuditContextProvider;
@@ -30,7 +30,7 @@ final class CashAssignmentLastController extends AbstractController
     }
 
     #[OA\Get(summary: 'Последнее назначение пользователя', tags: ['Cash'])]
-    #[OA\Response(response: 200, description: 'Последнее назначение пользователя', content: new OA\JsonContent(required: ['batch'], properties: [new OA\Property(property: 'batch', nullable: true, oneOf: [new OA\Schema(ref: new Model(type: CashAssignmentBatchSchema::class))])]))]
+    #[OA\Response(response: 200, description: 'Последнее назначение пользователя', content: new OA\JsonContent(required: ['batch'], properties: [new OA\Property(property: 'batch', nullable: true, oneOf: [new OA\Schema(ref: new Model(type: CashAssignmentBatchResponse::class))])]))]
     #[OA\Response(response: 403, description: 'Нет доступа')]
     public function __invoke(): JsonResponse
     {
