@@ -1,4 +1,4 @@
-import { apiFetch } from '../api/client';
+import { ApiError, apiFetch } from '../api/client';
 
 /**
  * Редактор статьи ОПиУ (templates/pl_category/edit.html.twig): бейдж и подсказка по типу
@@ -99,7 +99,8 @@ export function initPlCategoryEdit() {
       result.textContent = report.issues.length
         ? report.issues.map((i) => i.ids.map((id) => report.paths[id]).join(' → ') + ' — ' + i.message).join(' ')
         : 'Ошибок синтаксиса и ссылок в дереве не найдено. Изменения не сохранены.';
-    } catch {
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 422 && !controller.signal.aborted) { result.textContent = error.message; return; }
       if (!controller.signal.aborted) result.textContent = 'Не удалось проверить формулу. Повторите проверку.';
     } finally {
       if (!controller.signal.aborted) check.disabled = formula.disabled;
