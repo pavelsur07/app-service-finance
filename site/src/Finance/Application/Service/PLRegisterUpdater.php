@@ -25,6 +25,24 @@ use Doctrine\ORM\Query;
 
 final class PLRegisterUpdater
 {
+    /** @return list<PLRegisterRow> */
+    public function previewFlow(PLCategory $category, \DateTimeImmutable $from, \DateTimeImmutable $to): array
+    {
+        $company = $category->getCompany();
+        $companyId = (string) $company->getId();
+        $ids = [(string) $category->getId()];
+        $days = $this->documentRepository->findRegisterDaysByCategories($companyId, $ids);
+        $lock = $company->getFinanceLockBefore();
+        if (null !== $lock && [] !== $days && array_key_first($days) < $lock->format('Y-m-d')) {
+            throw new \DomainException('Документы статьи есть в закрытом периоде.');
+        }
+        if ($this->documentRepository->hasDealFlowConflict($companyId, $ids) || $this->documentRepository->hasRefundConflictForFlows($companyId, $ids, $category->getFlow())) {
+            throw new \DomainException('Движение нельзя менять из-за связанных сделок или возвратов.');
+        }
+
+        return $this->flattenRows($this->aggregateDocuments($this->loadDocuments($company, $from, $to), $ids, $category));
+    }
+
     public function __construct(
         private readonly EntityManagerInterface $em,
         private readonly PLDailyTotalRepository $dailyTotals,
@@ -219,7 +237,7 @@ final class PLRegisterUpdater
      *   }>,
      * }>
      */
-    private function aggregateDocuments(array $documents, ?array $categoryIds = null): array
+    private function aggregateDocuments(array $documents, ?array $categoryIds = null, ?PLCategory $preview = null): array
     {
         $result = [];
         $rates = $this->rubValuation->forDocuments($documents);
@@ -268,6 +286,9 @@ final class PLRegisterUpdater
                     continue;
                 }
 
+                if (null !== $preview && $preview->getId() === $category->getId()) {
+                    $operation = (clone $operation)->setCategory($preview);
+                }
                 $nature = $this->natureResolver->forOperation($operation);
 
                 if (!$nature instanceof PlNature) {

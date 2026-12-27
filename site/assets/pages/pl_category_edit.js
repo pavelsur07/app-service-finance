@@ -1,3 +1,4 @@
+import { initImpact } from './pl_category_impact';
 import { ApiError, apiFetch } from '../api/client';
 
 /**
@@ -107,4 +108,5 @@ export function initPlCategoryEdit() {
     }
   });
   clearCheck();
+  initImpact(form);
 }
