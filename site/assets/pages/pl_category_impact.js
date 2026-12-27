@@ -106,4 +106,9 @@ export function initImpact(form) {
       if (!button.disabled) void compare(true);
     }
   }, true);
+  return (report) => {
+    clear();
+    revision = report.revision;
+    display(report);
+  };
 }

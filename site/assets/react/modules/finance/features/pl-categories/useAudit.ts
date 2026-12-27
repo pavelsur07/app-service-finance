@@ -3,7 +3,10 @@ import { apiFetch } from '@/api/client';
 import type { Category } from './plCategories.types';
 import type { Audit, Filter, Issue, Suggestions } from './audit';
 
+type Period = { from: string; to: string };
+
 interface AuditState {
+    period?: Period;
     report: Audit | null;
     ai: Suggestions | null;
     selected: Category | null;
@@ -14,7 +17,7 @@ interface AuditState {
     hide: (item: Issue) => void;
     panel: React.RefObject<HTMLElement>;
     close: () => void;
-    run: (category: Category | null, duplicates?: boolean) => Promise<void>;
+    run: (category: Category | null, duplicates?: boolean, period?: Period) => Promise<void>;
     suggest: (poll?: boolean) => Promise<void>;
 }
 
@@ -27,6 +30,7 @@ export function useAudit(csrfToken: string, items: readonly Category[]): AuditSt
     const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'done'>('idle');
     const pending = useRef<AbortController | null>(null);
     const panel = useRef<HTMLElement>(null);
+    const [period, setPeriod] = useState<Period>();
 
     function close(): void {
         pending.current?.abort();
@@ -41,9 +45,10 @@ export function useAudit(csrfToken: string, items: readonly Category[]): AuditSt
         return () => pending.current?.abort();
     }, [items]);
 
-    async function run(category: Category | null, duplicates = false): Promise<void> {
+    async function run(category: Category | null, duplicates = false, range?: Period): Promise<void> {
         close();
         setSelected(category);
+        setPeriod(range);
         setFilter(duplicates ? 'duplicates' : 'all');
         setStatus('loading');
         const controller = new AbortController();
@@ -51,8 +56,8 @@ export function useAudit(csrfToken: string, items: readonly Category[]): AuditSt
         const { signal } = controller;
         requestAnimationFrame(() => { if (!signal.aborted) panel.current?.focus(); });
         try {
-            const result = await apiFetch<Audit>('/pl-categories/assistant/' + (category ? 'explain' : 'audit'), {
-                method: 'POST', signal, csrfToken, body: { id: category?.id ?? '' },
+            const result = await apiFetch<Audit>('/pl-categories/assistant/' + (range ? 'usage' : category ? 'explain' : 'audit'), {
+                method: 'POST', signal, csrfToken, body: range ?? { id: category?.id ?? '' },
             });
             if (signal.aborted) return;
             setReport(result);
@@ -82,6 +87,6 @@ export function useAudit(csrfToken: string, items: readonly Category[]): AuditSt
         }
     }
 
-    return { report, selected, status, ai, filter, setFilter, hidden, panel, close, run, suggest,
+    return { period, report, selected, status, ai, filter, setFilter, hidden, panel, close, run, suggest,
         hide: (item: Issue) => setHidden((previous) => [...previous, item]) };
 }

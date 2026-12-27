@@ -1,3 +1,4 @@
+import { UsagePeriod } from './UsagePeriod';
 import { AuditPanel } from './AuditPanel';
 import type { useAudit } from './useAudit';
 import { CategoryTreeCard, CategoryTreeStatus } from '@/react/shared/category-tree/CategoryTreeCard';
@@ -57,6 +58,7 @@ export function PlCategoriesView({ canWrite, tree, audit }: PlCategoriesViewProp
                     <button type="button" className="btn" onClick={() => void audit.run(null, true)}>Найти дубли с ИИ</button>
                 </div>
             )}
+            <UsagePeriod audit={audit} />
             <AuditPanel audit={audit} canWrite={canWrite} />
 
             {tree.loaded && items.length === 0 && (

@@ -1,3 +1,4 @@
+import { initAdvice } from './pl_category_advice';
 import { initImpact } from './pl_category_impact';
 import { ApiError, apiFetch } from '../api/client';
 
@@ -27,7 +28,7 @@ export function initPlCategoryEdit() {
     badges.forEach((badge) => { badge.hidden = badge.dataset.plCategoryBadge !== known; });
   };
   const syncFlow = () => {
-    if (flow && expenseType) expenseType.disabled = flow.value !== 'EXPENSE';
+    if (flow && expenseType) expenseType.disabled = flow.selectedOptions[0]?.dataset.kind !== 'EXPENSE';
   };
 
   type?.addEventListener('change', syncType);
@@ -108,5 +109,5 @@ export function initPlCategoryEdit() {
     }
   });
   clearCheck();
-  initImpact(form);
+  initAdvice(form, initImpact(form));
 }
