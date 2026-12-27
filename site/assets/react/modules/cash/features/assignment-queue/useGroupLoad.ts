@@ -39,7 +39,8 @@ export function useGroupLoad(state: QueueState, scope: string, handlers: Handler
 
         return () => {
             controller.abort();
-            setRequest(null);
+            // Следующий запрос мог уже встать на место этого.
+            setRequest((now) => (now?.scope === scope && now.key === key ? null : now));
         };
     }, [scope, key]);
 

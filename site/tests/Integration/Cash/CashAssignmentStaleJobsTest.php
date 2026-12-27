@@ -23,13 +23,17 @@ use App\Cash\Facade\CashFacade;
 use App\Cash\Infrastructure\Query\CashAutoRuleRunStore;
 use App\Cash\Message\ApplyAutoRulesForTransaction;
 use App\Cash\Message\ApplyCashAutoRuleRunItem;
+use App\Cash\Message\EnqueueAutoRulesForRange;
 use App\Cash\Message\EnqueueCashAutoRuleRun;
 use App\Cash\MessageHandler\ApplyAutoRulesForTransactionHandler;
+use App\Cash\MessageHandler\EnqueueAutoRulesForRangeHandler;
 use App\Cash\MessageHandler\EnqueueCashAutoRuleRunHandler;
 use App\Company\Entity\Company;
 use App\Tests\Support\Cash\ControlStatement;
 use App\Tests\Support\Kernel\PostgresResetTestCase;
 use Ramsey\Uuid\Uuid;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
 /** Задание, поставленное до отмены назначения, не возвращает статью, которую человек снял. */
 final class CashAssignmentStaleJobsTest extends PostgresResetTestCase
@@ -63,6 +67,26 @@ final class CashAssignmentStaleJobsTest extends PostgresResetTestCase
         $this->applyRules('09', '+1 minute');
 
         self::assertSame((string) $this->statement->categories['rent']->getId(), $this->category('09'));
+    }
+
+    /** Диапазон дня из импорта ждал в очереди, пока человек назначал и отменял: разворачивание не делает его новым. */
+    public function testRangeQueuedBeforeUndoDoesNotAssignAgain(): void
+    {
+        $transport = self::getContainer()->get('messenger.transport.async_pipeline');
+        self::assertInstanceOf(InMemoryTransport::class, $transport);
+        $ranges = array_values(array_filter(array_map(static fn (Envelope $envelope): object => $envelope->getMessage(), $transport->getSent()), static fn (object $message): bool => $message instanceof EnqueueAutoRulesForRange));
+        self::assertNotSame([], $ranges, 'Импорт ставит диапазон дня.');
+        $this->assignAndUndo('09');
+        // undone_at хранится с точностью до секунды.
+        sleep(2);
+        $transport->reset();
+
+        self::getContainer()->get(EnqueueAutoRulesForRangeHandler::class)($ranges[0]);
+
+        $jobs = array_values(array_filter(array_map(static fn (Envelope $envelope): object => $envelope->getMessage(), $transport->getSent()), fn (object $message): bool => $message instanceof ApplyAutoRulesForTransaction && $message->transactionId === $this->statement->id('09')));
+        self::assertCount(1, $jobs);
+        self::getContainer()->get(ApplyAutoRulesForTransactionHandler::class)($jobs[0]);
+        self::assertNull($this->category('09'));
     }
 
     public function testRunConfirmedBeforeUndoSkipsTheOperation(): void

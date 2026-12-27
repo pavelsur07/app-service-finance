@@ -39,7 +39,7 @@ final readonly class CashAutoRuleCommitBarrier
                 $this->bus->dispatch(new ApplyAutoRulesForTransaction(
                     $message->producerCashTransactionId,
                     $message->companyId,
-                    new \DateTimeImmutable(),
+                    $message->createdAt ?? new \DateTimeImmutable(),
                     $message->correlationId,
                     $message->mode,
                     $message->initiatedByUserId,

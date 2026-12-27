@@ -78,7 +78,7 @@ final class EnqueueAutoRulesForRangeHandler
             $this->bus->dispatch(new ApplyAutoRulesForTransaction(
                 (string) $row['transactionId'],
                 $message->companyId,
-                new \DateTimeImmutable(),
+                $message->createdAt ?? new \DateTimeImmutable(),
                 $correlationId,
                 $message->mode,
                 $message->initiatedByUserId,

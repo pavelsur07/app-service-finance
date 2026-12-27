@@ -28,6 +28,7 @@ final class AutoRuleMessageCompatibilityTest extends TestCase
         self::assertNull($message->initiatedByUserId);
         self::assertNull($message->producerTransactionId);
         self::assertNull($message->producerCashTransactionId);
+        self::assertNull($message->createdAt);
     }
 
     public function testLegacyTransactionPayloadPreservesCorrelationIdAndDefaultsNewFields(): void
@@ -70,6 +71,7 @@ final class AutoRuleMessageCompatibilityTest extends TestCase
             'actor-id',
             '12345',
             'transaction-id',
+            $to,
         )));
 
         self::assertInstanceOf(EnqueueAutoRulesForRange::class, $message);
@@ -82,6 +84,7 @@ final class AutoRuleMessageCompatibilityTest extends TestCase
         self::assertSame('actor-id', $message->initiatedByUserId);
         self::assertSame('12345', $message->producerTransactionId);
         self::assertSame('transaction-id', $message->producerCashTransactionId);
+        self::assertEquals($to, $message->createdAt);
     }
 
     public function testNewTransactionPayloadPreservesProperties(): void

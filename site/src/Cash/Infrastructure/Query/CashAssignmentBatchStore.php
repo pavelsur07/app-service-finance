@@ -114,7 +114,8 @@ final readonly class CashAssignmentBatchStore
 
     public function undo(string $companyId, string $id): void
     {
-        $this->db->executeStatement('UPDATE cash_assignment_batch SET undone_at = CURRENT_TIMESTAMP WHERE company_id = ? AND id = ? AND undone_at IS NULL', [$companyId, $id]);
+        // Не CURRENT_TIMESTAMP: начало транзакции раньше ожидания блокировки, и задание, поставленное в это время, казалось бы новым.
+        $this->db->executeStatement('UPDATE cash_assignment_batch SET undone_at = clock_timestamp() WHERE company_id = ? AND id = ? AND undone_at IS NULL', [$companyId, $id]);
     }
 
     /**
@@ -125,7 +126,7 @@ final readonly class CashAssignmentBatchStore
     public function isUndoneSince(string $companyId, string $transactionId, ?string $queuedAt): bool
     {
         return false !== $this->db->fetchOne(
-            // undone_at хранится с точностью до секунды: внутри одной секунды прав человек.
+            // undone_at округляется до секунды: в пределах этой секунды прав человек.
             "SELECT 1 FROM cash_assignment_batch_item i JOIN cash_assignment_batch b ON b.company_id = i.company_id AND b.id = i.batch_id
              WHERE i.company_id = :company AND i.transaction_id = :transaction AND i.after_fingerprint IS NOT NULL AND b.undone_at IS NOT NULL
                AND (CAST(:queued AS TIMESTAMPTZ) IS NULL OR b.undone_at >= date_trunc('second', CAST(:queued AS TIMESTAMPTZ)))

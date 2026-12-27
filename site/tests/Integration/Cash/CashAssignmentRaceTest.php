@@ -6,6 +6,12 @@ namespace App\Tests\Integration\Cash;
 
 use App\Cash\Application\Transaction\ConfirmCashAssignmentAction;
 use App\Cash\Application\Transaction\PrepareCashAssignmentAction;
+use App\Cash\Entity\Transaction\CashTransactionAutoRule;
+use App\Cash\Entity\Transaction\CashTransactionAutoRuleCondition;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleAction;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionField;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleConditionOperator;
+use App\Cash\Enum\Transaction\CashTransactionAutoRuleOperationType;
 use App\Cash\Facade\CashFacade;
 use App\Tests\Support\Cash\ControlStatement;
 use App\Tests\Support\Kernel\PostgresResetTestCase;
@@ -14,11 +20,13 @@ use Doctrine\DBAL\DriverManager;
 use Ramsey\Uuid\Uuid;
 use Symfony\Component\Process\Process;
 
-/** Два процесса доходят до блокировки компании, затем она снимается: дальше они идут наперегонки. */
+/** Два процесса доходят до одной блокировки, затем она снимается: дальше они идут наперегонки. */
 final class CashAssignmentRaceTest extends PostgresResetTestCase
 {
     private ControlStatement $statement;
     private Connection $other;
+    /** @var array{string, list<string>} на чём ждут процессы */
+    private array $gate;
 
     protected function setUp(): void
     {
@@ -26,6 +34,7 @@ final class CashAssignmentRaceTest extends PostgresResetTestCase
         $this->statement = ControlStatement::seed($this->em, self::getContainer()->get(CashFacade::class), 9821);
         $this->statement->import();
         $this->other = DriverManager::getConnection($this->connection->getParams());
+        $this->gate = ['SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))', ['cash_category_review', (string) $this->statement->company->getId()]];
     }
 
     protected function tearDown(): void
@@ -86,6 +95,24 @@ final class CashAssignmentRaceTest extends PostgresResetTestCase
         self::assertSame([0, 4], [$this->assigned('ads'), $this->audit()]);
     }
 
+    /** Воркер автоправил и человек берутся за одну операцию: статья одна, решение человека правило не перезаписывает. */
+    public function testRuleWorkerAndAssignmentLeaveOneCategory(): void
+    {
+        $rule = new CashTransactionAutoRule(Uuid::uuid7()->toString(), $this->statement->company, 'Склад', CashTransactionAutoRuleAction::FILL, CashTransactionAutoRuleOperationType::ANY, $this->statement->categories['rent']);
+        $rule->addCondition(new CashTransactionAutoRuleCondition(field: CashTransactionAutoRuleConditionField::DESCRIPTION, operator: CashTransactionAutoRuleConditionOperator::CONTAINS, value: 'склад'));
+        $this->em->persist($rule);
+        $this->em->flush();
+        $plan = $this->plan('ads', ['09']);
+        $this->gate = ['SELECT id FROM cash_transaction WHERE id = ? FOR UPDATE', [$this->statement->id('09')]];
+
+        [$worker, $confirm] = $this->race(['rule', '', '', ['09']], ['confirm', $plan, Uuid::uuid7()->toString(), ['09']]);
+
+        self::assertSame('done', $worker['result']);
+        $won = 'done' === $confirm['result'];
+        self::assertSame($won ? [1, 0, 1] : [0, 1, 0], [$this->assigned('ads'), $this->assigned('rent'), $this->confirmed()]);
+        self::assertSame($won ? 'manual' : 'auto', $this->connection->fetchOne('SELECT source FROM cash_transaction_split WHERE cash_transaction_id = ?', [$this->statement->id('09')]));
+    }
+
     /**
      * @param array{string, string, string, list<string>} ...$commands
      *
@@ -97,7 +124,7 @@ final class CashAssignmentRaceTest extends PostgresResetTestCase
         $processes = [];
         $this->other->beginTransaction();
         try {
-            $this->other->executeQuery('SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))', ['cash_category_review', $this->statement->company->getId()]);
+            $this->other->executeQuery(...$this->gate);
             foreach ($commands as [$operation, $batch, $key, $lines]) {
                 $process = new Process([\PHP_BINARY, 'tests/Fixtures/Cash/assignment-race.php'], (string) self::getContainer()->getParameter('kernel.project_dir'), [
                     'RACE_NAME' => $name, 'RACE_COMPANY' => $this->statement->company->getId(), 'RACE_ACTOR' => $this->actor(),

@@ -100,6 +100,7 @@ final class CashTransactionAutoRulesListener
                     $companyId, $dayStart, $dayEnd, $accountIds, $correlationId,
                     producerTransactionId: $producerTransactionId,
                     producerCashTransactionId: $transactionId,
+                    createdAt: new \DateTimeImmutable(),
                 ),
                 [new DelayStamp(10000)]
             );
