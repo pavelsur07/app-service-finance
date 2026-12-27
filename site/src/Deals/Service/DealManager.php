@@ -128,9 +128,7 @@ final class DealManager
         $this->assertDealAccess($deal, $company);
         $this->em->lock($company, LockMode::PESSIMISTIC_READ);
         $this->em->refresh($deal, LockMode::PESSIMISTIC_WRITE);
-        if ($deal->isCancelled() || null !== $request->header || null !== $request->charges) {
-            $this->assertDealEditable($deal);
-        }
+        $this->assertDealEditable($deal);
         if (null !== $request->header) {
             $this->applyHeader($request->header->toCommand(), $deal, $company);
         }
@@ -313,7 +311,7 @@ final class DealManager
 
                 return;
             }
-            $this->assertDealAllowsAdjustment($deal);
+            $this->assertDealEditable($deal);
             $this->assertNoSale($deal);
 
             $adjustment = new DealAdjustment(
@@ -355,11 +353,16 @@ final class DealManager
         });
     }
 
-    public function planningChange(Deal $deal, User $user, Company $company, TermsRequest|\App\Deals\Api\Request\ScheduleRequest $request, DealPlanning $planning): Deal
+    public function planningChange(Deal $deal, User $user, Company $company, TermsRequest|\App\Deals\Api\Request\AmendDealRequest|\App\Deals\Api\Request\ScheduleRequest $request, DealPlanning $planning): Deal
     {
         return $this->change($deal, $user, $company, function () use ($deal, $user, $request, $planning): void {
             if ($request instanceof TermsRequest) {
                 $this->assertDealEditable($deal);
+            }
+            if ($request instanceof \App\Deals\Api\Request\AmendDealRequest) {
+                $planning->amend($deal, (string) $user->getId(), $request);
+
+                return;
             }
             $planning->save($deal, (string) $user->getId(), $request);
         });
@@ -607,7 +610,7 @@ final class DealManager
     private function assertDealEditable(Deal $deal): void
     {
         if ($deal->isConfirmed()) {
-            throw new InvalidDealState('Подтверждённую сделку нельзя изменить: можно только добавить корректировку.');
+            throw new InvalidDealState('После подтверждения меняйте условия через допсоглашение на вкладке «Договор». Для подписанного акта оформите корректировку.');
         }
 
         if ($deal->isCancelled()) {

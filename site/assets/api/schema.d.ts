@@ -1190,6 +1190,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/deals/{id}/amendments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Провести подписанное дополнительное соглашение */
+        post: operations["post_api_deal_amendment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/deals/{id}/cancel": {
         parameters: {
             query?: never;
@@ -3344,6 +3361,25 @@ export interface components {
             operationId: string;
             amount: string;
         };
+        AmendDealRequest: {
+            requestId: string;
+            version: number;
+            number: string;
+            signedAt: string;
+            reason: string;
+            /** @default [] */
+            changes: {
+                [key: string]: string | null;
+            };
+            /** @default [] */
+            remainingAmounts: {
+                [key: string]: string;
+            };
+            /** @default [] */
+            expectedRemaining: {
+                [key: string]: string;
+            };
+        };
         AddChargeRequest: {
             /**
              * UUID создаваемой записи: повтор запроса с ним возвращает уже созданное.
@@ -3661,6 +3697,8 @@ export interface components {
             } | null;
             /** @default null */
             previewVersion: string | null;
+            /** @default null */
+            termsVersion: number | null;
         };
         ScheduleRequest: {
             requestId: string;
@@ -9222,6 +9260,60 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AllocateCostRequest"];
+            };
+        };
+        responses: {
+            /** @description Карточка сделки */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealCardResponse"];
+                };
+            };
+            /** @description Нет права записи или неверный X-CSRF-Token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет такой сделки у компании */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Статус сделки не допускает действия: {error: {code: invalid_state, message}} */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Неверные данные: {error: {code: validation_failed, message, fields?}} */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_api_deal_amendment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AmendDealRequest"];
             };
         };
         responses: {

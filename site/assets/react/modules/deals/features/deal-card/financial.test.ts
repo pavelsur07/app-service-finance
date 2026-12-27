@@ -91,3 +91,22 @@ it('сверяет оплату с изменённой суммой и выде
     expect(paidLabel('97.60','122.00','0.00','-48.80','24.40')).toBe('К возврату');
     expect(paidLabel('0.00','122.00','0.00','-122.00','0.00')).toBe('Расчёты закрыты');
 });
+
+it('передаёт только изменённые условия и сверяет прежнюю стоимость остатка', async () => {
+    const { amendmentBody } = await import('./financial');
+    const body = amendmentBody([
+        ['number', 'ДС-2'], ['changes.comment', ''], ['changes.paymentTerms', 'Аванс'],
+        ['remainingAmounts.x', '1 220,50'], ['remainingAmounts.y', ''],
+    ], { comment: 'Срочно', paymentTerms: 'Аванс' }, { x: '122.00', y: '50.00' });
+    expect(body).toEqual({ number: 'ДС-2', changes: { comment: '' }, remainingAmounts: { x: '1220.50' }, expectedRemaining: { x: '122.00' } });
+});
+
+it('не включает нераспределённую оплату и сумму к возврату по акту в избыток аванса', async () => {
+    const { excessAdvance } = await import('./financial');
+    expect(excessAdvance({ received: '210.12', unallocated: '60.00', refund_due: '10.00', gross: '150.00', adjustment: '-10.00' })).toBe('0.12');
+});
+
+it('сохраняет пробелы и переносы строк нетронутых условий договора', async () => {
+    const { amendmentBody } = await import('./financial');
+    expect(amendmentBody([['changes.paymentTerms', ' Аванс\nОстаток ']], { paymentTerms: ' Аванс\r\nОстаток ' }, {})).toEqual({});
+});

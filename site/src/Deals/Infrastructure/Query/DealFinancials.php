@@ -11,7 +11,7 @@ use Doctrine\DBAL\Connection;
 
 final readonly class DealFinancials
 {
-    public function __construct(private Connection $db, private CounterpartyFacade $parties, private \App\Deals\Service\DealPlanning $planning)
+    public function __construct(private Connection $db, private CounterpartyFacade $parties, private \App\Deals\Service\DealPlanning $planning, private \App\Deals\Service\AmendmentHistory $history)
     {
     }
 
@@ -39,9 +39,20 @@ final readonly class DealFinancials
         };
         $sql = <<<'SQL'
             WITH target AS (
-                SELECT d.id,d.number,d.title,d.counterparty_id,d.status,d.total_amount AS gross,d.total_direct_cost,
+                SELECT d.id,d.number,d.title,d.counterparty_id,d.status,coalesce((future.before_state->>'gross')::numeric,d.total_amount) AS gross,
+                    (future.before_state->>'plannedVat')::numeric AS previous_vat,d.total_direct_cost,
                     t.contract_number,t.manager_id,t.project_id
-                FROM deals d LEFT JOIN deal_terms t ON t.company_id=d.company_id AND t.deal_id=d.id
+                FROM deals d LEFT JOIN deal_terms latest ON latest.company_id=d.company_id AND latest.deal_id=d.id
+                LEFT JOIN LATERAL (
+                    SELECT a.before_state FROM deal_amendments a
+                    WHERE a.company_id=d.company_id AND a.deal_id=d.id AND a.signed_at>:day
+                    ORDER BY a.signed_at,a.version LIMIT 1
+                ) future ON true
+                CROSS JOIN LATERAL (
+                    SELECT latest.contract_number,
+                        CASE WHEN future.before_state IS NULL THEN latest.manager_id ELSE (future.before_state->'terms'->>'manager_id')::uuid END AS manager_id,
+                        CASE WHEN future.before_state IS NULL THEN latest.project_id ELSE (future.before_state->'terms'->>'project_id')::uuid END AS project_id
+                ) t
                 WHERE d.company_id=:company AND ((CAST(:deal AS uuid) IS NULL AND d.status='confirmed') OR d.id=:deal)
                     AND (CAST(:party AS uuid) IS NULL OR d.counterparty_id=:party)
                     AND (CAST(:manager AS uuid) IS NULL OR t.manager_id=:manager)
@@ -136,7 +147,7 @@ final readonly class DealFinancials
                     coalesce(p.advance_vat,0.00)-coalesce(r.refund_vat,0.00) AS advance_vat,coalesce(r.refund_vat,0.00) AS refund_vat,
                     coalesce(p.unallocated,0.00) AS unallocated, coalesce(p.received,0.00)-coalesce(b.applied,0.00)-coalesce(p.unallocated,0.00)-coalesce(r.returned_advance,0.00) AS advance,
                     coalesce(b.debt,0.00) AS debt,coalesce(b.overdue,0.00) AS overdue,coalesce(b.offset_vat,0.00) AS offset_vat,
-                    e.planned,e.planned_vat,coalesce(c.preliminary,a.deal_id IS NULL) AS preliminary,
+                    e.planned,coalesce(d.previous_vat,e.planned_vat) AS planned_vat,coalesce(c.preliminary,a.deal_id IS NULL) AS preliminary,
                     coalesce(c.pending_vat,0.00) AS pending_vat,coalesce(c.possible_duplicate,false) AS possible_duplicate,
                     e.planned_vat IS NULL AS missing_vat_terms,
                     coalesce(s.revenue,0.00)+coalesce(x.revenue,0.00) AS revenue,coalesce(s.cost,0.00) AS cost,
@@ -274,6 +285,15 @@ final readonly class DealFinancials
             WHERE a.company_id=? AND a.deal_id=? GROUP BY a.id ORDER BY a.created_at,a.id
             SQL, $args);
 
-        return ['refunds' => $refunds, 'corrections' => $corrections, 'allocations' => $allocations, 'schedule' => $this->planning->schedule($companyId, $dealId), 'summary' => $data['items'][0] ?? null, 'sales' => $sales, 'payments' => $payments, 'terms' => $this->db->fetchAssociative('SELECT * FROM deal_terms WHERE company_id=? AND deal_id=?', $args) ?: null];
+        $amendments = $this->history->forDeal($companyId, $dealId);
+        $terms = $this->planning->terms($companyId, $dealId);
+        foreach ($amendments as $entry) {
+            if ($entry['signed_at'] <= $data['asOf']) {
+                break;
+            }
+            $terms = $entry['previous']['terms'];
+        }
+
+        return ['amendments' => $amendments, 'refunds' => $refunds, 'corrections' => $corrections, 'allocations' => $allocations, 'schedule' => $this->planning->schedule($companyId, $dealId), 'summary' => $data['items'][0] ?? null, 'sales' => $sales, 'payments' => $payments, 'terms' => $terms];
     }
 }

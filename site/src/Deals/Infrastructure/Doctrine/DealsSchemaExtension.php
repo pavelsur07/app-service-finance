@@ -18,6 +18,23 @@ final readonly class DealsSchemaExtension implements SchemaExtension
 {
     public function extend(Schema $schema): void
     {
+        $agreements = $schema->createTable('deal_amendments');
+        foreach (['id', 'company_id', 'deal_id', 'actor_id'] as $name) {
+            $agreements->addColumn($name, 'guid');
+        }
+        $agreements->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create());
+        $agreements->addColumn('number', 'string', ['length' => 64]);
+        $agreements->addColumn('signed_at', 'date_immutable');
+        $agreements->addColumn('version', 'integer');
+        foreach (['request', 'before_state', 'after_state'] as $name) {
+            $agreements->addColumn($name, 'jsonb');
+        }
+        $agreements->addColumn('created_at', 'datetimetz_immutable', ['default' => 'clock_timestamp()']);
+        $agreements->addUniqueIndex(['deal_id', 'company_id', 'version'], 'deal_amendment_version');
+        $agreements->addUniqueIndex(['company_id', 'deal_id', 'number', 'signed_at'], 'deal_amendment_document');
+        $agreements->addIndex(['company_id', 'deal_id', 'signed_at', 'version'], 'deal_amendment_date');
+        $agreements->addForeignKeyConstraint('deals', ['deal_id'], ['id']);
+
         $changes = $schema->createTable('deal_corrections');
         $refunds = $schema->createTable('deal_refunds');
         foreach (['deal_corrections' => $changes, 'deal_refunds' => $refunds] as $tableName => $entry) {

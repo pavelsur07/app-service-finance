@@ -72,7 +72,7 @@ final readonly class DealSales
         $dealId = (string) $deal->getId();
         $party = $deal->getCounterparty()?->getId();
         $fields = (array) $request;
-        foreach (['expenseCategories', 'quantities', 'lineAmounts', 'costAmounts', 'costItems', 'previewVersion'] as $key) {
+        foreach (['expenseCategories', 'quantities', 'lineAmounts', 'costAmounts', 'costItems', 'previewVersion', 'termsVersion'] as $key) {
             if (!isset($fields[$key])) {
                 unset($fields[$key]);
             }
@@ -324,6 +324,9 @@ final readonly class DealSales
         }
         if ($this->db->fetchOne('SELECT 1 FROM deal_corrections WHERE company_id=? AND sale_id=?', [$companyId, $sale['id']])) {
             throw new ValidationFailed('Есть подписанные корректировки. Оформите новую корректировку.');
+        }
+        if ($this->db->fetchOne("SELECT 1 FROM deal_amendments WHERE company_id=? AND deal_id=? AND jsonb_exists(after_state->'protectedSales', CAST(? AS text))", [$companyId, $deal->getId(), $sale['id']])) {
+            throw new ValidationFailed('Остаток по акту закреплён дополнительным соглашением. Оформите корректировку.');
         }
         if (null !== $sale['cancelled_at']) {
             return;
