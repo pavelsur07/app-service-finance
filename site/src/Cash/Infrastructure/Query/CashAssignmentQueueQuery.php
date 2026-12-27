@@ -77,9 +77,11 @@ final readonly class CashAssignmentQueueQuery
         $rows = $this->transactions->assignmentRows($company, $filters, false);
         $parts = $this->transactions->assignmentRows($company, $filters, true);
         $available = array_values(array_filter($rows, static fn (array $row): bool => null === $lock || $row['occurredAt']->format('Y-m-d') >= $lock));
-        $ai = [] === $available ? [] : $this->categorization->shownSuggestions($companyId, null);
+        // Узкая выборка (одна загрузка) не читает подсказки всей очереди компании.
+        $ids = array_column($available, 'id');
+        $ai = $this->categorization->shownSuggestions($companyId, \count($ids) > 1000 ? null : $ids);
         $requested = [] === $available ? [] : $this->categorization->requestedTransactions($companyId);
-        $byRule = $this->rules->forQueue($company, array_column($available, 'id'));
+        $byRule = $this->rules->forQueue($company, $ids);
 
         $result = [];
         foreach ([[$rows, false], [$parts, true]] as [$source, $isParts]) {

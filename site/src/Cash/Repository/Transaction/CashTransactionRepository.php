@@ -813,6 +813,48 @@ SQL,
         return $rows;
     }
 
+    /**
+     * Операции пакета вместе с разбивкой и документами, включая удалённые; прежнее состояние в памяти обновляется.
+     *
+     * @param list<string> $ids
+     *
+     * @return array<string, CashTransaction> по ID, в порядке ID
+     */
+    public function findForAssignment(array $ids, string $companyId, bool $lock = false): array
+    {
+        if ([] === $ids) {
+            return [];
+        }
+        if ($lock) {
+            $this->getEntityManager()->getConnection()->executeQuery(
+                'SELECT id FROM cash_transaction WHERE company_id = :company AND id IN (:ids) ORDER BY id FOR UPDATE',
+                ['company' => $companyId, 'ids' => $ids],
+                ['ids' => ArrayParameterType::STRING],
+            );
+        }
+        /** @var list<CashTransaction> $rows */
+        $rows = $this->createQueryBuilder('t')
+            ->addSelect('account', 'split', 'category', 'document')
+            ->innerJoin('t.moneyAccount', 'account')
+            ->leftJoin('t.splits', 'split')
+            ->leftJoin('split.cashflowCategory', 'category')
+            ->leftJoin('t.documents', 'document')
+            ->andWhere('t.id IN (:ids)')
+            ->andWhere('IDENTITY(t.company) = :companyId')
+            ->setParameter('ids', $ids)
+            ->setParameter('companyId', $companyId)
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+        $result = [];
+        foreach ($rows as $row) {
+            $result[(string) $row->getId()] = $row;
+        }
+        ksort($result);
+
+        return $result;
+    }
+
     public function countDeletedByImport(string $companyId, string $importLogId): int
     {
         return (int) $this->createQueryBuilder('t')->select('COUNT(t.id)')

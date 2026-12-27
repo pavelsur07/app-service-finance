@@ -131,6 +131,30 @@ final readonly class CashRefundQuery
     }
 
     /**
+     * Связи возвратов по операциям: «исходная → возврат».
+     *
+     * @param list<string> $ids
+     *
+     * @return array<string, list<string>>
+     */
+    public function pairs(string $companyId, array $ids): array
+    {
+        $rows = $this->db->fetchAllAssociative(
+            'SELECT original_id, refund_id FROM cash_refund WHERE company_id = :company AND (original_id IN (:ids) OR refund_id IN (:ids)) ORDER BY refund_id',
+            ['company' => $companyId, 'ids' => $ids],
+            ['ids' => ArrayParameterType::STRING],
+        );
+        $pairs = [];
+        foreach ($rows as $row) {
+            foreach ([(string) $row['original_id'], (string) $row['refund_id']] as $id) {
+                $pairs[$id][] = 'refund:'.$row['refund_id'];
+            }
+        }
+
+        return $pairs;
+    }
+
+    /**
      * Фильтруем только операции страницы. Все связанные возвраты участвуют в сумме и решении.
      *
      * @param list<string> $ids

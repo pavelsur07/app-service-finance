@@ -585,7 +585,7 @@ final readonly class CashCategorizationQuery
 
     /**
      * Подсказки, которые можно применить без человека: показаны, уверенность не ниже порога,
-     * вердикт сервиса `accepted`, операция всё ещё без статьи.
+     * вердикт сервиса `accepted`, операция всё ещё без статьи, и человек не отменял её назначение.
      *
      * @return list<string> id подсказок
      */
@@ -603,6 +603,12 @@ final readonly class CashCategorizationQuery
              WHERE s.company_id = :companyId AND s.status = \'suggested\' AND s.verdict = \'accepted\'
                AND s.confidence >= :minConfidence
                AND '.self::UNCATEGORIZED.'
+               AND NOT EXISTS (
+                   SELECT 1 FROM cash_assignment_batch_item item
+                   JOIN cash_assignment_batch batch ON batch.company_id = item.company_id AND batch.id = item.batch_id
+                   WHERE item.company_id = s.company_id AND item.transaction_id = s.transaction_id
+                     AND item.after_fingerprint IS NOT NULL AND batch.undone_at IS NOT NULL
+               )
              ORDER BY s.requested_at, s.id
              LIMIT :limit',
             [

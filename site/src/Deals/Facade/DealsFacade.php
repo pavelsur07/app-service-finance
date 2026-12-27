@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Deals\Facade;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 
 final readonly class DealsFacade
@@ -17,6 +18,26 @@ final readonly class DealsFacade
         if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND cash_id=? AND detached_at IS NULL UNION ALL SELECT 1 FROM deal_refunds WHERE company_id=? AND cash_id=?', [$companyId, $cashId, $companyId, $cashId])) {
             throw new \DomainException('Платёж привязан к сделке. Выручка учитывается по реализации.');
         }
+    }
+
+    /**
+     * Операции ДДС, привязанные к сделкам: действующая оплата или возврат.
+     *
+     * @param list<string> $cashIds
+     *
+     * @return list<string>
+     */
+    public function linkedCashIds(string $companyId, array $cashIds): array
+    {
+        if ([] === $cashIds) {
+            return [];
+        }
+
+        return array_map('strval', $this->db->fetchFirstColumn(
+            'SELECT cash_id FROM deal_payments WHERE company_id = :company AND cash_id IN (:ids) AND detached_at IS NULL UNION SELECT cash_id FROM deal_refunds WHERE company_id = :company AND cash_id IN (:ids)',
+            ['company' => $companyId, 'ids' => $cashIds],
+            ['ids' => ArrayParameterType::STRING],
+        ));
     }
 
     public function assertUnallocatedCash(string $companyId, string $cashId): void
