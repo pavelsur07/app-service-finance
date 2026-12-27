@@ -86,30 +86,6 @@
             <!-- ОПиУ -->
             {% endif %}
 
-            {% if is_granted('module.deals.read') and company_module_enabled('deals') %}
-            {% set deals_path = app.request ? app.request.pathinfo : '' %}
-            {% set deals_active = deals_path starts with '/deals' %}
-            <li class="nav-item dropdown {{ deals_active ? 'show' : '' }}">
-                <a class="nav-link dropdown-toggle {{ deals_active ? 'show active' : '' }}" href="#" data-bs-toggle="dropdown" data-bs-auto-close="false" role="button" aria-expanded="{{ deals_active ? 'true' : 'false' }}">
-                    <span class="nav-link-icon"><i class="ti ti-briefcase"></i></span>
-                    <span class="nav-link-title">Сделки</span>
-                </a>
-                {% set deals_show = deals_active ? 'show' : '' %}
-                <div class="dropdown-menu {{ deals_show }}">
-                    <div class="dropdown-menu-column">
-                        {% set deal_charge_types_active = deals_path starts with '/deals/charge-types' %}
-                        {% set deal_index_active = deals_active and not deal_charge_types_active %}
-                        <a class="dropdown-item {{ deal_index_active ? 'active' : '' }}" href="{{ path('deal_index') }}">
-                            <span>Реестр сделок</span>
-                        </a>
-                        <a class="dropdown-item {{ deal_charge_types_active ? 'active' : '' }}" href="{{ path('deal_charge_type_index') }}">
-                            <span>Типы расходов</span>
-                        </a>
-                    </div>
-                </div>
-            </li>
-            {% endif %}
-
             {#{% set cash_transactions_active = current_route == 'cash_transaction_index' %}
             <li class="nav-item {{ cash_transactions_active ? 'active' : '' }}">
                 <a class="nav-link {{ cash_transactions_active ? 'active' : '' }}" href="{{ path('cash_transaction_index') }}" title="Операции ДДС">
@@ -141,18 +117,6 @@
                     <span class="nav-link-title hide-when-collapsed">Платежный календарь</span>
                 </a>
             </li>#}
-
-
-            {% if is_granted('module.finance.read') and company_module_enabled('loans') %}
-            {% set loans_active = current_route starts with 'loan_' %}
-            <li class="nav-item {{ loans_active ? 'active' : '' }}">
-                <a class="nav-link {{ loans_active ? 'active' : '' }}" href="{{ path('loan_index') }}" title="Кредиты">
-                    <span class="nav-link-icon"><i class="ti ti-building-bank"></i></span>
-                    <span class="nav-link-title hide-when-collapsed">Кредиты</span>
-                </a>
-            </li>
-            {% endif %}
-
 
             {% include "partials/_sidebar_marketplace.html.twig" %}
 

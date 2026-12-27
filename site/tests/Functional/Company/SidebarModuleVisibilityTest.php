@@ -57,6 +57,7 @@ final class SidebarModuleVisibilityTest extends WebTestCaseBase
         self::assertSame('Выйти', $form->selectButton('Выйти')->text());
 
         self::assertStringContainsString('Деньги', $sidebar);
+        self::assertStringNotContainsString('Кредиты', $sidebar);
         self::assertStringContainsString('Отчёты', $sidebar);
         self::assertStringContainsString('href="/balance/"', $sidebar, 'Раздел «Баланс» должен быть в меню.');
         self::assertStringContainsString('Статьи баланса', $sidebar);
@@ -135,7 +136,7 @@ final class SidebarModuleVisibilityTest extends WebTestCaseBase
         );
     }
 
-    public function testOwnerSeesEverySection(): void
+    public function testOwnerSeesAllSectionsExceptDealsAndLoans(): void
     {
         $client = static::createClient();
 
@@ -149,7 +150,9 @@ final class SidebarModuleVisibilityTest extends WebTestCaseBase
 
         $sidebar = $this->sidebarText($crawler);
 
-        // Владелец компании получает write на все модули, поэтому меню полное.
+        self::assertStringNotContainsString('Сделки', $sidebar);
+        self::assertStringNotContainsString('Кредиты', $sidebar);
+
         $sections = ['Деньги', 'Доходы и расходы', 'Отчёты', 'Отладка', 'Маркетплейсы',
             'Загрузка данных', 'Каталог / Товары', 'Компания и доступы'];
         foreach ($sections as $section) {
