@@ -135,6 +135,9 @@ final class DealManager
             $this->applyHeader($request->header->toCommand(), $deal, $company);
         }
         if (null !== $request->terms) {
+            if ($deal->isConfirmed() && $this->em->getConnection()->fetchOne('SELECT 1 FROM deal_amendments WHERE company_id=? AND deal_id=?', [$company->getId(), $deal->getId()])) {
+                throw new InvalidDealState('Меняйте подписанные условия через дополнительное соглашение на вкладке «Договор».');
+            }
             $planning->save($deal, (string) $user->getId(), $request->terms);
         }
         if (null !== $request->charges) {
@@ -355,11 +358,16 @@ final class DealManager
         });
     }
 
-    public function planningChange(Deal $deal, User $user, Company $company, TermsRequest|\App\Deals\Api\Request\ScheduleRequest $request, DealPlanning $planning): Deal
+    public function planningChange(Deal $deal, User $user, Company $company, TermsRequest|\App\Deals\Api\Request\AmendDealRequest|\App\Deals\Api\Request\ScheduleRequest $request, DealPlanning $planning): Deal
     {
         return $this->change($deal, $user, $company, function () use ($deal, $user, $request, $planning): void {
             if ($request instanceof TermsRequest) {
                 $this->assertDealEditable($deal);
+            }
+            if ($request instanceof \App\Deals\Api\Request\AmendDealRequest) {
+                $planning->amend($deal, (string) $user->getId(), $request);
+
+                return;
             }
             $planning->save($deal, (string) $user->getId(), $request);
         });

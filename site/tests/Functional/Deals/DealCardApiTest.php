@@ -1045,6 +1045,7 @@ final class DealCardApiTest extends WebTestCaseBase
         yield 'реализация' => ['POST', '/sales', [...$key, 'currency' => 'RUB', 'kind' => 'act', 'number' => '1', 'signedAt' => '2026-02-28', 'recognizedAt' => '2026-02-28', 'taxDate' => '2026-02-28', 'dueDate' => '2026-03-10', 'categoryId' => self::UNKNOWN, 'gross' => '100.00']];
         yield 'корректировка акта' => ['POST', '/corrections', [...$key, 'saleId' => self::UNKNOWN, 'number' => 'К', 'reason' => 'Скидка', 'signedAt' => '2026-03-01', 'increase' => false, 'lineAmounts' => [self::UNKNOWN => '10']]];
         yield 'возврат' => ['POST', '/refunds', [...$key, 'cashId' => self::UNKNOWN, 'paymentId' => self::UNKNOWN, 'reason' => 'Возврат']];
+        yield 'допсоглашение' => ['POST', '/amendments', [...$key, 'number' => 'ДС-1', 'version' => 0, 'reason' => 'Перенос', 'signedAt' => '2026-02-01', 'changes' => ['paymentTerms' => 'В течение месяца']]];
         yield 'отмена реализации' => ['POST', '/sales/cancel', [...$key, 'saleId' => self::UNKNOWN, 'reason' => 'Исправление']];
         yield 'оплата' => ['POST', '/payments', [...$key, 'cashId' => self::UNKNOWN, 'currency' => 'RUB']];
         yield 'отвязка' => ['POST', '/payments/detach', [...$key, 'paymentId' => self::UNKNOWN, 'reason' => 'Исправление']];
@@ -1444,6 +1445,85 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->deal = $other;
         $this->call('POST', '/payments', ['requestId' => Uuid::uuid7()->toString(), 'cashId' => $cash->getId(), 'currency' => 'RUB']);
         self::assertSame('100000.00', $this->call('GET', '/financials')['summary']['advance']);
+    }
+
+    public function testAmendmentKeepsPostedActAndChecksVersionForNextOne(): void
+    {
+        $this->open(9735);
+        $party = $this->counterparty($this->company, 9735);
+        $this->deal->setCounterparty($party);
+        $companyId = (string) $this->company->getId();
+        $category = new PLCategory(Uuid::uuid7()->toString(), $this->company);
+        $category->setName('Выручка')->setFlow(PLFlow::INCOME)->setType(PLCategoryType::LEAF_INPUT);
+        $profile = new CompanyTaxProfile($companyId, TaxRegime::OSNO, VatMode::GENERAL, null, new \DateTimeImmutable());
+        $this->em()->persist($category);
+        $this->em()->persist($profile);
+        $this->em()->flush();
+        $db = $this->em()->getConnection();
+        (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, (string) $this->owner->getId(), new \DateTimeImmutable('2026-01-01'));
+        $this->call('POST', '/items', ['requestId' => $line = Uuid::uuid7()->toString(), 'name' => 'Сервис', 'kind' => 'service', 'qty' => '2', 'price' => '122', 'vatMode' => 'included', 'vatRate' => 22]);
+        $this->call('POST', '/confirm');
+        $first = ['requestId' => Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => '1', 'signedAt' => '2026-01-15', 'recognizedAt' => '2026-01-15', 'taxDate' => '2026-01-15', 'dueDate' => '2026-01-31', 'categoryId' => $category->getId(), 'gross' => '122.00', 'quantities' => [$line => '1']];
+        $this->call('POST', '/sales', $first);
+        $before = $this->call('GET', '/financials');
+        $request = ['requestId' => Uuid::uuid7()->toString(), 'number' => 'ДС-01', 'signedAt' => '2026-02-01', 'reason' => 'Перенос', 'version' => 0, 'changes' => ['plannedDate' => '2026-03-10']];
+        $db->update('companies', ['finance_lock_before' => '2026-02-02'], ['id' => $companyId]);
+        $this->call('POST', '/amendments', $request, 422);
+        $db->update('companies', ['finance_lock_before' => '2026-02-01'], ['id' => $companyId]);
+        $this->call('POST', '/amendments', $request);
+        $this->call('POST', '/sales', $first);
+        $after = $this->call('GET', '/financials');
+        self::assertSame($before['sales'], $after['sales']);
+        self::assertSame(1, $after['terms']['version']);
+        self::assertNull($this->call('GET', '/financials?asOf=2026-01-31')['terms']);
+        foreach (['vat', 'debt', 'revenue', 'profit', 'cost', 'received'] as $name) {
+            self::assertSame($before['summary'][$name], $after['summary'][$name]);
+        }
+        $next = ['requestId' => Uuid::uuid7()->toString(), 'number' => '2', 'signedAt' => '2026-03-10', 'recognizedAt' => '2026-03-10', 'taxDate' => '2026-03-10', 'dueDate' => '2026-04-01'] + $first;
+        $this->call('POST', '/sales', $next, 409);
+        $this->call('POST', '/sales', ['termsVersion' => 0] + $next, 409);
+        $this->call('POST', '/sales', ['termsVersion' => 1] + $next);
+        self::assertSame('200.00', $this->call('GET', '/financials')['summary']['revenue']);
+    }
+
+    public function testSignedAmendmentsKeepVersionsAndDoNotCreateRevenue(): void
+    {
+        $this->open(9734);
+        $party = $this->counterparty($this->company, 9734);
+        $project = new \App\Company\Entity\ProjectDirection(Uuid::uuid7()->toString(), $this->company, 'Новый проект');
+        $this->em()->persist($project);
+        $this->deal->setCounterparty($party);
+        $this->em()->flush();
+        $this->call('POST', '/items', ['requestId' => Uuid::uuid7()->toString(), 'name' => 'Сервис', 'kind' => 'service', 'qty' => '1', 'price' => '122', 'vatMode' => 'included', 'vatRate' => 22]);
+        $this->call('POST', '/terms', ['version' => 0, 'contractNumber' => 'Д-8', 'contractDate' => '2026-01-01', 'paymentTerms' => 'До 1 марта', 'comment' => 'Исходный']);
+        $request = ['requestId' => Uuid::uuid7()->toString(), 'number' => 'ДС-1', 'signedAt' => '2026-02-01', 'reason' => 'Перенос', 'version' => 1, 'changes' => ['paymentTerms' => 'До 1 апреля', 'plannedDate' => '2026-03-20', 'projectId' => (string) $project->getId()]];
+        $this->call('POST', '/amendments', $request, 409);
+        $this->call('POST', '/confirm');
+        $this->call('POST', '/terms', ['version' => 1, 'comment' => 'В обход соглашения'], 409);
+        $this->call('POST', '/amendments', ['changes' => ['managerId' => self::UNKNOWN]] + $request, 422);
+        $this->call('POST', '/amendments', ['changes' => ['contractNumber' => 'Подмена']] + $request, 422);
+        $this->call('POST', '/amendments', ['changes' => ['comment' => 'Исходный']] + $request, 422);
+        $this->call('POST', '/amendments', $request);
+        $this->call('POST', '/amendments', ['reason' => 'Иное'] + $request, 422);
+        $second = ['requestId' => Uuid::uuid7()->toString(), 'number' => 'ДС-2', 'signedAt' => '2026-03-02', 'changes' => ['comment' => 'Вторая версия']] + $request;
+        $this->call('POST', '/amendments', $second, 409);
+        $this->call('POST', '/amendments', ['version' => 2] + $second);
+        $this->call('POST', '/amendments', $request);
+        $data = $this->call('GET', '/financials');
+        self::assertSame([3, 2], array_column($data['amendments'], 'version'));
+        $this->call('POST', '/edit', ['terms' => ['version' => 3, 'comment' => 'В обход истории']], 409);
+        self::assertSame('Вторая версия', $data['terms']['comment']);
+        self::assertSame('До 1 апреля', $data['terms']['payment_terms']);
+        self::assertSame('Д-8', $data['terms']['contract_number']);
+        self::assertSame('0.00', $data['summary']['revenue']);
+        self::assertSame('0.00', $data['summary']['debt']);
+        self::assertSame('До 1 марта', $this->call('GET', '/financials?asOf=2026-01-31')['terms']['payment_terms']);
+        self::assertSame('Исходный', $this->call('GET', '/financials?asOf=2026-02-01')['terms']['comment']);
+        foreach (['2026-02-01' => 1, '2026-01-31' => 0] as $date => $total) {
+            $this->client->request('GET', '/api/deals/financials?project='.$project->getId().'&asOf='.$date);
+            self::assertResponseIsSuccessful();
+            self::assertSame($total, json_decode((string) $this->client->getResponse()->getContent(), true, 512, \JSON_THROW_ON_ERROR)['total']);
+        }
     }
 
     public function testAgreementHistoryIsScopedAndRetriesBeforeCheckingVersion(): void

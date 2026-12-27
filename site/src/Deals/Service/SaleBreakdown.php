@@ -21,6 +21,15 @@ final readonly class SaleBreakdown
     public function calculate(Deal $deal, PostSaleRequest $request): ?array
     {
         $args = [(string) $deal->getCompany()->getId(), (string) $deal->getId()];
+        $amendment = $this->db->fetchAssociative('SELECT version,signed_at FROM deal_amendments WHERE company_id=? AND deal_id=? ORDER BY version DESC LIMIT 1', $args);
+        if ($amendment) {
+            if ($request->termsVersion !== (int) $amendment['version']) {
+                throw new InvalidDealState('Подписано дополнительное соглашение. Обновите карточку и проверьте условия акта.');
+            }
+            if (min($request->recognizedAt, $request->signedAt, $request->taxDate) < $amendment['signed_at']) {
+                throw new ValidationFailed('Новые условия не действовали на дату акта. Проверьте даты документа.');
+            }
+        }
         $partial = null !== $request->quantities || null !== $request->lineAmounts;
         $posted = [];
         foreach ($this->db->fetchFirstColumn('SELECT breakdown FROM deal_sales WHERE company_id=? AND deal_id=? AND cancelled_at IS NULL', $args) as $json) {

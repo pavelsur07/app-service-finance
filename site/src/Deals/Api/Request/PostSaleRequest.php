@@ -40,6 +40,7 @@ final readonly class PostSaleRequest
         #[\OpenApi\Attributes\Property(type: 'object', additionalProperties: new \OpenApi\Attributes\AdditionalProperties(type: 'string'), nullable: true)]
         #[Assert\All([new Assert\NotBlank(), new Assert\Type('string'), new Assert\Uuid()])] public ?array $costItems = null,
         #[Assert\Regex('/^[a-f0-9]{64}$/D')] public ?string $previewVersion = null,
+        #[Assert\PositiveOrZero] public ?int $termsVersion = null,
     ) {
     }
 }

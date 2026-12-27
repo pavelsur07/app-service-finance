@@ -7,9 +7,11 @@ namespace App\Deals\Service;
 use App\Cash\Facade\DealCalendar;
 use App\Company\Facade\CompanyFacade;
 use App\Company\Facade\FinancialResponsibilityCenterFacade;
+use App\Deals\Api\Request\AmendDealRequest;
 use App\Deals\Api\Request\ScheduleRequest;
 use App\Deals\Api\Request\TermsRequest;
 use App\Deals\Entity\Deal;
+use App\Deals\Exception\InvalidDealState;
 use App\Deals\Exception\ValidationFailed;
 use App\Finance\Enum\PLCategoryType;
 use App\Finance\Facade\PLCategoryFacade;
@@ -18,7 +20,7 @@ use Ramsey\Uuid\Uuid;
 
 final readonly class DealPlanning
 {
-    public function __construct(private Connection $db, private CompanyFacade $companies, private FinancialResponsibilityCenterFacade $centers, private PLCategoryFacade $categories, private DealCalendar $calendar, private DealSales $sales)
+    public function __construct(private Connection $db, private CompanyFacade $companies, private FinancialResponsibilityCenterFacade $centers, private PLCategoryFacade $categories, private DealCalendar $calendar, private DealSales $sales, private AmendmentHistory $history, private \Symfony\Component\Validator\Validator\ValidatorInterface $validator)
     {
     }
 
@@ -127,6 +129,49 @@ final readonly class DealPlanning
         return $data === array_replace($data, array_intersect_key($stored, $data));
     }
 
+    public function amend(Deal $deal, string $actor, AmendDealRequest $request): void
+    {
+        $companyId = (string) $deal->getCompany()->getId();
+        $dealId = (string) $deal->getId();
+        $this->sales->requireWrite($companyId, $actor);
+        $previous = $this->terms($companyId, $dealId);
+        $payload = (array) $request;
+        if ($this->history->isReplay($companyId, $dealId, $payload, (int) ($previous['version'] ?? 0))) {
+            return;
+        }
+        if (!$deal->isConfirmed()) {
+            throw new InvalidDealState('Подтвердите сделку перед подписанием дополнительного соглашения.');
+        }
+        $lock = $this->companies->getFinanceLockBefore($companyId);
+        $today = new \DateTimeImmutable('today', new \DateTimeZone('Europe/Moscow'));
+        if ($request->signedAt > $today->format('Y-m-d') || $request->signedAt < ($previous['contract_date'] ?? '') || $request->signedAt < ($lock?->format('Y-m-d') ?? '')) {
+            throw new ValidationFailed('Проверьте дату подписи, дату договора и открытый период.');
+        }
+        $fields = ['plannedDate' => 'planned_date', 'paymentTerms' => 'payment_terms', 'managerId' => 'manager_id', 'projectId' => 'project_id', 'centerId' => 'center_id', 'comment' => 'comment'];
+        if (array_diff_key($request->changes, $fields)) {
+            throw new ValidationFailed('Недопустимое поле дополнительного соглашения.');
+        }
+        $values = [];
+        $changed = false;
+        foreach ($fields as $key => $column) {
+            $old = $previous[$column] ?? null;
+            $value = array_key_exists($key, $request->changes) ? trim($request->changes[$key] ?? '') : $old;
+            $values[$key] = '' === $value ? null : $value;
+            $changed = $changed || $values[$key] !== $old;
+        }
+        $terms = new TermsRequest($request->version, $previous['contract_number'] ?? null, $previous['contract_date'] ?? null, ...$values);
+        if (count($this->validator->validate($terms)) > 0) {
+            throw new ValidationFailed('Проверьте даты, справочники и длину условий договора.');
+        }
+        if (!$changed) {
+            throw new ValidationFailed('Укажите, какие условия изменились.');
+        }
+        $before = ['terms' => $previous, 'gross' => $deal->getTotalAmount()];
+        $this->save($deal, $actor, $terms);
+        $after = ['terms' => $this->terms($companyId, $dealId), 'gross' => $deal->getTotalAmount()];
+        $this->history->append($companyId, $dealId, $actor, $payload, $before, $after);
+    }
+
     public function save(Deal $deal, string $actor, TermsRequest|ScheduleRequest $request): void
     {
         $companyId = (string) $deal->getCompany()->getId();
@@ -146,7 +191,7 @@ final readonly class DealPlanning
                 if (false !== $previous && $data === array_replace($data, array_intersect_key($previous, $data))) {
                     return;
                 }
-                throw new \App\Deals\Exception\InvalidDealState('Сделку изменили, обновите страницу');
+                throw new InvalidDealState('Сделку изменили, обновите страницу');
             }
             if (0 === $version) {
                 $this->db->insert('deal_terms', $where + $data);

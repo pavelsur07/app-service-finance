@@ -72,7 +72,7 @@ final readonly class DealSales
         $dealId = (string) $deal->getId();
         $party = $deal->getCounterparty()?->getId();
         $fields = (array) $request;
-        foreach (['expenseCategories', 'quantities', 'lineAmounts', 'costAmounts', 'costItems', 'previewVersion'] as $key) {
+        foreach (['expenseCategories', 'quantities', 'lineAmounts', 'costAmounts', 'costItems', 'previewVersion', 'termsVersion'] as $key) {
             if (!isset($fields[$key])) {
                 unset($fields[$key]);
             }
