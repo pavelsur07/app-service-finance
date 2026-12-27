@@ -39,6 +39,8 @@ final readonly class SettlementFacade implements SettlementFacadeInterface
         private CreateSettlementFromFinanceAction $create,
         private PostSettlementDocumentAction $post,
         private ReverseSettlementDocumentAction $reverse,
+        private \App\Settlement\Application\CorrectSettlementItemAction $correct,
+        private \App\Settlement\Application\CreateSettlementDocumentAction $manual,
     ) {
     }
 
@@ -123,6 +125,32 @@ final readonly class SettlementFacade implements SettlementFacadeInterface
                 $this->classifyDealShare($companyId, $actor, $allocation->getPaymentItemId(), $allocation->getAmount(), $day, false, $reason);
             }
         }
+    }
+
+    public function correctDealDebt(string $company, string $actor, string $item, Money $delta, \DateTimeImmutable $day, string $reason): string
+    {
+        $input = new \App\Settlement\Application\DTO\CorrectSettlementItemInput(\Ramsey\Uuid\Uuid::uuid7()->toString(), $item, $delta->abs(), $delta->isPositive(), $day, $reason);
+
+        return ($this->correct)($company, $actor, $input, true)->documentId;
+    }
+
+    public function dealPayable(string $company, string $actor, string $party, Money $amount, \DateTimeImmutable $day, string $reason): string
+    {
+        $draft = ($this->manual)($company, $actor, new \App\Settlement\Application\DTO\CreateSettlementDocumentInput(
+            \Ramsey\Uuid\Uuid::uuid7()->toString(), \App\Settlement\Enum\SettlementDocumentKind::OBLIGATION, $party, SettlementBucket::PAYABLE, $amount, $day, $day, $reason
+        ));
+
+        return ($this->post)($company, $actor, $draft->documentId, $draft->version)->itemId ?? throw new \DomainException('Обязательство не создано.');
+    }
+
+    /** @return array{item_id:string, allocation_id:string} */
+    public function refundDeal(string $company, string $actor, string $cash, string $basis, Money $amount, \DateTimeImmutable $day, bool $advance): array
+    {
+        $payment = ($this->register)($company, $actor, new RegisterCashSettlementInput(\Ramsey\Uuid\Uuid::uuid7()->toString(), $cash, false, $day));
+        $item = $payment->itemId ?? throw new \DomainException('Выплата не зарегистрирована.');
+        $input = new AllocateSettlementInput(\Ramsey\Uuid\Uuid::uuid7()->toString(), $basis, $item, $amount, $day);
+
+        return ['item_id' => $item, 'allocation_id' => ($this->allocate)($company, $actor, $input, true, false, $advance)];
     }
 
     public function postDealReceivable(string $companyId, string $actorId, string $requestId, string $financeId, Money $gross, \DateTimeImmutable $day, \DateTimeImmutable $due): SettlementResult

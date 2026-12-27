@@ -78,3 +78,16 @@ describe('Распределение поступления', () => {
         expect(paymentBalance('10.00', { 'advances.d': '0' }, {}).error).toBeTruthy();
     });
 });
+
+it('отправляет направление корректировки и разницу по выбранной позиции', () => {
+    expect(financialBody([['increase', 'false'], ['lineAmounts.x', '1 200,50'], ['lineAmounts.y', '']]))
+        .toEqual({ increase: false, lineAmounts: { x: '1200.50' } });
+    expect(financialBody([['increase','true']])).toEqual({increase:true});
+});
+
+it('сверяет оплату с изменённой суммой и выделяет долг перед покупателем', async () => {
+    const { paidLabel } = await import('./financial');
+    expect(paidLabel('73.20','122.00','0.00','-48.80','0.00')).toBe('Оплачено');
+    expect(paidLabel('97.60','122.00','0.00','-48.80','24.40')).toBe('К возврату');
+    expect(paidLabel('0.00','122.00','0.00','-122.00','0.00')).toBe('Расчёты закрыты');
+});

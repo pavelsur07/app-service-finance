@@ -11,10 +11,12 @@ use App\Company\Repository\CompanyMemberRepository;
 use App\Company\Repository\CounterpartyRepository;
 use App\Deals\Api\Request\CancelSaleRequest;
 use App\Deals\Api\Request\ConfirmDeductionRequest;
+use App\Deals\Api\Request\CorrectSaleRequest;
 use App\Deals\Api\Request\DetachPaymentRequest;
 use App\Deals\Api\Request\EditDealRequest;
 use App\Deals\Api\Request\LinkPaymentRequest;
 use App\Deals\Api\Request\PostSaleRequest;
+use App\Deals\Api\Request\RefundDealRequest;
 use App\Deals\Api\Request\TermsRequest;
 use App\Deals\Entity\Deal;
 use App\Deals\Entity\DealAdjustment;
@@ -363,7 +365,7 @@ final class DealManager
         });
     }
 
-    public function financialChange(Deal $deal, User $user, Company $company, PostSaleRequest|LinkPaymentRequest|CancelSaleRequest|DetachPaymentRequest|ConfirmDeductionRequest $request, DealSales $sales): Deal
+    public function financialChange(Deal $deal, User $user, Company $company, CorrectSaleRequest|RefundDealRequest|PostSaleRequest|LinkPaymentRequest|CancelSaleRequest|DetachPaymentRequest|ConfirmDeductionRequest $request, DealSales $sales): Deal
     {
         return $this->change($deal, $user, $company, function () use ($deal, $user, $request, $sales): void {
             $actor = (string) $user->getId();
@@ -376,7 +378,9 @@ final class DealManager
                     $deal->setCurrency($request->currency);
                 }
             }
-            if ($request instanceof LinkPaymentRequest) {
+            if ($request instanceof CorrectSaleRequest || $request instanceof RefundDealRequest) {
+                $sales->adjust($deal, $actor, $request);
+            } elseif ($request instanceof LinkPaymentRequest) {
                 $sales->linkPayment($deal, $actor, $request);
             } elseif ($request instanceof CancelSaleRequest) {
                 $sales->cancel($deal, $actor, $request);
@@ -392,7 +396,7 @@ final class DealManager
             } else {
                 $sales->post($deal, $actor, $request);
             }
-        }, $request instanceof LinkPaymentRequest || $request instanceof DetachPaymentRequest);
+        }, $request instanceof CorrectSaleRequest || $request instanceof RefundDealRequest || $request instanceof LinkPaymentRequest || $request instanceof DetachPaymentRequest);
     }
 
     private function assertNoSale(Deal $deal): void
@@ -410,7 +414,10 @@ final class DealManager
             }
 
             $this->assertNoSale($deal);
-            if ($this->em->getConnection()->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id=? AND gross>reassigned AND detached_at IS NULL', [$deal->getCompany()->getId(), $deal->getId()])) {
+            if ($this->em->getConnection()->fetchOne(<<<'SQL'
+                SELECT 1 FROM deal_payments p WHERE p.company_id=? AND p.deal_id=? AND p.detached_at IS NULL
+                    AND p.gross-p.reassigned>coalesce((SELECT sum(r.gross) FROM deal_refunds r WHERE r.company_id=p.company_id AND r.payment_id=p.id),0)
+                SQL, [$deal->getCompany()->getId(), $deal->getId()])) {
                 throw new InvalidDealState('Сначала отвяжите платежи.');
             }
             if ($this->em->getConnection()->fetchOne('SELECT 1 FROM deal_cost_allocations WHERE company_id=? AND deal_id=? AND detached_at IS NULL', [$deal->getCompany()->getId(), $deal->getId()])) {

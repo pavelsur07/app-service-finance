@@ -44,9 +44,9 @@ final readonly class SettlementPostingPolicy
     }
 
     /** Available balances are read under the company book lock; corrections may change original capacity. */
-    public function assertAllocation(SettlementItem $obligation, SettlementItem $payment, Money $amount, \DateTimeImmutable $date, Money $obligationAvailable, Money $paymentAvailable): void
+    public function assertAllocation(SettlementItem $obligation, SettlementItem $payment, Money $amount, \DateTimeImmutable $date, Money $obligationAvailable, Money $paymentAvailable, bool $refund = false): void
     {
-        $this->assertAllocationPair($obligation, $payment, $amount, $date);
+        $this->assertAllocationPair($obligation, $payment, $amount, $date, $refund);
         if ($amount->currency() !== $obligationAvailable->currency()
             || $amount->currency() !== $paymentAvailable->currency()
             || $amount->compareTo($obligationAvailable) > 0
@@ -56,13 +56,16 @@ final readonly class SettlementPostingPolicy
     }
 
     /** Identity/direction invariants also apply when independently replaying all primary facts. */
-    public function assertAllocationPair(SettlementItem $obligation, SettlementItem $payment, Money $amount, \DateTimeImmutable $date): void
+    public function assertAllocationPair(SettlementItem $obligation, SettlementItem $payment, Money $amount, \DateTimeImmutable $date, bool $refund = false): void
     {
         $allowed = match ($obligation->getBucket()) {
             SettlementBucket::RECEIVABLE => [SettlementBucket::ADVANCE_RECEIVED, SettlementBucket::UNALLOCATED_IN],
             SettlementBucket::PAYABLE => [SettlementBucket::ADVANCE_GIVEN, SettlementBucket::UNALLOCATED_OUT],
             default => [],
         };
+        if ($refund) {
+            $allowed = in_array($obligation->getBucket(), [SettlementBucket::ADVANCE_RECEIVED, SettlementBucket::UNALLOCATED_IN], true) ? [SettlementBucket::UNALLOCATED_OUT] : [];
+        }
         if ($obligation->getCompanyId() !== $payment->getCompanyId()
             || $obligation->getCounterpartyId() !== $payment->getCounterpartyId()
             || !in_array($payment->getBucket(), $allowed, true)

@@ -50,6 +50,21 @@ final readonly class DealCalendar
             SQL, [$companyId, $party, $include], [\Doctrine\DBAL\ParameterType::STRING, \Doctrine\DBAL\ParameterType::STRING, ArrayParameterType::STRING]);
     }
 
+    /** @return list<array<string,mixed>> */
+    public function outflows(string $companyId, string $party): array
+    {
+        return $this->db->fetchAllAssociative(<<<'SQL'
+            SELECT t.id,t.occurred_at,t.amount FROM cash_transaction t
+            WHERE t.company_id=? AND t.counterparty_id=? AND t.direction='OUTFLOW' AND t.currency='RUB'
+              AND t.deleted_at IS NULL AND NOT t.is_transfer AND t.amount>0
+              AND NOT EXISTS (SELECT 1 FROM cash_refund r WHERE r.company_id=t.company_id AND t.id IN (r.original_id,r.refund_id))
+              AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.company_id=t.company_id AND d.cash_transaction_id=t.id AND d.deleted_at IS NULL)
+              AND NOT EXISTS (SELECT 1 FROM cash_transaction_split s WHERE s.company_id=t.company_id AND s.cash_transaction_id=t.id OFFSET 1)
+              AND NOT EXISTS (SELECT 1 FROM settlement_source_links l WHERE l.company_id=t.company_id AND l.source_type='cash' AND l.source_id=t.id AND l.active_document_id IS NOT NULL)
+            ORDER BY t.occurred_at DESC,t.id LIMIT 100
+            SQL, [$companyId, $party]);
+    }
+
     /** @param list<string> $ids
      * @return array<string,array<string,mixed>> */
     public function states(string $companyId, array $ids): array

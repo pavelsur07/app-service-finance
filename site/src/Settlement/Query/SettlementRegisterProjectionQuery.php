@@ -131,15 +131,20 @@ final readonly class SettlementRegisterProjectionQuery
                         $debt = $items[$allocation->getObligationItemId()] ?? throw new \DomainException('Основание погашения отсутствует.');
                         $payment = $items[$allocation->getPaymentItemId()] ?? throw new \DomainException('Платёж погашения отсутствует.');
                         $bucket = SettlementBucket::tryFrom((string) ($snapshot['paymentBucket'] ?? '')) ?? throw new \DomainException('Корзина оплаты отсутствует.');
-                        $this->posting->assertAllocationPair($debt, $payment, $doc->getAmount(), $doc->getEffectiveDate());
+                        $refund = true === ($snapshot['advanceRefund'] ?? false);
+                        $debtBucket = $refund ? SettlementBucket::ADVANCE_RECEIVED : $debt->getBucket();
+                        $this->posting->assertAllocationPair($debt, $payment, $doc->getAmount(), $doc->getEffectiveDate(), $refund);
                         $allowedBuckets = SettlementBucket::PAYABLE === $debt->getBucket() ? [SettlementBucket::ADVANCE_GIVEN, SettlementBucket::UNALLOCATED_OUT] : [SettlementBucket::ADVANCE_RECEIVED, SettlementBucket::UNALLOCATED_IN];
-                        if ($doc->getBucket() !== $debt->getBucket() || $doc->getCounterpartyId() !== $debt->getCounterpartyId() || !in_array($bucket, $allowedBuckets, true)) {
+                        if ($refund) {
+                            $allowedBuckets = [SettlementBucket::UNALLOCATED_OUT];
+                        }
+                        if ($doc->getBucket() !== $debtBucket || $doc->getCounterpartyId() !== $debt->getCounterpartyId() || !in_array($bucket, $allowedBuckets, true)) {
                             throw new \DomainException('Первичное погашение нарушает направление долга.');
                         }
                         if (!$allocation->getAmount()->equals($doc->getAmount()) || $allocation->getEffectiveDate()->format('Y-m-d') !== $doc->getEffectiveDate()->format('Y-m-d') || $debt->getCounterpartyId() !== $payment->getCounterpartyId()) {
                             throw new \DomainException('Первичное распределение не согласовано.');
                         }
-                        $event[] = new SettlementMovement($companyId, $id, $debt->getId(), $debt->getBucket(), $doc->getAmount()->negate(), $doc->getEffectiveDate());
+                        $event[] = new SettlementMovement($companyId, $id, $debt->getId(), $debtBucket, $doc->getAmount()->negate(), $doc->getEffectiveDate());
                         $event[] = new SettlementMovement($companyId, $id, $payment->getId(), $bucket, $doc->getAmount()->negate(), $doc->getEffectiveDate());
                         break;
                     default:

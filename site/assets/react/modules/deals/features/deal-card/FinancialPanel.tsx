@@ -8,7 +8,7 @@ import { Amount } from '@/react/shared/ui/Amount';
 import { cardUrl } from './dealCard.api';
 import type { Body } from './dealCard.api';
 import type { DealCard } from './dealCard.types';
-import { costRecognition, financialBody, reviewNotes, reversalDates } from './financial';
+import { decimal, units, costRecognition, financialBody, reviewNotes, reversalDates } from './financial';
 import { PaymentFields, PaymentShares } from './PaymentFields';
 import { SaleFields } from './SaleFields';
 import type { Breakdown, Choice, CostPage, ExpenseLine, FinancialCard } from './financial';
@@ -63,6 +63,10 @@ function Action({ path, label, children, extra, save, preview, disabled }: {
         e.preventDefault();
         if (sending.current || disabled) return;
         const body = financialBody(new FormData(e.currentTarget));
+        if (path === '/corrections' && !body.lineAmounts) {
+            setError('Укажите изменение стоимости хотя бы одной позиции.');
+            return;
+        }
         if (path === '/payments' && !body.saleAmounts && !body.advances) {
             setError('Выберите назначения платежа.');
             return;
@@ -151,10 +155,11 @@ function Details({ data, card, canEdit, save, section, preview }: Props & { data
     if (section === 'Экономика') return <>
         <Metrics entries={[
             ['Договор с НДС', s.gross], ['Получено', s.received], ['Осталось получить', s.remaining], ['Аванс', s.advance],
-            ['Реализовано с НДС', s.realized], ['Осталось реализовать', s.unrealized], ['Затраты к признанию', s.unrecognized_cost], ['Не распределено', s.unallocated],
+            ['По исходным актам', s.realized], ['Осталось реализовать', s.unrealized], ['Затраты к признанию', s.unrecognized_cost], ['Не распределено', s.unallocated],
             ['Выручка без НДС', s.revenue], ['Прямые затраты', s.cost], ['Прибыль', s.profit], ['Долг', s.debt],
             ['План выручки без НДС', s.planned_revenue], ['План затрат', s.planned], ['План прибыли', s.planned_profit], ['Просрочено', s.overdue],
         ]} />
+        {data.corrections.length > 0 && <Metrics entries={[['Изменение стоимости', s.adjustment], ['С учётом корректировок', s.adjusted_realized], ['К возврату', s.refund_due]]} />}
         {s.sale && <Metrics entries={[['Затраты сверх плана (+) или экономия (−)', s.cost_variance], ['Прибыль относительно плана', s.profit_variance]]} />}
         {reviewNotes(s).map(note => <p className="text-warning" key={note}>{note}</p>)}
         <p>Исполнение договора {s.completion ?? 0}% · Рентабельность {s.marginPercent == null ? '—' : s.marginPercent + '%'} · {s.sale ? 'Есть признанная выручка' : 'Нет действующей реализации на дату'}</p>
@@ -218,11 +223,14 @@ function Details({ data, card, canEdit, save, section, preview }: Props & { data
                 {Object.entries(row.breakdown.charges).map(([id, part]) => <div key={id}>{card.charges.find(c => c.id === id)?.charge_type} · <Money value={part.amount} /></div>)}
                 {Object.entries(row.breakdown.sources).map(([id, part]) => <div key={id}>ОПиУ · {data.allocations.find(a => a.id === id)?.category} · <Money value={part.amount} /></div>)}
             </details>}
-            {!row.cancelled_at && row.outstanding != null && <p>{row.outstanding === '0.00' ? 'Оплачено' : row.outstanding === row.gross ? 'Не оплачено' : 'Частично оплачено'} · Долг <Money value={row.outstanding} /></p>}
+            {!row.cancelled_at && row.outstanding != null && <p>{row.applied === '0.00'
+                ? row.outstanding === '0.00' ? 'Расчёты закрыты' : 'Не оплачено'
+                : row.outstanding === '0.00' ? 'Оплачено' : 'Частично оплачено'} · Долг <Money value={row.outstanding} /></p>}
             {row.debtCancelledOn ? <p className="alert alert-warning">{reversalDates(row.recognized_at, row.debtCancelledOn)} {row.cancellation_reason}</p> : <>
                 <a href={'/documents/' + row.finance_id}>Документ выручки</a>
                 {row.cost_document_id && <a className="ms-3" href={'/documents/' + row.cost_document_id}>Документ затрат</a>}
-                {choices && <details className="mt-2"><summary>Отменить проведение</summary>
+                <Corrections card={card} sale={row} changes={data.corrections.filter(c => c.sale_id === row.id)} save={save} canWrite={Boolean(choices && confirmed)} />
+                {choices && !data.corrections.some(c => c.sale_id === row.id) && <details className="mt-2"><summary>Отменить проведение</summary>
                     <p>Выручка и затраты этого акта будут сняты. Аванс восстановится. Более поздняя оплата останется нераспределённой. Остальные акты сохранят свои зачёты.</p>
                     <Action path="/sales/cancel" label="Отменить проведение" extra={{ saleId: row.id }} save={save}><Field label="Причина отмены" name="reason" /></Action>
                 </details>}
@@ -255,7 +263,7 @@ function Details({ data, card, canEdit, save, section, preview }: Props & { data
     </>;
     if (section === 'Деньги') return <Payments data={data} save={save} canWrite={Boolean(choices && confirmed)} />;
     if (section === 'НДС') return <>
-        <Metrics entries={[[ 'С реализации', s.vat ], ['С авансов', s.advance_vat], ['При зачёте аванса', s.offset_vat], ['Входной в ОПиУ', s.input_vat], ['Подтверждённый вычет в ОПиУ', s.deductible]]} />
+        <Metrics entries={[[ 'С реализации', s.vat ], ['С авансов за вычетом возвратов', s.advance_vat], ['Сторно при возврате аванса', s.refund_vat], ['При зачёте аванса', s.offset_vat], ['Входной в ОПиУ', s.input_vat], ['Подтверждённый вычет в ОПиУ', s.deductible]]} />
         <h3>Расходы по сделке</h3>
         {card.charges.length === 0 && <p>Прямых расходов нет.</p>}
         {card.charges.map(c => <div className="mb-3" key={c.id}>
@@ -300,7 +308,9 @@ function Payments({ data, save, canWrite }: { data: FinancialCard; save: Props['
                 {active && p.unallocated !== '0.00' && <p className="text-warning">Ожидает распределения <Money value={p.unallocated} /></p>}
                 {p.detached_at && <p>Связь снята. {p.detach_reason}</p>}
                 {first && <PaymentShares shares={p.shares} />}
-                {first && choices && <details className="mt-2">
+                {active && p.available && p.available !== '0.00' && <Refund available={p.available} choices={choices} extra={{ paymentId: p.id }} save={save} />}
+                {first && p.protected && <p className="text-secondary">Возврат или корректировка закрепили распределение этого платежа.</p>}
+                {first && choices && !p.protected && <details className="mt-2">
                     <summary>{version ? 'Отменить распределение целиком' : 'Отвязать платёж'}</summary>
                     {version && <p className="mt-2">Все зачёты и авансы этого поступления по всем сделкам будут отменены. Деньги останутся у покупателя в нераспределённых поступлениях. ДДС сохранится.</p>}
                     <Action path="/payments/detach" label={version ? 'Подтвердить отмену всех назначений' : 'Снять связь и сохранить платёж в ДДС'} save={save} extra={{ paymentId: p.id, distributionVersion: version }}>
@@ -309,6 +319,19 @@ function Payments({ data, save, canWrite }: { data: FinancialCard; save: Props['
                 </details>}
             </div>;
         })}
+        {data.corrections.filter(c => c.available !== '0.00').map(c => <div key={c.id} className="mb-3 text-break">
+            <strong>Корректировка № {c.number} от {formatDateRu(c.signed_at)}</strong>
+            <Refund available={c.available} choices={choices} extra={{ correctionId: c.id }} save={save} />
+        </div>)}
+        {data.refunds.length > 0 && <section className="mb-3">
+            <h3>Возвраты покупателю</h3>
+            {data.refunds.map(r => <div className="mb-2 text-break" key={r.id}>
+                {formatDateRu(r.paid_at)} · ДДС {r.cash_id.slice(-6)} · <Money value={r.gross} /> · {r.reason}
+                <div className="text-secondary">{r.payment_id
+                    ? <>Аванс по поступлению {data.payments.find(p => p.id === r.payment_id)?.cash_id.slice(-6)} · Сторно НДС <Money value={r.vat} /></>
+                    : <>Переплата по корректировке № {data.corrections.find(c => c.id === r.correction_id)?.number}</>}</div>
+            </div>)}
+        </section>}
         {choices && (choices.receipts.length === 0 ? <p>Нет доступных поступлений покупателя.</p> :
             <Action path="/payments" label="Распределить платёж" save={save} disabled={!ready}>
                 <PaymentFields choices={choices} onValid={setReady} />
@@ -359,5 +382,60 @@ function CostSources({ card, save, allocations }: Pick<Props, 'card' | 'save'> &
                 <button className="btn btn-sm" type="button" disabled={!data.more} onClick={() => setPage(page + 1)}>Далее</button>
             </div>}
         </>}
+    </div>;
+}
+
+function Corrections({ card, sale, changes, canWrite, save }: {
+    card: DealCard; sale: FinancialCard['sales'][number]; changes: FinancialCard['corrections'];
+    canWrite: boolean; save: Props['save'];
+}): JSX.Element {
+    const items = card.items.filter(item => !sale.breakdown || sale.breakdown.lines[item.id]);
+    return <>
+        {changes.map(c => <div key={c.id} className="mt-3 border-start ps-3">
+            <strong>Корректировка № {c.number} от {formatDateRu(c.signed_at)} · <Money value={c.gross} /></strong>
+            <div>{c.reason} · Изменение НДС <Money value={c.vat} /></div>
+            {c.credit_used !== '0.00' && <div>Зачтено переплаты <Money value={c.credit_used} /></div>}
+            {Object.entries(c.lines).map(([id, part]) => <div key={id} className="text-secondary">
+                {items.find(i => i.id === id)?.name} · <Money value={part.gross} /> · {part.rate == null ? 'Без НДС' : 'НДС ' + part.rate + '%'}
+            </div>)}
+            {c.finance_id && <a href={'/documents/' + c.finance_id}>Документ корректировки ОПиУ</a>}
+        </div>)}
+        {canWrite && <details className="mt-2">
+            <summary>Изменить стоимость акта</summary>
+            <p className="mt-2">Укажите разницу с НДС по подписанному документу. Пустые позиции и затраты сохранятся. Выручка и НДС изменятся на дату подписи.</p>
+            <p>Уменьшение сверх долга создаст сумму к возврату. Увеличение сначала зачтёт переплату этого акта, затем свободные авансы сделки по датам.</p>
+            <Action path="/corrections" label="Провести корректировку" save={save} extra={{ saleId: sale.id }}>
+                <Field name="number" label="Номер корректировки" />
+                <Field name="signedAt" label="Дата подписания" date />
+                <Field name="increase" label="Изменение стоимости" options={[{ id: 'false', name: 'Уменьшить' }, { id: 'true', name: 'Увеличить' }]} />
+                {items.map(item => {
+                    const base = sale.breakdown?.lines[item.id].gross ?? item.amount;
+                    const current = changes.reduce((sum, c) => sum + units(c.lines[item.id]?.gross ?? '0', 2), units(base, 2));
+                    const tax = item.vatRate == null ? 'Без НДС' : 'НДС ' + item.vatRate + '%';
+                    return <Field key={item.id} name={'lineAmounts.' + item.id} label={item.name + ' · сейчас ' + decimal(current, 2) + ' ₽ · ' + tax + ' · разница, ₽'} optional />;
+                })}
+                <Field name="reason" label="Причина изменения" />
+            </Action>
+        </details>}
+    </>;
+}
+
+function Refund({ available, choices, extra, save }: {
+    available: string; choices: FinancialCard['choices']; extra: Body; save: Props['save'];
+}): JSX.Element {
+    const payments = choices?.outflows.filter(o => units(o.amount, 2) <= units(available, 2)) ?? [];
+    return <div className="mt-2">
+        {extra.paymentId ? 'Свободный аванс' : 'К возврату покупателю'} · <Money value={available} />
+        {choices && <details className="mt-1">
+            <summary>{extra.paymentId ? 'Вернуть аванс' : 'Вернуть переплату'}</summary>
+            <p className="mt-2">Вся выплата будет связана с этим основанием. {extra.paymentId ? 'НДС аванса будет сторнирован на дату выплаты.' : 'Выручка и НДС уже изменены корректировкой.'}</p>
+            {payments.length === 0 ? <p>Нет доступной выплаты в пределах остатка. Проверьте сумму и покупателя в ДДС.</p> :
+                <Action path="/refunds" label="Подтвердить возврат" save={save} extra={extra}>
+                    <Field name="cashId" label="Выплата из ДДС" options={payments.map(o => ({
+                        id: o.id, name: formatDateRu(o.occurred_at) + ' · ' + o.amount + ' ₽ · ' + o.id.slice(-6),
+                    }))} />
+                    <Field name="reason" label="Причина возврата" />
+                </Action>}
+        </details>}
     </div>;
 }

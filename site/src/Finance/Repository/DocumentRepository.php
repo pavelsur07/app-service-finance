@@ -26,7 +26,7 @@ use Pagerfanta\Pagerfanta;
 class DocumentRepository extends ServiceEntityRepository
 {
     /** Возврат, как DocumentPlContribution::isRefund(): деньги пришли по расходной статье или ушли по доходной. */
-    private const IS_REFUND = "(sumOp.amount > 0 AND ((ct.direction = 'INFLOW' AND sumCategory.flow = :expense) OR (ct.direction = 'OUTFLOW' AND sumCategory.flow = :income)))";
+    private const IS_REFUND = "((d.type = 'DEAL_SALE' AND d.source = 'deals' AND sumOp.amount < 0) OR (sumOp.amount > 0 AND ((ct.direction = 'INFLOW' AND sumCategory.flow = :expense) OR (ct.direction = 'OUTFLOW' AND sumCategory.flow = :income))))";
 
     public function __construct(ManagerRegistry $registry)
     {
@@ -90,7 +90,7 @@ class DocumentRepository extends ServiceEntityRepository
     {
         return (bool) $this->createQueryBuilder('d')
             ->select('COUNT(sumOp.id)')
-            ->innerJoin('d.cashTransaction', 'ct', Join::WITH, 'IDENTITY(ct.company) = :companyId')
+            ->leftJoin('d.cashTransaction', 'ct', Join::WITH, 'IDENTITY(ct.company) = :companyId')
             ->innerJoin('d.operations', 'sumOp')
             ->innerJoin('sumOp.category', 'sumCategory', Join::WITH, 'IDENTITY(sumCategory.company) = :companyId')
             ->where('IDENTITY(d.company) = :companyId AND d.id = :id AND d.type <> :marketplace')
@@ -160,8 +160,8 @@ class DocumentRepository extends ServiceEntityRepository
             ->select("COALESCE(ct.currency, 'RUB') AS currency")
             ->addSelect('COUNT(DISTINCT d.id) AS documents')
             ->addSelect('COUNT(sumOp.id) AS operations')
-            ->addSelect(sprintf('SUM(CASE WHEN d.type <> :marketplace AND %s THEN (CASE WHEN %s THEN -sumOp.amount ELSE ABS(sumOp.amount) END) ELSE 0 END) AS incomeTotal', $isIncome, self::IS_REFUND))
-            ->addSelect(sprintf('SUM(CASE WHEN d.type <> :marketplace AND %s THEN (CASE WHEN %s THEN -sumOp.amount ELSE ABS(sumOp.amount) END) ELSE 0 END) AS expenseTotal', $isExpense, self::IS_REFUND))
+            ->addSelect(sprintf('SUM(CASE WHEN d.type <> :marketplace AND %s THEN (CASE WHEN %s THEN -ABS(sumOp.amount) ELSE ABS(sumOp.amount) END) ELSE 0 END) AS incomeTotal', $isIncome, self::IS_REFUND))
+            ->addSelect(sprintf('SUM(CASE WHEN d.type <> :marketplace AND %s THEN (CASE WHEN %s THEN -ABS(sumOp.amount) ELSE ABS(sumOp.amount) END) ELSE 0 END) AS expenseTotal', $isExpense, self::IS_REFUND))
             ->leftJoin('d.operations', 'sumOp')
             ->leftJoin('sumOp.category', 'sumCategory', Join::WITH, 'IDENTITY(sumCategory.company) = :companyId')
             ->groupBy('currency')

@@ -56,7 +56,7 @@ final readonly class DealPlanning
     /** @return array<string,mixed> */
     public function choices(string $companyId, ?string $party): array
     {
-        return $this->categoryChoices($companyId) + $this->formChoices($companyId) + ['cashCategories' => $this->calendar->categories($companyId), 'receipts' => null === $party ? [] : $this->receipts($companyId, $party), 'paymentTargets' => null === $party ? [] : $this->paymentTargets($companyId, $party)];
+        return $this->categoryChoices($companyId) + $this->formChoices($companyId) + ['cashCategories' => $this->calendar->categories($companyId), 'outflows' => null === $party ? [] : $this->calendar->outflows($companyId, $party), 'receipts' => null === $party ? [] : $this->receipts($companyId, $party), 'paymentTargets' => null === $party ? [] : $this->paymentTargets($companyId, $party)];
     }
 
     /** @return list<array<string,mixed>> */
@@ -88,10 +88,10 @@ final readonly class DealPlanning
         return $this->db->fetchAllAssociative(<<<'SQL'
             SELECT d.id,d.number,d.title,s.id AS sale_id,s.number AS sale_number,s.recognized_at,s.due
             FROM deals d LEFT JOIN LATERAL (
-                SELECT a.id,a.number,a.recognized_at,a.gross-coalesce(sum(o.gross),0) AS due
+                SELECT a.id,a.number,a.recognized_at,a.gross+coalesce((SELECT sum(c.debt_delta) FROM deal_corrections c WHERE c.company_id=a.company_id AND c.sale_id=a.id),0)-coalesce(sum(o.gross),0) AS due
                 FROM deal_sales a LEFT JOIN deal_offsets o ON o.company_id=a.company_id AND o.sale_id=a.id AND o.reversed_at IS NULL
                 WHERE a.company_id=d.company_id AND a.deal_id=d.id AND a.cancelled_at IS NULL
-                GROUP BY a.id HAVING a.gross>coalesce(sum(o.gross),0)
+                GROUP BY a.id HAVING a.gross+coalesce((SELECT sum(c.debt_delta) FROM deal_corrections c WHERE c.company_id=a.company_id AND c.sale_id=a.id),0)>coalesce(sum(o.gross),0)
             ) s ON true
             WHERE d.company_id=? AND d.counterparty_id=? AND d.status='confirmed' AND coalesce(d.currency,'RUB')='RUB'
             ORDER BY d.number,d.id,s.recognized_at,s.id
