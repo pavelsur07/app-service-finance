@@ -25,7 +25,7 @@ final readonly class DealFinancials
         }
         $where = match ($request->filter) {
             'paid' => 'received-unallocated-refund_due >= gross+adjustment AND gross+adjustment > 0',
-            'unpaid' => 'received = unallocated',
+            'unpaid' => 'received = unallocated AND (gross+adjustment > 0 OR adjustment=0)',
             'partial' => 'received > unallocated AND received-unallocated-refund_due < gross+adjustment',
             'advance' => 'advance > 0',
             'debt' => 'debt > 0',
@@ -152,11 +152,11 @@ final readonly class DealFinancials
                     greatest(0.00,gross+adjustment-received+unallocated+refund_due) AS remaining,
                     gross-planned_vat AS planned_revenue,gross-planned_vat-total_direct_cost-allocated_cost AS estimated_profit,gross-planned_vat-planned AS planned_profit FROM facts
             ), filtered AS (SELECT * FROM result WHERE %s), ranked AS (
-            SELECT *,row_number() OVER(ORDER BY number,id) AS rn,round(100*profit/nullif(revenue,0),2) AS "marginPercent",
+            SELECT *,row_number() OVER(ORDER BY number,id) AS rn,round(100*profit/nullif(greatest(revenue,0),0),2) AS "marginPercent",
                 count(*) OVER() AS count_all,sum(revenue) OVER() AS total_revenue,sum(profit) OVER() AS total_profit,
                 sum(debt) OVER() AS total_debt,sum(advance) OVER() AS total_advance,sum(inflow) OVER() AS total_inflow,
                 sum(gross) OVER() AS total_gross,sum(vat) OVER() AS total_vat,sum(cost) OVER() AS total_cost,
-                round(100*sum(profit) OVER()/nullif(sum(revenue) OVER(),0),2) AS total_margin
+                round(100*sum(profit) OVER()/nullif(greatest(sum(revenue) OVER(),0),0),2) AS total_margin
             FROM filtered) SELECT * FROM ranked WHERE (rn>:off AND rn<=:last) OR (rn=1 AND count_all<=:off) ORDER BY rn
             SQL;
         $rows = $this->db->fetchAllAssociative(sprintf($sql, $where), [
@@ -194,11 +194,12 @@ final readonly class DealFinancials
         $sales = $this->db->fetchAllAssociative(<<<'SQL'
             SELECT s.id,s.kind,s.number,s.signed_at,s.recognized_at,s.tax_date,s.due_date,s.gross,s.vat,s.finance_id,s.cost_document_id,
                 s.cancelled_at,s.cancellation_reason,s.breakdown,
+                coalesce(sum(o.gross) FILTER (WHERE o.reversed_at IS NULL AND o.effective_at<=?),0.00) AS applied,
                 CASE WHEN s.cancelled_at IS NULL AND s.recognized_at<=? THEN s.gross+coalesce((SELECT sum(c.debt_delta) FROM deal_corrections c WHERE c.company_id=s.company_id AND c.sale_id=s.id AND c.signed_at<=?),0)-coalesce(sum(o.gross) FILTER (WHERE o.reversed_at IS NULL AND o.effective_at<=?),0.00) END AS outstanding,
                 CASE WHEN s.cancelled_at IS NOT NULL THEN greatest(s.recognized_at,max(o.effective_at)) END AS "debtCancelledOn"
             FROM deal_sales s LEFT JOIN deal_offsets o ON o.company_id=s.company_id AND o.sale_id=s.id
             WHERE s.company_id=? AND s.deal_id=? GROUP BY s.id ORDER BY s.created_at DESC,s.id
-            SQL, [$data['asOf'], $data['asOf'], $data['asOf'], ...$args]);
+            SQL, [$data['asOf'], $data['asOf'], $data['asOf'], $data['asOf'], ...$args]);
         foreach ($sales as &$sale) {
             if (null !== $sale['breakdown']) {
                 $sale['breakdown'] = json_decode($sale['breakdown'], true, 512, \JSON_THROW_ON_ERROR);
@@ -207,11 +208,11 @@ final readonly class DealFinancials
         unset($sale);
         $corrections = $this->db->fetchAllAssociative(<<<'SQL'
             SELECT c.id,c.sale_id,c.number,c.signed_at,c.gross,c.vat,c.debt_delta,c.payable,c.finance_id,c.request->>'reason' AS reason,c.lines,
-                c.credit_used,c.payable-coalesce(sum(r.gross),0)
-                    -coalesce((SELECT sum((later.credits->(c.id::text)->>'amount')::numeric) FROM deal_corrections later WHERE later.company_id=c.company_id AND later.sale_id=c.sale_id),0) AS available
+                c.credit_used,CASE WHEN c.signed_at<=? THEN c.payable-coalesce(sum(r.gross) FILTER (WHERE r.paid_at<=?),0)
+                    -coalesce((SELECT sum((later.credits->(c.id::text)->>'amount')::numeric) FROM deal_corrections later WHERE later.company_id=c.company_id AND later.sale_id=c.sale_id AND later.signed_at<=?),0) ELSE 0.00 END AS available
             FROM deal_corrections c LEFT JOIN deal_refunds r ON r.company_id=c.company_id AND r.correction_id=c.id
             WHERE c.company_id=? AND c.deal_id=? GROUP BY c.id ORDER BY c.signed_at DESC,c.created_at DESC
-            SQL, $args);
+            SQL, [$data['asOf'], $data['asOf'], $data['asOf'], ...$args]);
         foreach ($corrections as &$correction) {
             $correction['lines'] = json_decode($correction['lines'], true, 512, \JSON_THROW_ON_ERROR);
         }
@@ -222,11 +223,11 @@ final readonly class DealFinancials
             SQL, $args);
         $payments = $this->db->fetchAllAssociative(<<<'SQL'
             SELECT p.id,p.cash_id,p.paid_at,coalesce(p.assigned_at,p.paid_at) AS assigned_at,p.gross-p.reassigned AS gross,p.reassigned,p.advance_vat,p.unallocated,p.detached_at,p.detach_reason,
-                CASE WHEN p.detached_at IS NULL THEN p.gross-p.reassigned-p.unallocated-coalesce(sum(o.gross),0)
-                    -coalesce((SELECT sum(r.gross) FROM deal_refunds r WHERE r.company_id=p.company_id AND r.payment_id=p.id),0) END AS available
+                CASE WHEN p.detached_at IS NULL AND coalesce(p.assigned_at,p.paid_at)<=? THEN p.gross-p.reassigned-p.unallocated-coalesce(sum(o.gross) FILTER (WHERE o.effective_at<=?),0)
+                    -coalesce((SELECT sum(r.gross) FROM deal_refunds r WHERE r.company_id=p.company_id AND r.payment_id=p.id AND r.paid_at<=?),0) END AS available
             FROM deal_payments p LEFT JOIN deal_offsets o ON o.company_id=p.company_id AND o.payment_id=p.id AND o.reversed_at IS NULL
             WHERE p.company_id=? AND p.deal_id=? GROUP BY p.id ORDER BY p.paid_at,p.created_at,p.id
-            SQL, $args);
+            SQL, [$data['asOf'], $data['asOf'], $data['asOf'], ...$args]);
 
         $groups = [];
         foreach ($this->db->fetchAllAssociative(<<<'SQL'

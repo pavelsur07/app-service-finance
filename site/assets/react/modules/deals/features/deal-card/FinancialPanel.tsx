@@ -223,7 +223,9 @@ function Details({ data, card, canEdit, save, section, preview }: Props & { data
                 {Object.entries(row.breakdown.charges).map(([id, part]) => <div key={id}>{card.charges.find(c => c.id === id)?.charge_type} · <Money value={part.amount} /></div>)}
                 {Object.entries(row.breakdown.sources).map(([id, part]) => <div key={id}>ОПиУ · {data.allocations.find(a => a.id === id)?.category} · <Money value={part.amount} /></div>)}
             </details>}
-            {!row.cancelled_at && row.outstanding != null && <p>{row.outstanding === '0.00' ? 'Оплачено' : row.outstanding === row.gross ? 'Не оплачено' : 'Частично оплачено'} · Долг <Money value={row.outstanding} /></p>}
+            {!row.cancelled_at && row.outstanding != null && <p>{row.applied === '0.00'
+                ? row.outstanding === '0.00' ? 'Расчёты закрыты' : 'Не оплачено'
+                : row.outstanding === '0.00' ? 'Оплачено' : 'Частично оплачено'} · Долг <Money value={row.outstanding} /></p>}
             {row.debtCancelledOn ? <p className="alert alert-warning">{reversalDates(row.recognized_at, row.debtCancelledOn)} {row.cancellation_reason}</p> : <>
                 <a href={'/documents/' + row.finance_id}>Документ выручки</a>
                 {row.cost_document_id && <a className="ms-3" href={'/documents/' + row.cost_document_id}>Документ затрат</a>}

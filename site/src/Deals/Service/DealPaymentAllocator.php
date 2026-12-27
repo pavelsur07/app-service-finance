@@ -165,19 +165,30 @@ final readonly class DealPaymentAllocator
     public function schedule(string $companyId, array $sales, string $date): array
     {
         $parts = [];
+        $balances = array_map(static fn (array $sale): string => $sale['due'], $sales);
+        // Зачёт на дату повышения уже мог погасить новый долг. На более раннюю
+        // дату можно назначить только минимум свободного долга на всём интервале.
         foreach ($this->db->fetchAllAssociative(<<<'SQL'
-            SELECT sale_id,signed_at,gross,debt_delta FROM deal_corrections
-            WHERE company_id=? AND sale_id IN (?) AND signed_at>? ORDER BY signed_at DESC,created_at DESC,id DESC
-            SQL, [$companyId, array_keys($sales), $date], [ParameterType::STRING, ArrayParameterType::STRING, ParameterType::STRING]) as $change) {
+            WITH events AS (
+                SELECT sale_id,signed_at AS day,debt_delta AS delta,gross<0 AS reduction FROM deal_corrections
+                WHERE company_id=:company AND sale_id IN (:ids) AND signed_at>:day
+                UNION ALL
+                SELECT sale_id,effective_at,-gross,false FROM deal_offsets
+                WHERE company_id=:company AND sale_id IN (:ids) AND effective_at>:day AND reversed_at IS NULL
+            )
+            SELECT sale_id,day,sum(delta) AS delta,bool_or(reduction) AS reduction FROM events
+            GROUP BY sale_id,day ORDER BY day DESC,sale_id
+            SQL, ['company' => $companyId, 'ids' => array_keys($sales), 'day' => $date], ['ids' => ArrayParameterType::STRING]) as $change) {
             $id = $change['sale_id'];
-            if (bccomp($change['gross'], '0', 2) < 0) {
+            if ($change['reduction']) {
                 throw new ValidationFailed('Оплата раньше уменьшения стоимости. Проверьте порядок документов и выберите другое назначение.');
             }
             $sale = $sales[$id];
-            $amount = bccomp($sale['due'], $change['debt_delta'], 2) < 0 ? $sale['due'] : $change['debt_delta'];
+            $balances[$id] = bcsub($balances[$id], $change['delta'], 2);
+            $amount = bcsub($sale['due'], $balances[$id], 2);
             if (bccomp($amount, '0', 2) > 0) {
-                $parts[$id][] = ['due' => $amount, 'recognized_at' => $change['signed_at']] + $sale;
-                $sales[$id]['due'] = bcsub($sale['due'], $amount, 2);
+                $parts[$id][] = ['due' => $amount, 'recognized_at' => $change['day']] + $sale;
+                $sales[$id]['due'] = $balances[$id];
             }
         }
         foreach ($sales as $id => $sale) {

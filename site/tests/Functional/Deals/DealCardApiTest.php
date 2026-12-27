@@ -1103,6 +1103,8 @@ final class DealCardApiTest extends WebTestCaseBase
     #[\PHPUnit\Framework\Attributes\TestWith([true, true])]
     #[\PHPUnit\Framework\Attributes\TestWith([false, false, true])]
     #[\PHPUnit\Framework\Attributes\TestWith([true, false, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true, true, true])]
+    #[\PHPUnit\Framework\Attributes\TestWith([false, true, true])]
     public function testReturnMoneyAndAdjustRevenueSeparately(bool $advance, bool $distributed = false, bool $increase = false): void
     {
         $this->open(9626);
@@ -1119,7 +1121,7 @@ final class DealCardApiTest extends WebTestCaseBase
         $this->em()->persist($dds);
         $outgoing = $builder->withCashflowCategory($dds)->withId(Uuid::uuid7()->toString())->withAmount('24.40')->withDirection(CashDirection::OUTFLOW)->build()->setCounterparty($party)->setOccurredAt(new \DateTimeImmutable('2026-04-15'));
         $old = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withMoneyAccount($account)->withAmount('48.80')->withDirection(CashDirection::INFLOW)->build()->setCounterparty($party)->setOccurredAt(new \DateTimeImmutable('2026-02-20'));
-        $late = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withMoneyAccount($account)->withAmount('48.80')->withDirection(CashDirection::INFLOW)->build()->setCounterparty($party)->setOccurredAt(new \DateTimeImmutable('2026-04-20'));
+        $late = CashTransactionBuilder::aCashTransaction()->forCompany($this->company)->withMoneyAccount($account)->withAmount($increase && $distributed ? '122.00' : '48.80')->withDirection(CashDirection::INFLOW)->build()->setCounterparty($party)->setOccurredAt(new \DateTimeImmutable('2026-04-20'));
         $extra = $builder->withId(Uuid::uuid7()->toString())->withAmount('73.20')->build()->setCounterparty($party)->setOccurredAt(new \DateTimeImmutable('2026-04-16'));
         $companyId = (string) $this->company->getId();
         $profile = new CompanyTaxProfile($companyId, TaxRegime::OSNO, VatMode::GENERAL, null, new \DateTimeImmutable());
@@ -1131,6 +1133,17 @@ final class DealCardApiTest extends WebTestCaseBase
         (self::getContainer()->get(ConfigureSettlementBookAction::class))($companyId, (string) $this->owner->getId(), new \DateTimeImmutable('2026-01-01'));
         $this->call('POST', '/items', ['requestId' => $line = Uuid::uuid7()->toString(), 'name' => 'Услуга', 'kind' => 'service', 'qty' => '1', 'price' => '122', 'vatMode' => 'included', 'vatRate' => 22]);
         $this->call('POST', '/confirm');
+        if ($increase && $distributed) {
+            $this->call('POST', '/sales', ['requestId' => $sale = Uuid::uuid7()->toString(), 'currency' => 'RUB', 'kind' => 'act', 'number' => '1', 'signedAt' => '2026-02-01', 'recognizedAt' => '2026-02-01', 'taxDate' => '2026-02-01', 'dueDate' => '2026-03-01', 'projectId' => $project->getId(), 'categoryId' => $category->getId(), 'gross' => '122']);
+            $this->call('POST', '/payments', ['requestId' => Uuid::uuid7()->toString(), 'cashId' => $old->getId(), 'currency' => 'RUB', 'advances' => [(string) $this->deal->getId() => '48.80']]);
+            $this->call('POST', '/corrections', ['requestId' => Uuid::uuid7()->toString(), 'saleId' => $sale, 'number' => 'К', 'signedAt' => '2026-05-01', 'reason' => 'Доплата', 'increase' => true, 'lineAmounts' => [$line => '48.80']]);
+            $this->call('POST', '/payments', ['requestId' => Uuid::uuid7()->toString(), 'cashId' => $late->getId(), 'currency' => 'RUB'] + ($advance ? ['saleAmounts' => [$sale => '122']] : []));
+            $report = $this->call('GET', '/financials?from=2026-04-01&asOf=2026-04-30');
+            self::assertSame(['0.00', '0.00'], [$report['summary']['advance_vat'], $report['summary']['debt']]);
+            self::assertSame('48.80', $report['payments'][0]['available']);
+
+            return;
+        }
         $this->call('POST', '/payments', ['requestId' => $payment = Uuid::uuid7()->toString(), 'currency' => 'RUB', 'cashId' => $incoming->getId()] + ($distributed ? ['advances' => [(string) $this->deal->getId() => '97.60']] : []));
         $db = $this->em()->getConnection();
         $refund = ['requestId' => Uuid::uuid7()->toString(), 'cashId' => $outgoing->getId(), 'reason' => 'Возврат покупателю'];
@@ -1189,11 +1202,20 @@ final class DealCardApiTest extends WebTestCaseBase
         self::assertTrue($report['payments'][0]['protected']);
         $april = $report['summary'];
         self::assertSame(['73.20', '0.00', '0.00', $advance ? '73.20' : '0.00', $advance ? '4.40' : '0.00'], [$april['received'], $april['revenue'], $april['refund_due'], $april['advance'], $april['refund_vat']]);
+        if ($advance) {
+            $this->call('POST', '/cancel', null, 409);
+        }
         $this->call('POST', '/refunds', ['requestId' => Uuid::uuid7()->toString(), 'cashId' => $extra->getId()] + $refund, $advance ? 200 : 422);
         $this->call('POST', '/payments/detach', ['requestId' => Uuid::uuid7()->toString(), 'paymentId' => $payment, 'reason' => 'Ошибка'], 422);
         $reconcile = self::getContainer()->get(\App\Settlement\Application\ReconcileSettlementRegisterAction::class);
         self::assertSame([], $reconcile($companyId)->differences);
-        if (!$advance) {
+        if ($advance) {
+            $this->call('POST', '/cancel');
+        } else {
+            $before = $this->call('GET', '/financials?from=2026-03-01&asOf=2026-03-31');
+            self::assertSame('24.40', $before['corrections'][0]['available']);
+            self::assertNull($before['summary']['marginPercent']);
+
             $this->call('POST', '/corrections', ['requestId' => Uuid::uuid7()->toString(), 'number' => 'К-3', 'increase' => true, 'signedAt' => '2026-05-01'] + $change);
             self::assertSame('48.80', $this->call('GET', '/financials')['summary']['debt']);
             $this->call('POST', '/payments', ['requestId' => Uuid::uuid7()->toString(), 'cashId' => $late->getId(), 'currency' => 'RUB', 'saleAmounts' => [$sale => '48.80']]);

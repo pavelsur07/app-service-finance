@@ -150,7 +150,7 @@ export interface FinancialCard {
         id: string; kind: string; number: string; gross: string; vat: string;
         signed_at: string; recognized_at: string; tax_date: string; due_date: string;
         finance_id: string; cost_document_id: string | null; cancelled_at: string | null;
-        outstanding: string | null; breakdown: Breakdown | null;
+        applied: string; outstanding: string | null; breakdown: Breakdown | null;
         cancellation_reason: string | null; debtCancelledOn: string | null;
     }[];
 }
