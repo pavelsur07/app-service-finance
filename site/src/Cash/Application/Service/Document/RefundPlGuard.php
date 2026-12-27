@@ -17,13 +17,13 @@ final readonly class RefundPlGuard
     {
     }
 
-    public function assertStandalone(CashTransaction $tx): void
+    public function assertStandalone(CashTransaction $tx, bool $dealRefund = false): void
     {
         $id = $tx->getId();
         if ($this->db->fetchOne('SELECT 1 FROM cash_refund WHERE company_id = ? AND (original_id = ? OR refund_id = ?)', [$tx->getCompany()->getId(), $id, $id])) {
             throw new \DomainException('Операция связана с возвратом. Выберите решение по ОПиУ в разделе «Возвраты» карточки ДДС.');
         }
-        if ($tx->getSingleSplitCategory()?->getPlCategory()?->getFlow()->isRefundFor($tx->getDirection())) {
+        if (!$dealRefund && $tx->getSingleSplitCategory()?->getPlCategory()?->getFlow()->isRefundFor($tx->getDirection())) {
             throw new \DomainException('Для сторно сначала свяжите возврат с исходной оплатой в разделе «Возвраты».');
         }
     }

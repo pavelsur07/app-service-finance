@@ -70,7 +70,7 @@ final readonly class ReverseSettlementDocumentAction
             ksort($items);
             foreach ($items as $itemId) {
                 $item = $this->repository->getItemForUpdate($companyId, $itemId);
-                if (!$deal && in_array($item->getBucket(), [\App\Settlement\Enum\SettlementBucket::RECEIVABLE, \App\Settlement\Enum\SettlementBucket::ADVANCE_RECEIVED, \App\Settlement\Enum\SettlementBucket::UNALLOCATED_IN], true)) {
+                if (!$deal) {
                     $this->deals->assertFreeItem($companyId, $itemId);
                 }
                 if (in_array($original->getKind(), [SettlementDocumentKind::OBLIGATION, SettlementDocumentKind::OPENING, SettlementDocumentKind::PAYMENT], true)) {

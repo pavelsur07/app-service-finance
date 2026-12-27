@@ -53,7 +53,7 @@ final readonly class DealPaymentAllocator
             SQL, [$companyId, $cash->counterpartyId, array_keys($split->advances), $companyId, array_keys($split->sales), $companyId, $cash->id],
             [ParameterType::STRING, ParameterType::STRING, ArrayParameterType::STRING, ParameterType::STRING, ArrayParameterType::STRING, ParameterType::STRING, ParameterType::STRING]);
         $sales = $this->db->fetchAllAssociativeIndexed(<<<'SQL'
-            SELECT s.id,s.deal_id,s.item_id,s.recognized_at,s.gross-coalesce(sum(o.gross),0) AS due
+            SELECT s.id,s.deal_id,s.item_id,s.recognized_at,s.gross+coalesce((SELECT sum(c.debt_delta) FROM deal_corrections c WHERE c.company_id=s.company_id AND c.sale_id=s.id),0)-coalesce(sum(o.gross),0) AS due
             FROM deal_sales s LEFT JOIN deal_offsets o ON o.company_id=s.company_id AND o.sale_id=s.id AND o.reversed_at IS NULL
             WHERE s.company_id=? AND s.counterparty_id=? AND s.cancelled_at IS NULL AND s.id IN (?)
             GROUP BY s.id ORDER BY s.recognized_at,s.id
@@ -73,6 +73,7 @@ final readonly class DealPaymentAllocator
         $active = $this->active($companyId, $cash->id);
         $day = $this->settlements->dealAssignmentDate($companyId, $actor, $cash->id, $cash->occurredAt, [] !== $active);
         $date = $day->format('Y-m-d');
+        $schedule = $this->schedule($companyId, $sales, $date);
         if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND deal_id IN (?) AND paid_at>? AND gross>reassigned AND detached_at IS NULL', [$companyId, $ids, $date], [ParameterType::STRING, ArrayParameterType::STRING, ParameterType::STRING])) {
             throw new ValidationFailed('Сначала отвяжите более поздние платежи по выбранным сделкам.');
         }
@@ -105,12 +106,23 @@ final readonly class DealPaymentAllocator
             $deal->setCurrency('RUB');
             $advance = Money::fromString($split->advances[$id] ?? '0', 'RUB');
             $gross = $advance;
-            $chosen = array_intersect_key($sales, $parts[$id] ?? []);
-            foreach ($chosen as $saleId => $sale) {
-                $part = Money::fromString($parts[$id][$saleId], 'RUB');
-                $gross = $gross->add($part);
-                if ($sale['recognized_at'] > $date) {
-                    $advance = $advance->add($part);
+            $chosen = [];
+            foreach (array_intersect_key($sales, $parts[$id] ?? []) as $saleId => $sale) {
+                $requested = Money::fromString($parts[$id][$saleId], 'RUB');
+                $gross = $gross->add($requested);
+                foreach ($schedule[$saleId] as $entry) {
+                    $part = Money::fromString($entry['due'], 'RUB');
+                    if ($part->compareTo($requested) > 0) {
+                        $part = $requested;
+                    }
+                    $chosen[] = $entry + ['part' => $part, 'sale_id' => $saleId];
+                    if ($entry['recognized_at'] > $date) {
+                        $advance = $advance->add($part);
+                    }
+                    $requested = $requested->subtract($part);
+                    if ($requested->isZero()) {
+                        break;
+                    }
                 }
             }
             $rate = $advance->isPositive() ? $this->advanceRate($deal, $day) : null;
@@ -124,8 +136,9 @@ final readonly class DealPaymentAllocator
             if ($advance->isPositive()) {
                 $this->settlements->classifyDealShare($companyId, $actor, $item, $advance, $day, true, 'Аванс по сделке '.$deal->getNumber());
             }
-            foreach ($chosen as $saleId => $sale) {
-                $part = Money::fromString($parts[$id][$saleId], 'RUB');
+            foreach ($chosen as $sale) {
+                $part = $sale['part'];
+                $saleId = $sale['sale_id'];
                 $prepaid = $sale['recognized_at'] > $date;
                 $effective = max($date, $sale['recognized_at']);
                 $vat = Money::fromMinor(0, 'RUB');
@@ -139,6 +152,42 @@ final readonly class DealPaymentAllocator
             }
             $paymentId = Uuid::uuid7()->toString();
         }
+    }
+
+    /**
+     * Уже зачтённые деньги закрывают старший долг. Остаток раскладываем с конца,
+     * чтобы предоплата за увеличение не гасила долг раньше подписи корректировки.
+     *
+     * @param array<string,array<string,mixed>> $sales
+     *
+     * @return array<string,list<array<string,mixed>>>
+     */
+    public function schedule(string $companyId, array $sales, string $date): array
+    {
+        $parts = [];
+        foreach ($this->db->fetchAllAssociative(<<<'SQL'
+            SELECT sale_id,signed_at,gross,debt_delta FROM deal_corrections
+            WHERE company_id=? AND sale_id IN (?) AND signed_at>? ORDER BY signed_at DESC,created_at DESC,id DESC
+            SQL, [$companyId, array_keys($sales), $date], [ParameterType::STRING, ArrayParameterType::STRING, ParameterType::STRING]) as $change) {
+            $id = $change['sale_id'];
+            if (bccomp($change['gross'], '0', 2) < 0) {
+                throw new ValidationFailed('Оплата раньше уменьшения стоимости. Проверьте порядок документов и выберите другое назначение.');
+            }
+            $sale = $sales[$id];
+            $amount = bccomp($sale['due'], $change['debt_delta'], 2) < 0 ? $sale['due'] : $change['debt_delta'];
+            if (bccomp($amount, '0', 2) > 0) {
+                $parts[$id][] = ['due' => $amount, 'recognized_at' => $change['signed_at']] + $sale;
+                $sales[$id]['due'] = bcsub($sale['due'], $amount, 2);
+            }
+        }
+        foreach ($sales as $id => $sale) {
+            if (bccomp($sale['due'], '0', 2) > 0) {
+                $parts[$id][] = $sale;
+            }
+            $parts[$id] = array_reverse($parts[$id] ?? []);
+        }
+
+        return $parts;
     }
 
     /** @return list<array<string,mixed>> */

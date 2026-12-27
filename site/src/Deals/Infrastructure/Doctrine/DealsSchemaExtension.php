@@ -18,6 +18,49 @@ final readonly class DealsSchemaExtension implements SchemaExtension
 {
     public function extend(Schema $schema): void
     {
+        $changes = $schema->createTable('deal_corrections');
+        $refunds = $schema->createTable('deal_refunds');
+        foreach (['deal_corrections' => $changes, 'deal_refunds' => $refunds] as $tableName => $entry) {
+            foreach (['id', 'company_id', 'deal_id', 'actor_id'] as $name) {
+                $entry->addColumn($name, 'guid');
+            }
+            $entry->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('id')->create());
+            $entry->addColumn('created_at', 'datetimetz_immutable', ['default' => 'clock_timestamp()']);
+            $entry->addColumn('request', 'jsonb');
+            foreach (['gross', 'vat'] as $name) {
+                $entry->addColumn($name, 'decimal', ['precision' => 18, 'scale' => 2]);
+            }
+            $entry->addForeignKeyConstraint('deals', ['deal_id'], ['id']);
+            $entry->addIndex(['deal_id', 'company_id'], $tableName.'_deal_id');
+        }
+        foreach (['finance_id', 'settlement_id', 'payable_item_id'] as $name) {
+            $changes->addColumn($name, 'guid', ['notnull' => false]);
+        }
+        $changes->addColumn('counterparty_id', 'guid');
+        $changes->addColumn('sale_id', 'guid');
+        $changes->addColumn('signed_at', 'date_immutable');
+        $changes->addColumn('number', 'string', ['length' => 64]);
+        $changes->addColumn('lines', 'jsonb');
+        $changes->addColumn('credits', 'jsonb');
+        foreach (['debt_delta', 'payable', 'credit_used'] as $name) {
+            $changes->addColumn($name, 'decimal', ['precision' => 18, 'scale' => 2]);
+        }
+        $changes->addUniqueIndex(['company_id', 'counterparty_id', 'number', 'signed_at'], 'deal_correction_number');
+        $changes->addIndex(['sale_id', 'company_id'], 'deal_corrections_sale_id');
+        $changes->addIndex(['payable_item_id', 'company_id'], 'deal_corrections_payable_item_id');
+        $changes->addForeignKeyConstraint('deal_sales', ['sale_id'], ['id']);
+        foreach (['cash_id', 'item_id', 'allocation_id'] as $name) {
+            $refunds->addColumn($name, 'guid');
+        }
+        $refunds->addColumn('paid_at', 'date_immutable');
+        $refunds->addUniqueIndex(['company_id', 'cash_id'], 'deal_refund_cash');
+        $refunds->addIndex(['item_id', 'company_id'], 'deal_refunds_item_id');
+        foreach (['payment_id' => 'deal_payments', 'correction_id' => 'deal_corrections'] as $name => $table) {
+            $refunds->addColumn($name, 'guid', ['notnull' => false]);
+            $refunds->addIndex([$name, 'company_id'], 'deal_refunds_'.$name);
+            $refunds->addForeignKeyConstraint($table, [$name], ['id']);
+        }
+
         $allocation = $schema->createTable('deal_cost_allocations');
         foreach (['id', 'company_id', 'deal_id', 'document_id', 'operation_id', 'actor_id'] as $name) {
             $allocation->addColumn($name, 'guid');
@@ -127,7 +170,7 @@ final readonly class DealsSchemaExtension implements SchemaExtension
         $offsets->addColumn('gross', 'decimal', $amount);
         $offsets->addColumn('vat', 'decimal', $amount);
         $offsets->addColumn('reversed_at', 'datetimetz_immutable', ['notnull' => false]);
-        $offsets->addUniqueIndex(['company_id', 'sale_id', 'payment_id'], 'deal_offsets_company_id_sale_id_payment_id_key');
+        $offsets->addIndex(['company_id', 'sale_id', 'payment_id'], 'deal_offset_pair');
         $offsets->addIndex(['payment_id'], 'deal_offset_payment');
         $offsets->addIndex(['sale_id'], 'deal_offset_sale');
         $offsets->addForeignKeyConstraint('deal_sales', ['sale_id'], ['id']);

@@ -112,12 +112,22 @@ final readonly class CashFacade
 
     public function dealPayment(string $companyId, string $cashId): \App\Cash\Application\DTO\CashSettlementSource
     {
+        return $this->dealCash($companyId, $cashId, CashDirection::INFLOW);
+    }
+
+    public function dealRefund(string $companyId, string $cashId): \App\Cash\Application\DTO\CashSettlementSource
+    {
+        return $this->dealCash($companyId, $cashId, CashDirection::OUTFLOW);
+    }
+
+    private function dealCash(string $companyId, string $cashId, CashDirection $direction): \App\Cash\Application\DTO\CashSettlementSource
+    {
         $source = $this->getSettlementSourceForUpdate($companyId, $cashId);
         $tx = $this->cashTransactionRepository->findOneByIdAndCompanyIdForUpdate($cashId, $companyId);
-        if (null === $tx || $source->deleted || $source->isTransfer || 'RUB' !== $source->amount->currency() || !$source->amount->isPositive() || CashDirection::INFLOW !== $source->direction || $tx->getSplits()->count() > 1) {
-            throw new \DomainException('Выберите входящий платёж в рублях без разбивки.');
+        if (null === $tx || $source->deleted || $source->isTransfer || 'RUB' !== $source->amount->currency() || !$source->amount->isPositive() || $direction !== $source->direction || $tx->getSplits()->count() > 1) {
+            throw new \DomainException(CashDirection::INFLOW === $direction ? 'Выберите входящий платёж в рублях без разбивки.' : 'Выберите исходящую выплату в рублях без разбивки.');
         }
-        $this->refundGuard->assertStandalone($tx);
+        $this->refundGuard->assertStandalone($tx, CashDirection::OUTFLOW === $direction);
         foreach ($tx->getDocuments() as $document) {
             if (!$document->isDeleted()) {
                 throw new \DomainException('По платежу уже есть документ ОПиУ. Требуется сверка.');

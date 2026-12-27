@@ -24,17 +24,17 @@ final readonly class DealFinancials
             throw new ValidationFailed('Начало периода позже окончания.');
         }
         $where = match ($request->filter) {
-            'paid' => 'received-unallocated >= gross AND gross > 0',
+            'paid' => 'received-unallocated-refund_due >= gross+adjustment AND gross+adjustment > 0',
             'unpaid' => 'received = unallocated',
-            'partial' => 'received > unallocated AND received-unallocated < gross',
+            'partial' => 'received > unallocated AND received-unallocated-refund_due < gross+adjustment',
             'advance' => 'advance > 0',
             'debt' => 'debt > 0',
             'overdue' => 'overdue > 0',
             'loss' => 'profit < 0',
             'overrun' => 'cost > period_plan',
             'missing' => "sale IS NULL AND status='confirmed'",
-            'posted' => 'revenue > 0',
-            'review' => 'unallocated>0 OR preliminary OR overdue > 0 OR planned IS NULL OR missing_vat_terms OR possible_duplicate OR date_difference',
+            'posted' => 'revenue <> 0',
+            'review' => 'refund_due>0 OR unallocated>0 OR preliminary OR overdue > 0 OR planned IS NULL OR missing_vat_terms OR possible_duplicate OR date_difference',
             default => 'true',
         };
         $sql = <<<'SQL'
@@ -53,15 +53,29 @@ final readonly class DealFinancials
                     sum(advance_vat) FILTER (WHERE coalesce(assigned_at,paid_at) BETWEEN :start AND :day) AS advance_vat
                 FROM deal_payments p JOIN target d ON d.id=p.deal_id
                 WHERE p.company_id=:company AND detached_at IS NULL AND paid_at<=:day GROUP BY p.deal_id
+            ), changes AS (
+                SELECT c.deal_id,sum(c.gross) AS adjustment,sum(c.payable-c.credit_used) AS payable,
+                    sum(c.gross-c.vat) FILTER (WHERE c.signed_at>=:start) AS revenue,
+                    sum(c.vat) FILTER (WHERE c.signed_at>=:start) AS vat
+                FROM deal_corrections c JOIN target d ON d.id=c.deal_id
+                WHERE c.company_id=:company AND c.signed_at<=:day GROUP BY c.deal_id
+            ), refunds AS (
+                SELECT r.deal_id,sum(r.gross) AS refunded,sum(r.gross) FILTER (WHERE r.payment_id IS NOT NULL) AS returned_advance,
+                    sum(r.gross) FILTER (WHERE r.correction_id IS NOT NULL) AS returned_credit,
+                    sum(r.gross) FILTER (WHERE r.paid_at>=:start) AS period_refund,
+                    sum(r.vat) FILTER (WHERE r.paid_at>=:start) AS refund_vat
+                FROM deal_refunds r JOIN target d ON d.id=r.deal_id
+                WHERE r.company_id=:company AND r.paid_at<=:day GROUP BY r.deal_id
             ), sales AS (
-                SELECT s.*, CASE WHEN s.cancelled_at IS NOT NULL THEN greatest(s.recognized_at,max(o.effective_at)) END AS reversed,
+                SELECT s.*, coalesce((SELECT sum(c.debt_delta) FROM deal_corrections c WHERE c.company_id=s.company_id AND c.sale_id=s.id AND c.signed_at<=:day),0) AS delta,
+                    CASE WHEN s.cancelled_at IS NOT NULL THEN greatest(s.recognized_at,max(o.effective_at)) END AS reversed,
                     coalesce(sum(o.gross) FILTER (WHERE o.reversed_at IS NULL AND o.effective_at<=:day),0) AS applied,
                     sum(o.vat) FILTER (WHERE o.reversed_at IS NULL AND o.effective_at BETWEEN :start AND :day) AS offset_vat
                 FROM deal_sales s JOIN target d ON d.id=s.deal_id
                 LEFT JOIN deal_offsets o ON o.company_id=s.company_id AND o.sale_id=s.id
                 WHERE s.company_id=:company GROUP BY s.id
             ), balances AS (
-                SELECT deal_id,sum(gross-applied) AS debt,sum(gross-applied) FILTER (WHERE due_date<:day) AS overdue,
+                SELECT deal_id,sum(gross+delta-applied) AS debt,sum(gross+delta-applied) FILTER (WHERE due_date<:day) AS overdue,
                     sum(applied) AS applied,sum(offset_vat) AS offset_vat
                 FROM sales WHERE recognized_at<=:day AND (reversed IS NULL OR reversed>:day) GROUP BY deal_id
             ), allocated AS (
@@ -97,7 +111,7 @@ final readonly class DealFinancials
                 SELECT deal_id,
                     (array_agg(id ORDER BY recognized_at DESC,created_at DESC,id DESC) FILTER (WHERE recognized_at<=:day))[1] AS sale,
                     max(recognized_at) FILTER (WHERE recognized_at<=:day) AS recognized_at,
-                    min(due_date) FILTER (WHERE recognized_at<=:day AND applied<gross) AS due_date,
+                    min(due_date) FILTER (WHERE recognized_at<=:day AND applied<gross+delta) AS due_date,
                     CASE WHEN count(*)=1 THEN (array_agg(finance_id))[1] END AS finance_id,
                     CASE WHEN count(*)=1 THEN (array_agg(cost_document_id))[1] END AS cost_document_id,
                     sum(gross) FILTER (WHERE recognized_at<=:day) AS realized,
@@ -116,22 +130,26 @@ final readonly class DealFinancials
                     round(100*coalesce(s.realized,0)/nullif(d.gross,0),2) AS completion,
                     d.total_direct_cost+coalesce(a.allocated_cost,0.00)-coalesce(s.cumulative_cost,0.00) AS unrecognized_cost,
                     coalesce(a.allocated_cost,0.00) AS allocated_cost, coalesce(a.source_cost,0.00) AS source_cost, (coalesce(a.date_difference,false) OR coalesce(c.date_difference,false) OR coalesce(p.date_difference,false)) AS date_difference,
-                    coalesce(p.received,0.00) AS received,coalesce(p.inflow,0.00) AS inflow,coalesce(p.advance_vat,0.00) AS advance_vat,
-                    coalesce(p.unallocated,0.00) AS unallocated, coalesce(p.received,0.00)-coalesce(b.applied,0.00)-coalesce(p.unallocated,0.00) AS advance,
+                    coalesce(x.adjustment,0.00) AS adjustment,coalesce(s.realized,0.00)+coalesce(x.adjustment,0.00) AS adjusted_realized,
+                    coalesce(x.payable,0.00)-coalesce(r.returned_credit,0.00) AS refund_due,coalesce(r.period_refund,0.00) AS refunded,
+                    coalesce(p.received,0.00)-coalesce(r.refunded,0.00) AS received,coalesce(p.inflow,0.00)-coalesce(r.period_refund,0.00) AS inflow,
+                    coalesce(p.advance_vat,0.00)-coalesce(r.refund_vat,0.00) AS advance_vat,coalesce(r.refund_vat,0.00) AS refund_vat,
+                    coalesce(p.unallocated,0.00) AS unallocated, coalesce(p.received,0.00)-coalesce(b.applied,0.00)-coalesce(p.unallocated,0.00)-coalesce(r.returned_advance,0.00) AS advance,
                     coalesce(b.debt,0.00) AS debt,coalesce(b.overdue,0.00) AS overdue,coalesce(b.offset_vat,0.00) AS offset_vat,
                     e.planned,e.planned_vat,coalesce(c.preliminary,a.deal_id IS NULL) AS preliminary,
                     coalesce(c.pending_vat,0.00) AS pending_vat,coalesce(c.possible_duplicate,false) AS possible_duplicate,
                     e.planned_vat IS NULL AS missing_vat_terms,
-                    coalesce(s.revenue,0.00) AS revenue,coalesce(s.cost,0.00) AS cost,
-                    coalesce(s.input_vat,0.00) AS input_vat,coalesce(s.deductible,0.00) AS deductible,coalesce(s.vat,0.00) AS vat
+                    coalesce(s.revenue,0.00)+coalesce(x.revenue,0.00) AS revenue,coalesce(s.cost,0.00) AS cost,
+                    coalesce(s.input_vat,0.00) AS input_vat,coalesce(s.deductible,0.00) AS deductible,coalesce(s.vat,0.00)+coalesce(x.vat,0.00) AS vat
                 FROM target d LEFT JOIN recognized s ON s.deal_id=d.id
+                LEFT JOIN changes x ON x.deal_id=d.id LEFT JOIN refunds r ON r.deal_id=d.id
                 LEFT JOIN payments p ON p.deal_id=d.id LEFT JOIN balances b ON b.deal_id=d.id
                 LEFT JOIN allocated a ON a.deal_id=d.id LEFT JOIN costs c ON c.deal_id=d.id LEFT JOIN estimate e ON e.deal_id=d.id
             ), result AS (
                 SELECT *,revenue-cost AS profit,
                     cost-period_plan AS cost_variance,
                     period_plan-cost AS profit_variance,
-                    greatest(0.00,gross-received+unallocated) AS remaining,
+                    greatest(0.00,gross+adjustment-received+unallocated+refund_due) AS remaining,
                     gross-planned_vat AS planned_revenue,gross-planned_vat-total_direct_cost-allocated_cost AS estimated_profit,gross-planned_vat-planned AS planned_profit FROM facts
             ), filtered AS (SELECT * FROM result WHERE %s), ranked AS (
             SELECT *,row_number() OVER(ORDER BY number,id) AS rn,round(100*profit/nullif(revenue,0),2) AS "marginPercent",
@@ -176,22 +194,46 @@ final readonly class DealFinancials
         $sales = $this->db->fetchAllAssociative(<<<'SQL'
             SELECT s.id,s.kind,s.number,s.signed_at,s.recognized_at,s.tax_date,s.due_date,s.gross,s.vat,s.finance_id,s.cost_document_id,
                 s.cancelled_at,s.cancellation_reason,s.breakdown,
-                CASE WHEN s.cancelled_at IS NULL AND s.recognized_at<=? THEN s.gross-coalesce(sum(o.gross) FILTER (WHERE o.reversed_at IS NULL AND o.effective_at<=?),0.00) END AS outstanding,
+                CASE WHEN s.cancelled_at IS NULL AND s.recognized_at<=? THEN s.gross+coalesce((SELECT sum(c.debt_delta) FROM deal_corrections c WHERE c.company_id=s.company_id AND c.sale_id=s.id AND c.signed_at<=?),0)-coalesce(sum(o.gross) FILTER (WHERE o.reversed_at IS NULL AND o.effective_at<=?),0.00) END AS outstanding,
                 CASE WHEN s.cancelled_at IS NOT NULL THEN greatest(s.recognized_at,max(o.effective_at)) END AS "debtCancelledOn"
             FROM deal_sales s LEFT JOIN deal_offsets o ON o.company_id=s.company_id AND o.sale_id=s.id
             WHERE s.company_id=? AND s.deal_id=? GROUP BY s.id ORDER BY s.created_at DESC,s.id
-            SQL, [$data['asOf'], $data['asOf'], ...$args]);
+            SQL, [$data['asOf'], $data['asOf'], $data['asOf'], ...$args]);
         foreach ($sales as &$sale) {
             if (null !== $sale['breakdown']) {
                 $sale['breakdown'] = json_decode($sale['breakdown'], true, 512, \JSON_THROW_ON_ERROR);
             }
         }
         unset($sale);
-        $payments = $this->db->fetchAllAssociative('SELECT id,cash_id,paid_at,coalesce(assigned_at,paid_at) AS assigned_at,gross-reassigned AS gross,reassigned,advance_vat,unallocated,detached_at,detach_reason FROM deal_payments WHERE company_id=? AND deal_id=? ORDER BY paid_at,created_at,id', $args);
+        $corrections = $this->db->fetchAllAssociative(<<<'SQL'
+            SELECT c.id,c.sale_id,c.number,c.signed_at,c.gross,c.vat,c.debt_delta,c.payable,c.finance_id,c.request->>'reason' AS reason,c.lines,
+                c.credit_used,c.payable-coalesce(sum(r.gross),0)
+                    -coalesce((SELECT sum((later.credits->(c.id::text)->>'amount')::numeric) FROM deal_corrections later WHERE later.company_id=c.company_id AND later.sale_id=c.sale_id),0) AS available
+            FROM deal_corrections c LEFT JOIN deal_refunds r ON r.company_id=c.company_id AND r.correction_id=c.id
+            WHERE c.company_id=? AND c.deal_id=? GROUP BY c.id ORDER BY c.signed_at DESC,c.created_at DESC
+            SQL, $args);
+        foreach ($corrections as &$correction) {
+            $correction['lines'] = json_decode($correction['lines'], true, 512, \JSON_THROW_ON_ERROR);
+        }
+        unset($correction);
+        $refunds = $this->db->fetchAllAssociative(<<<'SQL'
+            SELECT id,cash_id,payment_id,correction_id,paid_at,gross,vat,request->>'reason' AS reason
+            FROM deal_refunds WHERE company_id=? AND deal_id=? ORDER BY paid_at DESC,created_at DESC
+            SQL, $args);
+        $payments = $this->db->fetchAllAssociative(<<<'SQL'
+            SELECT p.id,p.cash_id,p.paid_at,coalesce(p.assigned_at,p.paid_at) AS assigned_at,p.gross-p.reassigned AS gross,p.reassigned,p.advance_vat,p.unallocated,p.detached_at,p.detach_reason,
+                CASE WHEN p.detached_at IS NULL THEN p.gross-p.reassigned-p.unallocated-coalesce(sum(o.gross),0)
+                    -coalesce((SELECT sum(r.gross) FROM deal_refunds r WHERE r.company_id=p.company_id AND r.payment_id=p.id),0) END AS available
+            FROM deal_payments p LEFT JOIN deal_offsets o ON o.company_id=p.company_id AND o.payment_id=p.id AND o.reversed_at IS NULL
+            WHERE p.company_id=? AND p.deal_id=? GROUP BY p.id ORDER BY p.paid_at,p.created_at,p.id
+            SQL, $args);
 
         $groups = [];
         foreach ($this->db->fetchAllAssociative(<<<'SQL'
-            SELECT p.cash_id,p.id,p.distribution_hash,string_agg(o.id::text, ',' ORDER BY o.id) AS offset_ids,d.number,p.gross-p.reassigned AS amount,p.unallocated,
+            SELECT p.cash_id,p.id,p.distribution_hash,
+                EXISTS (SELECT 1 FROM deal_refunds r WHERE r.company_id=p.company_id AND r.payment_id=p.id)
+                OR bool_or(EXISTS (SELECT 1 FROM deal_corrections c WHERE c.company_id=o.company_id AND c.sale_id=o.sale_id)) AS protected,
+                string_agg(o.id::text, ',' ORDER BY o.id) AS offset_ids,d.number,p.gross-p.reassigned AS amount,p.unallocated,
                 coalesce(json_agg(json_build_object('number',s.number,'amount',o.gross::text) ORDER BY s.number) FILTER (WHERE o.id IS NOT NULL),'[]') AS offsets
             FROM deal_payments p JOIN deals d ON d.company_id=p.company_id AND d.id=p.deal_id
             LEFT JOIN deal_offsets o ON o.company_id=p.company_id AND o.payment_id=p.id AND o.reversed_at IS NULL
@@ -214,8 +256,9 @@ final readonly class DealFinancials
             // Единственная расшифровка на поступление, даже при множестве дополнений.
             $group = $groups[$cashId] ?? [];
             unset($groups[$cashId]);
+            $payment['protected'] = in_array(true, array_column($group, 'protected'), true);
             $payment['shares'] = array_map(static function (array $part): array {
-                unset($part['offset_ids'], $part['distribution_hash'], $part['cash_id']);
+                unset($part['protected'],$part['offset_ids'], $part['distribution_hash'], $part['cash_id']);
 
                 return $part;
             }, $group);
@@ -230,6 +273,6 @@ final readonly class DealFinancials
             WHERE a.company_id=? AND a.deal_id=? GROUP BY a.id ORDER BY a.created_at,a.id
             SQL, $args);
 
-        return ['allocations' => $allocations, 'schedule' => $this->planning->schedule($companyId, $dealId), 'summary' => $data['items'][0] ?? null, 'sales' => $sales, 'payments' => $payments, 'terms' => $this->db->fetchAssociative('SELECT * FROM deal_terms WHERE company_id=? AND deal_id=?', $args) ?: null];
+        return ['refunds' => $refunds, 'corrections' => $corrections, 'allocations' => $allocations, 'schedule' => $this->planning->schedule($companyId, $dealId), 'summary' => $data['items'][0] ?? null, 'sales' => $sales, 'payments' => $payments, 'terms' => $this->db->fetchAssociative('SELECT * FROM deal_terms WHERE company_id=? AND deal_id=?', $args) ?: null];
     }
 }

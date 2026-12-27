@@ -45,9 +45,9 @@ final readonly class PlOperationJsonExporter
                     o.amount,
                     COALESCE(ct.currency, 'RUB') AS currency,
                     ct.occurred_at AS paid_on,
-                    (d.type <> 'marketplace_pl' AND o.amount > 0 AND (
+                    ((d.type = 'DEAL_SALE' AND d.source = 'deals' AND o.amount < 0) OR (d.type <> 'marketplace_pl' AND o.amount > 0 AND (
                         (ct.direction = 'INFLOW' AND c.flow = 'EXPENSE') OR (ct.direction = 'OUTFLOW' AND c.flow = 'INCOME')
-                    )) IS TRUE AS refund,
+                    ))) IS TRUE AS refund,
                     o.comment,
                     COALESCE(oc.name, dc.name) AS counterparty,
                     COALESCE(op.name, dp.name) AS project

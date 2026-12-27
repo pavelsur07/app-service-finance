@@ -118,6 +118,10 @@ final readonly class DocumentPlContribution
      */
     public static function isRefund(DocumentOperation $operation): bool
     {
+        $document = $operation->getDocument();
+        if (DocumentType::DEAL_SALE === $document?->getType() && \App\Finance\Enum\PLDocumentSource::DEALS === $document->getSource()) {
+            return bccomp($operation->getAmount(), '0', 2) < 0;
+        }
         $direction = $operation->getDocument()?->getCashTransaction()?->getDirection();
         if (null === $direction || DocumentType::MARKETPLACE_PL === $operation->getDocument()->getType() || 1 !== bccomp($operation->getAmount(), '0', 2)) {
             return false;

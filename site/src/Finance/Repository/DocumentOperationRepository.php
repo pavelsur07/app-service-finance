@@ -29,7 +29,7 @@ class DocumentOperationRepository extends ServiceEntityRepository
     private const IS_INCOME = '(category.flow = :income OR (category.flow = :none AND op.amount > 0))';
     private const IS_EXPENSE = '(category.flow = :expense OR (category.flow = :none AND op.amount < 0))';
     /** Возврат, как DocumentPlContribution::isRefund(): деньги пришли по расходной статье или ушли по доходной. */
-    private const IS_REFUND = "(op.amount > 0 AND ((ct.direction = 'INFLOW' AND category.flow = :expense) OR (ct.direction = 'OUTFLOW' AND category.flow = :income)))";
+    private const IS_REFUND = "((d.type = 'DEAL_SALE' AND d.source = 'deals' AND op.amount < 0) OR (op.amount > 0 AND ((ct.direction = 'INFLOW' AND category.flow = :expense) OR (ct.direction = 'OUTFLOW' AND category.flow = :income))))";
 
     public function __construct(ManagerRegistry $registry)
     {
@@ -79,8 +79,8 @@ class DocumentOperationRepository extends ServiceEntityRepository
             ->select("COALESCE(ct.currency, 'RUB') AS currency")
             ->addSelect('COUNT(DISTINCT d.id) AS documents')
             ->addSelect('COUNT(op.id) AS operations')
-            ->addSelect(sprintf('SUM(CASE WHEN d.type <> :marketplace AND %s THEN (CASE WHEN %s THEN -op.amount ELSE ABS(op.amount) END) ELSE 0 END) AS incomeTotal', self::IS_INCOME, self::IS_REFUND))
-            ->addSelect(sprintf('SUM(CASE WHEN d.type <> :marketplace AND %s THEN (CASE WHEN %s THEN -op.amount ELSE ABS(op.amount) END) ELSE 0 END) AS expenseTotal', self::IS_EXPENSE, self::IS_REFUND))
+            ->addSelect(sprintf('SUM(CASE WHEN d.type <> :marketplace AND %s THEN (CASE WHEN %s THEN -ABS(op.amount) ELSE ABS(op.amount) END) ELSE 0 END) AS incomeTotal', self::IS_INCOME, self::IS_REFUND))
+            ->addSelect(sprintf('SUM(CASE WHEN d.type <> :marketplace AND %s THEN (CASE WHEN %s THEN -ABS(op.amount) ELSE ABS(op.amount) END) ELSE 0 END) AS expenseTotal', self::IS_EXPENSE, self::IS_REFUND))
             ->groupBy('currency')
             ->setParameter('marketplace', DocumentType::MARKETPLACE_PL)
             ->getQuery()

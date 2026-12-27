@@ -14,7 +14,7 @@ final readonly class DealsFacade
 
     public function assertCashAvailable(string $companyId, string $cashId): void
     {
-        if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND cash_id=? AND detached_at IS NULL', [$companyId, $cashId])) {
+        if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND cash_id=? AND detached_at IS NULL UNION ALL SELECT 1 FROM deal_refunds WHERE company_id=? AND cash_id=?', [$companyId, $cashId, $companyId, $cashId])) {
             throw new \DomainException('Платёж привязан к сделке. Выручка учитывается по реализации.');
         }
     }
@@ -28,7 +28,7 @@ final readonly class DealsFacade
 
     public function assertFreeItem(string $companyId, string $itemId): void
     {
-        if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND item_id=? AND detached_at IS NULL UNION ALL SELECT 1 FROM deal_sales WHERE company_id=? AND item_id=? AND cancelled_at IS NULL', [$companyId, $itemId, $companyId, $itemId])) {
+        if ($this->db->fetchOne('SELECT 1 FROM deal_payments WHERE company_id=? AND item_id=? AND detached_at IS NULL UNION ALL SELECT 1 FROM deal_sales WHERE company_id=? AND item_id=? AND cancelled_at IS NULL UNION ALL SELECT 1 FROM deal_corrections WHERE company_id=? AND payable_item_id=? UNION ALL SELECT 1 FROM deal_refunds WHERE company_id=? AND item_id=?', [$companyId, $itemId, $companyId, $itemId, $companyId, $itemId, $companyId, $itemId])) {
             throw new \DomainException('Измените взаиморасчёты через сделку.');
         }
     }

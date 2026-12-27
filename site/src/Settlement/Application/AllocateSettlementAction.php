@@ -23,9 +23,9 @@ final readonly class AllocateSettlementAction
     {
     }
 
-    public function __invoke(string $companyId, string $actorUserId, AllocateSettlementInput $input, bool $deal = false, bool $fromUnallocated = false): string
+    public function __invoke(string $companyId, string $actorUserId, AllocateSettlementInput $input, bool $deal = false, bool $fromUnallocated = false, bool $advanceRefund = false): string
     {
-        return $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $input, $deal, $fromUnallocated): string {
+        return $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $input, $deal, $fromUnallocated, $advanceRefund): string {
             $book = $this->mutation->lock($companyId, $actorUserId);
             $ids = [$input->obligationItemId, $input->paymentItemId];
             sort($ids);
@@ -35,7 +35,7 @@ final readonly class AllocateSettlementAction
             }
             $debt = $items[$input->obligationItemId];
             $payment = $items[$input->paymentItemId];
-            if (!$deal && SettlementBucket::RECEIVABLE === $debt->getBucket()) {
+            if (!$deal) {
                 $this->deals->assertFreeItem($companyId, $debt->getId());
                 $this->deals->assertFreeItem($companyId, $payment->getId());
             }
@@ -74,13 +74,18 @@ final readonly class AllocateSettlementAction
             if (null === $paymentBucket) {
                 throw new \DomainException('Нет свободного остатка оплаты.');
             }
-            $this->posting->assertAllocation($debt, $payment, $input->amount, $input->effectiveDate, $debtBalances[$debt->getBucket()->value], $paymentBalances[$paymentBucket->value]);
-            $document = new SettlementDocument($companyId, $input->requestId, SettlementDocumentKind::ALLOCATION, $debt->getCounterpartyId(), $debt->getBucket(), $input->amount, $input->effectiveDate, null, 'Погашение задолженности', $actorUserId, SettlementSourceType::MANUAL, null, ['paymentBucket' => $paymentBucket->value]);
+            $refund = $deal && $advanceRefund;
+            $debtBucket = $refund ? SettlementBucket::ADVANCE_RECEIVED : $debt->getBucket();
+            if ($refund && SettlementBucket::UNALLOCATED_OUT !== $paymentBucket) {
+                throw new \DomainException('Для возврата нужна свободная выплата.');
+            }
+            $this->posting->assertAllocation($debt, $payment, $input->amount, $input->effectiveDate, $debtBalances[$debtBucket->value], $paymentBalances[$paymentBucket->value], $refund);
+            $document = new SettlementDocument($companyId, $input->requestId, SettlementDocumentKind::ALLOCATION, $debt->getCounterpartyId(), $debtBucket, $input->amount, $input->effectiveDate, null, $refund ? 'Возврат аванса' : 'Погашение задолженности', $actorUserId, SettlementSourceType::MANUAL, null, ['paymentBucket' => $paymentBucket->value, 'advanceRefund' => $refund]);
             $document->post(1, $book->takeEventSequence());
             $allocation = new SettlementAllocation($companyId, $document->getId(), $debt->getId(), $payment->getId(), $input->amount, $input->effectiveDate, Uuid::uuid7()->toString());
             $this->em->persist($document);
             $this->em->persist($allocation);
-            $this->updater->append($document, $debt, $input->amount->negate());
+            $this->updater->append($document, $debt, $input->amount->negate(), $debtBucket);
             $this->updater->append($document, $payment, $input->amount->negate(), $paymentBucket);
             $this->em->flush();
             $this->updater->assertHistory($companyId, $debt->getId());

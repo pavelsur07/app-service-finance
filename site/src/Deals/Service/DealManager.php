@@ -11,10 +11,12 @@ use App\Company\Repository\CompanyMemberRepository;
 use App\Company\Repository\CounterpartyRepository;
 use App\Deals\Api\Request\CancelSaleRequest;
 use App\Deals\Api\Request\ConfirmDeductionRequest;
+use App\Deals\Api\Request\CorrectSaleRequest;
 use App\Deals\Api\Request\DetachPaymentRequest;
 use App\Deals\Api\Request\EditDealRequest;
 use App\Deals\Api\Request\LinkPaymentRequest;
 use App\Deals\Api\Request\PostSaleRequest;
+use App\Deals\Api\Request\RefundDealRequest;
 use App\Deals\Api\Request\TermsRequest;
 use App\Deals\Entity\Deal;
 use App\Deals\Entity\DealAdjustment;
@@ -363,7 +365,7 @@ final class DealManager
         });
     }
 
-    public function financialChange(Deal $deal, User $user, Company $company, PostSaleRequest|LinkPaymentRequest|CancelSaleRequest|DetachPaymentRequest|ConfirmDeductionRequest $request, DealSales $sales): Deal
+    public function financialChange(Deal $deal, User $user, Company $company, CorrectSaleRequest|RefundDealRequest|PostSaleRequest|LinkPaymentRequest|CancelSaleRequest|DetachPaymentRequest|ConfirmDeductionRequest $request, DealSales $sales): Deal
     {
         return $this->change($deal, $user, $company, function () use ($deal, $user, $request, $sales): void {
             $actor = (string) $user->getId();
@@ -376,7 +378,9 @@ final class DealManager
                     $deal->setCurrency($request->currency);
                 }
             }
-            if ($request instanceof LinkPaymentRequest) {
+            if ($request instanceof CorrectSaleRequest || $request instanceof RefundDealRequest) {
+                $sales->adjust($deal, $actor, $request);
+            } elseif ($request instanceof LinkPaymentRequest) {
                 $sales->linkPayment($deal, $actor, $request);
             } elseif ($request instanceof CancelSaleRequest) {
                 $sales->cancel($deal, $actor, $request);
@@ -392,7 +396,7 @@ final class DealManager
             } else {
                 $sales->post($deal, $actor, $request);
             }
-        }, $request instanceof LinkPaymentRequest || $request instanceof DetachPaymentRequest);
+        }, $request instanceof CorrectSaleRequest || $request instanceof RefundDealRequest || $request instanceof LinkPaymentRequest || $request instanceof DetachPaymentRequest);
     }
 
     private function assertNoSale(Deal $deal): void

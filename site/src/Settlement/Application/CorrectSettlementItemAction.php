@@ -20,12 +20,14 @@ final readonly class CorrectSettlementItemAction
     {
     }
 
-    public function __invoke(string $companyId, string $actorUserId, CorrectSettlementItemInput $input): SettlementResult
+    public function __invoke(string $companyId, string $actorUserId, CorrectSettlementItemInput $input, bool $deal = false): SettlementResult
     {
-        return $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $input): SettlementResult {
+        return $this->em->wrapInTransaction(function () use ($companyId, $actorUserId, $input, $deal): SettlementResult {
             $book = $this->policy->lock($companyId, $actorUserId);
             $item = $this->repository->getItemForUpdate($companyId, $input->itemId);
-            $this->deals->assertFreeItem($companyId, $item->getId());
+            if (!$deal) {
+                $this->deals->assertFreeItem($companyId, $item->getId());
+            }
             $snapshot = ['itemId' => $input->itemId, 'increase' => $input->increase];
             $existing = $this->repository->findByRequest($companyId, $input->requestId);
             if (null !== $existing) {

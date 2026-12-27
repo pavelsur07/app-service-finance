@@ -92,7 +92,7 @@ final class FinanceFacade
         ));
     }
 
-    public function postDealSale(string $companyId, string $partyId, \DateTimeImmutable $day, string $number, string $net, string $categoryId, ?string $projectId, ?string $centerId): string
+    public function postDealSale(string $companyId, string $partyId, \DateTimeImmutable $day, string $number, string $net, string $categoryId, ?string $projectId, ?string $centerId, bool $correction = false): string
     {
         if (!$this->entityManager->getConnection()->fetchOne("SELECT id FROM pl_categories WHERE company_id=? AND id=? AND type='LEAF_INPUT' AND flow='INCOME' FOR SHARE", [$companyId, $categoryId])) {
             throw new \DomainException('Выберите статью ввода доходов компании.');
@@ -100,7 +100,7 @@ final class FinanceFacade
 
         return ($this->createAction)(new CreatePLDocumentCommand(
             companyId: $companyId, date: $day, type: DocumentType::DEAL_SALE, status: DocumentStatus::ACTIVE,
-            description: 'Реализация №'.$number, counterpartyId: $partyId, projectDirectionId: $projectId,
+            description: ($correction ? 'Корректировка реализации №' : 'Реализация №').$number, counterpartyId: $partyId, projectDirectionId: $projectId,
             responsibilityCenterId: $centerId, source: PLDocumentSource::DEALS,
             operations: [new CreatePLDocumentOperationCommand($net, $categoryId, $projectId, $centerId)],
         ));
