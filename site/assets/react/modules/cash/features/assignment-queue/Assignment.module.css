@@ -1,0 +1,138 @@
+/* «Разнести операции»: список слева, статья справа; уже 992px — статья в окне, снизу полоса выбора. */
+.layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    gap: var(--vf-space-4);
+    align-items: start;
+}
+
+.panel {
+    position: sticky;
+    top: var(--vf-space-4);
+}
+
+.panelHead {
+    padding: var(--vf-space-3);
+    border-bottom: 1px solid var(--vf-border);
+}
+
+.bottom {
+    display: none;
+}
+
+.quick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vf-space-2);
+    padding: var(--vf-space-3) var(--vf-space-3) 0;
+}
+
+.quick :global(.btn) {
+    white-space: normal;
+    text-align: left;
+}
+
+.flow {
+    margin: var(--vf-space-2) var(--vf-space-3) var(--vf-space-3);
+}
+
+.group {
+    border-bottom: 1px solid var(--vf-border);
+}
+
+.groupHead {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--vf-space-2);
+    margin: 0;
+    padding: var(--vf-space-3) var(--vf-space-4);
+    background: var(--vf-navy-50);
+    font-size: var(--vf-size-md);
+    font-weight: var(--vf-weight-semibold);
+}
+
+.part + .part {
+    border-top: 1px solid var(--vf-border);
+}
+
+.partHead,
+.rows > li {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--vf-space-3);
+    padding: var(--vf-space-3) var(--vf-space-4);
+}
+
+.rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.rows > li + li {
+    border-top: 1px solid var(--vf-border);
+}
+
+.part .rows {
+    border-top: 1px solid var(--vf-border);
+    padding-left: var(--vf-space-4);
+}
+
+.text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.sub {
+    font-size: var(--vf-size-sm);
+    font-weight: var(--vf-weight-regular);
+    color: var(--vf-text-muted);
+}
+
+.note {
+    padding: var(--vf-space-3) var(--vf-space-4);
+    color: var(--vf-text-muted);
+}
+
+.planRows {
+    margin: var(--vf-space-2) 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.planRows > li {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--vf-space-3);
+    padding: var(--vf-space-1) 0;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 991.98px) {
+    .layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .panel {
+        display: none;
+    }
+
+    .bottom {
+        position: sticky;
+        bottom: 0;
+        z-index: 10;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--vf-space-2);
+        padding: var(--vf-space-3) var(--vf-space-4);
+        border: 1px solid var(--vf-border);
+        border-radius: var(--vf-radius);
+        background: var(--vf-surface);
+        box-shadow: var(--vf-shadow-lg);
+    }
+}

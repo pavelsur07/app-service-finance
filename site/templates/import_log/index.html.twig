@@ -29,10 +29,13 @@
               <th>Источник</th>
               <th>Файл</th>
               <th>Создано</th>
+              <th>Уже были</th>
               <th>Пропущено дублей</th>
+              <th>Пропущено строк</th>
               <th>Ошибок</th>
               <th>Предпросмотр</th>
               <th>Окончание</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -42,13 +45,16 @@
                 <td>{{ log.source }}</td>
                 <td>{{ log.fileName ?? '—' }}</td>
                 <td>{{ log.createdCount }}</td>
+                <td>{{ log.matchedCount }}</td>
                 <td>{{ log.skippedDuplicates }}</td>
+                <td>{{ log.skippedCount }}</td>
                 <td>{{ log.errorsCount }}</td>
                 <td>{{ log.preview ? 'Да' : 'Нет' }}</td>
                 <td>{{ log.finishedAt ? log.finishedAt|date('Y-m-d H:i') : '—' }}</td>
+                <td>{% if log.createdCount > 0 and not log.preview %}<a href="{{ path('cash_transaction_assign', {importId: log.id}) }}">Разнести</a>{% endif %}</td>
               </tr>
             {% else %}
-              <tr><td colspan="8" class="text-secondary">Записей не найдено.</td></tr>
+              <tr><td colspan="11" class="text-secondary">Записей не найдено.</td></tr>
             {% endfor %}
           </tbody>
         </table>

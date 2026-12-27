@@ -72,6 +72,21 @@ final readonly class CashflowCategoryTreeBuilder
         ];
     }
 
+    /**
+     * Плоский список статей для React-островов: дерево собирает treeFromFlat (assets/dds_tree_rows.js).
+     *
+     * @param array<CashflowCategory> $categories в порядке обхода дерева
+     *
+     * @return list<array{id: string, name: string, flow: string, level: int, parentId: string|null}>
+     */
+    public static function flat(array $categories): array
+    {
+        return array_values(array_map(
+            static fn (CashflowCategory $category): array => ['id' => (string) $category->getId(), 'name' => $category->getName(), 'flow' => self::flow($category), 'level' => $category->getLevel(), 'parentId' => $category->getParent()?->getId()],
+            $categories,
+        ));
+    }
+
     /** @return 'in'|'out'|'both' */
     public static function flow(CashflowCategory $category): string
     {

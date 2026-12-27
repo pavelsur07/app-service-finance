@@ -79,6 +79,30 @@ export function RuleFormView(props: RuleFormViewProps): JSX.Element {
 
     return (
         <>
+            {form.source_batch !== null && (
+                <div className="card mb-3">
+                    <div className="card-body">
+                        <h3 className="card-title mb-2">Правило из назначения</h3>
+                        <p className="mb-2">Статья «{form.source_batch.category_name}», операций: {form.source_batch.count}. В условия попало только то, что у них общее. Правило отключено, пока вы не выберете режим, и действует на новые операции.</p>
+                        {!form.values.conditions.some((condition) => condition.field === 'COUNTERPARTY') && (
+                            <p className="mb-2"><strong>У операций разные контрагенты, поэтому условие широкое.</strong> Перед сохранением посмотрите в проверке, какие операции оно возьмёт.</p>
+                        )}
+                        {form.source_batch.examples.length > 0 && (
+                            <>
+                                <div className="fw-medium">Другие операции этого контрагента</div>
+                                <ul className="mb-0">
+                                    {form.source_batch.examples.map((example) => (
+                                        <li key={example.id}>
+                                            {formatDateRu(example.occurred_at)} · {example.description || '—'} · {example.category_name ?? 'без статьи'}
+                                            {example.matches ? <strong> — правило возьмёт и её, уточните условия</strong> : ' — правило не возьмёт'}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </>
+                        )}
+                    </div>
+                </div>
+            )}
             {source !== null && (
                 <div className="card mb-3">
                     <div className="card-body">

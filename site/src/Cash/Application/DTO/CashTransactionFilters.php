@@ -33,6 +33,8 @@ final readonly class CashTransactionFilters
         'includeChildren',
         'projectIds',
         'centerIds',
+        // Операции, созданные одной загрузкой выписки (журнал импорта).
+        'importId',
     ];
 
     /**
@@ -42,7 +44,8 @@ final readonly class CashTransactionFilters
      */
     public static function fromQuery(array $query): array
     {
-        $filters = [];
+        /** @var array<string, string|null> $filters */
+        $filters = array_fill_keys(self::KEYS, null);
         foreach (self::KEYS as $key) {
             $value = $query[$key] ?? null;
             $filters[$key] = is_string($value) && '' !== $value ? $value : null;
@@ -53,6 +56,9 @@ final readonly class CashTransactionFilters
         }
         if (null !== $filters['currency']) {
             $filters['currency'] = FiatCurrency::fromCode($filters['currency'])->value;
+        }
+        if (null !== $filters['importId'] && !Uuid::isValid($filters['importId'])) {
+            throw new \InvalidArgumentException('Некорректная ссылка на загрузку.');
         }
         if ('1' !== $filters['includeChildren']) {
             $filters['includeChildren'] = null;

@@ -13,6 +13,7 @@ use App\Cash\Enum\Transaction\CashDirection;
 use App\Cash\Exception\StatementImportOutsideTransactionException;
 use App\Cash\Exception\StatementImportTargetNotFoundException;
 use App\Cash\Repository\Accounts\MoneyAccountRepository;
+use App\Cash\Repository\Import\ImportLogRepository;
 use App\Cash\Repository\Transaction\CashTransactionRepository;
 use App\Cash\Service\Accounts\AccountBalanceService;
 use App\Company\Domain\Service\CounterpartyNameNormalizer;
@@ -43,6 +44,7 @@ final readonly class ImportBankStatementDayAction
         private CardPurchasePayeePolicy $cardPurchasePayeePolicy,
         private CounterpartyFacade $counterparties,
         private CounterpartyNameNormalizer $names,
+        private ImportLogRepository $importLogs,
     ) {
     }
 
@@ -51,6 +53,7 @@ final readonly class ImportBankStatementDayAction
         string $moneyAccountId,
         string $source,
         BankStatementDayInput $day,
+        ?string $importLogId = null,
     ): BankStatementDayResult {
         if (!$this->entityManager->getConnection()->isTransactionActive()) {
             throw new StatementImportOutsideTransactionException();
@@ -59,6 +62,9 @@ final readonly class ImportBankStatementDayAction
         $account = $this->moneyAccountRepository->findOneByIdAndCompanyId($moneyAccountId, $companyId)
             ?? throw StatementImportTargetNotFoundException::moneyAccount($moneyAccountId);
         $company = $account->getCompany();
+        if (null !== $importLogId && null === $this->importLogs->findOneByIdAndCompanyId($importLogId, $companyId)) {
+            throw StatementImportTargetNotFoundException::importLog($importLogId);
+        }
 
         $externalIds = array_map(static fn ($line): string => $line->externalId, $day->lines);
         $alreadyImported = array_fill_keys(
@@ -103,6 +109,9 @@ final readonly class ImportBankStatementDayAction
                 ->setProjectDirection($project)
                 ->setResponsibilityCenterId($responsibility->responsibilityCenterId)
                 ->setDescription($line->description);
+            if (null !== $importLogId) {
+                $transaction->attachImport($importLogId);
+            }
             $inn = $line->counterpartyInn;
             $name = trim((string) $line->counterpartyName);
             if (null !== $inn && preg_match('/^[0-9]{10}$/D', $inn) && '' !== $name && !$this->cardPurchasePayeePolicy->isBankStandIn($line->description, $name)) {

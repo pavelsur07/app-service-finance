@@ -20,6 +20,6 @@
             <dt class="col-sm-6">Конфликтов при создании</dt><dd class="col-sm-6">{{ (options.creation_conflicts ?? [])|length }}</dd>
             <dt class="col-sm-6">Ошибок строк в плане</dt><dd class="col-sm-6">{{ summary.invalid }}</dd>
         </dl>
-        <div class="d-flex gap-2 flex-wrap"><a class="btn btn-primary" href="{{ path('cash_file_import_result', {id: job.id}) }}">Обновить результат</a><a class="btn btn-outline-secondary" href="{{ path('import_logs_index', {source: 'cash:file'}) }}">Журнал импортов</a><a class="btn btn-outline-secondary" href="{{ path('cash_file_import_upload') }}">Новый импорт</a></div>
+        <div class="d-flex gap-2 flex-wrap">{% if job.importLog and job.importLog.createdCount > 0 %}<a class="btn btn-primary" href="{{ path('cash_transaction_assign', {importId: job.importLog.id}) }}">Разнести операции</a>{% endif %}<a class="btn btn-primary" href="{{ path('cash_file_import_result', {id: job.id}) }}">Обновить результат</a><a class="btn btn-outline-secondary" href="{{ path('import_logs_index', {source: 'cash:file'}) }}">Журнал импортов</a><a class="btn btn-outline-secondary" href="{{ path('cash_file_import_upload') }}">Новый импорт</a></div>
     </div></div></div>
 {% endblock %}

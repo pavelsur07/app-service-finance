@@ -88,6 +88,36 @@ final readonly class CashSchemaExtension implements SchemaExtension
         $item->addIndex(['company_id', 'run_id', 'status', 'transaction_id'], 'idx_cash_auto_rule_run_pending');
         $item->addIndex(['company_id', 'run_id', 'occurred_at', 'transaction_id'], 'idx_cash_auto_rule_run_page');
 
+        $batch = $schema->createTable('cash_assignment_batch');
+        foreach (['company_id', 'id', 'actor_id', 'category_id'] as $name) {
+            $batch->addColumn($name, Types::GUID);
+        }
+        $batch->addColumn('category_name', Types::STRING, ['length' => 255]);
+        $batch->addColumn('category_flow', Types::STRING, ['length' => 4]);
+        $batch->addColumn('created_at', Types::DATETIME_IMMUTABLE);
+        $batch->addColumn('confirm_key', Types::GUID, ['notnull' => false]);
+        $batch->addColumn('confirmed_no', Types::INTEGER, ['notnull' => false]);
+        $batch->addColumn('confirmed_at', Types::DATETIME_IMMUTABLE, ['notnull' => false]);
+        $batch->addColumn('undone_at', Types::DATETIME_IMMUTABLE, ['notnull' => false]);
+        $batch->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('company_id', 'id')->create());
+        $batch->addUniqueIndex(['company_id', 'confirm_key'], 'uniq_cash_assignment_batch_key');
+        $batch->addUniqueIndex(['company_id', 'confirmed_no'], 'uniq_cash_assignment_batch_no');
+        $batch->addForeignKeyConstraint('companies', ['company_id'], ['id'], ['onDelete' => 'CASCADE'], 'fk_cash_assignment_batch_company');
+
+        $batchItem = $schema->createTable('cash_assignment_batch_item');
+        foreach (['company_id', 'batch_id', 'transaction_id'] as $name) {
+            $batchItem->addColumn($name, Types::GUID);
+        }
+        $batchItem->addColumn('currency', Types::STRING, ['length' => 3]);
+        $batchItem->addColumn('direction', Types::STRING, ['length' => 7]);
+        $batchItem->addColumn('amount', Types::DECIMAL, ['precision' => 18, 'scale' => 2]);
+        $batchItem->addColumn('fingerprint', Types::STRING, ['length' => 64]);
+        $batchItem->addColumn('previous', Types::JSON, ['notnull' => false]);
+        $batchItem->addColumn('after_fingerprint', Types::STRING, ['length' => 64, 'notnull' => false]);
+        $batchItem->addPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames('company_id', 'batch_id', 'transaction_id')->create());
+        $batchItem->addIndex(['company_id', 'transaction_id'], 'idx_cash_assignment_batch_item_transaction');
+        $batchItem->addForeignKeyConstraint('cash_assignment_batch', ['company_id', 'batch_id'], ['company_id', 'id'], ['onDelete' => 'CASCADE'], 'fk_cash_assignment_batch_item');
+
         $alias = $schema->createTable('cash_merchant_alias');
         $alias->addColumn('company_id', Types::GUID);
         $alias->addColumn('normalized_name', Types::STRING, ['length' => 160]);

@@ -518,6 +518,9 @@ class ClientBank1CImportService
                 );
                 $prelockedIds[(string) $transaction->getId()] = true;
                 $transaction->setExternalId($externalId);
+                if (null !== $importLog && !$isPreview) {
+                    $transaction->attachImport($importLog->getId());
+                }
                 $transaction->setDedupeHash($dedupeHash);
                 $transaction->setProjectDirection($systemProject);
                 $transaction->setResponsibilityCenterId($responsibilityPair->responsibilityCenterId);
@@ -626,6 +629,9 @@ class ClientBank1CImportService
                         $createdMaxDate = $occurredAt;
                     }
                 } else {
+                    if (null !== $importLog) {
+                        $this->importLogger->incMatched($importLog);
+                    }
                     $this->logger->info('[1C Import] row.overwrite', [
                         'company' => $companyId,
                         'externalId' => $externalId,

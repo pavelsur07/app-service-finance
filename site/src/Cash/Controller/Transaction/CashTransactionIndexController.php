@@ -70,10 +70,7 @@ final class CashTransactionIndexController extends AbstractController
                 $this->accountRepo->findBy(['company' => $company]),
             ),
             'projectPairs' => $this->isGranted(ModuleAccess::FINANCE_WRITE) ? $this->projectPairs($companyId) : [],
-            'categories' => array_map(
-                static fn ($category): array => ['id' => (string) $category->getId(), 'name' => $category->getName(), 'flow' => CashflowCategoryTreeBuilder::flow($category), 'level' => $category->getLevel(), 'parentId' => $category->getParent()?->getId()],
-                $this->categoryRepo->findTreeByCompany($company),
-            ),
+            'categories' => CashflowCategoryTreeBuilder::flat($this->categoryRepo->findTreeByCompany($company)),
             'currencies' => FiatCurrency::values(),
             'counterparties' => $this->counterpartiesBeforeSearch($companyId, \is_string($selectedCounterpartyId) ? $selectedCounterpartyId : null),
             // Напоминание о проверке статей за прошлый месяц (docs/tasks/cash-category-monthly-review).
