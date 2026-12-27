@@ -26,7 +26,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 /**
  * Форма правила для острова: значения черновика (как у страниц new/edit), варианты выбора и подписи той же
- * `CashTransactionAutoRuleType`. Права как у страниц: ROLE_USER, `candidate|fromTransaction|exclusion` — FINANCE_READ.
+ * `CashTransactionAutoRuleType`. Права как у страниц: ROLE_USER, `candidate|fromTransaction|fromBatch|exclusion` — FINANCE_READ.
  */
 #[OA\Tag(name: 'Cash')]
 #[IsGranted('ROLE_USER')]
@@ -45,8 +45,8 @@ final class CashAutoRuleFormApiController extends AbstractController
 
     #[OA\Get(summary: 'Форма автоправила: значения и варианты выбора', tags: ['Cash'])]
     #[OA\Response(response: 200, description: 'Форма', content: new OA\JsonContent(ref: new Model(type: CashAutoRuleFormResponse::class)))]
-    #[OA\Response(response: 403, description: 'candidate, fromTransaction или exclusion без доступа к модулю «Финансы»')]
-    #[OA\Response(response: 404, description: 'Нет правила; «Кандидат уже недоступен. Обновите список предложений.»; «Операция не найдена.»; «Предложение для этой редакции уже недоступно.»')]
+    #[OA\Response(response: 403, description: 'candidate, fromTransaction, fromBatch или exclusion без доступа к модулю «Финансы»')]
+    #[OA\Response(response: 404, description: 'Нет правила; «Кандидат уже недоступен. Обновите список предложений.»; «Операция не найдена.»; «Назначение не найдено или отменено.»; «Правило по этому назначению уже создано.»; «Предложение для этой редакции уже недоступно.»')]
     public function __invoke(
         #[MapQueryString(validationFailedStatusCode: 422)] CashAutoRuleFormQuery $query = new CashAutoRuleFormQuery(),
     ): JsonResponse {
@@ -57,6 +57,7 @@ final class CashAutoRuleFormApiController extends AbstractController
         $ruleId = (string) $query->id;
         $original = null;
         $source = null;
+        $batch = null;
         if ('' !== $ruleId) {
             $original = (Uuid::isValid($ruleId) ? $this->rules->findOneByIdAndCompanyId($ruleId, $companyId) : null)
                 ?? throw new CashAutoRuleNotFoundException();
@@ -77,6 +78,11 @@ final class CashAutoRuleFormApiController extends AbstractController
                 $source = $this->page->sourceTransaction($companyId, $sourceId);
                 $this->page->prefill($draft, $source, $categories);
             }
+            $batchId = trim((string) $query->fromBatch);
+            if ('' !== $batchId) {
+                $this->denyAccessUnlessGranted(ModuleAccess::FINANCE_READ);
+                $batch = $this->page->fillFromBatch($draft, (string) $actorId, $batchId, $categories);
+            }
         }
         $form = $this->page->createForm($draft, $categories, $draft->getResponsibilityCenterId(), ['csrf_protection' => false]);
         $counterpartyIds = array_map(static fn (CashTransactionAutoRuleCondition $condition): ?string => $condition->getCounterparty()?->getId(), $draft->getConditions()->toArray());
@@ -90,6 +96,7 @@ final class CashAutoRuleFormApiController extends AbstractController
             array_values($form->get('projectDirection')->getConfig()->getOption('choices')),
             $this->counterparties->getLabelsByIds($companyId, array_values(array_unique(array_filter($counterpartyIds)))),
             $source,
+            $batch,
             $this->isGranted(ModuleAccess::FINANCE_WRITE),
         )->toArray());
     }

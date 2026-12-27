@@ -52,7 +52,9 @@ const PAGE = `${BASE}/finance/cash-transactions/assign?importId=${IMPORT_ID}`;
   await p.goto(`${BASE}/login`);
   await p.type('input[name="_username"]', EMAIL);
   await p.type('input[name="_password"]', 'password');
-  await Promise.all([p.waitForNavigation(), p.click('button[type=submit]')]);
+  // Ждём фоновые запросы главной: сессия в Redis без блокировки, и запрос, начатый до выдачи нового CSRF-токена,
+  // при записи затирает его. Гонка общая для всех страниц с токеном в сессии, не только для этой.
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle0' }), p.click('button[type=submit]')]);
 
   await open();
   await t('после загрузки: 3 со статьёй, 6 без статьи', () => waitText('Со статьёй 3 · Без статьи 6'));
@@ -140,6 +142,21 @@ const PAGE = `${BASE}/finance/cash-transactions/assign?importId=${IMPORT_ID}`;
     return waitText('Получат статью: 2 · −25 000 ₽');
   });
   await shot('07-plan-390.png');
+  await t('390 px: из назначения — отключённый черновик правила', async () => {
+    await click('Назначить (2)', '.modal');
+    await waitText('Со статьёй 5 · Без статьи 4');
+    await waitText('Создать правило');
+    // Клик после возврата из evaluate: переход обрывает контекст страницы.
+    await Promise.all([p.waitForNavigation(), p.evaluate(() => {
+      const link = [...document.querySelectorAll('a')].find((n) => n.innerText.trim() === 'Создать правило');
+      setTimeout(() => link.click(), 0);
+    })]);
+    await waitText('Правило из назначения');
+    await waitText('Яндекс · облачный сервис · без статьи — правило не возьмёт');
+    const width = await p.evaluate(() => document.documentElement.scrollWidth);
+    return width <= 390 || width;
+  });
+  await shot('08-rule-390.png');
   await t('ошибок в консоли нет', async () => errs.length === 0 || errs.join(' | '));
   if (failed > 0) console.log((await text()).slice(0, 1500));
 

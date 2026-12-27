@@ -8,7 +8,7 @@ use OpenApi\Attributes as OA;
 
 /** Контракт CashAssignmentBatchQuery: подтверждённый пакет. */
 #[OA\Schema(
-    required: ['id', 'category', 'count', 'totals', 'undone'],
+    required: ['id', 'category', 'count', 'totals', 'undone', 'rule_id'],
     properties: [
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'category', required: ['id', 'name'], properties: [new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'name', type: 'string')], type: 'object'),
@@ -20,6 +20,7 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'amount', type: 'string'),
         ], type: 'object')),
         new OA\Property(property: 'undone', type: 'boolean'),
+        new OA\Property(property: 'rule_id', description: 'Правило, созданное из назначения', type: 'string', format: 'uuid', nullable: true),
     ],
 )]
 final class CashAssignmentBatchResponse

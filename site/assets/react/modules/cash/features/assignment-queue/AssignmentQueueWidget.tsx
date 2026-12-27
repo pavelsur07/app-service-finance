@@ -119,7 +119,12 @@ export function AssignmentQueueWidget(props: AssignmentPageProps): JSX.Element {
             setDialog(null);
             const reasons = e instanceof ApiError ? countReasons(Object.values(e.fields ?? {})).map(({ message, count }) => `${message} — ${count}`) : [];
             setNotice({ variant: 'danger', text: [errorText(e), ...reasons].join(' ') });
+            // Спорные строки снимаем с выбора: остальные можно подтвердить новым планом.
+            const disputed = new Set(e instanceof ApiError ? Object.keys(e.fields ?? {}) : []);
             refresh();
+            if (disputed.size > 0) {
+                setPicked({ scope, rows: new Map([...selection].filter(([id]) => !disputed.has(id))) });
+            }
         }
     });
 

@@ -1,17 +1,15 @@
 ## Current checkpoint
 
-**Phase:** Stage 4 / Work item 4.1
-**Status:** implementing
-**Stage base commit:** коммит Stage 1 (см. git log)
+**Phase:** handoff
+**Status:** reviewing
+**Stage base commit:** `06f55f1a7` (Stage 4); база задачи `add4dc5da`
 
 ### Completed
-- Stage 1 — `stages/stage-1.md`
-- Stage 2 — `stages/stage-2.md`, внешнее ревью этапов 1–2 пройдено
-- Stage 3 — `stages/stage-3.md`
+- Stage 1–4 — `stages/`; внешнее ревью этапов 1–2 пройдено (fixed without re-run)
 
 ### Окружение
 - Тесты: `docker compose run` с отдельным томом на `/app/var/cache` и `/app/var/log` (готовый кеш принадлежит другому uid).
 - php-cs-fixer — только с `.php-cs-fixer.php`.
 
 ### Exact next action
-- черновик автоправила из подтверждённого пакета
+- полные гейты, внутреннее ревью в свежей сессии, внешнее ревью, `handoff.md`, PR Ready

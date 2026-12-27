@@ -7,6 +7,7 @@ import { Pagination } from '@/react/shared/ui/Pagination';
 import { navClick } from '@/react/shared/lib/navClick';
 import { pluralRu } from '@/react/shared/format/plural';
 import { formatDateRu } from '@/react/shared/period/periodPresets';
+import { ROUTES as RULES } from '../auto-rules/common/routes';
 import { TABS, tabCounts, totalsOf, totalsText } from './queue';
 import type { QueueState, Selection } from './queue';
 import { QueueGroups } from './QueueGroups';
@@ -78,6 +79,17 @@ export function AssignmentQueueView(props: AssignmentQueueViewProps): JSX.Elemen
                 <div className="alert alert-success alert-dismissible mb-3" role="status">
                     <span>Последнее назначение: «{props.last.category.name}» · {props.last.count} {pluralRu(props.last.count, ['операция', 'операции', 'операций'])} · {totalsText(props.last.totals)}</span>
                     <button type="button" className="btn btn-link vf-ops-undo" disabled={props.busy} onClick={props.onUndo}>Отменить</button>
+                    {props.last.rule_id === null
+                        ? <a className="btn btn-link vf-ops-undo" href={RULES.newRule({ fromBatch: props.last.id })}>Создать правило</a>
+                        : <a className="btn btn-link vf-ops-undo" href={RULES.edit(props.last.rule_id)}>Открыть правило</a>}
+                    <button type="button" className="btn-close" aria-label="Закрыть" onClick={props.onLastClose} />
+                </div>
+            )}
+
+            {props.last !== null && props.last.undone && props.last.rule_id !== null && canWrite && (
+                <div className="alert alert-warning alert-dismissible mb-3" role="status">
+                    <span>Назначение «{props.last.category.name}» отменено, но правило из него осталось.</span>
+                    <a className="btn btn-link vf-ops-undo" href={RULES.edit(props.last.rule_id)}>Проверить или отключить</a>
                     <button type="button" className="btn-close" aria-label="Закрыть" onClick={props.onLastClose} />
                 </div>
             )}
@@ -124,6 +136,7 @@ export function AssignmentQueueView(props: AssignmentQueueViewProps): JSX.Elemen
                         {data !== null && data.total === 0 && !props.loading && (
                             <div className="vf-ops-empty">
                                 <div className="vf-ops-empty__title">{data.summary.open_count === 0 ? 'Все операции разнесены' : 'В этой вкладке пусто'}</div>
+                                {counts !== null && counts.unavailable > 0 && <div className="vf-ops-empty__hint">Недоступны для назначения: {counts.unavailable}</div>}
                                 {data.summary.open_count === 0
                                     ? <a href={props.registryHref} className="btn btn-sm">К операциям ДДС</a>
                                     : <a className="btn btn-sm" {...link({ ...state, tab: 'open', page: 1 })}>Показать все без статьи</a>}

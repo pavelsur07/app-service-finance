@@ -51,7 +51,7 @@ final class CashAutoRuleFormPreviewApiController extends AbstractController
     public function __invoke(#[MapRequestPayload(validationFailedStatusCode: 422)] CashAutoRuleFormRequest $request): JsonResponse
     {
         ['form' => $form, 'draft' => $draft, 'result' => $result] = $this->page->submit(
-            $this->companyService->getActiveCompany(), $request->ruleId, null, $request->formData(), $this->audit->getActorUserId(), null, $request->exclusion,
+            $this->companyService->getActiveCompany(), $request->ruleId, $request->draftId, $request->formData(), $this->audit->getActorUserId(), null, $request->exclusion,
         );
         if (null === $result['preview'] || null === $result['confirmation']) {
             return CashAutoRulePage::formErrorResponse($form);

@@ -10,7 +10,7 @@ use Doctrine\DBAL\Connection;
  * Планы и результаты пакетного назначения статьи. Транзакцией владеет вызывающий Action.
  *
  * @phpstan-type Previous array{category: string|null, source: string|null, links: list<string>}
- * @phpstan-type Batch array{id: string, category_id: string, category_name: string, category_flow: string, confirm_key: string|null, confirmed_no: int|null, confirmed_at: string|null, undone_at: string|null}
+ * @phpstan-type Batch array{id: string, category_id: string, category_name: string, category_flow: string, confirm_key: string|null, confirmed_no: int|null, confirmed_at: string|null, undone_at: string|null, rule_id: string|null}
  * @phpstan-type ItemInput array{transaction_id: string, currency: string, direction: string, amount: string, fingerprint: string}
  * @phpstan-type Item array{fingerprint: string, previous: Previous|null, after_fingerprint: string|null}
  * @phpstan-type Total array{currency: string, direction: string, count: int, amount: string}
@@ -148,7 +148,10 @@ final readonly class CashAssignmentBatchStore
     {
         /** @var Batch|false $row */
         $row = $this->db->fetchAssociative(
-            'SELECT id, category_id, category_name, category_flow, confirm_key, confirmed_no, confirmed_at, undone_at FROM cash_assignment_batch WHERE company_id = ? AND actor_id = ? AND '.$where,
+            // Правило из назначения носит его ID: CashAssignmentRuleDraft.
+            'SELECT id, category_id, category_name, category_flow, confirm_key, confirmed_no, confirmed_at, undone_at,
+                (SELECT r.id FROM cash_transaction_auto_rule r WHERE r.company_id = b.company_id AND r.id = b.id) AS rule_id
+             FROM cash_assignment_batch b WHERE company_id = ? AND actor_id = ? AND '.$where,
             $params,
         );
 

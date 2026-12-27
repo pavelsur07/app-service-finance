@@ -10,7 +10,7 @@ namespace App\Cash\Infrastructure\Query;
  * @phpstan-import-type Batch from CashAssignmentBatchStore
  * @phpstan-import-type Total from CashAssignmentBatchStore
  *
- * @phpstan-type View array{id: string, category: array{id: string, name: string}, count: int, totals: list<Total>, undone: bool}
+ * @phpstan-type View array{id: string, category: array{id: string, name: string}, count: int, totals: list<Total>, undone: bool, rule_id: string|null}
  */
 final readonly class CashAssignmentBatchQuery
 {
@@ -48,6 +48,7 @@ final readonly class CashAssignmentBatchQuery
             'count' => array_sum(array_column($totals, 'count')),
             'totals' => $totals,
             'undone' => null !== $batch['undone_at'],
+            'rule_id' => $batch['rule_id'],
         ];
     }
 }

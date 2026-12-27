@@ -7,6 +7,7 @@ namespace App\Cash\Http;
 use App\Cash\Application\AutoRule\SaveCashTransactionAutoRuleAction;
 use App\Cash\Application\DTO\CashTransactionAutoRulePreviewFilter;
 use App\Cash\Application\DTO\CashTransactionAutoRulePreviewResult;
+use App\Cash\Application\Service\AutoRule\CashAssignmentRuleDraft;
 use App\Cash\Application\Service\AutoRule\CashAutoRuleConfirmation;
 use App\Cash\Application\Service\AutoRule\CashAutoRulePreviewBuilder;
 use App\Cash\Application\Service\AutoRule\CashRuleCandidateDraft;
@@ -55,6 +56,7 @@ final readonly class CashAutoRulePage
         private CashTransactionAutoRuleTargetValidator $targetValidator,
         private CashRuleCandidateDraft $candidateDraft,
         private CashTransactionAutoRulePrefiller $prefiller,
+        private CashAssignmentRuleDraft $assignmentDraft,
         private FormFactoryInterface $forms,
     ) {
     }
@@ -98,6 +100,22 @@ final readonly class CashAutoRulePage
     public function prefill(CashTransactionAutoRule $rule, CashTransaction $source, array $categories): void
     {
         $this->prefiller->prefill($rule, $source, $categories);
+    }
+
+    /**
+     * @param list<CashflowCategory> $categories
+     *
+     * @return array{id: string, category_name: string, count: int, examples: list<array{id: string, occurred_at: string, description: string|null, category_name: string|null, matches: bool}>}
+     */
+    public function fillFromBatch(CashTransactionAutoRule $rule, string $actorId, string $batchId, array $categories): array
+    {
+        $companyId = (string) $rule->getCompany()->getId();
+        if (Uuid::isValid($batchId) && null !== $this->rules->findOneByIdAndCompanyId($batchId, $companyId)) {
+            throw new CashAutoRuleNotFoundException('Правило по этому назначению уже создано.');
+        }
+
+        return (Uuid::isValid($batchId) ? $this->assignmentDraft->fill($rule, $actorId, $batchId, $categories) : null)
+            ?? throw new CashAutoRuleNotFoundException('Назначение не найдено или отменено.');
     }
 
     public function addExclusion(CashTransactionAutoRule $rule, string $searchId): void

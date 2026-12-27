@@ -3295,6 +3295,11 @@ export interface components {
              */
             fromTransaction: string | null;
             /**
+             * Новое правило: подтверждённое назначение статьи пакетом.
+             * @default null
+             */
+            fromBatch: string | null;
+            /**
              * Правка: id поиска фразы-исключения для текущей редакции.
              * @default null
              */
@@ -3375,7 +3380,7 @@ export interface components {
             rule_id: string | null;
             /**
              * Format: uuid
-             * @description Сохранение нового правила: draft_id из ответа проверки
+             * @description Новое правило: в проверке — ID назначения (fromBatch), в сохранении — draft_id из ответа проверки
              * @default null
              */
             draft_id: string | null;
@@ -5148,6 +5153,23 @@ export interface components {
                 /** @description null — «—» */
                 description: string | null;
             } | null;
+            /** @description Карточка «Назначение-источник» (fromBatch); examples — операции того же контрагента с другой статьёй или без неё */
+            source_batch: {
+                /** Format: uuid */
+                id: string;
+                category_name: string;
+                count: number;
+                examples: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: date */
+                    occurred_at: string;
+                    description: string | null;
+                    category_name: string | null;
+                    /** @description Черновик взял бы и эту операцию */
+                    matches: boolean;
+                }[];
+            } | null;
             /** @description Подписи полей формы по имени поля (ключи как в fields ошибок 422) */
             labels: {
                 [key: string]: components["schemas"]["CashAutoRuleFormLabel"];
@@ -5435,6 +5457,11 @@ export interface components {
                 amount: string;
             }[];
             undone: boolean;
+            /**
+             * Format: uuid
+             * @description Правило, созданное из назначения
+             */
+            rule_id: string | null;
         };
         CashAssignmentPlanResponse: {
             /** Format: uuid */
@@ -8536,6 +8563,7 @@ export interface operations {
                 id?: string | null;
                 candidate?: string | null;
                 fromTransaction?: string | null;
+                fromBatch?: string | null;
                 exclusion?: string | null;
             };
             header?: never;
@@ -8553,14 +8581,14 @@ export interface operations {
                     "application/json": components["schemas"]["CashAutoRuleFormResponse"];
                 };
             };
-            /** @description candidate, fromTransaction или exclusion без доступа к модулю «Финансы» */
+            /** @description candidate, fromTransaction, fromBatch или exclusion без доступа к модулю «Финансы» */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Нет правила; «Кандидат уже недоступен. Обновите список предложений.»; «Операция не найдена.»; «Предложение для этой редакции уже недоступно.» */
+            /** @description Нет правила; «Кандидат уже недоступен. Обновите список предложений.»; «Операция не найдена.»; «Назначение не найдено или отменено.»; «Правило по этому назначению уже создано.»; «Предложение для этой редакции уже недоступно.» */
             404: {
                 headers: {
                     [name: string]: unknown;

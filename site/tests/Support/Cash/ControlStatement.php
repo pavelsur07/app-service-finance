@@ -71,13 +71,17 @@ final class ControlStatement
         return $self;
     }
 
-    /** @return array{int, int, int} создано, дубли, ошибки */
-    public function import(): array
+    /**
+     * @param list<array{string, bool, string, string, string, string}>|null $rows строки вместо контрольных
+     *
+     * @return array{int, int, int} создано, дубли, ошибки
+     */
+    public function import(?array $rows = null): array
     {
         $companyId = (string) $this->company->getId();
         $this->importId = $this->facade->startStatementImportLog($companyId, 'bank:alfa');
         $this->em->flush();
-        $day = new BankStatementDayInput(new \DateTimeImmutable('today'), $this->lines());
+        $day = new BankStatementDayInput(new \DateTimeImmutable('today'), $this->lines($rows));
         $result = $this->em->wrapInTransaction(fn () => $this->facade->importBankStatementDay($companyId, (string) $this->account->getId(), 'alfa', $day, $this->importId));
         $this->facade->finishStatementImportLog($companyId, $this->importId, new StatementImportSummary(1, 1, $result->created, $result->skippedDuplicates, $result->errors));
         $this->em->flush();
@@ -119,10 +123,14 @@ final class ControlStatement
         return $this->em->find(CashTransaction::class, $this->id($line)) ?? throw new \LogicException('Нет строки '.$line);
     }
 
-    /** @return list<BankStatementLineInput> */
-    private function lines(): array
+    /**
+     * @param list<array{string, bool, string, string, string, string}>|null $rows
+     *
+     * @return list<BankStatementLineInput>
+     */
+    private function lines(?array $rows): array
     {
-        $rows = [
+        $rows ??= [
             ['01', true, '120000.00', 'Ozon · перечисление выручки', '7704217370', 'Ozon'],
             ['02', true, '80000.00', 'Ozon · перечисление выручки', '7704217370', 'Ozon'],
             ['03', false, '10000.00', 'Яндекс · реклама, счёт 101', '7736207543', 'Яндекс'],

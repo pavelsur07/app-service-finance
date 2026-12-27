@@ -814,6 +814,35 @@ SQL,
     }
 
     /**
+     * Последние за полгода операции контрагента, у которых другая статья или её нет.
+     *
+     * @return list<CashTransaction>
+     */
+    public function findOutsideCategory(string $companyId, string $counterpartyId, CashDirection $direction, string $categoryId, int $limit): array
+    {
+        /** @var list<CashTransaction> $rows */
+        $rows = $this->createQueryBuilder('t')
+            ->andWhere('IDENTITY(t.company) = :companyId')
+            ->andWhere('IDENTITY(t.counterparty) = :counterpartyId')
+            ->andWhere('t.direction = :direction')
+            ->andWhere('t.deletedAt IS NULL')
+            ->andWhere('t.occurredAt >= :from')
+            ->andWhere('t.cashflowCategory IS NULL OR IDENTITY(t.cashflowCategory) != :categoryId')
+            ->setParameter('companyId', $companyId)
+            ->setParameter('counterpartyId', $counterpartyId)
+            ->setParameter('direction', $direction)
+            ->setParameter('categoryId', $categoryId)
+            ->setParameter('from', new \DateTimeImmutable('today -6 months'))
+            ->orderBy('t.occurredAt', \SortDirection::Descending)
+            ->addOrderBy('t.id', \SortDirection::Descending)
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->getResult();
+
+        return $rows;
+    }
+
+    /**
      * Операции пакета вместе с разбивкой и документами, включая удалённые; прежнее состояние в памяти обновляется.
      *
      * @param list<string> $ids

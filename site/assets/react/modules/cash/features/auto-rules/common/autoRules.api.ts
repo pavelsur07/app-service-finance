@@ -32,7 +32,7 @@ export const API_URLS = {
     coverage: (metric: string, search: string): string => `${API}/quality/operations/${seg(metric)}${search}`,
     candidates: (search: string): string => `${API}/candidates${search}`,
     aliases: (search: string): string => `${API}/merchant-aliases${search}`,
-    /** `?id|candidate|fromTransaction|exclusion` — как у страниц new/edit. */
+    /** `?id|candidate|fromTransaction|fromBatch|exclusion` — как у страниц new/edit. */
     form: (search: string): string => `${API}/form${search}`,
 };
 

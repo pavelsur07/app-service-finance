@@ -1938,6 +1938,7 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
   - `POST …/{id}/confirm` — `ConfirmCashAssignmentAction`: одна транзакция на весь пакет, право, период, статья, состав и отпечатки проверяются заново под блокировками. Расхождение — 409 `cash_assignment_conflict`, `fields` = ID операции → причина, ничего не записано. Повтор с тем же ключом и составом возвращает прежний результат.
   - `POST …/{id}/undo` — `UndoCashAssignmentAction`: только последнее назначение пользователя, целиком; возвращает прежнюю статью и её источник. Останавливают правка, документ ОПиУ, новая связь, закрытый период. ИИ не назначает статью операции, назначение которой человек отменил.
   - `GET …/last` — последнее назначение пользователя.
+  - Правило из назначения — `GET /api/cash/auto-rules/form?fromBatch={id}` (`CashAssignmentRuleDraft`): только своё подтверждённое и не отменённое назначение, иначе 404. В условия идут общие для всех операций направление, контрагент и слова назначения платежа; режим — «Отключено». `source_batch.examples` — операции того же контрагента вне статьи и признак, взял бы их черновик. ID правила = ID пакета (клиент передаёт его как `draft_id`), поэтому правило на пакет одно; `rule_id` есть в ответах пакета. Отмена назначения правило не трогает.
 - `/finance/cash-transactions/assign` (`CashAssignmentPageController`, `FINANCE_READ`; маршрут `cash_transaction_assign`) — оболочка острова `cash-assignment`, Vite entry `cash_assignment_page`. Адрес держит фильтры списка (кроме статьи), `tab`, `view`, `page`; ссылки ведут из результата импорта (`importId`) и списка операций. Props: `companyId`, `csrfToken` (`cash_api`), `canWrite`, `accounts`, `categories` (только действующие, без «Нераспределено»), `recentCategoryIds`. Ответ очереди с другим `company_id` остров не показывает. Ключ подтверждения один на открытый план: повтор после потерянного ответа идёт с ним же.
   - Порядок блокировок: advisory-ключ компании → компания → пакет → операции по ID. Коммитят сами Action; остатки не пересчитываются.
 - JSON API (`Controller/Api/Transaction`, ошибки — `{error:{code,message,fields?}}` через `CashExceptionListener`):
@@ -1990,7 +1991,7 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 | Страница (маршрут) | `data-page` | Props |
 |---|---|---|
 | `/cash-transaction-auto-rules/` (`cash_transaction_auto_rule_index`) | `list` | `categories` (дерево `{id,name,level,parentId}`) |
-| `/new`, `/{id}/edit` | `form` | `ruleId?`, `query: {candidate?, fromTransaction?, exclusion?}` |
+| `/new`, `/{id}/edit` | `form` | `ruleId?`, `query: {candidate?, fromTransaction?, fromBatch?, exclusion?}` |
 | `/{id}/check` | `check` | `ruleId` |
 | `/{id}/quality/{revision}/{metric}` | `quality` | `ruleId`, `revision`, `metric` |
 | `/quality`, `/quality/operations/{metric}` | `company-quality`, `coverage` | —, `metric` |
@@ -2006,7 +2007,7 @@ ai-service `categorize_transactions`, контракт `ai-task/v1` `categorize_
 | `GET /api/cash/auto-rules/{id}/quality/{revision}/{metric}`, `GET …/quality`, `GET …/quality/operations/{metric}` | R | качество версии и компании, операции покрытия |
 | `GET /api/cash/auto-rules/candidates` | R | строгие, проверенные кандидаты, предложения ИИ, поиски фраз |
 | `POST …/candidates/dismiss`, `POST …/candidates/phrases` | W | отклонение кандидата (идемпотентно), запрос поиска фразы или исключения |
-| `GET /api/cash/auto-rules/form` | R | значения формы: `id`, `candidate`, `fromTransaction`, `exclusion` |
+| `GET /api/cash/auto-rules/form` | R | значения формы: `id`, `candidate`, `fromTransaction`, `fromBatch`, `exclusion` |
 | `POST …/preview` → `POST …/save` | W | проверка и подпись `confirmation`; сохранение только с подписью, повтор — тот же результат |
 | `POST /api/cash/auto-rules/{id}/disable`, `DELETE /api/cash/auto-rules/{id}` | W | отключение, удаление с аудитом |
 | `GET …/merchant-aliases`; `POST …/merchant-aliases/preview`, `…/link`, `…/unlink` | R; W | справочник продавцов и его изменения |
