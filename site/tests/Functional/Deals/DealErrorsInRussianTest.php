@@ -50,7 +50,7 @@ final class DealErrorsInRussianTest extends WebTestCaseBase
         self::assertSelectorTextContains('.alert-danger p', 'Сделка не найдена.');
     }
 
-    public function testSidebarHasNoCreateDealLink(): void
+    public function testNewDealPageHasNoDealLinksInSidebar(): void
     {
         $client = static::createClient();
         $this->openCompanyWithDeal($client, 9534);
@@ -58,8 +58,8 @@ final class DealErrorsInRussianTest extends WebTestCaseBase
         $crawler = $client->request('GET', '/deals/new');
 
         self::assertResponseIsSuccessful();
-        self::assertCount(0, $crawler->filter('a.dropdown-item[href="/deals/new"]'));
-        self::assertSame('Реестр сделок', trim($crawler->filter('a.dropdown-item.active[href="/deals"]')->text()));
+        self::assertCount(1, $crawler->filter('#sidebar-menu'));
+        self::assertCount(0, $crawler->filter('#sidebar-menu a[href^="/deals"]'));
     }
 
     private function openCompanyWithDeal(KernelBrowser $client, int $index, DealStatus $status = DealStatus::DRAFT): string
