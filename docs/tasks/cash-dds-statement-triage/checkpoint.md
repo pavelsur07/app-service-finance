@@ -1,7 +1,7 @@
 ## Current checkpoint
 
 **Phase:** handoff
-**Status:** reviewing
+**Status:** done, ждёт решения Владельца
 **Stage base commit:** `06f55f1a7` (Stage 4); база задачи `add4dc5da`
 
 ### Completed
@@ -12,5 +12,5 @@
 - php-cs-fixer — только с `.php-cs-fixer.php`.
 
 ### Exact next action
-- ревью пройдены; полные гейты → `handoff.md` → PR Ready → один вопрос Владельцу: миграции и выпуск
+- решение Владельца: миграции и выпуск PR #3364
 - после выпуска: поставка B из `docs/tasks/cash-dds-automation/plan.md` отдельной веткой от `master`
