@@ -585,7 +585,7 @@ final readonly class CashCategorizationQuery
 
     /**
      * Подсказки, которые можно применить без человека: показаны, уверенность не ниже порога,
-     * вердикт сервиса `accepted`, операция всё ещё без статьи.
+     * вердикт сервиса `accepted`, операция всё ещё без статьи, и человек не отменял её назначение.
      *
      * @return list<string> id подсказок
      */
@@ -603,6 +603,12 @@ final readonly class CashCategorizationQuery
              WHERE s.company_id = :companyId AND s.status = \'suggested\' AND s.verdict = \'accepted\'
                AND s.confidence >= :minConfidence
                AND '.self::UNCATEGORIZED.'
+               AND NOT EXISTS (
+                   SELECT 1 FROM cash_assignment_batch_item item
+                   JOIN cash_assignment_batch batch ON batch.company_id = item.company_id AND batch.id = item.batch_id
+                   WHERE item.company_id = s.company_id AND item.transaction_id = s.transaction_id
+                     AND item.after_fingerprint IS NOT NULL AND batch.undone_at IS NOT NULL
+               )
              ORDER BY s.requested_at, s.id
              LIMIT :limit',
             [
@@ -729,35 +735,47 @@ final readonly class CashCategorizationQuery
     }
 
     /**
+     * Операции, по которым ответ ИИ ещё не пришёл.
+     *
+     * @return array<string, true>
+     */
+    public function requestedTransactions(string $companyId): array
+    {
+        Assert::uuid($companyId);
+        $ids = $this->connection->fetchFirstColumn("SELECT DISTINCT transaction_id FROM cash_category_suggestion WHERE company_id = ? AND status = 'requested'", [$companyId]);
+
+        return array_fill_keys(array_map('strval', $ids), true);
+    }
+
+    /**
      * Показываемые подсказки для операций страницы списка: одна выборка на страницу.
      * Операция, уже получившая статью, подсказку не показывает.
      *
-     * @param list<string> $transactionIds
+     * @param list<string>|null $transactionIds null — вся очередь компании
      *
      * @return array<string, CashCategorySuggestionView> transactionId → подсказка
      */
-    public function shownSuggestions(string $companyId, array $transactionIds): array
+    public function shownSuggestions(string $companyId, ?array $transactionIds): array
     {
         Assert::uuid($companyId);
-        Assert::allUuid($transactionIds);
+        Assert::allUuid($transactionIds ?? []);
         if ([] === $transactionIds) {
             return [];
         }
 
         $rows = $this->connection->fetchAllAssociative(
-            'SELECT s.id, s.transaction_id, s.confidence, s.verdict, suggested.name AS category_name
+            'SELECT s.id, s.transaction_id, s.confidence, s.verdict, s.category_id, suggested.name AS category_name
              FROM cash_category_suggestion s
              JOIN cash_transaction tx ON tx.id = s.transaction_id
              JOIN "companies" company ON company.id = tx.company_id
              LEFT JOIN "cashflow_categories" category ON category.id = tx.cashflow_category_id
              JOIN "cashflow_categories" suggested ON suggested.id = s.category_id AND suggested.company_id = :companyId
-             WHERE s.company_id = :companyId AND s.status = \'suggested\' AND s.transaction_id IN (:ids)
+             WHERE s.company_id = :companyId AND s.status = \'suggested\''.(null === $transactionIds ? '' : ' AND s.transaction_id IN (:ids)').'
                AND '.self::UNCATEGORIZED,
             [
                 'companyId' => $companyId,
                 'unallocatedCodes' => [CashflowCategory::CODE_UNALLOCATED, CashflowCategory::SYSTEM_UNALLOCATED],
-                'ids' => $transactionIds,
-            ],
+            ] + (null === $transactionIds ? [] : ['ids' => $transactionIds]),
             ['unallocatedCodes' => ArrayParameterType::STRING, 'ids' => ArrayParameterType::STRING],
         );
 
@@ -765,6 +783,7 @@ final readonly class CashCategorizationQuery
         foreach ($rows as $row) {
             $views[(string) $row['transaction_id']] = new CashCategorySuggestionView(
                 id: (string) $row['id'],
+                categoryId: (string) $row['category_id'],
                 categoryName: (string) $row['category_name'],
                 confidencePercent: (int) round(100 * (float) $row['confidence']),
                 needsReview: 'accepted' !== $row['verdict'],

@@ -40,6 +40,14 @@ class ImportLog
     #[ORM\Column(type: 'integer')]
     private int $errorsCount = 0;
 
+    /** Строки, сопоставленные с существующей операцией без второго движения. */
+    #[ORM\Column(type: 'integer', options: ['default' => 0])]
+    private int $matchedCount = 0;
+
+    /** Строки, не записанные из-за конфликта или изменения после предпросмотра. */
+    #[ORM\Column(type: 'integer', options: ['default' => 0])]
+    private int $skippedCount = 0;
+
     #[ORM\Column(type: 'boolean')]
     private bool $preview = false;
 
@@ -127,6 +135,31 @@ class ImportLog
     public function setErrorsCount(int $errorsCount): void
     {
         $this->errorsCount = $errorsCount;
+    }
+
+    public function getMatchedCount(): int
+    {
+        return $this->matchedCount;
+    }
+
+    public function setMatchedCount(int $matchedCount): void
+    {
+        $this->matchedCount = $matchedCount;
+    }
+
+    public function getSkippedCount(): int
+    {
+        return $this->skippedCount;
+    }
+
+    public function setSkippedCount(int $skippedCount): void
+    {
+        $this->skippedCount = $skippedCount;
+    }
+
+    public function getSourceRows(): int
+    {
+        return $this->createdCount + $this->matchedCount + $this->skippedDuplicates + $this->errorsCount + $this->skippedCount;
     }
 
     public function isPreview(): bool

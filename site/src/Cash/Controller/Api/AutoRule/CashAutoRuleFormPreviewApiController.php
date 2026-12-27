@@ -50,8 +50,11 @@ final class CashAutoRuleFormPreviewApiController extends AbstractController
     #[OA\Response(response: 422, description: 'Ошибки формы: {error: {code: validation_failed, message, fields: {путь поля: текст}}}')]
     public function __invoke(#[MapRequestPayload(validationFailedStatusCode: 422)] CashAutoRuleFormRequest $request): JsonResponse
     {
+        $company = $this->companyService->getActiveCompany();
+        $actorId = $this->audit->getActorUserId();
+        $draftId = null === $request->ruleId ? $this->page->draftId((string) $company->getId(), $actorId, $request->draftId) : null;
         ['form' => $form, 'draft' => $draft, 'result' => $result] = $this->page->submit(
-            $this->companyService->getActiveCompany(), $request->ruleId, null, $request->formData(), $this->audit->getActorUserId(), null, $request->exclusion,
+            $company, $request->ruleId, $draftId, $request->formData(), $actorId, null, $request->exclusion,
         );
         if (null === $result['preview'] || null === $result['confirmation']) {
             return CashAutoRulePage::formErrorResponse($form);

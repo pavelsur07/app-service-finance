@@ -130,6 +130,38 @@ final class ImportBankStatementDayTest extends IntegrationTestCase
         self::assertNotNull($rows[0]['responsibility_center_id']);
     }
 
+    public function testCreatedOperationsKeepTheImportThatCreatedThem(): void
+    {
+        $day = $this->day([$this->line('uuid-1', true, '1500.50'), $this->line('uuid-2', false, '200.00')]);
+        $first = $this->facade->startStatementImportLog($this->companyId(), 'bank:alfa');
+        $this->em->flush();
+        $this->em->wrapInTransaction(fn () => $this->facade->importBankStatementDay($this->companyId(), $this->accountId(), self::SOURCE, $day, $first));
+        $second = $this->facade->startStatementImportLog($this->companyId(), 'bank:alfa');
+        $this->em->flush();
+        $repeat = $this->em->wrapInTransaction(fn () => $this->facade->importBankStatementDay($this->companyId(), $this->accountId(), self::SOURCE, $day, $second));
+
+        self::assertSame([0, 2, 0], [$repeat->created, $repeat->skippedDuplicates, $repeat->errors]);
+        // Повтор не переписывает происхождение: история первой загрузки остаётся доступной.
+        self::assertSame([$first, $first], $this->em->getConnection()->fetchFirstColumn(
+            'SELECT import_log_id FROM cash_transaction WHERE company_id = :company',
+            ['company' => $this->companyId()],
+        ));
+        $this->facade->abandonStatementImportLog($first);
+        $this->facade->abandonStatementImportLog($second);
+    }
+
+    public function testImportLogOfAnotherCompanyCannotBeAttached(): void
+    {
+        [$other] = $this->createCompanyWithAccount('40702810900000000077');
+        $this->em->flush();
+        $foreign = $this->facade->startStatementImportLog((string) $other->getId(), 'bank:alfa');
+        $this->em->flush();
+        $this->facade->abandonStatementImportLog($foreign);
+
+        $this->expectException(StatementImportTargetNotFoundException::class);
+        $this->em->wrapInTransaction(fn () => $this->facade->importBankStatementDay($this->companyId(), $this->accountId(), self::SOURCE, $this->day([$this->line('uuid-1', true, '1.00')]), $foreign));
+    }
+
     public function testAlfaImportKeepsCardEvidenceWithoutCreatingCounterparty(): void
     {
         $day = $this->day([new BankStatementLineInput(

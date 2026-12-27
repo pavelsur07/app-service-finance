@@ -23,7 +23,7 @@ use Symfony\Component\Form\FormView;
  */
 #[OA\Schema(
     schema: 'CashAutoRuleFormResponse',
-    required: ['rule_id', 'title', 'can_write', 'values', 'counterparties', 'source_transaction', 'labels', 'condition_labels', 'options'],
+    required: ['rule_id', 'title', 'can_write', 'values', 'counterparties', 'source_transaction', 'source_batch', 'labels', 'condition_labels', 'options'],
     properties: [
         new OA\Property(property: 'rule_id', description: 'Правило для правки; null — новое', type: 'string', format: 'uuid', nullable: true),
         new OA\Property(property: 'title', type: 'string', enum: ['Новое автоправило', 'Изменить автоправило']),
@@ -39,6 +39,18 @@ use Symfony\Component\Form\FormView;
             new OA\Property(property: 'direction', type: 'string', enum: ['INFLOW', 'OUTFLOW']),
             new OA\Property(property: 'counterparty_name', description: 'null — «Не распознан»', type: 'string', nullable: true),
             new OA\Property(property: 'description', description: 'null — «—»', type: 'string', nullable: true),
+        ], type: 'object', nullable: true),
+        new OA\Property(property: 'source_batch', description: 'Карточка «Назначение-источник» (fromBatch); examples — операции того же контрагента с другой статьёй или без неё', required: ['id', 'category_name', 'count', 'examples'], properties: [
+            new OA\Property(property: 'id', type: 'string', format: 'uuid'),
+            new OA\Property(property: 'category_name', type: 'string'),
+            new OA\Property(property: 'count', type: 'integer'),
+            new OA\Property(property: 'examples', type: 'array', items: new OA\Items(required: ['id', 'occurred_at', 'description', 'category_name', 'matches'], properties: [
+                new OA\Property(property: 'id', type: 'string', format: 'uuid'),
+                new OA\Property(property: 'occurred_at', type: 'string', format: 'date'),
+                new OA\Property(property: 'description', type: 'string', nullable: true),
+                new OA\Property(property: 'category_name', type: 'string', nullable: true),
+                new OA\Property(property: 'matches', description: 'Черновик взял бы и эту операцию', type: 'boolean'),
+            ], type: 'object')),
         ], type: 'object', nullable: true),
         new OA\Property(property: 'labels', description: 'Подписи полей формы по имени поля (ключи как в fields ошибок 422)', type: 'object', additionalProperties: new OA\AdditionalProperties(ref: new Model(type: CashAutoRuleFormLabel::class))),
         new OA\Property(property: 'condition_labels', description: 'Подписи полей условия', type: 'object', additionalProperties: new OA\AdditionalProperties(ref: new Model(type: CashAutoRuleFormLabel::class))),
@@ -94,6 +106,7 @@ final readonly class CashAutoRuleFormResponse
      * @param list<CashflowCategory> $categories
      * @param list<ProjectDirection> $projects
      * @param array<string, string> $counterparties id => подпись
+     * @param array{id: string, category_name: string, count: int, examples: list<array{id: string, occurred_at: string, description: string|null, category_name: string|null, matches: bool}>}|null $batch
      */
     public static function build(
         ?string $ruleId,
@@ -103,6 +116,7 @@ final readonly class CashAutoRuleFormResponse
         array $projects,
         array $counterparties,
         ?CashTransaction $source,
+        ?array $batch,
         bool $canWrite,
     ): self {
         $condition = $form['conditions']->vars['prototype'];
@@ -125,6 +139,7 @@ final readonly class CashAutoRuleFormResponse
                 'counterparty_name' => $source->getCounterparty()?->getName(),
                 'description' => $source->getDescription(),
             ],
+            'source_batch' => $batch,
             'labels' => self::labels($form, ['name', 'priority', 'mode', 'action', 'operationType', 'cashflowCategory', 'counterparty', 'projectDirection', 'responsibilityCenterId', 'comparisonVersion', 'conditions']),
             'condition_labels' => self::labels($condition, ['group', 'field', 'operator', 'counterparty', 'moneyAccount', 'value', 'valueTo']),
             'options' => [

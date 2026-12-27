@@ -12,6 +12,7 @@ use App\Cash\Entity\Transaction\CashflowCategory;
 use App\Cash\Entity\Transaction\CashTransaction;
 use App\Cash\Enum\FiatCurrency;
 use App\Cash\Enum\Transaction\CashDirection;
+use App\Cash\Enum\Transaction\CashflowCategoryStatus;
 use App\Cash\Exception\CurrencyMismatchException;
 use App\Cash\Exception\FinancePeriodLockedException;
 use App\Cash\Repository\Accounts\MoneyAccountRepository;
@@ -128,6 +129,17 @@ final class CashTransactionService
 
         return $this->cashflowCategoryRepository->findOneByIdAndCompanyId($categoryId, $companyId)
             ?? throw new \DomainException('Категория ДДС не найдена.');
+    }
+
+    /** Статья, которую можно назначить операции: своя, действующая и конечная. */
+    public function resolveAssignableCategory(string $categoryId, string $companyId): CashflowCategory
+    {
+        $category = $this->resolveCategory($categoryId, $companyId);
+        if (null === $category || CashflowCategoryStatus::ACTIVE !== $category->getStatus() || !$category->getChildren()->isEmpty()) {
+            throw new \DomainException('Выберите действующую конечную статью.');
+        }
+
+        return $category;
     }
 
     public function resolveProjectDirection(string $projectDirectionId, string $companyId): ProjectDirection
