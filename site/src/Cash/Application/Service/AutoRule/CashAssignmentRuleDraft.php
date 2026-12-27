@@ -140,7 +140,8 @@ final readonly class CashAssignmentRuleDraft
         $result = '';
         foreach (array_unique($common) as $word) {
             // Значение условия — до 255 символов.
-            if (1 === preg_match('/^\pL{3,}$/u', $word) && !\in_array($word, $party, true) && mb_strlen($result.' '.$word) <= 255) {
+            // Общий номер — это договор: без него правило взяло бы и платежи по другим договорам контрагента.
+            if (1 === preg_match('/\pN|^\pL{3,}$/u', $word) && !\in_array($word, $party, true) && mb_strlen($result.' '.$word) <= 255) {
                 $result = trim($result.' '.$word);
             }
         }
