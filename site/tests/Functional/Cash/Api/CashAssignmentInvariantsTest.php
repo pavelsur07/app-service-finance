@@ -48,7 +48,7 @@ final class CashAssignmentInvariantsTest extends WebTestCaseBase
 
         $batch = $this->assign('ads', ['03', '04']);
         self::assertSame($before, $this->state($company));
-        self::assertSame(2, \count(array_diff_assoc($this->splits($company), $splits)), 'Разбивка появилась ровно у двух операций.');
+        self::assertCount(2, array_diff_assoc($this->splits($company), $splits), 'Разбивка появилась ровно у двух операций.');
 
         $this->send($this->client, 'POST', self::BATCHES.'/'.$batch.'/undo');
         self::assertResponseIsSuccessful();
